@@ -496,9 +496,11 @@ function(pdf4qt_setup_openssl3)
 
     # -----------------------------------------------------------------------
     # The dependency: -I for the 3.x headers (they win over /usr/include) and
-    # the 3.x libraries by absolute path.  A run-time search path is added only
-    # for a directory the loader does not already know, which the loader cache
-    # says.
+    # the 3.x libraries by absolute path.  Linking by absolute path makes CMake
+    # put that directory into the run-time search path of every target that
+    # links this one, so no -Wl,-rpath is passed here - passing one as well
+    # duplicates the entry and leaves empty ones.  The loader cache is only
+    # consulted to report whether the extra path was needed at all.
     # -----------------------------------------------------------------------
     set(_link_items "${_ssl_lib};${_crypto_lib}")
     set(_rpath "")
@@ -513,8 +515,7 @@ function(pdf4qt_setup_openssl3)
             endif()
             if(NOT _known)
                 list(APPEND _rpath "${_d}")
-                list(APPEND _link_items "-Wl,-rpath,${_d}")
-                message(STATUS "PDF4QT: '${_d}' is not in the loader's search path; adding -Wl,-rpath,${_d}.")
+                message(STATUS "PDF4QT: '${_d}' is not in the loader's search path; CMake adds it to the run-time search path because the libraries are linked by absolute path.")
             endif()
         endif()
     endforeach()
@@ -524,7 +525,7 @@ function(pdf4qt_setup_openssl3)
     target_link_libraries(pdf4qt_openssl3 INTERFACE ${_link_items})
 
     if(_rpath)
-        message(STATUS "PDF4QT: OpenSSL 3 headers ${_inc}; linking '${_ssl_lib}' and '${_crypto_lib}', run-time path ${_rpath}.")
+        message(STATUS "PDF4QT: OpenSSL 3 headers ${_inc}; linking '${_ssl_lib}' and '${_crypto_lib}', run-time path ${_rpath} (added by CMake).")
     else()
         message(STATUS "PDF4QT: OpenSSL 3 headers ${_inc}; linking '${_ssl_lib}' and '${_crypto_lib}' (already in the loader's search path).")
     endif()

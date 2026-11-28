@@ -233,6 +233,11 @@ GENERATE_EXPORT_HEADER(Pdf4QtLibCore
 target_link_libraries(Pdf4QtLibCore PRIVATE Qt6::Core Qt6::Gui Qt6::Xml Qt6::Svg Qt6::Network)
 target_link_libraries(Pdf4QtLibCore PRIVATE ${LCMS2_LIBRARIES})
 target_link_libraries(Pdf4QtLibCore PRIVATE ${PDF4QT_SSL_DEPS})
+# The OpenSSL interfaces the security handler, the signature handler and the
+# certificate manager used are deprecated: this define hides them, so using one
+# is a compile error instead of a warning. The EVP replacements are in
+# sources/pdfopensslport.h.
+target_compile_definitions(Pdf4QtLibCore PRIVATE OPENSSL_NO_DEPRECATED)
 target_link_libraries(Pdf4QtLibCore PRIVATE ZLIB::ZLIB)
 target_link_libraries(Pdf4QtLibCore PRIVATE Freetype::Freetype)
 target_link_libraries(Pdf4QtLibCore PRIVATE openjp2)

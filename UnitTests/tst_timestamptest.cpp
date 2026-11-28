@@ -198,8 +198,10 @@ X509* TestTimestampAuthority::createCertificate(const char* commonName, long ser
 
     X509_set_pubkey(certificate, m_key);
 
-    X509_NAME* name = X509_get_subject_name(certificate);
-    X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_ASC, reinterpret_cast<const unsigned char*>(commonName), -1, -1, 0);
+    const X509_NAME* name = X509_get_subject_name(certificate);
+    // X509_get_subject_name returns a const pointer in the OpenSSL 4.x series,
+    // X509_NAME_add_entry_by_txt modifies the name in place.
+    X509_NAME_add_entry_by_txt(const_cast<X509_NAME*>(name), "CN", MBSTRING_ASC, reinterpret_cast<const unsigned char*>(commonName), -1, -1, 0);
     X509_set_issuer_name(certificate, name);
 
     X509V3_CTX context;

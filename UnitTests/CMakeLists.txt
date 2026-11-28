@@ -309,6 +309,7 @@ add_test(UnitTestsSignatureBuilder "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR
 
 add_executable(UnitTestsTimestamp tst_timestamptest.cpp)
 target_link_libraries(UnitTestsTimestamp PRIVATE Pdf4QtLibCore Qt6::Core Qt6::Gui Qt6::Network Qt6::Test ${PDF4QT_SSL_DEPS})
+target_compile_definitions(UnitTestsTimestamp PRIVATE OPENSSL_NO_DEPRECATED)
 set_target_properties(UnitTestsTimestamp PROPERTIES
     WIN32_EXECUTABLE OFF
     MACOSX_BUNDLE OFF
