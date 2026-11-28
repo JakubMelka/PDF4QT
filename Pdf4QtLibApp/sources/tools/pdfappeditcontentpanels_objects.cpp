@@ -1870,13 +1870,23 @@ void PDFAppEditContentObjectsModel::onModelChanged(const PDFContentChange& chang
 
 void PDFAppEditContentObjectsModel::onEditorStateChanged(const PDFContentNodeReference& node)
 {
-    // R6-2: the session tells every node of a lock of many objects (it has no batch call); one lookup of the row and
-    // one dataChanged each, up to LARGE_CHANGE rows in a turn of the event loop - then one dataChanged of all rows from
-    // the event loop (no rebuild, no search)
+    // R6-2: a batch call of the session (setNodesLocked / setNodesHidden of many objects) tells the container once by a
+    // node, which is not valid - any row may have changed: the rows of every parent by one dataChanged each from the
+    // event loop. A single node: one lookup of its row and one dataChanged, up to LARGE_CHANGE rows in a turn of the
+    // event loop, then the same as a batch (no rebuild, no search)
+    const bool isBatch = !node.node.isValid();
+    if (isBatch && node.container != m_root.container)
+    {
+        return;
+    }
     if (!m_isStateRefreshQueued)
     {
         m_isStateRefreshQueued = true;
         QMetaObject::invokeMethod(this, &PDFAppEditContentObjectsModel::onQueuedStateRefresh, Qt::QueuedConnection);
+    }
+    if (isBatch)
+    {
+        m_stateChangeCount = LARGE_CHANGE + 1;
     }
     if (m_stateChangeCount > LARGE_CHANGE)
     {
@@ -1896,11 +1906,37 @@ void PDFAppEditContentObjectsModel::onQueuedStateRefresh()
     const bool isMany = m_stateChangeCount > LARGE_CHANGE;
     m_isStateRefreshQueued = false;
     m_stateChangeCount = 0;
-    const int count = rowCount();
-    if (isMany && count > 0 && !PDFDeferredDeletion::isRetired(this))
+    if (!isMany || PDFDeferredDeletion::isRetired(this))
     {
-        // The rows inside of the groups are repainted with them (a range of more rows repaints the view)
-        Q_EMIT dataChanged(index(0, 0), index(count - 1, 0), { IsLockedRole, IsHiddenRole, Qt::AccessibleDescriptionRole });
+        return;
+    }
+
+    // One dataChanged of the rows of each parent, the top rows first: a view repaints the rectangle of a range, which
+    // does not hold the rows of an expanded group at its end (the nested selected row of a click, U2). Cost: one pass
+    // over the rows and a sort of the parents, whose rows are shown.
+    std::vector<std::pair<std::pair<bool, quint64>, int>> parents;
+    for (const auto& item : m_entries)
+    {
+        if (!item.second.children.empty())
+        {
+            parents.emplace_back(std::make_pair(item.first != m_root.node.value, item.first), int(item.second.children.size()));
+        }
+    }
+    std::sort(parents.begin(), parents.end());
+
+    const QPointer<PDFAppEditContentObjectsModel> self(this);
+    for (const auto& parent : parents)
+    {
+        if (!self)
+        {
+            break;
+        }
+        const QModelIndex parentIndex = createParentIndex(parent.first.second);
+        if (parent.first.first && !parentIndex.isValid())
+        {
+            continue;
+        }
+        Q_EMIT dataChanged(index(0, 0, parentIndex), index(parent.second - 1, 0, parentIndex), { IsLockedRole, IsHiddenRole, Qt::AccessibleDescriptionRole });
     }
 }
 

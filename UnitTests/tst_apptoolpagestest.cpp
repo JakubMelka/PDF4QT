@@ -496,10 +496,11 @@ void AppToolPagesTest::rotateFrame()
     QCOMPARE(shell->getToolbar()->getConfirmText(), QStringLiteral("Rotate 3 Pages"));
     QVERIFY(shell->getToolbar()->getConfirmButton()->isEnabled());
 
-    // The canvas 389:20210 at x 306, 814 wide: the bar at 20, 20; the tiles from 20, 68
+    // The canvas 389:20210 at x 306, 814 wide (808 - changed expectation, owner 2026-11-28: the handle of the right
+    // panel takes 6 px): the bar at 20, 20; the tiles from 20, 68
     pdf::PDFAppToolPageGrid* grid = gui->getGrid();
     QVERIFY(grid && grid->isVisible());
-    QCOMPARE(H::inWindow(grid), QRect(306, 90, 814, 842));
+    QCOMPARE(H::inWindow(grid), QRect(306, 90, 808, 842));
     QCOMPARE(grid->getHeaderLabel()->text(), QStringLiteral("3 of 48 pages will be turned"));
     QCOMPARE(H::inWindow(grid->getHeaderLabel()).left() + 6, 326);
     QCOMPARE(H::inWindow(grid->getHeaderLabel()).top(), 110);

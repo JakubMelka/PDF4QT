@@ -23,6 +23,7 @@
 #include "pdfappeditcontenttools.h"
 
 #include "pdfappeditcontentcontext.h"
+#include "pdfappeditcontentpanels_objects.h"
 #include "pdfappeditcontentregistry.h"
 #include "pdfappeditcontentscene.h"
 #include "pdfappeditcontentselection.h"
@@ -511,6 +512,26 @@ void PDFAppEditContentToolController::resetToSelect()
         return;
     }
 
+    // R10-11: a value typed into a card and not confirmed is committed first, as activateTool does - or discarded when the
+    // editing has stopped (Preview, a run): the end of a mode never leaves it to be applied later to another target. The
+    // slots of the cards may close the tool.
+    if (PDFAppEditContentContext* context = m_context.data())
+    {
+        QPointer<PDFAppEditContentToolController> guard(this);
+        if (context->isEditingAllowed())
+        {
+            context->commitPendingEdits();
+        }
+        else
+        {
+            context->discardPendingEdits();
+        }
+        if (!guard || PDFDeferredDeletion::isRetired(this) || !m_context)
+        {
+            return;
+        }
+    }
+
     PDFAppEditContentTool* oldTool = getActiveTool();
     if (oldTool == select && m_activeRequest.target.isValid() == false)
     {
@@ -878,7 +899,7 @@ void PDFAppEditContentSelectTool::mousePress(QMouseEvent* event, const QPointF& 
     {
         for (const PDFContentNodeReference& node : nodes)
         {
-            if (!context->getSession()->isNodeLocked(node))
+            if (!scene->getLockingNode(node).isValid())
             {
                 if (!selection->contains(node))
                 {
@@ -919,18 +940,20 @@ void PDFAppEditContentSelectTool::mousePress(QMouseEvent* event, const QPointF& 
         }
     }
 
-    // The objects under the point from the top: the first one, which is not locked (a click goes through a locked
-    // object, whose frame and card are shown, -locked-click); Alt walks down through them
+    // The objects under the point from the top (the leaves at any depth, owner 2026-11-28): the first one, which is not
+    // locked (a click goes through a locked object, whose frame and card are shown, -locked-click; an object inside of
+    // a locked group shows that group); Alt walks down through them
     const bool isAlt = m_modifiers.testFlag(Qt::AltModifier);
     PDFContentNodeReference lockedNode;
     std::vector<PDFContentNodeReference> unlocked;
     for (const PDFContentNodeReference& node : nodes)
     {
-        if (context->getSession()->isNodeLocked(node))
+        const PDFContentNodeReference lockingNode = scene->getLockingNode(node);
+        if (lockingNode.isValid())
         {
             if (!lockedNode.isValid() && unlocked.empty())
             {
-                lockedNode = node;
+                lockedNode = lockingNode;
             }
         }
         else
@@ -1235,13 +1258,15 @@ void PDFAppEditContentSelectTool::mouseDoubleClick(QMouseEvent* event, const QPo
         return;
     }
 
-    // The editor tool of the object (typing, nodes, crop), else the inside of a group or a form (stage E4)
+    // The editor tool of the object (typing, nodes, crop), else the inside of a form use (stage E4). A click selects the
+    // object itself (owner 2026-11-28), so the canvas enters only a form use; a group is entered by Enter or from the
+    // tree (zadani_gui.md 4.16).
     const PDFContentNodeReference node = nodes.front();
     if (!context->getToolController()->activateEditorTool(node) && isAlive())
     {
         const PDFContentContainerPointer container = context->getContainer();
         const PDFContentNodePointer target = container ? container->getNode(node.node) : PDFContentNodePointer();
-        if (target && (target->getKind() == PDFContentNodeKind::Group || target->getKind() == PDFContentNodeKind::MarkedContent || target->getKind() == PDFContentNodeKind::FormUse))
+        if (target && target->getKind() == PDFContentNodeKind::FormUse)
         {
             context->requestIsolation(node);
         }
@@ -1476,9 +1501,107 @@ public:
     virtual std::unique_ptr<PDFAppEditContentTool> createTool(PDFAppEditContentContext* context) const override { return std::make_unique<PDFAppEditContentSelectTool>(context); }
 };
 
+/// Select Enclosing Group (PDFAppEditContentTools::SELECT_ENCLOSING_GROUP): the context menu of the selection, the
+/// group of the grouping rows (after Group, Ungroup and Make Clipping Group of E3); no key
+class PDFAppEditContentSelectEnclosingGroupEntry : public PDFAppEditContentActionEntry
+{
+    Q_DECLARE_TR_FUNCTIONS(pdf::PDFAppEditContentSelectEnclosingGroupEntry)
+
+public:
+    /// The order inside of PDFAppEditContentMenuIds::GROUP_GROUPING (Group 100, Ungroup 200)
+    static constexpr int ORDER = 400;
+
+    virtual QString getId() const override { return QString::fromLatin1(PDFAppEditContentTools::SELECT_ENCLOSING_GROUP); }
+    virtual QString getTitle(const PDFAppEditContentContext* context) const override { Q_UNUSED(context); return tr("Select Enclosing Group"); }
+
+    virtual std::vector<Placement> getPlacements() const override
+    {
+        Placement placement;
+        placement.menuId = QString::fromLatin1(PDFAppEditContentMenuIds::CONTEXT);
+        placement.group = PDFAppEditContentMenuIds::GROUP_GROUPING;
+        placement.order = ORDER;
+        return { placement };
+    }
+
+    virtual bool isEnabled(const PDFAppEditContentContext* context) const override
+    {
+        // The first selected node with an enclosing group decides (the menu asks it once per opening)
+        const PDFAppEditContentSelection* selection = context ? context->getSelection() : nullptr;
+        if (!selection || !context->isEditingAllowed())
+        {
+            return false;
+        }
+        for (const PDFContentNodeReference& node : selection->getNodes())
+        {
+            if (getEnclosingGroup(context, node).isValid())
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    virtual void trigger(PDFAppEditContentContext* context) const override
+    {
+        PDFAppEditContentSelection* selection = context ? context->getSelection() : nullptr;
+        if (!selection)
+        {
+            return;
+        }
+
+        // The enclosing group of each node in the order of the selection (each group once: the selection
+        // deduplicates); a node at the top of the edited root stays
+        std::vector<PDFContentNodeReference> nodes;
+        for (const PDFContentNodeReference& node : selection->getNodes())
+        {
+            const PDFContentNodeReference group = getEnclosingGroup(context, node);
+            nodes.push_back(group.isValid() ? group : node);
+        }
+
+        // The last call: the slots of the selection run
+        selection->setNodes(nodes);
+    }
+
+private:
+    /// The parent Group or Marked content of the node inside of the edited root, which is a row of the tree (a tagged
+    /// sequence of one object is the row of its object: the walk goes above it); not valid at the top of the edited
+    /// root. Bounded by the depth of the tree.
+    static PDFContentNodeReference getEnclosingGroup(const PDFAppEditContentContext* context, const PDFContentNodeReference& node)
+    {
+        const PDFContentNodeReference editedRoot = context->getEditedRoot();
+        const PDFContentContainerPointer container = context->getContainer();
+        if (!container || node.container != container->getKey() || editedRoot.container != node.container || node.node == editedRoot.node)
+        {
+            return PDFContentNodeReference();
+        }
+
+        PDFContentNodeId current = node.node;
+        for (int depth = 0; depth <= PDFContentContainer::MAXIMUM_DEPTH + 2; ++depth)
+        {
+            const PDFContentNodePointer parent = container->getParent(current);
+            if (!parent || parent->getId() == editedRoot.node)
+            {
+                return PDFContentNodeReference();
+            }
+            const PDFContentNodeKind kind = parent->getKind();
+            if (kind != PDFContentNodeKind::Group && kind != PDFContentNodeKind::MarkedContent)
+            {
+                return PDFContentNodeReference();
+            }
+            if (PDFAppEditContentObjectsModel::getRowNodeOfChild(*parent) == parent.get())
+            {
+                return PDFContentNodeReference{ node.container, parent->getId() };
+            }
+            current = parent->getId();
+        }
+        return PDFContentNodeReference();
+    }
+};
+
 void PDFAppEditContentTools::registerParts(PDFAppEditContentRegistry* registry)
 {
     registry->addTool(std::make_unique<PDFAppEditContentSelectToolEntry>());
+    registry->addAction(std::make_unique<PDFAppEditContentSelectEnclosingGroupEntry>());
 }
 
 }   // namespace pdf

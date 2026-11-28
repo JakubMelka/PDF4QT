@@ -365,6 +365,24 @@ add_library(Pdf4QtLibCore SHARED
     sources/pdfcontentjson.cpp
     sources/pdfcontentdisplay.h
     sources/pdfcontentdisplay.cpp
+    sources/pdfcontenttype3outline.h
+    sources/pdfcontenttype3outline.cpp
+    # Edit Content, stage E2 (GUI_overhaul/edit_tool/zadani.md 11.3, 12.4): P21 the text (model, rewriting,
+    # fallback fonts, commands, widths of the 14 standard fonts from afm.qrc), P23 the search
+    sources/pdfcontenttext.h
+    sources/pdfcontenttext.cpp
+    sources/pdfcontenttextwriter.h
+    sources/pdfcontenttextwriter.cpp
+    sources/pdfcontentfonts.h
+    sources/pdfcontentfonts.cpp
+    sources/pdfcontentcommands_text.h
+    sources/pdfcontentcommands_text.cpp
+    sources/pdfstandardfontmetrics.h
+    sources/pdfstandardfontmetrics.cpp
+    sources/pdfcontentsearch.h
+    sources/pdfcontentsearch.cpp
+    sources/pdfcontentfragment.h
+    sources/pdfcontentfragment.cpp
     sources/pdfdocumenttool_content.h
     sources/pdfdocumenttool_content.cpp
     sources/pdftextlayoutgenerator.h
@@ -373,6 +391,9 @@ add_library(Pdf4QtLibCore SHARED
     sources/pdfwidgetsnapshot.h
     cmaps.qrc
     aatl.qrc
+    # The Adobe Core 14 AFM font metrics with their license file MustRead.html (afm/README.txt): the two
+    # are never separated, the license forbids the distribution of the data without it
+    afm.qrc
     sources/pdfcertificatestore.h
     sources/pdfcertificatestore.cpp
     sources/pdfblpainter.h

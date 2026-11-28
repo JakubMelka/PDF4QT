@@ -23,13 +23,18 @@
 #include "pdfappeditcontentcards.h"
 
 #include "pdfappeditcontentcontext.h"
+#include "pdfappeditcontentfind.h"
 #include "pdfappeditcontentpanels_objects.h"
 #include "pdfappeditcontentregistry.h"
 #include "pdfappeditcontentselection.h"
+#include "pdfappeditcontenttextedit.h"
+#include "pdfappeditcontenttools.h"
+#include "pdfappeditcontenttools_text.h"
 #include "pdfapplocale.h"
 #include "pdfcatalog.h"
 #include "pdfcomponentsections.h"
 #include "pdfcontentarrange.h"
+#include "pdfcontentcommands_text.h"
 #include "pdfcontenteditsession.h"
 #include "pdfcontenttextlayout.h"
 #include "pdfdocument.h"
@@ -355,6 +360,10 @@ PDFContentDisplayContext PDFAppEditContentCardTools::getDisplayContext(const PDF
     if (context && context->getSession())
     {
         displayContext.document = context->getSession()->getDocument();
+
+        // The cards and the typing item live in the thread of the session: the boxes of the glyphs of the fallback
+        // fonts are those of their outlines, as the canvas draws them
+        displayContext.fontProvider = context->getSession()->getFontProvider();
     }
     return displayContext;
 }
@@ -689,11 +698,54 @@ public:
         m_section->setContentWidget(content);
 
         connect(m_path, &PDFPathBar::segmentActivated, this, &PDFAppEditContentSelectionCard::onSegmentActivated);
+
+        // R10 item 13: the state of typing (the caret, the selected characters) changes without a change of the selection:
+        // the card reads it again from the event loop, once per turn
+        if (PDFAppEditContentTextEditor* editor = PDFAppEditContentTextEditor::get(context))
+        {
+            PDFDeferredDeletion::connect(editor, &PDFAppEditContentTextEditor::stateChanged, this, &PDFAppEditContentSelectionCard::onEditorChanged);
+        }
+
+        // R11-16 (frame -text-find-replace): the current match of Find is the second line of a selected text
+        if (PDFAppEditContentFindController* find = getFind(context))
+        {
+            PDFDeferredDeletion::connect(find, &PDFAppEditContentFindController::changed, this, &PDFAppEditContentSelectionCard::onEditorChanged);
+        }
+    }
+
+    static PDFAppEditContentFindController* getFind(const PDFAppEditContentContext* context)
+    {
+        return context ? qobject_cast<PDFAppEditContentFindController*>(context->getService(QString::fromLatin1(PDFAppEditContentServiceIds::FIND))) : nullptr;
+    }
+
+    /// "Match “Revenue” · line 1" while the current match of Find starts in the text (frame -text-find-replace); empty
+    /// otherwise
+    static QString getMatchSubtitle(const PDFAppEditContentContext* context, const PDFContentNodeReference& text)
+    {
+        const PDFAppEditContentFindController* find = getFind(context);
+        if (!find || !find->isPanelVisible() || find->getMatchesContainer() != text.container)
+        {
+            return QString();
+        }
+        const int index = find->getCurrentIndex();
+        if (index < 0 || size_t(index) >= find->getMatches().size())
+        {
+            return QString();
+        }
+        const PDFContentTextSearchMatch& match = find->getMatches()[size_t(index)];
+        if (match.parts.empty() || match.parts.front().textObject != text.node)
+        {
+            return QString();
+        }
+        const PDFContentTextModel model = PDFContentTextCommands::getModel(context->getSession(), text);
+        const size_t line = model.getLines().empty() ? 0 : model.getLineOfPosition(std::min(match.parts.front().firstItem, model.getItemCount()));
+        return tr("Match “%1” · line %2").arg(match.text, PDFAppLocale::formatNumber(PDFInteger(line + 1)));
     }
 
     virtual void updateCard() override
     {
         PDFAppEditContentContext* context = getContext();
+        m_isUpdateQueued = false;
         m_targets.clear();
         if (!context)
         {
@@ -703,14 +755,22 @@ public:
         bool isTruncated = false;
         const std::vector<PDFAppEditContentCardTools::SelectedNode> nodes = PDFAppEditContentCardTools::getSelectedNodes(context, &isTruncated);
         const int count = context->getSelection() ? context->getSelection()->getCount() : 0;
+        const PDFAppEditContentTextEditor* editor = PDFAppEditContentTextEditor::get(context);
 
-        if (nodes.empty())
+        if (nodes.empty() && editor && editor->isNewTextPending() && !editor->isTyping())
+        {
+            showNewText(context);
+        }
+        else if (nodes.empty())
         {
             showNothing(context);
         }
         else if (count == 1)
         {
-            showOne(context, nodes.front());
+            // Typing in the selected text: the card tells the typing state of the frames (-text-caret, -text-selection,
+            // -text-no-unicode, -text-new-box)
+            const bool isTyped = editor && editor->isTyping() && editor->getTextNode() == nodes.front().reference;
+            showOne(context, nodes.front(), isTyped ? editor : nullptr);
         }
         else
         {
@@ -724,7 +784,111 @@ private:
     {
         PDFContentNodeReference node;
         int leaveLevels = 0;    ///< Levels of the isolation to leave (a segment of a level above the edited one)
+        bool isTypingEnded = false; ///< The text typed in: its segment ends typing (the text object stays selected)
     };
+
+    void onEditorChanged()
+    {
+        if (m_isUpdateQueued || PDFDeferredDeletion::isRetired(this))
+        {
+            return;
+        }
+        m_isUpdateQueued = true;
+        QMetaObject::invokeMethod(this, &PDFAppEditContentSelectionCard::onQueuedUpdate, Qt::QueuedConnection);
+    }
+
+    void onQueuedUpdate()
+    {
+        if (m_isUpdateQueued && !PDFDeferredDeletion::isRetired(this))
+        {
+            updateCard();
+        }
+    }
+
+    /// A new text before its first character (frame -text-new-box: the tag New)
+    void showNewText(const PDFAppEditContentContext* context)
+    {
+        m_section->setBadgeText(tr("New"));
+        m_title->setText(tr("New text block"));
+        m_subtitle->setVisible(false);
+        m_path->setSegments({ tr("Page %1").arg(PDFAppLocale::formatNumber(context->getPageIndex() + 1)), tr("Text") });
+        m_targets.push_back(Target());
+        m_targets.push_back(Target());
+        m_path->setVisible(true);
+        m_note->setText(tr("A block drawn by dragging wraps its lines; a text started by a click grows on one line."));
+        m_note->setVisible(true);
+    }
+
+    /// The title, the subtitle and the badge of typing (frames -text-caret, -text-selection, -text-no-unicode,
+    /// -text-new-box); \returns the line of the caret (0-based)
+    size_t setTypingTexts(const PDFAppEditContentTextEditor* editor, const QString& kind)
+    {
+        const PDFContentTextModel& model = editor->getModel();
+        const std::vector<PDFContentTextModelItem>& items = model.getItems();
+        const std::vector<PDFContentTextLine>& lines = model.getLines();
+        const size_t caret = std::min(editor->getCaret(), items.size());
+        const size_t line = lines.empty() ? 0 : model.getLineOfPosition(caret);
+        const int lineCount = int(std::max<size_t>(lines.size(), 1));
+        const bool isNew = editor->getLastNewText().isValid() && editor->getLastNewText() == editor->getTextNode();
+
+        // The characters (glyphs; a spacer is none) before the caret and in all - one pass over the items
+        int before = 0;
+        int all = 0;
+        for (size_t i = 0; i < items.size(); ++i)
+        {
+            if (items[i].isGlyph())
+            {
+                ++all;
+                before += i < caret ? 1 : 0;
+            }
+        }
+
+        const auto [first, count] = editor->getSelection();
+        m_section->setBadgeText(isNew ? tr("New") : kind);
+        if (const std::optional<size_t> glyph = editor->getSelectedGlyphWithoutUnicode())
+        {
+            // The one selected glyph without a Unicode value: its advance along the base line in points
+            const PDFContentTextModelItem& item = items[*glyph];
+            const QTransform toContainer = item.textMatrix * model.getMatrix();
+            const qreal advance = QLineF(toContainer.map(QPointF(0.0, 0.0)), toContainer.map(QPointF(item.advance, 0.0))).length();
+            const QString fontName = PDFAppEditContentTextEditTool::getGlyphFontName(model, *glyph);
+            m_section->setBadgeText(tr("Glyph"));
+            m_title->setText(fontName.isEmpty() ? tr("Glyph %1").arg(item.cid) : tr("Glyph %1 of %2").arg(item.cid).arg(fontName));
+            m_subtitle->setText(tr("No Unicode value · advance %1 pt").arg(PDFAppEditContentCardTools::formatReal(advance, 1)));
+        }
+        else if (count > 0)
+        {
+            // The selected characters and their text (a long one shortened)
+            int selected = 0;
+            for (size_t i = first; i < first + count && i < items.size(); ++i)
+            {
+                selected += items[i].isGlyph() ? 1 : 0;
+            }
+            constexpr int MAXIMUM_QUOTED = 40;
+            QString text = editor->getSelectedText().simplified();
+            if (text.size() > MAXIMUM_QUOTED)
+            {
+                text = text.left(MAXIMUM_QUOTED - 1) + QStringLiteral("…");
+            }
+            m_title->setText(tr("%Ln character(s) selected", nullptr, selected));
+            m_subtitle->setText(tr("“%1” · line %2 of %3").arg(text).arg(PDFAppLocale::formatNumber(PDFInteger(line + 1))).arg(PDFAppLocale::formatNumber(PDFInteger(lineCount))));
+        }
+        else
+        {
+            // The caret: the line, the character, the font and the size of the character in front of it
+            const PDFContentTextRangeState state = model.getRangeState(caret > 0 ? caret - 1 : 0, 1);
+            QString subtitle = tr("Line %1 of %2 · character %3 of %4").arg(PDFAppLocale::formatNumber(PDFInteger(line + 1)), PDFAppLocale::formatNumber(PDFInteger(lineCount)),
+                                                                           PDFAppLocale::formatNumber(PDFInteger(before)), PDFAppLocale::formatNumber(PDFInteger(all)));
+            if (state.fontName && !state.fontName->isEmpty() && state.fontSize)
+            {
+                subtitle = tr("%1 · %2 %3 pt").arg(subtitle, *state.fontName, PDFAppEditContentCardTools::formatReal(*state.fontSize, 1));
+            }
+            m_title->setText(isNew ? tr("New text block") : tr("%1 · typing").arg(kind));
+            m_subtitle->setText(subtitle);
+        }
+        m_subtitle->setVisible(true);
+        return line;
+    }
 
     void showNothing(const PDFAppEditContentContext* context)
     {
@@ -794,7 +958,7 @@ private:
         return m_measure;
     }
 
-    void showOne(const PDFAppEditContentContext* context, const PDFAppEditContentCardTools::SelectedNode& selected)
+    void showOne(const PDFAppEditContentContext* context, const PDFAppEditContentCardTools::SelectedNode& selected, const PDFAppEditContentTextEditor* typing)
     {
         const PDFContentContainerPointer container = context->getContainer();
         const PDFDocument* document = context->getSession()->getDocument();
@@ -849,7 +1013,8 @@ private:
                 if (measure.characters > 0)
                 {
                     title = tr("%1 · %Ln line(s)", nullptr, measure.lines).arg(kind);
-                    subtitle << tr("%Ln character(s)", nullptr, measure.characters);
+                    const QString match = getMatchSubtitle(context, selected.reference);
+                    subtitle << (match.isEmpty() ? tr("%Ln character(s)", nullptr, measure.characters) : match);
                 }
                 break;
             }
@@ -887,6 +1052,7 @@ private:
         subtitle.removeAll(QString());
         m_subtitle->setText(subtitle.join(QStringLiteral(" · ")));
         m_subtitle->setVisible(!subtitle.isEmpty());
+        const size_t typingLine = typing ? setTypingTexts(typing, kind) : 0;
 
         // The path of the types: the page, the levels of the isolation, the groups above the node, the node
         QStringList segments;
@@ -929,13 +1095,26 @@ private:
         segments << kind;
         Target target;
         target.node = selected.reference;
+        target.isTypingEnded = typing != nullptr;
         m_targets.push_back(target);
+        if (typing)
+        {
+            // Typing: the line of the caret is the last segment (frames -text-caret, -text-selection), a glyph after it
+            // (-text-no-unicode); the text is a link, which ends typing
+            segments << tr("Line %1").arg(PDFAppLocale::formatNumber(PDFInteger(typingLine + 1)));
+            m_targets.push_back(Target());
+            if (typing->getSelectedGlyphWithoutUnicode())
+            {
+                segments << tr("Glyph");
+                m_targets.push_back(Target());
+            }
+        }
         m_path->setSegments(segments);
         m_path->setVisible(true);
 
-        // The contextual transition of the node (zadani_gui.md 4.16): only when a tool edits it
+        // The contextual transition of the node (zadani_gui.md 4.16): only when a tool edits it (not while it is edited)
         const PDFAppEditContentRegistry* registry = context->getRegistry();
-        const bool hasEditor = registry && registry->findEditorTool(node, *container);
+        const bool hasEditor = !typing && registry && registry->findEditorTool(node, *container);
         m_note->setVisible(hasEditor);
         if (hasEditor)
         {
@@ -978,7 +1157,12 @@ private:
         }
 
         const Target target = m_targets[size_t(index)];
-        if (target.node.isValid())
+        if (target.isTypingEnded)
+        {
+            // The text typed in: typing ends (Select is the tool again), the text stays selected
+            context->getToolController()->activateSelectTool();
+        }
+        else if (target.node.isValid())
         {
             context->getSelection()->setNode(target.node);
         }
@@ -999,6 +1183,7 @@ private:
     PDFLabel* m_note = nullptr;
     std::vector<Target> m_targets;
     Measure m_measure;
+    bool m_isUpdateQueued = false;      ///< onQueuedUpdate is posted (one per turn of the event loop)
 };
 
 /// The card Locked object (-locked-click): the clicked object is locked; Unlock

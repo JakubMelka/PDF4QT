@@ -381,6 +381,8 @@ private Q_SLOTS:
     void rowTextsComputedOncePerNode();
     void transformOfManyRowsOneRange();
     void lockOfManyObjectsBoundedRows();
+    void lockOfHundredThousandIsOneSignal();
+    void batchLockTellsRowsOfEachParent();
     void lockedObjectsLeftAlone();
     void sessionReplacedReconnects();
 
@@ -1373,9 +1375,9 @@ void AppToolContentPanelsTest::transformOfManyRowsOneRange()
 
 void AppToolContentPanelsTest::lockOfManyObjectsBoundedRows()
 {
-    // R6-2: the session tells a lock of every node by itself (no batch call); the tree answers each with one dataChanged
-    // of its row up to LARGE_CHANGE rows in a turn of the event loop, then with one dataChanged of all rows - no reset,
-    // no rebuild
+    // R6-2: a caller, which locks node by node (setNodeLocked, one editorStateChanged per node): the tree answers each
+    // with one dataChanged of its row up to LARGE_CHANGE rows in a turn of the event loop, then with one dataChanged of
+    // all rows - no reset, no rebuild. (C2: the action Lock is one batch call now, below.)
     using H = ContentPanelsHelper;
     constexpr int COUNT = 1000;
     std::unique_ptr<Registry> registry = H::createRegistry();
@@ -1383,12 +1385,13 @@ void AppToolContentPanelsTest::lockOfManyObjectsBoundedRows()
     QVERIFY(H::showPage(context, 0));
     Model* model = H::model(context);
 
-    context->getSelection()->setNodes(H::topNodes(model));
     QSignalSpy reset(model, &QAbstractItemModel::modelReset);
     QSignalSpy refreshed(model, &Model::refreshed);
     QSignalSpy changed(model, &QAbstractItemModel::dataChanged);
-    QVERIFY(context->triggerAction(QString::fromLatin1(Ids::LOCK)));
-    QTRY_VERIFY_WITH_TIMEOUT(context->getSession()->isNodeLocked(H::node(model, COUNT - 1)), H::timeout(5000));
+    for (const pdf::PDFContentNodeReference& node : H::topNodes(model))
+    {
+        context->getSession()->setNodeLocked(node, true);
+    }
     H::settle();
     QCOMPARE(reset.count(), 0);
     QCOMPARE(refreshed.count(), 0);
@@ -1402,14 +1405,104 @@ void AppToolContentPanelsTest::lockOfManyObjectsBoundedRows()
     QCOMPARE(changed.back().at(1).value<QModelIndex>(), model->index(COUNT - 1, 0));
     QVERIFY(model->index(COUNT - 1, 0).data(Model::IsLockedRole).toBool());
 
-    // The next turn starts counting again: Unlock of three objects is three rows
+    // The next turn starts counting again: Unlock of three objects node by node is three rows
     changed.clear();
-    context->getSelection()->setNodes({ H::node(model, 5), H::node(model, 6), H::node(model, 900) });
-    QVERIFY(context->triggerAction(QString::fromLatin1(Ids::LOCK)));
-    QTRY_VERIFY_WITH_TIMEOUT(!context->getSession()->isNodeLocked(H::node(model, 900)), H::timeout(5000));
+    for (const int row : { 5, 6, 900 })
+    {
+        context->getSession()->setNodeLocked(H::node(model, row), false);
+    }
     H::settle();
     QCOMPARE(changed.count(), 3);
     QCOMPARE(changed.at(2).at(0).value<QModelIndex>(), model->index(900, 0));
+
+    // The action Unlock of three objects: one batch call of the session, one editorStateChanged of the container, one
+    // dataChanged of the top rows from the event loop
+    changed.clear();
+    QSignalSpy told(context->getSession(), &pdf::PDFContentEditSession::editorStateChanged);
+    context->getSelection()->setNodes({ H::node(model, 7), H::node(model, 8), H::node(model, 901) });
+    QVERIFY(context->triggerAction(QString::fromLatin1(Ids::LOCK)));
+    QTRY_VERIFY_WITH_TIMEOUT(!context->getSession()->isNodeLocked(H::node(model, 901)), H::timeout(5000));
+    H::settle();
+    QVERIFY(!context->getSession()->isNodeLocked(H::node(model, 7)) && context->getSession()->isNodeLocked(H::node(model, 9)));
+    QCOMPARE(told.count(), 1);
+    QCOMPARE(told.front().front().value<pdf::PDFContentNodeReference>(), pdf::PDFContentNodeReference({ context->getContainer()->getKey(), pdf::PDFContentNodeId() }));
+    QCOMPARE(changed.count(), 1);
+    QCOMPARE(changed.front().at(0).value<QModelIndex>(), model->index(0, 0));
+    QCOMPARE(changed.front().at(1).value<QModelIndex>(), model->index(COUNT - 1, 0));
+    QCOMPARE(reset.count(), 0);
+    QCOMPARE(refreshed.count(), 0);
+    H::finish(context);
+}
+
+void AppToolContentPanelsTest::lockOfHundredThousandIsOneSignal()
+{
+    // C2 (R6-2, zadani_gui.md 4.24): Lock, Unlock, Hide of 100 000 selected objects - each one call of the session, one
+    // editorStateChanged (the container with a node, which is not valid), one dataChanged of the rows from the event
+    // loop; no reset, no rebuild. Counted, not timed (before: 100 000 signals each).
+    using H = ContentPanelsHelper;
+    constexpr int COUNT = 100000;
+    std::unique_ptr<Registry> registry = H::createRegistry();
+    QPointer<Context> context = new Context(H::createManyDocument(COUNT), pdf::PDFCMSPointer(), registry.get(), nullptr);
+    QVERIFY(H::showPage(context, 0));
+    Model* model = H::model(context);
+    pdf::PDFContentEditSession* session = context->getSession();
+    const pdf::PDFContentNodeReference first = H::node(model, 0);
+    const pdf::PDFContentNodeReference last = H::node(model, COUNT - 1);
+    const pdf::PDFContentNodeReference container{ context->getContainer()->getKey(), pdf::PDFContentNodeId() };
+    context->getSelection()->setNodes(H::topNodes(model));
+    H::settle();
+
+    QSignalSpy told(session, &pdf::PDFContentEditSession::editorStateChanged);
+    QSignalSpy changed(model, &QAbstractItemModel::dataChanged);
+    QSignalSpy reset(model, &QAbstractItemModel::modelReset);
+    QSignalSpy refreshed(model, &Model::refreshed);
+    for (const char* action : { Ids::LOCK, Ids::LOCK, Ids::HIDE })
+    {
+        told.clear();
+        changed.clear();
+        QVERIFY(context->triggerAction(QString::fromLatin1(action)));
+        QTRY_COMPARE_WITH_TIMEOUT(told.count(), 1, H::timeout(30000));
+        H::settle();
+        QCOMPARE(told.count(), 1);
+        QCOMPARE(told.front().front().value<pdf::PDFContentNodeReference>(), container);
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(changed.front().at(1).value<QModelIndex>(), model->index(COUNT - 1, 0));
+    }
+    QVERIFY(!session->isNodeLocked(first) && !session->isNodeLocked(last));
+    QVERIFY(session->isNodeHidden(first) && session->isNodeHidden(last));
+    QVERIFY(model->index(COUNT - 1, 0).data(Model::IsHiddenRole).toBool());
+    QCOMPARE(reset.count(), 0);
+    QCOMPARE(refreshed.count(), 0);
+    H::finish(context);
+}
+
+void AppToolContentPanelsTest::batchLockTellsRowsOfEachParent()
+{
+    // C2: a batch of the session tells the container; the tree tells the rows of every parent (the top rows first), so the
+    // view repaints the rows of an expanded group at the end of the range too (QAbstractItemView repaints the rectangle
+    // of a range of one parent). Page: 0 a group of two squares, 1 a square; the two squares of the group are locked.
+    using H = ContentPanelsHelper;
+    std::unique_ptr<Registry> registry = H::createRegistry();
+    using D = pdftest::ContentTestDocuments;
+    QPointer<Context> context = new Context(pdf::PDFDocumentPointer(new pdf::PDFDocument(D::createDocument(QByteArrayLiteral("q 10 10 5 5 re f 20 20 5 5 re f Q 40 40 5 5 re f"),
+                                                                                                         &D::createNoResources))),
+                                            pdf::PDFCMSPointer(), registry.get(), nullptr);
+    QVERIFY(H::showPage(context, 0));
+    Model* model = H::model(context);
+    QCOMPARE(model->rowCount(), 2);
+    const QModelIndex group = model->index(0, 0);
+    QCOMPARE(model->rowCount(group), 2);
+    const std::vector<pdf::PDFContentNodeReference> nested = { H::node(model, 0, group), H::node(model, 1, group) };
+    context->getSession()->setNodesLocked(nested, true);
+    QSignalSpy changed(model, &QAbstractItemModel::dataChanged);
+    H::settle();
+    QCOMPARE(changed.count(), 2);
+    QCOMPARE(changed.at(0).at(0).value<QModelIndex>(), model->index(0, 0));
+    QCOMPARE(changed.at(0).at(1).value<QModelIndex>(), model->index(1, 0));
+    QCOMPARE(changed.at(1).at(0).value<QModelIndex>(), model->index(0, 0, group));
+    QCOMPARE(changed.at(1).at(1).value<QModelIndex>(), model->index(1, 0, group));
+    QVERIFY(model->index(1, 0, group).data(Model::IsLockedRole).toBool());
+    QVERIFY(!model->index(1, 0).data(Model::IsLockedRole).toBool());
     H::finish(context);
 }
 

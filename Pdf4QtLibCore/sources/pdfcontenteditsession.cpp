@@ -40,7 +40,10 @@
 #include "pdfcontenteditsession.h"
 
 #include "pdfcolorspaces.h"
+#include "pdfcontentfonts.h"
+#include "pdfcontenttextlayout.h"
 #include "pdfcontenttreebuilder.h"
+#include "pdfexception.h"
 #include "pdfexecutionpolicy.h"
 #include "pdffont.h"
 #include "pdfoperationcontrol.h"
@@ -545,6 +548,15 @@ public:
     PDFInteger nextObjectNumber = 1;
     std::map<PDFObjectReference, PDFObject> newObjects;
     quint64 snapshotRevision = 0;
+    std::unique_ptr<PDFContentFontProvider> fontProvider;   ///< The fallback fonts (stage E2, P21; getFontProvider creates it)
+
+    // ---- FX10: the replaced objects ----
+    std::map<PDFObjectReference, PDFObject> replacedObjects;    ///< Reference -> the object, which replaces it (setReplacedObject)
+
+    /// The fonts made again by createRefreshedContainer for the table as it is: the old font -> (the old font, held so
+    /// that its address is not given to another one; the new font, nullptr = not changed by the table). Cleared by
+    /// every change of the table.
+    mutable std::map<const PDFFont*, std::pair<PDFFontPointer, PDFFontPointer>> refreshedFonts;
 
     std::set<PDFContentNodeReference> lockedNodes;
     std::set<PDFContentNodeReference> hiddenNodes;
@@ -562,6 +574,407 @@ public:
     bool isStructureJournaled = false;
     quint64 nodeIdCounterBefore = 0;
 };
+
+/// FX10: the replaced objects - the fonts of the loaded containers decoded again through the table.
+///
+/// Threads and ownership: static functions of the thread of the session; they read the session and
+/// immutable containers and return new values.
+class PDFContentEditSessionReplacedHelper
+{
+public:
+    PDFContentEditSessionReplacedHelper() = delete;
+
+    /// Limits of the copy of a font dictionary with its replaced and new objects inlined
+    static constexpr int MAXIMUM_INLINE_DEPTH = 32;
+    static constexpr size_t MAXIMUM_INLINE_VALUES = 100000;
+
+    /// The state of one copy: one visited map for the whole walk (a reference is inlined once and
+    /// the copy is used again by every path to it; a reference met again inside of its own copy - a
+    /// cycle - stays a reference), the number of the values copied
+    struct InlineState
+    {
+        std::map<PDFObjectReference, PDFObject> visited;
+        std::set<PDFObjectReference> entered;
+        size_t valueCount = 0;
+    };
+
+    /// A copy of \p object, in which every reference of a replaced or of a new object of the
+    /// session is replaced by a copy of that object (PDFFont::createFont reads the references of
+    /// the document only). A reference of the document, which is not replaced, stays.
+    static PDFObject inlineObjects(const PDFContentEditSession* session, const PDFObject& object, int depth, InlineState* state)
+    {
+        if (depth > MAXIMUM_INLINE_DEPTH || ++state->valueCount > MAXIMUM_INLINE_VALUES)
+        {
+            return object;
+        }
+
+        switch (object.getType())
+        {
+            case PDFObject::Type::Reference:
+            {
+                const PDFObjectReference reference = object.getReference();
+                const bool isSessionObject = !session->getReplacedObject(reference).isNull() || !session->getNewObject(reference).isNull();
+                if (!isSessionObject || state->entered.count(reference))
+                {
+                    return object;
+                }
+
+                auto it = state->visited.find(reference);
+                if (it != state->visited.end())
+                {
+                    return it->second;
+                }
+
+                state->entered.insert(reference);
+                const PDFObject copy = inlineObjects(session, session->getObjectByReference(reference), depth + 1, state);
+                state->entered.erase(reference);
+                state->visited[reference] = copy;
+                return copy;
+            }
+
+            case PDFObject::Type::Array:
+            {
+                const PDFArray* array = object.getArray();
+                PDFArrayBuilder builder;
+                for (size_t i = 0; i < array->getCount(); ++i)
+                {
+                    builder.appendItem(inlineObjects(session, array->getItem(i), depth + 1, state));
+                }
+                return PDFObject::createArray(std::move(builder));
+            }
+
+            case PDFObject::Type::Dictionary:
+            case PDFObject::Type::Stream:
+            {
+                const PDFDictionary* dictionary = object.isDictionary() ? object.getDictionary() : object.getStream()->getDictionary();
+                PDFDictionaryBuilder builder;
+                for (size_t i = 0; i < dictionary->getCount(); ++i)
+                {
+                    builder.addEntry(dictionary->getKey(i), inlineObjects(session, dictionary->getValue(i), depth + 1, state));
+                }
+
+                if (object.isDictionary())
+                {
+                    return PDFObject::createDictionary(std::move(builder));
+                }
+                return PDFObject::createStream(PDFStream(std::move(builder), QByteArray(*object.getStream()->getContent())));
+            }
+
+            default:
+                return object;
+        }
+    }
+
+    /// The font object, as a content names it, is changed by the references: it is one of them, or
+    /// its dictionary (as the session resolves it) names one of them as /ToUnicode
+    static bool isChangedFont(const PDFContentEditSession* session, const PDFObject& fontObject, const std::set<PDFObjectReference>& references)
+    {
+        if (fontObject.isReference() && references.count(fontObject.getReference()))
+        {
+            return true;
+        }
+
+        const PDFObject font = session->getObject(fontObject);
+        if (!font.isDictionary())
+        {
+            return false;
+        }
+
+        const PDFObject& toUnicode = font.getDictionary()->get("ToUnicode");
+        return toUnicode.isReference() && references.count(toUnicode.getReference());
+    }
+
+    /// The container may show a changed font: its /Font resources name one, or it has no resources
+    /// of its own (a form or a cell of a pattern takes the names of the content drawing it)
+    static bool isCandidate(const PDFContentEditSession* session, const PDFContentContainer& container, const std::set<PDFObjectReference>& references)
+    {
+        if (container.getInheritedResourcesPageIndex() >= 0 || !container.getInheritedResources().isNull())
+        {
+            return true;
+        }
+
+        for (const PDFContentResources::Entry& entry : container.getResources().getEntries(PDFContentResourceCategory::Font))
+        {
+            if (isChangedFont(session, entry.object, references))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// The font of a show decoded through the table: made again from the dictionary the session
+    /// resolves, with the replaced and new objects it reaches inlined; nullptr, when it cannot be read
+    static PDFFontPointer createFont(const PDFContentEditSession* session, const PDFObject& fontObject, const PDFFont* oldFont)
+    {
+        const PDFObject font = session->getObject(fontObject);
+        if (!font.isDictionary() || !session->getDocument())
+        {
+            return PDFFontPointer();
+        }
+
+        InlineState state;
+        const PDFObject inlined = inlineObjects(session, font, 0, &state);
+        try
+        {
+            return PDFFont::createFont(inlined, oldFont->getFontId() + "-unicode", session->getDocument());
+        }
+        catch (const PDFException&)
+        {
+            return PDFFontPointer();
+        }
+    }
+
+    /// The source of the font of a show (the object the content names by Tf)
+    static PDFObject getFontObject(const PDFContentNode::Data& data)
+    {
+        return data.symbolicState ? data.symbolicState->getSource(PDFContentStateProperty::Font).object : PDFObject();
+    }
+
+    /// The container shows a font, which the references change (its /Font resources name one; a container without
+    /// resources of its own: a show of its nodes uses one - one pass over the nodes)
+    static bool showsChangedFont(const PDFContentEditSession* session, const PDFContentContainer& container, const std::set<PDFObjectReference>& references)
+    {
+        if (!isCandidate(session, container, references))
+        {
+            return false;
+        }
+
+        if (container.getInheritedResourcesPageIndex() < 0 && container.getInheritedResources().isNull())
+        {
+            return true;
+        }
+
+        std::vector<const PDFContentNode*> stack;
+        if (container.getRoot())
+        {
+            stack.push_back(container.getRoot().get());
+        }
+        while (!stack.empty())
+        {
+            const PDFContentNode* node = stack.back();
+            stack.pop_back();
+            if (node->getKind() == PDFContentNodeKind::TextShow && isChangedFont(session, getFontObject(node->getData()), references))
+            {
+                return true;
+            }
+            for (const PDFContentNodePointer& child : node->getChildren())
+            {
+                if (child)
+                {
+                    stack.push_back(child.get());
+                }
+            }
+        }
+        return false;
+    }
+
+    /// A container built from the document, decoded through the whole table before it is stored (the built version is
+    /// never seen: a container loaded after a change of a Unicode value shows the new value)
+    static void refreshBuiltContainer(const PDFContentEditSession* session, PDFContentBuildResult* result)
+    {
+        if (!result->container || session->getReplacedObjectCount() == 0)
+        {
+            return;
+        }
+
+        const std::set<PDFObjectReference> references = session->getReplacedReferences();
+        if (PDFContentContainerPointer refreshed = session->createRefreshedContainer(result->container, references, nullptr))
+        {
+            result->container = std::move(refreshed);
+        }
+    }
+};
+
+PDFObject PDFContentEditSession::getObject(const PDFObject& object) const
+{
+    return object.isReference() ? getObjectByReference(object.getReference()) : object;
+}
+
+PDFObject PDFContentEditSession::getObjectByReference(PDFObjectReference reference) const
+{
+    auto itReplaced = m_impl->replacedObjects.find(reference);
+    if (itReplaced != m_impl->replacedObjects.end())
+    {
+        return itReplaced->second;
+    }
+
+    if (reference.generation == NEW_OBJECT_GENERATION)
+    {
+        auto itNew = m_impl->newObjects.find(reference);
+        if (itNew != m_impl->newObjects.end())
+        {
+            return itNew->second;
+        }
+    }
+
+    return m_impl->document ? m_impl->document->getObjectByReference(reference) : PDFObject();
+}
+
+PDFObject PDFContentEditSession::getReplacedObject(PDFObjectReference reference) const
+{
+    auto it = m_impl->replacedObjects.find(reference);
+    return it != m_impl->replacedObjects.end() ? it->second : PDFObject();
+}
+
+size_t PDFContentEditSession::getReplacedObjectCount() const
+{
+    return m_impl->replacedObjects.size();
+}
+
+std::set<PDFObjectReference> PDFContentEditSession::getReplacedReferences() const
+{
+    std::set<PDFObjectReference> result;
+    for (const auto& item : m_impl->replacedObjects)
+    {
+        result.insert(item.first);
+    }
+    return result;
+}
+
+bool PDFContentEditSession::isReplaceable(PDFObjectReference reference) const
+{
+    if (!reference.isValid())
+    {
+        return false;
+    }
+
+    if (reference.generation == NEW_OBJECT_GENERATION)
+    {
+        // A new object of the session; a reference of the document never has this generation (7.5.4)
+        return m_impl->newObjects.count(reference) > 0;
+    }
+
+    return m_impl->document && !m_impl->document->getObjectByReference(reference).isNull();
+}
+
+void PDFContentEditSession::setReplacedObject(PDFObjectReference reference, const PDFObject& object)
+{
+    Impl* impl = m_impl.get();
+
+    // Only a command inside of apply or revert changes the table
+    Q_ASSERT(impl->isChanging);
+    if (!impl->isChanging || !reference.isValid())
+    {
+        return;
+    }
+
+    if (object.isNull())
+    {
+        impl->replacedObjects.erase(reference);
+    }
+    else
+    {
+        impl->replacedObjects[reference] = object;
+    }
+
+    // The fonts made for the old table are not the fonts of the new one
+    impl->refreshedFonts.clear();
+}
+
+std::vector<PDFContentContainerKey> PDFContentEditSession::getContainerKeys() const
+{
+    std::vector<PDFContentContainerKey> result;
+    result.reserve(m_impl->containers.size());
+    for (const auto& item : m_impl->containers)
+    {
+        if (item.second)
+        {
+            result.push_back(item.first);
+        }
+    }
+    return result;
+}
+
+PDFContentContainerPointer PDFContentEditSession::createRefreshedContainer(const PDFContentContainerPointer& container,
+                                                                           const std::set<PDFObjectReference>& references,
+                                                                           std::vector<PDFContentNodeId>* textObjects) const
+{
+    using Helper = PDFContentEditSessionReplacedHelper;
+
+    if (!container || !container->getRoot() || references.empty() || !Helper::isCandidate(this, *container, references))
+    {
+        return nullptr;
+    }
+
+    // One pass over the nodes (a stack of its own; every node is entered once): the shows of a changed font get the
+    // font decoded through the table and the Unicode value of every glyph read from it
+    std::vector<std::pair<PDFContentNodeId, PDFContentNode::Data>> changedShows;
+    std::vector<PDFContentNodeId> changedTexts;
+    std::vector<std::pair<const PDFContentNode*, PDFContentNodeId>> stack;
+    stack.emplace_back(container->getRoot().get(), PDFContentNodeId());
+
+    while (!stack.empty())
+    {
+        const PDFContentNode* node = stack.back().first;
+        const PDFContentNodeId textObject = node->getKind() == PDFContentNodeKind::TextObject ? node->getId() : stack.back().second;
+        stack.pop_back();
+
+        const PDFContentNode::Data& data = node->getData();
+        if (node->getKind() == PDFContentNodeKind::TextShow && data.textState.font)
+        {
+            const PDFFont* oldFont = data.textState.font.data();
+            auto it = m_impl->refreshedFonts.find(oldFont);
+            if (it == m_impl->refreshedFonts.end())
+            {
+                const PDFObject fontObject = Helper::getFontObject(data);
+                const PDFFontPointer newFont = Helper::isChangedFont(this, fontObject, references) ? Helper::createFont(this, fontObject, oldFont) : PDFFontPointer();
+                it = m_impl->refreshedFonts.emplace(oldFont, std::make_pair(data.textState.font, newFont)).first;
+            }
+
+            const PDFFontPointer& newFont = it->second.second;
+            if (newFont)
+            {
+                PDFContentNode::Data newData = data;
+                newData.textState.font = newFont;
+                for (PDFContentTextItem& item : newData.textItems)
+                {
+                    if (item.kind == PDFContentTextItem::Kind::Glyph)
+                    {
+                        PDFContentTextLayout::Code code;
+                        code.bytes = item.codeBytes;
+                        code.code = item.code;
+                        code.cid = item.cid;
+                        item.unicode = PDFContentTextLayout::getUnicode(newFont.data(), code);
+                    }
+                }
+
+                changedShows.emplace_back(node->getId(), std::move(newData));
+                if (textObject.isValid() && (changedTexts.empty() || changedTexts.back() != textObject))
+                {
+                    changedTexts.push_back(textObject);
+                }
+            }
+        }
+
+        const std::vector<PDFContentNodePointer>& children = node->getChildren();
+        for (auto it = children.rbegin(); it != children.rend(); ++it)
+        {
+            if (*it)
+            {
+                stack.emplace_back(it->get(), textObject);
+            }
+        }
+    }
+
+    if (changedShows.empty())
+    {
+        return nullptr;
+    }
+
+    PDFContentContainerEditor editor(container);
+    for (auto& item : changedShows)
+    {
+        editor.setNodeData(item.first, std::move(item.second));
+    }
+
+    if (textObjects)
+    {
+        // The shows of a text object are consecutive in the order of the tree: each text object is listed once
+        textObjects->insert(textObjects->end(), changedTexts.cbegin(), changedTexts.cend());
+    }
+    return editor.build();
+}
 
 void PDFContentEditSession::Impl::addChange(PDFContentChange* target, const PDFContentChange& change)
 {
@@ -758,9 +1171,11 @@ bool PDFContentEditSession::loadContainer(const PDFContentContainerKey& key, con
 
     if (impl->getBuildInput(key, &initialState, &pageIndex, &callerResources, &text))
     {
-        const PDFContentBuildResult result = Impl::build(impl->document.data(), impl->cms.data(), &impl->caches->fontCache, key, initialState, pageIndex, callerResources, control);
+        PDFContentBuildResult result = Impl::build(impl->document.data(), impl->cms.data(), &impl->caches->fontCache, key, initialState, pageIndex, callerResources, control);
         if (result.container)
         {
+            // FX10: the text is decoded through the replaced objects before the container is stored
+            PDFContentEditSessionReplacedHelper::refreshBuiltContainer(this, &result);
             impl->storeContainer(result);
             return true;
         }
@@ -1056,14 +1471,59 @@ PDFContentEditSnapshotPointer PDFContentEditSession::createSnapshot()
         snapshot->structure = impl->structure;
     }
 
-    snapshot->dirtyPages = impl->getDirtyPages(changedKeys);
+    snapshot->dirtyPages = getDirtyPages();
     snapshot->newObjects = impl->newObjects;
+
+    // FX10: the replaced objects - of the document with the object of the document they replace (the writer checks
+    // it), a replaced new object as the new object it is now
+    for (const auto& item : impl->replacedObjects)
+    {
+        if (item.first.generation == NEW_OBJECT_GENERATION)
+        {
+            auto it = snapshot->newObjects.find(item.first);
+            if (it != snapshot->newObjects.end())
+            {
+                it->second = item.second;
+            }
+        }
+        else if (impl->document)
+        {
+            snapshot->replacedObjects[item.first] = PDFContentReplacedObject{ item.second, impl->document->getObjectByReference(item.first) };
+        }
+    }
+
+    // FX10 (R9-16): one font object per fallback font - every older version, which the session still has, is written
+    // as its newest version (the provider is not created for a session, which never typed)
+    if (impl->fontProvider)
+    {
+        for (const auto& item : impl->fontProvider->getVersionMap(this))
+        {
+            if (snapshot->newObjects.count(item.first) && snapshot->newObjects.count(item.second))
+            {
+                snapshot->fontVersions[item.first] = item.second;
+            }
+        }
+    }
     return snapshot;
 }
 
 std::vector<PDFInteger> PDFContentEditSession::getDirtyPages() const
 {
-    return m_impl->getDirtyPages(m_impl->getChangedKeys());
+    std::set<PDFContentContainerKey> keys = m_impl->getChangedKeys();
+    if (!m_impl->replacedObjects.empty())
+    {
+        // FX10: the loaded containers, which show a font of the table, are changed by it (the page of a form through
+        // the walk of getDirtyPages)
+        const std::set<PDFObjectReference> references = getReplacedReferences();
+        for (const auto& item : m_impl->containers)
+        {
+            if (item.second && !keys.count(item.first) && PDFContentEditSessionReplacedHelper::showsChangedFont(this, *item.second, references))
+            {
+                keys.insert(item.first);
+            }
+        }
+    }
+    return m_impl->getDirtyPages(keys);
 }
 
 void PDFContentEditSession::setContainer(const PDFContentContainerPointer& container)
@@ -1144,6 +1604,16 @@ void PDFContentEditSession::removeNewObject(PDFObjectReference reference)
     m_impl->newObjects.erase(reference);
 }
 
+PDFContentFontProvider* PDFContentEditSession::getFontProvider() const
+{
+    // Stage E2, P21: created at the first use (a session, which never types, needs no system font)
+    if (!m_impl->fontProvider)
+    {
+        m_impl->fontProvider = std::make_unique<PDFContentFontProvider>(m_impl->document.data());
+    }
+    return m_impl->fontProvider.get();
+}
+
 void PDFContentEditSession::setScriptName(const QString& name, const PDFContentNodeReference& node)
 {
     m_impl->scriptNames[name] = node;
@@ -1200,6 +1670,79 @@ void PDFContentEditSession::setNodeHidden(const PDFContentNodeReference& node, b
     }
 }
 
+/// The batch calls of the state of the editor (setNodesLocked, setNodesHidden)
+class PDFContentEditSessionStateHelper
+{
+public:
+    PDFContentEditSessionStateHelper() = delete;
+
+    /// Gives the nodes the state (inserts them into / erases them from \p nodesWithState) and
+    /// returns what editorStateChanged tells: per container with a changed node the node itself,
+    /// when it is the only one, else the container with a node, which is not valid. Cost: one
+    /// operation on the set per node, one on the map of the containers per changed node.
+    static std::vector<PDFContentNodeReference> setState(std::set<PDFContentNodeReference>& nodesWithState, const std::vector<PDFContentNodeReference>& nodes, bool state)
+    {
+        std::map<PDFContentContainerKey, std::pair<size_t, PDFContentNodeReference>> changed;
+        for (const PDFContentNodeReference& node : nodes)
+        {
+            if (!node.isValid())
+            {
+                continue;
+            }
+
+            const bool isChanged = state ? nodesWithState.insert(node).second : nodesWithState.erase(node) > 0;
+            if (isChanged)
+            {
+                std::pair<size_t, PDFContentNodeReference>& item = changed[node.container];
+                if (item.first++ == 0)
+                {
+                    item.second = node;
+                }
+            }
+        }
+
+        std::vector<PDFContentNodeReference> result;
+        result.reserve(changed.size());
+        for (const auto& item : changed)
+        {
+            result.push_back(item.second.first == 1 ? item.second.second : PDFContentNodeReference{ item.first, PDFContentNodeId() });
+        }
+        return result;
+    }
+};
+
+void PDFContentEditSession::setNodesLocked(const std::vector<PDFContentNodeReference>& nodes, bool locked)
+{
+    const std::vector<PDFContentNodeReference> told = PDFContentEditSessionStateHelper::setState(m_impl->lockedNodes, nodes, locked);
+
+    // Emitted last, once per container: a slot may delete the session
+    const QPointer<PDFContentEditSession> guard(this);
+    for (const PDFContentNodeReference& reference : told)
+    {
+        if (!guard)
+        {
+            break;
+        }
+        Q_EMIT editorStateChanged(reference);
+    }
+}
+
+void PDFContentEditSession::setNodesHidden(const std::vector<PDFContentNodeReference>& nodes, bool hidden)
+{
+    const std::vector<PDFContentNodeReference> told = PDFContentEditSessionStateHelper::setState(m_impl->hiddenNodes, nodes, hidden);
+
+    // Emitted last, once per container: a slot may delete the session
+    const QPointer<PDFContentEditSession> guard(this);
+    for (const PDFContentNodeReference& reference : told)
+    {
+        if (!guard)
+        {
+            break;
+        }
+        Q_EMIT editorStateChanged(reference);
+    }
+}
+
 void PDFContentEditSession::onContainerBuilt(quint64 requestId)
 {
     Impl* impl = m_impl.get();
@@ -1236,6 +1779,12 @@ void PDFContentEditSession::onContainerBuilt(quint64 requestId)
 
         if (result.container)
         {
+            // FX10: the text is decoded through the replaced objects before the container is stored
+            if (!impl->containers.count(request.key))
+            {
+                PDFContentEditSessionReplacedHelper::refreshBuiltContainer(this, &result);
+            }
+
             // A container loaded in this thread meanwhile stays (it may hold work)
             impl->storeContainer(result);
             nestedForms = result.usedForms;

@@ -28,6 +28,7 @@
 #include "pdfappdocumentview.h"
 #include "pdfappeditcontentcards.h"
 #include "pdfappeditcontentcontext.h"
+#include "pdfappeditcontentfind.h"
 #include "pdfappeditcontentkeyboard.h"
 #include "pdfappeditcontentmenus.h"
 #include "pdfappeditcontentnotices.h"
@@ -419,6 +420,13 @@ bool PDFAppToolGUIContent::ensureContext()
     connect(context->getSelection(), &PDFAppEditContentSelection::changed, this, &PDFAppToolGUIContent::onSelectionChanged);
     connect(context, &PDFAppEditContentContext::sessionReplaced, this, &PDFAppToolGUIContent::onSessionReplaced);
 
+    // FX9: the status text of Find and Replace (frame -text-find-replace) follows its controller (a service, a child of
+    // the context: it lives as long as the context)
+    if (PDFAppEditContentFindController* find = PDFAppEditContentFind::getController(context))
+    {
+        connect(find, &PDFAppEditContentFindController::changed, this, &PDFAppToolGUIContent::onFindChanged);
+    }
+
     m_isClean = context->getSession()->getUndoStack()->isClean();
 
     // R8-8: the declarations of the document of the session never change while the session lives (the decoding of the
@@ -630,6 +638,14 @@ QWidget* PDFAppToolGUIContent::createLeftPanel(QWidget* parent)
     // keeps no state - the models are the states of the tabs, children of the context
     QWidget* widget = new QWidget(parent);
     widget->setObjectName(QStringLiteral("editContentLeftPanel"));
+
+    // The panels of the tabs have a list of their own (the tree, the pages): the content fills the side panel
+    // (PDFAppToolSidePanel::setContent reads the vertical stretch, as PDFAppToolPanelBuilder::setFillsPanel sets it)
+    QSizePolicy policy = widget->sizePolicy();
+    policy.setVerticalPolicy(QSizePolicy::Expanding);
+    policy.setVerticalStretch(1);
+    widget->setSizePolicy(policy);
+
     QVBoxLayout* layout = new QVBoxLayout(widget);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
@@ -895,6 +911,16 @@ QString PDFAppToolGUIContent::getStatusText() const
     if (m_context->isPreviewActive())
     {
         return tr("Preview is on · editing is paused · press P or click Preview to continue editing");
+    }
+
+    // FX9: Find and Replace, while its panel is shown (frame -text-find-replace)
+    if (const PDFAppEditContentFindController* find = PDFAppEditContentFind::getController(m_context))
+    {
+        const QString text = find->getStatusText();
+        if (!text.isEmpty())
+        {
+            return text;
+        }
     }
 
     // The active tool says what it does (the selection, a drag, a mode)
@@ -1510,6 +1536,15 @@ void PDFAppToolGUIContent::updateStatusTextIfChanged()
     m_lastPageText = pageText;
     m_lastZoomText = zoomText;
     updateStatusText();
+}
+
+void PDFAppToolGUIContent::onFindChanged()
+{
+    // FX9: the status text of Find (the last call: the status bar is foreign code)
+    if (m_context && !PDFDeferredDeletion::isRetired(this))
+    {
+        updateStatusTextIfChanged();
+    }
 }
 
 void PDFAppToolGUIContent::onStatusPageClicked()

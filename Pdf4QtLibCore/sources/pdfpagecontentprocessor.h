@@ -1164,6 +1164,11 @@ private:
         bool contentSuppressed = false;
     };
 
+    /// Saves the graphic state for a nested content (a form, a glyph procedure, a pattern cell)
+    /// and restores it at its end. The nested content is painted as if wrapped in q ... Q (ISO
+    /// 32000-2, 8.10.1): a Q of the content never restores a state saved before it (the operator
+    /// fails, operatorRestoreGraphicState), and the end restores the states the content left
+    /// saved too. The destructor never throws.
     class PDFPageContentProcessorStateGuard
     {
     public:
@@ -1172,6 +1177,12 @@ private:
 
     private:
         PDFPageContentProcessor* m_processor;
+
+        /// The depth of the stack of the graphic states before the guard saved the state
+        std::size_t m_stackDepth;
+
+        /// The depth, below which a Q did not restore, before the guard
+        std::size_t m_previousStackFloor;
 
         // Stored resources
         const PDFDictionary* m_colorSpaceDictionary;
@@ -1184,22 +1195,36 @@ private:
         ProcedureSets m_procedureSets;
     };
 
+    /// Saves the graphic state and restores it at its end (q ... Q around a part of the work of
+    /// the processor, a cell of a tiling pattern among them), as PDFPageContentProcessorStateGuard
+    /// without the resources: a Q inside never restores a state saved before the guard, and the
+    /// destructor never throws.
     class PDFPageContentProcessorGraphicStateSaveRestoreGuard
     {
     public:
-        inline explicit PDFPageContentProcessorGraphicStateSaveRestoreGuard(PDFPageContentProcessor* processor) :
-            m_processor(processor)
-        {
-            m_processor->operatorSaveGraphicState();
-        }
-        inline ~PDFPageContentProcessorGraphicStateSaveRestoreGuard()
-        {
-            m_processor->operatorRestoreGraphicState();
-        }
+        explicit PDFPageContentProcessorGraphicStateSaveRestoreGuard(PDFPageContentProcessor* processor);
+        ~PDFPageContentProcessorGraphicStateSaveRestoreGuard();
 
     private:
         PDFPageContentProcessor* m_processor;
+        std::size_t m_stackDepth;           ///< Depth of the stack before the save of the guard
+        std::size_t m_previousStackFloor;   ///< The floor of the stack before the guard
     };
+
+    /// Saves the graphic state for a guard: the depth of the stack before the save is returned,
+    /// the floor of the stack before the guard is stored to \p previousStackFloor, and a Q does
+    /// not restore the saved state, until endGuardedGraphicState
+    std::size_t beginGuardedGraphicState(std::size_t* previousStackFloor);
+
+    /// The end of a guard of beginGuardedGraphicState: the states saved since \p stackDepth are
+    /// restored (also those the guarded content left saved, which is an error of the content) and
+    /// the floor of the stack is \p previousStackFloor again. It never throws.
+    void endGuardedGraphicState(std::size_t stackDepth, std::size_t previousStackFloor);
+
+    /// Restores the saved graphic states until the stack has \p stackDepth states (or fewer). Each
+    /// restore is told to the descendant before and after it, as by Q; an error of a descendant is
+    /// added to the error list, it never leaves this function.
+    void restoreGraphicStateToDepth(std::size_t stackDepth);
 
     /// Wrapper for PDF Name
     struct PDFOperandName
@@ -1479,6 +1504,10 @@ private:
 
     /// Stack with saved graphic states
     std::stack<PDFPageContentProcessorState> m_stack;
+
+    /// The number of the saved graphic states, which belong to the guards of the nested contents
+    /// being processed (PDFPageContentProcessorStateGuard): Q does not restore them
+    std::size_t m_graphicStateStackFloor = 0;
 
     /// Stack with transparency groups
     std::stack<PDFTransparencyGroup> m_transparencyGroupStack;

@@ -140,6 +140,17 @@ public:
     /// Returns all printable characters
     static QByteArray getPrintableCharacters();
 
+    /// The glyph name of a code of an encoding of the Latin character set by ISO 32000-2, Annex D.2
+    /// (Table D.2): StandardEncoding, MacRomanEncoding and WinAnsiEncoding, with the duplicate codes
+    /// of its notes 5 and 6 (space at 312 in MacRomanEncoding and at 240 in WinAnsiEncoding, hyphen at
+    /// 255 in WinAnsiEncoding). It is the name of the glyph a code selects (the name in an AFM file),
+    /// not a name derived from the character of the code: 267 of WinAnsiEncoding is periodcentered,
+    /// never middot. Thread-safe (immutable data built once).
+    /// \returns nullptr for a code, which the table does not assign (the unused codes of
+    ///          WinAnsiEncoding are no bullet here: note 3 assigns only 225), and for every other
+    ///          encoding (MacExpert, Symbol, ZapfDingbats, PDFDoc, Custom, ...)
+    static const char* getLatinGlyphName(Encoding encoding, unsigned char code);
+
 private:
     /// Returns true, if byte array has UTF-16BE/LE unicode marking bytes at the
     /// stream start. If they are present, then byte stream is probably encoded

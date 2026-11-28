@@ -336,4 +336,16 @@ list(APPEND PDF4QT_LIBAPP_TOOLS_SOURCES
     sources/tools/pdfappeditcontentundo.h
     sources/tools/pdfappeditcontentkeyboard.cpp
     sources/tools/pdfappeditcontentkeyboard.h
+    # Edit Content, stage E2 (zadani.md 11.3): the files of the packages P22 (text on the canvas: the tools Text
+    # and typing, the typing itself, the cards Text and Glyph) and P23 (clipboard, Find and Replace)
+    sources/tools/pdfappeditcontenttools_text.cpp
+    sources/tools/pdfappeditcontenttools_text.h
+    sources/tools/pdfappeditcontenttextedit.cpp
+    sources/tools/pdfappeditcontenttextedit.h
+    sources/tools/pdfappeditcontentcards_text.cpp
+    sources/tools/pdfappeditcontentcards_text.h
+    sources/tools/pdfappeditcontentclipboard.cpp
+    sources/tools/pdfappeditcontentclipboard.h
+    sources/tools/pdfappeditcontentfind.cpp
+    sources/tools/pdfappeditcontentfind.h
 )

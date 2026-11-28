@@ -291,11 +291,11 @@ void AppToolPageGeometryTest::cropFrame()
     QCOMPARE(shell->getToolbar()->getConfirmText(), QStringLiteral("Crop 48 Pages"));
     QVERIFY(shell->getToolbar()->getConfirmButton()->isEnabled());
 
-    // The canvas in the place of the canvas (306, 90, 814 x 842): Page 8 · crop preview, the box,
-    // the caption
+    // The canvas in the place of the canvas (306, 90, 814 x 842; 808 - changed expectation, owner 2026-11-28: the handle
+    // of the right panel takes 6 px): Page 8 · crop preview, the box, the caption
     pdf::PDFAppToolPageCanvas* canvas = gui->getCanvas();
     QVERIFY(canvas && canvas->isVisible());
-    QCOMPARE(H::inWindow(canvas), QRect(306, 90, 814, 842));
+    QCOMPARE(H::inWindow(canvas), QRect(306, 90, 808, 842));
     QCOMPARE(canvas->getTitleLabel()->text(), QStringLiteral("Page 8 · crop preview"));
     QCOMPARE(canvas->getCaptionLabel(0)->text(), QStringLiteral("Result 190 × 277 mm · 10 mm removed on every side"));
     QCOMPARE(canvas->getStage(0)->getPageIndex(), 7);
@@ -936,7 +936,8 @@ void AppToolPageGeometryTest::boxMenusHaveSwatches()
 void AppToolPageGeometryTest::canvasTextsAtThePage()
 {
     // RS3FIGMA M11: the title directly above and the caption directly below the page; in the
-    // stage 774 x 754 of the frames (the window 1440 x 960):
+    // stage 774 x 754 of the frames (the window 1440 x 960; the stage is 768 wide - changed
+    // expectation, owner 2026-11-28: the handle of the right panel takes 6 px of the canvas):
     //  - Crop 389:22382: the page at the top of the stage, 440 x 622, the caption 10 below it
     //  - Resize 391:23146: Now 300 x 388 and After 292 x 412 in the middle, the title and the
     //    caption 8 from the page
@@ -985,7 +986,7 @@ void AppToolPageGeometryTest::canvasTextsAtThePage()
         const QRectF page = windowRect(canvas->getStage(0), canvas->getStage(0)->getPageRect());
         QVERIFY2(isFrameSize(page.height(), 622.0) && isFrameSize(page.width(), 440.0), qPrintable(QStringLiteral("%1 x %2").arg(page.width()).arg(page.height())));
         QVERIFY2(page.top() - 158.0 <= pdf::PDFAppToolPageStage::MARGIN, qPrintable(QString::number(page.top())));
-        QVERIFY(std::abs(page.center().x() - (326.0 + 774.0 * 0.5)) <= 1.0);
+        QVERIFY(std::abs(page.center().x() - (326.0 + 768.0 * 0.5)) <= 1.0);
         QCOMPARE(H::inWindow(canvas->getCaptionLabel(0)).top(), qRound(page.bottom()) + 10);
         // RS3FIGMA2, 389:22819: the caption Regular 11 (the canvas title stays Semi Bold 13)
         QCOMPARE(canvas->getCaptionLabel(0)->font().pixelSize(), 11);
@@ -1008,7 +1009,7 @@ void AppToolPageGeometryTest::canvasTextsAtThePage()
         // (Now ends at 687, After starts at 747), the pair in the middle of the stage; the title
         // Semi Bold 12 centered above, the caption Regular 11 centered below each page
         QVERIFY2(std::abs(after.left() - now.right() - 60.0) <= 1.0, qPrintable(QStringLiteral("%1 %2").arg(now.right()).arg(after.left())));
-        QVERIFY2(std::abs((now.left() + after.right()) * 0.5 - (326.0 + 774.0 * 0.5)) <= 6.0, qPrintable(QStringLiteral("%1 %2").arg(now.left()).arg(after.right())));
+        QVERIFY2(std::abs((now.left() + after.right()) * 0.5 - (326.0 + 768.0 * 0.5)) <= 6.0, qPrintable(QStringLiteral("%1 %2").arg(now.left()).arg(after.right())));
         QWidget* arrow = canvas->findChild<QWidget*>(QStringLiteral("toolPageArrow"));
         QVERIFY(arrow);
         QCOMPARE(chevronDirection(arrow), 1);

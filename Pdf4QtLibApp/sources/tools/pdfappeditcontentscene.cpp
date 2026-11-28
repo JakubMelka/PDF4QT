@@ -57,6 +57,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <utility>
 
 namespace pdf
 {
@@ -455,6 +456,25 @@ public:
         return kind == PDFContentNodeKind::Root || kind == PDFContentNodeKind::Group || kind == PDFContentNodeKind::MarkedContent;
     }
 
+    /// The kinds of the objects, which a click selects (zadani_gui.md 4.15, owner 2026-11-28: the object itself, at
+    /// any depth; a form use is one object, its content is not entered)
+    static bool isLeafKind(PDFContentNodeKind kind)
+    {
+        switch (kind)
+        {
+            case PDFContentNodeKind::TextObject:
+            case PDFContentNodeKind::Path:
+            case PDFContentNodeKind::Image:
+            case PDFContentNodeKind::FormUse:
+            case PDFContentNodeKind::Shading:
+                return true;
+
+            default:
+                break;
+        }
+        return false;
+    }
+
     /// The kinds of the nodes, which can be selected on the canvas (zadani_gui.md 4.15)
     static bool isSelectableKind(PDFContentNodeKind kind)
     {
@@ -587,6 +607,20 @@ PDFAppEditContentScene::PDFAppEditContentScene(PDFAppEditContentContext* context
             {
                 addItem(overlay);
             }
+            // The first typing item is the one of the scene; another one is refused (not inside of an event: the
+            // constructor of the scene)
+            if (PDFAppEditContentTypingItem* typingItem = dynamic_cast<PDFAppEditContentTypingItem*>(overlay))
+            {
+                if (m_typingItem)
+                {
+                    qWarning("PDFAppEditContentScene: the overlay %s is a second typing item, it is not used", qPrintable(entry->getId()));
+                    delete overlay;
+                    continue;
+                }
+                m_typingItem = typingItem;
+                m_typingItem->setVisible(false);
+            }
+
             overlay->setZValue(getLayerZ(entry->getLayer()));
             m_overlays.push_back(overlay);
             if (!m_underlayItem)
@@ -605,6 +639,7 @@ PDFAppEditContentScene::PDFAppEditContentScene(PDFAppEditContentContext* context
     PDFDeferredDeletion::connect(context, &PDFAppEditContentContext::containerChanged, this, &PDFAppEditContentScene::onContainerChanged);
     PDFDeferredDeletion::connect(context, &PDFAppEditContentContext::previewActiveChanged, this, &PDFAppEditContentScene::onPreviewChanged);
     PDFDeferredDeletion::connect(context, &PDFAppEditContentContext::sessionReplaced, this, &PDFAppEditContentScene::onSessionReplaced);
+    PDFDeferredDeletion::connect(context, &PDFAppEditContentContext::editingAllowedChanged, this, &PDFAppEditContentScene::onEditingAllowedChanged);
     connectSession();
     PDFDeferredDeletion::connect(context->getOptions(), &PDFAppEditContentOptions::changed, this, &PDFAppEditContentScene::onOptionChanged);
     PDFDeferredDeletion::connect(context->getSelection(), &PDFAppEditContentSelection::changed, this, &PDFAppEditContentScene::onSelectionChanged);
@@ -721,8 +756,9 @@ std::vector<PDFContentNodeReference> PDFAppEditContentScene::getNodesAt(const QP
         return result;
     }
 
-    // The items under the point from the top (the stacking order of the content), each mapped to the child of the
-    // edited root, which contains it; the children already returned by a set (R6-4: no search over the result)
+    // The items under the point from the top (the stacking order of the content), each giving its object of the page
+    // (an item of a form: its form use) when the object is inside of the edited root; the objects already returned by
+    // a set (R6-4: no search over the result)
     const QRectF area(scenePoint.x() - tolerance, scenePoint.y() - tolerance, 2.0 * tolerance, 2.0 * tolerance);
     const QList<QGraphicsItem*> candidates = items(area, Qt::IntersectsItemBoundingRect, Qt::DescendingOrder);
     std::set<PDFContentNodeReference> returned;
@@ -747,24 +783,133 @@ std::vector<PDFContentNodeReference> PDFAppEditContentScene::getNodesAt(const QP
             continue;
         }
 
-        const PDFContentNodeReference child = getEditedRootChild(PDFContentNodeReference{ m_containerKey, pageItem->getNodeId() });
-        if (!child.isValid() || returned.count(child))
+        const PDFContentNodeReference leaf{ m_containerKey, pageItem->getNodeId() };
+        if (returned.count(leaf))
         {
             continue;
         }
-        const PDFContentNodePointer childNode = container->getNode(child.node);
-        if (!childNode || !PDFAppEditContentSceneHelper::isSelectableKind(childNode->getKind()))
+        const PDFContentNodePointer leafNode = container->getNode(leaf.node);
+        if (!leafNode || !PDFAppEditContentSceneHelper::isLeafKind(leafNode->getKind()))
         {
             continue;
         }
-        if (!isLockedIncluded && m_context->getSession()->isNodeLocked(child))
+        PDFContentNodeId lockingNode;
+        if (!findInEditedRoot(leaf.node, &lockingNode) || (!isLockedIncluded && lockingNode.isValid()))
         {
             continue;
         }
-        returned.insert(child);
-        result.push_back(child);
+        returned.insert(leaf);
+        result.push_back(leaf);
     }
 
+    return result;
+}
+
+bool PDFAppEditContentScene::findInEditedRoot(PDFContentNodeId node, PDFContentNodeId* lockingNode) const
+{
+    *lockingNode = PDFContentNodeId();
+    if (!m_context)
+    {
+        return false;
+    }
+
+    const PDFContentNodeReference editedRoot = m_context->getEditedRoot();
+    if (editedRoot.container != m_containerKey || node == editedRoot.node)
+    {
+        return false;
+    }
+
+    // Up by the parents of the records (bounded by the depth of the tree); the last locked node seen is the outermost
+    const PDFContentEditSession* session = m_context->getSession();
+    PDFContentNodeId current = node;
+    for (int step = 0; step < PDFAppEditContentSceneHelper::MAXIMUM_PARENT_STEPS; ++step)
+    {
+        const auto it = m_records.find(current);
+        if (it == m_records.cend())
+        {
+            return false;
+        }
+        if (session->isNodeLocked(PDFContentNodeReference{ m_containerKey, current }))
+        {
+            *lockingNode = current;
+        }
+        if (it->second.parentId == editedRoot.node)
+        {
+            return true;
+        }
+        if (!it->second.parentId.isValid())
+        {
+            return false;
+        }
+        current = it->second.parentId;
+    }
+    return false;
+}
+
+PDFContentNodeReference PDFAppEditContentScene::getLockingNode(const PDFContentNodeReference& node) const
+{
+    PDFContentNodeId lockingNode;
+    if (node.container != m_containerKey || !findInEditedRoot(node.node, &lockingNode) || !lockingNode.isValid())
+    {
+        return PDFContentNodeReference();
+    }
+    return PDFContentNodeReference{ m_containerKey, lockingNode };
+}
+
+std::vector<PDFContentNodeReference> PDFAppEditContentScene::getSelectableLeaves() const
+{
+    std::vector<PDFContentNodeReference> result;
+    if (!m_context)
+    {
+        return result;
+    }
+
+    const PDFContentNodeReference editedRoot = m_context->getEditedRoot();
+    const PDFContentContainerPointer container = editedRoot.container == m_containerKey ? getContainer(editedRoot.container) : PDFContentContainerPointer();
+    const PDFContentNodePointer root = container ? container->getNode(editedRoot.node) : PDFContentNodePointer();
+    if (!root)
+    {
+        return result;
+    }
+
+    // A walk in the order of the content over the subtree of the edited root (a tree: each node once); a locked node
+    // ends its branch (a locked group locks its content)
+    const PDFContentEditSession* session = m_context->getSession();
+    std::vector<const PDFContentNode*> stack;
+    const std::vector<PDFContentNodePointer>& children = root->getChildren();
+    for (auto it = children.crbegin(); it != children.crend(); ++it)
+    {
+        stack.push_back(it->get());
+    }
+    while (!stack.empty())
+    {
+        const PDFContentNode* node = stack.back();
+        stack.pop_back();
+        const PDFContentNodeReference reference{ editedRoot.container, node->getId() };
+        const PDFContentNodeKind kind = node->getKind();
+        if ((kind != PDFContentNodeKind::Group && kind != PDFContentNodeKind::MarkedContent && !PDFAppEditContentSceneHelper::isLeafKind(kind)) ||
+            session->isNodeLocked(reference))
+        {
+            continue;
+        }
+
+        if (kind == PDFContentNodeKind::Group || kind == PDFContentNodeKind::MarkedContent)
+        {
+            const std::vector<PDFContentNodePointer>& grandChildren = node->getChildren();
+            for (auto it = grandChildren.crbegin(); it != grandChildren.crend(); ++it)
+            {
+                stack.push_back(it->get());
+            }
+            continue;
+        }
+
+        // A clipping path is an object only while it is shown (it is hit only then)
+        if (!m_isClippingPathShown && dynamic_cast<const PDFAppEditContentClipPathItem*>(findItem(reference)))
+        {
+            continue;
+        }
+        result.push_back(reference);
+    }
     return result;
 }
 
@@ -773,7 +918,7 @@ std::vector<PDFContentNodeReference> PDFAppEditContentScene::getNodesIn(const QR
     // The boxes of the one policy of the box (PDFAppEditContentGeometryHelper), the same as the frames
     std::vector<PDFContentNodeReference> result;
     const QRectF rectangle = sceneRectangle.normalized();
-    for (const PDFContentNodeReference& node : getSelectableNodes())
+    for (const PDFContentNodeReference& node : getSelectableLeaves())
     {
         // Inside by the edges (a box of a line has no height; QRectF::contains refuses such a rectangle)
         const QRectF box = PDFAppEditContentGeometryHelper::getPageBoundingBox(m_context.data(), node);
@@ -837,6 +982,10 @@ PDFContentDisplayContext PDFAppEditContentScene::getDisplayContext() const
     {
         context.document = m_context->getSession()->getDocument();
         context.cms = m_cms.data();
+
+        // The scene lives in the thread of the session: the glyphs of the fallback fonts (new and typed text) are drawn
+        // by their outlines, not as cells
+        context.fontProvider = m_context->getSession()->getFontProvider();
     }
     return context;
 }
@@ -844,70 +993,6 @@ PDFContentDisplayContext PDFAppEditContentScene::getDisplayContext() const
 PDFContentContainerPointer PDFAppEditContentScene::getContainer(const PDFContentContainerKey& key) const
 {
     return m_context && key.isValid() ? m_context->getSession()->getContainer(key) : PDFContentContainerPointer();
-}
-
-std::vector<PDFContentNodeReference> PDFAppEditContentScene::getSelectableNodes() const
-{
-    std::vector<PDFContentNodeReference> result;
-    if (!m_context)
-    {
-        return result;
-    }
-
-    const PDFContentNodeReference editedRoot = m_context->getEditedRoot();
-    const PDFContentContainerPointer container = getContainer(editedRoot.container);
-    const PDFContentNodePointer root = container ? container->getNode(editedRoot.node) : PDFContentNodePointer();
-    if (!root)
-    {
-        return result;
-    }
-
-    // The children of the edited root (no walk deeper), without the locked ones
-    const PDFContentEditSession* session = m_context->getSession();
-    for (const PDFContentNodePointer& child : root->getChildren())
-    {
-        const PDFContentNodeReference reference{ editedRoot.container, child->getId() };
-        if (PDFAppEditContentSceneHelper::isSelectableKind(child->getKind()) && !session->isNodeLocked(reference))
-        {
-            result.push_back(reference);
-        }
-    }
-    return result;
-}
-
-PDFContentNodeReference PDFAppEditContentScene::getEditedRootChild(const PDFContentNodeReference& node) const
-{
-    if (!m_context || node.container != m_containerKey)
-    {
-        return PDFContentNodeReference();
-    }
-
-    const PDFContentNodeReference editedRoot = m_context->getEditedRoot();
-    if (editedRoot.container != m_containerKey || node.node == editedRoot.node)
-    {
-        return PDFContentNodeReference();
-    }
-
-    // Up by the parents of the records (bounded by the depth of the tree)
-    PDFContentNodeId current = node.node;
-    for (int step = 0; step < PDFAppEditContentSceneHelper::MAXIMUM_PARENT_STEPS; ++step)
-    {
-        const auto it = m_records.find(current);
-        if (it == m_records.cend())
-        {
-            return PDFContentNodeReference();
-        }
-        if (it->second.parentId == editedRoot.node)
-        {
-            return PDFContentNodeReference{ m_containerKey, current };
-        }
-        if (!it->second.parentId.isValid())
-        {
-            return PDFContentNodeReference();
-        }
-        current = it->second.parentId;
-    }
-    return PDFContentNodeReference();
 }
 
 void PDFAppEditContentScene::setGestureTransform(const std::vector<PDFContentNodeReference>& nodes, const QTransform& transform)
@@ -1324,7 +1409,9 @@ void PDFAppEditContentScene::onDecodeFinished(const std::shared_ptr<PDFAppEditCo
 
 void PDFAppEditContentScene::retire()
 {
-    // No late result, no queued deletion runs any more (the items are deleted by the destructor); emits nothing
+    // No late result, no queued deletion runs any more (the items are deleted by the destructor); typing ends; emits
+    // nothing
+    stopTyping();
     m_decodeLink->detach();
     cancelJobs();
 }
@@ -1586,6 +1673,12 @@ void PDFAppEditContentScene::synchronize(bool isFullRebuild)
                 }
                 item->setEditorState(isLocked, isHidden);
                 item->setDimmed(isEditedRootOnPage && !isInside);
+
+                // The text object typed in is drawn by the typing item (also a new item of it after a command)
+                if (reference == m_typingNode)
+                {
+                    item->setVisible(false);
+                }
             }
             order += 1.0;
         }
@@ -1940,8 +2033,123 @@ void PDFAppEditContentScene::updateUnderlay()
 
 void PDFAppEditContentScene::onPageChanged()
 {
+    // Another page: typing in the old one ends (the signal last)
+    const PDFContentNodeReference typed = stopTyping();
     rebuild();
     updateUnderlay();
+    if (typed.isValid())
+    {
+        Q_EMIT typingEnded(typed);
+    }
+}
+
+PDFAppEditContentTypingItem* PDFAppEditContentScene::getFocusedTypingItem() const
+{
+    return m_typingItem && m_typingNode.isValid() && focusItem() == m_typingItem ? m_typingItem : nullptr;
+}
+
+bool PDFAppEditContentScene::beginTyping(const PDFContentNodeReference& textObject)
+{
+    const PDFContentContainerPointer container = textObject.container == m_containerKey ? getContainer(m_containerKey) : PDFContentContainerPointer();
+    const PDFContentNodePointer node = container ? container->getNode(textObject.node) : PDFContentNodePointer();
+    if (!m_typingItem || !m_context || PDFDeferredDeletion::isRetired(this) || !m_context->isEditingAllowed() || !node || node->getKind() != PDFContentNodeKind::TextObject)
+    {
+        return false;
+    }
+    if (textObject == m_typingNode)
+    {
+        return true;
+    }
+
+    // Typing in another text object ends first (its signal: its slots may end everything - checked after it)
+    QPointer<PDFAppEditContentScene> guard(this);
+    const PDFContentNodeReference typed = stopTyping();
+    if (typed.isValid())
+    {
+        Q_EMIT typingEnded(typed);
+        if (!guard || PDFDeferredDeletion::isRetired(this) || !m_context || !m_context->isEditingAllowed())
+        {
+            return false;
+        }
+    }
+
+    // The state first, then the item (its hook only updates itself)
+    m_typingNode = textObject;
+    hideTypedItem();
+    m_typingItem->setVisible(true);
+    m_typingItem->setFocus(Qt::OtherFocusReason);
+    m_typingItem->typingStarted(textObject);
+    return true;
+}
+
+void PDFAppEditContentScene::endTyping()
+{
+    const PDFContentNodeReference typed = stopTyping();
+    if (typed.isValid())
+    {
+        // The last call: the slots may close the tool
+        Q_EMIT typingEnded(typed);
+    }
+}
+
+PDFContentNodeReference PDFAppEditContentScene::stopTyping()
+{
+    const PDFContentNodeReference typed = std::exchange(m_typingNode, PDFContentNodeReference());
+    if (!typed.isValid() || !m_typingItem)
+    {
+        return PDFContentNodeReference();
+    }
+
+    m_typingItem->typingStopped();
+    m_typingItem->clearFocus();
+    m_typingItem->setVisible(false);
+    if (PDFAppEditContentItem* item = findItem(typed))
+    {
+        item->setVisible(true);
+    }
+    return typed;
+}
+
+void PDFAppEditContentScene::hideTypedItem()
+{
+    if (PDFAppEditContentItem* item = m_typingNode.isValid() ? findItem(m_typingNode) : nullptr)
+    {
+        item->setVisible(false);
+    }
+}
+
+void PDFAppEditContentScene::retireTypingChild(QGraphicsItem* child)
+{
+    // Only a descendant of the typing item (bounded by the depth of its children)
+    bool isTypingChild = false;
+    int steps = 0;
+    for (QGraphicsItem* parent = child ? child->parentItem() : nullptr; parent && !isTypingChild && steps++ < PDFAppEditContentSceneHelper::MAXIMUM_PARENT_STEPS; parent = parent->parentItem())
+    {
+        isTypingChild = parent == m_typingItem;
+    }
+    if (!isTypingChild)
+    {
+        return;
+    }
+
+    // Hidden now, deleted from the event loop (zadani_gui.md 4.14), as a retired item of the content
+    child->hide();
+    child->setParentItem(nullptr);
+    m_retiredItems.push_back(child);
+    if (!m_isDeleteQueued)
+    {
+        m_isDeleteQueued = true;
+        QMetaObject::invokeMethod(this, &PDFAppEditContentScene::deleteRetiredItems, Qt::QueuedConnection);
+    }
+}
+
+void PDFAppEditContentScene::onEditingAllowedChanged()
+{
+    // A run of the tool (or Preview): typing ends
+    if (m_context && !m_context->isEditingAllowed())
+    {
+        endTyping();
+    }
 }
 
 void PDFAppEditContentScene::onContainerChanged()
@@ -1969,6 +2177,45 @@ void PDFAppEditContentScene::onModelChanged(const PDFContentChange& change)
     // A new version of the model: a new snapshot for the new objects of the next job
     m_snapshot.reset();
     updateNodes(change);
+
+    // Typing: the text object is gone - typing stops now (the item is hidden, loses the focus), its signal comes from the
+    // event loop (R10-17: the end switches the tool, which commits the cards - never inside of the emission of the
+    // session); else the typing item follows the change
+    if (m_typingNode.isValid() && m_typingItem)
+    {
+        const PDFContentContainerPointer container = getContainer(m_typingNode.container);
+        const PDFContentNodePointer node = container ? container->getNode(m_typingNode.node) : PDFContentNodePointer();
+        if (!node || node->getKind() != PDFContentNodeKind::TextObject)
+        {
+            const PDFContentNodeReference typed = stopTyping();
+            if (typed.isValid())
+            {
+                m_queuedTypingEnds.push_back(typed);
+                if (m_queuedTypingEnds.size() == 1)
+                {
+                    QMetaObject::invokeMethod(this, &PDFAppEditContentScene::onQueuedTypingEnds, Qt::QueuedConnection);
+                }
+            }
+            return;
+        }
+        m_typingItem->typingContentChanged(change);
+    }
+}
+
+void PDFAppEditContentScene::onQueuedTypingEnds()
+{
+    // The ends of typing of removed texts (R10-17), in their order; a retired scene tells nobody
+    std::vector<PDFContentNodeReference> typed;
+    typed.swap(m_queuedTypingEnds);
+    QPointer<PDFAppEditContentScene> guard(this);
+    for (const PDFContentNodeReference& node : typed)
+    {
+        if (!guard || PDFDeferredDeletion::isRetired(this))
+        {
+            return;
+        }
+        Q_EMIT typingEnded(node);
+    }
 }
 
 void PDFAppEditContentScene::onEditorStateChanged(const PDFContentNodeReference& node)
@@ -2022,30 +2269,41 @@ void PDFAppEditContentScene::onThemeChanged()
 
 void PDFAppEditContentScene::onPreviewChanged()
 {
-    // Preview shows the picture of the renderer instead of the items (zadani_gui.md 4.15)
+    // Preview shows the picture of the renderer instead of the items (zadani_gui.md 4.15); it ends typing (the signal
+    // last), the typing item stays hidden until typing starts again
     const bool isPreview = m_context && m_context->isPreviewActive();
+    const PDFContentNodeReference typed = isPreview ? stopTyping() : PDFContentNodeReference();
     m_contentRoot->setVisible(!isPreview);
     m_previewItem->setVisible(isPreview);
     m_selectionItem->setVisible(!isPreview);
     m_toolPreviewItem->setVisible(!isPreview);
     for (QGraphicsItem* overlay : m_overlays)
     {
-        overlay->setVisible(!isPreview);
+        overlay->setVisible(!isPreview && (overlay != m_typingItem || m_typingNode.isValid()));
     }
     updateUnderlay();
     m_previewItem->update();
+    if (typed.isValid())
+    {
+        Q_EMIT typingEnded(typed);
+    }
 }
 
 void PDFAppEditContentScene::onSessionReplaced()
 {
     // PDFAppEditContentContext::reloadDocument: the jobs of the old session are dropped (its container keys and node
     // identifiers may be equal in the new one), its pictures and snapshot go, the new session is connected; pageChanged
-    // follows and builds the items again
+    // follows and builds the items again; typing in the old session ends (the signal last)
+    const PDFContentNodeReference typed = stopTyping();
     cancelJobs();
     clearPictures();
     m_snapshot.reset();
     m_underlayPage = -1;
     connectSession();
+    if (typed.isValid())
+    {
+        Q_EMIT typingEnded(typed);
+    }
 }
 
 void PDFAppEditContentScene::updateEditorStates()

@@ -330,6 +330,16 @@ std::vector<PDFAppThirdPartyLibrary> PDFAppAboutInfo::getLibraries()
     jetBrainsMono.license = QStringLiteral("OFL-1.1");
     jetBrainsMono.homepage = QUrl(QStringLiteral("https://github.com/JetBrains/JetBrainsMono"));
     libraries.push_back(jetBrainsMono);
+
+    // The metrics of the 14 standard fonts of PDF are data of Pdf4QtLibCore (afm.qrc, with their license file;
+    // Pdf4QtLibCore/afm/README.txt). The files have no common version (each one has the version of its font):
+    // the table shows a dash. The address is the origin of the archive.
+    PDFAppThirdPartyLibrary standardFontMetrics;
+    standardFontMetrics.name = QStringLiteral("Adobe Core 14 AFM font metrics");
+    standardFontMetrics.purpose = tr("Glyph widths of the 14 standard fonts of PDF");
+    standardFontMetrics.license = QStringLiteral("APAFML");
+    standardFontMetrics.homepage = QUrl(QStringLiteral("https://download.macromedia.com/pub/developer/opentype/tech-notes/Core14_AFMs.zip"));
+    libraries.push_back(standardFontMetrics);
     return libraries;
 }
 

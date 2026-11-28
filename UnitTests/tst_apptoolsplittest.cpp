@@ -262,7 +262,8 @@ void AppToolSplitTest::splitFrame()
     QCOMPARE(field->text(), QStringLiteral("12"));
     QCOMPARE(gui->getFiles().size(), size_t(4));
 
-    // 383:3315 stage: a card per file 774 wide (the canvas 814 - 2 x 20), "Handbook_1.pdf",
+    // 383:3315 stage: a card per file 774 wide (the canvas 814 - 2 x 20; 768 of 808 - changed expectation, owner
+    // 2026-11-28: the handle of the right panel takes 6 px of the canvas), "Handbook_1.pdf",
     // "Pages 1–12", the tiles 85 x 128 eight in a line 8 apart: the card of 12 pages is 8 + 1 +
     // 15 + 8 + 2 x 128 + 8 + 10 + 1 = 307 high, the next card 10 below it
     pdf::PDFAppToolPageGrid* grid = gui->getGrid();
@@ -278,7 +279,7 @@ void AppToolSplitTest::splitFrame()
     QCOMPARE(grid->getModel()->getPageOfRow(13), 13);
     QCOMPARE(grid->getModel()->getGroupOfRow(13), 1);
     pdf::PDFAppToolMergePageView* cards = grid->getGroupView();
-    QCOMPARE(cards->getGroupRect(0).size(), QSize(774, 307));
+    QCOMPARE(cards->getGroupRect(0).size(), QSize(768, 307));
     QCOMPARE(cards->getGroupRect(1).top() - cards->getGroupRect(0).bottom() - 1, 10);
     QCOMPARE(cards->getTileSize(0), QSize(85, 128));
     const QRect tile1 = cards->visualRect(grid->getModel()->index(0));

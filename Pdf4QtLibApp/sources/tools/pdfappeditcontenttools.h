@@ -329,8 +329,9 @@ private:
     void onSessionReplaced();
     void connectSession();
 
-    /// Select becomes the active tool without a commit and without a check of the editing (Preview, a run, a new
-    /// page: the controller follows the context); emits activeToolChanged last, when the tool changed
+    /// Select becomes the active tool without a check of the editing (Preview, a run, a new page: the controller follows
+    /// the context); the pending edits of the cards are committed first, or discarded when the editing has stopped
+    /// (R10-11: a value is never applied later to another target); emits activeToolChanged last, when the tool changed
     void resetToSelect();
 
     QPointer<PDFAppEditContentContext> m_context;
@@ -349,7 +350,10 @@ private:
 /// PDFAppEditContentActionIds::DELETE_SELECTION) (the action of P12 owns what is deleted; the view
 /// turns the shortcut of the application command edit.delete into the same action), Alt + click
 /// walks through the objects below each other, a double click and Enter start the editor tool of
-/// the object, a click on a locked object shows the card Locked object. Commands: Transform, Copy.
+/// the object, a click on a locked object shows the card Locked object. A click, Alt + click and
+/// the rectangle select the objects themselves - the leaves at any depth inside of the edited root
+/// (owner 2026-11-28; PDFAppEditContentScene::getNodesAt): a double click enters only a form use,
+/// Enter enters a selected group or form use. Commands: Transform, Copy.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentSelectTool : public PDFAppEditContentTool
 {
     Q_DECLARE_TR_FUNCTIONS(pdf::PDFAppEditContentSelectTool)
@@ -440,11 +444,19 @@ private:
     size_t m_cycleIndex = 0;
 };
 
-/// The entries of this file for the registry (the tool Select)
+/// The entries of this file for the registry (the tool Select; the action Select Enclosing Group)
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentTools
 {
 public:
     PDFAppEditContentTools() = delete;
+
+    /// The action Select Enclosing Group (owner 2026-11-28, zadani_gui.md 4.15: a click selects the
+    /// object itself, a group by the tree or by this row of the context menu of the selection; no
+    /// key). It selects the enclosing group of each selected node - its parent Group or Marked
+    /// content inside of the edited root (a tagged sequence of one object is the row of that object:
+    /// the group above it is taken); a node, whose parent is the edited root, stays selected.
+    /// Disabled, when no selected node has an enclosing group.
+    static constexpr const char* SELECT_ENCLOSING_GROUP = "select-enclosing-group";
 
     static void registerParts(PDFAppEditContentRegistry* registry);
 };

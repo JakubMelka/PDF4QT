@@ -74,8 +74,9 @@ class PDFAppEditContentSelectionItem;
 ///   PDFAppEditContentTool::paint of the active tool, it covers getPreviewRectangle of the tool),
 ///   the overlays of the registry (the annotation underlay, grid, guides, markers). They are
 ///   created with the scene and never replaced.
-/// - Items accept no events; the scene does not use the selection or the focus of
-///   QGraphicsScene (stage E2 adds the one text edit item with the keyboard focus).
+/// - Items accept no events; the scene does not use the selection of QGraphicsScene. The one
+///   exception is the typing item of stage E2 (PDFAppEditContentTypingItem, beginTyping): the only
+///   item with the focus of the scene, its keys and its mouse come from the view.
 /// - The scene follows the context and the session itself: pageChanged / containerChanged,
 ///   containerLoaded, modelChanged (only the nodes of the change are rebuilt), editorStateChanged
 ///   (one walk per turn of the event loop for any number of changes, R6-2), sessionReplaced (the
@@ -122,18 +123,35 @@ public:
     /// its item was retired). Never keep the pointer over a return to the event loop.
     PDFAppEditContentItem* findItem(const PDFContentNodeReference& node) const;
 
-    /// The node of the edited root under the point, the topmost first (zadani_gui.md 4.15 "hit":
-    /// by shape; \p tolerance is 6 px of the screen in the units of the scene). Locked nodes,
-    /// opaque nodes and nodes outside of the edited root are not returned, unless \p isLockedIncluded
-    /// (the tool Select asks so, to show the card Locked object). A child of a group gives the
-    /// child of the edited root, which contains it. Cost: the items under the point (the index of
-    /// the scene) times the walk up to the child of the edited root; the result is deduplicated by
-    /// a set (R6-4).
+    /// The objects under the point, the topmost first (zadani_gui.md 4.15 "hit": by shape;
+    /// \p tolerance is 6 px of the screen in the units of the scene). An object is a leaf at any
+    /// depth inside of the edited root - a text object, a path, an image, a shading, a form use
+    /// (owner 2026-11-28: a click selects the object itself, not the group which holds it; a
+    /// group is never hit, the content of a form gives its use). A locked object (the leaf or an
+    /// ancestor inside of the edited root locked, getLockingNode), an opaque node and a node
+    /// outside of the edited root are not returned, unless \p isLockedIncluded for the locked ones
+    /// (the tool Select asks so, to show the card Locked object). Cost: the items under the point
+    /// (the index of the scene) times the walk up to the edited root; the result is deduplicated
+    /// by a set (R6-4).
     std::vector<PDFContentNodeReference> getNodesAt(const QPointF& scenePoint, qreal tolerance, bool isLockedIncluded) const;
 
-    /// The nodes of the edited root, whose bounding boxes lie inside of the rectangle (the
-    /// selection by a rectangle; locked and opaque nodes are left out)
+    /// The objects of getSelectableLeaves, whose bounding boxes lie inside of the rectangle (the
+    /// selection by a rectangle: the box of PDFAppEditContentGeometryHelper)
     std::vector<PDFContentNodeReference> getNodesIn(const QRectF& sceneRectangle) const;
+
+    /// The objects, which a click can select, in the order of the content (the rectangle, Tab):
+    /// the leaves of the edited root at any depth (text, path, image, shading, form use) without
+    /// a locked one or one inside of a locked group, without an opaque node; a clipping path only
+    /// while View > Clipping paths shows it (as it is hit). One walk over the subtree of the
+    /// edited root, each node once; a locked group is not entered.
+    std::vector<PDFContentNodeReference> getSelectableLeaves() const;
+
+    /// The node, which locks \p node: the outermost locked node on the way from the child of the
+    /// edited root down to the node, the node itself included (owner 2026-11-28: a locked ancestor
+    /// locks the object; the locked click shows that ancestor). Not valid, when nothing on the way
+    /// is locked or the node is not inside of the edited root of the shown page. The walk up is
+    /// bounded by the depth of the tree.
+    PDFContentNodeReference getLockingNode(const PDFContentNodeReference& node) const;
 
     /// The rectangle of the paper (the crop box of the page) and of the whole content in the
     /// coordinates of the scene; empty before a page is shown
@@ -232,13 +250,6 @@ public:
     /// The overlay of the annotations (nullptr without its entry in the registry)
     PDFAppEditContentUnderlayItem* getUnderlayItem() const { return m_underlayItem; }
 
-    /// The children of the edited root, which can be selected, in the order of the content (Tab)
-    std::vector<PDFContentNodeReference> getSelectableNodes() const;
-
-    /// The child of the edited root, which contains the node (itself for a child); not valid for a
-    /// node outside of the edited root
-    PDFContentNodeReference getEditedRootChild(const PDFContentNodeReference& node) const;
-
     /// The live move of a gesture of a tool (a drag of Select): the items of the nodes (with their
     /// subtrees) are drawn moved by \p transform (in the default space of the page); for more than
     /// GESTURE_ITEM_LIMIT items or a complex page only the selection item shows the moved outline
@@ -251,6 +262,49 @@ public:
 
     /// The size of a pixel of the view in the units of the scene (1 without a view)
     qreal getPixelSize() const;
+
+    // ---- Typing (stage E2; zadani_gui.md 4.17; the item: PDFAppEditContentTypingItem) ----
+
+    /// The typing item of the registry (the first overlay, which is one), nullptr = none registered
+    PDFAppEditContentTypingItem* getTypingItem() const { return m_typingItem; }
+
+    /// The typing item, while typing lasts and it is the focus item of the scene (the view gives it
+    /// the keys then); nullptr otherwise
+    PDFAppEditContentTypingItem* getFocusedTypingItem() const;
+
+    /// Typing in \p textObject starts: the item of the text object is hidden (also after a rebuild of
+    /// its records while typing lasts), the typing item is shown and gets the focus of the scene, its
+    /// typingStarted runs. Typing in another text object ends first (typingEnded). \returns false (and
+    /// nothing changes) without a typing item, for a node, which is not a TextObject of the shown page
+    /// container, while the editing is not allowed (Preview, a run) and for a retired scene. The
+    /// keyboard focus of the window is the caller's (the view, a field of a card). Emits nothing,
+    /// except typingEnded of the earlier typing (first).
+    bool beginTyping(const PDFContentNodeReference& textObject);
+
+    /// Typing ends: typingStopped of the item runs, the item loses the focus of the scene and is
+    /// hidden, the item of the text object is shown again; then typingEnded is emitted (last; its
+    /// slots may close the tool). Nothing, when nothing is typed in.
+    void endTyping();
+
+    /// Typing lasts, in this text object (not valid = none)
+    bool isTyping() const { return m_typingNode.isValid(); }
+    const PDFContentNodeReference& getTypingNode() const { return m_typingNode; }
+
+    /// A child of the typing item, which goes (a glyph, a spacer after a command): hidden and taken
+    /// from its parent at once, deleted from the event loop (never inside of event processing,
+    /// zadani_gui.md 4.14). nullptr or a foreign item: nothing.
+    void retireTypingChild(QGraphicsItem* child);
+
+Q_SIGNALS:
+    /// Typing ended (endTyping, or the scene itself: another page or a rebuild of the page, a new
+    /// session, the text object removed by a command, Preview, the editing not allowed any more).
+    /// Emitted last; for a text removed by a command typing stops at once (the item is hidden) and
+    /// the signal comes from the event loop (R10-17: never inside of the emission of
+    /// PDFContentEditSession::modelChanged). The controller of typing (P22) connects by PDFDeferredDeletion::connect (the
+    /// scene is a part). The retire of the scene ends typing without this signal: the holder of the
+    /// typing state watches the end of the scene (PDFDeferredDeletion::getNotifier, aboutToBeDeleted)
+    /// or holds it by QPointer.
+    void typingEnded(const pdf::PDFContentNodeReference& textObject);
 
 protected:
     virtual void retire() override;
@@ -290,6 +344,11 @@ private:
         /// The order of the build: the outer levels first
         bool operator<(const FormBuild& other) const { return depth < other.depth; }
     };
+
+    /// The node of the page container is inside of the edited root (a descendant of it, not the root itself); \p
+    /// lockingNode gets the outermost locked node on the way up from the node to the edited root (not valid: none).
+    /// Up by the parents of the records, bounded by the depth of the tree.
+    bool findInEditedRoot(PDFContentNodeId node, PDFContentNodeId* lockingNode) const;
 
     /// Deletes the retired items (a queued slot; never called from an event of an item)
     void deleteRetiredItems();
@@ -343,7 +402,17 @@ private:
     void onThemeChanged();
     void onPreviewChanged();
     void onSessionReplaced();
+    void onEditingAllowedChanged();
     void onDecodeFinished(const std::shared_ptr<PDFAppEditContentDecodeJob>& job);
+
+    /// Typing ends without the signal (the caller emits typingEnded last, when this returns a valid node)
+    PDFContentNodeReference stopTyping();
+
+    /// R10-17: typingEnded of the texts removed by a command, from the event loop
+    void onQueuedTypingEnds();
+
+    /// The item of the typed text object hidden (after a walk, which may have made a new one)
+    void hideTypedItem();
 
     QPointer<PDFAppEditContentContext> m_context;
     QPointer<PDFContentEditSession> m_session;      ///< The session the scene is connected to
@@ -354,6 +423,9 @@ private:
     PDFAppEditContentSelectionItem* m_selectionItem = nullptr;
     QGraphicsItem* m_toolPreviewItem = nullptr;
     PDFAppEditContentUnderlayItem* m_underlayItem = nullptr;
+    PDFAppEditContentTypingItem* m_typingItem = nullptr;    ///< Permanent (an overlay), owned by the scene
+    PDFContentNodeReference m_typingNode;                   ///< The text object typed in (not valid = none)
+    std::vector<PDFContentNodeReference> m_queuedTypingEnds;    ///< R10-17: typingEnded queued for removed texts
     std::vector<QGraphicsItem*> m_overlays;
     PDFContentContainerKey m_containerKey;          ///< The page container of the items
     quint64 m_containerVersion = 0;                 ///< Its version the items show (0 = none)

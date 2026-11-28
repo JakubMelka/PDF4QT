@@ -46,6 +46,7 @@
 
 #include <map>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace pdf
@@ -192,17 +193,23 @@ private:
 /// at the latest when the shell asks getOwnUndoTarget - in PDFDocumentToolShell::enter after
 /// attach, before the mode is entered). Its children, created in its constructor in this order:
 /// the session (core), the options, the selection, the tool controller, the preview, the state
-/// object of each tab entry of the registry; the last step of the constructor creates the tools
-/// (PDFAppEditContentToolController::createTools), so a tool and a tab state find every other
-/// child in their constructors. The destructor of the context deletes them explicitly in the
-/// reverse order - the tab states (in the reverse order of the tabs), the preview, the controller
+/// object of each tab entry of the registry, the object of each service entry of the registry
+/// (PDFAppEditContentServiceEntry, stage E2; in the order of their registration); the last step
+/// of the constructor creates the tools (PDFAppEditContentToolController::createTools), so a
+/// tool finds every other child in its constructor; a tab state finds the session, the options,
+/// the selection, the controller (without tools yet) and the preview, a service also the tab
+/// states and the services registered before it. The destructor of the context deletes
+/// them explicitly in the reverse order - the services (in the reverse order of their
+/// registration), the tab states (in the reverse order of the tabs), the preview, the controller
 /// with the tools, the selection, the options, the session last - while the context is still
 /// whole (Qt alone would delete the children in the order of their creation, the session first):
-/// in its destructor a tab state may read the session, the options, the selection, the controller
-/// and the preview; a tool (deleted with the controller) the session, the options and the
-/// selection; the getters of the children deleted already return nullptr then. No package parents
-/// another object to the context (Qt would delete it after the session): an object, which lives as
-/// long as the tool, is a tab state or a child of the GUI. Not owned,
+/// in its destructor a service may read the session, the options, the selection, the controller
+/// with its tools, the preview, the tab states and the services registered before it; a tab
+/// state the session, the options, the selection, the controller and the preview; a tool
+/// (deleted with the controller) the session, the options and the selection; the getters of the
+/// children deleted already return nullptr then. No package parents another object to the
+/// context (Qt would delete it after the session): an object, which lives as long as the tool,
+/// is a tab state, the object of a service entry or a child of the GUI. Not owned,
 /// held by QPointer: the GUI (setGUI), the canvas (setCanvas; a part - it dies with the view of
 /// the document, possibly before the context, and is created once per entry of the tool).
 ///
@@ -255,6 +262,15 @@ public:
     /// The state object of a left tab (PDFAppEditContentTabEntry::createState), nullptr = the tab
     /// has none or is not registered
     QObject* getTabState(const QString& tabId) const;
+
+    /// The service of a package (PDFAppEditContentServiceEntry::createService; the identifiers
+    /// more files name: PDFAppEditContentServiceIds), which lives as long as the tool. nullptr =
+    /// no entry of the identifier is registered, its entry has created no object, or the object
+    /// is deleted already (inside of the destructor of the context: the services go first, in the
+    /// reverse order of their registration, and a service is not found from the moment its own
+    /// destruction begins). The caller casts it to the class of the package (qobject_cast) and
+    /// keeps it only by QPointer.
+    QObject* getService(const QString& serviceId) const;
 
     // ------------------------------------------------------------- the GUI and the parts (not owned; nullptr = none or gone)
 
@@ -572,6 +588,7 @@ private:
     PDFAppEditContentToolController* m_toolController = nullptr;    ///< A child
     PDFAppEditContentPreview* m_preview = nullptr;              ///< A child
     std::map<QString, QPointer<QObject>> m_tabStates;           ///< Children (the tab entries created them)
+    std::vector<std::pair<QString, QPointer<QObject>>> m_services;  ///< Children (the service entries created them), in the order of their creation
     QPointer<PDFDocumentToolGUI> m_gui;
     QPointer<PDFAppEditContentCanvas> m_canvas;
     PDFInteger m_pageIndex = -1;

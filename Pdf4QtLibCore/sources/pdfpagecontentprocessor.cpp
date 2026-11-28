@@ -2754,7 +2754,10 @@ void PDFPageContentProcessor::operatorSaveGraphicState()
 
 void PDFPageContentProcessor::operatorRestoreGraphicState()
 {
-    if (m_stack.empty())
+    // A nested content is painted as if wrapped in q ... Q (ISO 32000-2, 8.10.1): its Q never
+    // restores a state saved before it, the operator fails and changes nothing (as a Q of the
+    // page without its q does)
+    if (m_stack.size() <= m_graphicStateStackFloor)
     {
         throw PDFRendererException(RenderErrorType::Error, PDFTranslationContext::tr("Trying to restore graphic state more times than it was saved."));
     }
@@ -4915,6 +4918,8 @@ void PDFPageContentProcessorState::setTextCharacterSpacing(PDFReal textCharacter
 
 PDFPageContentProcessor::PDFPageContentProcessorStateGuard::PDFPageContentProcessorStateGuard(PDFPageContentProcessor* processor) :
     m_processor(processor),
+    m_stackDepth(0),
+    m_previousStackFloor(0),
     m_colorSpaceDictionary(processor->m_colorSpaceDictionary),
     m_fontDictionary(processor->m_fontDictionary),
     m_xobjectDictionary(processor->m_xobjectDictionary),
@@ -4924,7 +4929,7 @@ PDFPageContentProcessor::PDFPageContentProcessorStateGuard::PDFPageContentProces
     m_patternDictionary(processor->m_patternDictionary),
     m_procedureSets(processor->m_procedureSets)
 {
-    m_processor->operatorSaveGraphicState();
+    m_stackDepth = m_processor->beginGuardedGraphicState(&m_previousStackFloor);
 }
 
 PDFPageContentProcessor::PDFPageContentProcessorStateGuard::~PDFPageContentProcessorStateGuard()
@@ -4939,7 +4944,96 @@ PDFPageContentProcessor::PDFPageContentProcessorStateGuard::~PDFPageContentProce
     m_processor->m_patternDictionary = m_patternDictionary;
     m_processor->m_procedureSets = m_procedureSets;
 
-    m_processor->operatorRestoreGraphicState();
+    m_processor->endGuardedGraphicState(m_stackDepth, m_previousStackFloor);
+}
+
+PDFPageContentProcessor::PDFPageContentProcessorGraphicStateSaveRestoreGuard::PDFPageContentProcessorGraphicStateSaveRestoreGuard(PDFPageContentProcessor* processor) :
+    m_processor(processor),
+    m_stackDepth(0),
+    m_previousStackFloor(0)
+{
+    m_stackDepth = m_processor->beginGuardedGraphicState(&m_previousStackFloor);
+}
+
+PDFPageContentProcessor::PDFPageContentProcessorGraphicStateSaveRestoreGuard::~PDFPageContentProcessorGraphicStateSaveRestoreGuard()
+{
+    m_processor->endGuardedGraphicState(m_stackDepth, m_previousStackFloor);
+}
+
+std::size_t PDFPageContentProcessor::beginGuardedGraphicState(std::size_t* previousStackFloor)
+{
+    const std::size_t stackDepth = m_stack.size();
+    operatorSaveGraphicState();
+
+    // The state saved by the guard and those below it are not restored by a Q of the content
+    *previousStackFloor = m_graphicStateStackFloor;
+    m_graphicStateStackFloor = m_stack.size();
+    return stackDepth;
+}
+
+void PDFPageContentProcessor::endGuardedGraphicState(std::size_t stackDepth, std::size_t previousStackFloor)
+{
+    m_graphicStateStackFloor = previousStackFloor;
+
+    if (m_stack.size() > stackDepth + 1)
+    {
+        // The guarded content saved more states than it restored: they are restored here, the
+        // state of the content does not leak into what follows it (ISO 32000-2, 8.10.1)
+        m_errorList.append(PDFRenderError(RenderErrorType::Error, PDFTranslationContext::tr("Graphic state stack was saved more times, than was restored.")));
+    }
+
+    restoreGraphicStateToDepth(stackDepth);
+}
+
+void PDFPageContentProcessor::restoreGraphicStateToDepth(std::size_t stackDepth)
+{
+    // The work of Q (operatorRestoreGraphicState) without its check, for the end of a guard: a
+    // destructor must not throw, so an error of a descendant is only added to the error list, and
+    // each restore is told before and after it, also when one of the calls has failed
+    while (m_stack.size() > stackDepth)
+    {
+        try
+        {
+            performRestoreGraphicState(ProcessOrder::BeforeOperation);
+        }
+        catch (const PDFException& exception)
+        {
+            m_errorList.append(PDFRenderError(RenderErrorType::Error, exception.getMessage()));
+        }
+        catch (const PDFRendererException& exception)
+        {
+            m_errorList.append(exception.getError());
+        }
+
+        m_graphicState = m_stack.top();
+        m_stack.pop();
+
+        try
+        {
+            updateGraphicState();
+        }
+        catch (const PDFException& exception)
+        {
+            m_errorList.append(PDFRenderError(RenderErrorType::Error, exception.getMessage()));
+        }
+        catch (const PDFRendererException& exception)
+        {
+            m_errorList.append(exception.getError());
+        }
+
+        try
+        {
+            performRestoreGraphicState(ProcessOrder::AfterOperation);
+        }
+        catch (const PDFException& exception)
+        {
+            m_errorList.append(PDFRenderError(RenderErrorType::Error, exception.getMessage()));
+        }
+        catch (const PDFRendererException& exception)
+        {
+            m_errorList.append(exception.getError());
+        }
+    }
 }
 
 PDFPageContentProcessor::PDFTransparencyGroupGuard::PDFTransparencyGroupGuard(PDFPageContentProcessor* processor, PDFTransparencyGroup&& group) :

@@ -24,6 +24,7 @@
 #include "pdfcatalog.h"
 #include "pdfcms.h"
 #include "pdfcolorspaces.h"
+#include "pdfcontentfonts.h"
 #include "pdfdocument.h"
 #include "pdfexception.h"
 #include "pdffunction.h"
@@ -34,6 +35,7 @@
 #include "pdfpainter.h"
 #include "pdfpattern.h"
 #include "pdfrenderer.h"
+#include "pdfcontenttype3outline.h"
 
 #include <QMutex>
 #include <QMutexLocker>
@@ -52,6 +54,51 @@
 
 namespace pdf
 {
+
+/// The outlines of the glyphs of the Type 3 fonts of the document for one display query (stage E2, fix
+/// package FX11; pdfcontenttype3outline.h): the budget of work of the query, the collector (made at the
+/// first glyph, which is not cached yet) and the outlines mapped into the glyph space of
+/// PDFContentDisplayGlyph, one per font, code and |Tfs|. A local object of one call in one thread.
+class PDFContentDisplayType3Outlines
+{
+public:
+    /// The work of one query (getText, getBoundingBox): 16 glyphs at the limit of a glyph
+    static constexpr size_t MAXIMUM_QUERY_WORK = PDFContentType3OutlineCollector::MAXIMUM_GLYPH_WORK * 16;
+
+    /// \param container The container of the query (must outlive the object)
+    /// \param context The context of the query (must outlive the object)
+    explicit PDFContentDisplayType3Outlines(const PDFContentContainer& container, const PDFContentDisplayContext& context);
+
+    PDFContentDisplayType3Outlines(const PDFContentDisplayType3Outlines&) = delete;
+    PDFContentDisplayType3Outlines& operator=(const PDFContentDisplayType3Outlines&) = delete;
+
+    /// The outline of a glyph of a show in a Type 3 font in the glyph space of PDFContentDisplayGlyph;
+    /// nullptr: the glyph keeps its cell (\p isColored: a colored glyph)
+    std::shared_ptr<const PDFGlyphOutline> getOutline(const PDFContentTextState& textState, const PDFContentTextItem& item, bool* isColored);
+
+    /// The outlines given by getOutline (a text co-owns them)
+    std::vector<std::shared_ptr<const PDFGlyphOutline>> getOutlines() const;
+
+private:
+    /// The glyph of a code in the glyph space of the font: the cache, else the procedure
+    PDFContentType3OutlineGlyph getGlyph(const PDFFontPointer& font, const PDFType3Font& type3Font, unsigned int code);
+
+    struct Mapped
+    {
+        std::shared_ptr<const PDFGlyphOutline> outline;
+        bool isColored = false;
+    };
+
+    const PDFContentContainer& m_container;
+    const PDFContentDisplayContext& m_context;
+    std::unique_ptr<PDFContentType3OutlineCollector> m_collector;
+    bool m_isCollectorCreated = false;
+    PDFObject m_inheritedResources;                     ///< The resources of the container (a font without /Resources)
+    bool m_isInheritedResourcesCreated = false;
+    size_t m_work = 0;
+    std::map<std::tuple<const PDFFont*, unsigned int, PDFReal>, Mapped> m_mapped;               ///< By the font, the code and |Tfs|
+    std::map<std::pair<const PDFFont*, unsigned int>, PDFContentType3OutlineGlyph> m_glyphs;    ///< The glyphs of this query, which are not cached
+};
 
 /// The helpers of PDFContentDisplay (static functions only)
 class PDFContentDisplayHelper
@@ -154,7 +201,8 @@ public:
                                                    const PDFContentNode& node,
                                                    const PDFContentDisplayContext& context,
                                                    const QTransform& containerToTarget,
-                                                   bool isOverridePossible);
+                                                   bool isOverridePossible,
+                                                   PDFContentDisplayType3Outlines& type3Outlines);
 
     /// The box of the solid stroke of a path in the target space
     static QRectF getStrokeBoundingBox(const PDFContentPath& path, bool closeBeforePaint, const PDFContentDisplayState& state);
@@ -190,7 +238,8 @@ public:
                             const PDFContentContainer& container,
                             const PDFContentNode& show,
                             const PDFContentDisplayContext& context,
-                            const QTransform& containerToTarget);
+                            const QTransform& containerToTarget,
+                            PDFContentDisplayType3Outlines& type3Outlines);
 
     /// The box of a glyph in the target space (its outline box, else its cell); empty, when it has none
     static QRectF getGlyphBox(const PDFContentDisplayGlyph& glyph);
@@ -207,15 +256,46 @@ public:
 
     static ShowGeometry getShowGeometry(const PDFContentTextState& textState);
 
+    /// The outlines of the glyphs of a show in a fallback font of the session (PDFContentDisplayContext::
+    /// fontProvider), made once per code of the show (the show has one font size)
+    struct FallbackOutlines
+    {
+        PDFObjectReference font;                ///< The version of the fallback font of the show; invalid: the show is in no fallback font of the provider
+        QTransform glyphToDisplay;              ///< The glyph space of the Type 3 font -> the glyph space of PDFContentDisplayGlyph: /FontMatrix x |Tfs|
+        std::map<unsigned int, std::shared_ptr<const PDFGlyphOutline>> outlines;   ///< By the code; nullptr = the font has no glyph of the code
+    };
+
+    /// The fallback font of a show: the font named by its symbolic state, which the provider of the
+    /// context made, and which is the very font of the text state of the show (an invalid reference
+    /// for every other show, also for a Type 3 font of the document)
+    static FallbackOutlines getFallbackOutlines(const PDFContentNode& show, const PDFContentDisplayContext& context);
+
+    /// The outline of a glyph of a fallback font in the glyph space of PDFContentDisplayGlyph (made at
+    /// the first glyph of the code); nullptr for a show in no fallback font and for a code without
+    /// a glyph
+    static std::shared_ptr<const PDFGlyphOutline> getFallbackOutline(FallbackOutlines& outlines, const PDFContentDisplayContext& context, const PDFContentTextItem& item);
+
     /// The advance cell of a glyph in the glyph space (PDFContentDisplayGlyph::cell) and the end of
     /// the cell along the base line in the text space (0 for the vertical writing mode)
     static QRectF getGlyphCell(const ShowGeometry& geometry, const PDFContentTextItem& item, PDFReal* cellEnd);
 
     /// The union of the glyph boxes of a text show (as getText gives them) without the glyphs of getText
-    static QRectF getTextShowBox(const PDFContentContainer& container, const PDFContentNode& show, const PDFContentDisplayContext& context, const QTransform& containerToTarget);
+    static QRectF getTextShowBox(const PDFContentContainer& container, const PDFContentNode& show, const PDFContentDisplayContext& context, const QTransform& containerToTarget,
+                                 PDFContentDisplayType3Outlines& type3Outlines);
 
     /// The union of the glyph boxes of a text object (PDFContentDisplayText::boundingBox) without the glyphs of getText
-    static QRectF getTextBoundingBox(const PDFContentContainer& container, const PDFContentNode& textObject, const PDFContentDisplayContext& context, const QTransform& containerToTarget);
+    static QRectF getTextBoundingBox(const PDFContentContainer& container, const PDFContentNode& textObject, const PDFContentDisplayContext& context, const QTransform& containerToTarget,
+                                     PDFContentDisplayType3Outlines& type3Outlines);
+
+    /// The outline of a glyph of a show (getText and the boxes): of the fallback font of the session
+    /// (\p fallbackOutlines), else of a Type 3 font of the document (\p type3Outlines), else of the
+    /// realized font; \p isColored: a colored Type 3 glyph, which keeps its cell
+    static const PDFGlyphOutline* getGlyphOutline(const PDFContentTextState& textState,
+                                                  const PDFContentTextItem& item,
+                                                  FallbackOutlines& fallbackOutlines,
+                                                  const PDFContentDisplayContext& context,
+                                                  PDFContentDisplayType3Outlines& type3Outlines,
+                                                  bool* isColored);
 
     /// Splits the glyphs of a text into lines
     static void splitLines(PDFContentDisplayText& text, const std::vector<PDFReal>& cellEnds);
@@ -234,6 +314,129 @@ public:
     /// A kind, whose children make its box
     static bool isParentKind(PDFContentNodeKind kind);
 };
+
+PDFContentDisplayType3Outlines::PDFContentDisplayType3Outlines(const PDFContentContainer& container, const PDFContentDisplayContext& context) :
+    m_container(container),
+    m_context(context)
+{
+
+}
+
+std::shared_ptr<const PDFGlyphOutline> PDFContentDisplayType3Outlines::getOutline(const PDFContentTextState& textState, const PDFContentTextItem& item, bool* isColored)
+{
+    *isColored = false;
+
+    // A Type 3 font has codes of one byte; without the document no procedure can run (no resources)
+    const PDFType3Font* font = dynamic_cast<const PDFType3Font*>(textState.font.data());
+    if (!font || item.codeBytes.size() != 1 || !m_context.document)
+    {
+        return nullptr;
+    }
+
+    const PDFReal absoluteFontSize = qAbs(textState.fontSize);
+    const auto key = std::make_tuple(static_cast<const PDFFont*>(font), item.code, absoluteFontSize);
+    auto it = m_mapped.find(key);
+    if (it == m_mapped.end())
+    {
+        Mapped mapped;
+        const PDFContentType3OutlineGlyph glyph = getGlyph(textState.font, *font, item.code);
+        mapped.isColored = glyph.status == PDFContentType3OutlineGlyph::Status::Colored;
+        if (glyph.status == PDFContentType3OutlineGlyph::Status::Outline && glyph.outline)
+        {
+            // The glyph space of the font -> the glyph space of PDFContentDisplayGlyph (the same mapping
+            // as of the fallback fonts, getFallbackOutlines); a local painter path of this thread
+            const QPainterPath path = glyph.outline->createPath(PDFContentType3OutlineCollector::getGlyphToDisplay(font->getFontMatrix(), textState.fontSize));
+            const QRectF box = path.boundingRect();
+            if (std::isfinite(box.left()) && std::isfinite(box.top()) && std::isfinite(box.width()) && std::isfinite(box.height()))
+            {
+                mapped.outline = std::make_shared<const PDFGlyphOutline>(path);
+            }
+        }
+        it = m_mapped.emplace(key, std::move(mapped)).first;
+    }
+
+    *isColored = it->second.isColored;
+    return it->second.outline;
+}
+
+std::vector<std::shared_ptr<const PDFGlyphOutline>> PDFContentDisplayType3Outlines::getOutlines() const
+{
+    std::vector<std::shared_ptr<const PDFGlyphOutline>> result;
+    for (const auto& [key, mapped] : m_mapped)
+    {
+        Q_UNUSED(key);
+        if (mapped.outline)
+        {
+            result.push_back(mapped.outline);
+        }
+    }
+    return result;
+}
+
+PDFContentType3OutlineGlyph PDFContentDisplayType3Outlines::getGlyph(const PDFFontPointer& font, const PDFType3Font& type3Font, unsigned int code)
+{
+    if (std::optional<PDFContentType3OutlineGlyph> cached = PDFContentType3OutlineCache::find(font, m_context.document, code))
+    {
+        return *cached;
+    }
+
+    const auto localKey = std::make_pair(static_cast<const PDFFont*>(font.data()), code);
+    auto it = m_glyphs.find(localKey);
+    if (it != m_glyphs.end())
+    {
+        return it->second;
+    }
+
+    PDFContentType3OutlineGlyph result;
+    result.status = PDFContentType3OutlineGlyph::Status::OverBudget;
+    result.isCacheable = false;
+    if (m_work < MAXIMUM_QUERY_WORK)
+    {
+        if (!m_isCollectorCreated)
+        {
+            // The page the processor is made for (as decodeImage): its resources are the last ones a
+            // procedure without resources of its own inherits
+            m_isCollectorCreated = true;
+            const PDFCatalog* catalog = m_context.document->getCatalog();
+            PDFInteger pageIndex = m_container.getKey().kind == PDFContentContainerKey::Kind::Page ? m_container.getKey().pageIndex : m_container.getInheritedResourcesPageIndex();
+            if (catalog && catalog->getPageCount() > 0)
+            {
+                if (pageIndex < 0 || size_t(pageIndex) >= catalog->getPageCount())
+                {
+                    pageIndex = 0;
+                }
+                m_collector = std::make_unique<PDFContentType3OutlineCollector>(m_context.document, catalog->getPage(size_t(pageIndex)));
+            }
+        }
+
+        if (!m_collector)
+        {
+            result.status = PDFContentType3OutlineGlyph::Status::Refused;
+        }
+        else
+        {
+            if (type3Font.getResources().isNull() && !m_isInheritedResourcesCreated)
+            {
+                // 9.6.4 d): the resources of the content, which shows the text (NOTES.txt 7.8.3)
+                m_isInheritedResourcesCreated = true;
+                m_inheritedResources = PDFContentDisplayHelper::getResourceDictionary(m_container, m_context.document);
+            }
+
+            result = m_collector->collect(type3Font, code, m_inheritedResources, MAXIMUM_QUERY_WORK - m_work);
+            m_work += result.work;
+        }
+    }
+
+    if (result.isCacheable)
+    {
+        PDFContentType3OutlineCache::insert(font, m_context.document, code, result);
+    }
+    else
+    {
+        m_glyphs.emplace(localKey, result);
+    }
+    return result;
+}
 
 QColor PDFContentDisplayHelper::toOpaqueRgb(const QColor& color)
 {
@@ -1083,7 +1286,8 @@ PDFContentDisplayBox PDFContentDisplayHelper::getLeafBoundingBox(const PDFConten
                                                                  const PDFContentNode& node,
                                                                  const PDFContentDisplayContext& context,
                                                                  const QTransform& containerToTarget,
-                                                                 bool isOverridePossible)
+                                                                 bool isOverridePossible,
+                                                                 PDFContentDisplayType3Outlines& type3Outlines)
 {
     PDFContentDisplayBox result;
     result.isValid = true;
@@ -1097,7 +1301,7 @@ PDFContentDisplayBox PDFContentDisplayHelper::getLeafBoundingBox(const PDFConten
 
         case PDFContentNodeKind::TextShow:
             // The glyphs of the show
-            result.box = getTextShowBox(container, node, context, containerToTarget);
+            result.box = getTextShowBox(container, node, context, containerToTarget, type3Outlines);
             return result;
 
         default:
@@ -1220,7 +1424,7 @@ PDFContentDisplayBox PDFContentDisplayHelper::getLeafBoundingBox(const PDFConten
                 if (clip.isText)
                 {
                     const PDFContentNodePointer textObject = container.getNode(clip.node);
-                    clipBox = textObject ? getTextBoundingBox(container, *textObject, context, containerToTarget) : QRectF();
+                    clipBox = textObject ? getTextBoundingBox(container, *textObject, context, containerToTarget, type3Outlines) : QRectF();
                 }
                 else
                 {
@@ -1262,6 +1466,9 @@ PDFContentDisplayBox PDFContentDisplayHelper::getBoundingBox(const PDFContentCon
     PDFContentDisplayBox result;
     result.isValid = true;
 
+    // The outlines of the Type 3 glyphs of the whole walk share one budget of work
+    PDFContentDisplayType3Outlines type3Outlines(container, context);
+
     // A walk over the subtree (a tree: every node once); bounded by the depth of the tree. The
     // effective override is asked only below a node with an override (its cost is the depth).
     struct Item
@@ -1296,7 +1503,7 @@ PDFContentDisplayBox PDFContentDisplayHelper::getBoundingBox(const PDFContentCon
         {
             // The union of its glyph boxes
             box.isValid = true;
-            box.box = getTextBoundingBox(container, *item.node, context, containerToTarget);
+            box.box = getTextBoundingBox(container, *item.node, context, containerToTarget, type3Outlines);
         }
         else if (isParentKind(kind))
         {
@@ -1306,7 +1513,7 @@ PDFContentDisplayBox PDFContentDisplayHelper::getBoundingBox(const PDFContentCon
         }
         else
         {
-            box = getLeafBoundingBox(container, *item.node, context, containerToTarget, isOverridePossible);
+            box = getLeafBoundingBox(container, *item.node, context, containerToTarget, isOverridePossible, type3Outlines);
         }
 
         if (!box.isValid && item.node == &start)
@@ -1328,7 +1535,8 @@ void PDFContentDisplayHelper::addTextShow(PDFContentDisplayText& text,
                                           const PDFContentContainer& container,
                                           const PDFContentNode& show,
                                           const PDFContentDisplayContext& context,
-                                          const QTransform& containerToTarget)
+                                          const QTransform& containerToTarget,
+                                          PDFContentDisplayType3Outlines& type3Outlines)
 {
     const std::optional<PDFContentDisplayState> state = computeState(container, show, context, containerToTarget, true, true);
     if (!state)
@@ -1364,6 +1572,7 @@ void PDFContentDisplayHelper::addTextShow(PDFContentDisplayText& text,
 
     const ShowGeometry geometry = getShowGeometry(textState);
     const size_t runIndex = text.runs.size();
+    FallbackOutlines fallbackOutlines = getFallbackOutlines(show, context);
 
     for (size_t i = 0; i < data.textItems.size(); ++i)
     {
@@ -1375,7 +1584,12 @@ void PDFContentDisplayHelper::addTextShow(PDFContentDisplayText& text,
 
         PDFReal cellEnd = 0.0;
         PDFContentDisplayGlyph glyph;
-        glyph.outline = textState.realizedFont ? item.outline : nullptr;
+        bool isColored = false;
+        glyph.outline = getGlyphOutline(textState, item, fallbackOutlines, context, type3Outlines, &isColored);
+        if (isColored)
+        {
+            ++text.coloredGlyphCount;
+        }
         glyph.cell = getGlyphCell(geometry, item, &cellEnd);
         glyph.textMatrix = item.textMatrix * state->matrix;
         glyph.matrix = geometry.outlineMatrix * glyph.textMatrix;
@@ -1395,6 +1609,16 @@ void PDFContentDisplayHelper::addTextShow(PDFContentDisplayText& text,
 
         text.glyphs.push_back(std::move(glyph));
         cellEnds.push_back(cellEnd);
+    }
+
+    // The text co-owns the outlines of the fallback glyphs (at most one per code of the show)
+    for (auto& [code, outline] : fallbackOutlines.outlines)
+    {
+        Q_UNUSED(code);
+        if (outline)
+        {
+            text.glyphOutlines.push_back(std::move(outline));
+        }
     }
 
     run.glyphCount = text.glyphs.size() - run.firstGlyph;
@@ -1418,6 +1642,118 @@ PDFContentDisplayHelper::ShowGeometry PDFContentDisplayHelper::getShowGeometry(c
         geometry.verticalFont = type0Font;
     }
     return geometry;
+}
+
+PDFContentDisplayHelper::FallbackOutlines PDFContentDisplayHelper::getFallbackOutlines(const PDFContentNode& show, const PDFContentDisplayContext& context)
+{
+    FallbackOutlines result;
+
+    const PDFContentNode::Data& data = show.getData();
+    const PDFType3Font* font = dynamic_cast<const PDFType3Font*>(data.textState.font.data());
+    if (!context.fontProvider || !font || !show.getSymbolicState())
+    {
+        return result;
+    }
+
+    // The font of Tf of the show (a fallback font is always set by Tf as a reference of a new object
+    // of the session); it must be the very font object the provider made for that reference, so a
+    // Type 3 font of the document (also a copy of one, SetGlyphUnicode) is never taken for one
+    const PDFObject& fontObject = show.getSymbolicState()->getSource(PDFContentStateProperty::Font).object;
+    if (!fontObject.isReference())
+    {
+        return result;
+    }
+
+    const PDFObjectReference reference = fontObject.getReference();
+    const PDFFontPointer providerFont = context.fontProvider->getFont(reference);
+    if (!providerFont || providerFont.data() != font)
+    {
+        return result;
+    }
+
+    // ISO 32000-2, 9.6.4: the glyph space of a Type 3 font maps to the text space by /FontMatrix; the
+    // glyph space of the display is the text space scaled by |Tfs| (PDFContentTextItem::outline),
+    // the sign of Tfs, Th and the rise are in PDFContentDisplayGlyph::matrix
+    // (PDFContentType3OutlineCollector::getGlyphToDisplay: the same mapping as of the Type 3 fonts of the document)
+    result.glyphToDisplay = PDFContentType3OutlineCollector::getGlyphToDisplay(font->getFontMatrix(), data.textState.fontSize);
+    makePlain(result.glyphToDisplay);
+    result.font = reference;
+    return result;
+}
+
+const PDFGlyphOutline* PDFContentDisplayHelper::getGlyphOutline(const PDFContentTextState& textState,
+                                                                const PDFContentTextItem& item,
+                                                                FallbackOutlines& fallbackOutlines,
+                                                                const PDFContentDisplayContext& context,
+                                                                PDFContentDisplayType3Outlines& type3Outlines,
+                                                                bool* isColored)
+{
+    *isColored = false;
+    if (fallbackOutlines.font.isValid())
+    {
+        // A glyph of a fallback font of the session: the outline of its glyph path, kept alive by the
+        // map until it is moved into the text (the address does not change)
+        return getFallbackOutline(fallbackOutlines, context, item).get();
+    }
+
+    if (textState.font && textState.font->getFontType() == FontType::Type3)
+    {
+        // A Type 3 font of the document: the outline of its glyph procedure, kept alive by the
+        // outlines of the query, which the text co-owns
+        return type3Outlines.getOutline(textState, item, isColored).get();
+    }
+
+    return textState.realizedFont ? item.outline : nullptr;
+}
+
+std::shared_ptr<const PDFGlyphOutline> PDFContentDisplayHelper::getFallbackOutline(FallbackOutlines& outlines, const PDFContentDisplayContext& context, const PDFContentTextItem& item)
+{
+    if (!outlines.font.isValid() || !context.fontProvider)
+    {
+        return nullptr;
+    }
+
+    auto it = outlines.outlines.find(item.code);
+    if (it != outlines.outlines.end())
+    {
+        return it->second;
+    }
+
+    // A code of one byte (a Type 3 font); a glyph without a font of typing has no code at all
+    std::shared_ptr<const PDFGlyphOutline> outline;
+    const std::optional<PDFContentPath> path = item.codeBytes.size() == 1 ? context.fontProvider->getGlyphPath(outlines.font, item.code) : std::nullopt;
+    if (path)
+    {
+        // A local painter path of this thread only; the outline copies its elements (plain data).
+        // The glyph procedure fills the path by the nonzero winding number rule ("f").
+        QPainterPath painterPath;
+        painterPath.setFillRule(Qt::WindingFill);
+        for (const PDFContentPath::Segment& segment : path->getSegments())
+        {
+            switch (segment.type)
+            {
+                case PDFContentPath::SegmentType::MoveTo:
+                    painterPath.moveTo(outlines.glyphToDisplay.map(segment.points[0]));
+                    break;
+
+                case PDFContentPath::SegmentType::LineTo:
+                    painterPath.lineTo(outlines.glyphToDisplay.map(segment.points[0]));
+                    break;
+
+                case PDFContentPath::SegmentType::CurveTo:
+                    painterPath.cubicTo(outlines.glyphToDisplay.map(segment.points[0]), outlines.glyphToDisplay.map(segment.points[1]), outlines.glyphToDisplay.map(segment.points[2]));
+                    break;
+
+                case PDFContentPath::SegmentType::Close:
+                    painterPath.closeSubpath();
+                    break;
+            }
+        }
+        outline = std::make_shared<const PDFGlyphOutline>(painterPath);
+    }
+
+    outlines.outlines.emplace(item.code, outline);
+    return outline;
 }
 
 QRectF PDFContentDisplayHelper::getGlyphCell(const ShowGeometry& geometry, const PDFContentTextItem& item, PDFReal* cellEnd)
@@ -1451,7 +1787,8 @@ QRectF PDFContentDisplayHelper::getGlyphCell(const ShowGeometry& geometry, const
     return QRectF(0.0, -0.2 * geometry.absoluteFontSize, cellWidth, 1.2 * geometry.absoluteFontSize).normalized();
 }
 
-QRectF PDFContentDisplayHelper::getTextShowBox(const PDFContentContainer& container, const PDFContentNode& show, const PDFContentDisplayContext& context, const QTransform& containerToTarget)
+QRectF PDFContentDisplayHelper::getTextShowBox(const PDFContentContainer& container, const PDFContentNode& show, const PDFContentDisplayContext& context, const QTransform& containerToTarget,
+                                               PDFContentDisplayType3Outlines& type3Outlines)
 {
     // The glyph boxes as getText makes them (getGlyphBox), without the glyphs, the colors and the
     // lines of getText: the cost is one matrix per glyph
@@ -1463,6 +1800,7 @@ QRectF PDFContentDisplayHelper::getTextShowBox(const PDFContentContainer& contai
 
     const PDFContentNode::Data& data = show.getData();
     const ShowGeometry geometry = getShowGeometry(data.textState);
+    FallbackOutlines fallbackOutlines = getFallbackOutlines(show, context);
     QRectF result;
     for (const PDFContentTextItem& item : data.textItems)
     {
@@ -1474,7 +1812,8 @@ QRectF PDFContentDisplayHelper::getTextShowBox(const PDFContentContainer& contai
         PDFReal cellEnd = 0.0;
         const QRectF cell = getGlyphCell(geometry, item, &cellEnd);
         const QTransform matrix = geometry.outlineMatrix * item.textMatrix * state->matrix;
-        const PDFGlyphOutline* outline = data.textState.realizedFont ? item.outline : nullptr;
+        bool isColored = false;
+        const PDFGlyphOutline* outline = getGlyphOutline(data.textState, item, fallbackOutlines, context, type3Outlines, &isColored);
 
         QRectF box;
         if (outline && !outline->isEmpty())
@@ -1494,7 +1833,8 @@ QRectF PDFContentDisplayHelper::getTextShowBox(const PDFContentContainer& contai
     return result;
 }
 
-QRectF PDFContentDisplayHelper::getTextBoundingBox(const PDFContentContainer& container, const PDFContentNode& textObject, const PDFContentDisplayContext& context, const QTransform& containerToTarget)
+QRectF PDFContentDisplayHelper::getTextBoundingBox(const PDFContentContainer& container, const PDFContentNode& textObject, const PDFContentDisplayContext& context, const QTransform& containerToTarget,
+                                                   PDFContentDisplayType3Outlines& type3Outlines)
 {
     if (textObject.getKind() != PDFContentNodeKind::TextObject || !getNodeMatrix(container, textObject, true))
     {
@@ -1511,7 +1851,7 @@ QRectF PDFContentDisplayHelper::getTextBoundingBox(const PDFContentContainer& co
 
         if (node->getKind() == PDFContentNodeKind::TextShow)
         {
-            const QRectF box = getTextShowBox(container, *node, context, containerToTarget);
+            const QRectF box = getTextShowBox(container, *node, context, containerToTarget, type3Outlines);
             if (!box.isNull())
             {
                 result = result.isNull() ? box : result.united(box);
@@ -1646,6 +1986,7 @@ PDFContentDisplayTextPointer PDFContentDisplayHelper::getText(const PDFContentCo
     auto text = std::make_shared<PDFContentDisplayText>();
     text->node = textObject.getId();
     std::vector<PDFReal> cellEnds;
+    PDFContentDisplayType3Outlines type3Outlines(container, context);
 
     // The text shows in the order of the content (also inside of marked content of the text object);
     // a tree, so every node once, bounded by the depth of the tree
@@ -1664,7 +2005,7 @@ PDFContentDisplayTextPointer PDFContentDisplayHelper::getText(const PDFContentCo
 
         if (item.node->getKind() == PDFContentNodeKind::TextShow)
         {
-            addTextShow(*text, cellEnds, container, *item.node, context, containerToTarget);
+            addTextShow(*text, cellEnds, container, *item.node, context, containerToTarget, type3Outlines);
             continue;
         }
 
@@ -1682,6 +2023,12 @@ PDFContentDisplayTextPointer PDFContentDisplayHelper::getText(const PDFContentCo
     }
 
     splitLines(*text, cellEnds);
+
+    // The text co-owns the outlines of the glyphs of the Type 3 fonts of the document
+    for (std::shared_ptr<const PDFGlyphOutline>& outline : type3Outlines.getOutlines())
+    {
+        text->glyphOutlines.push_back(std::move(outline));
+    }
 
     bool isAnyGlyphRun = false;
     bool isEveryRunInvisible = true;
@@ -2628,7 +2975,7 @@ PDFContentDisplayImage PDFContentDisplay::decodeImage(const PDFDocument* documen
         return result;
     }
 
-    const std::optional<PDFContentDisplayState> state = PDFContentDisplayHelper::computeState(*container, *node, PDFContentDisplayContext{ document, options.cms, options.iccProfileCache, options.newObjects }, QTransform(), true, true);
+    const std::optional<PDFContentDisplayState> state = PDFContentDisplayHelper::computeState(*container, *node, PDFContentDisplayContext{ document, options.cms, options.iccProfileCache, options.newObjects, nullptr }, QTransform(), true, true);
     if (!state)
     {
         result.status = PDFContentDisplayImage::Status::Failed;
@@ -2828,7 +3175,7 @@ PDFContentDisplayShading PDFContentDisplay::getShading(const PDFDocument* docume
 
     PDFCMSGeneric genericCms;
     const PDFCMS* cms = options.cms ? options.cms : &genericCms;
-    const PDFContentDisplayContext context{ document, cms, options.iccProfileCache, options.newObjects };
+    const PDFContentDisplayContext context{ document, cms, options.iccProfileCache, options.newObjects, nullptr };
     const std::optional<PDFContentDisplayState> state = PDFContentDisplayHelper::computeState(*container, *node, context, QTransform(), true, true);
     if (!state)
     {
@@ -3016,7 +3363,7 @@ PDFContentDisplayTilingCell PDFContentDisplay::getTilingCell(const PDFDocument* 
 
     PDFCMSGeneric genericCms;
     const PDFCMS* cms = options.cms ? options.cms : &genericCms;
-    const PDFContentDisplayContext context{ document, cms, options.iccProfileCache, options.newObjects };
+    const PDFContentDisplayContext context{ document, cms, options.iccProfileCache, options.newObjects, nullptr };
     const std::optional<PDFContentDisplayState> state = PDFContentDisplayHelper::computeState(*container, *node, context, QTransform(), true, true);
     const PDFObject patternObject = PDFContentDisplayHelper::getPatternObject(*container, *node, isStroke);
     if (!state || patternObject.isNull())

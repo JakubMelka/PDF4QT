@@ -38,14 +38,24 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <vector>
 
 namespace pdf
 {
+class PDFContentFontProvider;
 class PDFOperationControl;
 
 // Edit Content, stage E0, package P03. Plan: zadani_jadro.md 4.6 (session, snapshot); zadani.md
 // 9.3, RE-15, RE-16; zadani_overeni.md 6.1 (queue of containers), 6.3 (threads and ownership).
+
+/// An object of the document, which the session replaces (stage E2, fix package FX10; zadani_jadro.md
+/// 4.7: the Unicode value of a glyph is a property of its font): a plain value of a snapshot
+struct PDFContentReplacedObject
+{
+    PDFObject object;       ///< The object, which is written at the reference (it may name new objects of the snapshot by their provisional references)
+    PDFObject original;     ///< The object of the document at the reference, when the snapshot was made: the document writer checks it (step 0)
+};
 
 /// An immutable copy of the work of a session: the changed containers, the structure model and
 /// the revision. It is the parameter "session" of the tool (a Value in a QVariant) and the input
@@ -55,15 +65,20 @@ class PDFOperationControl;
 /// held by std::shared_ptr<const> - it outlives the GUI and the session (the shell destroys the GUI
 /// before the run ends). Everything inside is immutable and co-owned (containers, models), nothing
 /// points into the session, into a cache or into the document.
+///
+/// FX10: the snapshot is never serialized; a snapshot made by code, which does not know the members
+/// replacedObjects and fontVersions, has them empty and is written as before.
 struct PDFContentEditSnapshot
 {
     quint64 revision = 0;                                                       ///< Number of the snapshot of its session (grows with every one)
     std::map<PDFContentContainerKey, PDFContentContainerPointer> containers;    ///< Only the changed containers (PDFContentContainer::isUnchanged is false), with their fingerprints
     PDFContentStructureModelPointer structure;                                  ///< nullptr, when the structure was not read or not changed
-    std::vector<PDFInteger> dirtyPages;                                         ///< Indices of the pages with a changed container of their own and of the loaded pages using a changed form or pattern, ascending (a page the session never loaded is not here: the document writer computes PDFContentWriteResult::pagesChanged over the whole document)
-    std::map<PDFObjectReference, PDFObject> newObjects;                         ///< The new objects of the session by their provisional references (PDFContentEditSession::addNewObject); the document writer adds those the written containers reach
+    std::vector<PDFInteger> dirtyPages;                                         ///< Indices of the pages with a changed container of their own, of the loaded pages using a changed form or pattern and of the loaded pages showing a font, which the session replaces (FX10), ascending (a page the session never loaded is not here: the document writer computes PDFContentWriteResult::pagesChanged over the whole document)
+    std::map<PDFObjectReference, PDFObject> newObjects;                         ///< The new objects of the session by their provisional references (PDFContentEditSession::addNewObject); the document writer adds those the written containers reach. A new object, which a command has replaced (PDFContentEditSession::setReplacedObject), is here with its replacement.
+    std::map<PDFObjectReference, PDFContentReplacedObject> replacedObjects;     ///< FX10: the objects of the document the session replaces (PDFContentEditSession::setReplacedObject), by their references; the document writer writes each at its reference (PDFDocumentBuilder::setObject)
+    std::map<PDFObjectReference, PDFObjectReference> fontVersions;              ///< FX10 (review R9-16): an older version of a fallback font -> its newest version (PDFContentFontProvider::getVersionMap; both are keys of newObjects), so the written document has one font object per fallback font
 
-    bool isEmpty() const { return containers.empty() && !structure; }
+    bool isEmpty() const { return containers.empty() && !structure && replacedObjects.empty(); }
 };
 
 using PDFContentEditSnapshotPointer = std::shared_ptr<const PDFContentEditSnapshot>;
@@ -213,12 +228,91 @@ public:
     /// a reference, which is no new object.
     void removeNewObject(PDFObjectReference reference);
 
+    /// The fallback fonts of the session (zadani_jadro.md 4.7; stage E2, package P21): one provider
+    /// per session, owned by it, created at the first call; used in the thread of the session only
+    PDFContentFontProvider* getFontProvider() const;
+
+    // ---- replaced objects (stage E2, fix package FX10; zadani_jadro.md 4.7, SetGlyphUnicode) ----
+    //
+    // The session keeps a table "reference -> the object, which replaces it". A key is a reference
+    // of an object of the document, or the provisional reference of a new object of the session
+    // (a font copied from another document is one: its replacement leaves the value addNewObject
+    // keeps as it is, so undo stays exact). A value may name new objects by their provisional
+    // references. The table is changed only by a command (PDFContentCommandWork::replaceObject):
+    // the change is a part of the difference of the command, so undo, redo, the JSON form of the
+    // script (the command is replayed) and the snapshot follow it. The text of the loaded
+    // containers follows too: the command gives every loaded container, whose shows use a changed
+    // font, a new version (createRefreshedContainer), and a container loaded later is decoded
+    // through the table before it is stored. The document writer writes a replaced object at its
+    // reference (PDFContentEditSnapshot::replacedObjects).
+
+    /// Limits (zadani_overeni.md 6.2): the replaced objects of a session, the data of one
+    /// replaced stream
+    static constexpr size_t MAXIMUM_REPLACED_OBJECTS = 65536;
+    static constexpr qsizetype MAXIMUM_REPLACED_OBJECT_SIZE = 16 * 1024 * 1024;
+
+    /// The object as the session sees it: of a reference the replaced object (setReplacedObject),
+    /// else the new object of the session (addNewObject), else the object of the document; a
+    /// direct object as it is. A null object for a reference, which names nothing. Everything of
+    /// the session, which reads an object by its reference, reads it so.
+    PDFObject getObject(const PDFObject& object) const;
+    PDFObject getObjectByReference(PDFObjectReference reference) const;
+
+    /// The object, which replaces a reference; a null object, when it is not replaced
+    PDFObject getReplacedObject(PDFObjectReference reference) const;
+
+    /// The number of the replaced references
+    size_t getReplacedObjectCount() const;
+
+    /// The replaced references, ascending
+    std::set<PDFObjectReference> getReplacedReferences() const;
+
+    /// The reference may be replaced: an object of the document (a generation other than
+    /// NEW_OBJECT_GENERATION and an object there), or a new object of the session
+    bool isReplaceable(PDFObjectReference reference) const;
+
+    /// For commands only (inside of apply / revert): sets the object, which replaces a reference
+    /// (a null object: the reference is not replaced any more). The checks are those of
+    /// PDFContentCommandWork::replaceObject; the containers are not changed here.
+    void setReplacedObject(PDFObjectReference reference, const PDFObject& object);
+
+    /// The keys of the loaded containers, in the order of the keys
+    std::vector<PDFContentContainerKey> getContainerKeys() const;
+
+    /// A new version of a loaded container, in which every text show of a font, which the
+    /// references change, is decoded again through the table: its font made again from the font
+    /// dictionary the session resolves (the replaced and new objects it reaches inlined) and the
+    /// Unicode value of each glyph read from it (PDFContentTextLayout::getUnicode); the realized
+    /// font (the outlines) is kept. A font is changed by a reference, when the content names it by
+    /// one of the references, or when its dictionary names one of them as /ToUnicode. Nothing of
+    /// the container changes for the document writer (no node is modified: isUnchanged stays as
+    /// it is). Bound of the work: a check of the /Font entries of the resources; the nodes of
+    /// a container, whose resources name such a font (or which has no resources of its own), once.
+    /// \param container The container
+    /// \param references The changed references
+    /// \param textObjects The TextObject nodes with a changed show are appended, each once (may be nullptr)
+    /// \returns nullptr, when no show changes
+    PDFContentContainerPointer createRefreshedContainer(const PDFContentContainerPointer& container,
+                                                        const std::set<PDFObjectReference>& references,
+                                                        std::vector<PDFContentNodeId>* textObjects) const;
+
     // ---- state of the editor outside of undo (zadani.md RE-16, QE.8: until the tool closes) ----
 
     bool isNodeLocked(const PDFContentNodeReference& node) const;
     void setNodeLocked(const PDFContentNodeReference& node, bool locked);
     bool isNodeHidden(const PDFContentNodeReference& node) const;
     void setNodeHidden(const PDFContentNodeReference& node, bool hidden);
+
+    /// Lock / Unlock and Hide / Show of many nodes at once (a selection): the state of each node
+    /// as setNodeLocked / setNodeHidden sets it, told by one editorStateChanged per container
+    /// with a changed node - the node itself, when it is the only changed node of its container,
+    /// else the container with a node, which is not valid (see editorStateChanged). A reference,
+    /// which is not valid, and a node, which has the state already, change nothing; no change,
+    /// no signal. The signals are emitted last, after every node has its state; a slot may
+    /// delete the session (the containers not told yet are not told then).
+    /// Cost: O(n log m) for n nodes and m nodes with the state, O(n log k) for k containers.
+    void setNodesLocked(const std::vector<PDFContentNodeReference>& nodes, bool locked);
+    void setNodesHidden(const std::vector<PDFContentNodeReference>& nodes, bool hidden);
 
     // ---- state of a replay of a script (outside of undo; PDFContentJson::KEY_AS) ----
 
@@ -245,7 +339,11 @@ Q_SIGNALS:
     /// The model changed by a command, by undo or by redo
     void modelChanged(const pdf::PDFContentChange& change);
 
-    /// A lock or a "hidden" flag of a node changed (no work, no undo)
+    /// A lock or a "hidden" flag of a node changed (no work, no undo). After setNodesLocked /
+    /// setNodesHidden, which changed more nodes of one container, it is emitted once for that
+    /// container with a node, which is not valid (PDFContentNodeReference{ container,
+    /// PDFContentNodeId() }): any node of the container may have a new state - a listener, which
+    /// looks for its own node, takes such a reference of its container as a change of it.
     void editorStateChanged(const pdf::PDFContentNodeReference& node);
 
     /// The model asks the views to select nodes (the copies after Duplicate, the nodes of a

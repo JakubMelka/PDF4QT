@@ -211,6 +211,17 @@ PDFAppEditContentContext::PDFAppEditContentContext(PDFDocumentPointer document, 
         }
     }
 
+    // The services of the packages (PDFAppEditContentServiceEntry, stage E2) in the order of the registration of
+    // their entries: after the tab states, before the tools
+    for (const PDFAppEditContentServiceEntry* entry : m_registry->getServices())
+    {
+        if (QObject* service = entry->createService(this, this))
+        {
+            service->setParent(this);
+            m_services.emplace_back(entry->getId(), service);
+        }
+    }
+
     // The last step (R3-8): a tool finds every child of the context in its constructor
     m_toolController->createTools();
 }
@@ -220,6 +231,16 @@ PDFAppEditContentContext::~PDFAppEditContentContext()
     // The children in the reverse order of their creation, while the context is whole (R3-3; Qt would delete them in
     // the order of the creation, the session first): each child may still read the children created before it. A
     // child deleted here leaves the list of the children of the context, ~QObject does not see it again.
+
+    // The services of the packages first, the one created last first. A service leaves the list before its
+    // destructor runs: getService does not return an object, whose destruction has begun.
+    while (!m_services.empty())
+    {
+        const QPointer<QObject> service = m_services.back().second;
+        m_services.pop_back();
+        delete service.data();
+    }
+
     const std::vector<const PDFAppEditContentTabEntry*> tabs = m_registry->getTabs();
     for (auto it = tabs.crbegin(); it != tabs.crend(); ++it)
     {
@@ -253,6 +274,19 @@ QObject* PDFAppEditContentContext::getTabState(const QString& tabId) const
 {
     const auto it = m_tabStates.find(tabId);
     return it != m_tabStates.cend() ? it->second.data() : nullptr;
+}
+
+QObject* PDFAppEditContentContext::getService(const QString& serviceId) const
+{
+    // A handful of services (one per package file at most): a linear search
+    for (const std::pair<QString, QPointer<QObject>>& service : m_services)
+    {
+        if (service.first == serviceId)
+        {
+            return service.second.data();
+        }
+    }
+    return nullptr;
 }
 
 void PDFAppEditContentContext::setGUI(PDFDocumentToolGUI* gui)

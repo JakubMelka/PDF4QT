@@ -397,6 +397,141 @@ private:
     ContentSkeletonLifeRecorder* m_recorder;
 };
 
+/// The object of a service entry (pdfappeditcontentregistry.h, stage E2), which records what of the context it finds
+/// in its constructor and in its destructor: the children of the context, the probe tool of the controller, the state
+/// of the tab "probe" and the services of \p serviceIds (PDFAppEditContentContext::getService)
+class ContentSkeletonService : public QObject
+{
+public:
+    ContentSkeletonService(Context* context, QString id, QStringList serviceIds, ContentSkeletonLifeRecorder* recorder, QObject* parent) :
+        QObject(parent),
+        m_context(context),
+        m_id(std::move(id)),
+        m_serviceIds(std::move(serviceIds)),
+        m_recorder(recorder)
+    {
+        setObjectName(m_id);
+        m_recorder->log << QStringLiteral("service %1: %2").arg(m_id, describe(context, m_serviceIds));
+    }
+
+    virtual ~ContentSkeletonService() override
+    {
+        m_recorder->log << QStringLiteral("~service %1: %2").arg(m_id, m_context ? describe(m_context.data(), m_serviceIds) : QStringLiteral("no context"));
+    }
+
+    /// "session yes, options yes, selection yes, controller yes, tool no, preview yes, tab state yes, services first"
+    /// (the identifiers of \p serviceIds, whose object the context returns; "-" for none)
+    static QString describe(const Context* context, const QStringList& serviceIds)
+    {
+        using T = ContentSkeletonProbeTool;
+        const pdf::PDFAppEditContentToolController* controller = context->getToolController();
+        return QStringLiteral("session %1, options %2, selection %3, controller %4, tool %5, preview %6, tab state %7, services %8")
+                .arg(T::yes(context->getSession()), T::yes(context->getOptions()), T::yes(context->getSelection()), T::yes(controller),
+                     T::yes(controller && controller->getTool(QStringLiteral("serviceprobe"))), T::yes(context->getPreview()),
+                     T::yes(context->getTabState(QStringLiteral("probe"))), found(context, serviceIds));
+    }
+
+    static QString found(const Context* context, const QStringList& serviceIds)
+    {
+        QStringList result;
+        for (const QString& serviceId : serviceIds)
+        {
+            if (context->getService(serviceId))
+            {
+                result << serviceId;
+            }
+        }
+        return result.isEmpty() ? QStringLiteral("-") : result.join(QLatin1Char(' '));
+    }
+
+private:
+    QPointer<Context> m_context;
+    QString m_id;
+    QStringList m_serviceIds;
+    ContentSkeletonLifeRecorder* m_recorder;
+};
+
+/// A service entry of a test registry: its object is a ContentSkeletonService named by the identifier (with a
+/// recorder), a plain named QObject (without one), or none (\p hasObject false)
+class ContentSkeletonServiceEntry : public pdf::PDFAppEditContentServiceEntry
+{
+public:
+    ContentSkeletonServiceEntry(QString id, bool hasObject, QStringList serviceIds = QStringList(), ContentSkeletonLifeRecorder* recorder = nullptr, QString tag = QString()) :
+        tag(std::move(tag)), m_id(std::move(id)), m_hasObject(hasObject), m_serviceIds(std::move(serviceIds)), m_recorder(recorder)
+    {
+
+    }
+
+    virtual QString getId() const override { return m_id; }
+
+    virtual QObject* createService(pdf::PDFAppEditContentContext* context, QObject* parent) const override
+    {
+        if (!m_hasObject)
+        {
+            return nullptr;
+        }
+        if (m_recorder)
+        {
+            return new ContentSkeletonService(context, m_id, m_serviceIds, m_recorder, parent);
+        }
+        QObject* service = new QObject(parent);
+        service->setObjectName(m_id);
+        return service;
+    }
+
+    QString tag;    ///< Tells two entries of one identifier apart
+
+private:
+    QString m_id;
+    bool m_hasObject;
+    QStringList m_serviceIds;
+    ContentSkeletonLifeRecorder* m_recorder;
+};
+
+/// A tool, which records the services it finds in its constructor and still finds in its destructor
+class ContentSkeletonServiceProbeTool : public pdf::PDFAppEditContentTool
+{
+public:
+    ContentSkeletonServiceProbeTool(Context* context, QStringList serviceIds, ContentSkeletonLifeRecorder* recorder) :
+        pdf::PDFAppEditContentTool(context),
+        m_context(context),
+        m_serviceIds(std::move(serviceIds)),
+        m_recorder(recorder)
+    {
+        m_recorder->log << QStringLiteral("tool: services %1").arg(ContentSkeletonService::found(context, m_serviceIds));
+    }
+
+    virtual ~ContentSkeletonServiceProbeTool() override
+    {
+        m_recorder->log << QStringLiteral("~tool: services %1").arg(m_context ? ContentSkeletonService::found(m_context.data(), m_serviceIds) : QStringLiteral("no context"));
+    }
+
+private:
+    QPointer<Context> m_context;
+    QStringList m_serviceIds;
+    ContentSkeletonLifeRecorder* m_recorder;
+};
+
+/// The entry of the tool "serviceprobe"
+class ContentSkeletonServiceProbeToolEntry : public ToolEntry
+{
+public:
+    ContentSkeletonServiceProbeToolEntry(QStringList serviceIds, ContentSkeletonLifeRecorder* recorder) : m_serviceIds(std::move(serviceIds)), m_recorder(recorder) { }
+
+    virtual QString getId() const override { return QStringLiteral("serviceprobe"); }
+    virtual Place getPlace() const override { return Place::Mode; }
+    virtual int getOrder() const override { return 100; }
+    virtual QString getTitle() const override { return QStringLiteral("Service probe"); }
+    virtual std::unique_ptr<pdf::PDFAppEditContentTool> createTool(pdf::PDFAppEditContentContext* context) const override
+    {
+        return std::make_unique<ContentSkeletonServiceProbeTool>(context, m_serviceIds, m_recorder);
+    }
+
+private:
+    QStringList m_serviceIds;
+    ContentSkeletonLifeRecorder* m_recorder;
+};
+
 /// A command of a test, which records its applications (the order of requestExecute)
 class ContentSkeletonRecordingCommand : public pdf::PDFContentCommand
 {
@@ -627,6 +762,7 @@ private Q_SLOTS:
     void registryToolsByPlaceAndOrder();
     void registryRefusesOrReplacesIdentifier();
     void registryTabsByOrder();
+    void registryServicesByRegistration();
     void registryCardsInTableOrder();
     void registryItemsByPriorityThenRegistration();
     void registryMenuActionsByGroupAndOrder();
@@ -659,6 +795,8 @@ private Q_SLOTS:
     void contextCardsAndRequests();
     void contextChildren();
     void contextChildrenCreatedAndDeletedInOrder();
+    void contextServices();
+    void contextServicesCreatedAndDeletedInOrder();
     void contextRetireDropsQueues();
     void contextChangeableSelection();
     void contextComplexPagePolicy();
@@ -770,6 +908,44 @@ void AppToolContentSkeletonTest::registryTabsByOrder()
     QCOMPARE(application.findTab(QStringLiteral("pages"))->getTitle(), QStringLiteral("Pages"));
     QCOMPARE(application.findTab(QStringLiteral("objects"))->getIconName(), QStringLiteral("object-tree"));
     QCOMPARE(application.findTab(QStringLiteral("pages"))->getIconName(), QStringLiteral("pages"));
+}
+
+void AppToolContentSkeletonTest::registryServicesByRegistration()
+{
+    // pdfappeditcontentregistry.h (stage E2): the service entries keep the order of their registration - the order,
+    // in which a context creates their objects - whatever their identifiers; an identifier registered already is
+    // refused with a warning, or replaced in its place with isReplacing; an entry without an identifier is refused
+    using H = ContentSkeletonHelper;
+    using S = pdf::PDFAppEditContentServiceIds;
+    Registry registry;
+    QVERIFY(registry.getServices().empty());
+    QVERIFY(!registry.findService(QString::fromLatin1(S::FIND)));
+    QVERIFY(registry.addService(std::make_unique<ContentSkeletonServiceEntry>(QString::fromLatin1(S::TEXT_EDITOR), true)));
+    QVERIFY(registry.addService(std::make_unique<ContentSkeletonServiceEntry>(QString::fromLatin1(S::CLIPBOARD), false)));
+    QVERIFY(registry.addService(std::make_unique<ContentSkeletonServiceEntry>(QString::fromLatin1(S::FIND), true, QStringList(), nullptr, QStringLiteral("first"))));
+    QVERIFY(registry.addService(std::make_unique<ContentSkeletonServiceEntry>(QStringLiteral("a"), true)));
+    QCOMPARE(H::ids(registry.getServices()), QStringList({ "text-editor", "clipboard", "find", "a" }));
+    QCOMPARE(registry.findService(QStringLiteral("find")), registry.getServices()[2]);
+    QVERIFY(!registry.findService(QStringLiteral("objects")));
+    QVERIFY(!registry.findService(QString()));
+
+    QTest::ignoreMessage(QtWarningMsg, "PDFAppEditContentRegistry: the service 'find' is registered already");
+    QVERIFY(!registry.addService(std::make_unique<ContentSkeletonServiceEntry>(QStringLiteral("find"), true, QStringList(), nullptr, QStringLiteral("second"))));
+    QCOMPARE(static_cast<const ContentSkeletonServiceEntry*>(registry.findService(QStringLiteral("find")))->tag, QStringLiteral("first"));
+    QVERIFY(registry.addService(std::make_unique<ContentSkeletonServiceEntry>(QStringLiteral("find"), true, QStringList(), nullptr, QStringLiteral("second")), true));
+    QCOMPARE(static_cast<const ContentSkeletonServiceEntry*>(registry.findService(QStringLiteral("find")))->tag, QStringLiteral("second"));
+    QCOMPARE(H::ids(registry.getServices()), QStringList({ "text-editor", "clipboard", "find", "a" }));
+
+    QTest::ignoreMessage(QtWarningMsg, "PDFAppEditContentRegistry: an entry of the kind service without an identifier was refused");
+    QVERIFY(!registry.addService(std::make_unique<ContentSkeletonServiceEntry>(QString(), true)));
+    QTest::ignoreMessage(QtWarningMsg, "PDFAppEditContentRegistry: an entry of the kind service without an identifier was refused");
+    QVERIFY(!registry.addService(nullptr));
+    QCOMPARE(registry.getServices().size(), size_t(4));
+
+    // The services are a kind of their own: a tab of the same identifier is another entry
+    QVERIFY(registry.addTab(std::make_unique<ContentSkeletonTabEntry>(QStringLiteral("find"), 100, true)));
+    QVERIFY(registry.findTab(QStringLiteral("find")));
+    QCOMPARE(registry.getServices().size(), size_t(4));
 }
 
 void AppToolContentSkeletonTest::registryCardsInTableOrder()
@@ -1904,6 +2080,104 @@ void AppToolContentSkeletonTest::contextChildrenCreatedAndDeletedInOrder()
         QCOMPARE(recorder.log, QStringList({ "tool: controller yes, own controller yes, preview yes, tab state yes",
                                              "~state: session yes, selection yes, controller yes, preview yes",
                                              "~tool: session yes, options yes, selection yes" }));
+    }
+}
+
+void AppToolContentSkeletonTest::contextServices()
+{
+    // pdfappeditcontentcontext.h, pdfappeditcontentregistry.h (stage E2): the context creates the object of every
+    // service entry of its registry as its child and returns it by getService; no object for an entry, which creates
+    // none, and for an identifier nobody registered; a service is not a tab state; reloadDocument keeps the objects
+    using H = ContentSkeletonHelper;
+    Registry registry;
+    QVERIFY(registry.addService(std::make_unique<ContentSkeletonServiceEntry>(QStringLiteral("find"), true)));
+    QVERIFY(registry.addService(std::make_unique<ContentSkeletonServiceEntry>(QStringLiteral("clipboard"), false)));
+    QVERIFY(registry.addService(std::make_unique<ContentSkeletonServiceEntry>(QStringLiteral("text-editor"), true)));
+    QVERIFY(registry.addTab(std::make_unique<ContentSkeletonTabEntry>(QStringLiteral("objects"), 100, true)));
+    QPointer<Context> context = new Context(H::createDocument(2), pdf::PDFCMSPointer(), &registry, nullptr);
+    auto cleanup = qScopeGuard([&context]() { ContentSkeletonHelper::finish(context); });
+
+    const QPointer<QObject> find = context->getService(QStringLiteral("find"));
+    const QPointer<QObject> textEditor = context->getService(QStringLiteral("text-editor"));
+    QVERIFY(find);
+    QVERIFY(textEditor);
+    QVERIFY(find != textEditor);
+    QCOMPARE(find->objectName(), QStringLiteral("find"));
+    QCOMPARE(textEditor->objectName(), QStringLiteral("text-editor"));
+    QCOMPARE(find->parent(), static_cast<QObject*>(context.data()));
+    QCOMPARE(textEditor->parent(), static_cast<QObject*>(context.data()));
+    QVERIFY(!context->getService(QStringLiteral("clipboard")));
+    QVERIFY(!context->getService(QStringLiteral("unknown")));
+    QVERIFY(!context->getService(QString()));
+
+    // Two kinds with their own identifiers
+    QVERIFY(!context->getService(QStringLiteral("objects")));
+    QVERIFY(!context->getTabState(QStringLiteral("find")));
+    QVERIFY(context->getTabState(QStringLiteral("objects")));
+
+    // A new version of the document: a new session, the same services
+    QVERIFY(H::showPage(context, 0));
+    QPointer<pdf::PDFContentEditSession> oldSession = context->getSession();
+    context->reloadDocument(H::createDocument(2));
+    QVERIFY(context->getSession() != oldSession.data());
+    QVERIFY(find);
+    QVERIFY(textEditor);
+    QCOMPARE(context->getService(QStringLiteral("find")), find.data());
+    QCOMPARE(context->getService(QStringLiteral("text-editor")), textEditor.data());
+    QTRY_VERIFY_WITH_TIMEOUT(!oldSession, H::timeout(5000));
+    QCOMPARE(context->getService(QStringLiteral("find")), find.data());
+
+    // The services die with the context
+    H::finish(context);
+    QVERIFY(!context);
+    QVERIFY(!find);
+    QVERIFY(!textEditor);
+}
+
+void AppToolContentSkeletonTest::contextServicesCreatedAndDeletedInOrder()
+{
+    // pdfappeditcontentregistry.h, PDFAppEditContentServiceEntry (stage E2): the services are created in the order of
+    // the registration of their entries, after the tab states and before the tools - a service finds the session, the
+    // options, the selection, the controller without its tools, the preview, the tab states and the services
+    // registered before it, a tool finds every service; they are deleted in the reverse order, before the tab states
+    // and the tools - in its destructor a service still finds all of that (the tools too) and the services registered
+    // before it, never itself or a service registered after it; a tab state and a tool find no service in their
+    // destructors. The same when the context is deleted synchronously and when it is retired first.
+    using H = ContentSkeletonHelper;
+    const QStringList serviceIds = { QStringLiteral("first"), QStringLiteral("second"), QStringLiteral("third") };
+    const QStringList created = { "service first: session yes, options yes, selection yes, controller yes, tool no, preview yes, tab state yes, services -",
+                                  "service third: session yes, options yes, selection yes, controller yes, tool no, preview yes, tab state yes, services first",
+                                  "tool: services first third" };
+    for (const bool isRetiredFirst : { false, true })
+    {
+        ContentSkeletonLifeRecorder recorder;
+        Registry registry;
+        // The tool and the tab are registered last: the order of the creation is the order of the kinds, not of the registry
+        QVERIFY(registry.addService(std::make_unique<ContentSkeletonServiceEntry>(QStringLiteral("first"), true, serviceIds, &recorder)));
+        QVERIFY(registry.addService(std::make_unique<ContentSkeletonServiceEntry>(QStringLiteral("second"), false, serviceIds, &recorder)));
+        QVERIFY(registry.addService(std::make_unique<ContentSkeletonServiceEntry>(QStringLiteral("third"), true, serviceIds, &recorder)));
+        QVERIFY(registry.addTool(std::make_unique<ContentSkeletonServiceProbeToolEntry>(serviceIds, &recorder)));
+        QVERIFY(registry.addTab(std::make_unique<ContentSkeletonProbeTabEntry>(&recorder)));
+        QPointer<Context> context = new Context(H::createDocument(1), pdf::PDFCMSPointer(), &registry, nullptr);
+        QCOMPARE(recorder.log, created);
+        QVERIFY(H::showPage(context, 0));
+
+        if (isRetiredFirst)
+        {
+            pdf::PDFDeferredDeletion::retire(context.data());
+            pdf::PDFDeferredDeletion::flush();
+        }
+        else
+        {
+            delete context.data();
+        }
+        QVERIFY(!context);
+        QStringList expected = created;
+        expected << QStringLiteral("~service third: session yes, options yes, selection yes, controller yes, tool yes, preview yes, tab state yes, services first")
+                 << QStringLiteral("~service first: session yes, options yes, selection yes, controller yes, tool yes, preview yes, tab state yes, services -")
+                 << QStringLiteral("~state: session yes, selection yes, controller yes, preview yes")
+                 << QStringLiteral("~tool: services -");
+        QCOMPARE(recorder.log, expected);
     }
 }
 

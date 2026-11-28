@@ -572,6 +572,27 @@ bool PDFAppEditContentView::isCanvasKey(const QKeyEvent* event) const
 
 bool PDFAppEditContentView::event(QEvent* event)
 {
+    // Typing: the keys of the typing item are not shortcuts; Tab / Shift+Tab do nothing (zadani_gui.md 4.17: no
+    // character, no walk of the objects; QGraphicsItem::sceneEvent would give them to the focus chain of the scene,
+    // never to keyPressEvent of the item)
+    if (PDFAppEditContentTypingItem* typingItem = m_scene && !PDFDeferredDeletion::isRetired(this) ? m_scene->getFocusedTypingItem() : nullptr)
+    {
+        if (event->type() == QEvent::ShortcutOverride && typingItem->isShortcutOverride(static_cast<QKeyEvent*>(event)))
+        {
+            event->accept();
+            return true;
+        }
+        if (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease)
+        {
+            const int key = static_cast<QKeyEvent*>(event)->key();
+            if (key == Qt::Key_Tab || key == Qt::Key_Backtab)
+            {
+                event->accept();
+                return true;
+            }
+        }
+    }
+
     if (event->type() == QEvent::ShortcutOverride && isCanvasKey(static_cast<QKeyEvent*>(event)))
     {
         event->accept();
@@ -593,6 +614,38 @@ void PDFAppEditContentView::keyPressEvent(QKeyEvent* event)
     {
         context->getToolController()->modifiersChanged(event->modifiers());
         event->accept();
+        return;
+    }
+
+    // Typing (stage E2): a routed command of the scope Canvas only when the active tool itself answers it (Ctrl+C,
+    // Delete, ... of the characters), then the typing item - never the keys of the tools nor a command another entry
+    // answers (R10-1: Home / End / Page Up / Page Down are the page commands of the application, while typing they move
+    // the caret); Esc goes on (the tool and the shell end typing)
+    if (PDFAppEditContentTypingItem* typingItem = m_scene ? m_scene->getFocusedTypingItem() : nullptr)
+    {
+        const QString command = getCanvasCommand(event);
+        const PDFAppEditContentTool* tool = context->getToolController()->getActiveTool();
+        const bool isToolCommand = !command.isEmpty() && tool && tool->getApplicationCommandState(command) != PDFAppToolCommandState::NotHandled;
+        if (isToolCommand && context->handleApplicationCommand(command))
+        {
+            event->accept();
+            return;
+        }
+        if (event->key() != Qt::Key_Escape)
+        {
+            // The last call: the item may run the code of typing
+            event->accept();
+            m_scene->sendEvent(typingItem, event);
+            return;
+        }
+
+        // Esc: the tool, else the parents (the shell) - never the scene, whose focus item is the typing item. The
+        // last call: the controller may close the tool.
+        event->ignore();
+        if (context->getToolController()->keyPress(event))
+        {
+            event->accept();
+        }
         return;
     }
 
@@ -640,6 +693,19 @@ void PDFAppEditContentView::keyReleaseEvent(QKeyEvent* event)
         event->accept();
         return;
     }
+    if (PDFAppEditContentTypingItem* typingItem = m_context && m_scene ? m_scene->getFocusedTypingItem() : nullptr)
+    {
+        if (event->key() != Qt::Key_Escape)
+        {
+            event->accept();
+            m_scene->sendEvent(typingItem, event);
+        }
+        else
+        {
+            event->ignore();
+        }
+        return;
+    }
     BaseClass::keyReleaseEvent(event);
 }
 
@@ -661,6 +727,27 @@ void PDFAppEditContentView::mousePressEvent(QMouseEvent* event)
     {
         const QPointF scenePoint = mapToScene(event->position().toPoint());
         QPointer<PDFAppEditContentView> guard(this);
+
+        // Typing (stage E2): a press inside of the typed text is the typing item's (with its moves and its release); a
+        // press outside ends typing first, then does what it does without typing
+        if (PDFAppEditContentTypingItem* typingItem = m_scene && m_scene->isTyping() ? m_scene->getTypingItem() : nullptr)
+        {
+            if (typingItem->isTypingHit(scenePoint))
+            {
+                // The last call: the item may run the code of typing
+                m_isTypingGesture = true;
+                event->accept();
+                typingItem->typingMousePress(event, scenePoint);
+                return;
+            }
+
+            m_scene->endTyping();
+            if (!guard || PDFDeferredDeletion::isRetired(this) || !m_context)
+            {
+                return;
+            }
+        }
+
         m_context->getToolController()->mousePress(event, scenePoint);
         if (guard && !PDFDeferredDeletion::isRetired(this))
         {
@@ -680,6 +767,20 @@ void PDFAppEditContentView::mouseMoveEvent(QMouseEvent* event)
         horizontalScrollBar()->setValue(horizontalScrollBar()->value() - delta.x());
         verticalScrollBar()->setValue(verticalScrollBar()->value() - delta.y());
         event->accept();
+        return;
+    }
+
+    if (m_isTypingGesture)
+    {
+        // The drag of a press inside of the typed text (typing may have ended meanwhile: nothing then)
+        PDFAppEditContentTypingItem* typingItem = m_scene && m_scene->isTyping() ? m_scene->getTypingItem() : nullptr;
+        m_isTypingGesture = typingItem != nullptr && event->buttons() != Qt::NoButton;
+        event->accept();
+        if (typingItem)
+        {
+            // The last call: the item may run the code of typing
+            typingItem->typingMouseMove(event, mapToScene(event->position().toPoint()));
+        }
         return;
     }
 
@@ -706,6 +807,20 @@ void PDFAppEditContentView::mouseReleaseEvent(QMouseEvent* event)
         return;
     }
 
+    if (m_isTypingGesture)
+    {
+        // The release of a press inside of the typed text (the last button up ends the gesture)
+        PDFAppEditContentTypingItem* typingItem = m_scene && m_scene->isTyping() ? m_scene->getTypingItem() : nullptr;
+        m_isTypingGesture = typingItem != nullptr && event->buttons() != Qt::NoButton;
+        event->accept();
+        if (typingItem)
+        {
+            // The last call: the item may run the code of typing
+            typingItem->typingMouseRelease(event, mapToScene(event->position().toPoint()));
+        }
+        return;
+    }
+
     if (m_context)
     {
         const QPointF scenePoint = mapToScene(event->position().toPoint());
@@ -721,11 +836,35 @@ void PDFAppEditContentView::mouseReleaseEvent(QMouseEvent* event)
 
 void PDFAppEditContentView::mouseDoubleClickEvent(QMouseEvent* event)
 {
-    if (m_context && event->button() == Qt::LeftButton)
-    {
-        m_context->getToolController()->mouseDoubleClick(event, mapToScene(event->position().toPoint()));
-    }
     event->accept();
+    if (!m_context || event->button() != Qt::LeftButton)
+    {
+        return;
+    }
+
+    // Typing (stage E2): a double click inside of the typed text is the typing item's (a word); outside typing ends,
+    // then the double click does what it does without typing
+    const QPointF scenePoint = mapToScene(event->position().toPoint());
+    if (PDFAppEditContentTypingItem* typingItem = m_scene && m_scene->isTyping() ? m_scene->getTypingItem() : nullptr)
+    {
+        if (typingItem->isTypingHit(scenePoint))
+        {
+            // The last call: the item may run the code of typing
+            m_isTypingGesture = true;
+            typingItem->typingMouseDoubleClick(event, scenePoint);
+            return;
+        }
+
+        QPointer<PDFAppEditContentView> guard(this);
+        m_scene->endTyping();
+        if (!guard || PDFDeferredDeletion::isRetired(this) || !m_context)
+        {
+            return;
+        }
+    }
+
+    // The last call: the controller may close the tool
+    m_context->getToolController()->mouseDoubleClick(event, scenePoint);
 }
 
 void PDFAppEditContentView::wheelEvent(QWheelEvent* event)
@@ -810,15 +949,16 @@ void PDFAppEditContentView::scrollContentsBy(int dx, int dy)
 
 bool PDFAppEditContentView::focusNextPrevChild(bool next)
 {
-    // Tab / Shift+Tab walk through the objects of the page (zadani_gui.md 4.20); past the last one the focus leaves
-    // the canvas as usual (no trap of the keyboard)
+    // Tab / Shift+Tab walk through the objects of the page (zadani_gui.md 4.20) - the objects a click selects (the
+    // leaves at any depth, owner 2026-11-28); past the last one the focus leaves the canvas as usual (no trap of the
+    // keyboard)
     PDFAppEditContentContext* context = m_context.data();
     if (!context || !hasFocus() || !m_scene || !context->isEditingAllowed())
     {
         return BaseClass::focusNextPrevChild(next);
     }
 
-    const std::vector<PDFContentNodeReference> nodes = m_scene->getSelectableNodes();
+    const std::vector<PDFContentNodeReference> nodes = m_scene->getSelectableLeaves();
     PDFAppEditContentSelection* selection = context->getSelection();
     const auto current = std::find(nodes.cbegin(), nodes.cend(), selection->getKeyNode());
     PDFInteger index = current != nodes.cend() ? PDFInteger(current - nodes.cbegin()) + (next ? 1 : -1) : (next ? 0 : PDFInteger(nodes.size()) - 1);
@@ -991,9 +1131,25 @@ void PDFAppEditContentView::onSelectionChanged()
     QMetaObject::invokeMethod(this, &PDFAppEditContentView::onAnnouncementQueued, Qt::QueuedConnection);
 }
 
+void PDFAppEditContentView::announce(const QString& text)
+{
+    // R10-8: the same one event per turn as the selection (the last request of the turn wins over the selection)
+    if (PDFDeferredDeletion::isRetired(this))
+    {
+        return;
+    }
+    m_requestedAnnouncement = text;
+    if (!m_isAnnouncementQueued)
+    {
+        m_isAnnouncementQueued = true;
+        QMetaObject::invokeMethod(this, &PDFAppEditContentView::onAnnouncementQueued, Qt::QueuedConnection);
+    }
+}
+
 void PDFAppEditContentView::onAnnouncementQueued()
 {
     m_isAnnouncementQueued = false;
+    const QString requested = std::exchange(m_requestedAnnouncement, QString());
     const PDFAppEditContentContext* context = m_context.data();
     if (!context || PDFDeferredDeletion::isRetired(this))
     {
@@ -1001,10 +1157,14 @@ void PDFAppEditContentView::onAnnouncementQueued()
     }
 
     // The rule of the title of the card Selection: the kind of one object (PDFAppEditContentCardTools::getKindTitle),
-    // the count of more objects
+    // the count of more objects; a requested text of a part of the canvas instead (announce)
     const PDFAppEditContentSelection* selection = context->getSelection();
     QString text;
-    if (selection->isEmpty())
+    if (!requested.isEmpty())
+    {
+        text = requested;
+    }
+    else if (selection->isEmpty())
     {
         text = tr("No object selected");
     }

@@ -1724,19 +1724,28 @@ void PDFAppDocumentView::applySplitterSizes()
     }
 }
 
-void PDFAppDocumentView::onSplitterMoved()
+void PDFAppDocumentView::onSplitterMoved(int position, int index)
 {
+    // FX9, R10-19: the left widget keeps its new width only for a move of its own handle (the handle \p index is the one
+    // in front of the widget of that index) - a move of the handle of the right panel of a tool does not take the width
+    // the window leaves it as the choice of the user
+    Q_UNUSED(position);
     QWidget* leftPanel = m_modeLayout ? m_modeLayout->getLeftPanelPart() : nullptr;
-    if (leftPanel && leftPanel->isVisible())
+    QWidget* leftWidget = leftPanel && leftPanel->isVisible() ? leftPanel : static_cast<QWidget*>(m_sidebar.data());
+    if (!leftWidget || !leftWidget->isVisible() || !m_splitter || index != m_splitter->indexOf(leftWidget) + 1)
+    {
+        return;
+    }
+
+    if (leftWidget == leftPanel)
     {
         m_modeLayout->setLeftPanelWidth(leftPanel->width());
-        Q_EMIT viewChanged();
     }
-    else if (m_sidebar && m_sidebar->isVisible())
+    else
     {
         m_sidebarWidth = m_sidebar->width();
-        Q_EMIT viewChanged();
     }
+    Q_EMIT viewChanged();
 }
 
 // ------------------------------------------------------------------ tool mode

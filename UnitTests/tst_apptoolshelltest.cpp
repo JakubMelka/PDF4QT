@@ -5354,12 +5354,13 @@ void AppToolShellTest::shellToolbarGeometry()
     QVERIFY(toolbar->getTutorialButton()->isVisible());
     QVERIFY(!toolbar->getTutorialButton()->isEnabled());
 
-    // The body 291:1029: the right panel 320, the sidebar stays, the canvas 814
+    // The body 291:1029: the right panel 320, the sidebar stays, the canvas 814 (808 - changed expectation, owner
+    // 2026-11-28: the right panel is resizable in every tool, its handle takes 6 px)
     pdf::PDFAppDocumentView* view = tab->getView();
     QCOMPARE(H::rectIn(shell->getRightPanel(), view).left(), 1120);
     QCOMPARE(shell->getRightPanel()->width(), 320);
     QVERIFY(view->getSidebar()->isVisible());
-    QCOMPARE(view->getCanvasArea()->width(), 814);
+    QCOMPARE(view->getCanvasArea()->width(), 808);
     QCOMPARE(H::rectIn(view->getCanvasArea(), view).left(), 306);
 
     // The message of the status bar (291:1065)
@@ -8056,9 +8057,11 @@ void AppToolShellTest::shellRightToLeft()
     QCOMPARE(H::rectIn(toolbar->getConfirmButton(), toolbar).left(), 12);
     QVERIFY(H::rectIn(toolbar->getCancelButton(), toolbar).left() > H::rectIn(toolbar->getConfirmButton(), toolbar).right());
 
-    // The right panel lies at the leading side (the view mirrors it), its line towards the canvas
+    // The right panel lies at the leading side (the view mirrors it), its line towards the canvas (changed expectation,
+    // owner 2026-11-28: the panel is in the splitter - QSplitter places a right-to-left widget 1 px to the right,
+    // PDFAppDocumentSplitter::paintEvent; it was exactly 0)
     pdf::PDFAppToolSidePanel* panel = shell->getRightPanel();
-    QCOMPARE(H::rectIn(panel, tab->getView()).left(), 0);
+    QVERIFY(H::rectIn(panel, tab->getView()).left() <= 1);
     QImage image = AppToolShellFixture::render(panel, 1.0);
     QCOMPARE(H::pixel(image, QPoint(panel->width() - 1, 400), 1.0), H::token(pdf::PDFThemeColors::BorderDefault));
     QCOMPARE(AppToolShellFixture::countLeakPixels(image), 0);

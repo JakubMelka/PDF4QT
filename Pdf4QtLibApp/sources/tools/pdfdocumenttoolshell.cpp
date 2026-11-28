@@ -1263,11 +1263,12 @@ bool PDFDocumentToolShell::requestSaveQuestion(const QString& commandId)
         return false;
     }
 
-    // edit-content-v2-save-prompt: Cancel leading; the save without the work of the tool and the run of the tool
-    // (the Primary button) trailing. The dialog belongs to the window and to this shell (retired with it), it
-    // deletes itself when closed; open - never exec.
+    // edit-content-v2-save-prompt: the information badge (no answer loses anything: a choice, not a warning; owner
+    // 2026-11-28); Cancel leading; the save without the work of the tool and the run of the tool (the Primary
+    // button) trailing. The dialog belongs to the window and to this shell (retired with it), it deletes itself
+    // when closed; open - never exec.
     QWidget* parent = m_host->getKeyWidget() ? m_host->getKeyWidget()->window() : nullptr;
-    PDFMessageBox* dialog = new PDFMessageBox(PDFThemeIcons::Badge::Warning, question.title, question.text, QDialogButtonBox::NoButton, parent);
+    PDFMessageBox* dialog = new PDFMessageBox(PDFThemeIcons::Badge::Information, question.title, question.text, QDialogButtonBox::NoButton, parent);
     dialog->setObjectName(QStringLiteral("toolSaveQuestion"));
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     const bool hasApply = !question.applyText.isEmpty();

@@ -249,11 +249,12 @@ void AppToolStructureTest::frameGeometry()
     QVERIFY(toolbar->getConfirmButton()->isEnabled());
     QCOMPARE(H::inWindow(toolbar->getConfirmButton()).right(), 1427);
 
-    // The body: the thumbnails of the document left, the canvas 814, the right panel 320
+    // The body: the thumbnails of the document left, the canvas 814, the right panel 320 (the canvas 808 - changed
+    // expectation, owner 2026-11-28: the handle of the right panel takes 6 px)
     QCOMPARE(tab->getView()->getCurrentPanelId(), QStringLiteral("thumbnails"));
     QVERIFY(!shell->getLeftPanel());
     QCOMPARE(H::inWindow(shell->getRightPanel()), QRect(1120, 90, 320, 842));
-    QCOMPARE(tab->getView()->getCanvasArea()->width(), 814);
+    QCOMPARE(tab->getView()->getCanvasArea()->width(), 808);
 
     // sidebar-right 302:4148: Document at 17 / 14, the card 287 x 126; Steps to run at 180,
     // its card 270; Result at 490, its card 60
@@ -291,7 +292,8 @@ void AppToolStructureTest::frameGeometry()
     QCOMPARE(chip->height(), 24);
     QVERIFY2(qAbs(chip->width() - 249) <= 2, qPrintable(QString::number(chip->width())));
     QCOMPARE(chip->y(), 36);
-    QVERIFY(qAbs(chip->x() - 283) <= 1);
+    // (Changed expectation, owner 2026-11-28: the canvas is 6 px narrower, the centered chip 3 px more left - 280)
+    QVERIFY(qAbs(chip->x() - 280) <= 1);
     QVERIFY(chip->testAttribute(Qt::WA_TransparentForMouseEvents));
 }
 

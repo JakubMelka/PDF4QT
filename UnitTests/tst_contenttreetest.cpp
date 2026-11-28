@@ -206,12 +206,21 @@ private Q_SLOTS:
     void containerOutlivesDocument();
     void buildInThreads();
 
+    // A form and a glyph procedure with more Q than q (SECURITY_TODO.md item 80)
+    void strayRestoreInNestedContent();
+
 private:
     /// The resources of the documents of this file (documented at its definition)
     static PDFDictionaryBuilder createResources(PDFDocumentBuilder* builder);
     static PDFDocument createDocument(const QByteArray& content) { return Documents::createDocument(content, &ContentTreeTest::createResources); }
 
     static PDFContentContainerKey pageKey(const PDFDocument& document);
+
+    /// A Type 1 font without /Widths, which is none of the standard 14 (Garamond, not embedded, with a font
+    /// descriptor): no glyph has a width. Helvetica without /Widths has the widths of the AFM files since stage E2
+    /// (zadani.md 12.4), so it is no font without widths any more.
+    static PDFObject addFontWithoutWidths(PDFDocumentBuilder* builder);
+
     static PDFContentBuildResult build(const PDFDocument& document,
                                        const PDFContentContainerKey& key,
                                        bool layoutText = false,
@@ -261,6 +270,24 @@ private:
 // ---------------------------------------------------------------------------------------------
 //  Helpers
 // ---------------------------------------------------------------------------------------------
+
+PDFObject ContentTreeTest::addFontWithoutWidths(PDFDocumentBuilder* builder)
+{
+    const PDFObject descriptor = Documents::createDictionaryObject({ { "Type", PDFObject::createName("FontDescriptor") },
+                                                                     { "FontName", PDFObject::createName("Garamond") },
+                                                                     { "Flags", PDFObject::createInteger(34) },
+                                                                     { "FontBBox", Documents::createIntegerArrayObject({ -100, -250, 1000, 900 }) },
+                                                                     { "ItalicAngle", PDFObject::createInteger(0) },
+                                                                     { "Ascent", PDFObject::createInteger(900) },
+                                                                     { "Descent", PDFObject::createInteger(-250) },
+                                                                     { "CapHeight", PDFObject::createInteger(700) },
+                                                                     { "StemV", PDFObject::createInteger(80) } });
+    return Documents::addObject(builder, Documents::createDictionaryObject({ { "Type", PDFObject::createName("Font") },
+                                                                             { "Subtype", PDFObject::createName("Type1") },
+                                                                             { "BaseFont", PDFObject::createName("Garamond") },
+                                                                             { "Encoding", PDFObject::createName("WinAnsiEncoding") },
+                                                                             { "FontDescriptor", descriptor } }));
+}
 
 /// The resources of the documents made by createDocument:
 ///
@@ -7676,10 +7703,27 @@ void ContentTreeTest::textLayout()
     }
 
     {
-        // A font without widths in its dictionary (a standard font without /Widths): the glyphs
-        // are there, their positions are not those of the standard - the text is movable as
-        // a whole only (zadani_jadro.md 4.7)
+        // A standard font without /Widths (Helvetica): no width in its dictionary, the widths of
+        // the AFM files since stage E2 (zadani.md 12.4; Helvetica.afm: A 667, B 667) - B at 6.67
+        // in 10 pt, the positions are those of the standard
         const PDFDocument document = Documents::createType3Document("BT /F1 10 Tf (AB) Tj ET", Documents::Type3Variant::Plain);
+        const PDFContentBuildResult result = buildPage(document, true);
+        const PDFContentNode::Data& show = nodeAt(result.container, { 0, 1 })->getData();
+        QCOMPARE(show.textItems.size(), size_t(2));
+        QVERIFY(show.textItems[0].width && std::abs(*show.textItems[0].width - 0.667) < 1e-12);
+        QVERIFY(isTranslation(show.textItems[1].textMatrix, 6.67, 0.0));
+        QVERIFY(show.isTextComplete);
+    }
+
+    {
+        // A font without widths (none of the standard 14): the glyphs are there, their positions are
+        // not those of the standard - the text is movable as a whole only (zadani_jadro.md 4.7)
+        const PDFDocument document = Documents::createDocument("BT /H 10 Tf (AB) Tj ET", [](PDFDocumentBuilder* builder)
+        {
+            PDFDictionaryBuilder resources;
+            resources.addEntry(PDFInplaceOrMemoryString("Font"), Documents::createDictionaryObject({ { "H", ContentTreeTest::addFontWithoutWidths(builder) } }));
+            return resources;
+        });
         const PDFContentBuildResult result = buildPage(document, true);
         const PDFContentNode::Data& show = nodeAt(result.container, { 0, 1 })->getData();
         QCOMPARE(show.textItems.size(), size_t(2));
@@ -7707,8 +7751,8 @@ void ContentTreeTest::textCompleteAfterUnknownPosition_data()
 
     // A2L2-4: the glyphs of a show have the positions of the standard only, when the show begins
     // where the standard puts it - every show before it in the text object moved the text matrix
-    // by advances the layout knows. /F1 has a width for every glyph used here, /H is Helvetica
-    // without /Widths (a glyph without a width in the font dictionary moves by Tc + Tw only).
+    // by advances the layout knows. /F1 has a width for every glyph used here, /H is a font
+    // without widths (addFontWithoutWidths; a glyph without a width moves by Tc + Tw only).
     QTest::newRow("all widths known") << QByteArray("BT /F1 10 Tf (A) Tj (B) Tj ET") << QList<bool>({ true, true });
     QTest::newRow("after a glyph without a width") << QByteArray("BT /H 10 Tf (A) Tj /F1 10 Tf (B) Tj ET") << QList<bool>({ false, false });
     QTest::newRow("a new text object begins at the identity") << QByteArray("BT /H 10 Tf (A) Tj ET BT /F1 10 Tf (B) Tj ET") << QList<bool>({ false, true });
@@ -7733,7 +7777,7 @@ void ContentTreeTest::textCompleteAfterUnknownPosition()
     {
         PDFDictionaryBuilder resources;
         resources.addEntry(PDFInplaceOrMemoryString("Font"), Documents::createDictionaryObject({ { "F1", Documents::addSimpleFontObject(builder) },
-                                                                                                { "H", Documents::addStandardFontObject(builder, "Helvetica") } }));
+                                                                                                { "H", ContentTreeTest::addFontWithoutWidths(builder) } }));
         return resources;
     });
 
@@ -7773,7 +7817,9 @@ void ContentTreeTest::textCompleteAfterPositionOperator_data()
     // show, which the layout cannot follow, leaves Tlm known: each of these operators puts the
     // text where the standard says, the shows behind it are complete again.
     // /F1: the width of B is 650 per 1000 (Documents::simpleFontWidth): it moves Tm by 6.5 at the
-    // size 10; /H: Helvetica without /Widths. The start of C behind B: [1 0 0 1 6.5 0] x Tm.
+    // size 10; /H: a Type 1 font without /Widths, which is none of the standard 14 (Garamond: no
+    // width at all; Helvetica has the widths of the AFM files since stage E2, zadani.md 12.4).
+    // The start of C behind B: [1 0 0 1 6.5 0] x Tm.
     QTest::newRow("Tm after a glyph without a width") << QByteArray("BT /H 10 Tf (A) Tj 1 0 0 1 50 60 Tm /F1 10 Tf (B) Tj (C) Tj ET")
                                                        << QList<bool>({ false, true, true }) << QList<QPointF>({ QPointF(), QPointF(50, 60), QPointF(56.5, 60) });
     QTest::newRow("Tm with a scale") << QByteArray("BT /H 10 Tf (A) Tj 2 0 0 2 10 20 Tm /F1 10 Tf (B) Tj (C) Tj ET")
@@ -7823,7 +7869,7 @@ void ContentTreeTest::textCompleteAfterPositionOperator()
     {
         PDFDictionaryBuilder resources;
         resources.addEntry(PDFInplaceOrMemoryString("Font"), Documents::createDictionaryObject({ { "F1", Documents::addSimpleFontObject(builder) },
-                                                                                                { "H", Documents::addStandardFontObject(builder, "Helvetica") } }));
+                                                                                                { "H", ContentTreeTest::addFontWithoutWidths(builder) } }));
         return resources;
     });
 
@@ -8058,6 +8104,59 @@ void ContentTreeTest::buildInThreads()
     // Every thread has computed the same sum
     QCOMPARE(sum.load() % THREAD_COUNT, qint64(0));
     QVERIFY(sum.load() > 0);
+}
+
+void ContentTreeTest::strayRestoreInNestedContent()
+{
+    // SECURITY_TODO.md item 80: a Q of a form or of a glyph procedure, which has no q of its
+    // content, ended the process (the end of the nested content threw from a destructor). A
+    // nested content is painted as if wrapped in q ... Q (ISO 32000-2, 8.10.1, 9.6.4): its Q
+    // never restores the state of the caller. The page has no q of its own around the uses:
+    //   page  "/Fm1 Do BT /T3 10 Tf (A) Tj ET 0 0 5 5 re f" - Do0 BT1 Tf2 Tj3 ET4 re5 f6
+    //   /Fm1  /BBox [0 0 10 10], no /Resources: "2 w Q 0 0 10 10 re S" - w0 Q1 re2 S3
+    //   /T3   a Type 3 font, the glyph A: "60 0 d0 7 w Q 0 0 50 50 re f"
+    const QByteArray formContent("2 w Q 0 0 10 10 re S");
+    const PDFDocument document = Documents::createDocument("/Fm1 Do BT /T3 10 Tf (A) Tj ET 0 0 5 5 re f", [&formContent](PDFDocumentBuilder* builder)
+    {
+        const PDFObject form = Documents::addStreamObject(builder, { { "Type", PDFObject::createName("XObject") },
+                                                                     { "Subtype", PDFObject::createName("Form") },
+                                                                     { "BBox", Documents::createIntegerArrayObject({ 0, 0, 10, 10 }) } }, formContent);
+        const PDFObject glyph = Documents::addStreamObject(builder, Documents::DictionaryEntries(), "60 0 d0 7 w Q 0 0 50 50 re f");
+        const PDFObject font = Documents::addObject(builder, Documents::createDictionaryObject({
+            { "Type", PDFObject::createName("Font") },
+            { "Subtype", PDFObject::createName("Type3") },
+            { "FontBBox", Documents::createIntegerArrayObject({ 0, 0, 100, 100 }) },
+            { "FontMatrix", Documents::createNumberArrayObject({ 0.01, 0, 0, 0.01, 0, 0 }) },
+            { "FirstChar", PDFObject::createInteger(65) },
+            { "LastChar", PDFObject::createInteger(65) },
+            { "Widths", Documents::createIntegerArrayObject({ 60 }) },
+            { "Encoding", Documents::createDictionaryObject({ { "Type", PDFObject::createName("Encoding") },
+                                                              { "Differences", Documents::createArrayObject({ PDFObject::createInteger(65), PDFObject::createName("square") }) } }) },
+            { "CharProcs", Documents::createDictionaryObject({ { "square", glyph } }) } }));
+
+        PDFDictionaryBuilder resources;
+        resources.addEntry(PDFInplaceOrMemoryString("XObject"), Documents::createDictionaryObject({ { "Fm1", form } }));
+        resources.addEntry(PDFInplaceOrMemoryString("Font"), Documents::createDictionaryObject({ { "T3", font } }));
+        return resources;
+    });
+
+    // The page: the operations of the form and of the glyph are not its operations, nothing of
+    // them fails for it, and the path after them has the line width of the page (1, Table 51)
+    const PDFContentBuildResult pageResult = buildPage(document, true);
+    QVERIFY(pageResult.container != nullptr);
+    QCOMPARE(describe(pageResult.container), QStringLiteral("Root{FormUse(0:1) TextObject(1:1/4:1){StateRun(2:1) TextShow(3:1)} Path(5:2)}"));
+    QVERIFY(pageResult.issues.empty());
+    QCOMPARE(nodeAt(pageResult.container, { 2 })->getState()->getState().getLineWidth(), 1.0);
+
+    // The container of the form: its Q is refused as a Q alone of a page is (an opaque node, the
+    // end without its beginning, the failed operator), the path keeps the line width 2 of w
+    const PDFContentContainerKey formKey = PDFContentContainerKey::createForm(pageResource(document, "XObject", "Fm1").getReference());
+    const PDFContentBuildResult formResult = build(document, formKey, false, nullptr, 0);
+    QVERIFY(formResult.container != nullptr);
+    QCOMPARE(describe(formResult.container), QStringLiteral("Root{StateRun(0:1) Opaque(1:1) Path(2:2)}"));
+    QCOMPARE(issueKinds(formResult.issues), kinds({ PDFContentIssue::Kind::UnbalancedEnd, PDFContentIssue::Kind::OperatorFailed }));
+    QVERIFY(formResult.container->getOperations().getOperation(1).getFlags().testFlag(PDFContentOperation::Failed));
+    QCOMPARE(nodeAt(formResult.container, { 2 })->getState()->getState().getLineWidth(), 2.0);
 }
 
 QTEST_MAIN(ContentTreeTest)

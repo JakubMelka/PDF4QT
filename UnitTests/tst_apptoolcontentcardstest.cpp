@@ -51,8 +51,10 @@
 #include <QPushButton>
 #include <QSignalSpy>
 #include <QToolButton>
+#include <QtMath>
 #include <QtTest>
 
+#include <cmath>
 #include <memory>
 
 using Context = pdf::PDFAppEditContentContext;
@@ -365,6 +367,10 @@ private Q_SLOTS:
     void selectionCountsAsTheTree();
     void reloadedSessionFollowed();
     void keyObjectAnywhere();
+
+    // Stage E2, C2 (carried from E1): Rotation / Scale / Shear of many objects is one command
+    void rotationOfObjectsInGroupsIsOneCommand();
+    void rotationOfHundredThousandIsOneCommand();
 };
 
 void AppToolContentCardsTest::initTestCase()
@@ -1372,6 +1378,99 @@ void AppToolContentCardsTest::keyObjectAnywhere()
     setup.find<QToolButton>("editContentArrange_obj-align-left")->click();
     QVERIFY(H::isSame(H::box(setup.context, paths[0]), QRectF(10, 10, 50, 30)));
     QVERIFY(H::isSame(H::box(setup.context, paths[1]), QRectF(10, 100, 20, 20)));
+}
+
+void AppToolContentCardsTest::rotationOfObjectsInGroupsIsOneCommand()
+{
+    // Two objects of different groups under their own matrices (a click selects the object itself at any depth, U2):
+    //  A "q 2 0 0 2 0 0 cm 10 10 10 5 re f Q": on the page (20 20) - (40 30), the center (30 25), the angle 0 (scale 2)
+    //  B "q 1 0 0 1 100 50 cm 0 0 20 10 re f Q": on the page (100 50) - (120 60), the center (110 55), the angle 0
+    // Rotation 90 turns each about the center of its own box: A (25 15) - (35 35), B (105 45) - (115 65) - one command of
+    // the core (transform_each), one undo step. Two arrows up (91, 92) merge into that step: each object at 92 degrees
+    // about its unchanged center; one undo gives both boxes back.
+    using H = ContentCardsHelper;
+    ContentCardsSetup setup(H::createContentDocument(QByteArrayLiteral("q 2 0 0 2 0 0 cm 10 10 10 5 re f Q\nq 1 0 0 1 100 50 cm 0 0 20 10 re f Q\n")));
+    QVERIFY(setup.open());
+    const std::vector<pdf::PDFContentNodeReference> paths = H::getNodes(setup.context, pdf::PDFContentNodeKind::Path);
+    QCOMPARE(paths.size(), size_t(2));
+    QVERIFY(H::isSame(H::box(setup.context, paths[0]), QRectF(20, 20, 20, 10)));
+    QVERIFY(H::isSame(H::box(setup.context, paths[1]), QRectF(100, 50, 20, 10)));
+    setup.context->getSelection()->setNodes(paths);
+    QVERIFY(setup.settle());
+
+    pdf::PDFContentEditSession* session = setup.context->getSession();
+    const size_t count = H::getUndoCount(setup.context);
+    QSignalSpy modelChanged(session, &pdf::PDFContentEditSession::modelChanged);
+    pdf::PDFDoubleSpinBox* rotation = setup.find<pdf::PDFDoubleSpinBox>("editContentRotation");
+    QCOMPARE(rotation->value(), 0.0);
+    QVERIFY(!rotation->isMixed());
+    H::enter(rotation, QStringLiteral("90"));
+    QVERIFY(H::isSame(H::box(setup.context, paths[0]), QRectF(25, 15, 10, 20)));
+    QVERIFY(H::isSame(H::box(setup.context, paths[1]), QRectF(105, 45, 10, 20)));
+    QCOMPARE(modelChanged.count(), 1);
+    QCOMPARE(H::getUndoCount(setup.context), count + 1);
+    const pdf::PDFContentUndoStack::Step* step = session->getUndoStack()->getUndoStep();
+    QVERIFY(step && step->commands.size() == 1);
+    QCOMPARE(step->commands.front()->getType(), QByteArray("transform_each"));
+    QCOMPARE(step->commands.front()->getText(), QStringLiteral("Rotate 2 Object(s)"));
+    QVERIFY(setup.settle());
+
+    // The arrows of the field (the field keeps the focus): steps of the same objects merge
+    QTest::keyClick(rotation, Qt::Key_Up);
+    QVERIFY(setup.settle());
+    QTest::keyClick(rotation, Qt::Key_Up);
+    QVERIFY(setup.settle());
+    QCOMPARE(modelChanged.count(), 3);
+    QCOMPARE(H::getUndoCount(setup.context), count + 1);
+    QCOMPARE(session->getUndoStack()->getUndoStep()->commands.size(), size_t(1));
+    for (const pdf::PDFContentNodeReference& path : paths)
+    {
+        const QTransform matrix = H::getState(setup.context, path).matrix;
+        const double angle = qRadiansToDegrees(std::atan2(matrix.m12(), matrix.m11()));
+        QVERIFY2(qAbs(angle - 92.0) < 1e-6, qPrintable(QString::number(angle)));
+    }
+    QVERIFY(qAbs(H::box(setup.context, paths[0]).center().x() - 30.0) < 1e-6 && qAbs(H::box(setup.context, paths[0]).center().y() - 25.0) < 1e-6);
+    QVERIFY(qAbs(H::box(setup.context, paths[1]).center().x() - 110.0) < 1e-6 && qAbs(H::box(setup.context, paths[1]).center().y() - 55.0) < 1e-6);
+
+    QVERIFY(session->undo().has_value());
+    QVERIFY(H::isSame(H::box(setup.context, paths[0]), QRectF(20, 20, 20, 10)));
+    QVERIFY(H::isSame(H::box(setup.context, paths[1]), QRectF(100, 50, 20, 10)));
+    QCOMPARE(session->getUndoStack()->getPosition(), count);
+}
+
+void AppToolContentCardsTest::rotationOfHundredThousandIsOneCommand()
+{
+    // zadani_gui.md 4.24, FX3B request 2: 100 000 selected rectangles 2 x 1 (MAXIMUM_NODES_OF_COMMAND of the core), Rotation
+    // 90 - one command, one modelChanged, one undo step (counted, not timed; before: 100 000 Transform commands in a
+    // macro). Each turns about its own center (x + 1, y + 0.5): the box (x y 2 1) becomes (x + 0.5, y - 0.5, 1, 2) - the
+    // first (0 10) and the last (59 176) rectangle by hand (i = 99 999: x = 99 999 mod 190 = 59, y = 10 + 526 mod 180 = 176).
+    using H = ContentCardsHelper;
+    constexpr int COUNT = int(pdf::PDFContentCommand::MAXIMUM_NODES_OF_COMMAND);
+    QByteArray content;
+    content.reserve(COUNT * 16);
+    for (int i = 0; i < COUNT; ++i)
+    {
+        content += QByteArray::number(i % 190) + ' ' + QByteArray::number(10 + (i / 190) % 180) + " 2 1 re f\n";
+    }
+    ContentCardsSetup setup(H::createContentDocument(content));
+    QVERIFY(setup.open());
+    const std::vector<pdf::PDFContentNodeReference> paths = H::getPaths(setup.context);
+    QCOMPARE(paths.size(), size_t(COUNT));
+    setup.context->getSelection()->setNodes(paths);
+    QVERIFY(setup.settle());
+
+    pdf::PDFContentEditSession* session = setup.context->getSession();
+    const size_t count = H::getUndoCount(setup.context);
+    QSignalSpy modelChanged(session, &pdf::PDFContentEditSession::modelChanged);
+    H::enter(setup.find<pdf::PDFDoubleSpinBox>("editContentRotation"), QStringLiteral("90"));
+    QCOMPARE(modelChanged.count(), 1);
+    QCOMPARE(H::getUndoCount(setup.context), count + 1);
+    const pdf::PDFContentUndoStack::Step* step = session->getUndoStack()->getUndoStep();
+    QVERIFY(step && step->commands.size() == 1);
+    QCOMPARE(step->commands.front()->getType(), QByteArray("transform_each"));
+    QCOMPARE(step->commands.front()->toJson().value("ids").toArray().size(), qsizetype(COUNT));
+    QVERIFY(H::isSame(H::box(setup.context, paths.front()), QRectF(0.5, 9.5, 1, 2)));
+    QVERIFY(H::isSame(H::box(setup.context, paths.back()), QRectF(59.5, 175.5, 1, 2)));
 }
 
 QTEST_MAIN(AppToolContentCardsTest)

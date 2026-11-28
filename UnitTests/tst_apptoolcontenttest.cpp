@@ -41,6 +41,7 @@
 #include "pdfappeditcontentcontext.h"
 #include "pdfappeditcontentkeyboard.h"
 #include "pdfappeditcontentnotices.h"
+#include "pdfappeditcontentpanels_objects.h"
 #include "pdfappeditcontentregistry.h"
 #include "pdfappeditcontentscene.h"
 #include "pdfappeditcontentselection.h"
@@ -51,6 +52,7 @@
 #include "pdfappmainwindow.h"
 #include "pdfapptoolgui_content.h"
 #include "pdfapptoolhost.h"
+#include "pdfapptoolpanelparts.h"
 #include "pdfapptoolpanelpopup.h"
 #include "pdfapptoolparametermodel.h"
 #include "pdfapptoolresultdialog.h"
@@ -78,14 +80,17 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QLabel>
+#include <QMouseEvent>
 #include <QPushButton>
 #include <QScopeGuard>
 #include <QScrollBar>
 #include <QSignalSpy>
 #include <QSpinBox>
+#include <QSplitter>
 #include <QStackedWidget>
 #include <QToolButton>
 #include <QTranslator>
+#include <QTreeView>
 #include <QtTest>
 
 #include <memory>
@@ -509,6 +514,9 @@ private Q_SLOTS:
     void shapeMenuAndMultiple();
     void previewToggle();
     void leftPanelTabs();
+    void leftPanelFillsHeight();
+    void canvasClickShowsNestedRow();
+    void rightPanelAt480();
     void statusItems();
     void pageSwitchRules();
     void routedPageCommands();
@@ -960,6 +968,216 @@ void AppToolContentTest::leftPanelTabs()
     pdftest::AppToolShellFixture::settle();
     QAbstractButton* pagesAgain = opened.gui->getTabButton(QStringLiteral("pages"));
     QVERIFY(pagesAgain && pagesAgain->isChecked());
+    H::close(opened);
+}
+
+void AppToolContentTest::leftPanelFillsHeight()
+{
+    // Owner 2026-11-28 (try-out of E1): the left panel fills the height of the side panel (frame edit-content-v2: the
+    // tree reaches the bottom padding of the sidebar), the list of each tab follows a change of the height of the window
+    // and the side panel does not scroll
+    using H = ContentToolHelper;
+    using Side = pdf::PDFAppToolSidePanel;
+    pdftest::AppToolShellFixture fixture;
+    QVERIFY(fixture.window);
+    ContentToolOpened opened = H::open(fixture, H::createDocument(2), QStringLiteral("height.pdf"));
+    QVERIFY(opened.isValid());
+
+    QWidget* content = opened.gui->getLeftPanelWidget();
+    QVERIFY(content);
+    Side* sidePanel = nullptr;
+    for (QWidget* widget = content->parentWidget(); widget && !sidePanel; widget = widget->parentWidget())
+    {
+        sidePanel = qobject_cast<Side*>(widget);
+    }
+    QVERIFY(sidePanel);
+    QWidget* viewport = sidePanel->getScrollArea()->viewport();
+
+    const auto checkFills = [&](const QString& tabId, const char* listName)
+    {
+        QAbstractButton* button = opened.gui->getTabButton(tabId);
+        QVERIFY(button);
+        QTest::mouseClick(button, Qt::LeftButton);
+        pdftest::AppToolShellFixture::settle();
+        QWidget* list = content->findChild<QWidget*>(QString::fromLatin1(listName));
+        QVERIFY2(list && list->isVisible(), listName);
+
+        // The content takes the whole body between the paddings of the left panel (389:20177: top 14, bottom 12)
+        QCOMPARE(content->height(), viewport->height() - Side::LEFT_PADDING_TOP - Side::LEFT_PADDING_BOTTOM);
+        QCOMPARE(sidePanel->getScrollArea()->verticalScrollBar()->maximum(), 0);
+
+        // A taller window: the list grows by the growth of the panel
+        const int viewportHeight = viewport->height();
+        const int listHeight = list->height();
+        fixture.window->resize(fixture.window->width(), fixture.window->height() + 200);
+        pdftest::AppToolShellFixture::settle();
+        const int growth = viewport->height() - viewportHeight;
+        QVERIFY2(growth > 0, listName);
+        QCOMPARE(list->height(), listHeight + growth);
+        QCOMPARE(content->height(), viewport->height() - Side::LEFT_PADDING_TOP - Side::LEFT_PADDING_BOTTOM);
+        fixture.window->resize(fixture.window->width(), fixture.window->height() - 200);
+        pdftest::AppToolShellFixture::settle();
+        QCOMPARE(list->height(), listHeight);
+    };
+    checkFills(QStringLiteral("objects"), "editContentObjectsTree");
+    if (QTest::currentTestFailed())
+    {
+        return;
+    }
+    checkFills(QStringLiteral("pages"), "editContentPagesGrid");
+    H::close(opened);
+}
+
+/// The right panel of a tool at a width (owner 2026-11-28: resizable in every tool): the panel is widened by a drag of its
+/// handle, then every shown widget of its body must lie inside of the paddings of the panel (nothing clipped, no
+/// horizontal scroll), the content must fill the body (it stretches) and nothing may keep the fixed width of the
+/// content of a panel of 320 (287) or more
+class ContentToolPanelWidthCheck
+{
+public:
+    ContentToolPanelWidthCheck() = delete;
+
+    static QStringList check(pdf::PDFDocumentToolShell* shell, int width)
+    {
+        using Side = pdf::PDFAppToolSidePanel;
+        QStringList issues;
+        Side* panel = shell ? shell->getRightPanel() : nullptr;
+        QSplitter* splitter = panel ? qobject_cast<QSplitter*>(panel->parentWidget()) : nullptr;
+        QSplitterHandle* handle = splitter ? splitter->handle(splitter->indexOf(panel)) : nullptr;
+        if (!handle)
+        {
+            return { QStringLiteral("no right panel in a splitter") };
+        }
+
+        // The pointer from the middle of the handle by the difference (the global positions from the press)
+        const QPoint start = handle->mapToGlobal(handle->rect().center());
+        const QPoint end = start + QPoint(panel->width() - width, 0);
+        for (const auto& step : { std::make_pair(QEvent::MouseButtonPress, start), std::make_pair(QEvent::MouseMove, end), std::make_pair(QEvent::MouseButtonRelease, end) })
+        {
+            const bool isRelease = step.first == QEvent::MouseButtonRelease;
+            QMouseEvent event(step.first, QPointF(handle->mapFromGlobal(step.second)), QPointF(step.second), step.first == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                              isRelease ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(handle, &event);
+        }
+        pdftest::AppToolShellFixture::settle();
+        if (panel->width() != width)
+        {
+            issues << QStringLiteral("the panel is %1 wide").arg(panel->width());
+        }
+
+        QWidget* body = panel->getContentParent();
+        QWidget* content = panel->getContent();
+        const int contentWidth = panel->getScrollArea()->viewport()->width() - Side::RIGHT_PADDING_LEADING - Side::RIGHT_PADDING_TRAILING;
+        if (!content || content->width() != contentWidth)
+        {
+            issues << QStringLiteral("the content is %1 wide, the body gives %2").arg(content ? content->width() : -1).arg(contentWidth);
+        }
+        if (panel->getScrollArea()->horizontalScrollBar()->maximum() != 0)
+        {
+            issues << QStringLiteral("a horizontal scroll");
+        }
+        for (QWidget* widget : body->findChildren<QWidget*>())
+        {
+            if (!widget->isVisibleTo(body))
+            {
+                continue;
+            }
+            const QRect rectangle(widget->mapTo(body, QPoint(0, 0)), widget->size());
+            const QString name = QStringLiteral("%1 '%2'").arg(QString::fromLatin1(widget->metaObject()->className()), widget->objectName());
+            if (rectangle.left() < Side::RIGHT_PADDING_LEADING - 1 || rectangle.right() > body->width() - Side::RIGHT_PADDING_TRAILING)
+            {
+                issues << QStringLiteral("clipped %1 %2..%3").arg(name).arg(rectangle.left()).arg(rectangle.right());
+            }
+            if (widget->minimumWidth() == widget->maximumWidth() && widget->maximumWidth() >= 287)
+            {
+                issues << QStringLiteral("fixed %1 %2").arg(name).arg(widget->maximumWidth());
+            }
+        }
+        return issues;
+    }
+};
+
+void AppToolContentTest::rightPanelAt480()
+{
+    // Owner 2026-11-28 (item 2 of U2): the right panels were built for 320 px - at 480 the cards of Edit Content (with a
+    // selected object: Selection, Fill and stroke, Transparency, Position and size, Arrange) and the declarative panels
+    // of Compress and Rotate lay out: the content stretches to 480 - 17 - 16 = 447, nothing is clipped or fixed at 287
+    using H = ContentToolHelper;
+    using Check = ContentToolPanelWidthCheck;
+    pdftest::AppToolShellFixture fixture;
+    QVERIFY(fixture.window);
+    {
+        ContentToolOpened opened = H::open(fixture, H::createDocument(1), QStringLiteral("wide.pdf"));
+        QVERIFY(opened.isValid());
+        opened.context->getSelection()->setNode(H::getPaths(opened.context).front());
+        pdftest::AppToolShellFixture::settle();
+        QVERIFY(opened.gui->getCardStack() && opened.gui->getCardStack()->isVisible());
+        const QStringList issues = Check::check(opened.shell, 480);
+        QVERIFY2(issues.isEmpty(), qPrintable(issues.join(QStringLiteral("; "))));
+        H::close(opened);
+    }
+    for (const QString& toolId : { QStringLiteral("optimize.compress"), QStringLiteral("pages.rotate") })
+    {
+        pdf::PDFAppDocumentTab* tab = fixture.openDocument(2);
+        QVERIFY(tab);
+        pdf::PDFDocumentToolShell* shell = fixture.openTool(tab, toolId);
+        QVERIFY2(shell, qPrintable(toolId));
+        pdftest::AppToolShellFixture::settle();
+        const QStringList issues = Check::check(shell, 480);
+        QVERIFY2(issues.isEmpty(), qPrintable(toolId + QStringLiteral(": ") + issues.join(QStringLiteral("; "))));
+        shell->close();
+        pdftest::AppToolShellFixture::settle();
+    }
+}
+
+void AppToolContentTest::canvasClickShowsNestedRow()
+{
+    // zadani_gui.md 4.15 (owner 2026-11-28 "a click selects the object itself"): a click on the canvas selects the path
+    // two groups deep; the tree Objects shows its row - selected, current, its groups expanded, scrolled into the view
+    // (80 small rectangles in front of the groups push the row below the first screen of the tree)
+    using H = ContentToolHelper;
+    QByteArray content;
+    for (int i = 0; i < 80; ++i)
+    {
+        content += QByteArrayLiteral("0 0 1 1 re f\n");
+    }
+    content += QByteArrayLiteral("q 1 0 0 1 50 0 cm q 0 0 1 rg 100 100 20 20 re f Q Q\n");
+    pdftest::AppToolShellFixture fixture;
+    QVERIFY(fixture.window);
+    ContentToolOpened opened = H::open(fixture, pdftest::ContentTestDocuments::createDocument(content, pdftest::ContentTestDocuments::createNoResources), QStringLiteral("nested.pdf"));
+    QVERIFY(opened.isValid());
+    pdf::PDFAppEditContentView* view = opened.context->getView();
+    QVERIFY(view);
+    QTreeView* tree = opened.gui->getLeftPanelWidget()->findChild<QTreeView*>(QStringLiteral("editContentObjectsTree"));
+    QVERIFY(tree && tree->isVisible());
+    auto* model = qobject_cast<pdf::PDFAppEditContentObjectsModel*>(opened.context->getTabState(QStringLiteral("objects")));
+    QVERIFY(model);
+
+    // The path of 150 100 20 20 of the page, the last leaf of the content
+    const std::vector<pdf::PDFContentNodeReference> paths = H::findNodes(opened.context->getContainer(), pdf::PDFContentNodeKind::Path);
+    QCOMPARE(paths.size(), size_t(81));
+    const pdf::PDFContentNodeReference nested = paths.back();
+    const QModelIndex index = model->getIndex(nested);
+    QVERIFY(index.isValid() && index.parent().isValid() && index.parent().parent().isValid());
+    QVERIFY(!tree->isExpanded(index.parent().parent()));
+    QVERIFY(!tree->viewport()->rect().intersects(tree->visualRect(index)));
+
+    view->setFocus();
+    const QPoint position = view->mapFromScene(QPointF(160, 110));
+    QWidget* viewport = view->viewport();
+    QMouseEvent press(QEvent::MouseButtonPress, QPointF(position), viewport->mapToGlobal(QPointF(position)), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(viewport, &press);
+    QMouseEvent release(QEvent::MouseButtonRelease, QPointF(position), viewport->mapToGlobal(QPointF(position)), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(viewport, &release);
+    pdftest::AppToolShellFixture::settle();
+
+    QCOMPARE(opened.context->getSelection()->getNodes(), std::vector<pdf::PDFContentNodeReference>{ nested });
+    QCOMPARE(tree->currentIndex(), index);
+    QVERIFY(tree->selectionModel()->isSelected(index));
+    QVERIFY(tree->isExpanded(index.parent()) && tree->isExpanded(index.parent().parent()));
+    const QRect row = tree->visualRect(index);
+    QVERIFY2(row.top() >= 0 && row.center().y() < tree->viewport()->height() && row.height() > 0,
+             qPrintable(QStringLiteral("row %1 .. %2 of the viewport height %3").arg(row.top()).arg(row.bottom()).arg(tree->viewport()->height())));
     H::close(opened);
 }
 
@@ -1475,7 +1693,9 @@ void AppToolContentTest::saveQuestionAnswers()
         pdf::PDFMessageBox* dialog = shell->getSaveQuestion();
         QVERIFY2(dialog && dialog->isVisible(), answer);
 
-        // The frame: Cancel without an icon, Save Without the Changes with icon/save, Apply and Save with icon/check
+        // The frame: the information badge; Cancel without an icon, Save Without the Changes with icon/save, Apply and
+        // Save with icon/check
+        QCOMPARE(dialog->getBadge(), pdf::PDFThemeIcons::Badge::Information);
         QVERIFY(dialog->findChild<QPushButton*>(QStringLiteral("toolSaveCancel"))->icon().isNull());
         QVERIFY(!dialog->findChild<QPushButton*>(QStringLiteral("toolSaveWithoutChanges"))->icon().isNull());
         QVERIFY(!dialog->findChild<QPushButton*>(QStringLiteral("toolSaveApply"))->icon().isNull());

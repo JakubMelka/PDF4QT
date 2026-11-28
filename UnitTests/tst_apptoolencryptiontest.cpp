@@ -416,12 +416,13 @@ void AppToolEncryptionPackages::registerPasswordCases(std::vector<AppToolEncrypt
         QCOMPARE(shell->getToolbar()->getConfirmText(), QStringLiteral("Protect Document"));
         QVERIFY(!shell->getToolbar()->getConfirmButton()->isEnabled());
 
-        // The panels 300 / 320, the form 620 in the middle of the canvas (430:1194: x 97, y 20)
+        // The panels 300 / 320, the form 620 in the middle of the canvas (430:1194: x 97, y 20; changed expectation,
+        // owner 2026-11-28: the canvas is 6 px narrower by the handle of the right panel - x 94)
         QCOMPARE(H::inWindow(shell->getLeftPanel()).width(), 300);
         QCOMPARE(H::inWindow(shell->getRightPanel()).width(), 320);
         const QRect form = H::inWindow(gui->getForm());
         QCOMPARE(form.width(), 620);
-        QCOMPARE(form.left(), 306 + 97);
+        QCOMPARE(form.left(), 306 + 94);
         QCOMPARE(form.top(), 90 + 20);
         QCOMPARE(gui->getHeadingTitle()->text(), QStringLiteral("Require a password to open the document"));
         QCOMPARE(gui->getHeadingText()->text(), QStringLiteral("Everyone who opens the file has to type this password first."));
@@ -657,10 +658,11 @@ void AppToolEncryptionPackages::registerPasswordCases(std::vector<AppToolEncrypt
         QCOMPARE(shell->getToolbar()->getConfirmText(), QStringLiteral("Apply Restrictions"));
         QVERIFY(!shell->getToolbar()->getConfirmButton()->isEnabled());
 
-        // form 432:2283: 640 at x 87; the heading and the three cards
+        // form 432:2283: 640 at x 87 (84: changed expectation, owner 2026-11-28 - the canvas 6 px narrower by the
+        // handle of the right panel); the heading and the three cards
         const QRect form = H::inWindow(gui->getForm());
         QCOMPARE(form.width(), 640);
-        QCOMPARE(form.left(), 306 + 87);
+        QCOMPARE(form.left(), 306 + 84);
         QCOMPARE(gui->getHeadingTitle()->text(), QStringLiteral("Choose what readers may do"));
         QCOMPARE(gui->getHeadingText()->text(), QStringLiteral("Checked actions stay allowed. Everything else needs the owner password."));
         pdf::PDFAppToolPermissionList* list = gui->getPermissionList();

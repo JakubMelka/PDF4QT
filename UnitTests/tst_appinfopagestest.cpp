@@ -1066,16 +1066,25 @@ void AppInfoPagesTest::libraries()
         QVERIFY2(!library.license.isEmpty(), qPrintable(library.name));
         QVERIFY2(library.homepage.isValid() && library.homepage.scheme() == QLatin1String("https"), qPrintable(library.name));
 
-        // Only the libraries without a version in their headers have no version
-        if (library.name != QLatin1String("Brotli") && library.name != QLatin1String("bzip2"))
+        // Only the libraries without a version in their headers have no version, and the metrics of the 14 standard
+        // fonts: 14 data files of Adobe, each with the version of its own font, none of the set (zadani.md 12.4)
+        if (library.name == QLatin1String("Adobe Core 14 AFM font metrics"))
+        {
+            QVERIFY2(library.version.isEmpty(), qPrintable(library.version));
+            QCOMPARE(library.license, QStringLiteral("APAFML"));
+            QCOMPARE(library.homepage, QUrl(QStringLiteral("https://download.macromedia.com/pub/developer/opentype/tech-notes/Core14_AFMs.zip")));
+        }
+        else if (library.name != QLatin1String("Brotli") && library.name != QLatin1String("bzip2"))
         {
             QVERIFY2(!library.version.isEmpty(), qPrintable(library.name));
             QVERIFY2(library.version.front().isDigit(), qPrintable(library.name + QStringLiteral(" ") + library.version));
         }
     }
 
-    // The libraries, which Pdf4QtLibCore and Pdf4QtLibApp link on every platform
-    for (const char* name : { "Qt", "FreeType", "OpenSSL", "Little CMS", "zlib", "libjpeg-turbo", "OpenJPEG", "Blend2D", "Clipper2", "SQLite", "Inter", "JetBrains Mono" })
+    // The libraries, which Pdf4QtLibCore and Pdf4QtLibApp link on every platform, the bundled fonts and the bundled
+    // font metrics of Adobe (the row, which zadani.md 12.4 requires with the data)
+    for (const char* name : { "Qt", "FreeType", "OpenSSL", "Little CMS", "zlib", "libjpeg-turbo", "OpenJPEG", "Blend2D", "Clipper2", "SQLite", "Inter", "JetBrains Mono",
+                              "Adobe Core 14 AFM font metrics" })
     {
         QVERIFY2(names.contains(QString::fromLatin1(name)), name);
     }

@@ -109,6 +109,7 @@ private Q_SLOTS:
     void deleteTabInEveryState_data();
     void deleteTabInEveryState();
     void themesAndRightToLeft();
+    void leftPanelWidthKeptOverResize();
     void mcpNewDocumentOverHttp();
 };
 
@@ -398,8 +399,11 @@ void AppToolOwnTabTest::layoutOfOwnTab()
     QCOMPARE(layout->getToolbarPart(), shell->getToolbar());
     QCOMPARE(shell->getLeftPanel()->width(), 300);
     QCOMPARE(layout->getSplitter()->handleWidth(), 6);
-    QCOMPARE(layout->getCanvasArea()->width(), 814);
+    // (Changed expectation, owner 2026-11-28: the right panel is resizable in every tool - the second handle of 6 px
+    // before it takes the width from the canvas: 808, was 814)
+    QCOMPARE(layout->getCanvasArea()->width(), 808);
     QCOMPARE(shell->getRightPanel()->width(), 320);
+    QCOMPARE(layout->getSplitter()->indexOf(shell->getRightPanel()), layout->getSplitter()->count() - 1);
     QCOMPARE(layout->getStatusBar()->height(), 28);
     QCOMPARE(layout->getCanvasWidget(), shell->getCanvasPage());
     QCOMPARE(layout->getStatusBar()->mapTo(page->getTabView(), QPoint(0, 0)).y() + 28, page->getTabView()->height());
@@ -997,14 +1001,71 @@ void AppToolOwnTabTest::themesAndRightToLeft()
             {
                 // QSplitterPrivate::setGeo places a right-to-left widget 1 px to the right of
                 // its place (the comment of PDFAppDocumentSplitter::paintEvent): the document
-                // view has the same 1 px
+                // view has the same 1 px (changed expectation, owner 2026-11-28: the right panel
+                // is in the splitter now, so it has the 1 px too - it was exactly 0)
                 QVERIFY(qAbs(leftX - (1440 - 300)) <= 1);
-                QCOMPARE(rightX, 0);
+                QVERIFY(rightX == 0 || rightX == 1);
             }
             fixture.screenshot(QStringLiteral("pdf4qt-tool-own-tab-%1-%2").arg(scheme == pdf::PDFThemeColors::Scheme::Light ? QStringLiteral("light") : QStringLiteral("dark"),
                                                                               direction == Qt::LeftToRight ? QStringLiteral("ltr") : QStringLiteral("rtl")));
         }
     }
+}
+
+/// A drag of a handle of a splitter by the mouse (the global positions from the press: the handle moves during the drag)
+class AppToolOwnTabHandleDrag
+{
+public:
+    AppToolOwnTabHandleDrag() = delete;
+
+    static void send(QSplitterHandle* handle, QEvent::Type type, const QPoint& global, Qt::MouseButton button, Qt::MouseButtons buttons)
+    {
+        QMouseEvent event(type, QPointF(handle->mapFromGlobal(global)), QPointF(global), button, buttons, Qt::NoModifier);
+        QApplication::sendEvent(handle, &event);
+    }
+
+    static void drag(QSplitterHandle* handle, int dx)
+    {
+        const QPoint start = handle->mapToGlobal(handle->rect().center());
+        send(handle, QEvent::MouseButtonPress, start, Qt::LeftButton, Qt::LeftButton);
+        send(handle, QEvent::MouseMove, start + QPoint(dx / 2, 0), Qt::NoButton, Qt::LeftButton);
+        send(handle, QEvent::MouseMove, start + QPoint(dx, 0), Qt::NoButton, Qt::LeftButton);
+        send(handle, QEvent::MouseButtonRelease, start + QPoint(dx, 0), Qt::LeftButton, Qt::NoButton);
+    }
+};
+
+void AppToolOwnTabTest::leftPanelWidthKeptOverResize()
+{
+    // FX9, R10-19: the own tab keeps the width the user gave the left panel by its handle over a resize of the window, as
+    // the document view does (it went back to 300 before); a move of the handle of the right panel does not change it
+    AppToolOwnTabFixture fixture;
+    QVERIFY(fixture.registerOwnTabTool(QStringLiteral("pages.merge")));
+    pdf::PDFAppToolTab* tab = fixture.createToolTab(QStringLiteral("pages.merge"));
+    QVERIFY(tab);
+    AppToolOwnTabFixture::settle();
+
+    pdf::PDFAppToolTabView* view = tab->getToolPage()->getTabView();
+    pdf::PDFDocumentToolShell* shell = AppToolOwnTabFixture::getShell(tab);
+    QWidget* leftPanel = shell->getLeftPanel();
+    QWidget* rightPanel = shell->getRightPanel();
+    QSplitter* splitter = view->getLayout()->getSplitter();
+    QCOMPARE(leftPanel->width(), 300);
+
+    AppToolOwnTabHandleDrag::drag(splitter->handle(splitter->indexOf(leftPanel) + 1), 100);
+    AppToolOwnTabFixture::settle();
+    QCOMPARE(leftPanel->width(), 400);
+
+    fixture.window->resize(1300, 900);
+    AppToolOwnTabFixture::settle();
+    QCOMPARE(leftPanel->width(), 400);
+    fixture.window->resize(1440, 960);
+    AppToolOwnTabFixture::settle();
+    QCOMPARE(leftPanel->width(), 400);
+
+    AppToolOwnTabHandleDrag::drag(splitter->handle(splitter->indexOf(rightPanel)), -50);
+    AppToolOwnTabFixture::settle();
+    QCOMPARE(rightPanel->width(), 370);
+    QCOMPARE(view->getLayout()->getLeftPanelWidth(), 400);
 }
 
 /// The test tool of the own tab registered in the registry of the tools for MCP (no GUI is

@@ -49,18 +49,27 @@
 #include "pdfsettingdefinitions.h"
 
 #include "pdfcatalog.h"
+#include "pdfcontentcommands_text.h"
+#include "pdfcontenteditsession.h"
 #include "pdfcontentundostack.h"
 #include "pdfdocumentbuilder.h"
 #include "pdfdocumentwriter.h"
 
 #include <QAction>
 #include <QApplication>
+#include <QContextMenuEvent>
+#include <QFontDatabase>
+#include <QGraphicsRectItem>
+#include <QInputMethodEvent>
+#include <QKeyEvent>
 #include <QMimeData>
 #include <QPainter>
+#include <QProcess>
 #include <QPushButton>
 #include <QScopeGuard>
 #include <QScrollBar>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QVBoxLayout>
 #include <QtTest>
 
@@ -81,6 +90,7 @@ public:
     static bool isToolAnswering;        ///< The probe tool answers edit.selectAll
     static int dropCount;
     static QPointF dropPoint;
+    static int deleteCount;             ///< The test entry of DELETE_SELECTION was triggered
 
     static void reset()
     {
@@ -89,6 +99,7 @@ public:
         isToolAnswering = true;
         dropCount = 0;
         dropPoint = QPointF();
+        deleteCount = 0;
     }
 };
 
@@ -97,6 +108,7 @@ int CanvasTestRecorder::toolCommandCount = 0;
 bool CanvasTestRecorder::isToolAnswering = true;
 int CanvasTestRecorder::dropCount = 0;
 QPointF CanvasTestRecorder::dropPoint;
+int CanvasTestRecorder::deleteCount = 0;
 
 /// A tool of the test (key R), which answers the command edit.selectAll of the application before the entries
 class CanvasProbeTool : public pdf::PDFAppEditContentTool
@@ -153,6 +165,109 @@ public:
         CanvasTestRecorder::dropPoint = pagePoint;
         return true;
     }
+};
+
+/// The editor tool of a path in the test (the place of the nodes of P31): a double click and Enter of Select start it
+/// through the registry (PDFAppEditContentToolEntry::isEditorOf)
+class CanvasPathEditorEntry : public pdf::PDFAppEditContentToolEntry
+{
+public:
+    static constexpr const char* ID = "test.path-editor";
+
+    virtual QString getId() const override { return QString::fromLatin1(ID); }
+    virtual Place getPlace() const override { return Place::Mode; }
+    virtual int getOrder() const override { return 950; }
+    virtual QString getTitle() const override { return QStringLiteral("Path editor"); }
+    virtual bool isEditorOf(const pdf::PDFContentNode& node, const pdf::PDFContentContainer&) const override { return node.getKind() == pdf::PDFContentNodeKind::Path; }
+    virtual std::unique_ptr<pdf::PDFAppEditContentTool> createTool(Context* context) const override { return std::make_unique<pdf::PDFAppEditContentTool>(context); }
+};
+
+/// The action entry of the test of Delete (as P12's DELETE_SELECTION: it answers edit.delete)
+class CanvasDeleteEntry : public pdf::PDFAppEditContentActionEntry
+{
+public:
+    virtual QString getId() const override { return QString::fromLatin1(pdf::PDFAppEditContentActionIds::DELETE_SELECTION); }
+    virtual QString getTitle(const Context*) const override { return QStringLiteral("Delete"); }
+    virtual QStringList getApplicationCommandIds() const override { return { pdf::PDFAppCommands::deleteSelection() }; }
+    virtual void trigger(Context*) const override { ++CanvasTestRecorder::deleteCount; }
+};
+
+/// The typing item of the test (the place of P22's PDFAppEditContentTextEditItem): it records what reaches it
+class CanvasTypingItem : public pdf::PDFAppEditContentTypingItem
+{
+public:
+    void setRectangle(const QRectF& rectangle)
+    {
+        prepareGeometryChange();
+        m_rectangle = rectangle;
+    }
+
+    virtual QRectF boundingRect() const override { return m_rectangle; }
+    virtual void paint(QPainter*, const QStyleOptionGraphicsItem*, QWidget*) override { }
+
+    /// The caret: one point wide at the left edge of the rectangle
+    QRectF getCaret() const { return QRectF(m_rectangle.left(), m_rectangle.top(), 1.0, m_rectangle.height()); }
+
+    virtual QVariant inputMethodQuery(Qt::InputMethodQuery query) const override
+    {
+        return query == Qt::ImCursorRectangle ? QVariant(getCaret()) : pdf::PDFAppEditContentTypingItem::inputMethodQuery(query);
+    }
+
+    virtual void keyPressEvent(QKeyEvent* event) override
+    {
+        keys.push_back(event->key());
+        event->accept();
+    }
+
+    virtual void inputMethodEvent(QInputMethodEvent* event) override
+    {
+        committed += event->commitString();
+        event->accept();
+    }
+
+    virtual void typingMousePress(QMouseEvent*, const QPointF&) override { ++presses; }
+    virtual void typingMouseMove(QMouseEvent*, const QPointF&) override { ++moves; }
+    virtual void typingMouseRelease(QMouseEvent*, const QPointF&) override { ++releases; }
+    virtual void typingMouseDoubleClick(QMouseEvent*, const QPointF&) override { ++doubleClicks; }
+    virtual void typingStarted(const pdf::PDFContentNodeReference& textObject) override { started.push_back(textObject); }
+    virtual void typingStopped() override { ++stopped; }
+
+    virtual void typingContentChanged(const pdf::PDFContentChange&) override
+    {
+        // A glyph child goes after a command (the rule of zadani_gui.md 4.14: given to the scene, never deleted here)
+        ++changes;
+        if (glyph)
+        {
+            if (pdf::PDFAppEditContentScene* contentScene = dynamic_cast<pdf::PDFAppEditContentScene*>(scene()))
+            {
+                contentScene->retireTypingChild(glyph);
+            }
+        }
+        glyph = new QGraphicsRectItem(QRectF(m_rectangle.left(), m_rectangle.top(), 5.0, 5.0), this);
+    }
+
+    std::vector<int> keys;
+    QString committed;
+    int presses = 0;
+    int moves = 0;
+    int releases = 0;
+    int doubleClicks = 0;
+    int stopped = 0;
+    int changes = 0;
+    std::vector<pdf::PDFContentNodeReference> started;
+    QGraphicsRectItem* glyph = nullptr;     ///< The current glyph child (the retired ones are the scene's)
+
+private:
+    QRectF m_rectangle;
+};
+
+/// The overlay entry of the typing item of the test
+class CanvasTypingEntry : public pdf::PDFAppEditContentOverlayEntry
+{
+public:
+    virtual QString getId() const override { return QStringLiteral("test.typing"); }
+    virtual pdf::PDFAppEditContentSceneLayer getLayer() const override { return pdf::PDFAppEditContentSceneLayer::ToolPreview; }
+    virtual QGraphicsItem* createOverlay(Context*, pdf::PDFAppEditContentScene*) const override { return new CanvasTypingItem(); }
 };
 
 /// Helpers of the test
@@ -242,6 +357,69 @@ public:
             }
         }
         return result;
+    }
+
+    /// The objects a click selects (owner 2026-11-28, zadani_gui.md 4.15): the text objects, paths, images, shadings and
+    /// form uses of the page container at any depth, in the order of the content (a walk of the test over the tree)
+    static std::vector<NodeReference> getLeaves(const Context* context)
+    {
+        std::vector<NodeReference> result;
+        const pdf::PDFContentContainerPointer container = context->getContainer();
+        std::vector<const pdf::PDFContentNode*> stack{ container->getRoot().get() };
+        while (!stack.empty())
+        {
+            const pdf::PDFContentNode* node = stack.back();
+            stack.pop_back();
+            switch (node->getKind())
+            {
+                case pdf::PDFContentNodeKind::TextObject:
+                case pdf::PDFContentNodeKind::Path:
+                case pdf::PDFContentNodeKind::Image:
+                case pdf::PDFContentNodeKind::Shading:
+                case pdf::PDFContentNodeKind::FormUse:
+                    result.push_back(NodeReference{ container->getKey(), node->getId() });
+                    break;
+
+                default:
+                    for (auto it = node->getChildren().crbegin(); it != node->getChildren().crend(); ++it)
+                    {
+                        stack.push_back(it->get());
+                    }
+                    break;
+            }
+        }
+        return result;
+    }
+
+    /// The objects (no state runs) among the children of a node
+    static std::vector<NodeReference> getChildObjects(const Context* context, const NodeReference& parent)
+    {
+        std::vector<NodeReference> result;
+        const pdf::PDFContentContainerPointer container = context->getContainer();
+        for (const pdf::PDFContentNodePointer& child : container->getNode(parent.node)->getChildren())
+        {
+            if (child->getKind() != pdf::PDFContentNodeKind::StateRun)
+            {
+                result.push_back(NodeReference{ container->getKey(), child->getId() });
+            }
+        }
+        return result;
+    }
+
+    /// The parent of a node of the page container (not valid for the root)
+    static NodeReference getParent(const Context* context, const NodeReference& node)
+    {
+        const pdf::PDFContentContainerPointer container = context->getContainer();
+        const pdf::PDFContentNodePointer parent = container->getParent(node.node);
+        return parent ? NodeReference{ container->getKey(), parent->getId() } : NodeReference();
+    }
+
+    /// The page of the nested tests: the gray background B 0 0 200 200 at the root, then G1 = q (a move by 50 along x)
+    /// with G2 = q (blue) and the rectangle R 10 10 20 20 inside: R is drawn at 60 10 20 20 of the page, two groups deep
+    static QByteArray nestedContent()
+    {
+        return QByteArrayLiteral("0.5 g 0 0 200 200 re f\n"
+                                 "q 1 0 0 1 50 0 cm q 0 0 1 rg 10 10 20 20 re f Q Q\n");
     }
 
     static QRectF box(const Context* context, const NodeReference& node)
@@ -455,6 +633,29 @@ private Q_SLOTS:
     void sessionReplacedReconnects();
     void toolPreviewCoversItsRectangle();
     void sceneRectangleBounded();
+
+    // stage E2, U2: a click selects the object itself (owner 2026-11-28), the rows of R6-23
+    void clickSelectsNestedObject();
+    void lockedAncestorLocksObject();
+    void gesturesOnNestedObject();
+    void selectEnclosingGroup();
+    void doubleClickAndEnter();
+    void selectKeysDeleteTheSelection();
+    void tabWalksObjects();
+    void rightClickRequestsContextMenu();
+    void lateDecodeOfRetiredItem();
+
+    // stage E2, U2 item 5: what the scene and the view give the typing of P22
+    void typingItemShownAndKept();
+    void typingEndsWithTheScene();
+    void typingItemGetsKeysAndInputMethod();
+    void typingItemGetsMouseInside();
+
+    // stage E2, FX4 item 3: the text of the fallback fonts of the session
+    void typedFallbackGlyphDrawnByOutline();
+
+    // stage E2, FX6 (FX11's report): the fill rule of a glyph outline
+    void glyphFillRuleKept();
 };
 
 void AppToolContentCanvasTest::initTestCase()
@@ -622,25 +823,29 @@ void AppToolContentCanvasTest::clipHidesContent()
 {
     // ISO 32000-2, 8.5.4: the clip W n of the group applies to the rectangle behind it - outside of 120 20 20 20 the
     // rectangle D (110 10 60 60) is neither drawn nor hit
+    // (Changed expectation, owner 2026-11-28 "a click selects the object itself": the hit was the group D, it is the
+    // object inside of it - the rectangle, and the clipping path while it is shown)
     CanvasTestFixture fixture(CanvasTestHelper::createDocument(CanvasTestHelper::basicContent()));
     QVERIFY(fixture.showPage(0));
-    const std::vector<NodeReference> objects = CanvasTestHelper::getObjects(fixture.context);
-    const NodeReference groupD = objects[3];
-    QCOMPARE(fixture.scene()->getNodesAt(QPointF(130, 30), 0.5, false), std::vector<NodeReference>{ groupD });
+    const std::vector<NodeReference> leaves = CanvasTestHelper::getLeaves(fixture.context);
+    QCOMPARE(leaves.size(), size_t(6));
+    const NodeReference clipD = leaves[3];
+    const NodeReference rectangleD = leaves[4];
+    QCOMPARE(fixture.scene()->getNodesAt(QPointF(130, 30), 0.5, false), std::vector<NodeReference>{ rectangleD });
     QVERIFY(fixture.scene()->getNodesAt(QPointF(115, 15), 0.5, false).empty());
     QVERIFY(fixture.scene()->getNodesAt(QPointF(160, 50), 0.5, false).empty());
 
     // The clipping path itself is hit only while View > Clipping paths shows it (its top edge y = 40; the point is
-    // outside of the clip, so D does not take it)
+    // outside of the clip, so the rectangle of D does not take it)
     QVERIFY(fixture.scene()->getNodesAt(QPointF(130, 40.5), 1.0, false).empty());
     fixture.context->getOptions()->setValue(QString::fromLatin1(pdf::PDFAppEditContentOptions::SHOW_CLIPPING_PATHS), true);
-    QCOMPARE(fixture.scene()->getNodesAt(QPointF(130, 40.5), 1.0, false), std::vector<NodeReference>{ groupD });
+    QCOMPARE(fixture.scene()->getNodesAt(QPointF(130, 40.5), 1.0, false), std::vector<NodeReference>{ clipD });
 }
 
 void AppToolContentCanvasTest::hitByShape()
 {
     // zadani_gui.md 4.15 "hit": the topmost object by its shape - a fill by its area, a stroke by a band of at least the
-    // tolerance around its outline; children of a group give the child of the edited root
+    // tolerance around its outline (a child of a group gives itself: clickSelectsNestedObject)
     CanvasTestFixture fixture(CanvasTestHelper::createDocument(CanvasTestHelper::basicContent()));
     QVERIFY(fixture.showPage(0));
     const std::vector<NodeReference> objects = CanvasTestHelper::getObjects(fixture.context);
@@ -864,10 +1069,12 @@ void AppToolContentCanvasTest::resizeImageKeepsProportions()
     // zadani_gui.md 4.16: an image keeps its proportions, Shift frees them - the corner TopRight of the image 100 150
     // 40 20 (20 pt high: below 24 px only the corners have handles) scales both sides by the larger scale around the
     // corner BottomLeft (100, 150)
+    // (Changed expectation, owner 2026-11-28: the click selected the group E "q cm BI ... EI Q", it selects the image
+    // inside of it - its box and the proportions are the same)
     CanvasTestFixture fixture(CanvasTestHelper::createDocument(CanvasTestHelper::basicContent()));
     QVERIFY(fixture.showPage(0));
-    const std::vector<NodeReference> objects = CanvasTestHelper::getObjects(fixture.context);
-    const NodeReference image = objects[4];
+    const NodeReference image = CanvasTestHelper::getLeaves(fixture.context)[5];
+    QCOMPARE(fixture.context->getContainer()->getNode(image.node)->getKind(), pdf::PDFContentNodeKind::Image);
     fixture.click(fixture.pixel(QPointF(120, 160)));
     QCOMPARE(fixture.selection()->getNodes(), std::vector<NodeReference>{ image });
     QVERIFY(CanvasTestHelper::isSame(fixture.scene()->getSelectionItem()->getHandleBox(), QRectF(100, 150, 40, 20)));
@@ -2039,12 +2246,16 @@ void AppToolContentCanvasTest::selectionSetsAreLogLinear()
 
 void AppToolContentCanvasTest::hitReturnsEachObjectOnce()
 {
-    // R6-4: two items of one group under the point give the group once
+    // R6-4: each object under the point once. (Changed expectation, owner 2026-11-28: the two items of one group gave
+    // the group once; they give the two objects themselves, the topmost first)
     CanvasTestFixture fixture(CanvasTestHelper::createDocument(QByteArrayLiteral("q 1 0 0 rg 10 10 50 50 re f 20 20 10 10 re f Q\n")));
     QVERIFY(fixture.showPage(0));
     const std::vector<NodeReference> objects = CanvasTestHelper::getObjects(fixture.context);
     QCOMPARE(objects.size(), size_t(1));
-    QCOMPARE(fixture.scene()->getNodesAt(QPointF(25, 25), 1.0, false), objects);
+    const std::vector<NodeReference> leaves = CanvasTestHelper::getLeaves(fixture.context);
+    QCOMPARE(leaves.size(), size_t(2));
+    QCOMPARE(fixture.scene()->getNodesAt(QPointF(25, 25), 1.0, false), (std::vector<NodeReference>{ leaves[1], leaves[0] }));
+    QCOMPARE(fixture.scene()->getNodesAt(QPointF(15, 15), 1.0, false), std::vector<NodeReference>{ leaves[0] });
 }
 
 void AppToolContentCanvasTest::imagePicturesSharedPerObject()
@@ -2134,8 +2345,8 @@ void AppToolContentCanvasTest::formUseClippedByPageClips()
     const NodeReference use = H::findNodes(fixture.context, pdf::PDFContentNodeKind::FormUse).front();
     QVERIFY(QTest::qWaitFor([scene, use]() { const H::FormItem* item = dynamic_cast<const H::FormItem*>(scene->findItem(use)); return item && item->getFormVersion() != 0; },
                             CanvasTestHelper::timeout(10000)));
-    const std::vector<NodeReference> objects = CanvasTestHelper::getObjects(fixture.context);
-    QCOMPARE(scene->getNodesAt(QPointF(120, 120), 1.0, false), objects);
+    // (Changed expectation, owner 2026-11-28: the hit was the group around the use, it is the form use itself)
+    QCOMPARE(scene->getNodesAt(QPointF(120, 120), 1.0, false), std::vector<NodeReference>{ use });
     QVERIFY(scene->getNodesAt(QPointF(170, 170), 1.0, false).empty());
 
     const QImage image = H::render(scene);
@@ -2172,7 +2383,8 @@ void AppToolContentCanvasTest::hiddenFormUseHidesContent()
 void AppToolContentCanvasTest::imageHitByItsShapeAndClip()
 {
     // R6-9: an image is hit by its unit square under its matrix and by the clips in effect - not by its bounding
-    // rectangle (a clipped photo in a frame, a rotated image)
+    // rectangle (a clipped photo in a frame, a rotated image). (Changed expectation, owner 2026-11-28: the hit was the
+    // group "q ... Do Q" around the image, it is the image itself)
     using H = CanvasSceneTestHelper;
     const H::D::ResourcesFactory resources = [](pdf::PDFDocumentBuilder* builder)
     {
@@ -2185,8 +2397,9 @@ void AppToolContentCanvasTest::imageHitByItsShapeAndClip()
         QVERIFY(fixture.showPage(0));
         const std::vector<NodeReference> objects = CanvasTestHelper::getObjects(fixture.context);
         QCOMPARE(objects.size(), size_t(2));
+        const NodeReference image = H::findNodes(fixture.context, pdf::PDFContentNodeKind::Image).front();
         QCOMPARE(fixture.scene()->getNodesAt(QPointF(75, 75), 1.0, false), std::vector<NodeReference>{ objects[0] });
-        QCOMPARE(fixture.scene()->getNodesAt(QPointF(125, 125), 1.0, false), (std::vector<NodeReference>{ objects[1], objects[0] }));
+        QCOMPARE(fixture.scene()->getNodesAt(QPointF(125, 125), 1.0, false), (std::vector<NodeReference>{ image, objects[0] }));
     }
     {
         // The unit square turned by 45 degrees: the edge from (100, 50) to (29.3, 120.7) is the line x + y = 150
@@ -2194,8 +2407,9 @@ void AppToolContentCanvasTest::imageHitByItsShapeAndClip()
         QVERIFY(fixture.showPage(0));
         const std::vector<NodeReference> objects = CanvasTestHelper::getObjects(fixture.context);
         QCOMPARE(objects.size(), size_t(2));
+        const NodeReference image = H::findNodes(fixture.context, pdf::PDFContentNodeKind::Image).front();
         QCOMPARE(fixture.scene()->getNodesAt(QPointF(40, 60), 1.0, false), std::vector<NodeReference>{ objects[0] });
-        QCOMPARE(fixture.scene()->getNodesAt(QPointF(100, 120), 1.0, false), (std::vector<NodeReference>{ objects[1], objects[0] }));
+        QCOMPARE(fixture.scene()->getNodesAt(QPointF(100, 120), 1.0, false), (std::vector<NodeReference>{ image, objects[0] }));
     }
 }
 
@@ -2512,6 +2726,877 @@ void AppToolContentCanvasTest::sceneRectangleBounded()
     QVERIFY2(rectangle.left() >= -400.0 - 1e-6 && rectangle.top() >= -400.0 - 1e-6 && rectangle.right() <= 600.0 + 1e-6 && rectangle.bottom() <= 600.0 + 1e-6,
              qPrintable(QStringLiteral("%1 %2 %3 %4").arg(rectangle.left()).arg(rectangle.top()).arg(rectangle.right()).arg(rectangle.bottom())));
     QVERIFY(rectangle.contains(QRectF(0, 0, 200, 200)));
+}
+
+/// The nodes of the page of CanvasTestHelper::nestedContent
+class CanvasNestedNodes
+{
+public:
+    explicit CanvasNestedNodes(const Context* context)
+    {
+        using H = CanvasTestHelper;
+        const std::vector<NodeReference> objects = H::getObjects(context);
+        if (objects.size() != 2)
+        {
+            return;
+        }
+        background = objects[0];
+        group1 = objects[1];
+        const std::vector<NodeReference> inside1 = H::getChildObjects(context, group1);
+        group2 = inside1.size() == 1 ? inside1.front() : NodeReference();
+        const std::vector<NodeReference> inside2 = group2.isValid() ? H::getChildObjects(context, group2) : std::vector<NodeReference>();
+        rectangle = inside2.size() == 1 ? inside2.front() : NodeReference();
+    }
+
+    bool isValid(const Context* context) const
+    {
+        const pdf::PDFContentContainerPointer container = context->getContainer();
+        return rectangle.isValid() && container->getNode(group1.node)->getKind() == pdf::PDFContentNodeKind::Group &&
+               container->getNode(group2.node)->getKind() == pdf::PDFContentNodeKind::Group && container->getNode(rectangle.node)->getKind() == pdf::PDFContentNodeKind::Path;
+    }
+
+    NodeReference background;   ///< B 0 0 200 200 (gray)
+    NodeReference group1;       ///< q 1 0 0 1 50 0 cm ... Q
+    NodeReference group2;       ///< q 0 0 1 rg ... Q
+    NodeReference rectangle;    ///< R: 10 10 20 20 inside of both = 60 10 20 20 of the page (blue)
+};
+
+void AppToolContentCanvasTest::clickSelectsNestedObject()
+{
+    // zadani_gui.md 4.15 (owner 2026-11-28 "Klik vybírá přímo objekt"): a click selects the object under the pointer at
+    // any depth inside of the edited root, not the group, which holds it; Alt + click walks the objects under the
+    // pointer; the rectangle takes the objects by their boxes (R lies in -5 ... 85 x -5 ... 35, B 0 ... 200 does not)
+    using H = CanvasTestHelper;
+    CanvasTestFixture fixture(H::createDocument(H::nestedContent()));
+    QVERIFY(fixture.showPage(0));
+    const CanvasNestedNodes nodes(fixture.context);
+    QVERIFY(nodes.isValid(fixture.context));
+
+    QCOMPARE(fixture.scene()->getNodesAt(QPointF(70, 20), 1.0, false), (std::vector<NodeReference>{ nodes.rectangle, nodes.background }));
+    fixture.click(fixture.pixel(QPointF(70, 20)));
+    QCOMPARE(fixture.selection()->getNodes(), std::vector<NodeReference>{ nodes.rectangle });
+    QVERIFY(H::isSame(fixture.scene()->getSelectionItem()->getHandleBox(), QRectF(60, 10, 20, 20)));
+    fixture.click(fixture.pixel(QPointF(150, 150)));
+    QCOMPARE(fixture.selection()->getNodes(), std::vector<NodeReference>{ nodes.background });
+
+    // Alt + click: R, B, R again
+    const QPoint position = fixture.pixel(QPointF(70, 20));
+    fixture.click(position, Qt::AltModifier);
+    QCOMPARE(fixture.selection()->getNodes(), std::vector<NodeReference>{ nodes.rectangle });
+    fixture.click(position, Qt::AltModifier);
+    QCOMPARE(fixture.selection()->getNodes(), std::vector<NodeReference>{ nodes.background });
+    fixture.click(position, Qt::AltModifier);
+    QCOMPARE(fixture.selection()->getNodes(), std::vector<NodeReference>{ nodes.rectangle });
+
+    // The rectangle from outside of the paper: R itself (the group G1 has the same box - the old rule took G1)
+    fixture.click(fixture.pixel(QPointF(-20, -20)));
+    QVERIFY(fixture.selection()->isEmpty());
+    fixture.drag(fixture.pixel(QPointF(-5, -5)), fixture.pixel(QPointF(85, 35)));
+    QCOMPARE(fixture.selection()->getNodes(), std::vector<NodeReference>{ nodes.rectangle });
+    QCOMPARE(fixture.scene()->getNodesIn(QRectF(-5, -5, 300, 300)), (std::vector<NodeReference>{ nodes.background, nodes.rectangle }));
+}
+
+void AppToolContentCanvasTest::lockedAncestorLocksObject()
+{
+    // zadani_gui.md 4.15 (owner 2026-11-28): a locked ancestor locks the object - the click goes through to the object
+    // below and -locked-click shows the locked ancestor (the outermost locked one on the way from the edited root); the
+    // rectangle and the hit leave the object out
+    using H = CanvasTestHelper;
+    CanvasTestFixture fixture(H::createDocument(H::nestedContent()));
+    QVERIFY(fixture.showPage(0));
+    const CanvasNestedNodes nodes(fixture.context);
+    QVERIFY(nodes.isValid(fixture.context));
+    pdf::PDFAppEditContentScene* scene = fixture.scene();
+    pdf::PDFContentEditSession* session = fixture.context->getSession();
+    QVERIFY(!scene->getLockingNode(nodes.rectangle).isValid());
+
+    session->setNodeLocked(nodes.group1, true);
+    QCoreApplication::processEvents();
+    QCOMPARE(scene->getLockingNode(nodes.rectangle), nodes.group1);
+    QCOMPARE(scene->getNodesAt(QPointF(70, 20), 1.0, false), std::vector<NodeReference>{ nodes.background });
+    QCOMPARE(scene->getNodesAt(QPointF(70, 20), 1.0, true), (std::vector<NodeReference>{ nodes.rectangle, nodes.background }));
+    fixture.click(fixture.pixel(QPointF(70, 20)));
+    QCOMPARE(fixture.selection()->getNodes(), std::vector<NodeReference>{ nodes.background });
+    QCOMPARE(fixture.context->getLockedClickNode(), nodes.group1);
+    QVERIFY(fixture.context->isCardRequested(QString::fromLatin1(pdf::PDFAppEditContentCardIds::LOCKED_OBJECT)));
+
+    // Both groups locked: the outer one; the inner one alone: the inner one; the object itself: the object
+    session->setNodeLocked(nodes.group2, true);
+    QCOMPARE(scene->getLockingNode(nodes.rectangle), nodes.group1);
+    session->setNodeLocked(nodes.group1, false);
+    QCOMPARE(scene->getLockingNode(nodes.rectangle), nodes.group2);
+    fixture.click(fixture.pixel(QPointF(150, 150)));
+    fixture.click(fixture.pixel(QPointF(70, 20)));
+    QCOMPARE(fixture.context->getLockedClickNode(), nodes.group2);
+    QVERIFY(scene->getNodesIn(QRectF(-5, -5, 300, 300)) == std::vector<NodeReference>{ nodes.background });
+    session->setNodeLocked(nodes.group2, false);
+    session->setNodeLocked(nodes.rectangle, true);
+    QCOMPARE(scene->getLockingNode(nodes.rectangle), nodes.rectangle);
+    QVERIFY(!scene->getLockingNode(nodes.background).isValid());
+}
+
+void AppToolContentCanvasTest::gesturesOnNestedObject()
+{
+    // zadani_gui.md 4.15 / 4.16 (owner 2026-11-28): the gestures on an object two groups deep issue the commands of
+    // today on the object itself - the core wraps it (R-1, R-2). R (blue, 60 10 20 20 of the page under the move of G1):
+    // a move keeps it in its groups at the moved place; a resize by the handle Right only widens it; Ctrl + drag copies
+    // it to the edited root - the copy carries the move of G1 and the blue of G2 (R-2), the original stays
+    using H = CanvasTestHelper;
+    using S = CanvasSceneTestHelper;
+    CanvasTestFixture fixture(H::createDocument(H::nestedContent()));
+    QVERIFY(fixture.showPage(0));
+    const CanvasNestedNodes nodes(fixture.context);
+    QVERIFY(nodes.isValid(fixture.context));
+    pdf::PDFContentEditSession* session = fixture.context->getSession();
+    const QPoint from = fixture.pixel(QPointF(70, 20));
+    const QPoint to = from + QPoint(40, -30);
+    const QPointF delta = fixture.point(to) - fixture.point(from);
+    const QRectF original(60, 10, 20, 20);
+
+    // Move
+    fixture.click(from);
+    fixture.drag(from, to);
+    QCOMPARE(session->getUndoStack()->getCount(), size_t(1));
+    QVERIFY(H::isSame(H::box(fixture.context, nodes.rectangle), original.translated(delta)));
+    QCOMPARE(H::getParent(fixture.context, nodes.rectangle), nodes.group2);
+    QCOMPARE(H::getParent(fixture.context, nodes.group2), nodes.group1);
+    QVERIFY(H::isSame(H::box(fixture.context, nodes.background), QRectF(0, 0, 200, 200)));
+    const QPointF movedCenter = original.translated(delta).center();
+    QImage image = S::render(fixture.scene());
+    QVERIFY(S::isColor(image.pixelColor(movedCenter.toPoint()), Qt::blue));
+    QVERIFY(S::isColor(image.pixelColor(70, 20), QColor(128, 128, 128)));
+
+    // Resize by the corner TopRight (20 px high: only the corners have handles; not an image - no proportions kept): the
+    // corner moves by the move of the pointer around the corner BottomLeft (60, 10)
+    QVERIFY(session->undo().has_value());
+    fixture.click(from);
+    QCOMPARE(fixture.selection()->getNodes(), std::vector<NodeReference>{ nodes.rectangle });
+    const qreal offset = pdf::PDFAppEditContentSelectionItem::FRAME_OFFSET * fixture.scene()->getPixelSize();
+    const QRectF frame = fixture.scene()->getSelectionItem()->getHandleBox().adjusted(-offset, -offset, offset, offset);
+    const QPoint handle = fixture.pixel(pdf::PDFAppEditContentSelectionItem::getHandlePoint(frame, Handle::TopRight));
+    QCOMPARE(fixture.scene()->getSelectionItem()->getHandleAt(fixture.point(handle), fixture.scene()->getPixelSize()), Handle::TopRight);
+    const QPoint handleTo = handle + QPoint(30, -7);
+    const QPointF handleDelta = fixture.point(handleTo) - fixture.point(handle);
+    fixture.drag(handle, handleTo);
+    QCOMPARE(session->getUndoStack()->getCount(), size_t(1));
+    QVERIFY(H::isSame(H::box(fixture.context, nodes.rectangle), QRectF(60, 10, 20 + handleDelta.x(), 20 + handleDelta.y()), 1e-4));
+    QCOMPARE(H::getParent(fixture.context, nodes.rectangle), nodes.group2);
+
+    // Copy by Ctrl + drag: a new object of the edited root (the root of the page)
+    QVERIFY(session->undo().has_value());
+    fixture.click(from);
+    fixture.drag(from, to, Qt::ControlModifier);
+    QCOMPARE(session->getUndoStack()->getCount(), size_t(1));
+    const std::vector<NodeReference> after = H::getObjects(fixture.context);
+    QCOMPARE(after.size(), size_t(3));
+    const NodeReference copy = fixture.selection()->getKeyNode();
+    QCOMPARE(fixture.selection()->getCount(), 1);
+    QCOMPARE(copy, after.back());
+    QCOMPARE(H::getParent(fixture.context, copy), (NodeReference{ copy.container, fixture.context->getContainer()->getRoot()->getId() }));
+    QVERIFY(H::isSame(H::box(fixture.context, copy), original.translated(delta)));
+    QVERIFY(H::isSame(H::box(fixture.context, nodes.rectangle), original));
+    QCOMPARE(H::getParent(fixture.context, nodes.rectangle), nodes.group2);
+    image = S::render(fixture.scene());
+    QVERIFY(S::isColor(image.pixelColor(movedCenter.toPoint()), Qt::blue));
+    QVERIFY(S::isColor(image.pixelColor(70, 20), Qt::blue));
+}
+
+void AppToolContentCanvasTest::selectEnclosingGroup()
+{
+    // zadani_gui.md 4.15 (owner 2026-11-28): Select Enclosing Group, a row of the context menu of the selection without
+    // a key, selects the enclosing group of each selected node; disabled when the parent is the edited root; a tagged
+    // sequence of one object is the row of that object, the walk goes above it
+    using H = CanvasTestHelper;
+    CanvasTestFixture fixture(H::createDocument(H::nestedContent()));
+    QVERIFY(fixture.showPage(0));
+    const CanvasNestedNodes nodes(fixture.context);
+    QVERIFY(nodes.isValid(fixture.context));
+    const QString id = QString::fromLatin1(pdf::PDFAppEditContentTools::SELECT_ENCLOSING_GROUP);
+    const pdf::PDFAppEditContentActionEntry* entry = fixture.registry.findAction(id);
+    QVERIFY(entry);
+    QVERIFY(entry->getKeys().empty());
+    const std::optional<pdf::PDFAppEditContentActionEntry::Placement> placement = Registry::findPlacement(entry->getPlacements(), QString::fromLatin1(pdf::PDFAppEditContentMenuIds::CONTEXT));
+    QVERIFY(placement.has_value());
+    QCOMPARE(placement->group, pdf::PDFAppEditContentMenuIds::GROUP_GROUPING);
+    QCOMPARE(entry->getTitle(fixture.context), QStringLiteral("Select Enclosing Group"));
+
+    pdf::PDFAppEditContentSelection* selection = fixture.selection();
+    QVERIFY(!entry->isEnabled(fixture.context));
+    selection->setNode(nodes.rectangle);
+    QVERIFY(entry->isEnabled(fixture.context));
+    QVERIFY(fixture.context->triggerAction(id));
+    QCoreApplication::processEvents();
+    QCOMPARE(selection->getNodes(), std::vector<NodeReference>{ nodes.group2 });
+    QVERIFY(fixture.context->triggerAction(id));
+    QCoreApplication::processEvents();
+    QCOMPARE(selection->getNodes(), std::vector<NodeReference>{ nodes.group1 });
+    QVERIFY(!entry->isEnabled(fixture.context));
+    selection->setNode(nodes.background);
+    QVERIFY(!entry->isEnabled(fixture.context));
+
+    // Two nodes: the one at the top stays, the other one gives its group
+    selection->setNodes({ nodes.background, nodes.rectangle });
+    QVERIFY(entry->isEnabled(fixture.context));
+    QVERIFY(fixture.context->triggerAction(id));
+    QCoreApplication::processEvents();
+    QCOMPARE(selection->getNodes(), (std::vector<NodeReference>{ nodes.background, nodes.group2 }));
+
+    // A tagged sequence of one object (ISO 32000-2, 14.6: BDC with MCID) is the row of its path: the group above it
+    CanvasTestFixture tagged(H::createDocument(QByteArrayLiteral("q /Span <</MCID 0>> BDC 0 0 1 rg 10 10 20 20 re f EMC Q\n")));
+    QVERIFY(tagged.showPage(0));
+    const std::vector<NodeReference> objects = H::getObjects(tagged.context);
+    const std::vector<NodeReference> leaves = H::getLeaves(tagged.context);
+    QCOMPARE(objects.size(), size_t(1));
+    QCOMPARE(leaves.size(), size_t(1));
+    QCOMPARE(tagged.context->getContainer()->getNode(H::getParent(tagged.context, leaves[0]).node)->getKind(), pdf::PDFContentNodeKind::MarkedContent);
+    tagged.selection()->setNode(leaves[0]);
+    QVERIFY(tagged.context->triggerAction(id));
+    QCoreApplication::processEvents();
+    QCOMPARE(tagged.selection()->getNodes(), std::vector<NodeReference>{ objects[0] });
+}
+
+void AppToolContentCanvasTest::doubleClickAndEnter()
+{
+    // zadani_gui.md 4.16 (R6-23; the sentence of 2026-11-28): a double click starts the editor tool of the object
+    // through the registry (here a test editor of paths, as the nodes of P31), else enters a form use - never a group,
+    // since a click selects the object itself; Enter does the same for the one selected object and enters a selected
+    // group
+    using S = CanvasSceneTestHelper;
+    const QByteArray content = QByteArrayLiteral("q 1 0 0 1 50 0 cm q 0 0 1 rg 10 10 20 20 re f Q Q\n"
+                                                 "q 50 0 0 50 100 100 cm /Im1 Do Q\n"
+                                                 "q 1 0 0 1 0 150 cm /Fm1 Do Q\n");
+    CanvasTestFixture fixture(S::createDocument(content, [](pdf::PDFDocumentBuilder* builder)
+    {
+        pdf::PDFDictionaryBuilder resources;
+        resources.addEntry(pdf::PDFInplaceOrMemoryString("XObject"), S::D::createDictionaryObject({ { "Im1", S::addImage(builder, 2, 2, Qt::red) },
+                                                                                                     { "Fm1", S::addForm(builder, { }, QByteArrayLiteral("1 0 0 rg 0 0 40 40 re f"), 40) } }));
+        return resources;
+    }), [](Registry* registry) { registry->addTool(std::make_unique<CanvasPathEditorEntry>()); });
+    QVERIFY(fixture.showPage(0));
+    const std::vector<NodeReference> objects = CanvasTestHelper::getObjects(fixture.context);
+    QCOMPARE(objects.size(), size_t(3));
+    const NodeReference path = S::findNodes(fixture.context, pdf::PDFContentNodeKind::Path).front();
+    const NodeReference use = S::findNodes(fixture.context, pdf::PDFContentNodeKind::FormUse).front();
+    pdf::PDFAppEditContentToolController* controller = fixture.context->getToolController();
+    QSignalSpy isolation(fixture.context.data(), &Context::isolationRequested);
+    const auto doubleClick = [&fixture](const QPointF& point)
+    {
+        const QPoint position = fixture.pixel(point);
+        fixture.sendMouse(QEvent::MouseButtonPress, position, Qt::LeftButton, Qt::LeftButton);
+        fixture.sendMouse(QEvent::MouseButtonRelease, position, Qt::LeftButton, Qt::NoButton);
+        fixture.sendMouse(QEvent::MouseButtonDblClick, position, Qt::LeftButton, Qt::LeftButton);
+        fixture.sendMouse(QEvent::MouseButtonRelease, position, Qt::LeftButton, Qt::NoButton);
+        QCoreApplication::processEvents();
+    };
+
+    // The path two groups deep: its editor
+    doubleClick(QPointF(70, 20));
+    QCOMPARE(controller->getActiveToolId(), QString::fromLatin1(CanvasPathEditorEntry::ID));
+    QCOMPARE(controller->getActiveToolTarget(), path);
+    controller->activateSelectTool();
+
+    // The image in its group: no editor, no group is entered
+    doubleClick(QPointF(125, 125));
+    QCOMPARE(controller->getActiveToolId(), QStringLiteral("select"));
+    QCOMPARE(isolation.count(), 0);
+
+    // The form use: entered (the request of the context, stage E4 acts on it)
+    QTRY_VERIFY_WITH_TIMEOUT(fixture.scene()->getNodesAt(QPointF(20, 170), 1.0, false) == std::vector<NodeReference>{ use }, CanvasTestHelper::timeout(10000));
+    doubleClick(QPointF(20, 170));
+    QCOMPARE(isolation.count(), 1);
+    QCOMPARE(isolation.takeFirst().at(0).value<NodeReference>(), use);
+
+    // Enter: a selected group is entered, the selected path gets its editor, two objects nothing
+    fixture.view()->setFocus();
+    fixture.selection()->setNode(objects[0]);
+    QTest::keyClick(fixture.view(), Qt::Key_Return);
+    QCOMPARE(isolation.count(), 1);
+    QCOMPARE(isolation.takeFirst().at(0).value<NodeReference>(), objects[0]);
+    fixture.selection()->setNodes({ objects[0], objects[1] });
+    QTest::keyClick(fixture.view(), Qt::Key_Return);
+    QCOMPARE(isolation.count(), 0);
+    QCOMPARE(controller->getActiveToolId(), QStringLiteral("select"));
+    fixture.selection()->setNode(path);
+    QTest::keyClick(fixture.view(), Qt::Key_Enter);
+    QCOMPARE(controller->getActiveToolId(), QString::fromLatin1(CanvasPathEditorEntry::ID));
+    QCOMPARE(controller->getActiveToolTarget(), path);
+}
+
+void AppToolContentCanvasTest::selectKeysDeleteTheSelection()
+{
+    // zadani_gui.md 4.16 (R6-23): Delete and Backspace of Select start the action DELETE_SELECTION (its owner decides
+    // what is deleted) - once per key, from the event loop; nothing without a selection
+    CanvasTestFixture fixture(CanvasTestHelper::createDocument(CanvasTestHelper::basicContent()), [](Registry* registry) { registry->addAction(std::make_unique<CanvasDeleteEntry>()); });
+    QVERIFY(fixture.showPage(0));
+    const std::vector<NodeReference> objects = CanvasTestHelper::getObjects(fixture.context);
+    fixture.selection()->setNode(objects[0]);
+    QTest::keyClick(fixture.view(), Qt::Key_Delete);
+    QCoreApplication::processEvents();
+    QCOMPARE(CanvasTestRecorder::deleteCount, 1);
+    QTest::keyClick(fixture.view(), Qt::Key_Backspace);
+    QCoreApplication::processEvents();
+    QCOMPARE(CanvasTestRecorder::deleteCount, 2);
+
+    fixture.selection()->clear();
+    QTest::keyClick(fixture.view(), Qt::Key_Backspace);
+    QCoreApplication::processEvents();
+    QCOMPARE(CanvasTestRecorder::deleteCount, 2);
+    QCOMPARE(fixture.context->getSession()->getUndoStack()->getCount(), size_t(0));
+}
+
+void AppToolContentCanvasTest::tabWalksObjects()
+{
+    // zadani_gui.md 4.20 (R6-23): Tab / Shift+Tab walk through the objects a click selects, in the order of the content -
+    // A, B, C, the rectangle of D (the clipping path only while it is shown), the image of E; past the last one the
+    // selection is cleared and the focus leaves the canvas
+    CanvasTestFixture fixture(CanvasTestHelper::createDocument(CanvasTestHelper::basicContent()));
+    QVERIFY(fixture.showPage(0));
+    fixture.window->activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(fixture.window));
+    fixture.view()->setFocus();
+    QVERIFY(fixture.view()->hasFocus());
+    const std::vector<NodeReference> leaves = CanvasTestHelper::getLeaves(fixture.context);
+    QCOMPARE(leaves.size(), size_t(6));
+    const std::vector<NodeReference> walk{ leaves[0], leaves[1], leaves[2], leaves[4], leaves[5] };
+    QCOMPARE(fixture.scene()->getSelectableLeaves(), walk);
+
+    for (const NodeReference& expected : walk)
+    {
+        QTest::keyClick(fixture.view(), Qt::Key_Tab);
+        QCOMPARE(fixture.selection()->getNodes(), std::vector<NodeReference>{ expected });
+        QVERIFY(fixture.view()->hasFocus());
+    }
+    QTest::keyClick(fixture.view(), Qt::Key_Tab);
+    QVERIFY(fixture.selection()->isEmpty());
+    QVERIFY(!fixture.view()->hasFocus());
+
+    // Back: Shift+Tab from the canvas without a selection starts at the last object, then the one in front of it
+    fixture.view()->setFocus();
+    QTest::keyClick(fixture.view(), Qt::Key_Tab, Qt::ShiftModifier);
+    QCOMPARE(fixture.selection()->getNodes(), std::vector<NodeReference>{ leaves[5] });
+    QTest::keyClick(fixture.view(), Qt::Key_Tab, Qt::ShiftModifier);
+    QCOMPARE(fixture.selection()->getNodes(), std::vector<NodeReference>{ leaves[4] });
+
+    // The clipping path of D is an object while it is shown
+    fixture.context->getOptions()->setValue(QString::fromLatin1(pdf::PDFAppEditContentOptions::SHOW_CLIPPING_PATHS), true);
+    QCOMPARE(fixture.scene()->getSelectableLeaves(), leaves);
+}
+
+void AppToolContentCanvasTest::rightClickRequestsContextMenu()
+{
+    // zadani_gui.md 4.18 (R6-23): the right button makes an object, which is not selected, the selection (not a locked
+    // one); the context menu of the selection is requested from the context (P12 opens it) - not while Preview is on
+    CanvasTestFixture fixture(CanvasTestHelper::createDocument(CanvasTestHelper::basicContent()));
+    QVERIFY(fixture.showPage(0));
+    const std::vector<NodeReference> objects = CanvasTestHelper::getObjects(fixture.context);
+    const std::vector<NodeReference> leaves = CanvasTestHelper::getLeaves(fixture.context);
+    QSignalSpy menus(fixture.context.data(), &Context::contextMenuRequested);
+    const auto rightClick = [&fixture](const QPointF& point)
+    {
+        const QPoint position = fixture.pixel(point);
+        QWidget* viewport = fixture.view()->viewport();
+        fixture.sendMouse(QEvent::MouseButtonPress, position, Qt::RightButton, Qt::RightButton);
+        fixture.sendMouse(QEvent::MouseButtonRelease, position, Qt::RightButton, Qt::NoButton);
+        QContextMenuEvent event(QContextMenuEvent::Mouse, position, viewport->mapToGlobal(position));
+        QApplication::sendEvent(viewport, &event);
+        QCoreApplication::processEvents();
+        return viewport->mapToGlobal(position);
+    };
+
+    // C (over A) becomes the selection; the request names the menu and the point
+    const QPoint global = rightClick(QPointF(40, 40));
+    QCOMPARE(fixture.selection()->getNodes(), std::vector<NodeReference>{ objects[2] });
+    QCOMPARE(menus.count(), 1);
+    QCOMPARE(menus.at(0).at(0).toString(), QString::fromLatin1(pdf::PDFAppEditContentMenuIds::CONTEXT));
+    QCOMPARE(menus.at(0).at(1).toPoint(), global);
+
+    // A selected object keeps the selection; the object inside of the group D is taken itself
+    fixture.selection()->setNodes({ objects[0], objects[2] });
+    rightClick(QPointF(40, 40));
+    QCOMPARE(fixture.selection()->getNodes(), (std::vector<NodeReference>{ objects[0], objects[2] }));
+    rightClick(QPointF(130, 30));
+    QCOMPARE(fixture.selection()->getNodes(), std::vector<NodeReference>{ leaves[4] });
+
+    // A locked object is not taken: the one below it is
+    fixture.context->getSession()->setNodeLocked(objects[2], true);
+    rightClick(QPointF(40, 40));
+    QCOMPARE(fixture.selection()->getNodes(), std::vector<NodeReference>{ objects[0] });
+    QCOMPARE(menus.count(), 4);
+
+    // Preview: no menu
+    fixture.context->setPreviewActive(true);
+    QVERIFY(!fixture.context->isEditingAllowed());
+    rightClick(QPointF(20, 20));
+    QCOMPARE(menus.count(), 4);
+}
+
+void AppToolContentCanvasTest::lateDecodeOfRetiredItem()
+{
+    // R6-23 (zadani_gui.md 4.14 "late results"): the image and the shading of a page ask for their pictures at the first
+    // drawing; both objects are deleted before a result is delivered (the results come through the event loop). The
+    // late result of the image is kept for its picture key and the retired item is forgotten; the result of the
+    // shading of the retired item is dropped. Undo gives new items: the image draws the kept picture without a new
+    // decoding, the shading asks again. The viewport does not paint (its updates are off), so only the drawing of the
+    // test asks for them.
+    using S = CanvasSceneTestHelper;
+    const QByteArray content = QByteArrayLiteral("q 40 0 0 40 150 150 cm /Im1 Do Q\nq 0 0 100 100 re W n /Sh1 sh Q\n");
+    CanvasTestFixture fixture(S::createDocument(content, [](pdf::PDFDocumentBuilder* builder)
+    {
+        const pdf::PDFObject function = S::D::addStreamObject(builder, { { "FunctionType", pdf::PDFObject::createInteger(4) }, { "Domain", S::D::createNumberArrayObject({ 0, 1, 0, 1 }) },
+                                                                         { "Range", S::D::createNumberArrayObject({ 0, 1, 0, 1, 0, 1 }) } },
+                                                              QByteArrayLiteral("{ pop pop 1 0 0 }"));
+        const pdf::PDFObject shading = S::D::createDictionaryObject({ { "ShadingType", pdf::PDFObject::createInteger(1) }, { "ColorSpace", pdf::PDFObject::createName("DeviceRGB") },
+                                                                      { "Domain", S::D::createNumberArrayObject({ 0, 1, 0, 1 }) },
+                                                                      { "Matrix", S::D::createNumberArrayObject({ 100, 0, 0, 100, 0, 0 }) }, { "Function", function } });
+        pdf::PDFDictionaryBuilder resources;
+        resources.addEntry(pdf::PDFInplaceOrMemoryString("XObject"), S::D::createDictionaryObject({ { "Im1", S::addImage(builder, 8, 8, Qt::red) } }));
+        resources.addEntry(pdf::PDFInplaceOrMemoryString("Shading"), S::D::createDictionaryObject({ { "Sh1", shading } }));
+        return resources;
+    }));
+    fixture.view()->viewport()->setUpdatesEnabled(false);
+    QVERIFY(fixture.showPage(0));
+    pdf::PDFAppEditContentScene* scene = fixture.scene();
+    const std::vector<NodeReference> objects = CanvasTestHelper::getObjects(fixture.context);
+    QCOMPARE(objects.size(), size_t(2));
+    const NodeReference image = S::findNodes(fixture.context, pdf::PDFContentNodeKind::Image).front();
+    const pdf::PDFAppEditContentImageItem* imageItem = dynamic_cast<const pdf::PDFAppEditContentImageItem*>(scene->findItem(image));
+    QVERIFY(imageItem && !imageItem->hasPicture());
+    const pdf::PDFAppEditContentPictureKey key = imageItem->getPictureKey();
+
+    const auto render = [scene]() { return S::render(scene); };
+
+    // The first drawing asks; the delete retires both items in the same turn of the event loop
+    const int startedAtShow = scene->getStartedJobCount();
+    render();
+    QCOMPARE(scene->getDecodingCount(), 2);
+    QVERIFY(!scene->hasPicture(key));
+    QVERIFY(fixture.context->execute(pdf::PDFContentCommandFactory::createDelete(objects)));
+    QVERIFY(!scene->findItem(image));
+    QVERIFY(QTest::qWaitFor([scene]() { return scene->getDecodingCount() == 0; }, CanvasTestHelper::timeout(20000)));
+    QCoreApplication::processEvents();
+    QVERIFY(scene->hasPicture(key));
+    const int started = scene->getStartedJobCount();
+    QVERIFY(started > startedAtShow);
+
+    QVERIFY(fixture.context->getSession()->undo().has_value());
+    render();
+    QVERIFY(QTest::qWaitFor([scene]() { return scene->getDecodingCount() == 0; }, CanvasTestHelper::timeout(20000)));
+    QCoreApplication::processEvents();
+    const QImage picture = render();
+    const NodeReference newImage = S::findNodes(fixture.context, pdf::PDFContentNodeKind::Image).front();
+    const NodeReference newShading = S::findNodes(fixture.context, pdf::PDFContentNodeKind::Shading).front();
+    const pdf::PDFAppEditContentImageItem* newImageItem = dynamic_cast<const pdf::PDFAppEditContentImageItem*>(scene->findItem(newImage));
+    const pdf::PDFAppEditContentShadingItem* newShadingItem = dynamic_cast<const pdf::PDFAppEditContentShadingItem*>(scene->findItem(newShading));
+    QVERIFY(newImageItem && newImageItem->hasPicture());
+    QVERIFY(newShadingItem && newShadingItem->getShading());
+    QCOMPARE(newShadingItem->getShading()->status, pdf::PDFContentDisplayShading::Status::Done);
+    QCOMPARE(scene->getStartedJobCount(), started + 1);
+    QVERIFY(S::isColor(picture.pixelColor(170, 170), Qt::red));
+    QVERIFY(S::isColor(picture.pixelColor(50, 50), Qt::red));
+}
+
+/// The documents and the registry of the rows of typing
+class CanvasTypingTestHelper
+{
+public:
+    CanvasTypingTestHelper() = delete;
+
+    using D = pdftest::ContentTestDocuments;
+
+    /// Two pages [0 0 200 200]: the text T "AB" (20 pt at 20 100) and the red square S 100 20 50 50
+    static pdf::PDFDocumentPointer createDocument()
+    {
+        pdf::PDFDocumentBuilder builder;
+        const pdf::PDFObject font = D::addSimpleFontObject(&builder);
+        for (int i = 0; i < 2; ++i)
+        {
+            const pdf::PDFObjectReference page = builder.appendPage(QRectF(0, 0, 200, 200));
+            const pdf::PDFObject contents = D::addStreamObject(&builder, D::DictionaryEntries(), QByteArrayLiteral("BT /F1 20 Tf 20 100 Td (AB) Tj ET 1 0 0 rg 100 20 50 50 re f\n"));
+            builder.mergeTo(page, D::createDictionaryObject({ { "Resources", D::createDictionaryObject({ { "Font", D::createDictionaryObject({ { "F1", font } }) } }) },
+                                                              { "Contents", contents } }));
+        }
+        return pdf::PDFDocumentPointer(new pdf::PDFDocument(builder.build()));
+    }
+
+    static void addTyping(Registry* registry)
+    {
+        registry->addOverlay(std::make_unique<CanvasTypingEntry>());
+    }
+
+    static CanvasTypingItem* item(const CanvasTestFixture& fixture)
+    {
+        return dynamic_cast<CanvasTypingItem*>(fixture.scene()->getTypingItem());
+    }
+};
+
+void AppToolContentCanvasTest::typingItemShownAndKept()
+{
+    // zadani_gui.md 4.17 (item 5 of U2, for P22): one permanent typing item - registered as an overlay, hidden until
+    // typing starts; beginTyping hides the item of the text object, shows the typing item with the focus of the scene;
+    // a command on the text and a rebuild of the records keep it (the new item of the text stays hidden) and a glyph
+    // child, which goes, is deleted from the event loop only; endTyping gives everything back and says so once
+    using H = CanvasTypingTestHelper;
+    CanvasTestFixture fixture(H::createDocument(), &H::addTyping);
+    QVERIFY(fixture.showPage(0));
+    pdf::PDFAppEditContentScene* scene = fixture.scene();
+    CanvasTypingItem* typing = H::item(fixture);
+    QVERIFY(typing);
+    QVERIFY(!typing->isVisible() && !scene->isTyping());
+    QVERIFY(typing->flags().testFlag(QGraphicsItem::ItemIsFocusable) && typing->flags().testFlag(QGraphicsItem::ItemAcceptsInputMethod));
+    QCOMPARE(typing->zValue(), pdf::PDFAppEditContentScene::getLayerZ(pdf::PDFAppEditContentSceneLayer::ToolPreview));
+    const NodeReference text = CanvasSceneTestHelper::findNodes(fixture.context, pdf::PDFContentNodeKind::TextObject).front();
+    const NodeReference square = CanvasSceneTestHelper::findNodes(fixture.context, pdf::PDFContentNodeKind::Path).front();
+    QSignalSpy ended(scene, &pdf::PDFAppEditContentScene::typingEnded);
+
+    // Only a text object of the page
+    QVERIFY(!scene->beginTyping(square));
+    QVERIFY(!scene->beginTyping(NodeReference{ text.container, pdf::PDFContentNodeId{ 999999 } }));
+    QVERIFY(!scene->isTyping() && !typing->isVisible());
+
+    QVERIFY(scene->beginTyping(text));
+    QVERIFY(scene->isTyping());
+    QCOMPARE(scene->getTypingNode(), text);
+    QVERIFY(typing->isVisible());
+    QCOMPARE(scene->focusItem(), static_cast<QGraphicsItem*>(typing));
+    QVERIFY(!scene->findItem(text)->isVisible());
+    QVERIFY(scene->findItem(square)->isVisible());
+    QCOMPARE(typing->started, std::vector<NodeReference>{ text });
+    QCOMPARE(ended.count(), 0);
+
+    // A command on the text: the item of the text may be new, it stays hidden; the typing item is the same one
+    QVERIFY(fixture.context->execute(pdf::PDFContentCommandFactory::createTransform({ text }, QTransform::fromTranslate(5, 0))));
+    QVERIFY(scene->isTyping());
+    QCOMPARE(scene->getTypingItem(), static_cast<pdf::PDFAppEditContentTypingItem*>(typing));
+    QVERIFY(!scene->findItem(text)->isVisible());
+    QCOMPARE(typing->changes, 1);
+    QGraphicsRectItem* firstGlyph = typing->glyph;
+    QVERIFY(firstGlyph && firstGlyph->parentItem() == typing);
+
+    // The next command retires the first glyph: hidden and out of the item at once, deleted from the event loop
+    QCoreApplication::processEvents();
+    QVERIFY(fixture.context->execute(pdf::PDFContentCommandFactory::createTransform({ text }, QTransform::fromTranslate(5, 0))));
+    QCOMPARE(typing->changes, 2);
+    QVERIFY(!typing->childItems().contains(firstGlyph));
+    QVERIFY(scene->items().contains(firstGlyph));
+    QVERIFY(!firstGlyph->isVisible() && !firstGlyph->parentItem());
+    QVERIFY(scene->getRetiredItemCount() >= 1);
+    QCoreApplication::processEvents();
+    QCOMPARE(scene->getRetiredItemCount(), 0);
+    QVERIFY(!scene->items().contains(firstGlyph));
+    QVERIFY(typing->glyph && typing->glyph->parentItem() == typing);
+
+    // A rebuild of every record keeps typing
+    scene->rebuild();
+    QVERIFY(scene->isTyping());
+    QVERIFY(scene->findItem(text) && !scene->findItem(text)->isVisible());
+    QCOMPARE(scene->getTypingItem(), static_cast<pdf::PDFAppEditContentTypingItem*>(typing));
+
+    scene->endTyping();
+    QVERIFY(!scene->isTyping());
+    QVERIFY(!typing->isVisible());
+    QVERIFY(scene->focusItem() == nullptr);
+    QVERIFY(scene->findItem(text)->isVisible());
+    QCOMPARE(typing->stopped, 1);
+    QCOMPARE(ended.count(), 1);
+    QCOMPARE(ended.at(0).at(0).value<NodeReference>(), text);
+    scene->endTyping();
+    QCOMPARE(ended.count(), 1);
+}
+
+void AppToolContentCanvasTest::typingEndsWithTheScene()
+{
+    // zadani_gui.md 4.17, 4.27 (item 5 of U2): the scene ends typing itself - another page, Preview, the text removed
+    // by a command, a new session - with typingEnded each time; the item of the text is shown again
+    using H = CanvasTypingTestHelper;
+    CanvasTestFixture fixture(H::createDocument(), &H::addTyping);
+    QVERIFY(fixture.showPage(0));
+    pdf::PDFAppEditContentScene* scene = fixture.scene();
+    CanvasTypingItem* typing = H::item(fixture);
+    QVERIFY(typing);
+    QSignalSpy ended(scene, &pdf::PDFAppEditContentScene::typingEnded);
+    const auto textOf = [&fixture]() { return CanvasSceneTestHelper::findNodes(fixture.context, pdf::PDFContentNodeKind::TextObject).front(); };
+
+    // Preview
+    QVERIFY(scene->beginTyping(textOf()));
+    fixture.context->setPreviewActive(true);
+    QCOMPARE(ended.count(), 1);
+    QVERIFY(!scene->isTyping() && !typing->isVisible());
+    QVERIFY(!scene->beginTyping(textOf()));
+    fixture.context->setPreviewActive(false);
+    QVERIFY(!typing->isVisible());
+
+    // The text deleted: typing stops at once (the item hidden), typingEnded comes from the event loop - never inside of
+    // the emission of the session (R10-17, FX6)
+    QVERIFY(scene->beginTyping(textOf()));
+    const NodeReference deleted = textOf();
+    QVERIFY(fixture.context->execute(pdf::PDFContentCommandFactory::createDelete({ deleted })));
+    QCOMPARE(ended.count(), 1);
+    QVERIFY(!scene->isTyping() && !typing->isVisible());
+    QCoreApplication::processEvents();
+    QCOMPARE(ended.count(), 2);
+    QCOMPARE(ended.at(1).at(0).value<NodeReference>(), deleted);
+    QVERIFY(fixture.context->getSession()->undo().has_value());
+
+    // Another page; and back to the page, whose container is loaded already: typing ends at once
+    QVERIFY(scene->beginTyping(textOf()));
+    QVERIFY(fixture.showPage(1));
+    QCOMPARE(ended.count(), 3);
+    QVERIFY(!scene->isTyping() && !typing->isVisible());
+    QVERIFY(scene->findItem(textOf())->isVisible());
+    QVERIFY(scene->beginTyping(textOf()));
+    fixture.context->setPage(0);
+    QCOMPARE(ended.count(), 4);
+    QVERIFY(!scene->isTyping() && !typing->isVisible());
+    QVERIFY(fixture.showPage(0));
+
+    // A new session: typing has ended, when the slots of sessionReplaced run (the scene's slot is the first one; the
+    // page of the new session follows only then)
+    QVERIFY(scene->beginTyping(textOf()));
+    bool isTypingAtReplace = true;
+    QObject::connect(fixture.context.data(), &Context::sessionReplaced, scene, [scene, &isTypingAtReplace]() { isTypingAtReplace = scene->isTyping(); });
+    fixture.context->reloadDocument(H::createDocument());
+    QVERIFY(!isTypingAtReplace);
+    QCOMPARE(ended.count(), 5);
+    QVERIFY(!scene->isTyping() && !typing->isVisible());
+    QCOMPARE(typing->stopped, 5);
+    QCOMPARE(scene->getTypingItem(), static_cast<pdf::PDFAppEditContentTypingItem*>(typing));
+}
+
+void AppToolContentCanvasTest::typingItemGetsKeysAndInputMethod()
+{
+    // zadani_gui.md 4.17 (item 5 of U2): while typing lasts the typing item takes the ShortcutOverride of the typing
+    // keys and gets the key presses - a key of a tool (R of the probe) types, Tab walks nothing; a routed command of
+    // the scope Canvas (Ctrl+A) still goes to the command; Esc goes on; the input method commits into the item, its
+    // caret is the cursor rectangle of the view; after typing the keys are the tools' again
+    using H = CanvasTypingTestHelper;
+    CanvasTestFixture fixture(H::createDocument(), &H::addTyping);
+    QVERIFY(fixture.showPage(0));
+    fixture.window->activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(fixture.window));
+    pdf::PDFAppEditContentView* view = fixture.view();
+    view->setFocus();
+    QVERIFY(view->hasFocus());
+    pdf::PDFAppEditContentScene* scene = fixture.scene();
+    CanvasTypingItem* typing = H::item(fixture);
+    QVERIFY(typing);
+    typing->setRectangle(QRectF(10, 90, 60, 40));
+    const NodeReference text = CanvasSceneTestHelper::findNodes(fixture.context, pdf::PDFContentNodeKind::TextObject).front();
+    pdf::PDFAppEditContentToolController* controller = fixture.context->getToolController();
+    QVERIFY(scene->beginTyping(text));
+    QCOMPARE(scene->getFocusedTypingItem(), static_cast<pdf::PDFAppEditContentTypingItem*>(typing));
+    QVERIFY(view->testAttribute(Qt::WA_InputMethodEnabled));
+
+    // ShortcutOverride: a letter, Delete, an arrow are taken; Esc and Alt+F are not
+    const auto isOverridden = [view](int key, Qt::KeyboardModifiers modifiers, const QString& keyText)
+    {
+        QKeyEvent event(QEvent::ShortcutOverride, key, modifiers, keyText);
+        event.ignore();
+        QApplication::sendEvent(view, &event);
+        return event.isAccepted();
+    };
+    QVERIFY(isOverridden(Qt::Key_R, Qt::NoModifier, QStringLiteral("r")));
+    QVERIFY(isOverridden(Qt::Key_Left, Qt::ControlModifier | Qt::ShiftModifier, QString()));
+    QVERIFY(isOverridden(Qt::Key_Backspace, Qt::NoModifier, QString()));
+    QVERIFY(!isOverridden(Qt::Key_Escape, Qt::NoModifier, QString()));
+    QVERIFY(!isOverridden(Qt::Key_F, Qt::AltModifier, QStringLiteral("f")));
+
+    // R types (the probe tool stays inactive); Tab does nothing - no key of the item, no walk, the focus stays
+    QTest::keyClick(view, Qt::Key_R);
+    QTest::keyClick(view, Qt::Key_Tab);
+    QTest::keyClick(view, Qt::Key_Tab, Qt::ShiftModifier);
+    QCOMPARE(typing->keys, std::vector<int>{ Qt::Key_R });
+    QCOMPARE(controller->getActiveToolId(), QStringLiteral("select"));
+    QVERIFY(fixture.selection()->isEmpty());
+    QVERIFY(view->hasFocus());
+    QCOMPARE(scene->getFocusedTypingItem(), static_cast<pdf::PDFAppEditContentTypingItem*>(typing));
+
+    // R10-1 (FX6): while typing a routed command of the scope Canvas goes to the command only when the active tool itself
+    // answers it - Select does not answer Ctrl+A, so the test entry of edit.selectAll (another entry) does not get it and
+    // the key goes to the item (the typing tool of stage E2 answers it for the characters); Esc does not reach the item
+    QTest::keyClick(view, Qt::Key_A, Qt::ControlModifier);
+    QCoreApplication::processEvents();
+    QCOMPARE(CanvasTestRecorder::entryCommandCount, 0);
+    QCOMPARE(typing->keys, (std::vector<int>{ Qt::Key_R, Qt::Key_A }));
+    QTest::keyClick(view, Qt::Key_Escape);
+    QCOMPARE(typing->keys.size(), size_t(2));
+
+    // The input method: the committed text reaches the item; the cursor rectangle is its caret on the screen
+    QInputMethodEvent commit(QString(), { });
+    commit.setCommitString(QStringLiteral("é"));
+    QApplication::sendEvent(view, &commit);
+    QCOMPARE(typing->committed, QStringLiteral("é"));
+    const QRectF cursor = view->inputMethodQuery(Qt::ImCursorRectangle).toRectF();
+    const QRectF expected = view->mapFromScene(typing->mapToScene(typing->getCaret())).boundingRect();
+    QVERIFY2(qAbs(cursor.center().x() - expected.center().x()) <= 1.0 && qAbs(cursor.center().y() - expected.center().y()) <= 1.0 && cursor.height() > 0.0,
+             qPrintable(QStringLiteral("%1 %2 / %3 %4").arg(cursor.center().x()).arg(cursor.center().y()).arg(expected.center().x()).arg(expected.center().y())));
+
+    // Typing ended: R is the key of the probe tool again
+    scene->endTyping();
+    QVERIFY(!scene->getFocusedTypingItem());
+    QTest::keyClick(view, Qt::Key_R);
+    QCOMPARE(typing->keys.size(), size_t(2));
+    QCOMPARE(controller->getActiveToolId(), QStringLiteral("probe"));
+}
+
+void AppToolContentCanvasTest::typingItemGetsMouseInside()
+{
+    // zadani_gui.md 4.17 (item 5 of U2): a press inside of the typed text goes with its moves and its release to the
+    // typing item (the tool gets none: nothing is selected); a double click inside too; a press outside ends typing
+    // first and then selects the object under the pointer as without typing
+    using H = CanvasTypingTestHelper;
+    CanvasTestFixture fixture(H::createDocument(), &H::addTyping);
+    QVERIFY(fixture.showPage(0));
+    pdf::PDFAppEditContentScene* scene = fixture.scene();
+    CanvasTypingItem* typing = H::item(fixture);
+    QVERIFY(typing);
+    typing->setRectangle(QRectF(10, 90, 60, 40));
+    const NodeReference text = CanvasSceneTestHelper::findNodes(fixture.context, pdf::PDFContentNodeKind::TextObject).front();
+    const NodeReference square = CanvasSceneTestHelper::findNodes(fixture.context, pdf::PDFContentNodeKind::Path).front();
+    QSignalSpy ended(scene, &pdf::PDFAppEditContentScene::typingEnded);
+    QVERIFY(scene->beginTyping(text));
+
+    fixture.drag(fixture.pixel(QPointF(20, 100)), fixture.pixel(QPointF(50, 110)));
+    QCOMPARE(typing->presses, 1);
+    QCOMPARE(typing->moves, 5);
+    QCOMPARE(typing->releases, 1);
+    QVERIFY(fixture.selection()->isEmpty());
+    QVERIFY(fixture.context->getSession()->getUndoStack()->isClean());
+    QCOMPARE(static_cast<SelectTool*>(fixture.context->getToolController()->getActiveTool())->getGesture(), SelectTool::Gesture::None);
+
+    const QPoint inside = fixture.pixel(QPointF(30, 100));
+    fixture.sendMouse(QEvent::MouseButtonDblClick, inside, Qt::LeftButton, Qt::LeftButton);
+    fixture.sendMouse(QEvent::MouseButtonRelease, inside, Qt::LeftButton, Qt::NoButton);
+    QCOMPARE(typing->doubleClicks, 1);
+    QCOMPARE(typing->releases, 2);
+    QCOMPARE(ended.count(), 0);
+
+    // Outside: typing ends, then the click selects the square
+    fixture.click(fixture.pixel(QPointF(120, 40)));
+    QCOMPARE(ended.count(), 1);
+    QVERIFY(!scene->isTyping());
+    QCOMPARE(typing->presses, 1);
+    QCOMPARE(fixture.selection()->getNodes(), std::vector<NodeReference>{ square });
+}
+
+void AppToolContentCanvasTest::typedFallbackGlyphDrawnByOutline()
+{
+    // FX4 item 3 (zadani_gui.md 4.15, zadani.md QE.1): a typed character, which the font of the text cannot write, is
+    // a glyph of a fallback font of the session (a Type 3 font made from the outlines of a system font). The canvas
+    // draws it by the outline of its glyph procedure filled in the fill color of the text - the rendering mode does not
+    // apply to a Type 3 font (ISO 32000-2, 9.3.6) - not as the light tint of its advance cell drawn for a glyph without
+    // an outline. Inside of the cell there are pixels of the fill color (the strokes) and of the paper (around them).
+    //
+    // A fallback font needs a font of the system: the platform offscreen of the test runs on Windows has none, so the
+    // row runs this program again as a child with the fonts of Windows (the other rows keep their environment)
+#ifdef Q_OS_WIN
+    if (QFontDatabase::families().isEmpty() && !qEnvironmentVariableIsSet("PDF4QT_TEST_CHILD_WITH_FONTS"))
+    {
+        QTemporaryDir resultFolder;
+        QVERIFY(resultFolder.isValid());
+        const QString resultFile = resultFolder.filePath(QStringLiteral("result.txt"));
+        const QString windowsFolder = qEnvironmentVariableIsEmpty("WINDIR") ? QStringLiteral("C:/Windows") : qEnvironmentVariable("WINDIR");
+
+        QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+        environment.insert(QStringLiteral("PDF4QT_TEST_CHILD_WITH_FONTS"), QStringLiteral("1"));
+        environment.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("offscreen"));
+        environment.insert(QStringLiteral("QT_QPA_FONTDIR"), windowsFolder + QStringLiteral("/Fonts"));
+
+        QProcess child;
+        child.setProcessEnvironment(environment);
+        child.setProcessChannelMode(QProcess::MergedChannels);
+        child.start(QCoreApplication::applicationFilePath(), { QStringLiteral("typedFallbackGlyphDrawnByOutline"), QStringLiteral("-o"), resultFile + QStringLiteral(",txt") });
+        QVERIFY(child.waitForStarted(CanvasTestHelper::timeout(30000)));
+        QVERIFY(child.waitForFinished(CanvasTestHelper::timeout(120000)));
+        QFile result(resultFile);
+        const QByteArray output = child.readAll() + (result.open(QIODevice::ReadOnly) ? result.readAll() : QByteArray());
+        QVERIFY2(child.exitStatus() == QProcess::NormalExit && child.exitCode() == 0, output.constData());
+        QVERIFY2(output.contains("PASS   : AppToolContentCanvasTest::typedFallbackGlyphDrawnByOutline()"), output.constData());
+        return;
+    }
+#endif
+    if (QFontDatabase::families().isEmpty())
+    {
+        QSKIP("The platform has no font of the system: no fallback font can be made.");
+    }
+
+    // "A" of /F1 at (20, 100) in 80 pt, blue; the Cyrillic letter Zhe typed behind it (no code of WinAnsiEncoding)
+    using H = CanvasSceneTestHelper;
+    CanvasTestFixture fixture(H::createDocument(QByteArrayLiteral("0 0 1 rg BT /F1 80 Tf 20 100 Td (A) Tj ET\n"), [](pdf::PDFDocumentBuilder* builder)
+    {
+        pdf::PDFDictionaryBuilder resources;
+        resources.addEntry(pdf::PDFInplaceOrMemoryString("Font"), H::D::createDictionaryObject({ { "F1", H::D::addSimpleFontObject(builder) } }));
+        return resources;
+    }));
+    QVERIFY(fixture.showPage(0));
+    pdf::PDFAppEditContentScene* scene = fixture.scene();
+    const NodeReference text = H::findNodes(fixture.context, pdf::PDFContentNodeKind::TextObject).front();
+
+    QString errorText;
+    QVERIFY2(fixture.context->getSession()->execute(pdf::PDFContentTextCommands::createReplaceText(text, 1, 0, QString(QChar(0x0416)), std::nullopt), &errorText), qPrintable(errorText));
+    const pdf::PDFAppEditContentTextItem* textItem = nullptr;
+    QVERIFY(QTest::qWaitFor([&]()
+    {
+        QCoreApplication::processEvents();
+        textItem = dynamic_cast<const pdf::PDFAppEditContentTextItem*>(scene->findItem(text));
+        return textItem && textItem->getText() && textItem->getText()->glyphs.size() == 2;
+    }, CanvasTestHelper::timeout(5000)));
+
+    const pdf::PDFContentDisplayTextPointer displayText = textItem->getText();
+    const pdf::PDFContentDisplayGlyph& glyph = displayText->glyphs[1];
+    QVERIFY(displayText->runs[glyph.run].isType3);
+    QVERIFY2(glyph.outline, "the typed glyph has no outline: the canvas draws its cell");
+
+    // The cell of the glyph on the page (x from 20 + 0.7 x 80 = 76), inset by a pixel against antialiasing at its edge
+    const QRect cell = glyph.matrix.mapRect(glyph.cell).toAlignedRect().adjusted(1, 1, -1, -1);
+    QVERIFY(QRect(0, 0, 200, 200).contains(cell));
+    QVERIFY(std::abs(glyph.matrix.map(QPointF(0, 0)).x() - 76.0) < 1e-6);
+
+    const QImage image = H::render(scene);
+    int fillPixels = 0;
+    int paperPixels = 0;
+    for (int y = cell.top(); y <= cell.bottom(); ++y)
+    {
+        for (int x = cell.left(); x <= cell.right(); ++x)
+        {
+            const QColor color = image.pixelColor(x, y);
+            fillPixels += H::isColor(color, Qt::blue, 40) ? 1 : 0;
+            paperPixels += H::isColor(color, Qt::white, 40) ? 1 : 0;
+        }
+    }
+    QVERIFY2(fillPixels > 50, qPrintable(QStringLiteral("%1 pixels of the fill color").arg(fillPixels)));
+    QVERIFY2(paperPixels > 50, qPrintable(QStringLiteral("%1 pixels of the paper").arg(paperPixels)));
+}
+
+void AppToolContentCanvasTest::glyphFillRuleKept()
+{
+    // FX6 (FX11's report, ISO 32000-2, 8.5.3.3): the glyph of a Type 3 font is two overlapping rectangles filled by f (the
+    // nonzero rule); 100 pt with /FontMatrix 0.001 at (20, 20): 0 0 600 400 and 200 200 600 400 of the glyph space are
+    // 20 ... 80 x 20 ... 60 and 40 ... 100 x 40 ... 80 of the page. The overlap (60, 50) is filled (the even-odd rule of a
+    // joined run path would leave a hole of paper there); (30, 30) is filled, (150, 150) is paper.
+    using H = CanvasSceneTestHelper;
+    CanvasTestFixture fixture(H::createDocument(QByteArrayLiteral("1 0 0 rg BT /T 100 Tf 20 20 Td (A) Tj ET\n"), [](pdf::PDFDocumentBuilder* builder)
+    {
+        const pdf::PDFObject procedure = H::D::addStreamObject(builder, H::D::DictionaryEntries(), QByteArrayLiteral("1000 0 0 0 1000 1000 d1 0 0 600 400 re 200 200 600 400 re f"));
+        const pdf::PDFObject font = H::D::createDictionaryObject({ { "Type", pdf::PDFObject::createName("Font") },
+                                                                   { "Subtype", pdf::PDFObject::createName("Type3") },
+                                                                   { "FontBBox", H::D::createIntegerArrayObject({ 0, 0, 1000, 1000 }) },
+                                                                   { "FontMatrix", H::D::createNumberArrayObject({ 0.001, 0, 0, 0.001, 0, 0 }) },
+                                                                   { "FirstChar", pdf::PDFObject::createInteger(65) },
+                                                                   { "LastChar", pdf::PDFObject::createInteger(65) },
+                                                                   { "Widths", H::D::createIntegerArrayObject({ 1000 }) },
+                                                                   { "Encoding", H::D::createDictionaryObject({ { "Type", pdf::PDFObject::createName("Encoding") },
+                                                                                                                 { "Differences", H::D::createArrayObject({ pdf::PDFObject::createInteger(65), pdf::PDFObject::createName("g65") }) } }) },
+                                                                   { "Resources", H::D::createDictionaryObject(H::D::DictionaryEntries()) },
+                                                                   { "CharProcs", H::D::createDictionaryObject({ { "g65", procedure } }) } });
+        pdf::PDFDictionaryBuilder resources;
+        resources.addEntry(pdf::PDFInplaceOrMemoryString("Font"), H::D::createDictionaryObject({ { "T", font } }));
+        return resources;
+    }));
+    QVERIFY(fixture.showPage(0));
+    const QImage image = H::renderFinished(fixture.scene());
+    QVERIFY2(H::isColor(image.pixelColor(30, 30), Qt::red), qPrintable(image.pixelColor(30, 30).name()));
+    QVERIFY2(H::isColor(image.pixelColor(60, 50), Qt::red), qPrintable(image.pixelColor(60, 50).name()));
+    QVERIFY(H::isColor(image.pixelColor(150, 150), Qt::white));
 }
 
 QTEST_MAIN(AppToolContentCanvasTest)

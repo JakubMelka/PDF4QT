@@ -73,6 +73,15 @@ class PDFAppEditContentScene;
 ///   (pe1_skeleton_notes.md 8.2, 11). The keys of the tool entries and the canvas keys of the
 ///   action entries of the registry are asked first: the tool's own keys win on its canvas (R6-6:
 ///   P is Preview there; view.fitPage stays reachable by the menu and the status bar).
+/// - Typing (stage E2, PDFAppEditContentTypingItem, PDFAppEditContentScene::beginTyping): while
+///   the typing item is the focus item of the scene, a ShortcutOverride of a key its
+///   isShortcutOverride takes is accepted; a key press goes first to the routed commands of the
+///   scope Canvas (the active tool answers them), then to the typing item (never to the keys of
+///   the tools; Esc goes on as without typing); Tab / Shift+Tab do nothing (no character, no walk
+///   of the objects); the input method goes to the item by QGraphicsView. A press (not the middle
+///   button) inside of the typing item (isTypingHit) goes with its moves and its release to the
+///   item and not to the controller; a press outside ends typing first (endTyping), then goes to
+///   the controller as without typing.
 /// - A drop from outside goes to the first drop entry of the registry, which can take it.
 /// - A drag of an object out of the canvas toward the left panel starts a QDrag (the allowed
 ///   exception of the nested event loops): the view holds itself by a QPointer and checks
@@ -163,6 +172,13 @@ public:
     const QString& getAnnouncementText() const { return m_announcementText; }
     int getAnnouncementCount() const { return m_announcementCount; }
 
+    /// An announcement of a part of the canvas (R10-8: typing - its start, the character at the
+    /// caret, the count of the selected characters): one event per turn of the event loop, as the
+    /// announcement of the selection (more requests and a change of the selection in one turn are
+    /// one event: the last requested text, else the selection); an empty text announces the
+    /// selection.
+    void announce(const QString& text);
+
 Q_SIGNALS:
     /// The zoom or the visible part changed
     void viewChanged();
@@ -240,12 +256,14 @@ private:
     qreal m_zoom = 1.0;
     bool m_isFitPending = true;                     ///< The page is fitted when its paper is known and the view is shown
     bool m_isPanning = false;
+    bool m_isTypingGesture = false;     ///< A press inside of the typing item: its moves and its release go to the item
     QPoint m_panPosition;
     std::vector<std::pair<QKeySequence, QString>> m_commandKeys;   ///< Canvas-scope shortcuts of the application -> the command
     bool m_isCommandKeysLoaded = false;
     int m_overlayTop = 0;                           ///< Pixels of the overlays over the top edge (setOverlayMargins)
     int m_overlayBottom = 0;                        ///< Pixels of the overlays over the bottom edge
     bool m_isAnnouncementQueued = false;
+    QString m_requestedAnnouncement;                ///< announce (empty: the selection)
     QString m_announcementText;
     int m_announcementCount = 0;
 };

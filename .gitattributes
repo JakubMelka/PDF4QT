@@ -4,3 +4,8 @@
 # Binary data must not be converted by the text filter
 *.traineddata binary
 *.tar.xz binary
+
+# The Adobe Core 14 AFM files and their license file are kept byte for byte as Adobe
+# published them (Pdf4QtLibCore/afm/README.txt): no conversion of the line endings
+Pdf4QtLibCore/afm/*.afm -text
+Pdf4QtLibCore/afm/MustRead.html -text
