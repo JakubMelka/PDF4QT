@@ -37,7 +37,9 @@
 
 #include "pdfcms.h"
 #include "pdfcontentcommands.h"
+#include "pdfcontentdocumentwriter.h"
 #include "pdfcontenteditsession.h"
+#include "pdfcontentfragment.h"
 #include "pdfcontentjson.h"
 #include "pdfcontentstreamwriter.h"
 #include "pdfcontentstructure.h"
@@ -51,10 +53,14 @@
 #include <QPointer>
 #include <QSignalSpy>
 #include <QThreadPool>
+#include <QtEndian>
 #include <QWeakPointer>
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
+#include <cstring>
+#include <limits>
 #include <functional>
 #include <memory>
 #include <thread>
@@ -477,6 +483,36 @@ private Q_SLOTS:
     void paintSwitchesOfText();
     void paintSwitchesRefusals();
     void paintSwitchesMergeAndJson();
+
+    // ---- stage E2, C2 (carried from E1): each node by its own matrix, Lock / Hide of many nodes ----
+    void transformEachOwnMatrices();
+    void transformEachMerge();
+    void transformEachRefusals();
+    void transformEachJson();
+    void sessionBatchEditorState();
+
+    // ---- stage E2, fix package FX5: the self-contained fragment of the clipboard, createPaste ----
+    void fragmentOfPath();
+    void fragmentOfTextWithFont();
+    void fragmentOfImage();
+    void fragmentOfNestedGroupUnderMatrix();
+    void fragmentOfPatternAndColorSpace();
+    void fragmentAfterCutAndClose();
+    void fragmentReuseInSameDocument();
+    void fragmentLayer();
+    void fragmentGraphWalk();
+    void fragmentRefusesHostileBytes_data();
+    void fragmentRefusesHostileBytes();
+    void fragmentRefusesTruncatedBytes();
+    void fragmentLimits();
+    void fragmentPasteRefusesWrongContent();
+    void fragmentCreateRefusals();
+    void fragmentJson();
+
+    // FX9 (review R11)
+    void fragmentLayerWithNewObjects();
+    void fragmentFormOverSharedResources();
+    void fragmentBoxLimits();
 
 private:
     /// A page with a content, the font /F1 and the tiling pattern /P1 with /Matrix [2 0 0 2 3 4]
@@ -2135,10 +2171,8 @@ void ContentCommandsTest::transformRefusals_data()
 
     const QTransform move = matrix(1, 0, 0, 1, 5, 5);
 
-    // RE-4: a text with a rendering mode 4 to 7 adds to the clipping path at ET; it is neither
-    // wrapped nor written again before stage E2
-    QTest::newRow("text with Tr 7") << QByteArray("BT /F1 12 Tf 7 Tr (A) Tj ET 0 0 10 10 re f") << int(Kind::TextObject) << move;
-    QTest::newRow("group with such a text") << QByteArray("q BT /F1 12 Tf 7 Tr (A) Tj ET Q 0 0 10 10 re f") << int(Kind::Group) << move;
+    // RE-4: a text with a rendering mode 4 to 7 adds to the clipping path at ET; it is never wrapped - since stage E2
+    // it is moved by a rewrite in place (R9-8; UnitTestsContentTextCommands::clippingTextMovedInPlace)
 
     QTest::newRow("state run") << QByteArray("1 0 0 rg 0 0 10 10 re f") << int(Kind::StateRun) << move;
     QTest::newRow("text show") << QByteArray("BT /F1 12 Tf (A) Tj ET") << int(Kind::TextShow) << move;
@@ -2409,8 +2443,8 @@ void ContentCommandsTest::setAppearanceRefusals_data()
     QTest::addColumn<int>("property");
     QTest::addColumn<PDFReal>("value");
 
-    // A text with a rendering mode 4 to 7 cannot be wrapped (RE-4)
-    QTest::newRow("text with Tr 5") << QByteArray("BT /F1 12 Tf 5 Tr (A) Tj ET") << int(Kind::TextObject) << int(Property::LineWidth) << PDFReal(2);
+    // A text with a rendering mode 4 to 7 is restyled in place since stage E2 (R9-8; UnitTestsContentTextCommands::
+    // clippingTextRestyledInPlace)
 
     // The appearance of a form is changed inside of the form; an image and a shading have none
     QTest::newRow("state run") << QByteArray("1 0 0 rg 0 0 10 10 re f") << int(Kind::StateRun) << int(Property::LineWidth) << PDFReal(2);
@@ -2560,7 +2594,9 @@ void ContentCommandsTest::setTransparencyValues_data()
     // What paints nothing has no transparency
     QTest::newRow("state run") << QByteArray("1 0 0 rg 0 0 10 10 re f") << int(Kind::StateRun) << PDFReal(0.5) << QByteArray("Normal") << false;
     QTest::newRow("clipping path") << QByteArray("0 0 10 10 re W n") << int(Kind::Path) << PDFReal(0.5) << QByteArray("Normal") << false;
-    QTest::newRow("text with Tr 4") << QByteArray("BT /F1 12 Tf 4 Tr (A) Tj ET") << int(Kind::TextObject) << PDFReal(0.5) << QByteArray("Normal") << false;
+    // A text with a rendering mode 4 to 7 gets the values in place (stage E2, R9-8: no wrap; its glyphs are written in
+    // the new state, so a value the text has already - the blend mode Normal - is not written again)
+    QTest::newRow("text with Tr 4") << QByteArray("BT /F1 12 Tf 4 Tr (A) Tj ET") << int(Kind::TextObject) << PDFReal(0.5) << QByteArray("Multiply") << true;
     QTest::newRow("text") << QByteArray("BT /F1 12 Tf (A) Tj ET") << int(Kind::TextObject) << PDFReal(0.5) << QByteArray("Normal") << true;
 }
 
@@ -3952,7 +3988,7 @@ void ContentCommandsTest::jsonErrors_data()
     QTest::newRow("no type") << QJsonObject({ { "ids", ids } }) << path + ".type: ";
     QTest::newRow("type is a number") << QJsonObject({ { "type", 5 }, { "ids", ids } }) << path + ".type: ";
     QTest::newRow("unknown type") << QJsonObject({ { "type", "explode" }, { "ids", ids } }) << path + ".type: ";
-    QTest::newRow("type of a later stage") << QJsonObject({ { "type", "add_text" }, { "ids", ids } }) << path + ".type: ";
+    QTest::newRow("type of a later stage") << QJsonObject({ { "type", "add_path" }, { "ids", ids } }) << path + ".type: ";
     QTest::newRow("unknown key") << QJsonObject({ { "type", "delete" }, { "ids", ids }, { "force", true } }) << path + ": ";
     QTest::newRow("no object") << QJsonObject({ { "type", "delete" } }) << path + ": ";
     QTest::newRow("id and ids") << QJsonObject({ { "type", "delete" }, { "ids", ids }, { "id", "p1:2" } }) << path + ": ";
@@ -4051,8 +4087,8 @@ void ContentCommandsTest::registerType()
 
     // The commands of the core are registered without anybody asking - the basic ones and the
     // ones of the later command files (stage E1: align, distribute, match_size of
-    // pdfcontentarrange.cpp); the types are sorted
-    const std::vector<QByteArray> basicTypes = { "align", "clear_page", "copy", "delete", "distribute", "group", "match_size", "reorder", "set_appearance", "set_transparency", "transform", "ungroup" };
+    // pdfcontentarrange.cpp; stage E2: transform_each and paste of the base file); the types are sorted
+    const std::vector<QByteArray> basicTypes = { "add_text", "align", "clear_page", "convert_text_to_paths", "copy", "delete", "distribute", "group", "join_lines", "match_size", "merge_texts", "paste", "reorder", "replace_text", "replace_text_parts", "set_appearance", "set_glyph_unicode", "set_text", "set_text_properties", "set_transparency", "split_text", "transform", "transform_each", "ungroup" };
     QCOMPARE(Factory::getTypes(), basicTypes);
 
     // A command file of a later stage registers its types the same way: no change of the base
@@ -4067,7 +4103,7 @@ void ContentCommandsTest::registerType()
     QVERIFY(!Factory::registerType("test_custom", contentCommandsSilentCreator));
     QVERIFY(Factory::registerType("test_silent", contentCommandsSilentCreator));
 
-    const std::vector<QByteArray> allTypes = { "align", "clear_page", "copy", "delete", "distribute", "group", "match_size", "reorder", "set_appearance", "set_transparency", "test_custom", "test_silent", "transform", "ungroup" };
+    const std::vector<QByteArray> allTypes = { "add_text", "align", "clear_page", "convert_text_to_paths", "copy", "delete", "distribute", "group", "join_lines", "match_size", "merge_texts", "paste", "reorder", "replace_text", "replace_text_parts", "set_appearance", "set_glyph_unicode", "set_text", "set_text_properties", "set_transparency", "split_text", "test_custom", "test_silent", "transform", "transform_each", "ungroup" };
     QCOMPARE(Factory::getTypes(), allTypes);
 
     // The factory gives the operation to the creator of its type
@@ -8426,6 +8462,1194 @@ void ContentCommandsTest::paintSwitchesMergeAndJson()
         QVERIFY(!read(QJsonObject({ { "type", "set_appearance" }, { "ids", one }, { "strokeEnabled", value } }), &errors));
         QCOMPARE(errors.size(), size_t(1));
         QVERIFY2(errors.front().startsWith(QStringLiteral("operations.items[0].strokeEnabled: ")), qPrintable(errors.front()));
+    }
+}
+
+// -------------------------------------------------------------------------------------------------
+//  Stage E2, C2: each node by its own matrix (Rotation / Scale / Shear of many objects), Lock and
+//  Hide of many nodes
+// -------------------------------------------------------------------------------------------------
+
+void ContentCommandsTest::transformEachOwnMatrices()
+{
+    // Two squares in two groups under their own matrices and a square of the root, which the
+    // command names with the identity. The matrix of each node is of the default space of the
+    // page; the wrap of each is T = CTM x D x CTM^-1 of its own CTM (as transformUnderMatrix):
+    //  A, CTM [2 0 0 2 10 20], D = a move by (6, 8): (x, y) -> (2 x + 10, 2 y + 20) -> (2 x + 16,
+    //     2 y + 28) -> by CTM^-1 (x + 3, y + 4): T = [1 0 0 1 3 4]
+    //  B, CTM [0 1 -1 0 100 0] ((x, y) -> (-y + 100, x); CTM^-1 (X, Y) -> (Y, 100 - X)), D = the
+    //     quarter turn [0 1 -1 0 0 0] ((X, Y) -> (-Y, X)): (x, y) -> (-y + 100, x) -> (-x, -y + 100)
+    //     -> (-y + 100, x + 100): T = [0 1 -1 0 100 100]
+    //  C, the identity: not changed (the same node object)
+    ContentCommandsFixture fixture(plainDocument("q 2 0 0 2 10 20 cm 0 0 10 10 re f Q q 0 1 -1 0 100 0 cm 0 0 10 10 re f Q 50 50 10 10 re f"));
+    const Key key = fixture.page();
+    const PDFContentContainerPointer before = fixture.session()->getContainer(key);
+    const PDFContentNodeReference a = fixture.node(key, Kind::Path, 0);
+    const PDFContentNodeReference b = fixture.node(key, Kind::Path, 1);
+    const PDFContentNodeReference c = fixture.node(key, Kind::Path, 2);
+    QVERIFY(a.isValid() && b.isValid() && c.isValid());
+
+    const PDFContentCommandPointer command = Factory::createTransformEach({ a, b, c }, { matrix(1, 0, 0, 1, 6, 8), matrix(0, 1, -1, 0, 0, 0), QTransform() },
+                                                                          Factory::TransformEachOperation::Rotate);
+    QCOMPARE(command->getType(), QByteArray("transform_each"));
+    QCOMPARE(command->getText(), QStringLiteral("Rotate 3 Object(s)"));
+    QString errorText;
+    QVERIFY2(fixture.execute(command, &errorText), qPrintable(errorText));
+    QCOMPARE(command->getPageIndex(), PDFInteger(0));
+    QCOMPARE(fixture.written(key), QByteArray("q 2 0 0 2 10 20 cm q 1 0 0 1 3 4 cm 0 0 10 10 re f Q Q q 0 1 -1 0 100 0 cm q 0 1 -1 0 100 100 cm 0 0 10 10 re f Q Q 50 50 10 10 re f"));
+    QCOMPARE(fixture.get(c), before->getNode(c.node));
+    QCOMPARE(fixture.get(a)->getOverride()->transform, matrix(1, 0, 0, 1, 3, 4));
+    QCOMPARE(fixture.get(b)->getOverride()->transform, matrix(0, 1, -1, 0, 100, 100));
+    std::vector<PDFContentNodeReference> changed = command->getChange().changedNodes;
+    std::sort(changed.begin(), changed.end());
+    std::vector<PDFContentNodeReference> expected = { a, b };
+    std::sort(expected.begin(), expected.end());
+    QCOMPARE(changed, expected);
+    QCOMPARE(fixture.session()->getUndoStack()->getCount(), size_t(1));
+
+    // apply -> revert -> apply gives the same versions (zadani_jadro.md 4.5)
+    QVERIFY(isUndoRedoExact(fixture, key, before));
+
+    // A node named with the group it is in moves with the group once: its own matrix (the
+    // quarter turn) is not used, A gets the move of the group only (R-1: the group gives it to
+    // its leaf)
+    ContentCommandsFixture covered(plainDocument("q 2 0 0 2 10 20 cm 0 0 10 10 re f Q q 0 1 -1 0 100 0 cm 0 0 10 10 re f Q 50 50 10 10 re f"));
+    const Key coveredKey = covered.page();
+    QVERIFY2(covered.execute(Factory::createTransformEach({ covered.node(coveredKey, Kind::Group, 0), covered.node(coveredKey, Kind::Path, 0) },
+                                                          { matrix(1, 0, 0, 1, 6, 8), matrix(0, 1, -1, 0, 0, 0) }), &errorText), qPrintable(errorText));
+    QCOMPARE(covered.written(coveredKey), QByteArray("q 2 0 0 2 10 20 cm q 1 0 0 1 3 4 cm 0 0 10 10 re f Q Q q 0 1 -1 0 100 0 cm 0 0 10 10 re f Q 50 50 10 10 re f"));
+}
+
+void ContentCommandsTest::transformEachMerge()
+{
+    // The arrows of a field of a card: the same operation over the same nodes again right away
+    // is one step; each node keeps its own product, the earlier matrix first:
+    //  first:  (x, y) -> (x + 1, y) -> (2 x + 2, 2 y): [2 0 0 2 2 0] (the other order [2 0 0 2 1 0])
+    //  second: (x, y) -> (2 x, 2 y) -> (2 x, 2 y + 3): [2 0 0 2 0 3] (the other order [2 0 0 2 0 6])
+    ContentCommandsFixture fixture(plainDocument("0 0 10 10 re f 20 0 10 10 re f"));
+    PDFContentEditSession* session = fixture.session();
+    PDFContentUndoStack* stack = session->getUndoStack();
+    const Key key = fixture.page();
+    const PDFContentContainerPointer before = session->getContainer(key);
+    const PDFContentNodeReference first = fixture.node(key, Kind::Path, 0);
+    const PDFContentNodeReference second = fixture.node(key, Kind::Path, 1);
+    using Operation = Factory::TransformEachOperation;
+
+    QVERIFY(fixture.execute(Factory::createTransformEach({ first, second }, { matrix(1, 0, 0, 1, 1, 0), matrix(2, 0, 0, 2, 0, 0) }, Operation::Scale)));
+    QVERIFY(fixture.execute(Factory::createTransformEach({ first, second }, { matrix(2, 0, 0, 2, 0, 0), matrix(1, 0, 0, 1, 0, 3) }, Operation::Scale)));
+    QCOMPARE(stack->getCount(), size_t(1));
+    QCOMPARE(fixture.written(key), QByteArray("q 2 0 0 2 2 0 cm 0 0 10 10 re f Q q 2 0 0 2 0 3 cm 20 0 10 10 re f Q"));
+    const PDFContentUndoStack::Step* step = stack->getUndoStep();
+    QVERIFY(step != nullptr);
+    QCOMPARE(step->commands.size(), size_t(1));
+    QCOMPARE(step->commands.front()->toJson().value("matrices").toArray(), QJsonArray({ QJsonArray({ 2, 0, 0, 2, 2, 0 }), QJsonArray({ 2, 0, 0, 2, 0, 3 }) }));
+    const PDFContentContainerPointer merged = session->getContainer(key);
+
+    // One undo takes both back, one redo gives the merged result
+    QVERIFY(session->undo().has_value());
+    QCOMPARE(session->getContainer(key), before);
+    QVERIFY(!session->undo().has_value());
+    QVERIFY(session->redo().has_value());
+    QCOMPARE(session->getContainer(key), merged);
+
+    // Not merged: another operation (another text of the step), the nodes in another order,
+    // other nodes, a Transform of one matrix
+    QVERIFY(fixture.execute(Factory::createTransformEach({ first, second }, { matrix(1, 0, 0, 1, 1, 0), matrix(1, 0, 0, 1, 1, 0) }, Operation::Rotate)));
+    QCOMPARE(stack->getCount(), size_t(2));
+    QVERIFY(fixture.execute(Factory::createTransformEach({ second, first }, { matrix(1, 0, 0, 1, 1, 0), matrix(1, 0, 0, 1, 1, 0) }, Operation::Rotate)));
+    QCOMPARE(stack->getCount(), size_t(3));
+    QVERIFY(fixture.execute(Factory::createTransformEach({ first }, { matrix(1, 0, 0, 1, 1, 0) }, Operation::Rotate)));
+    QCOMPARE(stack->getCount(), size_t(4));
+    QVERIFY(fixture.execute(Factory::createTransform({ first }, matrix(1, 0, 0, 1, 1, 0))));
+    QCOMPARE(stack->getCount(), size_t(5));
+    QVERIFY(fixture.execute(Factory::createTransformEach({ first }, { matrix(1, 0, 0, 1, 1, 0) }, Operation::Rotate)));
+    QCOMPARE(stack->getCount(), size_t(6));
+    QCOMPARE(stack->getUndoText(), QStringLiteral("Rotate 1 Object(s)"));
+
+    // Later than the merge interval: a new step
+    QVERIFY(fixture.execute(Factory::createTransformEach({ first }, { matrix(1, 0, 0, 1, 1, 0) }, Operation::Rotate)));
+    QCOMPARE(stack->getCount(), size_t(6));
+    QTest::qSleep(1200);
+    QVERIFY(fixture.execute(Factory::createTransformEach({ first }, { matrix(1, 0, 0, 1, 1, 0) }, Operation::Rotate)));
+    QCOMPARE(stack->getCount(), size_t(7));
+}
+
+void ContentCommandsTest::transformEachRefusals()
+{
+    // Every refusal leaves the model and the undo stack as they were
+    ContentCommandsFixture fixture(fontDocument("0 0 10 10 re f 20 0 10 10 re f BT /F1 12 Tf 10 20 Td (A) Tj ET"));
+    PDFContentEditSession* session = fixture.session();
+    const Key key = fixture.page();
+    const PDFContentContainerPointer before = session->getContainer(key);
+    const PDFContentNodeReference first = fixture.node(key, Kind::Path, 0);
+    const PDFContentNodeReference second = fixture.node(key, Kind::Path, 1);
+    const PDFContentNodeReference show = fixture.node(key, Kind::TextShow, 0);
+    QVERIFY(first.isValid() && second.isValid() && show.isValid());
+    const QTransform move = matrix(1, 0, 0, 1, 5, 5);
+
+    auto refuse = [&fixture, session, key, before](const PDFContentCommandPointer& command, const QString& expectedText, bool isUnchanged) -> bool
+    {
+        QString errorText;
+        const bool isExecuted = fixture.execute(command, &errorText);
+        const bool result = !isExecuted && errorText == expectedText && command->isRefusedAsUnchanged() == isUnchanged &&
+                            session->getContainer(key) == before && session->getUndoStack()->getCount() == 0;
+        if (!result)
+        {
+            qWarning() << "executed" << isExecuted << "text" << errorText << "unchanged" << command->isRefusedAsUnchanged();
+        }
+        return result;
+    };
+
+    QVERIFY(refuse(Factory::createTransformEach({ }, { }), QStringLiteral("There is no object to move."), false));
+    QVERIFY(refuse(Factory::createTransformEach({ first, second }, { move }), QStringLiteral("The command needs one matrix for every object."), false));
+    QVERIFY(refuse(Factory::createTransformEach({ first, second }, { move, matrix(1, 2, 2, 4, 0, 0) }), QStringLiteral("A transformation is not a regular matrix of finite numbers."), false));
+    QVERIFY(refuse(Factory::createTransformEach({ first, second }, { move, matrix(qInf(), 0, 0, 1, 0, 0) }), QStringLiteral("A transformation is not a regular matrix of finite numbers."), false));
+    QVERIFY(refuse(Factory::createTransformEach({ first, first }, { move, move }), QStringLiteral("The change names an object twice."), false));
+    QVERIFY(refuse(Factory::createTransformEach({ first, show }, { move, move }), QStringLiteral("A part of a text cannot be moved yet."), false));
+
+    // Only identities: the model is what the command asks for already
+    QVERIFY(refuse(Factory::createTransformEach({ first, second }, { QTransform(), QTransform() }), QStringLiteral("The objects are where the command puts them already, or hold nothing, which could be moved."), true));
+}
+
+void ContentCommandsTest::transformEachJson()
+{
+    // The builder numbers the nodes depth first from 1 (the root): the squares are p1:2, p1:3
+    ContentCommandsFixture fixture(plainDocument("0 0 1 1 re f 2 2 1 1 re f"));
+    PDFContentEditSession* session = fixture.session();
+    const Key key = fixture.page();
+    const PDFContentNodeReference first{ key, PDFContentNodeId{ 2 } };
+    const PDFContentNodeReference second{ key, PDFContentNodeId{ 3 } };
+    QCOMPARE(fixture.node(key, Kind::Path, 1), second);
+
+    const QJsonObject written = Factory::createTransformEach({ first, second }, { matrix(1, 0, 0, 1, 5, 7), matrix(2, 0, 0, 2, 0, 0) }, Factory::TransformEachOperation::Shear)->toJson();
+    QCOMPARE(written, QJsonObject({ { "type", "transform_each" }, { "operation", "shear" }, { "ids", QJsonArray({ "p1:2", "p1:3" }) },
+                                    { "matrices", QJsonArray({ QJsonArray({ 1, 0, 0, 1, 5, 7 }), QJsonArray({ 2, 0, 0, 2, 0, 0 }) }) } }));
+
+    // What is written reads back to the same operation
+    std::vector<QString> errors;
+    const PDFContentCommandPointer read = Factory::fromJson(written, session, QStringLiteral("operations.items[0]"), &errors);
+    QVERIFY(read != nullptr && errors.empty());
+    QCOMPARE(read->toJson(), written);
+    QCOMPARE(read->getText(), QStringLiteral("Shear 2 Object(s)"));
+
+    // An operation written by hand; "operation" is optional (a plain transform). An array of one
+    // array is made by append (QJsonArray({ array }) and QJsonArray{ array } are copies of the inner array).
+    QJsonArray oneMatrix;
+    oneMatrix.append(QJsonArray({ 1, 0, 0, 1, 5, 7 }));
+    QCOMPARE(oneMatrix.size(), qsizetype(1));
+    const PDFContentCommandPointer hand = Factory::fromJson(QJsonObject({ { "type", "transform_each" }, { "ids", QJsonArray{ QStringLiteral("p1:3") } }, { "matrices", oneMatrix } }),
+                                                            session, QStringLiteral("operations.items[0]"), &errors);
+    QVERIFY(hand != nullptr && errors.empty());
+    QCOMPARE(hand->toJson().value("operation").toString(), QStringLiteral("transform"));
+    QCOMPARE(hand->getText(), QStringLiteral("Transform 1 Object(s)"));
+    QString errorText;
+    QVERIFY2(fixture.execute(hand, &errorText), qPrintable(errorText));
+    QCOMPARE(fixture.written(key), QByteArray("0 0 1 1 re f q 1 0 0 1 5 7 cm 2 2 1 1 re f Q"));
+
+    // Errors with their paths
+    auto error = [session](const QJsonObject& operation) -> QString
+    {
+        std::vector<QString> operationErrors;
+        const PDFContentCommandPointer command = Factory::fromJson(operation, session, QStringLiteral("operations.items[1]"), &operationErrors);
+        return command || operationErrors.size() != 1 ? QStringLiteral("not one error: %1").arg(operationErrors.size()) : operationErrors.front();
+    };
+    const QJsonArray ids({ "p1:2", "p1:3" });
+    const QJsonArray two({ QJsonArray({ 1, 0, 0, 1, 5, 7 }), QJsonArray({ 1, 0, 0, 1, 5, 7 }) });
+    QVERIFY(error(QJsonObject({ { "type", "transform_each" }, { "operation", "spin" }, { "ids", ids }, { "matrices", two } })).startsWith(QStringLiteral("operations.items[1].operation: ")));
+    QVERIFY(error(QJsonObject({ { "type", "transform_each" }, { "operation", 1 }, { "ids", ids }, { "matrices", two } })).startsWith(QStringLiteral("operations.items[1].operation: ")));
+    QVERIFY(error(QJsonObject({ { "type", "transform_each" }, { "ids", ids } })).startsWith(QStringLiteral("operations.items[1].matrices: ")));
+    QVERIFY(error(QJsonObject({ { "type", "transform_each" }, { "ids", ids }, { "matrices", oneMatrix } })).startsWith(QStringLiteral("operations.items[1].matrices: ")));
+    QVERIFY(error(QJsonObject({ { "type", "transform_each" }, { "ids", ids }, { "matrices", QJsonArray({ QJsonArray({ 1, 0, 0, 1, 5, 7 }), QJsonArray({ 0, 0, 0, 0, 0, 0 }) }) } }))
+                .startsWith(QStringLiteral("operations.items[1].matrices[1]: ")));
+    QCOMPARE(error(QJsonObject({ { "type", "transform_each" }, { "ids", ids }, { "matrices", two }, { "matrix", QJsonArray({ 1, 0, 0, 1, 0, 0 }) } })),
+             QStringLiteral("operations.items[1]: The operation has an unknown key 'matrix'."));
+}
+
+void ContentCommandsTest::sessionBatchEditorState()
+{
+    // Lock / Hide of many nodes: the state of each node as the single calls set it, one
+    // editorStateChanged per container with a changed node - the node itself, when it is the
+    // only one, else the container with a node, which is not valid
+    ContentCommandsFixture fixture(pagesDocument({ "0 0 1 1 re f 2 2 1 1 re f 4 4 1 1 re f", "0 0 1 1 re f" }));
+    PDFContentEditSession* session = fixture.session();
+    const Key page0 = fixture.page(0);
+    const Key page1 = fixture.page(1);
+    QVERIFY(page0.isValid() && page1.isValid() && page0 < page1);
+    const PDFContentNodeReference a = fixture.node(page0, Kind::Path, 0);
+    const PDFContentNodeReference b = fixture.node(page0, Kind::Path, 1);
+    const PDFContentNodeReference c = fixture.node(page0, Kind::Path, 2);
+    const PDFContentNodeReference d = fixture.node(page1, Kind::Path, 0);
+    const PDFContentNodeReference wholePage0{ page0, PDFContentNodeId() };
+
+    QList<PDFContentNodeReference> changed;
+    QObject context;
+    connect(session, &PDFContentEditSession::editorStateChanged, &context, [&changed](const PDFContentNodeReference& node) { changed.push_back(node); });
+
+    session->setNodesLocked({ a, b, c, d }, true);
+    QCOMPARE(changed, QList<PDFContentNodeReference>({ wholePage0, d }));
+    for (const PDFContentNodeReference& node : { a, b, c, d })
+    {
+        QVERIFY(session->isNodeLocked(node));
+        QVERIFY(!session->isNodeHidden(node));
+    }
+
+    // The same state again tells nothing; a reference, which is not valid, and a node named
+    // twice change one node once
+    changed.clear();
+    session->setNodesLocked({ a, b, c, d }, true);
+    session->setNodesLocked({ }, false);
+    session->setNodesLocked({ PDFContentNodeReference() }, true);
+    QVERIFY(changed.isEmpty());
+    QVERIFY(!session->isNodeLocked(PDFContentNodeReference()));
+    session->setNodesLocked({ a, PDFContentNodeReference(), a }, false);
+    QCOMPARE(changed, QList<PDFContentNodeReference>({ a }));
+    QVERIFY(!session->isNodeLocked(a));
+    QVERIFY(session->isNodeLocked(b));
+
+    changed.clear();
+    session->setNodesHidden({ b, c }, true);
+    QCOMPARE(changed, QList<PDFContentNodeReference>({ wholePage0 }));
+    QVERIFY(session->isNodeHidden(b) && session->isNodeHidden(c) && !session->isNodeHidden(a));
+    session->setNodesHidden({ a, b, c }, false);
+    QCOMPARE(changed, QList<PDFContentNodeReference>({ wholePage0, wholePage0 }));
+    QVERIFY(!session->isNodeHidden(b) && !session->isNodeHidden(c));
+
+    // The state of the editor: no command, no work
+    QCOMPARE(session->getUndoStack()->getCount(), size_t(0));
+    QVERIFY(session->getDirtyPages().empty());
+
+    // A slot may delete the session: the containers not told yet are not told
+    ContentCommandsFixture* deleted = new ContentCommandsFixture(pagesDocument({ "0 0 1 1 re f 2 2 1 1 re f", "0 0 1 1 re f" }));
+    const Key deletedPage0 = deleted->page(0);
+    const Key deletedPage1 = deleted->page(1);
+    QPointer<PDFContentEditSession> deletedSession = deleted->session();
+    int emissions = 0;
+    connect(deletedSession, &PDFContentEditSession::editorStateChanged, &context, [deleted, &emissions]() { ++emissions; delete deleted; });
+    deletedSession->setNodesHidden({ deleted->node(deletedPage0, Kind::Path, 0), deleted->node(deletedPage0, Kind::Path, 1), deleted->node(deletedPage1, Kind::Path, 0) }, true);
+    QVERIFY(deletedSession.isNull());
+    QCOMPARE(emissions, 1);
+}
+
+// -------------------------------------------------------------------------------------------------
+//  Stage E2, fix package FX5: the self-contained fragment of the clipboard (PDFContentFragment,
+//  PDFContentCommandFactory::createPaste). The expected contents by hand from R-2 (a copy onto a
+//  page with the default state gets the state it saw as its override, the wrap q ... Q of R-1) and
+//  R-4 (the names of the target); the bytes of the hostile fragments by hand from the layout of
+//  pdfcontentfragment.cpp (PDFContentFragmentFormat).
+// -------------------------------------------------------------------------------------------------
+
+/// The bytes of a fragment written by hand (big-endian)
+class ContentCommandsFragmentBytes
+{
+public:
+    ContentCommandsFragmentBytes() = delete;
+
+    static QByteArray u8(quint8 value) { return QByteArray(1, char(value)); }
+
+    static QByteArray u32(quint32 value)
+    {
+        char bytes[4];
+        qToBigEndian(value, bytes);
+        return QByteArray(bytes, 4);
+    }
+
+    static QByteArray u64(quint64 value)
+    {
+        char bytes[8];
+        qToBigEndian(value, bytes);
+        return QByteArray(bytes, 8);
+    }
+
+    static QByteArray i64(qint64 value) { return u64(quint64(value)); }
+
+    static QByteArray real(double value)
+    {
+        quint64 bits = 0;
+        std::memcpy(&bits, &value, sizeof(bits));
+        return u64(bits);
+    }
+
+    static QByteArray bytes(const QByteArray& data) { return u32(quint32(data.size())) + data; }
+    static QByteArray record(const char* tag, const QByteArray& payload) { return QByteArray(tag, 4) + u64(quint64(payload.size())) + payload; }
+    static QByteArray header(quint32 version, quint32 recordCount) { return QByteArrayLiteral("PDF4QTFR") + u32(version) + u32(recordCount); }
+
+    // The values
+    static QByteArray null() { return u8(0); }
+    static QByteArray integer(qint64 value) { return u8(2) + i64(value); }
+    static QByteArray number(double value) { return u8(3) + real(value); }
+    static QByteArray name(const QByteArray& value) { return u8(5) + bytes(value); }
+    static QByteArray reference(quint32 number) { return u8(9) + u32(number); }
+
+    static QByteArray array(const QList<QByteArray>& items)
+    {
+        QByteArray result = u8(6) + u32(quint32(items.size()));
+        for (const QByteArray& item : items)
+        {
+            result += item;
+        }
+        return result;
+    }
+
+    static QByteArray entries(const QList<std::pair<QByteArray, QByteArray>>& items)
+    {
+        QByteArray result = u32(quint32(items.size()));
+        for (const auto& item : items)
+        {
+            result += bytes(item.first) + item.second;
+        }
+        return result;
+    }
+
+    static QByteArray dictionary(const QList<std::pair<QByteArray, QByteArray>>& items) { return u8(7) + entries(items); }
+    static QByteArray stream(const QList<std::pair<QByteArray, QByteArray>>& items, const QByteArray& data) { return u8(8) + entries(items) + bytes(data); }
+
+    // The records
+    static QByteArray info(const QByteArray& identifier = QByteArray(), qint64 page = 0) { return bytes(identifier) + i64(page) + real(0) + real(0) + real(10) + real(10); }
+    static QByteArray object(qint64 number, qint64 generation, const QByteArray& value) { return i64(number) + i64(generation) + value; }
+    static QByteArray resource(quint8 category, const QByteArray& resourceName, const QByteArray& value) { return u8(category) + bytes(resourceName) + value; }
+    static QByteArray wraps(const QList<quint8>& flags)
+    {
+        QByteArray result = u32(quint32(flags.size()));
+        for (const quint8 flag : flags)
+        {
+            result += u8(flag);
+        }
+        return result;
+    }
+
+    /// A fragment of the five records in their order
+    static QByteArray fragment(const QByteArray& objects, const QByteArray& resources, const QByteArray& content, const QByteArray& wrapFlags, const QByteArray& information = info())
+    {
+        return header(1, 5) + record("INFO", information) + record("OBJS", objects) + record("RSRC", resources) + record("CONT", content) + record("WRAP", wrapFlags);
+    }
+
+    /// The smallest valid fragment: no object, no resource, the square 0 0 5 5 as one object of the content, no wrap
+    static QByteArray valid() { return fragment(u32(0), u32(0), QByteArrayLiteral("0 0 5 5 re f"), wraps({ 0 })); }
+
+    /// A fragment, whose resources reach a cycle (the ExtGState 1 names 2 by /Next, 2 names 1 by /Back) and one object by
+    /// two paths (/GS1 and /GS2 are the object 1), and the form 4 with a wrong /Length (999 for 12 bytes); the object 3 is
+    /// named by nothing
+    static QByteArray graph(const QByteArray& content = QByteArrayLiteral("q /GS1 gs /GS2 gs 0 0 5 5 re f Q"))
+    {
+        const QByteArray objects = u32(4) +
+                                   object(0, 0, dictionary({ { "Type", name("ExtGState") }, { "LW", integer(3) }, { "Next", reference(2) } })) +
+                                   object(0, 0, dictionary({ { "Back", reference(1) } })) +
+                                   object(0, 0, null()) +
+                                   object(0, 0, stream({ { "Type", name("XObject") }, { "Subtype", name("Form") }, { "BBox", array({ integer(0), integer(0), integer(1), integer(1) }) }, { "Length", integer(999) } },
+                                                       QByteArrayLiteral("0 0 1 1 re f")));
+        const QByteArray resources = u32(3) + resource(2, "GS1", reference(1)) + resource(2, "GS2", reference(1)) + resource(1, "Fm9", reference(4));
+        return fragment(objects, resources, content, wraps({ 0 }));
+    }
+
+    /// Values nested \p depth arrays deep around a null (the null at the level \p depth)
+    static QByteArray nested(int depth)
+    {
+        QByteArray result;
+        for (int i = 0; i < depth; ++i)
+        {
+            result += u8(6) + u32(1);
+        }
+        return result + null();
+    }
+};
+
+/// The documents and the steps of the tests of the fragment
+class ContentCommandsFragmentHelper
+{
+public:
+    ContentCommandsFragmentHelper() = delete;
+
+    /// One page with the black square 0 0 5 5 and no resources: the target of a paste into another document
+    static PDFDocument squareDocument() { return Documents::createDocument(QByteArrayLiteral("0 0 5 5 re f"), &Documents::createNoResources); }
+
+    /// The procedure of both glyphs of type3Document
+    /// FX9 (R11-8: a copied Type 3 font carries the resources its glyph procedures name): the procedure names /Self (an
+    /// empty text object), so the font reaches itself through its resources
+    static QByteArray type3Procedure() { return QByteArrayLiteral("60 0 d0 0 0 50 50 re f BT /Self 1 Tf ET"); }
+
+    /// The page "BT /T3 10 Tf 20 30 Td (AB) Tj ET" with a Type 3 font /T3 of the document (no system font is needed):
+    /// the glyphs /a and /b draw one procedure (an object reached by two paths), and the font names itself in its
+    /// /Resources, which the procedure names (a cycle)
+    static PDFDocument type3Document(PDFObjectReference* fontReference, PDFObjectReference* procedureReference)
+    {
+        return Documents::createDocument(QByteArrayLiteral("BT /T3 10 Tf 20 30 Td (AB) Tj ET"), [fontReference, procedureReference](PDFDocumentBuilder* builder)
+        {
+            const PDFObject procedure = Documents::addStreamObject(builder, Documents::DictionaryEntries(), type3Procedure());
+            *procedureReference = procedure.getReference();
+            *fontReference = builder->addObject(PDFObject());
+            const PDFObject differences = Documents::createArrayObject({ PDFObject::createInteger(65), PDFObject::createName("a"), PDFObject::createName("b") });
+            builder->setObject(*fontReference, Documents::createDictionaryObject({ { "Type", PDFObject::createName("Font") },
+                                                                                  { "Subtype", PDFObject::createName("Type3") },
+                                                                                  { "FontBBox", Documents::createIntegerArrayObject({ 0, 0, 100, 100 }) },
+                                                                                  { "FontMatrix", Documents::createNumberArrayObject({ 0.01, 0, 0, 0.01, 0, 0 }) },
+                                                                                  { "CharProcs", Documents::createDictionaryObject({ { "a", procedure }, { "b", procedure } }) },
+                                                                                  { "Encoding", Documents::createDictionaryObject({ { "Type", PDFObject::createName("Encoding") }, { "Differences", differences } }) },
+                                                                                  { "FirstChar", PDFObject::createInteger(65) },
+                                                                                  { "LastChar", PDFObject::createInteger(66) },
+                                                                                  { "Widths", Documents::createIntegerArrayObject({ 60, 60 }) },
+                                                                                  { "Resources", Documents::createDictionaryObject({ { "Font", Documents::createDictionaryObject({ { "Self", PDFObject::createReference(*fontReference) } }) } }) } }));
+            PDFDictionaryBuilder resources;
+            resources.addEntry(PDFInplaceOrMemoryString("Font"), Documents::createDictionaryObject({ { "T3", PDFObject::createReference(*fontReference) } }));
+            return resources;
+        });
+    }
+
+    /// The image of 2 x 2 pixels of contenttestdocuments.h (orientationImageData), with /StructParent 3 when asked
+    static PDFObject addImage(PDFDocumentBuilder* builder, bool withStructParent)
+    {
+        Documents::DictionaryEntries entries = { { "Type", PDFObject::createName("XObject") },
+                                                 { "Subtype", PDFObject::createName("Image") },
+                                                 { "Width", PDFObject::createInteger(2) },
+                                                 { "Height", PDFObject::createInteger(2) },
+                                                 { "ColorSpace", PDFObject::createName("DeviceRGB") },
+                                                 { "BitsPerComponent", PDFObject::createInteger(8) } };
+        if (withStructParent)
+        {
+            entries.emplace_back("StructParent", PDFObject::createInteger(3));
+        }
+        return Documents::addStreamObject(builder, std::move(entries), Documents::orientationImageData());
+    }
+
+    /// The page "q 20 0 0 10 5 5 cm /Im1 Do Q": the image with /StructParent 3
+    static PDFDocument imageDocument()
+    {
+        return Documents::createDocument(QByteArrayLiteral("q 20 0 0 10 5 5 cm /Im1 Do Q"), [](PDFDocumentBuilder* builder)
+        {
+            PDFDictionaryBuilder resources;
+            resources.addEntry(PDFInplaceOrMemoryString("XObject"), Documents::createDictionaryObject({ { "Im1", addImage(builder, true) } }));
+            return resources;
+        });
+    }
+
+    /// Two pages: page 0 draws the image (without /StructParent) as imageDocument does, page 1 has the square
+    /// 0 0 5 5 and no resources
+    static PDFDocument imagePagesDocument(PDFObjectReference* imageReference)
+    {
+        PDFDocumentBuilder builder;
+        const PDFObject image = addImage(&builder, false);
+        *imageReference = image.getReference();
+        const QByteArray contents[2] = { QByteArrayLiteral("q 20 0 0 10 5 5 cm /Im1 Do Q"), QByteArrayLiteral("0 0 5 5 re f") };
+        for (int i = 0; i < 2; ++i)
+        {
+            const PDFObjectReference page = builder.appendPage(QRectF(0, 0, Documents::PAGE_SIZE, Documents::PAGE_SIZE));
+            PDFDictionaryBuilder update;
+            if (i == 0)
+            {
+                update.addEntry(PDFInplaceOrMemoryString("Resources"), Documents::createDictionaryObject({ { "XObject", Documents::createDictionaryObject({ { "Im1", image } }) } }));
+            }
+            update.addEntry(PDFInplaceOrMemoryString("Contents"), Documents::addStreamObject(&builder, Documents::DictionaryEntries(), contents[i]));
+            builder.mergeTo(page, PDFObject::createDictionary(std::move(update)));
+        }
+        return builder.build();
+    }
+
+    static std::optional<PDFContentFragment> copy(ContentCommandsFixture& fixture, const std::vector<PDFContentNodeReference>& nodes, QString* errorText)
+    {
+        return PDFContentFragment::create(fixture.session(), nodes, QRectF(), errorText);
+    }
+
+    /// Pastes at the end of the root of a page of the fixture
+    static bool paste(ContentCommandsFixture& fixture, const PDFContentFragment& fragment, const QTransform& matrix, QString* errorText, PDFInteger pageIndex = 0)
+    {
+        const Key key = fixture.page(pageIndex);
+        return fixture.execute(Factory::createPaste(fragment, fixture.root(key), -1, matrix), errorText);
+    }
+
+    static QByteArray tokens(const PDFContentFragment& fragment) { return ContentCommandsFixture::tokens(fragment.getData().content); }
+
+    /// The value of a resource of the written container, a provisional reference resolved by the session
+    static PDFObject resource(const ContentCommandsFixture& fixture, const Key& key, PDFContentResourceCategory category, const QByteArray& name)
+    {
+        const PDFObject value = fixture.resources(key).getObject(category, name);
+        return value.isReference() && value.getReference().generation == PDFContentEditSession::NEW_OBJECT_GENERATION ? fixture.session()->getNewObject(value.getReference()) : value;
+    }
+
+    /// The numbers of an array (NaN for an item, which is no number)
+    static QList<double> numbers(const PDFObject& array)
+    {
+        QList<double> result;
+        for (size_t i = 0; array.isArray() && i < array.getArray()->getCount(); ++i)
+        {
+            const PDFObject& item = array.getArray()->getItem(i);
+            result << (item.isInt() ? double(item.getInteger()) : item.isReal() ? item.getReal() : std::numeric_limits<double>::quiet_NaN());
+        }
+        return result;
+    }
+};
+
+void ContentCommandsTest::fragmentOfPath()
+{
+    using H = ContentCommandsFragmentHelper;
+
+    // R-2 onto a page with the default state: the red fill the path saw is its override, the wrap q ... Q
+    ContentCommandsFixture source(Documents::createDocument(QByteArrayLiteral("1 0 0 rg 10 10 20 20 re f"), &Documents::createNoResources));
+    const Key sourceKey = source.page(0);
+    QString errorText;
+    const std::optional<PDFContentFragment> fragment = PDFContentFragment::create(source.session(), { source.node(sourceKey, Kind::Path, 0) }, QRectF(10, 10, 20, 20), &errorText);
+    QVERIFY2(fragment.has_value(), qPrintable(errorText));
+    QCOMPARE(H::tokens(*fragment), QByteArray("q 1 0 0 rg 10 10 20 20 re f Q"));
+    QCOMPARE(fragment->getData().wraps, std::vector<bool>({ true }));
+    QCOMPARE(fragment->getObjectCount(), size_t(1));
+    QVERIFY(fragment->getData().objects.empty());
+    QVERIFY(fragment->getData().resources.empty());
+    QCOMPARE(fragment->getData().pageIndex, PDFInteger(0));
+    QCOMPARE(fragment->getData().box, QRectF(10, 10, 20, 20));
+    QCOMPARE(fragment->getData().documentIdentifier.size(), qsizetype(32));
+    QCOMPARE(fragment->getData().documentIdentifier, PDFContentFragment::getDocumentIdentifier(source.session()->getDocument()));
+
+    // The copy changes nothing of its session
+    QCOMPARE(source.session()->getUndoStack()->getCount(), size_t(0));
+    QVERIFY(source.session()->getContainer(sourceKey)->isUnchanged());
+
+    // The bytes and back
+    const std::optional<PDFContentFragment> read = PDFContentFragment::read(fragment->write(), &errorText);
+    QVERIFY2(read.has_value(), qPrintable(errorText));
+    QCOMPARE(*read, *fragment);
+
+    // Into another document: the path at the root with its fill as its override (the wrap is unwrapped, as a copy of the
+    // session gives it), one undo step, undo and redo exact
+    ContentCommandsFixture target(H::squareDocument());
+    const Key key = target.page(0);
+    const PDFContentContainerPointer before = target.session()->getContainer(key);
+    QVERIFY2(H::paste(target, *read, QTransform(), &errorText), qPrintable(errorText));
+    QCOMPARE(target.written(key), QByteArray("0 0 5 5 re f q 1 0 0 rg 10 10 20 20 re f Q"));
+    QCOMPARE(target.nodes(key, Kind::Path).size(), size_t(2));
+    QVERIFY(target.nodes(key, Kind::Group).empty());
+    const PDFContentNodePointer pasted = target.get(target.node(key, Kind::Path, 1));
+    QCOMPARE(pasted->getParentId(), target.root(key).node);
+    QVERIFY(pasted->getOverride());
+    QCOMPARE(target.session()->getUndoStack()->getCount(), size_t(1));
+    QCOMPARE(target.session()->getUndoStack()->getUndoText(), QStringLiteral("Paste 1 Object(s)"));
+    QVERIFY(isUndoRedoExact(target, key, before));
+
+    // Moved by (5, 5): the matrix in front of the state
+    QVERIFY2(H::paste(target, *read, matrix(1, 0, 0, 1, 5, 5), &errorText), qPrintable(errorText));
+    QCOMPARE(target.written(key), QByteArray("0 0 5 5 re f q 1 0 0 rg 10 10 20 20 re f Q q 1 0 0 1 5 5 cm 1 0 0 rg 10 10 20 20 re f Q"));
+}
+
+void ContentCommandsTest::fragmentOfTextWithFont()
+{
+    using H = ContentCommandsFragmentHelper;
+    PDFObjectReference fontReference;
+    PDFObjectReference procedureReference;
+    ContentCommandsFixture source(H::type3Document(&fontReference, &procedureReference));
+    const Key sourceKey = source.page(0);
+
+    // The text named its font /F1 of the page of the fragment (R-4) and wrapped (its font leaks)
+    QString errorText;
+    const std::optional<PDFContentFragment> fragment = H::copy(source, { source.node(sourceKey, Kind::TextObject, 0) }, &errorText);
+    QVERIFY2(fragment.has_value(), qPrintable(errorText));
+    QCOMPARE(H::tokens(*fragment), QByteArray("q BT /F1 10 Tf 20 30 Td (AB) Tj ET Q"));
+    QCOMPARE(fragment->getData().wraps, std::vector<bool>({ true }));
+
+    // The font and its procedure, each once: the procedure is reached by /a and /b, the font by the page and by its own
+    // resources (the cycle)
+    const PDFContentFragment::Data& data = fragment->getData();
+    QCOMPARE(data.resources.size(), size_t(1));
+    QCOMPARE(data.resources.front().category, PDFContentResourceCategory::Font);
+    QCOMPARE(data.resources.front().name, QByteArray("F1"));
+    QCOMPARE(data.resources.front().value, PDFObject::createReference(PDFObjectReference(1, 0)));
+    QCOMPARE(data.objects.size(), size_t(2));
+    QCOMPARE(data.objects[0].source, fontReference);
+    QCOMPARE(data.objects[1].source, procedureReference);
+    const PDFDictionary* font = data.objects[0].value.getDictionary();
+    QCOMPARE(font->get("Subtype"), PDFObject::createName("Type3"));
+    QCOMPARE(font->get("CharProcs").getDictionary()->get("a"), PDFObject::createReference(PDFObjectReference(2, 0)));
+    QCOMPARE(font->get("CharProcs").getDictionary()->get("b"), PDFObject::createReference(PDFObjectReference(2, 0)));
+    QCOMPARE(font->get("Resources").getDictionary()->get("Font").getDictionary()->get("Self"), PDFObject::createReference(PDFObjectReference(1, 0)));
+    QVERIFY(data.objects[1].value.isStream());
+    QCOMPARE(*data.objects[1].value.getStream()->getContent(), H::type3Procedure());
+
+    // Into another document: the font is a new object of the session, its procedure too, the references between them
+    // are the provisional ones
+    ContentCommandsFixture target(H::squareDocument());
+    const Key key = target.page(0);
+    const PDFInteger base = target.session()->getNextNewObjectNumber();
+    QVERIFY2(H::paste(target, *PDFContentFragment::read(fragment->write(), nullptr), QTransform(), &errorText), qPrintable(errorText));
+    QCOMPARE(target.written(key), QByteArray("0 0 5 5 re f q BT /F1 10 Tf 20 30 Td (AB) Tj ET Q"));
+    QCOMPARE(target.session()->getNextNewObjectNumber(), base + 2);
+    const PDFObjectReference newFont(base, PDFContentEditSession::NEW_OBJECT_GENERATION);
+    const PDFObjectReference newProcedure(base + 1, PDFContentEditSession::NEW_OBJECT_GENERATION);
+    QCOMPARE(target.resources(key).getObject(PDFContentResourceCategory::Font, "F1"), PDFObject::createReference(newFont));
+    const PDFObject pastedFont = target.session()->getNewObject(newFont);
+    QCOMPARE(pastedFont.getDictionary()->get("CharProcs").getDictionary()->get("b"), PDFObject::createReference(newProcedure));
+    QCOMPARE(pastedFont.getDictionary()->get("Resources").getDictionary()->get("Font").getDictionary()->get("Self"), PDFObject::createReference(newFont));
+    const PDFObject pastedProcedure = target.session()->getNewObject(newProcedure);
+    QCOMPARE(*pastedProcedure.getStream()->getContent(), H::type3Procedure());
+    QCOMPARE(pastedProcedure.getStream()->getDictionary()->get("Length"), PDFObject::createInteger(H::type3Procedure().size()));
+
+    // The page is written and read back: its content, the font, its procedure and the cycle are in the document
+    const PDFContentEditSnapshotPointer snapshot = target.session()->createSnapshot();
+    PDFDocumentBuilder builder(target.document().data());
+    const PDFContentWriteResult result = PDFContentDocumentWriter::write(target.document().data(), *snapshot, &builder, PDFContentDocumentWriter::Options(), nullptr, nullptr);
+    QVERIFY(result.isSuccess());
+    const PDFDocument written = builder.build();
+    ContentCommandsFixture reread(written);
+    const Key rereadKey = reread.page(0);
+    QCOMPARE(reread.written(rereadKey), QByteArray("0 0 5 5 re f q BT /F1 10 Tf 20 30 Td (AB) Tj ET Q"));
+    const PDFObject writtenFontReference = reread.session()->getContainer(rereadKey)->getResources().getObject(PDFContentResourceCategory::Font, "F1");
+    QVERIFY(writtenFontReference.isReference());
+    QVERIFY(writtenFontReference.getReference().generation != PDFContentEditSession::NEW_OBJECT_GENERATION);
+    const PDFDictionary* writtenFont = written.getDictionaryFromObject(writtenFontReference);
+    QVERIFY(writtenFont);
+    QCOMPARE(writtenFont->get("Subtype"), PDFObject::createName("Type3"));
+    QCOMPARE(writtenFont->get("Resources").getDictionary()->get("Font").getDictionary()->get("Self"), writtenFontReference);
+    const PDFObject writtenProcedure = written.getObject(writtenFont->get("CharProcs").getDictionary()->get("a"));
+    QVERIFY(writtenProcedure.isStream());
+    QCOMPARE(written.getDecodedStream(writtenProcedure.getStream()), H::type3Procedure());
+    QCOMPARE(reread.nodes(rereadKey, Kind::TextShow).size(), size_t(1));
+}
+
+void ContentCommandsTest::fragmentOfImage()
+{
+    using H = ContentCommandsFragmentHelper;
+    ContentCommandsFixture source(H::imageDocument());
+    const Key sourceKey = source.page(0);
+
+    // The image under the matrix of its group: the matrix is its override; the copy of the image has no /StructParent
+    // (the copy has no tag)
+    QString errorText;
+    const std::optional<PDFContentFragment> fragment = H::copy(source, { source.node(sourceKey, Kind::Image, 0) }, &errorText);
+    QVERIFY2(fragment.has_value(), qPrintable(errorText));
+    QCOMPARE(H::tokens(*fragment), QByteArray("q 20 0 0 10 5 5 cm /Im1 Do Q"));
+    QCOMPARE(fragment->getData().wraps, std::vector<bool>({ true }));
+    QCOMPARE(fragment->getData().objects.size(), size_t(1));
+    const PDFObject image = fragment->getData().objects.front().value;
+    QVERIFY(image.isStream());
+    QVERIFY(!image.getStream()->getDictionary()->hasKey("StructParent"));
+    QCOMPARE(image.getStream()->getDictionary()->get("Width"), PDFObject::createInteger(2));
+    QCOMPARE(*image.getStream()->getContent(), Documents::orientationImageData());
+
+    // Into another document: the image is a new object with its data and the length of its data
+    ContentCommandsFixture target(H::squareDocument());
+    const Key key = target.page(0);
+    QVERIFY2(H::paste(target, *fragment, QTransform(), &errorText), qPrintable(errorText));
+    QCOMPARE(target.written(key), QByteArray("0 0 5 5 re f q 20 0 0 10 5 5 cm /Im1 Do Q"));
+    QCOMPARE(target.nodes(key, Kind::Image).size(), size_t(1));
+    QVERIFY(target.nodes(key, Kind::Group).empty());
+    const PDFObject pasted = H::resource(target, key, PDFContentResourceCategory::XObject, "Im1");
+    QVERIFY(pasted.isStream());
+    QCOMPARE(*pasted.getStream()->getContent(), Documents::orientationImageData());
+    QCOMPARE(pasted.getStream()->getDictionary()->get("Length"), PDFObject::createInteger(12));
+    QVERIFY(!pasted.getStream()->getDictionary()->hasKey("StructParent"));
+}
+
+void ContentCommandsTest::fragmentOfNestedGroupUnderMatrix()
+{
+    using H = ContentCommandsFragmentHelper;
+    ContentCommandsFixture source(Documents::createDocument(QByteArrayLiteral("q 2 0 0 2 10 10 cm q 1 0 0 1 5 0 cm 0 0 1 rg 0 0 4 4 re f Q Q"), &Documents::createNoResources));
+    const Key sourceKey = source.page(0);
+
+    // The inner group saw the matrix [2 0 0 2 10 10] of the outer one: a state run at its beginning sets it (R-2 of a
+    // group); the group stays a group, no wrap
+    QString errorText;
+    const std::optional<PDFContentFragment> fragment = H::copy(source, { source.node(sourceKey, Kind::Group, 1) }, &errorText);
+    QVERIFY2(fragment.has_value(), qPrintable(errorText));
+    QCOMPARE(H::tokens(*fragment), QByteArray("q 2 0 0 2 10 10 cm 1 0 0 1 5 0 cm 0 0 1 rg 0 0 4 4 re f Q"));
+    QCOMPARE(fragment->getData().wraps, std::vector<bool>({ false }));
+
+    // Into another document: the group with its path; the path is at x 2 (5 + 0 ... 4) + 10 = 20 ... 28, y 2 (0 ... 4) + 10 =
+    // 10 ... 18 of the page
+    ContentCommandsFixture target(H::squareDocument());
+    const Key key = target.page(0);
+    QVERIFY2(H::paste(target, *fragment, QTransform(), &errorText), qPrintable(errorText));
+    QCOMPARE(target.written(key), QByteArray("0 0 5 5 re f q 2 0 0 2 10 10 cm 1 0 0 1 5 0 cm 0 0 1 rg 0 0 4 4 re f Q"));
+    QCOMPARE(target.nodes(key, Kind::Group).size(), size_t(1));
+    const PDFContentNodePointer path = target.get(target.node(key, Kind::Path, 1));
+    QCOMPARE(path->getParentId(), target.node(key, Kind::Group, 0).node);
+    QCOMPARE(path->getBoundingBox(), QRectF(20, 10, 8, 8));
+}
+
+void ContentCommandsTest::fragmentOfPatternAndColorSpace()
+{
+    using H = ContentCommandsFragmentHelper;
+    QString errorText;
+
+    // A colored tiling pattern: the fill of the path is its override, the pattern goes with the fragment
+    PDFObjectReference patternReference;
+    ContentCommandsFixture patternSource(patternDocument(QByteArrayLiteral("/Pattern cs /P1 scn 10 10 20 20 re f"), &patternReference));
+    const Key patternKey = patternSource.page(0);
+    const std::optional<PDFContentFragment> patternFragment = H::copy(patternSource, { patternSource.node(patternKey, Kind::Path, 0) }, &errorText);
+    QVERIFY2(patternFragment.has_value(), qPrintable(errorText));
+    QCOMPARE(H::tokens(*patternFragment), QByteArray("q /Pattern cs /P1 scn 10 10 20 20 re f Q"));
+    QCOMPARE(patternFragment->getData().resources.size(), size_t(1));
+    QCOMPARE(patternFragment->getData().resources.front().category, PDFContentResourceCategory::Pattern);
+    QCOMPARE(patternFragment->getData().objects.front().source, patternReference);
+
+    // In place: the pattern as it was; moved by (5, 5): a copy of the pattern with /Matrix' = Matrix x D (R-5, D the move):
+    // [2 0 0 2 3 4] x [1 0 0 1 5 5] = [2 0 0 2 8 9]
+    ContentCommandsFixture inPlace(H::squareDocument());
+    const Key inPlaceKey = inPlace.page(0);
+    QVERIFY2(H::paste(inPlace, *patternFragment, QTransform(), &errorText), qPrintable(errorText));
+    QCOMPARE(inPlace.written(inPlaceKey), QByteArray("0 0 5 5 re f q /Pattern cs /P1 scn 10 10 20 20 re f Q"));
+    const PDFObject pastedPattern = H::resource(inPlace, inPlaceKey, PDFContentResourceCategory::Pattern, "P1");
+    QVERIFY(pastedPattern.isStream());
+    QCOMPARE(H::numbers(pastedPattern.getStream()->getDictionary()->get("Matrix")), QList<double>({ 2, 0, 0, 2, 3, 4 }));
+    QCOMPARE(*pastedPattern.getStream()->getContent(), QByteArray("1 0 0 rg 0 0 5 5 re f"));
+
+    ContentCommandsFixture moved(H::squareDocument());
+    const Key movedKey = moved.page(0);
+    QVERIFY2(H::paste(moved, *patternFragment, matrix(1, 0, 0, 1, 5, 5), &errorText), qPrintable(errorText));
+    QCOMPARE(moved.written(movedKey), QByteArray("0 0 5 5 re f q 1 0 0 1 5 5 cm /Pattern cs /P1 scn 10 10 20 20 re f Q"));
+    QCOMPARE(H::numbers(overridePatternMatrix(moved, moved.node(movedKey, Kind::Path, 1), Property::FillColor)), QList<double>({ 2, 0, 0, 2, 8, 9 }));
+
+    // A color of a space, which is no device space (CalRGB): the values and the space are carried, nothing is converted;
+    // the space is copied as an object
+    PDFObject colorSpace;
+    ContentCommandsFixture spaceSource(Documents::createDocument(QByteArrayLiteral("/CS1 cs 0.25 0.5 0.75 sc 10 10 20 20 re f"), [&colorSpace](PDFDocumentBuilder* builder)
+    {
+        const PDFObject whitePoint = Documents::createNumberArrayObject({ 0.9505, 1, 1.089 });
+        colorSpace = Documents::addObject(builder, Documents::createArrayObject({ PDFObject::createName("CalRGB"), Documents::createDictionaryObject({ { "WhitePoint", whitePoint } }) }));
+        PDFDictionaryBuilder resources;
+        resources.addEntry(PDFInplaceOrMemoryString("ColorSpace"), Documents::createDictionaryObject({ { "CS1", colorSpace } }));
+        return resources;
+    }));
+    const Key spaceKey = spaceSource.page(0);
+    const std::optional<PDFContentFragment> spaceFragment = H::copy(spaceSource, { spaceSource.node(spaceKey, Kind::Path, 0) }, &errorText);
+    QVERIFY2(spaceFragment.has_value(), qPrintable(errorText));
+    QCOMPARE(H::tokens(*spaceFragment), QByteArray("q /CS1 cs 0.25 0.5 0.75 scn 10 10 20 20 re f Q"));
+
+    ContentCommandsFixture spaceTarget(H::squareDocument());
+    const Key spaceTargetKey = spaceTarget.page(0);
+    QVERIFY2(H::paste(spaceTarget, *spaceFragment, QTransform(), &errorText), qPrintable(errorText));
+    QCOMPARE(spaceTarget.written(spaceTargetKey), QByteArray("0 0 5 5 re f q /CS1 cs 0.25 0.5 0.75 scn 10 10 20 20 re f Q"));
+    QCOMPARE(H::resource(spaceTarget, spaceTargetKey, PDFContentResourceCategory::ColorSpace, "CS1"), spaceSource.session()->getDocument()->getObject(colorSpace));
+}
+
+void ContentCommandsTest::fragmentAfterCutAndClose()
+{
+    using H = ContentCommandsFragmentHelper;
+    QString errorText;
+
+    // Copied in a session, which is closed then: the fragment depends on nothing of it
+    std::unique_ptr<ContentCommandsFixture> source = std::make_unique<ContentCommandsFixture>(Documents::createDocument(QByteArrayLiteral("0 0 5 5 re f 10 10 5 5 re f"), &Documents::createNoResources));
+    const Key sourceKey = source->page(0);
+    const std::optional<PDFContentFragment> fragment = H::copy(*source, { source->node(sourceKey, Kind::Path, 1) }, &errorText);
+    QVERIFY2(fragment.has_value(), qPrintable(errorText));
+    QCOMPARE(fragment->getData().wraps, std::vector<bool>({ false }));
+    const QByteArray bytes = fragment->write();
+    source.reset();
+
+    ContentCommandsFixture target(H::squareDocument());
+    const Key key = target.page(0);
+    QVERIFY2(H::paste(target, *PDFContentFragment::read(bytes, nullptr), QTransform(), &errorText), qPrintable(errorText));
+    QCOMPARE(target.written(key), QByteArray("0 0 5 5 re f 10 10 5 5 re f"));
+
+    // Cut in one session: the fragment is made before the delete and brings the object back
+    ContentCommandsFixture cut(Documents::createDocument(QByteArrayLiteral("0 0 5 5 re f 10 10 5 5 re f"), &Documents::createNoResources));
+    const Key cutKey = cut.page(0);
+    const PDFContentNodeReference square = cut.node(cutKey, Kind::Path, 1);
+    const std::optional<PDFContentFragment> cutFragment = H::copy(cut, { square }, &errorText);
+    QVERIFY2(cutFragment.has_value(), qPrintable(errorText));
+    QVERIFY(cut.execute(Factory::createDelete({ square })));
+    QCOMPARE(cut.written(cutKey), QByteArray("0 0 5 5 re f"));
+    QVERIFY2(H::paste(cut, *cutFragment, QTransform(), &errorText), qPrintable(errorText));
+    QCOMPARE(cut.written(cutKey), QByteArray("0 0 5 5 re f 10 10 5 5 re f"));
+    QVERIFY(cut.session()->undo().has_value());
+    QCOMPARE(cut.written(cutKey), QByteArray("0 0 5 5 re f"));
+}
+
+void ContentCommandsTest::fragmentReuseInSameDocument()
+{
+    using H = ContentCommandsFragmentHelper;
+    QString errorText;
+    PDFObjectReference imageReference;
+    ContentCommandsFixture fixture(H::imagePagesDocument(&imageReference));
+    const Key page0 = fixture.page(0);
+    const Key page1 = fixture.page(1);
+    const std::optional<PDFContentFragment> fragment = H::copy(fixture, { fixture.node(page0, Kind::Image, 0) }, &errorText);
+    QVERIFY2(fragment.has_value(), qPrintable(errorText));
+    QCOMPARE(fragment->getData().objects.front().source, imageReference);
+
+    // The same document: the image of the document is equal to the copy, so the page names it (no new object)
+    const PDFInteger base = fixture.session()->getNextNewObjectNumber();
+    QVERIFY2(H::paste(fixture, *fragment, QTransform(), &errorText, 1), qPrintable(errorText));
+    QCOMPARE(fixture.written(page1), QByteArray("0 0 5 5 re f q 20 0 0 10 5 5 cm /Im1 Do Q"));
+    QCOMPARE(fixture.resources(page1).getObject(PDFContentResourceCategory::XObject, "Im1"), PDFObject::createReference(imageReference));
+    QCOMPARE(fixture.session()->getNextNewObjectNumber(), base);
+
+    // Nothing is trusted: a source reference, whose object is not the copy (here the data differ), gives a new object
+    PDFContentFragment::Data changed = fragment->getData();
+    const PDFStream* stream = changed.objects.front().value.getStream();
+    changed.objects.front().value = PDFObject::createStream(PDFStream(PDFDictionaryBuilder(*stream->getDictionary()), QByteArray(12, '\x7F')));
+    QVERIFY2(H::paste(fixture, PDFContentFragment(changed), QTransform(), &errorText, 1), qPrintable(errorText));
+    QCOMPARE(fixture.session()->getNextNewObjectNumber(), base + 1);
+    QCOMPARE(fixture.resources(page1).getObject(PDFContentResourceCategory::XObject, "Im2"), PDFObject::createReference(PDFObjectReference(base, PDFContentEditSession::NEW_OBJECT_GENERATION)));
+
+    // Another document: a new object, though the source reference names an object there too
+    ContentCommandsFixture other(H::imagePagesDocument(&imageReference));
+    const Key otherKey = other.page(1);
+    const PDFInteger otherBase = other.session()->getNextNewObjectNumber();
+    QVERIFY2(H::paste(other, *fragment, QTransform(), &errorText, 1), qPrintable(errorText));
+    QCOMPARE(other.session()->getNextNewObjectNumber(), otherBase + 1);
+    QCOMPARE(other.resources(otherKey).getObject(PDFContentResourceCategory::XObject, "Im1"), PDFObject::createReference(PDFObjectReference(otherBase, PDFContentEditSession::NEW_OBJECT_GENERATION)));
+}
+
+void ContentCommandsTest::fragmentLayer()
+{
+    using H = ContentCommandsFragmentHelper;
+    QString errorText;
+    PDFObject layer;
+    ContentCommandsFixture fixture(layerDocument(QByteArrayLiteral("/OC /L1 BDC 0 0 10 10 re f EMC"), &layer));
+    const Key key = fixture.page(0);
+
+    // The path of the layer: the copy is put into the layer (the property list by its name of the page of the fragment)
+    const std::optional<PDFContentFragment> fragment = H::copy(fixture, { fixture.node(key, Kind::Path, 0) }, &errorText);
+    QVERIFY2(fragment.has_value(), qPrintable(errorText));
+    QCOMPARE(H::tokens(*fragment), QByteArray("/OC /MC1 BDC 0 0 10 10 re f EMC"));
+    QCOMPARE(fragment->getData().wraps, std::vector<bool>({ false }));
+    QCOMPARE(fragment->getData().objects.front().source, layer.getReference());
+
+    // The same document: the layer is kept (the group of the document, under its name of the page)
+    const PDFInteger base = fixture.session()->getNextNewObjectNumber();
+    QVERIFY2(H::paste(fixture, *fragment, QTransform(), &errorText), qPrintable(errorText));
+    QCOMPARE(fixture.written(key), QByteArray("/OC /L1 BDC 0 0 10 10 re f EMC /OC /L1 BDC 0 0 10 10 re f EMC"));
+    QCOMPARE(fixture.session()->getNextNewObjectNumber(), base);
+
+    // Another document: no layer - the membership dictionary without groups has no effect (ISO 32000-2, 8.11.2.2)
+    ContentCommandsFixture target(H::squareDocument());
+    const Key targetKey = target.page(0);
+    QVERIFY2(H::paste(target, *fragment, QTransform(), &errorText), qPrintable(errorText));
+    QCOMPARE(target.written(targetKey), QByteArray("0 0 5 5 re f /OC /MC1 BDC 0 0 10 10 re f EMC"));
+    const PDFObject membership = H::resource(target, targetKey, PDFContentResourceCategory::Properties, "MC1");
+    QCOMPARE(keys(membership), QList<QByteArray>({ "Type" }));
+    QCOMPARE(membership.getDictionary()->get("Type"), PDFObject::createName("OCMD"));
+}
+
+void ContentCommandsTest::fragmentLayerWithNewObjects()
+{
+    // R11-7, R11-13: a paste into the same document, which needs new objects beside the reused layer - so many, that their
+    // provisional numbers (from 1) cover the number of the layer. The layer stays the layer of the document (the copy is
+    // in it, named /L1 as the original), the new objects are new (n ExtGState dictionaries: n new numbers).
+    using H = ContentCommandsFragmentHelper;
+    QString errorText;
+    PDFObject layer;
+    ContentCommandsFixture fixture(layerDocument(QByteArrayLiteral("/OC /L1 BDC 0 0 10 10 re f EMC"), &layer));
+    const Key key = fixture.page(0);
+    const std::optional<PDFContentFragment> copied = H::copy(fixture, { fixture.node(key, Kind::Path, 0) }, &errorText);
+    QVERIFY2(copied.has_value(), qPrintable(errorText));
+    QCOMPARE(copied->getData().objects.size(), size_t(1));
+
+    const PDFInteger base = fixture.session()->getNextNewObjectNumber();
+    const PDFInteger count = layer.getReference().objectNumber - base + 2;
+    QVERIFY(count >= 2);
+    PDFContentFragment::Data data = copied->getData();
+    QByteArray states;
+    for (PDFInteger i = 0; i < count; ++i)
+    {
+        const QByteArray name = QByteArrayLiteral("GS") + QByteArray::number(i + 1);
+        data.objects.push_back(PDFContentFragment::Object{ Documents::createDictionaryObject({ { "Type", PDFObject::createName("ExtGState") }, { "CA", PDFObject::createReal(0.5 + 0.001 * double(i)) } }), PDFObjectReference() });
+        data.resources.push_back(PDFContentFragment::Resource{ PDFContentResourceCategory::ExtGState, name, PDFObject::createReference(PDFObjectReference(PDFInteger(data.objects.size()), 0)) });
+        states += QByteArrayLiteral("/") + name + QByteArrayLiteral(" gs ");
+    }
+    data.content = QByteArrayLiteral("/OC /MC1 BDC ") + states + QByteArrayLiteral("0 0 10 10 re f EMC");
+    const PDFContentFragment fragment(std::move(data));
+    QVERIFY(fragment.validate(&errorText));
+
+    QVERIFY2(H::paste(fixture, fragment, QTransform(), &errorText), qPrintable(errorText));
+    QCOMPARE(fixture.session()->getNextNewObjectNumber(), base + count);
+    // The copy (wrapped q ... Q: its graphics states leak) in the layer of the document under its name of the page
+    const QByteArray written = fixture.written(key);
+    QVERIFY2(written.startsWith(QByteArray("/OC /L1 BDC 0 0 10 10 re f EMC ")) && written.count("/OC /L1 BDC") == 2 && !written.contains("/MC"), written.constData());
+    for (PDFInteger i = 0; i < count; ++i)
+    {
+        const PDFObject state = fixture.session()->getNewObject(PDFObjectReference(base + i, PDFContentEditSession::NEW_OBJECT_GENERATION));
+        QVERIFY(state.isDictionary());
+        QCOMPARE(state.getDictionary()->get("Type"), PDFObject::createName("ExtGState"));
+    }
+}
+
+void ContentCommandsTest::fragmentFormOverSharedResources()
+{
+    // R11-8: a form, whose /Resources is a dictionary shared with the page (an image the form does not draw is in it), and
+    // which has /Metadata, /PieceInfo and /LastModified: the copy carries the form with the resources its content names
+    // only (none: "0 0 5 5 re f") - not the image, not the metadata stream
+    using H = ContentCommandsFragmentHelper;
+    QString errorText;
+    ContentCommandsFixture fixture(Documents::createDocument(QByteArrayLiteral("/Fm1 Do"), [](PDFDocumentBuilder* builder)
+    {
+        const PDFObject image = ContentCommandsFragmentHelper::addImage(builder, false);
+        const PDFObject metadata = Documents::addStreamObject(builder, Documents::DictionaryEntries({ { "Type", PDFObject::createName("Metadata") }, { "Subtype", PDFObject::createName("XML") } }), QByteArrayLiteral("<x:xmpmeta/>"));
+        const PDFObjectReference shared = builder->addObject(PDFObject());
+        const PDFObject form = Documents::addStreamObject(builder, Documents::DictionaryEntries({ { "Type", PDFObject::createName("XObject") },
+                                                                                                  { "Subtype", PDFObject::createName("Form") },
+                                                                                                  { "BBox", Documents::createIntegerArrayObject({ 0, 0, 10, 10 }) },
+                                                                                                  { "Resources", PDFObject::createReference(shared) },
+                                                                                                  { "Metadata", metadata },
+                                                                                                  { "PieceInfo", Documents::createDictionaryObject({ }) },
+                                                                                                  { "LastModified", PDFObject::createString("D:20261128") } }),
+                                                          QByteArrayLiteral("0 0 5 5 re f"));
+        builder->setObject(shared, Documents::createDictionaryObject({ { "XObject", Documents::createDictionaryObject({ { "Fm1", form }, { "Im9", image } }) } }));
+        PDFDictionaryBuilder resources;
+        resources.addEntry(PDFInplaceOrMemoryString("XObject"), Documents::createDictionaryObject({ { "Fm1", form }, { "Im9", image } }));
+        return resources;
+    }));
+    const Key key = fixture.page(0);
+    const std::optional<PDFContentFragment> fragment = H::copy(fixture, { fixture.node(key, Kind::FormUse, 0) }, &errorText);
+    QVERIFY2(fragment.has_value(), qPrintable(errorText));
+
+    const PDFContentFragment::Data& data = fragment->getData();
+    QCOMPARE(data.objects.size(), size_t(1));
+    QVERIFY(data.objects.front().value.isStream());
+    const PDFDictionary* form = data.objects.front().value.getStream()->getDictionary();
+    QCOMPARE(form->get("Subtype"), PDFObject::createName("Form"));
+    QVERIFY(!form->hasKey("Metadata"));
+    QVERIFY(!form->hasKey("PieceInfo"));
+    QVERIFY(!form->hasKey("LastModified"));
+    const PDFObject& formResources = form->get("Resources");
+    QVERIFY(formResources.isDictionary());
+    QCOMPARE(keys(formResources.getDictionary()->get("XObject")), QList<QByteArray>());
+}
+
+void ContentCommandsTest::fragmentBoxLimits()
+{
+    // R11-12: the corners of the box within PDFContentFragment::MAXIMUM_BOX_COORDINATE = 1e7 - also the right and the top
+    // edge as the sums; a box of a page of the largest size of Annex C (14 400 units) is valid
+    using B = ContentCommandsFragmentBytes;
+    const std::optional<PDFContentFragment> valid = PDFContentFragment::read(B::valid(), nullptr);
+    QVERIFY(valid.has_value());
+    QCOMPARE(PDFContentFragment::MAXIMUM_BOX_COORDINATE, 1e7);
+
+    const std::vector<std::pair<QRectF, bool>> boxes = { { QRectF(0, 0, 14400, 14400), true },
+                                                         { QRectF(-1e7, -1e7, 2e7, 2e7), true },
+                                                         { QRectF(1e308, 0, 1e308, 1), false },
+                                                         { QRectF(9999999.0, 0, 2, 1), false },
+                                                         { QRectF(0, -10000001.0, 1, 1), false },
+                                                         { QRectF(0, 9999999.5, 1, 1), false } };
+    for (const auto& item : boxes)
+    {
+        PDFContentFragment::Data data = valid->getData();
+        data.box = item.first;
+        QCOMPARE(PDFContentFragment(data).validate(nullptr), item.second);
+    }
+}
+
+void ContentCommandsTest::fragmentGraphWalk()
+{
+    using H = ContentCommandsFragmentHelper;
+    using B = ContentCommandsFragmentBytes;
+
+    // A cycle and an object reached by two paths: each object once; the object nothing names is not added
+    QString errorText;
+    const std::optional<PDFContentFragment> fragment = PDFContentFragment::read(B::graph(), &errorText);
+    QVERIFY2(fragment.has_value(), qPrintable(errorText));
+    QCOMPARE(fragment->getData().objects.size(), size_t(4));
+
+    ContentCommandsFixture target(H::squareDocument());
+    const Key key = target.page(0);
+    const PDFInteger base = target.session()->getNextNewObjectNumber();
+    QVERIFY2(H::paste(target, *fragment, QTransform(), &errorText), qPrintable(errorText));
+    QCOMPARE(target.written(key), QByteArray("0 0 5 5 re f q /GS1 gs /GS1 gs 0 0 5 5 re f Q"));
+    QCOMPARE(target.session()->getNextNewObjectNumber(), base + 3);
+
+    const PDFObjectReference first(base, PDFContentEditSession::NEW_OBJECT_GENERATION);
+    const PDFObjectReference second(base + 1, PDFContentEditSession::NEW_OBJECT_GENERATION);
+    QCOMPARE(target.session()->getNewObject(first).getDictionary()->get("Next"), PDFObject::createReference(second));
+    QCOMPARE(target.session()->getNewObject(second).getDictionary()->get("Back"), PDFObject::createReference(first));
+
+    // The form, which the resources name, has the length of its data, not the one of the fragment
+    const PDFObject form = target.session()->getNewObject(PDFObjectReference(base + 2, PDFContentEditSession::NEW_OBJECT_GENERATION));
+    QVERIFY(form.isStream());
+    QCOMPARE(form.getStream()->getDictionary()->get("Length"), PDFObject::createInteger(12));
+}
+
+void ContentCommandsTest::fragmentRefusesHostileBytes_data()
+{
+    using B = ContentCommandsFragmentBytes;
+    QTest::addColumn<QByteArray>("bytes");
+
+    const QByteArray info = B::record("INFO", B::info());
+    const QByteArray noObjects = B::record("OBJS", B::u32(0));
+    const QByteArray noResources = B::record("RSRC", B::u32(0));
+    const QByteArray content = B::record("CONT", QByteArrayLiteral("0 0 5 5 re f"));
+    const QByteArray wraps = B::record("WRAP", B::wraps({ 0 }));
+    const QByteArray resources = B::u32(1) + B::resource(2, "GS1", B::reference(1));
+    const auto withObject = [](const QByteArray& value) { return B::fragment(B::u32(1) + B::object(0, 0, value), B::u32(0), QByteArrayLiteral("0 0 5 5 re f"), B::wraps({ 0 })); };
+    const auto withInfo = [](const QByteArray& information) { return B::fragment(B::u32(0), B::u32(0), QByteArrayLiteral("0 0 5 5 re f"), B::wraps({ 0 }), information); };
+
+    QTest::newRow("empty") << QByteArray();
+    QTest::newRow("wrong magic") << (QByteArrayLiteral("PDF4QTFX") + B::valid().mid(8));
+    QTest::newRow("version 0") << (B::header(0, 5) + info + noObjects + noResources + content + wraps);
+    QTest::newRow("version 2") << (B::header(2, 5) + info + noObjects + noResources + content + wraps);
+    QTest::newRow("17 records") << (B::header(1, 17) + info + noObjects + noResources + content + wraps);
+    QTest::newRow("more records than there are") << (B::header(1, 6) + info + noObjects + noResources + content + wraps);
+    QTest::newRow("a record missing") << (B::header(1, 4) + info + noObjects + noResources + content);
+    QTest::newRow("a record twice") << (B::header(1, 6) + info + noObjects + noResources + content + wraps + content);
+    QTest::newRow("a record longer than the data") << (B::header(1, 1) + QByteArrayLiteral("CONT") + B::u64(1000) + QByteArrayLiteral("ab"));
+    QTest::newRow("a record length of 2^64 - 1") << (B::header(1, 1) + QByteArrayLiteral("CONT") + B::u64(std::numeric_limits<quint64>::max()));
+    QTest::newRow("bytes behind the records") << (B::valid() + QByteArrayLiteral("x"));
+    QTest::newRow("an identifier of 65 bytes") << withInfo(B::info(QByteArray(65, 'i')));
+    QTest::newRow("a page -2") << withInfo(B::info(QByteArray(), -2));
+    QTest::newRow("a box with NaN") << withInfo(B::bytes(QByteArray()) + B::i64(0) + B::real(std::nan("")) + B::real(0) + B::real(1) + B::real(1));
+    QTest::newRow("a box of a negative width") << withInfo(B::bytes(QByteArray()) + B::i64(0) + B::real(0) + B::real(0) + B::real(-1) + B::real(1));
+    QTest::newRow("an object count beyond the data") << B::fragment(B::u32(1000), B::u32(0), QByteArrayLiteral("0 0 5 5 re f"), B::wraps({ 0 }));
+    QTest::newRow("an object count of 2^32 - 1") << B::fragment(B::u32(0xFFFFFFFFu), B::u32(0), QByteArrayLiteral("0 0 5 5 re f"), B::wraps({ 0 }));
+    QTest::newRow("10 001 objects") << B::fragment(B::u32(10001) + QByteArray(10001 * 17, '\0'), B::u32(0), QByteArrayLiteral("0 0 5 5 re f"), B::wraps({ 0 }));
+    QTest::newRow("an array count beyond the data") << withObject(B::u8(6) + B::u32(0xFFFFFFFFu));
+    QTest::newRow("a dictionary count beyond the data") << withObject(B::u8(7) + B::u32(0xFFFFFFFFu));
+    QTest::newRow("a string length of 2^32 - 1") << withObject(B::u8(4) + B::u32(0xFFFFFFFFu));
+    QTest::newRow("a stream of a huge declared length") << withObject(B::u8(8) + B::u32(0) + B::u32(0x7FFFFFFFu) + QByteArrayLiteral("abc"));
+    QTest::newRow("2 000 000 values") << withObject(B::u8(6) + B::u32(2000000) + QByteArray(2000000, '\0'));
+    QTest::newRow("a value nested 257 levels") << withObject(B::nested(257));
+    QTest::newRow("a reference out of the fragment") << withObject(B::array({ B::reference(2) }));
+    QTest::newRow("a reference to the object 0") << withObject(B::reference(0));
+    QTest::newRow("a resource naming no object") << B::fragment(B::u32(0), resources, QByteArrayLiteral("0 0 5 5 re f"), B::wraps({ 0 }));
+    QTest::newRow("a real number NaN") << withObject(B::number(std::nan("")));
+    QTest::newRow("a real number infinite") << withObject(B::number(std::numeric_limits<double>::infinity()));
+    QTest::newRow("a stream in an array") << withObject(B::array({ B::stream({ }, QByteArrayLiteral("x")) }));
+    QTest::newRow("a stream as a resource") << B::fragment(B::u32(0), B::u32(1) + B::resource(1, "Fm1", B::stream({ }, QByteArrayLiteral("x"))), QByteArrayLiteral("0 0 5 5 re f"), B::wraps({ 0 }));
+    QTest::newRow("a key given twice") << withObject(B::dictionary({ { "A", B::null() }, { "A", B::null() } }));
+    QTest::newRow("a boolean 2") << withObject(B::u8(1) + B::u8(2));
+    QTest::newRow("an unknown type of a value") << withObject(B::u8(10));
+    QTest::newRow("a source generation of 65 536") << B::fragment(B::u32(1) + B::object(1, 65536, B::null()), B::u32(0), QByteArrayLiteral("0 0 5 5 re f"), B::wraps({ 0 }));
+    QTest::newRow("a resource without a name") << B::fragment(B::u32(1) + B::object(0, 0, B::null()), B::u32(1) + B::resource(2, QByteArray(), B::reference(1)), QByteArrayLiteral("0 0 5 5 re f"), B::wraps({ 0 }));
+    QTest::newRow("a resource name twice") << B::fragment(B::u32(1) + B::object(0, 0, B::null()), B::u32(2) + B::resource(2, "GS1", B::reference(1)) + B::resource(2, "GS1", B::null()), QByteArrayLiteral("0 0 5 5 re f"), B::wraps({ 0 }));
+    QTest::newRow("a category 7") << B::fragment(B::u32(0), B::u32(1) + B::resource(7, "X1", B::null()), QByteArrayLiteral("0 0 5 5 re f"), B::wraps({ 0 }));
+    QTest::newRow("a resource count beyond the data") << B::fragment(B::u32(0), B::u32(50000), QByteArrayLiteral("0 0 5 5 re f"), B::wraps({ 0 }));
+    QTest::newRow("no object of the content") << B::fragment(B::u32(0), B::u32(0), QByteArrayLiteral("0 0 5 5 re f"), B::wraps({ }));
+    QTest::newRow("a wrap flag 2") << B::fragment(B::u32(0), B::u32(0), QByteArrayLiteral("0 0 5 5 re f"), B::wraps({ 2 }));
+    QTest::newRow("a wrap count beyond the data") << B::fragment(B::u32(0), B::u32(0), QByteArrayLiteral("0 0 5 5 re f"), B::u32(5) + B::u8(0));
+    QTest::newRow("an empty content") << B::fragment(B::u32(0), B::u32(0), QByteArray(), B::wraps({ 0 }));
+}
+
+void ContentCommandsTest::fragmentRefusesHostileBytes()
+{
+    QFETCH(QByteArray, bytes);
+    QString errorText;
+    QVERIFY(!PDFContentFragment::read(bytes, &errorText).has_value());
+    QVERIFY(!errorText.isEmpty());
+}
+
+void ContentCommandsTest::fragmentRefusesTruncatedBytes()
+{
+    using B = ContentCommandsFragmentBytes;
+
+    // Every shorter part of two valid fragments is refused (each byte is a length, a count or a value somebody reads)
+    for (const QByteArray& bytes : { B::valid(), B::graph() })
+    {
+        QVERIFY(PDFContentFragment::read(bytes, nullptr).has_value());
+        for (qsizetype size = 0; size < bytes.size(); ++size)
+        {
+            QString errorText;
+            QVERIFY2(!PDFContentFragment::read(bytes.left(size), &errorText).has_value(), qPrintable(QString::number(size)));
+            QVERIFY(!errorText.isEmpty());
+        }
+    }
+}
+
+void ContentCommandsTest::fragmentLimits()
+{
+    using B = ContentCommandsFragmentBytes;
+
+    // At the limits: 10 000 objects, a value 256 levels deep
+    QVERIFY(PDFContentFragment::read(B::fragment(B::u32(10000) + QByteArray(10000 * 17, '\0'), B::u32(0), QByteArrayLiteral("0 0 5 5 re f"), B::wraps({ 0 })), nullptr).has_value());
+    QVERIFY(PDFContentFragment::read(B::fragment(B::u32(1) + B::object(0, 0, B::nested(256)), B::u32(0), QByteArrayLiteral("0 0 5 5 re f"), B::wraps({ 0 })), nullptr).has_value());
+
+    // 64 MiB of data are refused before they are parsed, when they are one byte more
+    QByteArray large = B::valid();
+    large.append(PDFContentFragment::MAXIMUM_DATA_SIZE + 1 - large.size(), ' ');
+    QString errorText;
+    QVERIFY(!PDFContentFragment::read(large, &errorText).has_value());
+    QCOMPARE(errorText, QStringLiteral("The copied content is larger than the tool reads."));
+
+    // A fragment made by hand is checked by validate (the paste calls it again)
+    PDFContentFragment::Data data = PDFContentFragment::read(B::valid(), nullptr)->getData();
+    QVERIFY(PDFContentFragment(data).validate(nullptr));
+    data.resources.push_back(PDFContentFragment::Resource{ PDFContentResourceCategory::ExtGState, "GS1", PDFObject::createReference(PDFObjectReference(1, 0)) });
+    QVERIFY(!PDFContentFragment(data).validate(&errorText));
+    QVERIFY(!errorText.isEmpty());
+}
+
+void ContentCommandsTest::fragmentPasteRefusesWrongContent()
+{
+    using H = ContentCommandsFragmentHelper;
+    using B = ContentCommandsFragmentBytes;
+
+    // Valid bytes, whose content the builder does not read whole, or whose flags do not fit it: nothing is pasted, the
+    // new objects of the refused command are dropped
+    const std::vector<QByteArray> fragments = { B::fragment(B::u32(0), B::u32(0), QByteArrayLiteral("foo"), B::wraps({ 0 })),
+                                                B::fragment(B::u32(0), B::u32(0), QByteArrayLiteral("0 0 5 5 re f"), B::wraps({ 1 })),
+                                                B::fragment(B::u32(0), B::u32(0), QByteArrayLiteral("0 0 5 5 re f"), B::wraps({ 0, 0 })),
+                                                B::fragment(B::u32(0), B::u32(0), QByteArrayLiteral("/GS9 gs 0 0 5 5 re f"), B::wraps({ 0 })),
+                                                B::graph(QByteArrayLiteral("q /GS1 gs 0 0 5 5 re f Q foo")) };
+
+    ContentCommandsFixture target(H::squareDocument());
+    const Key key = target.page(0);
+    const PDFContentContainerPointer before = target.session()->getContainer(key);
+    const PDFInteger base = target.session()->getNextNewObjectNumber();
+    for (const QByteArray& bytes : fragments)
+    {
+        QString errorText;
+        const std::optional<PDFContentFragment> fragment = PDFContentFragment::read(bytes, &errorText);
+        QVERIFY2(fragment.has_value(), qPrintable(errorText));
+        QVERIFY(!H::paste(target, *fragment, QTransform(), &errorText));
+        QVERIFY(!errorText.isEmpty());
+        QCOMPARE(target.session()->getContainer(key), before);
+        QCOMPARE(target.session()->getNextNewObjectNumber(), base);
+    }
+    QCOMPARE(target.session()->getUndoStack()->getCount(), size_t(0));
+}
+
+void ContentCommandsTest::fragmentCreateRefusals()
+{
+    using H = ContentCommandsFragmentHelper;
+    ContentCommandsFixture fixture(pagesDocument({ "1 0 0 rg 0 0 1 1 re f q 2 2 1 1 re f unknownoperator Q", "0 0 5 5 re f" }));
+    const Key key = fixture.page(0);
+    const Key otherKey = fixture.page(1);
+
+    const std::vector<std::vector<PDFContentNodeReference>> refused = { { },
+                                                                        { fixture.node(key, Kind::StateRun, 0) },
+                                                                        { fixture.node(key, Kind::Group, 0) },
+                                                                        { fixture.node(key, Kind::Path, 0), fixture.node(otherKey, Kind::Path, 0) },
+                                                                        { PDFContentNodeReference{ key, PDFContentNodeId{ 424242 } } } };
+    for (const std::vector<PDFContentNodeReference>& nodes : refused)
+    {
+        QString errorText;
+        QVERIFY(!H::copy(fixture, nodes, &errorText).has_value());
+        QVERIFY(!errorText.isEmpty());
+    }
+
+    QString errorText;
+    QVERIFY(!PDFContentFragment::create(nullptr, { fixture.node(key, Kind::Path, 0) }, QRectF(), &errorText).has_value());
+    QVERIFY(!errorText.isEmpty());
+    QCOMPARE(fixture.session()->getUndoStack()->getCount(), size_t(0));
+}
+
+void ContentCommandsTest::fragmentJson()
+{
+    using H = ContentCommandsFragmentHelper;
+    ContentCommandsFixture source(Documents::createDocument(QByteArrayLiteral("1 0 0 rg 10 10 20 20 re f"), &Documents::createNoResources));
+    const Key sourceKey = source.page(0);
+    const std::optional<PDFContentFragment> fragment = H::copy(source, { source.node(sourceKey, Kind::Path, 0) }, nullptr);
+    QVERIFY(fragment.has_value());
+
+    // The operation of a script: the fragment in base64, the place and the matrix; a replay gives the same content
+    ContentCommandsFixture target(H::squareDocument());
+    const Key key = target.page(0);
+    const PDFContentCommandPointer command = Factory::createPaste(*fragment, target.root(key), -1, matrix(1, 0, 0, 1, 5, 5));
+    const QJsonObject json = command->toJson();
+    QCOMPARE(json.value(QStringLiteral("type")).toString(), QStringLiteral("paste"));
+    QCOMPARE(QByteArray::fromBase64(json.value(QStringLiteral("fragment")).toString().toLatin1()), fragment->write());
+    QVERIFY(!json.contains(QStringLiteral("ids")));
+    const std::vector<QByteArray> types = Factory::getTypes();
+    QVERIFY(std::find(types.cbegin(), types.cend(), QByteArray("paste")) != types.cend());
+
+    std::vector<QString> errors;
+    const PDFContentCommandPointer replayed = Factory::fromJson(json, target.session(), QStringLiteral("operations.items[0]"), &errors);
+    QVERIFY(replayed);
+    QVERIFY(errors.empty());
+    QVERIFY(target.execute(replayed));
+    QCOMPARE(target.written(key), QByteArray("0 0 5 5 re f q 1 0 0 1 5 5 cm 1 0 0 rg 10 10 20 20 re f Q"));
+
+    // A text, which is no base64, and bytes, which are no fragment: an error of the field
+    for (const QString& text : { QStringLiteral("not base64 !"), QString::fromLatin1(QByteArrayLiteral("PDF4QTFR").toBase64()) })
+    {
+        QJsonObject damaged = json;
+        damaged.insert(QStringLiteral("fragment"), text);
+        errors.clear();
+        QVERIFY(!Factory::fromJson(damaged, target.session(), QStringLiteral("operations.items[1]"), &errors));
+        QCOMPARE(errors.size(), size_t(1));
+        QVERIFY(errors.front().startsWith(QStringLiteral("operations.items[1].fragment")));
     }
 }
 

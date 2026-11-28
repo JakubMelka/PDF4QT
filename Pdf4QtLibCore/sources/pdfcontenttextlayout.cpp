@@ -26,10 +26,11 @@
 // What the layout takes from where:
 //   - the character codes from the string itself (9.4.3): one byte in a simple and in a Type 3
 //     font, the codes matched by the CMap in a Type 0 font;
-//   - the width w0 of a code from the font dictionary only: /Widths and /MissingWidth of a simple
+//   - the width w0 of a code from the font dictionary: /Widths and /MissingWidth of a simple
 //     font (9.6.2.1 Table 109, 9.8.1 Table 120), /Widths through /FontMatrix of a Type 3 font
-//     (9.6.4 Table 110), /W and /DW of the CIDFont of a Type 0 font (9.7.4.3). Never from the
-//     font program;
+//     (9.6.4 Table 110), /W and /DW of the CIDFont of a Type 0 font (9.7.4.3); for a Type 1 font
+//     of the standard 14 without /Widths the AFM files of Adobe by the glyph name (stage E2,
+//     zadani.md 12.4, QE.14; getWidth). Never from the font program;
 //   - the outline of a glyph from the realized font of the text state (it is used only to show
 //     the glyph; a text without a realized font is laid out the same way, without outlines);
 //   - the text of a code from /ToUnicode, else from the encoding (9.10.2).
@@ -48,6 +49,7 @@
 
 #include "pdfcontenttextlayout.h"
 #include "pdfexception.h"
+#include "pdfstandardfontmetrics.h"
 
 #include <cmath>
 
@@ -290,7 +292,7 @@ std::vector<PDFContentTextItem> PDFContentTextLayout::showString(const QByteArra
         item.code = code.code;
         item.cid = code.cid;
         item.unicode = getUnicode(font, code);
-        item.width = getDictionaryWidth(font, code);
+        item.width = getWidth(font, code);
         item.isWordSpace = code.bytes.size() == 1 && code.code == PDFContentTextLayoutHelper::WORD_SPACE_CODE;
         item.textMatrix = m_textMatrix;
 
@@ -514,6 +516,25 @@ std::optional<PDFReal> PDFContentTextLayout::getDictionaryWidth(const PDFFont* f
     return std::nullopt;
 }
 
+std::optional<PDFReal> PDFContentTextLayout::getWidth(const PDFFont* font, const Code& code)
+{
+    const std::optional<PDFReal> width = getDictionaryWidth(font, code);
+    if (width)
+    {
+        return width;
+    }
+
+    // zadani.md 12.4 (QE.14): a Type 1 font with a standard 14 name and without /Widths has the
+    // widths of the AFM files by the glyph name of the code (its encoding with /Differences); a
+    // code of one byte only (a simple font)
+    if (code.bytes.size() == 1)
+    {
+        return PDFStandardFontMetrics::getCodeWidth(font, code.code);
+    }
+
+    return std::nullopt;
+}
+
 bool PDFContentTextLayout::isEditable(const PDFFont* font)
 {
     if (!font)
@@ -536,7 +557,9 @@ bool PDFContentTextLayout::isEditable(const PDFFont* font)
 
     if (const PDFSimpleFont* simpleFont = dynamic_cast<const PDFSimpleFont*>(font))
     {
-        return PDFContentTextLayoutHelper::hasWidths(simpleFont);
+        // /Widths, else the AFM widths of a standard 14 font (getWidth; a glyph name missing in the
+        // AFM file still has no width, which the layout of its string says by isComplete)
+        return PDFContentTextLayoutHelper::hasWidths(simpleFont) || PDFStandardFontMetrics::isUsedFor(font);
     }
 
     return false;

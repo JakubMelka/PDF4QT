@@ -45,6 +45,7 @@
 #include "pdfcolorspaces.h"
 #include "pdfcontentcommandengine.h"
 #include "pdfcontenteditsession.h"
+#include "pdfcontentfragment.h"
 #include "pdfcontentjson.h"
 #include "pdfcontentstreamtext.h"
 #include "pdfcontentstructure.h"
@@ -348,6 +349,275 @@ protected:
 private:
     std::vector<PDFContentNodeReference> m_nodes;
     QTransform m_matrix;
+};
+
+// ---------------------------------------------------------------------------------------------
+//  Transform Each (stage E2, carried from E1: Rotation, Scale, Shear of many objects)
+// ---------------------------------------------------------------------------------------------
+
+/// Moves each node by its own matrix of the default space of its container: Transform of one
+/// matrix for each node (R-1, R-5, R-6), one command for the whole selection
+class PDFContentTransformEachCommand : public PDFContentModelCommand
+{
+public:
+    using Operation = PDFContentCommandFactory::TransformEachOperation;
+
+    static constexpr const char* KEY_OPERATION = "operation";
+    static constexpr const char* KEY_MATRICES = "matrices";
+
+    explicit PDFContentTransformEachCommand(std::vector<PDFContentNodeReference> nodes, std::vector<QTransform> matrices, Operation operation) :
+        m_nodes(std::move(nodes)),
+        m_matrices(std::move(matrices)),
+        m_operation(operation)
+    {
+        if (!m_nodes.empty())
+        {
+            setPlace(nullptr, m_nodes.front().container);
+        }
+    }
+
+    virtual QString getText() const override
+    {
+        const int count = int(m_nodes.size());
+        switch (m_operation)
+        {
+            case Operation::Rotate:
+                return PDFContentCommandFactory::tr("Rotate %Ln Object(s)", nullptr, count);
+            case Operation::Scale:
+                return PDFContentCommandFactory::tr("Scale %Ln Object(s)", nullptr, count);
+            case Operation::Shear:
+                return PDFContentCommandFactory::tr("Shear %Ln Object(s)", nullptr, count);
+            case Operation::Transform:
+                break;
+        }
+        return PDFContentCommandFactory::tr("Transform %Ln Object(s)", nullptr, count);
+    }
+
+    virtual QByteArray getType() const override { return PDFContentCommandFactory::TYPE_TRANSFORM_EACH; }
+
+    virtual bool mergeWith(const PDFContentCommand& next) override
+    {
+        // The arrows of a numeric field of a card: the same operation of the same objects again
+        // within the merge interval; each object keeps its own product (the earlier matrix first)
+        const PDFContentTransformEachCommand* other = dynamic_cast<const PDFContentTransformEachCommand*>(&next);
+        if (!other || other->m_operation != m_operation || other->m_nodes != m_nodes || other->m_matrices.size() != m_matrices.size() || !mergeResult(*other))
+        {
+            return false;
+        }
+
+        for (size_t i = 0; i < m_matrices.size(); ++i)
+        {
+            m_matrices[i] = m_matrices[i] * other->m_matrices[i];
+        }
+        return true;
+    }
+
+    virtual QJsonObject toJson() const override
+    {
+        QJsonArray matrices;
+        for (const QTransform& matrix : m_matrices)
+        {
+            matrices.append(PDFContentJson::writeMatrix(matrix));
+        }
+
+        QJsonObject object;
+        object.insert(QLatin1String(PDFContentJson::KEY_TYPE), QString::fromLatin1(PDFContentCommandFactory::TYPE_TRANSFORM_EACH));
+        object.insert(QLatin1String(KEY_OPERATION), QString::fromLatin1(getOperationName(m_operation)));
+        object.insert(QLatin1String(PDFContentCommandJson::KEY_IDS), writeIds(m_nodes));
+        object.insert(QLatin1String(KEY_MATRICES), matrices);
+        return object;
+    }
+
+    static PDFContentCommandPointer fromJson(const QJsonObject& object, const PDFContentEditSession* session, const QString& path, std::vector<QString>* errors)
+    {
+        using Json = PDFContentCommandJson;
+
+        std::vector<PDFContentNodeReference> nodes;
+        bool result = Json::checkKeys(object, { Json::KEY_IDS, KEY_OPERATION, KEY_MATRICES }, path, errors);
+        const bool isNodesRead = Json::readNodes(object, session, path, errors, &nodes);
+        result = isNodesRead && result;
+
+        // The operation is optional: a plain transform
+        Operation operation = Operation::Transform;
+        const QJsonValue operationValue = object.value(QLatin1String(KEY_OPERATION));
+        if (!operationValue.isUndefined())
+        {
+            const std::optional<Operation> named = operationValue.isString() ? getOperation(operationValue.toString().toUtf8()) : std::nullopt;
+            if (!named)
+            {
+                Json::addError(errors, path, KEY_OPERATION, PDFContentCommandFactory::tr("One of 'transform', 'rotate', 'scale', 'shear' is expected."));
+                result = false;
+            }
+            else
+            {
+                operation = *named;
+            }
+        }
+
+        // One regular matrix per identifier (bounded by the limit of the identifiers)
+        std::vector<QTransform> matrices;
+        const QJsonValue matricesValue = object.value(QLatin1String(KEY_MATRICES));
+        const QJsonArray array = matricesValue.toArray();
+        if (!matricesValue.isArray())
+        {
+            Json::addError(errors, path, KEY_MATRICES, PDFContentCommandFactory::tr("A list of matrices is expected."));
+            result = false;
+        }
+        else if (size_t(array.size()) > PDFContentCommand::MAXIMUM_NODES_OF_COMMAND)
+        {
+            Json::addError(errors, path, KEY_MATRICES, PDFContentCommandFactory::tr("The operation has more than %Ln matrix(es).", nullptr, int(PDFContentCommand::MAXIMUM_NODES_OF_COMMAND)));
+            result = false;
+        }
+        else
+        {
+            bool isMatricesRead = true;
+            for (qsizetype i = 0; i < array.size(); ++i)
+            {
+                const std::optional<QTransform> matrix = PDFContentJson::readMatrix(array[i]);
+                if (!matrix || !Helper::isRegularMatrix(*matrix))
+                {
+                    const QByteArray key = QByteArray(KEY_MATRICES) + '[' + QByteArray::number(qlonglong(i)) + ']';
+                    Json::addError(errors, path, key.constData(), PDFContentCommandFactory::tr("A regular matrix of six finite numbers is expected."));
+                    isMatricesRead = false;
+                    continue;
+                }
+                matrices.push_back(*matrix);
+            }
+
+            if (isMatricesRead && isNodesRead && matrices.size() != nodes.size())
+            {
+                Json::addError(errors, path, KEY_MATRICES, PDFContentCommandFactory::tr("One matrix for every object is expected."));
+                isMatricesRead = false;
+            }
+            result = isMatricesRead && result;
+        }
+
+        return result ? PDFContentCommandFactory::createTransformEach(std::move(nodes), std::move(matrices), operation) : nullptr;
+    }
+
+protected:
+    virtual bool compute(Work& work, QString* errorText) override
+    {
+        if (!checkNodes(m_nodes, PDFTranslationContext::tr("There is no object to move."), errorText))
+        {
+            return false;
+        }
+
+        if (m_matrices.size() != m_nodes.size())
+        {
+            *errorText = PDFContentCommandFactory::tr("The command needs one matrix for every object.");
+            return false;
+        }
+
+        // A singular or infinite matrix is an error of the command (zadani_overeni.md 6.2)
+        for (const QTransform& matrix : m_matrices)
+        {
+            if (!Helper::isRegularMatrix(matrix))
+            {
+                *errorText = PDFContentCommandFactory::tr("A transformation is not a regular matrix of finite numbers.");
+                return false;
+            }
+        }
+
+        // As Transform: all the objects are checked in the tree as it is before the command,
+        // then they move; the set of the named objects is made once, each object walks up its
+        // tree once, and an object below another named one moves with it only
+        const std::set<PDFContentNodeReference> named(m_nodes.cbegin(), m_nodes.cend());
+        std::set<PDFContentContainerKey> placed;
+        std::vector<std::pair<Work::Container*, size_t>> moved;
+
+        for (size_t i = 0; i < m_nodes.size(); ++i)
+        {
+            const PDFContentNodeReference& reference = m_nodes[i];
+            Work::Container* container = nullptr;
+            const PDFContentNodePointer node = work.getNode(reference, &container, errorText);
+            if (!node)
+            {
+                return false;
+            }
+
+            if (placed.insert(reference.container).second)
+            {
+                setPlace(work.getSession(), reference.container);
+            }
+
+            bool isCovered = false;
+            for (const PDFContentNodePointer& ancestor : Work::getSourceAncestors(container, reference.node))
+            {
+                if (ancestor->getKind() == Kind::TextObject)
+                {
+                    *errorText = PDFTranslationContext::tr("A part of a text cannot be moved yet.");
+                    return false;
+                }
+
+                isCovered = isCovered || named.count(PDFContentNodeReference{ reference.container, ancestor->getId() }) > 0;
+            }
+
+            if (container->source->isUnclosed(reference.node))
+            {
+                *errorText = PDFTranslationContext::tr("The object is not closed in the content, so it cannot be moved.");
+                return false;
+            }
+
+            if (!isCovered && !m_matrices[i].isIdentity())
+            {
+                moved.emplace_back(container, i);
+            }
+        }
+
+        size_t count = 0;
+        for (const auto& item : moved)
+        {
+            if (!work.transformNode(item.first, m_nodes[item.second].node, m_matrices[item.second], true, 0, &count, errorText))
+            {
+                return false;
+            }
+        }
+
+        if (count == 0)
+        {
+            // Every matrix is the identity, or the objects hold nothing, which moves: the model
+            // is what the command asks for already
+            *errorText = PDFContentCommandFactory::tr("The objects are where the command puts them already, or hold nothing, which could be moved.");
+            setRefusedAsUnchanged(true);
+            return false;
+        }
+
+        return true;
+    }
+
+private:
+    static const char* getOperationName(Operation operation)
+    {
+        switch (operation)
+        {
+            case Operation::Rotate:
+                return "rotate";
+            case Operation::Scale:
+                return "scale";
+            case Operation::Shear:
+                return "shear";
+            case Operation::Transform:
+                break;
+        }
+        return "transform";
+    }
+
+    static std::optional<Operation> getOperation(const QByteArray& name)
+    {
+        for (const Operation operation : { Operation::Transform, Operation::Rotate, Operation::Scale, Operation::Shear })
+        {
+            if (name == getOperationName(operation))
+            {
+                return operation;
+            }
+        }
+        return std::nullopt;
+    }
+
+    std::vector<PDFContentNodeReference> m_nodes;
+    std::vector<QTransform> m_matrices;     ///< One per node, in the default space of its container
+    Operation m_operation;
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -1576,10 +1846,14 @@ protected:
         // The page of the command is the page of the new place; the source needs its place too
         // (the identifiers of the nodes of a form are written with the path of its uses)
         setPlace(work.getSession(), m_parent.container);
-        setPlace(work.getSession(), m_nodes.front().container);
+        if (!m_source)
+        {
+            setPlace(work.getSession(), m_nodes.front().container);
+        }
 
-        // The source is read as it was before the command: the copies never copy each other
-        const PDFContentContainerPointer source = work.getSession()->getContainer(m_nodes.front().container);
+        // The source is read as it was before the command: the copies never copy each other. A
+        // container given by setSource (a fragment of the clipboard) is no container of the session.
+        const PDFContentContainerPointer source = m_source ? m_source : work.getSession()->getContainer(m_nodes.front().container);
         if (!source)
         {
             *errorText = PDFTranslationContext::tr("The content of the object is not loaded.");
@@ -1781,6 +2055,16 @@ protected:
 
         work.refreshLeaks(target, placeParentId);
         return true;
+    }
+
+    /// The source of the copy for a subclass (PDFContentPasteCommand, inside of its compute
+    /// before it calls compute of this class): a container, which is no container of the session
+    /// (its key must differ from every key of the session), and its nodes. nullptr: the nodes
+    /// given to the constructor, of a container of the session.
+    void setSource(PDFContentContainerPointer source, std::vector<PDFContentNodeReference> nodes)
+    {
+        m_source = std::move(source);
+        m_nodes = std::move(nodes);
     }
 
 private:
@@ -2263,6 +2547,106 @@ private:
     PDFContentNodeReference m_parent;
     PDFInteger m_index = -1;
     QTransform m_matrix;
+    PDFContentContainerPointer m_source;            ///< setSource: a container, which is no container of the session; nullptr = the container of m_nodes in the session
+};
+
+// ---------------------------------------------------------------------------------------------
+//  Paste (stage E2, fix package FX5)
+// ---------------------------------------------------------------------------------------------
+
+/// Places a fragment of the clipboard (PDFContentFragment, zadani_gui.md 4.22):
+/// PDFContentFragment::place adds the objects the fragment needs to the session and builds its
+/// container, whose objects the copy above copies as nodes of another container (R-2, R-4, R-5,
+/// no tags, the layers of the place). The container is held during the computation only.
+class PDFContentPasteCommand : public PDFContentCopyCommand
+{
+public:
+    static constexpr const char* KEY_FRAGMENT = "fragment";
+
+    explicit PDFContentPasteCommand(PDFContentFragment fragment, PDFContentNodeReference parent, PDFInteger index, const QTransform& matrix) :
+        PDFContentCopyCommand(std::vector<PDFContentNodeReference>(), parent, index, matrix),
+        m_fragment(std::move(fragment))
+    {
+
+    }
+
+    virtual QString getText() const override { return PDFContentCommandFactory::tr("Paste %Ln Object(s)", nullptr, int(m_fragment.getObjectCount())); }
+    virtual QByteArray getType() const override { return PDFContentCommandFactory::TYPE_PASTE; }
+
+    virtual QJsonObject toJson() const override
+    {
+        using Json = PDFContentCommandJson;
+
+        // The fields of the copy without the identifiers of its source: the fragment instead
+        QJsonObject object = PDFContentCopyCommand::toJson();
+        object.remove(QLatin1String(Json::KEY_IDS));
+        object.insert(QLatin1String(PDFContentJson::KEY_TYPE), QString::fromLatin1(PDFContentCommandFactory::TYPE_PASTE));
+        object.insert(QLatin1String(KEY_FRAGMENT), QString::fromLatin1(m_fragment.write().toBase64()));
+        return object;
+    }
+
+    static PDFContentCommandPointer fromJson(const QJsonObject& object, const PDFContentEditSession* session, const QString& path, std::vector<QString>* errors)
+    {
+        using Json = PDFContentCommandJson;
+
+        PDFContentNodeReference parent;
+        PDFInteger index = -1;
+        QTransform matrix;
+        std::optional<PDFContentFragment> fragment;
+        QString text;
+
+        bool result = Json::checkKeys(object, { KEY_FRAGMENT, Json::KEY_PARENT, Json::KEY_INDEX, Json::KEY_MATRIX }, path, errors);
+
+        // The text is checked by its length before it is decoded (the base64 of at most
+        // PDFContentFragment::MAXIMUM_DATA_SIZE bytes), the bytes are hostile input (read)
+        const QJsonValue value = object.value(QLatin1String(KEY_FRAGMENT));
+        const qsizetype maximumLength = 4 * ((PDFContentFragment::MAXIMUM_DATA_SIZE + 2) / 3);
+        if (value.isString() && value.toString().size() <= maximumLength)
+        {
+            const QByteArray::FromBase64Result decoded = QByteArray::fromBase64Encoding(value.toString().toLatin1(), QByteArray::AbortOnBase64DecodingErrors);
+            if (decoded)
+            {
+                fragment = PDFContentFragment::read(*decoded, &text);
+            }
+        }
+        if (!fragment)
+        {
+            Json::addError(errors, path, KEY_FRAGMENT, !text.isEmpty() ? text : PDFTranslationContext::tr("The bytes of a copied content in base64 are expected."));
+            result = false;
+        }
+
+        result = Json::readTarget(object, session, path, errors, &parent, &index) && result;
+        result = Json::readMatrix(object, false, path, errors, &matrix) && result;
+        return result ? PDFContentCommandFactory::createPaste(std::move(*fragment), parent, index, matrix) : nullptr;
+    }
+
+protected:
+    virtual bool compute(Work& work, QString* errorText) override
+    {
+        PDFContentContainerPointer container;
+        std::vector<PDFContentNodeId> ids;
+        if (!PDFContentFragment::place(work.getSession(), m_fragment, &container, &ids, errorText))
+        {
+            return false;
+        }
+
+        std::vector<PDFContentNodeReference> nodes;
+        nodes.reserve(ids.size());
+        for (const PDFContentNodeId id : ids)
+        {
+            nodes.push_back(PDFContentNodeReference{ container->getKey(), id });
+        }
+
+        setSource(container, std::move(nodes));
+        const bool result = PDFContentCopyCommand::compute(work, errorText);
+
+        // The copies co-own what they took of the container of the fragment
+        setSource(nullptr, std::vector<PDFContentNodeReference>());
+        return result;
+    }
+
+private:
+    PDFContentFragment m_fragment;
 };
 
 /// Wraps nodes of one parent into a new group q ... Q (the state runs between them stay in place)
@@ -2691,8 +3075,10 @@ private:
 
         m_creators.emplace(QByteArray(Factory::TYPE_DELETE), &PDFContentDeleteCommand::fromJson);
         m_creators.emplace(QByteArray(Factory::TYPE_TRANSFORM), &PDFContentTransformCommand::fromJson);
+        m_creators.emplace(QByteArray(Factory::TYPE_TRANSFORM_EACH), &PDFContentTransformEachCommand::fromJson);
         m_creators.emplace(QByteArray(Factory::TYPE_REORDER), &PDFContentReorderCommand::fromJson);
         m_creators.emplace(QByteArray(Factory::TYPE_COPY), &PDFContentCopyCommand::fromJson);
+        m_creators.emplace(QByteArray(Factory::TYPE_PASTE), &PDFContentPasteCommand::fromJson);
         m_creators.emplace(QByteArray(Factory::TYPE_SET_APPEARANCE), &PDFContentSetPropertiesCommand::appearanceFromJson);
         m_creators.emplace(QByteArray(Factory::TYPE_SET_TRANSPARENCY), &PDFContentSetPropertiesCommand::transparencyFromJson);
         m_creators.emplace(QByteArray(Factory::TYPE_GROUP), &PDFContentGroupCommand::fromJson);
@@ -2714,6 +3100,11 @@ PDFContentCommandPointer PDFContentCommandFactory::createTransform(std::vector<P
     return std::make_shared<PDFContentTransformCommand>(std::move(nodes), matrix);
 }
 
+PDFContentCommandPointer PDFContentCommandFactory::createTransformEach(std::vector<PDFContentNodeReference> nodes, std::vector<QTransform> matrices, TransformEachOperation operation)
+{
+    return std::make_shared<PDFContentTransformEachCommand>(std::move(nodes), std::move(matrices), operation);
+}
+
 PDFContentCommandPointer PDFContentCommandFactory::createReorder(std::vector<PDFContentNodeReference> nodes, PDFContentNodeReference parent, PDFInteger index, ReorderMode mode)
 {
     return std::make_shared<PDFContentReorderCommand>(std::move(nodes), parent, index, mode);
@@ -2722,6 +3113,11 @@ PDFContentCommandPointer PDFContentCommandFactory::createReorder(std::vector<PDF
 PDFContentCommandPointer PDFContentCommandFactory::createCopy(std::vector<PDFContentNodeReference> nodes, PDFContentNodeReference parent, PDFInteger index, const QTransform& matrix)
 {
     return std::make_shared<PDFContentCopyCommand>(std::move(nodes), parent, index, matrix);
+}
+
+PDFContentCommandPointer PDFContentCommandFactory::createPaste(PDFContentFragment fragment, PDFContentNodeReference parent, PDFInteger index, const QTransform& matrix)
+{
+    return std::make_shared<PDFContentPasteCommand>(std::move(fragment), parent, index, matrix);
 }
 
 PDFContentCommandPointer PDFContentCommandFactory::createSetAppearance(std::vector<PDFContentNodeReference> nodes, std::map<PDFContentStateProperty, PDFContentStateValue> properties)

@@ -194,6 +194,12 @@ public:
     static void registerContentCanvasScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
     static void registerContentPanelsScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
     static void registerContentCardsScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
+
+    /// Edit Content, stage E2 (zadani.md 11.3): P22, text on the canvas (typing, the cards Text and Glyph):
+    /// apptoolpageslifetime_content_text.cpp; P23, Find and Replace and the clipboard:
+    /// apptoolpageslifetime_content_find.cpp
+    static void registerContentTextScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
+    static void registerContentFindScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
 };
 
 /// The steps and the inputs of the test for the scenarios of the packages: every input is sent

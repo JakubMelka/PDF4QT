@@ -583,6 +583,19 @@ public:
     /// the characters of the encoding table given to the constructor.
     void setEncodingTexts(PDFFontEncodingTexts encodingTexts);
 
+    /// The encoding the glyph names of the codes without a name of /Differences come from (ISO 32000-2,
+    /// 9.6.5.1): the encoding named by /Encoding or by its /BaseEncoding, else the encoding of the
+    /// standard font (set by createFont). Invalid, when createFont did not set it (the built-in
+    /// encoding of a font program, a font not made by createFont). PDFStandardFontMetrics takes the
+    /// glyph name of such a code from the name table of this encoding (PDFEncoding::getLatinGlyphName).
+    PDFEncoding::Encoding getBaseEncodingType() const { return m_baseEncodingType; }
+
+    /// The glyph name of the code (getGlyphNames) is a name of /Differences
+    bool isDifferencesGlyphName(size_t code) const { return code < m_isDifferencesGlyphName.size() && m_isDifferencesGlyphName[code]; }
+
+    /// Sets the base encoding and the codes with a name of /Differences (createFont)
+    void setBaseEncoding(PDFEncoding::Encoding baseEncodingType, const std::array<bool, 256>& isDifferencesGlyphName);
+
 protected:
     QByteArray m_name;
     QByteArray m_baseFont;
@@ -598,6 +611,8 @@ protected:
     StandardFontType m_standardFontType; ///< Type of the standard font (or invalid, if it is not a standard font)
     QSharedPointer<const PDFFontCMap> m_toUnicodeTextMap; ///< /ToUnicode of the font dictionary for getToUnicodeText, nullptr = none; immutable after createFont
     QSharedPointer<const PDFFontEncodingTexts> m_encodingTexts; ///< Texts of the codes by the glyph names, nullptr = the characters of m_encoding; immutable after createFont
+    PDFEncoding::Encoding m_baseEncodingType = PDFEncoding::Encoding::Invalid; ///< The encoding /Differences are laid on (getBaseEncodingType); immutable after createFont
+    std::array<bool, 256> m_isDifferencesGlyphName = { }; ///< The codes, whose glyph name is a name of /Differences; immutable after createFont
 };
 
 class PDFType1Font : public PDFSimpleFont

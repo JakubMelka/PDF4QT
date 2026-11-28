@@ -85,9 +85,10 @@ class PDFTreeView;
 /// compared); more than LARGE_CHANGE rows removed, inserted or moved, another page, another
 /// edited root and a change of the filter reset the model; more than LARGE_CHANGE changed rows
 /// (a Transform of many objects) are told by one dataChanged of the range of each parent. The
-/// lock and the hidden flag (editorStateChanged, one per node) are one dataChanged of the row
-/// each, up to LARGE_CHANGE rows in one turn of the event loop, then one dataChanged of all top
-/// rows from the event loop. The kind and the description of a row are computed once per node
+/// lock and the hidden flag (editorStateChanged of one node) are one dataChanged of the row
+/// each, up to LARGE_CHANGE rows in one turn of the event loop; above it, and for a batch of the
+/// session (editorStateChanged of the container: setNodesLocked / setNodesHidden), one
+/// dataChanged of the rows of each parent from the event loop. The kind and the description of a row are computed once per node
 /// object (a node, which a command did not change, keeps them over versions). After
 /// PDFAppEditContentContext::sessionReplaced the model is connected to the new session.
 /// Bounds (hostile input): the walk over the tree visits every node once and stops at

@@ -48,6 +48,7 @@
 #include "pdfappoutlineeditor.h"
 #include "pdfappsearchwidgets.h"
 #include "pdfapptooldragsource.h"
+#include "pdfapptoolmodelayout.h"
 #include "pdfapptoolundotarget.h"
 #include "pdfappundostack.h"
 #include "pdfappviewstate.h"
@@ -75,7 +76,9 @@
 #include <QMenu>
 #include <QMimeData>
 #include <QPainter>
+#include <QMouseEvent>
 #include <QSaveFile>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QSplitter>
 #include <QSplitterHandle>
@@ -441,6 +444,10 @@ private slots:
     void themesAndScales();
     void rightToLeft();
     void minimalWindow();
+    void rightPanelResizable();
+    void panelWidthKeptForItsOwnHandle();
+    void rightPanelResizableRightToLeft();
+    void splitterSizesRule();
     void languageChange();
     void leftPanelLeavesSplitterLater();
     void refusedWithoutDocument();
@@ -520,30 +527,33 @@ void AppToolViewTest::frameGeometry()
     QCOMPARE(H::rectIn(parts.toolbar), QRect(0, 38, 1440, 52));
     QVERIFY(!view->getToolbar()->isVisible());
 
-    // sidebar-left 291:1030 300, splitter 291:1056 6 (one handle), canvas 291:1061 814
+    // sidebar-left 291:1030 300, splitter 291:1056 6, canvas 291:1061 814 - 6 (changed expectation, owner
+    // 2026-11-28: the right panel is resizable in every tool, a second handle of 6 px lies before it; one handle and
+    // the canvas 814 before)
     const QWidget* left = partsMask & ToolTestParts::LeftPanel ? static_cast<QWidget*>(parts.leftPanel.data()) : static_cast<QWidget*>(view->getSidebar());
     QCOMPARE(H::rectIn(left), QRect(0, 90, 300, 842));
     QCOMPARE(view->getSidebar()->isVisible(), !(partsMask & ToolTestParts::LeftPanel));
 
     const std::vector<QSplitterHandle*> handles = H::visibleHandles(view->getSplitter());
-    QCOMPARE(handles.size(), size_t(1));
+    QCOMPARE(handles.size(), size_t(2));
     QCOMPARE(H::rectIn(handles.front()), QRect(300, 90, 6, 842));
-    QCOMPARE(H::rectIn(view->getCanvasArea()), QRect(306, 90, 814, 842));
+    QCOMPARE(H::rectIn(handles.back()), QRect(1114, 90, 6, 842));
+    QCOMPARE(H::rectIn(view->getCanvasArea()), QRect(306, 90, 808, 842));
 
     if (partsMask & ToolTestParts::CanvasPage)
     {
-        QCOMPARE(H::rectIn(parts.canvasPage), QRect(306, 90, 814, 842));
+        QCOMPARE(H::rectIn(parts.canvasPage), QRect(306, 90, 808, 842));
         QVERIFY(!view->getPdfWidget()->isVisible());
     }
     else
     {
-        QCOMPARE(H::rectIn(view->getPdfWidget()), QRect(306, 90, 814, 842));
+        QCOMPARE(H::rectIn(view->getPdfWidget()), QRect(306, 90, 808, 842));
         QVERIFY(checkCanvasEdge(fixture.window.data(), view->getCanvasArea()));
     }
 
-    // sidebar-right 291:1177 320, the right panel is not a part of the splitter
+    // sidebar-right 291:1177 320, the last widget of the splitter (changed expectation: it was beside the splitter)
     QCOMPARE(H::rectIn(parts.rightPanel), QRect(1120, 90, 320, 842));
-    QCOMPARE(view->getSplitter()->indexOf(parts.rightPanel), -1);
+    QCOMPARE(view->getSplitter()->indexOf(parts.rightPanel), view->getSplitter()->count() - 1);
 
     // status-bar 291:1064
     QCOMPARE(H::rectIn(view->getStatusBar()), QRect(0, 932, 1440, 28));
@@ -1430,12 +1440,13 @@ void AppToolViewTest::readingStillWorks()
     QVERIFY(view->isSidebarVisible());
     QVERIFY(view->executeCommand(C::toggleSidebar()));
     fixture.settle();
+    // (Changed expectation, owner 2026-11-28: the handle of the right panel takes 6 px - 1114 and 808, were 1120 and 814)
     QVERIFY(!view->getSidebar()->isVisible());
-    QCOMPARE(AppToolViewTestHelper::rectIn(view->getCanvasArea()).width(), 1120);
+    QCOMPARE(AppToolViewTestHelper::rectIn(view->getCanvasArea()).width(), 1114);
     QVERIFY(view->executeCommand(C::toggleSidebar()));
     fixture.settle();
     QVERIFY(view->getSidebar()->isVisible());
-    QCOMPARE(AppToolViewTestHelper::rectIn(view->getCanvasArea()).width(), 814);
+    QCOMPARE(AppToolViewTestHelper::rectIn(view->getCanvasArea()).width(), 808);
 
     // Search: the panel of the sidebar (the field of the toolbar is hidden), F3
     QVERIFY(view->isCommandEnabled(C::find()));
@@ -1852,15 +1863,17 @@ void AppToolViewTest::partDeleted()
 
         case ToolTestParts::LeftPanel:
             QVERIFY(view->getSidebar()->isVisible());
+            // (Changed expectation, owner 2026-11-28: the right panel and its handle are in the splitter - the canvas
+            // 808, three widgets; it was 814 and two widgets)
             QCOMPARE(H::rectIn(view->getSidebar()), QRect(0, 90, 300, 842));
-            QCOMPARE(H::rectIn(view->getCanvasArea()), QRect(306, 90, 814, 842));
-            QCOMPARE(view->getSplitter()->count(), 2);
+            QCOMPARE(H::rectIn(view->getCanvasArea()), QRect(306, 90, 808, 842));
+            QCOMPARE(view->getSplitter()->count(), 3);
             QVERIFY(!view->isToolLeftPanelShown());
             break;
 
         case ToolTestParts::CanvasPage:
             QVERIFY(view->getPdfWidget()->isVisible());
-            QCOMPARE(H::rectIn(view->getPdfWidget()), QRect(306, 90, 814, 842));
+            QCOMPARE(H::rectIn(view->getPdfWidget()), QRect(306, 90, 808, 842));
             break;
 
         case ToolTestParts::RightPanel:
@@ -2164,16 +2177,19 @@ void AppToolViewTest::rightToLeft()
     // places its widgets by moveRight(width - left) (QSplitterPrivate::setGeo, the right edge
     // of a QRect is inclusive), so the widgets inside of the splitter of Qt lie 1 px to the
     // right of their place, the handle does not - also out of the mode, without a tool. The
-    // quirk of Qt is measured, not required: 0 is the mirrored frame.
-    const int splitterShift = H::rectIn(view->getCanvasArea()).left() - 320;
+    // quirk of Qt is measured, not required: 0 is the mirrored frame. (Changed expectation, owner 2026-11-28: the right
+    // panel is the last widget of the splitter - it lies at the left edge with the quirk too, its handle right of it;
+    // the canvas 808 from 326; before the right panel was outside of the splitter at 0 and the canvas 814 from 320.)
+    const int splitterShift = H::rectIn(view->getCanvasArea()).left() - 326;
     QVERIFY2(splitterShift == 0 || splitterShift == 1, qPrintable(QString::number(splitterShift)));
-    QCOMPARE(H::rectIn(parts.rightPanel), QRect(0, 90, 320, 842));
-    QCOMPARE(H::rectIn(view->getCanvasArea()), QRect(320 + splitterShift, 90, 814, 842));
+    QCOMPARE(H::rectIn(parts.rightPanel), QRect(splitterShift, 90, 320, 842));
+    QCOMPARE(H::rectIn(view->getCanvasArea()), QRect(326 + splitterShift, 90, 808, 842));
     QCOMPARE(H::rectIn(parts.leftPanel).left(), 1140 + splitterShift);
     QCOMPARE(parts.leftPanel->width(), 300);
     const std::vector<QSplitterHandle*> handles = H::visibleHandles(view->getSplitter());
-    QCOMPARE(handles.size(), size_t(1));
+    QCOMPARE(handles.size(), size_t(2));
     QCOMPARE(H::rectIn(handles.front()), QRect(1134, 90, 6, 842));
+    QCOMPARE(H::rectIn(handles.back()), QRect(320, 90, 6, 842));
     QCOMPARE(H::rectIn(parts.toolbar), QRect(0, 38, 1440, 52));
 
     // The items of the status bar in the order of the reading: the zoom left of the page
@@ -2190,7 +2206,7 @@ void AppToolViewTest::rightToLeft()
         QCOMPARE(H::countLeakPixels(image), 0);
         if (splitterShift == 1)
         {
-            QCOMPARE(image.pixelColor(320, 400), sidebar);
+            QCOMPARE(image.pixelColor(0, 400), sidebar);
         }
     }
 
@@ -2223,7 +2239,8 @@ void AppToolViewTest::minimalWindow()
     QCOMPARE(H::rectIn(parts.rightPanel).right(), 719);
     QCOMPARE(parts.leftPanel->width(), 200);
     QCOMPARE(H::rectIn(parts.leftPanel).left(), 0);
-    QCOMPARE(H::rectIn(view->getCanvasArea()), QRect(206, 90, 194, 480 - 90 - 28));
+    // (Changed expectation, owner 2026-11-28: the handle of the right panel takes 6 px of the canvas - 188, was 194)
+    QCOMPARE(H::rectIn(view->getCanvasArea()), QRect(206, 90, 188, 480 - 90 - 28));
     QCOMPARE(H::rectIn(view->getStatusBar()), QRect(0, 452, 720, 28));
     QCOMPARE(H::rectIn(parts.toolbar).width(), 720);
 
@@ -2232,7 +2249,7 @@ void AppToolViewTest::minimalWindow()
     fixture.settle();
     QCOMPARE(parts.leftPanel->width(), 300);
     QCOMPARE(parts.rightPanel->width(), 320);
-    QCOMPARE(H::rectIn(view->getCanvasArea()).width(), 1100 - 300 - 6 - 320);
+    QCOMPARE(H::rectIn(view->getCanvasArea()).width(), 1100 - 300 - 6 - 6 - 320);
     fixture.window->resize(720, 480);
     fixture.settle();
     QCOMPARE(parts.leftPanel->width(), 200);
@@ -2241,6 +2258,240 @@ void AppToolViewTest::minimalWindow()
     fixture.settle();
     QCOMPARE(fixture.window->size(), windowSize);
     QCOMPARE(view->getSidebar()->width(), sidebarBefore);
+}
+
+/// A drag of a handle of a splitter by the left button (the handle moves its splitter by the global position)
+class AppToolViewHandleDrag
+{
+public:
+    AppToolViewHandleDrag() = delete;
+
+    /// The pointer moves by \p dx from the middle of the handle (the global positions from the press: the handle itself
+    /// moves during the drag)
+    static void drag(QSplitterHandle* handle, int dx)
+    {
+        const QPoint start = handle->mapToGlobal(handle->rect().center());
+        const auto send = [handle](QEvent::Type type, const QPoint& global, Qt::MouseButton button, Qt::MouseButtons buttons)
+        {
+            QMouseEvent event(type, QPointF(handle->mapFromGlobal(global)), QPointF(global), button, buttons, Qt::NoModifier);
+            QApplication::sendEvent(handle, &event);
+        };
+        send(QEvent::MouseButtonPress, start, Qt::LeftButton, Qt::LeftButton);
+        send(QEvent::MouseMove, start + QPoint(dx / 2, 0), Qt::NoButton, Qt::LeftButton);
+        send(QEvent::MouseMove, start + QPoint(dx, 0), Qt::NoButton, Qt::LeftButton);
+        send(QEvent::MouseButtonRelease, start + QPoint(dx, 0), Qt::LeftButton, Qt::NoButton);
+    }
+};
+
+void AppToolViewTest::rightPanelResizable()
+{
+    // Owner 2026-11-28 ("U všech nástrojů", against document-body 291:1029): the right panel of every tool is the last
+    // widget of the splitter with the handle of the application before it - 320 at the entry and at least 320 (no
+    // collapse), at most so wide that the canvas keeps MINIMUM_CANVAS_WIDTH (200); its width is kept over a resize of
+    // the window as the width of the left panel, and an entry starts with 320 again (the same lifetime)
+    using H = AppToolViewTestHelper;
+    using L = pdf::PDFAppToolModeLayout;
+
+    pdftest::AppDocumentFixture fixture;
+    pdf::PDFAppDocumentTab* tab = H::open(fixture, pdftest::AppDocumentSamples::simple(fixture.folder(), QStringLiteral("a.pdf"), 3));
+    QVERIFY(tab);
+    pdf::PDFAppDocumentView* view = tab->getView();
+    ToolTestParts parts;
+    QVERIFY(view->enterToolMode(parts.get()));
+    fixture.settle();
+    QSplitter* splitter = view->getSplitter();
+    L* layout = view->getModeLayout();
+    QVERIFY(layout);
+    QSplitterHandle* handle = splitter->handle(splitter->indexOf(parts.rightPanel));
+    QVERIFY(handle && handle->isVisible());
+    QVERIFY(dynamic_cast<pdf::PDFAppDocumentSplitterHandle*>(handle));
+    QCOMPARE(parts.rightPanel->width(), L::RIGHT_PANEL_WIDTH);
+    QCOMPARE(parts.rightPanel->minimumWidth(), L::RIGHT_PANEL_WIDTH);
+    QVERIFY(!splitter->childrenCollapsible());
+
+    // 100 px wider: the canvas gives them (1440 - 300 - 6 - 6 - 420 = 708), the left panel keeps its 300
+    AppToolViewHandleDrag::drag(handle, -100);
+    fixture.settle();
+    QCOMPARE(parts.rightPanel->width(), 420);
+    QCOMPARE(layout->getRightPanelWidth(), 420);
+    QCOMPARE(H::rectIn(view->getCanvasArea()).width(), 708);
+    QCOMPARE(parts.leftPanel->width(), 300);
+    QCOMPARE(H::rectIn(parts.rightPanel).right(), 1439);
+
+    // A smaller window keeps the 420 (1100 - 300 - 6 - 6 - 420 = 368), a larger one too
+    fixture.window->resize(1100, 700);
+    fixture.settle();
+    QCOMPARE(parts.rightPanel->width(), 420);
+    QCOMPARE(H::rectIn(view->getCanvasArea()).width(), 368);
+    fixture.window->resize(1440, 960);
+    fixture.settle();
+    QCOMPARE(parts.rightPanel->width(), 420);
+
+    // The maximum leaves the canvas 200: 1440 - 300 - 6 - 6 - 200 = 928
+    AppToolViewHandleDrag::drag(splitter->handle(splitter->indexOf(parts.rightPanel)), -2000);
+    fixture.settle();
+    QCOMPARE(parts.rightPanel->width(), 928);
+    QCOMPARE(H::rectIn(view->getCanvasArea()).width(), L::MINIMUM_CANVAS_WIDTH);
+
+    // The minimum is 320, the panel does not collapse
+    AppToolViewHandleDrag::drag(splitter->handle(splitter->indexOf(parts.rightPanel)), 2000);
+    fixture.settle();
+    QCOMPARE(parts.rightPanel->width(), 320);
+    QVERIFY(parts.rightPanel->isVisible());
+
+    // The next entry starts with 320 (the value lives as long as the mode, as the width of the left panel)
+    AppToolViewHandleDrag::drag(splitter->handle(splitter->indexOf(parts.rightPanel)), -50);
+    fixture.settle();
+    QCOMPARE(parts.rightPanel->width(), 370);
+    view->leaveToolMode();
+    fixture.settle();
+    QCOMPARE(parts.rightPanel->minimumWidth(), 0);
+    QVERIFY(view->enterToolMode(parts.get()));
+    fixture.settle();
+    QCOMPARE(parts.rightPanel->width(), 320);
+    QCOMPARE(layout->getRightPanelWidth(), 320);
+    view->leaveToolMode();
+    fixture.settle();
+}
+
+void AppToolViewTest::panelWidthKeptForItsOwnHandle()
+{
+    // FX9, R10-19: a panel keeps its width only for a move of its own handle. The right panel dragged to 600, the window
+    // narrowed (the panel is shown at 1100 - 300 - 6 - 6 - 200 = 588), a move of the left handle by one pixel: the 588
+    // is no choice of the user - the wider window shows the 600 again (the left panel its new 301)
+    using H = AppToolViewTestHelper;
+    using L = pdf::PDFAppToolModeLayout;
+
+    pdftest::AppDocumentFixture fixture;
+    pdf::PDFAppDocumentTab* tab = H::open(fixture, pdftest::AppDocumentSamples::simple(fixture.folder(), QStringLiteral("a.pdf"), 3));
+    QVERIFY(tab);
+    pdf::PDFAppDocumentView* view = tab->getView();
+    ToolTestParts parts;
+    QVERIFY(view->enterToolMode(parts.get()));
+    fixture.settle();
+    QSplitter* splitter = view->getSplitter();
+    L* layout = view->getModeLayout();
+    QVERIFY(layout);
+
+    AppToolViewHandleDrag::drag(splitter->handle(splitter->indexOf(parts.rightPanel)), -280);
+    fixture.settle();
+    QCOMPARE(parts.rightPanel->width(), 600);
+    QCOMPARE(layout->getRightPanelWidth(), 600);
+
+    fixture.window->resize(1100, 700);
+    fixture.settle();
+    QCOMPARE(parts.rightPanel->width(), 588);
+
+    AppToolViewHandleDrag::drag(splitter->handle(splitter->indexOf(parts.leftPanel) + 1), 1);
+    fixture.settle();
+    QCOMPARE(parts.leftPanel->width(), 301);
+    QCOMPARE(layout->getRightPanelWidth(), 600);
+    QCOMPARE(layout->getLeftPanelWidth(), 301);
+
+    fixture.window->resize(1440, 960);
+    fixture.settle();
+    QCOMPARE(parts.rightPanel->width(), 600);
+    QCOMPARE(parts.leftPanel->width(), 301);
+
+    // A move of the right handle keeps the left width: the left panel dragged to 500, the window narrowed to 900 (the left
+    // panel is shown at (900 - 320 - 6) / 2 = 287, the right one at 900 - 287 - 6 - 6 - 200 = 401), the right handle moved
+    // by a pixel (400) - the wider window shows the 500 again
+    AppToolViewHandleDrag::drag(splitter->handle(splitter->indexOf(parts.rightPanel)), 100);
+    fixture.settle();
+    QCOMPARE(layout->getRightPanelWidth(), 500);
+    QCOMPARE(layout->getLeftPanelWidth(), 301);
+    AppToolViewHandleDrag::drag(splitter->handle(splitter->indexOf(parts.leftPanel) + 1), 199);
+    fixture.settle();
+    QCOMPARE(parts.leftPanel->width(), 500);
+    fixture.window->resize(900, 700);
+    fixture.settle();
+    QCOMPARE(parts.leftPanel->width(), 287);
+    QCOMPARE(parts.rightPanel->width(), 401);
+    AppToolViewHandleDrag::drag(splitter->handle(splitter->indexOf(parts.rightPanel)), 1);
+    fixture.settle();
+    QCOMPARE(layout->getRightPanelWidth(), 400);
+    QCOMPARE(layout->getLeftPanelWidth(), 500);
+    fixture.window->resize(1440, 960);
+    fixture.settle();
+    QCOMPARE(parts.leftPanel->width(), 500);
+    view->leaveToolMode();
+    fixture.settle();
+}
+
+void AppToolViewTest::rightPanelResizableRightToLeft()
+{
+    // The same in a right-to-left layout: the right panel lies at the left edge, its handle right of it; a drag of the
+    // handle to the right widens it
+    using H = AppToolViewTestHelper;
+
+    QApplication::setLayoutDirection(Qt::RightToLeft);
+    const auto restore = qScopeGuard([]() { QApplication::setLayoutDirection(Qt::LeftToRight); });
+    pdftest::AppDocumentFixture fixture;
+    pdf::PDFAppDocumentTab* tab = H::open(fixture, pdftest::AppDocumentSamples::simple(fixture.folder(), QStringLiteral("a.pdf"), 3));
+    QVERIFY(tab);
+    pdf::PDFAppDocumentView* view = tab->getView();
+    ToolTestParts parts;
+    QVERIFY(view->enterToolMode(parts.get()));
+    fixture.settle();
+    QSplitter* splitter = view->getSplitter();
+    QSplitterHandle* handle = splitter->handle(splitter->indexOf(parts.rightPanel));
+    QVERIFY(handle);
+    QVERIFY(H::rectIn(parts.rightPanel).left() <= 1);
+    QVERIFY(H::rectIn(handle).left() > H::rectIn(parts.rightPanel).left());
+
+    // (QSplitter of Qt maps a right-to-left drag with the width of the handle: the panel grows by 100 less up to 6)
+    AppToolViewHandleDrag::drag(handle, 100);
+    fixture.settle();
+    QVERIFY2(parts.rightPanel->width() >= 420 - pdf::PDFAppToolModeLayout::HANDLE_WIDTH && parts.rightPanel->width() <= 420, qPrintable(QString::number(parts.rightPanel->width())));
+    QVERIFY(H::rectIn(parts.rightPanel).left() <= 1);
+    QCOMPARE(view->getModeLayout()->getRightPanelWidth(), parts.rightPanel->width());
+    view->leaveToolMode();
+    fixture.settle();
+}
+
+void AppToolViewTest::splitterSizesRule()
+{
+    // PDFAppToolModeLayout::getSplitterSizes by hand (handle 6): the right panel by its width, at least 320, at most what
+    // leaves the canvas 200; the left widget at most a half of what a right panel of 320 leaves (a narrow window takes
+    // the width of the right panel above 320 first)
+    using L = pdf::PDFAppToolModeLayout;
+    {
+        const L::SplitterSizes sizes = L::getSplitterSizes(1440, 6, 300, 320);
+        QCOMPARE(sizes.left, 300);
+        QCOMPARE(sizes.right, 320);
+        QCOMPARE(sizes.canvas, 1440 - 300 - 6 - 320 - 6);
+        QCOMPARE(sizes.rightMaximum, 1440 - 300 - 6 - 6 - 200);
+    }
+    {
+        // Wider than the maximum: 928; narrower than the minimum: 320
+        QCOMPARE(L::getSplitterSizes(1440, 6, 300, 5000).right, 928);
+        QCOMPARE(L::getSplitterSizes(1440, 6, 300, 5000).canvas, 200);
+        QCOMPARE(L::getSplitterSizes(1440, 6, 300, 10).right, 320);
+
+        // 1000 with a right panel of 600: the left widget keeps 300 (half of 1000 - 326 = 337), the right panel gives
+        // up to 1000 - 300 - 12 - 200 = 488
+        const L::SplitterSizes narrow = L::getSplitterSizes(1000, 6, 300, 600);
+        QCOMPARE(narrow.left, 300);
+        QCOMPARE(narrow.right, 488);
+        QCOMPARE(narrow.canvas, 200);
+    }
+    {
+        // The minimal window 720: the left widget gives up to 200 (half of 720 - 326 = 197 is less than its minimum)
+        const L::SplitterSizes sizes = L::getSplitterSizes(720, 6, 300, 320);
+        QCOMPARE(sizes.left, 200);
+        QCOMPARE(sizes.right, 320);
+        QCOMPARE(sizes.canvas, 188);
+        QCOMPARE(sizes.rightMaximum, 320);
+    }
+    {
+        // No left widget: no handle for it; no right panel: no handle for it
+        const L::SplitterSizes noLeft = L::getSplitterSizes(1440, 6, -1, 400);
+        QCOMPARE(noLeft.left, 0);
+        QCOMPARE(noLeft.canvas, 1440 - 6 - 400);
+        const L::SplitterSizes noRight = L::getSplitterSizes(1440, 6, 300, -1);
+        QCOMPARE(noRight.right, 0);
+        QCOMPARE(noRight.canvas, 1440 - 300 - 6);
+    }
 }
 
 void AppToolViewTest::languageChange()
@@ -2354,13 +2605,17 @@ void AppToolViewTest::leftPanelLeavesSplitterLater()
     QSplitter* splitter = view->getSplitter();
     QVERIFY(splitter);
 
-    // A direct leave: the left panel is hidden at once, the splitter keeps every child until the event loop runs
+    // A direct leave: the left panel is hidden at once, the splitter keeps every child until the event loop runs.
+    // (Changed expectation, owner 2026-11-28: the right panel is in the splitter too, with its handle - four widgets,
+    // were three; both panels leave the same way.)
     ToolTestParts parts;
     QVERIFY(view->enterToolMode(parts.get()));
     fixture.settle();
-    QCOMPARE(splitter->count(), 3);
+    QCOMPARE(splitter->count(), 4);
     QPointer<QSplitterHandle> leftHandle = splitter->handle(splitter->indexOf(parts.leftPanel));
     QVERIFY(leftHandle);
+    QPointer<QSplitterHandle> rightHandle = splitter->handle(splitter->indexOf(parts.rightPanel));
+    QVERIFY(rightHandle && splitter->indexOf(parts.rightPanel) == 3);
     QList<QPointer<QObject>> children;
     for (QObject* child : splitter->children())
     {
@@ -2372,13 +2627,17 @@ void AppToolViewTest::leftPanelLeavesSplitterLater()
         QVERIFY2(child, "leaving the tool mode deleted a child of the splitter synchronously");
     }
     QVERIFY(parts.leftPanel->isHidden());
+    QVERIFY(parts.rightPanel->isHidden());
+    QCOMPARE(parts.rightPanel->parentWidget(), splitter);
     QVERIFY(view->getSidebar()->isVisibleTo(view));
 
-    // From the event loop the part goes back to its owner and the splitter drops its handle (Qt deletes it)
+    // From the event loop the parts go back to their owner and the splitter drops their handles (Qt deletes them)
     fixture.settle();
     QCOMPARE(parts.leftPanel->parentWidget(), parts.owner.get());
+    QCOMPARE(parts.rightPanel->parentWidget(), parts.owner.get());
     QVERIFY(parts.leftPanel->isHidden());
     QVERIFY(!leftHandle);
+    QVERIFY(!rightHandle);
     QCOMPARE(splitter->count(), 2);
 
     // Leave and enter again before the event loop: the part keeps its owner as the parent to go back to
@@ -2387,11 +2646,15 @@ void AppToolViewTest::leftPanelLeavesSplitterLater()
     QVERIFY(view->enterToolMode(parts.get()));
     fixture.settle();
     QCOMPARE(parts.leftPanel->parentWidget(), splitter);
+    QCOMPARE(parts.rightPanel->parentWidget(), splitter);
     QVERIFY(parts.leftPanel->isVisible());
-    QCOMPARE(splitter->count(), 3);
+    QVERIFY(parts.rightPanel->isVisible());
+    QCOMPARE(splitter->count(), 4);
+    QCOMPARE(splitter->indexOf(parts.rightPanel), 3);
     view->leaveToolMode();
     fixture.settle();
     QCOMPARE(parts.leftPanel->parentWidget(), parts.owner.get());
+    QCOMPARE(parts.rightPanel->parentWidget(), parts.owner.get());
     QCOMPARE(splitter->count(), 2);
 
     // The leave from the LanguageChange of a child of the splitter, which Qt reaches before the handle of the left
@@ -2550,7 +2813,8 @@ void AppToolViewTest::viewStateNotOfTheMode()
     QVERIFY(view->executeCommand(C::toggleSidebar()));
     fixture.settle();
     QVERIFY(!parts.leftPanel->isVisible());
-    QCOMPARE(H::rectIn(view->getCanvasArea()).width(), 1120);
+    // (Changed expectation, owner 2026-11-28: the handle of the right panel takes 6 px - 1114, was 1120)
+    QCOMPARE(H::rectIn(view->getCanvasArea()).width(), 1114);
     QCOMPARE(view->getViewState().sidebarVisible, std::optional<bool>(false));
     QVERIFY(view->executeCommand(C::toggleSidebar()));
     fixture.settle();

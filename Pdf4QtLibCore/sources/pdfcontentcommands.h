@@ -37,6 +37,7 @@
 namespace pdf
 {
 class PDFContentEditSession;
+class PDFContentFragment;
 
 // Edit Content, stage E0, package P03 (session, undo, basic commands). Plan: zadani_jadro.md 4.5
 // (table of commands), 4.4 (R-1, R-2, R-3, R-5, R-6), 4.12 (consistency of the structure). The
@@ -229,6 +230,14 @@ public:
     static constexpr const char* TYPE_UNGROUP = "ungroup";
     static constexpr const char* TYPE_CLEAR_PAGE = "clear_page";
 
+    /// JSON type of stage E2 (carried from stage E1): each node by its own matrix
+    /// (createTransformEach; registered by this file)
+    static constexpr const char* TYPE_TRANSFORM_EACH = "transform_each";
+
+    /// JSON type of stage E2 (FX5): a fragment of the clipboard placed (createPaste; registered
+    /// by this file). Its field "fragment" is the bytes of PDFContentFragment::write in base64.
+    static constexpr const char* TYPE_PASTE = "paste";
+
     /// JSON types of the later stages (their files register them; the names are fixed here)
     static constexpr const char* TYPE_MAKE_CLIPPING_GROUP = "make_clipping_group";
     static constexpr const char* TYPE_RELEASE_CLIPPING_GROUP = "release_clipping_group";
@@ -242,6 +251,7 @@ public:
     static constexpr const char* TYPE_ADD_TEXT = "add_text";
     static constexpr const char* TYPE_SET_TEXT = "set_text";
     static constexpr const char* TYPE_REPLACE_TEXT = "replace_text";
+    static constexpr const char* TYPE_JOIN_LINES = "join_lines";
     static constexpr const char* TYPE_SET_TEXT_PROPERTIES = "set_text_properties";
     static constexpr const char* TYPE_MERGE_TEXTS = "merge_texts";
     static constexpr const char* TYPE_SPLIT_TEXT = "split_text";
@@ -282,6 +292,37 @@ public:
     /// A Group or a MarkedContent gives the change to its leaves inside of the one command.
     static PDFContentCommandPointer createTransform(std::vector<PDFContentNodeReference> nodes, const QTransform& matrix);
 
+    /// What the user did by createTransformEach: only the text of the undo step and the field
+    /// "operation" of its JSON ("transform", "rotate", "scale", "shear") depend on it
+    enum class TransformEachOperation
+    {
+        Transform,      ///< "Transform %n Object(s)"
+        Rotate,         ///< "Rotate %n Object(s)"
+        Scale,          ///< "Scale %n Object(s)"
+        Shear           ///< "Shear %n Object(s)"
+    };
+
+    /// Transforms each node by its own matrix of the default space of its container (Rotation,
+    /// Scale, Shear of many objects about their own centers or origins; the nodes may lie in
+    /// different groups under different matrices): for each node with its matrix exactly what
+    /// createTransform does for one node (R-1 wrap of a leaf, a Group or a MarkedContent gives
+    /// its matrix to its leaves, R-5, R-6, the canonical rewrite of a node with a clipping
+    /// effect, the same refusals). A node below another named node moves with that node only
+    /// (its own matrix is not used); a node with the identity matrix is not changed. One
+    /// command, one undo step, one modelChanged for any number of nodes.
+    /// Refused: no node, more than MAXIMUM_NODES_OF_COMMAND nodes, a node named twice, not one
+    /// matrix per node, a matrix, which is not regular or not finite; refused as unchanged, when
+    /// no node changes (every matrix the identity, nothing, which moves).
+    /// Merge (mergeWith): a following command of the same operation over the same nodes in the
+    /// same order within the merge interval (the arrows of a numeric field): one step, whose
+    /// matrix of each node is the product of the two (the earlier first).
+    /// Cost: O(n log n) for n nodes, and the work of Transform for each changed node.
+    /// \param nodes The nodes (distinct; also of different containers)
+    /// \param matrices One matrix per node, in the order of \p nodes
+    /// \param operation The text of the step
+    static PDFContentCommandPointer createTransformEach(std::vector<PDFContentNodeReference> nodes, std::vector<QTransform> matrices,
+                                                        TransformEachOperation operation = TransformEachOperation::Transform);
+
     /// Moves nodes of one container to another place of its tree (R-2)
     /// \param nodes Nodes of one container, kept in their mutual order
     /// \param parent The new parent
@@ -312,6 +353,22 @@ public:
     ///        (PDFContentContainer::getAppendIndex)
     /// \param matrix A move of the copies in the default space of the target container
     static PDFContentCommandPointer createCopy(std::vector<PDFContentNodeReference> nodes, PDFContentNodeReference parent, PDFInteger index, const QTransform& matrix);
+
+    /// Pastes a self-contained fragment (PDFContentFragment, pdfcontentfragment.h: the clipboard
+    /// of the tool - from this session, after Cut, from another document, from a closed tool or
+    /// from another instance). PDFContentFragment::place adds the objects of the fragment to the
+    /// session (new objects; in the same document an equal object of the target is used instead)
+    /// and builds its content; its objects are then copied as createCopy copies the nodes of
+    /// another container (R-2, R-4, R-5; no structure tags; the layer only inside of the same
+    /// document) with the same parameters and refusals. Two pastes of one fragment into another
+    /// document give two copies of its resource objects. Refused also for a fragment, which
+    /// PDFContentFragment::validate refuses or whose content cannot be read whole.
+    /// \param fragment The fragment (validated again by the command)
+    /// \param parent The parent of the copies
+    /// \param index Index among the children of the parent as they are before the command, -1 =
+    ///        at the end (as createCopy)
+    /// \param matrix A move of the copies in the default space of the target container
+    static PDFContentCommandPointer createPaste(PDFContentFragment fragment, PDFContentNodeReference parent, PDFInteger index, const QTransform& matrix);
 
     /// Sets properties of the appearance (fill, stroke, line width, dash, cap, join, miter limit;
     /// R-1: on leaves only; a Group or a MarkedContent gives the change to its leaves inside of

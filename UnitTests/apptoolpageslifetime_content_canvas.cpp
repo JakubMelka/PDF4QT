@@ -27,7 +27,9 @@
 // through the guards of the test: the victim may be deleted inside of any event; a step, whose part is gone, ends
 // without a failure.
 
+#include "appdocumentfixture.h"
 #include "apptoolpageslifetime.h"
+#include "contenttestdocuments.h"
 
 #include "pdfappeditcontentcontext.h"
 #include "pdfappeditcontentpreview.h"
@@ -44,7 +46,10 @@
 
 #include <QApplication>
 #include <QCoreApplication>
+#include <QDir>
+#include <QImage>
 #include <QMouseEvent>
+#include <QPainter>
 #include <QPointer>
 #include <QTranslator>
 
@@ -82,7 +87,12 @@ public:
         return current ? current->getView() : nullptr;
     }
 
-    /// The document of the scenario with the developer switch on; its pages get two rectangles to drag
+    /// The side of the image of the document of the scenario in pixels: its picture at the zoom of the view is a part of
+    /// it, so a larger drawing asks for a larger picture (closeWhileDecoding)
+    static constexpr int IMAGE_SIZE = 1024;
+
+    /// The document of the scenario with the developer switch on: three pages [0 0 200 200], each with two rectangles to
+    /// drag and a use of one image XObject (R6-23: the canvas decodes pictures while the victims die)
     static pdf::PDFAppDocumentTab* openDocument(pdftest::AppToolShellFixture& fixture)
     {
         if (fixture.context->getSettings().setValue(pdf::PDFSettingKeys::advancedDeveloperMode(), true).isError() ||
@@ -90,7 +100,40 @@ public:
         {
             return nullptr;
         }
-        return fixture.openDocument(3);
+
+        using D = pdftest::ContentTestDocuments;
+        pdf::PDFDocumentBuilder builder;
+        QByteArray pixels;
+        pixels.reserve(IMAGE_SIZE * IMAGE_SIZE * 3);
+        for (int y = 0; y < IMAGE_SIZE; ++y)
+        {
+            for (int x = 0; x < IMAGE_SIZE; ++x)
+            {
+                pixels.append(char(x % 256));
+                pixels.append(char(y % 256));
+                pixels.append(char(64));
+            }
+        }
+        const pdf::PDFObject image = D::addStreamObject(&builder, { { "Type", pdf::PDFObject::createName("XObject") }, { "Subtype", pdf::PDFObject::createName("Image") },
+                                                                    { "Width", pdf::PDFObject::createInteger(IMAGE_SIZE) }, { "Height", pdf::PDFObject::createInteger(IMAGE_SIZE) },
+                                                                    { "ColorSpace", pdf::PDFObject::createName("DeviceRGB") }, { "BitsPerComponent", pdf::PDFObject::createInteger(8) } },
+                                                        pixels);
+        for (int i = 0; i < 3; ++i)
+        {
+            const pdf::PDFObjectReference page = builder.appendPage(QRectF(0, 0, 200, 200));
+            const pdf::PDFObject contents = D::addStreamObject(&builder, D::DictionaryEntries(),
+                                                               QByteArrayLiteral("1 0 0 rg 20 20 60 60 re f 0 0 1 rg 120 120 50 50 re f q 60 0 0 60 110 20 cm /Im1 Do Q\n"));
+            builder.mergeTo(page, D::createDictionaryObject({ { "Resources", D::createDictionaryObject({ { "XObject", D::createDictionaryObject({ { "Im1", image } }) } }) },
+                                                              { "Contents", contents } }));
+        }
+        pdf::PDFDocument document = builder.build();
+        static int s_documentCounter = 0;
+        const QString path = QDir(fixture.folder()).absoluteFilePath(QStringLiteral("ContentCanvas-%1.pdf").arg(++s_documentCounter));
+        if (!pdftest::AppDocumentSamples::write(document, path))
+        {
+            return nullptr;
+        }
+        return fixture.open(path);
     }
 
     static bool waitForContainer(ToolPagesLifetimeRun& run)
@@ -238,6 +281,38 @@ public:
         return waitForContainer(run);
     }
 
+    /// R6-23: the scene drawn larger than the view draws it - its image asks for a larger picture now (a job in a
+    /// worker); Cancel closes the tool before the result comes back (the late result finds the scene retired or
+    /// deleted), then the tool opens again
+    static bool closeWhileDecoding(ToolPagesLifetimeRun& run)
+    {
+        QPointer<pdf::PDFAppEditContentContext> current = context(run);
+        QPointer<pdf::PDFAppEditContentScene> scene = current ? current->getScene() : nullptr;
+        if (!scene)
+        {
+            return true;
+        }
+        {
+            QImage picture(IMAGE_SIZE, IMAGE_SIZE, QImage::Format_ARGB32_Premultiplied);
+            picture.fill(Qt::white);
+            QPainter painter(&picture);
+            scene->render(&painter, QRectF(0, 0, IMAGE_SIZE, IMAGE_SIZE), scene->getPaperRectangle());
+        }
+
+        pdf::PDFAppToolToolbar* toolbar = Steps::toolbar(run);
+        if (!toolbar || !Steps::click(toolbar->getCancelButton()))
+        {
+            return true;
+        }
+        Steps::settle();
+        if (!run.tab || gui(run))
+        {
+            return true;
+        }
+        Steps::openTool(run);
+        return true;
+    }
+
     /// Cancel with Preview rendering (a late picture finds the preview retired), then the tool opens again
     static bool cancelWhileRendering(ToolPagesLifetimeRun& run)
     {
@@ -284,6 +359,8 @@ public:
             steps->push_back(&H::keysAndZoom);
             steps->push_back(&H::changeLanguageDuringDrag);
             steps->push_back(&H::switchPage);
+            steps->push_back(&H::closeWhileDecoding);
+            steps->push_back(&H::waitForContainer);
         };
         scenarios->push_back(canvas);
 

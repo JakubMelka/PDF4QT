@@ -70,6 +70,10 @@ struct PDFContentWriteResult
     /// Containers, whose fingerprint differs from the document (Status::DocumentChanged)
     std::vector<PDFContentContainerKey> changedContainers;
 
+    /// FX10: replaced objects (PDFContentEditSnapshot::replacedObjects), whose object in the document is not the one
+    /// the snapshot was made with (Status::DocumentChanged)
+    std::vector<PDFObjectReference> changedObjects;
+
     /// Status::DocumentChanged: the structure of the document is not the one the modified
     /// structure model of the snapshot was read from (its source fingerprint differs)
     bool isStructureOutdated = false;
@@ -138,6 +142,19 @@ struct PDFContentWriteResult
 ///   \p document any more (a second snapshot with a change of the structure written into one
 ///   builder). A model, which was not read from \p document, is Status::DocumentChanged.
 /// - An error of any kind writes nothing (the document of the builder is unchanged then).
+/// - FX10, replaced objects (PDFContentEditSnapshot::replacedObjects: a font, a /ToUnicode map):
+///   step (0) compares the object of \p document at each reference with the one the snapshot was
+///   made with (else Status::DocumentChanged, PDFContentWriteResult::changedObjects), and the object
+///   of the builder with it (else an error under -1: a second snapshot written into one builder);
+///   step (1) writes each one at its reference (PDFDocumentBuilder::setObject) with the provisional
+///   references inside mapped as everywhere else - the new objects they reach are written with the
+///   others. A replaced object is an object of the whole document: a skipped page does not keep
+///   the old one (the value of a font is the font's, not the page's).
+/// - FX10, fallback fonts (review R9-16): a Font entry the editor has added, which names an older
+///   version of a fallback font (PDFContentEditSnapshot::fontVersions), names its newest version
+///   in the written document, when the newest one has every glyph of the older one (its
+///   /CharProcs has every key of the older one, its /FirstChar is the same and its /LastChar not
+///   smaller) - one font object per fallback font.
 ///
 /// Threads and ownership: static and reentrant; runs in the thread of the run of the tool. It
 /// reads the immutable snapshot and writes into the builder of the caller only.

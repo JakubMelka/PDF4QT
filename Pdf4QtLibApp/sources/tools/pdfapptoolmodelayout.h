@@ -49,8 +49,9 @@ class PDFAppInfoBar;
 /// The layout of the tool mode (the parts: PDFAppToolModeParts), one implementation for the document view and for the own
 /// tab of a tool (plan of step 2 of phase 2, 4.2, "nothing is copied"): from the top the
 /// toolbar stack (52 px, toolbar 291:1000), the body - the splitter (the left widget, the
-/// handle 6 px with the grip 266:7854, the canvas area) and the right panel next to it
-/// (320 px, no handle before it, document-body 291:1029) - and the status bar (28 px,
+/// handle 6 px with the grip 266:7854, the canvas area, in the tool mode the handle and the
+/// right panel of the tool: owner 2026-11-28, the right panel can be resized in every tool,
+/// against document-body 291:1029, which has no handle before it) - and the status bar (28 px,
 /// 193:1319). The info bars lie over the canvas area (1028:24277, 12 px below the toolbar,
 /// 8 px apart, centered over the canvas page or the base canvas).
 ///
@@ -69,8 +70,13 @@ private:
     using BaseClass = QObject;
 
 public:
-    /// Width of the right panel of a tool (sidebar-right 291:1177)
+    /// Width of the right panel of a tool (sidebar-right 291:1177): its width at the entry of a
+    /// tool and its minimum (the user widens it by its handle)
     static constexpr int RIGHT_PANEL_WIDTH = PDFAppDocumentView::TOOL_RIGHT_PANEL_WIDTH;
+
+    /// The canvas, which a wider right panel leaves at least (the maximum of the right panel; a
+    /// narrow window may still make the canvas narrower: the panels keep their minimums)
+    static constexpr int MINIMUM_CANVAS_WIDTH = 200;
 
     /// Width of the handle of the splitter (266:7854)
     static constexpr int HANDLE_WIDTH = 6;
@@ -113,7 +119,9 @@ public:
 
     /// Puts the widget parts into their places (the undo target is the owner's). The left
     /// panel starts with DEFAULT_LEFT_WIDTH and replaces the base left widget, which the
-    /// owner hides (\p getLeftWidget).
+    /// owner hides (\p getLeftWidget). The right panel goes into the splitter behind the canvas
+    /// and starts with RIGHT_PANEL_WIDTH (its minimum width while it is installed; the maximum
+    /// follows the splitter, applySplitterSizes).
     void installParts(const PDFAppToolModeParts& parts);
 
     /// Gives the parts back to their former parents, hidden; the base widgets come back. The left panel is hidden at
@@ -142,10 +150,30 @@ public:
     int getLeftPanelWidth() const { return m_leftPanelWidth; }
     void setLeftPanelWidth(int width) { m_leftPanelWidth = width; }
 
+    /// Width of the right panel of the tool (the user may drag its handle; the layout follows the
+    /// drag itself): RIGHT_PANEL_WIDTH at every installParts, as the width of the left panel
+    int getRightPanelWidth() const { return m_rightPanelWidth; }
+
     /// Gives the left widget its width (\p baseLeftWidth for the base widget, the width of
-    /// the left panel otherwise): at most a half of the splitter, so a canvas stays also in
-    /// a narrow window; nothing for a hidden left widget
+    /// the left panel otherwise): at most a half of what a right panel of RIGHT_PANEL_WIDTH
+    /// leaves of the splitter, so a canvas stays also in a narrow window; the right panel its
+    /// width within what leaves the canvas MINIMUM_CANVAS_WIDTH (getSplitterSizes); nothing
+    /// for a hidden left widget without a right panel
     void applySplitterSizes(int baseLeftWidth);
+
+    /// The widths of the widgets of the splitter (a pure function: the rule of applySplitterSizes)
+    class SplitterSizes
+    {
+    public:
+        int left = 0;
+        int canvas = 0;
+        int right = 0;
+        int rightMaximum = 0;   ///< The largest right panel, which leaves the canvas MINIMUM_CANVAS_WIDTH (at least RIGHT_PANEL_WIDTH)
+    };
+
+    /// \param leftWidth The preferred width of the left widget, -1 = no left widget (and no handle)
+    /// \param rightWidth The preferred width of the right panel, -1 = no right panel (and no handle)
+    static SplitterSizes getSplitterSizes(int splitterWidth, int handleWidth, int leftWidth, int rightWidth);
 
     /// Info bars over the canvas area (a result, which has nothing to decide about): a
     /// request of an id, which is shown already, replaces its content
@@ -196,6 +224,7 @@ private:
     void releasePendingParts();
 
     void onPartDestroyed();
+    void onSplitterMoved(int position, int index);
     void onInfoBarAction(const QString& infoBarId, const QString& actionId);
     void onInfoBarClosed(const QString& infoBarId);
 
@@ -221,6 +250,7 @@ private:
     bool m_isPendingReleaseQueued = false;
 
     int m_leftPanelWidth = DEFAULT_LEFT_WIDTH;
+    int m_rightPanelWidth = RIGHT_PANEL_WIDTH;
     int m_canvasTopInset = 0;
 
     std::vector<PDFAppInfoBarRequest> m_infoBars;

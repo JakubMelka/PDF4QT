@@ -286,9 +286,10 @@ void AppToolExtractTextTest::frameGeometry()
     QCOMPARE(first.width(), 124);
     QVERIFY(H::inWindow(gui->getThumbnailsPanel()).top() > H::inWindow(selection).bottom());
 
-    // sidebar-right 339:8146, the canvas 814 between them
+    // sidebar-right 339:8146, the canvas 814 between them (808: changed expectation, owner 2026-11-28 - the handle of
+    // the right panel)
     QCOMPARE(H::inWindow(shell->getRightPanel()), QRect(1120, 90, 320, 842));
-    QCOMPARE(tab->getView()->getCanvasArea()->width(), 814);
+    QCOMPARE(tab->getView()->getCanvasArea()->width(), 808);
 
     // document-canvas 339:8145: padding 20, the bar 36 with Fit / 100 % 120 x 32, two panes of 381
     pdf::PDFAppToolTextPreviewPage* page = gui->getPreviewPage();
@@ -299,8 +300,9 @@ void AppToolExtractTextTest::frameGeometry()
     const QWidget* pagePane = page->findChild<QWidget*>(QStringLiteral("toolPanePage"));
     const QWidget* textPane = page->findChild<QWidget*>(QStringLiteral("toolPaneText"));
     QVERIFY(pagePane && textPane);
-    QCOMPARE(pagePane->width(), 381);
-    QCOMPARE(textPane->width(), 381);
+    // (Changed expectation, owner 2026-11-28: the canvas 808 - two panes of (808 - 40 - 12) / 2 = 378, were 381)
+    QCOMPARE(pagePane->width(), 378);
+    QCOMPARE(textPane->width(), 378);
     QCOMPARE(H::inWindow(textPane).left() - H::inWindow(pagePane).right() - 1, 12);
     QCOMPARE(H::inWindow(pagePane).left(), 306 + 20);
 

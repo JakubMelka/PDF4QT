@@ -212,6 +212,10 @@ public:
     std::vector<Clipping> clippings;
     int textBeginCount = 0;                 ///< performTextBegin before the operation
     int textEndCount = 0;                   ///< performTextEnd before the operation
+    int saveBeforeCount = 0;                ///< performSaveGraphicState before the save
+    int saveAfterCount = 0;                 ///< performSaveGraphicState after the save
+    int restoreBeforeCount = 0;             ///< performRestoreGraphicState before the restore
+    int restoreAfterCount = 0;              ///< performRestoreGraphicState after the restore
 
     /// isTilingPatternProcessingAllowed: a pattern of more cells is refused, -1 = no limit
     PDFInteger tilingCellLimit = -1;
@@ -514,6 +518,16 @@ protected:
         }
     }
 
+    virtual void performSaveGraphicState(ProcessOrder order) override
+    {
+        ++(order == ProcessOrder::BeforeOperation ? saveBeforeCount : saveAfterCount);
+    }
+
+    virtual void performRestoreGraphicState(ProcessOrder order) override
+    {
+        ++(order == ProcessOrder::BeforeOperation ? restoreBeforeCount : restoreAfterCount);
+    }
+
 private:
     Event createEvent(EventKind kind)
     {
@@ -751,6 +765,10 @@ private slots:
     void nestedContentResources();
     void nestedContentResourcesOfAppearance();
 
+    // A nested content with more Q than q or more q than Q (SECURITY_TODO.md item 80)
+    void unbalancedNestedContent_data();
+    void unbalancedNestedContent();
+
     // The documents of contenttestdocuments.h
     void documentSimpleFonts();
     void documentType0Font();
@@ -819,8 +837,13 @@ private:
     ///   /T3     a Type 3 font without /Resources: the code 65 (A) has the procedure \p glyphProcedure
     ///   /P      a colored tiling pattern without /Resources (/BBox [0 0 10 10], the steps 10), the
     ///           content of its cell \p cellContent
-    /// /GS3 is defined nowhere.
-    static PDFDocument createNestedResourcesDocument(const QByteArray& outerContent, const QByteArray& innerContent, const QByteArray& glyphProcedure, const QByteArray& cellContent);
+    /// /GS3 is defined nowhere. \p pageContent replaces the content "/Outer Do" of the page.
+    static PDFDocument createNestedResourcesDocument(const QByteArray& outerContent, const QByteArray& innerContent, const QByteArray& glyphProcedure, const QByteArray& cellContent,
+                                                     const QByteArray& pageContent = QByteArray("/Outer Do"));
+
+    /// The stroked paths as texts "level width m11": the nesting level of the content, the line width
+    /// and the first number of the current transformation matrix, e.g. "1 5 2"
+    static QStringList strokeTexts(const Recorder& recorder);
 
     /// The resources of /Outer of createNestedResourcesDocument (\p inner is the reference to /Inner)
     static PDFObject createOuterResources(PDFDocumentBuilder* builder, PDFObject inner, const QByteArray& glyphProcedure, const QByteArray& cellContent);
@@ -994,11 +1017,12 @@ PDFObject ContentProcessorTest::createOuterResources(PDFDocumentBuilder* builder
                                                { "Pattern", Documents::createDictionaryObject({ { "P", std::move(pattern) } }) } });
 }
 
-PDFDocument ContentProcessorTest::createNestedResourcesDocument(const QByteArray& outerContent, const QByteArray& innerContent, const QByteArray& glyphProcedure, const QByteArray& cellContent)
+PDFDocument ContentProcessorTest::createNestedResourcesDocument(const QByteArray& outerContent, const QByteArray& innerContent, const QByteArray& glyphProcedure, const QByteArray& cellContent,
+                                                                const QByteArray& pageContent)
 {
     using Documents = ContentTestDocuments;
 
-    return Documents::createDocument("/Outer Do", [&](PDFDocumentBuilder* builder)
+    return Documents::createDocument(pageContent, [&](PDFDocumentBuilder* builder)
     {
         PDFObject inner = Documents::addStreamObject(builder, { { "Type", PDFObject::createName("XObject") },
                                                                 { "Subtype", PDFObject::createName("Form") },
@@ -1026,6 +1050,19 @@ QList<PDFReal> ContentProcessorTest::strokedLineWidths(const Recorder& recorder)
         if (path.stroke && !result.contains(path.lineWidth))
         {
             result << path.lineWidth;
+        }
+    }
+    return result;
+}
+
+QStringList ContentProcessorTest::strokeTexts(const Recorder& recorder)
+{
+    QStringList result;
+    for (const Recorder::PaintedPath& path : recorder.paths)
+    {
+        if (path.stroke)
+        {
+            result << QStringLiteral("%1 %2 %3").arg(path.level).arg(path.lineWidth).arg(path.matrix.m11());
         }
     }
     return result;
@@ -4599,6 +4636,101 @@ void ContentProcessorTest::nestedContentResourcesOfAppearance()
         QCOMPARE(strokedLineWidths(recorder), QList<PDFReal>({ row.lineWidth, 1 }));
         QVERIFY(recorder.eventsOfKind(Recorder::EventKind::Failed).empty());
     }
+}
+
+void ContentProcessorTest::unbalancedNestedContent_data()
+{
+    // SECURITY_TODO.md item 80. A form, a glyph procedure and a pattern cell are painted as if
+    // wrapped in q ... Q (ISO 32000-2, 8.10.1, 8.7.3.1, 9.6.4): a Q of such a content never
+    // restores a state saved before it - it is an error of the content (8.4.2: q and Q balanced
+    // within a content stream), the operator fails and changes nothing -, and the states the
+    // content left saved are restored at its end, so nothing of its state leaks into what follows.
+    // createNestedResourcesDocument: the page draws /Outer, which draws /Inner, the glyph A of /T3
+    // (/FontMatrix 0.01, at the size 10 the glyph space is 0.1 of the space of /Outer) and the
+    // pattern /P (/BBox [0 0 10 10], the steps 10: the area [2 8] x [2 8] lies in one cell).
+    // The strokes are "level width m11" (strokeTexts); the line width 2 of the page and the
+    // identity matrix are its state before the form, which the page has after it again.
+    QTest::addColumn<QByteArray>("pageContent");
+    QTest::addColumn<QByteArray>("outerContent");
+    QTest::addColumn<QByteArray>("innerContent");
+    QTest::addColumn<QByteArray>("glyphProcedure");
+    QTest::addColumn<QByteArray>("cellContent");
+    QTest::addColumn<QStringList>("strokes");
+    QTest::addColumn<QList<int>>("failedLevels");
+    QTest::addColumn<int>("errorCount");
+
+    const QByteArray page("2 w /Outer Do 0 0 1 1 re S");
+    const QByteArray noGlyph("60 0 d0");
+    const QByteArray scaledStrayQ("5 w 2 0 0 2 0 0 cm Q 0 0 10 10 re S");
+    const QByteArray showA("4 w BT /T3 10 Tf 0 0 Td (A) Tj ET 0 0 10 10 re S");
+    const QByteArray fillByPattern("4 w /Pattern cs /P scn 2 2 6 6 re f 0 0 10 10 re S");
+
+    // The Q of the form fails, the form strokes in its own state (5, scaled by 2), the page in its own
+    QTest::newRow("form: a stray Q, no enclosing q") << page << scaledStrayQ << QByteArray() << noGlyph << QByteArray()
+                                                     << QStringList({ "1 5 2", "0 2 1" }) << QList<int>({ 1 }) << 1;
+    // The same with a q of the page around the form: its Q restores the state of the page (2)
+    QTest::newRow("form: a stray Q inside of an enclosing q") << QByteArray("2 w q 3 w /Outer Do 0 0 1 1 re S Q 0 0 2 2 re S") << scaledStrayQ << QByteArray() << noGlyph << QByteArray()
+                                                              << QStringList({ "1 5 2", "0 3 1", "0 2 1" }) << QList<int>({ 1 }) << 1;
+    // A balanced pair of the form restores, the next Q has nothing of the form to restore
+    QTest::newRow("form: q ... Q, then a stray Q") << page << QByteArray("q 8 w 0 0 3 3 re S Q Q 0 0 10 10 re S") << QByteArray() << noGlyph << QByteArray()
+                                                   << QStringList({ "1 8 1", "1 2 1", "0 2 1" }) << QList<int>({ 1 }) << 1;
+    // The q without its Q: the page continues in its state of before the form, one error of the form
+    QTest::newRow("form: a q without its Q") << page << QByteArray("5 w 2 0 0 2 0 0 cm q 7 w 0 0 10 10 re S") << QByteArray() << noGlyph << QByteArray()
+                                             << QStringList({ "1 7 2", "0 2 1" }) << QList<int>() << 1;
+    // /Inner has two Q too many: both fail, /Outer and the page keep their states
+    QTest::newRow("nested form: two stray Q") << page << QByteArray("4 w /Inner Do 0 0 10 10 re S") << QByteArray("6 w Q Q 0 0 10 10 re S") << noGlyph << QByteArray()
+                                              << QStringList({ "2 6 1", "1 4 1", "0 2 1" }) << QList<int>({ 2, 2 }) << 2;
+    QTest::newRow("glyph: a stray Q") << page << showA << QByteArray() << QByteArray("60 0 d0 7 w Q 0 0 50 50 re S") << QByteArray()
+                                      << QStringList({ "2 7 0.1", "1 4 1", "0 2 1" }) << QList<int>({ 2 }) << 1;
+    // Each of the two glyphs leaves its q: each is drawn in the glyph space of its own (0.1, not
+    // 0.1 x 0.1 for the second one), and /Outer continues in its state
+    QTest::newRow("glyph: a q without its Q") << page << QByteArray("4 w BT /T3 10 Tf 0 0 Td (AA) Tj ET 0 0 10 10 re S") << QByteArray() << QByteArray("60 0 d0 q 7 w 0 0 50 50 re S") << QByteArray()
+                                              << QStringList({ "2 7 0.1", "2 7 0.1", "1 4 1", "0 2 1" }) << QList<int>() << 2;
+    QTest::newRow("cell: a stray Q") << page << fillByPattern << QByteArray() << noGlyph << QByteArray("6 w Q 0 0 10 10 re S")
+                                     << QStringList({ "2 6 1", "1 4 1", "0 2 1" }) << QList<int>({ 2 }) << 1;
+    QTest::newRow("cell: a q without its Q") << page << fillByPattern << QByteArray() << noGlyph << QByteArray("q 6 w 0 0 10 10 re S")
+                                             << QStringList({ "2 6 1", "1 4 1", "0 2 1" }) << QList<int>() << 1;
+}
+
+void ContentProcessorTest::unbalancedNestedContent()
+{
+    QFETCH(QByteArray, pageContent);
+    QFETCH(QByteArray, outerContent);
+    QFETCH(QByteArray, innerContent);
+    QFETCH(QByteArray, glyphProcedure);
+    QFETCH(QByteArray, cellContent);
+    QFETCH(QStringList, strokes);
+    QFETCH(QList<int>, failedLevels);
+    QFETCH(int, errorCount);
+
+    // The process survives (before the fix the end of the nested content threw from a destructor)
+    ContentProcessorRun run(createNestedResourcesDocument(outerContent, innerContent, glyphProcedure, cellContent, pageContent));
+    const Recorder& recorder = *run.processor;
+
+    QCOMPARE(strokeTexts(recorder), strokes);
+
+    // Only the Q, which would restore a state of the caller, fails
+    QList<int> levels;
+    for (const Recorder::Event& failure : recorder.eventsOfKind(Recorder::EventKind::Failed))
+    {
+        QCOMPARE(failure.text, QByteArray("Q"));
+        levels << int(failure.level);
+    }
+    QCOMPARE(levels, failedLevels);
+
+    // A rendering error for each failed Q and for each nested content, which left states saved
+    QVERIFY2(run.errors.size() == errorCount, qPrintable(run.errorText()));
+    for (const PDFRenderError& error : run.errors)
+    {
+        QCOMPARE(error.type, RenderErrorType::Error);
+    }
+
+    // Every saved state is restored exactly once, and the descendant is told before and after
+    // each save and each restore
+    QVERIFY(recorder.saveAfterCount > 0);
+    QCOMPARE(recorder.saveBeforeCount, recorder.saveAfterCount);
+    QCOMPARE(recorder.restoreBeforeCount, recorder.saveAfterCount);
+    QCOMPARE(recorder.restoreAfterCount, recorder.saveAfterCount);
 }
 
 void ContentProcessorTest::documentSimpleFonts()

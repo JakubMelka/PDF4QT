@@ -1570,6 +1570,23 @@ public:
 
     PDFContentEditSession* getSession() const { return m_session; }
 
+    /// Stage E2, fix package FX8 (R9-8; zadani_jadro.md 4.4 R-1): a text, which adds to the clipping path, is moved
+    /// and restyled by a canonical rewrite in place (no wrap). The text command file (pdfcontentcommands_text.cpp)
+    /// gives the two functions by its static registration; without them (nullptr) such a text is refused.
+    ///  - ClippingTextTransform: every glyph of the text moved by \p displacement of the default space of its
+    ///    container (the item matrices mapped in the space of the object);
+    ///  - ClippingTextProperties: the properties (and the switches of the painting) set to every glyph of the text.
+    /// Both refuse a text, whose model cannot be rewritten (an opaque or unclosed one), with the old refusal.
+    using ClippingTextTransform = bool (*)(PDFContentCommandWork& work, Container* container, PDFContentNodeId id, const QTransform& displacement, QString* errorText);
+    using ClippingTextProperties = bool (*)(PDFContentCommandWork& work,
+                                            Container* container,
+                                            PDFContentNodeId id,
+                                            const std::map<Property, PDFContentStateValue>& properties,
+                                            const PDFContentPaintSwitches& switches,
+                                            QString* errorText);
+    static inline ClippingTextTransform s_clippingTextTransform = nullptr;
+    static inline ClippingTextProperties s_clippingTextProperties = nullptr;
+
     /// The container of a key for a change: it must be loaded and not read-only
     Container* getContainer(const PDFContentContainerKey& key, QString* errorText)
     {
@@ -1626,6 +1643,59 @@ public:
             *errorText = PDFTranslationContext::tr("The object does not exist.");
         }
         return node;
+    }
+
+    // ---- replaced objects (stage E2, fix package FX10; PDFContentEditSession::setReplacedObject) ----
+
+    /// The object as the session sees it with the replacements of this command (replaceObject) first
+    PDFObject getObject(const PDFObject& object) const
+    {
+        if (object.isReference())
+        {
+            auto it = m_replacedObjects.find(object.getReference());
+            if (it != m_replacedObjects.end())
+            {
+                return it->second;
+            }
+        }
+        return m_session->getObject(object);
+    }
+
+    /// The command replaces an object of the document or a new object of the session (the session sets it, when the
+    /// command is applied; its difference keeps the value before). Refused for a reference, which names no object
+    /// (PDFContentEditSession::isReplaceable), for an object of another kind than the one it replaces (a dictionary
+    /// by a dictionary, a stream by a stream), for a stream larger than MAXIMUM_REPLACED_OBJECT_SIZE and above
+    /// MAXIMUM_REPLACED_OBJECTS replaced references of the session.
+    bool replaceObject(PDFObjectReference reference, const PDFObject& object, QString* errorText)
+    {
+        const PDFObject current = getObject(PDFObject::createReference(reference));
+        if (!m_session->isReplaceable(reference) || current.isNull())
+        {
+            *errorText = PDFTranslationContext::tr("The object to change does not exist in the document.");
+            return false;
+        }
+
+        if (object.getType() != current.getType() || (!object.isDictionary() && !object.isStream()))
+        {
+            *errorText = PDFTranslationContext::tr("The object of the document cannot be replaced by an object of another kind.");
+            return false;
+        }
+
+        if (object.isStream() && object.getStream()->getContent()->size() > PDFContentEditSession::MAXIMUM_REPLACED_OBJECT_SIZE)
+        {
+            *errorText = PDFTranslationContext::tr("The changed object is too large.");
+            return false;
+        }
+
+        const bool isNewKey = m_session->getReplacedObject(reference).isNull() && !m_replacedObjects.count(reference);
+        if (isNewKey && m_session->getReplacedObjectCount() + m_replacedObjects.size() >= PDFContentEditSession::MAXIMUM_REPLACED_OBJECTS)
+        {
+            *errorText = PDFTranslationContext::tr("Too many objects of the document were changed in this session.");
+            return false;
+        }
+
+        m_replacedObjects[reference] = object;
+        return true;
     }
 
     // ---- queries of the tree being changed ----
@@ -2435,6 +2505,11 @@ public:
 
         if (data.kind == Kind::TextObject && data.hasClipEffect)
         {
+            // R9-8: rewritten in place by the text command file (a copy of another container keeps the refusal)
+            if (s_clippingTextTransform && !stateOperations)
+            {
+                return displacement.isIdentity() || s_clippingTextTransform(*this, container, id, displacement, errorText);
+            }
             *errorText = PDFTranslationContext::tr("A text, which adds to the clipping path, cannot be moved yet.");
             return false;
         }
@@ -2831,6 +2906,16 @@ public:
 
         if (kind == Kind::TextObject && data.hasClipEffect)
         {
+            // R9-8: the properties of the whole range of the text, by the text command file
+            if (s_clippingTextProperties)
+            {
+                if (!s_clippingTextProperties(*this, container, id, nodeProperties, switches, errorText))
+                {
+                    return false;
+                }
+                ++*count;
+                return true;
+            }
             *errorText = PDFTranslationContext::tr("A text, which adds to the clipping path, cannot be restyled yet.");
             return false;
         }
@@ -3180,6 +3265,7 @@ public:
         PDFContentStructureDifference structureDifference;  ///< What the changes touched in the model, before and after
         bool isStructureChanged = false;
         PDFContentChange change;
+        std::map<PDFObjectReference, PDFObject> replacedObjects;    ///< FX10: the replacements of the command (replaceObject)
     };
 
     /// PDFContentCommand::MAXIMUM_NODES_OF_CONTAINER after the command: a container, which would
@@ -3224,6 +3310,8 @@ public:
             result.change.isStructureChanged = true;
         }
 
+        result.replacedObjects = m_replacedObjects;
+
         // A node the command has added and removed again was never there
         for (const PDFContentNodeReference& reference : m_added)
         {
@@ -3261,6 +3349,7 @@ private:
     std::set<PDFContentNodeReference> m_changed;
     size_t m_createdCount = 0;                          ///< The nodes the command has created (PDFContentCommand::MAXIMUM_NODES_OF_COMMAND)
     size_t m_objectCount = 0;                           ///< The added nodes at the beginning of m_added, which are objects of the command (setAddedNodeAsObject)
+    std::map<PDFObjectReference, PDFObject> m_replacedObjects;  ///< FX10: reference -> its replacement by the command (replaceObject)
 };
 
 /// A command, which changes the containers and the structure model: it computes the new versions
@@ -3325,6 +3414,17 @@ public:
             }
         }
         session->setNodeIdCounter(m_counterBefore);
+
+        // FX10: the table of the replaced objects as it was, then the loaded containers, which the steps do not hold
+        // (loaded after the command), decoded through it
+        if (!m_replacedObjects.empty())
+        {
+            for (const auto& item : m_replacedObjects)
+            {
+                session->setReplacedObject(item.first, item.second.first);
+            }
+            refreshContainers(session, false, false);
+        }
         setChange(m_revertChange);
     }
 
@@ -3446,8 +3546,9 @@ protected:
     /// within the merge interval.
     bool mergeResult(const PDFContentModelCommand& next)
     {
-        if (!m_isComputed || !next.m_isComputed || m_isStructureChanged || next.m_isStructureChanged)
+        if (!m_isComputed || !next.m_isComputed || m_isStructureChanged || next.m_isStructureChanged || !m_replacedObjects.empty() || !next.m_replacedObjects.empty())
         {
+            // FX10: a command, which replaces an object of the document, is never merged
             return false;
         }
 
@@ -3612,6 +3713,17 @@ private:
                     session->setStructure(structureAfter);
                 }
                 session->setNodeIdCounter(m_counterAfter);
+
+                // FX10: the table of the command again, then the loaded containers the steps do not hold (loaded while
+                // the command was undone) decoded through it
+                if (!m_replacedObjects.empty())
+                {
+                    for (const auto& item : m_replacedObjects)
+                    {
+                        session->setReplacedObject(item.first, item.second.second);
+                    }
+                    refreshContainers(session, true, false);
+                }
                 setChange(m_applyChange);
                 return true;
             }
@@ -3635,7 +3747,7 @@ private:
         }
 
         Work::Result result = work.finish();
-        if (result.containers.empty() && !result.isStructureChanged)
+        if (result.containers.empty() && !result.isStructureChanged && result.replacedObjects.empty())
         {
             // The one refusal a replay of a script takes for a success without an effect
             session->setNodeIdCounter(counterBefore);
@@ -3686,6 +3798,22 @@ private:
         if (m_isStructureChanged)
         {
             session->setStructure(result.structureAfter);
+        }
+
+        // FX10: the replaced objects - the value before is kept for revert; every loaded container, which shows a
+        // changed font, is decoded again and the new version is a step of the command
+        m_replacedObjects.clear();
+        for (const auto& item : result.replacedObjects)
+        {
+            m_replacedObjects[item.first] = std::make_pair(session->getReplacedObject(item.first), item.second);
+        }
+        if (!m_replacedObjects.empty())
+        {
+            for (const auto& item : m_replacedObjects)
+            {
+                session->setReplacedObject(item.first, item.second.second);
+            }
+            refreshContainers(session, true, true);
         }
 
         m_time = std::chrono::steady_clock::now();
@@ -3739,6 +3867,95 @@ private:
             version = result;
         }
         return result;
+    }
+
+    /// FX10: the loaded containers decoded again through the table of the replaced objects (it is set already). A
+    /// container, which shows a font the command changes, gets a new version (PDFContentEditSession::
+    /// createRefreshedContainer), which becomes a step of the command: so undo and redo give the same versions again -
+    /// also for a container loaded after the command (refreshed by its revert) or while it was undone (refreshed by
+    /// its redo), and a later command applied to such a version finds it again. A container, which has a step
+    /// already, is set by its step (it was refreshed when the step was made) - except at the first apply, where the
+    /// step of the computation is extended to the refreshed version. The refreshed containers and their text objects
+    /// are added to both changes (apply and revert). Bound: the loaded containers once, the nodes of each container,
+    /// whose resources name a changed font, once.
+    /// \param isApply The table is the one after the command (apply), else the one before it (revert)
+    /// \param isFirstApply The first apply of the command (its steps are the ones of the computation)
+    void refreshContainers(PDFContentEditSession* session, bool isApply, bool isFirstApply)
+    {
+        std::set<PDFObjectReference> references;
+        for (const auto& item : m_replacedObjects)
+        {
+            references.insert(item.first);
+        }
+
+        for (const PDFContentContainerKey& key : session->getContainerKeys())
+        {
+            auto itStep = m_containers.find(key);
+            const bool hasStep = itStep != m_containers.end();
+            if (hasStep && !isFirstApply)
+            {
+                continue;
+            }
+
+            const PDFContentContainerPointer current = session->getContainer(key);
+            std::vector<PDFContentNodeId> textObjects;
+            const PDFContentContainerPointer refreshed = session->createRefreshedContainer(current, references, &textObjects);
+            if (!refreshed)
+            {
+                continue;
+            }
+
+            ContainerStep step;
+            if (hasStep)
+            {
+                // The step of the computation leads from its version before to the refreshed one
+                PDFContentContainerPointer first = itStep->second.before.lock();
+                if (!first)
+                {
+                    first = itStep->second.difference.getBefore(current);
+                }
+                if (!first)
+                {
+                    continue;
+                }
+                step.difference = PDFContentContainerDifference::create(first, refreshed);
+                step.before = first;
+                step.after = refreshed;
+            }
+            else
+            {
+                const PDFContentContainerPointer& before = isApply ? current : refreshed;
+                const PDFContentContainerPointer& after = isApply ? refreshed : current;
+                step.difference = PDFContentContainerDifference::create(before, after);
+                step.before = before;
+                step.after = after;
+            }
+
+            if (!step.difference.isValid())
+            {
+                continue;
+            }
+
+            m_containers[key] = std::move(step);
+            setPlace(session, key);
+            session->setContainer(refreshed);
+
+            for (PDFContentChange* change : { &m_applyChange, &m_revertChange })
+            {
+                if (std::find(change->containers.cbegin(), change->containers.cend(), key) == change->containers.cend())
+                {
+                    change->containers.push_back(key);
+                }
+                for (const PDFContentNodeId& id : textObjects)
+                {
+                    const PDFContentNodeReference reference{ key, id };
+                    if (std::find(change->changedNodes.cbegin(), change->changedNodes.cend(), reference) == change->changedNodes.cend())
+                    {
+                        change->changedNodes.push_back(reference);
+                    }
+                }
+            }
+        }
     }
 
     /// The new objects of the session, which the differences of the command name: by a node or
@@ -3819,7 +4036,8 @@ private:
     }
 
     std::map<PDFContentContainerKey, ContainerStep> m_containers;   ///< The difference of each changed container
-    QPointer<PDFContentEditSession> m_session;                     ///< The session the command was applied to (for the new objects of a merge)
+    std::map<PDFObjectReference, std::pair<PDFObject, PDFObject>> m_replacedObjects;   ///< FX10: reference -> its replacement before and after the command (null: not replaced)
+    QPointer<PDFContentEditSession> m_session;                    ///< The session the command was applied to (for the new objects of a merge)
     std::vector<PDFObjectReference> m_newObjects;                   ///< The new objects of the session the command has created and still names
     std::weak_ptr<const PDFContentStructureModel> m_structureBefore;   ///< The model before, as long as somebody holds it
     std::weak_ptr<const PDFContentStructureModel> m_structureAfter;    ///< The model after, as long as somebody holds it

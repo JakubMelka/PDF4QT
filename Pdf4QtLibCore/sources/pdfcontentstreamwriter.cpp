@@ -154,6 +154,11 @@ private:
 
     void addError(const PDFContentNode* node, const QString& text);
 
+    /// A text show with a glyph "without a font" (a typed character, which no font has: a glyph item
+    /// without a code, zadani_jadro.md 4.7, step 3; the tree builder never makes one) gets the error
+    /// of that glyph, named by its text object (the object the user sees); true, when it has one
+    bool reportGlyphWithoutFont(const PDFContentNode* show);
+
     void appendOriginalOperation(size_t index, const PDFContentOperation& operation);
     void appendText(const QByteArray& text);
     void appendTail();
@@ -204,6 +209,42 @@ void PDFContentStreamWriterHelper::addError(const PDFContentNode* node, const QS
     }
     error.text = text;
     m_result.errors.push_back(std::move(error));
+}
+
+bool PDFContentStreamWriterHelper::reportGlyphWithoutFont(const PDFContentNode* show)
+{
+    const PDFContentTextItem* glyph = nullptr;
+    for (const PDFContentTextItem& item : show->getData().textItems)
+    {
+        if (item.kind == PDFContentTextItem::Kind::Glyph && item.codeBytes.isEmpty())
+        {
+            glyph = &item;
+            break;
+        }
+    }
+
+    if (!glyph)
+    {
+        return false;
+    }
+
+    // The text object around the show (also through marked content inside of it); the walk up is
+    // bounded by the depth of a container
+    const PDFContentNode* object = show;
+    PDFContentNodePointer parent = m_container.getParent(show->getId());
+    for (int depth = 0; parent && depth <= PDFContentContainer::MAXIMUM_DEPTH; ++depth)
+    {
+        if (parent->getKind() == PDFContentNodeKind::TextObject)
+        {
+            object = parent.get();
+            break;
+        }
+        parent = m_container.getParent(parent->getId());
+    }
+
+    addError(object, glyph->unicode.isEmpty() ? PDFTranslationContext::tr("A typed character has no font that contains it, so it cannot be written. Select it and choose another font in the Text card, or delete it.")
+                                              : PDFTranslationContext::tr("No font contains the character “%1”, so it cannot be written. Select it and choose another font in the Text card, or delete it.").arg(glyph->unicode));
+    return true;
 }
 
 void PDFContentStreamWriterHelper::appendOriginalOperation(size_t index, const PDFContentOperation& operation)
@@ -767,6 +808,11 @@ void PDFContentStreamWriterHelper::enterNode(Frame* frame)
     const PDFContentNode* node = frame->node;
     const PDFContentNode::Data& data = node->getData();
     const PDFContentStateOverride* override = node->getOverride();
+
+    if (data.kind == PDFContentNodeKind::TextShow && reportGlyphWithoutFont(node))
+    {
+        return;
+    }
 
     if (!override)
     {

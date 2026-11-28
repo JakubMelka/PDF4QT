@@ -41,9 +41,14 @@
 #include <optional>
 #include <vector>
 
+class QKeyEvent;
+class QMouseEvent;
+
 namespace pdf
 {
 
+struct PDFContentChange;
+struct PDFContentNodeReference;
 class PDFAppEditContentContext;
 class PDFAppEditContentItemArguments;
 class PDFAppEditContentRegistry;
@@ -611,6 +616,88 @@ private:
     QImage m_picture;
     QRectF m_rectangle;
     PDFInteger m_pageIndex = -1;
+};
+
+/// The one item of typing in a text object (zadani_gui.md 4.17; stage E2 - the base is the
+/// scene's, package P22 derives its PDFAppEditContentTextEditItem from it). Ownership and
+/// lifetime, the contract between the scene, the view and the derived class:
+///
+/// - **Registration:** an overlay entry of the registry (PDFAppEditContentRegistry::addOverlay,
+///   layer PDFAppEditContentSceneLayer::ToolPreview), whose createOverlay returns the derived item.
+///   The scene takes the first overlay, which is a PDFAppEditContentTypingItem, as its typing item
+///   (PDFAppEditContentScene::getTypingItem); a second one is deleted at once with a warning. It is
+///   the one overlay, which accepts events (the rule "an overlay accepts no events" of the overlay
+///   entry has this one exception).
+/// - **Permanent:** created with the scene, hidden while nothing is typed in, never deleted or
+///   created again before the scene ends (the end of the canvas: order 1 and 2 of zadani_gui.md
+///   4.14; a change of the language keeps the canvas). The scene owns it. Not a QObject; it keeps
+///   the context only as a QPointer and holds node identifiers, never pointers to other items.
+/// - **Typing:** PDFAppEditContentScene::beginTyping shows it, gives it the focus of the scene and
+///   hides the item of the text object; endTyping hides it, takes the focus away and shows the item
+///   of the text object again. The scene calls typingStarted / typingStopped / typingContentChanged
+///   of this class inside of its own processing: these hooks only update the item and its children
+///   - no command, no change of the selection, no signal, no call of the context or the scene,
+///   which begins or ends typing.
+/// - **Children:** the glyphs, the spacers, the caret are children of this item, which accept no
+///   events. A child, which goes, is given to PDFAppEditContentScene::retireTypingChild (hidden at
+///   once, deleted from the event loop) - never deleted by the item itself while an event may be
+///   processed.
+/// - **Keys:** the constructor sets ItemIsFocusable and ItemAcceptsInputMethod, so QGraphicsView
+///   enables the input method of the view while this item has the focus of the scene and forwards
+///   inputMethodEvent / inputMethodQuery to it (the derived class answers Qt::ImCursorRectangle
+///   with the caret, in the coordinates of the item; the preedit text is drawn underlined and stays
+///   out of the model until it is committed). While typing lasts and this item is the focus item,
+///   the view (PDFAppEditContentView) takes a ShortcutOverride, for which isShortcutOverride is true,
+///   and gives the key presses and releases to keyPressEvent / keyReleaseEvent of this item - after
+///   the routed commands of the application of the scope Canvas (Ctrl+A / C / X / V, Delete: the
+///   active tool answers them first, PDFAppEditContentTool::getApplicationCommandState) and except
+///   Esc (it goes to the tool and the shell: it ends typing). Tab and Shift+Tab are taken by the
+///   view and do nothing (zadani_gui.md 4.17: no character, no walk of the objects; QGraphicsItem
+///   would give them to the focus chain of the scene, never to keyPressEvent).
+/// - **Mouse:** while typing lasts, the view offers every press (not the middle button, which pans)
+///   to isTypingHit first: true - this item gets the press and, until the release, the moves and the
+///   release (typingMouse...; the tool gets none of them); a double click inside gets
+///   typingMouseDoubleClick. False - the view ends typing (PDFAppEditContentScene::endTyping,
+///   typingEnded is emitted), then the press goes to the active tool as without typing (a click
+///   outside of the text selects the object under the pointer, zadani_gui.md 4.17). The mouse hooks
+///   are called from the view at the end of its handler: they may run code of the application (the
+///   controller of typing), the view touches nothing after them.
+/// GUI thread.
+class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentTypingItem : public QGraphicsItem
+{
+public:
+    enum { Type = UserType + 2 };
+
+    explicit PDFAppEditContentTypingItem(QGraphicsItem* parent = nullptr);
+    virtual ~PDFAppEditContentTypingItem() override;
+
+    virtual int type() const override { return Type; }
+
+    /// The default rule of the keys taken from the shortcuts while typing lasts (ShortcutOverride):
+    /// a printable text without Ctrl, Alt or Meta (AltGr = Ctrl + Alt with a printable text is taken)
+    /// and the editing keys - the arrows, Home, End, Page Up / Down, Backspace, Delete (also with
+    /// Ctrl and Shift), Return, Enter, Tab, Shift+Tab (also with Shift, never with Ctrl: Ctrl+Enter
+    /// is Apply Changes, Ctrl+Tab a key of the window - R10-13); never Esc, never a key with Alt or
+    /// Meta only (the menus of the window). A derived class may take more.
+    virtual bool isShortcutOverride(const QKeyEvent* event) const;
+    static bool isTypingKey(const QKeyEvent* event);
+
+    /// The point (scene coordinates) belongs to the typed text: the press goes to this item. The
+    /// default: inside of sceneBoundingRect(). The derived class answers by the boxes of its lines.
+    virtual bool isTypingHit(const QPointF& scenePoint) const;
+
+    /// The mouse while typing lasts (see the class); the defaults do nothing
+    virtual void typingMousePress(QMouseEvent* event, const QPointF& scenePoint);
+    virtual void typingMouseMove(QMouseEvent* event, const QPointF& scenePoint);
+    virtual void typingMouseRelease(QMouseEvent* event, const QPointF& scenePoint);
+    virtual void typingMouseDoubleClick(QMouseEvent* event, const QPointF& scenePoint);
+
+    /// Hooks of the scene (see the class: they only update the item). typingStarted after the item
+    /// is shown and has the focus; typingStopped before it is hidden; typingContentChanged after a
+    /// command, when the scene has rebuilt the items of the change (the text object still exists)
+    virtual void typingStarted(const PDFContentNodeReference& textObject);
+    virtual void typingStopped();
+    virtual void typingContentChanged(const PDFContentChange& change);
 };
 
 /// The entries of this file for the registry: the items of stage E1 (zadani_gui.md 4.15, the

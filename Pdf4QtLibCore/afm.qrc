@@ -1,0 +1,19 @@
+<RCC>
+    <qresource prefix="/">
+        <file>afm/MustRead.html</file>
+        <file>afm/Courier.afm</file>
+        <file>afm/Courier-Bold.afm</file>
+        <file>afm/Courier-BoldOblique.afm</file>
+        <file>afm/Courier-Oblique.afm</file>
+        <file>afm/Helvetica.afm</file>
+        <file>afm/Helvetica-Bold.afm</file>
+        <file>afm/Helvetica-BoldOblique.afm</file>
+        <file>afm/Helvetica-Oblique.afm</file>
+        <file>afm/Symbol.afm</file>
+        <file>afm/Times-Bold.afm</file>
+        <file>afm/Times-BoldItalic.afm</file>
+        <file>afm/Times-Italic.afm</file>
+        <file>afm/Times-Roman.afm</file>
+        <file>afm/ZapfDingbats.afm</file>
+    </qresource>
+</RCC>

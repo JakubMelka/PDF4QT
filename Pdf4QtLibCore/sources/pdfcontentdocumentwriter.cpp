@@ -438,10 +438,86 @@ public:
     /// entry of the document (an original one) and every other object of the builder are never
     /// touched: only the values of the snapshot hold provisional references.
     /// \returns the number of the new fonts (the new objects, which an added entry of /Font names)
+    /// FX10 (R9-16): the newer version of a fallback font has every glyph of the older one - every key of /CharProcs,
+    /// the same /FirstChar and a /LastChar not smaller (the codes of a fallback font never change their glyph)
+    static bool isFontVersionSuperset(const PDFObject& older, const PDFObject& newer)
+    {
+        if (!older.isDictionary() || !newer.isDictionary())
+        {
+            return false;
+        }
+
+        const PDFDictionary* olderFont = older.getDictionary();
+        const PDFDictionary* newerFont = newer.getDictionary();
+        const PDFObject& olderFirst = olderFont->get("FirstChar");
+        const PDFObject& newerFirst = newerFont->get("FirstChar");
+        const PDFObject& olderLast = olderFont->get("LastChar");
+        const PDFObject& newerLast = newerFont->get("LastChar");
+        const PDFObject& olderProcedures = olderFont->get("CharProcs");
+        const PDFObject& newerProcedures = newerFont->get("CharProcs");
+        if (!olderFirst.isInt() || !(olderFirst == newerFirst) || !olderLast.isInt() || !newerLast.isInt() || newerLast.getInteger() < olderLast.getInteger() ||
+            !olderProcedures.isDictionary() || !newerProcedures.isDictionary())
+        {
+            return false;
+        }
+
+        const PDFDictionary* olderNames = olderProcedures.getDictionary();
+        const PDFDictionary* newerNames = newerProcedures.getDictionary();
+        for (size_t i = 0; i < olderNames->getCount(); ++i)
+        {
+            if (!newerNames->hasKey(olderNames->getKey(i).getString()))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// FX10 (R9-16): the Font entries the editor has added, which name an older version of a fallback font, name its
+    /// newest version (PDFContentEditSnapshot::fontVersions), so the document gets one font object per fallback font
+    static void mapFontVersions(const PDFContentEditSnapshot& snapshot, std::vector<Item>& items)
+    {
+        if (snapshot.fontVersions.empty())
+        {
+            return;
+        }
+
+        for (Item& item : items)
+        {
+            // A copy: setObject changes the entries
+            const std::vector<PDFContentResources::Entry> entries = item.stream.resources.getEntries(PDFContentResourceCategory::Font);
+            for (const PDFContentResources::Entry& entry : entries)
+            {
+                if (entry.isOriginal || !entry.object.isReference() || !isProvisional(entry.object.getReference(), snapshot.newObjects))
+                {
+                    continue;
+                }
+
+                auto it = snapshot.fontVersions.find(entry.object.getReference());
+                if (it == snapshot.fontVersions.cend() || !isProvisional(it->second, snapshot.newObjects))
+                {
+                    continue;
+                }
+
+                if (isFontVersionSuperset(snapshot.newObjects.at(it->first), snapshot.newObjects.at(it->second)))
+                {
+                    item.stream.resources.setObject(PDFContentResourceCategory::Font, entry.name, PDFObject::createReference(it->second));
+                }
+            }
+        }
+    }
+
     static PDFInteger writeNewObjects(const PDFContentEditSnapshot& snapshot, PDFDocumentBuilder* builder, std::vector<Item>& items)
     {
+        mapFontVersions(snapshot, items);
+
         if (snapshot.newObjects.empty())
         {
+            // FX10: a replaced object without new objects is written as it is
+            for (const auto& replaced : snapshot.replacedObjects)
+            {
+                builder->setObject(replaced.first, replaced.second.object);
+            }
             return 0;
         }
 
@@ -449,6 +525,13 @@ public:
         std::set<PDFObjectReference> reached;
         std::vector<PDFObjectReference> queue;
         std::set<PDFObjectReference> fonts;
+
+        // FX10: the new objects the replaced objects name are written too
+        for (const auto& replaced : snapshot.replacedObjects)
+        {
+            collectNewReferences(replaced.second.object, snapshot.newObjects, reached, queue);
+        }
+
         for (const Item& item : items)
         {
             for (const PDFContentResourceCategory category : PDFContentResources::getCategories())
@@ -476,11 +559,6 @@ public:
             collectNewReferences(snapshot.newObjects.at(reference), snapshot.newObjects, reached, queue);
         }
 
-        if (reached.empty())
-        {
-            return 0;
-        }
-
         // The real references first (in the order of the provisional ones), then the objects with
         // all references replaced at once: the new objects refer to each other
         std::map<PDFObjectReference, PDFObjectReference> mapping;
@@ -492,6 +570,17 @@ public:
         for (const auto& mapped : mapping)
         {
             builder->setObject(mapped.second, PDFObjectUtils::replaceReferences(snapshot.newObjects.at(mapped.first), mapping));
+        }
+
+        // FX10: every replaced object at its reference, with the new objects it names mapped
+        for (const auto& replaced : snapshot.replacedObjects)
+        {
+            builder->setObject(replaced.first, mapping.empty() ? replaced.second.object : PDFObjectUtils::replaceReferences(replaced.second.object, mapping));
+        }
+
+        if (reached.empty())
+        {
+            return 0;
         }
 
         for (Item& item : items)
@@ -1413,7 +1502,17 @@ PDFContentWriteResult PDFContentDocumentWriter::write(const PDFDocument* documen
         }
     }
 
-    if (!result.changedContainers.empty() || !document)
+    // FX10: a replaced object is written only over the object of the document the session replaced (a font, a map)
+    for (const auto& item : snapshot.replacedObjects)
+    {
+        if (!document || (!item.second.original.isDictionary() && !item.second.original.isStream()) ||
+            item.second.original.getType() != item.second.object.getType() || !(document->getObjectByReference(item.first) == item.second.original))
+        {
+            result.changedObjects.push_back(item.first);
+        }
+    }
+
+    if (!result.changedContainers.empty() || !result.changedObjects.empty() || !document)
     {
         result.status = PDFContentWriteResult::Status::DocumentChanged;
         return result;
@@ -1709,6 +1808,17 @@ PDFContentWriteResult PDFContentDocumentWriter::write(const PDFDocument* documen
         }
     }
 
+    // FX10: the object of a replaced reference must still be the one of the document in the builder (a second snapshot
+    // with the same replaced object written into one builder is refused)
+    for (const auto& item : snapshot.replacedObjects)
+    {
+        if (!(builder->getObjectByReference(item.first) == item.second.original))
+        {
+            result.errors[Helper::NO_PAGE].push_back(PDFContentWriteError{ PDFContentContainerKey(), PDFContentNodeId(), tr("A font was changed in the document, which is being written.") });
+            break;
+        }
+    }
+
     if (!result.errors.empty())
     {
         result.status = PDFContentWriteResult::Status::PageErrors;
@@ -1781,6 +1891,8 @@ PDFDocumentPointer PDFContentDocumentWriter::writePagePreview(const PDFDocument*
     PDFContentEditSnapshot pageSnapshot;
     pageSnapshot.revision = snapshot.revision;
     pageSnapshot.newObjects = snapshot.newObjects;
+    pageSnapshot.replacedObjects = snapshot.replacedObjects;
+    pageSnapshot.fontVersions = snapshot.fontVersions;
 
     std::set<PDFObjectReference> reached;
     PDFResourceWalk::Options walkOptions;

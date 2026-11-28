@@ -2515,4 +2515,130 @@ bool PDFEncoding::hasUTF8LeadMarkings(const QByteArray& stream)
     return false;
 }
 
+const char* PDFEncoding::getLatinGlyphName(Encoding encoding, unsigned char code)
+{
+    // ISO 32000-2, Annex D.2, Table D.2 (the Latin character set and encodings): the name of each
+    // character and its codes in StandardEncoding, MacRomanEncoding and WinAnsiEncoding (octal as in
+    // the table; -1 = the encoding has no code for it)
+    struct Row
+    {
+        const char* name;
+        int standard;
+        int macRoman;
+        int winAnsi;
+    };
+
+    static constexpr const Row ROWS[] = {
+        { "A", 0101, 0101, 0101 }, { "AE", 0341, 0256, 0306 }, { "Aacute", -1, 0347, 0301 }, { "Acircumflex", -1, 0345, 0302 },
+        { "Adieresis", -1, 0200, 0304 }, { "Agrave", -1, 0313, 0300 }, { "Aring", -1, 0201, 0305 }, { "Atilde", -1, 0314, 0303 },
+        { "B", 0102, 0102, 0102 }, { "C", 0103, 0103, 0103 }, { "Ccedilla", -1, 0202, 0307 }, { "D", 0104, 0104, 0104 },
+        { "E", 0105, 0105, 0105 }, { "Eacute", -1, 0203, 0311 }, { "Ecircumflex", -1, 0346, 0312 }, { "Edieresis", -1, 0350, 0313 },
+        { "Egrave", -1, 0351, 0310 }, { "Eth", -1, -1, 0320 }, { "Euro", -1, -1, 0200 }, { "F", 0106, 0106, 0106 },
+        { "G", 0107, 0107, 0107 }, { "H", 0110, 0110, 0110 }, { "I", 0111, 0111, 0111 }, { "Iacute", -1, 0352, 0315 },
+        { "Icircumflex", -1, 0353, 0316 }, { "Idieresis", -1, 0354, 0317 }, { "Igrave", -1, 0355, 0314 }, { "J", 0112, 0112, 0112 },
+        { "K", 0113, 0113, 0113 }, { "L", 0114, 0114, 0114 }, { "Lslash", 0350, -1, -1 }, { "M", 0115, 0115, 0115 },
+        { "N", 0116, 0116, 0116 }, { "Ntilde", -1, 0204, 0321 }, { "O", 0117, 0117, 0117 }, { "OE", 0352, 0316, 0214 },
+        { "Oacute", -1, 0356, 0323 }, { "Ocircumflex", -1, 0357, 0324 }, { "Odieresis", -1, 0205, 0326 }, { "Ograve", -1, 0361, 0322 },
+        { "Oslash", 0351, 0257, 0330 }, { "Otilde", -1, 0315, 0325 }, { "P", 0120, 0120, 0120 }, { "Q", 0121, 0121, 0121 },
+        { "R", 0122, 0122, 0122 }, { "S", 0123, 0123, 0123 }, { "Scaron", -1, -1, 0212 }, { "T", 0124, 0124, 0124 },
+        { "Thorn", -1, -1, 0336 }, { "U", 0125, 0125, 0125 }, { "Uacute", -1, 0362, 0332 }, { "Ucircumflex", -1, 0363, 0333 },
+        { "Udieresis", -1, 0206, 0334 }, { "Ugrave", -1, 0364, 0331 }, { "V", 0126, 0126, 0126 }, { "W", 0127, 0127, 0127 },
+        { "X", 0130, 0130, 0130 }, { "Y", 0131, 0131, 0131 }, { "Yacute", -1, -1, 0335 }, { "Ydieresis", -1, 0331, 0237 },
+        { "Z", 0132, 0132, 0132 }, { "Zcaron", -1, -1, 0216 }, { "a", 0141, 0141, 0141 }, { "aacute", -1, 0207, 0341 },
+        { "acircumflex", -1, 0211, 0342 }, { "acute", 0302, 0253, 0264 }, { "adieresis", -1, 0212, 0344 }, { "ae", 0361, 0276, 0346 },
+        { "agrave", -1, 0210, 0340 }, { "ampersand", 046, 046, 046 }, { "aring", -1, 0214, 0345 }, { "asciicircum", 0136, 0136, 0136 },
+        { "asciitilde", 0176, 0176, 0176 }, { "asterisk", 052, 052, 052 }, { "at", 0100, 0100, 0100 }, { "atilde", -1, 0213, 0343 },
+        { "b", 0142, 0142, 0142 }, { "backslash", 0134, 0134, 0134 }, { "bar", 0174, 0174, 0174 }, { "braceleft", 0173, 0173, 0173 },
+        { "braceright", 0175, 0175, 0175 }, { "bracketleft", 0133, 0133, 0133 }, { "bracketright", 0135, 0135, 0135 }, { "breve", 0306, 0371, -1 },
+        { "brokenbar", -1, -1, 0246 }, { "bullet", 0267, 0245, 0225 }, { "c", 0143, 0143, 0143 }, { "caron", 0317, 0377, -1 },
+        { "ccedilla", -1, 0215, 0347 }, { "cedilla", 0313, 0374, 0270 }, { "cent", 0242, 0242, 0242 }, { "circumflex", 0303, 0366, 0210 },
+        { "colon", 072, 072, 072 }, { "comma", 054, 054, 054 }, { "copyright", -1, 0251, 0251 }, { "currency", 0250, 0333, 0244 },
+        { "d", 0144, 0144, 0144 }, { "dagger", 0262, 0240, 0206 }, { "daggerdbl", 0263, 0340, 0207 }, { "degree", -1, 0241, 0260 },
+        { "dieresis", 0310, 0254, 0250 }, { "divide", -1, 0326, 0367 }, { "dollar", 044, 044, 044 }, { "dotaccent", 0307, 0372, -1 },
+        { "dotlessi", 0365, 0365, -1 }, { "e", 0145, 0145, 0145 }, { "eacute", -1, 0216, 0351 }, { "ecircumflex", -1, 0220, 0352 },
+        { "edieresis", -1, 0221, 0353 }, { "egrave", -1, 0217, 0350 }, { "eight", 070, 070, 070 }, { "ellipsis", 0274, 0311, 0205 },
+        { "emdash", 0320, 0321, 0227 }, { "endash", 0261, 0320, 0226 }, { "equal", 075, 075, 075 }, { "eth", -1, -1, 0360 },
+        { "exclam", 041, 041, 041 }, { "exclamdown", 0241, 0301, 0241 }, { "f", 0146, 0146, 0146 }, { "fi", 0256, 0336, -1 },
+        { "five", 065, 065, 065 }, { "fl", 0257, 0337, -1 }, { "florin", 0246, 0304, 0203 }, { "four", 064, 064, 064 },
+        { "fraction", 0244, 0332, -1 }, { "g", 0147, 0147, 0147 }, { "germandbls", 0373, 0247, 0337 }, { "grave", 0301, 0140, 0140 },
+        { "greater", 076, 076, 076 }, { "guillemotleft", 0253, 0307, 0253 }, { "guillemotright", 0273, 0310, 0273 }, { "guilsinglleft", 0254, 0334, 0213 },
+        { "guilsinglright", 0255, 0335, 0233 }, { "h", 0150, 0150, 0150 }, { "hungarumlaut", 0315, 0375, -1 }, { "hyphen", 055, 055, 055 },
+        { "i", 0151, 0151, 0151 }, { "iacute", -1, 0222, 0355 }, { "icircumflex", -1, 0224, 0356 }, { "idieresis", -1, 0225, 0357 },
+        { "igrave", -1, 0223, 0354 }, { "j", 0152, 0152, 0152 }, { "k", 0153, 0153, 0153 }, { "l", 0154, 0154, 0154 },
+        { "less", 074, 074, 074 }, { "logicalnot", -1, 0302, 0254 }, { "lslash", 0370, -1, -1 }, { "m", 0155, 0155, 0155 },
+        { "macron", 0305, 0370, 0257 }, { "minus", -1, -1, -1 }, { "mu", -1, 0265, 0265 }, { "multiply", -1, -1, 0327 },
+        { "n", 0156, 0156, 0156 }, { "nine", 071, 071, 071 }, { "ntilde", -1, 0226, 0361 }, { "numbersign", 043, 043, 043 },
+        { "o", 0157, 0157, 0157 }, { "oacute", -1, 0227, 0363 }, { "ocircumflex", -1, 0231, 0364 }, { "odieresis", -1, 0232, 0366 },
+        { "oe", 0372, 0317, 0234 }, { "ogonek", 0316, 0376, -1 }, { "ograve", -1, 0230, 0362 }, { "one", 061, 061, 061 },
+        { "onehalf", -1, -1, 0275 }, { "onequarter", -1, -1, 0274 }, { "onesuperior", -1, -1, 0271 }, { "ordfeminine", 0343, 0273, 0252 },
+        { "ordmasculine", 0353, 0274, 0272 }, { "oslash", 0371, 0277, 0370 }, { "otilde", -1, 0233, 0365 }, { "p", 0160, 0160, 0160 },
+        { "paragraph", 0266, 0246, 0266 }, { "parenleft", 050, 050, 050 }, { "parenright", 051, 051, 051 }, { "percent", 045, 045, 045 },
+        { "period", 056, 056, 056 }, { "periodcentered", 0264, 0341, 0267 }, { "perthousand", 0275, 0344, 0211 }, { "plus", 053, 053, 053 },
+        { "plusminus", -1, 0261, 0261 }, { "q", 0161, 0161, 0161 }, { "question", 077, 077, 077 }, { "questiondown", 0277, 0300, 0277 },
+        { "quotedbl", 042, 042, 042 }, { "quotedblbase", 0271, 0343, 0204 }, { "quotedblleft", 0252, 0322, 0223 }, { "quotedblright", 0272, 0323, 0224 },
+        { "quoteleft", 0140, 0324, 0221 }, { "quoteright", 047, 0325, 0222 }, { "quotesinglbase", 0270, 0342, 0202 }, { "quotesingle", 0251, 047, 047 },
+        { "r", 0162, 0162, 0162 }, { "registered", -1, 0250, 0256 }, { "ring", 0312, 0373, -1 }, { "s", 0163, 0163, 0163 },
+        { "scaron", -1, -1, 0232 }, { "section", 0247, 0244, 0247 }, { "semicolon", 073, 073, 073 }, { "seven", 067, 067, 067 },
+        { "six", 066, 066, 066 }, { "slash", 057, 057, 057 }, { "space", 040, 040, 040 }, { "sterling", 0243, 0243, 0243 },
+        { "t", 0164, 0164, 0164 }, { "thorn", -1, -1, 0376 }, { "three", 063, 063, 063 }, { "threequarters", -1, -1, 0276 },
+        { "threesuperior", -1, -1, 0263 }, { "tilde", 0304, 0367, 0230 }, { "trademark", -1, 0252, 0231 }, { "two", 062, 062, 062 },
+        { "twosuperior", -1, -1, 0262 }, { "u", 0165, 0165, 0165 }, { "uacute", -1, 0234, 0372 }, { "ucircumflex", -1, 0236, 0373 },
+        { "udieresis", -1, 0237, 0374 }, { "ugrave", -1, 0235, 0371 }, { "underscore", 0137, 0137, 0137 }, { "v", 0166, 0166, 0166 },
+        { "w", 0167, 0167, 0167 }, { "x", 0170, 0170, 0170 }, { "y", 0171, 0171, 0171 }, { "yacute", -1, -1, 0375 },
+        { "ydieresis", -1, 0330, 0377 }, { "yen", 0245, 0264, 0245 }, { "z", 0172, 0172, 0172 }, { "zcaron", -1, -1, 0236 },
+        { "zero", 060, 060, 060 },
+    };
+
+    using Table = std::array<const char*, 256>;
+    struct Tables
+    {
+        Table standard = { };
+        Table macRoman = { };
+        Table winAnsi = { };
+    };
+
+    // Built once (the initialization of a function-local static is thread-safe), immutable afterwards
+    static const Tables tables = []()
+    {
+        Tables result;
+        for (const Row& row : ROWS)
+        {
+            if (row.standard >= 0)
+            {
+                result.standard[size_t(row.standard)] = row.name;
+            }
+            if (row.macRoman >= 0)
+            {
+                result.macRoman[size_t(row.macRoman)] = row.name;
+            }
+            if (row.winAnsi >= 0)
+            {
+                result.winAnsi[size_t(row.winAnsi)] = row.name;
+            }
+        }
+
+        // The notes 5 and 6 of Table D.2: the space is also encoded as 312 in MacRomanEncoding and as
+        // 240 in WinAnsiEncoding, the hyphen also as 255 in WinAnsiEncoding (note 3 - the unused codes of
+        // WinAnsiEncoding, which map to the bullet - assigns no code: they stay without a name)
+        result.macRoman[0312] = "space";
+        result.winAnsi[0240] = "space";
+        result.winAnsi[0255] = "hyphen";
+        return result;
+    }();
+
+    switch (encoding)
+    {
+        case Encoding::Standard:
+            return tables.standard[code];
+        case Encoding::MacRoman:
+            return tables.macRoman[code];
+        case Encoding::WinAnsi:
+            return tables.winAnsi[code];
+        default:
+            break;
+    }
+
+    return nullptr;
+}
+
 } // namespace pdf

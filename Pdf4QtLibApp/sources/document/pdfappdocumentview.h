@@ -670,7 +670,7 @@ private:
     void leaveFullScreen();
     void updateSidebarVisibility();
     void applySplitterSizes();
-    void onSplitterMoved();
+    void onSplitterMoved(int position, int index);
 
     void installToolParts(const PDFAppToolModeParts& parts);
     void removeToolParts();

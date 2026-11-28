@@ -48,9 +48,12 @@
 #include <QRectF>
 #include <QTransform>
 
+#include <QElapsedTimer>
+
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <functional>
 #include <memory>
 #include <thread>
 #include <vector>
@@ -121,6 +124,22 @@ private slots:
     void boundingBoxOfLongStrokedPath();
     void clippedNodesOfTextInMarkedContent();
     void textVerticalCell();
+    void textOfStandardFontByAfm();
+
+    // ---- stage E2, fix package FX11 (pe2_fixes.md): the glyphs of the Type 3 fonts of the document ----
+    void type3GlyphOfRectangle();
+    void type3GlyphOfFallbackFontForm();
+    void type3GlyphOfStroke();
+    void type3GlyphOfImageMask();
+    void type3GlyphOfFormAndClip();
+    void type3GlyphOfFontMatrixAndNegativeSize();
+    void type3ColoredGlyphKeepsCell();
+    void type3ShapeGlyphIgnoresColor();
+    void type3HostileProcedures_data();
+    void type3HostileProcedures();
+    void type3QueryBudgetAndCache();
+    void type3FontWithoutResources();
+    void type3Threads();
 
 private:
     static PDFContentContainerKey pageKey(const PDFDocument& document);
@@ -207,6 +226,34 @@ private:
     public:
         virtual bool isOperationCanceled() const override { return true; }
     };
+
+    // ---- FX11 ----
+
+    /// Adds the rest of a Type 3 font of createType3GlyphDocument: entries of its dictionary (its
+    /// /Resources), changes of its /CharProcs and the categories of the resources of the page
+    using Type3Adjust = std::function<void(PDFDocumentBuilder* builder, const PDFObject& font, Documents::DictionaryEntries& fontEntries,
+                                           Documents::DictionaryEntries& charProcs, Documents::DictionaryEntries& pageResources)>;
+
+    /// A page with \p content and the Type 3 font /T written by hand: /FontMatrix \p fontMatrix,
+    /// /FontBBox [0 0 1000 1000], /FirstChar 0, /LastChar 255, /Widths 1000 for every code, /Encoding
+    /// << /Differences [c /gc ...] >> and /CharProcs << /gc (a stream of the procedure) >> for each code
+    /// c of \p procedures; \p adjust adds the rest (nullptr: /Resources << >>, as the fallback fonts)
+    static PDFDocument createType3GlyphDocument(const QByteArray& content, const std::vector<std::pair<int, QByteArray>>& procedures,
+                                                const std::vector<PDFReal>& fontMatrix, const Type3Adjust& adjust);
+
+    /// The text for drawing of the first text object of the page (the context of the document)
+    static PDFContentDisplayTextPointer getFirstText(const PDFDocument& document);
+
+    /// A form XObject with /BBox [0 0 1000 1000], /Matrix \p matrix (none, when empty), \p content and
+    /// /Resources \p resources (none, when null) at \p reference (an invalid one: a new object)
+    static PDFObject addForm(PDFDocumentBuilder* builder, PDFObjectReference reference, const QByteArray& content,
+                             const std::vector<PDFReal>& matrix, const PDFObject& resources);
+
+    /// The box of the outline of a glyph in the glyph space of the display; a null rectangle without an outline
+    static QRectF getOutlineBox(const PDFContentDisplayGlyph& glyph);
+
+    /// PDF4QT_TEST_TIMEOUT_FACTOR, at least 1
+    static int getTimeoutFactor();
 };
 
 PDFContentContainerKey ContentDisplayTest::pageKey(const PDFDocument& document)
@@ -848,14 +895,19 @@ void ContentDisplayTest::boundingBoxOfLeaves()
     // CTM is the identity): the same here
     QVERIFY(isClose(PDFContentDisplay::getBoundingBox(*rotated, uses[0]->getId(), createContext(nullptr)).box, QRectF(-80, 10, 60, 80), 1e-9));
 
-    // A Type 3 text (no outlines: the cells): /T3 10 Tf at (20 30); A is 0.6 x 10 = 6 wide, B 8 wide,
-    // both from 0.2 x 10 below the base line to 10 above it: x 20 ... 34, y 28 ... 40
+    // A Type 3 text (stage E2, FX11: the outlines of the glyph procedures): /T3 10 Tf at (20 30), the
+    // glyph space is 0.01 x 10 = 0.1 of the page. A (the square [0 0 50 50]) covers x 20 ... 25,
+    // y 30 ... 35; B begins at 20 + 0.6 x 10 = 26, the bar [0 0 20 100] covers x 26 ... 28, y 30 ... 40.
     PDFDocument textDocument = Documents::createFontsDocument("BT /T3 10 Tf 20 30 Td (AB) Tj ET");
     PDFContentContainerPointer textContainer = build(textDocument, pageKey(textDocument));
     const PDFContentNodeId textId = getNodes(*textContainer, PDFContentNodeKind::TextObject)[0]->getId();
     const PDFContentNodeId showId = getNodes(*textContainer, PDFContentNodeKind::TextShow)[0]->getId();
-    QVERIFY(isClose(PDFContentDisplay::getBoundingBox(*textContainer, textId, createContext(&textDocument)).box, QRectF(20, 28, 14, 12), 1e-9));
-    QVERIFY(isClose(PDFContentDisplay::getBoundingBox(*textContainer, showId, createContext(&textDocument)).box, QRectF(20, 28, 14, 12), 1e-9));
+    QVERIFY(isClose(PDFContentDisplay::getBoundingBox(*textContainer, textId, createContext(&textDocument)).box, QRectF(20, 30, 8, 10), 1e-9));
+    QVERIFY(isClose(PDFContentDisplay::getBoundingBox(*textContainer, showId, createContext(&textDocument)).box, QRectF(20, 30, 8, 10), 1e-9));
+
+    // Without the document no procedure runs: the cells, x 20 ... 34 (A 6, B 8 wide), y 28 ... 40
+    // (from 0.2 x 10 below the base line to 10 above it)
+    QVERIFY(isClose(PDFContentDisplay::getBoundingBox(*textContainer, textId, createContext(nullptr)).box, QRectF(20, 28, 14, 12), 1e-9));
 }
 
 void ContentDisplayTest::boundingBoxOfGroupsAndUnknown()
@@ -1034,10 +1086,13 @@ void ContentDisplayTest::textLineDirection()
     QVERIFY(isClose(text->lines[0].baseline.p1(), QPointF(50, 50)));
     QVERIFY(isClose(text->lines[0].baseline.p2(), QPointF(50, 63.5)));
 
-    // The line space is the text space of A. With the Type 3 font /T3 (no outlines: the boxes are
-    // the cells, review R5-10) the rectangle is exact: A (w0 0.6) has the cell x 0 ... 6, B (w0 0.8)
-    // begins at 6 and ends at 14; y -2 ... 10 (-0.2 |Tfs| ... |Tfs|). The base line goes from (50 50)
-    // to the end of B along the turned x axis: (50 64); the box on the page is x 40 ... 52, y 50 ... 64.
+    // The line space is the text space of A. With the Type 3 font /T3 (review R5-10) the rectangle is
+    // exact - the union of the cells and of the outlines: A (w0 0.6) has the cell x 0 ... 6, B (w0 0.8)
+    // begins at 6 and ends at 14; y -2 ... 10 (-0.2 |Tfs| ... |Tfs|); the outlines (stage E2, FX11: the
+    // square [0 0 5 5] of A, the bar [6 0 8 10] of B) are inside of the cells. The base line goes from
+    // (50 50) to the end of B along the turned x axis: (50 64). The box on the page is the union of the
+    // outlines turned by (x, y) -> (50 - y, 50 + x): A x 45 ... 50, y 50 ... 55; B x 40 ... 50,
+    // y 56 ... 58 - x 40 ... 50, y 50 ... 58.
     PDFDocument type3Document = Documents::createFontsDocument("BT /T3 10 Tf 0 1 -1 0 50 50 Tm (AB) Tj ET");
     PDFContentContainerPointer type3 = build(type3Document, pageKey(type3Document));
     const PDFContentDisplayTextPointer type3Text = PDFContentDisplay::getText(*type3, getNodes(*type3, PDFContentNodeKind::TextObject)[0]->getId(), createContext(&type3Document));
@@ -1045,7 +1100,7 @@ void ContentDisplayTest::textLineDirection()
     QCOMPARE(type3Text->lines.size(), size_t(1));
     QVERIFY(isClose(type3Text->lines[0].rectangle, QRectF(0, -2, 14, 12), 1e-9));
     QVERIFY(isClose(type3Text->lines[0].baseline.p2(), QPointF(50, 64)));
-    QVERIFY(isClose(type3Text->lines[0].boundingBox, QRectF(40, 50, 12, 14), 1e-9));
+    QVERIFY(isClose(type3Text->lines[0].boundingBox, QRectF(40, 50, 10, 8), 1e-9));
 
     // A mirrored text matrix reverses the x axis: B begins a new line, though on the same base line
     PDFDocument mirroredDocument = Documents::createFontsDocument("BT /F1 10 Tf 1 0 0 1 0 50 Tm (A) Tj -1 0 0 1 100 50 Tm (B) Tj ET");
@@ -1104,8 +1159,11 @@ void ContentDisplayTest::textFlags()
     const PDFContentDisplayTextPointer type3 = PDFContentDisplay::getText(*container, texts[2]->getId(), context);
     QVERIFY(type3->runs[0].isType3);
     QVERIFY(!type3->isInvisible);
-    QVERIFY(type3->glyphs[0].outline == nullptr);
     QVERIFY(isClose(type3->glyphs[0].cell, QRectF(0, -2, 6, 12), 1e-9));
+
+    // Its glyph is drawn (stage E2, FX11): the square [0 0 50 50] of the procedure x 0.01 x 10
+    QVERIFY(type3->glyphs[0].outline != nullptr);
+    QVERIFY(isClose(type3->glyphs[0].outline->getBoundingRect(), QRectF(0, 0, 5, 5), 1e-9));
 
     // A visible A and an invisible B on one line: the line is not invisible
     const PDFContentDisplayTextPointer mixed = PDFContentDisplay::getText(*container, texts[3]->getId(), context);
@@ -1144,22 +1202,23 @@ void ContentDisplayTest::textOverride()
     }
     QVERIFY(text->realizedFonts == expectedFonts);
 
-    // The glyph box moved by the wrap, exact for the Type 3 font /T3 (a cell, no outline): A at
-    // (20 30) has the cell x 0 ... 6, y -2 ... 10, moved by [1 0 0 1 5 0]: x 25 ... 31, y 28 ... 40
+    // The glyph box moved by the wrap, exact for the Type 3 font /T3 (stage E2, FX11: the outline of
+    // its procedure): A at (20 30) has the square [0 0 50 50] x 0.01 x 10 = x 0 ... 5, y 0 ... 5,
+    // moved by [1 0 0 1 5 0]: x 25 ... 30, y 30 ... 35
     PDFDocument type3Document = Documents::createFontsDocument("BT /T3 10 Tf 20 30 Td (A) Tj ET");
     PDFContentContainerPointer type3 = build(type3Document, pageKey(type3Document));
     const PDFContentNodeId type3Id = getNodes(*type3, PDFContentNodeKind::TextObject)[0]->getId();
     PDFContentContainerPointer type3Changed = withOverride(type3, type3Id, override);
-    QVERIFY(isClose(PDFContentDisplay::getBoundingBox(*type3, type3Id, createContext(&type3Document)).box, QRectF(20, 28, 6, 12), 1e-9));
-    QVERIFY(isClose(PDFContentDisplay::getBoundingBox(*type3Changed, type3Id, createContext(&type3Document)).box, QRectF(25, 28, 6, 12), 1e-9));
+    QVERIFY(isClose(PDFContentDisplay::getBoundingBox(*type3, type3Id, createContext(&type3Document)).box, QRectF(20, 30, 5, 5), 1e-9));
+    QVERIFY(isClose(PDFContentDisplay::getBoundingBox(*type3Changed, type3Id, createContext(&type3Document)).box, QRectF(25, 30, 5, 5), 1e-9));
     const PDFContentDisplayTextPointer type3Text = PDFContentDisplay::getText(*type3Changed, type3Id, createContext(&type3Document));
-    QVERIFY(type3Text && isClose(type3Text->boundingBox, QRectF(25, 28, 6, 12), 1e-9));
+    QVERIFY(type3Text && isClose(type3Text->boundingBox, QRectF(25, 30, 5, 5), 1e-9));
 
     // A show inside of a marked content of the text object counts to its box: B (w0 0.8) behind A
-    // at x 26 ... 34
+    // at x 26, its bar [0 0 20 100] x 0.1: x 26 ... 28, y 30 ... 40
     PDFDocument markedDocument = Documents::createFontsDocument("BT /T3 10 Tf 20 30 Td (A) Tj /Span BMC (B) Tj EMC ET");
     PDFContentContainerPointer marked = build(markedDocument, pageKey(markedDocument));
-    QVERIFY(isClose(PDFContentDisplay::getBoundingBox(*marked, getNodes(*marked, PDFContentNodeKind::TextObject)[0]->getId(), createContext(&markedDocument)).box, QRectF(20, 28, 14, 12), 1e-9));
+    QVERIFY(isClose(PDFContentDisplay::getBoundingBox(*marked, getNodes(*marked, PDFContentNodeKind::TextObject)[0]->getId(), createContext(&markedDocument)).box, QRectF(20, 30, 8, 10), 1e-9));
 }
 
 void ContentDisplayTest::textThreads()
@@ -2368,6 +2427,672 @@ void ContentDisplayTest::textVerticalCell()
             QVERIFY(box.box.contains(glyph.matrix.mapRect(glyph.cell)));
         }
     }
+}
+
+void ContentDisplayTest::textOfStandardFontByAfm()
+{
+    // An untouched text in Helvetica without /Widths (stage E2, zadani.md 12.4, QE.14): the glyphs are laid out by the
+    // widths of Helvetica.afm (A 667, B 667, space 278) as the text model lays them out - the canvas and the boxes see
+    // the positions of the standard. (A B) at (20, 30) in 10 pt with Tc 1: A at 20, the space at 20 + 6.67 + 1 = 27.67,
+    // B at 27.67 + 2.78 + 1 = 31.45; the cell of B is 6.67 wide, the base line ends at 31.45 + 6.67 = 38.12.
+    PDFDocument document = Documents::createType3Document("BT /F1 10 Tf 1 Tc 20 30 Td (A B) Tj ET", Documents::Type3Variant::Plain);
+    PDFContentContainerPointer container = build(document, pageKey(document));
+    const PDFContentNodeId textId = getNodes(*container, PDFContentNodeKind::TextObject)[0]->getId();
+    const PDFContentDisplayTextPointer text = PDFContentDisplay::getText(*container, textId, createContext(&document));
+    QVERIFY(text);
+    QCOMPARE(text->glyphs.size(), size_t(3));
+    QVERIFY(text->runs[0].isComplete);
+    QVERIFY(isClose(text->glyphs[0].textMatrix, QTransform(1, 0, 0, 1, 20, 30)));
+    QVERIFY(isClose(text->glyphs[1].textMatrix, QTransform(1, 0, 0, 1, 27.67, 30)));
+    QVERIFY(isClose(text->glyphs[2].textMatrix, QTransform(1, 0, 0, 1, 31.45, 30)));
+    QVERIFY(isClose(text->glyphs[2].cell, QRectF(0, -2, 6.67, 12), 1e-9));
+    QCOMPARE(text->lines.size(), size_t(1));
+    QVERIFY(isClose(text->lines[0].baseline.p2(), QPointF(38.12, 30)));
+}
+
+// ---------------------------------------------------------------- stage E2, fix package FX11
+//
+// The glyphs of the Type 3 fonts of the document are drawn by the outlines their glyph procedures
+// paint (ISO 32000-2, 9.6.4). The fonts are written by hand (createType3GlyphDocument). Unless a row
+// says otherwise: /FontMatrix [0.001 0 0 0.001 0 0] and 10 Tf, so the glyph space of the display
+// (the text space scaled by |Tfs|, PDFContentDisplayGlyph::matrix) is the glyph space of the font
+// times 0.001 x 10 = 0.01; /Widths 1000 make w0 = 1 and the cell x 0 ... 10, y -2 ... 10.
+
+PDFDocument ContentDisplayTest::createType3GlyphDocument(const QByteArray& content, const std::vector<std::pair<int, QByteArray>>& procedures,
+                                                         const std::vector<PDFReal>& fontMatrix, const Type3Adjust& adjust)
+{
+    return Documents::createDocument(content, [&](PDFDocumentBuilder* builder)
+    {
+        // The font may refer to itself: its reference is known before its dictionary is written
+        const PDFObjectReference fontReference = builder->addObject(PDFObject());
+        const PDFObject font = PDFObject::createReference(fontReference);
+
+        std::vector<PDFObject> differences;
+        Documents::DictionaryEntries charProcs;
+        for (const auto& [code, procedure] : procedures)
+        {
+            const QByteArray name = "g" + QByteArray::number(code);
+            differences.push_back(PDFObject::createInteger(code));
+            differences.push_back(PDFObject::createName(name));
+            charProcs.emplace_back(name, Documents::addStreamObject(builder, Documents::DictionaryEntries(), procedure));
+        }
+
+        Documents::DictionaryEntries fontEntries = { { "Type", PDFObject::createName("Font") },
+                                                     { "Subtype", PDFObject::createName("Type3") },
+                                                     { "FontBBox", Documents::createIntegerArrayObject({ 0, 0, 1000, 1000 }) },
+                                                     { "FontMatrix", Documents::createNumberArrayObject(fontMatrix) },
+                                                     { "FirstChar", PDFObject::createInteger(0) },
+                                                     { "LastChar", PDFObject::createInteger(255) },
+                                                     { "Widths", Documents::createIntegerArrayObject(std::vector<PDFInteger>(256, 1000)) },
+                                                     { "Encoding", Documents::createDictionaryObject({ { "Type", PDFObject::createName("Encoding") },
+                                                                                                       { "Differences", Documents::createArrayObject(std::move(differences)) } }) } };
+        Documents::DictionaryEntries pageResources;
+        if (adjust)
+        {
+            adjust(builder, font, fontEntries, charProcs, pageResources);
+        }
+        else
+        {
+            fontEntries.emplace_back("Resources", Documents::createDictionaryObject(Documents::DictionaryEntries()));
+        }
+        fontEntries.emplace_back("CharProcs", Documents::createDictionaryObject(std::move(charProcs)));
+        builder->setObject(fontReference, Documents::createDictionaryObject(std::move(fontEntries)));
+
+        PDFDictionaryBuilder resources;
+        resources.addEntry(PDFInplaceOrMemoryString("Font"), Documents::createDictionaryObject({ { "T", font } }));
+        for (auto& [key, value] : pageResources)
+        {
+            resources.addEntry(PDFInplaceOrMemoryString(key), std::move(value));
+        }
+        return resources;
+    });
+}
+
+PDFContentDisplayTextPointer ContentDisplayTest::getFirstText(const PDFDocument& document)
+{
+    PDFContentContainerPointer container = build(document, pageKey(document));
+    const std::vector<PDFContentNodePointer> texts = container ? getNodes(*container, PDFContentNodeKind::TextObject) : std::vector<PDFContentNodePointer>();
+    return texts.empty() ? nullptr : PDFContentDisplay::getText(*container, texts[0]->getId(), createContext(&document));
+}
+
+PDFObject ContentDisplayTest::addForm(PDFDocumentBuilder* builder, PDFObjectReference reference, const QByteArray& content,
+                                      const std::vector<PDFReal>& matrix, const PDFObject& resources)
+{
+    PDFDictionaryBuilder dictionary;
+    dictionary.addEntry(PDFInplaceOrMemoryString("Type"), PDFObject::createName("XObject"));
+    dictionary.addEntry(PDFInplaceOrMemoryString("Subtype"), PDFObject::createName("Form"));
+    dictionary.addEntry(PDFInplaceOrMemoryString("BBox"), Documents::createIntegerArrayObject({ 0, 0, 1000, 1000 }));
+    if (!matrix.empty())
+    {
+        dictionary.addEntry(PDFInplaceOrMemoryString("Matrix"), Documents::createNumberArrayObject(matrix));
+    }
+    if (!resources.isNull())
+    {
+        dictionary.addEntry(PDFInplaceOrMemoryString("Resources"), PDFObject(resources));
+    }
+    dictionary.addEntry(PDFInplaceOrMemoryString(PDF_STREAM_DICT_LENGTH), PDFObject::createInteger(content.size()));
+
+    PDFObject stream = PDFObject::createStream(PDFStream(std::move(dictionary), QByteArray(content)));
+    if (reference.isValid())
+    {
+        builder->setObject(reference, std::move(stream));
+        return PDFObject::createReference(reference);
+    }
+    return PDFObject::createReference(builder->addObject(std::move(stream)));
+}
+
+QRectF ContentDisplayTest::getOutlineBox(const PDFContentDisplayGlyph& glyph)
+{
+    return glyph.outline ? glyph.outline->getBoundingRect() : QRectF();
+}
+
+int ContentDisplayTest::getTimeoutFactor()
+{
+    return qMax(1, qEnvironmentVariableIntValue("PDF4QT_TEST_TIMEOUT_FACTOR"));
+}
+
+void ContentDisplayTest::type3GlyphOfRectangle()
+{
+    // A (d1): the rectangle x 100 ... 500, y 0 ... 700 of the glyph space -> x 1 ... 5, y 0 ... 7; at
+    // (20 30) on the page x 21 ... 25, y 30 ... 37. B (d0, no color): the square [0 0 1000 1000] with
+    // the hole [250 250 750 750] by the even-odd rule (f*, ISO 32000-2, 8.5.3.3.3), both contours
+    // counterclockwise - the rule is kept: (5 5) is not inside, (1 1) is; at x 30 (w0 1 x 10). C: the
+    // same contours by the nonzero winding number rule (f): the winding number of (5 5) is 2, inside.
+    PDFDocument document = createType3GlyphDocument("BT /T 10 Tf 20 30 Td (ABC) Tj ET",
+                                                    { { 65, "1000 0 0 0 600 700 d1 100 0 400 700 re f" },
+                                                      { 66, "1000 0 d0 0 0 m 1000 0 l 1000 1000 l 0 1000 l h 250 250 m 750 250 l 750 750 l 250 750 l h f*" },
+                                                      { 67, "1000 0 d0 0 0 m 1000 0 l 1000 1000 l 0 1000 l h 250 250 m 750 250 l 750 750 l 250 750 l h f" } },
+                                                    { 0.001, 0, 0, 0.001, 0, 0 }, nullptr);
+    PDFContentContainerPointer container = build(document, pageKey(document));
+    const PDFContentNodeId textId = getNodes(*container, PDFContentNodeKind::TextObject)[0]->getId();
+    const PDFContentNodeId showId = getNodes(*container, PDFContentNodeKind::TextShow)[0]->getId();
+    const PDFContentDisplayTextPointer text = PDFContentDisplay::getText(*container, textId, createContext(&document));
+    QVERIFY(text);
+    QCOMPARE(text->glyphs.size(), size_t(3));
+    QVERIFY(text->runs[0].isType3);
+    QCOMPARE(text->coloredGlyphCount, size_t(0));
+
+    const PDFContentDisplayGlyph& a = text->glyphs[0];
+    QVERIFY(isClose(getOutlineBox(a), QRectF(1, 0, 4, 7), 1e-9));
+    QVERIFY(isClose(a.cell, QRectF(0, -2, 10, 12), 1e-9));
+    QVERIFY(isClose(a.matrix.mapRect(getOutlineBox(a)), QRectF(21, 30, 4, 7), 1e-9));
+
+    const PDFContentDisplayGlyph& b = text->glyphs[1];
+    QVERIFY(isClose(getOutlineBox(b), QRectF(0, 0, 10, 10), 1e-9));
+    const QPainterPath evenOdd = b.outline->createPath(QTransform());
+    QCOMPARE(evenOdd.fillRule(), Qt::OddEvenFill);
+    QVERIFY(!evenOdd.contains(QPointF(5, 5)));
+    QVERIFY(evenOdd.contains(QPointF(1, 1)));
+
+    const PDFContentDisplayGlyph& c = text->glyphs[2];
+    const QPainterPath winding = c.outline->createPath(QTransform());
+    QCOMPARE(winding.fillRule(), Qt::WindingFill);
+    QVERIFY(winding.contains(QPointF(5, 5)));
+
+    // The text co-owns the outlines (they live as long as the text)
+    for (const PDFContentDisplayGlyph& glyph : text->glyphs)
+    {
+        QVERIFY(std::any_of(text->glyphOutlines.cbegin(), text->glyphOutlines.cend(), [&glyph](const auto& outline) { return outline.get() == glyph.outline; }));
+    }
+
+    // The boxes take the outlines instead of the cells (the cells would be y 28 ... 40): A x 21 ... 25,
+    // y 30 ... 37; B x 30 ... 40, C x 40 ... 50, y 30 ... 40
+    QVERIFY(isClose(text->boundingBox, QRectF(21, 30, 29, 10), 1e-9));
+    QVERIFY(isClose(text->lines[0].boundingBox, QRectF(21, 30, 29, 10), 1e-9));
+    QVERIFY(isClose(PDFContentDisplay::getBoundingBox(*container, textId, createContext(&document)).box, QRectF(21, 30, 29, 10), 1e-9));
+    QVERIFY(isClose(PDFContentDisplay::getBoundingBox(*container, showId, createContext(&document)).box, QRectF(21, 30, 29, 10), 1e-9));
+}
+
+void ContentDisplayTest::type3GlyphOfFallbackFontForm()
+{
+    // A glyph in the form of the fallback fonts of the session (PDFContentFontProvider): /FontMatrix
+    // [0.001 0 0 0.001 0 0], /Resources << >>, the procedure "<w> 0 d0", the path of the glyph and "f".
+    // This is the font of a typed text after Apply Changes, read again from the written document. The
+    // path: (100 0) (500 0), a curve from (500 0) by (500 400) (500 700) to (300 700), closed - the
+    // curve goes monotonically in x (500 ... 300) and in y (0 ... 700), so the box is x 100 ... 500,
+    // y 0 ... 700. At 12 Tf: x 1.2 ... 6, y 0 ... 8.4; at (50 100) on the page x 51.2 ... 56,
+    // y 100 ... 108.4. Before the write the canvas took the same path from the provider and mapped it
+    // by the same /FontMatrix x |Tfs| (getFallbackOutlines, UnitTestsContentText::displayOfFallbackGlyph):
+    // the box does not change by Apply Changes.
+    PDFDocument document = createType3GlyphDocument("BT /T 12 Tf 50 100 Td (A) Tj ET",
+                                                    { { 65, "556 0 d0\n100 0 m\n500 0 l\n500 400 500 700 300 700 c\nh\nf\n" } },
+                                                    { 0.001, 0, 0, 0.001, 0, 0 }, nullptr);
+    const PDFContentDisplayTextPointer text = getFirstText(document);
+    QVERIFY(text && text->glyphs.size() == 1);
+    QVERIFY(isClose(getOutlineBox(text->glyphs[0]), QRectF(1.2, 0, 4.8, 8.4), 1e-9));
+    QVERIFY(isClose(text->boundingBox, QRectF(51.2, 100, 4.8, 8.4), 1e-9));
+    QCOMPARE(text->coloredGlyphCount, size_t(0));
+}
+
+void ContentDisplayTest::type3GlyphOfStroke()
+{
+    // d1 procedures, which stroke (ISO 32000-2, 8.5.3.2: the stroke is centered on the path, the line
+    // width 100; the caps of 8.4.3.3). A: butt caps along (200 500) ... (800 500): x 200 ... 800,
+    // y 450 ... 550 -> x 2 ... 8, y 4.5 ... 5.5. B: projecting square caps reach half the width
+    // beyond the ends: x 150 ... 850 -> 1.5 ... 8.5. C: the dash [100 100] with the phase 150 (8.4.3.6):
+    // the pattern starts 150 into its period of 200 - off up to 250, on 250 ... 350, 450 ... 550,
+    // 650 ... 750, off after it: x 250 ... 750 -> 2.5 ... 7.5. D: two squares [0 0 200 200] and
+    // [600 600 200 200]: both, the space between them is not inside. E: B fills the square
+    // [200 200 400 400] and strokes it by 50 with miter joins: 175 ... 625 -> 1.75 ... 6.25, the
+    // inside filled.
+    PDFDocument document = createType3GlyphDocument("BT /T 10 Tf (ABCDE) Tj ET",
+                                                    { { 65, "1000 0 0 0 1000 1000 d1 100 w 0 J 200 500 m 800 500 l S" },
+                                                      { 66, "1000 0 0 0 1000 1000 d1 100 w 2 J 200 500 m 800 500 l S" },
+                                                      { 67, "1000 0 0 0 1000 1000 d1 100 w 0 J [100 100] 150 d 200 500 m 800 500 l S" },
+                                                      { 68, "1000 0 0 0 1000 1000 d1 0 0 200 200 re f 600 600 200 200 re f" },
+                                                      { 69, "1000 0 0 0 1000 1000 d1 50 w 0 J 0 j 200 200 400 400 re B" } },
+                                                    { 0.001, 0, 0, 0.001, 0, 0 }, nullptr);
+    const PDFContentDisplayTextPointer text = getFirstText(document);
+    QVERIFY(text && text->glyphs.size() == 5);
+    QVERIFY(isClose(getOutlineBox(text->glyphs[0]), QRectF(2, 4.5, 6, 1), 1e-6));
+    QVERIFY(isClose(getOutlineBox(text->glyphs[1]), QRectF(1.5, 4.5, 7, 1), 1e-6));
+    QVERIFY(isClose(getOutlineBox(text->glyphs[2]), QRectF(2.5, 4.5, 5, 1), 1e-6));
+
+    QVERIFY(isClose(getOutlineBox(text->glyphs[3]), QRectF(0, 0, 8, 8), 1e-6));
+    const QPainterPath squares = text->glyphs[3].outline->createPath(QTransform());
+    QVERIFY(squares.contains(QPointF(1, 1)));
+    QVERIFY(squares.contains(QPointF(7, 7)));
+    QVERIFY(!squares.contains(QPointF(4, 4)));
+
+    QVERIFY(isClose(getOutlineBox(text->glyphs[4]), QRectF(1.75, 1.75, 4.5, 4.5), 1e-6));
+    QVERIFY(text->glyphs[4].outline->createPath(QTransform()).contains(QPointF(4, 4)));
+
+    // The dashes of C: (3 5) is on the dash 250 ... 350, (4 5) in the gap 350 ... 450
+    const QPainterPath dashes = text->glyphs[2].outline->createPath(QTransform());
+    QVERIFY(dashes.contains(QPointF(3, 5)));
+    QVERIFY(!dashes.contains(QPointF(4, 5)));
+}
+
+void ContentDisplayTest::type3GlyphOfImageMask()
+{
+    // An inline image mask of 2 x 2 samples in the unit square scaled to [0 0 1000 1000] (ISO 32000-2,
+    // 8.9.6.2; row 0 is the top). The rows are padded to whole bytes: <80> = 1 0, <40> = 0 1. A: /Decode
+    // [1 0] - the sample 1 paints: the left half of the top row (x 0 ... 500, y 500 ... 1000) and the
+    // right half of the bottom row (x 500 ... 1000, y 0 ... 500) -> x 0 ... 5, y 5 ... 10 and x 5 ... 10,
+    // y 0 ... 5. B: the default /Decode [0 1] - the sample 0 paints: the other two quarters.
+    const QByteArray samples = bytes({ 0x80, 0x40 });
+    PDFDocument document = createType3GlyphDocument("BT /T 10 Tf (AB) Tj ET",
+                                                    { { 65, "1000 0 0 0 1000 1000 d1 q 1000 0 0 1000 0 0 cm BI /W 2 /H 2 /IM true /D [1 0] ID " + samples + " EI Q" },
+                                                      { 66, "1000 0 0 0 1000 1000 d1 q 1000 0 0 1000 0 0 cm BI /W 2 /H 2 /IM true ID " + samples + " EI Q" } },
+                                                    { 0.001, 0, 0, 0.001, 0, 0 }, nullptr);
+    const PDFContentDisplayTextPointer text = getFirstText(document);
+    QVERIFY(text && text->glyphs.size() == 2);
+    QVERIFY(isClose(getOutlineBox(text->glyphs[0]), QRectF(0, 0, 10, 10), 1e-9));
+
+    const QPainterPath decoded = text->glyphs[0].outline->createPath(QTransform());
+    QVERIFY(decoded.contains(QPointF(2.5, 7.5)));
+    QVERIFY(decoded.contains(QPointF(7.5, 2.5)));
+    QVERIFY(!decoded.contains(QPointF(2.5, 2.5)));
+    QVERIFY(!decoded.contains(QPointF(7.5, 7.5)));
+
+    const QPainterPath plain = text->glyphs[1].outline->createPath(QTransform());
+    QVERIFY(plain.contains(QPointF(2.5, 2.5)));
+    QVERIFY(plain.contains(QPointF(7.5, 7.5)));
+    QVERIFY(!plain.contains(QPointF(2.5, 7.5)));
+    QVERIFY(!plain.contains(QPointF(7.5, 2.5)));
+}
+
+void ContentDisplayTest::type3GlyphOfFormAndClip()
+{
+    // A: the procedure moves by [1 0 0 1 50 50] and draws the form /Fm with /Matrix [2 0 0 2 100 0]
+    // (ISO 32000-2, 8.10.1), which fills [0 0 100 50]: x 2 x 0 + 100 + 50 = 150 ... 350, y 50 ... 150
+    // -> x 1.5 ... 3.5, y 0.5 ... 1.5. The /BBox [0 0 1000 1000] of the form contains the rectangle: the
+    // clip changes nothing. B: the form /Fc fills [0 0 1500 50] - its /BBox cuts it: the cell.
+    // C: a clip W [0 0 600 600] around the square [100 100 200 200] cuts nothing: x 1 ... 3. D: the clip
+    // [0 0 200 200] cuts the square: the cell. E: the clip inside of q ... Q is gone after Q: x 1 ... 3.
+    PDFDocument document = createType3GlyphDocument("BT /T 10 Tf (ABCDE) Tj ET",
+                                                    { { 65, "1000 0 0 0 1000 1000 d1 1 0 0 1 50 50 cm /Fm Do" },
+                                                      { 66, "1000 0 0 0 1000 1000 d1 1 0 0 1 50 50 cm /Fc Do" },
+                                                      { 67, "1000 0 0 0 1000 1000 d1 0 0 600 600 re W n 100 100 200 200 re f" },
+                                                      { 68, "1000 0 0 0 1000 1000 d1 0 0 200 200 re W n 100 100 200 200 re f" },
+                                                      { 69, "1000 0 0 0 1000 1000 d1 q 0 0 10 10 re W n Q 100 100 200 200 re f" } },
+                                                    { 0.001, 0, 0, 0.001, 0, 0 },
+                                                    [](PDFDocumentBuilder* builder, const PDFObject&, Documents::DictionaryEntries& fontEntries, Documents::DictionaryEntries&, Documents::DictionaryEntries&)
+    {
+        const PDFObject form = addForm(builder, PDFObjectReference(), "0 0 100 50 re f", { 2, 0, 0, 2, 100, 0 }, PDFObject());
+        const PDFObject cut = addForm(builder, PDFObjectReference(), "0 0 1500 50 re f", { 1, 0, 0, 1, 0, 0 }, PDFObject());
+        fontEntries.emplace_back("Resources", Documents::createDictionaryObject({ { "XObject", Documents::createDictionaryObject({ { "Fm", form }, { "Fc", cut } }) } }));
+    });
+    const PDFContentDisplayTextPointer text = getFirstText(document);
+    QVERIFY(text && text->glyphs.size() == 5);
+    QVERIFY(isClose(getOutlineBox(text->glyphs[0]), QRectF(1.5, 0.5, 2, 1), 1e-9));
+    QVERIFY(text->glyphs[1].outline == nullptr);
+    QVERIFY(isClose(getOutlineBox(text->glyphs[2]), QRectF(1, 1, 2, 2), 1e-9));
+    QVERIFY(text->glyphs[3].outline == nullptr);
+    QVERIFY(isClose(getOutlineBox(text->glyphs[4]), QRectF(1, 1, 2, 2), 1e-9));
+    QCOMPARE(text->coloredGlyphCount, size_t(0));
+}
+
+void ContentDisplayTest::type3GlyphOfFontMatrixAndNegativeSize()
+{
+    // /FontMatrix [0.01 0 0 0.02 0 0] and -10 Tf (ISO 32000-2, 9.4.4: the text rendering matrix scales
+    // by Tfs, a negative size mirrors the glyph in both axes). The rectangle x 10 ... 50, y 0 ... 80 of
+    // the glyph space -> /FontMatrix x |Tfs|: x 10 x 0.1 = 1 ... 5, y 0 ... 80 x 0.2 = 16. The glyph
+    // matrix [Th s 0 0 s 0 Ts] x Tm = [-1 0 0 -1 20 30]: on the page x 20 - 5 ... 20 - 1 = 15 ... 19,
+    // y 30 - 16 ... 30 = 14 ... 30. The cell keeps |Tfs|: w0 = 100 x 0.01 = 1, x 0 ... 10.
+    PDFDocument document = createType3GlyphDocument("BT /T -10 Tf 20 30 Td (A) Tj ET",
+                                                    { { 65, "100 0 0 0 50 80 d1 10 0 40 80 re f" } },
+                                                    { 0.01, 0, 0, 0.02, 0, 0 },
+                                                    [](PDFDocumentBuilder*, const PDFObject&, Documents::DictionaryEntries& fontEntries, Documents::DictionaryEntries&, Documents::DictionaryEntries&)
+    {
+        // /Widths 100 in the glyph space (w0 = 100 x 0.01 = 1)
+        for (auto& entry : fontEntries)
+        {
+            if (entry.first == "Widths")
+            {
+                entry.second = Documents::createIntegerArrayObject(std::vector<PDFInteger>(256, 100));
+            }
+        }
+        fontEntries.emplace_back("Resources", Documents::createDictionaryObject(Documents::DictionaryEntries()));
+    });
+    PDFContentContainerPointer container = build(document, pageKey(document));
+    const PDFContentNodeId textId = getNodes(*container, PDFContentNodeKind::TextObject)[0]->getId();
+    const PDFContentDisplayTextPointer text = PDFContentDisplay::getText(*container, textId, createContext(&document));
+    QVERIFY(text && text->glyphs.size() == 1);
+    QVERIFY(isClose(text->glyphs[0].matrix, QTransform(-1, 0, 0, -1, 20, 30)));
+    QVERIFY(isClose(getOutlineBox(text->glyphs[0]), QRectF(1, 0, 4, 16), 1e-9));
+    QVERIFY(isClose(text->glyphs[0].cell, QRectF(0, -2, 10, 12), 1e-9));
+    QVERIFY(isClose(PDFContentDisplay::getBoundingBox(*container, textId, createContext(&document)).box, QRectF(15, 14, 4, 16), 1e-9));
+}
+
+void ContentDisplayTest::type3ColoredGlyphKeepsCell()
+{
+    // d0 declares a glyph, which specifies its color (ISO 32000-2, 9.6.4, Table 111): with a color
+    // operator (A: rg), gs (B: it may set the transparency), an image, which is no mask (C: Table 111,
+    // NOTE 2 - an image sets its colors), a shading (F: sh) it is a colored glyph - the cell, counted.
+    // D: d0 without any of them is uncolored - the square [0 0 500 500] -> x 0 ... 5. E: no d0 nor d1
+    // (a wrong procedure), drawn as d0: uncolored without a color; G: the same with g - colored.
+    PDFDocument document = createType3GlyphDocument("BT /T 10 Tf (ABCDEFG) Tj ET",
+                                                    { { 65, "1000 0 d0 1 0 0 rg 0 0 500 500 re f" },
+                                                      { 66, "1000 0 d0 /G gs 0 0 500 500 re f" },
+                                                      { 67, "1000 0 d0 BI /W 1 /H 1 /BPC 8 /CS /G ID " + bytes({ 0xFF }) + " EI" },
+                                                      { 68, "1000 0 d0 0 0 500 500 re f" },
+                                                      { 69, "0 0 500 500 re f" },
+                                                      { 70, "1000 0 d0 /S sh" },
+                                                      { 71, "1 g 0 0 500 500 re f" } },
+                                                    { 0.001, 0, 0, 0.001, 0, 0 },
+                                                    [](PDFDocumentBuilder*, const PDFObject&, Documents::DictionaryEntries& fontEntries, Documents::DictionaryEntries&, Documents::DictionaryEntries&)
+    {
+        fontEntries.emplace_back("Resources", Documents::createDictionaryObject({ { "ExtGState", Documents::createDictionaryObject({ { "G", Documents::createDictionaryObject({ { "LW", PDFObject::createInteger(2) } }) } }) } }));
+    });
+    const PDFContentDisplayTextPointer text = getFirstText(document);
+    QVERIFY(text && text->glyphs.size() == 7);
+    QVERIFY(text->glyphs[0].outline == nullptr);
+    QVERIFY(text->glyphs[1].outline == nullptr);
+    QVERIFY(text->glyphs[2].outline == nullptr);
+    QVERIFY(isClose(getOutlineBox(text->glyphs[3]), QRectF(0, 0, 5, 5), 1e-9));
+    QVERIFY(isClose(getOutlineBox(text->glyphs[4]), QRectF(0, 0, 5, 5), 1e-9));
+    QVERIFY(text->glyphs[5].outline == nullptr);
+    QVERIFY(text->glyphs[6].outline == nullptr);
+    QCOMPARE(text->coloredGlyphCount, size_t(5));
+
+    // The colored glyph A keeps its cell in the box: x 0 ... 10, y -2 ... 10
+    QVERIFY(isClose(text->glyphs[0].matrix.mapRect(text->glyphs[0].cell), QRectF(0, -2, 10, 12), 1e-9));
+    QVERIFY(text->boundingBox.contains(QRectF(0, -2, 10, 12)));
+}
+
+void ContentDisplayTest::type3ShapeGlyphIgnoresColor()
+{
+    // d1 declares a glyph of shape only: its color operators "shall be ignored and the glyph stream
+    // continues to be processed without error" (ISO 32000-2, 9.6.4, Table 111). A: rg before the square
+    // [0 0 500 500] - uncolored, x 0 ... 5. B: a pattern set by cs / scn is ignored as well - the square
+    // is filled as a shape. C: d1 "shall not include an image" (an image mask is acceptable): the cell,
+    // but no colored glyph.
+    PDFDocument document = createType3GlyphDocument("BT /T 10 Tf (ABC) Tj ET",
+                                                    { { 65, "1000 0 0 0 500 500 d1 1 0 0 rg 0 0 500 500 re f" },
+                                                      { 66, "1000 0 0 0 500 500 d1 /Pattern cs /P scn 0 0 500 500 re f" },
+                                                      { 67, "1000 0 0 0 500 500 d1 BI /W 1 /H 1 /BPC 8 /CS /G ID " + bytes({ 0xFF }) + " EI" } },
+                                                    { 0.001, 0, 0, 0.001, 0, 0 }, nullptr);
+    const PDFContentDisplayTextPointer text = getFirstText(document);
+    QVERIFY(text && text->glyphs.size() == 3);
+    QVERIFY(isClose(getOutlineBox(text->glyphs[0]), QRectF(0, 0, 5, 5), 1e-9));
+    QVERIFY(isClose(getOutlineBox(text->glyphs[1]), QRectF(0, 0, 5, 5), 1e-9));
+    QVERIFY(text->glyphs[2].outline == nullptr);
+    QCOMPARE(text->coloredGlyphCount, size_t(0));
+}
+
+void ContentDisplayTest::type3HostileProcedures_data()
+{
+    QTest::addColumn<int>("variant");
+
+    QTest::newRow("procedure shows its own font") << 0;
+    QTest::newRow("form contains itself") << 1;
+    QTest::newRow("form drawn twice") << 2;
+    QTest::newRow("forms of 2^24 uses") << 3;
+    QTest::newRow("forms nested 10 deep") << 4;
+    QTest::newRow("code without a procedure") << 5;
+    QTest::newRow("procedure which is no stream") << 6;
+    QTest::newRow("font matrix not invertible") << 7;
+    QTest::newRow("matrix not finite") << 8;
+    QTest::newRow("Q without q") << 9;
+    QTest::newRow("80000 operations") << 10;
+    QTest::newRow("mask of 2048 x 1024 samples") << 11;
+    QTest::newRow("stroke of the line width 0") << 12;
+    QTest::newRow("dash of a million pieces") << 13;
+}
+
+void ContentDisplayTest::type3HostileProcedures()
+{
+    // Each glyph A gives the cell (zadani_overeni.md: hostile input never crashes or hangs), in a time,
+    // which a missing limit would exceed by far: 2^24 uses of forms, a million pieces of a dash
+    QFETCH(int, variant);
+
+    const QByteArray d1 = "1000 0 0 0 1000 1000 d1 ";
+    const QByteArray square = "0 0 500 500 re f";
+    const QByteArray huge = "1" + QByteArray(200, '0') + ".0";  // 10^200: twice in cm it is 10^400, not finite
+    std::vector<std::pair<int, QByteArray>> procedures;
+    std::vector<PDFReal> fontMatrix = { 0.001, 0, 0, 0.001, 0, 0 };
+    Type3Adjust adjust;
+
+    switch (variant)
+    {
+        case 0:
+            // The text of the procedure is not followed (9.6.4: a glyph is a content stream of its own)
+            procedures = { { 65, d1 + square + " BT /T 1 Tf (A) Tj ET" } };
+            adjust = [](PDFDocumentBuilder*, const PDFObject& font, Documents::DictionaryEntries& fontEntries, Documents::DictionaryEntries&, Documents::DictionaryEntries&)
+            {
+                fontEntries.emplace_back("Resources", Documents::createDictionaryObject({ { "Font", Documents::createDictionaryObject({ { "T", font } }) } }));
+            };
+            break;
+
+        case 1:
+        case 2:
+        {
+            // 1: the form draws itself; 2: a harmless form drawn twice - one visited set for the glyph
+            procedures = { { 65, variant == 1 ? d1 + "/F Do" : d1 + "/F Do /F Do" } };
+            const bool isSelf = variant == 1;
+            adjust = [isSelf, square](PDFDocumentBuilder* builder, const PDFObject&, Documents::DictionaryEntries& fontEntries, Documents::DictionaryEntries&, Documents::DictionaryEntries&)
+            {
+                const PDFObjectReference reference = builder->addObject(PDFObject());
+                const PDFObject self = PDFObject::createReference(reference);
+                addForm(builder, reference, isSelf ? square + " /F Do" : square, {},
+                        isSelf ? Documents::createDictionaryObject({ { "XObject", Documents::createDictionaryObject({ { "F", self } }) } }) : PDFObject());
+                fontEntries.emplace_back("Resources", Documents::createDictionaryObject({ { "XObject", Documents::createDictionaryObject({ { "F", self } }) } }));
+            };
+            break;
+        }
+
+        case 3:
+        case 4:
+        {
+            // 3: the form i draws the form i + 1 twice, 24 levels; 4: a chain of 10 forms, each drawn once
+            const int levels = variant == 3 ? 24 : 10;
+            const QByteArray use = variant == 3 ? "/N Do /N Do" : "/N Do";
+            procedures = { { 65, d1 + "/N Do" } };
+            adjust = [levels, use, square](PDFDocumentBuilder* builder, const PDFObject&, Documents::DictionaryEntries& fontEntries, Documents::DictionaryEntries&, Documents::DictionaryEntries&)
+            {
+                PDFObject next = addForm(builder, PDFObjectReference(), square, {}, PDFObject());
+                for (int i = 0; i < levels; ++i)
+                {
+                    next = addForm(builder, PDFObjectReference(), use, {}, Documents::createDictionaryObject({ { "XObject", Documents::createDictionaryObject({ { "N", next } }) } }));
+                }
+                fontEntries.emplace_back("Resources", Documents::createDictionaryObject({ { "XObject", Documents::createDictionaryObject({ { "N", next } }) } }));
+            };
+            break;
+        }
+
+        case 5:
+            // The code 65 has no entry of /Differences: its name of the standard encoding (/A) is not in /CharProcs
+            procedures = { { 66, d1 + square } };
+            break;
+
+        case 6:
+            procedures = { { 65, d1 + square } };
+            adjust = [](PDFDocumentBuilder*, const PDFObject&, Documents::DictionaryEntries& fontEntries, Documents::DictionaryEntries& charProcs, Documents::DictionaryEntries&)
+            {
+                charProcs.front().second = PDFObject::createInteger(5);
+                fontEntries.emplace_back("Resources", Documents::createDictionaryObject(Documents::DictionaryEntries()));
+            };
+            break;
+
+        case 7:
+            procedures = { { 65, d1 + square } };
+            fontMatrix = { 0, 0, 0, 0, 0, 0 };
+            break;
+
+        case 8:
+            procedures = { { 65, d1 + huge + " 0 0 " + huge + " 0 0 cm " + huge + " 0 0 " + huge + " 0 0 cm " + square } };
+            break;
+
+        case 9:
+            // The text is invisible (3 Tr): the processor of the tree builder does not run the procedure
+            // then - it would end by std::terminate on the extra Q (pe2fx11_state.md, a proposal for
+            // SECURITY_TODO.md); the display draws a Type 3 glyph in every rendering mode (9.3.6)
+            procedures = { { 65, d1 + square + " Q" } };
+            break;
+
+        case 10:
+        {
+            QByteArray procedure = d1;
+            for (int i = 0; i < 40000; ++i)
+            {
+                procedure += "q Q ";
+            }
+            procedures = { { 65, procedure + square } };
+            break;
+        }
+
+        case 11:
+            // 2048 x 1024 = 2^21 samples, twice the limit; 256 bytes per row
+            procedures = { { 65, d1 + "q 1000 0 0 1000 0 0 cm BI /W 2048 /H 1024 /IM true ID " + QByteArray(256 * 1024, '\0') + " EI Q" } };
+            break;
+
+        case 12:
+            procedures = { { 65, d1 + "0 w 0 0 m 500 0 l S" } };
+            break;
+
+        case 13:
+            // 1000 / (0.001 + 0.001) = 500 000 dashes
+            procedures = { { 65, d1 + "10 w [0.001 0.001] 0 d 0 500 m 1000 500 l S" } };
+            break;
+
+        default:
+            QFAIL("Unknown variant");
+    }
+
+    PDFDocument document = createType3GlyphDocument(variant == 9 ? "BT /T 10 Tf 3 Tr (A) Tj ET" :"BT /T 10 Tf (A) Tj ET", procedures, fontMatrix, adjust);
+    QElapsedTimer timer;
+    timer.start();
+    const PDFContentDisplayTextPointer text = getFirstText(document);
+    QVERIFY(text);
+
+    // A font matrix, which cannot be inverted: the tree builder lays out no glyph of the show (the
+    // processor refuses the text, ISO 32000-2, 9.2.4); the others have the glyph A
+    QCOMPARE(text->glyphs.size(), size_t(variant == 7 ? 0 : 1));
+    for (const PDFContentDisplayGlyph& glyph : text->glyphs)
+    {
+        QVERIFY(glyph.outline == nullptr);
+    }
+    QCOMPARE(text->coloredGlyphCount, size_t(0));
+    QVERIFY2(timer.elapsed() < 10000 * getTimeoutFactor(), qPrintable(QString("%1 ms").arg(timer.elapsed())));
+}
+
+void ContentDisplayTest::type3QueryBudgetAndCache()
+{
+    // 64 codes (0x41 ... 0x80), each with the procedure "d1, 15 000 times q Q, the square": the work of
+    // one glyph (pdfcontenttype3outline.h: one unit per operator, one per element of a shape) is
+    // 1 + 30 000 + 2 operators + 5 elements of the square = 30 008 units. One query has 16 x 65 536 =
+    // 1 048 576 units: 34 glyphs take 1 020 272, the 35th would exceed it - 34 outlines, 30 cells (over
+    // the budget, not cached). The next query takes the 34 from the cache and makes the other 30.
+    QByteArray procedure = "1000 0 0 0 1000 1000 d1 ";
+    for (int i = 0; i < 15000; ++i)
+    {
+        procedure += "q Q ";
+    }
+    procedure += "0 0 500 500 re f";
+
+    std::vector<std::pair<int, QByteArray>> procedures;
+    QByteArray codes;
+    for (int code = 0x41; code <= 0x80; ++code)
+    {
+        procedures.emplace_back(code, procedure);
+        codes += QByteArray::number(code, 16);
+    }
+    PDFDocument document = createType3GlyphDocument("BT /T 10 Tf <" + codes + "> Tj ET", procedures, { 0.001, 0, 0, 0.001, 0, 0 }, nullptr);
+    PDFContentContainerPointer container = build(document, pageKey(document));
+    const PDFContentNodeId textId = getNodes(*container, PDFContentNodeKind::TextObject)[0]->getId();
+
+    QElapsedTimer timer;
+    timer.start();
+    const PDFContentDisplayTextPointer first = PDFContentDisplay::getText(*container, textId, createContext(&document));
+    QVERIFY(first && first->glyphs.size() == 64);
+    for (size_t i = 0; i < first->glyphs.size(); ++i)
+    {
+        QCOMPARE(first->glyphs[i].outline != nullptr, i < 34);
+    }
+
+    const PDFContentDisplayTextPointer second = PDFContentDisplay::getText(*container, textId, createContext(&document));
+    QVERIFY(second && second->glyphs.size() == 64);
+    for (const PDFContentDisplayGlyph& glyph : second->glyphs)
+    {
+        QVERIFY(isClose(getOutlineBox(glyph), QRectF(0, 0, 5, 5), 1e-9));
+    }
+    QVERIFY2(timer.elapsed() < 30000 * getTimeoutFactor(), qPrintable(QString("%1 ms").arg(timer.elapsed())));
+}
+
+void ContentDisplayTest::type3FontWithoutResources()
+{
+    // A font without /Resources: the names of its procedure are those of the content, which shows the
+    // text (ISO 32000-2, 9.6.4 d; NOTES.txt 7.8.3). The page names /Fm the square [0 0 100 100], the
+    // form /Fx names /Fm the square [0 0 300 300] and shows the same font: the glyph A is x 0 ... 1 on
+    // the page and x 0 ... 3 in the form, also when both are built with one font cache (one font
+    // object, as in a session) - such a glyph is not cached by the font alone.
+    PDFObjectReference formReference;
+    PDFDocument document = createType3GlyphDocument("BT /T 10 Tf (A) Tj ET /Fx Do",
+                                                    { { 65, "1000 0 0 0 1000 1000 d1 /Fm Do" } },
+                                                    { 0.001, 0, 0, 0.001, 0, 0 },
+                                                    [&formReference](PDFDocumentBuilder* builder, const PDFObject& font, Documents::DictionaryEntries&, Documents::DictionaryEntries&, Documents::DictionaryEntries& pageResources)
+    {
+        const PDFObject small = addForm(builder, PDFObjectReference(), "0 0 100 100 re f", {}, PDFObject());
+        const PDFObject large = addForm(builder, PDFObjectReference(), "0 0 300 300 re f", {}, PDFObject());
+        formReference = builder->addObject(PDFObject());
+        addForm(builder, formReference, "BT /T 10 Tf (A) Tj ET", {},
+                Documents::createDictionaryObject({ { "Font", Documents::createDictionaryObject({ { "T", font } }) },
+                                                    { "XObject", Documents::createDictionaryObject({ { "Fm", large } }) } }));
+        pageResources.emplace_back("XObject", Documents::createDictionaryObject({ { "Fm", small }, { "Fx", PDFObject::createReference(formReference) } }));
+    });
+
+    PDFCMSGeneric cms;
+    PDFFontCache fontCache(32, 32);
+    PDFICCProfileCache iccProfileCache;
+    PDFOptionalContentActivity activity(&document, OCUsage::View, nullptr);
+    fontCache.setDocument(PDFModifiedDocument(&document, &activity));
+    iccProfileCache.setDocument(PDFModifiedDocument(&document, &activity));
+    PDFContentBuildContext buildContext;
+    buildContext.fontCache = &fontCache;
+    buildContext.iccProfileCache = &iccProfileCache;
+    buildContext.cms = &cms;
+    buildContext.pageIndex = 0;
+
+    PDFContentContainerPointer page = PDFContentTreeBuilder::build(&document, pageKey(document), nullptr, buildContext, PDFContentBuildOptions(), nullptr, nullptr).container;
+    PDFContentContainerPointer form = PDFContentTreeBuilder::build(&document, PDFContentContainerKey::createForm(formReference), nullptr, buildContext, PDFContentBuildOptions(), nullptr, nullptr).container;
+    QVERIFY(page && form);
+    const std::vector<PDFContentNodePointer> pageShows = getNodes(*page, PDFContentNodeKind::TextShow);
+    const std::vector<PDFContentNodePointer> formShows = getNodes(*form, PDFContentNodeKind::TextShow);
+    QVERIFY(pageShows.size() == 1 && formShows.size() == 1);
+    QVERIFY(pageShows[0]->getData().textState.font == formShows[0]->getData().textState.font);
+
+    const PDFContentDisplayContext context = createContext(&document);
+    const PDFContentDisplayTextPointer pageText = PDFContentDisplay::getText(*page, getNodes(*page, PDFContentNodeKind::TextObject)[0]->getId(), context);
+    const PDFContentDisplayTextPointer formText = PDFContentDisplay::getText(*form, getNodes(*form, PDFContentNodeKind::TextObject)[0]->getId(), context);
+    QVERIFY(pageText && formText);
+    QVERIFY(isClose(getOutlineBox(pageText->glyphs[0]), QRectF(0, 0, 1, 1), 1e-9));
+    QVERIFY(isClose(getOutlineBox(formText->glyphs[0]), QRectF(0, 0, 3, 3), 1e-9));
+}
+
+void ContentDisplayTest::type3Threads()
+{
+    // Eight threads draw one Type 3 text at once (the canvas and the workers share the cache of the
+    // outlines): each one gets the outlines of type3GlyphOfRectangle
+    PDFDocument document = createType3GlyphDocument("BT /T 10 Tf 20 30 Td (AB) Tj ET",
+                                                    { { 65, "1000 0 0 0 600 700 d1 100 0 400 700 re f" },
+                                                      { 66, "1000 0 0 0 1000 1000 d1 100 w 0 J 200 500 m 800 500 l S" } },
+                                                    { 0.001, 0, 0, 0.001, 0, 0 }, nullptr);
+    PDFContentContainerPointer container = build(document, pageKey(document));
+    const PDFContentNodeId textId = getNodes(*container, PDFContentNodeKind::TextObject)[0]->getId();
+
+    std::atomic<int> failures = 0;
+    std::vector<std::thread> threads;
+    for (int i = 0; i < 8; ++i)
+    {
+        threads.emplace_back([&]()
+        {
+            for (int j = 0; j < 20; ++j)
+            {
+                const PDFContentDisplayTextPointer text = PDFContentDisplay::getText(*container, textId, createContext(&document));
+                if (!text || text->glyphs.size() != 2 || !isClose(getOutlineBox(text->glyphs[0]), QRectF(1, 0, 4, 7), 1e-9) ||
+                    !isClose(getOutlineBox(text->glyphs[1]), QRectF(2, 4.5, 6, 1), 1e-6))
+                {
+                    ++failures;
+                }
+            }
+        });
+    }
+    for (std::thread& thread : threads)
+    {
+        thread.join();
+    }
+    QCOMPARE(failures.load(), 0);
 }
 
 QTEST_MAIN(ContentDisplayTest)

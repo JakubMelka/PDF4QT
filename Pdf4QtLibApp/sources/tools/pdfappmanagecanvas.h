@@ -284,9 +284,12 @@ public:
     /// 174, 244, 358, 420, 468, 562, 636, 696 of the card of 772); the cells of the Library row
     /// have the paddings 10 at both ends, so the texts of the frame ("Orig. page", "Blank page",
     /// "420 × 297 mm", "Orientation", "Landscape") get their width, Name and Source give it.
-    /// Together with Tags (55, "Image") they fill the viewport of 770 in the card - no column lies
-    /// outside of it (the header stretches the last column only over its default size).
-    static constexpr int DETAILS_COLUMN_WIDTHS[] = { 40, 106, 83, 107, 75, 53, 103, 83, 65 };
+    /// Together with Tags (55, "Image") they fill the viewport of 764 in the card - no column lies
+    /// outside of it (the header stretches the last column only over its default size). The
+    /// frame has a card of 772 (a viewport of 770); the canvas is 6 px narrower since the right
+    /// panel of a tool has its handle in the splitter (owner 2026-11-28): Name and Source give
+    /// 3 px each (106 -> 103, 107 -> 104).
+    static constexpr int DETAILS_COLUMN_WIDTHS[] = { 40, 103, 83, 104, 75, 53, 103, 83, 65 };
     static constexpr int DETAILS_LAST_COLUMN_WIDTH = 55;
 
     explicit PDFAppManageCanvas(QWidget* parent);

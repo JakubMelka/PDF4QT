@@ -4167,8 +4167,9 @@ void PDFContentTreeBuilderProcessor::fillTextShow(BuildNode& node, const Current
 
         if (isShown)
         {
-            // The positions are the ones of the standard only with a width of every glyph in
-            // the font dictionary and a font, whose text runs along the x axis
+            // The positions are the ones of the standard only with a width of every glyph (the
+            // font dictionary, else the AFM files, PDFContentTextLayout::getWidth) and a font,
+            // whose text runs along the x axis
             bool isComplete = PDFContentTextLayout::isEditable(textState.font.data());
             for (const PDFContentTextItem& item : data.textItems)
             {

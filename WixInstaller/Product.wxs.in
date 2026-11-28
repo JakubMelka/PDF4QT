@@ -249,6 +249,12 @@
         <File Id="filturbojpeg" KeyPath="yes" Source="$(var.MyInstallDir)\jpeg62.dll" />
       </Component>
 
+      <!-- License of the Adobe Core 14 AFM font metrics, which the core library carries in its
+           resources; the metrics may not be distributed without it (see the main CMakeLists.txt) -->
+      <Component Id="cmplicenseafm" Directory="dir_licenses" Guid="{8C531102-817D-4CEC-AFE7-261DF650848A}">
+        <File Id="fillicenseafm" KeyPath="yes" Source="$(var.MyInstallDir)\licenses\Adobe_Core14_AFM_license.txt" />
+      </Component>
+
       <!-- OCR: the Tesseract engine adapter, the engine with its runtime libraries, the built-in
            language models and the license texts. The components are generated at configure time
            by WixInstaller/CMakeLists.txt from the built tree and from the manifests of the built-in
@@ -403,6 +409,12 @@ ${PDF4QT_WIX_OCR_DIRECTORIES}<?endif?>
   <Fragment>
     <DirectoryRef Id="INSTALLFOLDER">
       <Directory Id="dir_translations" Name="translations" />
+    </DirectoryRef>
+  </Fragment>
+
+  <Fragment>
+    <DirectoryRef Id="INSTALLFOLDER">
+      <Directory Id="dir_licenses" Name="licenses" />
     </DirectoryRef>
   </Fragment>
 </Wix>

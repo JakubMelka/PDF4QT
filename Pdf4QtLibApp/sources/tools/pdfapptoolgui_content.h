@@ -271,6 +271,9 @@ private:
     /// The page item of the status bar of the document view (row 28): Go to page of the tool
     void onStatusPageClicked();
 
+    /// FX9: the state of Find and Replace changed (its status text, frame -text-find-replace)
+    void onFindChanged();
+
     /// Emits statusTextChanged only when the message or one of the own status items changed (R8-9: a scroll or a
     /// selection, which changes none of them, is no change of the work for the shell)
     void updateStatusTextIfChanged();

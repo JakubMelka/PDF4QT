@@ -291,6 +291,13 @@ else()
     set(PDF4QT_INSTALL_OCR_DIR ${PDF4QT_INSTALL_BIN_DIR}/ocr)
 endif()
 
+# License texts of the third-party data, which every build carries in its binaries
+if(PDF4QT_LINUX)
+    set(PDF4QT_INSTALL_LICENSES_DIR ${PDF4QT_INSTALL_SHARE_DIR}/pdf4qt/licenses)
+else()
+    set(PDF4QT_INSTALL_LICENSES_DIR ${PDF4QT_INSTALL_BIN_DIR}/licenses)
+endif()
+
 # Relative paths are used by the config
 cmake_path(RELATIVE_PATH PDF4QT_PLUGINS_DIR
            BASE_DIRECTORY "${PDF4QT_INSTALL_BIN_DIR}"
@@ -304,6 +311,16 @@ cmake_path(RELATIVE_PATH PDF4QT_INSTALL_OCR_DIR
 configure_file(config.h.cmake config.h)
 
 add_subdirectory(Pdf4QtLibCore)
+
+# The Adobe Core 14 AFM font metrics (Pdf4QtLibCore/afm, compiled into Pdf4QtLibCore by
+# afm.qrc together with their license file MustRead.html) may not be distributed without
+# their license. Its text is copied into every build tree and installed with every
+# configuration (also with the core library alone and without OCR).
+set(PDF4QT_ALWAYS_DISTRIBUTED_LICENSE_FILES Adobe_Core14_AFM_license.txt)
+foreach(PDF4QT_LICENSE_FILE IN LISTS PDF4QT_ALWAYS_DISTRIBUTED_LICENSE_FILES)
+    file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty_licenses/${PDF4QT_LICENSE_FILE} DESTINATION ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_LICENSES_DIR})
+    install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty_licenses/${PDF4QT_LICENSE_FILE} DESTINATION ${PDF4QT_INSTALL_LICENSES_DIR})
+endforeach()
 
 if(PDF4QT_ENABLE_OCR)
     add_subdirectory(Pdf4QtOcrTesseract)

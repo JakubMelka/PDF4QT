@@ -75,7 +75,8 @@ PDFAppToolModeLayout::PDFAppToolModeLayout(QWidget* host, QBoxLayout* hostLayout
 
     // document-body 193:882: the left widget, the splitter (6 px, 266:7854 - bg/sidebar
     // with the grip, PDFAppDocumentSplitterHandle) and the canvas; the right panel of a
-    // tool lies next to the splitter, no handle before it (document-body 291:1029)
+    // tool is the last widget of the splitter with a handle before it (owner 2026-11-28,
+    // against document-body 291:1029, which has no handle there)
     m_bodyLayout = new QHBoxLayout();
     m_bodyLayout->setContentsMargins(0, 0, 0, 0);
     m_bodyLayout->setSpacing(0);
@@ -86,6 +87,10 @@ PDFAppToolModeLayout::PDFAppToolModeLayout(QWidget* host, QBoxLayout* hostLayout
     m_splitter->setChildrenCollapsible(false);
     m_splitter->setHandleWidth(HANDLE_WIDTH);
     m_bodyLayout->addWidget(m_splitter, 1);
+
+    // The width of the right panel of a tool follows a drag of its handle (the splitter is a child of the host as this
+    // layout: they die together)
+    connect(m_splitter.data(), &QSplitter::splitterMoved, this, &PDFAppToolModeLayout::onSplitterMoved);
 
     // The canvas; the info bars lie over it (children of the area, placed by
     // layoutInfoBars); in the tool mode a page of the tool can replace the base canvas
@@ -247,11 +252,18 @@ void PDFAppToolModeLayout::installParts(const PDFAppToolModeParts& parts)
         return;
     }
 
-    if (parts.rightPanel && m_bodyLayout)
+    if (parts.rightPanel && m_splitter)
     {
+        // Owner 2026-11-28 (against document-body 291:1029, every tool): the right panel is the last widget of the
+        // splitter behind the canvas, with the handle of the application before it; it starts with RIGHT_PANEL_WIDTH,
+        // never narrower (no collapse), at most so wide that the canvas keeps MINIMUM_CANVAS_WIDTH (applySplitterSizes,
+        // onSplitterMoved). A part given back by hide only (still in the splitter) is moved to its place.
         watchPart(m_rightPanel, parts.rightPanel);
-        m_bodyLayout->addWidget(parts.rightPanel);
-        parts.rightPanel->setFixedWidth(RIGHT_PANEL_WIDTH);
+        m_rightPanelWidth = RIGHT_PANEL_WIDTH;
+        parts.rightPanel->setMinimumWidth(RIGHT_PANEL_WIDTH);
+        parts.rightPanel->setMaximumWidth(QWIDGETSIZE_MAX);
+        m_splitter->insertWidget(m_splitter->indexOf(m_canvasArea) + 1, parts.rightPanel);
+        m_splitter->setStretchFactor(m_splitter->indexOf(m_canvasArea), 1);
         parts.rightPanel->show();
     }
 
@@ -312,12 +324,9 @@ bool PDFAppToolModeLayout::removeParts()
     }
     releasePart(m_canvasPage);
 
+    // The right panel is in the splitter: hidden now, it leaves the splitter from the event loop (releasePart)
     if (m_rightPanel.widget)
     {
-        if (m_bodyLayout)
-        {
-            m_bodyLayout->removeWidget(m_rightPanel.widget);
-        }
         m_rightPanel.widget->setMinimumWidth(0);
         m_rightPanel.widget->setMaximumWidth(QWIDGETSIZE_MAX);
     }
@@ -332,6 +341,14 @@ bool PDFAppToolModeLayout::removeParts()
     if (m_canvasArea)
     {
         m_canvasArea->setMinimumWidth(0);
+    }
+
+    // The splitter hides the handles of the hidden parts now, not from the event loop (QSplitter::refresh deletes
+    // nothing): the canvas gets its width back before the owner applies the sizes (else it would widen once more
+    // later, after the leave, and move its content again)
+    if (m_splitter)
+    {
+        m_splitter->refresh();
     }
     return isFocusInPart;
 }
@@ -351,6 +368,27 @@ QWidget* PDFAppToolModeLayout::getCanvasWidget() const
     return m_canvasPage.widget ? m_canvasPage.widget.data() : m_baseCanvas.data();
 }
 
+PDFAppToolModeLayout::SplitterSizes PDFAppToolModeLayout::getSplitterSizes(int splitterWidth, int handleWidth, int leftWidth, int rightWidth)
+{
+    SplitterSizes sizes;
+    const int leftHandle = leftWidth >= 0 ? handleWidth : 0;
+    const int rightHandle = rightWidth >= 0 ? handleWidth : 0;
+
+    // A narrow window takes the width of the right panel above its minimum first, then of the left widget: the left widget
+    // is at most a half of what a right panel of RIGHT_PANEL_WIDTH leaves (the rule before the right panel was in the
+    // splitter), then the right panel gets its own width within what leaves the canvas MINIMUM_CANVAS_WIDTH
+    const int right = rightWidth >= 0 ? qMax(RIGHT_PANEL_WIDTH, rightWidth) : 0;
+    const int leftSpace = splitterWidth - (rightWidth >= 0 ? RIGHT_PANEL_WIDTH : 0) - rightHandle;
+    const int left = leftWidth >= 0 ? qBound(PDFAppViewState::MINIMUM_SIDEBAR_WIDTH, leftWidth, qMax(PDFAppViewState::MINIMUM_SIDEBAR_WIDTH, leftSpace / 2)) : 0;
+
+    // The right panel leaves the canvas MINIMUM_CANVAS_WIDTH (never narrower than its minimum)
+    sizes.rightMaximum = qMax(RIGHT_PANEL_WIDTH, splitterWidth - left - leftHandle - rightHandle - MINIMUM_CANVAS_WIDTH);
+    sizes.left = left;
+    sizes.right = qMin(right, sizes.rightMaximum);
+    sizes.canvas = qMax(0, splitterWidth - sizes.left - leftHandle - sizes.right - rightHandle);
+    return sizes;
+}
+
 void PDFAppToolModeLayout::applySplitterSizes(int baseLeftWidth)
 {
     if (!m_splitter || m_splitter->width() <= 0)
@@ -359,23 +397,74 @@ void PDFAppToolModeLayout::applySplitterSizes(int baseLeftWidth)
     }
 
     QWidget* leftWidget = getLeftWidget();
-    if (!leftWidget || leftWidget->isHidden())
+    const bool isLeftShown = leftWidget && !leftWidget->isHidden();
+    QWidget* rightPanel = m_rightPanel.widget.data();
+    const bool isRightShown = rightPanel && !rightPanel->isHidden() && rightPanel->parentWidget() == m_splitter.data();
+    if (!isLeftShown && !isRightShown)
     {
         return;
     }
 
-    // At most a half of the splitter, so a canvas stays also in a narrow window
-    const int preferredWidth = m_leftPanel.widget ? m_leftPanelWidth : baseLeftWidth;
-    const int leftWidth = qBound(PDFAppViewState::MINIMUM_SIDEBAR_WIDTH, preferredWidth, qMax(PDFAppViewState::MINIMUM_SIDEBAR_WIDTH, m_splitter->width() / 2));
-    const int canvasWidth = qMax(0, m_splitter->width() - leftWidth - m_splitter->handleWidth());
+    const int preferredLeftWidth = m_leftPanel.widget ? m_leftPanelWidth : baseLeftWidth;
+    const SplitterSizes sizes = getSplitterSizes(m_splitter->width(), m_splitter->handleWidth(), isLeftShown ? preferredLeftWidth : -1, isRightShown ? m_rightPanelWidth : -1);
+    if (isRightShown)
+    {
+        rightPanel->setMaximumWidth(sizes.rightMaximum);
+    }
 
-    QList<int> sizes;
+    QList<int> list;
     for (int i = 0; i < m_splitter->count(); ++i)
     {
         const QWidget* widget = m_splitter->widget(i);
-        sizes << (widget == leftWidget ? leftWidth : (widget == m_canvasArea.data() ? canvasWidth : 0));
+        if (isLeftShown && widget == leftWidget)
+        {
+            list << sizes.left;
+        }
+        else if (isRightShown && widget == rightPanel)
+        {
+            list << sizes.right;
+        }
+        else
+        {
+            list << (widget == m_canvasArea.data() ? sizes.canvas : 0);
+        }
     }
-    m_splitter->setSizes(sizes);
+    m_splitter->setSizes(list);
+}
+
+void PDFAppToolModeLayout::onSplitterMoved(int position, int index)
+{
+    // The user dragged a handle (QSplitter::splitterMoved: the handle \p index is the one in front of the widget of that
+    // index). FX9, R10-19: a panel keeps its new width only for a move of its own handle - a move of another handle
+    // gives it the width the window leaves it now, which is no choice of the user (for the next resize of the window).
+    // The left panel part of a tool follows the same rule here, so the own tab (PDFAppToolTabView, which has no
+    // document view) keeps it too. The maximum of the right panel follows the left widget. Emits nothing.
+    Q_UNUSED(position);
+    if (!m_splitter)
+    {
+        return;
+    }
+
+    QWidget* leftPart = m_leftPanel.widget.data();
+    if (leftPart && !leftPart->isHidden() && leftPart->parentWidget() == m_splitter.data() && index == m_splitter->indexOf(leftPart) + 1)
+    {
+        m_leftPanelWidth = leftPart->width();
+    }
+
+    QWidget* rightPanel = m_rightPanel.widget.data();
+    if (!rightPanel || rightPanel->isHidden() || rightPanel->parentWidget() != m_splitter.data())
+    {
+        return;
+    }
+
+    if (index == m_splitter->indexOf(rightPanel))
+    {
+        m_rightPanelWidth = rightPanel->width();
+    }
+    const QWidget* leftWidget = getLeftWidget();
+    const bool isLeftShown = leftWidget && !leftWidget->isHidden() && leftWidget->parentWidget() == m_splitter.data();
+    const int leftWidth = isLeftShown ? leftWidget->width() + m_splitter->handleWidth() : 0;
+    rightPanel->setMaximumWidth(qMax(RIGHT_PANEL_WIDTH, m_splitter->width() - leftWidth - m_splitter->handleWidth() - MINIMUM_CANVAS_WIDTH));
 }
 
 void PDFAppToolModeLayout::onPartDestroyed()

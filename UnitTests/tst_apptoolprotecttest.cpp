@@ -285,12 +285,13 @@ void AppToolProtectTest::sanitizeFrame()
     QCOMPARE(shell->getToolbar()->getConfirmText(), QStringLiteral("Remove Hidden Data"));
     QVERIFY(shell->getToolbar()->getConfirmButton()->isEnabled());
 
-    // The panels and the canvas: 300 + 6 + 814 + 320, the form 640 in the middle (x 87)
+    // The panels and the canvas: 300 + 6 + 808 + 6 + 320, the form 640 in the middle (x 84; changed expectation, owner
+    // 2026-11-28: the handle of the right panel - the frame has 814 and x 87)
     QCOMPARE(H::inWindow(shell->getLeftPanel()).width(), 300);
     QCOMPARE(H::inWindow(shell->getRightPanel()), QRect(1120, 90, 320, 842));
     const QRect form = H::inWindow(gui->getForm());
     QCOMPARE(form.width(), 640);
-    QCOMPARE(form.left(), 306 + 87);
+    QCOMPARE(form.left(), 306 + 84);
     QCOMPARE(form.top(), 90 + 20);
 
     // Scan: 6 of the 9 kinds are in the document (no attachments, page labels, index)

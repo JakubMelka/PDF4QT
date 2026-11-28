@@ -49,7 +49,7 @@ namespace pdf
 
 // Edit Content, stage E1, package P13: the cards Position and size and Arrange (zadani_gui.md 4.19; the frames
 // -transform, -multi-selected, -nothing-selected). Every box comes from PDFAppEditContentGeometryHelper (the one policy
-// of the box, shared with the canvas); every change is a Transform or an Arrange command of the core in the default
+// of the box, shared with the canvas); every change is one Transform, TransformEach or Arrange command of the core in the default
 // space of the container (a matrix T of the page space becomes C x T x C^-1, C = the container to the page).
 
 /// The parts of the matrix of an object (row vectors as in PDF: M = Scale(sx, sy) x Shear(k) x Rotate(angle) and a
@@ -496,9 +496,12 @@ private:
         context->execute(PDFContentCommandFactory::createTransform(nodes, *matrix));
     }
 
-    /// Each object by its own matrix of the space the user sees (\p pageMatrices: one per item of \p nodes): one undo
-    /// step. Cost: one command per object, which changes (a macro).
-    void transformEach(const std::vector<Parts>& nodes, const std::vector<std::optional<QTransform>>& pageMatrices, const QString& text)
+    /// Each object by its own matrix of the space the user sees (\p pageMatrices: one per item of \p nodes): one
+    /// TransformEach command of the core over the objects with a matrix (R-1 for each, one undo step; the steps of the
+    /// arrows of a field over the same objects merge into it). An object, whose matrix is the identity, stays in the
+    /// command (the core leaves it), so every step names the same objects; no command, when no object moves. Cost: one
+    /// pass over the n objects, one command.
+    void transformEach(const std::vector<Parts>& nodes, const std::vector<std::optional<QTransform>>& pageMatrices, PDFContentCommandFactory::TransformEachOperation operation)
     {
         PDFAppEditContentContext* context = getContext();
         const std::optional<QTransform> containerToPage = PDFAppEditContentGeometryCardHelper::getContainerToPage(context);
@@ -507,42 +510,31 @@ private:
             return;
         }
 
-        std::vector<std::pair<PDFContentNodeReference, QTransform>> moves;
+        std::vector<PDFContentNodeReference> references;
+        std::vector<QTransform> matrices;
+        references.reserve(nodes.size());
+        matrices.reserve(nodes.size());
+        bool isMoving = false;
         for (size_t i = 0; i < pageMatrices.size() && i < nodes.size(); ++i)
         {
-            if (!pageMatrices[i] || pageMatrices[i]->isIdentity())
+            if (!pageMatrices[i])
             {
                 continue;
             }
-            const std::optional<QTransform> matrix = PDFAppEditContentGeometryCardHelper::toContainer(*pageMatrices[i], *containerToPage);
+            const bool isIdentity = pageMatrices[i]->isIdentity();
+            const std::optional<QTransform> matrix = isIdentity ? std::optional<QTransform>(QTransform()) : PDFAppEditContentGeometryCardHelper::toContainer(*pageMatrices[i], *containerToPage);
             if (matrix)
             {
-                moves.emplace_back(nodes[i].node.reference, *matrix);
+                references.push_back(nodes[i].node.reference);
+                matrices.push_back(*matrix);
+                isMoving = isMoving || !isIdentity;
             }
         }
 
-        if (moves.empty())
+        if (isMoving)
         {
-            return;
-        }
-
-        QPointer<PDFAppEditContentContext> guard(context);
-        const bool isMacro = moves.size() > 1;
-        if (isMacro)
-        {
-            context->beginMacro(text);
-        }
-        for (const auto& move : moves)
-        {
-            if (!guard || PDFDeferredDeletion::isRetired(guard))
-            {
-                break;
-            }
-            guard->execute(PDFContentCommandFactory::createTransform({ move.first }, move.second));
-        }
-        if (isMacro && guard)
-        {
-            guard->endMacro();
+            // The last statement: the card may be retired by the command
+            context->execute(PDFContentCommandFactory::createTransformEach(std::move(references), std::move(matrices), operation));
         }
     }
 
@@ -556,7 +548,7 @@ private:
 
     /// The new matrix of each object from its parts with \p part set to \p value: D = M^-1 x L x M, where L = the new
     /// 2 x 2 part x the old 2 x 2 part^-1 (the origin of the object stays)
-    void changeParts(Part part, double value, const QString& text)
+    void changeParts(Part part, double value, PDFContentCommandFactory::TransformEachOperation operation)
     {
         // The whole changeable selection, read when the user acts (R7-1)
         const std::vector<Parts> nodes = getParts(getContext(), PDFAppEditContentCardTools::getCommandNodes(getContext()));
@@ -591,7 +583,7 @@ private:
             }
             matrices.push_back(result);
         }
-        transformEach(nodes, matrices, text);
+        transformEach(nodes, matrices, operation);
     }
 
     void onXEntered(double value)
@@ -664,7 +656,7 @@ private:
             }
             matrices.push_back(result);
         }
-        transformEach(nodes, matrices, tr("Rotate Objects"));
+        transformEach(nodes, matrices, PDFContentCommandFactory::TransformEachOperation::Rotate);
     }
 
     void onScaleXEntered(double value)
@@ -672,7 +664,7 @@ private:
         // A zero scale would make the matrix singular (the core refuses it)
         if (std::abs(value) > 1e-6)
         {
-            changeParts(Part::ScaleX, value, tr("Scale Objects"));
+            changeParts(Part::ScaleX, value, PDFContentCommandFactory::TransformEachOperation::Scale);
         }
     }
 
@@ -680,13 +672,13 @@ private:
     {
         if (std::abs(value) > 1e-6)
         {
-            changeParts(Part::ScaleY, value, tr("Scale Objects"));
+            changeParts(Part::ScaleY, value, PDFContentCommandFactory::TransformEachOperation::Scale);
         }
     }
 
     void onShearEntered(double value)
     {
-        changeParts(Part::Shear, value, tr("Shear Objects"));
+        changeParts(Part::Shear, value, PDFContentCommandFactory::TransformEachOperation::Shear);
     }
 
     void onFlipHorizontallyClicked()

@@ -243,6 +243,19 @@ public:
     static constexpr const char* VIEW_READING_ORDER = "view.reading-order";
 };
 
+/// Identifiers of the services of the packages (PDFAppEditContentServiceEntry), which more files
+/// name: PDFAppEditContentContext::getService. A service exists only when the file of its
+/// package has registered its entry (getService returns nullptr otherwise).
+class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentServiceIds
+{
+public:
+    PDFAppEditContentServiceIds() = delete;
+
+    static constexpr const char* TEXT_EDITOR = "text-editor";   ///< E2, P22 (pdfappeditcontenttextedit.cpp): typing - the edited text, the caret, the selected characters
+    static constexpr const char* CLIPBOARD = "clipboard";       ///< E2, P23 (pdfappeditcontentclipboard.cpp): the state of the clipboard cached on QClipboard::dataChanged
+    static constexpr const char* FIND = "find";                 ///< E2, P23 (pdfappeditcontentfind.cpp): the controller of Find and Replace (the matches, the search over all pages)
+};
+
 /// Where a key of the tool acts (zadani_gui.md 4.20: the three ways of the keys)
 enum class PDFAppEditContentKeyScope
 {
@@ -354,7 +367,9 @@ public:
 
 /// A permanent item of the scene, which is no content: the grid, the guides, the snapping lines
 /// (P32), the numbers of the reading order (P52). Created once with the scene and deleted with it;
-/// it reads its state from the context when it paints and accepts no events.
+/// it reads its state from the context when it paints and accepts no events. The one exception is a
+/// PDFAppEditContentTypingItem (stage E2, pdfappeditcontentitems.h): the scene takes the first such
+/// overlay as its typing item, which gets the focus and the input of typing.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentOverlayEntry
 {
 public:
@@ -461,6 +476,47 @@ public:
     /// (PDFAppEditContentContext::getTabState of this tab; nullptr without one) and from the
     /// context, both held by QPointer, connected by PDFDeferredDeletion::connect.
     virtual QWidget* createPanel(PDFAppEditContentContext* context, QObject* state, QWidget* parent) const = 0;
+};
+
+/// A service of a package: an object, which lives as long as the tool and belongs to no tab
+/// (zadani_gui.md 4.14, the children of the GUI; stage E2) - the controller of typing (P22), the
+/// controller of Find and Replace and the cached state of the clipboard (P23). The parts of the
+/// tool (the panels, the cards, the widgets of the canvas, the actions of the toolbar) are built
+/// again by the shell and keep no state, and an entry of the registry has no state of a session
+/// at all: what a package must keep between two builds of its parts, or connect for the whole
+/// life of the tool (to the session, to QClipboard), is the object of a service entry.
+///
+/// PDFAppEditContentContext creates the object of every service entry in its constructor, in
+/// the order of the registration of the entries, after the states of the tabs and before the
+/// tools, and deletes the objects in its destructor in the reverse order, before the states of
+/// the tabs. So a service finds in its constructor the session, the options, the selection, the
+/// tool controller (without its tools: they are created right after the services and find every
+/// service in their constructors), the preview, the states of the tabs and the services
+/// registered before it; in its destructor all of these still exist, the tools too. A tool, a
+/// state of a tab or a part, which keeps the pointer to a service, holds it by QPointer: a
+/// service is gone in the destructor of a tool and of a tab state.
+/// PDFAppEditContentContext::reloadDocument keeps the services (a service connected to the
+/// session follows sessionReplaced, as every holder of such a connection).
+class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentServiceEntry
+{
+public:
+    PDFAppEditContentServiceEntry() = default;
+    virtual ~PDFAppEditContentServiceEntry();
+
+    PDFAppEditContentServiceEntry(const PDFAppEditContentServiceEntry&) = delete;
+    PDFAppEditContentServiceEntry& operator=(const PDFAppEditContentServiceEntry&) = delete;
+
+    /// Identifier (PDFAppEditContentServiceIds, or one of the package itself); unique
+    virtual QString getId() const = 0;
+
+    /// Creates the object (new, a child of \p parent: the context, which calls it once in its
+    /// constructor, owns the object and deletes it; nobody else does). The object connects to
+    /// the session, to the other children of the context and to anything outside of the tool by
+    /// PDFDeferredDeletion::connect (senders outside of its own subtree) and holds a part only by
+    /// QPointer. A PDFRetirable gets its hook retire with the retire of the context. GUI thread.
+    /// nullptr = no object (PDFAppEditContentContext::getService of the identifier returns
+    /// nullptr).
+    virtual QObject* createService(PDFAppEditContentContext* context, QObject* parent) const = 0;
 };
 
 /// A card of the right panel (zadani_gui.md 4.19). The stack shows the cards of the entries,
@@ -627,6 +683,7 @@ public:
     bool addCanvasWidget(std::unique_ptr<const PDFAppEditContentCanvasWidgetEntry> entry, bool isReplacing = false);
     bool addDrop(std::unique_ptr<const PDFAppEditContentDropEntry> entry, bool isReplacing = false);
     bool addTab(std::unique_ptr<const PDFAppEditContentTabEntry> entry, bool isReplacing = false);
+    bool addService(std::unique_ptr<const PDFAppEditContentServiceEntry> entry, bool isReplacing = false);
     bool addCard(std::unique_ptr<const PDFAppEditContentCardEntry> entry, bool isReplacing = false);
     bool addAction(std::unique_ptr<const PDFAppEditContentActionEntry> entry, bool isReplacing = false);
 
@@ -655,6 +712,11 @@ public:
     /// Tabs sorted by their order
     std::vector<const PDFAppEditContentTabEntry*> getTabs() const;
     const PDFAppEditContentTabEntry* findTab(const QString& id) const;
+
+    /// The service entries in the order of their registration (the order, in which the context
+    /// creates their objects; a replaced entry keeps its place)
+    std::vector<const PDFAppEditContentServiceEntry*> getServices() const;
+    const PDFAppEditContentServiceEntry* findService(const QString& id) const;
 
     /// Cards sorted by their order
     std::vector<const PDFAppEditContentCardEntry*> getCards() const;

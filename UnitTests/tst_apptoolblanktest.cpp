@@ -364,11 +364,15 @@ void AppToolBlankTest::frameDefault()
     QCOMPARE(preview->getTitleLabel()->text(), QStringLiteral("Page 1 of 3"));
     QCOMPARE(preview->getZoomControl()->size(), QSize(120, 32));
     QCOMPARE(preview->getZoomControl()->getCurrentIndex(), 0);
-    QCOMPARE(H::inWindow(preview), QRect(306, 90, 814, 842));
+    // (Changed expectation, owner 2026-11-28: the right panel is resizable in every tool, its handle takes 6 px of the
+    // canvas - 808, was 814 of the frame)
+    QCOMPARE(H::inWindow(preview), QRect(306, 90, 808, 842));
     pdf::PDFAppPageSizeStage* stage = preview->getStage();
     const QRect paper = stage->getPaperRect().translated(H::inWindow(stage).topLeft());
     QCOMPARE(paper.size(), QSize(424, 600));
-    QVERIFY2(qAbs(paper.left() - 473) <= 1, qPrintable(QString::number(paper.left())));
+    // (Changed expectation, owner 2026-11-28: the canvas is 6 px narrower, the centered paper 3 px more left - 470, was
+    // 473.5 of the frame)
+    QVERIFY2(qAbs(paper.left() - 470) <= 1, qPrintable(QString::number(paper.left())));
     QCOMPARE(paper.top(), 235);
     QCOMPARE(stage->getWidthLabel()->text(), QStringLiteral("210 mm"));
     QCOMPARE(stage->getHeightLabel()->text(), QStringLiteral("297 mm"));
@@ -511,12 +515,12 @@ void AppToolBlankTest::sixteenNineIsLandscape()
     QCOMPARE(shell->getStatusMessage(), QStringLiteral("Blank PDF · 3 pages · 16:9 landscape · 338.7 × 190.5 mm"));
 
     // 1390:47108: the paper about 640 x 360 (960 points at 96 dpi = 1280 px, 50 %), limited by
-    // the width of the stage (774) less its margins (2 x 35) and the height text after it; the
-    // tiles 108 x 87
+    // the width of the stage (774; 768 since the handle of the right panel, owner 2026-11-28 - changed expectation)
+    // less its margins (2 x 35) and the height text after it; the tiles 108 x 87
     const QSize paper = gui->getPreview()->getStage()->getPaperRect().size();
     QVERIFY2(qAbs(paper.width() - 640) <= 8, qPrintable(QString::number(paper.width())));
     QVERIFY(qAbs(paper.height() - qRound(paper.width() * 540.0 / 960.0)) <= 1);
-    QCOMPARE(paper.width() + pdf::PDFAppPageSizeStage::GAP + gui->getPreview()->getStage()->getHeightLabel()->width(), 774 - 2 * pdf::PDFAppPageSizeStage::MARGIN_HORIZONTAL);
+    QCOMPARE(paper.width() + pdf::PDFAppPageSizeStage::GAP + gui->getPreview()->getStage()->getHeightLabel()->width(), 768 - 2 * pdf::PDFAppPageSizeStage::MARGIN_HORIZONTAL);
     QCOMPARE(pdf::PDFAppBlankPageDelegate::getTileSize(QSizeF(960, 540)), QSize(108, 87));
     const pdf::PDFListView* view = gui->getPageView();
     QCOMPARE(view->visualRect(view->model()->index(2, 0)).top() - view->visualRect(view->model()->index(0, 0)).top(), 87 + pdf::PDFAppBlankPageDelegate::ROW_GAP);

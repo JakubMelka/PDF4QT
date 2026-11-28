@@ -721,26 +721,20 @@ public:
             return;
         }
 
-        // Every selected object gets the state, unless all have it already (then all lose it); the session tells each
-        // change by editorStateChanged - its slots may close the tool. R6-2: PDFContentEditSession has no call for many
-        // nodes at once, so it is told node by node; the tree bounds its work per turn of the event loop
-        // (PDFAppEditContentObjectsModel), the scene coalesces its walk (FX2).
+        // Every selected object gets the state, unless all have it already (then all lose it). The objects are read now,
+        // locked ones included (Unlock reaches them; the state is no command, so getChangeableSelection is not the
+        // source). R6-2: one batch call of the session for all of them - one editorStateChanged for the container,
+        // whose slots may close the tool; the call is the last statement. Cost: getObjects O(n log n) (a walk up of at
+        // most MAXIMUM_DEPTH levels per node, a sort), the session O(n log m).
         const bool isOn = !isAllOn(context);
-        const QPointer<PDFContentEditSession> guard(session);
-        for (const PDFContentNodeReference& node : PDFAppEditContentMenusHelper::getObjects(context, true))
+        const std::vector<PDFContentNodeReference> nodes = PDFAppEditContentMenusHelper::getObjects(context, true);
+        if (m_isLock)
         {
-            if (!guard)
-            {
-                break;
-            }
-            if (m_isLock)
-            {
-                guard->setNodeLocked(node, isOn);
-            }
-            else
-            {
-                guard->setNodeHidden(node, isOn);
-            }
+            session->setNodesLocked(nodes, isOn);
+        }
+        else
+        {
+            session->setNodesHidden(nodes, isOn);
         }
     }
 

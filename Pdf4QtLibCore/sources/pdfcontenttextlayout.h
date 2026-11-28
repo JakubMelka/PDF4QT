@@ -77,7 +77,7 @@ struct PDFContentTextItem
     unsigned int code = 0;                  ///< The bytes as a big-endian number
     CID cid = 0;                            ///< Type 0: the CID of the code; else the code
     QString unicode;                        ///< Text of the glyph (getUnicode); empty = no Unicode value
-    std::optional<PDFReal> width;           ///< w0 of the font dictionary in text space units for the font size 1 (/Widths, /MissingWidth; /W, /DW; Type 3: /Widths through /FontMatrix); no value = the dictionary gives none
+    std::optional<PDFReal> width;           ///< w0 in text space units for the font size 1 (PDFContentTextLayout::getWidth: the font dictionary - /Widths, /MissingWidth; /W, /DW; Type 3: /Widths through /FontMatrix -, else the AFM width of a standard 14 font without /Widths); no value = neither gives one
     bool isWordSpace = false;               ///< The single-byte code 32 (9.3.3)
     bool hasOutline = false;                ///< The font program has the glyph
     const PDFGlyphOutline* outline = nullptr;   ///< Its outline in the space of the realized font (text space scaled by the absolute font size, as PDFPageContentProcessor::drawText uses it); nullptr for a Type 3 glyph and a missing one
@@ -113,7 +113,8 @@ public:
     void moveByLeading(PDFReal leading);
 
     /// A string of Tj, ', " or of an element of TJ: its glyphs with their positions; Tm moves by
-    /// their advances. A glyph without a width moves by Tc (+ Tw) only and isComplete becomes false.
+    /// their advances (the widths of getWidth). A glyph without a width moves by Tc (+ Tw) only and
+    /// isComplete becomes false.
     std::vector<PDFContentTextItem> showString(const QByteArray& string, const PDFContentTextState& state);
 
     /// A number of TJ: Tm moves by -number / 1000 * Tfs * Th
@@ -122,8 +123,8 @@ public:
     const QTransform& getTextMatrix() const { return m_textMatrix; }
     const QTransform& getTextLineMatrix() const { return m_textLineMatrix; }
 
-    /// Every glyph shown so far had a width in the font dictionary: the positions are the ones
-    /// of the standard. Otherwise the text is only movable as a whole (no editing of glyphs).
+    /// Every glyph shown so far had a width (getWidth): the positions are the ones of the
+    /// standard. Otherwise the text is only movable as a whole (no editing of glyphs).
     /// Also false after: a vertical font, a string without a font, trailing bytes that are no
     /// whole code of the CMap, a move that is not finite (such a move is not made).
     bool isComplete() const { return m_isComplete; }
@@ -148,8 +149,20 @@ public:
     /// getDefaultGlyphAdvance (/DW).
     static std::optional<PDFReal> getDictionaryWidth(const PDFFont* font, const Code& code);
 
+    /// w0 of a code by the standard, the one width of a glyph for the layout, the tree builder, the
+    /// display and the text model (PDFContentTextModel::getWidth calls it): the width of the font
+    /// dictionary (getDictionaryWidth), else - for a Type 1 font with one of the standard 14 names
+    /// (also the alternative names PDFSimpleFont::getStandardFontType knows) without /Widths - the
+    /// width of the glyph name of the code in the AFM files of Adobe (PDFStandardFontMetrics::
+    /// getCodeWidth; zadani.md 12.4, the owner's decision QE.14; ISO 32000-2, 9.6.2.2: the widths
+    /// of such a font are known to the reader). No value: neither has one (also a glyph name, which
+    /// is not in the AFM file, and every other font without widths).
+    /// Threads: any (the AFM data are immutable after their one-time protected load).
+    static std::optional<PDFReal> getWidth(const PDFFont* font, const Code& code);
+
     /// The glyphs of a text in this font can be edited: horizontal writing and widths in the
-    /// dictionary (a vertical font, a font without widths: the text is moved as a whole only)
+    /// dictionary or, for a standard 14 font without /Widths, in the AFM files (getWidth; a
+    /// vertical font, a font without widths: the text is moved as a whole only)
     static bool isEditable(const PDFFont* font);
 
     /// The text of a code: /ToUnicode (PDFFont::getToUnicodeText), else the glyph name of a simple

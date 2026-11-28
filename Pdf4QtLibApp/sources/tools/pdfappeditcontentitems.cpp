@@ -35,6 +35,8 @@
 
 #include <QBrush>
 #include <QGradient>
+#include <QKeyEvent>
+#include <QMouseEvent>
 #include <QPaintDevice>
 #include <QPainterPathStroker>
 #include <QStyleOptionGraphicsItem>
@@ -1029,13 +1031,18 @@ void PDFAppEditContentTextItem::buildLine(size_t lineIndex) const
     paths.runIndices.clear();
     paths.cellPath = QPainterPath();
 
-    // One path of the glyphs of each run of the line (the glyphs of the line, each once)
+    // One path of the glyphs of each run of the line (the glyphs of the line, each once) and of each fill rule: addPath
+    // ignores the fill rule of the added outline, so a glyph of the nonzero rule with overlapping contours would be drawn
+    // with holes in a path of the even-odd rule (FX11) - a glyph of another rule than the path before it starts a new path
+    // of its run
     const PDFContentDisplayTextLine& line = m_text->lines[lineIndex];
     const size_t end = qMin(line.firstGlyph + line.glyphCount, m_text->glyphs.size());
     for (size_t i = line.firstGlyph; i < end; ++i)
     {
         const PDFContentDisplayGlyph& glyph = m_text->glyphs[i];
-        if (paths.runIndices.empty() || paths.runIndices.back() != glyph.run)
+        const QPainterPath glyphPath = glyph.outline ? glyph.outline->createPath(glyph.matrix) : QPainterPath();
+        const bool isOtherRule = glyph.outline && !paths.runPaths.empty() && !paths.runPaths.back().isEmpty() && paths.runPaths.back().fillRule() != glyphPath.fillRule();
+        if (paths.runIndices.empty() || paths.runIndices.back() != glyph.run || isOtherRule)
         {
             paths.runIndices.push_back(glyph.run);
             paths.runPaths.emplace_back();
@@ -1043,7 +1050,11 @@ void PDFAppEditContentTextItem::buildLine(size_t lineIndex) const
 
         if (glyph.outline)
         {
-            paths.runPaths.back().addPath(glyph.outline->createPath(glyph.matrix));
+            if (paths.runPaths.back().isEmpty())
+            {
+                paths.runPaths.back().setFillRule(glyphPath.fillRule());
+            }
+            paths.runPaths.back().addPath(glyphPath);
         }
         else if (!glyph.cell.isEmpty())
         {
@@ -1766,6 +1777,123 @@ void PDFAppEditContentUnderlayItem::setPicture(const QImage& picture, const QRec
     m_rectangle = pageRectangle;
     m_pageIndex = pageIndex;
     update();
+}
+
+// ---------------------------------------------------------------- PDFAppEditContentTypingItem
+
+PDFAppEditContentTypingItem::PDFAppEditContentTypingItem(QGraphicsItem* parent) :
+    QGraphicsItem(parent)
+{
+    // The keyboard focus of the scene and the input method (QGraphicsView enables it for a focus item with this flag);
+    // the mouse comes from the view by the typing hooks, never from QGraphicsScene
+    setFlag(QGraphicsItem::ItemIsFocusable, true);
+    setFlag(QGraphicsItem::ItemAcceptsInputMethod, true);
+    setAcceptedMouseButtons(Qt::NoButton);
+    setVisible(false);
+}
+
+PDFAppEditContentTypingItem::~PDFAppEditContentTypingItem() = default;
+
+bool PDFAppEditContentTypingItem::isShortcutOverride(const QKeyEvent* event) const
+{
+    return isTypingKey(event);
+}
+
+bool PDFAppEditContentTypingItem::isTypingKey(const QKeyEvent* event)
+{
+    if (!event)
+    {
+        return false;
+    }
+
+    const Qt::KeyboardModifiers modifiers = event->modifiers() & ~(Qt::KeypadModifier | Qt::ShiftModifier | Qt::GroupSwitchModifier);
+    switch (event->key())
+    {
+        case Qt::Key_Escape:
+            return false;
+
+        case Qt::Key_Left:
+        case Qt::Key_Right:
+        case Qt::Key_Up:
+        case Qt::Key_Down:
+        case Qt::Key_Home:
+        case Qt::Key_End:
+        case Qt::Key_PageUp:
+        case Qt::Key_PageDown:
+        case Qt::Key_Backspace:
+        case Qt::Key_Delete:
+            // With Shift (the selection) and Ctrl (by words); Alt and Meta belong to the window
+            return (modifiers & (Qt::AltModifier | Qt::MetaModifier)) == Qt::NoModifier;
+
+        case Qt::Key_Return:
+        case Qt::Key_Enter:
+        case Qt::Key_Tab:
+        case Qt::Key_Backtab:
+            // R10-13: Ctrl+Enter is Apply Changes of the shell, Ctrl+Tab a key of the window (zadani_gui.md 4.20)
+            return (modifiers & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) == Qt::NoModifier;
+
+        default:
+            break;
+    }
+
+    // A printable text: without Ctrl, Alt, Meta - or AltGr (Ctrl + Alt on Windows), which types a character
+    const QString text = event->text();
+    if (text.isEmpty())
+    {
+        return false;
+    }
+    for (const QChar character : text)
+    {
+        if (!character.isPrint())
+        {
+            return false;
+        }
+    }
+    const bool isAltGr = modifiers.testFlag(Qt::ControlModifier) && modifiers.testFlag(Qt::AltModifier) && !modifiers.testFlag(Qt::MetaModifier);
+    return isAltGr || (modifiers & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) == Qt::NoModifier;
+}
+
+bool PDFAppEditContentTypingItem::isTypingHit(const QPointF& scenePoint) const
+{
+    return isVisible() && sceneBoundingRect().contains(scenePoint);
+}
+
+void PDFAppEditContentTypingItem::typingMousePress(QMouseEvent* event, const QPointF& scenePoint)
+{
+    Q_UNUSED(event);
+    Q_UNUSED(scenePoint);
+}
+
+void PDFAppEditContentTypingItem::typingMouseMove(QMouseEvent* event, const QPointF& scenePoint)
+{
+    Q_UNUSED(event);
+    Q_UNUSED(scenePoint);
+}
+
+void PDFAppEditContentTypingItem::typingMouseRelease(QMouseEvent* event, const QPointF& scenePoint)
+{
+    Q_UNUSED(event);
+    Q_UNUSED(scenePoint);
+}
+
+void PDFAppEditContentTypingItem::typingMouseDoubleClick(QMouseEvent* event, const QPointF& scenePoint)
+{
+    Q_UNUSED(event);
+    Q_UNUSED(scenePoint);
+}
+
+void PDFAppEditContentTypingItem::typingStarted(const PDFContentNodeReference& textObject)
+{
+    Q_UNUSED(textObject);
+}
+
+void PDFAppEditContentTypingItem::typingStopped()
+{
+}
+
+void PDFAppEditContentTypingItem::typingContentChanged(const PDFContentChange& change)
+{
+    Q_UNUSED(change);
 }
 
 // ---------------------------------------------------------------- the entries of the registry

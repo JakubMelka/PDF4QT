@@ -26,13 +26,18 @@
 #include "pdfappeditcontentcards.h"
 #include "pdfappeditcontentcards_appearance.h"
 #include "pdfappeditcontentcards_geometry.h"
+#include "pdfappeditcontentcards_text.h"
+#include "pdfappeditcontentclipboard.h"
 #include "pdfappeditcontentcontext.h"
+#include "pdfappeditcontentfind.h"
 #include "pdfappeditcontentitems.h"
 #include "pdfappeditcontentkeyboard.h"
 #include "pdfappeditcontentmenus.h"
 #include "pdfappeditcontentpanels_objects.h"
 #include "pdfappeditcontentpanels_pages.h"
+#include "pdfappeditcontenttextedit.h"
 #include "pdfappeditcontenttools.h"
+#include "pdfappeditcontenttools_text.h"
 
 #include <QtGlobal>
 
@@ -89,6 +94,8 @@ QObject* PDFAppEditContentTabEntry::createState(PDFAppEditContentContext* contex
     Q_UNUSED(parent);
     return nullptr;
 }
+
+PDFAppEditContentServiceEntry::~PDFAppEditContentServiceEntry() = default;
 
 PDFAppEditContentCardEntry::~PDFAppEditContentCardEntry() = default;
 
@@ -311,6 +318,7 @@ public:
     std::vector<std::unique_ptr<const PDFAppEditContentCanvasWidgetEntry>> canvasWidgets;
     std::vector<std::unique_ptr<const PDFAppEditContentDropEntry>> drops;
     std::vector<std::unique_ptr<const PDFAppEditContentTabEntry>> tabs;
+    std::vector<std::unique_ptr<const PDFAppEditContentServiceEntry>> services;
     std::vector<std::unique_ptr<const PDFAppEditContentCardEntry>> cards;
     std::vector<std::unique_ptr<const PDFAppEditContentActionEntry>> actions;
 
@@ -376,6 +384,11 @@ bool PDFAppEditContentRegistry::addDrop(std::unique_ptr<const PDFAppEditContentD
 bool PDFAppEditContentRegistry::addTab(std::unique_ptr<const PDFAppEditContentTabEntry> entry, bool isReplacing)
 {
     return PDFAppEditContentRegistryHelper::add(&m_impl->tabs, std::move(entry), isReplacing, "tab");
+}
+
+bool PDFAppEditContentRegistry::addService(std::unique_ptr<const PDFAppEditContentServiceEntry> entry, bool isReplacing)
+{
+    return PDFAppEditContentRegistryHelper::add(&m_impl->services, std::move(entry), isReplacing, "service");
 }
 
 bool PDFAppEditContentRegistry::addCard(std::unique_ptr<const PDFAppEditContentCardEntry> entry, bool isReplacing)
@@ -490,6 +503,16 @@ std::vector<const PDFAppEditContentTabEntry*> PDFAppEditContentRegistry::getTabs
 const PDFAppEditContentTabEntry* PDFAppEditContentRegistry::findTab(const QString& id) const
 {
     return PDFAppEditContentRegistryHelper::find(m_impl->tabs, id);
+}
+
+std::vector<const PDFAppEditContentServiceEntry*> PDFAppEditContentRegistry::getServices() const
+{
+    return PDFAppEditContentRegistryHelper::getPointers(m_impl->services);
+}
+
+const PDFAppEditContentServiceEntry* PDFAppEditContentRegistry::findService(const QString& id) const
+{
+    return PDFAppEditContentRegistryHelper::find(m_impl->services, id);
 }
 
 std::vector<const PDFAppEditContentCardEntry*> PDFAppEditContentRegistry::getCards() const
@@ -820,8 +843,16 @@ void PDFAppEditContentBuiltins::registerAll(PDFAppEditContentRegistry* registry)
     // Stage E1, P14 - GUI of the tool, keys
     PDFAppEditContentKeyboard::registerParts(registry);         // pdfappeditcontentkeyboard.cpp: Preview, Keyboard Shortcuts, Clear Page, the card Keyboard
 
-    // Stage E2: P22 pdfappeditcontenttextedit.cpp, pdfappeditcontentcards_text.cpp, pdfappeditcontenttools_text.cpp;
-    //           P23 pdfappeditcontentfind.cpp, pdfappeditcontentclipboard.cpp
+    // Stage E2, P22 - text on the canvas (the order of the registration is also the order, in which the context
+    // creates the objects of the service entries)
+    PDFAppEditContentTextTools::registerParts(registry);        // pdfappeditcontenttools_text.cpp: the tools Text and typing
+    PDFAppEditContentTextEdit::registerParts(registry);         // pdfappeditcontenttextedit.cpp: the service of typing, its item
+    PDFAppEditContentTextCards::registerParts(registry);        // pdfappeditcontentcards_text.cpp: Text, Glyph
+
+    // Stage E2, P23 - clipboard, Find and Replace
+    PDFAppEditContentClipboard::registerParts(registry);        // pdfappeditcontentclipboard.cpp: Cut, Copy, Paste, Paste in Place, the drop of a text
+    PDFAppEditContentFind::registerParts(registry);             // pdfappeditcontentfind.cpp: Find, its panel and controller
+
     // Stage E3: P31 pdfappeditcontenttools_shapes.cpp, _nodes.cpp, _clip.cpp, pdfappeditcontentcards_path.cpp;
     //           P32 pdfappeditcontentrulers.cpp, pdfappeditcontentgrid.cpp, pdfappeditcontentcards_grid.cpp;
     //           P33 pdfappeditcontenttools_image.cpp, pdfappeditcontentcards_image.cpp; P34 pdfappeditcontenttools_eyedropper.cpp

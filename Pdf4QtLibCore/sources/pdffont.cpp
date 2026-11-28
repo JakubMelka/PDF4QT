@@ -2725,6 +2725,8 @@ PDFFontPointer PDFFont::createFont(const PDFObject& object, QByteArray fontId, c
     bool hasToUnicode = false;
     GlyphIndices glyphIndexArray = { };
     GlyphNames glyphNameArray = { };
+    PDFEncoding::Encoding baseEncoding = PDFEncoding::Encoding::Invalid;   // The encoding /Differences are laid on (PDFSimpleFont::getBaseEncodingType)
+    std::array<bool, 256> isDifferencesGlyphName = { };                    // The codes with a name of /Differences
 
     // The texts of the codes are apart from the encoding table: the table (and the glyph names)
     // select the glyphs, and a name like one.oldstyle selects the glyph of that name, never
@@ -2914,6 +2916,13 @@ PDFFontPointer PDFFont::createFont(const PDFObject& object, QByteArray fontId, c
 
             auto finishFont = [&]
             {
+                // The base encoding and the codes of /Differences, before the differences make the encoding Custom
+                baseEncoding = encoding;
+                for (size_t i = 0; i < differenceGlyphNames.size(); ++i)
+                {
+                    isDifferencesGlyphName[i] = !differenceGlyphNames[i].isEmpty();
+                }
+
                 // Fill in differences. A name of /Differences replaces the base encoding for its
                 // code always (ISO 32000-2, 9.6.5.1, Table 112), also a name, which gives no
                 // character (a name of no glyph list, .notdef): such a code has no character
@@ -3440,6 +3449,7 @@ PDFFontPointer PDFFont::createFont(const PDFObject& object, QByteArray fontId, c
         {
             PDFType1Font* font = new PDFType1Font(fontType, qMove(fontId), qMove(cidSystemInfo), qMove(fontDescriptor), qMove(name), qMove(baseFont), firstChar, lastChar, qMove(widths), encoding, simpleFontEncodingTable, simpleFontToUnicodeTable, hasToUnicode, standardFont, glyphIndexArray, qMove(glyphNameArray));
             PDFFontPointer fontPointer(font);
+            font->setBaseEncoding(baseEncoding, isDifferencesGlyphName);
             if (hasToUnicode)
             {
                 font->setToUnicodeTextMap(qMove(simpleFontToUnicodeTextMap));
@@ -3455,6 +3465,7 @@ PDFFontPointer PDFFont::createFont(const PDFObject& object, QByteArray fontId, c
         {
             PDFTrueTypeFont* font = new PDFTrueTypeFont(qMove(cidSystemInfo), qMove(fontId), qMove(fontDescriptor), qMove(name), qMove(baseFont), firstChar, lastChar, qMove(widths), encoding, simpleFontEncodingTable, simpleFontToUnicodeTable, hasToUnicode, standardFont, glyphIndexArray, qMove(glyphNameArray));
             PDFFontPointer fontPointer(font);
+            font->setBaseEncoding(baseEncoding, isDifferencesGlyphName);
             if (hasToUnicode)
             {
                 font->setToUnicodeTextMap(qMove(simpleFontToUnicodeTextMap));
@@ -3577,6 +3588,12 @@ QString PDFSimpleFont::getEncodingText(unsigned int code, unsigned int codeLengt
 void PDFSimpleFont::setEncodingTexts(PDFFontEncodingTexts encodingTexts)
 {
     m_encodingTexts = QSharedPointer<const PDFFontEncodingTexts>(new PDFFontEncodingTexts(qMove(encodingTexts)));
+}
+
+void PDFSimpleFont::setBaseEncoding(PDFEncoding::Encoding baseEncodingType, const std::array<bool, 256>& isDifferencesGlyphName)
+{
+    m_baseEncodingType = baseEncodingType;
+    m_isDifferencesGlyphName = isDifferencesGlyphName;
 }
 
 PDFReal PDFSimpleFont::getGlyphAdvance(size_t index) const

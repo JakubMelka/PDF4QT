@@ -43,6 +43,7 @@
 namespace pdf
 {
 class PDFCMS;
+class PDFContentFontProvider;
 class PDFDocument;
 class PDFICCProfileCache;
 class PDFOperationControl;
@@ -81,6 +82,16 @@ struct PDFContentDisplayContext
     /// object is moved, ISO 32000-2, 8.7.3.1), is read from here. nullptr: the document only (a
     /// pattern of a moved object is not found then).
     const std::map<PDFObjectReference, PDFObject>* newObjects = nullptr;
+
+    /// The fallback fonts of the session (PDFContentEditSession::getFontProvider): a glyph of a text
+    /// show in a Type 3 font of this provider (new and typed text, zadani.md QE.1; the font named by
+    /// the symbolic state of the show and equal to PDFContentFontProvider::getFont of that
+    /// reference) gets the outline of its glyph procedure (PDFContentFontProvider::getGlyphPath),
+    /// filled by the nonzero winding number rule as the procedure fills it. The provider is used in
+    /// the thread of its session only: a caller in another thread leaves it nullptr, and the glyphs
+    /// of such a font are drawn as the glyphs of a Type 3 font of the document then (the outlines
+    /// collected from their glyph procedures, getText; stage E2, fix package FX11).
+    const PDFContentFontProvider* fontProvider = nullptr;
 };
 
 /// One level of a path of uses: a content, which draws the next container of the path (zadani_gui.md
@@ -153,11 +164,15 @@ struct PDFContentDisplayBox
 struct PDFContentDisplayGlyph
 {
     /// The outline (in the glyph space), owned by a realized font of PDFContentDisplayText::realizedFonts
-    /// (valid as long as the text lives); nullptr = no outline: a glyph of a Type 3 font, a glyph
-    /// missing in the font program, a font, which was not realized - the canvas draws \p cell
+    /// or, for a glyph of a Type 3 font - a fallback font of the session (PDFContentDisplayContext::
+    /// fontProvider) or a font of the document, whose glyph procedure is run (getText) - by
+    /// PDFContentDisplayText::glyphOutlines (valid as long as the text lives); nullptr = no outline: a
+    /// glyph of a Type 3 font, which keeps its cell (a colored glyph, a procedure the outline cannot
+    /// give, no document in the context), a glyph missing in the font program, a font, which was not
+    /// realized - the canvas draws \p cell. An empty outline paints nothing (the glyph of a space).
     const PDFGlyphOutline* outline = nullptr;
 
-    /// The advance cell in the glyph space: x from 0 to w0 x |Tfs| (w0 of the font dictionary; the
+    /// The advance cell in the glyph space: x from 0 to w0 x |Tfs| (w0 of PDFContentTextLayout::getWidth; the
     /// move of the text matrix, when the dictionary has no width), y from -0.2 |Tfs| to |Tfs| (as the
     /// builder measures a glyph without an outline); normalized. A font of the vertical writing mode
     /// (ISO 32000-2, 9.7.4.3): y from 0 to w1 x |Tfs| (the vertical displacement w1 of /W2, else of
@@ -214,12 +229,18 @@ struct PDFContentDisplayText
 {
     PDFContentNodeId node;                              ///< The TextObject
     std::vector<PDFRealizedFontPointer> realizedFonts;  ///< Keeps the outlines of the glyphs alive
-    std::vector<PDFContentDisplayTextRun> runs;         ///< The text shows in the order of the content
+    std::vector<std::shared_ptr<const PDFGlyphOutline>> glyphOutlines;  ///< Keeps the outlines of the glyphs of the Type 3 fonts alive (the fallback fonts of the session: one per code and font size of a show; the fonts of the document: one per font, code and font size of the text) - plain immutable data
+    std::vector<PDFContentDisplayTextRun> runs;        ///< The text shows in the order of the content
     std::vector<PDFContentDisplayGlyph> glyphs;         ///< The glyphs in the order of the content (spacers are not glyphs)
     std::vector<PDFContentDisplayTextLine> lines;       ///< The lines in the order of their first glyphs; every glyph is in exactly one
     QRectF boundingBox;                                 ///< In the target space: the union of the glyph boxes
     bool isInvisible = false;                           ///< Every run is invisible (and there is a glyph)
     bool isClipping = false;                            ///< A run clips
+
+    /// Glyphs of a Type 3 font of the document, which are colored (ISO 32000-2, 9.6.4, Table 111: d0
+    /// with a color operator, gs, a shading or an image, which is no mask) and keep their cells:
+    /// drawing them needs a picture of each glyph (stage E2, fix package FX11)
+    size_t coloredGlyphCount = 0;
 };
 
 using PDFContentDisplayTextPointer = std::shared_ptr<const PDFContentDisplayText>;
@@ -462,7 +483,16 @@ public:
     /// the same line, a TJ number) keeps the line, and the text rise (a superscript) is not a new
     /// line; a return to an earlier base line later in the content is a new line.
     /// A font, which cannot be realized, gives glyphs without an outline, never an error.
-    /// Thread: any. Cost: the glyphs of the text object.
+    /// A glyph of a Type 3 font of the document (stage E2, fix package FX11) gets the outline its glyph
+    /// procedure paints, mapped by /FontMatrix x |Tfs| as the glyphs of the fallback fonts: run by the
+    /// processor of the library in the resources of the font, else of the container; an uncolored
+    /// glyph only (d1, or d0 without a color) - a colored one keeps its cell and is counted in
+    /// PDFContentDisplayText::coloredGlyphCount. What a procedure gives, its limits, the budget of one
+    /// call (PDFContentDisplay::getBoundingBox shares one over its walk) and the process-wide cache of
+    /// the outlines (by the font object and the code; a mutex): pdfcontenttype3outline.h. Without a
+    /// document in the context the glyphs keep their cells.
+    /// Thread: any. Cost: the glyphs of the text object; a Type 3 glyph not cached yet: its procedure,
+    /// at most PDFContentType3OutlineCollector::MAXIMUM_GLYPH_WORK units, at most 16 times that per call.
     /// \returns nullptr for an unknown node and for a node, which is no TextObject (or whose state
     ///          cannot be computed)
     static PDFContentDisplayTextPointer getText(const PDFContentContainer& container,

@@ -608,13 +608,17 @@ void ContentTextLayoutTest::simpleFontDictionaryWidths()
 void ContentTextLayoutTest::fontWithoutWidths()
 {
     // One of the standard 14 fonts without /Widths (9.6.2.2): the dictionary gives no width, the
-    // reader knows the widths by itself. The model has the glyphs with their codes and texts,
-    // each one moves by its spacing only: (AB) with Tc 1.5 - A at 0, B at 1.5, the end at 3.
+    // reader knows the widths by itself - since stage E2 from the AFM files of Adobe by the glyph
+    // name (zadani.md 12.4, the owner's decision QE.14; Helvetica.afm: space 278, A 667, B 667).
+    // (AB) with Tc 1.5 in 10 pt: A at 0 moves by 0.667 x 10 + 1.5 = 8.17, B at 8.17, the end at
+    // 16.34; the positions are those of the standard and the glyphs can be edited.
     const ContentTextLayoutFont standardFont = createStandardFont();
     QVERIFY(standardFont.font);
     QVERIFY(!PDFContentTextLayout::getDictionaryWidth(standardFont.font.data(), createCode(65, 1, 65)).has_value());
     QVERIFY(!PDFContentTextLayout::getDictionaryWidth(standardFont.font.data(), createCode(32, 1, 32)).has_value());
-    QVERIFY(!PDFContentTextLayout::isEditable(standardFont.font.data()));
+    COMPARE_NUMBER(*PDFContentTextLayout::getWidth(standardFont.font.data(), createCode(65, 1, 65)), 0.667);
+    COMPARE_NUMBER(*PDFContentTextLayout::getWidth(standardFont.font.data(), createCode(32, 1, 32)), 0.278);
+    QVERIFY(PDFContentTextLayout::isEditable(standardFont.font.data()));
 
     PDFContentTextState state = createState(standardFont.font, 10.0);
     state.characterSpacing = 1.5;
@@ -626,24 +630,65 @@ void ContentTextLayoutTest::fontWithoutWidths()
     QCOMPARE(items.size(), size_t(2));
     QCOMPARE(items[0].code, 65u);
     QCOMPARE(items[0].unicode, QStringLiteral("A"));
-    QVERIFY(!items[0].width.has_value());
-    COMPARE_NUMBER(items[0].advance, 1.5);
+    COMPARE_NUMBER(*items[0].width, 0.667);
+    COMPARE_NUMBER(items[0].advance, 8.17);
     QCOMPARE(items[1].code, 66u);
     QCOMPARE(items[1].unicode, QStringLiteral("B"));
-    QVERIFY(!items[1].width.has_value());
-    COMPARE_MATRIX(items[1].textMatrix, 1, 0, 0, 1, 1.5, 0);
-    COMPARE_MATRIX(layout.getTextMatrix(), 1, 0, 0, 1, 3, 0);
-    QVERIFY(!layout.isComplete());
+    COMPARE_NUMBER(*items[1].width, 0.667);
+    COMPARE_MATRIX(items[1].textMatrix, 1, 0, 0, 1, 8.17, 0);
+    COMPARE_MATRIX(layout.getTextMatrix(), 1, 0, 0, 1, 16.34, 0);
+    QVERIFY(layout.isComplete());
 
     // /MissingWidth completes /Widths, it does not replace it: a font without /Widths has no
-    // width in its dictionary, also when its descriptor has /MissingWidth (the widths of such
-    // a font are those of the reader - the layout does not claim them)
+    // width in its dictionary, also when its descriptor has /MissingWidth; a standard 14 font
+    // takes the AFM width then (A 667, not 600)
     const ContentTextLayoutFont missingWidthFont = createFont("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding "
                                                               "/FontDescriptor << /Type /FontDescriptor /FontName /Helvetica /Flags 32 /FontBBox [-166 -225 1000 931] "
                                                               "/ItalicAngle 0 /Ascent 718 /Descent -207 /CapHeight 718 /StemV 88 /MissingWidth 600 >> >>");
     QVERIFY(missingWidthFont.font);
     QVERIFY(!PDFContentTextLayout::getDictionaryWidth(missingWidthFont.font.data(), createCode(65, 1, 65)).has_value());
-    QVERIFY(!PDFContentTextLayout::isEditable(missingWidthFont.font.data()));
+    COMPARE_NUMBER(*PDFContentTextLayout::getWidth(missingWidthFont.font.data(), createCode(65, 1, 65)), 0.667);
+    QVERIFY(PDFContentTextLayout::isEditable(missingWidthFont.font.data()));
+
+    // Courier.afm: every glyph is 600 - A, the space and the Euro of WinAnsiEncoding (code 128)
+    const ContentTextLayoutFont courierFont = createFont("<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>");
+    QVERIFY(courierFont.font);
+    for (unsigned int code : { 65u, 32u, 128u })
+    {
+        COMPARE_NUMBER(*PDFContentTextLayout::getWidth(courierFont.font.data(), createCode(code, 1, code)), 0.6);
+    }
+
+    // A glyph name, which the AFM file has not (/Differences [66 /notAGlyph]): no width, as before -
+    // the glyph moves by its spacing only and the text is not complete; A keeps its AFM width
+    const ContentTextLayoutFont unknownNameFont = createFont("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica "
+                                                             "/Encoding << /Type /Encoding /BaseEncoding /WinAnsiEncoding /Differences [66 /notAGlyph] >> >>");
+    QVERIFY(unknownNameFont.font);
+    QVERIFY(!PDFContentTextLayout::getWidth(unknownNameFont.font.data(), createCode(66, 1, 66)).has_value());
+    PDFContentTextState unknownNameState = createState(unknownNameFont.font, 10.0);
+    unknownNameState.characterSpacing = 1.5;
+    layout.beginText();
+    const std::vector<PDFContentTextItem> unknownItems = layout.showString("AB", unknownNameState);
+    QCOMPARE(unknownItems.size(), size_t(2));
+    COMPARE_NUMBER(unknownItems[0].advance, 8.17);
+    QVERIFY(!unknownItems[1].width.has_value());
+    COMPARE_NUMBER(unknownItems[1].advance, 1.5);
+    COMPARE_MATRIX(layout.getTextMatrix(), 1, 0, 0, 1, 9.67, 0);
+    QVERIFY(!layout.isComplete());
+
+    // A font, which is none of the standard 14 (also a TrueType font with a standard name: the AFM
+    // widths are those of Type 1 only), keeps no width
+    for (const QByteArray& dictionary : { QByteArray("<< /Type /Font /Subtype /Type1 /BaseFont /Garamond /Encoding /WinAnsiEncoding "
+                                                               "/FontDescriptor << /Type /FontDescriptor /FontName /Garamond /Flags 34 /FontBBox [-100 -250 1000 900] "
+                                                               "/ItalicAngle 0 /Ascent 900 /Descent -250 /CapHeight 700 /StemV 80 >> >>"),
+                                          QByteArray("<< /Type /Font /Subtype /TrueType /BaseFont /Helvetica /Encoding /WinAnsiEncoding "
+                                                     "/FontDescriptor << /Type /FontDescriptor /FontName /Helvetica /Flags 32 /FontBBox [-166 -225 1000 931] "
+                                                     "/ItalicAngle 0 /Ascent 718 /Descent -207 /CapHeight 718 /StemV 88 >> >>") })
+    {
+        const ContentTextLayoutFont otherFont = createFont(dictionary);
+        QVERIFY(otherFont.font);
+        QVERIFY(!PDFContentTextLayout::getWidth(otherFont.font.data(), createCode(65, 1, 65)).has_value());
+        QVERIFY(!PDFContentTextLayout::isEditable(otherFont.font.data()));
+    }
 }
 
 void ContentTextLayoutTest::type0Widths()
@@ -1368,9 +1413,15 @@ void ContentTextLayoutTest::editableFonts()
     // The vertical writing mode
     QVERIFY(!PDFContentTextLayout::isEditable(getFont("FV").data()));
 
-    // No widths in the dictionary (the standard 14 fonts get them in stage E2)
+    // No widths in the dictionary: a standard 14 font has the widths of the AFM files (stage E2,
+    // zadani.md 12.4), another font has none
     const ContentTextLayoutFont standardFont = createStandardFont();
-    QVERIFY(!PDFContentTextLayout::isEditable(standardFont.font.data()));
+    QVERIFY(PDFContentTextLayout::isEditable(standardFont.font.data()));
+    const ContentTextLayoutFont otherFont = createFont("<< /Type /Font /Subtype /Type1 /BaseFont /Garamond /Encoding /WinAnsiEncoding "
+                                                               "/FontDescriptor << /Type /FontDescriptor /FontName /Garamond /Flags 34 /FontBBox [-100 -250 1000 900] "
+                                                               "/ItalicAngle 0 /Ascent 900 /Descent -250 /CapHeight 700 /StemV 80 >> >>");
+    QVERIFY(otherFont.font);
+    QVERIFY(!PDFContentTextLayout::isEditable(otherFont.font.data()));
 
     // No font
     QVERIFY(!PDFContentTextLayout::isEditable(nullptr));
@@ -1378,9 +1429,13 @@ void ContentTextLayoutTest::editableFonts()
 
 void ContentTextLayoutTest::completeness()
 {
+    // A font without widths: none of the standard 14 (those have the AFM widths since stage E2)
     const PDFContentTextState widthState = createState(getFont("F1"), 10.0);
-    const ContentTextLayoutFont standardFont = createStandardFont();
-    const PDFContentTextState noWidthState = createState(standardFont.font, 10.0);
+    const ContentTextLayoutFont noWidthFont = createFont("<< /Type /Font /Subtype /Type1 /BaseFont /Garamond /Encoding /WinAnsiEncoding "
+                                                               "/FontDescriptor << /Type /FontDescriptor /FontName /Garamond /Flags 34 /FontBBox [-100 -250 1000 900] "
+                                                               "/ItalicAngle 0 /Ascent 900 /Descent -250 /CapHeight 700 /StemV 80 >> >>");
+    QVERIFY(noWidthFont.font);
+    const PDFContentTextState noWidthState = createState(noWidthFont.font, 10.0);
 
     // A text of glyphs with widths is complete
     PDFContentTextLayout layout;
@@ -1532,7 +1587,9 @@ void ContentTextLayoutTest::hostileFonts()
     {
         QVERIFY(!PDFContentTextLayout::getDictionaryWidth(swappedFont.font.data(), createCode(code, 1, code)).has_value());
     }
-    QVERIFY(!PDFContentTextLayout::isEditable(swappedFont.font.data()));
+    // ... of a standard 14 name: the widths of the AFM files (zadani.md 12.4; Helvetica A 667)
+    COMPARE_NUMBER(*PDFContentTextLayout::getWidth(swappedFont.font.data(), createCode(65, 1, 65)), 0.667);
+    QVERIFY(PDFContentTextLayout::isEditable(swappedFont.font.data()));
 
     // A negative /FirstChar: no code can be counted from it - a font without widths
     const ContentTextLayoutFont negativeFont = createFont("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding "
@@ -1542,7 +1599,17 @@ void ContentTextLayoutTest::hostileFonts()
     {
         QVERIFY(!PDFContentTextLayout::getDictionaryWidth(negativeFont.font.data(), createCode(code, 1, code)).has_value());
     }
-    QVERIFY(!PDFContentTextLayout::isEditable(negativeFont.font.data()));
+    COMPARE_NUMBER(*PDFContentTextLayout::getWidth(negativeFont.font.data(), createCode(65, 1, 65)), 0.667);
+    QVERIFY(PDFContentTextLayout::isEditable(negativeFont.font.data()));
+
+    // The same damaged /Widths in a font, which is none of the standard 14: no width at all
+    const ContentTextLayoutFont otherNegativeFont = createFont("<< /Type /Font /Subtype /Type1 /BaseFont /Garamond /Encoding /WinAnsiEncoding "
+                                                               "/FontDescriptor << /Type /FontDescriptor /FontName /Garamond /Flags 34 /FontBBox [-100 -250 1000 900] "
+                                                               "/ItalicAngle 0 /Ascent 900 /Descent -250 /CapHeight 700 /StemV 80 >> "
+                                                               "/FirstChar -3 /LastChar 2 /Widths [100 200 300 400 500 600] >>");
+    QVERIFY(otherNegativeFont.font);
+    QVERIFY(!PDFContentTextLayout::getWidth(otherNegativeFont.font.data(), createCode(65, 1, 65)).has_value());
+    QVERIFY(!PDFContentTextLayout::isEditable(otherNegativeFont.font.data()));
 
     // A Type 3 font without /Widths (the key is required, Table 110): its dictionary gives no
     // width, not the width 0 of a code outside of /Widths - the text is not complete and its

@@ -748,22 +748,24 @@ void AppToolCompressTest::frameGeometry()
     QCOMPARE(toolbar->getConfirmText(), QStringLiteral("Compress"));
     QVERIFY(toolbar->getConfirmButton()->isEnabled());
 
-    // The panels and the canvas: 300 + 6 + 814 + 320; the thumbnails of the document stay left
+    // The panels and the canvas: 300 + 6 + 808 + 6 + 320 (changed expectation, owner 2026-11-28: the handle of the right
+    // panel, resizable in every tool; 814 of the frame before); the thumbnails of the document stay left
     QCOMPARE(H::inWindow(shell->getRightPanel()), QRect(1120, 90, 320, 842));
-    QCOMPARE(tab->getView()->getCanvasArea()->width(), 814);
+    QCOMPARE(tab->getView()->getCanvasArea()->width(), 808);
     QCOMPARE(H::inWindow(tab->getView()->getCanvasArea()).left(), 306);
     QVERIFY(!shell->getLeftPanel());
     QCOMPARE(gui->getInitialSidebarPanel(), QStringLiteral("thumbnails"));
 
-    // split-line 293:1346 at 712 of the window, the handle 699 x 470, the chips 126
+    // split-line 293:1346 at 712 of the window, the handle 699 x 470, the chips 126 (changed expectation, owner
+    // 2026-11-28: the canvas is 6 px narrower by the handle of the right panel - everything centered 3 px more left)
     PDFAppToolBeforeAfterOverlay* overlay = gui->getBeforeAfterOverlay();
     QVERIFY(overlay);
-    QCOMPARE(overlay->getLineRect(), QRect(406, 0, 2, 842));
-    QCOMPARE(overlay->getHandleRect(), QRect(393, 380, 28, 28));
-    QCOMPARE(overlay->getBeforeChipRect().right() + 1, 393);
+    QCOMPARE(overlay->getLineRect(), QRect(403, 0, 2, 842));
+    QCOMPARE(overlay->getHandleRect(), QRect(390, 380, 28, 28));
+    QCOMPARE(overlay->getBeforeChipRect().right() + 1, 390);
     QCOMPARE(overlay->getBeforeChipRect().top(), 36);
     QCOMPARE(overlay->getBeforeChipRect().height(), 21);
-    QCOMPARE(overlay->getAfterChipRect().left(), 421);
+    QCOMPARE(overlay->getAfterChipRect().left(), 418);
 }
 
 void AppToolCompressTest::measuredPanel()
@@ -1873,8 +1875,10 @@ void AppToolCompressTest::reviewMeasuredCardDirection()
     AppToolShellFixture::settle();
     QCOMPARE(H::inWindow(card->getAfterLabel()).right() + 1, H::inWindow(card).right() + 1 - pdf::PDFAppToolMeasuredCard::PADDING);
 
-    // The card itself stays in the panel at the leading side of the window
-    QCOMPARE(H::inWindow(shell->getRightPanel()).left(), 0);
+    // The card itself stays in the panel at the leading side of the window (changed expectation, owner 2026-11-28: the
+    // panel is in the splitter now - QSplitter places a right-to-left widget 1 px to the right, the comment of
+    // PDFAppDocumentSplitter::paintEvent; it was exactly 0)
+    QVERIFY(H::inWindow(shell->getRightPanel()).left() <= 1);
 }
 
 void AppToolCompressTest::reviewCustomPanelRightToLeft()
