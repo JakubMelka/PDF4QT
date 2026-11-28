@@ -43,6 +43,7 @@
 #include <openssl/rsaerr.h>
 #include <openssl/ts.h>
 #include <openssl/tserr.h>
+#include "pdfopensslport.h"
 
 #include <QDir>
 #include <QMutex>
@@ -65,21 +66,17 @@ namespace pdf
 namespace signaturehandler
 {
 
-/// Fills the verification context of a RFC 3161 timestamp. The functions with
-/// the 0 in their name have clear ownership semantics, but they were introduced
-/// in OpenSSL 3.4, so the older ones are used with the older versions, which the
-/// project still supports. All objects are owned by the context in both cases.
+/// Fills the verification context of a RFC 3161 timestamp. Only the functions
+/// with the 0 in their name are used: the older TS_VERIFY_CTX_set_store,
+/// TS_VERIFY_CTS_set_certs and TS_VERIFY_CTX_set_data belong to the deprecated
+/// part of the OpenSSL headers, so OPENSSL_NO_DEPRECATED hides them in the 3.x
+/// series and OpenSSL 4.x does not declare them at all. All objects are owned
+/// by the context.
 void setTimestampVerifyContextData(TS_VERIFY_CTX* context, X509_STORE* store, STACK_OF(X509)* certificates, BIO* data)
 {
-#if OPENSSL_VERSION_NUMBER >= 0x30400000L
     TS_VERIFY_CTX_set0_store(context, store);
     TS_VERIFY_CTX_set0_certs(context, certificates);
     TS_VERIFY_CTX_set0_data(context, data);
-#else
-    TS_VERIFY_CTX_set_store(context, store);
-    TS_VERIFY_CTS_set_certs(context, certificates);
-    TS_VERIFY_CTX_set_data(context, data);
-#endif
 }
 
 }   // namespace signaturehandler
@@ -559,7 +556,7 @@ void PDFPublicKeySignatureHandler::verifyCertificate(PDFSignatureVerificationRes
 {
     PDFOpenSSLGlobalLock lock;
 
-    OpenSSL_add_all_algorithms();
+    pdf_add_all_algorithms();
 
     const PDFSignature& signature = m_signatureField->getSignature();
     const QByteArray& content = signature.getContents();
@@ -777,7 +774,7 @@ void PDFPublicKeySignatureHandler::verifySignature(PDFSignatureVerificationResul
 {
     PDFOpenSSLGlobalLock lock;
 
-    OpenSSL_add_all_algorithms();
+    pdf_add_all_algorithms();
 
     const PDFSignature& signature = m_signatureField->getSignature();
     const QByteArray& content = signature.getContents();
@@ -906,7 +903,7 @@ void PDFSignatureHandler_ETSI_RFC3161::verifySignatureTimestamp(PDFSignatureVeri
 {
     PDFOpenSSLGlobalLock lock;
 
-    OpenSSL_add_all_algorithms();
+    pdf_add_all_algorithms();
 
     const PDFSignature& signature = m_signatureField->getSignature();
     const QByteArray& content = signature.getContents();
@@ -1111,7 +1108,7 @@ void PDFSignatureHandler_ETSI_base::verifyCertificateCAdES(PDFSignatureVerificat
 
     s_ETSI_currentResult = &result;
 
-    OpenSSL_add_all_algorithms();
+    pdf_add_all_algorithms();
 
     const PDFSignature& signature = m_signatureField->getSignature();
     const QByteArray& content = signature.getContents();
@@ -1319,11 +1316,11 @@ X509* PDFSignatureHandler_adbe_pkcs7_rsa_sha1::createCertificate(size_t index) c
 
 bool PDFSignatureHandler_adbe_pkcs7_rsa_sha1::getMessageDigest(const QByteArray& message,
                                                                ASN1_OCTET_STRING* encryptedString,
-                                                               RSA* rsa,
+                                                               EVP_PKEY* evpKey,
                                                                int& algorithmNID,
                                                                QByteArray& digest) const
 {
-    if (!getMessageDigestAlgorithm(encryptedString, rsa, algorithmNID))
+    if (!getMessageDigestAlgorithm(encryptedString, evpKey, algorithmNID))
     {
         return false;
     }
@@ -1348,14 +1345,14 @@ bool PDFSignatureHandler_adbe_pkcs7_rsa_sha1::getMessageDigest(const QByteArray&
 }
 
 bool PDFSignatureHandler_adbe_pkcs7_rsa_sha1::getMessageDigestAlgorithm(ASN1_OCTET_STRING* encryptedString,
-                                                                        RSA* rsa,
+                                                                        EVP_PKEY* evpKey,
                                                                         int& algorithmNID) const
 {
     algorithmNID = 0;
 
-    int size = RSA_size(rsa);
+    const int size = pdf_rsa_size(evpKey);
     std::vector<unsigned char> decryptedBuffer(size, 0);
-    const int signatureSize = RSA_public_decrypt(encryptedString->length, encryptedString->data, decryptedBuffer.data(), rsa, RSA_PKCS1_PADDING);
+    const int signatureSize = pdf_rsa_public_decrypt(evpKey, encryptedString->data, static_cast<int>(encryptedString->length), decryptedBuffer.data(), size);
 
     if (signatureSize <= 0)
     {
@@ -1519,13 +1516,6 @@ void PDFSignatureHandler_adbe_pkcs7_rsa_sha1::verifyRSASignature(PDFSignatureVer
         return;
     }
 
-    openssl_ptr<RSA> rsa(EVP_PKEY_get1_RSA(evpKey), RSA_free);
-    if (!rsa)
-    {
-        result.addSignatureCertificateMissingError();
-        return;
-    }
-
     QByteArray outputBuffer;
     openssl_ptr<BIO> bio(this->getSignedDataBuffer(result, outputBuffer), BIO_free_all);
     if (bio)
@@ -1541,7 +1531,7 @@ void PDFSignatureHandler_adbe_pkcs7_rsa_sha1::verifyRSASignature(PDFSignatureVer
         {
             int algorithmNID = NID_undef;
             QByteArray digestBuffer;
-            if (!getMessageDigest(outputBuffer, encryptedString.get(), rsa.get(), algorithmNID, digestBuffer))
+            if (!getMessageDigest(outputBuffer, encryptedString.get(), evpKey, algorithmNID, digestBuffer))
             {
                 result.addSignatureDataOtherError();
                 return;
@@ -1554,7 +1544,7 @@ void PDFSignatureHandler_adbe_pkcs7_rsa_sha1::verifyRSASignature(PDFSignatureVer
             OBJ_obj2txt(buffer.data(), int(buffer.size() - 1), OBJ_nid2obj(algorithmNID), 0);
             result.addHashAlgorithm(QString::fromLatin1(buffer.data()));
 
-            const int verifyValue = RSA_verify(algorithmNID, digest, digestLength, encryptedString->data, encryptedString->length, rsa.get());
+            const int verifyValue = pdf_rsa_verify(evpKey, digest, static_cast<int>(digestLength), encryptedString->data, static_cast<int>(encryptedString->length));
 
             if (verifyValue == 0)
             {
@@ -1601,8 +1591,8 @@ BIO* PDFSignatureHandler_adbe_pkcs7_sha1::getSignedDataBuffer(PDFSignatureVerifi
     if (BIO* bio = PDFPublicKeySignatureHandler::getSignedDataBuffer(result, temporaryBuffer))
     {
         // Calculate SHA1
-        outputBuffer.resize(SHA_DIGEST_LENGTH);
-        SHA1(convertByteArrayToUcharPtr(temporaryBuffer), temporaryBuffer.length(), convertByteArrayToUcharPtr(outputBuffer));
+        outputBuffer.resize(PdfSha1DigestLength);
+        pdf_evp_digest("SHA-1", convertByteArrayToUcharPtr(temporaryBuffer), temporaryBuffer.length(), convertByteArrayToUcharPtr(outputBuffer));
         BIO_free(bio);
 
         return BIO_new_mem_buf(outputBuffer.data(), outputBuffer.length());
@@ -1616,16 +1606,16 @@ PDFCertificateInfo PDFPublicKeySignatureHandler::getCertificateInfo(X509* certif
     return PDFCertificateInfo::getCertificateInfo(certificate);
 }
 
-QString PDFPublicKeySignatureHandler::getStringFromX509Name(X509_NAME* name, int nid)
+QString PDFPublicKeySignatureHandler::getStringFromX509Name(const X509_NAME* name, int nid)
 {
     QString result;
 
     const int stringLocation = X509_NAME_get_index_by_NID(name, nid, -1);
-    X509_NAME_ENTRY* entry = X509_NAME_get_entry(name, stringLocation);
+    const X509_NAME_ENTRY* entry = X509_NAME_get_entry(name, stringLocation);
     return getStringFromASN1_STRING(X509_NAME_ENTRY_get_data(entry));
 }
 
-QString pdf::PDFPublicKeySignatureHandler::getStringFromASN1_STRING(ASN1_STRING* string)
+QString pdf::PDFPublicKeySignatureHandler::getStringFromASN1_STRING(const ASN1_STRING* string)
 {
     QString result;
 
