@@ -39,12 +39,14 @@
 #include "pdfappdocumentview.h"
 #include "pdfappeditcontentcards.h"
 #include "pdfappeditcontentcontext.h"
+#include "pdfappeditcontentfind.h"
 #include "pdfappeditcontentkeyboard.h"
 #include "pdfappeditcontentnotices.h"
 #include "pdfappeditcontentpanels_objects.h"
 #include "pdfappeditcontentregistry.h"
 #include "pdfappeditcontentscene.h"
 #include "pdfappeditcontentselection.h"
+#include "pdfappeditcontenttextedit.h"
 #include "pdfappeditcontenttools.h"
 #include "pdfappeditcontentundo.h"
 #include "pdfappeditcontentview.h"
@@ -211,6 +213,32 @@ public:
             builder.mergeTo(page, D::createDictionaryObject(entries));
         }
         return builder.build();
+    }
+
+    /// One page with the text "AB DA" in the simple font /F1 of contenttestdocuments.h (20 pt at 20 100)
+    static pdf::PDFDocument createTextDocument()
+    {
+        using D = pdftest::ContentTestDocuments;
+        return D::createDocument(QByteArrayLiteral("BT /F1 20 Tf 20 100 Td (AB DA) Tj ET"), [](pdf::PDFDocumentBuilder* builder)
+        {
+            const pdf::PDFObject font = D::addSimpleFontObjectWithDifferences(builder, D::createArrayObject({ }));
+            pdf::PDFDictionaryBuilder resources;
+            resources.addEntry(pdf::PDFInplaceOrMemoryString("Font"), D::createDictionaryObject({ { "F1", font } }));
+            return resources;
+        });
+    }
+
+    /// Typing begins in the first text object of the shown page (the editor tool of the registry, as a double click)
+    static pdf::PDFAppEditContentTextEditor* beginTyping(Context* context)
+    {
+        const std::vector<pdf::PDFContentNodeReference> texts = findNodes(context->getContainer(), pdf::PDFContentNodeKind::TextObject);
+        if (texts.empty())
+        {
+            return nullptr;
+        }
+        context->getSelection()->setNode(texts.front());
+        pdf::PDFAppEditContentTextEditor* editor = pdf::PDFAppEditContentTextEditor::get(context);
+        return context->getToolController()->activateEditorTool(texts.front()) && editor && editor->isTyping() ? editor : nullptr;
     }
 
     /// One page with one image XObject drawn over the page (a scan)
@@ -559,6 +587,10 @@ private Q_SLOTS:
     void keyboardCard();
     void viewPanel();
     void previewKeyOnCanvas();
+
+    // FX12 (review R13)
+    void emptiedTextDeletedBeforeARun();
+    void findStatusOnlyWhileSelectIdle();
 };
 
 void AppToolContentTest::initTestCase()
@@ -2505,6 +2537,54 @@ void AppToolContentTest::viewPanel()
     }
     QVERIFY(hasKeyboard);
     panel->close();
+    H::close(opened);
+}
+
+void AppToolContentTest::emptiedTextDeletedBeforeARun()
+{
+    // R13-1 (zadani_gui.md 4.19: a text emptied by typing is deleted before the editing stops): the run takes the snapshot
+    // of the session (getRunParameters) before it pauses the editing, so the confirmation of Apply (confirmWithoutRun, the
+    // first call of the shell) deletes the empty typed text as its own step - the run writes the page without it
+    using H = ContentToolHelper;
+    pdftest::AppToolShellFixture fixture;
+    QVERIFY(fixture.window);
+    ContentToolOpened opened = H::open(fixture, H::createTextDocument(), QStringLiteral("emptied.pdf"));
+    QVERIFY(opened.isValid());
+    pdf::PDFAppEditContentTextEditor* editor = H::beginTyping(opened.context);
+    QVERIFY(editor);
+    editor->selectAll();
+    QVERIFY(editor->deleteBackward(false));
+    QCOMPARE(editor->getModel().getGlyphCount(), size_t(0));
+    pdf::PDFContentUndoStack* stack = opened.context->getSession()->getUndoStack();
+    const size_t position = stack->getPosition();
+
+    QVERIFY(!opened.gui->confirmWithoutRun());
+    QVERIFY(H::findNodes(opened.context->getContainer(), pdf::PDFContentNodeKind::TextObject).empty());
+    QCOMPARE(stack->getPosition(), position + 1);
+    H::close(opened);
+}
+
+void AppToolContentTest::findStatusOnlyWhileSelectIdle()
+{
+    // R13-4 (zadani_gui.md 4.21: the status text says what the tool does): with the panel of Find shown the status bar
+    // has the text of the frame -text-find-replace while the tool Select is idle; while typing it has the status of typing
+    using H = ContentToolHelper;
+    pdftest::AppToolShellFixture fixture;
+    QVERIFY(fixture.window);
+    ContentToolOpened opened = H::open(fixture, H::createTextDocument(), QStringLiteral("findstatus.pdf"));
+    QVERIFY(opened.isValid());
+    pdf::PDFAppEditContentFindController* find = pdf::PDFAppEditContentFind::getController(opened.context);
+    QVERIFY(find);
+    find->setPanelVisible(true);
+    find->setQuery(QStringLiteral("DA"));
+    find->searchNow();
+    QCOMPARE(opened.gui->getStatusText(), QStringLiteral("Find and Replace · match 1 of 1 on this page · Enter goes to the next match"));
+
+    QVERIFY(H::beginTyping(opened.context));
+    const QString typing = opened.context->getToolController()->getStatusText();
+    QVERIFY2(typing.startsWith(QStringLiteral("Typing in the text")), qPrintable(typing));
+    QCOMPARE(opened.gui->getStatusText(), typing);
+    find->setPanelVisible(false);
     H::close(opened);
 }
 

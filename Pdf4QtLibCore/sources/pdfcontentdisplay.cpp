@@ -170,6 +170,25 @@ public:
     /// direct object of a provisional reference (a copy of R-5), else the object itself
     static PDFObject getSessionObject(const PDFObject& object, const std::map<PDFObjectReference, PDFObject>* newObjects);
 
+    /// The state of inlineNewObjects for one copy
+    struct InlineState
+    {
+        std::map<PDFObjectReference, PDFObject> visited;
+        std::set<PDFObjectReference> entered;
+        size_t valueCount = 0;
+    };
+
+    /// Limits of inlineNewObjects (a deeper value, a value behind the count stays as it is)
+    static constexpr int MAXIMUM_INLINE_DEPTH = 32;
+    static constexpr size_t MAXIMUM_INLINE_VALUES = 100000;
+
+    /// FX12 A.7: a copy of \p object, in which every provisional reference of a new object of the
+    /// session (a key of \p newObjects: an image pasted from another document, its soft mask, its
+    /// color space) is replaced by a copy of that object, so that the processor, which reads the
+    /// references of the document only, finds them. One visited map for the whole copy (a shared
+    /// object is copied once), a reference on the path of the copy stays a reference (a cycle).
+    static PDFObject inlineNewObjects(const PDFObject& object, const std::map<PDFObjectReference, PDFObject>& newObjects, int depth, InlineState* state);
+
     /// The /Matrix of a copy of a pattern made by the session (R-5): \p patternObject is a new
     /// object, whose stream has the bytes of the stream of \p cellReference and whose dictionary
     /// has its entries except /Matrix. No value for anything else.
@@ -882,6 +901,72 @@ PDFObject PDFContentDisplayHelper::getSessionObject(const PDFObject& object, con
         }
     }
     return object;
+}
+
+PDFObject PDFContentDisplayHelper::inlineNewObjects(const PDFObject& object, const std::map<PDFObjectReference, PDFObject>& newObjects, int depth, InlineState* state)
+{
+    if (depth > MAXIMUM_INLINE_DEPTH || ++state->valueCount > MAXIMUM_INLINE_VALUES)
+    {
+        return object;
+    }
+
+    switch (object.getType())
+    {
+        case PDFObject::Type::Reference:
+        {
+            const PDFObjectReference reference = object.getReference();
+            auto itNew = newObjects.find(reference);
+            if (itNew == newObjects.cend() || state->entered.count(reference))
+            {
+                return object;
+            }
+
+            auto it = state->visited.find(reference);
+            if (it != state->visited.end())
+            {
+                return it->second;
+            }
+
+            state->entered.insert(reference);
+            const PDFObject copy = inlineNewObjects(itNew->second, newObjects, depth + 1, state);
+            state->entered.erase(reference);
+            state->visited[reference] = copy;
+            return copy;
+        }
+
+        case PDFObject::Type::Array:
+        {
+            const PDFArray* array = object.getArray();
+            PDFArrayBuilder builder;
+            builder.reserve(array->getCount());
+            for (size_t i = 0; i < array->getCount(); ++i)
+            {
+                builder.appendItem(inlineNewObjects(array->getItem(i), newObjects, depth + 1, state));
+            }
+            return PDFObject::createArray(std::move(builder));
+        }
+
+        case PDFObject::Type::Dictionary:
+        case PDFObject::Type::Stream:
+        {
+            const PDFDictionary* dictionary = object.isDictionary() ? object.getDictionary() : object.getStream()->getDictionary();
+            PDFDictionaryBuilder builder;
+            builder.reserve(dictionary->getCount());
+            for (size_t i = 0; i < dictionary->getCount(); ++i)
+            {
+                builder.addEntry(dictionary->getKey(i), inlineNewObjects(dictionary->getValue(i), newObjects, depth + 1, state));
+            }
+
+            if (object.isDictionary())
+            {
+                return PDFObject::createDictionary(std::move(builder));
+            }
+            return PDFObject::createStream(PDFStream(std::move(builder), QByteArray(*object.getStream()->getContent())));
+        }
+
+        default:
+            return object;
+    }
 }
 
 std::optional<QTransform> PDFContentDisplayHelper::getCopyMatrix(const PDFObject& patternObject, PDFObjectReference cellReference, const PDFContentDisplayContext& context)
@@ -3018,7 +3103,15 @@ PDFContentDisplayImage PDFContentDisplay::decodeImage(const PDFDocument* documen
 
     PDFCMSGeneric genericCms;
     PDFContentDisplayImageProcessor processor(catalog->getPage(size_t(pageIndex)), document, options.cms ? options.cms : &genericCms, options.iccProfileCache, control);
-    processor.decode(PDFContentDisplayHelper::getResourceDictionary(*container, document), content, *state);
+    // FX12 A.7: an image pasted from another document is a new object of the session (its provisional reference is
+    // in the resources): the resources with the new objects copied in
+    PDFObject resources = PDFContentDisplayHelper::getResourceDictionary(*container, document);
+    if (options.newObjects && !options.newObjects->empty())
+    {
+        PDFContentDisplayHelper::InlineState inlineState;
+        resources = PDFContentDisplayHelper::inlineNewObjects(resources, *options.newObjects, 0, &inlineState);
+    }
+    processor.decode(resources, content, *state);
     result = processor.takeResult();
     result.matrix = state->matrix;
 

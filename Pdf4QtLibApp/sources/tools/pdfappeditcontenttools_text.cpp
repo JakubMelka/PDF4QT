@@ -251,12 +251,9 @@ QString PDFAppEditContentTextEditTool::getTypingStatusText(const PDFAppEditConte
     const auto [first, count] = editor->getSelection();
     if (count > 0)
     {
-        size_t glyphs = 0;
-        for (size_t i = first; i < first + count && i < items.size(); ++i)
-        {
-            glyphs += items[i].isGlyph() ? 1 : 0;
-        }
-        return tr("%Ln character(s) selected · type to replace them · Ctrl+C copies · the Text card changes only the selection", nullptr, int(glyphs));
+        // R13-6: counted as the card Selection counts them
+        const int characters = PDFAppEditContentTextEditor::getCharacterCount(editor->getModel(), first, count);
+        return tr("%Ln character(s) selected · type to replace them · Ctrl+C copies · the Text card changes only the selection", nullptr, characters);
     }
     return tr("Typing in the text · Enter starts a new line · the rest of the line moves · Esc finishes");
 }

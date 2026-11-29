@@ -296,6 +296,24 @@ public:
                                                         const std::set<PDFObjectReference>& references,
                                                         std::vector<PDFContentNodeId>* textObjects) const;
 
+    // ---- FX12 (review R12-6): a reader of the document, which sees the table ----
+
+    /// The document of the session with every object of the document, which the session replaces,
+    /// set at its reference (the new objects of the session it names copied into it, as the fonts
+    /// of the table are made): a reader of the document instead of the session - the text index of
+    /// Find over the pages never loaded - reads the values the session shows (a changed Unicode value
+    /// of a glyph counts on every page of its font), so the count of the document and the count of
+    /// the loaded pages count the same text. The document of the session itself, when nothing is
+    /// replaced (and when the copy cannot be made). A new document object each call (one copy of the
+    /// table of objects, the catalog parsed): the caller keeps it while getReplacedObjectsRevision
+    /// stays the same.
+    /// Threads: the thread of the session; the document returned is immutable (any thread).
+    PDFDocumentPointer getDocumentWithReplacedObjects() const;
+
+    /// A number, which changes with every change of the table of replaced objects (also by undo and
+    /// redo); 0 for a session, whose table never changed
+    quint64 getReplacedObjectsRevision() const;
+
     // ---- state of the editor outside of undo (zadani.md RE-16, QE.8: until the tool closes) ----
 
     bool isNodeLocked(const PDFContentNodeReference& node) const;

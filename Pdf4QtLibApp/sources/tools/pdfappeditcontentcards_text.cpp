@@ -664,7 +664,10 @@ public:
         m_value->setAccessibleName(tr("Unicode value"));
         m_value->setMaxLength(32);
         layout->addWidget(m_value);
-        layout->addWidget(PDFAppEditContentCardTools::createNote(tr("Optional. A value typed here is written into the font map (ToUnicode), so that search and copy find the glyph."), m_content));
+        // The value belongs to the font (the session replaces its map): every text in this font changes with it
+        QWidget* note = PDFAppEditContentCardTools::createNote(tr("Optional. A value typed here is written into the font map (ToUnicode) for every text in this font in the document, so that search and copy find the glyph."), m_content);
+        note->setObjectName(QStringLiteral("editContentGlyphNote"));
+        layout->addWidget(note);
         m_section->setContentWidget(m_content);
 
         connect(m_value, &QLineEdit::returnPressed, this, &PDFAppEditContentGlyphCard::onReturnPressed);

@@ -831,17 +831,10 @@ private:
         const int lineCount = int(std::max<size_t>(lines.size(), 1));
         const bool isNew = editor->getLastNewText().isValid() && editor->getLastNewText() == editor->getTextNode();
 
-        // The characters (glyphs; a spacer is none) before the caret and in all - one pass over the items
-        int before = 0;
-        int all = 0;
-        for (size_t i = 0; i < items.size(); ++i)
-        {
-            if (items[i].isGlyph())
-            {
-                ++all;
-                before += i < caret ? 1 : 0;
-            }
-        }
+        // R13-6: the characters before the caret and in all, as the frames count them (a gap, which reads as a space,
+        // included) - one rule for the card, the status and the announcement
+        const int before = PDFAppEditContentTextEditor::getCharacterCount(model, 0, caret);
+        const int all = PDFAppEditContentTextEditor::getCharacterCount(model, 0, items.size());
 
         const auto [first, count] = editor->getSelection();
         m_section->setBadgeText(isNew ? tr("New") : kind);
@@ -859,11 +852,7 @@ private:
         else if (count > 0)
         {
             // The selected characters and their text (a long one shortened)
-            int selected = 0;
-            for (size_t i = first; i < first + count && i < items.size(); ++i)
-            {
-                selected += items[i].isGlyph() ? 1 : 0;
-            }
+            const int selected = PDFAppEditContentTextEditor::getCharacterCount(model, first, count);
             constexpr int MAXIMUM_QUOTED = 40;
             QString text = editor->getSelectedText().simplified();
             if (text.size() > MAXIMUM_QUOTED)
@@ -872,6 +861,12 @@ private:
             }
             m_title->setText(tr("%Ln character(s) selected", nullptr, selected));
             m_subtitle->setText(tr("“%1” · line %2 of %3").arg(text).arg(PDFAppLocale::formatNumber(PDFInteger(line + 1))).arg(PDFAppLocale::formatNumber(PDFInteger(lineCount))));
+        }
+        else if (isNew)
+        {
+            // R13-7, frame -text-new-box while typing in the new block: its lines and characters
+            m_title->setText(tr("New text block"));
+            m_subtitle->setText(tr("%Ln line(s)", nullptr, lineCount) + QStringLiteral(" · ") + tr("%Ln character(s)", nullptr, all));
         }
         else
         {
@@ -883,7 +878,7 @@ private:
             {
                 subtitle = tr("%1 · %2 %3 pt").arg(subtitle, *state.fontName, PDFAppEditContentCardTools::formatReal(*state.fontSize, 1));
             }
-            m_title->setText(isNew ? tr("New text block") : tr("%1 · typing").arg(kind));
+            m_title->setText(tr("%1 · typing").arg(kind));
             m_subtitle->setText(subtitle);
         }
         m_subtitle->setVisible(true);
@@ -1097,7 +1092,9 @@ private:
         target.node = selected.reference;
         target.isTypingEnded = typing != nullptr;
         m_targets.push_back(target);
-        if (typing)
+        // R13-7: the caret in a new block (frame -text-new-box): the path ends with the text, the note of the new block
+        const bool isNewBlock = typing && !typing->hasSelection() && typing->getLastNewText().isValid() && typing->getLastNewText() == typing->getTextNode();
+        if (typing && !isNewBlock)
         {
             // Typing: the line of the caret is the last segment (frames -text-caret, -text-selection), a glyph after it
             // (-text-no-unicode); the text is a link, which ends typing
@@ -1115,8 +1112,12 @@ private:
         // The contextual transition of the node (zadani_gui.md 4.16): only when a tool edits it (not while it is edited)
         const PDFAppEditContentRegistry* registry = context->getRegistry();
         const bool hasEditor = !typing && registry && registry->findEditorTool(node, *container);
-        m_note->setVisible(hasEditor);
-        if (hasEditor)
+        m_note->setVisible(hasEditor || isNewBlock);
+        if (isNewBlock)
+        {
+            m_note->setText(tr("A block drawn by dragging wraps its lines; a text started by a click grows on one line."));
+        }
+        else if (hasEditor)
         {
             m_note->setText(node.getKind() == PDFContentNodeKind::Path ? tr("Double-click the path, or press Enter, to edit its nodes.")
                                                                        : tr("Double-click the object, or press Enter, to edit it."));

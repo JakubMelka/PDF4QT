@@ -32,10 +32,12 @@
 #include "pdfcontentdocumentwriter.h"
 #include "pdfcontenteditsession.h"
 #include "pdfcontentfonts.h"
+#include "pdfcontentfragment.h"
 #include "pdfcontentsearch.h"
 #include "pdfcontentstreamwriter.h"
 #include "pdfcontenttext.h"
 #include "pdfdocumentbuilder.h"
+#include "pdfdocumenttextindex.h"
 
 #include "contenttestdocuments.h"
 
@@ -634,8 +636,74 @@ private Q_SLOTS:
     void lineBreaksOfAPastedText();
     void typingAtTheStartOfALine();
 
+    // FX12a
+    void replaceAtTheStartOfALine_data();
+    void replaceAtTheStartOfALine();
+    void replaceAWholeLine_data();
+    void replaceAWholeLine();
+    void replaceAtALineStartTakesItsLine();
+    void replaceManyRangesInOnePass();
+    void copyOfAFontWithANewGlyphValue();
+    void clipOfMarkedContentAroundAText();
+    void dirtyPagesOfAReplacedFontOncePerVersion();
+    void mergeCoverUsesTheDrawnBoxes();
+    void mergeOfManyTextsInOnePass();
+    void documentWithReplacedObjectsForTheIndex();
+
 private:
     using Data = ContentTextCommandsTestData;
+
+    /// The texts of the lines of a model (each without white space at its ends)
+    static QStringList getLineTexts(const PDFContentTextModel& model)
+    {
+        QStringList result;
+        for (const PDFContentTextLine& line : model.getLines())
+        {
+            result.push_back(model.getText(line.firstItem, line.itemCount).trimmed());
+        }
+        return result;
+    }
+
+    /// The origins of the glyphs of the page written from the session and read again by the tree builder
+    static QList<QPointF> getWrittenOrigins(const ContentTextCommandsFixture& fixture)
+    {
+        QList<QPointF> result;
+        const std::unique_ptr<ContentTextCommandsFixture> reread = fixture.reread();
+        if (reread)
+        {
+            for (const std::pair<QPointF, QColor>& glyph : Data::glyphs(*reread))
+            {
+                result.push_back(glyph.first);
+            }
+        }
+        return result;
+    }
+
+    static bool isSameOrigins(const QList<QPointF>& origins, const QList<QPointF>& expected)
+    {
+        if (origins.size() != expected.size())
+        {
+            return false;
+        }
+        for (qsizetype i = 0; i < origins.size(); ++i)
+        {
+            if (!Data::isAt(origins[i], expected[i].x(), expected[i].y()))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    static QString toString(const QList<QPointF>& points)
+    {
+        QStringList texts;
+        for (const QPointF& point : points)
+        {
+            texts.push_back(QStringLiteral("(%1 %2)").arg(point.x()).arg(point.y()));
+        }
+        return texts.join(QLatin1Char(' '));
+    }
 };
 
 void ContentTextCommandsTest::initTestCase()
@@ -1678,6 +1746,486 @@ void ContentTextCommandsTest::typingAtTheStartOfALine()
     wrong.insert(QLatin1String(PDFContentTextCommands::KEY_LINE_START), QJsonValue(1));
     QVERIFY(!PDFContentCommandFactory::fromJson(wrong, replayed.session(), QStringLiteral("operations.items[0]"), &errors));
     QVERIFY(!PDFContentTextCommands::createReplaceText(atEnd.text(0, 0), 1, 0, QStringLiteral("A"), std::nullopt)->toJson().contains(QLatin1String(PDFContentTextCommands::KEY_LINE_START)));
+}
+
+void ContentTextCommandsTest::replaceAtTheStartOfALine_data()
+{
+    // R12-1: the text "A1" at (20, 30) and "BB2" at (20, 18) (/F1 10: A 7, B 6.5, the digits 5 wide; the second line by
+    // T*, Td or Tm). A range, which begins the second line, is replaced at the start of that line - never behind "1".
+    QTest::addColumn<QByteArray>("separator");
+    QTest::addColumn<int>("route");
+    QTest::addColumn<QStringList>("lines");
+    QTest::addColumn<QList<QPointF>>("origins");
+
+    const QList<QPointF> replaced = { QPointF(20, 30), QPointF(27, 30), QPointF(20, 18), QPointF(27, 18) };
+    for (const QByteArray& separator : { QByteArray("T*"), QByteArray("0 -12 Td"), QByteArray("1 0 0 1 20 18 Tm") })
+    {
+        // Replace of BB by A (replace_text 2, 2; the same as a selection typed over)
+        QTest::newRow(QByteArray(separator + " replace_text").constData()) << separator << 0 << QStringList({ "A1", "A2" }) << replaced;
+        // replace_text_parts: A by B on the first line (1 at 20 + 6.5), BB by A on the second one
+        QTest::newRow(QByteArray(separator + " replace_text_parts").constData()) << separator << 1 << QStringList({ "B1", "A2" })
+                                                                                  << QList<QPointF>({ QPointF(20, 30), QPointF(26.5, 30), QPointF(20, 18), QPointF(27, 18) });
+        // Find "BB", Replace with A
+        QTest::newRow(QByteArray(separator + " Replace").constData()) << separator << 2 << QStringList({ "A1", "A2" }) << replaced;
+        // Find "B", Replace All with A: AA2 at 20, 27, 34
+        QTest::newRow(QByteArray(separator + " Replace All").constData()) << separator << 3 << QStringList({ "A1", "AA2" })
+                                                                           << QList<QPointF>({ QPointF(20, 30), QPointF(27, 30), QPointF(20, 18), QPointF(27, 18), QPointF(34, 18) });
+    }
+}
+
+void ContentTextCommandsTest::replaceAtTheStartOfALine()
+{
+    QFETCH(QByteArray, separator);
+    QFETCH(int, route);
+    QFETCH(QStringList, lines);
+    QFETCH(QList<QPointF>, origins);
+
+    ContentTextCommandsFixture fixture(Data::createDocument("BT /F1 10 Tf 12 TL 20 30 Td (A1) Tj " + separator + " (BB2) Tj ET"));
+    QVERIFY(fixture.isLoaded());
+    QCOMPARE(getLineTexts(fixture.model()), QStringList({ "A1", "BB2" }));
+
+    PDFContentCommandPointer command;
+    if (route == 0)
+    {
+        command = PDFContentTextCommands::createReplaceText(fixture.text(), 2, 2, QStringLiteral("A"), std::nullopt);
+    }
+    else if (route == 1)
+    {
+        command = PDFContentTextCommands::createReplaceTextParts(fixture.text(), { { size_t(0), size_t(1), QStringLiteral("B") }, { size_t(2), size_t(2), QStringLiteral("A") } });
+    }
+    else
+    {
+        const std::vector<PDFContentTextSearchMatch> matches = PDFContentTextSearch::find(*fixture.container(), route == 2 ? QStringLiteral("BB") : QStringLiteral("B"), PDFContentTextSearchOptions());
+        QCOMPARE(matches.size(), size_t(route == 2 ? 1 : 2));
+        command = route == 2 ? PDFContentTextSearch::createReplaceCommand(fixture.session(), fixture.page(), matches.front().parts.front(), QStringLiteral("A"), nullptr)
+                             : PDFContentTextSearch::createReplaceCommand(fixture.session(), fixture.page(), PDFContentTextSearch::getReplacementOrder(matches, QStringLiteral("A")), nullptr, nullptr);
+    }
+    QVERIFY(command);
+    QVERIFY(fixture.execute(command));
+
+    QCOMPARE(getLineTexts(fixture.model()), lines);
+    const QList<QPointF> written = getWrittenOrigins(fixture);
+    QVERIFY2(isSameOrigins(written, origins), qPrintable(toString(written)));
+}
+
+void ContentTextCommandsTest::replaceAWholeLine_data()
+{
+    // R12-1: a match, which is a whole line ("BB" at (20, 18)), keeps its line: A at (20, 18); a line behind it stays
+    // at (20, 6)
+    QTest::addColumn<QByteArray>("content");
+    QTest::addColumn<bool>("isReplaceAll");
+    QTest::addColumn<QStringList>("lines");
+    QTest::addColumn<QList<QPointF>>("origins");
+
+    const QByteArray middle = "BT /F1 10 Tf 12 TL 20 30 Td (A1) Tj T* (BB) Tj T* (12) Tj ET";
+    const QByteArray last = "BT /F1 10 Tf 12 TL 20 30 Td (A1) Tj T* (BB) Tj ET";
+    const QList<QPointF> middleOrigins = { QPointF(20, 30), QPointF(27, 30), QPointF(20, 18), QPointF(20, 6), QPointF(25, 6) };
+    const QList<QPointF> lastOrigins = { QPointF(20, 30), QPointF(27, 30), QPointF(20, 18) };
+    QTest::newRow("middle line, Replace") << middle << false << QStringList({ "A1", "A", "12" }) << middleOrigins;
+    QTest::newRow("middle line, Replace All") << middle << true << QStringList({ "A1", "A", "12" }) << middleOrigins;
+    QTest::newRow("last line, Replace") << last << false << QStringList({ "A1", "A" }) << lastOrigins;
+    QTest::newRow("last line, Replace All") << last << true << QStringList({ "A1", "A" }) << lastOrigins;
+}
+
+void ContentTextCommandsTest::replaceAWholeLine()
+{
+    QFETCH(QByteArray, content);
+    QFETCH(bool, isReplaceAll);
+    QFETCH(QStringList, lines);
+    QFETCH(QList<QPointF>, origins);
+
+    ContentTextCommandsFixture fixture(Data::createDocument(content));
+    QVERIFY(fixture.isLoaded());
+    const std::vector<PDFContentTextSearchMatch> matches = PDFContentTextSearch::find(*fixture.container(), QStringLiteral("BB"), PDFContentTextSearchOptions());
+    QCOMPARE(matches.size(), size_t(1));
+    const PDFContentCommandPointer command = isReplaceAll ? PDFContentTextSearch::createReplaceCommand(fixture.session(), fixture.page(), PDFContentTextSearch::getReplacementOrder(matches, QStringLiteral("A")), nullptr, nullptr)
+                                                          : PDFContentTextSearch::createReplaceCommand(fixture.session(), fixture.page(), matches.front().parts.front(), QStringLiteral("A"), nullptr);
+    QVERIFY(command);
+    QVERIFY(fixture.execute(command));
+
+    QCOMPARE(getLineTexts(fixture.model()), lines);
+    const QList<QPointF> written = getWrittenOrigins(fixture);
+    QVERIFY2(isSameOrigins(written, origins), qPrintable(toString(written)));
+}
+
+void ContentTextCommandsTest::replaceAtALineStartTakesItsLine()
+{
+    // R12-1: the new text at the start of a line takes the state and the marked content of that line, not of the
+    // line before.
+    {
+        // The second line in /F1 20: A replacing BB is 0.7 x 20 = 14 wide, so 2 is at 20 + 14 = 34
+        ContentTextCommandsFixture fixture(Data::createDocument("BT /F1 10 Tf 12 TL 20 30 Td (A1) Tj T* /F1 20 Tf (BB2) Tj ET"));
+        QVERIFY(fixture.isLoaded());
+        QVERIFY(fixture.execute(PDFContentTextCommands::createReplaceText(fixture.text(), 2, 2, QStringLiteral("A"), std::nullopt)));
+        const PDFContentTextModel model = fixture.model();
+        QCOMPARE(model.getRuns()[model.getItems()[2].run].textState.fontSize, 20.0);
+        const QList<QPointF> written = getWrittenOrigins(fixture);
+        QVERIFY2(isSameOrigins(written, { QPointF(20, 30), QPointF(27, 30), QPointF(20, 18), QPointF(34, 18) }), qPrintable(toString(written)));
+    }
+
+    // Each line in its own marked content (MCID 0: A1, MCID 1: BB2)
+    const QByteArray content = "BT /F1 10 Tf 12 TL 20 30 Td /Span <</MCID 0>> BDC (A1) Tj EMC T* /Span <</MCID 1>> BDC (BB2) Tj EMC ET";
+    auto wraps = [](const PDFContentTextModel& model)
+    {
+        QList<QPointF> result;  // (first item, item count) of each wrap, in the order of the wraps
+        for (const PDFContentTextWrap& wrap : model.getWraps())
+        {
+            result.push_back(QPointF(qreal(wrap.firstItem), qreal(wrap.itemCount)));
+        }
+        return result;
+    };
+    {
+        // BB replaced by A: A2 in MCID 1 ([2, 4)), A1 alone in MCID 0 ([0, 2)) - also in the written content
+        ContentTextCommandsFixture fixture(Data::createDocument(content));
+        QVERIFY(fixture.isLoaded());
+        QCOMPARE(wraps(fixture.model()), QList<QPointF>({ QPointF(0, 2), QPointF(2, 3) }));
+        QVERIFY(fixture.execute(PDFContentTextCommands::createReplaceText(fixture.text(), 2, 2, QStringLiteral("A"), std::nullopt)));
+        QCOMPARE(wraps(fixture.model()), QList<QPointF>({ QPointF(0, 2), QPointF(2, 2) }));
+        const std::unique_ptr<ContentTextCommandsFixture> reread = fixture.reread();
+        QVERIFY(reread);
+        const PDFContentTextModel written = reread->model();
+        QCOMPARE(wraps(written), QList<QPointF>({ QPointF(0, 2), QPointF(2, 2) }));
+        QVERIFY(written.getWraps()[1].mcid == std::optional<PDFInteger>(1));
+        QCOMPARE(written.getText(2, 2), QStringLiteral("A2"));
+    }
+    {
+        // "1" typed at the start of the second line goes into MCID 1 ([2, 6)); at the end of the first line into
+        // MCID 0 ([0, 3))
+        ContentTextCommandsFixture atStart(Data::createDocument(content));
+        QVERIFY(atStart.execute(PDFContentTextCommands::createReplaceText(atStart.text(), 2, 0, QStringLiteral("1"), std::nullopt, true)));
+        QCOMPARE(getLineTexts(atStart.model()), QStringList({ "A1", "1BB2" }));
+        QCOMPARE(wraps(atStart.model()), QList<QPointF>({ QPointF(0, 2), QPointF(2, 4) }));
+
+        ContentTextCommandsFixture atEnd(Data::createDocument(content));
+        QVERIFY(atEnd.execute(PDFContentTextCommands::createReplaceText(atEnd.text(), 2, 0, QStringLiteral("1"), std::nullopt)));
+        QCOMPARE(getLineTexts(atEnd.model()), QStringList({ "A11", "BB2" }));
+        QCOMPARE(wraps(atEnd.model()), QList<QPointF>({ QPointF(0, 3), QPointF(3, 3) }));
+    }
+}
+
+void ContentTextCommandsTest::replaceManyRangesInOnePass()
+{
+    // R11-9 / A.9: Replace All in one text object costs one pass of its model. Lines of "AB" x 50 (T* between them);
+    // every fifth B (the items 1, 11, 21, ... of a line) is replaced by A. 20 lines (2 000 items, 200 ranges) and 200
+    // lines (20 000 items, 2 000 ranges) cost about ten times the smaller one (a copy of the model per range: a
+    // hundred).
+    auto createContent = [](int lineCount)
+    {
+        QByteArray content = "BT /F1 10 Tf 12 TL 20 3000 Td";
+        for (int i = 0; i < lineCount; ++i)
+        {
+            content += " (" + QByteArray("AB").repeated(50) + ") Tj T*";
+        }
+        return content + " ET";
+    };
+    auto measure = [&createContent](int lineCount, qint64* elapsed)
+    {
+        ContentTextCommandsFixture fixture(Data::createDocument(createContent(lineCount)));
+        if (!fixture.isLoaded() || fixture.model().getItemCount() != size_t(lineCount * 100))
+        {
+            return false;
+        }
+        std::vector<std::tuple<size_t, size_t, QString>> parts;
+        for (int i = 0; i < lineCount * 100; i += 10)
+        {
+            parts.emplace_back(size_t(i + 1), size_t(1), QStringLiteral("A"));
+        }
+
+        QElapsedTimer timer;
+        timer.start();
+        const bool result = fixture.execute(PDFContentTextCommands::createReplaceTextParts(fixture.text(), std::move(parts)));
+        *elapsed = timer.nsecsElapsed();
+
+        // Each line: A A A B A B A B A B, ten times; the third glyph (A) at 20 + 7 + 7 = 34
+        const QString line = QStringLiteral("AAABABABAB").repeated(10);
+        const PDFContentTextModel model = fixture.model();
+        bool isRight = result && model.getLines().size() == size_t(lineCount) && Data::isNear(model.getItems()[2].textMatrix.dx(), 34.0);
+        for (const QString& text : getLineTexts(model))
+        {
+            isRight = isRight && text == line;
+        }
+        return isRight;
+    };
+
+    qint64 small = std::numeric_limits<qint64>::max();
+    for (int i = 0; i < 3; ++i)
+    {
+        qint64 elapsed = 0;
+        QVERIFY(measure(20, &elapsed));
+        small = std::min(small, elapsed);
+    }
+    qint64 large = std::numeric_limits<qint64>::max();
+    for (int i = 0; i < 2; ++i)
+    {
+        qint64 elapsed = 0;
+        QVERIFY(measure(200, &elapsed));
+        large = std::min(large, elapsed);
+    }
+    const qint64 factor = std::max<qint64>(1, qEnvironmentVariableIntValue("PDF4QT_TEST_TIMEOUT_FACTOR"));
+    const qint64 bound = 40 * factor * std::max<qint64>(small, 2000000);
+    QVERIFY2(large < bound, qPrintable(QStringLiteral("200 ranges %1 ms, 2 000 ranges %2 ms").arg(small / 1e6).arg(large / 1e6)));
+}
+
+void ContentTextCommandsTest::copyOfAFontWithANewGlyphValue()
+{
+    // FX12 A.1: A of /F1 (a simple font without /ToUnicode) gets the value X for the whole font; the session replaces
+    // the font object. A copy of the text "AB" carries the font as the session has it: pasted into another document,
+    // the text reads XB (the font of that document is the copy), also after the bytes of the clipboard are read back.
+    using Fixture = ContentTextCommandsPagesFixture;
+    Fixture source(Fixture::createDocument({ "BT /F1 10 Tf 20 30 Td (AB) Tj ET" }, nullptr));
+    QVERIFY(source.load(0));
+    QString errorText;
+    QVERIFY2(source.execute(PDFContentTextCommands::createSetGlyphUnicode(source.text(0, 0), 0, QStringLiteral("X")), &errorText), qPrintable(errorText));
+    QCOMPARE(source.texts(0), std::vector<QString>({ QStringLiteral("XB") }));
+
+    const std::optional<PDFContentFragment> fragment = PDFContentFragment::create(source.session(), { source.text(0, 0) }, QRectF(), &errorText);
+    QVERIFY2(fragment, qPrintable(errorText));
+    const std::optional<PDFContentFragment> read = PDFContentFragment::read(fragment->write(), &errorText);
+    QVERIFY2(read, qPrintable(errorText));
+
+    Fixture target(Fixture::createDocument({ "0 0 5 5 re f" }, nullptr));
+    QVERIFY(target.load(0));
+    const PDFContentContainerPointer page = target.session()->getContainer(target.page(0));
+    QVERIFY2(target.execute(PDFContentCommandFactory::createPaste(*read, PDFContentNodeReference{ target.page(0), page->getRoot()->getId() }, -1, QTransform()), &errorText), qPrintable(errorText));
+    QCOMPARE(target.texts(0), std::vector<QString>({ QStringLiteral("XB") }));
+
+    // The source session itself still reads its own table
+    QCOMPARE(source.texts(0), std::vector<QString>({ QStringLiteral("XB") }));
+}
+
+void ContentTextCommandsTest::clipOfMarkedContentAroundAText()
+{
+    // R12-3: tagged content, the text inside of /P. Tr 7 adds the text to the clipping path (ISO 32000-2, 9.3.6), so
+    // the marked content around it changes the clipping path too: a group of /P alone is refused (its Q would end the
+    // clip, R-1). Back to Tr 0 nothing clips: the marked content says so, a group of it is made.
+    {
+        ContentTextCommandsFixture fixture(Data::createDocument("/P <</MCID 0>> BDC BT /F1 40 Tf 10 10 Td (AB) Tj ET EMC 0 0 200 200 re f"));
+        QVERIFY(fixture.isLoaded());
+        const PDFContentNodeReference markedContent{ fixture.page(), fixture.nodes(PDFContentNodeKind::MarkedContent).front()->getId() };
+        QVERIFY(!fixture.container()->getNode(markedContent.node)->getLeak().isClipChanged);
+
+        PDFContentTextProperties clip;
+        clip.renderingMode = TextRenderingMode::Clip;
+        QVERIFY(fixture.execute(PDFContentTextCommands::createSetTextProperties(fixture.text(), 0, 2, clip)));
+        QVERIFY(fixture.container()->getNode(markedContent.node)->getLeak().isClipChanged);
+        QString errorText;
+        QVERIFY(!fixture.execute(PDFContentCommandFactory::createGroup({ markedContent }), &errorText));
+        QVERIFY(!errorText.isEmpty());
+
+        PDFContentTextProperties fill;
+        fill.renderingMode = TextRenderingMode::Fill;
+        QVERIFY(fixture.execute(PDFContentTextCommands::createSetTextProperties(fixture.text(), 0, 2, fill)));
+        QVERIFY(!fixture.container()->getNode(markedContent.node)->getLeak().isClipChanged);
+        QVERIFY2(fixture.execute(PDFContentCommandFactory::createGroup({ markedContent }), &errorText), qPrintable(errorText));
+    }
+
+    // The reverse: a clipping text inside of /P inside of q ... Q; the ungroup is refused while the text clips and
+    // allowed after Tr 0
+    {
+        ContentTextCommandsFixture fixture(Data::createDocument("q /P <</MCID 0>> BDC BT /F1 40 Tf 7 Tr 10 10 Td (AB) Tj ET EMC Q 0 0 200 200 re f"));
+        QVERIFY(fixture.isLoaded());
+        const PDFContentNodeReference group{ fixture.page(), fixture.nodes(PDFContentNodeKind::Group).front()->getId() };
+        QString errorText;
+        QVERIFY(!fixture.execute(PDFContentCommandFactory::createUngroup(group), &errorText));
+
+        PDFContentTextProperties fill;
+        fill.renderingMode = TextRenderingMode::Fill;
+        QVERIFY(fixture.execute(PDFContentTextCommands::createSetTextProperties(fixture.text(), 0, 2, fill)));
+        QVERIFY2(fixture.execute(PDFContentCommandFactory::createUngroup(group), &errorText), qPrintable(errorText));
+    }
+}
+
+void ContentTextCommandsTest::dirtyPagesOfAReplacedFontOncePerVersion()
+{
+    // R12-8: a page shows /F1 and uses the form /Fm1 without resources of its own (it takes the names of the page, so
+    // whether it shows a changed font is known only by a walk of its 20 000 nodes - it shows none). After A of /F1 gets
+    // X, the dirty pages are the page 0; the walk is done once for the version of the form and of the table: 200 more
+    // calls cost less than 20 times the first one (a walk per call: 200 times).
+    using D = ContentTestDocuments;
+    PDFObjectReference formReference;
+    const QByteArray formContent = QByteArray("0 0 1 1 re f\n").repeated(20000);
+    const PDFDocument document = D::createDocument("BT /F1 10 Tf 20 30 Td (AB) Tj ET /Fm1 Do", [&formReference, &formContent](PDFDocumentBuilder* builder)
+    {
+        const PDFObject form = D::addStreamObject(builder, D::DictionaryEntries({ { "Type", PDFObject::createName("XObject") },
+                                                                                  { "Subtype", PDFObject::createName("Form") },
+                                                                                  { "BBox", D::createIntegerArrayObject({ 0, 0, 10, 10 }) } }),
+                                                  formContent);
+        formReference = form.getReference();
+        PDFDictionaryBuilder resources;
+        resources.addEntry(PDFInplaceOrMemoryString("Font"), D::createDictionaryObject({ { "F1", D::addSimpleFontObject(builder) } }));
+        resources.addEntry(PDFInplaceOrMemoryString("XObject"), D::createDictionaryObject({ { "Fm1", form } }));
+        return resources;
+    });
+    ContentTextCommandsFixture fixture(document);
+    QVERIFY(fixture.isLoaded());
+    QString errorText;
+    const PDFContentContainerKey formKey = PDFContentContainerKey::createForm(formReference);
+    QVERIFY2(fixture.session()->loadContainer(formKey, nullptr, &errorText), qPrintable(errorText));
+    QVERIFY(fixture.session()->getContainer(formKey)->getInheritedResourcesPageIndex() >= 0 || !fixture.session()->getContainer(formKey)->getInheritedResources().isNull());
+    QVERIFY(fixture.session()->getDirtyPages().empty());
+
+    QVERIFY2(fixture.execute(PDFContentTextCommands::createSetGlyphUnicode(fixture.text(), 0, QStringLiteral("X")), &errorText), qPrintable(errorText));
+    QElapsedTimer timer;
+    timer.start();
+    QCOMPARE(fixture.session()->getDirtyPages(), std::vector<PDFInteger>({ 0 }));
+    const qint64 first = timer.nsecsElapsed();
+    timer.restart();
+    bool isRight = true;
+    for (int i = 0; i < 200; ++i)
+    {
+        isRight = isRight && fixture.session()->getDirtyPages() == std::vector<PDFInteger>({ 0 });
+    }
+    const qint64 more = timer.nsecsElapsed();
+    QVERIFY(isRight);
+    const qint64 factor = std::max<qint64>(1, qEnvironmentVariableIntValue("PDF4QT_TEST_TIMEOUT_FACTOR"));
+    QVERIFY2(more < 20 * factor * std::max<qint64>(first, 200000), qPrintable(QStringLiteral("first %1 ms, 200 more %2 ms").arg(first / 1e6).arg(more / 1e6)));
+
+    // A new version of the form (a command in it) and a change of the table are seen
+    const PDFContentContainerPointer form = fixture.session()->getContainer(formKey);
+    const PDFContentNodeReference firstPath{ formKey, form->getRoot()->getChildren().front()->getId() };
+    QVERIFY2(fixture.execute(PDFContentCommandFactory::createTransform({ firstPath }, QTransform::fromTranslate(1, 0)), &errorText), qPrintable(errorText));
+    QCOMPARE(fixture.session()->getDirtyPages(), std::vector<PDFInteger>({ 0 }));
+    QVERIFY(fixture.session()->undo().has_value());
+    QVERIFY(fixture.session()->undo().has_value());
+    QVERIFY(fixture.session()->getDirtyPages().empty());
+    QVERIFY(fixture.session()->redo().has_value());
+    QCOMPARE(fixture.session()->getDirtyPages(), std::vector<PDFInteger>({ 0 }));
+}
+
+void ContentTextCommandsTest::mergeCoverUsesTheDrawnBoxes()
+{
+    // R12-4: A at (20, 30), the rectangle R [50 25 20 20] between, B at (x, 30) behind (/F1 10: B 6.5 wide, from the
+    // descent -2.07 to the ascent 7.18 of the descriptor). The covering check compares the boxes the user sees.
+    {
+        // B at 55 lies under R: refused; B dragged by 100 away from R: merged
+        ContentTextCommandsFixture fixture(Data::createDocument("BT /F1 10 Tf 20 30 Td (A) Tj ET 50 25 20 20 re f BT /F1 10 Tf 55 30 Td (B) Tj ET"));
+        QVERIFY(fixture.isLoaded());
+        QString errorText;
+        QVERIFY(!fixture.execute(PDFContentTextCommands::createMergeTexts({ fixture.text(0), fixture.text(1) }), &errorText));
+        QCOMPARE(errorText, QStringLiteral("The texts cannot be merged, because an object between them would cover the merged text."));
+        QVERIFY(fixture.execute(PDFContentCommandFactory::createTransform({ fixture.text(1) }, QTransform::fromTranslate(100, 0))));
+        QVERIFY2(fixture.execute(PDFContentTextCommands::createMergeTexts({ fixture.text(0), fixture.text(1) }), &errorText), qPrintable(errorText));
+        QCOMPARE(fixture.nodes(PDFContentNodeKind::TextObject).size(), size_t(1));
+    }
+    {
+        // B at 55, R read at 150 (merged without a move); R dragged by -100 over B: refused
+        const QByteArray content = "BT /F1 10 Tf 20 30 Td (A) Tj ET 150 25 20 20 re f BT /F1 10 Tf 55 30 Td (B) Tj ET";
+        ContentTextCommandsFixture apart(Data::createDocument(content));
+        QVERIFY(apart.execute(PDFContentTextCommands::createMergeTexts({ apart.text(0), apart.text(1) })));
+
+        ContentTextCommandsFixture fixture(Data::createDocument(content));
+        const PDFContentNodeReference rectangle{ fixture.page(), fixture.nodes(PDFContentNodeKind::Path).front()->getId() };
+        QVERIFY(fixture.execute(PDFContentCommandFactory::createTransform({ rectangle }, QTransform::fromTranslate(-100, 0))));
+        QString errorText;
+        QVERIFY(!fixture.execute(PDFContentTextCommands::createMergeTexts({ fixture.text(0), fixture.text(1) }), &errorText));
+        QCOMPARE(errorText, QStringLiteral("The texts cannot be merged, because an object between them would cover the merged text."));
+    }
+    {
+        // R12-5: 300 later texts B in a grid (20 apart) and one rectangle over all of them behind the first text A - a
+        // box over many cells of the grid of the check; refused (it covers every later text)
+        QByteArray content = "BT /F1 10 Tf 0 0 Td (A) Tj ET 10 10 500 400 re f\n";
+        for (int i = 0; i < 300; ++i)
+        {
+            content += "BT /F1 10 Tf " + QByteArray::number(20 + (i % 20) * 20) + " " + QByteArray::number(20 + (i / 20) * 20) + " Td (B) Tj ET\n";
+        }
+        ContentTextCommandsFixture fixture(Data::createDocument(content));
+        std::vector<PDFContentNodeReference> texts;
+        for (const PDFContentNodePointer& text : fixture.nodes(PDFContentNodeKind::TextObject))
+        {
+            texts.push_back(PDFContentNodeReference{ fixture.page(), text->getId() });
+        }
+        QCOMPARE(texts.size(), size_t(301));
+        QString errorText;
+        QVERIFY(!fixture.execute(PDFContentTextCommands::createMergeTexts(texts), &errorText));
+        QCOMPARE(errorText, QStringLiteral("The texts cannot be merged, because an object between them would cover the merged text."));
+    }
+}
+
+void ContentTextCommandsTest::mergeOfManyTextsInOnePass()
+{
+    // R12-5: Merge Texts of n texts "AB" (100 in a row, 20 apart), each followed by a rectangle [x y+10 1 1], which covers
+    // no text (a text reaches from y - 2.07 to y + 7.18, the next row begins at y + 17.93). 500 and 5 000 texts cost
+    // about ten times the smaller one (a copy of the merged model per text and a test of each rectangle against every
+    // later text: a hundred).
+    auto measure = [](int textCount, qint64* elapsed)
+    {
+        QByteArray content;
+        for (int i = 0; i < textCount; ++i)
+        {
+            const int x = 20 + (i % 100) * 20;
+            const int y = 20 + (i / 100) * 20;
+            content += "BT /F1 10 Tf " + QByteArray::number(x) + " " + QByteArray::number(y) + " Td (AB) Tj ET " + QByteArray::number(x) + " " + QByteArray::number(y + 10) + " 1 1 re f\n";
+        }
+        ContentTextCommandsFixture fixture(Data::createDocument(content));
+        if (!fixture.isLoaded())
+        {
+            return false;
+        }
+        std::vector<PDFContentNodeReference> texts;
+        for (const PDFContentNodePointer& text : fixture.nodes(PDFContentNodeKind::TextObject))
+        {
+            texts.push_back(PDFContentNodeReference{ fixture.page(), text->getId() });
+        }
+
+        QElapsedTimer timer;
+        timer.start();
+        const bool result = fixture.execute(PDFContentTextCommands::createMergeTexts(std::move(texts)));
+        *elapsed = timer.nsecsElapsed();
+        return result && fixture.nodes(PDFContentNodeKind::TextObject).size() == 1 && fixture.model().getGlyphCount() == size_t(2 * textCount);
+    };
+
+    qint64 small = std::numeric_limits<qint64>::max();
+    for (int i = 0; i < 3; ++i)
+    {
+        qint64 elapsed = 0;
+        QVERIFY(measure(500, &elapsed));
+        small = std::min(small, elapsed);
+    }
+    qint64 large = std::numeric_limits<qint64>::max();
+    for (int i = 0; i < 2; ++i)
+    {
+        qint64 elapsed = 0;
+        QVERIFY(measure(5000, &elapsed));
+        large = std::min(large, elapsed);
+    }
+    const qint64 factor = std::max<qint64>(1, qEnvironmentVariableIntValue("PDF4QT_TEST_TIMEOUT_FACTOR"));
+    const qint64 bound = 40 * factor * std::max<qint64>(small, 2000000);
+    QVERIFY2(large < bound, qPrintable(QStringLiteral("500 texts %1 ms, 5 000 texts %2 ms").arg(small / 1e6).arg(large / 1e6)));
+}
+
+void ContentTextCommandsTest::documentWithReplacedObjectsForTheIndex()
+{
+    // R12-6: three pages of "AB" in /F1 (no /ToUnicode: A and B by WinAnsiEncoding), only the page 0 loaded. A of /F1
+    // gets X for the whole font: the text index built from getDocumentWithReplacedObjects finds XB on all three pages
+    // (also on the two pages never loaded) and AB on none - as the session reads the pages; undone, the document of the
+    // session again (AB three times). The revision changes with each change of the table.
+    using Fixture = ContentTextCommandsPagesFixture;
+    Fixture fixture(Fixture::createDocument({ "BT /F1 10 Tf 20 30 Td (AB) Tj ET", "BT /F1 10 Tf 20 30 Td (AB) Tj ET", "BT /F1 10 Tf 20 30 Td (AB) Tj ET" }, nullptr));
+    QVERIFY(fixture.load(0));
+    auto count = [&fixture](const QString& query)
+    {
+        const PDFDocumentPointer document = fixture.session()->getDocumentWithReplacedObjects();
+        const std::shared_ptr<const PDFDocumentTextIndex> index = PDFDocumentTextIndex::build(document.get(), nullptr, nullptr, nullptr, nullptr);
+        return index ? PDFDocumentTextSearch::find(*index, query, PDFDocumentTextSearchOptions(), 1000, nullptr).results.size() : size_t(1000000);
+    };
+
+    QCOMPARE(fixture.session()->getReplacedObjectsRevision(), quint64(0));
+    QCOMPARE(fixture.session()->getDocumentWithReplacedObjects().data(), fixture.document());
+    QCOMPARE(count(QStringLiteral("AB")), size_t(3));
+
+    QString errorText;
+    QVERIFY2(fixture.execute(PDFContentTextCommands::createSetGlyphUnicode(fixture.text(0, 0), 0, QStringLiteral("X")), &errorText), qPrintable(errorText));
+    const quint64 revision = fixture.session()->getReplacedObjectsRevision();
+    QVERIFY(revision > 0);
+    QVERIFY(fixture.session()->getDocumentWithReplacedObjects().data() != fixture.document());
+    QCOMPARE(count(QStringLiteral("XB")), size_t(3));
+    QCOMPARE(count(QStringLiteral("AB")), size_t(0));
+
+    QVERIFY(fixture.session()->undo().has_value());
+    QVERIFY(fixture.session()->getReplacedObjectsRevision() != revision);
+    QCOMPARE(fixture.session()->getDocumentWithReplacedObjects().data(), fixture.document());
+    QCOMPARE(count(QStringLiteral("AB")), size_t(3));
+    QCOMPARE(count(QStringLiteral("XB")), size_t(0));
 }
 
 int main(int argc, char** argv)

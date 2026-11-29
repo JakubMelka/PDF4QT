@@ -56,6 +56,7 @@ namespace pdf
 {
 
 class PDFAppEditContentContext;
+class PDFAppEditContentNoticeRequest;
 class PDFAppEditContentRegistry;
 class PDFAppEditContentScene;
 class PDFContentEditSession;
@@ -358,6 +359,23 @@ public:
     /// Key text of a command for the menu (the shortcut of the application, else the standard key)
     static QKeySequence getCommandKey(const PDFAppEditContentContext* context, const QString& commandId);
 
+    // ------------------------------------------------------------- shared with Find and Replace
+
+    /// The notice of a character, which a typed text or a replacement of Find writes in a fallback
+    /// font (PDFContentTextEncoding::Fallback: frame -text-fallback, a warning, NOTICE_FALLBACK_FONT)
+    /// or which no font has (WithoutFont: frame -text-missing-glyph, an error, NOTICE_NO_FONT) - one
+    /// text for both callers. \p fontName is the font at the place of the character (the core does
+    /// not tell which family of the system the fallback font is made from, so it names that one
+    /// too). An event notice; for another encoding the request has an empty id (nothing to show).
+    static PDFAppEditContentNoticeRequest createEncodingNotice(PDFContentTextEncoding encoding, char32_t character, const QString& fontName);
+
+    /// The number of the characters of the items [first, first + count) as the card Selection, the
+    /// status bar and the announcement of typing count them (frames -text-caret, -text-selection:
+    /// spaces included): the code points of PDFContentTextModel::getText of the range without the
+    /// line breaks (a spacer, which reads as a space, is one), and one for each glyph without a
+    /// Unicode value (it is a character of the text, though getText leaves it out). One pass.
+    static int getCharacterCount(const PDFContentTextModel& model, size_t first, size_t count);
+
 Q_SIGNALS:
     /// The caret, the selected characters, the preedit text, the model of the text or typing changed
     void stateChanged();
@@ -424,9 +442,6 @@ private:
     void installViewFilter();
     void removeViewFilter();
 
-    /// R11-2: the document allows the copy of its content (bit 5), else the owner password dialog is offered
-    bool isCopyAllowed();
-
     /// The tool of typing (or the tool Text) returns to Select / ends its gesture (the end of typing)
     void leaveTypingTool();
 
@@ -437,9 +452,10 @@ private:
     void onSelectionChanged();
     void onQueuedSelectionCheck();
 
-    /// R10-16: the pending edits are committed (before Preview, a run, a switch of the tool or of the page, an undo):
-    /// an emptied typed text is deleted now, while the editing is still allowed (its own undo step)
-    void onPendingEditsCommitRequested();
+    /// The editing is about to stop (Preview, a run: PDFAppEditContentContext::editingAboutToStop): a typed text left empty
+    /// is deleted now, while the editing is still allowed (its own undo step). Undo, a switch of the tool or of the page
+    /// and a change of the language do not stop the editing: they keep the empty text, typing goes on or ends normally.
+    void onEditingAboutToStop();
 
     /// R10-14: the menu inside of the text is closed (typing ended: its rows would act on the objects)
     void closeMenu();
@@ -512,6 +528,7 @@ private:
     bool m_isEnding = false;                                ///< endTyping runs
     bool m_isEndQueued = false;                             ///< onQueuedEnd is posted
     PDFContentNodeReference m_queuedEndNode;                ///< The text, whose typing onQueuedEnd ends
+    PDFContentNodeReference m_removedNode;                  ///< The typed text was removed by a change (its state is forgotten); the queued typingEnded of the scene leaves the tool without deleting it
 
     bool m_isNewTextPending = false;
     QPointF m_newTextOrigin;
@@ -564,6 +581,11 @@ public:
     /// The glyph and spacer children of the line of the caret (tests)
     int getGlyphItemCount() const { return int(m_glyphItems.size()); }
 
+    /// The paints of the item and the glyphs they have drawn (filled, stroked or as a cell) so far (the tests of the
+    /// cost of the blink: the blink of the caret repaints the rectangle of the caret only)
+    int getPaintCount() const { return m_paintCount; }
+    int getGlyphFillCount() const { return m_glyphFillCount; }
+
     /// The rectangle of the caret for the input method (the coordinates of the item)
     QRectF getCaretRectangle() const;
 
@@ -596,6 +618,9 @@ private:
     QPointer<PDFAppEditContentContext> m_context;
     PDFContentDisplayTextPointer m_text;            ///< The display text of the typed text object
     std::vector<QPainterPath> m_glyphPaths;         ///< The paths of the glyphs of m_text (R10-12: once per version)
+    std::vector<QRectF> m_glyphBoxes;               ///< The box of each glyph of m_text in the scene (its path, else its cell); the paint skips the glyphs outside of the exposed rectangle
+    int m_paintCount = 0;
+    int m_glyphFillCount = 0;
     PDFContentNodeReference m_textNode;             ///< The text and the version m_text, the paths and the boxes belong to
     quint64 m_textVersion = 0;
     int m_textReadCount = 0;

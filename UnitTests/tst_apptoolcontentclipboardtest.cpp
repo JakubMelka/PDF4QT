@@ -40,6 +40,7 @@
 #include "pdfappeditcontentmenus.h"
 #include "pdfappeditcontentregistry.h"
 #include "pdfappeditcontentselection.h"
+#include "pdfappeditcontentview.h"
 
 #include "pdfcomponentbuttons.h"
 #include "pdffluentwidgets.h"
@@ -456,6 +457,11 @@ private Q_SLOTS:
     void replaceAcrossTwoObjects();
     void searchOnlyWhilePanelShown();
     void currentMatchAnnounced();
+
+    // FX12 (review R13)
+    void nextOverPagesCountsInSlices();
+    void replaceAllOverPagesShowsTheNotice();
+    void findCountsThroughTheReplacedObjects();
 };
 
 // ---------------------------------------------------------------- the own format
@@ -639,10 +645,7 @@ void AppToolContentClipboardTest::plainTextNormalized()
     QCOMPARE(Clipboard::normalizePlainText(unpaired, nullptr), QStringLiteral("xy\U0001D400"));
 
     // A control and a bidirectional formatting character are not inserted (PDFContentTextModel::isRefusedCharacter)
-    if (!pdf::PDFContentTextModel::isRefusedCharacter(0x0007))
-    {
-        QSKIP("needs P21: PDFContentTextModel::isRefusedCharacter");
-    }
+    QVERIFY(pdf::PDFContentTextModel::isRefusedCharacter(0x0007));
     const QString refused = QStringLiteral("a") + QChar(0x0007) + QStringLiteral("b") + QChar(0x202E) + QStringLiteral("c") + QChar(0x200F) + QStringLiteral("d");
     QCOMPARE(Clipboard::normalizePlainText(refused, nullptr), QStringLiteral("abcd"));
 
@@ -1333,25 +1336,6 @@ void AppToolContentClipboardTest::replaceAllOverPagesIsOneStep()
 
 // ---------------------------------------------------------------- FX9 (review R11, R10)
 
-/// The announcements to assistive technology (QAccessible::installUpdateHandler of the test)
-class ClipboardTestAnnouncements
-{
-public:
-    ClipboardTestAnnouncements() = delete;
-
-    static void collect(QAccessibleEvent* event)
-    {
-        if (event->type() == QAccessible::Announcement)
-        {
-            s_messages.append(static_cast<QAccessibleAnnouncementEvent*>(event)->message());
-        }
-    }
-
-    static QStringList s_messages;
-};
-
-QStringList ClipboardTestAnnouncements::s_messages;
-
 void AppToolContentClipboardTest::replaceAllCanceledByAChange_data()
 {
     QTest::addColumn<int>("change");
@@ -1516,6 +1500,8 @@ void AppToolContentClipboardTest::copyInsideOfAForm()
     QVERIFY(H::runAction(context, Ids::PASTE_IN_PLACE));
     const std::vector<pdf::PDFContentNodeReference> pasted = H::nodes(context, pdf::PDFContentNodeKind::Path);
     QCOMPARE(pasted.size(), size_t(2));
+    // R12-2: the box of the pasted path is its box in the form (not the one of the fragment page 10 110 30 20)
+    QCOMPARE(pdf::PDFAppEditContentGeometryHelper::getNodeBoundingBox(*context->getContainer(), pasted.back().node), QRectF(10, 10, 30, 20));
 
     // The written form: the original and the copy at 10 10 30 20 without a move (the page matrix of the fragment and the
     // matrix page -> form cancel), the copy red (the inherited fill of the form is unknown there: it sets its own)
@@ -1763,36 +1749,176 @@ void AppToolContentClipboardTest::searchOnlyWhilePanelShown()
 
 void AppToolContentClipboardTest::currentMatchAnnounced()
 {
-    // R11-18 (zadani_gui.md 4.23): a new current match is announced with the line of the counter, also when the selection
-    // stays the same text object; the status text of the frame -text-find-replace while the panel is shown (item 15)
+    // R11-18 (zadani_gui.md 4.23): a new current match is announced, also when the selection stays the same text object;
+    // R13-5: through the one announcement per turn of the canvas, the match part of the counter line only (no note, no
+    // count of the document) - one announcement per Next; the status text of the frame -text-find-replace while the panel
+    // is shown (item 15)
     using H = ClipboardTestHelper;
     const std::unique_ptr<Registry> registry = H::createRegistry();
     QPointer<Context> context = new Context(H::createFindDocument(), pdf::PDFCMSPointer(), registry.get(), nullptr);
-    QVERIFY(H::showPage(context, 0));
-    QVERIFY(H::hasTextModel(context));
     QWidget host;
     host.resize(800, 600);
-    new pdf::PDFAppEditContentFindPanel(context, &host);
+    pdf::PDFAppEditContentCanvas* canvas = new pdf::PDFAppEditContentCanvas(context, &host);
+    canvas->resize(800, 600);
     host.show();
+    QVERIFY(H::showPage(context, 0));
+    QVERIFY(H::hasTextModel(context));
+    pdf::PDFAppEditContentView* view = canvas->getView();
+    QVERIFY(view);
 
-    ClipboardTestAnnouncements::s_messages.clear();
-    const QAccessible::UpdateHandler previousHandler = QAccessible::installUpdateHandler(&ClipboardTestAnnouncements::collect);
     Controller* find = H::controller(context);
     find->showAndFocus();
     find->setQuery(QStringLiteral("revenue"));
     H::search(context);
     QCOMPARE(find->getStatusText(), QStringLiteral("Find and Replace · match 1 of 2 on this page · Enter goes to the next match"));
-    const qsizetype before = ClipboardTestAnnouncements::s_messages.size();
+    H::settle();
+    const int before = view->getAnnouncementCount();
     find->findNext();
     H::settle();
-    QAccessible::installUpdateHandler(previousHandler);
 
     QCOMPARE(find->getCurrentIndex(), 1);
-    QVERIFY(ClipboardTestAnnouncements::s_messages.size() > before);
-    QVERIFY2(ClipboardTestAnnouncements::s_messages.last().startsWith(QStringLiteral("Match 2 of 2 on this page")), qPrintable(ClipboardTestAnnouncements::s_messages.last()));
+    QCOMPARE(view->getAnnouncementCount(), before + 1);
+    QCOMPARE(view->getAnnouncementText(), QStringLiteral("Match 2 of 2 on this page"));
     QCOMPARE(find->getStatusText(), QStringLiteral("Find and Replace · match 2 of 2 on this page · Enter goes to the next match"));
     find->setPanelVisible(false);
     QVERIFY(find->getStatusText().isEmpty());
+    H::finish(context);
+}
+
+void AppToolContentClipboardTest::nextOverPagesCountsInSlices()
+{
+    // R13-8: 24 pages with "two revenue" and a square; the pages 1 - 23 are changed in the session, so their counts are not
+    // known for their new versions. Next behind the one match of page 0 searches at most one slice of the session pages
+    // (8) in its turn - not all 23 - and the move to page 1 follows, when the slices of the count have run
+    using H = ClipboardTestHelper;
+    constexpr int PAGE_COUNT = 24;
+    constexpr int SLICE = 8;    // PDFAppEditContentFindController::SESSION_COUNT_SLICE
+    QList<QByteArray> pages;
+    for (int i = 0; i < PAGE_COUNT; ++i)
+    {
+        pages << QByteArrayLiteral("BT /F1 10 Tf 10 150 Td (two revenue) Tj ET\n100 100 20 20 re f\n");
+    }
+    const std::unique_ptr<Registry> registry = H::createRegistry();
+    QPointer<Context> context = new Context(H::createDocument(pages), pdf::PDFCMSPointer(), registry.get(), nullptr);
+    QVERIFY(H::showPage(context, 0));
+    QVERIFY(H::hasTextModel(context));
+    QObject::connect(context.data(), &Context::pageRequested, context.data(), &Context::setPage);
+
+    Controller* find = H::controller(context);
+    find->setPanelVisible(true);
+    find->setAllPages(true);
+    find->setQuery(QStringLiteral("revenue"));
+    H::search(context);
+    QVERIFY(H::waitForCount(find));
+    QCOMPARE(find->getDocumentCount().value_or(-1), qint64(PAGE_COUNT));
+    QCOMPARE(find->getMatches().size(), size_t(1));
+
+    pdf::PDFContentEditSession* session = context->getSession();
+    for (int page = 1; page < PAGE_COUNT; ++page)
+    {
+        const pdf::PDFContentContainerKey key = session->getPageKey(page);
+        QString errorText;
+        QVERIFY2(session->loadContainer(key, nullptr, &errorText), qPrintable(errorText));
+        pdf::PDFContentNodeReference path;
+        for (const pdf::PDFContentNodePointer& child : session->getContainer(key)->getRoot()->getChildren())
+        {
+            if (child->getKind() == pdf::PDFContentNodeKind::Path)
+            {
+                path = pdf::PDFContentNodeReference{ key, child->getId() };
+            }
+        }
+        QVERIFY(path.isValid());
+        QVERIFY(context->execute(pdf::PDFContentCommandFactory::createDelete({ path })));
+    }
+    QCOMPARE(session->getDirtyPages().size(), size_t(PAGE_COUNT - 1));
+
+    const int before = find->getContainerSearchCount();
+    find->findNext();
+    const int searched = find->getContainerSearchCount() - before;
+    QVERIFY2(searched <= SLICE, qPrintable(QStringLiteral("%1 pages searched in one turn").arg(searched)));
+    QTRY_COMPARE(context->getPageIndex(), pdf::PDFInteger(1));
+    H::finish(context);
+}
+
+void AppToolContentClipboardTest::replaceAllOverPagesShowsTheNotice()
+{
+    // R11-6 ("Frames against the plan" 20: a fallback font with its notice): the shown page 0 has no match, page 1 has
+    // "two revenue" in the simple font /F1 - Replace All of All pages with the Cyrillic Ж writes it on page 1 in a fallback
+    // font (without any system font: without a font) and shows that notice, though the shown page has no match
+    using H = ClipboardTestHelper;
+    const std::unique_ptr<Registry> registry = H::createRegistry();
+    QPointer<Context> context = new Context(H::createDocument({ QByteArrayLiteral("BT /F1 10 Tf 10 150 Td (no match here) Tj ET\n"),
+                                                                QByteArrayLiteral("BT /F1 10 Tf 10 150 Td (two revenue) Tj ET\n") }),
+                                            pdf::PDFCMSPointer(), registry.get(), nullptr);
+    QVERIFY(H::showPage(context, 0));
+    QVERIFY(H::hasTextModel(context));
+    Controller* find = H::controller(context);
+    find->setPanelVisible(true);
+    find->setAllPages(true);
+    find->setQuery(QStringLiteral("revenue"));
+    find->setReplacement(QString(QChar(0x0416)));
+    H::search(context);
+    QCOMPARE(find->getMatches().size(), size_t(0));
+
+    QSignalSpy notices(context.data(), &Context::noticeRequested);
+    find->replaceAll();
+    QElapsedTimer timer;
+    timer.start();
+    while ((find->isReplacing() || find->isCounting() || !context->getSession()->getUndoStack()->canUndo()) && timer.elapsed() < H::timeout(30000))
+    {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    }
+    H::settle();
+    QCOMPARE(context->getSession()->getDirtyPages(), std::vector<pdf::PDFInteger>({ 1 }));
+
+    const bool hasFonts = !QFontDatabase::families().isEmpty();
+    const QString expectedId = hasFonts ? QStringLiteral("text-fallback-font") : QStringLiteral("text-no-font");
+    const QString expectedTitle = hasFonts ? QStringLiteral("Fallback font used") : QStringLiteral("No font has the character “Ж”");
+    bool isShown = false;
+    for (const QList<QVariant>& arguments : notices)
+    {
+        const pdf::PDFAppEditContentNoticeRequest notice = arguments.at(0).value<pdf::PDFAppEditContentNoticeRequest>();
+        isShown = isShown || (notice.id == expectedId && notice.title == expectedTitle);
+    }
+    QVERIFY(isShown);
+    H::finish(context);
+}
+
+void AppToolContentClipboardTest::findCountsThroughTheReplacedObjects()
+{
+    // R12-6: three pages of "AB" in /F1 (no /ToUnicode: A and B by WinAnsiEncoding), only page 0 shown. A of /F1 gets the
+    // Unicode value X for the whole font (SetGlyphUnicode): "XB" is in the document three times - on the shown page (its
+    // edited text) and on the two pages never loaded (the index of the document with the replaced font) - and "AB" no
+    // more; the undo gives the old counts back
+    using H = ClipboardTestHelper;
+    const QByteArray page = QByteArrayLiteral("BT /F1 10 Tf 20 30 Td (AB) Tj ET\n");
+    const std::unique_ptr<Registry> registry = H::createRegistry();
+    QPointer<Context> context = new Context(H::createDocument({ page, page, page }), pdf::PDFCMSPointer(), registry.get(), nullptr);
+    QVERIFY(H::showPage(context, 0));
+    QVERIFY(H::hasTextModel(context));
+    Controller* find = H::controller(context);
+    find->setPanelVisible(true);
+    find->setQuery(QStringLiteral("AB"));
+    H::search(context);
+    QVERIFY(H::waitForCount(find));
+    QCOMPARE(find->getDocumentCount().value_or(-1), qint64(3));
+
+    const pdf::PDFContentNodeReference text = H::nodes(context, pdf::PDFContentNodeKind::TextObject).front();
+    QVERIFY(context->execute(pdf::PDFContentTextCommands::createSetGlyphUnicode(text, 0, QStringLiteral("X"))));
+    QCOMPARE(H::text(context, 0), QStringLiteral("XB"));
+    find->setQuery(QStringLiteral("XB"));
+    H::search(context);
+    QVERIFY(H::waitForCount(find));
+    QCOMPARE(find->getDocumentCount().value_or(-1), qint64(3));
+    find->setQuery(QStringLiteral("AB"));
+    H::search(context);
+    QVERIFY(H::waitForCount(find));
+    QCOMPARE(find->getDocumentCount().value_or(-1), qint64(0));
+
+    QVERIFY(context->getSession()->undo().has_value());
+    H::search(context);
+    QVERIFY(H::waitForCount(find));
+    QCOMPARE(find->getDocumentCount().value_or(-1), qint64(3));
     H::finish(context);
 }
 

@@ -391,10 +391,22 @@ public:
     /// The containers, which differ from the content of the document
     std::set<PDFContentContainerKey> getChangedKeys() const
     {
+        // R12-8: isUnchanged walks the whole tree; it is asked once per version of a container (the dirty pages are
+        // asked after every command, and most containers keep their version)
         std::set<PDFContentContainerKey> result;
         for (const auto& item : containers)
         {
-            if (item.second && !item.second->isReadOnly() && !item.second->isUnchanged())
+            if (!item.second || item.second->isReadOnly())
+            {
+                continue;
+            }
+
+            auto it = unchangedContainers.find(item.first);
+            if (it == unchangedContainers.end() || it->second.first != item.second->getVersion())
+            {
+                it = unchangedContainers.insert_or_assign(item.first, std::make_pair(item.second->getVersion(), item.second->isUnchanged())).first;
+            }
+            if (!it->second.second)
             {
                 result.insert(item.first);
             }
@@ -557,6 +569,17 @@ public:
     /// that its address is not given to another one; the new font, nullptr = not changed by the table). Cleared by
     /// every change of the table.
     mutable std::map<const PDFFont*, std::pair<PDFFontPointer, PDFFontPointer>> refreshedFonts;
+
+    /// R12-8: which loaded container shows a font of the table (PDFContentEditSessionReplacedHelper::showsChangedFont),
+    /// for the version of the container it was computed for (PDFContentContainer::getVersion: one number, one content);
+    /// getDirtyPages walks a container again only for a new version. Cleared with every change of the table.
+    mutable std::map<PDFContentContainerKey, std::pair<quint64, bool>> fontShowingContainers;
+
+    /// R12-8: PDFContentContainer::isUnchanged of each loaded container for the version it was computed for:
+    /// getChangedKeys walks a container once per version
+    mutable std::map<PDFContentContainerKey, std::pair<quint64, bool>> unchangedContainers;
+
+    quint64 replacedObjectsRevision = 0;                       ///< getReplacedObjectsRevision
 
     std::set<PDFContentNodeReference> lockedNodes;
     std::set<PDFContentNodeReference> hiddenNodes;
@@ -868,8 +891,46 @@ void PDFContentEditSession::setReplacedObject(PDFObjectReference reference, cons
         impl->replacedObjects[reference] = object;
     }
 
-    // The fonts made for the old table are not the fonts of the new one
+    // The fonts made for the old table are not the fonts of the new one, nor the containers showing them
     impl->refreshedFonts.clear();
+    impl->fontShowingContainers.clear();
+    ++impl->replacedObjectsRevision;
+}
+
+quint64 PDFContentEditSession::getReplacedObjectsRevision() const
+{
+    return m_impl->replacedObjectsRevision;
+}
+
+PDFDocumentPointer PDFContentEditSession::getDocumentWithReplacedObjects() const
+{
+    const PDFDocumentPointer& document = m_impl->document;
+    if (!document || m_impl->replacedObjects.empty())
+    {
+        return document;
+    }
+
+    try
+    {
+        // A replaced object of the document at its reference, its values of the session copied in (a new object has a
+        // provisional reference, whose number is a number of the document too: it cannot stay a reference there). A
+        // replaced new object is reached through such a value only, so it is copied with it.
+        PDFObjectStorage storage(document->getStorage());
+        for (const auto& item : m_impl->replacedObjects)
+        {
+            if (item.first.generation == NEW_OBJECT_GENERATION)
+            {
+                continue;
+            }
+            PDFContentEditSessionReplacedHelper::InlineState state;
+            storage.setObject(item.first, PDFContentEditSessionReplacedHelper::inlineObjects(this, item.second, 0, &state));
+        }
+        return PDFDocumentPointer(new PDFDocument(std::move(storage), document->getInfo()->version, QByteArray()));
+    }
+    catch (const PDFException&)
+    {
+        return document;
+    }
 }
 
 std::vector<PDFContentContainerKey> PDFContentEditSession::getContainerKeys() const
@@ -1514,10 +1575,27 @@ std::vector<PDFInteger> PDFContentEditSession::getDirtyPages() const
     {
         // FX10: the loaded containers, which show a font of the table, are changed by it (the page of a form through
         // the walk of getDirtyPages)
-        const std::set<PDFObjectReference> references = getReplacedReferences();
+        // the walk of getDirtyPages). R12-8: a container is walked once per version of it and of the table.
+        std::optional<std::set<PDFObjectReference>> references;
+        std::map<PDFContentContainerKey, std::pair<quint64, bool>>& cache = m_impl->fontShowingContainers;
         for (const auto& item : m_impl->containers)
         {
-            if (item.second && !keys.count(item.first) && PDFContentEditSessionReplacedHelper::showsChangedFont(this, *item.second, references))
+            if (!item.second || keys.count(item.first))
+            {
+                continue;
+            }
+
+            auto it = cache.find(item.first);
+            if (it == cache.end() || it->second.first != item.second->getVersion())
+            {
+                if (!references)
+                {
+                    references = getReplacedReferences();
+                }
+                const bool isShowing = PDFContentEditSessionReplacedHelper::showsChangedFont(this, *item.second, *references);
+                it = cache.insert_or_assign(item.first, std::make_pair(item.second->getVersion(), isShowing)).first;
+            }
+            if (it->second.second)
             {
                 keys.insert(item.first);
             }

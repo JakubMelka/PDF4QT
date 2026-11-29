@@ -46,7 +46,6 @@
 #include "pdfthemeiconengine.h"
 #include "pdfwidgetstyleproperties.h"
 
-#include <QAccessible>
 #include <QApplication>
 #include <QGraphicsItem>
 #include <QHBoxLayout>
@@ -60,6 +59,8 @@
 #include <QtConcurrent/QtConcurrentRun>
 
 #include <algorithm>
+#include <set>
+#include <utility>
 
 namespace pdf
 {
@@ -141,6 +142,47 @@ public:
             text += QLatin1Char(' ') + plural(skipped, QT_TR_NOOP("%Ln match in locked or uneditable text kept."), QT_TR_NOOP("%Ln matches in locked or uneditable text kept."));
         }
         return text;
+    }
+
+    /// The first character of the replacement, which goes to a fallback font / has no font, at the matches of one container
+    /// (the matches inside of forms are kept, not classified; a text object is classified once; the walk stops when both
+    /// kinds are known): the font at the match names the notice, as the typing does
+    static void classifyReplacement(PDFContentEditSession* session, const PDFContentContainerKey& key, const QString& replacement, const std::vector<PDFContentTextSearchMatch>& matches,
+                                    std::optional<char32_t>* fallback, QString* fallbackFont, std::optional<char32_t>* withoutFont, QString* missingFont)
+    {
+        const QList<uint> codePoints = replacement.toUcs4();
+        std::set<PDFContentNodeId> classified;
+        for (const PDFContentTextSearchMatch& match : matches)
+        {
+            if (*fallback && *withoutFont)
+            {
+                return;
+            }
+            if (match.isInForm() || match.parts.empty() || !classified.insert(match.parts.front().textObject).second)
+            {
+                continue;
+            }
+
+            const PDFContentNodeReference text{ key, match.parts.front().textObject };
+            const PDFContentTextModel model = PDFContentTextCommands::getModel(session, text);
+            const size_t position = match.parts.front().firstItem;
+            const std::vector<PDFContentTextEncoding> encodings = PDFContentTextCommands::classifyText(session, text, position, replacement);
+            const PDFContentTextRangeState state = model.getRangeState(position, 1);
+            const QString fontName = state.fontName && !state.fontName->isEmpty() ? *state.fontName : PDFAppEditContentFindController::tr("the font");
+            for (size_t i = 0; i < encodings.size() && i < size_t(codePoints.size()); ++i)
+            {
+                if (encodings[i] == PDFContentTextEncoding::WithoutFont && !*withoutFont)
+                {
+                    *withoutFont = char32_t(codePoints[qsizetype(i)]);
+                    *missingFont = fontName;
+                }
+                else if (encodings[i] == PDFContentTextEncoding::Fallback && !*fallback)
+                {
+                    *fallback = char32_t(codePoints[qsizetype(i)]);
+                    *fallbackFont = fontName;
+                }
+            }
+        }
     }
 };
 
@@ -473,8 +515,11 @@ void PDFAppEditContentFindController::retire()
     m_replaceOrder.clear();
     m_replaceRequest.reset();
     m_isReplaceWaitingForCount = false;
+    m_isReplaceWaitingForSlices = false;
+    m_waitingMove = 0;
     stopCount();
     stopIndex();
+    m_indexDocument.reset();
 }
 
 void PDFAppEditContentFindController::connectSession()
@@ -546,8 +591,10 @@ void PDFAppEditContentFindController::setReplacement(const QString& replacement)
 
 bool PDFAppEditContentFindController::cancelReplace()
 {
+    m_waitingMove = 0;
     if (!isReplacing() && !m_isReplaceWaitingForCount && !m_replaceRequest)
     {
+        m_isReplaceWaitingForSlices = false;
         return false;
     }
 
@@ -556,6 +603,7 @@ bool PDFAppEditContentFindController::cancelReplace()
     m_replaceOrder.clear();
     m_replaceTotal = 0;
     m_isReplaceWaitingForCount = false;
+    m_isReplaceWaitingForSlices = false;
     m_replaceRequest.reset();
     m_resultText = tr("Replace All was stopped, because the search was changed. Press Replace All again to replace the matches of the new search.");
     return true;
@@ -611,7 +659,7 @@ QString PDFAppEditContentFindController::getCounterText() const
         const size_t loaded = m_replaceTotal - m_replacePages.size();
         return tr("Loading the pages with matches: %1 of %2.").arg(H::formatNumber(qint64(loaded)), H::formatNumber(qint64(m_replaceTotal)));
     }
-    if (m_isReplaceWaitingForCount)
+    if (m_isReplaceWaitingForCount || m_isReplaceWaitingForSlices)
     {
         return tr("Counting the matches in the document…");
     }
@@ -637,6 +685,17 @@ QString PDFAppEditContentFindController::getCounterText() const
         line += m_isDocumentCountTruncated ? tr("more than %1 in the document").arg(H::formatNumber(*m_documentCount)) : tr("%1 in the document").arg(H::formatNumber(*m_documentCount));
     }
     return line + QStringLiteral(". ") + note;
+}
+
+QString PDFAppEditContentFindController::getMatchText() const
+{
+    // The same words as the counter line (getCounterText)
+    using H = PDFAppEditContentFindHelper;
+    if (m_currentIndex < 0 || m_matches.empty())
+    {
+        return QString();
+    }
+    return tr("Match %1 of %2 on this page").arg(H::formatNumber(m_currentIndex + 1), H::formatNumber(qint64(m_matches.size())));
 }
 
 void PDFAppEditContentFindController::scheduleSearch()
@@ -743,6 +802,7 @@ std::vector<PDFContentTextSearchMatch> PDFAppEditContentFindController::findInCo
     // R11-4: the text of the container and of the forms it uses (the hidden text objects and form uses left out); a
     // form the session has not loaded yet is requested once - its containerLoaded searches again
     std::vector<PDFContentContainerKey> missingForms;
+    ++m_containerSearchCount;
     std::vector<PDFContentTextSearchMatch> matches = PDFContentTextSearch::findInSession(m_context->getSession(), container->getKey(), query, options, MAXIMUM_PAGE_MATCHES, &missingForms, nullptr);
     for (const PDFContentContainerKey& form : missingForms)
     {
@@ -872,7 +932,8 @@ void PDFAppEditContentFindController::startCount()
     Watcher* watcher = new Watcher(this);
     m_watcher = watcher;
     connect(watcher, &Watcher::finished, this, &PDFAppEditContentFindController::onCountFinished);
-    watcher->setFuture(QtConcurrent::run(&PDFAppEditContentFind::count, m_context->getDocumentPointer(), m_index, m_query, getSearchOptions(), m_cancelFlag));
+    const PDFDocumentPointer document = m_indexDocument ? m_indexDocument : m_context->getDocumentPointer();
+    watcher->setFuture(QtConcurrent::run(&PDFAppEditContentFind::count, document, m_index, m_query, getSearchOptions(), m_cancelFlag));
 }
 
 std::shared_ptr<const PDFDocumentTextIndex> PDFAppEditContentFindController::buildIndex(PDFDocumentPointer document, std::shared_ptr<PDFAppCancelFlag> cancelFlag)
@@ -899,12 +960,17 @@ void PDFAppEditContentFindController::startIndex()
         return;
     }
 
-    // One job (QtConcurrent::run, owner 2026-11-09) per document; canceled only by retire and a new session
+    // One job (QtConcurrent::run, owner 2026-11-09) per document and revision of the replaced objects of the session
+    // (R12-6: the document with them set, so the pages never loaded read what the session shows); canceled by retire, a
+    // new session and a change of that revision
+    PDFContentEditSession* session = m_context->getSession();
+    m_indexBuildRevision = session->getReplacedObjectsRevision();
+    m_indexDocument = session->getDocumentWithReplacedObjects();
     m_indexCancelFlag = std::make_shared<PDFAppCancelFlag>();
     IndexWatcher* watcher = new IndexWatcher(this);
     m_indexWatcher = watcher;
     connect(watcher, &IndexWatcher::finished, this, &PDFAppEditContentFindController::onIndexFinished);
-    watcher->setFuture(QtConcurrent::run(&PDFAppEditContentFindController::buildIndex, m_context->getDocumentPointer(), m_indexCancelFlag));
+    watcher->setFuture(QtConcurrent::run(&PDFAppEditContentFindController::buildIndex, m_indexDocument, m_indexCancelFlag));
 }
 
 void PDFAppEditContentFindController::stopIndex()
@@ -939,6 +1005,7 @@ void PDFAppEditContentFindController::onIndexFinished()
     }
 
     m_index = index;
+    m_indexRevision = m_indexBuildRevision;
     m_isIndexFailed = !index;
     if (m_isIndexFailed)
     {
@@ -1099,12 +1166,32 @@ void PDFAppEditContentFindController::onCountSliceQueued()
     }
     m_isCountSliceQueued = false;
     updateDocumentCount();
+
+    // R13-8: a move over the pages or a Replace All, which waited for the counts of the session pages, goes on now
+    if (m_documentCount)
+    {
+        if (const int direction = std::exchange(m_waitingMove, 0); direction != 0)
+        {
+            QPointer<PDFAppEditContentFindController> guard(this);
+            moveToPage(direction);
+            if (!guard || m_isRetired)
+            {
+                return;
+            }
+        }
+        if (std::exchange(m_isReplaceWaitingForSlices, false) && m_replaceRequest)
+        {
+            startReplaceLoad();
+            return;
+        }
+    }
     Q_EMIT changed();
 }
 
-std::vector<PDFInteger> PDFAppEditContentFindController::getPagesWithMatches()
+std::vector<PDFInteger> PDFAppEditContentFindController::getPagesWithMatches(bool* isComplete)
 {
     std::set<PDFInteger> pages;
+    *isComplete = true;
     if (!m_context)
     {
         return { };
@@ -1124,9 +1211,26 @@ std::vector<PDFInteger> PDFAppEditContentFindController::getPagesWithMatches()
             pages.insert(item.first);
         }
     }
+    // R13-8: only the counts known now (the page not loaded: the count of the job; the shown page: its matches; another
+    // page of the session: its count cached for its version) - never a search of every session page in one turn
+    PDFContentEditSession* session = m_context->getSession();
     for (const PDFInteger page : sessionPages)
     {
-        if (page >= 0 && getSessionCount(page) > 0)
+        if (page < 0)
+        {
+            continue;
+        }
+        const PDFContentContainerKey key = session->getPageKey(page);
+        const PDFContentContainerPointer container = key.isValid() ? session->getContainer(key) : PDFContentContainerPointer();
+        const auto it = m_sessionCounts.find(page);
+        const bool isKnown = !container || (key == m_matchesKey && container->getVersion() == m_matchesVersion) ||
+                             (it != m_sessionCounts.cend() && it->second.first == container->getVersion());
+        if (!isKnown)
+        {
+            *isComplete = false;
+            continue;
+        }
+        if (getSessionCount(page) > 0)
         {
             pages.insert(page);
         }
@@ -1141,7 +1245,20 @@ bool PDFAppEditContentFindController::moveToPage(int direction)
         return false;
     }
 
-    const std::vector<PDFInteger> pages = getPagesWithMatches();
+    // R13-8: the pages of the session without a known count are counted in slices first (one slice now); the move
+    // waits for the rest (onCountSliceQueued goes on with it), as Replace All waits for the count
+    bool isComplete = true;
+    std::vector<PDFInteger> pages = getPagesWithMatches(&isComplete);
+    if (!isComplete)
+    {
+        updateDocumentCount();
+        pages = getPagesWithMatches(&isComplete);
+        if (!isComplete)
+        {
+            m_waitingMove = direction;
+            return true;
+        }
+    }
     const PDFInteger current = m_context->getPageIndex();
     PDFInteger target = -1;
     if (direction > 0)
@@ -1248,7 +1365,7 @@ void PDFAppEditContentFindController::findPrevious()
 
 bool PDFAppEditContentFindController::canReplace() const
 {
-    return m_context && m_context->isEditingAllowed() && !m_query.trimmed().isEmpty() && !isReplacing() && !m_isReplaceWaitingForCount;
+    return m_context && m_context->isEditingAllowed() && !m_query.trimmed().isEmpty() && !isReplacing() && !m_isReplaceWaitingForCount && !m_isReplaceWaitingForSlices;
 }
 
 int PDFAppEditContentFindController::replaceMatches(const PDFContentContainerKey& key, const std::vector<PDFContentTextSearchMatch>& matches, const QString& replacement, int* skipped, int* formSkipped, bool* isAlive)
@@ -1340,64 +1457,32 @@ bool PDFAppEditContentFindController::checkReplacement(const ReplaceRequest& req
         return true;
     }
 
-    // The fonts of the matches on this page: the replacement classified once per text object of a match (the first
-    // character of each kind names the notice, as the typing does - pdfappeditcontenttextedit.cpp)
-    const QList<uint> codePoints = request.replacement.toUcs4();
-    std::set<PDFContentNodeId> classified;
+    // The fonts of the matches on this page: the replacement classified once per text object of a match; the notices of
+    // the typing editor (one text for both)
     std::optional<char32_t> fallback;
     std::optional<char32_t> withoutFont;
     QString fallbackFont;
     QString missingFont;
-    for (const PDFContentTextSearchMatch& match : matches)
+    PDFAppEditContentFindHelper::classifyReplacement(m_context->getSession(), m_matchesKey, request.replacement, matches, &fallback, &fallbackFont, &withoutFont, &missingFont);
+    showEncodingNotice(fallback, fallbackFont, withoutFont, missingFont);
+    return true;
+}
+
+void PDFAppEditContentFindController::showEncodingNotice(const std::optional<char32_t>& fallback, const QString& fallbackFont, const std::optional<char32_t>& withoutFont, const QString& missingFont)
+{
+    // A character without a font wins (an error), else the first one in a fallback font (a warning)
+    if (!m_context)
     {
-        if (match.isInForm() || match.parts.empty() || !classified.insert(match.parts.front().textObject).second || (fallback && withoutFont))
-        {
-            continue;
-        }
-
-        const PDFContentNodeReference text{ m_matchesKey, match.parts.front().textObject };
-        const PDFContentTextModel model = PDFContentTextCommands::getModel(m_context->getSession(), text);
-        const size_t position = match.parts.front().firstItem;
-        const std::vector<PDFContentTextEncoding> encodings = PDFContentTextCommands::classifyText(m_context->getSession(), text, position, request.replacement);
-        const PDFContentTextRangeState state = model.getRangeState(position, 1);
-        const QString fontName = state.fontName && !state.fontName->isEmpty() ? *state.fontName : tr("the font");
-        for (size_t i = 0; i < encodings.size() && i < size_t(codePoints.size()); ++i)
-        {
-            if (encodings[i] == PDFContentTextEncoding::WithoutFont && !withoutFont)
-            {
-                withoutFont = char32_t(codePoints[qsizetype(i)]);
-                missingFont = fontName;
-            }
-            else if (encodings[i] == PDFContentTextEncoding::Fallback && !fallback)
-            {
-                fallback = char32_t(codePoints[qsizetype(i)]);
-                fallbackFont = fontName;
-            }
-        }
+        return;
     }
-
-    // The notices of the typing editor, word by word (its texts are private to its file: request in the state file)
-    PDFAppEditContentNoticeRequest notice;
-    notice.kind = PDFAppEditContentNoticeRequest::Kind::Event;
     if (withoutFont)
     {
-        const QString character = QString::fromUcs4(&*withoutFont, 1);
-        notice.id = QString::fromLatin1(PDFAppEditContentTextEditor::NOTICE_NO_FONT);
-        notice.severity = PDFAppEditContentNoticeRequest::Severity::Error;
-        notice.title = tr("No font has the character “%1”").arg(character);
-        notice.text = tr("Neither the embedded font %1 nor a font of this computer contains it, so a fallback font cannot be made. The character is shown as an empty box and cannot be written: select it and choose another font in the Text card, or delete it; otherwise Apply Changes reports it as an error.").arg(missingFont);
-        m_context->showNotice(notice);
+        m_context->showNotice(PDFAppEditContentTextEditor::createEncodingNotice(PDFContentTextEncoding::WithoutFont, *withoutFont, missingFont));
     }
     else if (fallback)
     {
-        const QString character = QString::fromUcs4(&*fallback, 1);
-        notice.id = QString::fromLatin1(PDFAppEditContentTextEditor::NOTICE_FALLBACK_FONT);
-        notice.severity = PDFAppEditContentNoticeRequest::Severity::Warning;
-        notice.title = tr("Fallback font used");
-        notice.text = tr("The character “%1” is not in the embedded subset of %2. It is written with a fallback font made from the system font %2, so the line stays readable and searchable.").arg(character, fallbackFont);
-        m_context->showNotice(notice);
+        m_context->showNotice(PDFAppEditContentTextEditor::createEncodingNotice(PDFContentTextEncoding::Fallback, *fallback, fallbackFont));
     }
-    return true;
 }
 
 void PDFAppEditContentFindController::setResultText(const QString& text)
@@ -1526,7 +1611,20 @@ void PDFAppEditContentFindController::startReplaceLoad()
     // The pages are loaded first (the progress is the counter line); the replacement runs from the event loop when the
     // last one is there. Bound: the pages with a match (at most the page count).
     PDFContentEditSession* session = m_context->getSession();
-    std::vector<PDFInteger> pages = getPagesWithMatches();
+    bool isComplete = true;
+    std::vector<PDFInteger> pages = getPagesWithMatches(&isComplete);
+    if (!isComplete)
+    {
+        // R13-8: the pages of the session without a known count are counted in slices first (onCountSliceQueued goes on)
+        updateDocumentCount();
+        pages = getPagesWithMatches(&isComplete);
+        if (!isComplete)
+        {
+            m_isReplaceWaitingForSlices = true;
+            Q_EMIT changed();
+            return;
+        }
+    }
     m_replaceOrder.clear();
     m_replacePages.clear();
     for (const PDFInteger page : pages)
@@ -1618,10 +1716,15 @@ void PDFAppEditContentFindController::finishReplaceAll()
     m_replaceOrder.clear();
     QPointer<PDFAppEditContentFindController> guard(this);
     QPointer<PDFAppEditContentContext> context(m_context);
-    int replaced = 0;
-    int skipped = 0;
-    int formSkipped = 0;
-    context->beginMacro(tr("Replace All"));
+
+    // The matches of every page first (a page does not change another one), then R11-6: the replacement classified at
+    // the matches of each page before anything is written - the first character, which goes to a fallback font or has
+    // no font on any page, shows its notice (foreign code: guarded)
+    std::vector<std::pair<PDFContentContainerKey, std::vector<PDFContentTextSearchMatch>>> pageMatches;
+    std::optional<char32_t> fallback;
+    std::optional<char32_t> withoutFont;
+    QString fallbackFont;
+    QString missingFont;
     for (const PDFContentContainerKey& key : order)
     {
         const PDFContentContainerPointer container = context->getSession()->getContainer(key);
@@ -1629,8 +1732,26 @@ void PDFAppEditContentFindController::finishReplaceAll()
         {
             continue;
         }
+        pageMatches.emplace_back(key, findInContainer(container, request.query, request.options));
+        if (!request.replacement.isEmpty())
+        {
+            PDFAppEditContentFindHelper::classifyReplacement(context->getSession(), key, request.replacement, pageMatches.back().second, &fallback, &fallbackFont, &withoutFont, &missingFont);
+        }
+    }
+    showEncodingNotice(fallback, fallbackFont, withoutFont, missingFont);
+    if (!guard || m_isRetired || !context || PDFDeferredDeletion::isRetired(context.data()))
+    {
+        return;
+    }
+
+    int replaced = 0;
+    int skipped = 0;
+    int formSkipped = 0;
+    context->beginMacro(tr("Replace All"));
+    for (const auto& [key, matches] : pageMatches)
+    {
         bool isAlive = true;
-        replaced += replaceMatches(key, findInContainer(container, request.query, request.options), request.replacement, &skipped, &formSkipped, &isAlive);
+        replaced += replaceMatches(key, matches, request.replacement, &skipped, &formSkipped, &isAlive);
         if (!isAlive)
         {
             return;
@@ -1690,6 +1811,8 @@ void PDFAppEditContentFindController::onOptionChanged(const QString& name)
 
 void PDFAppEditContentFindController::onPageChanged()
 {
+    // A move waiting for the counts belongs to the page it started from
+    m_waitingMove = 0;
     m_resultText.clear();
     scheduleSearch();
 }
@@ -1704,6 +1827,9 @@ void PDFAppEditContentFindController::onSessionReplaced()
     // A new version of the document: its index, its counts and the pages of Replace All belong to the old one
     stopIndex();
     m_index.reset();
+    m_indexDocument.reset();
+    m_indexRevision = 0;
+    m_indexBuildRevision = 0;
     m_isIndexFailed = false;
     m_sessionCounts.clear();
     m_loadedPages.clear();
@@ -1729,6 +1855,19 @@ void PDFAppEditContentFindController::onModelChanged(const PDFContentChange& cha
             m_sessionCounts.clear();
             break;
         }
+    }
+
+    // R12-6: the table of the replaced objects changed (a Unicode value of a glyph, its undo): the index of the pages
+    // never loaded reads the old values - it is built again from the document with the new table, then counted again
+    const PDFContentEditSession* session = m_context ? m_context->getSession() : nullptr;
+    const quint64 indexRevision = m_indexWatcher ? m_indexBuildRevision : m_indexRevision;
+    if (session && (m_index || m_indexWatcher) && session->getReplacedObjectsRevision() != indexRevision && !m_isRetired)
+    {
+        stopIndex();
+        m_index.reset();
+        m_indexDocument.reset();
+        m_isIndexFailed = false;
+        startCount();
     }
     scheduleSearch();
 }
@@ -1973,18 +2112,19 @@ void PDFAppEditContentFindPanel::updateState()
         setVisible(isShown);
     }
 
-    // R11-18 (zadani_gui.md 4.23): a new current match is announced with the line of the counter ("Match 2 of 5 on this
-    // page ..."), also when the selection stays the same text object
+    // R11-18 (zadani_gui.md 4.23): a new current match is announced ("Match 2 of 5 on this page"), also when the selection
+    // stays the same text object. R13-5: through the one announcement per turn of the canvas (it wins over the
+    // announcement of the selection of the same turn), the match part only - not the note of the counter line
     const int currentIndex = controller->getCurrentIndex();
     const PDFContentContainerKey currentContainer = controller->getMatchesContainer();
     if (currentIndex != m_announcedIndex || !(currentContainer == m_announcedContainer))
     {
         m_announcedIndex = currentIndex;
         m_announcedContainer = currentContainer;
-        if (currentIndex >= 0 && isShown)
+        PDFAppEditContentView* view = m_context ? m_context->getView() : nullptr;
+        if (currentIndex >= 0 && isShown && view && !PDFDeferredDeletion::isRetired(view))
         {
-            QAccessibleAnnouncementEvent announcement(m_counterLabel.data(), m_counterLabel->text());
-            QAccessible::updateAccessibility(&announcement);
+            view->announce(controller->getMatchText());
         }
     }
 }

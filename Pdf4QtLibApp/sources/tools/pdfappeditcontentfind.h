@@ -99,7 +99,10 @@ using PDFAppEditContentFindCountPointer = std::shared_ptr<const PDFAppEditConten
 ///   (QtConcurrent::run; the text index of the original document is built once and kept, then
 ///   PDFDocumentTextSearch counts the matches per page), started by a new query or option - a new query drops
 ///   the old count. The pages the session has changed, the shown page and the pages Replace All has loaded are
-///   counted from their edited text instead.
+///   counted from their edited text instead. R12-6: the index is built from the document with the objects the
+///   session replaces set (PDFContentEditSession::getDocumentWithReplacedObjects: a Unicode value given to a glyph
+///   of a font counts on the pages never loaded too), so the two numbers count the same text; a change of that
+///   table (its revision, also by undo / redo) builds the index again and counts again.
 /// - All pages: Next behind the last match of the page moves to the next page with a match (the count of the
 ///   job tells which; without it the search stays on the page); Replace All loads every page with a match
 ///   (PDFContentEditSession::requestContainer, its progress is the counter line), then replaces all matches
@@ -198,6 +201,16 @@ public:
     /// 5 on this page · Enter goes to the next match"); empty, when the panel is hidden
     QString getStatusText() const;
 
+    // ---- FX12 (review R13) ----
+
+    /// The match part of the line of the counter ("Match 2 of 5 on this page"), which the panel announces when the
+    /// current match changes; empty without a current match
+    QString getMatchText() const;
+
+    /// The searches of a container (the shown page, a page of the session counted, a page of Replace All) so far - the
+    /// tests of the cost of Next over the pages
+    int getContainerSearchCount() const { return m_containerSearchCount; }
+
 Q_SIGNALS:
     /// Anything of the state changed (the matches, the current one, the count, the texts, the options)
     void changed();
@@ -279,8 +292,13 @@ private:
     /// The matches of the pages, which the session has edited, loaded or shows (their count, cached by version)
     qint64 getSessionCount(PDFInteger pageIndex);
 
-    /// The pages with a match (the count of the job and of the session), ascending
-    std::vector<PDFInteger> getPagesWithMatches();
+    /// The pages with a match (the count of the job and of the session), ascending. Nothing is searched here (R13-8): a
+    /// page of the session, whose count is not cached for its version, is left out and \p isComplete set to false - the
+    /// caller waits for the slices of updateDocumentCount
+    std::vector<PDFInteger> getPagesWithMatches(bool* isComplete);
+
+    /// R11-6: the notice of the first character of the replacement, which goes to a fallback font or has no font
+    void showEncodingNotice(const std::optional<char32_t>& fallback, const QString& fallbackFont, const std::optional<char32_t>& withoutFont, const QString& missingFont);
 
     /// Moves to the next / previous page with a match (All pages); false, when there is none
     bool moveToPage(int direction);
@@ -335,6 +353,14 @@ private:
     bool m_isSelectQueued = false;                      ///< R11-5: the selection of the current match follows from the event loop
     bool m_isCountSliceQueued = false;                  ///< R11-14: the session pages are counted in slices
     int m_moveHops = 0;                                 ///< R11-4: the pages passed by one Next / Previous without a match of the page search
+
+    // FX12 (review R13)
+    int m_containerSearchCount = 0;
+    int m_waitingMove = 0;                              ///< R13-8: +1 / -1: Next / Previous over the pages waits for the counts of the session pages
+    quint64 m_indexRevision = 0;                        ///< R12-6: the revision of the replaced objects of the session, for which m_index was built
+    quint64 m_indexBuildRevision = 0;                   ///< R12-6: the revision, for which the running job of the index builds it
+    PDFDocumentPointer m_indexDocument;                 ///< R12-6: the document with the replaced objects of that revision (the index and the count read it)
+    bool m_isReplaceWaitingForSlices = false;           ///< R13-8: Replace All over the pages waits for the counts of the session pages
 };
 
 /// The panel Find and Replace over the canvas (frame edit-content-v2-text-find-replace, panel-find: 404 px wide,

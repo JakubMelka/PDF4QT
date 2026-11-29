@@ -40,6 +40,7 @@
 
 #include <QChar>
 
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <limits>
@@ -2206,6 +2207,63 @@ PDFContentTextModel PDFContentTextModel::appended(const PDFContentTextModel& oth
     return result;
 }
 
+PDFContentTextModel PDFContentTextModel::appended(const std::vector<PDFContentTextModel>& others, const std::vector<QTransform>& matrices) const
+{
+    PDFContentTextModel result = *this;
+
+    size_t itemCount = result.m_items.size();
+    size_t runCount = result.m_runs.size();
+    size_t wrapCount = result.m_wraps.size();
+    for (const PDFContentTextModel& other : others)
+    {
+        itemCount += other.m_items.size();
+        runCount += other.m_runs.size();
+        wrapCount += other.m_wraps.size();
+    }
+    result.m_items.reserve(itemCount);
+    result.m_runs.reserve(runCount);
+    result.m_wraps.reserve(wrapCount);
+
+    for (size_t i = 0; i < others.size(); ++i)
+    {
+        const PDFContentTextModel& other = others[i];
+        const QTransform matrix = i < matrices.size() ? matrices[i] : QTransform();
+        const size_t runOffset = result.m_runs.size();
+        const size_t itemOffset = result.m_items.size();
+
+        result.m_runs.insert(result.m_runs.end(), other.m_runs.cbegin(), other.m_runs.cend());
+        for (PDFContentTextModelItem item : other.m_items)
+        {
+            item.textMatrix = item.textMatrix * matrix;
+            item.run += runOffset;
+            result.m_items.push_back(std::move(item));
+        }
+
+        for (PDFContentTextWrap wrap : other.m_wraps)
+        {
+            wrap.firstItem += itemOffset;
+            result.m_wraps.push_back(std::move(wrap));
+        }
+    }
+
+    result.computeLines();
+    return result;
+}
+
+QRectF PDFContentTextModel::getDrawnBoundingBox() const
+{
+    QRectF result;
+    for (size_t i = 0; i < m_items.size(); ++i)
+    {
+        const QRectF box = m_matrix.map(getItemQuad(i)).boundingRect();
+        if (!box.isNull())
+        {
+            result = result.isNull() ? box : result.united(box);
+        }
+    }
+    return result;
+}
+
 PDFContentTextModel PDFContentTextModel::withRunsOnly(std::vector<PDFContentTextRun> runs) const
 {
     PDFContentTextModel result = *this;
@@ -2442,6 +2500,480 @@ PDFContentTextModel PDFContentTextModel::withOverride(const QTransform& matrix, 
     PDFContentTextModel result = *this;
     result.m_matrix = matrix;
     result.m_overriddenProperties = overriddenProperties;
+    return result;
+}
+
+std::optional<size_t> PDFContentTextModel::getRunAt(size_t position, bool isLineStart) const
+{
+    if (!isLineStart || position == 0 || position >= m_items.size() || m_items[position].line == m_items[position - 1].line)
+    {
+        return getRunAt(position);
+    }
+
+    // The position begins the line of the item behind it: its first glyph from the position on
+    const size_t line = m_items[position].line;
+    for (size_t i = position; i < m_items.size() && m_items[i].line == line; ++i)
+    {
+        if (m_items[i].isGlyph() && !m_items[i].isWithoutFont)
+        {
+            return m_items[i].run;
+        }
+    }
+    return m_items[position].run;
+}
+
+/// The one pass of PDFContentTextModel::replacedRanges: the items of the result laid out in the order
+/// of the source items, then the wraps mapped onto them.
+///
+/// Spaces: the source items keep their text matrices; an item of the result is its source matrix
+/// followed by a move of the object space. Three moves are kept while the pass goes on: the move of
+/// the lines behind the line breaks inserted so far (m_global), the move of the items of the current
+/// line behind the last replacement (m_tail: the rigid move, which brings the first of them behind the
+/// last new item) and the place of the next item of the current line (m_current).
+class PDFContentTextModelReplacer
+{
+public:
+    using Helper = PDFContentTextModelHelper;
+    using Item = PDFContentTextModelItem;
+
+    explicit PDFContentTextModelReplacer(const PDFContentTextModel& model, std::vector<PDFContentTextReplacement>& replacements) :
+        m_model(model),
+        m_items(model.getItems()),
+        m_runs(model.getRuns()),
+        m_replacements(replacements)
+    {
+
+    }
+
+    /// Lays out the items of the result
+    /// \param ends For each replacement the position behind its new items
+    void run(std::vector<size_t>* ends)
+    {
+        const size_t itemCount = m_items.size();
+        const size_t replacementCount = m_replacements.size();
+        m_boundaryOut.assign(itemCount + 1, 0);
+        m_placed.assign(replacementCount, std::make_pair(size_t(0), size_t(0)));
+        ends->assign(replacementCount, 0);
+
+        size_t newCount = 0;
+        for (const PDFContentTextReplacement& replacement : m_replacements)
+        {
+            for (const std::vector<Item>& line : replacement.lines)
+            {
+                newCount += line.size() + 1;
+            }
+        }
+        m_out.reserve(itemCount + newCount);
+
+        m_lineMatrix = itemCount > 0 ? m_items.front().textMatrix : m_model.getStartMatrix();
+        m_outLineOrigin = m_lineMatrix;
+        m_current = m_lineMatrix;
+        m_isLineFlag = itemCount > 0 && m_items.front().isParagraphStart;
+
+        size_t next = 0;
+        size_t source = 0;
+        while (true)
+        {
+            m_boundaryOut[source] = m_out.size();
+            const bool isLineBoundary = isBoundary(source);
+
+            // An insertion at the end of the line before continues it
+            while (next < replacementCount && m_replacements[next].first == source && m_replacements[next].count == 0 &&
+                   (source == itemCount || (isLineBoundary && !m_replacements[next].isLineStart)))
+            {
+                place(next, true, ends);
+                ++next;
+            }
+
+            if (isLineBoundary)
+            {
+                enterLine(source);
+            }
+
+            bool isRangePlaced = false;
+            while (next < replacementCount && m_replacements[next].first == source)
+            {
+                const size_t removedCount = m_replacements[next].count;
+                place(next, false, ends);
+                ++next;
+                if (removedCount > 0)
+                {
+                    source += removedCount;
+                    isRangePlaced = true;
+                    break;
+                }
+            }
+
+            if (isRangePlaced)
+            {
+                continue;
+            }
+            if (source >= itemCount)
+            {
+                break;
+            }
+
+            Item item = m_items[source];
+            item.textMatrix = apply(item.textMatrix, m_tail);
+            emit(std::move(item));
+            ++source;
+        }
+    }
+
+    /// The wraps of the model mapped onto the items of the result (the rules of replacedRanges)
+    std::vector<PDFContentTextWrap> mapWraps() const
+    {
+        std::vector<PDFContentTextWrap> wraps = m_model.getWraps();
+        std::map<size_t, size_t> emptyDepths;
+        for (const PDFContentTextWrap& wrap : wraps)
+        {
+            if (wrap.itemCount == 0)
+            {
+                auto it = emptyDepths.find(wrap.firstItem);
+                if (it == emptyDepths.end() || it->second < wrap.depth)
+                {
+                    emptyDepths[wrap.firstItem] = wrap.depth;
+                }
+            }
+        }
+
+        const size_t itemCount = m_items.size();
+        for (PDFContentTextWrap& wrap : wraps)
+        {
+            const size_t first = std::min(wrap.firstItem, itemCount);
+            const size_t end = std::min(first + std::min(wrap.itemCount, itemCount), itemCount);
+            const std::pair<size_t, size_t> range = wrap.itemCount == 0 ? mapEmpty(first) : mapRange(first, end, wrap.depth, emptyDepths);
+            wrap.firstItem = range.first;
+            wrap.itemCount = range.second - range.first;
+        }
+        return wraps;
+    }
+
+    std::vector<Item> takeItems() { return std::move(m_out); }
+
+    /// The run and the place of the first removed item, when nothing was laid out in front of it (an
+    /// empty result keeps one line marker there, as removed does)
+    const std::optional<std::pair<size_t, QTransform>>& getFirstRemoved() const { return m_firstRemoved; }
+
+private:
+    static QTransform apply(const QTransform& matrix, const QTransform& move)
+    {
+        const QTransform result = matrix * move;
+        return Helper::isFinite(result) ? result : matrix;
+    }
+
+    /// The position ends a line and begins the next one
+    bool isBoundary(size_t position) const
+    {
+        return position > 0 && position < m_items.size() && m_items[position].line != m_items[position - 1].line;
+    }
+
+    /// An item of the result: a hard line end only on the first item of a line - of a line begun by a
+    /// break, or the one the line of the source had
+    void emit(Item item)
+    {
+        item.isParagraphStart = m_outLineItems == 0 && (m_isBreakLine || m_isLineFlag);
+        m_current = Helper::moved(item.textMatrix, item.advance);
+        if (item.isGlyph() && !item.isWithoutFont && item.run < m_runs.size())
+        {
+            m_lastGlyphRun = item.run;
+        }
+        ++m_outLineItems;
+        m_out.push_back(std::move(item));
+    }
+
+    /// The pass reaches the first item of a line of the source: the breaks inserted into the line
+    /// before move every line behind it (the move of insertedLines, composed)
+    void enterLine(size_t position)
+    {
+        if (m_down != 0.0)
+        {
+            bool isInvertible = false;
+            const QTransform inverseLine = m_lineMatrix.inverted(&isInvertible);
+            const QTransform objectMove = inverseLine * QTransform::fromTranslate(0.0, -m_down) * m_lineMatrix;
+            if (isInvertible && Helper::isFinite(objectMove))
+            {
+                m_global = objectMove * m_global;
+            }
+        }
+
+        m_down = 0.0;
+        m_lineMatrix = m_items[position].textMatrix;
+        m_isLineFlag = m_items[position].isParagraphStart;
+        m_tail = m_global;
+        m_outLineOrigin = apply(m_lineMatrix, m_global);
+        m_current = m_outLineOrigin;
+        m_isBreakLine = false;
+        m_outLineItems = 0;
+        m_lastGlyphRun.reset();
+    }
+
+    /// A line break of a new text: the line in front of it keeps a line marker, when it is empty; the
+    /// next line begins at the start of the line moved down by the leading
+    void breakLine(size_t fallbackRun)
+    {
+        const size_t run = m_lastGlyphRun ? *m_lastGlyphRun : fallbackRun;
+        if (m_outLineItems == 0)
+        {
+            emit(Helper::createLineMarker(run, m_outLineOrigin));
+        }
+
+        const PDFReal leading = Helper::getLeading(m_runs[run]);
+        const QTransform nextLine = QTransform::fromTranslate(0.0, -(m_down + leading)) * m_lineMatrix * m_global;
+        if (Helper::isFinite(nextLine))
+        {
+            m_down += leading;
+            m_outLineOrigin = nextLine;
+        }
+
+        m_current = m_outLineOrigin;
+        m_isBreakLine = true;
+        m_outLineItems = 0;
+        m_lastGlyphRun.reset();
+    }
+
+    void place(size_t index, bool isLineEnd, std::vector<size_t>* ends)
+    {
+        PDFContentTextReplacement& replacement = m_replacements[index];
+        const size_t first = replacement.first;
+        const size_t removedCount = replacement.count;
+        const size_t start = m_out.size();
+
+        const std::optional<size_t> positionRun = m_model.getRunAt(first, removedCount > 0 || replacement.isLineStart);
+        const size_t fallbackRun = positionRun && *positionRun < m_runs.size() ? *positionRun : m_runs.size() - 1;
+
+        bool hasText = replacement.lines.size() > 1;
+        for (const std::vector<Item>& line : replacement.lines)
+        {
+            hasText = hasText || !line.empty();
+        }
+
+        // The place of the first new item: the place of the first item of the range (of the item at the
+        // position of an insertion); a range removed without a text continues behind the item in front
+        // of it on its line; an insertion at the end of a line continues behind its last item
+        if (!isLineEnd && first < m_items.size() && (hasText || removedCount == 0 || m_outLineItems == 0))
+        {
+            m_current = apply(m_items[first].textMatrix, m_tail);
+        }
+        if (removedCount > 0 && m_out.empty() && !m_firstRemoved)
+        {
+            m_firstRemoved = std::make_pair(m_items[first].run, m_current);
+        }
+
+        for (size_t k = 0; k < replacement.lines.size(); ++k)
+        {
+            if (k > 0)
+            {
+                breakLine(fallbackRun);
+            }
+
+            for (Item& item : replacement.lines[k])
+            {
+                item.textMatrix = m_current;
+                if (item.run < m_runs.size())
+                {
+                    item.advance = Helper::computeAdvance(item, m_runs[item.run]);
+                }
+                emit(std::move(item));
+            }
+        }
+
+        (*ends)[index] = m_out.size();
+
+        // The items behind the range on its line follow the last new item; a last new line without
+        // them and without a text keeps a line marker
+        const size_t behind = first + removedCount;
+        const bool hasTail = behind < m_items.size() && (removedCount > 0 ? m_items[behind].line == m_items[behind - 1].line : !isLineEnd);
+        if (replacement.lines.size() > 1 && m_outLineItems == 0 && !hasTail)
+        {
+            emit(Helper::createLineMarker(fallbackRun, m_outLineOrigin));
+        }
+        m_placed[index] = std::make_pair(start, m_out.size());
+
+        if (hasTail)
+        {
+            bool isInvertible = false;
+            const QTransform inverse = m_items[behind].textMatrix.inverted(&isInvertible);
+            if (isInvertible)
+            {
+                m_tail = inverse * m_current;
+            }
+        }
+    }
+
+    /// The first replacement at or behind a position
+    size_t findFirstAt(size_t position) const
+    {
+        auto it = std::lower_bound(m_replacements.cbegin(), m_replacements.cend(), position,
+                                   [](const PDFContentTextReplacement& replacement, size_t value) { return replacement.first < value; });
+        return size_t(it - m_replacements.cbegin());
+    }
+
+    /// The range, which has the position strictly inside (a range ends at or in front of the start of
+    /// the next replacement, so it is the last replacement in front of the position)
+    std::optional<size_t> findCovering(size_t position) const
+    {
+        const size_t index = findFirstAt(position);
+        if (index > 0)
+        {
+            const PDFContentTextReplacement& replacement = m_replacements[index - 1];
+            if (replacement.count > 0 && replacement.first < position && position < replacement.first + replacement.count)
+            {
+                return index - 1;
+            }
+        }
+        return std::nullopt;
+    }
+
+    static std::optional<size_t> getEmptyDepth(const std::map<size_t, size_t>& emptyDepths, size_t position)
+    {
+        auto it = emptyDepths.find(position);
+        return it != emptyDepths.cend() ? std::optional<size_t>(it->second) : std::nullopt;
+    }
+
+    /// An empty wrap: at its place; the insertions there go into it (as inserted)
+    std::pair<size_t, size_t> mapEmpty(size_t position) const
+    {
+        if (const std::optional<size_t> covering = findCovering(position))
+        {
+            return std::make_pair(m_placed[*covering].first, m_placed[*covering].first);
+        }
+
+        const size_t start = m_boundaryOut[position];
+        size_t end = start;
+        for (size_t i = findFirstAt(position); i < m_replacements.size() && m_replacements[i].first == position && m_replacements[i].count == 0; ++i)
+        {
+            end = m_placed[i].second;
+        }
+        return std::make_pair(start, end);
+    }
+
+    /// A wrap of the items [first, end)
+    std::pair<size_t, size_t> mapRange(size_t first, size_t end, size_t depth, const std::map<size_t, size_t>& emptyDepths) const
+    {
+        const size_t replacementCount = m_replacements.size();
+
+        size_t start = 0;
+        if (const std::optional<size_t> covering = findCovering(first))
+        {
+            // The range removes the beginning of the wrap: the wrap begins behind its new text, or it is
+            // inside of the range and stays empty in front of the new text
+            const PDFContentTextReplacement& replacement = m_replacements[*covering];
+            if (end <= replacement.first + replacement.count)
+            {
+                return std::make_pair(m_placed[*covering].first, m_placed[*covering].first);
+            }
+            start = m_placed[*covering].second;
+        }
+        else
+        {
+            start = m_boundaryOut[first];
+            const std::optional<size_t> emptyDepth = getEmptyDepth(emptyDepths, first);
+            for (size_t i = findFirstAt(first); i < replacementCount && m_replacements[i].first == first; ++i)
+            {
+                const PDFContentTextReplacement& replacement = m_replacements[i];
+                if (replacement.count > 0)
+                {
+                    if (first + replacement.count <= end)
+                    {
+                        start = m_placed[i].first;
+                        break;
+                    }
+                    return std::make_pair(m_placed[i].first, m_placed[i].first);
+                }
+
+                const bool isIncluded = emptyDepth ? depth < *emptyDepth : (replacement.isLineStart && isBoundary(first));
+                if (isIncluded)
+                {
+                    start = m_placed[i].first;
+                    break;
+                }
+                start = m_placed[i].second;
+            }
+        }
+
+        size_t last = 0;
+        if (const std::optional<size_t> covering = findCovering(end))
+        {
+            // A range, which begins inside of the wrap and ends behind it, is not in it
+            last = m_placed[*covering].first;
+        }
+        else
+        {
+            last = m_boundaryOut[end];
+            const std::optional<size_t> emptyDepth = getEmptyDepth(emptyDepths, end);
+            for (size_t i = findFirstAt(end); i < replacementCount && m_replacements[i].first == end && m_replacements[i].count == 0; ++i)
+            {
+                const bool isIncluded = emptyDepth ? depth < *emptyDepth : !(m_replacements[i].isLineStart && isBoundary(end));
+                if (!isIncluded)
+                {
+                    break;
+                }
+                last = m_placed[i].second;
+            }
+        }
+
+        return std::make_pair(start, std::max(start, last));
+    }
+
+    const PDFContentTextModel& m_model;
+    const std::vector<Item>& m_items;
+    const std::vector<PDFContentTextRun>& m_runs;
+    std::vector<PDFContentTextReplacement>& m_replacements;
+
+    std::vector<Item> m_out;
+    std::vector<size_t> m_boundaryOut;                  ///< The index of the result at each position of the source reached (not inside of a range)
+    std::vector<std::pair<size_t, size_t>> m_placed;    ///< The new items of each replacement in the result
+    std::optional<std::pair<size_t, QTransform>> m_firstRemoved;
+
+    QTransform m_global;
+    QTransform m_tail;
+    QTransform m_current;
+    QTransform m_lineMatrix;                            ///< The matrix of the current line of the source (its first item)
+    QTransform m_outLineOrigin;                         ///< The start of the current line of the result
+    PDFReal m_down = 0.0;                               ///< The sum of the leadings of the breaks inserted into the current line of the source
+    bool m_isLineFlag = false;                          ///< The hard line end of the current line of the source
+    bool m_isBreakLine = false;                         ///< The current line of the result was begun by a break
+    size_t m_outLineItems = 0;
+    std::optional<size_t> m_lastGlyphRun;
+};
+
+std::optional<PDFContentTextModel> PDFContentTextModel::replacedRanges(std::vector<PDFContentTextReplacement> replacements, std::vector<size_t>* ends) const
+{
+    ends->clear();
+
+    size_t limit = 0;
+    for (const PDFContentTextReplacement& replacement : replacements)
+    {
+        if (replacement.first < limit || replacement.first > m_items.size() || replacement.count > m_items.size() - replacement.first)
+        {
+            return std::nullopt;
+        }
+        limit = replacement.first + replacement.count;
+    }
+
+    if (m_runs.empty())
+    {
+        return std::nullopt;
+    }
+    if (replacements.empty())
+    {
+        return *this;
+    }
+
+    PDFContentTextModelReplacer replacer(*this, replacements);
+    replacer.run(ends);
+
+    PDFContentTextModel result = *this;
+    result.m_wraps = replacer.mapWraps();
+    result.m_items = replacer.takeItems();
+    if (result.m_items.empty() && replacer.getFirstRemoved())
+    {
+        // An empty text keeps its run and its place: one zero spacer (written as "[0] TJ")
+        result.m_items.push_back(PDFContentTextModelHelper::createLineMarker(replacer.getFirstRemoved()->first, replacer.getFirstRemoved()->second));
+        result.m_startMatrix = replacer.getFirstRemoved()->second;
+    }
+    result.computeLines();
     return result;
 }
 

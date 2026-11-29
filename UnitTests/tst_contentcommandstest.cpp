@@ -512,6 +512,9 @@ private Q_SLOTS:
     // FX9 (review R11)
     void fragmentLayerWithNewObjects();
     void fragmentFormOverSharedResources();
+    void fragmentFormKeepsDefaultColorSpaces();
+    void fragmentBoxAtTheNewState();
+    void fragmentOfAChangedForm();
     void fragmentBoxLimits();
 
 private:
@@ -9399,6 +9402,135 @@ void ContentCommandsTest::fragmentFormOverSharedResources()
     const PDFObject& formResources = form->get("Resources");
     QVERIFY(formResources.isDictionary());
     QCOMPARE(keys(formResources.getDictionary()->get("XObject")), QList<QByteArray>());
+}
+
+void ContentCommandsTest::fragmentFormKeepsDefaultColorSpaces()
+{
+    // R12-7: a form painting by "rg" (DeviceRGB) with /DefaultRGB and /DefaultGray in its /ColorSpace: the colors of the
+    // device spaces are painted in them (ISO 32000-2, 8.6.5.6), although the content never names them - the copy keeps
+    // both with their values; /CS9, which nothing uses, is dropped as before
+    using H = ContentCommandsFragmentHelper;
+    QString errorText;
+    ContentCommandsFixture fixture(Documents::createDocument(QByteArrayLiteral("/Fm1 Do"), [](PDFDocumentBuilder* builder)
+    {
+        const PDFObject whitePoint = Documents::createArrayObject({ PDFObject::createReal(0.9505), PDFObject::createReal(1.0), PDFObject::createReal(1.089) });
+        const PDFObject calRGB = Documents::createArrayObject({ PDFObject::createName("CalRGB"), Documents::createDictionaryObject({ { "WhitePoint", whitePoint } }) });
+        const PDFObject calGray = Documents::createArrayObject({ PDFObject::createName("CalGray"), Documents::createDictionaryObject({ { "WhitePoint", whitePoint } }) });
+        const PDFObject colorSpaces = Documents::createDictionaryObject({ { "DefaultRGB", calRGB }, { "CS9", calRGB }, { "DefaultGray", calGray } });
+        const PDFObject form = Documents::addStreamObject(builder, Documents::DictionaryEntries({ { "Type", PDFObject::createName("XObject") },
+                                                                                                  { "Subtype", PDFObject::createName("Form") },
+                                                                                                  { "BBox", Documents::createIntegerArrayObject({ 0, 0, 10, 10 }) },
+                                                                                                  { "Resources", Documents::createDictionaryObject({ { "ColorSpace", colorSpaces } }) } }),
+                                                          QByteArrayLiteral("1 0 0 rg 0 0 5 5 re f"));
+        PDFDictionaryBuilder resources;
+        resources.addEntry(PDFInplaceOrMemoryString("XObject"), Documents::createDictionaryObject({ { "Fm1", form } }));
+        return resources;
+    }));
+    const Key key = fixture.page(0);
+    const std::optional<PDFContentFragment> fragment = H::copy(fixture, { fixture.node(key, Kind::FormUse, 0) }, &errorText);
+    QVERIFY2(fragment.has_value(), qPrintable(errorText));
+
+    const PDFContentFragment::Data& data = fragment->getData();
+    QCOMPARE(data.objects.size(), size_t(1));
+    QVERIFY(data.objects.front().value.isStream());
+    const PDFObject& formResources = data.objects.front().value.getStream()->getDictionary()->get("Resources");
+    QVERIFY(formResources.isDictionary());
+    const PDFObject& colorSpaces = formResources.getDictionary()->get("ColorSpace");
+    QList<QByteArray> names = keys(colorSpaces);
+    std::sort(names.begin(), names.end());
+    QCOMPARE(names, QList<QByteArray>({ "DefaultGray", "DefaultRGB" }));
+    const PDFObject& defaultRGB = colorSpaces.getDictionary()->get("DefaultRGB");
+    QVERIFY(defaultRGB.isArray());
+    QCOMPARE(defaultRGB.getArray()->getItem(0), PDFObject::createName("CalRGB"));
+}
+
+void ContentCommandsTest::fragmentBoxAtTheNewState()
+{
+    // R12-2: the form /Fm1 drawn by "1 0 0 1 0 100 cm" has the path 10 10 30 20 re f and the image under 20 0 0 10 5 5 cm
+    // (its unit square: 5 5 20 10 in the form, 5 105 20 10 on the page). Copied inside of the form (the matrix form ->
+    // page [1 0 0 1 0 100]): the path pasted in place back into the form has the box of the builder 10 10 30 20 (at its
+    // state there, the override is the identity) and is drawn there; the image pasted in place on the page is drawn at
+    // 5 105 20 10 - the place of the original - also by the box of the node, which a later Copy and the cards read.
+    using H = ContentCommandsFragmentHelper;
+    QString errorText;
+    ContentCommandsFixture fixture(Documents::createDocument(QByteArrayLiteral("q 1 0 0 1 0 100 cm /Fm1 Do Q"), [](PDFDocumentBuilder* builder)
+    {
+        const PDFObject image = ContentCommandsFragmentHelper::addImage(builder, false);
+        const PDFObject form = Documents::addStreamObject(builder, Documents::DictionaryEntries({ { "Type", PDFObject::createName("XObject") },
+                                                                                                  { "Subtype", PDFObject::createName("Form") },
+                                                                                                  { "BBox", Documents::createIntegerArrayObject({ 0, 0, 100, 100 }) },
+                                                                                                  { "Resources", Documents::createDictionaryObject({ { "XObject", Documents::createDictionaryObject({ { "Im1", image } }) } }) } }),
+                                                          QByteArrayLiteral("10 10 30 20 re f q 20 0 0 10 5 5 cm /Im1 Do Q"));
+        PDFDictionaryBuilder resources;
+        resources.addEntry(PDFInplaceOrMemoryString("XObject"), Documents::createDictionaryObject({ { "Fm1", form } }));
+        return resources;
+    }));
+    const Key pageKey = fixture.page(0);
+    const Key formKey = Key::createForm(fixture.get(fixture.node(pageKey, Kind::FormUse, 0))->getData().xobject);
+    QVERIFY2(fixture.session()->loadContainer(formKey, nullptr, &errorText), qPrintable(errorText));
+    const QTransform formToPage = QTransform::fromTranslate(0, 100);
+
+    // The path, back into the form
+    const std::optional<PDFContentFragment> pathFragment = PDFContentFragment::create(fixture.session(), { fixture.node(formKey, Kind::Path, 0) }, QRectF(10, 110, 30, 20), formToPage, nullptr, &errorText);
+    QVERIFY2(pathFragment.has_value(), qPrintable(errorText));
+    QVERIFY2(fixture.execute(Factory::createPaste(*pathFragment, fixture.root(formKey), -1, formToPage.inverted()), &errorText), qPrintable(errorText));
+    const PDFContentNodeReference pastedPath = fixture.node(formKey, Kind::Path, 1);
+    QVERIFY(pastedPath.isValid());
+    QCOMPARE(fixture.get(pastedPath)->getBoundingBox(), QRectF(10, 10, 30, 20));
+    QCOMPARE(fixture.session()->getContainer(formKey)->getDrawnBoundingBox(pastedPath.node), QRectF(10, 10, 30, 20));
+
+    // The image, onto the page
+    const std::optional<PDFContentFragment> imageFragment = PDFContentFragment::create(fixture.session(), { fixture.node(formKey, Kind::Image, 0) }, QRectF(5, 105, 20, 10), formToPage, nullptr, &errorText);
+    QVERIFY2(imageFragment.has_value(), qPrintable(errorText));
+    QVERIFY2(fixture.execute(Factory::createPaste(*imageFragment, fixture.root(pageKey), -1, QTransform()), &errorText), qPrintable(errorText));
+    const PDFContentNodeReference pastedImage = fixture.node(pageKey, Kind::Image, 0);
+    QVERIFY(pastedImage.isValid());
+    const QRectF drawn = fixture.session()->getContainer(pageKey)->getDrawnBoundingBox(pastedImage.node);
+    QVERIFY2(std::abs(drawn.left() - 5) < 1e-9 && std::abs(drawn.top() - 105) < 1e-9 && std::abs(drawn.width() - 20) < 1e-9 && std::abs(drawn.height() - 10) < 1e-9,
+             qPrintable(QStringLiteral("%1 %2 %3 %4").arg(drawn.left()).arg(drawn.top()).arg(drawn.width()).arg(drawn.height())));
+}
+
+void ContentCommandsTest::fragmentOfAChangedForm()
+{
+    // FX12 B.20: the form /Fm1 (10 10 30 20 re f) drawn on the page; its path moved by (5, 0) inside of the form (a
+    // command of the session in the container of the form), then its use copied and pasted into another document:
+    // the pasted form has the moved path - after the write, its path is read at 15 10 30 20, as the canvas showed it
+    QString errorText;
+    ContentCommandsFixture source(Documents::createDocument(QByteArrayLiteral("/Fm1 Do"), [](PDFDocumentBuilder* builder)
+    {
+        const PDFObject form = Documents::addStreamObject(builder, Documents::DictionaryEntries({ { "Type", PDFObject::createName("XObject") },
+                                                                                                  { "Subtype", PDFObject::createName("Form") },
+                                                                                                  { "BBox", Documents::createIntegerArrayObject({ 0, 0, 100, 100 }) },
+                                                                                                  { "Resources", Documents::createDictionaryObject({ }) } }),
+                                                          QByteArrayLiteral("10 10 30 20 re f"));
+        PDFDictionaryBuilder resources;
+        resources.addEntry(PDFInplaceOrMemoryString("XObject"), Documents::createDictionaryObject({ { "Fm1", form } }));
+        return resources;
+    }));
+    const Key sourcePage = source.page(0);
+    const Key formKey = Key::createForm(source.get(source.node(sourcePage, Kind::FormUse, 0))->getData().xobject);
+    QVERIFY2(source.session()->loadContainer(formKey, nullptr, &errorText), qPrintable(errorText));
+    QVERIFY2(source.execute(Factory::createTransform({ source.node(formKey, Kind::Path, 0) }, QTransform::fromTranslate(5, 0)), &errorText), qPrintable(errorText));
+
+    const std::optional<PDFContentFragment> fragment = PDFContentFragment::create(source.session(), { source.node(sourcePage, Kind::FormUse, 0) }, QRectF(), &errorText);
+    QVERIFY2(fragment.has_value(), qPrintable(errorText));
+
+    ContentCommandsFixture target(Documents::createDocument(QByteArrayLiteral("0 0 5 5 re f"), [](PDFDocumentBuilder*) { return PDFDictionaryBuilder(); }));
+    const Key targetPage = target.page(0);
+    QVERIFY2(target.execute(Factory::createPaste(*fragment, target.root(targetPage), -1, QTransform()), &errorText), qPrintable(errorText));
+
+    PDFContentWriteResult writeResult;
+    const PDFDocumentPointer written = PDFContentDocumentWriter::writePagePreview(target.document().data(), *target.session()->createSnapshot(), 0, nullptr, &writeResult);
+    QVERIFY(written);
+    ContentCommandsFixture reread(*written);
+    const Key rereadPage = reread.page(0);
+    const PDFContentNodeReference use = reread.node(rereadPage, Kind::FormUse, 0);
+    QVERIFY(use.isValid());
+    const Key rereadForm = Key::createForm(reread.get(use)->getData().xobject);
+    QVERIFY2(reread.session()->loadContainer(rereadForm, nullptr, &errorText), qPrintable(errorText));
+    const PDFContentNodeReference path = reread.node(rereadForm, Kind::Path, 0);
+    QVERIFY(path.isValid());
+    QCOMPARE(reread.get(path)->getBoundingBox(), QRectF(15, 10, 30, 20));
 }
 
 void ContentCommandsTest::fragmentBoxLimits()

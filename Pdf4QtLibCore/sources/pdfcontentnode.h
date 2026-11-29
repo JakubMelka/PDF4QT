@@ -523,6 +523,30 @@ public:
     /// Such a container is never written.
     bool isUnchanged() const;
 
+    // ---- FX12 (review R12-4): the box of a node as the written content draws it ----
+
+    /// The box of a node in the default space of the container as the written content draws it now
+    /// (the selection frame, Position and size, Arrange, the covering check of MergeTexts use it, so
+    /// they never disagree). The box of the tree builder (PDFContentNode::getBoundingBox) is the box
+    /// of the node at its state without an override; a move changes only the override. So a leaf is
+    /// mapped by its effective override (getEffectiveOverride, the matrix T of the override drawn as
+    /// T x CTM): a Path exactly (its path under T x CTM, as the builder measures it), every other
+    /// leaf (an image, a shading, a form use, a text object as a whole, an opaque node with a known
+    /// box) by mapping its box by CTM^-1 x T x CTM. A Root, a Group and a MarkedContent are the union
+    /// of their children. A node without a box (a state run, a marked point, an opaque node the
+    /// builder could not measure, a path without points) adds nothing. The stroke width and the
+    /// glyph outlines beyond their advance are not added (the box of the builder neither). A leaf,
+    /// whose matrix cannot be inverted or whose effective override is not known, has the box of the
+    /// builder.
+    /// Bound of the work: the subtree of the node, each node once, not deeper than MAXIMUM_DEPTH + 2
+    /// levels (a deeper node adds the box of the builder of its subtree); each leaf costs its depth
+    /// (getEffectiveOverride).
+    /// \returns a null rectangle for an unknown node and for a node without a box
+    QRectF getDrawnBoundingBox(PDFContentNodeId id) const;
+
+    /// The box of one leaf as getDrawnBoundingBox measures it (a node of any kind is measured as a leaf)
+    QRectF getDrawnLeafBoundingBox(const PDFContentNode& node) const;
+
 private:
     friend class PDFContentContainerDifference;
 

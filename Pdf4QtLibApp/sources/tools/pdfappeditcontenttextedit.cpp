@@ -27,7 +27,6 @@
 
 #include "pdfappcommand.h"
 #include "pdfappcontext.h"
-#include "pdfappdocumentpermissions.h"
 #include "pdfappeditcontentcards.h"
 #include "pdfappeditcontentcards_text.h"
 #include "pdfappeditcontentclipboard.h"
@@ -78,6 +77,10 @@ class PDFAppEditContentTextEditHelper
 
 public:
     PDFAppEditContentTextEditHelper() = delete;
+
+    /// The property of a row of the menu of typing, which triggers an action entry (its identifier) instead of a routed
+    /// command of the application (the data of the other rows)
+    static constexpr const char* MENU_ACTION_PROPERTY = "editContentActionId";
 
     static QColor getThemeColor(PDFThemeColors::Color color)
     {
@@ -256,14 +259,10 @@ public:
         const std::vector<PDFContentTextModelItem>& items = model.getItems();
         if (caret != anchor)
         {
+            // R13-6: counted as the card Selection and the status count them
             const size_t first = std::min(caret, anchor);
             const size_t last = std::min(std::max(caret, anchor), items.size());
-            int glyphs = 0;
-            for (size_t i = first; i < last; ++i)
-            {
-                glyphs += items[i].isGlyph() ? 1 : 0;
-            }
-            return tr("%Ln character(s) selected", nullptr, glyphs);
+            return tr("%Ln character(s) selected", nullptr, PDFAppEditContentTextEditor::getCharacterCount(model, first, last > first ? last - first : 0));
         }
         if (caret >= items.size())
         {
@@ -355,7 +354,7 @@ PDFAppEditContentTextEditor::PDFAppEditContentTextEditor(PDFAppEditContentContex
     {
         PDFDeferredDeletion::connect(context, &PDFAppEditContentContext::sessionReplaced, this, &PDFAppEditContentTextEditor::onSessionReplaced);
         PDFDeferredDeletion::connect(context, &PDFAppEditContentContext::pageChanged, this, &PDFAppEditContentTextEditor::onPageChanged);
-        PDFDeferredDeletion::connect(context, &PDFAppEditContentContext::pendingEditsCommitRequested, this, &PDFAppEditContentTextEditor::onPendingEditsCommitRequested);
+        PDFDeferredDeletion::connect(context, &PDFAppEditContentContext::editingAboutToStop, this, &PDFAppEditContentTextEditor::onEditingAboutToStop);
         if (PDFAppEditContentSelection* selection = context->getSelection())
         {
             PDFDeferredDeletion::connect(selection, &PDFAppEditContentSelection::changed, this, &PDFAppEditContentTextEditor::onSelectionChanged);
@@ -504,8 +503,12 @@ bool PDFAppEditContentTextEditor::beginTyping(const PDFContentNodeReference& tex
         return false;
     }
 
-    // The pending new text ends; the text is the selection (the tree and the cards show it)
+    // The pending new text ends (its card goes: foreign code); the text is the selection (the tree and the cards show it)
     cancelNewText();
+    if (!guard || PDFDeferredDeletion::isRetired(this) || !m_context)
+    {
+        return false;
+    }
     if (context->getSelection()->getNodes() != std::vector<PDFContentNodeReference>{ text })
     {
         context->getSelection()->setNode(text);
@@ -516,6 +519,7 @@ bool PDFAppEditContentTextEditor::beginTyping(const PDFContentNodeReference& tex
     }
 
     m_node = text;
+    m_removedNode = PDFContentNodeReference();
     m_model = std::move(model);
     m_preedit.clear();
     m_preeditCursor = 0;
@@ -576,14 +580,15 @@ bool PDFAppEditContentTextEditor::beginTyping(const PDFContentNodeReference& tex
 
 void PDFAppEditContentTextEditor::endTyping()
 {
+    // The pending new text ends (its card goes: foreign code)
+    QPointer<PDFAppEditContentTextEditor> guard(this);
     cancelNewText();
-    if (!isTyping() || m_isEnding)
+    if (!guard || PDFDeferredDeletion::isRetired(this) || !isTyping() || m_isEnding)
     {
         return;
     }
 
     m_isEnding = true;
-    QPointer<PDFAppEditContentTextEditor> guard(this);
     PDFAppEditContentScene* scene = getScene();
     if (scene && scene->isTyping() && scene->getTypingNode() == m_node)
     {
@@ -742,14 +747,26 @@ void PDFAppEditContentTextEditor::onCaretTimer()
         return;
     }
 
-    // Half of the period shown, half hidden; only the item is painted again (no state of the model changes)
+    // Half of the period shown, half hidden; only the rectangle of the caret is painted again (no state of the model
+    // changes) - the paint of the item draws only the glyphs, which meet it, so a long text costs nothing per blink
     m_isCaretVisible = !m_isCaretVisible;
     m_caretTimer.setInterval(std::max(1, flashTime / 2));
     if (PDFAppEditContentScene* scene = m_scene.data())
     {
         if (QGraphicsItem* item = !PDFDeferredDeletion::isRetired(scene) ? scene->getTypingItem() : nullptr)
         {
-            item->update();
+            const PDFAppEditContentTextEditItem* typingItem = dynamic_cast<const PDFAppEditContentTextEditItem*>(item);
+            const QRectF caret = typingItem ? typingItem->getCaretRectangle() : QRectF();
+            if (!caret.isNull())
+            {
+                // The caret is drawn 3 px longer at both ends and 2 px wide (cosmetic, antialiased)
+                const qreal margin = 4.0 * scene->getPixelSize();
+                item->update(caret.adjusted(-margin, -margin, margin, margin));
+            }
+            else
+            {
+                item->update();
+            }
         }
     }
 }
@@ -825,7 +842,10 @@ bool PDFAppEditContentTextEditor::replace(size_t first, size_t count, const QStr
     {
         context->beginMacro(tr("Typing"));
     }
-    bool isApplied = executeTextCommand(PDFContentTextCommands::createReplaceText(node, first, count, text, wrap));
+    // A caret drawn at the start of a line (a position, which also ends the line before it) types into that line: a
+    // character goes in front of its first item, Enter makes the empty line in front of it
+    const bool isLineStart = count == 0 && first == m_caret && m_isCaretAtLineStart;
+    bool isApplied = executeTextCommand(PDFContentTextCommands::createReplaceText(node, first, count, text, wrap, isLineStart));
     if (!guard || PDFDeferredDeletion::isRetired(this) || !m_context)
     {
         return false;
@@ -963,21 +983,11 @@ void PDFAppEditContentTextEditor::showTypingNotices(const std::vector<PDFContent
     request.kind = PDFAppEditContentNoticeRequest::Kind::Event;
     if (withoutFont)
     {
-        const QString character = QString::fromUcs4(&*withoutFont, 1);
-        request.id = QString::fromLatin1(NOTICE_NO_FONT);
-        request.severity = PDFAppEditContentNoticeRequest::Severity::Error;
-        request.title = tr("No font has the character “%1”").arg(character);
-        request.text = tr("Neither the embedded font %1 nor a font of this computer contains it, so a fallback font cannot be made. The character is shown as an empty box and cannot be written: select it and choose another font in the Text card, or delete it; otherwise Apply Changes reports it as an error.").arg(fontName);
-        context->showNotice(request);
+        context->showNotice(createEncodingNotice(PDFContentTextEncoding::WithoutFont, *withoutFont, fontName));
     }
     else if (fallback)
     {
-        const QString character = QString::fromUcs4(&*fallback, 1);
-        request.id = QString::fromLatin1(NOTICE_FALLBACK_FONT);
-        request.severity = PDFAppEditContentNoticeRequest::Severity::Warning;
-        request.title = tr("Fallback font used");
-        request.text = tr("The character “%1” is not in the embedded subset of %2. It is written with a fallback font made from the system font %2, so the line stays readable and searchable.").arg(character, fontName);
-        context->showNotice(request);
+        context->showNotice(createEncodingNotice(PDFContentTextEncoding::Fallback, *fallback, fontName));
     }
     else if (isInActualText)
     {
@@ -1442,27 +1452,6 @@ void PDFAppEditContentTextEditor::handleCommand(const QString& commandId)
     }
 }
 
-bool PDFAppEditContentTextEditor::isCopyAllowed()
-{
-    // R11-2: Copy of the characters is the extraction of bit 5 of ISO 32000-2, Table 22 (a document may allow Modify,
-    // bit 4, and forbid it): the shared check of the application - a forbidden copy offers the owner password dialog
-    // (no bypass, no silent refusal), as PDFAppDocumentView::copySelectedText. Without the document of the application
-    // (a context alone, the tests of the context) the permissions of the edited document decide, without a dialog.
-    PDFAppEditContentContext* context = m_context.data();
-    if (!context)
-    {
-        return false;
-    }
-    const PDFAppPermissionRequest request = PDFAppPermissionRequest::create(PDFAppPermissionAction::CopyContent);
-    PDFDocumentToolGUI* gui = context->getGUI();
-    if (PDFAppDocument* document = gui ? gui->getDocument() : nullptr)
-    {
-        QWidget* parent = context->getView() ? static_cast<QWidget*>(context->getView()) : context->getDialogParent();
-        return PDFAppDocumentPermissions::request(document, request, parent);
-    }
-    return PDFAppDocumentPermissions::isAllowed(context->getSession()->getDocument(), request);
-}
-
 bool PDFAppEditContentTextEditor::copy()
 {
     const QString text = getSelectedText();
@@ -1471,9 +1460,10 @@ bool PDFAppEditContentTextEditor::copy()
         return false;
     }
 
-    // R11-2: nothing is written to the clipboard without the permission (the dialog is foreign code: guarded)
+    // Nothing is written to the clipboard without the permission - the same check as the copy of objects (the dialog is
+    // foreign code: guarded)
     QPointer<PDFAppEditContentTextEditor> guard(this);
-    const bool isAllowed = isCopyAllowed();
+    const bool isAllowed = PDFAppEditContentClipboard::isCopyAllowed(m_context.data());
     if (!guard || !isAllowed || PDFDeferredDeletion::isRetired(this))
     {
         return false;
@@ -1545,11 +1535,12 @@ bool PDFAppEditContentTextEditor::paste()
     {
         if (data->plainText.isEmpty() && (!data->content.isEmpty() || !data->nodes.empty()))
         {
-            // FX9, R10-10 (zadani_gui.md 4.17: Ctrl+V pastes a text or the own format): objects without a text end the
-            // typing and go to the Paste of the clipboard (queued: it runs from the event loop, when the Select tool is
-            // active); the end of typing is the last call (its signals may close the tool)
+            // Ctrl+V pastes a text or the own format: objects without a text end the typing and go to the Paste of the
+            // clipboard (queued: it runs from the event loop, when the Select tool is active). Typing ends as by Esc - the
+            // tool of typing returns to Select, so the pasted objects can be clicked and dragged; the last call (its
+            // signals may close the tool)
             m_context->triggerAction(QString::fromLatin1(PDFAppEditContentActionIds::PASTE));
-            endTyping();
+            endTypingFromEventLoop();
             return true;
         }
         clipboardText = data->plainText;
@@ -2213,6 +2204,18 @@ void PDFAppEditContentTextEditor::openMenu(const QPoint& globalPosition)
         }
     }
 
+    // FX12 A.11 (owner 2026-11-29): Split Text of the object menu as the fifth row - the same entry, its title and its
+    // rule of enabling; the row triggers the entry from the event loop (it ends typing and splits at the caret)
+    const QString splitId = QString::fromLatin1(PDFAppEditContentActionIds::SPLIT_TEXT);
+    if (const PDFAppEditContentActionEntry* split = context->getRegistry() ? context->getRegistry()->findAction(splitId) : nullptr)
+    {
+        menu->addSeparator();
+        QAction* action = menu->addAction(split->getTitle(context));
+        action->setObjectName(QStringLiteral("editContentTypingMenuAction-") + splitId);
+        action->setProperty(PDFAppEditContentTextEditHelper::MENU_ACTION_PROPERTY, splitId);
+        action->setEnabled(split->isVisible(context) && split->isEnabled(context));
+    }
+
     connect(menu, &QMenu::triggered, this, &PDFAppEditContentTextEditor::onMenuTriggered);
     m_menu = menu;
     menu->setAttribute(Qt::WA_DeleteOnClose);
@@ -2221,10 +2224,18 @@ void PDFAppEditContentTextEditor::openMenu(const QPoint& globalPosition)
 
 void PDFAppEditContentTextEditor::onMenuTriggered(QAction* action)
 {
-    // Only the request: Qt reads the menu after triggered, the command runs from the event loop
+    // Only the request: Qt reads the menu after triggered, the command runs from the event loop (both calls queue)
     if (action && m_context)
     {
-        m_context->handleApplicationCommand(action->data().toString());
+        const QString actionId = action->property(PDFAppEditContentTextEditHelper::MENU_ACTION_PROPERTY).toString();
+        if (!actionId.isEmpty())
+        {
+            m_context->triggerAction(actionId);
+        }
+        else
+        {
+            m_context->handleApplicationCommand(action->data().toString());
+        }
     }
 }
 
@@ -2268,6 +2279,58 @@ QKeySequence PDFAppEditContentTextEditor::getCommandKey(const PDFAppEditContentC
         return QKeySequence(QKeySequence::SelectAll);
     }
     return QKeySequence();
+}
+
+PDFAppEditContentNoticeRequest PDFAppEditContentTextEditor::createEncodingNotice(PDFContentTextEncoding encoding, char32_t character, const QString& fontName)
+{
+    // The texts of the frames -text-missing-glyph and -text-fallback, word by word
+    PDFAppEditContentNoticeRequest request;
+    request.kind = PDFAppEditContentNoticeRequest::Kind::Event;
+    const QString characterText = QString::fromUcs4(&character, 1);
+    switch (encoding)
+    {
+        case PDFContentTextEncoding::WithoutFont:
+            request.id = QString::fromLatin1(NOTICE_NO_FONT);
+            request.severity = PDFAppEditContentNoticeRequest::Severity::Error;
+            request.title = tr("No font has the character “%1”").arg(characterText);
+            request.text = tr("Neither the embedded font %1 nor a font of this computer contains it, so a fallback font cannot be made. The character is shown as an empty box and cannot be written: select it and choose another font in the Text card, or delete it; otherwise Apply Changes reports it as an error.").arg(fontName);
+            break;
+
+        case PDFContentTextEncoding::Fallback:
+            request.id = QString::fromLatin1(NOTICE_FALLBACK_FONT);
+            request.severity = PDFAppEditContentNoticeRequest::Severity::Warning;
+            request.title = tr("Fallback font used");
+            request.text = tr("The character “%1” is not in the embedded subset of %2. It is written with a fallback font made from the system font %2, so the line stays readable and searchable.").arg(characterText, fontName);
+            break;
+
+        default:
+            break;
+    }
+    return request;
+}
+
+int PDFAppEditContentTextEditor::getCharacterCount(const PDFContentTextModel& model, size_t first, size_t count)
+{
+    const size_t itemCount = model.getItemCount();
+    if (first >= itemCount || count == 0)
+    {
+        return 0;
+    }
+    const size_t last = first + std::min(count, itemCount - first);
+
+    // The text of the range (spacers, which read as a space, are in it), the line breaks left out; a glyph without a
+    // Unicode value is a character, which getText leaves out
+    int characters = 0;
+    for (const char32_t codePoint : model.getText(first, last - first).toUcs4())
+    {
+        characters += codePoint != U'\n' ? 1 : 0;
+    }
+    const std::vector<PDFContentTextModelItem>& items = model.getItems();
+    for (size_t i = first; i < last; ++i)
+    {
+        characters += items[i].isGlyph() && items[i].text.isEmpty() ? 1 : 0;
+    }
+    return characters;
 }
 
 void PDFAppEditContentTextEditor::installViewFilter()
@@ -2394,12 +2457,18 @@ bool PDFAppEditContentTextEditor::eventFilter(QObject* watched, QEvent* event)
 
 void PDFAppEditContentTextEditor::onTypingEnded(const PDFContentNodeReference& textObject)
 {
-    if (textObject != m_node || !m_node.isValid())
+    // The end of typing of a text, which a change removed (its state is gone already): the tool is left, nothing deleted
+    const bool isRemovedText = !m_node.isValid() && m_removedNode.isValid() && textObject == m_removedNode;
+    if (!isRemovedText && (textObject != m_node || !m_node.isValid()))
     {
         return;
     }
 
-    deleteIfEmpty();
+    m_removedNode = PDFContentNodeReference();
+    if (!isRemovedText)
+    {
+        deleteIfEmpty();
+    }
     clearState();
     closeMenu();
     QPointer<PDFAppEditContentTextEditor> guard(this);
@@ -2522,11 +2591,11 @@ void PDFAppEditContentTextEditor::onQueuedSelectionCheck()
     endTypingFromEventLoop();
 }
 
-void PDFAppEditContentTextEditor::onPendingEditsCommitRequested()
+void PDFAppEditContentTextEditor::onEditingAboutToStop()
 {
-    // R10-16: a text emptied by typing is deleted now - the commit comes before Preview and a run (and before a switch of
-    // the tool or of the page, an undo), while the editing is still allowed; its own undo step as at the end of typing.
-    // Typing ends with it (the scene sees the text removed).
+    // A text emptied by typing is deleted before Preview or a run, while the editing is still allowed; its own undo step
+    // as at the end of typing. Typing ends with it (the scene sees the text removed). An undo is no such stop: it takes
+    // the typing back and typing goes on.
     PDFAppEditContentContext* context = m_context.data();
     if (!context || !isTyping() || m_isExecuting || PDFDeferredDeletion::isRetired(this) || !context->isEditingAllowed())
     {
@@ -2606,7 +2675,11 @@ void PDFAppEditContentTextEditor::onModelChanged(const PDFContentChange& change)
     const bool isGone = !container || !container->getNode(m_node.node) || container->getNode(m_node.node)->getKind() != PDFContentNodeKind::TextObject;
     if (isRemoved || isGone)
     {
-        // The scene ends typing (typingEnded) when it sees the change; the state is forgotten now
+        // The scene ends typing (typingEnded, queued) when it sees the change. The state is forgotten now: an undo or a
+        // redo of the same turn may bring the text back, and the queued end must not delete it then - it only leaves the
+        // tool of typing
+        m_removedNode = m_node;
+        clearState();
         return;
     }
 
@@ -2706,6 +2779,7 @@ void PDFAppEditContentTextEditor::onSessionReplaced()
     m_knownRedoCommand.reset();
     m_isNewTextPending = false;
     m_lastNewText = PDFContentNodeReference();
+    m_removedNode = PDFContentNodeReference();
     connectSession();
 }
 
@@ -2722,6 +2796,7 @@ void PDFAppEditContentTextEditor::retire()
     clearState();
     m_isNewTextPending = false;
     m_isSelectionCheckQueued = false;
+    m_removedNode = PDFContentNodeReference();
     removeViewFilter();
 }
 
@@ -2731,6 +2806,8 @@ PDFAppEditContentTextEditItem::PDFAppEditContentTextEditItem(PDFAppEditContentCo
     PDFAppEditContentTypingItem(nullptr),
     m_context(context)
 {
+    // The paint gets the exposed rectangle (the blink of the caret repaints only the caret)
+    setFlag(QGraphicsItem::ItemUsesExtendedStyleOption, true);
 }
 
 PDFAppEditContentTextEditItem::~PDFAppEditContentTextEditItem() = default;
@@ -2773,6 +2850,7 @@ void PDFAppEditContentTextEditItem::refresh()
     {
         m_text.reset();
         m_glyphPaths.clear();
+        m_glyphBoxes.clear();
         m_textNode = PDFContentNodeReference();
         m_textVersion = 0;
         m_lineBoxes.clear();
@@ -2802,12 +2880,15 @@ void PDFAppEditContentTextEditItem::refresh()
         const PDFContentDisplayContext displayContext = scene ? scene->getDisplayContext() : PDFAppEditContentCardTools::getDisplayContext(context);
         m_text = container ? PDFContentDisplay::getText(*container, editor->getTextNode().node, displayContext) : PDFContentDisplayTextPointer();
         m_glyphPaths.clear();
+        m_glyphBoxes.clear();
         if (m_text)
         {
             m_glyphPaths.reserve(m_text->glyphs.size());
+            m_glyphBoxes.reserve(m_text->glyphs.size());
             for (const PDFContentDisplayGlyph& glyph : m_text->glyphs)
             {
                 m_glyphPaths.push_back(glyph.outline ? glyph.outline->createPath(glyph.matrix) : QPainterPath());
+                m_glyphBoxes.push_back(glyph.outline ? m_glyphPaths.back().controlPointRect() : glyph.matrix.map(QPolygonF(glyph.cell)).boundingRect());
             }
         }
 
@@ -2990,8 +3071,8 @@ QRectF PDFAppEditContentTextEditItem::getCaretRectangle() const
 
 void PDFAppEditContentTextEditItem::paint(QPainter* painter, const QStyleOptionGraphicsItem* option, QWidget* widget)
 {
-    Q_UNUSED(option);
     Q_UNUSED(widget);
+    ++m_paintCount;
 
     PDFAppEditContentTextEditor* editor = getEditor();
     if (!editor || !editor->isTyping())
@@ -3009,14 +3090,21 @@ void PDFAppEditContentTextEditItem::paint(QPainter* painter, const QStyleOptionG
     const QColor accent = H::getThemeColor(PDFThemeColors::BgAccent);
 
     // The text itself (the scene hides the item of the text object while it is typed in): the outlines of the glyphs in
-    // the fill color of their runs, a glyph without an outline as its cell
+    // the fill color of their runs, a glyph without an outline as its cell. Only the glyphs, which meet the exposed
+    // rectangle, are drawn (a null rectangle: all of them) - the blink of the caret exposes the caret only.
     if (m_text)
     {
         const bool isInvisibleShown = scene && scene->isInvisibleTextShown();
+        const QRectF exposed = option ? option->exposedRect : QRectF();
+        const qreal strokeMargin = 2.0 * pixelSize;
         for (size_t glyphIndex = 0; glyphIndex < m_text->glyphs.size(); ++glyphIndex)
         {
             const PDFContentDisplayGlyph& glyph = m_text->glyphs[glyphIndex];
             if (glyph.run >= m_text->runs.size())
+            {
+                continue;
+            }
+            if (!exposed.isNull() && glyphIndex < m_glyphBoxes.size() && !m_glyphBoxes[glyphIndex].adjusted(-strokeMargin, -strokeMargin, strokeMargin, strokeMargin).intersects(exposed))
             {
                 continue;
             }
@@ -3028,6 +3116,7 @@ void PDFAppEditContentTextEditItem::paint(QPainter* painter, const QStyleOptionG
             const PDFContentDisplayState& state = run.state;
             QColor fill = state.fillColor.kind == PDFContentDisplayColor::Kind::Color && state.fillColor.color.isValid() ? state.fillColor.color : QColor(128, 128, 128);
             fill.setAlphaF(run.isInvisible ? 0.35 : float(std::clamp(state.alphaFilling, 0.0, 1.0)));
+            ++m_glyphFillCount;
             if (glyph.outline && glyphIndex < m_glyphPaths.size())
             {
                 // R10-12: the path made once per version of the container (refresh)
