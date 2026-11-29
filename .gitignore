@@ -5,6 +5,7 @@ build/*
 jbig2test/
 testpdf/
 __pycache__/
+GUI_overhaul/
 
 # OCR language models are stored as xz archives, the extracted models belong to the build tree
 ocr/tesseract/*/tessdata/*.traineddata
