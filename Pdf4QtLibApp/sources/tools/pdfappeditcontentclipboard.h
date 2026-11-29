@@ -169,6 +169,16 @@ public:
 
     /// A new random identifier of INSTANCE_ID_SIZE bytes
     static QByteArray createIdentifier();
+
+    /// The copy of the content of the edited document is allowed - the one check of Copy and Cut,
+    /// of objects and of the characters of typing. The copy is the extraction of bit 5 of ISO
+    /// 32000-2, Table 22 (a document may allow Modify, bit 4, and forbid it): the shared check of
+    /// the application, a forbidden copy offers the owner password dialog (opened by open(), no
+    /// bypass, no silent refusal; false then), as PDFAppDocumentView::copySelectedText. Without the
+    /// document of the application (a context alone) the permissions of the edited document decide,
+    /// without a dialog. false for a null context. GUI thread; the dialog is foreign code: the
+    /// caller guards itself.
+    static bool isCopyAllowed(PDFAppEditContentContext* context);
 };
 
 /// The state of the clipboard for the actions of the tool (the service CLIPBOARD): what the system

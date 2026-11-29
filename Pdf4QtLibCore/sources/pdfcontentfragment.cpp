@@ -637,6 +637,11 @@ public:
     /// The copy of the value of a resource entry
     bool copyResource(const PDFObject& value, PDFObject* result) { return copyValue(value, 0, false, result); }
 
+    /// FX12 B.20: the forms and the cells of tiling patterns, which the session has changed, by the references of
+    /// their streams: such a stream is copied with the content the stream writer writes from the container (the
+    /// writer of the document writer) and its resources, not as the document has it
+    void setChangedContainers(std::map<PDFObjectReference, PDFContentContainerPointer> containers) { m_changedContainers = std::move(containers); }
+
     /// Copies the objects the copied values name, until no one is left
     bool finish()
     {
@@ -646,8 +651,15 @@ public:
             m_pending.pop_back();
 
             const size_t index = m_locals.at(reference) - 1;
+            PDFObject source = dereference(reference);
+            auto itChanged = m_changedContainers.find(reference);
+            if (itChanged != m_changedContainers.end() && !createChangedStream(*itChanged->second, source, &source))
+            {
+                return false;
+            }
+
             PDFObject value;
-            if (!copyValue(dereference(reference), 0, true, &value))
+            if (!copyValue(source, 0, true, &value))
             {
                 return false;
             }
@@ -662,20 +674,74 @@ public:
 private:
     PDFObject dereference(PDFObjectReference reference) const
     {
-        // FX10 (stage E2, after FX9): the table of the objects the session replaces (the font with a changed Unicode
-        // value of a glyph for all pages) will be read here first, so a copy carries the object as the session has it.
-        // A new object of the session has the reserved generation; no document object has it
-        if (reference.generation == PDFContentEditSession::NEW_OBJECT_GENERATION)
-        {
-            return m_session->getNewObject(reference);
-        }
-        return m_document->getStorage().getObject(reference);
+        // FX12 A.1: through the session - its replaced objects (the font with a changed Unicode value of a glyph for
+        // all pages), its new objects (the reserved generation), else the document. The scratch session of create
+        // has the replaced objects of the source session in its document (create sets them), so a copy carries the
+        // objects as the source session has them. A value (shared data): valid after the session changes.
+        return m_session->getObjectByReference(reference);
     }
 
     bool fail(const QString& text)
     {
         m_errorText = text;
         return false;
+    }
+
+    /// The stream of a changed form or pattern cell: its dictionary without the entries of the stored data (the
+    /// written content is not encoded), the content of the stream writer, the resources of the written container
+    /// (with the names the writer added) - when the stream had its own /Resources or a name was added; a stream
+    /// without resources of its own keeps taking them from the place drawing it
+    bool createChangedStream(const PDFContentContainer& container, const PDFObject& original, PDFObject* result)
+    {
+        if (!original.isStream())
+        {
+            return fail(PDFContentFragment::tr("A resource of the objects cannot be read, so they cannot be copied."));
+        }
+
+        const PDFContentStreamWriteResult written = PDFContentStreamWriter::write(container);
+        if (!written.isSuccess())
+        {
+            return fail(written.errors.front().text);
+        }
+
+        const PDFDictionary* dictionary = original.getStream()->getDictionary();
+        const bool hasResources = !dictionary->get("Resources").isNull() || written.resources.isChanged();
+        PDFDictionaryBuilder builder;
+        for (size_t i = 0; i < dictionary->getCount(); ++i)
+        {
+            const QByteArray key = dictionary->getKey(i).getString();
+            const bool isDataKey = key == "Length" || key == "Filter" || key == "DecodeParms" || key == "F" || key == "FFilter" || key == "FDecodeParms" || key == "DL";
+            if (isDataKey || (key == "Resources" && hasResources))
+            {
+                continue;
+            }
+            builder.addEntry(dictionary->getKey(i), dictionary->getValue(i));
+        }
+
+        if (hasResources)
+        {
+            PDFDictionaryBuilder resources;
+            for (const PDFContentResourceCategory category : PDFContentResources::getCategories())
+            {
+                const std::vector<PDFContentResources::Entry>& entries = written.resources.getEntries(category);
+                if (entries.empty())
+                {
+                    continue;
+                }
+
+                PDFDictionaryBuilder entriesBuilder;
+                for (const PDFContentResources::Entry& entry : entries)
+                {
+                    entriesBuilder.addEntry(PDFInplaceOrMemoryString(entry.name), entry.object);
+                }
+                resources.addEntry(PDFInplaceOrMemoryString(PDFContentResources::getCategoryKey(category)), PDFObject::createDictionary(std::move(entriesBuilder)));
+            }
+            builder.addEntry(PDFInplaceOrMemoryString("Resources"), PDFObject::createDictionary(std::move(resources)));
+        }
+
+        builder.addEntry(PDFInplaceOrMemoryString("Length"), PDFObject::createInteger(PDFInteger(written.content.size())));
+        *result = PDFObject::createStream(PDFStream(std::move(builder), QByteArray(written.content)));
+        return true;
     }
 
     bool copyValue(const PDFObject& value, int depth, bool isObjectValue, PDFObject* result)
@@ -911,11 +977,17 @@ private:
                 continue;
             }
 
+            // R12-7: DefaultGray, DefaultRGB and DefaultCMYK of /ColorSpace are used without being named: a color of a
+            // device space selected by the content is painted in them (ISO 32000-2, 8.6.5.6), so they always stay (their
+            // values, with what they reach, are copied as every other entry)
+            const bool isColorSpace = key == "ColorSpace";
             PDFDictionaryBuilder used;
             const PDFDictionary* categoryDictionary = category.getDictionary();
             for (size_t j = 0; j < categoryDictionary->getCount(); ++j)
             {
-                if (names.count(categoryDictionary->getKey(j).getString()))
+                const QByteArray name = categoryDictionary->getKey(j).getString();
+                const bool isDefaultColorSpace = isColorSpace && (name == "DefaultGray" || name == "DefaultRGB" || name == "DefaultCMYK");
+                if (names.count(name) || isDefaultColorSpace)
                 {
                     used.addEntry(categoryDictionary->getKey(j), categoryDictionary->getValue(j));
                 }
@@ -956,6 +1028,7 @@ private:
     size_t m_valueCount = 0;
     qsizetype m_size = 0;
     QString m_errorText;
+    std::map<PDFObjectReference, PDFContentContainerPointer> m_changedContainers;   ///< setChangedContainers
 };
 
 // ---------------------------------------------------------------- helpers
@@ -1248,17 +1321,13 @@ public:
     /// its document (null, when there is none)
     static PDFObject getTargetObject(const PDFContentEditSession* session, PDFObjectReference reference)
     {
-        // FX10 (stage E2, after FX9): an object the session replaces (its table of replaced objects) will be compared
-        // as the session has it - read that table here first
+        // FX12 A.1: an object the session replaces (its table of replaced objects) is compared as the session has it;
+        // the session returns a value (shared data), which stays valid when the table changes later
         if (!reference.isValid())
         {
             return PDFObject();
         }
-        if (reference.generation == PDFContentEditSession::NEW_OBJECT_GENERATION)
-        {
-            return session->getNewObject(reference);
-        }
-        return session->getDocument()->getStorage().getObject(reference);
+        return session->getObjectByReference(reference);
     }
 
     /// Takes away the reuse of every object, which names an object, which is not reused (the
@@ -1500,6 +1569,17 @@ std::optional<PDFContentFragment> PDFContentFragment::create(PDFContentEditSessi
     try
     {
         PDFObjectStorage storage(document->getStorage());
+
+        // FX12 A.1: the objects of the document the session replaces, as the session has them (the copied content and
+        // the copied resources read them so; a replaced new object goes with the new objects below)
+        for (const PDFObjectReference& reference : session->getReplacedReferences())
+        {
+            if (reference.generation != PDFContentEditSession::NEW_OBJECT_GENERATION)
+            {
+                storage.setObject(reference, session->getReplacedObject(reference));
+            }
+        }
+
         const PDFObjectReference pagesReference = storage.addObject(PDFObject());
         std::vector<PDFObjectReference> pageReferences;
         for (int i = 0; i < 2; ++i)
@@ -1557,7 +1637,7 @@ std::optional<PDFContentFragment> PDFContentFragment::create(PDFContentEditSessi
     for (PDFInteger number = 1; number < session->getNextNewObjectNumber(); ++number)
     {
         const PDFObjectReference reference(number, PDFContentEditSession::NEW_OBJECT_GENERATION);
-        if (scratch.addNewObject(session->getNewObject(reference)) != reference)
+        if (scratch.addNewObject(session->getObjectByReference(reference)) != reference)
         {
             return H::refuse(errorText, tr("The objects cannot be copied: the page tree of the document cannot be read."));
         }
@@ -1630,6 +1710,20 @@ std::optional<PDFContentFragment> PDFContentFragment::create(PDFContentEditSessi
     }
 
     PDFContentFragmentCopier copier(scratchDocument.data(), &scratch);
+
+    // FX12 B.20: a form or a pattern cell changed in the session is copied as the canvas shows it (one pass over the
+    // loaded containers)
+    std::map<PDFObjectReference, PDFContentContainerPointer> changedContainers;
+    for (const PDFContentContainerKey& containerKey : session->getContainerKeys())
+    {
+        const PDFContentContainerPointer container = containerKey.kind != PDFContentContainerKey::Kind::Page ? session->getContainer(containerKey) : PDFContentContainerPointer();
+        if (container && containerKey.reference.isValid() && !container->isUnchanged())
+        {
+            changedContainers[containerKey.reference] = container;
+        }
+    }
+    copier.setChangedContainers(std::move(changedContainers));
+
     for (const PDFContentResourceCategory category : PDFContentResources::getCategories())
     {
         for (const PDFContentResources::Entry& entry : written.resources.getEntries(category))

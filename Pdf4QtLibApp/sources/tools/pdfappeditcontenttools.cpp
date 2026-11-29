@@ -1501,7 +1501,7 @@ public:
     virtual std::unique_ptr<PDFAppEditContentTool> createTool(PDFAppEditContentContext* context) const override { return std::make_unique<PDFAppEditContentSelectTool>(context); }
 };
 
-/// Select Enclosing Group (PDFAppEditContentTools::SELECT_ENCLOSING_GROUP): the context menu of the selection, the
+/// Select Enclosing Group (PDFAppEditContentActionIds::SELECT_ENCLOSING_GROUP): the context menu of the selection, the
 /// group of the grouping rows (after Group, Ungroup and Make Clipping Group of E3); no key
 class PDFAppEditContentSelectEnclosingGroupEntry : public PDFAppEditContentActionEntry
 {
@@ -1511,7 +1511,7 @@ public:
     /// The order inside of PDFAppEditContentMenuIds::GROUP_GROUPING (Group 100, Ungroup 200)
     static constexpr int ORDER = 400;
 
-    virtual QString getId() const override { return QString::fromLatin1(PDFAppEditContentTools::SELECT_ENCLOSING_GROUP); }
+    virtual QString getId() const override { return QString::fromLatin1(PDFAppEditContentActionIds::SELECT_ENCLOSING_GROUP); }
     virtual QString getTitle(const PDFAppEditContentContext* context) const override { Q_UNUSED(context); return tr("Select Enclosing Group"); }
 
     virtual std::vector<Placement> getPlacements() const override

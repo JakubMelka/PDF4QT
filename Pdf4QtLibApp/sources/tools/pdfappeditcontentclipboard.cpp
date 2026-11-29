@@ -605,23 +605,6 @@ public:
         return true;
     }
 
-    /// R11-2: the copy is the extraction of bit 5 of ISO 32000-2, Table 22 (a document may allow Modify, bit 4, and
-    /// forbid it): the shared check of the application - a forbidden copy offers the owner password dialog (no bypass,
-    /// no silent refusal), as PDFAppDocumentView::copySelectedText. Without the document of the application (a context
-    /// alone, the tests of the context) the permissions of the edited document decide, without a dialog. Foreign code
-    /// (the dialog): the caller guards the context.
-    static bool isCopyAllowed(PDFAppEditContentContext* context)
-    {
-        const PDFAppPermissionRequest request = PDFAppPermissionRequest::create(PDFAppPermissionAction::CopyContent);
-        PDFDocumentToolGUI* gui = context->getGUI();
-        if (PDFAppDocument* document = gui ? gui->getDocument() : nullptr)
-        {
-            QWidget* parent = context->getView() ? static_cast<QWidget*>(context->getView()) : context->getDialogParent();
-            return PDFAppDocumentPermissions::request(document, request, parent);
-        }
-        return PDFAppDocumentPermissions::isAllowed(context->getSession()->getDocument(), request);
-    }
-
     /// Copies the selection to the clipboard (Copy, Cut); \returns the nodes copied (empty, when nothing was copied: a
     /// notice says why, or the owner password is asked). \p isCut: a refused fragment copies nothing (the nodes are
     /// deleted afterwards, they cannot be pasted from this session then).
@@ -637,7 +620,7 @@ public:
 
         // R11-2: nothing is written to the clipboard without the permission
         QPointer<PDFAppEditContentContext> guard(context);
-        const bool isAllowed = isCopyAllowed(context);
+        const bool isAllowed = PDFAppEditContentClipboard::isCopyAllowed(context);
         if (!guard || !isAllowed || PDFDeferredDeletion::isRetired(context))
         {
             return { };
@@ -1264,6 +1247,22 @@ QByteArray PDFAppEditContentClipboard::createIdentifier()
     QByteArray identifier(INSTANCE_ID_SIZE, Qt::Uninitialized);
     QRandomGenerator::system()->fillRange(reinterpret_cast<quint32*>(identifier.data()), INSTANCE_ID_SIZE / qsizetype(sizeof(quint32)));
     return identifier;
+}
+
+bool PDFAppEditContentClipboard::isCopyAllowed(PDFAppEditContentContext* context)
+{
+    if (!context)
+    {
+        return false;
+    }
+    const PDFAppPermissionRequest request = PDFAppPermissionRequest::create(PDFAppPermissionAction::CopyContent);
+    PDFDocumentToolGUI* gui = context->getGUI();
+    if (PDFAppDocument* document = gui ? gui->getDocument() : nullptr)
+    {
+        QWidget* parent = context->getView() ? static_cast<QWidget*>(context->getView()) : context->getDialogParent();
+        return PDFAppDocumentPermissions::request(document, request, parent);
+    }
+    return PDFAppDocumentPermissions::isAllowed(context->getSession()->getDocument(), request);
 }
 
 // ---------------------------------------------------------------- PDFAppEditContentClipboardState

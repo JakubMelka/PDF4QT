@@ -670,6 +670,14 @@ void PDFAppEditContentContext::discardPendingEdits()
     Q_EMIT pendingEditsDiscardRequested();
 }
 
+void PDFAppEditContentContext::notifyEditingAboutToStop()
+{
+    if (isEditingAllowed() && !PDFDeferredDeletion::isRetired(this))
+    {
+        Q_EMIT editingAboutToStop();
+    }
+}
+
 void PDFAppEditContentContext::setPreviewActive(bool isActive)
 {
     if (m_isPreviewActive == isActive)
@@ -677,8 +685,19 @@ void PDFAppEditContentContext::setPreviewActive(bool isActive)
         return;
     }
 
-    m_isPreviewActive = isActive;
+    // The parts finish their edits while the editing is still allowed (a typed text left empty is deleted); a slot may
+    // close the tool or change the mode itself
     QPointer<PDFAppEditContentContext> guard(this);
+    if (isActive)
+    {
+        notifyEditingAboutToStop();
+        if (!guard || PDFDeferredDeletion::isRetired(this) || m_isPreviewActive == isActive)
+        {
+            return;
+        }
+    }
+
+    m_isPreviewActive = isActive;
     Q_EMIT previewActiveChanged(isActive);
     if (guard && !PDFDeferredDeletion::isRetired(this))
     {
@@ -691,6 +710,16 @@ void PDFAppEditContentContext::setRunning(bool isRunning)
     if (m_isRunning == isRunning)
     {
         return;
+    }
+
+    if (isRunning)
+    {
+        QPointer<PDFAppEditContentContext> guard(this);
+        notifyEditingAboutToStop();
+        if (!guard || PDFDeferredDeletion::isRetired(this) || m_isRunning == isRunning)
+        {
+            return;
+        }
     }
 
     m_isRunning = isRunning;
@@ -929,95 +958,11 @@ void PDFAppEditContentContext::retire()
 
 // ---------------------------------------------------------------- PDFAppEditContentGeometryHelper
 
-QRectF PDFAppEditContentGeometryHelper::getLeafBoundingBox(const PDFContentContainer& container, const PDFContentNode& node)
-{
-    const QRectF& box = node.getBoundingBox();
-    const PDFContentResolvedStatePointer& state = node.getState();
-    const bool isPath = node.getKind() == PDFContentNodeKind::Path;
-    if ((box.isNull() && !isPath) || !state)
-    {
-        return box;
-    }
-
-    // The matrix T, with which the written content draws the node: T x CTM (CTM = the matrix of the state of the node;
-    // its own override and the overrides of its ancestors, composed by the core). No value: a matrix on the way cannot
-    // be inverted - the box as it was read.
-    const std::optional<PDFContentStateOverride> override = container.getEffectiveOverride(node.getId());
-    if (!override || override->transform.isIdentity())
-    {
-        return box;
-    }
-
-    const QTransform& matrix = state->getCurrentTransformationMatrix();
-    if (isPath)
-    {
-        // Exactly as the builder measures a path, under the matrix of the override
-        return node.getData().path.transformed(override->transform * matrix).getBoundingBox();
-    }
-
-    // Another leaf: its box moves by D = CTM^-1 x T x CTM in the default space of the container (a point c of the box is
-    // the point c x CTM^-1 of the space of the node, drawn at c x CTM^-1 x T x CTM)
-    if (!matrix.isInvertible())
-    {
-        return box;
-    }
-    return (matrix.inverted() * override->transform * matrix).mapRect(box);
-}
-
 QRectF PDFAppEditContentGeometryHelper::getNodeBoundingBox(const PDFContentContainer& container, PDFContentNodeId nodeId)
 {
-    const PDFContentNodePointer start = container.getNode(nodeId);
-    if (!start)
-    {
-        return QRectF();
-    }
-
-    // A walk over the subtree (a tree: every node once); the nodes with children of their own are measured by their
-    // children, everything else as a leaf
-    struct Item
-    {
-        const PDFContentNode* node = nullptr;
-        int depth = 0;
-    };
-
-    QRectF result;
-    std::vector<Item> stack;
-    stack.push_back(Item{ start.get(), 0 });
-    while (!stack.empty())
-    {
-        const Item item = stack.back();
-        stack.pop_back();
-
-        const PDFContentNodeKind kind = item.node->getKind();
-        const bool isContainerKind = kind == PDFContentNodeKind::Root || kind == PDFContentNodeKind::Group || kind == PDFContentNodeKind::MarkedContent;
-        QRectF box;
-        if (isContainerKind && item.depth <= PDFContentContainer::MAXIMUM_DEPTH + 2)
-        {
-            for (const PDFContentNodePointer& child : item.node->getChildren())
-            {
-                if (child)
-                {
-                    stack.push_back(Item{ child.get(), item.depth + 1 });
-                }
-            }
-        }
-        else if (isContainerKind)
-        {
-            // Deeper than the builder goes: the box of the builder of the whole subtree
-            box = item.node->getBoundingBox();
-        }
-        else
-        {
-            box = getLeafBoundingBox(container, *item.node);
-        }
-
-        if (!box.isNull())
-        {
-            result = result.isNull() ? box : result.united(box);
-        }
-    }
-
-    return result;
+    // R12-4: the box of a node under its effective override is computed in one place - the core (the covering check of
+    // Merge Texts uses it too); nothing of the GUI needs more than that
+    return container.getDrawnBoundingBox(nodeId);
 }
 
 std::optional<QTransform> PDFAppEditContentGeometryHelper::getContainerToPageMatrix(const PDFContentEditSession& session,

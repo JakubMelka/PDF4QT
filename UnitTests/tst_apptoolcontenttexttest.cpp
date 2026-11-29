@@ -48,6 +48,7 @@
 #include "pdfappeditcontenttextedit.h"
 #include "pdfappeditcontenttools.h"
 #include "pdfappeditcontenttools_text.h"
+#include "pdfappeditcontentundo.h"
 #include "pdfappeditcontentview.h"
 #include "pdfdeferreddeletion.h"
 #include "pdfdocumenttoolgui.h"
@@ -74,6 +75,7 @@
 #include <QInputMethodEvent>
 #include <QKeyEvent>
 #include <QMenu>
+#include <QMimeData>
 #include <QProcess>
 #include <QPushButton>
 #include <QSignalSpy>
@@ -497,6 +499,20 @@ private Q_SLOTS:
     void copyNeedsThePermission();
     void glyphStatusNamesTheResource();
     void findMatchInSelectionCard();
+
+    // FX12 (review R13, the leftovers of FX6, FX9, FX10)
+    void emptiedTextUndoGoesOnTyping();
+    void removedTextBroughtBackIsKept();
+    void pasteOfObjectsLeavesTyping();
+    void refusedClipboardFormatSaysWhy();
+    void caretBlinkPaintsOnlyTheCaret();
+    void typingAtTheStartOfALine();
+    void glyphCardNoteOfTheFont();
+    void encodingNoticesOfTheFrames();
+    void charactersCountedAsTheFrames();
+    void newBlockCardWhileTyping();
+    void splitTextInTheTypingMenu();
+    void beginTypingSurvivesTheEndOfThePendingText();
 };
 
 void AppToolContentTextTest::initTestCase()
@@ -1076,7 +1092,9 @@ void AppToolContentTextTest::menuInsideTheText()
     QMenu* menu = fixture.editor()->getMenu();
     QVERIFY(menu);
     QVERIFY(menu->isVisible());
-    QCOMPARE(menu->actions().size(), 4);
+    // The four rows, a separator and Split Text (FX12 A.11)
+    QCOMPARE(menu->actions().size(), 6);
+    QVERIFY(menu->actions().at(4)->isSeparator());
     QCOMPARE(menu->actions().at(0)->text(), QStringLiteral("Cut"));
     QCOMPARE(menu->actions().at(3)->text(), QStringLiteral("Select All"));
     QVERIFY(!menu->actions().at(0)->isEnabled());
@@ -2231,6 +2249,412 @@ void AppToolContentTextTest::findMatchInSelectionCard()
     QVERIFY(subtitle);
     QCOMPARE(subtitle->text(), QStringLiteral("Match “DA” · line 1"));
     pdf::PDFDeferredDeletion::retire(card);
+}
+
+void AppToolContentTextTest::emptiedTextUndoGoesOnTyping()
+{
+    // R13-1 (zadani_gui.md 4.17: Undo inside of typing takes the typing step back and typing goes on): "AB DA" emptied by
+    // typing. The commit of the pending values, which a change of the language or a switch of the tool sends, deletes
+    // nothing; one Undo of the shell (PDFAppEditContentUndoTarget) gives the five characters back and typing goes on in the
+    // same text; Redo holds the typing step (the text empty again, still typed in); typing goes on after the undo
+    ContentTextTestFixture fixture(ContentTextTestHelper::createDocument(ContentTextTestHelper::basicContent()));
+    QVERIFY(fixture.showPage(0));
+    QVERIFY(fixture.beginTyping());
+    const NodeReference text = fixture.text();
+    fixture.editor()->selectAll();
+    QTest::keyClick(fixture.view(), Qt::Key_Backspace);
+    QCOMPARE(fixture.editor()->getModel().getGlyphCount(), size_t(0));
+    pdf::PDFContentUndoStack* stack = fixture.context->getSession()->getUndoStack();
+    const size_t position = stack->getPosition();
+
+    fixture.context->commitPendingEdits();
+    QCoreApplication::processEvents();
+    QCoreApplication::processEvents();
+    QVERIFY(fixture.editor()->isTyping());
+    QCOMPARE(fixture.editor()->getTextNode(), text);
+    QCOMPARE(stack->getPosition(), position);
+    QCOMPARE(ContentTextTestHelper::findNodes(fixture.context, pdf::PDFContentNodeKind::TextObject).size(), size_t(1));
+
+    pdf::PDFAppEditContentUndoTarget target(fixture.context, nullptr);
+    QVERIFY(target.canUndo());
+    target.undo();
+    QCoreApplication::processEvents();
+    QCoreApplication::processEvents();
+    QCOMPARE(fixture.modelText(), QStringLiteral("AB DA"));
+    QVERIFY(fixture.editor()->isTyping());
+    QCOMPARE(fixture.editor()->getTextNode(), text);
+    QCOMPARE(stack->getPosition(), position - 1);
+    QCOMPARE(fixture.controller()->getActiveToolId(), QString::fromLatin1(pdf::PDFAppEditContentToolIds::TEXT_EDIT));
+
+    QVERIFY(target.canRedo());
+    target.redo();
+    QCoreApplication::processEvents();
+    QCoreApplication::processEvents();
+    QCOMPARE(fixture.editor()->getModel().getGlyphCount(), size_t(0));
+    QVERIFY(fixture.editor()->isTyping());
+    QCOMPARE(stack->getPosition(), position);
+
+    target.undo();
+    QCoreApplication::processEvents();
+    QCoreApplication::processEvents();
+    QTest::keyClicks(fixture.view(), QStringLiteral("D"));
+    QCOMPARE(fixture.modelText(), QStringLiteral("AB DAD"));
+}
+
+void AppToolContentTextTest::removedTextBroughtBackIsKept()
+{
+    // R13-1: the typed (empty) text removed by a command and brought back by an undo in the same turn of the event loop -
+    // typing stops at the removal at once, the queued end of typing leaves the tool (Select) and deletes nothing: the text
+    // is there and the delete stays the step of Redo
+    ContentTextTestFixture fixture(ContentTextTestHelper::createDocument(ContentTextTestHelper::basicContent()));
+    QVERIFY(fixture.showPage(0));
+    QVERIFY(fixture.beginTyping());
+    const NodeReference text = fixture.text();
+    fixture.editor()->selectAll();
+    QTest::keyClick(fixture.view(), Qt::Key_Backspace);
+    QCOMPARE(fixture.editor()->getModel().getGlyphCount(), size_t(0));
+
+    pdf::PDFContentEditSession* session = fixture.context->getSession();
+    QVERIFY(fixture.context->execute(pdf::PDFContentCommandFactory::createDelete({ text })));
+    QVERIFY(!fixture.editor()->isTyping());
+    QVERIFY(session->undo().has_value());
+    for (int i = 0; i < 5; ++i)
+    {
+        QCoreApplication::processEvents();
+    }
+    QCOMPARE(ContentTextTestHelper::findNodes(fixture.context, pdf::PDFContentNodeKind::TextObject), std::vector<NodeReference>{ text });
+    QVERIFY(session->getUndoStack()->canRedo());
+    QVERIFY(!fixture.editor()->isTyping());
+    QCOMPARE(fixture.controller()->getActiveToolId(), QString::fromLatin1(pdf::PDFAppEditContentToolIds::SELECT));
+}
+
+void AppToolContentTextTest::pasteOfObjectsLeavesTyping()
+{
+    // R13-2, R10-10 (zadani_gui.md 4.17: Ctrl+V pastes a text or the own format; 4.16: typing ends into Select): the
+    // clipboard holds a copied path (the own format, no text) - Ctrl+V while typing ends typing, the tool is Select, the
+    // path is pasted as one step "Paste 1 Object(s)" (the text unchanged), and a click on the canvas selects the text
+    ContentTextTestFixture fixture(ContentTextTestHelper::createDocument(ContentTextTestHelper::basicContent()), true);
+    QVERIFY(fixture.showPage(0));
+    const NodeReference text = fixture.text();
+    fixture.context->getSelection()->setNode(fixture.square());
+    QVERIFY(fixture.context->triggerAction(QString::fromLatin1(pdf::PDFAppEditContentActionIds::COPY)));
+    QCoreApplication::processEvents();
+    const pdf::PDFAppEditContentClipboardState* state = qobject_cast<pdf::PDFAppEditContentClipboardState*>(fixture.context->getService(QString::fromLatin1(pdf::PDFAppEditContentServiceIds::CLIPBOARD)));
+    QVERIFY(state);
+    QTRY_VERIFY(state->hasOwnFormat());
+
+    QVERIFY(fixture.beginTyping());
+    pdf::PDFContentUndoStack* stack = fixture.context->getSession()->getUndoStack();
+    const size_t position = stack->getPosition();
+    QTest::keyClick(fixture.view(), Qt::Key_V, Qt::ControlModifier);
+    for (int i = 0; i < 5; ++i)
+    {
+        QCoreApplication::processEvents();
+    }
+    QVERIFY(!fixture.editor()->isTyping());
+    QCOMPARE(fixture.controller()->getActiveToolId(), QString::fromLatin1(pdf::PDFAppEditContentToolIds::SELECT));
+    QCOMPARE(stack->getPosition(), position + 1);
+    QCOMPARE(stack->getUndoText(), QStringLiteral("Paste 1 Object(s)"));
+    QCOMPARE(fixture.modelText(), QStringLiteral("AB DA"));
+    QCOMPARE(ContentTextTestHelper::findNodes(fixture.context, pdf::PDFContentNodeKind::Path).size(), size_t(2));
+
+    fixture.click(QPointF(30.0, 105.0));
+    QCOMPARE(fixture.context->getSelection()->getNodes(), std::vector<NodeReference>{ text });
+}
+
+void AppToolContentTextTest::refusedClipboardFormatSaysWhy()
+{
+    // R10-10: the own format, which its reader refuses (a record longer than the data), pastes nothing - not even the plain
+    // text beside it - and the notice gives the reason of the reader and what to do
+    QByteArray bytes = QByteArrayLiteral("PDF4QTCB");
+    bytes += QByteArray("\x00\x00\x00\x01", 4);         // version 1
+    bytes += QByteArray("\x00\x00\x00\x01", 4);         // one record
+    bytes += QByteArrayLiteral("TEXT");
+    bytes += QByteArray("\x00\x00\x00\x00\x00\x00\x03\xE8", 8);   // its length 1000, two bytes follow
+    bytes += QByteArrayLiteral("ab");
+    QString reason;
+    QVERIFY(!pdf::PDFAppEditContentClipboard::readData(bytes, &reason));
+    QVERIFY(!reason.isEmpty());
+
+    ContentTextTestFixture fixture(ContentTextTestHelper::createDocument(ContentTextTestHelper::basicContent()));
+    QVERIFY(fixture.showPage(0));
+    QMimeData* mimeData = new QMimeData();
+    mimeData->setData(QString::fromLatin1(pdf::PDFAppEditContentClipboard::MIME_TYPE), bytes);
+    mimeData->setText(QStringLiteral("ZZ"));
+    QGuiApplication::clipboard()->setMimeData(mimeData);
+    QCoreApplication::processEvents();
+
+    QVERIFY(fixture.beginTyping());
+    QSignalSpy notices(fixture.context.data(), &Context::noticeRequested);
+    QVERIFY(!fixture.editor()->paste());
+    QCOMPARE(fixture.modelText(), QStringLiteral("AB DA"));
+    QCOMPARE(notices.count(), 1);
+    const pdf::PDFAppEditContentNoticeRequest notice = notices.at(0).at(0).value<pdf::PDFAppEditContentNoticeRequest>();
+    QCOMPARE(notice.title, QStringLiteral("The clipboard cannot be pasted"));
+    QCOMPARE(notice.text, reason + QStringLiteral(" Copy the content again."));
+    QGuiApplication::clipboard()->clear();
+}
+
+void AppToolContentTextTest::caretBlinkPaintsOnlyTheCaret()
+{
+    // R13-3 (zadani_overeni.md 6.2: nothing proportional to the input per event): a text of 20 000 glyphs (one line, 14 pt
+    // per A at 20 pt, about one pixel per point) - a blink of the caret repaints the rectangle of the caret: the paint draws
+    // at most the two glyphs next to the caret, not the 20 000 of the text nor the 50 or more of the visible part
+    QStyleHints* hints = QGuiApplication::styleHints();
+    const int flashTime = hints->cursorFlashTime();
+    hints->setCursorFlashTime(200);
+    const QByteArray glyphs(20000, 'A');
+    ContentTextTestFixture fixture(ContentTextTestHelper::createDocument(QByteArrayLiteral("BT /F1 20 Tf 20 100 Td (") + glyphs + QByteArrayLiteral(") Tj ET\n"), 1));
+    QVERIFY(fixture.showPage(0));
+    QVERIFY(fixture.beginTyping());
+    // The caret after the fifth A (x = 20 + 5 x 14 = 90, inside of the shown part of the page)
+    fixture.editor()->setCaret(5, false);
+    pdf::PDFAppEditContentTextEditItem* item = dynamic_cast<pdf::PDFAppEditContentTextEditItem*>(fixture.scene()->getTypingItem());
+    QVERIFY(item);
+    QTRY_VERIFY(item->getPaintCount() > 0);
+    for (int i = 0; i < 5; ++i)
+    {
+        QCoreApplication::processEvents();
+    }
+
+    // A full repaint of the visible part draws many glyphs (the counter counts them)
+    const int fullFills = item->getGlyphFillCount();
+    item->update();
+    QTRY_VERIFY(item->getGlyphFillCount() > fullFills + 20);
+
+    QTimer* timer = fixture.editor()->findChild<QTimer*>(QStringLiteral("editContentCaretTimer"));
+    QVERIFY(timer && timer->isActive());
+    QSignalSpy blinks(timer, &QTimer::timeout);
+    QVERIFY(blinks.wait(ContentTextTestHelper::timeout(5000)));
+    for (int i = 0; i < 5; ++i)
+    {
+        QCoreApplication::processEvents();
+    }
+    const int paints = item->getPaintCount();
+    const int fills = item->getGlyphFillCount();
+    QVERIFY(blinks.wait(ContentTextTestHelper::timeout(5000)));
+    QTRY_VERIFY(item->getPaintCount() > paints);
+    const int paintDelta = item->getPaintCount() - paints;
+    const int fillDelta = item->getGlyphFillCount() - fills;
+    QVERIFY2(fillDelta <= 2 * paintDelta, qPrintable(QStringLiteral("%1 glyphs in %2 paints").arg(fillDelta).arg(paintDelta)));
+    hints->setCursorFlashTime(flashTime);
+}
+
+void AppToolContentTextTest::typingAtTheStartOfALine()
+{
+    // FX10 item D (zadani_gui.md 4.17): a caret drawn at the start of a line types into that line. "X", Enter, Enter, "Y"
+    // at the end of "AB DA" gives the lines AB DAX / (empty) / Y and the caret stands after Y; Enter at the start of the
+    // second line of AB / DA (T*) makes the empty line in front of it, so a typed X goes in front of D: AB / (empty) / XDA
+    auto lines = [](const pdf::PDFContentTextModel& model)
+    {
+        std::vector<QString> result;
+        for (const pdf::PDFContentTextLine& line : model.getLines())
+        {
+            result.push_back(model.getText(line.firstItem, line.itemCount).trimmed());
+        }
+        return result;
+    };
+
+    {
+        ContentTextTestFixture fixture(ContentTextTestHelper::createDocument(ContentTextTestHelper::basicContent()));
+        QVERIFY(fixture.showPage(0));
+        QVERIFY(fixture.beginTyping());
+        QTest::keyClicks(fixture.view(), QStringLiteral("X"));
+        QTest::keyClick(fixture.view(), Qt::Key_Return);
+        QTest::keyClick(fixture.view(), Qt::Key_Return);
+        QTest::keyClicks(fixture.view(), QStringLiteral("Y"));
+        const pdf::PDFContentTextModel& model = fixture.editor()->getModel();
+        QCOMPARE(lines(model), std::vector<QString>({ QStringLiteral("AB DAX"), QString(), QStringLiteral("Y") }));
+        const size_t caret = fixture.editor()->getCaret();
+        QVERIFY(caret > 0);
+        QCOMPARE(model.getItems()[caret - 1].text, QStringLiteral("Y"));
+    }
+
+    {
+        ContentTextTestFixture fixture(ContentTextTestHelper::createDocument(QByteArrayLiteral("BT /F1 20 Tf 24 TL 20 100 Td (AB) Tj T* (DA) Tj ET\n")));
+        QVERIFY(fixture.showPage(0));
+        QVERIFY(fixture.beginTyping());
+        QCOMPARE(lines(fixture.editor()->getModel()), std::vector<QString>({ QStringLiteral("AB"), QStringLiteral("DA") }));
+        fixture.editor()->setCaret(2, false, true);
+        QVERIFY(fixture.editor()->isCaretAtLineStart());
+        QTest::keyClick(fixture.view(), Qt::Key_Return);
+        QTest::keyClicks(fixture.view(), QStringLiteral("X"));
+        QCOMPARE(lines(fixture.editor()->getModel()), std::vector<QString>({ QStringLiteral("AB"), QString(), QStringLiteral("XDA") }));
+    }
+}
+
+void AppToolContentTextTest::glyphCardNoteOfTheFont()
+{
+    // FX10, owner 2026-11-29: the note of the card Glyph says that the value is written into the map of the font for every
+    // text in that font in the document
+    ContentTextTestFixture fixture(ContentTextTestHelper::createDocument(ContentTextTestHelper::basicContent()));
+    QVERIFY(fixture.showPage(0));
+    QWidget host;
+    pdf::PDFAppEditContentCard* card = fixture.registry.findCard(QString::fromLatin1(pdf::PDFAppEditContentCardIds::GLYPH))->createCard(fixture.context, &host);
+    pdf::PDFLabel* note = card->findChild<pdf::PDFLabel*>(QStringLiteral("editContentGlyphNote"));
+    QVERIFY(note);
+    QCOMPARE(note->text(), QStringLiteral("Optional. A value typed here is written into the font map (ToUnicode) for every text in this font in the document, so that search and copy find the glyph."));
+    pdf::PDFDeferredDeletion::retire(card);
+}
+
+void AppToolContentTextTest::encodingNoticesOfTheFrames()
+{
+    // R13-9: the one function of the two notices, which typing and Find's Replace show - the texts of the frames
+    // -text-fallback (“€”, Calibri) and -text-missing-glyph (“→”, Calibri) word by word; another encoding has none
+    const pdf::PDFAppEditContentNoticeRequest fallback = Editor::createEncodingNotice(pdf::PDFContentTextEncoding::Fallback, char32_t(0x20AC), QStringLiteral("Calibri"));
+    QCOMPARE(fallback.id, QString::fromLatin1(Editor::NOTICE_FALLBACK_FONT));
+    QCOMPARE(fallback.kind, pdf::PDFAppEditContentNoticeRequest::Kind::Event);
+    QCOMPARE(fallback.severity, pdf::PDFAppEditContentNoticeRequest::Severity::Warning);
+    QCOMPARE(fallback.title, QStringLiteral("Fallback font used"));
+    QCOMPARE(fallback.text, QStringLiteral("The character “€” is not in the embedded subset of Calibri. It is written with a fallback font made from the system font Calibri, so the line stays readable and searchable."));
+
+    const pdf::PDFAppEditContentNoticeRequest missing = Editor::createEncodingNotice(pdf::PDFContentTextEncoding::WithoutFont, char32_t(0x2192), QStringLiteral("Calibri"));
+    QCOMPARE(missing.id, QString::fromLatin1(Editor::NOTICE_NO_FONT));
+    QCOMPARE(missing.severity, pdf::PDFAppEditContentNoticeRequest::Severity::Error);
+    QCOMPARE(missing.title, QStringLiteral("No font has the character “→”"));
+    QCOMPARE(missing.text, QStringLiteral("Neither the embedded font Calibri nor a font of this computer contains it, so a fallback font cannot be made. The character is shown as an empty box and cannot be written: select it and choose another font in the Text card, or delete it; otherwise Apply Changes reports it as an error."));
+
+    QVERIFY(Editor::createEncodingNotice(pdf::PDFContentTextEncoding::Font, char32_t(0x41), QStringLiteral("Calibri")).id.isEmpty());
+}
+
+void AppToolContentTextTest::charactersCountedAsTheFrames()
+{
+    // R13-6 (frames -text-caret, -text-selection: spaces included): the gap of "AB" -300 "DA" (TJ, ISO 32000-2 9.4.3:
+    // 300 / 1000 x 20 = 6 units, more than a quarter of the size 20) reads as a space and is a spacer, not a glyph - the
+    // whole text is 5 characters for the card Selection, the status bar and the announcement, the caret at the end is
+    // character 5 of 5
+    ContentTextTestFixture fixture(ContentTextTestHelper::createDocument(QByteArrayLiteral("BT /F1 20 Tf 20 100 Td [(AB) -300 (DA)] TJ ET\n")), true);
+    QVERIFY(fixture.showPage(0));
+    QVERIFY(fixture.beginTyping());
+    const pdf::PDFContentTextModel& model = fixture.editor()->getModel();
+    QCOMPARE(model.getItemCount(), size_t(5));
+    QVERIFY(!model.getItems()[2].isGlyph());
+    QCOMPARE(model.getText(), QStringLiteral("AB DA"));
+
+    QWidget host;
+    pdf::PDFAppEditContentCard* card = fixture.registry.findCard(QString::fromLatin1(pdf::PDFAppEditContentCardIds::SELECTION))->createCard(fixture.context, &host);
+    card->updateCard();
+    pdf::PDFLabel* title = card->findChild<pdf::PDFLabel*>(QStringLiteral("editContentSelectionTitle"));
+    pdf::PDFLabel* subtitle = card->findChild<pdf::PDFLabel*>(QStringLiteral("editContentSelectionSubtitle"));
+    QVERIFY(title && subtitle);
+    QVERIFY2(subtitle->text().startsWith(QStringLiteral("Line 1 of 1 · character 5 of 5")), qPrintable(subtitle->text()));
+
+    fixture.editor()->selectAll();
+    QCoreApplication::processEvents();
+    QCoreApplication::processEvents();
+    QCOMPARE(title->text(), QStringLiteral("5 character(s) selected"));
+    QVERIFY2(fixture.controller()->getStatusText().startsWith(QStringLiteral("5 character(s) selected · ")), qPrintable(fixture.controller()->getStatusText()));
+    QCOMPARE(fixture.view()->getAnnouncementText(), QStringLiteral("5 character(s) selected"));
+    pdf::PDFDeferredDeletion::retire(card);
+}
+
+void AppToolContentTextTest::newBlockCardWhileTyping()
+{
+    // R13-7 (frame -text-new-box, typing in the new block): the card Selection shows "New text block", the lines and the
+    // characters ("1 line(s) · 2 character(s)" after "ab"), the path Page 1 › Text (no line) and the note of a new block.
+    // A new text needs a font of the system (QE.1): the row runs as a child with the fonts of Windows.
+    QString childError;
+    if (ContentTextTestHelper::runInChildWithFonts(QStringLiteral("newBlockCardWhileTyping"), &childError))
+    {
+        QVERIFY2(childError.isEmpty(), qPrintable(childError));
+        return;
+    }
+    if (QFontDatabase::families().isEmpty())
+    {
+        QSKIP("The platform has no font of the system: no new text can be made.");
+    }
+
+    ContentTextTestFixture fixture(ContentTextTestHelper::createDocument(ContentTextTestHelper::basicContent()), true);
+    QVERIFY(fixture.showPage(0));
+    QVERIFY(fixture.controller()->activateTool(QString::fromLatin1(pdf::PDFAppEditContentToolIds::TEXT)));
+    QVERIFY(fixture.editor()->startNewText(QPointF(50.0, 40.0), 120.0));
+    QTest::keyClicks(fixture.view(), QStringLiteral("ab"));
+    QVERIFY(fixture.editor()->isTyping());
+    QCOMPARE(fixture.editor()->getTextNode(), fixture.editor()->getLastNewText());
+    // The selection is the typed text again from the event loop (a command selects the shows it changed)
+    QTRY_COMPARE(fixture.context->getSelection()->getNodes(), std::vector<NodeReference>{ fixture.editor()->getTextNode() });
+
+    QWidget host;
+    pdf::PDFAppEditContentCard* card = fixture.registry.findCard(QString::fromLatin1(pdf::PDFAppEditContentCardIds::SELECTION))->createCard(fixture.context, &host);
+    card->updateCard();
+    pdf::PDFLabel* title = card->findChild<pdf::PDFLabel*>(QStringLiteral("editContentSelectionTitle"));
+    pdf::PDFLabel* subtitle = card->findChild<pdf::PDFLabel*>(QStringLiteral("editContentSelectionSubtitle"));
+    pdf::PDFPathBar* path = card->findChild<pdf::PDFPathBar*>(QStringLiteral("editContentSelectionPath"));
+    pdf::PDFLabel* note = card->findChild<pdf::PDFLabel*>(QStringLiteral("editContentSelectionNote"));
+    QVERIFY(title && subtitle && path && note);
+    QCOMPARE(title->text(), QStringLiteral("New text block"));
+    QCOMPARE(subtitle->text(), QStringLiteral("1 line(s) · 2 character(s)"));
+    QCOMPARE(path->getSegments(), QStringList({ QStringLiteral("Page 1"), QStringLiteral("Text") }));
+    QVERIFY(!note->isHidden());
+    QCOMPARE(note->text(), QStringLiteral("A block drawn by dragging wraps its lines; a text started by a click grows on one line."));
+    pdf::PDFDeferredDeletion::retire(card);
+}
+
+void AppToolContentTextTest::splitTextInTheTypingMenu()
+{
+    // FX12 A.11 (owner 2026-11-29): the menu of typing has Split Text of the object menu as its fifth row - enabled by the
+    // rule of the object menu (the caret inside of the text), the row ends typing and splits "AB DA" at the caret 2 into
+    // "AB" and " DA" in one undo step; at the start of the text the row is disabled
+    ContentTextTestFixture fixture(ContentTextTestHelper::createDocument(ContentTextTestHelper::basicContent()));
+    QVERIFY(fixture.showPage(0));
+    QVERIFY(fixture.beginTyping());
+    QWidget* viewport = fixture.view()->viewport();
+    const QPoint inside = fixture.pixel(QPointF(30.0, 105.0));
+
+    fixture.editor()->setCaret(0, false);
+    {
+        QContextMenuEvent menuEvent(QContextMenuEvent::Keyboard, inside, viewport->mapToGlobal(inside));
+        QApplication::sendEvent(viewport, &menuEvent);
+    }
+    QMenu* menu = fixture.editor()->getMenu();
+    QVERIFY(menu);
+    QCOMPARE(menu->actions().last()->text(), QStringLiteral("Split Text at the Caret"));
+    QVERIFY(!menu->actions().last()->isEnabled());
+    menu->close();
+    QCoreApplication::processEvents();
+
+    fixture.editor()->setCaret(2, false);
+    {
+        QContextMenuEvent menuEvent(QContextMenuEvent::Keyboard, inside, viewport->mapToGlobal(inside));
+        QApplication::sendEvent(viewport, &menuEvent);
+    }
+    menu = fixture.editor()->getMenu();
+    QVERIFY(menu);
+    QAction* split = menu->actions().last();
+    QVERIFY(split->isEnabled());
+    const size_t position = fixture.context->getSession()->getUndoStack()->getPosition();
+    split->trigger();
+    for (int i = 0; i < 5; ++i)
+    {
+        QCoreApplication::processEvents();
+    }
+    QVERIFY(!fixture.editor()->isTyping());
+    QCOMPARE(fixture.controller()->getActiveToolId(), QString::fromLatin1(pdf::PDFAppEditContentToolIds::SELECT));
+    const std::vector<NodeReference> texts = ContentTextTestHelper::findNodes(fixture.context, pdf::PDFContentNodeKind::TextObject);
+    QCOMPARE(texts.size(), size_t(2));
+    QCOMPARE(pdf::PDFContentTextCommands::getModel(fixture.context->getSession(), texts[0]).getText(), QStringLiteral("AB"));
+    QCOMPARE(pdf::PDFContentTextCommands::getModel(fixture.context->getSession(), texts[1]).getText(), QStringLiteral(" DA"));
+    QCOMPARE(fixture.context->getSession()->getUndoStack()->getPosition(), position + 1);
+    QVERIFY(!fixture.context->getSelection()->isEmpty());
+}
+
+void AppToolContentTextTest::beginTypingSurvivesTheEndOfThePendingText()
+{
+    // R13-11 (CLAUDE.md: after foreign code survive the end of this): the end of a pending new text emits stateChanged and
+    // changes the cards; a slot of it, which retires the editor, stops the beginning of typing there - nothing is typed
+    ContentTextTestFixture fixture(ContentTextTestHelper::createDocument(ContentTextTestHelper::basicContent()));
+    QVERIFY(fixture.showPage(0));
+    Editor* editor = fixture.editor();
+    QVERIFY(fixture.controller()->activateTool(QString::fromLatin1(pdf::PDFAppEditContentToolIds::TEXT)));
+    QVERIFY(editor->startNewText(QPointF(50.0, 40.0), std::nullopt));
+    QVERIFY(editor->isNewTextPending());
+    // The text is the selection already (its check of the pending text runs from the event loop, which does not turn here)
+    fixture.context->getSelection()->setNode(fixture.text());
+    QVERIFY(editor->isNewTextPending());
+    QObject receiver;
+    QObject::connect(editor, &Editor::stateChanged, &receiver, [editor]() { pdf::PDFDeferredDeletion::retire(editor); });
+    QVERIFY(!editor->beginTyping(fixture.text()));
+    QVERIFY(!fixture.scene()->isTyping());
 }
 
 QTEST_MAIN(AppToolContentTextTest)

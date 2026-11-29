@@ -438,6 +438,13 @@ public:
     bool isRunning() const { return m_isRunning; }
     void setRunning(bool isRunning);
 
+    /// The editing is about to stop: emits editingAboutToStop while the editing is still allowed
+    /// (nothing otherwise). setPreviewActive(true) and setRunning(true) call it first; the GUI of
+    /// the tool calls it before it takes the snapshot of the session for a run (the run reads the
+    /// session before setRunning). A slot may execute a command (the editing is allowed) and may
+    /// close the tool: the caller guards itself.
+    void notifyEditingAboutToStop();
+
     // ------------------------------------------------------------- cards
 
     /// A card, which is shown on request (PDFAppEditContentCardIds: Keyboard, Grid and units,
@@ -541,6 +548,12 @@ Q_SIGNALS:
     void pendingEditsCommitRequested();
     void pendingEditsDiscardRequested();
 
+    /// notifyEditingAboutToStop: Preview or a run follows, the editing is still allowed in the
+    /// slot. Unlike pendingEditsCommitRequested (before Undo, a switch of the tool or of the page,
+    /// a change of the language - steps, which do not stop the editing) it says that nothing can
+    /// be edited afterwards: a typed text left empty is deleted here.
+    void editingAboutToStop();
+
     /// setPreviewActive
     void previewActiveChanged(bool isActive);
 
@@ -609,9 +622,9 @@ private:
 /// The geometry of the nodes as the written content draws them now (pe1_skeleton_notes.md 11,
 /// R3-2): the one policy, by which the frame of the selection and the hit test of the canvas
 /// (P11), the card Position and size and the alignment of Arrange (P13) get the box of a node, so
-/// that they never disagree. Real code of the skeleton; a query of the core over the effective
-/// state of a node (pe1_skeleton_notes.md 8.4 item 2) replaces the body of getNodeBoundingBox
-/// later, the declarations stay.
+/// that they never disagree. getNodeBoundingBox is the query of the core
+/// (PDFContentContainer::getDrawnBoundingBox, R12-4: one place for the box of a node under its
+/// override, the cover check of Merge Texts uses it too); the policy below is that of the core.
 ///
 /// The box of the tree builder (PDFContentNode::getBoundingBox) is the box of the node in the
 /// default space of its container as it was read: a command, which moves the node (Transform),
@@ -661,10 +674,6 @@ public:
     /// node without a box and a container off the path. PDFAppEditContentSelection::getBoundingBox
     /// is the union of these boxes.
     static QRectF getPageBoundingBox(const PDFAppEditContentContext* context, const PDFContentNodeReference& node);
-
-private:
-    /// The box of a node of the kind, which has no children of its own to measure (see the class)
-    static QRectF getLeafBoundingBox(const PDFContentContainer& container, const PDFContentNode& node);
 };
 
 }   // namespace pdf

@@ -2911,7 +2911,10 @@ void AppToolContentCanvasTest::selectEnclosingGroup()
     QVERIFY(fixture.showPage(0));
     const CanvasNestedNodes nodes(fixture.context);
     QVERIFY(nodes.isValid(fixture.context));
-    const QString id = QString::fromLatin1(pdf::PDFAppEditContentTools::SELECT_ENCLOSING_GROUP);
+    // FX12 A.4: the identifier is one of PDFAppEditContentActionIds (the constant of the tools is its alias)
+    const QString id = QString::fromLatin1(pdf::PDFAppEditContentActionIds::SELECT_ENCLOSING_GROUP);
+    QCOMPARE(id, QStringLiteral("select-enclosing-group"));
+    QCOMPARE(QString::fromLatin1(pdf::PDFAppEditContentTools::SELECT_ENCLOSING_GROUP), id);
     const pdf::PDFAppEditContentActionEntry* entry = fixture.registry.findAction(id);
     QVERIFY(entry);
     QVERIFY(entry->getKeys().empty());

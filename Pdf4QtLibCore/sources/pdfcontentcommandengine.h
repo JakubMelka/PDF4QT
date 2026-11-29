@@ -806,6 +806,28 @@ public:
         return true;
     }
 
+    /// R12-2: the box of the builder of a leaf, which gets another state (PDFContentNode::Data::
+    /// boundingBox: the box at the state of the node without an override): a Path exactly as the
+    /// builder measures it (its path under the new matrix), every other leaf its box mapped by
+    /// sourceMatrix^-1 x targetMatrix; unchanged for equal matrices, an empty box and a source
+    /// matrix, which cannot be inverted
+    static QRectF getBoxAtState(const PDFContentNode::Data& data, const QTransform& sourceMatrix, const QTransform& targetMatrix)
+    {
+        if (sourceMatrix == targetMatrix)
+        {
+            return data.boundingBox;
+        }
+        if (data.kind == Kind::Path)
+        {
+            return data.path.transformed(targetMatrix).getBoundingBox();
+        }
+        if (data.boundingBox.isNull() || !sourceMatrix.isInvertible())
+        {
+            return data.boundingBox;
+        }
+        return (sourceMatrix.inverted() * targetMatrix).mapRect(data.boundingBox);
+    }
+
     /// An override of a node at a new place: what it had (relative to its old state) over the
     /// bake. Inside of the wrap the matrix is transform x CTM of the place, so the old transform
     /// stays in front.
@@ -2358,6 +2380,8 @@ public:
                     data.leak = PDFContentStateLeak();
                 }
 
+                // R12-2: the box at the new state (the override moves it from there, as for every other node)
+                data.boundingBox = Helper::getBoxAtState(data, source.resolved->getCurrentTransformationMatrix(), target.resolved->getCurrentTransformationMatrix());
                 data.state = target.resolved;
                 data.symbolicState = target.symbolic;
                 setNodeData(container, id, std::move(data));

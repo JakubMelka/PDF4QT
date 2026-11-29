@@ -662,6 +662,97 @@ std::optional<PDFContentStateOverride> PDFContentContainer::getEffectiveOverride
     return result;
 }
 
+QRectF PDFContentContainer::getDrawnLeafBoundingBox(const PDFContentNode& node) const
+{
+    const QRectF& box = node.getBoundingBox();
+    const PDFContentResolvedStatePointer& state = node.getState();
+    const bool isPath = node.getKind() == PDFContentNodeKind::Path;
+    if ((box.isNull() && !isPath) || !state)
+    {
+        return box;
+    }
+
+    // The matrix T, with which the written content draws the node: T x CTM (CTM = the matrix of the state of the node;
+    // its own override and the overrides of its ancestors composed). No value: a matrix on the way cannot be inverted -
+    // the box as it was read.
+    const std::optional<PDFContentStateOverride> override = getEffectiveOverride(node.getId());
+    if (!override || override->transform.isIdentity())
+    {
+        return box;
+    }
+
+    const QTransform& matrix = state->getCurrentTransformationMatrix();
+    if (isPath)
+    {
+        // Exactly as the builder measures a path, under the matrix of the override
+        return node.getData().path.transformed(override->transform * matrix).getBoundingBox();
+    }
+
+    // Another leaf: its box moves by D = CTM^-1 x T x CTM in the default space of the container (a point c of the box is
+    // the point c x CTM^-1 of the space of the node, drawn at c x CTM^-1 x T x CTM)
+    if (!matrix.isInvertible())
+    {
+        return box;
+    }
+    return (matrix.inverted() * override->transform * matrix).mapRect(box);
+}
+
+QRectF PDFContentContainer::getDrawnBoundingBox(PDFContentNodeId id) const
+{
+    const PDFContentNodePointer start = getNode(id);
+    if (!start)
+    {
+        return QRectF();
+    }
+
+    // A walk over the subtree (a tree: every node once); the nodes with children of their own are measured by their
+    // children, everything else as a leaf
+    struct Item
+    {
+        const PDFContentNode* node = nullptr;
+        int depth = 0;
+    };
+
+    QRectF result;
+    std::vector<Item> stack;
+    stack.push_back(Item{ start.get(), 0 });
+    while (!stack.empty())
+    {
+        const Item item = stack.back();
+        stack.pop_back();
+
+        const PDFContentNodeKind kind = item.node->getKind();
+        const bool isContainerKind = kind == PDFContentNodeKind::Root || kind == PDFContentNodeKind::Group || kind == PDFContentNodeKind::MarkedContent;
+        QRectF box;
+        if (isContainerKind && item.depth <= MAXIMUM_DEPTH + 2)
+        {
+            for (const PDFContentNodePointer& child : item.node->getChildren())
+            {
+                if (child)
+                {
+                    stack.push_back(Item{ child.get(), item.depth + 1 });
+                }
+            }
+        }
+        else if (isContainerKind)
+        {
+            // Deeper than the builder goes: the box of the builder of the whole subtree
+            box = item.node->getBoundingBox();
+        }
+        else
+        {
+            box = getDrawnLeafBoundingBox(*item.node);
+        }
+
+        if (!box.isNull())
+        {
+            result = result.isNull() ? box : result.united(box);
+        }
+    }
+
+    return result;
+}
+
 bool PDFContentContainer::isUnchanged() const
 {
     if (m_data.resources.isChanged())

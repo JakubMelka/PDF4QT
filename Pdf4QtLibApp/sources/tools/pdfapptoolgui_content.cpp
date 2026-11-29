@@ -913,8 +913,11 @@ QString PDFAppToolGUIContent::getStatusText() const
         return tr("Preview is on · editing is paused · press P or click Preview to continue editing");
     }
 
-    // FX9: Find and Replace, while its panel is shown (frame -text-find-replace)
-    if (const PDFAppEditContentFindController* find = PDFAppEditContentFind::getController(m_context))
+    // FX9: Find and Replace, while its panel is shown (frame -text-find-replace) - R13-4: only while the tool Select is
+    // idle; typing, a drag and the other tools say what they do
+    const PDFAppEditContentToolController* controller = m_context->getToolController();
+    const bool isSelectIdle = controller->getActiveToolId() == QLatin1String(PDFAppEditContentToolIds::SELECT) && !controller->isDragActive();
+    if (const PDFAppEditContentFindController* find = isSelectIdle ? PDFAppEditContentFind::getController(m_context) : nullptr)
     {
         const QString text = find->getStatusText();
         if (!text.isEmpty())
@@ -924,7 +927,6 @@ QString PDFAppToolGUIContent::getStatusText() const
     }
 
     // The active tool says what it does (the selection, a drag, a mode)
-    const PDFAppEditContentToolController* controller = m_context->getToolController();
     if (controller->getActiveTool())
     {
         const QString text = controller->getStatusText();
@@ -1175,9 +1177,17 @@ bool PDFAppToolGUIContent::confirmWithoutRun()
 {
     // A value typed into a card and not confirmed yet belongs to the run (zadani_gui.md 4.19): its command first. The
     // shell asks isConfirmEnabled again after this call.
-    if (m_context)
+    // The run reads the session before it pauses the editing (getRunParameters): what the parts finish when the editing
+    // stops (a typed text left empty is deleted) is done now, so the run writes it
+    QPointer<PDFAppToolGUIContent> guard(this);
+    QPointer<PDFAppEditContentContext> context = m_context;
+    if (context)
     {
-        m_context->commitPendingEdits();
+        context->commitPendingEdits();
+    }
+    if (guard && context && !PDFDeferredDeletion::isRetired(this))
+    {
+        context->notifyEditingAboutToStop();
     }
     return false;
 }

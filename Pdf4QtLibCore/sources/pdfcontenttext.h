@@ -196,6 +196,18 @@ enum class PDFContentTextEncoding
     Refused         ///< Not inserted at all: a control or a bidirectional formatting character, a surrogate without its pair (zadani_overeni.md 6.2)
 };
 
+/// One replacement of PDFContentTextModel::replacedRanges: the items [first, first + count) replaced by
+/// the items of a typed text (count 0: the text inserted at the position first).
+///
+/// Threads and ownership: a plain value.
+struct PDFContentTextReplacement
+{
+    size_t first = 0;
+    size_t count = 0;
+    std::vector<std::vector<PDFContentTextModelItem>> lines;    ///< The items of the text between its line breaks (as PDFContentTextModel::insertedLines takes them)
+    bool isLineStart = false;                                   ///< Only for count 0: a position, which ends a line and begins the next one, is the start of the next line
+};
+
 /// The model of one text object (zadani_jadro.md 4.7): its glyphs and spacers with their
 /// positions by ISO 32000-2, 9.4.4 (never by the processor), lines, state runs and the marked
 /// content inside.
@@ -525,6 +537,55 @@ public:
     /// (getOverriddenProperties): a command bakes the own override of the text object (its transform,
     /// some of its properties) into the model and writes the text without (that part of) it
     PDFContentTextModel withOverride(const QTransform& matrix, const PDFContentStatePropertySet& overriddenProperties) const;
+
+    // ---- replacements of ranges in one pass (appended) ----
+
+    /// getRunAt with the line of a position, which ends a line and begins the next one, chosen:
+    /// \p isLineStart true takes the next line (its first glyph from the position on, else the item at
+    /// the position), false is getRunAt(position)
+    std::optional<size_t> getRunAt(size_t position, bool isLineStart) const;
+
+    /// Ranges replaced by typed texts in one pass (Replace, Replace All, typing, typing over a
+    /// selection). The replacements are taken in the order given; each begins at or behind the end of
+    /// the one before (first >= first + count of the previous one) and lies inside of the model.
+    ///  - A range (count > 0) belongs to the line of its first item, also when that item begins a
+    ///    line: its new text begins at the place of that item. An insertion (count 0) at a position,
+    ///    which ends a line and begins the next one, continues the line before, unless isLineStart.
+    ///  - The new items are laid out from that place by their advances (9.4.4); the items of the line
+    ///    behind the range follow the last new item as a block (their own distances kept). A line break
+    ///    of a new text begins a new line at the start of the line moved down its y axis by the leading
+    ///    (TL of the run of the last glyph in front of the break on its line, else of getRunAt(first,
+    ///    count > 0 || isLineStart); 1.2 x the font size, when TL is 0); the items of the line behind
+    ///    the range continue the last new line, the lines behind move down by the sum of the leadings.
+    ///    A line, which stays empty in front of a break, and a last new line without an item behind it
+    ///    get a zero spacer (a line marker). A range removed without a new text: the items behind it
+    ///    on its line move to the end of the item in front of it on its line, else to the place of its
+    ///    first item (as removed).
+    ///  - A hard line end (PDFContentTextModelItem::isParagraphStart) of a line stays on the first item
+    ///    the line has afterwards; the first item of a line begun by a break has one.
+    ///  - Marked content: a wrap, which contains the whole range, contains its new text; a wrap, which
+    ///    the range only overlaps or which ends or begins at the range, does not (a wrap inside of the
+    ///    range stays empty in front of the new text). An insertion is taken by the wraps as inserted
+    ///    takes it, except at a line start (isLineStart): a wrap, which begins there, takes the text,
+    ///    one which ends there does not.
+    /// \param ends For each replacement the position behind its new items in the result (the start of
+    ///        its last new line, when that line has no item of the text)
+    /// \returns no value, when a replacement lies outside of the model or in front of the end of the
+    ///          one before, and for a model without a run; an empty result keeps one line marker (as
+    ///          removed)
+    /// Bound of the work: the items of the model, the new items, the wraps (each by a binary search
+    /// over the replacements), each a fixed number of times.
+    std::optional<PDFContentTextModel> replacedRanges(std::vector<PDFContentTextReplacement> replacements, std::vector<size_t>* ends) const;
+
+    /// R12-5: appended for many models at once (MergeTexts): the models in their order, each mapped
+    /// by its matrix (the same count as \p others; a missing matrix is the identity), the lines
+    /// computed once - the result of appended applied for each model in turn.
+    /// Bound of the work: the items, the runs and the wraps of all models, each once.
+    PDFContentTextModel appended(const std::vector<PDFContentTextModel>& others, const std::vector<QTransform>& matrices) const;
+
+    /// The box of the text as it is drawn, in the default space of its container: the quads of its
+    /// items (getItemQuad) mapped by getMatrix; a null rectangle for a text without items
+    QRectF getDrawnBoundingBox() const;
 
 private:
     friend class PDFContentTextModelBuilder;

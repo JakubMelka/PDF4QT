@@ -33,6 +33,7 @@
 #include "pdfcontentcommands.h"
 #include "pdfcontentdisplay.h"
 #include "pdfcontenteditsession.h"
+#include "pdfcontentfragment.h"
 #include "pdfcontentnode.h"
 #include "pdfcontentstate.h"
 #include "pdfcontenttreebuilder.h"
@@ -140,6 +141,9 @@ private slots:
     void type3QueryBudgetAndCache();
     void type3FontWithoutResources();
     void type3Threads();
+
+    // FX12a
+    void imageOfAPastedCopy();
 
 private:
     static PDFContentContainerKey pageKey(const PDFDocument& document);
@@ -3093,6 +3097,46 @@ void ContentDisplayTest::type3Threads()
         thread.join();
     }
     QCOMPARE(failures.load(), 0);
+}
+
+void ContentDisplayTest::imageOfAPastedCopy()
+{
+    // FX12 A.7: the image of createSoftMaskImageDocument (2 x 2 DeviceRGB with its soft mask, drawn under [100 0 0 50
+    // 50 60]) copied and pasted in place into another document: before any write the image and its soft mask are new
+    // objects of the session there (provisional references); the canvas decodes the image with the new objects of the
+    // snapshot - the same samples as the original (red, green / blue, yellow) at the same place, not a failure
+    QString errorText;
+    const PDFDocumentPointer sourceDocument(new PDFDocument(Documents::createSoftMaskImageDocument()));
+    PDFContentEditSession source(sourceDocument, PDFCMSPointer(), nullptr);
+    QVERIFY2(source.loadContainer(source.getPageKey(0), nullptr, &errorText), qPrintable(errorText));
+    const std::vector<PDFContentNodePointer> sourceImages = getNodes(*source.getContainer(source.getPageKey(0)), PDFContentNodeKind::Image);
+    QCOMPARE(sourceImages.size(), size_t(1));
+    const std::optional<PDFContentFragment> fragment = PDFContentFragment::create(&source, { PDFContentNodeReference{ source.getPageKey(0), sourceImages.front()->getId() } }, QRectF(), &errorText);
+    QVERIFY2(fragment.has_value(), qPrintable(errorText));
+
+    const PDFDocumentPointer targetDocument(new PDFDocument(Documents::createDocument("0 0 5 5 re f", [](PDFDocumentBuilder*) { return PDFDictionaryBuilder(); })));
+    PDFContentEditSession target(targetDocument, PDFCMSPointer(), nullptr);
+    const PDFContentContainerKey key = target.getPageKey(0);
+    QVERIFY2(target.loadContainer(key, nullptr, &errorText), qPrintable(errorText));
+    const PDFContentNodeReference root{ key, target.getContainer(key)->getRoot()->getId() };
+    QVERIFY2(target.execute(PDFContentCommandFactory::createPaste(*fragment, root, -1, QTransform()), &errorText), qPrintable(errorText));
+
+    const PDFContentContainerPointer container = target.getContainer(key);
+    const std::vector<PDFContentNodePointer> images = getNodes(*container, PDFContentNodeKind::Image);
+    QCOMPARE(images.size(), size_t(1));
+    const PDFContentEditSnapshotPointer snapshot = target.createSnapshot();
+    QVERIFY(!snapshot->newObjects.empty());
+
+    PDFContentDisplayImageOptions options;
+    options.newObjects = &snapshot->newObjects;
+    const PDFContentDisplayImage image = PDFContentDisplay::decodeImage(targetDocument.data(), container, images.front()->getId(), options, nullptr);
+    QCOMPARE(image.status, PDFContentDisplayImage::Status::Decoded);
+    QCOMPARE(image.image.size(), QSize(2, 2));
+    QCOMPARE(getPixel(image.image, 0, 0), QByteArray("255 0 0 255"));
+    QCOMPARE(getPixel(image.image, 1, 0), QByteArray("0 255 0 255"));
+    QCOMPARE(getPixel(image.image, 0, 1), QByteArray("0 0 255 255"));
+    QCOMPARE(getPixel(image.image, 1, 1), QByteArray("255 255 0 255"));
+    QVERIFY(isClose(image.matrix, QTransform(100, 0, 0, 50, 50, 60)));
 }
 
 QTEST_MAIN(ContentDisplayTest)

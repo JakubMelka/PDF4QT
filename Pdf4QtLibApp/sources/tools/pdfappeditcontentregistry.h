@@ -228,6 +228,9 @@ public:
     static constexpr const char* MERGE_TEXTS = "merge-texts";
     static constexpr const char* SPLIT_TEXT = "split-text";
 
+    // The tool Select (pdfappeditcontenttools.cpp): the row of the context menu of the selection, no key
+    static constexpr const char* SELECT_ENCLOSING_GROUP = "select-enclosing-group";
+
     // Stage E3: P31, P32
     static constexpr const char* MAKE_CLIPPING_GROUP = "make-clipping-group";
     static constexpr const char* VIEW_RULERS = "view.rulers";                       ///< Ctrl+R

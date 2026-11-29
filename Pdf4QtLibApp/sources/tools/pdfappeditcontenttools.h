@@ -23,6 +23,7 @@
 #ifndef PDFAPPEDITCONTENTTOOLS_H
 #define PDFAPPEDITCONTENTTOOLS_H
 
+#include "pdfappeditcontentregistry.h"
 #include "pdfappglobal.h"
 #include "pdfcontentcommands.h"
 #include "pdfdeferreddeletion.h"
@@ -455,8 +456,9 @@ public:
     /// key). It selects the enclosing group of each selected node - its parent Group or Marked
     /// content inside of the edited root (a tagged sequence of one object is the row of that object:
     /// the group above it is taken); a node, whose parent is the edited root, stays selected.
-    /// Disabled, when no selected node has an enclosing group.
-    static constexpr const char* SELECT_ENCLOSING_GROUP = "select-enclosing-group";
+    /// Disabled, when no selected node has an enclosing group. The identifier is the one of
+    /// PDFAppEditContentActionIds (this name is kept as an alias).
+    static constexpr const char* SELECT_ENCLOSING_GROUP = PDFAppEditContentActionIds::SELECT_ENCLOSING_GROUP;
 
     static void registerParts(PDFAppEditContentRegistry* registry);
 };

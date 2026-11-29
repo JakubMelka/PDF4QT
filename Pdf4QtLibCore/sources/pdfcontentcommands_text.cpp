@@ -36,7 +36,10 @@
 
 #include <QPainterPath>
 
+#include <algorithm>
+#include <cmath>
 #include <functional>
+#include <iterator>
 
 namespace pdf
 {
@@ -231,9 +234,18 @@ public:
         data.hasClipEffect = isClipping;
         data.clipsByText = isClipping;
         data.leak.isClipChanged = isClipping;
+        const PDFContentNodeId parentId = data.parentId;
         work.setNodeData(container, textId, std::move(data));
 
-        return insertResultNodes(work, container, textId, result, base, errorText);
+        if (!insertResultNodes(work, container, textId, result, base, errorText))
+        {
+            return false;
+        }
+
+        // R12-3: the marked contents around the text take its clip flag (and its leak) - Group / Ungroup and the canvas
+        // read them
+        work.refreshLeaks(container, parentId);
+        return true;
     }
 
     /// A new text object with the written model at a place
@@ -268,7 +280,14 @@ public:
         {
             return false;
         }
-        return insertResultNodes(work, container, *textId, result, base, errorText);
+        if (!insertResultNodes(work, container, *textId, result, base, errorText))
+        {
+            return false;
+        }
+
+        // R12-3: the marked contents around the new text take its clip flag and its leak
+        work.refreshLeaks(container, parentId);
+        return true;
     }
 
     /// A copy of a resolved state changed by a function. The soft mask flag is kept (the
@@ -316,6 +335,23 @@ public:
 
         size_t index = 0;
         *model = model->withRun(createFontRun(model->getRuns()[baseRun], glyph.fontPointer, glyph.font), &index);
+        (*cache)[key] = index;
+        return index;
+    }
+
+    /// getFontRun over a list of runs, which a model takes afterwards (the runs of several typed texts
+    /// collected without a copy of the model per new run)
+    static size_t getFontRun(std::vector<PDFContentTextRun>* runs, size_t baseRun, const PDFContentFallbackGlyph& glyph, std::map<std::pair<size_t, PDFObjectReference>, size_t>* cache)
+    {
+        const auto key = std::make_pair(baseRun, glyph.font);
+        auto it = cache->find(key);
+        if (it != cache->end())
+        {
+            return it->second;
+        }
+
+        const size_t index = runs->size();
+        runs->push_back(createFontRun((*runs)[baseRun], glyph.fontPointer, glyph.font));
         (*cache)[key] = index;
         return index;
     }
@@ -434,6 +470,15 @@ public:
         return nullptr;
     }
 
+    /// A text typed into a range of a model: the items [first, first + count) are replaced by it
+    struct TypedText
+    {
+        size_t first = 0;
+        size_t count = 0;
+        QString text;
+        bool isLineStart = false;   ///< For count 0: see typeText
+    };
+
     /// Types a text into the model at a position (zadani_jadro.md 4.7, the three steps)
     /// \param end The position behind the typed text
     static bool typeText(PDFContentEditSession* session, PDFContentTextModel* model, size_t position, const QString& text, size_t* end, QString* errorText)
@@ -441,8 +486,6 @@ public:
         return typeText(session, model, position, text, false, end, errorText);
     }
 
-    /// FX10 (R9-13): the items of every line are built first (a new line at each line break), then inserted in one pass
-    /// (PDFContentTextModel::insertedLines) - proportional to the model and to the text
     /// \param isLineStart A position on a line boundary is the start of the next line (the caret there), not the end
     ///        of the line before it
     static bool typeText(PDFContentEditSession* session, PDFContentTextModel* model, size_t position, const QString& text, bool isLineStart, size_t* end, QString* errorText)
@@ -453,15 +496,81 @@ public:
             return true;
         }
 
-        const std::optional<size_t> baseRun = model->getRunAt(position);
-        if (!baseRun)
+        std::vector<size_t> ends;
+        if (!typeTexts(session, model, { TypedText{ position, 0, text, isLineStart } }, &ends, errorText))
+        {
+            return false;
+        }
+        *end = ends.front();
+        return true;
+    }
+
+    /// Texts typed into ranges of a model in one pass: the items of every text are made first (the three
+    /// steps of typing for each character, the runs of fallback fonts collected for all texts), then the
+    /// model replaces all ranges at once (PDFContentTextModel::replacedRanges) - proportional to the model
+    /// and to the texts, also for many ranges. A range belongs to the line of its first item, so a text
+    /// replacing the start of a line stays at the start of that line.
+    /// \param texts Ordered by the position; a range ends at or in front of the start of the next one
+    /// \param ends For each text the position behind it in the changed model
+    static bool typeTexts(PDFContentEditSession* session, PDFContentTextModel* model, const std::vector<TypedText>& texts, std::vector<size_t>* ends, QString* errorText)
+    {
+        std::vector<PDFContentTextRun> runs = model->getRuns();
+        const size_t runCount = runs.size();
+        std::map<std::pair<size_t, PDFObjectReference>, size_t> runCache;
+
+        std::vector<PDFContentTextReplacement> replacements;
+        replacements.reserve(texts.size());
+        for (const TypedText& typed : texts)
+        {
+            PDFContentTextReplacement replacement;
+            replacement.first = typed.first;
+            replacement.count = typed.count;
+            replacement.isLineStart = typed.isLineStart;
+            replacement.lines.emplace_back();
+            if (!typed.text.isEmpty() &&
+                !encodeText(session, *model, typed.first, typed.count > 0 || typed.isLineStart, typed.text, &runs, &runCache, &replacement.lines, errorText))
+            {
+                return false;
+            }
+            replacements.push_back(std::move(replacement));
+        }
+
+        const PDFContentTextModel base = runs.size() != runCount ? model->withRunsOnly(std::move(runs)) : *model;
+        std::optional<PDFContentTextModel> result = base.replacedRanges(std::move(replacements), ends);
+        if (!result)
+        {
+            *errorText = PDFContentTextCommands::tr("The range is not inside of the text.");
+            return false;
+        }
+
+        *model = std::move(*result);
+        refreshFallbackRuns(session, model);
+        return true;
+    }
+
+    /// The items of a text typed at a position, between its line breaks: each character in the font of the
+    /// run at the position, else in a fallback font (a run of its own, appended to \p runs), else without
+    /// a font (the page cannot be written until it is removed)
+    /// \param isLineStart A position on a line boundary takes the run of the next line
+    static bool encodeText(PDFContentEditSession* session,
+                           const PDFContentTextModel& model,
+                           size_t position,
+                           bool isLineStart,
+                           const QString& text,
+                           std::vector<PDFContentTextRun>* runs,
+                           std::map<std::pair<size_t, PDFObjectReference>, size_t>* runCache,
+                           std::vector<std::vector<Item>>* lines,
+                           QString* errorText)
+    {
+        const std::optional<size_t> baseRun = model.getRunAt(position, isLineStart);
+        if (!baseRun || *baseRun >= runs->size())
         {
             *errorText = PDFContentTextCommands::tr("The text has no font, in which characters can be typed.");
             return false;
         }
 
         const QList<uint> codePoints = text.toUcs4();
-        const PDFContentTextRun base = model->getRuns()[*baseRun];
+        const PDFContentTextRun base = (*runs)[*baseRun];
         const PDFFont* font = base.textState.font.data();
 
         // Step 1 for every character; the others go to the fallback fonts in one call
@@ -475,7 +584,7 @@ public:
                 continue;
             }
 
-            codes[size_t(i)] = model->encodeInRun(*baseRun, codePoint);
+            codes[size_t(i)] = model.encodeInRun(*baseRun, codePoint);
             if (codes[size_t(i)].isEmpty())
             {
                 fallback.push_back(codePoint);
@@ -496,8 +605,7 @@ public:
             glyphs = session->getFontProvider()->encode(session, fallback, request);
         }
 
-        std::map<std::pair<size_t, PDFObjectReference>, size_t> runCache;
-        std::vector<std::vector<Item>> lines(1);
+        lines->assign(1, std::vector<Item>());
         size_t fallbackIndex = 0;
 
         for (qsizetype i = 0; i < codePoints.size(); ++i)
@@ -505,7 +613,7 @@ public:
             const char32_t codePoint = char32_t(codePoints[i]);
             if (codePoint == U'\n')
             {
-                lines.emplace_back();
+                lines->emplace_back();
                 continue;
             }
 
@@ -533,7 +641,7 @@ public:
                 if (glyph.isEncoded)
                 {
                     // Step 2: a fallback font (a run of its own)
-                    item.run = getFontRun(model, *baseRun, glyph, &runCache);
+                    item.run = getFontRun(runs, *baseRun, glyph, runCache);
                     item.codeBytes = glyph.code;
                     item.code = quint8(glyph.code.front());
                     item.cid = item.code;
@@ -549,11 +657,8 @@ public:
                 }
             }
 
-            lines.back().push_back(std::move(item));
+            lines->back().push_back(std::move(item));
         }
-
-        *model = model->insertedLines(position, std::move(lines), isLineStart, end);
-        refreshFallbackRuns(session, model);
         return true;
     }
 
@@ -611,6 +716,34 @@ public:
                                                  size_t first,
                                                  size_t count)
     {
+        return updateActualTexts(session, container, before, after, { std::make_pair(first, count) });
+    }
+
+    /// The wrap [wrapFirst, wrapEnd] of the model before an edit is touched by one of the ranges (ordered
+    /// by their first item, not overlapping, an insertion in front of a range at the same position): a
+    /// range overlaps it, an insertion is inside of it or at its ends
+    static bool isWrapTouched(const std::vector<std::pair<size_t, size_t>>& ranges, size_t wrapFirst, size_t wrapEnd)
+    {
+        auto it = std::lower_bound(ranges.cbegin(), ranges.cend(), wrapFirst, [](const std::pair<size_t, size_t>& range, size_t value) { return range.first < value; });
+        if (it != ranges.cend() && (it->second == 0 ? it->first <= wrapEnd : it->first < wrapEnd))
+        {
+            return true;
+        }
+        if (it != ranges.cbegin())
+        {
+            const std::pair<size_t, size_t>& previous = *std::prev(it);
+            return previous.second > 0 && previous.first + previous.second > wrapFirst;
+        }
+        return false;
+    }
+
+    /// updateActualTexts after many ranges were edited at once (\p ranges as isWrapTouched takes them)
+    static PDFContentTextModel updateActualTexts(const PDFContentEditSession* session,
+                                                 const PDFContentContainer& container,
+                                                 const PDFContentTextModel& before,
+                                                 const PDFContentTextModel& after,
+                                                 const std::vector<std::pair<size_t, size_t>>& ranges)
+    {
         std::vector<PDFContentTextWrap> wraps = after.getWraps();
         if (wraps.size() != before.getWraps().size())
         {
@@ -627,8 +760,7 @@ public:
             }
 
             const size_t wrapEnd = old.firstItem + old.itemCount;
-            const bool isTouched = count == 0 ? (first >= old.firstItem && first <= wrapEnd) : (first < wrapEnd && first + count > old.firstItem);
-            if (!isTouched || *old.actualText != before.getText(old.firstItem, old.itemCount))
+            if (!isWrapTouched(ranges, old.firstItem, wrapEnd) || *old.actualText != before.getText(old.firstItem, old.itemCount))
             {
                 continue;
             }
@@ -1759,12 +1891,14 @@ protected:
         const int alignment = isWrapped ? TextHelper::getAlignment(m_wrap->alignment) : 0;
         const PDFReal left = isWrapped ? model.getBlockLeft(lineWidth, alignment) : 0.0;
 
-        PDFContentTextModel changed = model.removed(first, count);
-        size_t end = first;
-        if (!TextHelper::typeText(work.getSession(), &changed, first, text, m_isLineStart, &end, errorText))
+        // R12-1: the range and its new text in one step - a range, which begins a line, keeps its line
+        PDFContentTextModel changed = model;
+        std::vector<size_t> ends;
+        if (!TextHelper::typeTexts(work.getSession(), &changed, { TextHelper::TypedText{ first, count, text, m_isLineStart } }, &ends, errorText))
         {
             return false;
         }
+        const size_t end = ends.front();
 
         if (isWrapped)
         {
@@ -2554,6 +2688,129 @@ private:
 
 const bool PDFContentAddTextCommand::s_isRegistered = PDFContentCommandFactory::registerType(PDFContentCommandFactory::TYPE_ADD_TEXT, &PDFContentAddTextCommand::fromJson);
 
+/// R12-5: the boxes of the nodes between the texts of MergeTexts in a uniform grid over the box of the later texts (at
+/// most MAXIMUM_CELLS x MAXIMUM_CELLS cells, about one cell per text): a later text is compared only with the boxes in
+/// the cells it meets. A box outside of the area cannot cover a later text and is not kept.
+/// Bound of the work: an inserted box registers into at most MAXIMUM_BOX_CELLS cells (a larger one goes to a list
+/// every query reads - at worst the cost of the check without the grid), a query reads the boxes of the cells it
+/// covers (at most MAXIMUM_CELLS^2 cells) and the large boxes.
+class PDFContentTextCommandCoverGrid
+{
+public:
+    static constexpr int MAXIMUM_CELLS = 256;
+    static constexpr qint64 MAXIMUM_BOX_CELLS = 256;
+
+    explicit PDFContentTextCommandCoverGrid(const QRectF& area, size_t textCount) :
+        m_area(area)
+    {
+        const int cells = std::clamp(int(std::ceil(std::sqrt(double(std::max<size_t>(textCount, 1))))), 1, MAXIMUM_CELLS);
+        m_columns = area.width() > 0.0 ? cells : 1;
+        m_rows = area.height() > 0.0 ? cells : 1;
+        m_cells.resize(size_t(m_columns) * size_t(m_rows));
+    }
+
+    void insert(const QRectF& box)
+    {
+        int column0 = 0;
+        int column1 = 0;
+        int row0 = 0;
+        int row1 = 0;
+        if (!getCells(box, &column0, &column1, &row0, &row1))
+        {
+            return;
+        }
+
+        // A box over many cells is kept in a list, which every query reads (the memory of the cells stays proportional
+        // to the boxes; such a box tested against each later text costs what the check cost without the grid)
+        if (qint64(column1 - column0 + 1) * qint64(row1 - row0 + 1) > MAXIMUM_BOX_CELLS)
+        {
+            m_largeBoxes.push_back(box);
+            return;
+        }
+
+        const size_t index = m_boxes.size();
+        m_boxes.push_back(box);
+        for (int row = row0; row <= row1; ++row)
+        {
+            for (int column = column0; column <= column1; ++column)
+            {
+                m_cells[size_t(row) * size_t(m_columns) + size_t(column)].push_back(index);
+            }
+        }
+    }
+
+    /// A kept box intersects \p box
+    bool intersects(const QRectF& box) const
+    {
+        int column0 = 0;
+        int column1 = 0;
+        int row0 = 0;
+        int row1 = 0;
+        if (!getCells(box, &column0, &column1, &row0, &row1))
+        {
+            return false;
+        }
+
+        for (const QRectF& largeBox : m_largeBoxes)
+        {
+            if (largeBox.intersects(box))
+            {
+                return true;
+            }
+        }
+
+        for (int row = row0; row <= row1; ++row)
+        {
+            for (int column = column0; column <= column1; ++column)
+            {
+                for (const size_t index : m_cells[size_t(row) * size_t(m_columns) + size_t(column)])
+                {
+                    if (m_boxes[index].intersects(box))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+private:
+    /// The cells a box meets inside of the area; false, when it does not meet the area
+    bool getCells(const QRectF& box, int* column0, int* column1, int* row0, int* row1) const
+    {
+        if (!box.isValid() || m_area.isNull() || !std::isfinite(box.left()) || !std::isfinite(box.right()) ||
+            !std::isfinite(box.top()) || !std::isfinite(box.bottom()) || box.right() < m_area.left() || box.left() > m_area.right() ||
+            box.bottom() < m_area.top() || box.top() > m_area.bottom())
+        {
+            return false;
+        }
+
+        *column0 = getIndex(box.left(), m_area.left(), m_area.width(), m_columns);
+        *column1 = getIndex(box.right(), m_area.left(), m_area.width(), m_columns);
+        *row0 = getIndex(box.top(), m_area.top(), m_area.height(), m_rows);
+        *row1 = getIndex(box.bottom(), m_area.top(), m_area.height(), m_rows);
+        return true;
+    }
+
+    static int getIndex(PDFReal value, PDFReal start, PDFReal size, int count)
+    {
+        if (!(size > 0.0) || count <= 1)
+        {
+            return 0;
+        }
+        const PDFReal position = std::floor((value - start) / size * PDFReal(count));
+        return int(std::clamp(position, 0.0, PDFReal(count - 1)));
+    }
+
+    QRectF m_area;
+    int m_columns = 1;
+    int m_rows = 1;
+    std::vector<QRectF> m_boxes;
+    std::vector<QRectF> m_largeBoxes;
+    std::vector<std::vector<size_t>> m_cells;
+};
+
 /// MergeTexts, SplitText, ConvertTextToPaths: the commands over whole text objects
 class PDFContentTextObjectsCommand : public PDFContentModelCommand
 {
@@ -2721,7 +2978,8 @@ private:
             parentId = node->getParentId();
             text.index = Work::getIndex(container, reference.node);
             text.reference = reference;
-            text.boundingBox = node->getBoundingBox();
+            // R12-4: the box the user sees - of the model with its override baked (its quads under its matrix)
+            text.boundingBox = text.model.getDrawnBoundingBox();
             texts.push_back(std::move(text));
         }
         setPlace(work.getSession(), m_texts.front().container);
@@ -2729,8 +2987,10 @@ private:
         std::sort(texts.begin(), texts.end(), [](const Text& left, const Text& right) { return left.index < right.index; });
 
         // R9-15: the merged text is drawn at the place of the first one, so every later text moves below the nodes
-        // between - refused, when such a node paints over it. One pass over the nodes between (from the last text
-        // back to the first one), each compared with the texts behind it.
+        // between - refused, when such a node paints over it. R12-4: the boxes the user sees (a sibling's box under
+        // its effective override, PDFContentContainer::getDrawnBoundingBox of the version before the command).
+        // R12-5: one pass over the nodes between in the order of the content; the boxes of the nodes met so far are
+        // in a grid over the box of the later texts, and each later text is compared with the nodes in its cells.
         {
             const PDFContentNodePointer parent = container->editor->getNode(parentId);
             const std::vector<PDFContentNodePointer> siblings = parent ? parent->getChildren() : std::vector<PDFContentNodePointer>();
@@ -2739,14 +2999,26 @@ private:
                 *errorText = PDFTranslationContext::tr("The object does not exist.");
                 return false;
             }
-            std::vector<QRectF> laterBoxes;
-            size_t nextText = texts.size() - 1;
-            for (PDFInteger i = texts.back().index; i > texts.front().index; --i)
+
+            QRectF laterArea;
+            for (size_t i = 1; i < texts.size(); ++i)
+            {
+                laterArea = laterArea.isNull() ? texts[i].boundingBox : laterArea.united(texts[i].boundingBox);
+            }
+
+            PDFContentTextCommandCoverGrid grid(laterArea, texts.size());
+            bool hasUnknownBox = false;
+            size_t nextText = 1;
+            for (PDFInteger i = texts.front().index + 1; i <= texts.back().index && nextText < texts.size(); ++i)
             {
                 if (texts[nextText].index == i)
                 {
-                    laterBoxes.push_back(texts[nextText].boundingBox);
-                    --nextText;
+                    if (hasUnknownBox || grid.intersects(texts[nextText].boundingBox))
+                    {
+                        *errorText = PDFContentTextCommands::tr("The texts cannot be merged, because an object between them would cover the merged text.");
+                        return false;
+                    }
+                    ++nextText;
                     continue;
                 }
 
@@ -2757,15 +3029,14 @@ private:
                     continue;
                 }
 
-                const QRectF box = sibling->getBoundingBox();
-                const bool isUnknown = kind == Kind::Opaque && !box.isValid();
-                for (const QRectF& laterBox : laterBoxes)
+                const QRectF box = container->source ? container->source->getDrawnBoundingBox(sibling->getId()) : sibling->getBoundingBox();
+                if (kind == Kind::Opaque && !box.isValid())
                 {
-                    if (isUnknown || (box.isValid() && box.intersects(laterBox)))
-                    {
-                        *errorText = PDFContentTextCommands::tr("The texts cannot be merged, because an object between them would cover the merged text.");
-                        return false;
-                    }
+                    hasUnknownBox = true;
+                }
+                else if (box.isValid())
+                {
+                    grid.insert(box);
                 }
             }
         }
@@ -2777,11 +3048,17 @@ private:
             return false;
         }
 
-        PDFContentTextModel merged = texts.front().model;
+        // R12-5: all models appended in one pass (the lines computed once)
+        std::vector<PDFContentTextModel> others;
+        std::vector<QTransform> matrices;
+        others.reserve(texts.size() - 1);
+        matrices.reserve(texts.size() - 1);
         for (size_t i = 1; i < texts.size(); ++i)
         {
-            merged = merged.appended(texts[i].model, texts[i].model.getMatrix() * inverse);
+            matrices.push_back(texts[i].model.getMatrix() * inverse);
+            others.push_back(std::move(texts[i].model));
         }
+        const PDFContentTextModel merged = texts.front().model.appended(others, matrices);
 
         if (!TextHelper::rewrite(work, container, texts.front().reference.node, merged, std::nullopt, errorText, TextHelper::withOverride(std::nullopt)))
         {
@@ -3832,41 +4109,46 @@ protected:
         }
         setPlace(work.getSession(), m_text.container);
 
-        // The ranges from the last one to the first one; each one ends at or in front of the start of the one behind it
-        std::vector<size_t> order(m_parts.size());
-        for (size_t i = 0; i < order.size(); ++i)
+        // A.9 / R12-1: all ranges in one pass of the model (PDFContentTextModel::replacedRanges), ordered by
+        // the position (an insertion in front of a range at the same position); each one ends at or in front
+        // of the start of the one behind it
+        std::vector<TextHelper::TypedText> texts;
+        texts.reserve(m_parts.size());
+        for (const Part& part : m_parts)
         {
-            order[i] = i;
-        }
-        std::sort(order.begin(), order.end(), [this](size_t left, size_t right) { return std::get<0>(m_parts[left]) > std::get<0>(m_parts[right]); });
-
-        PDFContentTextModel changed = model;
-        size_t limit = model.getItemCount();
-        for (const size_t index : order)
-        {
-            const size_t first = std::get<0>(m_parts[index]);
-            const size_t count = std::get<1>(m_parts[index]);
             QString text;
-            if (!TextHelper::normalizeText(std::get<2>(m_parts[index]), &text, errorText))
+            if (!TextHelper::normalizeText(std::get<2>(part), &text, errorText))
             {
                 return false;
             }
-            if (first > limit || count > limit - first || (count == 0 && text.isEmpty()))
+            texts.push_back(TextHelper::TypedText{ std::get<0>(part), std::get<1>(part), std::move(text), false });
+        }
+        std::stable_sort(texts.begin(), texts.end(), [](const TextHelper::TypedText& left, const TextHelper::TypedText& right)
+        {
+            return std::make_pair(left.first, left.count) < std::make_pair(right.first, right.count);
+        });
+
+        std::vector<std::pair<size_t, size_t>> ranges;
+        ranges.reserve(texts.size());
+        size_t limit = 0;
+        for (const TextHelper::TypedText& typed : texts)
+        {
+            if (typed.first < limit || typed.first > model.getItemCount() || typed.count > model.getItemCount() - typed.first || (typed.count == 0 && typed.text.isEmpty()))
             {
                 *errorText = PDFContentTextCommands::tr("The range is not inside of the text.");
                 return false;
             }
-            limit = first;
-
-            const PDFContentTextModel before = changed;
-            changed = changed.removed(first, count);
-            size_t end = first;
-            if (!TextHelper::typeText(work.getSession(), &changed, first, text, &end, errorText))
-            {
-                return false;
-            }
-            changed = TextHelper::updateActualTexts(work.getSession(), *container->source, before, changed, first, count);
+            limit = typed.first + typed.count;
+            ranges.emplace_back(typed.first, typed.count);
         }
+
+        PDFContentTextModel changed = model;
+        std::vector<size_t> ends;
+        if (!TextHelper::typeTexts(work.getSession(), &changed, texts, &ends, errorText))
+        {
+            return false;
+        }
+        changed = TextHelper::updateActualTexts(work.getSession(), *container->source, model, changed, ranges);
 
         return TextHelper::rewrite(work, container, m_text.node, changed, std::nullopt, errorText);
     }
