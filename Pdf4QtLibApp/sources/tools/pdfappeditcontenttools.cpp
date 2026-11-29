@@ -1486,41 +1486,42 @@ QRectF PDFAppEditContentSelectTool::getPreviewRectangle(qreal pixelSize) const
 // ---------------------------------------------------------------- registration
 
 /// The entry of the tool Select
-class PDFAppEditContentSelectToolEntry : public PDFAppEditContentToolEntry
+class PDFAppEditContentSelectToolEntry : public PDFAppEditContentDescribedToolEntry
 {
     Q_DECLARE_TR_FUNCTIONS(pdf::PDFAppEditContentSelectToolEntry)
 
 public:
-    virtual QString getId() const override { return QString::fromLatin1(PDFAppEditContentToolIds::SELECT); }
-    virtual Place getPlace() const override { return Place::Toolbar; }
-    virtual int getOrder() const override { return 100; }
-    virtual QString getTitle() const override { return tr("Select"); }
-    virtual QString getDescription() const override { return tr("Select, move, resize and rotate objects"); }
-    virtual QString getIconName() const override { return QStringLiteral("cursor"); }
-    virtual QKeySequence getKey() const override { return QKeySequence(Qt::Key_V); }
+    PDFAppEditContentSelectToolEntry() :
+        PDFAppEditContentDescribedToolEntry({ .id = PDFAppEditContentToolIds::SELECT, .place = Place::Toolbar, .order = 100,
+                                              .translate = &PDFAppEditContentSelectToolEntry::tr,
+                                              .title = QT_TR_NOOP("Select"),
+                                              .description = QT_TR_NOOP("Select, move, resize and rotate objects"),
+                                              .iconName = "cursor", .key = QKeySequence(Qt::Key_V) })
+    {
+    }
+
     virtual std::unique_ptr<PDFAppEditContentTool> createTool(PDFAppEditContentContext* context) const override { return std::make_unique<PDFAppEditContentSelectTool>(context); }
 };
 
 /// Select Enclosing Group (PDFAppEditContentActionIds::SELECT_ENCLOSING_GROUP): the context menu of the selection, the
 /// group of the grouping rows (after Group, Ungroup and Make Clipping Group of E3); no key
-class PDFAppEditContentSelectEnclosingGroupEntry : public PDFAppEditContentActionEntry
+class PDFAppEditContentSelectEnclosingGroupEntry : public PDFAppEditContentDescribedActionEntry
 {
     Q_DECLARE_TR_FUNCTIONS(pdf::PDFAppEditContentSelectEnclosingGroupEntry)
 
 public:
+    using D = PDFAppEditContentActionDescriptor;
+
     /// The order inside of PDFAppEditContentMenuIds::GROUP_GROUPING (Group 100, Ungroup 200)
     static constexpr int ORDER = 400;
 
-    virtual QString getId() const override { return QString::fromLatin1(PDFAppEditContentActionIds::SELECT_ENCLOSING_GROUP); }
-    virtual QString getTitle(const PDFAppEditContentContext* context) const override { Q_UNUSED(context); return tr("Select Enclosing Group"); }
-
-    virtual std::vector<Placement> getPlacements() const override
+    PDFAppEditContentSelectEnclosingGroupEntry() :
+        PDFAppEditContentDescribedActionEntry({ .id = PDFAppEditContentActionIds::SELECT_ENCLOSING_GROUP,
+                                                .translate = &PDFAppEditContentSelectEnclosingGroupEntry::tr,
+                                                .title = QT_TR_NOOP("Select Enclosing Group"),
+                                                .placements = { D::placement(PDFAppEditContentMenuIds::CONTEXT,
+                                                                             PDFAppEditContentMenuIds::GROUP_GROUPING, ORDER) } })
     {
-        Placement placement;
-        placement.menuId = QString::fromLatin1(PDFAppEditContentMenuIds::CONTEXT);
-        placement.group = PDFAppEditContentMenuIds::GROUP_GROUPING;
-        placement.order = ORDER;
-        return { placement };
     }
 
     virtual bool isEnabled(const PDFAppEditContentContext* context) const override

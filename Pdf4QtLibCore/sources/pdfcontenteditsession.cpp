@@ -41,6 +41,8 @@
 
 #include "pdfcolorspaces.h"
 #include "pdfcontentfonts.h"
+#include "pdfcontentfragment.h"
+#include "pdfcontentfragmenttranslator.h"
 #include "pdfcontenttextlayout.h"
 #include "pdfcontenttreebuilder.h"
 #include "pdfexception.h"
@@ -56,6 +58,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <limits>
 #include <map>
 #include <memory>
 #include <set>
@@ -130,12 +133,15 @@ public:
         std::vector<size_t> order;                  ///< The place of the use in the document: the page index, then the index of each use in its content from the page down (registerUses)
     };
 
+    struct ReadingDocument;
+
     /// A request of a container, whose answer comes from the event loop
     struct Request
     {
         PDFContentContainerKey key;
         bool isBuilding = false;    ///< A worker builds the container
         QString errorText;          ///< No worker: the reason of the failure (empty: the container is loaded)
+        std::shared_ptr<const ReadingDocument> reading;     ///< CLF2: a worker builds a container of a new object from this reading document (onContainerBuilt translates its references back)
     };
 
     explicit Impl(PDFDocumentPointer sessionDocument, PDFCMSPointer sessionCms) :
@@ -388,30 +394,44 @@ public:
         return true;
     }
 
-    /// The containers, which differ from the content of the document
-    std::set<PDFContentContainerKey> getChangedKeys() const
+    /// The containers, which differ from the content of the document (a read-only container never does). The
+    /// reference is valid until the next call and the next change of a container.
+    const std::set<PDFContentContainerKey>& getChangedKeys() const
     {
         // R12-8: isUnchanged walks the whole tree; it is asked once per version of a container (the dirty pages are
-        // asked after every command, and most containers keep their version)
-        std::set<PDFContentContainerKey> result;
-        for (const auto& item : containers)
+        // asked after every command, and most containers keep their version). PF: the set is kept, and a call
+        // looks only at the containers stored, replaced or dropped since the last one (markContainerChanged) - not
+        // at every loaded container.
+        for (const PDFContentContainerKey& key : changedDirtyKeys)
         {
-            if (!item.second || item.second->isReadOnly())
+            ++containerScanCount;
+
+            auto itContainer = containers.find(key);
+            if (itContainer == containers.end() || !itContainer->second || itContainer->second->isReadOnly())
             {
+                changedKeySet.erase(key);
                 continue;
             }
 
-            auto it = unchangedContainers.find(item.first);
-            if (it == unchangedContainers.end() || it->second.first != item.second->getVersion())
+            const PDFContentContainer& container = *itContainer->second;
+            auto it = unchangedContainers.find(key);
+            if (it == unchangedContainers.end() || it->second.first != container.getVersion())
             {
-                it = unchangedContainers.insert_or_assign(item.first, std::make_pair(item.second->getVersion(), item.second->isUnchanged())).first;
+                it = unchangedContainers.insert_or_assign(key, std::make_pair(container.getVersion(), container.isUnchanged())).first;
             }
-            if (!it->second.second)
+
+            if (it->second.second)
             {
-                result.insert(item.first);
+                changedKeySet.erase(key);
+            }
+            else
+            {
+                changedKeySet.insert(key);
             }
         }
-        return result;
+        changedDirtyKeys.clear();
+
+        return changedKeySet;
     }
 
     /// The pages with a changed container of their own, and the loaded pages, which use a changed
@@ -441,29 +461,9 @@ public:
 
         if (!queue.empty())
         {
-            // Used container -> the loaded containers, which use it
-            std::map<PDFContentContainerKey, std::vector<PDFContentContainerKey>> users;
-            for (const auto& item : containers)
-            {
-                if (!item.second)
-                {
-                    continue;
-                }
-
-                for (const auto& use : getFormUses(*item.second))
-                {
-                    users[use.first].push_back(item.first);
-                }
-
-                auto itPatterns = usedPatterns.find(item.first);
-                if (itPatterns != usedPatterns.end())
-                {
-                    for (const PDFContentContainerKey& patternKey : itPatterns->second)
-                    {
-                        users[patternKey].push_back(item.first);
-                    }
-                }
-            }
+            // Used container -> the loaded containers, which use it (PF: kept for the form uses as they are - the
+            // trees of the loaded containers are not walked for every call)
+            const std::map<PDFContentContainerKey, std::vector<PDFContentContainerKey>>& users = getContainerUsers();
 
             // Breadth first, so the depth of a container is its shortest way to a changed one
             std::set<PDFContentContainerKey> visited;
@@ -526,7 +526,246 @@ public:
 
         containers[key] = result.container;
         usedPatterns[key] = result.usedPatternCells;
+        markContainerChanged(key);
         registerUses(*result.container, result);
+    }
+
+    // ---- PF (stage E2, the cost of a command): the form uses of the loaded containers ----
+    //
+    // Who draws a form is asked after every command: by the command itself (getFormPath: its place for the undo
+    // step and for the identifiers of a script) and by the views (getDirtyPages: the pages of a changed form). Both
+    // walked the trees of the loaded containers for it, so a command in a form cost the nodes of the whole session.
+    // The form uses of a container are kept for its version instead (one walk of a tree per version asked about),
+    // and what is computed from the uses of all containers - the paths and the users - is kept as long as no
+    // container was loaded or dropped and no version has other uses than the one before. The set of the changed
+    // containers (getChangedKeys) is kept the same way.
+    //
+    // Everything here is a cache of the thread of the session (the session has one thread); the containers are
+    // changed at four places only (storeContainer, setContainer and the two places of execute), each of which
+    // names the key by markContainerChanged.
+
+    /// The forms a loaded container draws, for one version of it
+    struct FormUseList
+    {
+        quint64 version = 0;                                                        ///< PDFContentContainer::getVersion of the container the list was read from
+        std::vector<std::pair<PDFContentContainerKey, PDFContentNodeId>> uses;      ///< getFormUses: each form once, in the order of the tree, with the node of its first use
+    };
+
+    /// The container of a key was stored, replaced or dropped: its form uses are read again by updateFormUses,
+    /// and getChangedKeys asks again, whether it differs from the document
+    void markContainerChanged(const PDFContentContainerKey& key)
+    {
+        formUseDirtyKeys.insert(key);
+        changedDirtyKeys.insert(key);
+    }
+
+    /// Brings formUseLists to the loaded containers as they are now: the tree of a marked container is walked,
+    /// when its version is another one than the version of its list (one number, one content). What was computed
+    /// from the uses (the paths, the users) is forgotten, when a container has come or gone or the new version of
+    /// one draws other forms, or the same ones by other nodes or in another order.
+    void updateFormUses() const
+    {
+        if (formUseDirtyKeys.empty())
+        {
+            return;
+        }
+
+        bool isChanged = false;
+        for (const PDFContentContainerKey& key : formUseDirtyKeys)
+        {
+            ++containerScanCount;
+
+            auto itContainer = containers.find(key);
+            auto itList = formUseLists.find(key);
+            if (itContainer == containers.end() || !itContainer->second)
+            {
+                if (itList != formUseLists.end())
+                {
+                    formUseLists.erase(itList);
+                    isChanged = true;
+                }
+                continue;
+            }
+
+            const PDFContentContainer& container = *itContainer->second;
+            if (itList != formUseLists.end() && itList->second.version == container.getVersion())
+            {
+                continue;
+            }
+
+            FormUseList list;
+            list.version = container.getVersion();
+            for (const auto& use : getFormUses(container))
+            {
+                list.uses.emplace_back(use.first, use.second->getId());
+            }
+
+            if (itList == formUseLists.end())
+            {
+                formUseLists.emplace(key, std::move(list));
+                isChanged = true;
+            }
+            else
+            {
+                isChanged = isChanged || itList->second.uses != list.uses;
+                itList->second = std::move(list);
+            }
+        }
+        formUseDirtyKeys.clear();
+
+        if (isChanged)
+        {
+            formPaths.clear();
+            containerUsers.clear();
+            isContainerUsersValid = false;
+        }
+    }
+
+    /// Used container -> the loaded containers, which use it: the forms by the nodes of the containers as they are
+    /// now, the cells of the tiling patterns as they were used, when the container was loaded (usedPatterns). In
+    /// the order of the keys of the users; kept until the form uses change (updateFormUses).
+    const std::map<PDFContentContainerKey, std::vector<PDFContentContainerKey>>& getContainerUsers() const
+    {
+        updateFormUses();
+
+        if (!isContainerUsersValid)
+        {
+            containerUsers.clear();
+            for (const auto& item : formUseLists)
+            {
+                // A read of a kept list counts as a look (getContainerScanCount)
+                ++containerScanCount;
+
+                for (const auto& use : item.second.uses)
+                {
+                    containerUsers[use.first].push_back(item.first);
+                }
+
+                auto itPatterns = usedPatterns.find(item.first);
+                if (itPatterns != usedPatterns.end())
+                {
+                    for (const PDFContentContainerKey& patternKey : itPatterns->second)
+                    {
+                        containerUsers[patternKey].push_back(item.first);
+                    }
+                }
+            }
+            isContainerUsersValid = true;
+        }
+
+        return containerUsers;
+    }
+
+    /// The key of a page of the document (PDFContentEditSession::getPageKey)
+    PDFContentContainerKey getPageKey(PDFInteger pageIndex) const
+    {
+        if (!document || pageIndex < 0 || pageIndex >= PDFInteger(document->getCatalog()->getPageCount()))
+        {
+            return PDFContentContainerKey();
+        }
+
+        return PDFContentContainerKey::createPage(pageIndex, document->getCatalog()->getPage(size_t(pageIndex))->getPageReference());
+    }
+
+    /// PDFContentEditSession::getFormPath: the answer kept for the form uses as they are, else computed by
+    /// findFormPath and kept (also the answer "no page reaches it")
+    bool getFormPath(const PDFContentContainerKey& key, PDFInteger* pageIndex, std::vector<PDFContentNodeId>* path) const
+    {
+        updateFormUses();
+
+        auto it = formPaths.find(key);
+        if (it == formPaths.end())
+        {
+            std::pair<PDFInteger, std::vector<PDFContentNodeId>> found(-1, std::vector<PDFContentNodeId>());
+            if (!findFormPath(key, &found.first, &found.second))
+            {
+                found.first = -1;
+                found.second.clear();
+            }
+            it = formPaths.emplace(key, std::move(found)).first;
+        }
+
+        *pageIndex = it->second.first;
+        *path = it->second.second;
+        return it->second.first >= 0;
+    }
+
+    /// The page and the path of the form uses, which lead to a form, through the form uses of the loaded
+    /// containers (formUseLists, brought up to date by the caller): the first loaded page (by its index), which
+    /// reaches the form within the depth limit of the session, with the shortest path from that page (the first
+    /// one in the order of the content).
+    ///
+    /// Each page is walked breadth first, so a form is first reached at its smallest depth from that page. One
+    /// map for the whole walk keeps the smallest depth a form was entered with: a form is entered again only from
+    /// a smaller depth (another page may reach it at a smaller depth than the one, where an earlier page met the
+    /// limit of the nesting - it is found from that page then). So a form is entered at most
+    /// MAXIMUM_CONTAINER_NESTING times, and the work is bounded by that number times the form uses of the loaded
+    /// containers; the result does not depend on the order, in which the pages reach a form. A form drawing
+    /// itself is entered once from each depth at most (the map), a form drawn by two pages belongs to the first.
+    bool findFormPath(const PDFContentContainerKey& key, PDFInteger* pageIndex, std::vector<PDFContentNodeId>* path) const
+    {
+        struct Item
+        {
+            PDFContentContainerKey key;
+            std::vector<PDFContentNodeId> path;
+        };
+
+        // The smallest depth (the length of the path) each form was entered with
+        std::map<PDFContentContainerKey, size_t> enteredDepths;
+
+        // The loaded pages in the order of their indices: the keys of the kind Page come first in the order of
+        // the keys, by their page index (a container kept under another key than the one of its page is no page
+        // of the walk)
+        for (auto itPage = formUseLists.cbegin(); itPage != formUseLists.cend() && itPage->first.kind == PDFContentContainerKey::Kind::Page; ++itPage)
+        {
+            const PDFContentContainerKey& pageKey = itPage->first;
+            if (pageKey != getPageKey(pageKey.pageIndex))
+            {
+                continue;
+            }
+
+            // Breadth first: the items in the order of their depth
+            std::vector<Item> queue = { Item{ pageKey, { } } };
+            for (size_t head = 0; head < queue.size(); ++head)
+            {
+                const Item item = std::move(queue[head]);
+
+                auto itList = formUseLists.find(item.key);
+                if (itList == formUseLists.cend() || item.path.size() >= size_t(PDFContentEditSession::MAXIMUM_CONTAINER_NESTING))
+                {
+                    continue;
+                }
+
+                // A read of a kept list counts as a look (getContainerScanCount)
+                ++containerScanCount;
+
+                for (const auto& use : itList->second.uses)
+                {
+                    const PDFContentContainerKey& formKey = use.first;
+                    const size_t depth = item.path.size() + 1;
+                    auto it = enteredDepths.find(formKey);
+                    if (it != enteredDepths.end() && it->second <= depth)
+                    {
+                        continue;
+                    }
+                    enteredDepths[formKey] = depth;
+
+                    Item next{ formKey, item.path };
+                    next.path.push_back(use.second);
+
+                    if (formKey == key)
+                    {
+                        *pageIndex = pageKey.pageIndex;
+                        *path = std::move(next.path);
+                        return true;
+                    }
+
+                    queue.push_back(std::move(next));
+                }
+            }
+        }
+
+        return false;
     }
 
     /// Adds the change of one command to the change of a step
@@ -579,7 +818,90 @@ public:
     /// getChangedKeys walks a container once per version
     mutable std::map<PDFContentContainerKey, std::pair<quint64, bool>> unchangedContainers;
 
+    // ---- PF: the form uses of the loaded containers (updateFormUses) ----
+    mutable std::map<PDFContentContainerKey, FormUseList> formUseLists;    ///< The form uses of every loaded container, after updateFormUses
+    mutable std::set<PDFContentContainerKey> formUseDirtyKeys;             ///< The keys, whose container was stored, replaced or dropped since the last updateFormUses (markContainerChanged)
+    mutable std::set<PDFContentContainerKey> changedKeySet;                ///< getChangedKeys: the containers, which differ from the document, as the last call left them
+    mutable std::set<PDFContentContainerKey> changedDirtyKeys;             ///< The keys, whose container was stored, replaced or dropped since the last getChangedKeys (markContainerChanged)
+    mutable quint64 containerScanCount = 0;                                ///< PDFContentEditSession::getContainerScanCount
+
+    /// The answers of getFormPath for the form uses as they are (a page index -1: no loaded page reaches the form);
+    /// cleared with every change of the form uses
+    mutable std::map<PDFContentContainerKey, std::pair<PDFInteger, std::vector<PDFContentNodeId>>> formPaths;
+
+    /// getContainerUsers for the form uses as they are
+    mutable std::map<PDFContentContainerKey, std::vector<PDFContentContainerKey>> containerUsers;
+    mutable bool isContainerUsersValid = false;
+
     quint64 replacedObjectsRevision = 0;                       ///< getReplacedObjectsRevision
+
+    // ---- CLF (FX12 A.7, form half): the containers of the forms, which are new objects of the session ----
+
+    /// A copy of the document with the replaced objects (getDocumentWithReplacedObjects), in which the new objects
+    /// reachable from some forms are the objects (firstNumber + i, PDFContentEditSessionReadingHelper::READING_GENERATION)
+    /// (provisional [i]), their values renumbered so: the builder reads a form of the session there (a provisional
+    /// number is a number of the document too, so the new objects cannot be put there at their own references).
+    /// Immutable once made (made in the thread of the session, read by the workers through a shared pointer).
+    struct ReadingDocument
+    {
+        PDFDocumentPointer document;
+        PDFInteger firstNumber = 0;
+        std::vector<PDFObjectReference> provisional;
+        std::map<PDFObjectReference, size_t> indices;      ///< A provisional reference -> its index in provisional
+        quint64 newObjectsRevision = 0;
+        quint64 replacedObjectsRevision = 0;
+    };
+
+    /// CLF2: what the build of a container of a new object needs - a plain value made in the thread of the session, which
+    /// a worker reads only: the reading document, the key and the resources of the caller in its numbers
+    struct NewBuildInput
+    {
+        std::shared_ptr<const ReadingDocument> reading;
+        PDFContentContainerKey readingKey;
+        PDFContentResolvedStatePointer initialState;
+        PDFInteger pageIndex = -1;
+        PDFObject callerResources;
+    };
+
+    quint64 newObjectsRevision = 0;                         ///< Changed with every change of newObjects
+    std::shared_ptr<const ReadingDocument> readingDocument; ///< The last one made, for the revisions it was made for
+    bool isNewFormLoadingEnabled = true;                    ///< CLF2 (RC3-2): loadNewForms requests the forms (off in the scratch session of PDFContentFragment::create)
+
+    /// A form or a pattern cell, which is a new object of the session (a provisional reference)
+    static bool isNewContainerKey(const PDFContentContainerKey& key)
+    {
+        return key.kind != PDFContentContainerKey::Kind::Page && key.reference.generation == PDFContentEditSession::NEW_OBJECT_GENERATION;
+    }
+
+    /// The reading document, in which every root (a provisional reference of an object of the session) is; the one
+    /// made last, when the revisions of the new and of the replaced objects are those it was made for and it has
+    /// every root, else a new one. nullptr, when a root is no object of the session or a limit is exceeded.
+    std::shared_ptr<const ReadingDocument> getReadingDocument(const PDFContentEditSession* session, const std::vector<PDFObjectReference>& roots);
+
+    /// CLF2: the input of the build of the container of a new object (isNewContainerKey); false with the reason. The use
+    /// of the key must be registered (getBuildInput). The thread of the session.
+    bool getNewBuildInput(const PDFContentEditSession* session, const PDFContentContainerKey& key, NewBuildInput* input, QString* errorText);
+
+    /// CLF2: builds the container of a new object from its input, in the numbers of the reading document, with a font
+    /// cache of its own (its numbers are not those of the document of the session). Any thread: reads its arguments only.
+    static PDFContentBuildResult buildNew(const NewBuildInput& input, const PDFCMS* buildCms, const PDFOperationControl* control);
+
+    /// CLF2: the result of buildNew with the provisional references back (PDFContentFragmentTranslator) and the key
+    /// \p key, read-only with the issue PastedForm: shown, never changed, never written (the writer writes the new object
+    /// itself). The result without a container, when the build has none.
+    static PDFContentBuildResult translateNewResult(const PDFContentContainerKey& key, const ReadingDocument& reading, const PDFContentBuildResult& built);
+
+    /// Registers the use \p use (a FormUse of \p container) of the form \p formKey, as registerUses does for a built one
+    void registerNewUse(const PDFContentEditSession* session, const PDFContentContainer& container, const PDFContentNode& use, const PDFContentContainerKey& formKey);
+
+    /// After a command: the forms, which are new objects named by a FormUse in the nodes of the change (added, changed,
+    /// removed - the ones, which exist now), are registered and requested (each key once); the forms they use are
+    /// queued by onContainerBuilt, as for a form of the document
+    void loadNewForms(PDFContentEditSession* session, const PDFContentChange& change);
+
+    /// CLF2: a worker hands its result to the session (under the mutex; nothing, when the session is gone): the queued
+    /// call onContainerBuilt follows from the event loop of the session
+    static void postContainerResult(PDFContentEditSessionShared* sharedData, quint64 requestId, PDFContentBuildResult result);
 
     std::set<PDFContentNodeReference> lockedNodes;
     std::set<PDFContentNodeReference> hiddenNodes;
@@ -808,6 +1130,418 @@ public:
         }
     }
 };
+
+/// CLF (FX12 A.7, form half): the new objects of the session renumbered for a reading document
+/// (PDFContentEditSession::Impl::ReadingDocument). A pasted fragment is hostile input: the walk has one visited map
+/// for the whole walk, a depth limit, a limit of the values, of the objects and of the data of the streams it reaches.
+///
+/// Threads and ownership: static functions of the thread of the session; they read the session and return new values.
+class PDFContentEditSessionReadingHelper
+{
+public:
+    PDFContentEditSessionReadingHelper() = delete;
+
+    /// Limits of one reading document: its new objects as the replaced objects of a session have them; the nesting
+    /// and the count of the values renumbered as a fragment has them (PDFContentFragment::MAXIMUM_DEPTH,
+    /// MAXIMUM_VALUES). CLF2 (RC3-1): the data of the streams the walk reaches, together, as a fragment has them
+    /// (PDFContentFragment::MAXIMUM_DATA_SIZE: the new objects come from fragments) - the bytes are shared, not copied.
+    static constexpr size_t MAXIMUM_OBJECTS = PDFContentEditSession::MAXIMUM_REPLACED_OBJECTS;
+    static constexpr qsizetype MAXIMUM_DATA_SIZE = PDFContentFragment::MAXIMUM_DATA_SIZE;
+    static constexpr int MAXIMUM_DEPTH = 256;
+    static constexpr size_t MAXIMUM_VALUES = 2000000;
+
+    /// CLF2 (RC3-3 a): the generation of the fresh objects of a reading document; only a reference of it is translated
+    /// back (the rule in pdfcontentfragmenttranslator.h). Not NEW_OBJECT_GENERATION: a fresh reference, which is left in
+    /// a loaded object (the resources of a Type 3 font), is then no provisional reference for the session either.
+    static constexpr PDFInteger READING_GENERATION = 65534;
+
+    /// One walk: the new objects met so far in the order of their meeting (the index i is the fresh reference
+    /// (firstNumber + i, READING_GENERATION)), the visited map, the count of the values and of the data of the streams
+    struct Walk
+    {
+        const PDFContentEditSession* session = nullptr;
+        PDFInteger firstNumber = 0;
+        std::vector<PDFObjectReference> provisional;
+        std::map<PDFObjectReference, size_t> indices;
+        size_t valueCount = 0;
+        qsizetype dataSize = 0;
+        bool isFailed = false;
+    };
+
+    /// The value with every reference of a new object of the session replaced by its fresh reference (an object met
+    /// for the first time is added to the walk: an object, which names itself, is added once); a provisional reference,
+    /// which names no object of the session, becomes null (its number names an object of the document). A reference of
+    /// the document stays.
+    static PDFObject renumber(const PDFObject& value, int depth, Walk* walk)
+    {
+        if (walk->isFailed || depth > MAXIMUM_DEPTH || ++walk->valueCount > MAXIMUM_VALUES)
+        {
+            walk->isFailed = true;
+            return PDFObject();
+        }
+
+        switch (value.getType())
+        {
+            case PDFObject::Type::Reference:
+            {
+                const PDFObjectReference reference = value.getReference();
+                if (reference.generation != PDFContentEditSession::NEW_OBJECT_GENERATION)
+                {
+                    return value;
+                }
+
+                auto it = walk->indices.find(reference);
+                if (it == walk->indices.end())
+                {
+                    if (walk->session->getObjectByReference(reference).isNull())
+                    {
+                        return PDFObject();
+                    }
+                    if (walk->provisional.size() >= MAXIMUM_OBJECTS)
+                    {
+                        walk->isFailed = true;
+                        return PDFObject();
+                    }
+                    it = walk->indices.emplace(reference, walk->provisional.size()).first;
+                    walk->provisional.push_back(reference);
+                }
+                return PDFObject::createReference(PDFObjectReference(walk->firstNumber + PDFInteger(it->second), READING_GENERATION));
+            }
+
+            case PDFObject::Type::Array:
+            {
+                const PDFArray* array = value.getArray();
+                PDFArrayBuilder builder;
+                for (size_t i = 0; i < array->getCount(); ++i)
+                {
+                    builder.appendItem(renumber(array->getItem(i), depth + 1, walk));
+                }
+                return PDFObject::createArray(std::move(builder));
+            }
+
+            case PDFObject::Type::Dictionary:
+            case PDFObject::Type::Stream:
+            {
+                const PDFDictionary* dictionary = value.isDictionary() ? value.getDictionary() : value.getStream()->getDictionary();
+                if (value.isStream())
+                {
+                    walk->dataSize += value.getStream()->getContent()->size();
+                    if (walk->dataSize > MAXIMUM_DATA_SIZE)
+                    {
+                        walk->isFailed = true;
+                        return PDFObject();
+                    }
+                }
+
+                PDFDictionaryBuilder builder;
+                for (size_t i = 0; i < dictionary->getCount(); ++i)
+                {
+                    builder.addEntry(dictionary->getKey(i), renumber(dictionary->getValue(i), depth + 1, walk));
+                }
+                if (value.isDictionary())
+                {
+                    return PDFObject::createDictionary(std::move(builder));
+                }
+                return PDFObject::createStream(PDFStream(std::move(builder), QByteArray(*value.getStream()->getContent())));
+            }
+
+            default:
+                return value;
+        }
+    }
+};
+
+std::shared_ptr<const PDFContentEditSession::Impl::ReadingDocument> PDFContentEditSession::Impl::getReadingDocument(const PDFContentEditSession* session, const std::vector<PDFObjectReference>& roots)
+{
+    using Helper = PDFContentEditSessionReadingHelper;
+
+    if (readingDocument && readingDocument->newObjectsRevision == newObjectsRevision && readingDocument->replacedObjectsRevision == replacedObjectsRevision)
+    {
+        bool hasRoots = true;
+        for (const PDFObjectReference& root : roots)
+        {
+            hasRoots = hasRoots && readingDocument->indices.count(root) > 0;
+        }
+        if (hasRoots)
+        {
+            return readingDocument;
+        }
+    }
+
+    const PDFDocumentPointer base = session->getDocumentWithReplacedObjects();
+    if (!base)
+    {
+        return nullptr;
+    }
+
+    try
+    {
+        // The objects of the document at their numbers, the new objects behind them; every object is walked once
+        PDFObjectStorage storage(base->getStorage());
+        Helper::Walk walk;
+        walk.session = session;
+        walk.firstNumber = PDFInteger(storage.getObjects().size());
+        for (const PDFObjectReference& root : roots)
+        {
+            Helper::renumber(PDFObject::createReference(root), 0, &walk);
+            if (!walk.indices.count(root))
+            {
+                return nullptr;
+            }
+        }
+
+        for (size_t i = 0; i < walk.provisional.size() && !walk.isFailed; ++i)
+        {
+            const PDFObject value = Helper::renumber(session->getObjectByReference(walk.provisional[i]), 0, &walk);
+            const PDFObjectReference added = storage.addObject(PDFObject());
+            if (walk.isFailed || added.objectNumber != walk.firstNumber + PDFInteger(i))
+            {
+                return nullptr;
+            }
+            storage.setObject(PDFObjectReference(added.objectNumber, Helper::READING_GENERATION), value);
+        }
+        if (walk.isFailed)
+        {
+            return nullptr;
+        }
+
+        std::shared_ptr<ReadingDocument> result = std::make_shared<ReadingDocument>();
+        result->document = PDFDocumentPointer(new PDFDocument(std::move(storage), base->getInfo()->version, QByteArray()));
+        result->firstNumber = walk.firstNumber;
+        result->provisional = std::move(walk.provisional);
+        result->indices = std::move(walk.indices);
+        result->newObjectsRevision = newObjectsRevision;
+        result->replacedObjectsRevision = replacedObjectsRevision;
+        readingDocument = result;
+        return result;
+    }
+    catch (const PDFException&)
+    {
+        return nullptr;
+    }
+}
+
+bool PDFContentEditSession::Impl::getNewBuildInput(const PDFContentEditSession* session, const PDFContentContainerKey& key, NewBuildInput* input, QString* errorText)
+{
+    using Helper = PDFContentEditSessionReadingHelper;
+
+    *input = NewBuildInput();
+    PDFContentResolvedStatePointer initialState;
+    PDFInteger pageIndex = -1;
+    PDFObject callerResources;
+    if (!isNewContainerKey(key) || !getBuildInput(key, &initialState, &pageIndex, &callerResources, errorText))
+    {
+        return false;
+    }
+
+    // The roots: the container and the new objects the resources of its caller name
+    Helper::Walk probe;
+    probe.session = session;
+    Helper::renumber(callerResources, 0, &probe);
+    std::vector<PDFObjectReference> roots = { key.reference };
+    roots.insert(roots.end(), probe.provisional.cbegin(), probe.provisional.cend());
+
+    const std::shared_ptr<const ReadingDocument> reading = probe.isFailed ? nullptr : getReadingDocument(session, roots);
+    if (!reading)
+    {
+        *errorText = PDFContentEditSession::tr("The content cannot be loaded.");
+        return false;
+    }
+
+    Helper::Walk walk;
+    walk.session = session;
+    walk.firstNumber = reading->firstNumber;
+    walk.provisional = reading->provisional;
+    walk.indices = reading->indices;
+    const PDFObject readingCallerResources = Helper::renumber(callerResources, 0, &walk);
+    if (walk.isFailed || walk.provisional.size() != reading->provisional.size())
+    {
+        // The roots hold every new object the resources of the caller reach: nothing may be added here
+        *errorText = PDFContentEditSession::tr("The content cannot be loaded.");
+        return false;
+    }
+
+    input->reading = reading;
+    input->readingKey = PDFContentContainerKey{ key.kind, key.pageIndex, PDFObjectReference(reading->firstNumber + PDFInteger(reading->indices.at(key.reference)), Helper::READING_GENERATION) };
+    input->initialState = std::move(initialState);
+    input->pageIndex = pageIndex;
+    input->callerResources = readingCallerResources;
+    return true;
+}
+
+PDFContentBuildResult PDFContentEditSession::Impl::buildNew(const NewBuildInput& input, const PDFCMS* buildCms, const PDFOperationControl* control)
+{
+    // A font cache of the reading document (its numbers are not those of the document of the session), of this build
+    PDFFontCache fontCache(64, 256);
+    fontCache.setDocument(PDFModifiedDocument(input.reading->document, nullptr));
+    fontCache.setCacheShrinkEnabled(&fontCache, false);
+    PDFICCProfileCache iccProfileCache;
+    iccProfileCache.setDocument(input.reading->document.data());
+
+    PDFContentBuildContext context;
+    context.fontCache = &fontCache;
+    context.iccProfileCache = &iccProfileCache;
+    context.cms = buildCms;
+    context.pageIndex = input.pageIndex;
+    context.callerResources = input.callerResources;
+
+    return PDFContentTreeBuilder::build(input.reading->document.data(), input.readingKey, input.initialState, context, PDFContentBuildOptions(), control, nullptr);
+}
+
+PDFContentBuildResult PDFContentEditSession::Impl::translateNewResult(const PDFContentContainerKey& key, const ReadingDocument& reading, const PDFContentBuildResult& built)
+{
+    if (!built.container)
+    {
+        return built;
+    }
+
+    // The provisional references back; read-only (the new object is what the writer writes), with the reason (RC3-8)
+    PDFContentFragmentTranslator translator(reading.provisional, reading.firstNumber, PDFContentEditSessionReadingHelper::READING_GENERATION);
+    PDFContentContainer::Data data = translator.translate(*built.container, reading.document.data())->getData();
+    data.key = key;
+    data.isReadOnly = true;
+    PDFContentIssue issue;
+    issue.kind = PDFContentIssue::Kind::PastedForm;
+    issue.text = PDFContentEditSession::tr("The content of a pasted form can be changed after the changes are applied.");
+    data.issues.push_back(std::move(issue));
+
+    PDFContentBuildResult result;
+    result.container = std::make_shared<const PDFContentContainer>(std::move(data));
+    result.issues = built.issues;
+    result.isCanceled = built.isCanceled;
+    for (const PDFContentContainerKey& form : built.usedForms)
+    {
+        result.usedForms.push_back(translator.translate(form));
+    }
+    for (const PDFContentContainerKey& pattern : built.usedPatternCells)
+    {
+        result.usedPatternCells.push_back(translator.translate(pattern));
+    }
+    result.nestedCallerResources = translator.translate(built.nestedCallerResources);
+    return result;
+}
+
+void PDFContentEditSession::Impl::postContainerResult(PDFContentEditSessionShared* sharedData, quint64 requestId, PDFContentBuildResult result)
+{
+    QMutexLocker locker(&sharedData->mutex);
+    if (sharedData->session)
+    {
+        sharedData->containerResults[requestId] = std::move(result);
+
+        // Posted event: the session cannot be destroyed while the mutex is held, a destroyed session drops its posted
+        // events
+        PDFThreadAnnotations::happensBefore(sharedData);
+        PDFThreadAnnotations::TransportScope transportScope;
+        QMetaObject::invokeMethod(sharedData->session, "onContainerBuilt", Qt::QueuedConnection, Q_ARG(quint64, requestId));
+    }
+}
+
+void PDFContentEditSession::Impl::registerNewUse(const PDFContentEditSession* session, const PDFContentContainer& container, const PDFContentNode& use, const PDFContentContainerKey& formKey)
+{
+    PDFInteger pageIndex = -1;
+    int depth = 0;
+    if (!getPlace(container.getKey(), &pageIndex, &depth))
+    {
+        return;
+    }
+
+    // After every use the builds of the content registered (a use of a command has no index in the content)
+    std::vector<size_t> order;
+    if (container.getKey().kind == PDFContentContainerKey::Kind::Page)
+    {
+        order.push_back(size_t(pageIndex));
+    }
+    else
+    {
+        order = uses.at(container.getKey()).order;
+    }
+    order.push_back(std::numeric_limits<size_t>::max());
+    if (!isUseRegistered(formKey, order))
+    {
+        return;
+    }
+
+    UseInfo info;
+    info.pageIndex = pageIndex;
+    info.depth = depth + 1;
+    info.order = std::move(order);
+    info.state = use.getState();
+
+    // The caller of a form drawn by a form or a pattern cell (PDFContentBuildResult::nestedCallerResources): its own
+    // /Resources, else the resources it was built with; null for a page
+    if (container.getKey().kind != PDFContentContainerKey::Kind::Page)
+    {
+        const PDFObject object = session->getObjectByReference(container.getKey().reference);
+        const PDFObject resources = object.isStream() ? object.getStream()->getDictionary()->get("Resources") : PDFObject();
+        info.callerResources = !resources.isNull() ? resources : container.getInheritedResources();
+    }
+    uses[formKey] = std::move(info);
+}
+
+void PDFContentEditSession::Impl::loadNewForms(PDFContentEditSession* session, const PDFContentChange& change)
+{
+    if (newObjects.empty() || !isNewFormLoadingEnabled)
+    {
+        return;
+    }
+
+    // The uses in the subtrees of the nodes of the change: every node is entered once (a node listed twice, a child of
+    // a listed node); a stack of its own
+    std::vector<PDFContentContainerKey> queue;
+    std::set<PDFContentContainerKey> queued;
+    std::set<PDFContentNodeReference> visited;
+    for (const std::vector<PDFContentNodeReference>* nodes : { &change.addedNodes, &change.changedNodes, &change.removedNodes })
+    {
+        for (const PDFContentNodeReference& reference : *nodes)
+        {
+            auto itContainer = containers.find(reference.container);
+            const PDFContentNodePointer start = itContainer != containers.end() && itContainer->second ? itContainer->second->getNode(reference.node) : PDFContentNodePointer();
+            if (!start)
+            {
+                continue;
+            }
+
+            const PDFContentContainer& container = *itContainer->second;
+            std::vector<const PDFContentNode*> stack = { start.get() };
+            while (!stack.empty())
+            {
+                const PDFContentNode* node = stack.back();
+                stack.pop_back();
+                if (!visited.insert(PDFContentNodeReference{ container.getKey(), node->getId() }).second)
+                {
+                    continue;
+                }
+
+                const PDFObjectReference xobject = node->getData().xobject;
+                if (node->getKind() == PDFContentNodeKind::FormUse && xobject.generation == PDFContentEditSession::NEW_OBJECT_GENERATION)
+                {
+                    const PDFContentContainerKey formKey = PDFContentContainerKey::createForm(xobject);
+                    if (!containers.count(formKey) && queued.insert(formKey).second)
+                    {
+                        registerNewUse(session, container, *node, formKey);
+                        queue.push_back(formKey);
+                    }
+                }
+
+                for (const PDFContentNodePointer& child : node->getChildren())
+                {
+                    if (child)
+                    {
+                        stack.push_back(child.get());
+                    }
+                }
+            }
+        }
+    }
+
+    // CLF2 (RC3-7 a): each form is requested as a form of the document is - built by a worker, answered from the event
+    // loop; the forms it uses are queued by onContainerBuilt (each key once, the nesting bounded there and by
+    // getBuildInput). A form, which cannot be built, keeps the outline of its box. No signal inside of the request.
+    for (const PDFContentContainerKey& formKey : queue)
+    {
+        session->requestContainer(formKey);
+    }
+}
 
 PDFObject PDFContentEditSession::getObject(const PDFObject& object) const
 {
@@ -1141,13 +1875,42 @@ PDFContentContainerPointer PDFContentEditSession::getContainer(const PDFContentC
 
 PDFContentContainerKey PDFContentEditSession::getPageKey(PDFInteger pageIndex) const
 {
-    const PDFDocument* document = m_impl->document.data();
-    if (!document || pageIndex < 0 || pageIndex >= PDFInteger(document->getCatalog()->getPageCount()))
+    return m_impl->getPageKey(pageIndex);
+}
+
+bool PDFContentEditSession::getFormPath(const PDFContentContainerKey& key, PDFInteger* pageIndex, std::vector<PDFContentNodeId>* path) const
+{
+    path->clear();
+    *pageIndex = -1;
+
+    if (key.kind != PDFContentContainerKey::Kind::Form || !m_impl->document)
     {
-        return PDFContentContainerKey();
+        return false;
     }
 
-    return PDFContentContainerKey::createPage(pageIndex, document->getCatalog()->getPage(size_t(pageIndex))->getPageReference());
+    return m_impl->getFormPath(key, pageIndex, path);
+}
+
+bool PDFContentEditSession::getBuildPlace(const PDFContentContainerKey& key, PDFInteger* pageIndex, PDFObject* callerResources) const
+{
+    PDFContentResolvedStatePointer initialState;
+    QString errorText;
+    if (!m_impl->getBuildInput(key, &initialState, pageIndex, callerResources, &errorText))
+    {
+        return false;
+    }
+
+    if (key.kind == PDFContentContainerKey::Kind::Page)
+    {
+        // The builder takes the page of a page from its key
+        *pageIndex = key.pageIndex;
+    }
+    return true;
+}
+
+quint64 PDFContentEditSession::getContainerScanCount() const
+{
+    return m_impl->containerScanCount;
 }
 
 void PDFContentEditSession::requestContainer(const PDFContentContainerKey& key)
@@ -1165,6 +1928,40 @@ void PDFContentEditSession::requestContainer(const PDFContentContainerKey& key)
     Impl::Request request;
     request.key = key;
 
+    if (Impl::isNewContainerKey(key))
+    {
+        // CLF2 (RC3-7 a): a container of a new object is built by a worker too, from a reading document made here (an
+        // immutable value; never from the document: a provisional number is a number of the document too)
+        Impl::NewBuildInput input;
+        if (!impl->containers.count(key) && impl->getNewBuildInput(this, key, &input, &request.errorText))
+        {
+            request.isBuilding = true;
+            request.reading = input.reading;
+            impl->requests[requestId] = std::move(request);
+            impl->buildingKeys[key] = requestId;
+
+            // See below: the task co-owns what it reads (the input holds the reading document) and never touches the
+            // session; the references are translated back in onContainerBuilt
+            auto newTask = [shared = impl->shared, cms = impl->cms, input = std::move(input), requestId]() mutable
+            {
+                Impl::postContainerResult(shared.get(), requestId, Impl::buildNew(input, cms.data(), &shared->control));
+
+                // The co-owned data die before the task ends
+                input = Impl::NewBuildInput();
+                cms.clear();
+                shared.reset();
+            };
+
+            PDFExecutionPolicy::startTask(QThreadPool::globalInstance(), std::move(newTask));
+            return;
+        }
+
+        // No worker is needed: the container is loaded, or it cannot be built (answered below)
+        impl->requests[requestId] = std::move(request);
+        QMetaObject::invokeMethod(this, "onContainerBuilt", Qt::QueuedConnection, Q_ARG(quint64, requestId));
+        return;
+    }
+
     PDFContentResolvedStatePointer initialState;
     PDFInteger pageIndex = -1;
     PDFObject callerResources;
@@ -1181,20 +1978,7 @@ void PDFContentEditSession::requestContainer(const PDFContentContainerKey& key)
         auto task = [shared = impl->shared, caches = impl->caches, document = impl->document, cms = impl->cms, key, initialState, pageIndex, callerResources, requestId]() mutable
         {
             PDFContentBuildResult result = Impl::build(document.data(), cms.data(), &caches->fontCache, key, initialState, pageIndex, callerResources, &shared->control);
-
-            {
-                QMutexLocker locker(&shared->mutex);
-                if (shared->session)
-                {
-                    shared->containerResults[requestId] = std::move(result);
-
-                    // Posted event: the session cannot be destroyed while the mutex is held,
-                    // a destroyed session drops its posted events
-                    PDFThreadAnnotations::happensBefore(shared.get());
-                    PDFThreadAnnotations::TransportScope transportScope;
-                    QMetaObject::invokeMethod(shared->session, "onContainerBuilt", Qt::QueuedConnection, Q_ARG(quint64, requestId));
-                }
-            }
+            Impl::postContainerResult(shared.get(), requestId, std::move(result));
 
             // The result (when nobody took it) and the co-owned data die before the task ends
             result = PDFContentBuildResult();
@@ -1230,7 +2014,22 @@ bool PDFContentEditSession::loadContainer(const PDFContentContainerKey& key, con
     PDFObject callerResources;
     QString text;
 
-    if (impl->getBuildInput(key, &initialState, &pageIndex, &callerResources, &text))
+    if (Impl::isNewContainerKey(key))
+    {
+        // CLF: a form or a pattern cell, which is a new object of the session, from a reading document (in this thread)
+        Impl::NewBuildInput input;
+        if (impl->getNewBuildInput(this, key, &input, &text))
+        {
+            const PDFContentBuildResult result = Impl::translateNewResult(key, *input.reading, Impl::buildNew(input, impl->cms.data(), control));
+            if (result.container)
+            {
+                impl->storeContainer(result);
+                return true;
+            }
+            text = Impl::getFailureText(result);
+        }
+    }
+    else if (impl->getBuildInput(key, &initialState, &pageIndex, &callerResources, &text))
     {
         PDFContentBuildResult result = Impl::build(impl->document.data(), impl->cms.data(), &impl->caches->fontCache, key, initialState, pageIndex, callerResources, control);
         if (result.container)
@@ -1292,6 +2091,7 @@ bool PDFContentEditSession::execute(const PDFContentCommandPointer& command, QSt
             impl->newObjects.erase(PDFObjectReference(objectNumber, NEW_OBJECT_GENERATION));
         }
         impl->nextObjectNumber = nextObjectNumberBefore;
+        ++impl->newObjectsRevision;
 
         // A refused command leaves the model unchanged; whatever it has set nevertheless is put back
         for (auto it = impl->containerJournal.rbegin(); it != impl->containerJournal.rend(); ++it)
@@ -1304,6 +2104,7 @@ bool PDFContentEditSession::execute(const PDFContentCommandPointer& command, QSt
             {
                 impl->containers.erase(it->first);
             }
+            impl->markContainerChanged(it->first);
         }
         if (impl->isStructureJournaled)
         {
@@ -1339,10 +2140,26 @@ bool PDFContentEditSession::execute(const PDFContentCommandPointer& command, QSt
     for (const PDFObjectReference& reference : impl->undoStack.takeDroppedNewObjects())
     {
         impl->newObjects.erase(reference);
+        ++impl->newObjectsRevision;
+
+        // CLF2 (RC3-7 c): the container of a dropped new object (a pasted form or pattern cell, whose paste was undone
+        // and dropped), its use and the patterns it used go with it - nothing names them any more, and the number is
+        // never given again. A worker still building it is answered by onContainerBuilt (the revision is changed).
+        for (const PDFContentContainerKey& key : { PDFContentContainerKey::createForm(reference), PDFContentContainerKey::createPatternCell(reference) })
+        {
+            impl->containers.erase(key);
+            impl->uses.erase(key);
+            impl->usedPatterns.erase(key);
+            impl->unchangedContainers.erase(key);
+            impl->fontShowingContainers.erase(key);
+            impl->markContainerChanged(key);
+        }
     }
 
-    // The model is in its new state: the signals are the last thing done
+    // The model is in its new state: the signals are the last thing done (CLF2: before them, the requests of the
+    // containers of the forms, which are new objects named by the change - a pasted form is drawn when it arrives)
     const PDFContentChange change = command->getChange();
+    impl->loadNewForms(this, change);
     Impl::emitModelChanged(this, change, false);
     return true;
 }
@@ -1383,6 +2200,9 @@ std::optional<PDFInteger> PDFContentEditSession::undo()
 
     impl->undoStack.moveToPreviousStep();
 
+    // CLF2 (RC3-5): no loadNewForms here nor in redo - a container of a new object is erased only with the object (the
+    // dropped objects of execute, which no step can bring back), so the forms of the nodes a step restores were
+    // requested by the execute, which made them, and their containers are kept (or failed the same way)
     Impl::emitModelChanged(this, change, true);
     return pageIndex;
 }
@@ -1425,6 +2245,7 @@ std::optional<PDFInteger> PDFContentEditSession::redo()
 
     impl->undoStack.moveToNextStep();
 
+    // No loadNewForms (see undo)
     Impl::emitModelChanged(this, change, true);
     return pageIndex;
 }
@@ -1524,7 +2345,13 @@ PDFContentEditSnapshotPointer PDFContentEditSession::createSnapshot()
     const std::set<PDFContentContainerKey> changedKeys = impl->getChangedKeys();
     for (const PDFContentContainerKey& key : changedKeys)
     {
-        snapshot->containers[key] = impl->containers[key];
+        // The kept set names only loaded containers (getChangedKeys drops a key without one); a key, which has
+        // none, is skipped as there - never a null container inserted into the session and given to the writer
+        auto it = impl->containers.find(key);
+        if (it != impl->containers.end() && it->second)
+        {
+            snapshot->containers[key] = it->second;
+        }
     }
 
     if (impl->structure && impl->structure->isModified())
@@ -1619,6 +2446,7 @@ void PDFContentEditSession::setContainer(const PDFContentContainerPointer& conta
     auto it = impl->containers.find(key);
     impl->containerJournal.emplace_back(key, it != impl->containers.end() ? it->second : PDFContentContainerPointer());
     impl->containers[key] = container;
+    impl->markContainerChanged(key);
 }
 
 void PDFContentEditSession::setStructure(const PDFContentStructureModelPointer& structure)
@@ -1662,6 +2490,7 @@ PDFObjectReference PDFContentEditSession::addNewObject(const PDFObject& object)
     // does not exist, can be taken for a new object of the session
     const PDFObjectReference reference(m_impl->nextObjectNumber++, NEW_OBJECT_GENERATION);
     m_impl->newObjects[reference] = object;
+    ++m_impl->newObjectsRevision;
     return reference;
 }
 
@@ -1680,6 +2509,12 @@ void PDFContentEditSession::removeNewObject(PDFObjectReference reference)
 {
     // The number is never given again: a snapshot made earlier may still name the object
     m_impl->newObjects.erase(reference);
+    ++m_impl->newObjectsRevision;
+}
+
+void PDFContentEditSession::setNewFormLoadingEnabled(bool isEnabled)
+{
+    m_impl->isNewFormLoadingEnabled = isEnabled;
 }
 
 PDFContentFontProvider* PDFContentEditSession::getFontProvider() const
@@ -1855,10 +2690,32 @@ void PDFContentEditSession::onContainerBuilt(quint64 requestId)
             }
         }
 
+        if (request.reading)
+        {
+            // CLF2 (RC3-7 a): a container of a new object, built for the revisions of the new and of the replaced objects
+            // of its reading document; a result for older ones is dropped and the key requested again - the answer of
+            // that request is the answer of this one (a container loaded in this thread meanwhile stays)
+            const bool isCurrent = request.reading->newObjectsRevision == impl->newObjectsRevision && request.reading->replacedObjectsRevision == impl->replacedObjectsRevision;
+            if (!isCurrent && !impl->containers.count(request.key))
+            {
+                requestContainer(request.key);
+                return;
+            }
+            if (isCurrent)
+            {
+                result = Impl::translateNewResult(request.key, *request.reading, result);
+            }
+            else
+            {
+                result = PDFContentBuildResult();
+            }
+        }
+
         if (result.container)
         {
-            // FX10: the text is decoded through the replaced objects before the container is stored
-            if (!impl->containers.count(request.key))
+            // FX10: the text is decoded through the replaced objects before the container is stored (a container of a
+            // new object is built from them already)
+            if (!impl->containers.count(request.key) && !request.reading)
             {
                 PDFContentEditSessionReplacedHelper::refreshBuiltContainer(this, &result);
             }

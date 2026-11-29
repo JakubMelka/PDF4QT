@@ -30,6 +30,8 @@
 // a run. A position "after a reading of the written content" is the position the tree builder of the core gives
 // for the content the document writer has written (PDFContentDocumentWriter::writePagePreview).
 
+#include "contenttestfonts.h"
+
 #include "pdfcontentcommands_text.h"
 #include "pdfcontentdisplay.h"
 #include "pdfcontentdocumentwriter.h"
@@ -43,9 +45,11 @@
 #include "contenttestdocuments.h"
 
 #include <QElapsedTimer>
+#include <QFont>
 #include <QFontDatabase>
 #include <QPainterPath>
 #include <QProcess>
+#include <QRawFont>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -56,15 +60,14 @@ using namespace pdf;
 using pdftest::ContentTestDocuments;
 
 /// A session over a document of the test with its page loaded
-class ContentTextFixture
+class ContentTextFixture : public pdftest::ContentSessionFixture
 {
 public:
     explicit ContentTextFixture(const PDFDocument& document) :
-        m_document(new PDFDocument(document)),
-        m_session(new PDFContentEditSession(m_document, PDFCMSPointer(), nullptr))
+        ContentSessionFixture(document),
+        m_isLoaded(loadContainer(m_session->getPageKey(0)))
     {
-        QString errorText;
-        m_isLoaded = m_session->loadContainer(m_session->getPageKey(0), nullptr, &errorText);
+
     }
 
     explicit ContentTextFixture(QByteArray content) :
@@ -74,37 +77,11 @@ public:
     }
 
     bool isLoaded() const { return m_isLoaded; }
-    PDFContentEditSession* session() const { return m_session.get(); }
     PDFContentContainerKey page() const { return m_session->getPageKey(0); }
     PDFContentContainerPointer container() const { return m_session->getContainer(page()); }
 
     /// The nodes of a kind in the order of the tree
-    std::vector<PDFContentNodeId> nodes(PDFContentNodeKind kind) const
-    {
-        std::vector<PDFContentNodeId> result;
-        const PDFContentContainerPointer current = container();
-        if (!current)
-        {
-            return result;
-        }
-
-        std::vector<PDFContentNodePointer> stack = { current->getRoot() };
-        while (!stack.empty())
-        {
-            const PDFContentNodePointer node = stack.back();
-            stack.pop_back();
-            if (node->getKind() == kind)
-            {
-                result.push_back(node->getId());
-            }
-            const std::vector<PDFContentNodePointer>& children = node->getChildren();
-            for (auto it = children.rbegin(); it != children.rend(); ++it)
-            {
-                stack.push_back(*it);
-            }
-        }
-        return result;
-    }
+    std::vector<PDFContentNodeId> nodes(PDFContentNodeKind kind) const { return getNodeIds(page(), kind); }
 
     PDFContentNodeReference text(size_t index = 0) const
     {
@@ -114,33 +91,14 @@ public:
 
     PDFContentTextModel model(size_t index = 0) const { return PDFContentTextCommands::getModel(m_session.get(), text(index)); }
 
-    bool execute(const PDFContentCommandPointer& command, QString* errorText = nullptr)
-    {
-        QString text;
-        const bool result = m_session->execute(command, &text);
-        if (errorText)
-        {
-            *errorText = text;
-        }
-        return result;
-    }
-
     /// The document written from the snapshot of the session (the preview of the page)
     std::unique_ptr<ContentTextFixture> reread(PDFContentWriteResult* result = nullptr) const
     {
-        PDFContentWriteResult writeResult;
-        const PDFContentEditSnapshotPointer snapshot = m_session->createSnapshot();
-        const PDFDocumentPointer written = PDFContentDocumentWriter::writePagePreview(m_document.data(), *snapshot, 0, nullptr, &writeResult);
-        if (result)
-        {
-            *result = writeResult;
-        }
+        const PDFDocumentPointer written = writePagePreview(result);
         return written ? std::make_unique<ContentTextFixture>(*written) : nullptr;
     }
 
 private:
-    PDFDocumentPointer m_document;
-    std::unique_ptr<PDFContentEditSession> m_session;
     bool m_isLoaded = false;
 };
 
@@ -1458,6 +1416,15 @@ void ContentTextTest::textCommandsWithoutSystemFont()
         environment.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("offscreen"));
         environment.insert(QStringLiteral("QT_QPA_FONTDIR"), fontFolder.path());
 
+        // On Linux the platform offscreen reads the fonts through fontconfig, not QT_QPA_FONTDIR: an empty configuration
+        // of fontconfig in the same folder gives it no font either (harmless where fontconfig is not used)
+        QFile fontConfig(fontFolder.filePath(QStringLiteral("fonts.conf")));
+        QVERIFY(fontConfig.open(QIODevice::WriteOnly));
+        QVERIFY(fontConfig.write(QByteArrayLiteral("<?xml version=\"1.0\"?><!DOCTYPE fontconfig SYSTEM \"fonts.dtd\"><fontconfig></fontconfig>")) > 0);
+        fontConfig.close();
+        environment.insert(QStringLiteral("FONTCONFIG_FILE"), fontConfig.fileName());
+        environment.insert(QStringLiteral("FONTCONFIG_PATH"), fontFolder.path());
+
         QProcess child;
         child.setProcessEnvironment(environment);
         child.setProcessChannelMode(QProcess::MergedChannels);
@@ -1475,32 +1442,112 @@ void ContentTextTest::textCommandsWithoutSystemFont()
         return;
     }
 
-    // The child: the platform has no font at all
-    QVERIFY(QFontDatabase::families().isEmpty());
+    // The child: the platform has no font. Not "the list of the families is empty" - the fontconfig database of Qt on
+    // Linux always lists "Serif", "Sans Serif" and "Monospace" without a file - but no family of the list, nor the
+    // default font, nor a family of the cascade of the provider resolves to a font with a font file: a raw font with
+    // an sfnt table "head" (required in every TrueType and OpenType file; Qt's box engine, which stands for a font
+    // that does not exist, has no table). The test is written in the tests (contenttestfonts.h), not taken from the
+    // product.
+    QStringList families = QFontDatabase::families();
+    families << QString() << QStringLiteral("Arial") << QStringLiteral("Segoe UI") << QStringLiteral("DejaVu Sans") << QStringLiteral("Sans Serif");
+    for (const QString& family : std::as_const(families))
+    {
+        QVERIFY2(!pdftest::ContentTestFonts::isFontWithFile(family), qPrintable(QStringLiteral("The family \"%1\" resolves to a font file").arg(family)));
+    }
 
     ContentTextFixture fixture("BT /F1 10 Tf 20 30 Td (A) Tj ET");
     QVERIFY(fixture.isLoaded());
+    PDFContentEditSession* session = fixture.session();
+    const PDFInteger nextNewObjectNumber = session->getNextNewObjectNumber();
+
+    // Add Text without a family (the default of the tool, the default font of the system: on Linux without fonts
+    // the access violation in the family of the font) and with a family by name: refused with the text of the
+    // command, nothing added
     const PDFContentNodeReference root{ fixture.page(), fixture.container()->getRoot()->getId() };
     QString errorText;
     QVERIFY(!fixture.execute(PDFContentTextCommands::createAddText(root, -1, QPointF(10, 10), QStringLiteral("x"), PDFContentNewTextOptions()), &errorText));
     QCOMPARE(errorText, QStringLiteral("No font of the system can write the text."));
 
-    // A request of a family by name, also without fonts
     PDFContentNewTextOptions options;
     options.font.family = QStringLiteral("Arial");
     QVERIFY(!fixture.execute(PDFContentTextCommands::createAddText(root, -1, QPointF(10, 10), QStringLiteral("x"), options), &errorText));
     QCOMPARE(errorText, QStringLiteral("No font of the system can write the text."));
+    QCOMPARE(fixture.nodes(PDFContentNodeKind::TextObject).size(), size_t(1));
 
+    // The provider has no glyph of any request, its encoding encodes nothing
+    PDFContentFontProvider* provider = session->getFontProvider();
+    QVERIFY(provider);
+    QVERIFY(!provider->hasGlyph(U'x', PDFContentFontRequest()));
+    QVERIFY(!provider->hasGlyph(U'x', options.font));
+    const std::vector<PDFContentFallbackGlyph> encoded = provider->encode(session, std::u32string(U"xЖ"), PDFContentFontRequest());
+    QCOMPARE(encoded.size(), size_t(2));
+    QVERIFY(!encoded[0].isEncoded);
+    QVERIFY(!encoded[1].isEncoded);
+
+    // The write of the page: the text of its one error, when the page is refused with exactly one error; else what
+    // happened instead
+    auto getPageRefusal = [&fixture]() -> QString
+    {
+        PDFContentWriteResult result;
+        fixture.reread(&result);
+        if (result.status != PDFContentWriteResult::Status::PageErrors || result.errors.size() != 1 || !result.errors.count(0) || result.errors.at(0).size() != 1)
+        {
+            return QStringLiteral("not one refusal of the page, status %1").arg(int(result.status));
+        }
+        return result.errors.at(0).front().text;
+    };
+
+    // The error of a page with a character "without a font" (step 3 of typing, characterWithoutFontFailsPage)
+    auto getWithoutFontError = [](const QString& character)
+    {
+        return QString(QChar(0x201C)).prepend(QStringLiteral("No font contains the character ")) + character + QChar(0x201D) +
+               QStringLiteral(", so it cannot be written. Select it and choose another font in the Text card, or delete it.");
+    };
+
+    // The letter Zhe, which /F1 (WinAnsiEncoding) cannot write and only a fallback font could give (fallbackFontObjects):
+    // a glyph "without a font" in the run of /F1, no fallback run, no Type 3 font, no new object; the page is refused
     const QString zhe(QChar(0x0416));
-    QCOMPARE(PDFContentTextCommands::classifyText(fixture.session(), fixture.text(), 1, zhe), (std::vector<PDFContentTextEncoding>{ PDFContentTextEncoding::WithoutFont }));
+    QCOMPARE(PDFContentTextCommands::classifyText(session, fixture.text(), 1, zhe), (std::vector<PDFContentTextEncoding>{ PDFContentTextEncoding::WithoutFont }));
     QVERIFY(fixture.execute(PDFContentTextCommands::createReplaceText(fixture.text(), 1, 0, zhe, std::nullopt)));
-    const PDFContentTextModel model = fixture.model();
-    QCOMPARE(model.getItemCount(), size_t(2));
-    QVERIFY(model.getItems()[1].isWithoutFont);
+    {
+        const PDFContentTextModel model = fixture.model();
+        QCOMPARE(model.getItemCount(), size_t(2));
+        QCOMPARE(model.getText(), QStringLiteral("A") + zhe);
+        QVERIFY(model.getItems()[1].isWithoutFont);
+        QCOMPARE(model.getRuns().size(), size_t(1));
+        QVERIFY(!model.getRuns().front().isFallback);
+        QVERIFY(!model.getRangeState(0, 2).hasType3);
+        QVERIFY(model.getRangeState(0, 2).hasGlyphWithoutFont);
+    }
+    QCOMPARE(session->getNextNewObjectNumber(), nextNewObjectNumber);
+    QCOMPARE(getPageRefusal(), getWithoutFontError(zhe));
+    QVERIFY(fixture.execute(PDFContentTextCommands::createReplaceText(fixture.text(), 1, 1, QString(), std::nullopt)));
 
+    // A character, which no font has (U+10FFFD, the private use plane 16): never an invented box glyph
+    const char32_t privateUse = 0x10FFFD;
+    const QString privateUseText = QString::fromUcs4(&privateUse, 1);
+    QCOMPARE(PDFContentTextCommands::classifyText(session, fixture.text(), 1, privateUseText), (std::vector<PDFContentTextEncoding>{ PDFContentTextEncoding::WithoutFont }));
+    QVERIFY(fixture.execute(PDFContentTextCommands::createReplaceText(fixture.text(), 1, 0, privateUseText, std::nullopt)));
+    {
+        const PDFContentTextModel model = fixture.model();
+        QCOMPARE(model.getItemCount(), size_t(2));
+        QVERIFY(model.getItems()[1].isWithoutFont);
+        QCOMPARE(model.getRuns().size(), size_t(1));
+        QVERIFY(!model.getRangeState(0, 2).hasType3);
+    }
+    QCOMPARE(session->getNextNewObjectNumber(), nextNewObjectNumber);
+    QCOMPARE(getPageRefusal(), getWithoutFontError(privateUseText));
+    QVERIFY(fixture.execute(PDFContentTextCommands::createReplaceText(fixture.text(), 1, 1, QString(), std::nullopt)));
+
+    // A character of the font of the text needs no system font: B (/F1, width 650) is typed and the page is written
+    QCOMPARE(PDFContentTextCommands::classifyText(session, fixture.text(), 1, QStringLiteral("B")), (std::vector<PDFContentTextEncoding>{ PDFContentTextEncoding::Font }));
+    QVERIFY(fixture.execute(PDFContentTextCommands::createReplaceText(fixture.text(), 1, 0, QStringLiteral("B"), std::nullopt)));
     PDFContentWriteResult result;
-    fixture.reread(&result);
-    QCOMPARE(result.status, PDFContentWriteResult::Status::PageErrors);
+    const std::unique_ptr<ContentTextFixture> reread = fixture.reread(&result);
+    QCOMPARE(result.status, PDFContentWriteResult::Status::Success);
+    QVERIFY(reread);
+    QCOMPARE(reread->model().getText(), QStringLiteral("AB"));
+    QCOMPARE(session->getNextNewObjectNumber(), nextNewObjectNumber);
 }
 
 void ContentTextTest::lineSpacingSetsLeadingAndPitch()

@@ -35,6 +35,7 @@
 
 #include "pdfcontentstructure.h"
 
+#include "pdfcontenthash.h"
 #include "pdfdocument.h"
 #include "pdfencoding.h"
 #include "pdfobjectutils.h"
@@ -2147,33 +2148,6 @@ public:
         std::set<PDFObjectReference> owners;                        ///< /Pg and /Stm: pages and streams, whose /StructParents counts
     };
 
-    static void hashInteger(QCryptographicHash& hash, qint64 value)
-    {
-        // The bytes of the number in a fixed order, whatever the machine
-        char bytes[8];
-        quint64 unsignedValue = quint64(value);
-        for (char& byte : bytes)
-        {
-            byte = char(unsignedValue & 0xFF);
-            unsignedValue >>= 8;
-        }
-        hash.addData(QByteArrayView(bytes, sizeof(bytes)));
-    }
-
-    static void hashBytes(QCryptographicHash& hash, const QByteArray& bytes)
-    {
-        // The length first: two texts in a row never give the bytes of two other texts
-        hashInteger(hash, bytes.size());
-        hash.addData(QByteArrayView(bytes));
-    }
-
-    static void hashReference(QCryptographicHash& hash, PDFObjectReference reference)
-    {
-        hash.addData(QByteArrayView("R"));
-        hashInteger(hash, reference.objectNumber);
-        hashInteger(hash, reference.generation);
-    }
-
     /// A key, whose reference leads out of the structure (a page, a content stream, an annotation
     /// or another object of the page): the reference is hashed, the object is not entered
     static bool isLeavingKey(const PDFInplaceOrMemoryString& key)
@@ -2192,41 +2166,18 @@ public:
             return;
         }
 
+        if (PDFContentHash::hashSimpleValue(hash, object))
+        {
+            return;
+        }
+
         switch (object.getType())
         {
-            case PDFObject::Type::Null:
-                hash.addData(QByteArrayView("N"));
-                break;
-
-            case PDFObject::Type::Bool:
-                hash.addData(QByteArrayView(object.getBool() ? "T" : "F"));
-                break;
-
-            case PDFObject::Type::Int:
-                hash.addData(QByteArrayView("I"));
-                hashInteger(hash, object.getInteger());
-                break;
-
-            case PDFObject::Type::Real:
-                hash.addData(QByteArrayView("D"));
-                hashBytes(hash, QByteArray::number(object.getReal(), 'g', 17));
-                break;
-
-            case PDFObject::Type::String:
-                hash.addData(QByteArrayView("S"));
-                hashBytes(hash, object.getString());
-                break;
-
-            case PDFObject::Type::Name:
-                hash.addData(QByteArrayView("/"));
-                hashBytes(hash, object.getString());
-                break;
-
             case PDFObject::Type::Array:
             {
                 const PDFArray* array = object.getArray();
                 hash.addData(QByteArrayView("["));
-                hashInteger(hash, qint64(array->getCount()));
+                PDFContentHash::hashInteger(hash, qint64(array->getCount()));
                 for (size_t i = 0; i < array->getCount(); ++i)
                 {
                     hashValue(walk, array->getItem(i), depth, nesting + 1, isFollowed);
@@ -2240,12 +2191,12 @@ public:
                 // The dictionary of a stream: its data are no part of the structure
                 const PDFDictionary* dictionary = object.isStream() ? object.getStream()->getDictionary() : object.getDictionary();
                 hash.addData(QByteArrayView(object.isStream() ? "s" : "<"));
-                hashInteger(hash, qint64(dictionary->getCount()));
+                PDFContentHash::hashInteger(hash, qint64(dictionary->getCount()));
                 for (size_t i = 0; i < dictionary->getCount(); ++i)
                 {
                     const PDFInplaceOrMemoryString& key = dictionary->getKey(i);
                     const PDFObject& value = dictionary->getValue(i);
-                    hashBytes(hash, key.getString());
+                    PDFContentHash::hashBytes(hash, key.getString());
 
                     const bool isLeaving = isLeavingKey(key);
                     if (isLeaving && value.isReference() && (key == "Pg" || key == "Stm"))
@@ -2260,7 +2211,7 @@ public:
             case PDFObject::Type::Reference:
             {
                 const PDFObjectReference reference = object.getReference();
-                hashReference(hash, reference);
+                PDFContentHash::hashReference(hash, reference);
                 if (isFollowed && walk.walk.enterReference(reference, depth + 1))
                 {
                     walk.pending.emplace_back(reference, depth + 1);
@@ -2312,22 +2263,22 @@ public:
             walk.pending.pop_front();
 
             walk.hash.addData(QByteArrayView("object"));
-            hashReference(walk.hash, reference);
+            PDFContentHash::hashReference(walk.hash, reference);
             hashValue(walk, storage->getObject(reference), depth, 0, true);
         }
 
         // /StructParents of the pages and streams (Table 359): it gives the key of their content
         walk.hash.addData(QByteArrayView("owners"));
-        hashInteger(walk.hash, qint64(walk.owners.size()));
+        PDFContentHash::hashInteger(walk.hash, qint64(walk.owners.size()));
         for (const PDFObjectReference& owner : walk.owners)
         {
-            hashReference(walk.hash, owner);
+            PDFContentHash::hashReference(walk.hash, owner);
             const PDFDictionary* dictionary = storage->getDictionaryFromObject(storage->getObject(owner));
             hashValue(walk, dictionary ? storage->getObject(dictionary->get("StructParents")) : PDFObject(), 0, 0, false);
         }
 
         // A walk stopped by its limits is a fingerprint of its own
-        hashInteger(walk.hash, walk.walk.isLimitReached() ? 1 : 0);
+        PDFContentHash::hashInteger(walk.hash, walk.walk.isLimitReached() ? 1 : 0);
         return walk.hash.result();
     }
 };

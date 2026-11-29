@@ -45,6 +45,8 @@
 
 #include "pdfcatalog.h"
 #include "pdfconstants.h"
+#include "pdfcontenthash.h"
+#include "pdfcontentstreamtext.h"
 #include "pdfdocument.h"
 #include "pdfexception.h"
 #include "pdffont.h"
@@ -56,6 +58,7 @@
 #include "pdfparser.h"
 #include "pdfpattern.h"
 #include "pdfprogress.h"
+#include "pdfutils.h"
 
 #include <QByteArray>
 #include <QCryptographicHash>
@@ -147,9 +150,6 @@ private:
 
     qint64 m_contentSize = 0;               ///< The decoded bytes of the streams added so far
 
-    static void hashInteger(QCryptographicHash& hash, qint64 value);
-    static void hashBytes(QCryptographicHash& hash, const QByteArray& bytes);
-    static void hashReference(QCryptographicHash& hash, PDFObjectReference reference);
     static void hashObject(QCryptographicHash& hash, const PDFObject& object, int depth);
     static void hashResources(QCryptographicHash& hash, const PDFDocument* document, const PDFObject& resources);
 
@@ -393,43 +393,16 @@ QByteArray PDFContentTreeBuilderSource::computeFingerprint(const PDFDocument* do
 {
     QCryptographicHash hash(QCryptographicHash::Sha256);
     hash.addData(QByteArrayView("PDF4QT content fingerprint 1"));
-    hashInteger(hash, qint64(key.kind));
-    hashInteger(hash, qint64(streams.size()));
+    PDFContentHash::hashInteger(hash, qint64(key.kind));
+    PDFContentHash::hashInteger(hash, qint64(streams.size()));
     for (const Stream& item : streams)
     {
-        hashInteger(hash, item.isDecoded ? 1 : 0);
-        hashBytes(hash, item.data);
+        PDFContentHash::hashInteger(hash, item.isDecoded ? 1 : 0);
+        PDFContentHash::hashBytes(hash, item.data);
     }
-    hashInteger(hash, isReadOnly ? 1 : 0);
+    PDFContentHash::hashInteger(hash, isReadOnly ? 1 : 0);
     hashResources(hash, document, resources);
     return hash.result();
-}
-
-void PDFContentTreeBuilderSource::hashInteger(QCryptographicHash& hash, qint64 value)
-{
-    // The bytes of the number in a fixed order, whatever the machine
-    char bytes[8];
-    quint64 unsignedValue = quint64(value);
-    for (char& byte : bytes)
-    {
-        byte = char(unsignedValue & 0xFF);
-        unsignedValue >>= 8;
-    }
-    hash.addData(QByteArrayView(bytes, sizeof(bytes)));
-}
-
-void PDFContentTreeBuilderSource::hashBytes(QCryptographicHash& hash, const QByteArray& bytes)
-{
-    // The length first: two texts in a row never give the bytes of two other texts
-    hashInteger(hash, bytes.size());
-    hash.addData(QByteArrayView(bytes));
-}
-
-void PDFContentTreeBuilderSource::hashReference(QCryptographicHash& hash, PDFObjectReference reference)
-{
-    hash.addData(QByteArrayView("R"));
-    hashInteger(hash, reference.objectNumber);
-    hashInteger(hash, reference.generation);
 }
 
 void PDFContentTreeBuilderSource::hashObject(QCryptographicHash& hash, const PDFObject& object, int depth)
@@ -440,41 +413,18 @@ void PDFContentTreeBuilderSource::hashObject(QCryptographicHash& hash, const PDF
         return;
     }
 
+    if (PDFContentHash::hashSimpleValue(hash, object))
+    {
+        return;
+    }
+
     switch (object.getType())
     {
-        case PDFObject::Type::Null:
-            hash.addData(QByteArrayView("N"));
-            break;
-
-        case PDFObject::Type::Bool:
-            hash.addData(QByteArrayView(object.getBool() ? "T" : "F"));
-            break;
-
-        case PDFObject::Type::Int:
-            hash.addData(QByteArrayView("I"));
-            hashInteger(hash, object.getInteger());
-            break;
-
-        case PDFObject::Type::Real:
-            hash.addData(QByteArrayView("D"));
-            hashBytes(hash, QByteArray::number(object.getReal(), 'g', 17));
-            break;
-
-        case PDFObject::Type::String:
-            hash.addData(QByteArrayView("S"));
-            hashBytes(hash, object.getString());
-            break;
-
-        case PDFObject::Type::Name:
-            hash.addData(QByteArrayView("/"));
-            hashBytes(hash, object.getString());
-            break;
-
         case PDFObject::Type::Array:
         {
             const PDFArray* array = object.getArray();
             hash.addData(QByteArrayView("["));
-            hashInteger(hash, qint64(array->getCount()));
+            PDFContentHash::hashInteger(hash, qint64(array->getCount()));
             for (size_t i = 0; i < array->getCount(); ++i)
             {
                 hashObject(hash, array->getItem(i), depth + 1);
@@ -486,10 +436,10 @@ void PDFContentTreeBuilderSource::hashObject(QCryptographicHash& hash, const PDF
         {
             const PDFDictionary* dictionary = object.getDictionary();
             hash.addData(QByteArrayView("<"));
-            hashInteger(hash, qint64(dictionary->getCount()));
+            PDFContentHash::hashInteger(hash, qint64(dictionary->getCount()));
             for (size_t i = 0; i < dictionary->getCount(); ++i)
             {
-                hashBytes(hash, dictionary->getKey(i).getString());
+                PDFContentHash::hashBytes(hash, dictionary->getKey(i).getString());
                 hashObject(hash, dictionary->getValue(i), depth + 1);
             }
             break;
@@ -501,7 +451,10 @@ void PDFContentTreeBuilderSource::hashObject(QCryptographicHash& hash, const PDF
             break;
 
         case PDFObject::Type::Reference:
-            hashReference(hash, object.getReference());
+            PDFContentHash::hashReference(hash, object.getReference());
+            break;
+
+        default:
             break;
     }
 }
@@ -510,7 +463,7 @@ void PDFContentTreeBuilderSource::hashResources(QCryptographicHash& hash, const 
 {
     if (resources.isReference())
     {
-        hashReference(hash, resources.getReference());
+        PDFContentHash::hashReference(hash, resources.getReference());
     }
 
     const PDFDictionary* dictionary = document->getDictionaryFromObject(resources);
@@ -527,10 +480,10 @@ void PDFContentTreeBuilderSource::hashResources(QCryptographicHash& hash, const 
         const QByteArray categoryKey = PDFContentResources::getCategoryKey(category);
         const PDFObject& categoryObject = dictionary->get(categoryKey);
 
-        hashBytes(hash, categoryKey);
+        PDFContentHash::hashBytes(hash, categoryKey);
         if (categoryObject.isReference())
         {
-            hashReference(hash, categoryObject.getReference());
+            PDFContentHash::hashReference(hash, categoryObject.getReference());
         }
 
         const PDFDictionary* categoryDictionary = document->getDictionaryFromObject(categoryObject);
@@ -540,10 +493,10 @@ void PDFContentTreeBuilderSource::hashResources(QCryptographicHash& hash, const 
             continue;
         }
 
-        hashInteger(hash, qint64(categoryDictionary->getCount()));
+        PDFContentHash::hashInteger(hash, qint64(categoryDictionary->getCount()));
         for (size_t i = 0; i < categoryDictionary->getCount(); ++i)
         {
-            hashBytes(hash, categoryDictionary->getKey(i).getString());
+            PDFContentHash::hashBytes(hash, categoryDictionary->getKey(i).getString());
             hashObject(hash, categoryDictionary->getValue(i), 0);
         }
     }
@@ -852,61 +805,17 @@ const PDFContentTreeBuilderReservedNames::DictionaryIndex& PDFContentTreeBuilder
 
 bool PDFContentTreeBuilderReservedNames::scan(const QByteArray& content, std::set<QByteArray>& names, std::set<QByteArray>& contentNames)
 {
-    using TokenType = PDFLexicalAnalyzer::TokenType;
-
-    PDFLexicalAnalyzer analyzer(content.constData(), content.constData() + content.size());
-    try
+    return PDFContentStreamText::scanNames(content, [&names, &contentNames](const QByteArray& name)
     {
-        while (!analyzer.isAtEnd())
+        if (names.size() >= MAXIMUM_NAMES)
         {
-            const PDFLexicalAnalyzer::Token token = analyzer.fetch();
-            if (token.type == TokenType::EndOfFile)
-            {
-                break;
-            }
-
-            if (token.type == TokenType::Name)
-            {
-                if (names.size() >= MAXIMUM_NAMES)
-                {
-                    return false;
-                }
-
-                const QByteArray name = token.data.toByteArray();
-                names.insert(name);
-                contentNames.insert(name);
-            }
-            else if (token.type == TokenType::Command && token.data.toByteArray() == "ID")
-            {
-                // The data of an inline image are no tokens: the scan goes on behind EI, as
-                // the processor reads it (white space, EI, white space or the end)
-                qsizetype position = analyzer.pos();
-                while (true)
-                {
-                    position = content.indexOf("EI", position);
-                    if (position < 0)
-                    {
-                        return true;
-                    }
-
-                    const bool isSpaceBefore = position > 0 && PDFLexicalAnalyzer::isWhitespace(content[position - 1]);
-                    const bool isSpaceAfter = position + 2 >= content.size() || PDFLexicalAnalyzer::isWhitespace(content[position + 2]);
-                    if (isSpaceBefore && isSpaceAfter)
-                    {
-                        break;
-                    }
-                    position += 2;
-                }
-                analyzer.seek(position + 2);
-            }
+            return false;
         }
-    }
-    catch (const PDFException&)
-    {
-        // A stream, which is no content, has no more names
-    }
 
-    return true;
+        names.insert(name);
+        contentNames.insert(name);
+        return true;
+    });
 }
 
 /// Cancels the processing, when the caller cancels it, or when the builder has seen more
@@ -1267,8 +1176,6 @@ private:
 
     /// The layout of the text object starts anew at its text line matrix (Tm = Tlm, complete)
     void restartTextLayoutAtLine();
-
-    static bool isFiniteMatrix(const QTransform& matrix);
 
     QRectF getTextBoundingBox(const PDFContentNode::Data& data, const QTransform& currentTransformationMatrix) const;
 
@@ -3985,7 +3892,7 @@ void PDFContentTreeBuilderProcessor::updateTextPosition(const CurrentOperation& 
 void PDFContentTreeBuilderProcessor::moveTextLine(PDFReal tx, PDFReal ty)
 {
     // The layout makes the same move (PDFContentTextLayout::moveByOffset), unless it is not finite
-    const bool isFinite = isFiniteMatrix(QTransform::fromTranslate(tx, ty) * m_textLayout->getTextLineMatrix());
+    const bool isFinite = PDFGeometryUtils::isFiniteMatrix(QTransform::fromTranslate(tx, ty) * m_textLayout->getTextLineMatrix());
     m_textLayout->moveByOffset(tx, ty);
 
     if (!isFinite)
@@ -4002,7 +3909,7 @@ void PDFContentTreeBuilderProcessor::setTextMatrix(const QTransform& matrix)
 {
     m_textLayout->setMatrix(matrix);
 
-    if (!isFiniteMatrix(matrix))
+    if (!PDFGeometryUtils::isFiniteMatrix(matrix))
     {
         m_isTextLineMatrixUnknown = true;
         return;
@@ -4022,13 +3929,6 @@ void PDFContentTreeBuilderProcessor::restartTextLayoutAtLine()
     m_textLayout->beginText();
     m_textLayout->setMatrix(lineMatrix);
     m_isTextPositionUnknown = false;
-}
-
-bool PDFContentTreeBuilderProcessor::isFiniteMatrix(const QTransform& matrix)
-{
-    return std::isfinite(matrix.m11()) && std::isfinite(matrix.m12()) && std::isfinite(matrix.m13()) &&
-           std::isfinite(matrix.m21()) && std::isfinite(matrix.m22()) && std::isfinite(matrix.m23()) &&
-           std::isfinite(matrix.m31()) && std::isfinite(matrix.m32()) && std::isfinite(matrix.m33());
 }
 
 void PDFContentTreeBuilderProcessor::fillTextShow(BuildNode& node, const CurrentOperation& current)

@@ -37,6 +37,7 @@
 #include "pdfcontenttextlayout.h"
 #include "pdfexception.h"
 #include "pdfstandardfontmetrics.h"
+#include "pdfutils.h"
 
 #include <QChar>
 
@@ -67,17 +68,11 @@ public:
     /// Two matrices of positions are equal within this distance (text space units)
     static constexpr PDFReal POSITION_EPSILON = 1e-9;
 
-    static bool isFinite(const QTransform& matrix)
-    {
-        return std::isfinite(matrix.m11()) && std::isfinite(matrix.m12()) && std::isfinite(matrix.m21()) &&
-               std::isfinite(matrix.m22()) && std::isfinite(matrix.dx()) && std::isfinite(matrix.dy());
-    }
-
     /// [1 0 0 1 tx 0] x matrix, when it stays finite; the matrix otherwise
     static QTransform moved(const QTransform& matrix, PDFReal tx)
     {
         const QTransform result = QTransform::fromTranslate(tx, 0.0) * matrix;
-        return isFinite(result) ? result : matrix;
+        return PDFGeometryUtils::isFiniteAffineMatrix(result) ? result : matrix;
     }
 
     /// The advance of an item by 9.4.4 in the text state of its run
@@ -236,7 +231,7 @@ public:
         for (size_t i = first; i < end && i < items.size(); ++i)
         {
             const QTransform matrix = items[i].textMatrix * inverse * start;
-            if (isFinite(matrix))
+            if (PDFGeometryUtils::isFiniteAffineMatrix(matrix))
             {
                 items[i].textMatrix = matrix;
             }
@@ -1832,27 +1827,6 @@ PDFContentTextModel PDFContentTextModel::splitLine(size_t position) const
     return result;
 }
 
-PDFContentTextModel PDFContentTextModel::relaidOut() const
-{
-    PDFContentTextModel result = *this;
-    for (const PDFContentTextLine& line : m_lines)
-    {
-        QTransform current = line.matrix;
-        for (size_t i = line.firstItem; i < line.firstItem + line.itemCount; ++i)
-        {
-            PDFContentTextModelItem& item = result.m_items[i];
-            item.textMatrix = current;
-            if (item.run < result.m_runs.size())
-            {
-                item.advance = PDFContentTextModelHelper::computeAdvance(item, result.m_runs[item.run]);
-            }
-            current = PDFContentTextModelHelper::moved(current, item.advance);
-        }
-    }
-    result.computeLines();
-    return result;
-}
-
 PDFContentTextModel PDFContentTextModel::withRuns(std::vector<PDFContentTextRun> runs, const std::vector<size_t>& itemRuns) const
 {
     PDFContentTextModel result = *this;
@@ -2049,7 +2023,7 @@ PDFContentTextModel PDFContentTextModel::relaidOutLines(const std::vector<size_t
             PDFContentTextModelItem& item = result.m_items[i];
             const QTransform original = item.textMatrix;
             const QTransform shifted = original * QTransform::fromTranslate(shift.x(), shift.y());
-            if (PDFContentTextModelHelper::isFinite(shifted))
+            if (PDFGeometryUtils::isFiniteAffineMatrix(shifted))
             {
                 item.textMatrix = shifted;
             }
@@ -2101,7 +2075,7 @@ PDFContentTextModel PDFContentTextModel::joinedLine(size_t position) const
     // which the lines behind move up by (the inverse of the move of Enter, splitLine)
     const PDFReal distance = (line.matrix * inversePrevious).dy();
     const QTransform up = inversePrevious * QTransform::fromTranslate(0.0, -distance) * previous.matrix;
-    if (!Helper::isFinite(up))
+    if (!PDFGeometryUtils::isFiniteAffineMatrix(up))
     {
         return result;
     }
@@ -2167,7 +2141,7 @@ PDFContentTextModel PDFContentTextModel::withLinePitch(const std::vector<size_t>
 
         const QTransform lineNew = relative * previousNew;
         const QTransform move = inverseLine * lineNew;
-        if (!PDFContentTextModelHelper::isFinite(move))
+        if (!PDFGeometryUtils::isFiniteAffineMatrix(move))
         {
             return *this;
         }
@@ -2285,19 +2259,6 @@ PDFContentTextModel PDFContentTextModel::withItems(std::vector<PDFContentTextMod
     return result;
 }
 
-PDFContentTextModel PDFContentTextModel::withItemTexts(const std::map<size_t, QString>& texts) const
-{
-    PDFContentTextModel result = *this;
-    for (const auto& item : texts)
-    {
-        if (item.first < result.m_items.size())
-        {
-            result.m_items[item.first].text = item.second;
-        }
-    }
-    return result;
-}
-
 PDFContentTextModel PDFContentTextModel::insertedLines(size_t position, std::vector<std::vector<PDFContentTextModelItem>> lines, bool isLineStart, size_t* end) const
 {
     using Helper = PDFContentTextModelHelper;
@@ -2401,7 +2362,7 @@ PDFContentTextModel PDFContentTextModel::insertedLines(size_t position, std::vec
 
             const PDFReal leading = Helper::getLeading(m_runs[run]);
             const QTransform nextLine = QTransform::fromTranslate(0.0, -leading) * currentLine;
-            if (Helper::isFinite(nextLine))
+            if (PDFGeometryUtils::isFiniteAffineMatrix(nextLine))
             {
                 totalLeading += leading;
                 currentLine = nextLine;
@@ -2455,7 +2416,7 @@ PDFContentTextModel PDFContentTextModel::insertedLines(size_t position, std::vec
         {
             PDFContentTextModelItem item = m_items[i];
             const QTransform matrix = isTailInvertible ? item.textMatrix * inverseTail * current : item.textMatrix;
-            if (Helper::isFinite(matrix))
+            if (PDFGeometryUtils::isFiniteAffineMatrix(matrix))
             {
                 item.textMatrix = matrix;
             }
@@ -2469,7 +2430,7 @@ PDFContentTextModel PDFContentTextModel::insertedLines(size_t position, std::vec
     {
         PDFContentTextModelItem item = m_items[i];
         const QTransform matrix = item.textMatrix * objectMove;
-        if (Helper::isFinite(matrix))
+        if (PDFGeometryUtils::isFiniteAffineMatrix(matrix))
         {
             item.textMatrix = matrix;
         }
@@ -2659,7 +2620,7 @@ private:
     static QTransform apply(const QTransform& matrix, const QTransform& move)
     {
         const QTransform result = matrix * move;
-        return Helper::isFinite(result) ? result : matrix;
+        return PDFGeometryUtils::isFiniteAffineMatrix(result) ? result : matrix;
     }
 
     /// The position ends a line and begins the next one
@@ -2691,7 +2652,7 @@ private:
             bool isInvertible = false;
             const QTransform inverseLine = m_lineMatrix.inverted(&isInvertible);
             const QTransform objectMove = inverseLine * QTransform::fromTranslate(0.0, -m_down) * m_lineMatrix;
-            if (isInvertible && Helper::isFinite(objectMove))
+            if (isInvertible && PDFGeometryUtils::isFiniteAffineMatrix(objectMove))
             {
                 m_global = objectMove * m_global;
             }
@@ -2720,7 +2681,7 @@ private:
 
         const PDFReal leading = Helper::getLeading(m_runs[run]);
         const QTransform nextLine = QTransform::fromTranslate(0.0, -(m_down + leading)) * m_lineMatrix * m_global;
-        if (Helper::isFinite(nextLine))
+        if (PDFGeometryUtils::isFiniteAffineMatrix(nextLine))
         {
             m_down += leading;
             m_outLineOrigin = nextLine;

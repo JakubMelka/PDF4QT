@@ -40,6 +40,7 @@
 #include <type_traits>
 
 class QPainterPath;
+class QTransform;
 
 namespace pdf
 {
@@ -960,6 +961,23 @@ public:
     /// the pen), two points are a line.
     /// \param points Points of the curve
     static QPainterPath createSmoothCurve(const std::vector<QPointF>& points);
+
+    /// Returns true, if the six numbers of the affine part of the matrix (m11, m12,
+    /// m21, m22, dx, dy) are finite numbers; the projective numbers m13, m23, m33
+    /// are not tested (see isFiniteMatrix)
+    /// \param matrix Matrix
+    static bool isFiniteAffineMatrix(const QTransform& matrix);
+
+    /// Returns true, if all nine numbers of the matrix (with the projective numbers
+    /// m13, m23, m33) are finite numbers
+    /// \param matrix Matrix
+    static bool isFiniteMatrix(const QTransform& matrix);
+
+    /// Returns true for a matrix, which objects may be moved by: the numbers of its
+    /// affine part are finite (isFiniteAffineMatrix) and it can be inverted
+    /// (QTransform::isInvertible, a determinant not zero in a fuzzy comparison)
+    /// \param matrix Matrix
+    static bool isRegularMatrix(const QTransform& matrix);
 };
 
 /// Conversion of the values of an enumeration to names and back by a table of names

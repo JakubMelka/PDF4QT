@@ -41,6 +41,7 @@
 #include "pdfdocument.h"
 #include "pdfexception.h"
 #include "pdfparser.h"
+#include "pdfutils.h"
 
 #include <QJsonArray>
 #include <QJsonValue>
@@ -1014,18 +1015,6 @@ public:
         return PDFObject::createArray(std::move(array));
     }
 
-    static bool isFiniteMatrix(const QTransform& matrix)
-    {
-        for (const PDFReal value : { matrix.m11(), matrix.m12(), matrix.m21(), matrix.m22(), matrix.dx(), matrix.dy() })
-        {
-            if (!std::isfinite(value))
-            {
-                return false;
-            }
-        }
-        return true;
-    }
-
     /// The inverse of a matrix of a state; false for a matrix, which has none.
     ///
     /// The test of QTransform is used on purpose (a determinant, which is zero in a fuzzy
@@ -1039,13 +1028,7 @@ public:
     {
         bool isInvertible = false;
         *inverse = matrix.inverted(&isInvertible);
-        return isInvertible && isFiniteMatrix(*inverse);
-    }
-
-    /// A matrix a command may move objects by: finite numbers and an inverse (invertMatrix)
-    static bool isRegularMatrix(const QTransform& matrix)
-    {
-        return isFiniteMatrix(matrix) && matrix.isInvertible();
+        return isInvertible && PDFGeometryUtils::isFiniteAffineMatrix(*inverse);
     }
 
     /// A copy of a pattern with /Matrix' = /Matrix x \p displacement as a new object of the
@@ -1082,7 +1065,7 @@ public:
 
         PDFDocumentDataLoaderDecorator loader(session->getDocument());
         const QTransform matrix = loader.readMatrixFromDictionary(dictionary, "Matrix", QTransform()) * displacement;
-        if (!isFiniteMatrix(matrix))
+        if (!PDFGeometryUtils::isFiniteAffineMatrix(matrix))
         {
             *errorText = PDFTranslationContext::tr("The matrix of the pattern of the object is not a matrix of finite numbers.");
             return PDFObject();
@@ -1253,13 +1236,11 @@ public:
     /// index), which reaches the form within the depth limit of the session, with the shortest
     /// path from that page (the first one in the order of the content).
     ///
-    /// Each page is walked breadth first, so a form is first reached at its smallest depth from
-    /// that page. One map for the whole walk keeps the smallest depth a form was entered with:
-    /// a form is entered again only from a smaller depth (another page may reach it at a smaller
-    /// depth than the one, where an earlier page met the limit of the nesting - it is found from
-    /// that page then). So a form is entered at most MAXIMUM_CONTAINER_NESTING times, and the
-    /// work is bounded by that number times the nodes of the loaded forms; the result does not
-    /// depend on the order, in which the pages reach a form.
+    /// The walk is the one of the session (PDFContentEditSession::getFormPath: each page breadth
+    /// first, one map of the smallest depth a form was entered with, the depth limit of the
+    /// session), which keeps the form uses of the loaded containers and its answers: a command
+    /// in a form asks this for every container it changes, so it must not cost the nodes of the
+    /// loaded containers each time.
     static bool findPath(const PDFContentEditSession* session, const PDFContentContainerKey& key, PDFInteger* pageIndex, std::vector<PDFContentNodeId>* path)
     {
         path->clear();
@@ -1271,73 +1252,7 @@ public:
             return true;
         }
 
-        if (key.kind != PDFContentContainerKey::Kind::Form || !session->getDocument())
-        {
-            return false;
-        }
-
-        struct Item
-        {
-            PDFContentContainerKey key;
-            std::vector<PDFContentNodeId> path;
-        };
-
-        // The smallest depth (the length of the path) each form was entered with
-        std::map<PDFContentContainerKey, size_t> enteredDepths;
-
-        const PDFInteger pageCount = PDFInteger(session->getDocument()->getCatalog()->getPageCount());
-        for (PDFInteger i = 0; i < pageCount; ++i)
-        {
-            const PDFContentContainerKey pageKey = session->getPageKey(i);
-            if (!session->getContainer(pageKey))
-            {
-                continue;
-            }
-
-            // Breadth first: the items in the order of their depth
-            std::vector<Item> queue = { Item{ pageKey, { } } };
-            for (size_t head = 0; head < queue.size(); ++head)
-            {
-                const Item item = std::move(queue[head]);
-
-                const PDFContentContainerPointer container = session->getContainer(item.key);
-                if (!container || !container->getRoot() || item.path.size() >= size_t(PDFContentEditSession::MAXIMUM_CONTAINER_NESTING))
-                {
-                    continue;
-                }
-
-                for (const PDFContentNodePointer& node : getSubtree(container->getRoot()))
-                {
-                    if (node->getKind() != Kind::FormUse || !node->getData().xobject.isValid())
-                    {
-                        continue;
-                    }
-
-                    const PDFContentContainerKey formKey = PDFContentContainerKey::createForm(node->getData().xobject);
-                    const size_t depth = item.path.size() + 1;
-                    auto it = enteredDepths.find(formKey);
-                    if (it != enteredDepths.end() && it->second <= depth)
-                    {
-                        continue;
-                    }
-                    enteredDepths[formKey] = depth;
-
-                    Item next{ formKey, item.path };
-                    next.path.push_back(node->getId());
-
-                    if (formKey == key)
-                    {
-                        *pageIndex = i;
-                        *path = std::move(next.path);
-                        return true;
-                    }
-
-                    queue.push_back(std::move(next));
-                }
-            }
-        }
-
-        return false;
+        return session->getFormPath(key, pageIndex, path);
     }
 
     /// The objects with a content of their own, which a subtree paints, by the resources of its
@@ -1627,6 +1542,17 @@ public:
 
         if (source->isReadOnly())
         {
+            // CLF2 (RC3-8): a pasted form tells its own reason (the issue the session gives its container), not the one
+            // of a content, which cannot be decoded
+            for (const PDFContentIssue& issue : source->getIssues())
+            {
+                if (issue.kind == PDFContentIssue::Kind::PastedForm)
+                {
+                    *errorText = issue.text;
+                    return nullptr;
+                }
+            }
+
             *errorText = PDFTranslationContext::tr("The content of the page cannot be read whole, so it cannot be changed.");
             return nullptr;
         }
@@ -3529,6 +3455,133 @@ protected:
         }
     }
 
+    /// The named objects of a command, which changes each of them (Transform, Transform Each,
+    /// Arrange, Set Properties): all the objects are checked in the tree as it is before the
+    /// command, before anything changes; the set of the named objects is made once, and each
+    /// object walks up its tree once. The container of each object becomes a place of the
+    /// command (setPlace, once per container); an object below another named one is left out (it
+    /// changes with it, once).
+    /// \param textPartText The refusal of an object inside of a text object (the text of the command)
+    /// \param isUnclosedRefused An object, which is not closed in the content, is refused (the
+    ///        commands, which move objects: an object inside of an unclosed one gets its wrap there)
+    /// \param changed The indices into \p nodes of the objects to change, with their containers
+    /// \returns false with \p errorText, when an object is not there or is refused
+    bool collectMovedNodes(Work& work, const std::vector<PDFContentNodeReference>& nodes, const QString& textPartText, bool isUnclosedRefused,
+                           std::vector<std::pair<Work::Container*, size_t>>* changed, QString* errorText)
+    {
+        const std::set<PDFContentNodeReference> named(nodes.cbegin(), nodes.cend());
+        std::set<PDFContentContainerKey> placed;
+
+        for (size_t i = 0; i < nodes.size(); ++i)
+        {
+            const PDFContentNodeReference& reference = nodes[i];
+            Work::Container* container = nullptr;
+            const PDFContentNodePointer node = work.getNode(reference, &container, errorText);
+            if (!node)
+            {
+                return false;
+            }
+
+            if (placed.insert(reference.container).second)
+            {
+                setPlace(work.getSession(), reference.container);
+            }
+
+            bool isCovered = false;
+            for (const PDFContentNodePointer& ancestor : Work::getSourceAncestors(container, reference.node))
+            {
+                if (ancestor->getKind() == Kind::TextObject)
+                {
+                    *errorText = textPartText;
+                    return false;
+                }
+
+                // An object below another named one changes with it, once
+                isCovered = isCovered || named.count(PDFContentNodeReference{ reference.container, ancestor->getId() }) > 0;
+            }
+
+            // The object itself only: an object inside of an unclosed one gets its wrap there
+            if (isUnclosedRefused && container->source->isUnclosed(reference.node))
+            {
+                *errorText = PDFTranslationContext::tr("The object is not closed in the content, so it cannot be moved.");
+                return false;
+            }
+
+            if (!isCovered)
+            {
+                changed->emplace_back(container, i);
+            }
+        }
+
+        return true;
+    }
+
+    /// The refusals of transformEach, translated by the command
+    struct TransformEachTexts
+    {
+        QString noObject;       ///< No object is named
+        QString countDiffers;   ///< Not one matrix for every object
+        QString notRegular;     ///< A matrix is no regular matrix of finite numbers
+        QString unchanged;      ///< Nothing moves (refused as unchanged)
+    };
+
+    /// The body of the commands, which move each named object by its own matrix of the default
+    /// space of its container (Transform Each, Arrange: Transform of one matrix for each object,
+    /// R-1, R-5, R-6); an object with the identity does not move
+    /// \returns false with \p errorText, when the command is refused
+    bool transformEach(Work& work, const std::vector<PDFContentNodeReference>& nodes, const std::vector<QTransform>& matrices, const TransformEachTexts& texts, QString* errorText)
+    {
+        if (!checkNodes(nodes, texts.noObject, errorText))
+        {
+            return false;
+        }
+
+        if (matrices.size() != nodes.size())
+        {
+            *errorText = texts.countDiffers;
+            return false;
+        }
+
+        // A singular or infinite matrix is an error of the command (zadani_overeni.md 6.2)
+        for (const QTransform& matrix : matrices)
+        {
+            if (!PDFGeometryUtils::isRegularMatrix(matrix))
+            {
+                *errorText = texts.notRegular;
+                return false;
+            }
+        }
+
+        // As Transform: all the objects are checked in the tree as it is before the command,
+        // then they move; the set of the named objects is made once, each object walks up its
+        // tree once, and an object below another named one moves with it only
+        std::vector<std::pair<Work::Container*, size_t>> moved;
+        if (!collectMovedNodes(work, nodes, PDFTranslationContext::tr("A part of a text cannot be moved yet."), true, &moved, errorText))
+        {
+            return false;
+        }
+
+        size_t count = 0;
+        for (const auto& item : moved)
+        {
+            if (!matrices[item.second].isIdentity() && !work.transformNode(item.first, nodes[item.second].node, matrices[item.second], true, 0, &count, errorText))
+            {
+                return false;
+            }
+        }
+
+        if (count == 0)
+        {
+            // Every matrix is the identity, or the objects hold nothing, which moves: the model
+            // is what the command asks for already
+            *errorText = texts.unchanged;
+            setRefusedAsUnchanged(true);
+            return false;
+        }
+
+        return true;
+    }
+
     /// The identifier of a node for a script (empty for a node of a form, whose use is not known)
     QString writeId(const PDFContentNodeReference& reference) const
     {
@@ -4242,6 +4295,57 @@ public:
 
         *matrix = *value;
         return true;
+    }
+
+    /// The refusals of readMatrices, translated by the command, which reads its field
+    struct MatricesTexts
+    {
+        QString noList;         ///< The field is no list
+        QString tooMany;        ///< More matrices than PDFContentCommand::MAXIMUM_NODES_OF_COMMAND
+        QString notRegular;     ///< An item is no regular matrix of six finite numbers
+        QString countDiffers;   ///< Not one matrix for every object
+    };
+
+    /// The field \p key of the commands, which move each object by its own matrix (Transform Each,
+    /// Arrange): a list of regular matrices, one per identifier, bounded by the limit of the
+    /// identifiers (the list is refused before its items are read)
+    /// \param nodeCount The objects read from the identifiers; \p isNodesRead whether they were read
+    static bool readMatrices(const QJsonObject& object, const char* key, size_t nodeCount, bool isNodesRead, const MatricesTexts& texts,
+                             const QString& path, std::vector<QString>* errors, std::vector<QTransform>* matrices)
+    {
+        const QJsonValue matricesValue = object.value(QLatin1String(key));
+        const QJsonArray array = matricesValue.toArray();
+        if (!matricesValue.isArray())
+        {
+            addError(errors, path, key, texts.noList);
+            return false;
+        }
+        if (size_t(array.size()) > PDFContentCommand::MAXIMUM_NODES_OF_COMMAND)
+        {
+            addError(errors, path, key, texts.tooMany);
+            return false;
+        }
+
+        bool isMatricesRead = true;
+        for (qsizetype i = 0; i < array.size(); ++i)
+        {
+            const std::optional<QTransform> matrix = PDFContentJson::readMatrix(array[i]);
+            if (!matrix || !PDFGeometryUtils::isRegularMatrix(*matrix))
+            {
+                const QByteArray itemKey = QByteArray(key) + '[' + QByteArray::number(qlonglong(i)) + ']';
+                addError(errors, path, itemKey.constData(), texts.notRegular);
+                isMatricesRead = false;
+                continue;
+            }
+            matrices->push_back(*matrix);
+        }
+
+        if (isMatricesRead && isNodesRead && matrices->size() != nodeCount)
+        {
+            addError(errors, path, key, texts.countDiffers);
+            isMatricesRead = false;
+        }
+        return isMatricesRead;
     }
 
     /// A number, which is an integer in a range

@@ -224,14 +224,9 @@ public:
     /// the tool Select); the item is drawn by base x gesture
     void setBaseTransform(const QTransform& transform);
     void setGestureTransform(const QTransform& transform);
-    const QTransform& getBaseTransform() const { return m_baseTransform; }
 
     /// A number of the item, unique in the process (a late result of a worker finds its item by it)
     quint64 getSerial() const { return m_serial; }
-
-    /// The opacity of the content of the item (the constant alpha of an image or a form); the
-    /// dimming multiplies it (R6-15)
-    qreal getBaseOpacity() const { return m_baseOpacity; }
 
 protected:
     /// The scene of the canvas, nullptr outside of one
@@ -268,7 +263,7 @@ private:
     bool m_isLocked = false;
     bool m_isHidden = false;
     bool m_isDimmed = false;
-    qreal m_baseOpacity = 1.0;
+    qreal m_baseOpacity = 1.0;      ///< The opacity of the content of the item (the constant alpha of an image or a form); the dimming multiplies it (R6-15)
     PDFAppEditContentClipPathsPointer m_clipPaths;
     QTransform m_baseTransform;
     QTransform m_gestureTransform;
@@ -342,9 +337,6 @@ public:
     virtual bool isHit(const QPointF& scenePoint, qreal tolerance) const override;
     virtual void clearCache() override;
 
-    /// The path in the coordinates of the item (the default space of the container)
-    const QPainterPath& getContainerPath() const { return m_containerPath; }
-
     const PDFContentContainerKey& getContainerKey() const { return m_containerKey; }
 
     /// The path paints something (its fill or its stroke is on)
@@ -356,7 +348,6 @@ public:
     /// The paint of the pattern of the fill / the stroke (the scene; a late result of an older zoom
     /// step or version never comes - the scene drops it)
     void setPatternPaint(bool isStroke, const PDFAppEditContentPatternPaint& paint);
-    const PDFAppEditContentPatternPaint& getPatternPaint(bool isStroke) const { return isStroke ? m_strokePattern : m_fillPattern; }
 
 private:
     void setData(const PDFContentNode& node, const PDFContentContainer& container, const PDFContentDisplayContext& context);
@@ -497,7 +488,6 @@ public:
     const PDFContentContainerKey& getContainerKey() const { return m_containerKey; }
     void setShading(const PDFContentDisplayShading& shading);
     const std::optional<PDFContentDisplayShading>& getShading() const { return m_shading; }
-    bool isDecodingRequested() const { return m_isDecodingRequested; }
 
 private:
     void setData(const PDFContentNode& node, const PDFContentContainer& container, const PDFContentDisplayContext& context);
@@ -532,9 +522,6 @@ public:
     /// The key of the form (not valid for a form without an indirect object)
     const PDFContentContainerKey& getFormKey() const { return m_formKey; }
 
-    /// The matrix of the use (the space of the use -> the default space of the container)
-    const QTransform& getUseMatrix() const { return m_useMatrix; }
-
     /// The version of the form container, whose items are the children (0 = none)
     quint64 getFormVersion() const { return m_formVersion; }
 
@@ -553,7 +540,7 @@ private:
     void setData(const PDFContentNode& node, const PDFContentContainer& container, const PDFContentDisplayContext& context);
 
     PDFContentContainerKey m_formKey;
-    QTransform m_useMatrix;
+    QTransform m_useMatrix;     ///< The matrix of the use (the space of the use -> the default space of the container)
     QRectF m_builderBox;        ///< In the default space of the container
     QRectF m_formBox;           ///< /BBox in the form space (with a form)
     quint64 m_formVersion = 0;

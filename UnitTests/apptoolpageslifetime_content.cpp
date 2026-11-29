@@ -64,6 +64,7 @@
 #include <QCoreApplication>
 #include <QPointer>
 #include <QPushButton>
+#include <QTimer>
 #include <QTranslator>
 
 /// A translator, which is never empty: its installation and its removal send the change of the language
@@ -123,8 +124,82 @@ public:
     virtual pdf::PDFDocumentToolGUI* createGUI() const override { return new ContentLifetimeHooksGUI(); }
 };
 
+// ---------------------------------------------------------------- the steps shared by the files of Edit Content
+
+pdf::PDFAppToolGUIContent* ToolPagesLifetimeContentSteps::gui(const ToolPagesLifetimeRun& run)
+{
+    pdf::PDFDocumentToolShell* shell = ToolPagesLifetimeSteps::shell(run);
+    return shell ? qobject_cast<pdf::PDFAppToolGUIContent*>(shell->getGUI()) : nullptr;
+}
+
+pdf::PDFAppEditContentContext* ToolPagesLifetimeContentSteps::context(const ToolPagesLifetimeRun& run)
+{
+    pdf::PDFAppToolGUIContent* current = gui(run);
+    return current ? current->getEditContext() : nullptr;
+}
+
+bool ToolPagesLifetimeContentSteps::enableTool(pdftest::AppToolShellFixture& fixture)
+{
+    return !fixture.context->getSettings().setValue(pdf::PDFSettingKeys::advancedDeveloperMode(), true).isError() &&
+           pdftest::AppToolShellFixture::waitFor([]() { return pdf::PDFAppToolGUIContent::isContentToolRegistered(); });
+}
+
+pdf::PDFAppDocumentTab* ToolPagesLifetimeContentSteps::openDocument(pdftest::AppToolShellFixture& fixture)
+{
+    if (!enableTool(fixture))
+    {
+        return nullptr;
+    }
+    return fixture.openDocument(3);
+}
+
+bool ToolPagesLifetimeContentSteps::waitForContainer(ToolPagesLifetimeRun& run)
+{
+    // The container of the shown page is built by the core (the stubs ignore it)
+    ToolPagesLifetimeSteps::wait(run, [&run]()
+    {
+        pdf::PDFAppEditContentContext* current = context(run);
+        return !current || current->getContainer();
+    });
+    ToolPagesLifetimeSteps::settle();
+    return true;
+}
+
+bool ToolPagesLifetimeContentSteps::cancelAndReopen(ToolPagesLifetimeRun& run)
+{
+    using Steps = ToolPagesLifetimeSteps;
+    pdf::PDFAppToolToolbar* toolbar = Steps::toolbar(run);
+    if (!toolbar)
+    {
+        return true;
+    }
+
+    QPointer<QTimer> answer = Steps::answerToolQuestionLater(run, QStringLiteral("toolCloseAction"));
+    const bool isClicked = Steps::click(toolbar->getCancelButton());
+    Steps::wait(run, [&run]() { return gui(run) == nullptr; });
+    Steps::settle();
+    delete answer.data();
+    if (!isClicked || !run.tab || gui(run))
+    {
+        return true;
+    }
+    Steps::openTool(run);
+    return true;
+}
+
+void ToolPagesLifetimeContentSteps::switchLanguage()
+{
+    ContentLifetimeTranslator translator;
+    QCoreApplication::installTranslator(&translator);
+    ToolPagesLifetimeSteps::settle();
+    QCoreApplication::removeTranslator(&translator);
+    ToolPagesLifetimeSteps::settle();
+}
+
+// ---------------------------------------------------------------- the scenario of this file
+
 /// The steps of the scenario of Edit Content
-class ContentLifetimeHelper
+class ContentLifetimeHelper : public ToolPagesLifetimeContentSteps
 {
 public:
     ContentLifetimeHelper() = delete;
@@ -132,47 +207,15 @@ public:
     using Steps = ToolPagesLifetimeSteps;
     using GUI = pdf::PDFAppToolGUIContent;
 
-    static GUI* gui(const ToolPagesLifetimeRun& run)
-    {
-        pdf::PDFDocumentToolShell* shell = Steps::shell(run);
-        return shell ? qobject_cast<GUI*>(shell->getGUI()) : nullptr;
-    }
-
-    /// The document of the scenario with the developer switch on (the tool is registered only then, zadani.md 11.2)
-    static pdf::PDFAppDocumentTab* openDocument(pdftest::AppToolShellFixture& fixture)
-    {
-        if (fixture.context->getSettings().setValue(pdf::PDFSettingKeys::advancedDeveloperMode(), true).isError() ||
-            !pdftest::AppToolShellFixture::waitFor([]() { return pdf::PDFAppToolGUIContent::isContentToolRegistered(); }))
-        {
-            return nullptr;
-        }
-        return fixture.openDocument(3);
-    }
-
-    /// The container of the shown page is built by the core (the stubs ignore it)
-    static bool waitForContainer(ToolPagesLifetimeRun& run)
-    {
-        Steps::wait(run, [&run]()
-        {
-            GUI* current = gui(run);
-            return !current || !current->getEditContext() || current->getEditContext()->getContainer();
-        });
-        Steps::settle();
-        return true;
-    }
-
     /// Order (3): a change of the language while the tool is open - the shell builds the actions and the panels again
     static bool changeLanguage(ToolPagesLifetimeRun& run)
     {
-        ContentLifetimeTranslator translator;
-        QCoreApplication::installTranslator(&translator);
-        Steps::settle();
-        QCoreApplication::removeTranslator(&translator);
-        Steps::settle();
+        switchLanguage();
         return run.window != nullptr;
     }
 
-    /// Order (1): Cancel - the shell ends the parts, then the GUI with its context; then the tool opens again
+    /// Order (1): Cancel - the shell ends the parts, then the GUI with its context; then the tool opens again (this
+    /// scenario makes no work: no question to answer, unlike ToolPagesLifetimeContentSteps::cancelAndReopen)
     static bool cancelAndReopen(ToolPagesLifetimeRun& run)
     {
         pdf::PDFAppToolToolbar* toolbar = Steps::toolbar(run);

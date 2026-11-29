@@ -197,10 +197,8 @@ private Q_SLOTS:
     // Builder: text (PDFContentTextLayout of package P06)
     void textLayout();
     void textWithoutLayout();
-    void textCompleteAfterUnknownPosition_data();
-    void textCompleteAfterUnknownPosition();
-    void textCompleteAfterPositionOperator_data();
-    void textCompleteAfterPositionOperator();
+    void textComplete_data();
+    void textComplete();
 
     // Threads and ownership
     void containerOutlivesDocument();
@@ -7744,18 +7742,20 @@ void ContentTreeTest::textLayout()
     }
 }
 
-void ContentTreeTest::textCompleteAfterUnknownPosition_data()
+void ContentTreeTest::textComplete_data()
 {
     QTest::addColumn<QByteArray>("content");
     QTest::addColumn<QList<bool>>("complete");      // isTextComplete of the TextShow nodes in their order
+    QTest::addColumn<QList<QPointF>>("starts");     // the translation of Tm before the first glyph of each complete show
 
     // A2L2-4: the glyphs of a show have the positions of the standard only, when the show begins
     // where the standard puts it - every show before it in the text object moved the text matrix
     // by advances the layout knows. /F1 has a width for every glyph used here, /H is a font
     // without widths (addFontWithoutWidths; a glyph without a width moves by Tc + Tw only).
-    QTest::newRow("all widths known") << QByteArray("BT /F1 10 Tf (A) Tj (B) Tj ET") << QList<bool>({ true, true });
-    QTest::newRow("after a glyph without a width") << QByteArray("BT /H 10 Tf (A) Tj /F1 10 Tf (B) Tj ET") << QList<bool>({ false, false });
-    QTest::newRow("a new text object begins at the identity") << QByteArray("BT /H 10 Tf (A) Tj ET BT /F1 10 Tf (B) Tj ET") << QList<bool>({ false, true });
+    // /F1: the width of A is 700 per 1000 (Documents::simpleFontWidth): B starts at 7 at the size 10.
+    QTest::newRow("all widths known") << QByteArray("BT /F1 10 Tf (A) Tj (B) Tj ET") << QList<bool>({ true, true }) << QList<QPointF>({ QPointF(0, 0), QPointF(7, 0) });
+    QTest::newRow("after a glyph without a width") << QByteArray("BT /H 10 Tf (A) Tj /F1 10 Tf (B) Tj ET") << QList<bool>({ false, false }) << QList<QPointF>({ QPointF(), QPointF() });
+    QTest::newRow("a new text object begins at the identity") << QByteArray("BT /H 10 Tf (A) Tj ET BT /F1 10 Tf (B) Tj ET") << QList<bool>({ false, true }) << QList<QPointF>({ QPointF(), QPointF(0, 0) });
 
     // A TJ of more than 100 000 operands is an opaque node: the processor moves the text matrix
     // by it, the layout does not (the show after it in the text object)
@@ -7764,50 +7764,8 @@ void ContentTreeTest::textCompleteAfterUnknownPosition_data()
     {
         numbers += "0 ";
     }
-    QTest::newRow("after an opaque show") << QByteArray("BT /F1 10 Tf [" + numbers + "] TJ (A) Tj ET") << QList<bool>({ false });
-    QTest::newRow("an opaque show in another text object") << QByteArray("BT /F1 10 Tf [" + numbers + "] TJ ET BT /F1 10 Tf (A) Tj ET") << QList<bool>({ true });
-}
-
-void ContentTreeTest::textCompleteAfterUnknownPosition()
-{
-    QFETCH(QByteArray, content);
-    QFETCH(QList<bool>, complete);
-
-    const PDFDocument document = Documents::createDocument(content, [](PDFDocumentBuilder* builder)
-    {
-        PDFDictionaryBuilder resources;
-        resources.addEntry(PDFInplaceOrMemoryString("Font"), Documents::createDictionaryObject({ { "F1", Documents::addSimpleFontObject(builder) },
-                                                                                                { "H", ContentTreeTest::addFontWithoutWidths(builder) } }));
-        return resources;
-    });
-
-    const PDFContentBuildResult result = buildPage(document, true);
-    QVERIFY(result.container != nullptr);
-
-    QList<bool> actual;
-    std::vector<PDFContentNodePointer> stack = { result.container->getRoot() };
-    while (!stack.empty())
-    {
-        const PDFContentNodePointer node = stack.back();
-        stack.pop_back();
-        if (node->getKind() == PDFContentNodeKind::TextShow)
-        {
-            QVERIFY(!node->getData().textItems.empty());
-            actual << node->getData().isTextComplete;
-        }
-        for (auto it = node->getChildren().rbegin(); it != node->getChildren().rend(); ++it)
-        {
-            stack.push_back(*it);
-        }
-    }
-    QCOMPARE(actual, complete);
-}
-
-void ContentTreeTest::textCompleteAfterPositionOperator_data()
-{
-    QTest::addColumn<QByteArray>("content");
-    QTest::addColumn<QList<bool>>("complete");      // isTextComplete of the TextShow nodes in their order
-    QTest::addColumn<QList<QPointF>>("starts");     // the translation of Tm before the first glyph of each complete show
+    QTest::newRow("after an opaque show") << QByteArray("BT /F1 10 Tf [" + numbers + "] TJ (A) Tj ET") << QList<bool>({ false }) << QList<QPointF>({ QPointF() });
+    QTest::newRow("an opaque show in another text object") << QByteArray("BT /F1 10 Tf [" + numbers + "] TJ ET BT /F1 10 Tf (A) Tj ET") << QList<bool>({ true }) << QList<QPointF>({ QPointF(0, 0) });
 
     // Review R2-6, ISO 32000-2, 9.4.2: Tm sets Tm and Tlm (they "shall not be concatenated onto
     // the current text matrix, but shall replace it"); Td sets Tm = Tlm = [1 0 0 1 tx ty] x Tlm,
@@ -7840,11 +7798,6 @@ void ContentTreeTest::textCompleteAfterPositionOperator_data()
 
     // A TJ of more than 100 000 operands is an opaque node: the processor moves Tm by it, the
     // layout does not; Tlm stays
-    QByteArray numbers;
-    for (int i = 0; i < 100001; ++i)
-    {
-        numbers += "0 ";
-    }
     QTest::newRow("Tm after an opaque show") << QByteArray("BT /F1 10 Tf [" + numbers + "] TJ 1 0 0 1 50 50 Tm (A) Tj ET")
                                               << QList<bool>({ true }) << QList<QPointF>({ QPointF(50, 50) });
     QTest::newRow("Td after an opaque show") << QByteArray("BT /F1 10 Tf 5 7 Td [" + numbers + "] TJ 10 0 Td (A) Tj ET")
@@ -7859,7 +7812,7 @@ void ContentTreeTest::textCompleteAfterPositionOperator_data()
                                             << QList<bool>({ false, true }) << QList<QPointF>({ QPointF(), QPointF(5, 5) });
 }
 
-void ContentTreeTest::textCompleteAfterPositionOperator()
+void ContentTreeTest::textComplete()
 {
     QFETCH(QByteArray, content);
     QFETCH(QList<bool>, complete);
@@ -7878,22 +7831,12 @@ void ContentTreeTest::textCompleteAfterPositionOperator()
 
     QList<bool> actual;
     QList<QPointF> actualStarts;
-    std::vector<PDFContentNodePointer> stack = { result.container->getRoot() };
-    while (!stack.empty())
+    for (const PDFContentNodePointer& node : Documents::findNodes(*result.container, PDFContentNodeKind::TextShow))
     {
-        const PDFContentNodePointer node = stack.back();
-        stack.pop_back();
-        if (node->getKind() == PDFContentNodeKind::TextShow)
-        {
-            QVERIFY(!node->getData().textItems.empty());
-            const QTransform& matrix = node->getData().textItems.front().textMatrix;
-            actual << node->getData().isTextComplete;
-            actualStarts << (node->getData().isTextComplete ? QPointF(matrix.dx(), matrix.dy()) : QPointF());
-        }
-        for (auto it = node->getChildren().rbegin(); it != node->getChildren().rend(); ++it)
-        {
-            stack.push_back(*it);
-        }
+        QVERIFY(!node->getData().textItems.empty());
+        const QTransform& matrix = node->getData().textItems.front().textMatrix;
+        actual << node->getData().isTextComplete;
+        actualStarts << (node->getData().isTextComplete ? QPointF(matrix.dx(), matrix.dy()) : QPointF());
     }
     QCOMPARE(actual, complete);
     QCOMPARE(actualStarts, starts);

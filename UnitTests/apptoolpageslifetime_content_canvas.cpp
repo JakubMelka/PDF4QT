@@ -40,46 +40,24 @@
 #include "pdfapptoolgui_content.h"
 #include "pdfapptooltoolbar.h"
 #include "pdfdocumenttoolshell.h"
-#include "pdfsettingdefinitions.h"
 
 #include "pdfdocumenttool_content.h"
 
 #include <QApplication>
-#include <QCoreApplication>
 #include <QDir>
 #include <QImage>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPointer>
-#include <QTranslator>
-
-/// A translator, which is never empty: its installation and its removal send the change of the language
-class ContentCanvasLifetimeTranslator : public QTranslator
-{
-public:
-    virtual bool isEmpty() const override { return false; }
-};
 
 /// The steps of the scenarios of the canvas
-class ContentCanvasLifetimeHelper
+class ContentCanvasLifetimeHelper : public ToolPagesLifetimeContentSteps
 {
 public:
     ContentCanvasLifetimeHelper() = delete;
 
     using Steps = ToolPagesLifetimeSteps;
     using GUI = pdf::PDFAppToolGUIContent;
-
-    static GUI* gui(const ToolPagesLifetimeRun& run)
-    {
-        pdf::PDFDocumentToolShell* shell = Steps::shell(run);
-        return shell ? qobject_cast<GUI*>(shell->getGUI()) : nullptr;
-    }
-
-    static pdf::PDFAppEditContentContext* context(const ToolPagesLifetimeRun& run)
-    {
-        GUI* current = gui(run);
-        return current ? current->getEditContext() : nullptr;
-    }
 
     static pdf::PDFAppEditContentView* view(const ToolPagesLifetimeRun& run)
     {
@@ -95,8 +73,7 @@ public:
     /// drag and a use of one image XObject (R6-23: the canvas decodes pictures while the victims die)
     static pdf::PDFAppDocumentTab* openDocument(pdftest::AppToolShellFixture& fixture)
     {
-        if (fixture.context->getSettings().setValue(pdf::PDFSettingKeys::advancedDeveloperMode(), true).isError() ||
-            !pdftest::AppToolShellFixture::waitFor([]() { return pdf::PDFAppToolGUIContent::isContentToolRegistered(); }))
+        if (!enableTool(fixture))
         {
             return nullptr;
         }
@@ -134,17 +111,6 @@ public:
             return nullptr;
         }
         return fixture.open(path);
-    }
-
-    static bool waitForContainer(ToolPagesLifetimeRun& run)
-    {
-        Steps::wait(run, [&run]()
-        {
-            pdf::PDFAppEditContentContext* current = context(run);
-            return !current || current->getContainer();
-        });
-        Steps::settle();
-        return true;
     }
 
     /// A mouse event at the point of the page on the viewport of the view (nothing, when the view is gone)
@@ -209,11 +175,7 @@ public:
         const QPointF center = paperCenter(run);
         sendMouse(run, QEvent::MouseButtonPress, center, Qt::LeftButton, Qt::LeftButton);
         sendMouse(run, QEvent::MouseMove, center + QPointF(30, 30), Qt::NoButton, Qt::LeftButton);
-        ContentCanvasLifetimeTranslator translator;
-        QCoreApplication::installTranslator(&translator);
-        Steps::settle();
-        QCoreApplication::removeTranslator(&translator);
-        Steps::settle();
+        switchLanguage();
         sendMouse(run, QEvent::MouseButtonRelease, center + QPointF(30, 30), Qt::LeftButton, Qt::NoButton);
         Steps::settle();
         return run.window != nullptr;

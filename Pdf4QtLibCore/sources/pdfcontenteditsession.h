@@ -147,6 +147,11 @@ public:
     /// from the event loop (also for a container, which is loaded already). The forms it uses
     /// are queued too, each once (one map key -> container for the whole session: a form using
     /// itself, also through a pattern, is built once), not deeper than MAXIMUM_CONTAINER_NESTING.
+    /// A form or a pattern cell, which is a new object of the session (a pasted copy), is built by
+    /// a worker too, from a copy of the document with the new objects it reaches; the copy is made
+    /// in this thread (one copy of the table of objects, the catalog parsed), and its container
+    /// is read-only (PDFContentIssue::Kind::PastedForm). execute requests the forms of the new
+    /// objects, which a change names (the use is drawn as an outline until containerLoaded).
     void requestContainer(const PDFContentContainerKey& key);
 
     /// Builds a container in this thread (the run of the tool; tests).
@@ -184,6 +189,44 @@ public:
 
     /// Indices of the pages with unapplied changes, ascending
     std::vector<PDFInteger> getDirtyPages() const;
+
+    /// The page and the form uses, which lead to a form through the loaded containers (the place
+    /// of a command in a form: the page of its undo step, the identifier "p3:57/12" of a script):
+    /// the first loaded page (by its index), which reaches the form within
+    /// MAXIMUM_CONTAINER_NESTING uses, with the shortest path from that page (the first one in the
+    /// order of the content). \p path gets the node of the form use in the page, then in each
+    /// form down to the one, which draws \p key.
+    ///
+    /// Cost (stage E2, the cost of a command): the session keeps the form uses of each loaded
+    /// container for its version, and the answers for the form uses as they are. A call after
+    /// a command, which changed no form use, costs a lookup and one walk of each container
+    /// changed since the last call - not the nodes of all loaded containers. A command, which
+    /// adds, removes or reorders a form use, and a container, which is loaded or dropped, make
+    /// the next call walk the form uses (not the nodes) of the loaded containers again.
+    /// getDirtyPages finds the pages of a changed form by the same form uses.
+    /// \returns false for a key, which is no form, and for a form no loaded page reaches
+    bool getFormPath(const PDFContentContainerKey& key, PDFInteger* pageIndex, std::vector<PDFContentNodeId>* path) const;
+
+    /// The page and the resources of the caller, with which the session builds (or built) the
+    /// container of \p key (PDFContentBuildContext::pageIndex, callerResources): a page - its index
+    /// and no caller; a form or a pattern cell - those of the use, which the session took for it
+    /// (the first one in the order of the document, as long as the key was not built). For a test,
+    /// which builds a container as the session does, without a copy of the rule.
+    /// \returns false for a key, which no loaded container names, or which cannot be built
+    bool getBuildPlace(const PDFContentContainerKey& key, PDFInteger* pageIndex, PDFObject* callerResources) const;
+
+    /// The number of the looks at a loaded container, by which the session brings up to date
+    /// what it keeps about the containers - the form uses of a container (getFormPath,
+    /// getDirtyPages) and whether it differs from the document (getDirtyPages, createSnapshot) -,
+    /// since the session was created. Each of the two looks at a container once after it was
+    /// loaded, replaced (a command, undo, redo) or dropped, when it is asked next; a container,
+    /// which stays as it is, is never looked at again. A read of the kept form uses of a
+    /// container counts as a look too: by the walk of getFormPath for a form, whose answer is not
+    /// kept (the form uses of each page and of each form it reaches, until the form is found), and
+    /// by the users of the forms (getDirtyPages), when they are computed again after a change of
+    /// the form uses (each kept list once). A measure of that work, which does not depend on the
+    /// machine (the tests of the cost of a command read it).
+    quint64 getContainerScanCount() const;
 
     // ---- for commands only (inside of apply / revert) ----
 
@@ -376,6 +419,11 @@ private Q_SLOTS:
     void onStructureRead(quint64 requestId);
 
 private:
+    /// CLF2 (RC3-2): the scratch session of PDFContentFragment::create writes a copy only, it never
+    /// draws: it switches off the requests of the forms of new objects, which execute makes
+    friend class PDFContentFragment;
+    void setNewFormLoadingEnabled(bool isEnabled);
+
     class Impl;
     std::unique_ptr<Impl> m_impl;
 };

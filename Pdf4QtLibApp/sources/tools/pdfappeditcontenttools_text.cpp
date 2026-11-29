@@ -563,31 +563,36 @@ void PDFAppEditContentTextTool::handleApplicationCommand(const QString& commandI
 // ---------------------------------------------------------------- entries
 
 /// The tool Text of the toolbar (T)
-class PDFAppEditContentTextToolEntry : public PDFAppEditContentToolEntry
+class PDFAppEditContentTextToolEntry : public PDFAppEditContentDescribedToolEntry
 {
     Q_DECLARE_TR_FUNCTIONS(pdf::PDFAppEditContentTextToolEntry)
 
 public:
-    virtual QString getId() const override { return QString::fromLatin1(PDFAppEditContentToolIds::TEXT); }
-    virtual Place getPlace() const override { return Place::Toolbar; }
-    virtual int getOrder() const override { return 200; }
-    virtual QString getTitle() const override { return tr("Text"); }
-    virtual QString getDescription() const override { return tr("Click to type a line, drag to draw a block that wraps"); }
-    virtual QString getIconName() const override { return QStringLiteral("text-label"); }
-    virtual QKeySequence getKey() const override { return QKeySequence(Qt::Key_T); }
+    PDFAppEditContentTextToolEntry() :
+        PDFAppEditContentDescribedToolEntry({ .id = PDFAppEditContentToolIds::TEXT, .place = Place::Toolbar, .order = 200,
+                                              .translate = &PDFAppEditContentTextToolEntry::tr,
+                                              .title = QT_TR_NOOP("Text"),
+                                              .description = QT_TR_NOOP("Click to type a line, drag to draw a block that wraps"),
+                                              .iconName = "text-label", .key = QKeySequence(Qt::Key_T) })
+    {
+    }
+
     virtual std::unique_ptr<PDFAppEditContentTool> createTool(PDFAppEditContentContext* context) const override { return std::make_unique<PDFAppEditContentTextTool>(context); }
 };
 
 /// Typing (a mode): the editor of a text object
-class PDFAppEditContentTextEditToolEntry : public PDFAppEditContentToolEntry
+class PDFAppEditContentTextEditToolEntry : public PDFAppEditContentDescribedToolEntry
 {
     Q_DECLARE_TR_FUNCTIONS(pdf::PDFAppEditContentTextEditToolEntry)
 
 public:
-    virtual QString getId() const override { return QString::fromLatin1(PDFAppEditContentToolIds::TEXT_EDIT); }
-    virtual Place getPlace() const override { return Place::Mode; }
-    virtual int getOrder() const override { return 200; }
-    virtual QString getTitle() const override { return tr("Typing"); }
+    PDFAppEditContentTextEditToolEntry() :
+        PDFAppEditContentDescribedToolEntry({ .id = PDFAppEditContentToolIds::TEXT_EDIT, .place = Place::Mode, .order = 200,
+                                              .translate = &PDFAppEditContentTextEditToolEntry::tr,
+                                              .title = QT_TR_NOOP("Typing") })
+    {
+    }
+
     virtual bool isEditorOf(const PDFContentNode& node, const PDFContentContainer& container) const override
     {
         Q_UNUSED(container);
@@ -597,17 +602,23 @@ public:
 };
 
 /// Convert to Paths (the context menu; frame -text-to-paths): every selected text becomes a group of the paths of its glyphs
-class PDFAppEditContentConvertToPathsEntry : public PDFAppEditContentActionEntry
+class PDFAppEditContentConvertToPathsEntry : public PDFAppEditContentDescribedActionEntry
 {
     Q_DECLARE_TR_FUNCTIONS(pdf::PDFAppEditContentConvertToPathsEntry)
 
 public:
+    using D = PDFAppEditContentActionDescriptor;
+
     static constexpr const char* NOTICE_CONVERTED = "text-converted";
 
-    virtual QString getId() const override { return QString::fromLatin1(PDFAppEditContentActionIds::CONVERT_TO_PATHS); }
-    virtual QString getTitle(const PDFAppEditContentContext*) const override { return tr("Convert to Paths"); }
-    virtual QString getIconName() const override { return QStringLiteral("text-to-path"); }
-    virtual std::vector<Placement> getPlacements() const override { return { Placement{ QString::fromLatin1(PDFAppEditContentMenuIds::CONTEXT), PDFAppEditContentMenuIds::GROUP_CONVERT, 100 } }; }
+    PDFAppEditContentConvertToPathsEntry() :
+        PDFAppEditContentDescribedActionEntry({ .id = PDFAppEditContentActionIds::CONVERT_TO_PATHS, .translate = &PDFAppEditContentConvertToPathsEntry::tr,
+                                                .title = QT_TR_NOOP("Convert to Paths"), .iconName = "text-to-path",
+                                                .placements = { D::placement(PDFAppEditContentMenuIds::CONTEXT,
+                                                                             PDFAppEditContentMenuIds::GROUP_CONVERT, 100) } })
+    {
+    }
+
     virtual bool isVisible(const PDFAppEditContentContext* context) const override { return PDFAppEditContentTextToolsHelper::hasSelectedText(context); }
 
     virtual bool isEnabled(const PDFAppEditContentContext* context) const override
@@ -643,14 +654,21 @@ public:
 };
 
 /// Merge Texts (QE.7): two or more selected texts of one parent become one text object
-class PDFAppEditContentMergeTextsEntry : public PDFAppEditContentActionEntry
+class PDFAppEditContentMergeTextsEntry : public PDFAppEditContentDescribedActionEntry
 {
     Q_DECLARE_TR_FUNCTIONS(pdf::PDFAppEditContentMergeTextsEntry)
 
 public:
-    virtual QString getId() const override { return QString::fromLatin1(PDFAppEditContentActionIds::MERGE_TEXTS); }
-    virtual QString getTitle(const PDFAppEditContentContext*) const override { return tr("Merge Texts"); }
-    virtual std::vector<Placement> getPlacements() const override { return { Placement{ QString::fromLatin1(PDFAppEditContentMenuIds::CONTEXT), PDFAppEditContentMenuIds::GROUP_CONVERT, 200 } }; }
+    using D = PDFAppEditContentActionDescriptor;
+
+    PDFAppEditContentMergeTextsEntry() :
+        PDFAppEditContentDescribedActionEntry({ .id = PDFAppEditContentActionIds::MERGE_TEXTS, .translate = &PDFAppEditContentMergeTextsEntry::tr,
+                                                .title = QT_TR_NOOP("Merge Texts"),
+                                                .placements = { D::placement(PDFAppEditContentMenuIds::CONTEXT,
+                                                                             PDFAppEditContentMenuIds::GROUP_CONVERT, 200) } })
+    {
+    }
+
     virtual bool isVisible(const PDFAppEditContentContext* context) const override { return PDFAppEditContentTextToolsHelper::getSelectedTexts(context).size() >= 2; }
 
     virtual bool isEnabled(const PDFAppEditContentContext* context) const override
@@ -684,14 +702,20 @@ public:
 };
 
 /// Split Text (QE.7): while typing, the text behind the caret becomes a new text object
-class PDFAppEditContentSplitTextEntry : public PDFAppEditContentActionEntry
+class PDFAppEditContentSplitTextEntry : public PDFAppEditContentDescribedActionEntry
 {
     Q_DECLARE_TR_FUNCTIONS(pdf::PDFAppEditContentSplitTextEntry)
 
 public:
-    virtual QString getId() const override { return QString::fromLatin1(PDFAppEditContentActionIds::SPLIT_TEXT); }
-    virtual QString getTitle(const PDFAppEditContentContext*) const override { return tr("Split Text at the Caret"); }
-    virtual std::vector<Placement> getPlacements() const override { return { Placement{ QString::fromLatin1(PDFAppEditContentMenuIds::CONTEXT), PDFAppEditContentMenuIds::GROUP_CONVERT, 300 } }; }
+    using D = PDFAppEditContentActionDescriptor;
+
+    PDFAppEditContentSplitTextEntry() :
+        PDFAppEditContentDescribedActionEntry({ .id = PDFAppEditContentActionIds::SPLIT_TEXT, .translate = &PDFAppEditContentSplitTextEntry::tr,
+                                                .title = QT_TR_NOOP("Split Text at the Caret"),
+                                                .placements = { D::placement(PDFAppEditContentMenuIds::CONTEXT,
+                                                                             PDFAppEditContentMenuIds::GROUP_CONVERT, 300) } })
+    {
+    }
 
     virtual bool isVisible(const PDFAppEditContentContext* context) const override
     {

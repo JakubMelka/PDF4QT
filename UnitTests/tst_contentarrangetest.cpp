@@ -59,30 +59,22 @@ using Key = PDFContentContainerKey;
 using Kind = PDFContentNodeKind;
 
 /// A session over a document of the test
-class ContentArrangeFixture
+class ContentArrangeFixture : public pdftest::ContentSessionFixture
 {
 public:
     explicit ContentArrangeFixture(const QByteArray& content) :
-        m_document(new PDFDocument(Documents::createDocument(content, &Documents::createNoResources))),
-        m_session(new PDFContentEditSession(m_document, PDFCMSPointer(), nullptr))
+        ContentSessionFixture(Documents::createDocument(content, &Documents::createNoResources)),
+        m_key(loadPage(0))
     {
-        const Key key = m_session->getPageKey(0);
-        QString errorText;
-        m_key = m_session->loadContainer(key, nullptr, &errorText) ? key : Key();
+
     }
 
-    PDFContentEditSession* session() const { return m_session.get(); }
     const Key& key() const { return m_key; }
 
     /// The node of a kind by its order in the tree (not valid, when there is none)
     PDFContentNodeReference node(Kind kind, size_t index) const
     {
-        std::vector<PDFContentNodeId> ids;
-        const PDFContentContainerPointer container = m_session->getContainer(m_key);
-        if (container && container->getRoot())
-        {
-            collect(container->getRoot(), kind, &ids);
-        }
+        const std::vector<PDFContentNodeId> ids = getNodeIds(m_key, kind);
         return index < ids.size() ? PDFContentNodeReference{ m_key, ids[index] } : PDFContentNodeReference();
     }
 
@@ -99,32 +91,7 @@ public:
         return result.isSuccess() ? result.content.simplified() : QByteArray("<error>");
     }
 
-    bool execute(const PDFContentCommandPointer& command, QString* errorText = nullptr)
-    {
-        QString text;
-        const bool result = m_session->execute(command, &text);
-        if (errorText)
-        {
-            *errorText = text;
-        }
-        return result;
-    }
-
 private:
-    static void collect(const PDFContentNodePointer& node, Kind kind, std::vector<PDFContentNodeId>* result)
-    {
-        if (node->getKind() == kind)
-        {
-            result->push_back(node->getId());
-        }
-        for (const PDFContentNodePointer& child : node->getChildren())
-        {
-            collect(child, kind, result);
-        }
-    }
-
-    PDFDocumentPointer m_document;
-    std::unique_ptr<PDFContentEditSession> m_session;
     Key m_key;
 };
 

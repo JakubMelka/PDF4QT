@@ -381,8 +381,11 @@ add_library(Pdf4QtLibCore SHARED
     sources/pdfstandardfontmetrics.cpp
     sources/pdfcontentsearch.h
     sources/pdfcontentsearch.cpp
+    sources/pdfcontentbinary.h
+    sources/pdfcontenthash.h
     sources/pdfcontentfragment.h
     sources/pdfcontentfragment.cpp
+    sources/pdfcontentfragmenttranslator.h
     sources/pdfdocumenttool_content.h
     sources/pdfdocumenttool_content.cpp
     sources/pdftextlayoutgenerator.h

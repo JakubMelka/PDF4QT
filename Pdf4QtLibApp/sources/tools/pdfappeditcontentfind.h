@@ -165,7 +165,6 @@ public:
 
     /// The count of the matches in the document: no value while it is counted or without a query
     std::optional<qint64> getDocumentCount() const { return m_documentCount; }
-    bool isDocumentCountTruncated() const { return m_isDocumentCountTruncated; }
     bool isCounting() const { return m_watcher != nullptr || (m_indexWatcher != nullptr && !m_query.trimmed().isEmpty()); }
 
     /// Replace All over more pages is in progress (the pages with matches are being loaded)

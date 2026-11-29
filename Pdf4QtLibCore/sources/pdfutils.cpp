@@ -29,6 +29,7 @@
 #include <QMutex>
 #include <QLineF>
 #include <QPainterPath>
+#include <QTransform>
 
 #include <algorithm>
 #include <cmath>
@@ -1048,6 +1049,30 @@ QPainterPath PDFGeometryUtils::createSmoothCurve(const std::vector<QPointF>& poi
     }
 
     return path;
+}
+
+bool PDFGeometryUtils::isFiniteAffineMatrix(const QTransform& matrix)
+{
+    for (const qreal value : { matrix.m11(), matrix.m12(), matrix.m21(), matrix.m22(), matrix.dx(), matrix.dy() })
+    {
+        if (!std::isfinite(value))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool PDFGeometryUtils::isFiniteMatrix(const QTransform& matrix)
+{
+    return std::isfinite(matrix.m11()) && std::isfinite(matrix.m12()) && std::isfinite(matrix.m13()) &&
+           std::isfinite(matrix.m21()) && std::isfinite(matrix.m22()) && std::isfinite(matrix.m23()) &&
+           std::isfinite(matrix.m31()) && std::isfinite(matrix.m32()) && std::isfinite(matrix.m33());
+}
+
+bool PDFGeometryUtils::isRegularMatrix(const QTransform& matrix)
+{
+    return isFiniteAffineMatrix(matrix) && matrix.isInvertible();
 }
 
 }   // namespace pdf

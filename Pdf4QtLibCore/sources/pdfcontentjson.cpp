@@ -36,6 +36,7 @@
 #include "pdfcatalog.h"
 #include "pdfcolorspaces.h"
 #include "pdfcontenteditsession.h"
+#include "pdfcontenthash.h"
 #include "pdfcontenttreebuilder.h"
 #include "pdfdocument.h"
 #include "pdfdocumenttoolparameter.h"
@@ -95,28 +96,14 @@ public:
     /// so the revision still covers everything an identifier of the page can name.
     static constexpr int MAXIMUM_REVISION_PATTERN_COUNT = 1000;
 
-    /// A number of a revision: its bytes in a fixed order, whatever the machine
-    static void hashInteger(QCryptographicHash& hash, qint64 value)
-    {
-        char bytes[8];
-        quint64 unsignedValue = quint64(value);
-        for (char& byte : bytes)
-        {
-            byte = char(unsignedValue & 0xFF);
-            unsignedValue >>= 8;
-        }
-        hash.addData(QByteArrayView(bytes, sizeof(bytes)));
-    }
-
     /// A container of a revision: its key and its fingerprint (the length first, so two
     /// fingerprints in a row never give the bytes of two other ones)
     static void hashContainer(QCryptographicHash& hash, const PDFContentContainerKey& key, const QByteArray& fingerprint)
     {
-        hashInteger(hash, qint64(key.kind));
-        hashInteger(hash, key.reference.objectNumber);
-        hashInteger(hash, key.reference.generation);
-        hashInteger(hash, fingerprint.size());
-        hash.addData(QByteArrayView(fingerprint));
+        PDFContentHash::hashInteger(hash, qint64(key.kind));
+        PDFContentHash::hashInteger(hash, key.reference.objectNumber);
+        PDFContentHash::hashInteger(hash, key.reference.generation);
+        PDFContentHash::hashBytes(hash, fingerprint);
     }
 
     /// The four numbers of a rectangle can be written

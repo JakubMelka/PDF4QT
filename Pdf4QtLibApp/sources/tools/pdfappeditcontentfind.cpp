@@ -340,21 +340,19 @@ public:
 };
 
 /// Find of the toolbar and search.find of the application (Ctrl+F): shows or hides the panel
-class PDFAppEditContentFindActionEntry : public PDFAppEditContentActionEntry
+class PDFAppEditContentFindActionEntry : public PDFAppEditContentDescribedActionEntry
 {
 public:
-    virtual QString getId() const override { return QString::fromLatin1(PDFAppEditContentActionIds::FIND); }
-    virtual QString getTitle(const PDFAppEditContentContext* context) const override { Q_UNUSED(context); return PDFAppEditContentFindPanel::tr("Find"); }
-    virtual QString getIconName() const override { return QStringLiteral("find-replace"); }
-    virtual QStringList getApplicationCommandIds() const override { return { PDFAppCommands::find() }; }
+    using D = PDFAppEditContentActionDescriptor;
 
-    virtual std::vector<Placement> getPlacements() const override
+    // The text is of PDFAppEditContentFindPanel (its tr): QT_TRANSLATE_NOOP with that context
+    PDFAppEditContentFindActionEntry() :
+        PDFAppEditContentDescribedActionEntry({ .id = PDFAppEditContentActionIds::FIND, .translate = &PDFAppEditContentFindPanel::tr,
+                                                .title = QT_TRANSLATE_NOOP("pdf::PDFAppEditContentFindPanel", "Find"), .iconName = "find-replace",
+                                                .placements = { D::placement(PDFAppEditContentMenuIds::TOOLBAR,
+                                                                             PDFAppEditContentMenuIds::GROUP_TOOLBAR_MODES, 200) },
+                                                .applicationCommandIds = { PDFAppCommands::find() }, .isCheckable = true })
     {
-        Placement placement;
-        placement.menuId = QString::fromLatin1(PDFAppEditContentMenuIds::TOOLBAR);
-        placement.group = PDFAppEditContentMenuIds::GROUP_TOOLBAR_MODES;
-        placement.order = 200;
-        return { placement };
     }
 
     /// The search reads the page: also in Preview and on a read-only page, not during a run
@@ -362,8 +360,6 @@ public:
     {
         return context && !context->isRunning() && context->getPageIndex() >= 0 && PDFAppEditContentFind::getController(context);
     }
-
-    virtual bool isCheckable() const override { return true; }
 
     virtual bool isChecked(const PDFAppEditContentContext* context) const override
     {

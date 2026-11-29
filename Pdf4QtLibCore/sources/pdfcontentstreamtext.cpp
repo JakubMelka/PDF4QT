@@ -22,6 +22,7 @@
 
 #include "pdfcontentstreamtext.h"
 #include "pdfdocumentwriter.h"
+#include "pdfexception.h"
 #include "pdfparser.h"
 
 #include <cmath>
@@ -270,6 +271,61 @@ QByteArray PDFContentStreamText::formatHexString(const QByteArray& string)
 bool PDFContentStreamText::isSeparatorNeeded(const QByteArray& before, const QByteArray& after)
 {
     return !before.isEmpty() && !after.isEmpty() && PDFLexicalAnalyzer::isRegular(before.back()) && PDFLexicalAnalyzer::isRegular(after.front());
+}
+
+bool PDFContentStreamText::scanNames(const QByteArray& content, const std::function<bool(const QByteArray&)>& visitor)
+{
+    using TokenType = PDFLexicalAnalyzer::TokenType;
+
+    PDFLexicalAnalyzer analyzer(content.constData(), content.constData() + content.size());
+    try
+    {
+        while (!analyzer.isAtEnd())
+        {
+            const PDFLexicalAnalyzer::Token token = analyzer.fetch();
+            if (token.type == TokenType::EndOfFile)
+            {
+                break;
+            }
+
+            if (token.type == TokenType::Name)
+            {
+                if (!visitor(token.data.toByteArray()))
+                {
+                    return false;
+                }
+            }
+            else if (token.type == TokenType::Command && token.data.toByteArray() == "ID")
+            {
+                // The data of an inline image are no tokens: the scan goes on behind EI, as
+                // the processor reads it (white space, EI, white space or the end)
+                qsizetype position = analyzer.pos();
+                while (true)
+                {
+                    position = content.indexOf("EI", position);
+                    if (position < 0)
+                    {
+                        return true;
+                    }
+
+                    const bool isSpaceBefore = position > 0 && PDFLexicalAnalyzer::isWhitespace(content[position - 1]);
+                    const bool isSpaceAfter = position + 2 >= content.size() || PDFLexicalAnalyzer::isWhitespace(content[position + 2]);
+                    if (isSpaceBefore && isSpaceAfter)
+                    {
+                        break;
+                    }
+                    position += 2;
+                }
+                analyzer.seek(position + 2);
+            }
+        }
+    }
+    catch (const PDFException&)
+    {
+        // A stream, which is no content, has no more names
+    }
+
+    return true;
 }
 
 }   // namespace pdf

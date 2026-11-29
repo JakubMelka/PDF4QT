@@ -46,28 +46,20 @@ namespace pdf
 
 /// The toggle Preview (zadani_gui.md 4.15; the key P of the canvas; the toolbar after View): the exact picture of
 /// the page, the editing paused. It acts also while Preview is on (to end it) - not during a run.
-class PDFAppEditContentPreviewEntry : public PDFAppEditContentActionEntry
+class PDFAppEditContentPreviewEntry : public PDFAppEditContentDescribedActionEntry
 {
 public:
-    virtual QString getId() const override { return QString::fromLatin1(PDFAppEditContentActionIds::PREVIEW); }
-    virtual QString getTitle(const PDFAppEditContentContext* context) const override { Q_UNUSED(context); return PDFAppEditContentKeyboard::tr("Preview"); }
-    virtual QString getIconName() const override { return QStringLiteral("preview-exact"); }
+    using D = PDFAppEditContentActionDescriptor;
 
-    virtual std::vector<Key> getKeys() const override
+    // The texts are of PDFAppEditContentKeyboard (its tr): QT_TRANSLATE_NOOP with that context
+    PDFAppEditContentPreviewEntry() :
+        PDFAppEditContentDescribedActionEntry({ .id = PDFAppEditContentActionIds::PREVIEW, .translate = &PDFAppEditContentKeyboard::tr,
+                                                .title = QT_TRANSLATE_NOOP("pdf::PDFAppEditContentKeyboard", "Preview"), .iconName = "preview-exact",
+                                                .keys = { D::key(Qt::Key_P, PDFAppEditContentKeyScope::Canvas) },
+                                                .placements = { D::placement(PDFAppEditContentMenuIds::TOOLBAR,
+                                                                             PDFAppEditContentMenuIds::GROUP_TOOLBAR_VIEW, 200) },
+                                                .isCheckable = true })
     {
-        Key key;
-        key.sequence = QKeySequence(Qt::Key_P);
-        key.scope = PDFAppEditContentKeyScope::Canvas;
-        return { key };
-    }
-
-    virtual std::vector<Placement> getPlacements() const override
-    {
-        Placement placement;
-        placement.menuId = QString::fromLatin1(PDFAppEditContentMenuIds::TOOLBAR);
-        placement.group = PDFAppEditContentMenuIds::GROUP_TOOLBAR_VIEW;
-        placement.order = 200;
-        return { placement };
     }
 
     virtual bool isEnabled(const PDFAppEditContentContext* context) const override
@@ -76,7 +68,6 @@ public:
         return context && !context->isRunning() && (context->isPreviewActive() || context->getContainer() != nullptr);
     }
 
-    virtual bool isCheckable() const override { return true; }
     virtual bool isChecked(const PDFAppEditContentContext* context) const override { return context && context->isPreviewActive(); }
 
     virtual void trigger(PDFAppEditContentContext* context) const override
@@ -92,27 +83,18 @@ public:
 };
 
 /// View > Keyboard Shortcuts and Ctrl+/ (zadani.md KE.22): the card Keyboard of the right panel
-class PDFAppEditContentKeyboardShortcutsEntry : public PDFAppEditContentActionEntry
+class PDFAppEditContentKeyboardShortcutsEntry : public PDFAppEditContentDescribedActionEntry
 {
 public:
-    virtual QString getId() const override { return QString::fromLatin1(PDFAppEditContentActionIds::VIEW_KEYBOARD); }
-    virtual QString getTitle(const PDFAppEditContentContext* context) const override { Q_UNUSED(context); return PDFAppEditContentKeyboard::tr("Keyboard Shortcuts"); }
+    using D = PDFAppEditContentActionDescriptor;
 
-    virtual std::vector<Key> getKeys() const override
+    // The texts are of PDFAppEditContentKeyboard (its tr): QT_TRANSLATE_NOOP with that context
+    PDFAppEditContentKeyboardShortcutsEntry() :
+        PDFAppEditContentDescribedActionEntry({ .id = PDFAppEditContentActionIds::VIEW_KEYBOARD, .translate = &PDFAppEditContentKeyboard::tr,
+                                                .title = QT_TRANSLATE_NOOP("pdf::PDFAppEditContentKeyboard", "Keyboard Shortcuts"),
+                                                .keys = { D::key(Qt::CTRL | Qt::Key_Slash, PDFAppEditContentKeyScope::Tool) },
+                                                .placements = { D::placement(PDFAppEditContentMenuIds::VIEW, PDFAppEditContentMenuIds::GROUP_SETTINGS, 200) } })
     {
-        Key key;
-        key.sequence = QKeySequence(Qt::CTRL | Qt::Key_Slash);
-        key.scope = PDFAppEditContentKeyScope::Tool;
-        return { key };
-    }
-
-    virtual std::vector<Placement> getPlacements() const override
-    {
-        Placement placement;
-        placement.menuId = QString::fromLatin1(PDFAppEditContentMenuIds::VIEW);
-        placement.group = PDFAppEditContentMenuIds::GROUP_SETTINGS;
-        placement.order = 200;
-        return { placement };
     }
 
     /// The list of the keys is no editing: also in Preview and during a run
@@ -127,20 +109,18 @@ public:
 };
 
 /// Clear Page of the toolbar (zadani_gui.md 4.21): the confirmation edit-content-v2-clear-confirm, then ClearPage
-class PDFAppEditContentClearPageEntry : public PDFAppEditContentActionEntry
+class PDFAppEditContentClearPageEntry : public PDFAppEditContentDescribedActionEntry
 {
 public:
-    virtual QString getId() const override { return QString::fromLatin1(PDFAppEditContentActionIds::CLEAR_PAGE); }
-    virtual QString getTitle(const PDFAppEditContentContext* context) const override { Q_UNUSED(context); return PDFAppEditContentKeyboard::tr("Clear Page"); }
-    virtual QString getIconName() const override { return QStringLiteral("eraser"); }
+    using D = PDFAppEditContentActionDescriptor;
 
-    virtual std::vector<Placement> getPlacements() const override
+    // The texts are of PDFAppEditContentKeyboard (its tr): QT_TRANSLATE_NOOP with that context
+    PDFAppEditContentClearPageEntry() :
+        PDFAppEditContentDescribedActionEntry({ .id = PDFAppEditContentActionIds::CLEAR_PAGE, .translate = &PDFAppEditContentKeyboard::tr,
+                                                .title = QT_TRANSLATE_NOOP("pdf::PDFAppEditContentKeyboard", "Clear Page"), .iconName = "eraser",
+                                                .placements = { D::placement(PDFAppEditContentMenuIds::TOOLBAR,
+                                                                             PDFAppEditContentMenuIds::GROUP_TOOLBAR_PAGE, 100) } })
     {
-        Placement placement;
-        placement.menuId = QString::fromLatin1(PDFAppEditContentMenuIds::TOOLBAR);
-        placement.group = PDFAppEditContentMenuIds::GROUP_TOOLBAR_PAGE;
-        placement.order = 100;
-        return { placement };
     }
 
     /// The page can be edited and has an object (a ClearPage of a page without objects changes nothing, R8-10): the

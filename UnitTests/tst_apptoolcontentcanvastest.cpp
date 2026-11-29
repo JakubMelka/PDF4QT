@@ -29,6 +29,7 @@
 #include "appdocumentfixture.h"
 #include "apptoolshellfixture.h"
 #include "contenttestdocuments.h"
+#include "contenttestfonts.h"
 
 #include "pdfappcommand.h"
 #include "pdfappdocument.h"
@@ -2018,23 +2019,7 @@ public:
     /// The nodes of a kind of the page container, depth first in the order of the content
     static std::vector<NodeReference> findNodes(const Context* context, pdf::PDFContentNodeKind kind)
     {
-        std::vector<NodeReference> result;
-        const pdf::PDFContentContainerPointer container = context->getContainer();
-        std::vector<const pdf::PDFContentNode*> stack{ container->getRoot().get() };
-        while (!stack.empty())
-        {
-            const pdf::PDFContentNode* node = stack.back();
-            stack.pop_back();
-            if (node->getKind() == kind)
-            {
-                result.push_back(NodeReference{ container->getKey(), node->getId() });
-            }
-            for (auto it = node->getChildren().crbegin(); it != node->getChildren().crend(); ++it)
-            {
-                stack.push_back(it->get());
-            }
-        }
-        return result;
+        return pdftest::ContentTestDocuments::findNodeReferences(context->getContainer(), kind);
     }
 
     /// The path node, whose box of the builder is \p box
@@ -3492,7 +3477,7 @@ void AppToolContentCanvasTest::typedFallbackGlyphDrawnByOutline()
     // A fallback font needs a font of the system: the platform offscreen of the test runs on Windows has none, so the
     // row runs this program again as a child with the fonts of Windows (the other rows keep their environment)
 #ifdef Q_OS_WIN
-    if (QFontDatabase::families().isEmpty() && !qEnvironmentVariableIsSet("PDF4QT_TEST_CHILD_WITH_FONTS"))
+    if (!pdftest::ContentTestFonts::hasFontWithFile() && !qEnvironmentVariableIsSet("PDF4QT_TEST_CHILD_WITH_FONTS"))
     {
         QTemporaryDir resultFolder;
         QVERIFY(resultFolder.isValid());
@@ -3517,7 +3502,7 @@ void AppToolContentCanvasTest::typedFallbackGlyphDrawnByOutline()
         return;
     }
 #endif
-    if (QFontDatabase::families().isEmpty())
+    if (!pdftest::ContentTestFonts::hasFontWithFile())
     {
         QSKIP("The platform has no font of the system: no fallback font can be made.");
     }

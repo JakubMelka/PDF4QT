@@ -52,44 +52,23 @@ using namespace pdf;
 using pdftest::ContentTestDocuments;
 
 /// A session over a document of the test with its page loaded
-class ContentTextCommandsFixture
+class ContentTextCommandsFixture : public pdftest::ContentSessionFixture
 {
 public:
     explicit ContentTextCommandsFixture(const PDFDocument& document) :
-        m_document(new PDFDocument(document)),
-        m_session(new PDFContentEditSession(m_document, PDFCMSPointer(), nullptr))
+        ContentSessionFixture(document),
+        m_isLoaded(loadContainer(m_session->getPageKey(0)))
     {
-        QString errorText;
-        m_isLoaded = m_session->loadContainer(m_session->getPageKey(0), nullptr, &errorText);
+
     }
 
     bool isLoaded() const { return m_isLoaded; }
-    PDFContentEditSession* session() const { return m_session.get(); }
     PDFContentContainerKey page() const { return m_session->getPageKey(0); }
     PDFContentContainerPointer container() const { return m_session->getContainer(page()); }
     PDFContentNodeReference root() const { return PDFContentNodeReference{ page(), container()->getRoot()->getId() }; }
 
     /// The nodes of a kind in the order of the tree
-    std::vector<PDFContentNodePointer> nodes(PDFContentNodeKind kind) const
-    {
-        std::vector<PDFContentNodePointer> result;
-        std::vector<PDFContentNodePointer> stack = { container()->getRoot() };
-        while (!stack.empty())
-        {
-            const PDFContentNodePointer node = stack.back();
-            stack.pop_back();
-            if (node->getKind() == kind)
-            {
-                result.push_back(node);
-            }
-            const std::vector<PDFContentNodePointer>& children = node->getChildren();
-            for (auto it = children.rbegin(); it != children.rend(); ++it)
-            {
-                stack.push_back(*it);
-            }
-        }
-        return result;
-    }
+    std::vector<PDFContentNodePointer> nodes(PDFContentNodeKind kind) const { return ContentTestDocuments::findNodes(*container(), kind); }
 
     PDFContentNodeReference text(size_t index = 0) const
     {
@@ -99,34 +78,19 @@ public:
 
     PDFContentTextModel model(size_t index = 0) const { return PDFContentTextCommands::getModel(m_session.get(), text(index)); }
 
-    bool execute(const PDFContentCommandPointer& command, QString* errorText = nullptr)
-    {
-        QString text;
-        const bool result = m_session->execute(command, &text);
-        if (errorText)
-        {
-            *errorText = text;
-        }
-        return result;
-    }
-
     /// The content stream the stream writer writes from the container now
     QByteArray content() const { return PDFContentStreamWriter::write(*container()).content; }
 
     /// The document written from the snapshot of the session, read again
     std::unique_ptr<ContentTextCommandsFixture> reread() const
     {
-        PDFContentWriteResult writeResult;
-        const PDFContentEditSnapshotPointer snapshot = m_session->createSnapshot();
-        const PDFDocumentPointer written = PDFContentDocumentWriter::writePagePreview(m_document.data(), *snapshot, 0, nullptr, &writeResult);
+        const PDFDocumentPointer written = writePagePreview(nullptr);
         return written ? std::make_unique<ContentTextCommandsFixture>(*written) : nullptr;
     }
 
     const PDFDocument* document() const { return m_document.data(); }
 
 private:
-    PDFDocumentPointer m_document;
-    std::unique_ptr<PDFContentEditSession> m_session;
     bool m_isLoaded = false;
 };
 
@@ -1797,7 +1761,7 @@ void ContentTextCommandsTest::replaceAtTheStartOfALine()
     {
         const std::vector<PDFContentTextSearchMatch> matches = PDFContentTextSearch::find(*fixture.container(), route == 2 ? QStringLiteral("BB") : QStringLiteral("B"), PDFContentTextSearchOptions());
         QCOMPARE(matches.size(), size_t(route == 2 ? 1 : 2));
-        command = route == 2 ? PDFContentTextSearch::createReplaceCommand(fixture.session(), fixture.page(), matches.front().parts.front(), QStringLiteral("A"), nullptr)
+        command = route == 2 ? PDFContentTextSearch::createReplaceCommand(fixture.session(), fixture.page(), { { matches.front().parts.front(), QStringLiteral("A") } }, nullptr, nullptr)
                              : PDFContentTextSearch::createReplaceCommand(fixture.session(), fixture.page(), PDFContentTextSearch::getReplacementOrder(matches, QStringLiteral("A")), nullptr, nullptr);
     }
     QVERIFY(command);
@@ -1821,9 +1785,11 @@ void ContentTextCommandsTest::replaceAWholeLine_data()
     const QByteArray last = "BT /F1 10 Tf 12 TL 20 30 Td (A1) Tj T* (BB) Tj ET";
     const QList<QPointF> middleOrigins = { QPointF(20, 30), QPointF(27, 30), QPointF(20, 18), QPointF(20, 6), QPointF(25, 6) };
     const QList<QPointF> lastOrigins = { QPointF(20, 30), QPointF(27, 30), QPointF(20, 18) };
-    QTest::newRow("middle line, Replace") << middle << false << QStringList({ "A1", "A", "12" }) << middleOrigins;
+    // CLF (RC1-1): replace_text over the items of the match (a selection typed over) beside Replace All of Find
+    // (replace_text_parts, the command of Find's Replace too)
+    QTest::newRow("middle line, replace_text") << middle << false << QStringList({ "A1", "A", "12" }) << middleOrigins;
     QTest::newRow("middle line, Replace All") << middle << true << QStringList({ "A1", "A", "12" }) << middleOrigins;
-    QTest::newRow("last line, Replace") << last << false << QStringList({ "A1", "A" }) << lastOrigins;
+    QTest::newRow("last line, replace_text") << last << false << QStringList({ "A1", "A" }) << lastOrigins;
     QTest::newRow("last line, Replace All") << last << true << QStringList({ "A1", "A" }) << lastOrigins;
 }
 
@@ -1838,9 +1804,12 @@ void ContentTextCommandsTest::replaceAWholeLine()
     QVERIFY(fixture.isLoaded());
     const std::vector<PDFContentTextSearchMatch> matches = PDFContentTextSearch::find(*fixture.container(), QStringLiteral("BB"), PDFContentTextSearchOptions());
     QCOMPARE(matches.size(), size_t(1));
+    const PDFContentTextSearchPart& part = matches.front().parts.front();
     const PDFContentCommandPointer command = isReplaceAll ? PDFContentTextSearch::createReplaceCommand(fixture.session(), fixture.page(), PDFContentTextSearch::getReplacementOrder(matches, QStringLiteral("A")), nullptr, nullptr)
-                                                          : PDFContentTextSearch::createReplaceCommand(fixture.session(), fixture.page(), matches.front().parts.front(), QStringLiteral("A"), nullptr);
+                                                          : PDFContentTextCommands::createReplaceText(PDFContentNodeReference{ fixture.page(), part.textObject }, part.firstItem, part.itemCount,
+                                                                                                      QStringLiteral("A"), std::nullopt);
     QVERIFY(command);
+    QCOMPARE(command->getType() == QByteArray(PDFContentCommandFactory::TYPE_REPLACE_TEXT), !isReplaceAll);
     QVERIFY(fixture.execute(command));
 
     QCOMPARE(getLineTexts(fixture.model()), lines);

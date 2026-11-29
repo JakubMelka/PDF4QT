@@ -42,7 +42,6 @@
 #include "pdfapptoolgui_content.h"
 #include "pdfapptooltoolbar.h"
 #include "pdfdocumenttoolshell.h"
-#include "pdfsettingdefinitions.h"
 
 #include "pdffluentwidgets.h"
 
@@ -52,42 +51,20 @@
 
 #include <QApplication>
 #include <QContextMenuEvent>
-#include <QCoreApplication>
 #include <QDir>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPointer>
-#include <QTimer>
-#include <QTranslator>
 #include <QtTest>
 
-/// A translator, which is never empty: its installation and its removal send the change of the language
-class ContentTextLifetimeTranslator : public QTranslator
-{
-public:
-    virtual bool isEmpty() const override { return false; }
-};
-
 /// The steps of the scenario contenttext
-class ContentTextLifetimeHelper
+class ContentTextLifetimeHelper : public ToolPagesLifetimeContentSteps
 {
 public:
     ContentTextLifetimeHelper() = delete;
 
     using Steps = ToolPagesLifetimeSteps;
     using GUI = pdf::PDFAppToolGUIContent;
-
-    static GUI* gui(const ToolPagesLifetimeRun& run)
-    {
-        pdf::PDFDocumentToolShell* shell = Steps::shell(run);
-        return shell ? qobject_cast<GUI*>(shell->getGUI()) : nullptr;
-    }
-
-    static pdf::PDFAppEditContentContext* context(const ToolPagesLifetimeRun& run)
-    {
-        GUI* current = gui(run);
-        return current ? current->getEditContext() : nullptr;
-    }
 
     static pdf::PDFAppEditContentView* view(const ToolPagesLifetimeRun& run)
     {
@@ -104,8 +81,7 @@ public:
     /// 20 pt at 20 100 (the simple font of the test documents) and a red square
     static pdf::PDFAppDocumentTab* openDocument(pdftest::AppToolShellFixture& fixture)
     {
-        if (fixture.context->getSettings().setValue(pdf::PDFSettingKeys::advancedDeveloperMode(), true).isError() ||
-            !pdftest::AppToolShellFixture::waitFor([]() { return pdf::PDFAppToolGUIContent::isContentToolRegistered(); }))
+        if (!enableTool(fixture))
         {
             return nullptr;
         }
@@ -128,17 +104,6 @@ public:
             return nullptr;
         }
         return fixture.open(path);
-    }
-
-    static bool waitForContainer(ToolPagesLifetimeRun& run)
-    {
-        Steps::wait(run, [&run]()
-        {
-            pdf::PDFAppEditContentContext* current = context(run);
-            return !current || current->getContainer();
-        });
-        Steps::settle();
-        return true;
     }
 
     /// The text object of the shown page (not valid = none)
@@ -199,11 +164,7 @@ public:
     static bool changeLanguage(ToolPagesLifetimeRun& run)
     {
         Steps::key(view(run), Qt::Key_A);
-        ContentTextLifetimeTranslator translator;
-        QCoreApplication::installTranslator(&translator);
-        Steps::settle();
-        QCoreApplication::removeTranslator(&translator);
-        Steps::settle();
+        switchLanguage();
         Steps::key(view(run), Qt::Key_B);
         Steps::settle();
         return run.window != nullptr;
@@ -222,11 +183,7 @@ public:
         }
         Steps::settle();
 
-        ContentTextLifetimeTranslator translator;
-        QCoreApplication::installTranslator(&translator);
-        Steps::settle();
-        QCoreApplication::removeTranslator(&translator);
-        Steps::settle();
+        switchLanguage();
 
         pdf::PDFAppEditContentTextEditor* current = editor(run);
         QMenu* menu = current ? current->getMenu() : nullptr;
@@ -335,29 +292,6 @@ public:
         Steps::settle();
         return true;
     }
-
-    /// Order (1): Cancel - the shell ends the parts, then the GUI with its context (typing ends without a command); then the
-    /// tool opens again
-    static bool cancelAndReopen(ToolPagesLifetimeRun& run)
-    {
-        pdf::PDFAppToolToolbar* toolbar = Steps::toolbar(run);
-        if (!toolbar)
-        {
-            return true;
-        }
-
-        QPointer<QTimer> answer = Steps::answerToolQuestionLater(run, QStringLiteral("toolCloseAction"));
-        const bool isClicked = Steps::click(toolbar->getCancelButton());
-        Steps::wait(run, [&run]() { return gui(run) == nullptr; });
-        Steps::settle();
-        delete answer.data();
-        if (!isClicked || !run.tab || gui(run))
-        {
-            return true;
-        }
-        Steps::openTool(run);
-        return true;
-    }
 };
 
 /// The scenario contenttext
@@ -388,6 +322,7 @@ public:
             steps->push_back(&H::escapeWithPendingSizeAndSelect);
             steps->push_back(&H::newText);
             steps->push_back(&H::beginTyping);
+            // Order (1): typing ends without a command
             steps->push_back(&H::cancelAndReopen);
             steps->push_back(&H::waitForContainer);
         };

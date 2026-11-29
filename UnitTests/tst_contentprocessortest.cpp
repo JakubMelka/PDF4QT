@@ -706,10 +706,10 @@ private slots:
     void tilingPatternFillAndStroke();
     void tilingPatternStroke();
     void tilingPatternFillsText();
+    void tilingPatternRendering_data();
     void tilingPatternRendering();
     void tilingPatternLattice_data();
     void tilingPatternLattice();
-    void tilingPatternLatticeRendering();
     void tilingPatternCellLimit();
     void tilingPatternTooFineToCount();
 
@@ -2678,8 +2678,13 @@ void ContentProcessorTest::tilingPatternFillsText()
     QCOMPARE(recorder.textEndCount, 1);
 }
 
-void ContentProcessorTest::tilingPatternRendering()
+void ContentProcessorTest::tilingPatternRendering_data()
 {
+    QTest::addColumn<QByteArray>("content");
+    QTest::addColumn<QList<QPointF>>("red");        // points of the page, which are red
+    QTest::addColumn<QList<QPointF>>("blue");       // points of the page, which are blue
+    QTest::addColumn<QList<QPointF>>("white");      // points of the page, which stay white
+
     // The page of tilingPatternFillAndStroke rendered: the square [10 10 90 90] filled by /P3
     // and stroked by a blue line 4 wide. The cells of /P3 are at (10 + 40 i, 10 + 40 j) and
     // each one paints only its red mark 10 x 10 in its lower left corner, so the square shows
@@ -2687,7 +2692,35 @@ void ContentProcessorTest::tilingPatternRendering()
     // [50 60]; the rest of it stays white (the page is white). The blue stroke covers 2 on each
     // side of the edges of the square and it is painted over the fill. The page 200 x 200 is
     // rendered into 400 x 400 pixels; the points are well inside of the areas.
-    const PDFDocument document = ContentTestDocuments::createTilingPatternDocument("/Pattern cs /P3 scn 0 0 1 RG 4 w 10 10 80 80 re B\n");
+    // Red: the four marks. Blue: the stroke of the square, on its four edges. White: the rest of
+    // the cells is not painted, also of the first cell [10 50] x [10 50] (the first eight
+    // points); nothing outside of the stroke (the last five).
+    QTest::newRow("fill and stroke") << QByteArray("/Pattern cs /P3 scn 0 0 1 RG 4 w 10 10 80 80 re B\n")
+                                     << QList<QPointF>{ QPointF(16, 16), QPointF(55, 16), QPointF(16, 55), QPointF(55, 55) }
+                                     << QList<QPointF>{ QPointF(10, 35), QPointF(90, 35), QPointF(35, 10), QPointF(35, 90), QPointF(90, 75), QPointF(75, 90) }
+                                     << QList<QPointF>{ QPointF(35, 35), QPointF(30, 16), QPointF(16, 30), QPointF(75, 75), QPointF(35, 75), QPointF(75, 35), QPointF(70, 16), QPointF(55, 30),
+                                                        QPointF(4, 35), QPointF(96, 35), QPointF(35, 4), QPointF(35, 96), QPointF(150, 150) };
+
+    // The first row of tilingPatternLattice rendered: the square [30 30 70 70] filled by /P2,
+    // whose blue marks 5 x 5 are at the multiples of 20. The page 200 x 200 is rendered into
+    // 400 x 400 pixels. Blue: inside of the marks [40 45] and [60 65] of both axes. White: the
+    // rest of the square - also its corner (30, 30) and the points (50, 50), where the cells
+    // would be, if they started at the corner of the square - and the mark at (20, 20), which
+    // is outside of the square.
+    QTest::newRow("lattice") << QByteArray("/Pattern cs /P2 scn 30 30 40 40 re f\n")
+                             << QList<QPointF>()
+                             << QList<QPointF>{ QPointF(42, 42), QPointF(62, 42), QPointF(42, 62), QPointF(62, 62) }
+                             << QList<QPointF>{ QPointF(32, 32), QPointF(52, 52), QPointF(52, 32), QPointF(32, 52), QPointF(48, 48), QPointF(68, 68), QPointF(22, 22), QPointF(42, 22), QPointF(82, 82) };
+}
+
+void ContentProcessorTest::tilingPatternRendering()
+{
+    QFETCH(QByteArray, content);
+    QFETCH(QList<QPointF>, red);
+    QFETCH(QList<QPointF>, blue);
+    QFETCH(QList<QPointF>, white);
+
+    const PDFDocument document = ContentTestDocuments::createTilingPatternDocument(content);
 
     PDFCMSGeneric cms;
     PDFFontCache fontCache(32, 32);
@@ -2714,26 +2747,17 @@ void ContentProcessorTest::tilingPatternRendering()
     auto isBlue = [](const QColor& color) { return color.blue() > 200 && color.red() < 60 && color.green() < 60; };
     auto isWhite = [](const QColor& color) { return color.red() > 200 && color.green() > 200 && color.blue() > 200; };
 
-    // The four marks
-    for (const QPointF& point : { QPointF(16, 16), QPointF(55, 16), QPointF(16, 55), QPointF(55, 55) })
+    for (const QPointF& point : red)
     {
         QVERIFY2(isRed(pageColor(point.x(), point.y())), qPrintable(QStringLiteral("(%1, %2) is %3").arg(point.x()).arg(point.y()).arg(pageColor(point.x(), point.y()).name())));
     }
 
-    // The rest of the cells is not painted, also of the first cell [10 50] x [10 50]
-    for (const QPointF& point : { QPointF(35, 35), QPointF(30, 16), QPointF(16, 30), QPointF(75, 75), QPointF(35, 75), QPointF(75, 35), QPointF(70, 16), QPointF(55, 30) })
-    {
-        QVERIFY2(isWhite(pageColor(point.x(), point.y())), qPrintable(QStringLiteral("(%1, %2) is %3").arg(point.x()).arg(point.y()).arg(pageColor(point.x(), point.y()).name())));
-    }
-
-    // The stroke of the square, on its four edges
-    for (const QPointF& point : { QPointF(10, 35), QPointF(90, 35), QPointF(35, 10), QPointF(35, 90), QPointF(90, 75), QPointF(75, 90) })
+    for (const QPointF& point : blue)
     {
         QVERIFY2(isBlue(pageColor(point.x(), point.y())), qPrintable(QStringLiteral("(%1, %2) is %3").arg(point.x()).arg(point.y()).arg(pageColor(point.x(), point.y()).name())));
     }
 
-    // Nothing outside of the stroke
-    for (const QPointF& point : { QPointF(4, 35), QPointF(96, 35), QPointF(35, 4), QPointF(35, 96), QPointF(150, 150) })
+    for (const QPointF& point : white)
     {
         QVERIFY2(isWhite(pageColor(point.x(), point.y())), qPrintable(QStringLiteral("(%1, %2) is %3").arg(point.x()).arg(point.y()).arg(pageColor(point.x(), point.y()).name())));
     }
@@ -2837,50 +2861,6 @@ void ContentProcessorTest::tilingPatternLattice()
         actualText << QStringLiteral("(%1, %2)").arg(mark.first).arg(mark.second);
     }
     QVERIFY2(visibleMarks == expected, qPrintable(actualText.join(QLatin1Char(' '))));
-}
-
-void ContentProcessorTest::tilingPatternLatticeRendering()
-{
-    // The first row of tilingPatternLattice rendered: the square [30 30 70 70] filled by /P2,
-    // whose blue marks 5 x 5 are at the multiples of 20. The page 200 x 200 is rendered into
-    // 400 x 400 pixels. Blue: inside of the marks [40 45] and [60 65] of both axes. White: the
-    // rest of the square - also its corner (30, 30) and the points (50, 50), where the cells
-    // would be, if they started at the corner of the square - and the mark at (20, 20), which
-    // is outside of the square.
-    const PDFDocument document = ContentTestDocuments::createTilingPatternDocument("/Pattern cs /P2 scn 30 30 40 40 re f\n");
-
-    PDFCMSGeneric cms;
-    PDFFontCache fontCache(32, 32);
-    PDFICCProfileCache iccProfileCache;
-    PDFOptionalContentActivity activity(&document, OCUsage::View, nullptr);
-    fontCache.setDocument(PDFModifiedDocument(const_cast<PDFDocument*>(&document), &activity));
-    iccProfileCache.setDocument(PDFModifiedDocument(const_cast<PDFDocument*>(&document), &activity));
-
-    PDFRenderer renderer(&document, &fontCache, &iccProfileCache, &cms, &activity, PDFRenderer::Features(), PDFMeshQualitySettings());
-
-    QImage image(400, 400, QImage::Format_RGB888);
-    image.fill(Qt::white);
-    {
-        QPainter painter(&image);
-        renderer.render(&painter, QRectF(0, 0, image.width(), image.height()), 0);
-    }
-
-    auto pageColor = [&image](qreal x, qreal y)
-    {
-        return QColor(image.pixel(int(2.0 * x), int(image.height() - 2.0 * y)));
-    };
-    auto isBlue = [](const QColor& color) { return color.blue() > 200 && color.red() < 60 && color.green() < 60; };
-    auto isWhite = [](const QColor& color) { return color.red() > 200 && color.green() > 200 && color.blue() > 200; };
-
-    for (const QPointF& point : { QPointF(42, 42), QPointF(62, 42), QPointF(42, 62), QPointF(62, 62) })
-    {
-        QVERIFY2(isBlue(pageColor(point.x(), point.y())), qPrintable(QStringLiteral("(%1, %2) is %3").arg(point.x()).arg(point.y()).arg(pageColor(point.x(), point.y()).name())));
-    }
-
-    for (const QPointF& point : { QPointF(32, 32), QPointF(52, 52), QPointF(52, 32), QPointF(32, 52), QPointF(48, 48), QPointF(68, 68), QPointF(22, 22), QPointF(42, 22), QPointF(82, 82) })
-    {
-        QVERIFY2(isWhite(pageColor(point.x(), point.y())), qPrintable(QStringLiteral("(%1, %2) is %3").arg(point.x()).arg(point.y()).arg(pageColor(point.x(), point.y()).name())));
-    }
 }
 
 void ContentProcessorTest::tilingPatternCellLimit()

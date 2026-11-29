@@ -66,7 +66,12 @@ struct PDFContentStreamWriteResult
 ///   gives its original content byte for byte (PDFContentOperationList::getOriginalContent).
 /// - An override is the wrap q, cm, properties, the node, Q (R-1); never around a node with a
 ///   clipping effect. Properties without an operator are one ExtGState with exactly their keys
-///   (PDFContentExtGStateWriter); a soft mask by R-6.
+///   (PDFContentExtGStateWriter); a soft mask by R-6. A matrix, which is the identity in the
+///   precision of the written numbers (every number within 1e-9 of the identity, relative to
+///   its size, at least 1; or the matrix in effect, T x CTM of the node, is its CTM in that
+///   precision; or it is written as "1 0 0 1 0 0"), is the identity: no cm (a move and a move back leave
+///   such a matrix), the space of a soft mask and a clipping path rewritten in place take it
+///   so too; a node with a clipping effect and nothing else to write keeps its bytes.
 /// - The writer has no document and creates no indirect object. R-5 and R-6 arrive as ready
 ///   values of the override: the copy of a pattern with its new /Matrix is made by the command
 ///   (PDFContentColorValue::patternObject, a provisional reference of PDFContentEditSession::

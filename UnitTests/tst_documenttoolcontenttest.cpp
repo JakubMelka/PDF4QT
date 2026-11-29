@@ -293,9 +293,6 @@ private:
     static PDFContentContainerPointer buildContainer(const PDFDocument& document, const PDFContentContainerKey& key, PDFInteger pageIndex, const PDFObject& callerResources);
     static PDFContentContainerPointer buildPage(const PDFDocument& document, PDFInteger pageIndex) { return buildContainer(document, pageKey(document, pageIndex), pageIndex); }
 
-    /// The nodes of a kind in the order of the content
-    static std::vector<PDFContentNodePointer> nodesOfKind(const PDFContentContainer& container, PDFContentNodeKind kind);
-
     static PDFContentContainerPointer removeNode(const PDFContentContainerPointer& container, PDFContentNodeId id);
     static PDFContentContainerPointer setOverride(const PDFContentContainerPointer& container, PDFContentNodeId id, const PDFContentStateOverride& override);
 
@@ -442,31 +439,6 @@ PDFContentContainerPointer DocumentToolContentTest::buildContainer(const PDFDocu
     context.callerResources = callerResources;
 
     return PDFContentTreeBuilder::build(&document, key, nullptr, context, PDFContentBuildOptions(), nullptr, nullptr).container;
-}
-
-std::vector<PDFContentNodePointer> DocumentToolContentTest::nodesOfKind(const PDFContentContainer& container, PDFContentNodeKind kind)
-{
-    std::vector<PDFContentNodePointer> result;
-    std::vector<PDFContentNodePointer> stack;
-    stack.push_back(container.getRoot());
-    while (!stack.empty())
-    {
-        const PDFContentNodePointer node = stack.back();
-        stack.pop_back();
-        if (!node)
-        {
-            continue;
-        }
-
-        if (node->getKind() == kind)
-        {
-            result.push_back(node);
-        }
-
-        const std::vector<PDFContentNodePointer>& children = node->getChildren();
-        stack.insert(stack.end(), children.crbegin(), children.crend());
-    }
-    return result;
 }
 
 PDFContentContainerPointer DocumentToolContentTest::removeNode(const PDFContentContainerPointer& container, PDFContentNodeId id)
@@ -1194,7 +1166,7 @@ void DocumentToolContentTest::writerDeletesNode()
 
     // The second path (the operations 4 and 5) is removed; the page 2 is loaded and not changed
     const PDFContentContainerPointer original = buildPage(document, 0);
-    const std::vector<PDFContentNodePointer> paths = nodesOfKind(*original, PDFContentNodeKind::Path);
+    const std::vector<PDFContentNodePointer> paths = Documents::findNodes(*original, PDFContentNodeKind::Path);
     QCOMPARE(paths.size(), size_t(2));
     const PDFContentContainerPointer edited = removeNode(original, paths[1]->getId());
     QVERIFY(edited != nullptr);
@@ -1263,8 +1235,8 @@ void DocumentToolContentTest::writerDeletesNode()
     // ---- Read back: one path is left after the two state runs ----
     const PDFContentContainerPointer readBack = buildPage(written, 0);
     QVERIFY(readBack != nullptr);
-    QCOMPARE(nodesOfKind(*readBack, PDFContentNodeKind::Path).size(), size_t(1));
-    QCOMPARE(nodesOfKind(*readBack, PDFContentNodeKind::StateRun).size(), size_t(2));
+    QCOMPARE(Documents::findNodes(*readBack, PDFContentNodeKind::Path).size(), size_t(1));
+    QCOMPARE(Documents::findNodes(*readBack, PDFContentNodeKind::StateRun).size(), size_t(2));
     QCOMPARE(readBack->getOperations().getCount(), size_t(4));
     QVERIFY(readBack->getFingerprint() != original->getFingerprint());
 }
@@ -1336,7 +1308,7 @@ void DocumentToolContentTest::writerContentsMissing()
     QVERIFY(pageDictionary(written, 0)->get("Resources").isDictionary());
 
     const PDFContentContainerPointer readBack = buildPage(written, 0);
-    QCOMPARE(nodesOfKind(*readBack, PDFContentNodeKind::Path).size(), size_t(1));
+    QCOMPARE(Documents::findNodes(*readBack, PDFContentNodeKind::Path).size(), size_t(1));
 }
 
 void DocumentToolContentTest::writerContentsArray()
@@ -1349,7 +1321,7 @@ void DocumentToolContentTest::writerContentsArray()
     QVERIFY(originalContents.isArray());
 
     const PDFContentContainerPointer original = buildPage(document, 0);
-    const std::vector<PDFContentNodePointer> paths = nodesOfKind(*original, PDFContentNodeKind::Path);
+    const std::vector<PDFContentNodePointer> paths = Documents::findNodes(*original, PDFContentNodeKind::Path);
     QCOMPARE(paths.size(), size_t(2));
     const PDFContentContainerPointer edited = removeNode(original, paths[1]->getId());
 
@@ -1384,7 +1356,7 @@ void DocumentToolContentTest::writerContentsShared()
     const PDFDocument document = documentBuilder.build();
 
     const PDFContentContainerPointer original = buildPage(document, 0);
-    const PDFContentContainerPointer edited = removeNode(original, nodesOfKind(*original, PDFContentNodeKind::Path)[1]->getId());
+    const PDFContentContainerPointer edited = removeNode(original, Documents::findNodes(*original, PDFContentNodeKind::Path)[1]->getId());
 
     PDFDocumentBuilder builder(&document);
     const PDFContentWriteResult result = Writer::write(&document, snapshotOf({ edited }), &builder, Writer::Options(), nullptr, nullptr);
@@ -1495,7 +1467,7 @@ void DocumentToolContentTest::writerResources()
     // /GS1 << /Type /ExtGState /ca 0.5 >> in /ExtGState
     const PDFContentContainerPointer original = buildPage(document, 0);
     QVERIFY(original != nullptr);
-    const PDFContentContainerPointer edited = setOverride(original, nodesOfKind(*original, PDFContentNodeKind::Path)[0]->getId(), alphaOverride());
+    const PDFContentContainerPointer edited = setOverride(original, Documents::findNodes(*original, PDFContentNodeKind::Path)[0]->getId(), alphaOverride());
     QVERIFY(edited != nullptr);
 
     PDFDocumentBuilder builder(&document);
@@ -1728,7 +1700,7 @@ void DocumentToolContentTest::writerNewObjectsCollision()
         PDFContentEditSnapshot onlyOriginal;
         onlyOriginal.newObjects[provisional] = patternObject;
         const PDFContentContainerPointer secondPage = buildPage(document, 1);
-        const PDFContentContainerPointer withoutPath = removeNode(secondPage, nodesOfKind(*secondPage, PDFContentNodeKind::Path)[0]->getId());
+        const PDFContentContainerPointer withoutPath = removeNode(secondPage, Documents::findNodes(*secondPage, PDFContentNodeKind::Path)[0]->getId());
         onlyOriginal.containers[withoutPath->getKey()] = withoutPath;
 
         PDFDocumentBuilder onlyOriginalBuilder(&document);
@@ -1776,7 +1748,7 @@ void DocumentToolContentTest::writerNewObjectsCollision()
     PDFContentEditSnapshot unreached;
     unreached.newObjects[PDFObjectReference(1, 65535)] = patternObject;
     const PDFContentContainerPointer page = buildPage(fontDocument, 0);
-    const PDFContentContainerPointer withoutText = removeNode(page, nodesOfKind(*page, PDFContentNodeKind::TextObject)[0]->getId());
+    const PDFContentContainerPointer withoutText = removeNode(page, Documents::findNodes(*page, PDFContentNodeKind::TextObject)[0]->getId());
     unreached.containers[withoutText->getKey()] = withoutText;
 
     PDFDocumentBuilder unreachedBuilder(&fontDocument);
@@ -1798,7 +1770,7 @@ void DocumentToolContentTest::writerFingerprint()
     const PDFDocument otherResources = createPagesDocument({ TWO_PATHS, ONE_PATH }, 7.0);
 
     const PDFContentContainerPointer original = buildPage(document, 0);
-    const PDFContentContainerPointer edited = removeNode(original, nodesOfKind(*original, PDFContentNodeKind::Path)[1]->getId());
+    const PDFContentContainerPointer edited = removeNode(original, Documents::findNodes(*original, PDFContentNodeKind::Path)[1]->getId());
     const PDFContentContainerPointer unchanged = buildPage(document, 1);
     const PDFContentEditSnapshot snapshot = snapshotOf({ edited, unchanged });
     const PDFContentContainerKey key = edited->getKey();
@@ -1894,7 +1866,7 @@ void DocumentToolContentTest::writerFingerprint()
     QCOMPARE(PDFContentTreeBuilder::computeFingerprint(&twins, pageKey(twins, 0)), PDFContentTreeBuilder::computeFingerprint(&twins, pageKey(twins, 1)));
     const PDFContentContainerPointer twin = buildPage(twins, 0);
     PDFContentEditSnapshot twinSnapshot;
-    twinSnapshot.containers[pageKey(twins, 1)] = removeNode(twin, nodesOfKind(*twin, PDFContentNodeKind::Path)[0]->getId());
+    twinSnapshot.containers[pageKey(twins, 1)] = removeNode(twin, Documents::findNodes(*twin, PDFContentNodeKind::Path)[0]->getId());
 
     PDFDocumentBuilder twinBuilder(&twins);
     const PDFContentWriteResult twinResult = Writer::write(&twins, twinSnapshot, &twinBuilder, Writer::Options(), nullptr, nullptr);
@@ -1910,9 +1882,9 @@ void DocumentToolContentTest::writerErrorsAndSkippedPages()
     // The page 1 has a change, which can be written; the path of the page 2 has an override,
     // which cannot (a singular matrix)
     const PDFContentContainerPointer original = buildPage(document, 0);
-    const PDFContentContainerPointer edited = removeNode(original, nodesOfKind(*original, PDFContentNodeKind::Path)[1]->getId());
+    const PDFContentContainerPointer edited = removeNode(original, Documents::findNodes(*original, PDFContentNodeKind::Path)[1]->getId());
     const PDFContentContainerPointer otherOriginal = buildPage(document, 1);
-    const PDFContentNodeId brokenNode = nodesOfKind(*otherOriginal, PDFContentNodeKind::Path)[0]->getId();
+    const PDFContentNodeId brokenNode = Documents::findNodes(*otherOriginal, PDFContentNodeKind::Path)[0]->getId();
     const PDFContentContainerPointer broken = setOverride(otherOriginal, brokenNode, brokenOverride());
     QVERIFY(broken != nullptr);
     const PDFContentEditSnapshot snapshot = snapshotOf({ edited, broken });
@@ -1997,7 +1969,7 @@ void DocumentToolContentTest::writerForm()
     const PDFContentContainerKey formKey = PDFContentContainerKey::createForm(form1);
     const PDFContentContainerPointer original = buildContainer(document, formKey, 0);
     QVERIFY(original != nullptr);
-    const std::vector<PDFContentNodePointer> paths = nodesOfKind(*original, PDFContentNodeKind::Path);
+    const std::vector<PDFContentNodePointer> paths = Documents::findNodes(*original, PDFContentNodeKind::Path);
     QCOMPARE(paths.size(), size_t(1));
     const PDFContentContainerPointer edited = removeNode(original, paths[0]->getId());
 
@@ -2044,7 +2016,7 @@ void DocumentToolContentTest::writerForm()
     // Read back
     const PDFContentContainerPointer readBack = buildContainer(written, formKey, 0);
     QVERIFY(readBack != nullptr);
-    QVERIFY(nodesOfKind(*readBack, PDFContentNodeKind::Path).empty());
+    QVERIFY(Documents::findNodes(*readBack, PDFContentNodeKind::Path).empty());
     QCOMPARE(readBack->getOperations().getCount(), size_t(2));
 }
 
@@ -2056,7 +2028,7 @@ void DocumentToolContentTest::writerFormErrors()
 
     const PDFContentContainerKey formKey = PDFContentContainerKey::createForm(form1);
     const PDFContentContainerPointer original = buildContainer(document, formKey, 0);
-    const PDFContentNodeId brokenNode = nodesOfKind(*original, PDFContentNodeKind::Path)[0]->getId();
+    const PDFContentNodeId brokenNode = Documents::findNodes(*original, PDFContentNodeKind::Path)[0]->getId();
     const PDFContentEditSnapshot snapshot = snapshotOf({ setOverride(original, brokenNode, brokenOverride()) });
 
     // An error of a form is listed under every written page, which uses it
@@ -2127,7 +2099,7 @@ void DocumentToolContentTest::writerFormErrors()
     // removed: "/Fm1 Do" stays of "/Fm1 Do /Fm2 Do")
     {
         const PDFContentContainerPointer page = buildPage(document, 0);
-        const std::vector<PDFContentNodePointer> uses = nodesOfKind(*page, PDFContentNodeKind::FormUse);
+        const std::vector<PDFContentNodePointer> uses = Documents::findNodes(*page, PDFContentNodeKind::FormUse);
         QCOMPARE(uses.size(), size_t(2));
         const PDFContentEditSnapshot validSnapshot = snapshotOf({ removeNode(original, brokenNode), removeNode(page, uses[1]->getId()) });
         Writer::Options options;
@@ -2164,7 +2136,7 @@ void DocumentToolContentTest::writerFormErrors()
         const PDFDocument withUnusedForm = documentBuilder.build();
         const PDFContentContainerPointer unused = buildContainer(withUnusedForm, PDFContentContainerKey::createForm(unusedForm.getReference()), 0);
         QVERIFY(unused != nullptr);
-        const PDFContentNodeId unusedPath = nodesOfKind(*unused, PDFContentNodeKind::Path)[0]->getId();
+        const PDFContentNodeId unusedPath = Documents::findNodes(*unused, PDFContentNodeKind::Path)[0]->getId();
 
         PDFDocumentBuilder builder(&withUnusedForm);
         PDFContentWriteResult result = Writer::write(&withUnusedForm, snapshotOf({ setOverride(unused, unusedPath, brokenOverride()) }), &builder, Writer::Options(), nullptr, nullptr);
@@ -2206,7 +2178,7 @@ void DocumentToolContentTest::writerFormData()
     const PDFContentContainerPointer original = buildContainer(document, PDFContentContainerKey::createForm(form.getReference()), 0);
     QVERIFY(original != nullptr);
     QVERIFY(!original->isReadOnly());
-    const PDFContentContainerPointer edited = removeNode(original, nodesOfKind(*original, PDFContentNodeKind::Path)[0]->getId());
+    const PDFContentContainerPointer edited = removeNode(original, Documents::findNodes(*original, PDFContentNodeKind::Path)[0]->getId());
 
     PDFDocumentBuilder builder(&document);
     QVERIFY(Writer::write(&document, snapshotOf({ edited }), &builder, Writer::Options(), nullptr, nullptr).status == Status::Success);
@@ -2248,7 +2220,7 @@ void DocumentToolContentTest::writerFormData()
 
     const PDFContentContainerPointer sharedOriginal = buildContainer(sharedDocument, PDFContentContainerKey::createForm(forms[0].getReference()), 0);
     QVERIFY(sharedOriginal != nullptr);
-    const PDFContentNodeId sharedPath = nodesOfKind(*sharedOriginal, PDFContentNodeKind::Path)[0]->getId();
+    const PDFContentNodeId sharedPath = Documents::findNodes(*sharedOriginal, PDFContentNodeKind::Path)[0]->getId();
 
     for (const bool isNameAdded : { true, false })
     {
@@ -2287,7 +2259,7 @@ void DocumentToolContentTest::writerFormWithoutResources()
     const PDFContentContainerPointer original = buildContainer(document, formKey, 0);
     QVERIFY(original != nullptr);
     QVERIFY(!document.getObjectByReference(form2).getStream()->getDictionary()->hasKey("Resources"));
-    const PDFContentNodeId path = nodesOfKind(*original, PDFContentNodeKind::Path)[0]->getId();
+    const PDFContentNodeId path = Documents::findNodes(*original, PDFContentNodeKind::Path)[0]->getId();
 
     // ---- A change, which adds no name: the form still has no resources of its own ----
     {
@@ -2371,7 +2343,7 @@ void DocumentToolContentTest::writerFormWithoutResources()
         const PDFContentContainerPointer sharedForm = buildContainer(data->document, PDFContentContainerKey::createForm(data->form.getReference()), builtFromPage);
         QVERIFY(sharedForm != nullptr);
         QCOMPARE(sharedForm->getInheritedResourcesPageIndex(), builtFromPage);
-        const PDFContentContainerPointer edited = setOverride(sharedForm, nodesOfKind(*sharedForm, PDFContentNodeKind::Path)[0]->getId(), alphaOverride());
+        const PDFContentContainerPointer edited = setOverride(sharedForm, Documents::findNodes(*sharedForm, PDFContentNodeKind::Path)[0]->getId(), alphaOverride());
         QVERIFY(edited != nullptr);
 
         PDFDocumentBuilder builder(&data->document);
@@ -2471,7 +2443,7 @@ void DocumentToolContentTest::writerFormWithoutResources()
         const PDFDocument twoPagesDocument = twoPagesBuilder.build();
 
         const PDFContentContainerPointer sharedContainer = buildContainer(twoPagesDocument, PDFContentContainerKey::createForm(sharedForm.getReference()), 1);
-        const PDFContentContainerPointer edited = setOverride(sharedContainer, nodesOfKind(*sharedContainer, PDFContentNodeKind::Path)[0]->getId(), alphaOverride());
+        const PDFContentContainerPointer edited = setOverride(sharedContainer, Documents::findNodes(*sharedContainer, PDFContentNodeKind::Path)[0]->getId(), alphaOverride());
         PDFDocumentBuilder builder(&twoPagesDocument);
         QVERIFY(Writer::write(&twoPagesDocument, snapshotOf({ edited }), &builder, Writer::Options(), nullptr, nullptr).status == Status::Success);
         QVERIFY(builder.getObjectByReference(sharedForm.getReference()).getStream()->getDictionary()->get("Resources").getDictionary()->get("ExtGState") ==
@@ -2600,7 +2572,7 @@ void DocumentToolContentTest::writerFormResourcesNull()
     const PDFContentContainerKey formKey = PDFContentContainerKey::createForm(formReference);
     const PDFContentContainerPointer original = buildContainer(document, formKey, 0);
     QVERIFY(original != nullptr);
-    const std::vector<PDFContentNodePointer> paths = nodesOfKind(*original, PDFContentNodeKind::Path);
+    const std::vector<PDFContentNodePointer> paths = Documents::findNodes(*original, PDFContentNodeKind::Path);
     QCOMPARE(paths.size(), size_t(1));
 
     // ---- A change, which adds no name (the path is removed): the form must not get an empty
@@ -2652,7 +2624,7 @@ void DocumentToolContentTest::writerFormResourcesNull()
         const PDFContentContainerPointer readBack = buildContainer(written, formKey, 0);
         QVERIFY(readBack != nullptr);
         QCOMPARE(readBack->getInheritedResourcesPageIndex(), PDFInteger(0));
-        const std::vector<PDFContentNodePointer> readBackPaths = nodesOfKind(*readBack, PDFContentNodeKind::Path);
+        const std::vector<PDFContentNodePointer> readBackPaths = Documents::findNodes(*readBack, PDFContentNodeKind::Path);
         QCOMPARE(readBackPaths.size(), size_t(1));
         QVERIFY(readBackPaths[0]->getState() != nullptr);
         QCOMPARE(readBackPaths[0]->getState()->getState().getLineWidth(), 6.0);
@@ -2732,7 +2704,7 @@ void DocumentToolContentTest::writerFormInheritedContexts()
         const PDFContentContainerPointer container = buildContainer(document, PDFContentContainerKey::createForm(form.getReference()), builtFromPage);
         QVERIFY(container != nullptr);
         QCOMPARE(container->getInheritedResourcesPageIndex(), builtFromPage);
-        const std::vector<PDFContentNodePointer> paths = nodesOfKind(*container, PDFContentNodeKind::Path);
+        const std::vector<PDFContentNodePointer> paths = Documents::findNodes(*container, PDFContentNodeKind::Path);
         QCOMPARE(paths.size(), size_t(1));
         const PDFContentContainerPointer edited = setOverride(container, paths[0]->getId(), alphaOverride());
         QVERIFY(edited != nullptr);
@@ -3003,7 +2975,7 @@ void DocumentToolContentTest::writerFormInheritedContexts()
 
         const PDFContentContainerPointer container = buildContainer(document, PDFContentContainerKey::createForm(form.getReference()), 0, row.isReadWithCaller ? outerResources : PDFObject());
         QVERIFY2(container != nullptr, row.name);
-        const PDFContentContainerPointer edited = setOverride(container, nodesOfKind(*container, PDFContentNodeKind::Path).back()->getId(), alphaOverride());
+        const PDFContentContainerPointer edited = setOverride(container, Documents::findNodes(*container, PDFContentNodeKind::Path).back()->getId(), alphaOverride());
         QVERIFY2(edited != nullptr, row.name);
 
         Written written;
@@ -3082,7 +3054,7 @@ void DocumentToolContentTest::writerFormInheritedContexts()
         const PDFObject outerResources = document.getObject(outerForm).getStream()->getDictionary()->get("Resources");
         const PDFContentContainerPointer container = buildContainer(document, PDFContentContainerKey::createForm(form.getReference()), 0, outerResources);
         QVERIFY2(container != nullptr, row.name);
-        const PDFContentContainerPointer edited = setOverride(container, nodesOfKind(*container, PDFContentNodeKind::Path).back()->getId(), alphaOverride());
+        const PDFContentContainerPointer edited = setOverride(container, Documents::findNodes(*container, PDFContentNodeKind::Path).back()->getId(), alphaOverride());
         QVERIFY2(edited != nullptr, row.name);
 
         Written written;
@@ -3178,7 +3150,7 @@ void DocumentToolContentTest::writerFormPageResourcesRendered()
     const PDFContentContainerPointer container = buildContainer(document, PDFContentContainerKey::createForm(form.getReference()), 0, outerResources);
     QVERIFY(container != nullptr);
     QCOMPARE(container->getInheritedResourcesPageIndex(), PDFInteger(0));
-    const std::vector<PDFContentNodePointer> paths = nodesOfKind(*container, PDFContentNodeKind::Path);
+    const std::vector<PDFContentNodePointer> paths = Documents::findNodes(*container, PDFContentNodeKind::Path);
     QCOMPARE(paths.size(), size_t(3));
     QCOMPARE(paths[0]->getState()->getState().getAlphaFilling(), 1.0);
     QCOMPARE(paths[1]->getState()->getState().getAlphaFilling(), 0.5);
@@ -3208,9 +3180,9 @@ void DocumentToolContentTest::writerFormPageResourcesRendered()
     // draw the red square pale under /FmH - refused, nothing written
     const PDFContentContainerPointer pageRead = buildContainer(document, PDFContentContainerKey::createForm(form.getReference()), 0);
     QVERIFY(pageRead != nullptr);
-    QCOMPARE(nodesOfKind(*pageRead, PDFContentNodeKind::Path)[0]->getState()->getState().getAlphaFilling(), 0.2);
+    QCOMPARE(Documents::findNodes(*pageRead, PDFContentNodeKind::Path)[0]->getState()->getState().getAlphaFilling(), 0.2);
     PDFDocumentBuilder refusedBuilder(&document);
-    const PDFContentWriteResult refused = Writer::write(&document, snapshotOf({ setOverride(pageRead, nodesOfKind(*pageRead, PDFContentNodeKind::Path)[2]->getId(), alphaOverride()) }),
+    const PDFContentWriteResult refused = Writer::write(&document, snapshotOf({ setOverride(pageRead, Documents::findNodes(*pageRead, PDFContentNodeKind::Path)[2]->getId(), alphaOverride()) }),
                                                        &refusedBuilder, Writer::Options(), nullptr, nullptr);
     QVERIFY(refused.status == Status::PageErrors);
     QVERIFY(*refusedBuilder.getStorage() == document.getStorage());
@@ -3275,7 +3247,7 @@ void DocumentToolContentTest::writerFormInheritedWrittenNames()
         QCOMPARE(container->getInheritedResourcesPageIndex(), PDFInteger(0));
         if (deletedKind)
         {
-            const std::vector<PDFContentNodePointer> deleted = nodesOfKind(*container, *deletedKind);
+            const std::vector<PDFContentNodePointer> deleted = Documents::findNodes(*container, *deletedKind);
             QVERIFY(!deleted.empty());
             container = removeNode(container, deleted.front()->getId());
             QVERIFY(container != nullptr);
@@ -3296,7 +3268,7 @@ void DocumentToolContentTest::writerFormInheritedWrittenNames()
             container = editor.build();
             QVERIFY(container != nullptr);
         }
-        container = setOverride(container, nodesOfKind(*container, PDFContentNodeKind::Path).front()->getId(), alphaOverride());
+        container = setOverride(container, Documents::findNodes(*container, PDFContentNodeKind::Path).front()->getId(), alphaOverride());
         QVERIFY(container != nullptr);
 
         PDFDocumentBuilder builder(&data->document);
@@ -3557,7 +3529,7 @@ void DocumentToolContentTest::writerFormInheritedChain()
         const PDFContentContainerPointer container = buildContainer(chain.document, PDFContentContainerKey::createForm(chain.form.getReference()), 0,
                                                                     row.isReadWithCaller ? chain.callerResources : PDFObject());
         QVERIFY2(container != nullptr, row.name);
-        const std::vector<PDFContentNodePointer> paths = nodesOfKind(*container, PDFContentNodeKind::Path);
+        const std::vector<PDFContentNodePointer> paths = Documents::findNodes(*container, PDFContentNodeKind::Path);
         QVERIFY2(paths.size() == 2, row.name);
         QVERIFY2(paths[0]->getState()->getState().getLineWidth() == (row.isReadWithCaller ? 2.0 : (row.pageLineWidth > 0.0 ? row.pageLineWidth : 1.0)), row.name);
         const PDFContentContainerPointer edited = setOverride(container, paths[1]->getId(), alphaOverride());
@@ -3628,14 +3600,14 @@ void DocumentToolContentTest::writerFormInheritedTwoCallers()
 
             PDFContentContainerPointer container = buildContainer(document, PDFContentContainerKey::createForm(form.getReference()), 0, resourcesA);
             QVERIFY(container != nullptr);
-            const std::vector<PDFContentNodePointer> paths = nodesOfKind(*container, PDFContentNodeKind::Path);
+            const std::vector<PDFContentNodePointer> paths = Documents::findNodes(*container, PDFContentNodeKind::Path);
             QCOMPARE(paths.size(), size_t(2));
             QCOMPARE(paths[1]->getState()->getState().getLineWidth(), 2.0);
 
             QByteArray expectedContent;
             if (isValueKept)
             {
-                const std::vector<PDFContentNodePointer> runs = nodesOfKind(*container, PDFContentNodeKind::StateRun);
+                const std::vector<PDFContentNodePointer> runs = Documents::findNodes(*container, PDFContentNodeKind::StateRun);
                 QCOMPARE(runs.size(), size_t(1));
                 container = removeNode(container, runs[0]->getId());
                 QVERIFY(container != nullptr);
@@ -3711,7 +3683,7 @@ void DocumentToolContentTest::writerFormBehindWalkLimit()
     const PDFContentContainerKey formKey = PDFContentContainerKey::createForm(form.getReference());
     const PDFContentContainerPointer original = buildContainer(document, formKey, 0);
     QVERIFY(original != nullptr);
-    const PDFContentEditSnapshot snapshot = snapshotOf({ removeNode(original, nodesOfKind(*original, PDFContentNodeKind::Path)[0]->getId()) });
+    const PDFContentEditSnapshot snapshot = snapshotOf({ removeNode(original, Documents::findNodes(*original, PDFContentNodeKind::Path)[0]->getId()) });
 
     // No page is skipped: the form is written. The result says, that the page 2 may use it too
     // (the walk did not reach every page): the page 1 is the only page found
@@ -3824,8 +3796,8 @@ void DocumentToolContentTest::writerBatchTwoPages()
     }
 
     // Read back
-    QCOMPARE(nodesOfKind(*buildPage(written, 0), PDFContentNodeKind::Path).size(), size_t(3));
-    QCOMPARE(nodesOfKind(*buildPage(written, 1), PDFContentNodeKind::Path).size(), size_t(2));
+    QCOMPARE(Documents::findNodes(*buildPage(written, 0), PDFContentNodeKind::Path).size(), size_t(3));
+    QCOMPARE(Documents::findNodes(*buildPage(written, 1), PDFContentNodeKind::Path).size(), size_t(2));
 }
 
 void DocumentToolContentTest::writerStructure()
@@ -3849,7 +3821,7 @@ void DocumentToolContentTest::writerStructure()
 
     const PDFContentContainerPointer original = buildPage(document, 0);
     PDFContentNodeId sequence;
-    for (const PDFContentNodePointer& node : nodesOfKind(*original, PDFContentNodeKind::MarkedContent))
+    for (const PDFContentNodePointer& node : Documents::findNodes(*original, PDFContentNodeKind::MarkedContent))
     {
         if (node->getData().mcid == PDFInteger(1))
         {
@@ -3948,7 +3920,7 @@ void DocumentToolContentTest::writerStructureSkippedPages()
     const PDFContentContainerPointer taggedPage = taggedPageWithoutSequence(document, 1);
     QVERIFY(taggedPage != nullptr);
     const PDFContentContainerPointer plainOriginal = buildPage(document, 1);
-    const PDFContentNodeId plainPath = nodesOfKind(*plainOriginal, PDFContentNodeKind::Path)[0]->getId();
+    const PDFContentNodeId plainPath = Documents::findNodes(*plainOriginal, PDFContentNodeKind::Path)[0]->getId();
     const PDFContentContainerPointer plainBroken = setOverride(plainOriginal, plainPath, brokenOverride());
     const PDFContentContainerPointer plainValid = removeNode(plainOriginal, plainPath);
     QVERIFY(plainBroken != nullptr);
@@ -4083,7 +4055,7 @@ void DocumentToolContentTest::writerStructureSkippedTaggedPage()
     const auto pageWithout = [&document](PDFInteger pageIndex, std::set<PDFInteger> mcids)
     {
         PDFContentContainerPointer container = buildPage(document, pageIndex);
-        for (const PDFContentNodePointer& node : nodesOfKind(*container, PDFContentNodeKind::MarkedContent))
+        for (const PDFContentNodePointer& node : Documents::findNodes(*container, PDFContentNodeKind::MarkedContent))
         {
             if (node->getData().mcid && mcids.count(*node->getData().mcid))
             {
@@ -4298,7 +4270,7 @@ void DocumentToolContentTest::writerStructureSkippedParagraphAcrossPages()
             const PDFContentContainerPointer container = session.getContainer(key);
 
             PDFContentNodePointer sequence;
-            for (const PDFContentNodePointer& node : nodesOfKind(*container, PDFContentNodeKind::MarkedContent))
+            for (const PDFContentNodePointer& node : Documents::findNodes(*container, PDFContentNodeKind::MarkedContent))
             {
                 if (node->getData().mcid == step.mcid)
                 {
@@ -4663,7 +4635,7 @@ void DocumentToolContentTest::writerStructureTwice()
     QVERIFY(first.structure != nullptr);
 
     const PDFContentContainerPointer plainPage = buildPage(document, 1);
-    const PDFContentContainerPointer plainEdited = removeNode(plainPage, nodesOfKind(*plainPage, PDFContentNodeKind::Path)[0]->getId());
+    const PDFContentContainerPointer plainEdited = removeNode(plainPage, Documents::findNodes(*plainPage, PDFContentNodeKind::Path)[0]->getId());
     PDFContentEditSnapshot second = snapshotOf({ plainEdited });
     second.structure = modelWithoutSequence(document, 3);
     QVERIFY(second.structure != nullptr);
@@ -4875,8 +4847,8 @@ void DocumentToolContentTest::writerCancel()
     const PDFDocument document = createPagesDocument({ TWO_PATHS, ONE_PATH });
     const PDFContentContainerPointer original = buildPage(document, 0);
     const PDFContentContainerPointer otherOriginal = buildPage(document, 1);
-    const PDFContentEditSnapshot snapshot = snapshotOf({ removeNode(original, nodesOfKind(*original, PDFContentNodeKind::Path)[1]->getId()),
-                                                         removeNode(otherOriginal, nodesOfKind(*otherOriginal, PDFContentNodeKind::Path)[0]->getId()) });
+    const PDFContentEditSnapshot snapshot = snapshotOf({ removeNode(original, Documents::findNodes(*original, PDFContentNodeKind::Path)[1]->getId()),
+                                                         removeNode(otherOriginal, Documents::findNodes(*otherOriginal, PDFContentNodeKind::Path)[0]->getId()) });
 
     // The cancellation is asked after each container: twice for the fingerprints, twice for the
     // bytes. A cancellation at any of the four questions writes nothing.
@@ -4906,7 +4878,7 @@ void DocumentToolContentTest::writerProgress()
     const PDFDocument document = createPagesDocument({ TWO_PATHS, ONE_PATH });
     const PDFDocument otherDocument = createPagesDocument({ QByteArray(TWO_PATHS) + "\n", ONE_PATH });
     const PDFContentContainerPointer original = buildPage(document, 0);
-    const PDFContentEditSnapshot snapshot = snapshotOf({ removeNode(original, nodesOfKind(*original, PDFContentNodeKind::Path)[1]->getId()), buildPage(document, 1) });
+    const PDFContentEditSnapshot snapshot = snapshotOf({ removeNode(original, Documents::findNodes(*original, PDFContentNodeKind::Path)[1]->getId()), buildPage(document, 1) });
 
     // One part of the progress: a step for the fingerprint of each container and a step for the
     // bytes of each written one; the part is ended on every way out
@@ -4938,8 +4910,8 @@ void DocumentToolContentTest::writerPreview()
     const PDFDocument document = createPagesDocument({ TWO_PATHS, ONE_PATH });
     const PDFContentContainerPointer original = buildPage(document, 0);
     const PDFContentContainerPointer otherOriginal = buildPage(document, 1);
-    const PDFContentNodeId otherPath = nodesOfKind(*otherOriginal, PDFContentNodeKind::Path)[0]->getId();
-    const PDFContentContainerPointer edited = removeNode(original, nodesOfKind(*original, PDFContentNodeKind::Path)[1]->getId());
+    const PDFContentNodeId otherPath = Documents::findNodes(*otherOriginal, PDFContentNodeKind::Path)[0]->getId();
+    const PDFContentContainerPointer edited = removeNode(original, Documents::findNodes(*original, PDFContentNodeKind::Path)[1]->getId());
 
     // ---- The preview of the page 1: the page 1 with its changes, the page 2 as in the document,
     //      though it is changed in the snapshot too ----
@@ -5010,7 +4982,7 @@ void DocumentToolContentTest::writerPreview()
         PDFObjectReference form2;
         const PDFDocument formsDocument = createFormsDocument(&form1, &form2);
         const PDFContentContainerPointer form = buildContainer(formsDocument, PDFContentContainerKey::createForm(form2), 0);
-        const PDFContentEditSnapshot snapshot = snapshotOf({ removeNode(form, nodesOfKind(*form, PDFContentNodeKind::Path)[0]->getId()) });
+        const PDFContentEditSnapshot snapshot = snapshotOf({ removeNode(form, Documents::findNodes(*form, PDFContentNodeKind::Path)[0]->getId()) });
 
         // The page 1 draws /Fm2, the page 2 does not
         PDFContentWriteResult result;
@@ -5028,7 +5000,7 @@ void DocumentToolContentTest::writerFacts()
 {
     const PDFDocument document = createPagesDocument({ TWO_PATHS, QByteArray("BT /F1 12 Tf (A) Tj (B) Tj ET\n5 5 10 10 re\nS\n/Fm1 Do") });
     const PDFContentContainerPointer original = buildPage(document, 0);
-    const std::vector<PDFContentNodePointer> paths = nodesOfKind(*original, PDFContentNodeKind::Path);
+    const std::vector<PDFContentNodePointer> paths = Documents::findNodes(*original, PDFContentNodeKind::Path);
     const PDFContentNodeId rootId = original->getRoot()->getId();
 
     const auto write = [&document](const PDFContentContainerPointer& container)
@@ -5085,7 +5057,7 @@ void DocumentToolContentTest::writerFacts()
     {
         const PDFDocument three = createPagesDocument({ QByteArray("0 0 1 1 re\nf\n2 2 1 1 re\nf\n4 4 1 1 re\nf") });
         const PDFContentContainerPointer page = buildPage(three, 0);
-        const std::vector<PDFContentNodePointer> threePaths = nodesOfKind(*page, PDFContentNodeKind::Path);
+        const std::vector<PDFContentNodePointer> threePaths = Documents::findNodes(*page, PDFContentNodeKind::Path);
         QCOMPARE(threePaths.size(), size_t(3));
 
         for (const bool isFirstMoved : { true, false })
@@ -5131,7 +5103,7 @@ void DocumentToolContentTest::writerFacts()
     //      a part of the text object ----
     {
         const PDFContentContainerPointer page = buildPage(document, 1);
-        QCOMPARE(nodesOfKind(*page, PDFContentNodeKind::TextObject).size(), size_t(1));
+        QCOMPARE(Documents::findNodes(*page, PDFContentNodeKind::TextObject).size(), size_t(1));
         PDFContentContainerEditor editor(page);
         PDFContentOperation::Flags flags = editor.getOperations().getOperation(1).getFlags();
         flags |= PDFContentOperation::Suppressed;
@@ -5178,7 +5150,7 @@ void DocumentToolContentTest::writerHostile()
 {
     const PDFDocument document = createPagesDocument({ TWO_PATHS, ONE_PATH });
     const PDFContentContainerPointer original = buildPage(document, 0);
-    const PDFContentEditSnapshot snapshot = snapshotOf({ removeNode(original, nodesOfKind(*original, PDFContentNodeKind::Path)[1]->getId()) });
+    const PDFContentEditSnapshot snapshot = snapshotOf({ removeNode(original, Documents::findNodes(*original, PDFContentNodeKind::Path)[1]->getId()) });
 
     // No builder: an error, which belongs to no page
     const PDFContentWriteResult noBuilder = Writer::write(&document, snapshot, nullptr, Writer::Options(), nullptr, nullptr);
@@ -5521,7 +5493,7 @@ void DocumentToolContentTest::toolDisplayOptions()
     const PDFDocument document = createPagesDocument({ TWO_PATHS, ONE_PATH });
     const PDFDocumentToolContext context = contextOf(document);
     const PDFContentContainerPointer original = buildPage(document, 0);
-    const PDFContentEditSnapshotPointer snapshot = snapshotPointerOf({ removeNode(original, nodesOfKind(*original, PDFContentNodeKind::Path)[1]->getId()) });
+    const PDFContentEditSnapshotPointer snapshot = snapshotPointerOf({ removeNode(original, Documents::findNodes(*original, PDFContentNodeKind::Path)[1]->getId()) });
 
     QVariantMap applyWithOptions = applyParameters(snapshot);
     QVariantMap listWithOptions = listParameters(QStringLiteral("1-2"));
@@ -5729,9 +5701,9 @@ void DocumentToolContentTest::toolApplySnapshot()
     // The work of the panels: the second path of the page 1 removed, a rectangle added to the
     // page 2, the path of the page 2 with the alpha 0.5
     const PDFContentContainerPointer original = buildPage(document, 0);
-    const PDFContentContainerPointer edited = removeNode(original, nodesOfKind(*original, PDFContentNodeKind::Path)[1]->getId());
+    const PDFContentContainerPointer edited = removeNode(original, Documents::findNodes(*original, PDFContentNodeKind::Path)[1]->getId());
     const PDFContentContainerPointer otherOriginal = buildPage(document, 1);
-    const PDFContentContainerPointer otherEdited = appendRectangle(setOverride(otherOriginal, nodesOfKind(*otherOriginal, PDFContentNodeKind::Path)[0]->getId(), alphaOverride()), "0 0 5 5", FIRST_NEW_NODE);
+    const PDFContentContainerPointer otherEdited = appendRectangle(setOverride(otherOriginal, Documents::findNodes(*otherOriginal, PDFContentNodeKind::Path)[0]->getId(), alphaOverride()), "0 0 5 5", FIRST_NEW_NODE);
 
     const PDFDocumentToolResult result = tool.run(context, applyParameters(snapshotPointerOf({ edited, otherEdited })), nullptr, nullptr);
     QVERIFY2(result.status == PDFDocumentToolResultStatus::Success, qPrintable(result.message));
@@ -5790,7 +5762,7 @@ void DocumentToolContentTest::toolDocumentChanged()
     const PDFDocument changedDocument = createPagesDocument({ QByteArray("0.5 g\n") + TWO_PATHS, ONE_PATH });
 
     const PDFContentContainerPointer original = buildPage(document, 0);
-    const PDFContentEditSnapshotPointer snapshot = snapshotPointerOf({ removeNode(original, nodesOfKind(*original, PDFContentNodeKind::Path)[1]->getId()) });
+    const PDFContentEditSnapshotPointer snapshot = snapshotPointerOf({ removeNode(original, Documents::findNodes(*original, PDFContentNodeKind::Path)[1]->getId()) });
 
     const PDFDocumentToolResult result = tool.run(contextOf(changedDocument), applyParameters(snapshot), nullptr, nullptr);
     QVERIFY(result.status == PDFDocumentToolResultStatus::Failed);
@@ -5809,11 +5781,11 @@ void DocumentToolContentTest::toolPageErrors()
     const PDFDocumentToolContext context = contextOf(document);
 
     const PDFContentContainerPointer original = buildPage(document, 0);
-    const PDFContentContainerPointer edited = removeNode(original, nodesOfKind(*original, PDFContentNodeKind::Path)[1]->getId());
+    const PDFContentContainerPointer edited = removeNode(original, Documents::findNodes(*original, PDFContentNodeKind::Path)[1]->getId());
     const PDFContentContainerPointer otherOriginal = buildPage(document, 1);
 
     // The path of the page 2 is the node 3 (the root 1, the state run 2, the path 3)
-    const PDFContentNodeId brokenNode = nodesOfKind(*otherOriginal, PDFContentNodeKind::Path)[0]->getId();
+    const PDFContentNodeId brokenNode = Documents::findNodes(*otherOriginal, PDFContentNodeKind::Path)[0]->getId();
     QCOMPARE(brokenNode.value, quint64(3));
     const PDFContentEditSnapshotPointer snapshot = snapshotPointerOf({ edited, setOverride(otherOriginal, brokenNode, brokenOverride()) });
 
@@ -5860,10 +5832,10 @@ void DocumentToolContentTest::toolPageErrors()
 
     // The page 1 "/Fm1 Do /Fm2 Do": the root 1, the forms 2 and 3; the form "/GP gs 1 0 0 rg
     // 0 0 10 10 re f": the root 1, the state run 2, the path 3
-    const std::vector<PDFContentNodePointer> uses = nodesOfKind(*formsPage, PDFContentNodeKind::FormUse);
+    const std::vector<PDFContentNodePointer> uses = Documents::findNodes(*formsPage, PDFContentNodeKind::FormUse);
     QCOMPARE(uses.size(), size_t(2));
     QCOMPARE(uses[1]->getId().value, quint64(3));
-    const PDFContentNodeId formPath = nodesOfKind(*form, PDFContentNodeKind::Path)[0]->getId();
+    const PDFContentNodeId formPath = Documents::findNodes(*form, PDFContentNodeKind::Path)[0]->getId();
     QCOMPARE(formPath.value, quint64(3));
 
     const PDFDocumentToolResult formResult = tool.run(contextOf(formsDocument), applyParameters(snapshotPointerOf({ formsPage, setOverride(form, formPath, brokenOverride()) })), nullptr, nullptr);
@@ -5902,7 +5874,7 @@ void DocumentToolContentTest::toolCancel()
     Tool tool;
     const PDFDocument document = createPagesDocument({ TWO_PATHS, ONE_PATH });
     const PDFContentContainerPointer original = buildPage(document, 0);
-    const PDFContentEditSnapshotPointer snapshot = snapshotPointerOf({ removeNode(original, nodesOfKind(*original, PDFContentNodeKind::Path)[1]->getId()) });
+    const PDFContentEditSnapshotPointer snapshot = snapshotPointerOf({ removeNode(original, Documents::findNodes(*original, PDFContentNodeKind::Path)[1]->getId()) });
 
     // Canceled during the writing (the first question is the one of the writer)
     const ContentToolTestControl control(0);
@@ -5948,7 +5920,7 @@ void DocumentToolContentTest::toolCertified()
 
     Tool tool;
     const PDFContentContainerPointer original = buildPage(document, 0);
-    const PDFContentEditSnapshotPointer snapshot = snapshotPointerOf({ removeNode(original, nodesOfKind(*original, PDFContentNodeKind::Path)[1]->getId()) });
+    const PDFContentEditSnapshotPointer snapshot = snapshotPointerOf({ removeNode(original, Documents::findNodes(*original, PDFContentNodeKind::Path)[1]->getId()) });
     const PDFDocumentToolResult result = tool.run(contextOf(document), applyParameters(snapshot), nullptr, nullptr);
     QVERIFY2(result.status == PDFDocumentToolResultStatus::Success, qPrintable(result.message));
 
@@ -5989,7 +5961,7 @@ void DocumentToolContentTest::toolConformance()
 
     Tool tool;
     const PDFContentContainerPointer original = buildPage(document, 0);
-    const PDFContentEditSnapshotPointer snapshot = snapshotPointerOf({ removeNode(original, nodesOfKind(*original, PDFContentNodeKind::Path)[1]->getId()) });
+    const PDFContentEditSnapshotPointer snapshot = snapshotPointerOf({ removeNode(original, Documents::findNodes(*original, PDFContentNodeKind::Path)[1]->getId()) });
     const PDFDocumentToolResult result = tool.run(contextOf(document), applyParameters(snapshot), nullptr, nullptr);
     QVERIFY2(result.status == PDFDocumentToolResultStatus::Success, qPrintable(result.message));
 
@@ -6034,7 +6006,7 @@ void DocumentToolContentTest::toolNotTagged()
     // A change, which leaves every object tagged: the count is 0 and the fact is left out
     {
         PDFContentNodeId figure;
-        for (const PDFContentNodePointer& node : nodesOfKind(*original, PDFContentNodeKind::Path))
+        for (const PDFContentNodePointer& node : Documents::findNodes(*original, PDFContentNodeKind::Path))
         {
             figure = node->getId();     // The last path is the square of the figure
         }
@@ -6066,9 +6038,9 @@ void DocumentToolContentTest::toolSkippedPageForm()
     const PDFDocumentToolContext context = contextOf(document);
 
     const PDFContentContainerPointer form = buildContainer(document, PDFContentContainerKey::createForm(form1), 0);
-    const PDFContentContainerPointer formEdited = removeNode(form, nodesOfKind(*form, PDFContentNodeKind::Path)[0]->getId());
+    const PDFContentContainerPointer formEdited = removeNode(form, Documents::findNodes(*form, PDFContentNodeKind::Path)[0]->getId());
     const PDFContentContainerPointer page = buildPage(document, 0);
-    const PDFContentContainerPointer pageEdited = removeNode(page, nodesOfKind(*page, PDFContentNodeKind::FormUse)[1]->getId());
+    const PDFContentContainerPointer pageEdited = removeNode(page, Documents::findNodes(*page, PDFContentNodeKind::FormUse)[1]->getId());
 
     QVariantMap parameters = applyParameters(snapshotPointerOf({ formEdited, pageEdited }));
     parameters.insert(QStringLiteral("skipPages"), QStringLiteral("2"));
@@ -6160,7 +6132,7 @@ bool DocumentToolContentTest::loadPageWithForms(PDFContentEditSession* session, 
     for (size_t i = 0; i < queue.size(); ++i)
     {
         const PDFContentContainerPointer container = session->getContainer(queue[i]);
-        for (const PDFContentNodePointer& use : nodesOfKind(*container, PDFContentNodeKind::FormUse))
+        for (const PDFContentNodePointer& use : Documents::findNodes(*container, PDFContentNodeKind::FormUse))
         {
             const PDFContentContainerKey form = PDFContentContainerKey::createForm(use->getData().xobject);
             if (form.isValid() && visited.insert(form).second && session->loadContainer(form, nullptr, &errorText))
@@ -6203,7 +6175,7 @@ PDFContentStructureModelPointer DocumentToolContentTest::modelWithoutSequence(co
 PDFContentContainerPointer DocumentToolContentTest::taggedPageWithoutSequence(const PDFDocument& document, PDFInteger mcid)
 {
     const PDFContentContainerPointer page = buildPage(document, 0);
-    for (const PDFContentNodePointer& node : nodesOfKind(*page, PDFContentNodeKind::MarkedContent))
+    for (const PDFContentNodePointer& node : Documents::findNodes(*page, PDFContentNodeKind::MarkedContent))
     {
         if (node->getData().mcid == mcid)
         {
@@ -6895,7 +6867,7 @@ void DocumentToolContentTest::listFormSpace()
         QVERIFY(loadPageWithForms(&session, 0));
 
         const PDFContentContainerPointer pageContainer = session.getContainer(session.getPageKey(0));
-        const PDFContentNodePointer use = nodesOfKind(*pageContainer, PDFContentNodeKind::FormUse)[0];
+        const PDFContentNodePointer use = Documents::findNodes(*pageContainer, PDFContentNodeKind::FormUse)[0];
         PDFContentContainerEditor editor(pageContainer);
         PDFContentNode::Data data = use->getData();
         data.state = PDFContentResolvedStatePointer();
@@ -6995,9 +6967,9 @@ void DocumentToolContentTest::pageRevision()
         PDFContentEditSession session(PDFDocumentPointer(new PDFDocument(nested)), PDFCMSPointer(), nullptr);
         QVERIFY(loadPageWithForms(&session, 0));
         const PDFContentContainerPointer page = session.getContainer(session.getPageKey(0));
-        const PDFObjectReference nestedForm1 = nodesOfKind(*page, PDFContentNodeKind::FormUse)[0]->getData().xobject;
-        const PDFObjectReference nestedForm2 = nodesOfKind(*session.getContainer(PDFContentContainerKey::createForm(nestedForm1)), PDFContentNodeKind::FormUse)[0]->getData().xobject;
-        const PDFObjectReference nestedForm3 = nodesOfKind(*session.getContainer(PDFContentContainerKey::createForm(nestedForm2)), PDFContentNodeKind::FormUse)[0]->getData().xobject;
+        const PDFObjectReference nestedForm1 = Documents::findNodes(*page, PDFContentNodeKind::FormUse)[0]->getData().xobject;
+        const PDFObjectReference nestedForm2 = Documents::findNodes(*session.getContainer(PDFContentContainerKey::createForm(nestedForm1)), PDFContentNodeKind::FormUse)[0]->getData().xobject;
+        const PDFObjectReference nestedForm3 = Documents::findNodes(*session.getContainer(PDFContentContainerKey::createForm(nestedForm2)), PDFContentNodeKind::FormUse)[0]->getData().xobject;
         QVERIFY(session.getContainer(PDFContentContainerKey::createForm(nestedForm3)) != nullptr);
 
         PDFDocumentBuilder builder(&nested);
@@ -7342,7 +7314,7 @@ void DocumentToolContentTest::toolListHostileForms()
     PDFContentEditSession cyclicSession(PDFDocumentPointer(new PDFDocument(cyclic)), PDFCMSPointer(), nullptr);
     QString errorText;
     QVERIFY(cyclicSession.loadContainer(cyclicSession.getPageKey(0), nullptr, &errorText));
-    const PDFContentNodePointer use = nodesOfKind(*cyclicSession.getContainer(cyclicSession.getPageKey(0)), PDFContentNodeKind::FormUse)[0];
+    const PDFContentNodePointer use = Documents::findNodes(*cyclicSession.getContainer(cyclicSession.getPageKey(0)), PDFContentNodeKind::FormUse)[0];
     QVERIFY2(cyclicSession.loadContainer(PDFContentContainerKey::createForm(use->getData().xobject), nullptr, &errorText), qPrintable(errorText));
     PDFContentJson::ListOptions deepOptions;
     deepOptions.depth = 1000;
@@ -7505,14 +7477,14 @@ void DocumentToolContentTest::toolApplyScriptNames()
     if (result.isSuccess())
     {
         const PDFContentContainerPointer readBack = buildPage(*result.documents[0].document, 0);
-        QCOMPARE(nodesOfKind(*readBack, PDFContentNodeKind::Path).size(), size_t(2));
+        QCOMPARE(Documents::findNodes(*readBack, PDFContentNodeKind::Path).size(), size_t(2));
     }
 
     // The copy stays: three paths, one object added
     result = tool.run(context, scriptParameters(QStringLiteral("{%1,\"items\":[{\"type\":\"copy\",\"ids\":[\"p1:3\"],\"parent\":\"p1:1\",\"as\":\"c1\"}]}").arg(revisions)), nullptr, nullptr);
     QVERIFY2(result.isSuccess(), qPrintable(result.message));
     QCOMPARE(result.data.value(QStringLiteral("objectsAdded")).toInt(-1), 1);
-    QCOMPARE(nodesOfKind(*buildPage(*result.documents[0].document, 0), PDFContentNodeKind::Path).size(), size_t(3));
+    QCOMPARE(Documents::findNodes(*buildPage(*result.documents[0].document, 0), PDFContentNodeKind::Path).size(), size_t(3));
 
     // ---- A name, which no operation has given; a name used before the operation, which gives it ----
     result = tool.run(context, scriptParameters(QStringLiteral("{%1,\"items\":[{\"type\":\"delete\",\"ids\":[\"c1\"]}]}").arg(revisions)), nullptr, nullptr);
@@ -7578,7 +7550,7 @@ void DocumentToolContentTest::toolApplyScriptLimits()
     for (int i = 0; i < 21; ++i)
     {
         const PDFContentContainerPointer page = buildPage(document, i);
-        containers.push_back(removeNode(page, nodesOfKind(*page, PDFContentNodeKind::Path)[0]->getId()));
+        containers.push_back(removeNode(page, Documents::findNodes(*page, PDFContentNodeKind::Path)[0]->getId()));
     }
     result = tool.run(context, applyParameters(snapshotPointerOf(containers)), nullptr, nullptr);
     QVERIFY2(result.isSuccess(), qPrintable(result.message));
@@ -7904,7 +7876,7 @@ void DocumentToolContentTest::toolApplyScriptGrowth()
     // of the document and 2^16 copies of the second one less one - 2^16 + 1 paths
     result = run(items.mid(0, 32));
     QVERIFY2(result.isSuccess(), qPrintable(result.message));
-    QCOMPARE(nodesOfKind(*buildPage(*result.documents[0].document, 0), PDFContentNodeKind::Path).size(), size_t(65537));
+    QCOMPARE(Documents::findNodes(*buildPage(*result.documents[0].document, 0), PDFContentNodeKind::Path).size(), size_t(65537));
 }
 
 QTEST_MAIN(DocumentToolContentTest)

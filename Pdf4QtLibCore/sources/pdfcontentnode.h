@@ -333,7 +333,8 @@ struct PDFContentIssue
         InvalidContainer,       ///< The key names nothing of the document, or the build cannot start (a form or a pattern without its page, no font cache or color management): there is no container
         IgnoredColorOperator,   ///< A color operator in the cell of an uncolored tiling pattern (/PaintType 2), ignored by the standard (ISO 32000-2, 8.7.3.3): one issue per container, at the first such operator; the operation is not flagged Failed (it stays in the tree, sets no color and is the source of none)
         StateLimit,             ///< A value of the graphics state is longer than a state of a node keeps (a dash array of more than 128 elements, a color of more than 32 components; limits of the tree builder): the content, in which it is in effect, is one Opaque node; one issue per such span, at the operation, which sets it
-        ContentSizeLimit        ///< The decoded streams of the content are larger than the tree builder reads (512 MB together): the container is empty and read-only
+        ContentSizeLimit,       ///< The decoded streams of the content are larger than the tree builder reads (512 MB together): the container is empty and read-only
+        PastedForm              ///< CLF2 (RC3-8): the container of a form or a pattern cell, which is a new object of the editing session (a pasted copy): shown, read-only until the changes are applied; the text is the reason, which a refused command gives too
     };
 
     Kind kind = Kind::OperatorFailed;
@@ -375,7 +376,7 @@ public:
         PDFInteger structuralParentKey = -1;            ///< /StructParents of the page or of the form; -1 = none
         QByteArray fingerprint;                         ///< Hash of the decoded bytes of the streams and of the references of the resource dictionaries (zadani_jadro.md 4.6); of a form or a pattern: its own stream and its own /Resources only, never the resources it inherits from a page
         std::vector<PDFContentIssue> issues;
-        bool isReadOnly = false;                        ///< A stream could not be decoded: shown, never changed, never written
+        bool isReadOnly = false;                        ///< A stream could not be decoded (or a pasted form: the issue PastedForm): shown, never changed, never written
         bool isColorIgnored = false;                    ///< The cell of an uncolored tiling pattern (/PaintType 2): color operators written into it have no effect
         PDFInteger inheritedResourcesPageIndex = -1;    ///< A form or a pattern cell without /Resources of its own: the index of the page, whose resources it was built with; -1 for a page and for a container with its own /Resources
         PDFObject inheritedResources;                   ///< A form or a pattern cell without /Resources of its own drawn by a content with resources of its own: the resources it was built with (getInheritedResources); null otherwise

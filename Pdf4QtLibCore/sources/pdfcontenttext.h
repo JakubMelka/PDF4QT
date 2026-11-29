@@ -253,7 +253,6 @@ public:
     static PDFContentTextModel create(const PDFContentContainer& container, PDFContentNodeId textObjectId);
 
     bool isValid() const { return m_textObjectId.isValid(); }
-    PDFContentNodeId getTextObjectId() const { return m_textObjectId; }
 
     /// Whether the glyphs can be edited, and the reason why not
     PDFContentTextEditability getEditability() const { return m_editability; }
@@ -392,10 +391,6 @@ public:
     /// object move down by the same distance
     PDFContentTextModel splitLine(size_t position) const;
 
-    /// The items of the model are laid out again from their runs, widths and the line starts
-    /// (the advances recomputed by 9.4.4 after a change of a run)
-    PDFContentTextModel relaidOut() const;
-
     /// Replaces the runs of the items (an index per item); used by a change of properties
     PDFContentTextModel withRuns(std::vector<PDFContentTextRun> runs, const std::vector<size_t>& itemRuns) const;
 
@@ -487,9 +482,6 @@ public:
 
     /// A model with other runs only (the items keep their run indices)
     PDFContentTextModel withRunsOnly(std::vector<PDFContentTextRun> runs) const;
-
-    /// A model with the texts of some items replaced (SetGlyphUnicode): index -> text
-    PDFContentTextModel withItemTexts(const std::map<size_t, QString>& texts) const;
 
     /// A model with other items (the same count: the items of a change of the font, at their
     /// places; the lines are computed again). A list of another size is not taken.

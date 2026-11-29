@@ -332,27 +332,7 @@ public:
     /// The nodes of the kind in the container, in the order of the content (a walk of a tree of a test)
     static std::vector<pdf::PDFContentNodeReference> findNodes(const pdf::PDFContentContainerPointer& container, pdf::PDFContentNodeKind kind)
     {
-        std::vector<pdf::PDFContentNodeReference> result;
-        std::vector<const pdf::PDFContentNode*> stack;
-        if (container && container->getRoot())
-        {
-            stack.push_back(container->getRoot().get());
-        }
-        while (!stack.empty())
-        {
-            const pdf::PDFContentNode* current = stack.back();
-            stack.pop_back();
-            if (current->getKind() == kind)
-            {
-                result.push_back(node(container->getKey(), current->getId().value));
-            }
-            const std::vector<pdf::PDFContentNodePointer>& children = current->getChildren();
-            for (auto it = children.crbegin(); it != children.crend(); ++it)
-            {
-                stack.push_back(it->get());
-            }
-        }
-        return result;
+        return pdftest::ContentTestDocuments::findNodeReferences(container, kind);
     }
 
     static bool setDeveloperMode(pdf::PDFAppContext* context, bool isOn)

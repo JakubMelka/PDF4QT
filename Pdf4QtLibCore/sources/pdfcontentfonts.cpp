@@ -36,7 +36,6 @@
 #include "pdfexception.h"
 
 #include <QFont>
-#include <QFontDatabase>
 #include <QPainterPath>
 #include <QRawFont>
 
@@ -112,7 +111,7 @@ public:
     /// fonts, which permit embedding); no value, when none has it
     std::optional<Glyph> extractGlyph(Family& family, char32_t codePoint);
 
-    /// Extracts a glyph from one font; false, when it does not have it
+    /// Extracts a glyph from one font, which is a system font (isSystemFont); false, when it does not have it
     bool extractGlyph(const QRawFont& font, char32_t codePoint, Glyph* glyph);
 
     /// A new version of a font as new objects of the session
@@ -120,25 +119,27 @@ public:
 
     const std::vector<std::pair<QRawFont, bool>>& getCascade();
 
-    /// The raw font is a font of the system. A platform without any font (a machine or a container without fonts,
-    /// Qt offscreen without a font folder) resolves every QFont to the box engine of Qt: its raw font is "valid", but
-    /// it has no font file - its glyphs are invented boxes (never a glyph of a fallback font: step 3 of typing) and
-    /// QRawFont::familyName reads a family it does not have (an access violation). Such a raw font is no font.
-    /// Whether the platform has fonts is asked once per provider (R9-17: the list of the families is not built for
-    /// every glyph).
-    bool isSystemFont(const QRawFont& font)
+    /// The raw font is a font of the system: a font file is behind it. A QFont, which the platform cannot resolve
+    /// to a font (a machine or a container without fonts, Qt offscreen without a font folder), gets the box engine
+    /// of Qt: its raw font is "valid", but its glyphs are invented boxes (QFontEngineBox "has" every character - never
+    /// a glyph of a fallback font: step 3 of typing) and QRawFont::familyName reads a family it does not have (an
+    /// access violation). The list of the families tells nothing about that (the fontconfig database of Qt always
+    /// registers "Serif", "Sans Serif" and "Monospace" without a file), so the font itself is asked, the same way on
+    /// every platform: the engine of a font file gives its sfnt tables (FreeType for TrueType, OpenType with CFF and
+    /// a collection; DirectWrite, GDI and Core Text too), the box engine gives none ("head" is required in every
+    /// TrueType and OpenType file). An engine of a font file has its family (initFontDef of QFontDatabase).
+    /// A Type 1 file has no sfnt table and counts as no font (its outlines are not taken). The answer is asked once
+    /// per font - for the substitute of a family when the family is made and for a font of the cascade when the
+    /// cascade is loaded - never per glyph (R9-17).
+    static bool isSystemFont(const QRawFont& font)
     {
-        if (!hasSystemFonts)
-        {
-            hasSystemFonts = !QFontDatabase::families().isEmpty();
-        }
-        return font.isValid() && *hasSystemFonts;
+        return font.isValid() && !font.fontTable("head").isEmpty();
     }
 
     /// A system font, whose outlines may be embedded as a subset (fsType, zadani_overeni.md S-68; R9-18)
-    bool isPermitted(const QRawFont& font)
+    static bool isPermitted(const QRawFont& font, bool isFontSystemFont)
     {
-        if (!isSystemFont(font))
+        if (!isFontSystemFont)
         {
             return false;
         }
@@ -212,7 +213,6 @@ public:
     std::map<PDFObjectReference, Version> versions;
     std::vector<std::pair<QRawFont, bool>> cascade;
     bool isCascadeLoaded = false;
-    std::optional<bool> hasSystemFonts;     ///< The platform has fonts (asked once)
 };
 
 PDFContentFontProvider::Impl::Family& PDFContentFontProvider::Impl::getFamily(const PDFContentFontRequest& request)
@@ -258,11 +258,13 @@ PDFContentFontProvider::Impl::Family& PDFContentFontProvider::Impl::getFamily(co
     Family family;
     family.request = request;
     family.substitute = QRawFont::fromFont(font);
-    family.isSubstitutePermitted = isPermitted(family.substitute);
+    const bool isSubstituteSystemFont = isSystemFont(family.substitute);
+    family.isSubstitutePermitted = isPermitted(family.substitute, isSubstituteSystemFont);
 
-    // A platform without any font gives no system font (isSystemFont), whose family must not be read: the family
-    // has no substitute then, the cascade is empty too, and every character is a glyph "without a font" (step 3)
-    family.name = !name.isEmpty() ? name : (isSystemFont(family.substitute) ? family.substitute.familyName() : QString());
+    // A QFont without a font behind it gives no system font (isSystemFont), whose family must not be read: the family
+    // has no substitute then (on a platform without any font the cascade is empty too, and every character is a glyph
+    // "without a font", step 3)
+    family.name = !name.isEmpty() ? name : (isSubstituteSystemFont ? family.substitute.familyName() : QString());
     return families.emplace(key, std::move(family)).first->second;
 }
 
@@ -281,7 +283,7 @@ const std::vector<std::pair<QRawFont, bool>>& PDFContentFontProvider::Impl::getC
             QRawFont rawFont = QRawFont::fromFont(font);
             if (isSystemFont(rawFont))
             {
-                const bool isFontPermitted = isPermitted(rawFont);
+                const bool isFontPermitted = isPermitted(rawFont, true);
                 cascade.emplace_back(std::move(rawFont), isFontPermitted);
             }
         }
@@ -291,11 +293,8 @@ const std::vector<std::pair<QRawFont, bool>>& PDFContentFontProvider::Impl::getC
 
 bool PDFContentFontProvider::Impl::extractGlyph(const QRawFont& font, char32_t codePoint, Glyph* glyph)
 {
-    if (!isSystemFont(font))
-    {
-        return false;
-    }
-
+    // The font is a system font: the callers give only a permitted substitute or a font of the cascade (both asked
+    // isSystemFont once per font, not here for every glyph)
     const QString text = QString::fromUcs4(&codePoint, 1);
     const QList<quint32> indices = font.glyphIndexesForString(text);
     if (indices.size() != 1 || indices.front() == 0)

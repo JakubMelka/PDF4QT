@@ -45,10 +45,13 @@
 #include "pdfoptionalcontent.h"
 
 #include <QtTest>
+#include <QtMath>
 
 #include <atomic>
+#include <cmath>
 #include <limits>
 #include <map>
+#include <optional>
 #include <set>
 #include <thread>
 #include <vector>
@@ -136,6 +139,7 @@ private Q_SLOTS:
     void writeSoftMask();
     void writeResidualStateRun();
     void writeClippingPath();
+    void writeNearIdentityMatrix();
     void writePaintingAndClippingPath();
     void writeNodesWithoutWrap();
     void writeModifiedPath();
@@ -2812,6 +2816,25 @@ void ContentOperationsTest::writeSoftMask()
         QVERIFY(result.isSuccess());
         QCOMPARE(result.content, QByteArray("q\n1000000 0 0 1000000 0 0 cm\n/GS1 gs\n0.000001 0 0 0.000001 0 0 cm\n0 0 10 10 re f\nQ"));
     }
+
+    // RL1-F2: the space of the mask is compared by X itself, not by the numbers of the two
+    // matrices, which the CTM C = [0.000001 0 0 0.000001 0 0] makes small. A mask set under E =
+    // [0.0000010005 0 0 0.0000010005 0 0] (0.05 % larger; the two matrices differ by 5e-10) has
+    // X = E x C^-1 = [1.0005 0 0 1.0005 0 0], X^-1 = [1 / 1.0005 ...] = 0.99950024987... ->
+    // 0.99950025: both cm are written. The same space E = C writes no cm.
+    {
+        PDFContentStateOverride override;
+        override.properties[Property::SoftMask] = softMaskValue(reference(9), QTransform(0.0000010005, 0, 0, 0.0000010005, 0, 0));
+
+        const PDFContentStreamWriteResult result = writePathWithOverride(override, createState(QTransform(0.000001, 0, 0, 0.000001, 0, 0)));
+        QVERIFY(result.isSuccess());
+        QCOMPARE(result.content, QByteArray("q\n1.0005 0 0 1.0005 0 0 cm\n/GS1 gs\n0.99950025 0 0 0.99950025 0 0 cm\n0 0 10 10 re f\nQ"));
+
+        override.properties[Property::SoftMask] = softMaskValue(reference(9), QTransform(0.000001, 0, 0, 0.000001, 0, 0));
+        const PDFContentStreamWriteResult same = writePathWithOverride(override, createState(QTransform(0.000001, 0, 0, 0.000001, 0, 0)));
+        QVERIFY(same.isSuccess());
+        QCOMPARE(same.content, QByteArray("q\n/GS1 gs\n0 0 10 10 re f\nQ"));
+    }
 }
 
 void ContentOperationsTest::writeResidualStateRun()
@@ -2911,6 +2934,144 @@ void ContentOperationsTest::writeClippingPath()
         QVERIFY(result.content.isEmpty());
         QCOMPARE(result.errors.size(), size_t(1));
         QVERIFY(result.errors[0].nodeId == PDFContentNodeId{ 2 });
+    }
+}
+
+void ContentOperationsTest::writeNearIdentityMatrix()
+{
+    // Owner's decision of 2026-11-29: a matrix, which is the identity in the precision of the
+    // written numbers, is no cm. The writer writes at most nine significant digits
+    // (PDFContentStreamText::formatNumber) and compares matrices to 1e-9 relative to the size of
+    // a number, at least 1 (the space of a soft mask). A move by (1, 0) and back of a text under
+    // the CTM [0 0.0245 0.0245 0 0 792] of Sections.pdf leaves T x CTM x D x CTM^-1 =
+    // [1 0 0 1 -7.28e-12 0] in doubles (tst_contentroundtriptest.cpp, "turned text").
+    // "q 200 0 0 100 50 60 cm /Im1 Do Q" as in writeWrap: the wrap stays (R-1), only its cm goes.
+    const PDFContentOperationList list = createList({ piece(Op::SaveGraphicState, "q"), piece(Op::AdjustCurrentTransformationMatrix, " 200 0 0 100 50 60 cm"),
+                                                      piece(Op::PaintXObject, " /Im1 Do", { { Category::XObject, "Im1" } }), piece(Op::RestoreGraphicState, " Q") }, QByteArray());
+    const auto writeImage = [&list](const QTransform& transform, std::optional<QTransform> matrix = std::nullopt)
+    {
+        PDFContentNode::Data image = nodeData(Kind::Image, 4, 2, 1);
+        image.override = PDFContentStateOverride();
+        image.override->transform = transform;
+        if (matrix)
+        {
+            image.state = createState(*matrix);
+        }
+        PDFContentNode::Data group = nodeData(Kind::Group, 2, 0, 1);
+        group.suffix = PDFContentOperationSpan{ 3, 1 };
+        return PDFContentStreamWriter::write(createContainer(list, createRoot({ createNode(group, { createLeaf(Kind::StateRun, 3, 1, 1), createNode(image) }) })));
+    };
+
+    // The rest of the move and the move back: |e| = 7.28e-12 <= 1e-9, no cm
+    {
+        const PDFContentStreamWriteResult result = writeImage(QTransform(1, 0, 0, 1, -7.28e-12, 0));
+        QVERIFY(result.isSuccess());
+        QCOMPARE(result.content, QByteArray("q 200 0 0 100 50 60 cm\nq\n /Im1 Do\nQ\n Q"));
+    }
+
+    // A displacement just over the precision: 2e-9 > 1e-9 is a move, written as it is
+    {
+        const PDFContentStreamWriteResult result = writeImage(QTransform(1, 0, 0, 1, 2e-9, 0));
+        QVERIFY(result.isSuccess());
+        QCOMPARE(result.content, QByteArray("q 200 0 0 100 50 60 cm\nq\n1 0 0 1 0.000000002 0 cm\n /Im1 Do\nQ\n Q"));
+    }
+
+    // A scale 1.000000003 is over 1e-9, but nine significant digits write it as 1: the text
+    // would be "1 0 0 1 0 0 cm", the identity - no cm. 1.00000002 is written as it is.
+    {
+        const PDFContentStreamWriteResult result = writeImage(QTransform(1.000000003, 0, 0, 1.000000003, 0, 0));
+        QVERIFY(result.isSuccess());
+        QCOMPARE(result.content, QByteArray("q 200 0 0 100 50 60 cm\nq\n /Im1 Do\nQ\n Q"));
+
+        const PDFContentStreamWriteResult scaled = writeImage(QTransform(1.00000002, 0, 0, 1, 0, 0));
+        QVERIFY(scaled.isSuccess());
+        QCOMPARE(scaled.content, QByteArray("q 200 0 0 100 50 60 cm\nq\n1.00000002 0 0 1 0 0 cm\n /Im1 Do\nQ\n Q"));
+    }
+
+    // SLOW_PERF_Petrik-VL5-13.pdf: coordinates of 254757.8 under a small scale leave T = [1 0 0 1
+    // 0 1.4e-9], over 1e-9. What counts is the matrix in effect, T x CTM (8.3.4: inside of the
+    // wrap): under CTM = [0.001 0 0 0.001 100 200] its f is 1.4e-9 x 0.001 + 200, which differs
+    // from 200 by 1.4e-12 <= 1e-9 x 200 - no cm. Under CTM = [200 0 0 100 50 60] it is 1.4e-9 x
+    // 100 + 60, a difference of 1.4e-7 > 1e-9 x 60 = 6e-8 - the cm is written.
+    {
+        const PDFContentStreamWriteResult small = writeImage(QTransform(1, 0, 0, 1, 0, 1.4e-9), QTransform(0.001, 0, 0, 0.001, 100, 200));
+        QVERIFY(small.isSuccess());
+        QCOMPARE(small.content, QByteArray("q 200 0 0 100 50 60 cm\nq\n /Im1 Do\nQ\n Q"));
+
+        const PDFContentStreamWriteResult large = writeImage(QTransform(1, 0, 0, 1, 0, 1.4e-9), QTransform(200, 0, 0, 100, 50, 60));
+        QVERIFY(large.isSuccess());
+        QCOMPARE(large.content, QByteArray("q 200 0 0 100 50 60 cm\nq\n1 0 0 1 0 0.0000000014 cm\n /Im1 Do\nQ\n Q"));
+    }
+
+    // RL1-F1: a real edit under a strongly scaled CTM is written. The linear part of T counts in
+    // its own numbers; T x CTM differs from the CTM by s x (A - I) only. M = [s 0 0 -s 0 792] (an
+    // Office export: the user origin is the upper left corner of the object, the y axis down),
+    // the edit A in the page is a scale about the image (0, 792) of the user origin, so T = M A
+    // M^-1 = A (the diagonal matrices commute, the pivot is the origin of M).
+    //  - s = 1e-6, W + 0.01 pt of a 100 pt object: A = [1.0001 0 0 1 0 0]; T x M - M has 1e-10
+    //    in m11, under 1e-9, but 1.0001 - 1 = 1e-4 is a scale: "1.0001 0 0 1 0 0 cm"
+    //  - s = 1 / 12700 (BAD_RENDERING_infman...pdf), W + 0.01 pt of a 960 pt object: k = 1 +
+    //    0.01 / 960 = 1.0000104166..., (k - 1) x s = 8.2e-10; nine significant digits of k are
+    //    1.00001042
+    //  - s = 1e-6, a rotation by 0.01 degrees about the image of the origin: in the page R(t) =
+    //    [cos t sin t -sin t cos t 0 0], under the flip of y T = M R(t) M^-1 = [cos t -sin t sin
+    //    t cos t 0 0]; t = 0.01 x pi / 180 = 1.7453292520e-4 rad, sin t = t - t^3 / 6 =
+    //    1.74532924313e-4 -> 0.000174532924, cos t = 1 - t^2 / 2 = 0.99999998476913 ->
+    //    0.999999985; T x M - M has s x sin t = 1.7e-10 off the diagonal
+    {
+        const PDFContentStreamWriteResult width = writeImage(QTransform(1.0001, 0, 0, 1, 0, 0), QTransform(1e-6, 0, 0, -1e-6, 0, 792));
+        QVERIFY(width.isSuccess());
+        QCOMPARE(width.content, QByteArray("q 200 0 0 100 50 60 cm\nq\n1.0001 0 0 1 0 0 cm\n /Im1 Do\nQ\n Q"));
+
+        const PDFContentStreamWriteResult slide = writeImage(QTransform(1.0 + 0.01 / 960.0, 0, 0, 1, 0, 0), QTransform(1.0 / 12700.0, 0, 0, -1.0 / 12700.0, 0, 792));
+        QVERIFY(slide.isSuccess());
+        QCOMPARE(slide.content, QByteArray("q 200 0 0 100 50 60 cm\nq\n1.00001042 0 0 1 0 0 cm\n /Im1 Do\nQ\n Q"));
+
+        const PDFReal angle = qDegreesToRadians(0.01);
+        const PDFContentStreamWriteResult turned = writeImage(QTransform(std::cos(angle), -std::sin(angle), std::sin(angle), std::cos(angle), 0, 0), QTransform(1e-6, 0, 0, -1e-6, 0, 792));
+        QVERIFY(turned.isSuccess());
+        QCOMPARE(turned.content, QByteArray("q 200 0 0 100 50 60 cm\nq\n0.999999985 -0.000174532924 0.000174532924 0.999999985 0 0 cm\n /Im1 Do\nQ\n Q"));
+    }
+
+    // The same rule decides the cm of a state run (R-3: its operators are written in place after
+    // its operations and stay in effect): the scale 1.0001 under M = [1e-6 0 0 -1e-6 0 792] is
+    // written, the rest [1 0 0 1 -7.28e-12 0] of a move and a move back is not - the run keeps
+    // its bytes, joined to its neighbor as they were
+    {
+        const PDFContentOperationList runList = createList({ piece(Op::SetLineWidth, "2 w"), piece(Op::PaintXObject, " /Im2 Do") }, QByteArray());
+        const auto writeRun = [&runList](const QTransform& transform)
+        {
+            PDFContentNode::Data run = nodeData(Kind::StateRun, 2, 0, 1);
+            run.override = PDFContentStateOverride();
+            run.override->transform = transform;
+            run.state = createState(QTransform(1e-6, 0, 0, -1e-6, 0, 792));
+            return PDFContentStreamWriter::write(createContainer(runList, createRoot({ createNode(run), createLeaf(Kind::Image, 3, 1, 1) })));
+        };
+
+        const PDFContentStreamWriteResult scaled = writeRun(QTransform(1.0001, 0, 0, 1, 0, 0));
+        QVERIFY(scaled.isSuccess());
+        QCOMPARE(scaled.content, QByteArray("2 w\n1.0001 0 0 1 0 0 cm\n /Im2 Do"));
+
+        const PDFContentStreamWriteResult rest = writeRun(QTransform(1, 0, 0, 1, -7.28e-12, 0));
+        QVERIFY(rest.isSuccess());
+        QCOMPARE(rest.content, QByteArray("2 w /Im2 Do"));
+    }
+
+    // A clipping path is never wrapped: with nothing else to write it keeps its bytes (no
+    // canonical rewrite moved by 7.28e-12), as for an override, which is empty (writeClippingPath)
+    {
+        const PDFContentOperationList clipList = createList({ piece(Op::Rectangle, "10 20 30 40 re"), piece(Op::ClipWinding, " W"), piece(Op::PathClear, " n"),
+                                                              piece(Op::PaintXObject, " /Im1 Do") }, QByteArray());
+        PDFContentNode::Data clip = nodeData(Kind::Path, 2, 0, 3);
+        clip.hasClipEffect = true;
+        clip.paint.clip = PDFContentPathPaint::Clip::NonZero;
+        clip.path.addRectangle(QRectF(10, 20, 30, 40));
+        clip.override = PDFContentStateOverride();
+        clip.override->transform = QTransform(1, 0, 0, 1, -7.28e-12, 0);
+
+        const PDFContentStreamWriteResult result = PDFContentStreamWriter::write(createContainer(clipList, createRoot({ createNode(clip), createLeaf(Kind::Image, 3, 3, 1) })));
+        QVERIFY(result.isSuccess());
+        QCOMPARE(result.content, QByteArray("10 20 30 40 re W n /Im1 Do"));
     }
 }
 
