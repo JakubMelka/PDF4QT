@@ -463,40 +463,6 @@ std::vector<std::pair<PDFContentTextSearchPart, QString>> PDFContentTextSearch::
     return result;
 }
 
-PDFContentCommandPointer PDFContentTextSearch::createReplaceCommand(const PDFContentEditSession* session,
-                                                                    const PDFContentContainerKey& container,
-                                                                    const PDFContentTextSearchPart& part,
-                                                                    const QString& text,
-                                                                    QString* errorText)
-{
-    const PDFContentNodeReference reference{ container, part.textObject };
-    const PDFContentTextModel model = session ? PDFContentTextCommands::getModel(session, reference) : PDFContentTextModel();
-    if (!model.isValid())
-    {
-        if (errorText)
-        {
-            *errorText = tr("The text of the match does not exist any more. Search again.");
-        }
-        return nullptr;
-    }
-
-    const QString modelText = model.getText();
-    size_t firstItem = 0;
-    size_t itemCount = 0;
-    if (part.textStart < 0 || part.textLength <= 0 || part.textStart + part.textLength > modelText.size() ||
-        modelText.mid(part.textStart, part.textLength) != part.text ||
-        !PDFContentTextSearchHelper::getItemRange(modelText, model.getTextItems(), part.textStart, part.textLength, &firstItem, &itemCount))
-    {
-        if (errorText)
-        {
-            *errorText = tr("The text of the match was changed since the search. Search again.");
-        }
-        return nullptr;
-    }
-
-    return PDFContentTextCommands::createReplaceText(reference, firstItem, itemCount, text, std::nullopt);
-}
-
 /// The search of a session with its forms (findInSession, FX9 R11-4): the matches of one container and the uses of
 /// forms in it, in the order of its content
 class PDFContentTextSearchSessionHelper
@@ -768,7 +734,8 @@ PDFContentCommandPointer PDFContentTextSearch::createReplaceCommand(const PDFCon
         return nullptr;
     }
 
-    // One model for every part (R11-9); each part is checked against it as createReplaceCommand checks one
+    // One model for every part (R11-9); each part is checked against it: its text object, its place inside of the
+    // text and its text there (a part, which fails, is left out)
     const QString modelText = model.getText();
     const std::vector<size_t> textItems = model.getTextItems();
     std::vector<std::tuple<size_t, size_t, QString>> ranges;

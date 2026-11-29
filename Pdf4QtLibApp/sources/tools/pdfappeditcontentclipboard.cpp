@@ -31,6 +31,7 @@
 #include "pdfappeditcontentview.h"
 #include "pdfdocumenttoolgui.h"
 
+#include "pdfcontentbinary.h"
 #include "pdfcontentcommands_text.h"
 #include "pdfcontenteditsession.h"
 #include "pdfcontentfragment.h"
@@ -42,7 +43,6 @@
 #include <QMimeData>
 #include <QRandomGenerator>
 #include <QStringDecoder>
-#include <QtEndian>
 
 #include <algorithm>
 #include <cmath>
@@ -55,151 +55,8 @@ namespace pdf
 
 // ---------------------------------------------------------------- the binary form of the own format
 
-/// The writer of the binary form (big-endian)
-class PDFAppEditContentClipboardWriter
-{
-public:
-    void appendU8(quint8 value) { m_data.append(char(value)); }
-
-    void appendU32(quint32 value)
-    {
-        char bytes[4];
-        qToBigEndian(value, bytes);
-        m_data.append(bytes, 4);
-    }
-
-    void appendU64(quint64 value)
-    {
-        char bytes[8];
-        qToBigEndian(value, bytes);
-        m_data.append(bytes, 8);
-    }
-
-    void appendI64(qint64 value) { appendU64(quint64(value)); }
-
-    void appendDouble(double value)
-    {
-        quint64 bits = 0;
-        static_assert(sizeof(bits) == sizeof(value));
-        std::memcpy(&bits, &value, sizeof(bits));
-        appendU64(bits);
-    }
-
-    void appendBytes(const QByteArray& bytes)
-    {
-        appendU32(quint32(bytes.size()));
-        m_data.append(bytes);
-    }
-
-    void appendRecord(quint32 tag, const QByteArray& payload)
-    {
-        appendU32(tag);
-        appendU64(quint64(payload.size()));
-        m_data.append(payload);
-    }
-
-    const QByteArray& getData() const { return m_data; }
-
-private:
-    QByteArray m_data;
-};
-
-/// The reader of the binary form: every read checks the bytes left first (hostile input)
-class PDFAppEditContentClipboardReader
-{
-public:
-    explicit PDFAppEditContentClipboardReader(const char* data, qsizetype size) : m_data(data), m_size(size) { }
-
-    qsizetype getRemaining() const { return m_size - m_position; }
-    bool isAtEnd() const { return m_position == m_size; }
-
-    bool readU8(quint8* value)
-    {
-        if (getRemaining() < 1)
-        {
-            return false;
-        }
-        *value = quint8(m_data[m_position]);
-        m_position += 1;
-        return true;
-    }
-
-    bool readU32(quint32* value)
-    {
-        if (getRemaining() < 4)
-        {
-            return false;
-        }
-        *value = qFromBigEndian<quint32>(m_data + m_position);
-        m_position += 4;
-        return true;
-    }
-
-    bool readU64(quint64* value)
-    {
-        if (getRemaining() < 8)
-        {
-            return false;
-        }
-        *value = qFromBigEndian<quint64>(m_data + m_position);
-        m_position += 8;
-        return true;
-    }
-
-    bool readI64(qint64* value)
-    {
-        quint64 bits = 0;
-        if (!readU64(&bits))
-        {
-            return false;
-        }
-        *value = qint64(bits);
-        return true;
-    }
-
-    bool readDouble(double* value)
-    {
-        quint64 bits = 0;
-        if (!readU64(&bits))
-        {
-            return false;
-        }
-        std::memcpy(value, &bits, sizeof(bits));
-        return true;
-    }
-
-    /// A length and the bytes; the length is checked against the bytes left and \p maximumSize before the copy
-    bool readBytes(QByteArray* bytes, qsizetype maximumSize)
-    {
-        quint32 length = 0;
-        if (!readU32(&length) || qsizetype(length) > maximumSize || qsizetype(length) > getRemaining())
-        {
-            return false;
-        }
-        *bytes = QByteArray(m_data + m_position, qsizetype(length));
-        m_position += qsizetype(length);
-        return true;
-    }
-
-    /// A reader of the next \p length bytes (they are skipped here); false, when they are not there
-    bool readPart(quint64 length, PDFAppEditContentClipboardReader* part)
-    {
-        if (length > quint64(getRemaining()))
-        {
-            return false;
-        }
-        *part = PDFAppEditContentClipboardReader(m_data + m_position, qsizetype(length));
-        m_position += qsizetype(length);
-        return true;
-    }
-
-    const char* getCurrent() const { return m_data + m_position; }
-
-private:
-    const char* m_data = nullptr;
-    qsizetype m_size = 0;
-    qsizetype m_position = 0;
-};
+// The writer and the reader of the binary form (big-endian; every read checks the bytes left first, hostile input) are
+// the ones of the fragment of the core: PDFContentBinaryWriter, PDFContentBinaryReader (pdfcontentbinary.h)
 
 /// The constants and the parts of the format and of the actions
 class PDFAppEditContentClipboardHelper
@@ -235,7 +92,7 @@ public:
 
     static bool isFinite(double value) { return std::isfinite(value); }
 
-    static bool readIdentity(PDFAppEditContentClipboardReader* reader, PDFAppEditContentClipboardData* data)
+    static bool readIdentity(PDFContentBinaryReader* reader, PDFAppEditContentClipboardData* data)
     {
         if (!reader->readBytes(&data->instanceId, PDFAppEditContentClipboard::INSTANCE_ID_SIZE) ||
             !reader->readBytes(&data->sessionId, PDFAppEditContentClipboard::INSTANCE_ID_SIZE))
@@ -260,7 +117,7 @@ public:
         return std::nullopt;
     }
 
-    static bool readPage(PDFAppEditContentClipboardReader* reader, PDFAppEditContentClipboardData* data)
+    static bool readPage(PDFContentBinaryReader* reader, PDFAppEditContentClipboardData* data)
     {
         qint64 pageIndex = 0;
         double values[4] = { };
@@ -289,7 +146,7 @@ public:
 
     /// The nodes: the count is checked against the length of the record and the limit before the vector is reserved;
     /// the loop runs the count times at most (MAXIMUM_NODES)
-    static bool readNodes(PDFAppEditContentClipboardReader* reader, PDFAppEditContentClipboardData* data)
+    static bool readNodes(PDFContentBinaryReader* reader, PDFAppEditContentClipboardData* data)
     {
         quint32 count = 0;
         if (!reader->readU32(&count) || count > PDFAppEditContentClipboard::MAXIMUM_NODES || qsizetype(count) * NODE_SIZE != reader->getRemaining())
@@ -341,7 +198,7 @@ public:
     }
 
     /// The text: at most MAXIMUM_TEXT_BYTES bytes of valid UTF-8, which normalizePlainText keeps as it is
-    static bool readText(PDFAppEditContentClipboardReader* reader, PDFAppEditContentClipboardData* data)
+    static bool readText(PDFContentBinaryReader* reader, PDFAppEditContentClipboardData* data)
     {
         const qsizetype size = reader->getRemaining();
         if (size > MAXIMUM_TEXT_BYTES)
@@ -783,7 +640,7 @@ public:
 
 /// Cut, Copy, Paste, Paste in Place of the context menu (edit-content-v2-objects-context-menu) and of the commands of the
 /// application edit.cut, edit.copy, edit.paste, edit.pasteInPlace (zadani_gui.md 4.20, way 2; 4.22)
-class PDFAppEditContentClipboardActionEntry : public PDFAppEditContentActionEntry
+class PDFAppEditContentClipboardActionEntry : public PDFAppEditContentDescribedActionEntry
 {
 public:
     enum class Kind
@@ -794,80 +651,31 @@ public:
         PasteInPlace
     };
 
-    explicit PDFAppEditContentClipboardActionEntry(Kind kind) : m_kind(kind) { }
-
-    virtual QString getId() const override
+    PDFAppEditContentClipboardActionEntry(Kind kind, PDFAppEditContentActionDescriptor descriptor) :
+        PDFAppEditContentDescribedActionEntry(std::move(descriptor)),
+        m_kind(kind)
     {
-        switch (m_kind)
-        {
-            case Kind::Cut:
-                return QString::fromLatin1(PDFAppEditContentActionIds::CUT);
-            case Kind::Copy:
-                return QString::fromLatin1(PDFAppEditContentActionIds::COPY);
-            case Kind::Paste:
-                return QString::fromLatin1(PDFAppEditContentActionIds::PASTE);
-            case Kind::PasteInPlace:
-                return QString::fromLatin1(PDFAppEditContentActionIds::PASTE_IN_PLACE);
-        }
-        return QString();
     }
 
-    virtual QString getTitle(const PDFAppEditContentContext* context) const override
+    /// The entries in their order (the rows of the group, 100 apart)
+    static void registerAll(PDFAppEditContentRegistry* registry)
     {
-        Q_UNUSED(context);
-        switch (m_kind)
-        {
-            case Kind::Cut:
-                return PDFAppEditContentClipboard::tr("Cut");
-            case Kind::Copy:
-                return PDFAppEditContentClipboard::tr("Copy");
-            case Kind::Paste:
-                return PDFAppEditContentClipboard::tr("Paste");
-            case Kind::PasteInPlace:
-                return PDFAppEditContentClipboard::tr("Paste in Place");
-        }
-        return QString();
-    }
-
-    virtual QString getIconName() const override
-    {
-        switch (m_kind)
-        {
-            case Kind::Cut:
-                return QStringLiteral("scissors");
-            case Kind::Copy:
-                return QStringLiteral("copy");
-            case Kind::Paste:
-                return QStringLiteral("clipboard");
-            case Kind::PasteInPlace:
-                return QStringLiteral("paste-in-place");
-        }
-        return QString();
-    }
-
-    virtual std::vector<Placement> getPlacements() const override
-    {
-        Placement placement;
-        placement.menuId = QString::fromLatin1(PDFAppEditContentMenuIds::CONTEXT);
-        placement.group = PDFAppEditContentMenuIds::GROUP_CLIPBOARD;
-        placement.order = 100 * (int(m_kind) + 1);
-        return { placement };
-    }
-
-    virtual QStringList getApplicationCommandIds() const override
-    {
-        switch (m_kind)
-        {
-            case Kind::Cut:
-                return { PDFAppCommands::cut() };
-            case Kind::Copy:
-                return { PDFAppCommands::copy() };
-            case Kind::Paste:
-                return { PDFAppCommands::paste() };
-            case Kind::PasteInPlace:
-                return { PDFAppCommands::pasteInPlace() };
-        }
-        return { };
+        using D = PDFAppEditContentActionDescriptor;
+        // The texts are of PDFAppEditContentClipboard (its tr): QT_TRANSLATE_NOOP with that context
+        const PDFAppEditContentTranslateFunction translate = &PDFAppEditContentClipboard::tr;
+        registry->addAction(std::make_unique<PDFAppEditContentClipboardActionEntry>(Kind::Cut, D{
+            .id = PDFAppEditContentActionIds::CUT, .translate = translate, .title = QT_TRANSLATE_NOOP("pdf::PDFAppEditContentClipboard", "Cut"), .iconName = "scissors",
+            .placements = { D::placement(PDFAppEditContentMenuIds::CONTEXT, PDFAppEditContentMenuIds::GROUP_CLIPBOARD, 100) }, .applicationCommandIds = { PDFAppCommands::cut() } }));
+        registry->addAction(std::make_unique<PDFAppEditContentClipboardActionEntry>(Kind::Copy, D{
+            .id = PDFAppEditContentActionIds::COPY, .translate = translate, .title = QT_TRANSLATE_NOOP("pdf::PDFAppEditContentClipboard", "Copy"), .iconName = "copy",
+            .placements = { D::placement(PDFAppEditContentMenuIds::CONTEXT, PDFAppEditContentMenuIds::GROUP_CLIPBOARD, 200) }, .applicationCommandIds = { PDFAppCommands::copy() } }));
+        registry->addAction(std::make_unique<PDFAppEditContentClipboardActionEntry>(Kind::Paste, D{
+            .id = PDFAppEditContentActionIds::PASTE, .translate = translate, .title = QT_TRANSLATE_NOOP("pdf::PDFAppEditContentClipboard", "Paste"), .iconName = "clipboard",
+            .placements = { D::placement(PDFAppEditContentMenuIds::CONTEXT, PDFAppEditContentMenuIds::GROUP_CLIPBOARD, 300) }, .applicationCommandIds = { PDFAppCommands::paste() } }));
+        registry->addAction(std::make_unique<PDFAppEditContentClipboardActionEntry>(Kind::PasteInPlace, D{
+            .id = PDFAppEditContentActionIds::PASTE_IN_PLACE, .translate = translate, .title = QT_TRANSLATE_NOOP("pdf::PDFAppEditContentClipboard", "Paste in Place"),
+            .iconName = "paste-in-place", .placements = { D::placement(PDFAppEditContentMenuIds::CONTEXT, PDFAppEditContentMenuIds::GROUP_CLIPBOARD, 400) },
+            .applicationCommandIds = { PDFAppCommands::pasteInPlace() } }));
     }
 
     /// Cheap (asked for every command of the application at a change of the shell): the selection and the cached state
@@ -984,12 +792,8 @@ public:
 
 void PDFAppEditContentClipboard::registerParts(PDFAppEditContentRegistry* registry)
 {
-    using Entry = PDFAppEditContentClipboardActionEntry;
     registry->addService(std::make_unique<PDFAppEditContentClipboardServiceEntry>());
-    registry->addAction(std::make_unique<Entry>(Entry::Kind::Cut));
-    registry->addAction(std::make_unique<Entry>(Entry::Kind::Copy));
-    registry->addAction(std::make_unique<Entry>(Entry::Kind::Paste));
-    registry->addAction(std::make_unique<Entry>(Entry::Kind::PasteInPlace));
+    PDFAppEditContentClipboardActionEntry::registerAll(registry);
     registry->addDrop(std::make_unique<PDFAppEditContentClipboardDropEntry>());
 }
 
@@ -997,18 +801,18 @@ QByteArray PDFAppEditContentClipboard::writeData(const PDFAppEditContentClipboar
 {
     using H = PDFAppEditContentClipboardHelper;
 
-    PDFAppEditContentClipboardWriter identity;
+    PDFContentBinaryWriter identity;
     identity.appendBytes(data.instanceId);
     identity.appendBytes(data.sessionId);
 
-    PDFAppEditContentClipboardWriter page;
+    PDFContentBinaryWriter page;
     page.appendI64(data.pageIndex);
     page.appendDouble(data.selectionBox.left());
     page.appendDouble(data.selectionBox.top());
     page.appendDouble(data.selectionBox.width());
     page.appendDouble(data.selectionBox.height());
 
-    PDFAppEditContentClipboardWriter nodes;
+    PDFContentBinaryWriter nodes;
     nodes.appendU32(quint32(data.nodes.size()));
     for (const PDFContentNodeReference& node : data.nodes)
     {
@@ -1020,7 +824,7 @@ QByteArray PDFAppEditContentClipboard::writeData(const PDFAppEditContentClipboar
     }
 
     QByteArray result = QByteArray(H::MAGIC, H::MAGIC_SIZE);
-    PDFAppEditContentClipboardWriter body;
+    PDFContentBinaryWriter body;
     body.appendU32(FORMAT_VERSION);
     body.appendU32(data.content.isEmpty() ? 4 : 5);
     body.appendRecord(H::TAG_IDENTITY, identity.getData());
@@ -1049,7 +853,7 @@ std::optional<PDFAppEditContentClipboardData> PDFAppEditContentClipboard::readDa
         return H::refuse(errorText, H::getDamagedText());
     }
 
-    PDFAppEditContentClipboardReader reader(bytes.constData() + H::MAGIC_SIZE, bytes.size() - H::MAGIC_SIZE);
+    PDFContentBinaryReader reader(bytes.constData() + H::MAGIC_SIZE, bytes.size() - H::MAGIC_SIZE);
     quint32 version = 0;
     quint32 recordCount = 0;
     if (!reader.readU32(&version) || version == 0 || version > FORMAT_VERSION || !reader.readU32(&recordCount) || recordCount > MAXIMUM_RECORDS)
@@ -1064,7 +868,7 @@ std::optional<PDFAppEditContentClipboardData> PDFAppEditContentClipboard::readDa
     {
         quint32 tag = 0;
         quint64 length = 0;
-        PDFAppEditContentClipboardReader part(nullptr, 0);
+        PDFContentBinaryReader part(nullptr, 0);
         if (!reader.readU32(&tag) || !reader.readU64(&length) || !reader.readPart(length, &part))
         {
             return H::refuse(errorText, H::getDamagedText());

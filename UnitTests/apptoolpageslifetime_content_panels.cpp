@@ -40,7 +40,6 @@
 #include "pdfapptoolpagegrid.h"
 #include "pdfapptooltoolbar.h"
 #include "pdfdocumenttoolshell.h"
-#include "pdfsettingdefinitions.h"
 
 #include "pdffluentwidgets.h"
 
@@ -48,44 +47,22 @@
 #include "pdfdocumenttool_content.h"
 
 #include <QAction>
-#include <QCoreApplication>
 #include <QItemSelectionModel>
 #include <QMenu>
 #include <QMimeData>
 #include <QPointer>
-#include <QTimer>
-#include <QTranslator>
 #include <QtTest>
 
 #include <memory>
 
-/// A translator, which is never empty: its installation and its removal send the change of the language
-class ContentPanelsLifetimeTranslator : public QTranslator
-{
-public:
-    virtual bool isEmpty() const override { return false; }
-};
-
 /// The steps of the scenario contentpanels
-class ContentPanelsLifetimeHelper
+class ContentPanelsLifetimeHelper : public ToolPagesLifetimeContentSteps
 {
 public:
     ContentPanelsLifetimeHelper() = delete;
 
     using Steps = ToolPagesLifetimeSteps;
     using GUI = pdf::PDFAppToolGUIContent;
-
-    static GUI* gui(const ToolPagesLifetimeRun& run)
-    {
-        pdf::PDFDocumentToolShell* shell = Steps::shell(run);
-        return shell ? qobject_cast<GUI*>(shell->getGUI()) : nullptr;
-    }
-
-    static pdf::PDFAppEditContentContext* context(const ToolPagesLifetimeRun& run)
-    {
-        GUI* current = gui(run);
-        return current ? current->getEditContext() : nullptr;
-    }
 
     static pdf::PDFAppEditContentObjectsPanel* objectsPanel(const ToolPagesLifetimeRun& run)
     {
@@ -101,17 +78,6 @@ public:
     {
         pdf::PDFAppEditContentContext* current = context(run);
         return current ? qobject_cast<pdf::PDFAppEditContentObjectsModel*>(current->getTabState(QString::fromLatin1(pdf::PDFAppEditContentTabEntry::TAB_OBJECTS))) : nullptr;
-    }
-
-    /// The document of the scenario with the developer switch on (the tool is registered only then, zadani.md 11.2)
-    static pdf::PDFAppDocumentTab* openDocument(pdftest::AppToolShellFixture& fixture)
-    {
-        if (fixture.context->getSettings().setValue(pdf::PDFSettingKeys::advancedDeveloperMode(), true).isError() ||
-            !pdftest::AppToolShellFixture::waitFor([]() { return pdf::PDFAppToolGUIContent::isContentToolRegistered(); }))
-        {
-            return nullptr;
-        }
-        return fixture.openDocument(3);
     }
 
     /// The container of the shown page is loaded and the rows follow it
@@ -154,11 +120,7 @@ public:
         current->requestContextMenu(QString::fromLatin1(pdf::PDFAppEditContentMenuIds::CONTEXT), QPoint(200, 200));
         Steps::settle();
 
-        ContentPanelsLifetimeTranslator translator;
-        QCoreApplication::installTranslator(&translator);
-        Steps::settle();
-        QCoreApplication::removeTranslator(&translator);
-        Steps::settle();
+        switchLanguage();
         return run.window != nullptr;
     }
 
@@ -292,29 +254,6 @@ public:
         waitForRows(run);
         return true;
     }
-
-    /// Order (1): Cancel - the shell ends the parts, then the GUI with its context; then the tool opens again
-    static bool cancelAndReopen(ToolPagesLifetimeRun& run)
-    {
-        pdf::PDFAppToolToolbar* toolbar = Steps::toolbar(run);
-        if (!toolbar)
-        {
-            return true;
-        }
-
-        // The work of the steps (a drop, a delete) asks the question of the tool: its action (discard the changes)
-        QPointer<QTimer> answer = Steps::answerToolQuestionLater(run, QStringLiteral("toolCloseAction"));
-        const bool isClicked = Steps::click(toolbar->getCancelButton());
-        Steps::wait(run, [&run]() { return gui(run) == nullptr; });
-        Steps::settle();
-        delete answer.data();
-        if (!isClicked || !run.tab || gui(run))
-        {
-            return true;
-        }
-        Steps::openTool(run);
-        return true;
-    }
 };
 
 /// The scenario contentpanels
@@ -346,6 +285,7 @@ public:
             steps->push_back(&H::typeFilter);
             steps->push_back(&H::clickTile);
             steps->push_back(&H::deleteKey);
+            // Order (1): the work of the steps (a drop, a delete) asks the question of the tool
             steps->push_back(&H::cancelAndReopen);
             steps->push_back(&H::waitForRows);
         };

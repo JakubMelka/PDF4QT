@@ -50,6 +50,8 @@ class QTimer;
 
 namespace pdf
 {
+class PDFAppEditContentContext;
+class PDFAppToolGUIContent;
 class PDFAppToolResultDialog;
 class PDFAppToolToolbar;
 class PDFDocumentToolShell;
@@ -250,6 +252,37 @@ public:
 
     /// The first panel button of the toolbar of the tool, nullptr = none
     static QToolButton* firstPanelButton(const ToolPagesLifetimeRun& run);
+};
+
+/// The steps shared by the scenarios of Edit Content (the files apptoolpageslifetime_content*.cpp; defined in
+/// apptoolpageslifetime_content.cpp): the helper class of each file derives from it and adds its own steps
+class ToolPagesLifetimeContentSteps
+{
+public:
+    ToolPagesLifetimeContentSteps() = delete;
+
+    /// The GUI of the tool and its context, nullptr = none
+    static pdf::PDFAppToolGUIContent* gui(const ToolPagesLifetimeRun& run);
+    static pdf::PDFAppEditContentContext* context(const ToolPagesLifetimeRun& run);
+
+    /// The developer switch on and the tool registered (the tool is registered only then, zadani.md 11.2); false =
+    /// the switch could not be set or the tool did not come
+    static bool enableTool(pdftest::AppToolShellFixture& fixture);
+
+    /// The document of the scenario with the developer switch on (three plain pages), nullptr = none
+    static pdf::PDFAppDocumentTab* openDocument(pdftest::AppToolShellFixture& fixture);
+
+    /// The container of the shown page is loaded
+    static bool waitForContainer(ToolPagesLifetimeRun& run);
+
+    /// Order (1) of zadani_gui.md 4.14: Cancel - the shell ends the parts, then the GUI with its context; then the tool
+    /// opens again. The work of the steps (commands, replacements, a drop, a delete) asks the question of the tool: its
+    /// action (discard the changes)
+    static bool cancelAndReopen(ToolPagesLifetimeRun& run);
+
+    /// A change of the language: a translator, which is never empty, installed and removed (its installation and its
+    /// removal send the change of the language), the events processed after each
+    static void switchLanguage();
 };
 
 #endif // APPTOOLPAGESLIFETIME_H

@@ -149,18 +149,6 @@ public:
     /// match, an empty text (a deletion) for the other parts of a match over more objects.
     static std::vector<std::pair<PDFContentTextSearchPart, QString>> getReplacementOrder(const std::vector<PDFContentTextSearchMatch>& matches, const QString& replacement);
 
-    /// The command, which replaces a part by \p text in the current model of its text object in the session
-    /// (PDFContentTextCommands::createReplaceText of the items of the characters of the part, without a wrap:
-    /// the line keeps its breaks, the rest of the line moves). The characters are found by the place of the
-    /// part in the text of the object, which must still be the text of the part.
-    /// \returns nullptr with \p errorText (translated, may be nullptr), when the text object is gone, its text
-    ///          there differs (it was changed since the search) or the part has no item
-    static PDFContentCommandPointer createReplaceCommand(const PDFContentEditSession* session,
-                                                         const PDFContentContainerKey& container,
-                                                         const PDFContentTextSearchPart& part,
-                                                         const QString& text,
-                                                         QString* errorText);
-
     // ---- FX9 (stage E2, review R11) ----
 
     /// The limits of findInSession (zadani_overeni.md 6.2): forms inside of forms deeper than
@@ -197,9 +185,9 @@ public:
                                                                 bool* isTruncated);
 
     /// R11-9: one command, which replaces every given part of one text object, each by its text
-    /// (PDFContentTextCommands::createReplaceTextParts - the model is built once). The parts are
-    /// checked as createReplaceCommand checks one; a part, whose text is not there any more, is left
-    /// out (\p isIncluded, may be nullptr, gets one flag per part).
+    /// (PDFContentTextCommands::createReplaceTextParts - the model is built once). Each part is
+    /// checked against the model: its text object, its place inside of the text and its text there;
+    /// a part, which fails, is left out (\p isIncluded, may be nullptr, gets one flag per part).
     /// \param parts The parts of one text object (PDFContentTextSearchPart::textObject) with their
     ///        texts, as getReplacementOrder gives them; they do not overlap
     /// \returns nullptr with \p errorText (translated, may be nullptr), when the text object is gone,

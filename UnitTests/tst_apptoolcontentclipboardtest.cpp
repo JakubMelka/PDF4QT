@@ -31,6 +31,7 @@
 
 #include "appdocumentfixture.h"
 #include "contenttestdocuments.h"
+#include "contenttestfonts.h"
 
 #include "pdfappcommand.h"
 #include "pdfappdocumentpermissions.h"
@@ -360,7 +361,7 @@ public:
     static const char* getAddTextGap(const Context* context)
     {
         Q_UNUSED(context);
-        if (QFontDatabase::families().isEmpty())
+        if (!pdftest::ContentTestFonts::hasFontWithFile())
         {
             return "no system font: a new text is written in a fallback font made from a system font (QE.1) - run with QT_QPA_FONTDIR=C:/Windows/Fonts";
         }
@@ -1653,7 +1654,7 @@ void AppToolContentClipboardTest::replacementWithAFallbackFontNotice()
     H::settle();
     QVERIFY(notices.count() >= 1);
     const pdf::PDFAppEditContentNoticeRequest notice = notices.at(0).at(0).value<pdf::PDFAppEditContentNoticeRequest>();
-    if (QFontDatabase::families().isEmpty())
+    if (!pdftest::ContentTestFonts::hasFontWithFile())
     {
         QCOMPARE(notice.id, QStringLiteral("text-no-font"));
         QCOMPARE(notice.title, QStringLiteral("No font has the character “Ж”"));
@@ -1871,7 +1872,7 @@ void AppToolContentClipboardTest::replaceAllOverPagesShowsTheNotice()
     H::settle();
     QCOMPARE(context->getSession()->getDirtyPages(), std::vector<pdf::PDFInteger>({ 1 }));
 
-    const bool hasFonts = !QFontDatabase::families().isEmpty();
+    const bool hasFonts = pdftest::ContentTestFonts::hasFontWithFile();
     const QString expectedId = hasFonts ? QStringLiteral("text-fallback-font") : QStringLiteral("text-no-font");
     const QString expectedTitle = hasFonts ? QStringLiteral("Fallback font used") : QStringLiteral("No font has the character “Ж”");
     bool isShown = false;

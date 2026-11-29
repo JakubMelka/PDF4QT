@@ -37,7 +37,6 @@
 #include "pdfapptoolgui_content.h"
 #include "pdfapptooltoolbar.h"
 #include "pdfdocumenttoolshell.h"
-#include "pdfsettingdefinitions.h"
 
 #include "pdfcomponentsections.h"
 #include "pdffluentwidgets.h"
@@ -46,41 +45,19 @@
 #include "pdfdocumenttool_content.h"
 
 #include <QCheckBox>
-#include <QCoreApplication>
 #include <QPointer>
 #include <QPushButton>
-#include <QTimer>
 #include <QToolButton>
-#include <QTranslator>
 #include <QtTest>
 
-/// A translator, which is never empty: its installation and its removal send the change of the language
-class ContentCardsLifetimeTranslator : public QTranslator
-{
-public:
-    virtual bool isEmpty() const override { return false; }
-};
-
 /// The steps of the scenario contentcards
-class ContentCardsLifetimeHelper
+class ContentCardsLifetimeHelper : public ToolPagesLifetimeContentSteps
 {
 public:
     ContentCardsLifetimeHelper() = delete;
 
     using Steps = ToolPagesLifetimeSteps;
     using GUI = pdf::PDFAppToolGUIContent;
-
-    static GUI* gui(const ToolPagesLifetimeRun& run)
-    {
-        pdf::PDFDocumentToolShell* shell = Steps::shell(run);
-        return shell ? qobject_cast<GUI*>(shell->getGUI()) : nullptr;
-    }
-
-    static pdf::PDFAppEditContentContext* context(const ToolPagesLifetimeRun& run)
-    {
-        GUI* current = gui(run);
-        return current ? current->getEditContext() : nullptr;
-    }
 
     static pdf::PDFAppEditContentCardStack* stack(const ToolPagesLifetimeRun& run)
     {
@@ -92,29 +69,6 @@ public:
     {
         pdf::PDFAppEditContentCardStack* cards = stack(run);
         return cards ? cards->findChild<T*>(QLatin1String(objectName)) : nullptr;
-    }
-
-    /// The document of the scenario with the developer switch on (the tool is registered only then, zadani.md 11.2)
-    static pdf::PDFAppDocumentTab* openDocument(pdftest::AppToolShellFixture& fixture)
-    {
-        if (fixture.context->getSettings().setValue(pdf::PDFSettingKeys::advancedDeveloperMode(), true).isError() ||
-            !pdftest::AppToolShellFixture::waitFor([]() { return pdf::PDFAppToolGUIContent::isContentToolRegistered(); }))
-        {
-            return nullptr;
-        }
-        return fixture.openDocument(3);
-    }
-
-    /// The container of the shown page is loaded
-    static bool waitForContainer(ToolPagesLifetimeRun& run)
-    {
-        Steps::wait(run, [&run]()
-        {
-            pdf::PDFAppEditContentContext* current = context(run);
-            return !current || current->getContainer();
-        });
-        Steps::settle();
-        return true;
     }
 
     /// The first two objects of the page selected (the stack builds the cards of the selection from the event loop)
@@ -152,11 +106,7 @@ public:
             QTest::keyClicks(width, QStringLiteral("3"));
         }
 
-        ContentCardsLifetimeTranslator translator;
-        QCoreApplication::installTranslator(&translator);
-        Steps::settle();
-        QCoreApplication::removeTranslator(&translator);
-        Steps::settle();
+        switchLanguage();
         return run.window != nullptr;
     }
 
@@ -253,29 +203,6 @@ public:
         Steps::settle();
         return true;
     }
-
-    /// Order (1): Cancel - the shell ends the parts, then the GUI with its context; then the tool opens again
-    static bool cancelAndReopen(ToolPagesLifetimeRun& run)
-    {
-        pdf::PDFAppToolToolbar* toolbar = Steps::toolbar(run);
-        if (!toolbar)
-        {
-            return true;
-        }
-
-        // The commands of the steps ask the question of the tool: its action (discard the changes)
-        QPointer<QTimer> answer = Steps::answerToolQuestionLater(run, QStringLiteral("toolCloseAction"));
-        const bool isClicked = Steps::click(toolbar->getCancelButton());
-        Steps::wait(run, [&run]() { return gui(run) == nullptr; });
-        Steps::settle();
-        delete answer.data();
-        if (!isClicked || !run.tab || gui(run))
-        {
-            return true;
-        }
-        Steps::openTool(run);
-        return true;
-    }
 };
 
 /// The scenario contentcards
@@ -306,6 +233,7 @@ public:
             steps->push_back(&H::reloadSession);
             steps->push_back(&H::selectObjects);
             steps->push_back(&H::unlockObject);
+            // Order (1): the commands of the steps ask the question of the tool
             steps->push_back(&H::cancelAndReopen);
             steps->push_back(&H::waitForContainer);
         };

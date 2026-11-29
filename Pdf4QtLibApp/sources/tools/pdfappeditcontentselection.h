@@ -206,9 +206,6 @@ public:
     /// The position of the rotation handle in the scene
     QPointF getRotationHandlePoint() const;
 
-    /// The direction "up" of the screen in the scene (a unit vector)
-    const QPointF& getScreenUp() const { return m_screenUp; }
-
     /// R6-13: how many times the boxes of the selected nodes were computed (PDFAppEditContentGeometryHelper) - once per
     /// change of the selection or of the model, never per move of a gesture, a zoom step or a change of the focus
     int getBoxComputationCount() const { return m_boxComputationCount; }
@@ -244,7 +241,7 @@ private:
     QString m_lockedLabel;      ///< "Locked · Path" (-locked-click)
     QRectF m_focusBox;
     QRectF m_boundingRect;
-    QPointF m_screenUp = QPointF(0.0, 1.0);
+    QPointF m_screenUp = QPointF(0.0, 1.0);    ///< The direction "up" of the screen in the scene (a unit vector)
     qreal m_pixelSize = 1.0;
     bool m_isMultiple = false;
 };

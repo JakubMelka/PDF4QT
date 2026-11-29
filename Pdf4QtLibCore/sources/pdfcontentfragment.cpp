@@ -35,8 +35,11 @@
 
 #include "pdfcms.h"
 #include "pdfcolorspaces.h"
+#include "pdfcontentbinary.h"
 #include "pdfcontenteditsession.h"
+#include "pdfcontentfragmenttranslator.h"
 #include "pdfcontentresources.h"
+#include "pdfcontentstreamtext.h"
 #include "pdfcontentstreamwriter.h"
 #include "pdfcontenttreebuilder.h"
 #include "pdfdocument.h"
@@ -45,10 +48,10 @@
 #include "pdffont.h"
 #include "pdfparser.h"
 #include "pdfsecurityhandler.h"
+#include "pdfutils.h"
 
 #include <QCryptographicHash>
 #include <QRandomGenerator>
-#include <QtEndian>
 
 #include <algorithm>
 #include <cmath>
@@ -122,49 +125,10 @@ public:
     static constexpr PDFInteger STRUCTURE_GENERATION = 65534;
 };
 
-/// The writer of the bytes (big-endian)
-class PDFContentFragmentWriter
+/// The writer of the bytes (big-endian): the values of the format on the core writer
+class PDFContentFragmentWriter : public PDFContentBinaryWriter
 {
 public:
-    void appendU8(quint8 value) { m_data.append(char(value)); }
-
-    void appendU32(quint32 value)
-    {
-        char bytes[4];
-        qToBigEndian(value, bytes);
-        m_data.append(bytes, 4);
-    }
-
-    void appendU64(quint64 value)
-    {
-        char bytes[8];
-        qToBigEndian(value, bytes);
-        m_data.append(bytes, 8);
-    }
-
-    void appendI64(qint64 value) { appendU64(quint64(value)); }
-
-    void appendDouble(double value)
-    {
-        quint64 bits = 0;
-        static_assert(sizeof(bits) == sizeof(value));
-        std::memcpy(&bits, &value, sizeof(bits));
-        appendU64(bits);
-    }
-
-    void appendBytes(const QByteArray& bytes)
-    {
-        appendU32(quint32(bytes.size()));
-        m_data.append(bytes);
-    }
-
-    void appendRecord(quint32 tag, const QByteArray& payload)
-    {
-        appendU32(tag);
-        appendU64(quint64(payload.size()));
-        m_data.append(payload);
-    }
-
     /// A value; the recursion follows the nesting of the value, which validate bounds by
     /// PDFContentFragment::MAXIMUM_DEPTH (create makes no deeper value)
     void appendValue(const PDFObject& value)
@@ -248,110 +212,14 @@ public:
             appendValue(dictionary->getValue(i));
         }
     }
-
-    const QByteArray& getData() const { return m_data; }
-
-private:
-    QByteArray m_data;
 };
 
-/// The reader of the bytes: every read checks the bytes left first (hostile input)
-class PDFContentFragmentReader
+/// The reader of the bytes: the values of the format on the core reader, which checks the bytes
+/// left first in every read (hostile input)
+class PDFContentFragmentReader : public PDFContentBinaryReader
 {
 public:
-    explicit PDFContentFragmentReader(const char* data, qsizetype size) : m_data(data), m_size(size) { }
-
-    qsizetype getRemaining() const { return m_size - m_position; }
-    bool isAtEnd() const { return m_position == m_size; }
-
-    bool readU8(quint8* value)
-    {
-        if (getRemaining() < 1)
-        {
-            return false;
-        }
-        *value = quint8(m_data[m_position]);
-        m_position += 1;
-        return true;
-    }
-
-    bool readU32(quint32* value)
-    {
-        if (getRemaining() < 4)
-        {
-            return false;
-        }
-        *value = qFromBigEndian<quint32>(m_data + m_position);
-        m_position += 4;
-        return true;
-    }
-
-    bool readU64(quint64* value)
-    {
-        if (getRemaining() < 8)
-        {
-            return false;
-        }
-        *value = qFromBigEndian<quint64>(m_data + m_position);
-        m_position += 8;
-        return true;
-    }
-
-    bool readI64(qint64* value)
-    {
-        quint64 bits = 0;
-        if (!readU64(&bits))
-        {
-            return false;
-        }
-        *value = qint64(bits);
-        return true;
-    }
-
-    bool readDouble(double* value)
-    {
-        quint64 bits = 0;
-        if (!readU64(&bits))
-        {
-            return false;
-        }
-        std::memcpy(value, &bits, sizeof(bits));
-        return true;
-    }
-
-    /// A length and the bytes: the length is checked against the bytes left and \p maximumSize
-    /// before the bytes are copied
-    bool readBytes(QByteArray* bytes, qsizetype maximumSize)
-    {
-        quint32 length = 0;
-        if (!readU32(&length) || qsizetype(length) > maximumSize || qsizetype(length) > getRemaining())
-        {
-            return false;
-        }
-        *bytes = QByteArray(m_data + m_position, qsizetype(length));
-        m_position += qsizetype(length);
-        return true;
-    }
-
-    /// A reader of the next \p length bytes (they are skipped here); false, when they are not there
-    bool readPart(quint64 length, PDFContentFragmentReader* part)
-    {
-        if (length > quint64(getRemaining()))
-        {
-            return false;
-        }
-        *part = PDFContentFragmentReader(m_data + m_position, qsizetype(length));
-        m_position += qsizetype(length);
-        return true;
-    }
-
-    /// The rest of the bytes
-    QByteArray readRest()
-    {
-        QByteArray result(m_data + m_position, getRemaining());
-        m_position = m_size;
-        return result;
-    }
+    using PDFContentBinaryReader::PDFContentBinaryReader;
 
     /// A value (see PDFContentFragmentFormat). Before the vector of an array or of a dictionary is
     /// reserved, its count is checked against the bytes left (each item takes a byte at least) and
@@ -514,11 +382,6 @@ public:
         }
         return true;
     }
-
-private:
-    const char* m_data = nullptr;
-    qsizetype m_size = 0;
-    qsizetype m_position = 0;
 };
 
 // ---------------------------------------------------------------- the copy (create)
@@ -537,55 +400,11 @@ public:
     /// the bytes (the search of EI goes forward only).
     static bool scan(const QByteArray& content, std::set<QByteArray>* names)
     {
-        using TokenType = PDFLexicalAnalyzer::TokenType;
-
-        PDFLexicalAnalyzer analyzer(content.constData(), content.constData() + content.size());
-        try
+        return PDFContentStreamText::scanNames(content, [names](const QByteArray& name)
         {
-            while (!analyzer.isAtEnd())
-            {
-                const PDFLexicalAnalyzer::Token token = analyzer.fetch();
-                if (token.type == TokenType::EndOfFile)
-                {
-                    break;
-                }
-
-                if (token.type == TokenType::Name)
-                {
-                    names->insert(token.data.toByteArray());
-                    if (names->size() > MAXIMUM_NAMES)
-                    {
-                        return false;
-                    }
-                }
-                else if (token.type == TokenType::Command && token.data.toByteArray() == "ID")
-                {
-                    qsizetype position = analyzer.pos();
-                    while (true)
-                    {
-                        position = content.indexOf("EI", position);
-                        if (position < 0)
-                        {
-                            return true;
-                        }
-
-                        const bool isSpaceBefore = position > 0 && PDFLexicalAnalyzer::isWhitespace(content[position - 1]);
-                        const bool isSpaceAfter = position + 2 >= content.size() || PDFLexicalAnalyzer::isWhitespace(content[position + 2]);
-                        if (isSpaceBefore && isSpaceAfter)
-                        {
-                            break;
-                        }
-                        position += 2;
-                    }
-                    analyzer.seek(position + 2);
-                }
-            }
-        }
-        catch (const PDFException&)
-        {
-            // The rest of a stream, which is no content, has no more names
-        }
-        return true;
+            names->insert(name);
+            return names->size() <= MAXIMUM_NAMES;
+        });
     }
 };
 
@@ -1062,19 +881,6 @@ public:
         return false;
     }
 
-    /// A matrix of finite numbers, which can be inverted
-    static bool isRegularMatrix(const QTransform& matrix)
-    {
-        for (const qreal value : { matrix.m11(), matrix.m12(), matrix.m21(), matrix.m22(), matrix.dx(), matrix.dy() })
-        {
-            if (!std::isfinite(value))
-            {
-                return false;
-            }
-        }
-        return matrix.isInvertible();
-    }
-
     /// R11-12: a box of finite numbers, not negative in size, whose corners are within MAXIMUM_BOX_COORDINATE (the
     /// right and the other vertical edge are checked as the sums of the position and the size)
     static bool isBoxValid(const QRectF& box)
@@ -1195,50 +1001,8 @@ public:
     /// is not valid, becomes null); the recursion follows the nesting of a valid value
     static PDFObject translate(const PDFObject& value, const std::vector<PDFObjectReference>& references)
     {
-        switch (value.getType())
-        {
-            case PDFObject::Type::Array:
-            {
-                const PDFArray* array = value.getArray();
-                PDFArrayBuilder builder;
-                builder.reserve(array->getCount());
-                for (size_t i = 0; i < array->getCount(); ++i)
-                {
-                    builder.appendItem(translate(array->getItem(i), references));
-                }
-                return PDFObject::createArray(std::move(builder));
-            }
-
-            case PDFObject::Type::Dictionary:
-                return PDFObject::createDictionary(translateDictionary(value.getDictionary(), references));
-
-            case PDFObject::Type::Stream:
-            {
-                const PDFStream* stream = value.getStream();
-                return PDFObject::createStream(PDFStream(translateDictionary(stream->getDictionary(), references), QByteArray(*stream->getContent())));
-            }
-
-            case PDFObject::Type::Reference:
-            {
-                const PDFInteger number = value.getReference().objectNumber;
-                const PDFObjectReference reference = number >= 1 && number <= PDFInteger(references.size()) ? references[size_t(number - 1)] : PDFObjectReference();
-                return reference.isValid() ? PDFObject::createReference(reference) : PDFObject();
-            }
-
-            default:
-                return value;
-        }
-    }
-
-    static PDFDictionaryBuilder translateDictionary(const PDFDictionary* dictionary, const std::vector<PDFObjectReference>& references)
-    {
-        PDFDictionaryBuilder builder;
-        builder.reserve(dictionary->getCount());
-        for (size_t i = 0; i < dictionary->getCount(); ++i)
-        {
-            builder.addEntry(dictionary->getKey(i), translate(dictionary->getValue(i), references));
-        }
-        return builder;
+        // CLF: the body moved into PDFContentFragmentTranslator (pdfcontentfragmenttranslator.h), unchanged
+        return PDFContentFragmentTranslator(references).translate(value);
     }
 
     /// An optional content group or membership dictionary (ISO 32000-2, 8.11.2: /Type /OCG, /OCMD)
@@ -1400,125 +1164,8 @@ public:
     }
 };
 
-/// FX9 (R11-7, R11-13): the container of the document of a fragment names its objects by their local numbers (the
-/// object i is (i, 0) there: a table of the size of the fragment, no clash with a provisional number); this gives the
-/// container the final references every reference of it has in the target session - in the data of its nodes (the
-/// properties of marked content, the layer, the XObject), in the symbolic states and the overrides (the objects of the
-/// fonts, color spaces, patterns, values of an ExtGState) and in its resources. The resolved states hold loaded fonts
-/// and color spaces, no reference. The walk over the tree is the nesting of the tree (at most MAXIMUM_DEPTH + 2 levels);
-/// a symbolic state shared by more nodes is translated once.
-class PDFContentFragmentTranslator
-{
-public:
-    explicit PDFContentFragmentTranslator(const std::vector<PDFObjectReference>& references) : m_references(references) { }
-
-    PDFObject translate(const PDFObject& value) const { return PDFContentFragmentHelper::translate(value, m_references); }
-
-    PDFObjectReference translate(PDFObjectReference reference) const
-    {
-        const bool isLocal = reference.generation == 0 && reference.objectNumber >= 1 && reference.objectNumber <= PDFInteger(m_references.size());
-        return isLocal ? m_references[size_t(reference.objectNumber - 1)] : reference;
-    }
-
-    PDFContentSymbolicStatePointer translate(const PDFContentSymbolicStatePointer& state)
-    {
-        if (!state)
-        {
-            return state;
-        }
-        auto it = m_states.find(state.get());
-        if (it != m_states.end())
-        {
-            return it->second;
-        }
-
-        PDFContentSymbolicState result = *state;
-        for (int i = 0; i < int(PDFContentStateProperty::Count); ++i)
-        {
-            const PDFContentStateProperty property = PDFContentStateProperty(i);
-            const PDFContentPropertySource& source = state->getSource(property);
-            if (source.origin == PDFContentPropertySource::Origin::Inherited || (source.object.isNull() && source.patternObject.isNull()))
-            {
-                continue;
-            }
-            PDFContentPropertySource translated = source;
-            translated.object = translate(source.object);
-            translated.patternObject = translate(source.patternObject);
-            result = result.withSource(property, std::move(translated));
-        }
-
-        PDFContentSymbolicStatePointer pointer = std::make_shared<const PDFContentSymbolicState>(std::move(result));
-        m_states.emplace(state.get(), pointer);
-        return pointer;
-    }
-
-    PDFContentStateValue translate(PDFContentStateValue value) const
-    {
-        value.object = translate(value.object);
-        value.color.colorSpaceObject = translate(value.color.colorSpaceObject);
-        value.color.patternObject = translate(value.color.patternObject);
-        return value;
-    }
-
-    PDFContentNodePointer translate(const PDFContentNodePointer& node, int depth)
-    {
-        std::vector<PDFContentNodePointer> children;
-        if (depth < PDFContentContainer::MAXIMUM_DEPTH + 2)
-        {
-            children.reserve(node->getChildren().size());
-            for (const PDFContentNodePointer& child : node->getChildren())
-            {
-                children.push_back(translate(child, depth + 1));
-            }
-        }
-
-        PDFContentNode::Data data = node->getData();
-        data.symbolicState = translate(data.symbolicState);
-        data.leak.endSymbolicState = translate(data.leak.endSymbolicState);
-        data.properties = translate(data.properties);
-        data.optionalContent = translate(data.optionalContent);
-        data.xobject = translate(data.xobject);
-        if (data.override)
-        {
-            for (auto& item : data.override->properties)
-            {
-                item.second = translate(item.second);
-            }
-        }
-        return std::make_shared<const PDFContentNode>(std::move(data), std::move(children));
-    }
-
-    PDFContentContainerPointer translate(const PDFContentContainer& container, const PDFDocument* document)
-    {
-        PDFContentContainer::Data data = container.getData();
-        data.root = translate(data.root, 0);
-        data.initialSymbolicState = translate(data.initialSymbolicState);
-        data.inheritedResources = translate(data.inheritedResources);
-
-        // The resources with the final references (a direct dictionary of direct category dictionaries: read keeps the
-        // values as they are), the reserved names of the build kept
-        PDFDictionaryBuilder resources;
-        for (const PDFContentResourceCategory category : PDFContentResources::getCategories())
-        {
-            PDFDictionaryBuilder entries;
-            for (const PDFContentResources::Entry& entry : container.getResources().getEntries(category))
-            {
-                entries.addEntry(PDFInplaceOrMemoryString(entry.name), translate(entry.object));
-            }
-            resources.addEntry(PDFInplaceOrMemoryString(PDFContentResources::getCategoryKey(category)), PDFObject::createDictionary(std::move(entries)));
-        }
-        data.resources = PDFContentResources::read(document, PDFObject::createDictionary(std::move(resources)), data.operations);
-        for (const PDFContentResourceCategory category : PDFContentResources::getCategories())
-        {
-            data.resources.setReservedNames(category, container.getResources().getReservedNames(category));
-        }
-        return std::make_shared<const PDFContentContainer>(std::move(data));
-    }
-
-private:
-    const std::vector<PDFObjectReference>& m_references;
-    std::map<const PDFContentSymbolicState*, PDFContentSymbolicStatePointer> m_states;
-};
+// CLF (FX12 A.7 form half): PDFContentFragmentTranslator moved into pdfcontentfragmenttranslator.h (the session gives
+// the container of a pasted form its references by it too)
 
 // ---------------------------------------------------------------- PDFContentFragment
 
@@ -1556,7 +1203,7 @@ std::optional<PDFContentFragment> PDFContentFragment::create(PDFContentEditSessi
         return H::refuse(errorText, tr("The content of the objects is not loaded."));
     }
 
-    if (!H::isRegularMatrix(containerToPage))
+    if (!PDFGeometryUtils::isRegularMatrix(containerToPage))
     {
         return H::refuse(errorText, tr("The objects cannot be copied: the matrix of their content to the page cannot be inverted."));
     }
@@ -1631,6 +1278,10 @@ std::optional<PDFContentFragment> PDFContentFragment::create(PDFContentEditSessi
     const PDFInteger pageCount = 2;
 
     PDFContentEditSession scratch(scratchDocument, PDFCMSPointer(), nullptr);
+
+    // CLF2 (RC3-2): the scratch session writes the copy, it never draws it - no form of a new object (a pasted form of
+    // the source session) is built here
+    scratch.setNewFormLoadingEnabled(false);
 
     // The new objects of the session at the same provisional references (a dropped one as null):
     // the container and its overrides name them. The loop runs once per new object of the session.

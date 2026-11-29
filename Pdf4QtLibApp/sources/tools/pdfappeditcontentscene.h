@@ -367,9 +367,6 @@ private:
     void retireItem(PDFAppEditContentItem* item);
     void forgetItemTree(QGraphicsItem* item);
 
-    /// The editor state (lock, hidden) and the dimming of the items of the page container
-    void updateEditorStates();
-
     void updateOptions();
     void updatePaper();
     void updateComplexity();

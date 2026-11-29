@@ -27,6 +27,8 @@
 
 #include <QByteArray>
 
+#include <functional>
+
 namespace pdf
 {
 
@@ -72,6 +74,14 @@ public:
     /// R-7 of the plan: true, when \p before ends and \p after begins with a regular character (7.2.3: neither
     /// white space nor a delimiter), so the two would be read as one token, if written next to each other
     static bool isSeparatorNeeded(const QByteArray& before, const QByteArray& after);
+
+    /// Calls \p visitor for every name token of a content stream, in their order (the resource names of the copy
+    /// of a fragment and the reserved names of the tree builder). The data of an inline image are no tokens: the
+    /// scan goes on behind EI, as the processor reads it (white space, EI, white space or the end). The work is
+    /// one pass over the bytes (the search of EI goes forward only); the rest of a stream, which is no content
+    /// (a lexical error), has no more names.
+    /// \returns false, when \p visitor returned false (the scan stops there); true otherwise
+    static bool scanNames(const QByteArray& content, const std::function<bool(const QByteArray&)>& visitor);
 };
 
 }   // namespace pdf

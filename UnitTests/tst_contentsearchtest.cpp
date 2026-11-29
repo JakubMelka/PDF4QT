@@ -51,16 +51,14 @@ using Documents = pdftest::ContentTestDocuments;
 using Search = PDFContentTextSearch;
 
 /// A session over a page with the simple font /F1
-class ContentSearchFixture
+class ContentSearchFixture : public pdftest::ContentSessionFixture
 {
 public:
     explicit ContentSearchFixture(const QByteArray& content) :
-        m_document(new PDFDocument(Documents::createDocument(content, &ContentSearchFixture::createResources))),
-        m_session(new PDFContentEditSession(m_document, PDFCMSPointer(), nullptr))
+        ContentSessionFixture(Documents::createDocument(content, &ContentSearchFixture::createResources)),
+        m_key(loadPage(0))
     {
-        const PDFContentContainerKey key = m_session->getPageKey(0);
-        QString errorText;
-        m_key = m_session->loadContainer(key, nullptr, &errorText) ? key : PDFContentContainerKey();
+
     }
 
     static PDFDictionaryBuilder createResources(PDFDocumentBuilder* builder)
@@ -71,7 +69,6 @@ public:
         return resources;
     }
 
-    PDFContentEditSession* session() const { return m_session.get(); }
     const PDFContentContainerKey& key() const { return m_key; }
     PDFContentContainerPointer container() const { return m_session->getContainer(m_key); }
 
@@ -95,8 +92,6 @@ public:
     }
 
 private:
-    PDFDocumentPointer m_document;
-    std::unique_ptr<PDFContentEditSession> m_session;
     PDFContentContainerKey m_key;
 };
 
@@ -488,7 +483,7 @@ void ContentSearchTest::replaceInsideTJ()
     QCOMPARE(matches[0].parts[0].quads.size(), size_t(7));
 
     QString errorText;
-    const PDFContentCommandPointer command = Search::createReplaceCommand(fixture.session(), fixture.key(), matches[0].parts[0], QStringLiteral("sales"), &errorText);
+    const PDFContentCommandPointer command = Search::createReplaceCommand(fixture.session(), fixture.key(), { { matches[0].parts[0], QStringLiteral("sales") } }, nullptr, &errorText);
     QVERIFY(command);
     QVERIFY2(fixture.session()->execute(command, &errorText), qPrintable(errorText));
 
@@ -498,6 +493,27 @@ void ContentSearchTest::replaceInsideTJ()
     const QPointF origin = model.getMatrix().map(model.getItems().front().textMatrix.map(QPointF(0.0, 0.0)));
     QVERIFY(qAbs(origin.x() - 10.0) < 0.001);
     QVERIFY(qAbs(origin.y() - 100.0) < 0.001);
+
+    // CLF (RC1-1): the same range by the single replace (replace_text over the items of the match, the command of a
+    // selection typed over), the same result
+    ContentSearchFixture single(QByteArrayLiteral("BT /F1 10 Tf 10 100 Td [(Rev) -50 (enue gains)] TJ ET"));
+    QVERIFY(single.container());
+    const std::vector<PDFContentTextSearchMatch> singleMatches = Search::find(*single.container(), QStringLiteral("revenue"), PDFContentTextSearchOptions());
+    QCOMPARE(singleMatches.size(), size_t(1));
+    const PDFContentTextSearchPart& part = singleMatches[0].parts[0];
+    QCOMPARE(part.firstItem, size_t(0));
+    QCOMPARE(part.itemCount, size_t(8));
+    const PDFContentCommandPointer replaceText = PDFContentTextCommands::createReplaceText(PDFContentNodeReference{ single.key(), part.textObject }, part.firstItem, part.itemCount,
+                                                                                           QStringLiteral("sales"), std::nullopt);
+    QVERIFY(replaceText);
+    QCOMPARE(replaceText->getType(), QByteArray(PDFContentCommandFactory::TYPE_REPLACE_TEXT));
+    QVERIFY2(single.session()->execute(replaceText, &errorText), qPrintable(errorText));
+
+    const PDFContentTextModel singleModel = single.model(0);
+    QCOMPARE(singleModel.getText(), QStringLiteral("sales gains"));
+    const QPointF singleOrigin = singleModel.getMatrix().map(singleModel.getItems().front().textMatrix.map(QPointF(0.0, 0.0)));
+    QVERIFY(qAbs(singleOrigin.x() - 10.0) < 0.001);
+    QVERIFY(qAbs(singleOrigin.y() - 100.0) < 0.001);
 }
 
 void ContentSearchTest::replaceChecksTheText()
@@ -513,16 +529,16 @@ void ContentSearchTest::replaceChecksTheText()
     PDFContentTextSearchPart changed = matches[0].parts[0];
     changed.text = QStringLiteral("revenuX");
     QString errorText;
-    QVERIFY(!Search::createReplaceCommand(fixture.session(), fixture.key(), changed, QStringLiteral("x"), &errorText));
+    QVERIFY(!Search::createReplaceCommand(fixture.session(), fixture.key(), { { changed, QStringLiteral("x") } }, nullptr, &errorText));
     QVERIFY(!errorText.isEmpty());
 
     // A part beyond the text and a text object, which does not exist
     PDFContentTextSearchPart beyond = matches[0].parts[0];
     beyond.textStart = 100;
-    QVERIFY(!Search::createReplaceCommand(fixture.session(), fixture.key(), beyond, QStringLiteral("x"), nullptr));
+    QVERIFY(!Search::createReplaceCommand(fixture.session(), fixture.key(), { { beyond, QStringLiteral("x") } }, nullptr, nullptr));
     PDFContentTextSearchPart gone = matches[0].parts[0];
     gone.textObject = PDFContentNodeId{ 999999 };
-    QVERIFY(!Search::createReplaceCommand(fixture.session(), fixture.key(), gone, QStringLiteral("x"), nullptr));
+    QVERIFY(!Search::createReplaceCommand(fixture.session(), fixture.key(), { { gone, QStringLiteral("x") } }, nullptr, nullptr));
 }
 
 void ContentSearchTest::replaceAllIsOneStep()
@@ -537,7 +553,7 @@ void ContentSearchTest::replaceAllIsOneStep()
     const std::vector<PDFContentTextSearchMatch> matches = Search::find(*fixture.container(), QStringLiteral("revenue"), PDFContentTextSearchOptions());
     QCOMPARE(matches.size(), size_t(3));
 
-    QVERIFY(Search::createReplaceCommand(fixture.session(), fixture.key(), matches.front().parts.front(), QStringLiteral("x"), nullptr));
+    QVERIFY(Search::createReplaceCommand(fixture.session(), fixture.key(), { { matches.front().parts.front(), QStringLiteral("x") } }, nullptr, nullptr));
 
     // Every part in the order of getReplacementOrder finds its text still in place (a part replaced first would move it)
     PDFContentUndoStack* stack = fixture.session()->getUndoStack();
@@ -546,7 +562,7 @@ void ContentSearchTest::replaceAllIsOneStep()
     for (const auto& item : Search::getReplacementOrder(matches, QStringLiteral("sales")))
     {
         QString errorText;
-        const PDFContentCommandPointer command = Search::createReplaceCommand(fixture.session(), fixture.key(), item.first, item.second, &errorText);
+        const PDFContentCommandPointer command = Search::createReplaceCommand(fixture.session(), fixture.key(), { item }, nullptr, &errorText);
         QVERIFY2(command, qPrintable(errorText));
         QVERIFY2(fixture.session()->execute(command, &errorText), qPrintable(errorText));
     }

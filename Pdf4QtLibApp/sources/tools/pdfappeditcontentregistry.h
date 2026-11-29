@@ -56,11 +56,33 @@ class PDFContentNode;
 // 4.15 (factory of the scene items), 4.16 (tools), 4.18 (left tabs), 4.19 (cards), 4.20 (menus,
 // keys), 4.25. Notes: GUI_overhaul/phase2_briefs/pe1_skeleton_notes.md section 4.
 //
-// What the parts of the tool are made of. A package adds its own file with its entry classes
-// (one class per entry, no lambdas) and one static function registerParts(PDFAppEditContentRegistry*)
-// of a class of that file, which adds its entries; PDFAppEditContentBuiltins::registerAll calls
-// the functions of all files in a fixed order. pdfappeditcontentregistry.* is changed only by the
-// coordinator.
+// What the parts of the tool are made of. A package adds its own file with its entry classes (no
+// lambdas) and one static function registerParts(PDFAppEditContentRegistry*) of a class of that
+// file, which adds its entries; PDFAppEditContentBuiltins::registerAll calls the functions of all
+// files in a fixed order. pdfappeditcontentregistry.* is changed only by the coordinator.
+//
+// How to write an entry (the cleanup of 2026-11-29):
+// - A tool, a tab or an action derives from PDFAppEditContentDescribedToolEntry / ...TabEntry /
+//   ...ActionEntry and passes its descriptor: plain data with designated initializers in the order
+//   of the declaration; an omitted field is empty (no icon, no key, no menu). It overrides only the
+//   behavior: createTool, isEditorOf; createState, createPanel; trigger, isVisible, isEnabled,
+//   isChecked, getChoices, triggerChoice.
+// - Texts: the class has Q_DECLARE_TR_FUNCTIONS(pdf::<the class>) (or Q_OBJECT), the descriptor
+//   .translate = &<the class>::tr and .title = QT_TR_NOOP("...") inside its constructor or its
+//   static registerAll - lupdate takes the context from the class, it is written nowhere. A text of
+//   another class takes the tr of that class and QT_TRANSLATE_NOOP("pdf::<that class>", "...").
+// - The const char* fields (id, title, description, iconName) are string literals or static
+//   constexpr constants - never constData() of a temporary: the entry reads them as long as it lives.
+// - What is no translated constant stays an override: a title of the state (Hide / Show: getTitle
+//   with tr), a computed identifier (getId, as the routed commands of pdfappeditcontentkeyboard.cpp).
+// - One class for several entries: a static registerAll(registry) with one
+//   addAction(std::make_unique<Entry>(kind, D{ ... })) per row - the kind first and the descriptor
+//   of the same thing in the same call; the class keeps only what trigger needs (never a switch in a
+//   getter).
+// - Write using D = PDFAppEditContentActionDescriptor; first (in the class or in registerAll), then
+//   D::key(...), D::placement(...). Keep the registration order of registerParts.
+// - Cards, items, overlays, canvas widgets, drops and services have only an identifier as data:
+//   they derive from their entry class directly (getId and the behavior).
 //
 // Threads and ownership (every type of this header): the registry owns its entries
 // (std::unique_ptr<const ...>); an entry is immutable, has no state of a tool session and
@@ -658,6 +680,120 @@ public:
 
     /// Runs a choice of the submenu (the same rules); the default does nothing
     virtual void triggerChoice(PDFAppEditContentContext* context, const QString& choiceId) const;
+};
+
+// ---- entries written as data: a descriptor holds what an entry only reports (identifier, texts, icon, keys,
+//      places); a base class answers the getters from it. An entry class of a package derives from the base,
+//      passes its descriptor and overrides only its behavior. One class registered several times takes a table
+//      of descriptors instead of a kind with a switch in every getter. The texts are source texts of QT_TR_NOOP
+//      in a member function of the class, whose tr the descriptor carries (lupdate takes the context from that
+//      class, the getter translates by its tr) - the context is written nowhere; translated at every call of the
+//      getter.
+
+/// The tr function of a class (Q_DECLARE_TR_FUNCTIONS or Q_OBJECT): &Class::tr
+using PDFAppEditContentTranslateFunction = QString (*)(const char* sourceText, const char* disambiguation, int n);
+
+/// What a tool entry reports (PDFAppEditContentDescribedToolEntry)
+class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentToolDescriptor
+{
+public:
+    const char* id = nullptr;                   ///< PDFAppEditContentToolIds
+    PDFAppEditContentToolEntry::Place place = PDFAppEditContentToolEntry::Place::Toolbar;
+    int order = 0;                              ///< PDFAppEditContentToolEntry::getOrder
+    PDFAppEditContentTranslateFunction translate = nullptr; ///< &Class::tr of the class of the title and of the description
+    const char* title = nullptr;                ///< QT_TR_NOOP("...") in a member function of that class
+    const char* description = nullptr;          ///< QT_TR_NOOP("..."); nullptr = none
+    const char* iconName = nullptr;             ///< nullptr = none
+    QKeySequence key;                           ///< The unmodified key of the canvas; empty = none
+};
+
+/// A tool entry, whose data are a descriptor; the entry class of a package overrides createTool (and isEditorOf)
+class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentDescribedToolEntry : public PDFAppEditContentToolEntry
+{
+public:
+    explicit PDFAppEditContentDescribedToolEntry(PDFAppEditContentToolDescriptor descriptor);
+    virtual ~PDFAppEditContentDescribedToolEntry() override;
+
+    virtual QString getId() const override;
+    virtual Place getPlace() const override;
+    virtual int getOrder() const override;
+    virtual QString getTitle() const override;
+    virtual QString getDescription() const override;
+    virtual QString getIconName() const override;
+    virtual QKeySequence getKey() const override;
+
+private:
+    PDFAppEditContentToolDescriptor m_descriptor;
+};
+
+/// What a tab entry reports (PDFAppEditContentDescribedTabEntry)
+class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentTabDescriptor
+{
+public:
+    const char* id = nullptr;                   ///< PDFAppEditContentTabEntry::TAB_*
+    int order = 0;                              ///< PDFAppEditContentTabEntry::getOrder
+    PDFAppEditContentTranslateFunction translate = nullptr; ///< &Class::tr of the class of the title
+    const char* title = nullptr;                ///< QT_TR_NOOP("...") in a member function of that class
+    const char* iconName = nullptr;
+};
+
+/// A tab entry, whose data are a descriptor; the entry class of a package overrides createPanel (and createState)
+class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentDescribedTabEntry : public PDFAppEditContentTabEntry
+{
+public:
+    explicit PDFAppEditContentDescribedTabEntry(PDFAppEditContentTabDescriptor descriptor);
+    virtual ~PDFAppEditContentDescribedTabEntry() override;
+
+    virtual QString getId() const override;
+    virtual int getOrder() const override;
+    virtual QString getTitle() const override;
+    virtual QString getIconName() const override;
+
+private:
+    PDFAppEditContentTabDescriptor m_descriptor;
+};
+
+/// What an action entry reports (PDFAppEditContentDescribedActionEntry). A title, which depends on the state
+/// ("Hide" / "Show"), stays an override of getTitle (the descriptor has no title then).
+class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentActionDescriptor
+{
+public:
+    const char* id = nullptr;                   ///< PDFAppEditContentActionIds
+    PDFAppEditContentTranslateFunction translate = nullptr; ///< &Class::tr of the class of the title and of the description
+    const char* title = nullptr;                ///< QT_TR_NOOP("...") in a member function of that class
+    const char* description = nullptr;          ///< QT_TR_NOOP("..."); nullptr = none
+    const char* iconName = nullptr;             ///< nullptr = none
+    std::vector<PDFAppEditContentActionEntry::Key> keys;
+    std::vector<PDFAppEditContentActionEntry::Placement> placements;
+    QStringList applicationCommandIds;          ///< PDFAppEditContentActionEntry::getApplicationCommandIds
+    bool isCheckable = false;
+
+    /// A key of the action
+    static PDFAppEditContentActionEntry::Key key(QKeyCombination combination, PDFAppEditContentKeyScope scope = PDFAppEditContentKeyScope::Tool);
+
+    /// A place of the action in a menu (PDFAppEditContentMenuIds)
+    static PDFAppEditContentActionEntry::Placement placement(const char* menuId, int group, int order);
+};
+
+/// An action entry, whose data are a descriptor; the entry class of a package overrides trigger and its state
+/// (isVisible, isEnabled, isChecked, getChoices, triggerChoice)
+class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentDescribedActionEntry : public PDFAppEditContentActionEntry
+{
+public:
+    explicit PDFAppEditContentDescribedActionEntry(PDFAppEditContentActionDescriptor descriptor);
+    virtual ~PDFAppEditContentDescribedActionEntry() override;
+
+    virtual QString getId() const override;
+    virtual QString getTitle(const PDFAppEditContentContext* context) const override;
+    virtual QString getIconName() const override;
+    virtual QString getDescription(const PDFAppEditContentContext* context) const override;
+    virtual std::vector<Key> getKeys() const override;
+    virtual std::vector<Placement> getPlacements() const override;
+    virtual QStringList getApplicationCommandIds() const override;
+    virtual bool isCheckable() const override;
+
+private:
+    PDFAppEditContentActionDescriptor m_descriptor;
 };
 
 /// The registry of the parts of Edit Content (see the head of this file)

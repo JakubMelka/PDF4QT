@@ -403,7 +403,6 @@ public:
     PDFLineEdit* getFilterField() const;
     QToolButton* getFilterButton() const;
     PDFAppHeaderText* getSubtitle() const;
-    PDFAppParagraph* getHint() const;
 
     /// The time, after which a typed filter text is given to the model
     static constexpr int FILTER_DELAY = 250;

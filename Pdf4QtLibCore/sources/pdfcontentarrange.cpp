@@ -592,90 +592,14 @@ public:
 protected:
     virtual bool compute(Work& work, QString* errorText) override
     {
-        if (!checkNodes(m_nodes, PDFContentArrange::tr("There is no object to arrange."), errorText))
-        {
-            return false;
-        }
-
-        if (m_matrices.size() != m_nodes.size())
-        {
-            *errorText = PDFContentArrange::tr("The command needs one matrix for every object.");
-            return false;
-        }
-
-        // A singular or infinite matrix is an error of the command (zadani_overeni.md 6.2)
-        for (const QTransform& matrix : m_matrices)
-        {
-            if (!Helper::isRegularMatrix(matrix))
-            {
-                *errorText = PDFContentArrange::tr("A transformation is not a regular matrix of finite numbers.");
-                return false;
-            }
-        }
-
         // As Transform: all the objects are checked in the tree as it is before the command,
-        // then they move; an object below another named one moves with it only
-        const std::set<PDFContentNodeReference> named(m_nodes.cbegin(), m_nodes.cend());
-        std::set<PDFContentContainerKey> placed;
-        std::vector<std::pair<Work::Container*, size_t>> moved;
-
-        for (size_t i = 0; i < m_nodes.size(); ++i)
-        {
-            const PDFContentNodeReference& reference = m_nodes[i];
-            Work::Container* container = nullptr;
-            const PDFContentNodePointer node = work.getNode(reference, &container, errorText);
-            if (!node)
-            {
-                return false;
-            }
-
-            if (placed.insert(reference.container).second)
-            {
-                setPlace(work.getSession(), reference.container);
-            }
-
-            bool isCovered = false;
-            for (const PDFContentNodePointer& ancestor : Work::getSourceAncestors(container, reference.node))
-            {
-                if (ancestor->getKind() == Kind::TextObject)
-                {
-                    *errorText = PDFTranslationContext::tr("A part of a text cannot be moved yet.");
-                    return false;
-                }
-
-                isCovered = isCovered || named.count(PDFContentNodeReference{ reference.container, ancestor->getId() }) > 0;
-            }
-
-            if (container->source->isUnclosed(reference.node))
-            {
-                *errorText = PDFTranslationContext::tr("The object is not closed in the content, so it cannot be moved.");
-                return false;
-            }
-
-            if (!isCovered && !m_matrices[i].isIdentity())
-            {
-                moved.emplace_back(container, i);
-            }
-        }
-
-        size_t count = 0;
-        for (const auto& item : moved)
-        {
-            if (!work.transformNode(item.first, m_nodes[item.second].node, m_matrices[item.second], true, 0, &count, errorText))
-            {
-                return false;
-            }
-        }
-
-        if (count == 0)
-        {
-            // Every object is where the operation puts it already, or holds nothing, which moves
-            *errorText = PDFContentArrange::tr("The objects are arranged so already.");
-            setRefusedAsUnchanged(true);
-            return false;
-        }
-
-        return true;
+        // then they move; an object below another named one moves with it only. The last text:
+        // every object is where the operation puts it already, or holds nothing, which moves.
+        const TransformEachTexts texts{ PDFContentArrange::tr("There is no object to arrange."),
+                                        PDFContentArrange::tr("The command needs one matrix for every object."),
+                                        PDFContentArrange::tr("A transformation is not a regular matrix of finite numbers."),
+                                        PDFContentArrange::tr("The objects are arranged so already.") };
+        return transformEach(work, m_nodes, m_matrices, texts, errorText);
     }
 
 private:
@@ -701,41 +625,11 @@ private:
         }
 
         std::vector<QTransform> matrices;
-        const QJsonValue matricesValue = object.value(QLatin1String(PDFContentArrange::KEY_MATRICES));
-        const QJsonArray array = matricesValue.toArray();
-        if (!matricesValue.isArray())
-        {
-            Json::addError(errors, path, PDFContentArrange::KEY_MATRICES, PDFContentArrange::tr("A list of matrices is expected."));
-            result = false;
-        }
-        else if (size_t(array.size()) > PDFContentCommand::MAXIMUM_NODES_OF_COMMAND)
-        {
-            Json::addError(errors, path, PDFContentArrange::KEY_MATRICES, PDFContentArrange::tr("The operation has more than %Ln matrix(es).", nullptr, int(PDFContentCommand::MAXIMUM_NODES_OF_COMMAND)));
-            result = false;
-        }
-        else
-        {
-            bool isMatricesRead = true;
-            for (qsizetype i = 0; i < array.size(); ++i)
-            {
-                const std::optional<QTransform> matrix = PDFContentJson::readMatrix(array[i]);
-                if (!matrix || !PDFContentCommandHelper::isRegularMatrix(*matrix))
-                {
-                    const QByteArray key = QByteArray(PDFContentArrange::KEY_MATRICES) + '[' + QByteArray::number(qlonglong(i)) + ']';
-                    Json::addError(errors, path, key.constData(), PDFContentArrange::tr("A regular matrix of six finite numbers is expected."));
-                    isMatricesRead = false;
-                    continue;
-                }
-                matrices.push_back(*matrix);
-            }
-
-            if (isMatricesRead && isNodesRead && matrices.size() != nodes.size())
-            {
-                Json::addError(errors, path, PDFContentArrange::KEY_MATRICES, PDFContentArrange::tr("One matrix for every object is expected."));
-                isMatricesRead = false;
-            }
-            result = isMatricesRead && result;
-        }
+        const Json::MatricesTexts texts{ PDFContentArrange::tr("A list of matrices is expected."),
+                                         PDFContentArrange::tr("The operation has more than %Ln matrix(es).", nullptr, int(PDFContentCommand::MAXIMUM_NODES_OF_COMMAND)),
+                                         PDFContentArrange::tr("A regular matrix of six finite numbers is expected."),
+                                         PDFContentArrange::tr("One matrix for every object is expected.") };
+        result = Json::readMatrices(object, PDFContentArrange::KEY_MATRICES, nodes.size(), isNodesRead, texts, path, errors, &matrices) && result;
 
         return result ? PDFContentArrange::createCommand(*operation, std::move(nodes), std::move(matrices)) : nullptr;
     }
@@ -926,7 +820,7 @@ std::optional<std::vector<QTransform>> PDFContentArrange::computeMatrices(Operat
     for (const size_t index : participants)
     {
         const QTransform& matrix = matrices[index];
-        if (!PDFContentCommandHelper::isRegularMatrix(matrix) || !Helper::isFinite(matrix.mapRect(normalized[index])))
+        if (!PDFGeometryUtils::isRegularMatrix(matrix) || !Helper::isFinite(matrix.mapRect(normalized[index])))
         {
             Helper::setError(errorText, tr("The objects are too large or too far apart to be arranged."));
             return std::nullopt;
@@ -953,7 +847,7 @@ PDFContentCommandPointer PDFContentArrange::createCommand(Operation operation,
     }
 
     QTransform pageToContainer;
-    if (!PDFContentCommandHelper::isRegularMatrix(containerToPage) || !PDFContentCommandHelper::invertMatrix(containerToPage, &pageToContainer))
+    if (!PDFGeometryUtils::isRegularMatrix(containerToPage) || !PDFContentCommandHelper::invertMatrix(containerToPage, &pageToContainer))
     {
         Helper::setError(errorText, tr("The space of the objects is not a regular matrix of finite numbers."));
         return nullptr;
@@ -975,7 +869,7 @@ PDFContentCommandPointer PDFContentArrange::createCommand(Operation operation,
         }
 
         matrix = containerToPage * matrix * pageToContainer;
-        if (!PDFContentCommandHelper::isRegularMatrix(matrix))
+        if (!PDFGeometryUtils::isRegularMatrix(matrix))
         {
             Helper::setError(errorText, tr("The objects are too large or too far apart to be arranged."));
             return nullptr;

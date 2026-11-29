@@ -50,6 +50,7 @@
 #include "pdfcontenttextlayout.h"
 #include "pdfexception.h"
 #include "pdfstandardfontmetrics.h"
+#include "pdfutils.h"
 
 #include <cmath>
 
@@ -89,9 +90,6 @@ public:
 
     /// The font dictionary of a Type 3 font has /Widths with a width of at least one code
     static bool hasWidths(const PDFType3Font* font);
-
-    /// All numbers of the matrix are finite numbers
-    static bool isFiniteMatrix(const QTransform& matrix);
 
     /// A matrix, whose lazily evaluated kind (QTransform::type, stored in the object by a const
     /// function) is evaluated: its copies are plain data, which more threads can read
@@ -147,13 +145,6 @@ bool PDFContentTextLayoutHelper::hasWidths(const PDFType3Font* font)
     return false;
 }
 
-bool PDFContentTextLayoutHelper::isFiniteMatrix(const QTransform& matrix)
-{
-    return std::isfinite(matrix.m11()) && std::isfinite(matrix.m12()) && std::isfinite(matrix.m13()) &&
-           std::isfinite(matrix.m21()) && std::isfinite(matrix.m22()) && std::isfinite(matrix.m23()) &&
-           std::isfinite(matrix.m31()) && std::isfinite(matrix.m32()) && std::isfinite(matrix.m33());
-}
-
 QTransform PDFContentTextLayoutHelper::getEvaluatedMatrix(QTransform matrix)
 {
     const QTransform::TransformationType type = matrix.type();
@@ -165,7 +156,7 @@ bool PDFContentTextLayoutHelper::moveMatrix(QTransform* matrix, PDFReal tx, PDFR
 {
     // A displacement, which is not a finite number, gives a matrix with such a number too
     const QTransform movedMatrix = QTransform::fromTranslate(tx, ty) * (*matrix);
-    if (!isFiniteMatrix(movedMatrix))
+    if (!PDFGeometryUtils::isFiniteMatrix(movedMatrix))
     {
         return false;
     }
@@ -243,7 +234,7 @@ void PDFContentTextLayout::setMatrix(const QTransform& matrix)
     // 9.4.2, Table 106, Tm: the operands replace the matrices, they are not concatenated. Operands,
     // which are not finite numbers, set nothing: the text returns to the start of its line and
     // is not complete.
-    if (PDFContentTextLayoutHelper::isFiniteMatrix(matrix))
+    if (PDFGeometryUtils::isFiniteMatrix(matrix))
     {
         m_textLineMatrix = PDFContentTextLayoutHelper::getEvaluatedMatrix(matrix);
     }

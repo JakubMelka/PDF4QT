@@ -2306,11 +2306,6 @@ void PDFAppEditContentScene::onSessionReplaced()
     }
 }
 
-void PDFAppEditContentScene::updateEditorStates()
-{
-    synchronize(false);
-}
-
 }   // namespace pdf
 
 #include "moc_pdfappeditcontentscene.cpp"

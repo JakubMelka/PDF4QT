@@ -32,6 +32,7 @@
 #include "pdfcolorspaces.h"
 #include "pdfcontentcommands.h"
 #include "pdfcontentdisplay.h"
+#include "pdfcontentdocumentwriter.h"
 #include "pdfcontenteditsession.h"
 #include "pdfcontentfragment.h"
 #include "pdfcontentnode.h"
@@ -46,6 +47,8 @@
 
 #include <QtTest>
 #include <QByteArray>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QRectF>
 #include <QTransform>
 
@@ -56,6 +59,8 @@
 #include <cmath>
 #include <functional>
 #include <memory>
+#include <optional>
+#include <set>
 #include <thread>
 #include <vector>
 
@@ -145,7 +150,38 @@ private slots:
     // FX12a
     void imageOfAPastedCopy();
 
+    // CLF (FX12 A.7, form half): a pasted form use is drawn before Apply Changes
+    void formOfAPastedCopy();
+    void formInsideOfAPastedForm();
+    void pastedFormNamingItself();
+    void pastedFormUndoAndRedo();
+
+    // CLF2 (review RC3): the container of a pasted form built by a worker, its bounds
+    void pastedFormWithALargeImage();
+    void pastedFormsSharedByTwoPaths();
+    void pastedFormsNamingEachOther();
+    void pastedFormsNestedTooDeep();
+    void pastedFormRequestedFromTheEventLoop();
+    void twoPastesBeforeTheEventLoop();
+    void droppedPasteForgetsItsForm();
+    void danglingReferenceOfAPastedForm();
+    void commandInAPastedFormIsRefused();
+
 private:
+    /// The fragment of the FormUse nodes of the page of \p document (copied by a session of its own)
+    static std::optional<PDFContentFragment> copyFormUses(const PDFDocument& document, QString* errorText);
+
+    /// The container of \p key, when the session has it within 30 s (scaled by PDF4QT_TEST_TIMEOUT_FACTOR) - the event
+    /// loop runs meanwhile; nullptr otherwise
+    static PDFContentContainerPointer waitForContainer(const PDFContentEditSession* session, const PDFContentContainerKey& key);
+
+    /// The FormUse nodes of a container, in the order of the tree
+    static std::vector<PDFContentNodePointer> formUses(const PDFContentContainerPointer& container);
+
+    /// A session of a new document (one page "0 0 5 5 re f" without resources), into which \p fragment is pasted in
+    /// place on the page; nullptr with \p errorText, when the paste fails
+    static std::unique_ptr<PDFContentEditSession> pasteIntoNewDocument(const PDFContentFragment& fragment, QString* errorText);
+
     static PDFContentContainerKey pageKey(const PDFDocument& document);
     static PDFContentContainerPointer build(const PDFDocument& document, const PDFContentContainerKey& key);
 
@@ -185,9 +221,6 @@ private:
         int m_cancelAt = 0;
         mutable std::atomic<int> m_count = 0;
     };
-
-    /// The nodes of a kind in the order of the content
-    static std::vector<PDFContentNodePointer> getNodes(const PDFContentContainer& container, PDFContentNodeKind kind);
 
     /// A copy of the container with an override of a node
     static PDFContentContainerPointer withOverride(const PDFContentContainerPointer& container, PDFContentNodeId id, const PDFContentStateOverride& override);
@@ -288,27 +321,6 @@ PDFContentContainerPointer ContentDisplayTest::build(const PDFDocument& document
     context.callerResources = callerResources;
 
     return PDFContentTreeBuilder::build(&document, key, nullptr, context, PDFContentBuildOptions(), nullptr, nullptr).container;
-}
-
-std::vector<PDFContentNodePointer> ContentDisplayTest::getNodes(const PDFContentContainer& container, PDFContentNodeKind kind)
-{
-    std::vector<PDFContentNodePointer> result;
-    std::vector<PDFContentNodePointer> stack = { container.getRoot() };
-    while (!stack.empty())
-    {
-        PDFContentNodePointer node = stack.back();
-        stack.pop_back();
-        if (node->getKind() == kind)
-        {
-            result.push_back(node);
-        }
-        const auto& children = node->getChildren();
-        for (auto it = children.crbegin(); it != children.crend(); ++it)
-        {
-            stack.push_back(*it);
-        }
-    }
-    return result;
 }
 
 PDFContentContainerPointer ContentDisplayTest::withOverride(const PDFContentContainerPointer& container, PDFContentNodeId id, const PDFContentStateOverride& override)
@@ -477,7 +489,7 @@ PDFDocument ContentDisplayTest::createImageDocument(const QByteArray& content, s
 PDFContentDisplayImage ContentDisplayTest::decodeFirstImage(const PDFDocument& document, const PDFContentDisplayImageOptions& options, const PDFOperationControl* control)
 {
     PDFContentContainerPointer container = build(document, pageKey(document));
-    const std::vector<PDFContentNodePointer> images = getNodes(*container, PDFContentNodeKind::Image);
+    const std::vector<PDFContentNodePointer> images = Documents::findNodes(*container, PDFContentNodeKind::Image);
     if (images.empty())
     {
         return PDFContentDisplayImage();
@@ -501,7 +513,7 @@ void ContentDisplayTest::displayStateOfBuilder()
     PDFContentContainerPointer container = build(document, pageKey(document));
     QVERIFY(container);
 
-    const std::vector<PDFContentNodePointer> paths = getNodes(*container, PDFContentNodeKind::Path);
+    const std::vector<PDFContentNodePointer> paths = Documents::findNodes(*container, PDFContentNodeKind::Path);
     QCOMPARE(paths.size(), size_t(1));
 
     const std::optional<PDFContentDisplayState> state = PDFContentDisplay::getDisplayState(*container, paths[0]->getId(), createContext(&document));
@@ -523,7 +535,7 @@ void ContentDisplayTest::displayStateOfBuilder()
     QVERIFY(state->overriddenProperties.isEmpty());
 
     // The group itself has the state before q (the identity, the defaults: black, 1 w)
-    const std::optional<PDFContentDisplayState> groupState = PDFContentDisplay::getDisplayState(*container, getNodes(*container, PDFContentNodeKind::Group)[0]->getId(), createContext(&document));
+    const std::optional<PDFContentDisplayState> groupState = PDFContentDisplay::getDisplayState(*container, Documents::findNodes(*container, PDFContentNodeKind::Group)[0]->getId(), createContext(&document));
     QVERIFY(groupState);
     QVERIFY(groupState->matrix.isIdentity());
     QCOMPARE(groupState->lineWidth, 1.0);
@@ -545,7 +557,7 @@ void ContentDisplayTest::displayStateOfExtGState()
         return resources;
     });
     PDFContentContainerPointer container = build(document, pageKey(document));
-    const std::optional<PDFContentDisplayState> state = PDFContentDisplay::getDisplayState(*container, getNodes(*container, PDFContentNodeKind::Path)[0]->getId(), createContext(&document));
+    const std::optional<PDFContentDisplayState> state = PDFContentDisplay::getDisplayState(*container, Documents::findNodes(*container, PDFContentNodeKind::Path)[0]->getId(), createContext(&document));
     QVERIFY(state);
     QCOMPARE(state->alphaStroking, 0.5);
     QCOMPARE(state->alphaFilling, 0.25);
@@ -554,14 +566,14 @@ void ContentDisplayTest::displayStateOfExtGState()
     // The soft mask of /GS1 is in effect at the image
     PDFDocument maskDocument = Documents::createSoftMaskImageDocument();
     PDFContentContainerPointer maskContainer = build(maskDocument, pageKey(maskDocument));
-    const std::optional<PDFContentDisplayState> maskState = PDFContentDisplay::getDisplayState(*maskContainer, getNodes(*maskContainer, PDFContentNodeKind::Image)[0]->getId(), createContext(&maskDocument));
+    const std::optional<PDFContentDisplayState> maskState = PDFContentDisplay::getDisplayState(*maskContainer, Documents::findNodes(*maskContainer, PDFContentNodeKind::Image)[0]->getId(), createContext(&maskDocument));
     QVERIFY(maskState);
     QVERIFY(maskState->hasSoftMask);
 
     // 3 Tr: the text show is invisible
     PDFDocument textDocument = Documents::createFontsDocument("BT /F1 10 Tf 3 Tr (A) Tj ET");
     PDFContentContainerPointer textContainer = build(textDocument, pageKey(textDocument));
-    const std::optional<PDFContentDisplayState> textState = PDFContentDisplay::getDisplayState(*textContainer, getNodes(*textContainer, PDFContentNodeKind::TextShow)[0]->getId(), createContext(&textDocument));
+    const std::optional<PDFContentDisplayState> textState = PDFContentDisplay::getDisplayState(*textContainer, Documents::findNodes(*textContainer, PDFContentNodeKind::TextShow)[0]->getId(), createContext(&textDocument));
     QVERIFY(textState);
     QCOMPARE(textState->textRenderingMode, TextRenderingMode::Invisible);
 }
@@ -570,7 +582,7 @@ void ContentDisplayTest::displayStateOfOverride()
 {
     PDFDocument document = Documents::createDocument("q 2 0 0 2 10 20 cm 0 0 10 10 re B Q", &Documents::createNoResources);
     PDFContentContainerPointer container = build(document, pageKey(document));
-    const PDFContentNodeId pathId = getNodes(*container, PDFContentNodeKind::Path)[0]->getId();
+    const PDFContentNodeId pathId = Documents::findNodes(*container, PDFContentNodeKind::Path)[0]->getId();
 
     PDFContentStateOverride override;
     override.transform = QTransform(1, 0, 0, 1, 5, 7);
@@ -654,14 +666,14 @@ void ContentDisplayTest::displayStateOfAncestorWrap()
     // fill the operator rg inside of the object sets (its symbolic source differs)
     PDFDocument document = Documents::createFontsDocument("BT /F1 10 Tf (A) Tj 0 0 1 rg (B) Tj ET");
     PDFContentContainerPointer container = build(document, pageKey(document));
-    const PDFContentNodeId textId = getNodes(*container, PDFContentNodeKind::TextObject)[0]->getId();
+    const PDFContentNodeId textId = Documents::findNodes(*container, PDFContentNodeKind::TextObject)[0]->getId();
 
     PDFContentStateOverride override;
     override.transform = QTransform(1, 0, 0, 1, 5, 0);
     override.properties[PDFContentStateProperty::FillColor] = makeColor("DeviceRGB", { 1, 0, 0 });
     PDFContentContainerPointer changed = withOverride(container, textId, override);
 
-    const std::vector<PDFContentNodePointer> shows = getNodes(*changed, PDFContentNodeKind::TextShow);
+    const std::vector<PDFContentNodePointer> shows = Documents::findNodes(*changed, PDFContentNodeKind::TextShow);
     QCOMPARE(shows.size(), size_t(2));
     const std::optional<PDFContentDisplayState> stateA = PDFContentDisplay::getDisplayState(*changed, shows[0]->getId(), createContext(&document));
     const std::optional<PDFContentDisplayState> stateB = PDFContentDisplay::getDisplayState(*changed, shows[1]->getId(), createContext(&document));
@@ -681,7 +693,7 @@ void ContentDisplayTest::displayStateOfPatterns()
     // SCN ... S" (the stroke /PU in red)
     PDFDocument document = Documents::createTwoTilingPatternsDocument();
     PDFContentContainerPointer container = build(document, pageKey(document));
-    const std::vector<PDFContentNodePointer> paths = getNodes(*container, PDFContentNodeKind::Path);
+    const std::vector<PDFContentNodePointer> paths = Documents::findNodes(*container, PDFContentNodeKind::Path);
     QCOMPARE(paths.size(), size_t(3));
 
     const PDFDictionary* resources = document.getDictionaryFromObject(document.getCatalog()->getPage(0)->getResources());
@@ -715,7 +727,7 @@ void ContentDisplayTest::containerMatrixOfForms()
     // cm /Fm1 Do Q" - one form shared by two paths of uses -, /Fm2 by "/Fm2 Do"
     PDFDocument document = Documents::createFormDocument();
     PDFContentContainerPointer page = build(document, pageKey(document));
-    const std::vector<PDFContentNodePointer> uses = getNodes(*page, PDFContentNodeKind::FormUse);
+    const std::vector<PDFContentNodePointer> uses = Documents::findNodes(*page, PDFContentNodeKind::FormUse);
     QCOMPARE(uses.size(), size_t(3));
 
     PDFContentContainerPointer form = build(document, PDFContentContainerKey::createForm(uses[0]->getData().xobject));
@@ -731,7 +743,7 @@ void ContentDisplayTest::containerMatrixOfForms()
     QVERIFY(isClose(*second, QTransform(2, 0, 0, 2, 110, 20)));
 
     // The rectangle of the form [5 5 25 15] is at x 120 ... 160, y 30 ... 50 through the second use
-    const PDFContentNodeId rectangleId = getNodes(*form, PDFContentNodeKind::Path)[0]->getId();
+    const PDFContentNodeId rectangleId = Documents::findNodes(*form, PDFContentNodeKind::Path)[0]->getId();
     const std::optional<PDFContentDisplayState> state = PDFContentDisplay::getDisplayState(*form, rectangleId, createContext(&document), { PDFContentDisplayUse{ page, uses[1]->getId() } });
     QVERIFY(state);
     QVERIFY(isClose(state->matrix, QTransform(2, 0, 0, 2, 110, 20)));
@@ -739,7 +751,7 @@ void ContentDisplayTest::containerMatrixOfForms()
 
     // The use of another form, a node which is no use, a missing node or container, a page inside
     QVERIFY(!PDFContentDisplay::getContainerMatrix(*form, { PDFContentDisplayUse{ page, uses[2]->getId() } }));
-    QVERIFY(!PDFContentDisplay::getContainerMatrix(*form, { PDFContentDisplayUse{ page, getNodes(*page, PDFContentNodeKind::Group)[0]->getId() } }));
+    QVERIFY(!PDFContentDisplay::getContainerMatrix(*form, { PDFContentDisplayUse{ page, Documents::findNodes(*page, PDFContentNodeKind::Group)[0]->getId() } }));
     QVERIFY(!PDFContentDisplay::getContainerMatrix(*form, { PDFContentDisplayUse{ page, PDFContentNodeId{ 999 } } }));
     QVERIFY(!PDFContentDisplay::getContainerMatrix(*form, { PDFContentDisplayUse{ nullptr, uses[0]->getId() } }));
     QVERIFY(!PDFContentDisplay::getContainerMatrix(*page, { PDFContentDisplayUse{ form, rectangleId } }));
@@ -799,7 +811,7 @@ void ContentDisplayTest::containerMatrixOfPatternCell()
     // path fills with /PU, the second one with /PC, the third one strokes with /PU.
     PDFDocument document = Documents::createTwoTilingPatternsDocument();
     PDFContentContainerPointer page = build(document, pageKey(document));
-    const std::vector<PDFContentNodePointer> paths = getNodes(*page, PDFContentNodeKind::Path);
+    const std::vector<PDFContentNodePointer> paths = Documents::findNodes(*page, PDFContentNodeKind::Path);
 
     const PDFDictionary* resources = document.getDictionaryFromObject(document.getCatalog()->getPage(0)->getResources());
     const PDFObject uncolored = document.getDictionaryFromObject(resources->get("Pattern"))->get("PU");
@@ -834,7 +846,7 @@ void ContentDisplayTest::boundingBoxOfPaths()
                                                      "2 w 1 J 10 100 m 30 100 l S "
                                                      "q 2 0 0 1 0 0 cm 2 w 0 J 10 150 m 30 150 l S Q", &Documents::createNoResources);
     PDFContentContainerPointer container = build(document, pageKey(document));
-    const std::vector<PDFContentNodePointer> paths = getNodes(*container, PDFContentNodeKind::Path);
+    const std::vector<PDFContentNodePointer> paths = Documents::findNodes(*container, PDFContentNodeKind::Path);
     QCOMPARE(paths.size(), size_t(6));
 
     const PDFContentDisplayContext context = createContext(&document);
@@ -859,7 +871,7 @@ void ContentDisplayTest::boundingBoxOfPaths()
     // The wrap [1 0 0 1 0 10] of the group around the sixth path reaches it (getEffectiveOverride: T =
     // R C R^-1 with R = [2 0 0 1 0 0], C = M = [1 0 0 1 0 10], so T = [1 0 0 1 0 10] in the space of the
     // path): x 20 ... 60, y 159 ... 161 - measured from the group and from the path itself
-    const PDFContentNodeId groupId = getNodes(*container, PDFContentNodeKind::Group)[0]->getId();
+    const PDFContentNodeId groupId = Documents::findNodes(*container, PDFContentNodeKind::Group)[0]->getId();
     PDFContentStateOverride groupOverride;
     groupOverride.transform = QTransform(1, 0, 0, 1, 0, 10);
     PDFContentContainerPointer wrapped = withOverride(container, groupId, groupOverride);
@@ -875,14 +887,14 @@ void ContentDisplayTest::boundingBoxOfLeaves()
     // The image under [100 0 0 50 50 60]: the unit square x 50 ... 150, y 60 ... 110
     PDFDocument imageDocument = Documents::createSoftMaskImageDocument();
     PDFContentContainerPointer imageContainer = build(imageDocument, pageKey(imageDocument));
-    const PDFContentNodeId imageId = getNodes(*imageContainer, PDFContentNodeKind::Image)[0]->getId();
+    const PDFContentNodeId imageId = Documents::findNodes(*imageContainer, PDFContentNodeKind::Image)[0]->getId();
     QVERIFY(isClose(PDFContentDisplay::getBoundingBox(*imageContainer, imageId, createContext(&imageDocument)).box, QRectF(50, 60, 100, 50), 1e-9));
 
     // /Fm1: /BBox [0 0 40 30] under /Matrix [2 0 0 2 10 20]: x 10 ... 90, y 20 ... 80; the second use
     // is moved by 100; /Fm2: /BBox [0 0 10 10]
     PDFDocument document = Documents::createFormDocument();
     PDFContentContainerPointer page = build(document, pageKey(document));
-    const std::vector<PDFContentNodePointer> uses = getNodes(*page, PDFContentNodeKind::FormUse);
+    const std::vector<PDFContentNodePointer> uses = Documents::findNodes(*page, PDFContentNodeKind::FormUse);
     const PDFContentDisplayContext context = createContext(&document);
     QVERIFY(isClose(PDFContentDisplay::getBoundingBox(*page, uses[0]->getId(), context).box, QRectF(10, 20, 80, 60), 1e-9));
     QVERIFY(isClose(PDFContentDisplay::getBoundingBox(*page, uses[1]->getId(), context).box, QRectF(110, 20, 80, 60), 1e-9));
@@ -904,8 +916,8 @@ void ContentDisplayTest::boundingBoxOfLeaves()
     // y 30 ... 35; B begins at 20 + 0.6 x 10 = 26, the bar [0 0 20 100] covers x 26 ... 28, y 30 ... 40.
     PDFDocument textDocument = Documents::createFontsDocument("BT /T3 10 Tf 20 30 Td (AB) Tj ET");
     PDFContentContainerPointer textContainer = build(textDocument, pageKey(textDocument));
-    const PDFContentNodeId textId = getNodes(*textContainer, PDFContentNodeKind::TextObject)[0]->getId();
-    const PDFContentNodeId showId = getNodes(*textContainer, PDFContentNodeKind::TextShow)[0]->getId();
+    const PDFContentNodeId textId = Documents::findNodes(*textContainer, PDFContentNodeKind::TextObject)[0]->getId();
+    const PDFContentNodeId showId = Documents::findNodes(*textContainer, PDFContentNodeKind::TextShow)[0]->getId();
     QVERIFY(isClose(PDFContentDisplay::getBoundingBox(*textContainer, textId, createContext(&textDocument)).box, QRectF(20, 30, 8, 10), 1e-9));
     QVERIFY(isClose(PDFContentDisplay::getBoundingBox(*textContainer, showId, createContext(&textDocument)).box, QRectF(20, 30, 8, 10), 1e-9));
 
@@ -928,7 +940,7 @@ void ContentDisplayTest::boundingBoxOfGroupsAndUnknown()
     // the box of the root is the rectangle; a state run has no box
     PDFDocument opaqueDocument = Documents::createDocument("0 0 10 10 re f 1 2 xyz 1 0 0 rg", &Documents::createNoResources);
     PDFContentContainerPointer opaque = build(opaqueDocument, pageKey(opaqueDocument));
-    const std::vector<PDFContentNodePointer> opaqueNodes = getNodes(*opaque, PDFContentNodeKind::Opaque);
+    const std::vector<PDFContentNodePointer> opaqueNodes = Documents::findNodes(*opaque, PDFContentNodeKind::Opaque);
     QCOMPARE(opaqueNodes.size(), size_t(1));
     const PDFContentDisplayBox opaqueBox = PDFContentDisplay::getBoundingBox(*opaque, opaqueNodes[0]->getId(), createContext(&opaqueDocument));
     QVERIFY(opaqueBox.isValid);
@@ -937,7 +949,7 @@ void ContentDisplayTest::boundingBoxOfGroupsAndUnknown()
     const PDFContentDisplayBox opaqueRoot = PDFContentDisplay::getBoundingBox(*opaque, opaque->getRoot()->getId(), createContext(&opaqueDocument));
     QVERIFY(opaqueRoot.isUnknown);
     QVERIFY(isClose(opaqueRoot.box, QRectF(0, 0, 10, 10), 1e-9));
-    const PDFContentDisplayBox stateBox = PDFContentDisplay::getBoundingBox(*opaque, getNodes(*opaque, PDFContentNodeKind::StateRun)[0]->getId(), createContext(&opaqueDocument));
+    const PDFContentDisplayBox stateBox = PDFContentDisplay::getBoundingBox(*opaque, Documents::findNodes(*opaque, PDFContentNodeKind::StateRun)[0]->getId(), createContext(&opaqueDocument));
     QVERIFY(stateBox.isValid && !stateBox.isUnknown && stateBox.box.isNull());
 }
 
@@ -950,7 +962,7 @@ void ContentDisplayTest::boundingBoxOfShading()
     //  4: /Sh2 under the clip [20 20 100 10]: the intersection x 20 ... 50, y 20 ... 30
     PDFDocument document = createShadingDocument("q 0 0 30 40 re W n /Sh1 sh Q /Sh1 sh /Sh2 sh q 20 20 100 10 re W n /Sh2 sh Q");
     PDFContentContainerPointer container = build(document, pageKey(document));
-    const std::vector<PDFContentNodePointer> shadings = getNodes(*container, PDFContentNodeKind::Shading);
+    const std::vector<PDFContentNodePointer> shadings = Documents::findNodes(*container, PDFContentNodeKind::Shading);
     QCOMPARE(shadings.size(), size_t(4));
 
     const PDFContentDisplayContext context = createContext(&document);
@@ -973,9 +985,9 @@ void ContentDisplayTest::boundingBoxThroughUses()
     // the root of the form (its rectangle) too
     PDFDocument document = Documents::createFormDocument();
     PDFContentContainerPointer page = build(document, pageKey(document));
-    const std::vector<PDFContentNodePointer> uses = getNodes(*page, PDFContentNodeKind::FormUse);
+    const std::vector<PDFContentNodePointer> uses = Documents::findNodes(*page, PDFContentNodeKind::FormUse);
     PDFContentContainerPointer form = build(document, PDFContentContainerKey::createForm(uses[0]->getData().xobject));
-    const PDFContentNodeId rectangleId = getNodes(*form, PDFContentNodeKind::Path)[0]->getId();
+    const PDFContentNodeId rectangleId = Documents::findNodes(*form, PDFContentNodeKind::Path)[0]->getId();
     const PDFContentDisplayUsePath path = { PDFContentDisplayUse{ page, uses[1]->getId() } };
 
     QVERIFY(isClose(PDFContentDisplay::getBoundingBox(*form, rectangleId, createContext(&document), path).box, QRectF(120, 30, 40, 20), 1e-9));
@@ -996,7 +1008,7 @@ void ContentDisplayTest::textGlyphs()
     //     the cell x 0 ... 6.5
     PDFDocument document = Documents::createFontsDocument("BT /F1 10 Tf 50 Tz 3 Ts 20 30 Td (AB) Tj ET");
     PDFContentContainerPointer container = build(document, pageKey(document));
-    const PDFContentNodeId textId = getNodes(*container, PDFContentNodeKind::TextObject)[0]->getId();
+    const PDFContentNodeId textId = Documents::findNodes(*container, PDFContentNodeKind::TextObject)[0]->getId();
     const PDFContentDisplayTextPointer text = PDFContentDisplay::getText(*container, textId, createContext(&document));
     QVERIFY(text);
     QCOMPARE(text->node, textId);
@@ -1031,13 +1043,13 @@ void ContentDisplayTest::textGlyphs()
     // A negative font size mirrors the glyph space: [Th s 0 0 s 0 Ts] with s = -1; the cell keeps |Tfs|
     PDFDocument negativeDocument = Documents::createFontsDocument("BT /F1 -10 Tf (A) Tj ET");
     PDFContentContainerPointer negative = build(negativeDocument, pageKey(negativeDocument));
-    const PDFContentDisplayTextPointer negativeText = PDFContentDisplay::getText(*negative, getNodes(*negative, PDFContentNodeKind::TextObject)[0]->getId(), createContext(&negativeDocument));
+    const PDFContentDisplayTextPointer negativeText = PDFContentDisplay::getText(*negative, Documents::findNodes(*negative, PDFContentNodeKind::TextObject)[0]->getId(), createContext(&negativeDocument));
     QVERIFY(negativeText && negativeText->glyphs.size() == 1);
     QVERIFY(isClose(negativeText->glyphs[0].matrix, QTransform(-1, 0, 0, -1, 0, 0)));
     QVERIFY(isClose(negativeText->glyphs[0].cell, QRectF(0, -2, 7, 12), 1e-9));
 
     // A node, which is no text object
-    QVERIFY(!PDFContentDisplay::getText(*container, getNodes(*container, PDFContentNodeKind::TextShow)[0]->getId(), createContext(&document)));
+    QVERIFY(!PDFContentDisplay::getText(*container, Documents::findNodes(*container, PDFContentNodeKind::TextShow)[0]->getId(), createContext(&document)));
     QVERIFY(!PDFContentDisplay::getText(*container, PDFContentNodeId{ 999 }, createContext(&document)));
 }
 
@@ -1047,7 +1059,7 @@ void ContentDisplayTest::textLines()
     // line; 2 Ts: E raised (the rise is not a new line); a TJ with a spacer keeps the line
     PDFDocument document = Documents::createFontsDocument("BT /F1 10 Tf 20 100 Td (AB) Tj 0 -12 Td (A) Tj 5 0 Td (B) Tj 2 Ts (A) Tj [(B) -500 (A)] TJ ET");
     PDFContentContainerPointer container = build(document, pageKey(document));
-    const PDFContentDisplayTextPointer text = PDFContentDisplay::getText(*container, getNodes(*container, PDFContentNodeKind::TextObject)[0]->getId(), createContext(&document));
+    const PDFContentDisplayTextPointer text = PDFContentDisplay::getText(*container, Documents::findNodes(*container, PDFContentNodeKind::TextObject)[0]->getId(), createContext(&document));
     QVERIFY(text);
     QCOMPARE(text->glyphs.size(), size_t(7));
     QCOMPARE(text->lines.size(), size_t(2));
@@ -1070,7 +1082,7 @@ void ContentDisplayTest::textLineTolerance()
     // line); D at 100.022 (0.011 from C: a new line)
     PDFDocument document = Documents::createFontsDocument("BT /F1 10 Tf 20 100 Td (A) Tj 0 0.009 Td (B) Tj 0 0.002 Td (A) Tj 0 0.011 Td (B) Tj ET");
     PDFContentContainerPointer container = build(document, pageKey(document));
-    const PDFContentDisplayTextPointer text = PDFContentDisplay::getText(*container, getNodes(*container, PDFContentNodeKind::TextObject)[0]->getId(), createContext(&document));
+    const PDFContentDisplayTextPointer text = PDFContentDisplay::getText(*container, Documents::findNodes(*container, PDFContentNodeKind::TextObject)[0]->getId(), createContext(&document));
     QVERIFY(text);
     QCOMPARE(text->lines.size(), size_t(2));
     QCOMPARE(text->lines[0].glyphCount, size_t(3));
@@ -1083,7 +1095,7 @@ void ContentDisplayTest::textLineDirection()
     // (50 57) (the advance 7 along the axis), the end of the cell of B at (50 63.5): one line
     PDFDocument document = Documents::createFontsDocument("BT /F1 10 Tf 0 1 -1 0 50 50 Tm (AB) Tj ET");
     PDFContentContainerPointer container = build(document, pageKey(document));
-    const PDFContentDisplayTextPointer text = PDFContentDisplay::getText(*container, getNodes(*container, PDFContentNodeKind::TextObject)[0]->getId(), createContext(&document));
+    const PDFContentDisplayTextPointer text = PDFContentDisplay::getText(*container, Documents::findNodes(*container, PDFContentNodeKind::TextObject)[0]->getId(), createContext(&document));
     QVERIFY(text);
     QCOMPARE(text->lines.size(), size_t(1));
     QVERIFY(isClose(text->glyphs[1].textMatrix, QTransform(0, 1, -1, 0, 50, 57)));
@@ -1099,7 +1111,7 @@ void ContentDisplayTest::textLineDirection()
     // y 56 ... 58 - x 40 ... 50, y 50 ... 58.
     PDFDocument type3Document = Documents::createFontsDocument("BT /T3 10 Tf 0 1 -1 0 50 50 Tm (AB) Tj ET");
     PDFContentContainerPointer type3 = build(type3Document, pageKey(type3Document));
-    const PDFContentDisplayTextPointer type3Text = PDFContentDisplay::getText(*type3, getNodes(*type3, PDFContentNodeKind::TextObject)[0]->getId(), createContext(&type3Document));
+    const PDFContentDisplayTextPointer type3Text = PDFContentDisplay::getText(*type3, Documents::findNodes(*type3, PDFContentNodeKind::TextObject)[0]->getId(), createContext(&type3Document));
     QVERIFY(type3Text);
     QCOMPARE(type3Text->lines.size(), size_t(1));
     QVERIFY(isClose(type3Text->lines[0].rectangle, QRectF(0, -2, 14, 12), 1e-9));
@@ -1109,14 +1121,14 @@ void ContentDisplayTest::textLineDirection()
     // A mirrored text matrix reverses the x axis: B begins a new line, though on the same base line
     PDFDocument mirroredDocument = Documents::createFontsDocument("BT /F1 10 Tf 1 0 0 1 0 50 Tm (A) Tj -1 0 0 1 100 50 Tm (B) Tj ET");
     PDFContentContainerPointer mirrored = build(mirroredDocument, pageKey(mirroredDocument));
-    const PDFContentDisplayTextPointer mirroredText = PDFContentDisplay::getText(*mirrored, getNodes(*mirrored, PDFContentNodeKind::TextObject)[0]->getId(), createContext(&mirroredDocument));
+    const PDFContentDisplayTextPointer mirroredText = PDFContentDisplay::getText(*mirrored, Documents::findNodes(*mirrored, PDFContentNodeKind::TextObject)[0]->getId(), createContext(&mirroredDocument));
     QVERIFY(mirroredText);
     QCOMPARE(mirroredText->lines.size(), size_t(2));
 
     // A rotation by a small angle (tan = 0.002 > 0.001): a new line
     PDFDocument slantedDocument = Documents::createFontsDocument("BT /F1 10 Tf 1 0 0 1 0 50 Tm (A) Tj 1 0.002 0 1 7 50 Tm (B) Tj ET");
     PDFContentContainerPointer slanted = build(slantedDocument, pageKey(slantedDocument));
-    const PDFContentDisplayTextPointer slantedText = PDFContentDisplay::getText(*slanted, getNodes(*slanted, PDFContentNodeKind::TextObject)[0]->getId(), createContext(&slantedDocument));
+    const PDFContentDisplayTextPointer slantedText = PDFContentDisplay::getText(*slanted, Documents::findNodes(*slanted, PDFContentNodeKind::TextObject)[0]->getId(), createContext(&slantedDocument));
     QVERIFY(slantedText);
     QCOMPARE(slantedText->lines.size(), size_t(2));
 }
@@ -1128,7 +1140,7 @@ void ContentDisplayTest::textVertical()
     // column. The base line of a column goes from its first to its last origin.
     PDFDocument document = Documents::createFontsDocument("BT /FV 10 Tf 50 100 Td <00410041> Tj 20 0 Td <0041> Tj ET");
     PDFContentContainerPointer container = build(document, pageKey(document));
-    const PDFContentDisplayTextPointer text = PDFContentDisplay::getText(*container, getNodes(*container, PDFContentNodeKind::TextObject)[0]->getId(), createContext(&document));
+    const PDFContentDisplayTextPointer text = PDFContentDisplay::getText(*container, Documents::findNodes(*container, PDFContentNodeKind::TextObject)[0]->getId(), createContext(&document));
     QVERIFY(text);
     QCOMPARE(text->glyphs.size(), size_t(3));
     QVERIFY(text->runs[0].isVertical);
@@ -1146,7 +1158,7 @@ void ContentDisplayTest::textFlags()
     // outlives ET (9.3.1): the last object sets 0 Tr itself.
     PDFDocument document = Documents::createFontsDocument("BT /F1 10 Tf 3 Tr (A) Tj ET BT /F1 10 Tf 7 Tr (A) Tj ET BT /T3 10 Tf 3 Tr (A) Tj ET BT /F1 10 Tf 0 Tr (A) Tj 3 Tr (B) Tj ET");
     PDFContentContainerPointer container = build(document, pageKey(document));
-    const std::vector<PDFContentNodePointer> texts = getNodes(*container, PDFContentNodeKind::TextObject);
+    const std::vector<PDFContentNodePointer> texts = Documents::findNodes(*container, PDFContentNodeKind::TextObject);
     QCOMPARE(texts.size(), size_t(4));
     const PDFContentDisplayContext context = createContext(&document);
 
@@ -1182,7 +1194,7 @@ void ContentDisplayTest::textOverride()
     // The wrap of the text object [1 0 0 1 5 0] moves its glyphs: A at (25 30)
     PDFDocument document = Documents::createFontsDocument("BT /F1 10 Tf 20 30 Td (A) Tj ET");
     PDFContentContainerPointer container = build(document, pageKey(document));
-    const PDFContentNodeId textId = getNodes(*container, PDFContentNodeKind::TextObject)[0]->getId();
+    const PDFContentNodeId textId = Documents::findNodes(*container, PDFContentNodeKind::TextObject)[0]->getId();
     PDFContentStateOverride override;
     override.transform = QTransform(1, 0, 0, 1, 5, 0);
     override.properties[PDFContentStateProperty::FillColor] = makeColor("DeviceRGB", { 0, 0, 1 });
@@ -1196,7 +1208,7 @@ void ContentDisplayTest::textOverride()
     // The text keeps exactly the realized fonts of its shows (review R5-10: the outlines of its
     // glyphs point into them), each once
     std::vector<PDFRealizedFontPointer> expectedFonts;
-    for (const PDFContentNodePointer& show : getNodes(*changed, PDFContentNodeKind::TextShow))
+    for (const PDFContentNodePointer& show : Documents::findNodes(*changed, PDFContentNodeKind::TextShow))
     {
         const PDFRealizedFontPointer& font = show->getData().textState.realizedFont;
         if (font && std::find(expectedFonts.cbegin(), expectedFonts.cend(), font) == expectedFonts.cend())
@@ -1211,7 +1223,7 @@ void ContentDisplayTest::textOverride()
     // moved by [1 0 0 1 5 0]: x 25 ... 30, y 30 ... 35
     PDFDocument type3Document = Documents::createFontsDocument("BT /T3 10 Tf 20 30 Td (A) Tj ET");
     PDFContentContainerPointer type3 = build(type3Document, pageKey(type3Document));
-    const PDFContentNodeId type3Id = getNodes(*type3, PDFContentNodeKind::TextObject)[0]->getId();
+    const PDFContentNodeId type3Id = Documents::findNodes(*type3, PDFContentNodeKind::TextObject)[0]->getId();
     PDFContentContainerPointer type3Changed = withOverride(type3, type3Id, override);
     QVERIFY(isClose(PDFContentDisplay::getBoundingBox(*type3, type3Id, createContext(&type3Document)).box, QRectF(20, 30, 5, 5), 1e-9));
     QVERIFY(isClose(PDFContentDisplay::getBoundingBox(*type3Changed, type3Id, createContext(&type3Document)).box, QRectF(25, 30, 5, 5), 1e-9));
@@ -1222,7 +1234,7 @@ void ContentDisplayTest::textOverride()
     // at x 26, its bar [0 0 20 100] x 0.1: x 26 ... 28, y 30 ... 40
     PDFDocument markedDocument = Documents::createFontsDocument("BT /T3 10 Tf 20 30 Td (A) Tj /Span BMC (B) Tj EMC ET");
     PDFContentContainerPointer marked = build(markedDocument, pageKey(markedDocument));
-    QVERIFY(isClose(PDFContentDisplay::getBoundingBox(*marked, getNodes(*marked, PDFContentNodeKind::TextObject)[0]->getId(), createContext(&markedDocument)).box, QRectF(20, 30, 8, 10), 1e-9));
+    QVERIFY(isClose(PDFContentDisplay::getBoundingBox(*marked, Documents::findNodes(*marked, PDFContentNodeKind::TextObject)[0]->getId(), createContext(&markedDocument)).box, QRectF(20, 30, 8, 10), 1e-9));
 }
 
 void ContentDisplayTest::textThreads()
@@ -1231,7 +1243,7 @@ void ContentDisplayTest::textThreads()
     // one of this thread
     PDFDocument document = Documents::createFontsDocument("BT /F1 10 Tf 20 100 Td (AB) Tj 0 -12 Td (AB) Tj ET 0 0 10 10 re S");
     PDFContentContainerPointer container = build(document, pageKey(document));
-    const PDFContentNodeId textId = getNodes(*container, PDFContentNodeKind::TextObject)[0]->getId();
+    const PDFContentNodeId textId = Documents::findNodes(*container, PDFContentNodeKind::TextObject)[0]->getId();
     const PDFContentDisplayTextPointer expected = PDFContentDisplay::getText(*container, textId, createContext(&document));
     const QRectF expectedBox = PDFContentDisplay::getBoundingBox(*container, container->getRoot()->getId(), createContext(&document)).box;
 
@@ -1345,7 +1357,7 @@ void ContentDisplayTest::imageDecodeAndMasks()
 
         // The fill color of an override paints the mask: red
         PDFContentContainerPointer container = build(document, pageKey(document));
-        const PDFContentNodeId imageId = getNodes(*container, PDFContentNodeKind::Image)[0]->getId();
+        const PDFContentNodeId imageId = Documents::findNodes(*container, PDFContentNodeKind::Image)[0]->getId();
         PDFContentStateOverride override;
         override.properties[PDFContentStateProperty::FillColor] = makeColor("DeviceRGB", { 1, 0, 0 });
         const PDFContentDisplayImage recolored = PDFContentDisplay::decodeImage(&document, withOverride(container, imageId, override), imageId, PDFContentDisplayImageOptions(), nullptr);
@@ -1385,9 +1397,9 @@ void ContentDisplayTest::imageInlineAndForm()
         return resources;
     });
     PDFContentContainerPointer page = build(formDocument, pageKey(formDocument));
-    PDFContentContainerPointer form = build(formDocument, PDFContentContainerKey::createForm(getNodes(*page, PDFContentNodeKind::FormUse)[0]->getData().xobject));
+    PDFContentContainerPointer form = build(formDocument, PDFContentContainerKey::createForm(Documents::findNodes(*page, PDFContentNodeKind::FormUse)[0]->getData().xobject));
     QVERIFY(form);
-    const PDFContentDisplayImage formImage = PDFContentDisplay::decodeImage(&formDocument, form, getNodes(*form, PDFContentNodeKind::Image)[0]->getId(), PDFContentDisplayImageOptions(), nullptr);
+    const PDFContentDisplayImage formImage = PDFContentDisplay::decodeImage(&formDocument, form, Documents::findNodes(*form, PDFContentNodeKind::Image)[0]->getId(), PDFContentDisplayImageOptions(), nullptr);
     QCOMPARE(formImage.status, PDFContentDisplayImage::Status::Decoded);
     QCOMPARE(getPixel(formImage.image, 0, 0), QByteArray("0 0 0 255"));
 }
@@ -1403,7 +1415,7 @@ void ContentDisplayTest::imageLimits()
                                                  { { { "Width", PDFObject::createInteger(100) }, { "Height", PDFObject::createInteger(1) },
                                                      { "ColorSpace", PDFObject::createName("DeviceGray") }, { "BitsPerComponent", PDFObject::createInteger(8) } }, QByteArray(100, char(0)) } });
     PDFContentContainerPointer container = build(document, pageKey(document));
-    const std::vector<PDFContentNodePointer> images = getNodes(*container, PDFContentNodeKind::Image);
+    const std::vector<PDFContentNodePointer> images = Documents::findNodes(*container, PDFContentNodeKind::Image);
     QCOMPARE(images.size(), size_t(2));
 
     PDFContentDisplayImageOptions options;
@@ -1441,7 +1453,7 @@ void ContentDisplayTest::imageLimits()
         return resources;
     });
     PDFContentContainerPointer largeContainer = build(largeDocument, pageKey(largeDocument));
-    const std::vector<PDFContentNodePointer> largeImages = getNodes(*largeContainer, PDFContentNodeKind::Image);
+    const std::vector<PDFContentNodePointer> largeImages = Documents::findNodes(*largeContainer, PDFContentNodeKind::Image);
     QCOMPARE(largeImages.size(), size_t(2));
     const PDFContentDisplayImage large = PDFContentDisplay::decodeImage(&largeDocument, largeContainer, largeImages[0]->getId(), PDFContentDisplayImageOptions(), nullptr);
     QCOMPARE(large.status, PDFContentDisplayImage::Status::TooLarge);
@@ -1454,7 +1466,7 @@ void ContentDisplayTest::imageRefused()
 {
     PDFDocument document = Documents::createSoftMaskImageDocument();
     PDFContentContainerPointer container = build(document, pageKey(document));
-    const PDFContentNodeId imageId = getNodes(*container, PDFContentNodeKind::Image)[0]->getId();
+    const PDFContentNodeId imageId = Documents::findNodes(*container, PDFContentNodeKind::Image)[0]->getId();
 
     // No image node, no document, no container
     QCOMPARE(PDFContentDisplay::decodeImage(&document, container, container->getRoot()->getId(), PDFContentDisplayImageOptions(), nullptr).status, PDFContentDisplayImage::Status::NotImage);
@@ -1487,7 +1499,7 @@ void ContentDisplayTest::clipChain()
     //  - the line after Q under none (Q restores the clip)
     PDFDocument document = Documents::createDocument("q 0 0 100 100 re W n 10 10 20 20 re W* f 1 0 0 rg 5 5 5 5 re f Q 50 50 m 60 60 l S", &Documents::createNoResources);
     PDFContentContainerPointer container = build(document, pageKey(document));
-    const std::vector<PDFContentNodePointer> paths = getNodes(*container, PDFContentNodeKind::Path);
+    const std::vector<PDFContentNodePointer> paths = Documents::findNodes(*container, PDFContentNodeKind::Path);
     QCOMPARE(paths.size(), size_t(4));
 
     const PDFContentDisplayClipChain red = PDFContentDisplay::getClipChain(*container, paths[2]->getId());
@@ -1517,7 +1529,7 @@ void ContentDisplayTest::clipChain()
     // An unknown operator before the node may have changed the clip
     PDFDocument opaqueDocument = Documents::createDocument("1 2 xyz 0 0 10 10 re f", &Documents::createNoResources);
     PDFContentContainerPointer opaque = build(opaqueDocument, pageKey(opaqueDocument));
-    QVERIFY(PDFContentDisplay::getClipChain(*opaque, getNodes(*opaque, PDFContentNodeKind::Path)[0]->getId()).isUnknown);
+    QVERIFY(PDFContentDisplay::getClipChain(*opaque, Documents::findNodes(*opaque, PDFContentNodeKind::Path)[0]->getId()).isUnknown);
 }
 
 void ContentDisplayTest::clipChainMarkedContentAndText()
@@ -1526,9 +1538,9 @@ void ContentDisplayTest::clipChainMarkedContentAndText()
     // a clipping text object clips the rectangle after its ET
     PDFDocument document = Documents::createFontsDocument("/P BMC 0 0 50 50 re W n EMC 1 1 m 2 2 l S BT /F1 10 Tf 7 Tr (A) Tj ET 0 0 10 10 re f");
     PDFContentContainerPointer container = build(document, pageKey(document));
-    const std::vector<PDFContentNodePointer> paths = getNodes(*container, PDFContentNodeKind::Path);
+    const std::vector<PDFContentNodePointer> paths = Documents::findNodes(*container, PDFContentNodeKind::Path);
     QCOMPARE(paths.size(), size_t(3));
-    const PDFContentNodeId textId = getNodes(*container, PDFContentNodeKind::TextObject)[0]->getId();
+    const PDFContentNodeId textId = Documents::findNodes(*container, PDFContentNodeKind::TextObject)[0]->getId();
 
     const PDFContentDisplayClipChain line = PDFContentDisplay::getClipChain(*container, paths[1]->getId());
     QCOMPARE(line.clips.size(), size_t(1));
@@ -1543,15 +1555,15 @@ void ContentDisplayTest::clipChainMarkedContentAndText()
     // Inside of a text object a clip by text of an earlier show is not in effect yet (it is at ET)
     PDFDocument textDocument = Documents::createFontsDocument("BT /F1 10 Tf 7 Tr (A) Tj 0 Tr (B) Tj ET");
     PDFContentContainerPointer textContainer = build(textDocument, pageKey(textDocument));
-    QVERIFY(PDFContentDisplay::getClipChain(*textContainer, getNodes(*textContainer, PDFContentNodeKind::TextShow)[1]->getId()).clips.empty());
+    QVERIFY(PDFContentDisplay::getClipChain(*textContainer, Documents::findNodes(*textContainer, PDFContentNodeKind::TextShow)[1]->getId()).clips.empty());
 }
 
 void ContentDisplayTest::clippedNodes()
 {
     PDFDocument document = Documents::createDocument("q 0 0 100 100 re W n 10 10 20 20 re W* f 1 0 0 rg 5 5 5 5 re f Q 50 50 m 60 60 l S", &Documents::createNoResources);
     PDFContentContainerPointer container = build(document, pageKey(document));
-    const std::vector<PDFContentNodePointer> paths = getNodes(*container, PDFContentNodeKind::Path);
-    const PDFContentNodePointer group = getNodes(*container, PDFContentNodeKind::Group)[0];
+    const std::vector<PDFContentNodePointer> paths = Documents::findNodes(*container, PDFContentNodeKind::Path);
+    const PDFContentNodePointer group = Documents::findNodes(*container, PDFContentNodeKind::Group)[0];
 
     // The siblings after the clip up to Q: the path, the state run, the red rectangle
     const std::vector<PDFContentNodeId> clipped = PDFContentDisplay::getClippedNodes(*container, paths[0]->getId());
@@ -1571,11 +1583,11 @@ void ContentDisplayTest::clippedNodes()
     // after the end of its text object
     PDFDocument markedDocument = Documents::createFontsDocument("/P BMC 0 0 50 50 re W n EMC 1 1 m 2 2 l S BT /F1 10 Tf 7 Tr (A) Tj ET 0 0 10 10 re f");
     PDFContentContainerPointer marked = build(markedDocument, pageKey(markedDocument));
-    const std::vector<PDFContentNodePointer> markedPaths = getNodes(*marked, PDFContentNodeKind::Path);
-    const PDFContentNodeId textId = getNodes(*marked, PDFContentNodeKind::TextObject)[0]->getId();
+    const std::vector<PDFContentNodePointer> markedPaths = Documents::findNodes(*marked, PDFContentNodeKind::Path);
+    const PDFContentNodeId textId = Documents::findNodes(*marked, PDFContentNodeKind::TextObject)[0]->getId();
     const std::vector<PDFContentNodeId> markedClipped = PDFContentDisplay::getClippedNodes(*marked, markedPaths[0]->getId());
     QCOMPARE(markedClipped, (std::vector<PDFContentNodeId>{ markedPaths[1]->getId(), textId, markedPaths[2]->getId() }));
-    const std::vector<PDFContentNodeId> textClipped = PDFContentDisplay::getClippedNodes(*marked, getNodes(*marked, PDFContentNodeKind::TextShow)[0]->getId());
+    const std::vector<PDFContentNodeId> textClipped = PDFContentDisplay::getClippedNodes(*marked, Documents::findNodes(*marked, PDFContentNodeKind::TextShow)[0]->getId());
     QCOMPARE(textClipped, (std::vector<PDFContentNodeId>{ markedPaths[2]->getId() }));
 }
 
@@ -1597,7 +1609,7 @@ void ContentDisplayTest::counts()
     // The same version again; another version has its own counts
     QCOMPARE(PDFContentDisplay::getCounts(*container).pathSegmentCount, size_t(8));
     PDFContentContainerEditor editor(container);
-    QVERIFY(editor.removeNode(getNodes(*container, PDFContentNodeKind::Path)[0]->getId()));
+    QVERIFY(editor.removeNode(Documents::findNodes(*container, PDFContentNodeKind::Path)[0]->getId()));
     PDFContentContainerPointer changed = editor.build();
     QVERIFY(changed->getVersion() != container->getVersion());
     QCOMPARE(PDFContentDisplay::getCounts(*changed).pathSegmentCount, size_t(3));
@@ -1615,8 +1627,8 @@ void ContentDisplayTest::shadingGradients()
 {
     PDFDocument document = createShadingDocument("/Sh2 sh /Sh3 sh /Sh4 sh /Pattern cs /PS scn 0 0 10 10 re f");
     PDFContentContainerPointer container = build(document, pageKey(document));
-    const std::vector<PDFContentNodePointer> shadings = getNodes(*container, PDFContentNodeKind::Shading);
-    const std::vector<PDFContentNodePointer> paths = getNodes(*container, PDFContentNodeKind::Path);
+    const std::vector<PDFContentNodePointer> shadings = Documents::findNodes(*container, PDFContentNodeKind::Shading);
+    const std::vector<PDFContentNodePointer> paths = Documents::findNodes(*container, PDFContentNodeKind::Path);
     QCOMPARE(shadings.size(), size_t(3));
     QCOMPARE(paths.size(), size_t(1));
 
@@ -1683,7 +1695,7 @@ void ContentDisplayTest::tilingCell()
     // blue [5 5 5 5]); the third one strokes with /PU in red. /BBox [0 0 10 10], the steps 10.
     PDFDocument document = Documents::createTwoTilingPatternsDocument();
     PDFContentContainerPointer container = build(document, pageKey(document));
-    const std::vector<PDFContentNodePointer> paths = getNodes(*container, PDFContentNodeKind::Path);
+    const std::vector<PDFContentNodePointer> paths = Documents::findNodes(*container, PDFContentNodeKind::Path);
 
     // 100 pixels: 10 x 10, one pixel per unit; the pattern y goes up, the rows of the picture down:
     // red covers the columns 0 ... 4 of the rows 5 ... 9, blue the columns 5 ... 9 of the rows 0 ... 4
@@ -1949,7 +1961,7 @@ void ContentDisplayTest::meshShadings()
     PDFDocument document = createMeshDocument("q 0 0 100 100 re W n /S1 sh Q q 0 0 100 100 re W n /S4 sh Q q 0 0 100 100 re W n /S5 sh Q "
                                               "q 0 0 100 100 re W n /S6 sh Q q 0 0 100 100 re W n /S7 sh Q");
     PDFContentContainerPointer container = build(document, pageKey(document));
-    const std::vector<PDFContentNodePointer> shadings = getNodes(*container, PDFContentNodeKind::Shading);
+    const std::vector<PDFContentNodePointer> shadings = Documents::findNodes(*container, PDFContentNodeKind::Shading);
     QCOMPARE(shadings.size(), size_t(5));
 
     PDFContentDisplayImageOptions options;
@@ -1992,13 +2004,13 @@ void ContentDisplayTest::meshShadings()
     // of -50 ... 350 on the page 0 ... 200 gives the page
     PDFDocument wideDocument = createMeshDocument("q -50 -50 400 400 re W n /S4 sh Q /Pattern cs /PM scn 0 0 100 100 re f");
     PDFContentContainerPointer wide = build(wideDocument, pageKey(wideDocument));
-    const PDFContentDisplayShading wideShading = PDFContentDisplay::getShading(&wideDocument, wide, getNodes(*wide, PDFContentNodeKind::Shading)[0]->getId(), false, options, nullptr);
+    const PDFContentDisplayShading wideShading = PDFContentDisplay::getShading(&wideDocument, wide, Documents::findNodes(*wide, PDFContentNodeKind::Shading)[0]->getId(), false, options, nullptr);
     QCOMPARE(wideShading.status, PDFContentDisplayShading::Status::Done);
     QVERIFY(isClose(wideShading.pictureRectangle, QRectF(0, 0, Documents::PAGE_SIZE, Documents::PAGE_SIZE), 1e-9));
 
     // A shading pattern with /Background fills the square of the path: the triangle as /S4, the rest
     // of the picture white (ISO 32000-2, 8.7.4.3); the color is given beside the picture too
-    const PDFContentDisplayShading background = PDFContentDisplay::getShading(&wideDocument, wide, getNodes(*wide, PDFContentNodeKind::Path)[1]->getId(), false, options, nullptr);
+    const PDFContentDisplayShading background = PDFContentDisplay::getShading(&wideDocument, wide, Documents::findNodes(*wide, PDFContentNodeKind::Path)[1]->getId(), false, options, nullptr);
     QCOMPARE(background.status, PDFContentDisplayShading::Status::Done);
     QCOMPARE(background.kind, PDFContentDisplayShading::Kind::Picture);
     QVERIFY(isClose(background.pictureRectangle, QRectF(0, 0, 100, 100), 1e-9));
@@ -2012,7 +2024,7 @@ void ContentDisplayTest::meshLimitAndCancel()
     PDFDocument document = createMeshDocument("q 0 0 100 100 re W n /L4 sh Q q 0 0 100 100 re W n /L4E sh Q q 0 0 100 100 re W n /L5 sh Q "
                                               "q 0 0 100 100 re W n /L6 sh Q q 0 0 100 100 re W n /S4 sh Q");
     PDFContentContainerPointer container = build(document, pageKey(document));
-    const std::vector<PDFContentNodePointer> shadings = getNodes(*container, PDFContentNodeKind::Shading);
+    const std::vector<PDFContentNodePointer> shadings = Documents::findNodes(*container, PDFContentNodeKind::Shading);
     QCOMPARE(shadings.size(), size_t(5));
 
     PDFContentDisplayImageOptions options;
@@ -2034,7 +2046,7 @@ void ContentDisplayTest::meshLimitAndCancel()
     // Within the limit by the data, over it by the subdivision: refused while it is meshed
     PDFDocument subdividedDocument = createMeshDocument("q 0 0 100 100 re W n /L4S sh Q q 0 0 100 100 re W n /L6S sh Q");
     PDFContentContainerPointer subdividedContainer = build(subdividedDocument, pageKey(subdividedDocument));
-    for (const PDFContentNodePointer& shading : getNodes(*subdividedContainer, PDFContentNodeKind::Shading))
+    for (const PDFContentNodePointer& shading : Documents::findNodes(*subdividedContainer, PDFContentNodeKind::Shading))
     {
         const PDFContentDisplayShading refused = PDFContentDisplay::getShading(&subdividedDocument, subdividedContainer, shading->getId(), false, options, nullptr);
         QVERIFY2(refused.status == PDFContentDisplayShading::Status::TooLarge, qPrintable(QStringLiteral("%1: %2 %3").arg(shading->getData().resourceName).arg(int(refused.status)).arg(refused.errorText)));
@@ -2217,23 +2229,23 @@ void ContentDisplayTest::imageResourcesInheritedFromCaller()
 
     // The key of /FmB from the use in /FmA
     PDFContentContainerPointer page = build(document, pageKey(document));
-    const PDFObjectReference formAReference = getNodes(*page, PDFContentNodeKind::FormUse)[0]->getData().xobject;
+    const PDFObjectReference formAReference = Documents::findNodes(*page, PDFContentNodeKind::FormUse)[0]->getData().xobject;
     PDFContentContainerPointer formA = build(document, PDFContentContainerKey::createForm(formAReference));
     QVERIFY(formA);
-    const PDFObjectReference formBReference = getNodes(*formA, PDFContentNodeKind::FormUse)[0]->getData().xobject;
+    const PDFObjectReference formBReference = Documents::findNodes(*formA, PDFContentNodeKind::FormUse)[0]->getData().xobject;
     PDFContentContainerPointer formB = build(document, PDFContentContainerKey::createForm(formBReference), callerResources);
     QVERIFY(formB);
     QVERIFY(formB->getInheritedResources().isDictionary());
 
     PDFContentDisplayImageOptions options;
     options.pageIndex = 0;
-    const PDFContentDisplayImage image = PDFContentDisplay::decodeImage(&document, formB, getNodes(*formB, PDFContentNodeKind::Image)[0]->getId(), options, nullptr);
+    const PDFContentDisplayImage image = PDFContentDisplay::decodeImage(&document, formB, Documents::findNodes(*formB, PDFContentNodeKind::Image)[0]->getId(), options, nullptr);
     QCOMPARE(image.status, PDFContentDisplayImage::Status::Decoded);
     QCOMPARE(getPixel(image.image, 0, 0), QByteArray("255 0 0 255"));
 
     // Drawn by the page alone (no caller known): the blue one of the page
     PDFContentContainerPointer formOfPage = build(document, PDFContentContainerKey::createForm(formBReference));
-    const PDFContentDisplayImage pageImage = PDFContentDisplay::decodeImage(&document, formOfPage, getNodes(*formOfPage, PDFContentNodeKind::Image)[0]->getId(), options, nullptr);
+    const PDFContentDisplayImage pageImage = PDFContentDisplay::decodeImage(&document, formOfPage, Documents::findNodes(*formOfPage, PDFContentNodeKind::Image)[0]->getId(), options, nullptr);
     QCOMPARE(pageImage.status, PDFContentDisplayImage::Status::Decoded);
     QCOMPARE(getPixel(pageImage.image, 0, 0), QByteArray("0 0 255 255"));
 }
@@ -2250,7 +2262,7 @@ void ContentDisplayTest::patternOfMovedObject()
     const PDFContentContainerKey key = session.getPageKey(0);
     QString errorText;
     QVERIFY2(session.loadContainer(key, nullptr, &errorText), qPrintable(errorText));
-    const PDFContentNodeId pathId = getNodes(*session.getContainer(key), PDFContentNodeKind::Path)[1]->getId();
+    const PDFContentNodeId pathId = Documents::findNodes(*session.getContainer(key), PDFContentNodeKind::Path)[1]->getId();
     const PDFObject sourcePattern = PDFContentDisplay::getDisplayState(*session.getContainer(key), pathId, createContext(document.get()))->fillColor.patternObject;
     QVERIFY(sourcePattern.isReference());
 
@@ -2284,7 +2296,7 @@ void ContentDisplayTest::patternOfMovedObject()
     QVERIFY(!PDFContentDisplay::getContainerMatrix(*cellContainer, uses).has_value());
 
     // Another pattern is no copy of the cell: the first path fills with /PU
-    const PDFContentNodeId otherId = getNodes(*moved, PDFContentNodeKind::Path)[0]->getId();
+    const PDFContentNodeId otherId = Documents::findNodes(*moved, PDFContentNodeKind::Path)[0]->getId();
     QVERIFY(!PDFContentDisplay::getContainerMatrix(*cellContainer, { PDFContentDisplayUse{ moved, otherId } }, context).has_value());
 
     // New objects written by hand: the stream of /PC with /Matrix [1 0 0 1 7 0] is a copy; with
@@ -2331,7 +2343,7 @@ void ContentDisplayTest::patternOfMovedObject()
     PDFContentEditSession shadingSession(shadingDocument, PDFCMSPointer(), nullptr);
     const PDFContentContainerKey shadingKey = shadingSession.getPageKey(0);
     QVERIFY2(shadingSession.loadContainer(shadingKey, nullptr, &errorText), qPrintable(errorText));
-    const PDFContentNodeId shadedId = getNodes(*shadingSession.getContainer(shadingKey), PDFContentNodeKind::Path)[0]->getId();
+    const PDFContentNodeId shadedId = Documents::findNodes(*shadingSession.getContainer(shadingKey), PDFContentNodeKind::Path)[0]->getId();
     QVERIFY2(shadingSession.execute(PDFContentCommandFactory::createTransform({ PDFContentNodeReference{ shadingKey, shadedId } }, QTransform(1, 0, 0, 1, 0, 20)), &errorText), qPrintable(errorText));
     const PDFContentEditSnapshotPointer shadingSnapshot = shadingSession.createSnapshot();
     PDFContentDisplayImageOptions shadingOptions;
@@ -2350,7 +2362,7 @@ void ContentDisplayTest::boundingBoxOfMiterAndUnpaintedPath()
     // tip lies 1 x 10.0499 from the corner along the bisector, at x 110.0499.
     PDFDocument document = Documents::createDocument("2 w 0 j 10 M 0 0 m 100 10 l 0 20 l S 11 M 0 0 m 100 10 l 0 20 l S", &Documents::createNoResources);
     PDFContentContainerPointer container = build(document, pageKey(document));
-    const std::vector<PDFContentNodePointer> paths = getNodes(*container, PDFContentNodeKind::Path);
+    const std::vector<PDFContentNodePointer> paths = Documents::findNodes(*container, PDFContentNodeKind::Path);
     QCOMPARE(paths.size(), size_t(2));
     const PDFContentDisplayBox beveled = PDFContentDisplay::getBoundingBox(*container, paths[0]->getId(), createContext(&document));
     const PDFContentDisplayBox mitered = PDFContentDisplay::getBoundingBox(*container, paths[1]->getId(), createContext(&document));
@@ -2361,7 +2373,7 @@ void ContentDisplayTest::boundingBoxOfMiterAndUnpaintedPath()
     // points, no stroke
     PDFDocument unpaintedDocument = Documents::createDocument("4 w 10 20 30 40 re n", &Documents::createNoResources);
     PDFContentContainerPointer unpainted = build(unpaintedDocument, pageKey(unpaintedDocument));
-    const PDFContentDisplayBox unpaintedBox = PDFContentDisplay::getBoundingBox(*unpainted, getNodes(*unpainted, PDFContentNodeKind::Path)[0]->getId(), createContext(&unpaintedDocument));
+    const PDFContentDisplayBox unpaintedBox = PDFContentDisplay::getBoundingBox(*unpainted, Documents::findNodes(*unpainted, PDFContentNodeKind::Path)[0]->getId(), createContext(&unpaintedDocument));
     QVERIFY(unpaintedBox.isValid && !unpaintedBox.isUnknown);
     QVERIFY(isClose(unpaintedBox.box, QRectF(10, 20, 30, 40), 1e-9));
 }
@@ -2379,7 +2391,7 @@ void ContentDisplayTest::boundingBoxOfLongStrokedPath()
     content += " S";
     PDFDocument document = Documents::createDocument(content, &Documents::createNoResources);
     PDFContentContainerPointer container = build(document, pageKey(document));
-    const PDFContentNodePointer path = getNodes(*container, PDFContentNodeKind::Path)[0];
+    const PDFContentNodePointer path = Documents::findNodes(*container, PDFContentNodeKind::Path)[0];
     QCOMPARE(path->getData().path.getSegments().size(), size_t(10001));
 
     const PDFContentDisplayBox box = PDFContentDisplay::getBoundingBox(*container, path->getId(), createContext(&document));
@@ -2388,7 +2400,7 @@ void ContentDisplayTest::boundingBoxOfLongStrokedPath()
     // A round join reaches sqrt(2) x w / 2 (the projecting square cap would): the same path with 1 j
     PDFDocument roundDocument = Documents::createDocument(content.replace("0 j", "1 j"), &Documents::createNoResources);
     PDFContentContainerPointer roundContainer = build(roundDocument, pageKey(roundDocument));
-    const PDFContentDisplayBox roundBox = PDFContentDisplay::getBoundingBox(*roundContainer, getNodes(*roundContainer, PDFContentNodeKind::Path)[0]->getId(), createContext(&roundDocument));
+    const PDFContentDisplayBox roundBox = PDFContentDisplay::getBoundingBox(*roundContainer, Documents::findNodes(*roundContainer, PDFContentNodeKind::Path)[0]->getId(), createContext(&roundDocument));
     const PDFReal reach = std::sqrt(2.0);
     QVERIFY(isClose(roundBox.box, QRectF(-reach, -reach, 100 + 2 * reach, 1 + 2 * reach), 1e-9));
 }
@@ -2399,8 +2411,8 @@ void ContentDisplayTest::clippedNodesOfTextInMarkedContent()
     // ET (ISO 32000-2, 9.3.6): it applies to the rectangle behind the text, not to the show B
     PDFDocument document = Documents::createFontsDocument("BT /F1 10 Tf /Span BMC 7 Tr (A) Tj EMC (B) Tj ET 0 0 10 10 re f");
     PDFContentContainerPointer container = build(document, pageKey(document));
-    const std::vector<PDFContentNodePointer> shows = getNodes(*container, PDFContentNodeKind::TextShow);
-    const std::vector<PDFContentNodePointer> paths = getNodes(*container, PDFContentNodeKind::Path);
+    const std::vector<PDFContentNodePointer> shows = Documents::findNodes(*container, PDFContentNodeKind::TextShow);
+    const std::vector<PDFContentNodePointer> paths = Documents::findNodes(*container, PDFContentNodeKind::Path);
     QCOMPARE(shows.size(), size_t(2));
     QCOMPARE(paths.size(), size_t(1));
     QCOMPARE(PDFContentDisplay::getClippedNodes(*container, shows[0]->getId()), (std::vector<PDFContentNodeId>{ paths[0]->getId() }));
@@ -2414,7 +2426,7 @@ void ContentDisplayTest::textVerticalCell()
     // the box of a glyph without an outline: a vertical text without a font program has a box.
     PDFDocument document = Documents::createFontsDocument("BT /FV 10 Tf 50 100 Td <00410042> Tj 50 Tz <0041> Tj ET");
     PDFContentContainerPointer container = build(document, pageKey(document));
-    const PDFContentDisplayTextPointer text = PDFContentDisplay::getText(*container, getNodes(*container, PDFContentNodeKind::TextObject)[0]->getId(), createContext(&document));
+    const PDFContentDisplayTextPointer text = PDFContentDisplay::getText(*container, Documents::findNodes(*container, PDFContentNodeKind::TextObject)[0]->getId(), createContext(&document));
     QVERIFY(text);
     QCOMPARE(text->glyphs.size(), size_t(3));
     QVERIFY(isClose(text->glyphs[0].cell, QRectF(-5, -7, 10, 7), 1e-9));
@@ -2422,7 +2434,7 @@ void ContentDisplayTest::textVerticalCell()
     QVERIFY(isClose(text->glyphs[2].cell, QRectF(-10, -7, 20, 7), 1e-9));
 
     // The box of the text object: the cells, or the outlines where the font is realized - never empty
-    const PDFContentDisplayBox box = PDFContentDisplay::getBoundingBox(*container, getNodes(*container, PDFContentNodeKind::TextObject)[0]->getId(), createContext(&document));
+    const PDFContentDisplayBox box = PDFContentDisplay::getBoundingBox(*container, Documents::findNodes(*container, PDFContentNodeKind::TextObject)[0]->getId(), createContext(&document));
     QVERIFY(!box.box.isEmpty());
     for (const PDFContentDisplayGlyph& glyph : text->glyphs)
     {
@@ -2441,7 +2453,7 @@ void ContentDisplayTest::textOfStandardFontByAfm()
     // B at 27.67 + 2.78 + 1 = 31.45; the cell of B is 6.67 wide, the base line ends at 31.45 + 6.67 = 38.12.
     PDFDocument document = Documents::createType3Document("BT /F1 10 Tf 1 Tc 20 30 Td (A B) Tj ET", Documents::Type3Variant::Plain);
     PDFContentContainerPointer container = build(document, pageKey(document));
-    const PDFContentNodeId textId = getNodes(*container, PDFContentNodeKind::TextObject)[0]->getId();
+    const PDFContentNodeId textId = Documents::findNodes(*container, PDFContentNodeKind::TextObject)[0]->getId();
     const PDFContentDisplayTextPointer text = PDFContentDisplay::getText(*container, textId, createContext(&document));
     QVERIFY(text);
     QCOMPARE(text->glyphs.size(), size_t(3));
@@ -2515,7 +2527,7 @@ PDFDocument ContentDisplayTest::createType3GlyphDocument(const QByteArray& conte
 PDFContentDisplayTextPointer ContentDisplayTest::getFirstText(const PDFDocument& document)
 {
     PDFContentContainerPointer container = build(document, pageKey(document));
-    const std::vector<PDFContentNodePointer> texts = container ? getNodes(*container, PDFContentNodeKind::TextObject) : std::vector<PDFContentNodePointer>();
+    const std::vector<PDFContentNodePointer> texts = container ? Documents::findNodes(*container, PDFContentNodeKind::TextObject) : std::vector<PDFContentNodePointer>();
     return texts.empty() ? nullptr : PDFContentDisplay::getText(*container, texts[0]->getId(), createContext(&document));
 }
 
@@ -2568,8 +2580,8 @@ void ContentDisplayTest::type3GlyphOfRectangle()
                                                       { 67, "1000 0 d0 0 0 m 1000 0 l 1000 1000 l 0 1000 l h 250 250 m 750 250 l 750 750 l 250 750 l h f" } },
                                                     { 0.001, 0, 0, 0.001, 0, 0 }, nullptr);
     PDFContentContainerPointer container = build(document, pageKey(document));
-    const PDFContentNodeId textId = getNodes(*container, PDFContentNodeKind::TextObject)[0]->getId();
-    const PDFContentNodeId showId = getNodes(*container, PDFContentNodeKind::TextShow)[0]->getId();
+    const PDFContentNodeId textId = Documents::findNodes(*container, PDFContentNodeKind::TextObject)[0]->getId();
+    const PDFContentNodeId showId = Documents::findNodes(*container, PDFContentNodeKind::TextShow)[0]->getId();
     const PDFContentDisplayTextPointer text = PDFContentDisplay::getText(*container, textId, createContext(&document));
     QVERIFY(text);
     QCOMPARE(text->glyphs.size(), size_t(3));
@@ -2750,7 +2762,7 @@ void ContentDisplayTest::type3GlyphOfFontMatrixAndNegativeSize()
         fontEntries.emplace_back("Resources", Documents::createDictionaryObject(Documents::DictionaryEntries()));
     });
     PDFContentContainerPointer container = build(document, pageKey(document));
-    const PDFContentNodeId textId = getNodes(*container, PDFContentNodeKind::TextObject)[0]->getId();
+    const PDFContentNodeId textId = Documents::findNodes(*container, PDFContentNodeKind::TextObject)[0]->getId();
     const PDFContentDisplayTextPointer text = PDFContentDisplay::getText(*container, textId, createContext(&document));
     QVERIFY(text && text->glyphs.size() == 1);
     QVERIFY(isClose(text->glyphs[0].matrix, QTransform(-1, 0, 0, -1, 20, 30)));
@@ -2994,7 +3006,7 @@ void ContentDisplayTest::type3QueryBudgetAndCache()
     }
     PDFDocument document = createType3GlyphDocument("BT /T 10 Tf <" + codes + "> Tj ET", procedures, { 0.001, 0, 0, 0.001, 0, 0 }, nullptr);
     PDFContentContainerPointer container = build(document, pageKey(document));
-    const PDFContentNodeId textId = getNodes(*container, PDFContentNodeKind::TextObject)[0]->getId();
+    const PDFContentNodeId textId = Documents::findNodes(*container, PDFContentNodeKind::TextObject)[0]->getId();
 
     QElapsedTimer timer;
     timer.start();
@@ -3051,14 +3063,14 @@ void ContentDisplayTest::type3FontWithoutResources()
     PDFContentContainerPointer page = PDFContentTreeBuilder::build(&document, pageKey(document), nullptr, buildContext, PDFContentBuildOptions(), nullptr, nullptr).container;
     PDFContentContainerPointer form = PDFContentTreeBuilder::build(&document, PDFContentContainerKey::createForm(formReference), nullptr, buildContext, PDFContentBuildOptions(), nullptr, nullptr).container;
     QVERIFY(page && form);
-    const std::vector<PDFContentNodePointer> pageShows = getNodes(*page, PDFContentNodeKind::TextShow);
-    const std::vector<PDFContentNodePointer> formShows = getNodes(*form, PDFContentNodeKind::TextShow);
+    const std::vector<PDFContentNodePointer> pageShows = Documents::findNodes(*page, PDFContentNodeKind::TextShow);
+    const std::vector<PDFContentNodePointer> formShows = Documents::findNodes(*form, PDFContentNodeKind::TextShow);
     QVERIFY(pageShows.size() == 1 && formShows.size() == 1);
     QVERIFY(pageShows[0]->getData().textState.font == formShows[0]->getData().textState.font);
 
     const PDFContentDisplayContext context = createContext(&document);
-    const PDFContentDisplayTextPointer pageText = PDFContentDisplay::getText(*page, getNodes(*page, PDFContentNodeKind::TextObject)[0]->getId(), context);
-    const PDFContentDisplayTextPointer formText = PDFContentDisplay::getText(*form, getNodes(*form, PDFContentNodeKind::TextObject)[0]->getId(), context);
+    const PDFContentDisplayTextPointer pageText = PDFContentDisplay::getText(*page, Documents::findNodes(*page, PDFContentNodeKind::TextObject)[0]->getId(), context);
+    const PDFContentDisplayTextPointer formText = PDFContentDisplay::getText(*form, Documents::findNodes(*form, PDFContentNodeKind::TextObject)[0]->getId(), context);
     QVERIFY(pageText && formText);
     QVERIFY(isClose(getOutlineBox(pageText->glyphs[0]), QRectF(0, 0, 1, 1), 1e-9));
     QVERIFY(isClose(getOutlineBox(formText->glyphs[0]), QRectF(0, 0, 3, 3), 1e-9));
@@ -3073,7 +3085,7 @@ void ContentDisplayTest::type3Threads()
                                                       { 66, "1000 0 0 0 1000 1000 d1 100 w 0 J 200 500 m 800 500 l S" } },
                                                     { 0.001, 0, 0, 0.001, 0, 0 }, nullptr);
     PDFContentContainerPointer container = build(document, pageKey(document));
-    const PDFContentNodeId textId = getNodes(*container, PDFContentNodeKind::TextObject)[0]->getId();
+    const PDFContentNodeId textId = Documents::findNodes(*container, PDFContentNodeKind::TextObject)[0]->getId();
 
     std::atomic<int> failures = 0;
     std::vector<std::thread> threads;
@@ -3109,7 +3121,7 @@ void ContentDisplayTest::imageOfAPastedCopy()
     const PDFDocumentPointer sourceDocument(new PDFDocument(Documents::createSoftMaskImageDocument()));
     PDFContentEditSession source(sourceDocument, PDFCMSPointer(), nullptr);
     QVERIFY2(source.loadContainer(source.getPageKey(0), nullptr, &errorText), qPrintable(errorText));
-    const std::vector<PDFContentNodePointer> sourceImages = getNodes(*source.getContainer(source.getPageKey(0)), PDFContentNodeKind::Image);
+    const std::vector<PDFContentNodePointer> sourceImages = Documents::findNodes(*source.getContainer(source.getPageKey(0)), PDFContentNodeKind::Image);
     QCOMPARE(sourceImages.size(), size_t(1));
     const std::optional<PDFContentFragment> fragment = PDFContentFragment::create(&source, { PDFContentNodeReference{ source.getPageKey(0), sourceImages.front()->getId() } }, QRectF(), &errorText);
     QVERIFY2(fragment.has_value(), qPrintable(errorText));
@@ -3122,7 +3134,7 @@ void ContentDisplayTest::imageOfAPastedCopy()
     QVERIFY2(target.execute(PDFContentCommandFactory::createPaste(*fragment, root, -1, QTransform()), &errorText), qPrintable(errorText));
 
     const PDFContentContainerPointer container = target.getContainer(key);
-    const std::vector<PDFContentNodePointer> images = getNodes(*container, PDFContentNodeKind::Image);
+    const std::vector<PDFContentNodePointer> images = Documents::findNodes(*container, PDFContentNodeKind::Image);
     QCOMPARE(images.size(), size_t(1));
     const PDFContentEditSnapshotPointer snapshot = target.createSnapshot();
     QVERIFY(!snapshot->newObjects.empty());
@@ -3137,6 +3149,693 @@ void ContentDisplayTest::imageOfAPastedCopy()
     QCOMPARE(getPixel(image.image, 0, 1), QByteArray("0 0 255 255"));
     QCOMPARE(getPixel(image.image, 1, 1), QByteArray("255 255 0 255"));
     QVERIFY(isClose(image.matrix, QTransform(100, 0, 0, 50, 50, 60)));
+}
+
+std::optional<PDFContentFragment> ContentDisplayTest::copyFormUses(const PDFDocument& document, QString* errorText)
+{
+    PDFContentEditSession source(PDFDocumentPointer(new PDFDocument(document)), PDFCMSPointer(), nullptr);
+    if (!source.loadContainer(source.getPageKey(0), nullptr, errorText))
+    {
+        return std::nullopt;
+    }
+    std::vector<PDFContentNodeReference> nodes;
+    for (const PDFContentNodePointer& use : Documents::findNodes(*source.getContainer(source.getPageKey(0)), PDFContentNodeKind::FormUse))
+    {
+        nodes.push_back(PDFContentNodeReference{ source.getPageKey(0), use->getId() });
+    }
+    if (nodes.empty())
+    {
+        return std::nullopt;
+    }
+    return PDFContentFragment::create(&source, nodes, QRectF(), errorText);
+}
+
+PDFContentContainerPointer ContentDisplayTest::waitForContainer(const PDFContentEditSession* session, const PDFContentContainerKey& key)
+{
+    const bool isLoaded = QTest::qWaitFor([session, key]() { return session->getContainer(key) != nullptr; }, 30000 * getTimeoutFactor());
+    return isLoaded ? session->getContainer(key) : PDFContentContainerPointer();
+}
+
+std::vector<PDFContentNodePointer> ContentDisplayTest::formUses(const PDFContentContainerPointer& container)
+{
+    return container ? Documents::findNodes(*container, PDFContentNodeKind::FormUse) : std::vector<PDFContentNodePointer>();
+}
+
+std::unique_ptr<PDFContentEditSession> ContentDisplayTest::pasteIntoNewDocument(const PDFContentFragment& fragment, QString* errorText)
+{
+    const PDFDocumentPointer document(new PDFDocument(Documents::createDocument("0 0 5 5 re f", [](PDFDocumentBuilder*) { return PDFDictionaryBuilder(); })));
+    std::unique_ptr<PDFContentEditSession> session = std::make_unique<PDFContentEditSession>(document, PDFCMSPointer(), nullptr);
+    const PDFContentContainerKey key = session->getPageKey(0);
+    if (!session->loadContainer(key, nullptr, errorText))
+    {
+        return nullptr;
+    }
+    const PDFContentNodeReference root{ key, session->getContainer(key)->getRoot()->getId() };
+    if (!session->execute(PDFContentCommandFactory::createPaste(fragment, root, -1, QTransform()), errorText))
+    {
+        return nullptr;
+    }
+    return session;
+}
+
+void ContentDisplayTest::formOfAPastedCopy()
+{
+    // CLF (FX12 A.7, form half): the use of /Fm1 (Documents::addFormObject: /BBox [0 0 40 30], /Matrix [2 0 0 2 10 20],
+    // the green rectangle "5 5 20 10 re f" of formContent, /Resources with a direct ExtGState) copied and pasted in place
+    // into another document. Before any write the form is a new object there (a provisional reference), and its
+    // container is loaded after the paste (CLF2: by a worker, containerLoaded from the event loop - until then the use is
+    // the outline of its box, as the use of a form of the document): the canvas draws its content. The rectangle is
+    // at 2 x (5, 5) + (10, 20) = (20, 30) ... 2 x (25, 15) + (10, 20) = (60, 50) of the page (ISO 32000-2, 8.10.1: the
+    // /Matrix of the form, then the CTM of the use - the identity of the page here). The container is read-only (shown,
+    // never changed, never written: the writer writes the new object), so the snapshot of the write is what it was
+    // before: the page alone, the form as the one new object.
+    QString errorText;
+    const PDFDocument source = Documents::createDocument(QByteArrayLiteral("/Fm1 Do"), [](PDFDocumentBuilder* builder)
+    {
+        PDFDictionaryBuilder resources;
+        resources.addEntry(PDFInplaceOrMemoryString("XObject"), Documents::createDictionaryObject({ { "Fm1", Documents::addFormObject(builder) } }));
+        return resources;
+    });
+    const std::optional<PDFContentFragment> fragment = copyFormUses(source, &errorText);
+    QVERIFY2(fragment.has_value(), qPrintable(errorText));
+    const std::unique_ptr<PDFContentEditSession> target = pasteIntoNewDocument(*fragment, &errorText);
+    QVERIFY2(target, qPrintable(errorText));
+
+    const PDFContentContainerKey pageKey = target->getPageKey(0);
+    const PDFContentContainerPointer page = target->getContainer(pageKey);
+    const std::vector<PDFContentNodePointer> formUses = Documents::findNodes(*page, PDFContentNodeKind::FormUse);
+    QCOMPARE(formUses.size(), size_t(1));
+    const PDFObjectReference formReference = formUses.front()->getData().xobject;
+    QCOMPARE(formReference.generation, PDFContentEditSession::NEW_OBJECT_GENERATION);
+
+    const PDFContentContainerKey formKey = PDFContentContainerKey::createForm(formReference);
+    QVERIFY(!target->getContainer(formKey));
+    const PDFContentContainerPointer form = waitForContainer(target.get(), formKey);
+    QVERIFY(form);
+    QVERIFY(form->isReadOnly());
+
+    // CLF2 (RC3-8): the container tells why it is read-only (for the GUI)
+    const std::vector<PDFContentIssue>& issues = form->getIssues();
+    QVERIFY(std::any_of(issues.cbegin(), issues.cend(), [](const PDFContentIssue& issue)
+    {
+        return issue.kind == PDFContentIssue::Kind::PastedForm && issue.text == QStringLiteral("The content of a pasted form can be changed after the changes are applied.");
+    }));
+    QVERIFY(isClose(form->getBoundingBox().normalized(), QRectF(0, 0, 40, 30), 1e-9));
+    QVERIFY(isClose(form->getMatrix(), QTransform(2, 0, 0, 2, 10, 20)));
+    const std::vector<PDFContentNodePointer> paths = Documents::findNodes(*form, PDFContentNodeKind::Path);
+    QCOMPARE(paths.size(), size_t(1));
+
+    const PDFContentDisplayContext context = createContext(target->getDocument());
+    const PDFContentDisplayUsePath uses = { PDFContentDisplayUse{ page, formUses.front()->getId() } };
+    const std::optional<QTransform> matrix = PDFContentDisplay::getContainerMatrix(*form, uses, context);
+    QVERIFY(matrix.has_value());
+    QVERIFY(isClose(*matrix, QTransform(2, 0, 0, 2, 10, 20)));
+    QVERIFY(isClose(PDFContentDisplay::getBoundingBox(*form, paths.front()->getId(), context).box, QRectF(5, 5, 20, 10), 1e-9));
+    QVERIFY(isClose(PDFContentDisplay::getBoundingBox(*form, paths.front()->getId(), context, uses).box, QRectF(20, 30, 40, 20), 1e-9));
+
+    // The write: the snapshot has the changed page alone and the form as the one new object (its resources are direct);
+    // the written document has the form at a reference of its own, which draws the rectangle at the same place
+    const PDFContentEditSnapshotPointer snapshot = target->createSnapshot();
+    QCOMPARE(snapshot->containers.size(), size_t(1));
+    QVERIFY(snapshot->containers.count(pageKey));
+    QCOMPARE(snapshot->newObjects.size(), size_t(1));
+    QVERIFY(snapshot->newObjects.count(formReference));
+
+    PDFDocumentBuilder builder(target->getDocument());
+    const PDFContentWriteResult result = PDFContentDocumentWriter::write(target->getDocument(), *snapshot, &builder, PDFContentDocumentWriter::Options(), nullptr, nullptr);
+    QVERIFY(result.isSuccess());
+    const PDFDocumentPointer written(new PDFDocument(builder.build()));
+    PDFContentEditSession reread(written, PDFCMSPointer(), nullptr);
+    QVERIFY2(reread.loadContainer(reread.getPageKey(0), nullptr, &errorText), qPrintable(errorText));
+    const PDFContentContainerPointer rereadPage = reread.getContainer(reread.getPageKey(0));
+    const std::vector<PDFContentNodePointer> rereadUses = Documents::findNodes(*rereadPage, PDFContentNodeKind::FormUse);
+    QCOMPARE(rereadUses.size(), size_t(1));
+    const PDFObjectReference writtenReference = rereadUses.front()->getData().xobject;
+    QVERIFY(writtenReference.generation != PDFContentEditSession::NEW_OBJECT_GENERATION);
+    QVERIFY2(reread.loadContainer(PDFContentContainerKey::createForm(writtenReference), nullptr, &errorText), qPrintable(errorText));
+    const PDFContentContainerPointer rereadForm = reread.getContainer(PDFContentContainerKey::createForm(writtenReference));
+    QVERIFY(!rereadForm->isReadOnly());
+    const std::vector<PDFContentNodePointer> rereadPaths = Documents::findNodes(*rereadForm, PDFContentNodeKind::Path);
+    QCOMPARE(rereadPaths.size(), size_t(1));
+    const PDFContentDisplayContext rereadContext = createContext(written.data());
+    QVERIFY(isClose(PDFContentDisplay::getBoundingBox(*rereadForm, rereadPaths.front()->getId(), rereadContext,
+                                                      { PDFContentDisplayUse{ rereadPage, rereadUses.front()->getId() } }).box, QRectF(20, 30, 40, 20), 1e-9));
+}
+
+void ContentDisplayTest::formInsideOfAPastedForm()
+{
+    // CLF: /Fo (/Matrix [1 0 0 1 50 50], "q 2 0 0 2 0 0 cm /Fi Do Q") draws /Fi ("1 0 0 rg 0 0 10 10 re f"); the use of
+    // /Fo pasted into another document: both forms are new objects, both containers are loaded with the paste, the use
+    // of /Fi in /Fo names the provisional reference of /Fi. /Fi -> page: its /Matrix (the identity) x the CTM of its
+    // use [2 0 0 2 0 0], then the /Matrix of /Fo [1 0 0 1 50 50] x the CTM of the use of /Fo (the identity) - together
+    // [2 0 0 2 50 50]: the square (0, 0) ... (10, 10) of /Fi is (50, 50) ... (70, 70) of the page
+    QString errorText;
+    const PDFDocument source = Documents::createDocument(QByteArrayLiteral("/Fo Do"), [](PDFDocumentBuilder* builder)
+    {
+        const PDFObject inner = addForm(builder, PDFObjectReference(), QByteArrayLiteral("1 0 0 rg 0 0 10 10 re f"), { }, PDFObject());
+        const PDFObject outer = addForm(builder, PDFObjectReference(), QByteArrayLiteral("q 2 0 0 2 0 0 cm /Fi Do Q"), { 1, 0, 0, 1, 50, 50 },
+                                        Documents::createDictionaryObject({ { "XObject", Documents::createDictionaryObject({ { "Fi", inner } }) } }));
+        PDFDictionaryBuilder resources;
+        resources.addEntry(PDFInplaceOrMemoryString("XObject"), Documents::createDictionaryObject({ { "Fo", outer } }));
+        return resources;
+    });
+    const std::optional<PDFContentFragment> fragment = copyFormUses(source, &errorText);
+    QVERIFY2(fragment.has_value(), qPrintable(errorText));
+    const std::unique_ptr<PDFContentEditSession> target = pasteIntoNewDocument(*fragment, &errorText);
+    QVERIFY2(target, qPrintable(errorText));
+
+    const PDFContentContainerPointer page = target->getContainer(target->getPageKey(0));
+    const std::vector<PDFContentNodePointer> outerUses = Documents::findNodes(*page, PDFContentNodeKind::FormUse);
+    QCOMPARE(outerUses.size(), size_t(1));
+    const PDFObjectReference outerReference = outerUses.front()->getData().xobject;
+    QCOMPARE(outerReference.generation, PDFContentEditSession::NEW_OBJECT_GENERATION);
+    const PDFContentContainerPointer outer = waitForContainer(target.get(), PDFContentContainerKey::createForm(outerReference));
+    QVERIFY(outer);
+    QVERIFY(outer->isReadOnly());
+
+    const std::vector<PDFContentNodePointer> innerUses = Documents::findNodes(*outer, PDFContentNodeKind::FormUse);
+    QCOMPARE(innerUses.size(), size_t(1));
+    const PDFObjectReference innerReference = innerUses.front()->getData().xobject;
+    QCOMPARE(innerReference.generation, PDFContentEditSession::NEW_OBJECT_GENERATION);
+    QVERIFY(innerReference != outerReference);
+    const PDFContentContainerPointer inner = waitForContainer(target.get(), PDFContentContainerKey::createForm(innerReference));
+    QVERIFY(inner);
+    QVERIFY(inner->isReadOnly());
+    const std::vector<PDFContentNodePointer> paths = Documents::findNodes(*inner, PDFContentNodeKind::Path);
+    QCOMPARE(paths.size(), size_t(1));
+
+    const PDFContentDisplayContext context = createContext(target->getDocument());
+    const PDFContentDisplayUsePath uses = { PDFContentDisplayUse{ page, outerUses.front()->getId() }, PDFContentDisplayUse{ outer, innerUses.front()->getId() } };
+    const std::optional<QTransform> matrix = PDFContentDisplay::getContainerMatrix(*inner, uses, context);
+    QVERIFY(matrix.has_value());
+    QVERIFY(isClose(*matrix, QTransform(2, 0, 0, 2, 50, 50)));
+    QVERIFY(isClose(PDFContentDisplay::getBoundingBox(*inner, paths.front()->getId(), context, uses).box, QRectF(50, 50, 20, 20), 1e-9));
+}
+
+void ContentDisplayTest::pastedFormNamingItself()
+{
+    // CLF: /Fs draws a blue square and then itself (/Resources << /XObject << /Fs (itself) >> >>, ISO 32000-2 8.10.1 does
+    // not allow it; hostile input). The use pasted into another document: /Fs is one new object, its container is
+    // loaded once (the walk over its objects has one visited map), the use inside of it names the same provisional
+    // reference - the cycle stays; nothing else is loaded (the page and /Fs). The square (0, 0) ... (10, 10) of /Fs is at
+    // the same place on the page (no /Matrix, the identity of the use).
+    QString errorText;
+    const PDFDocument source = Documents::createDocument(QByteArrayLiteral("/Fs Do"), [](PDFDocumentBuilder* builder)
+    {
+        const PDFObjectReference self = builder->addObject(PDFObject());
+        const PDFObject form = addForm(builder, self, QByteArrayLiteral("0 0 1 rg 0 0 10 10 re f /Fs Do"), { },
+                                       Documents::createDictionaryObject({ { "XObject", Documents::createDictionaryObject({ { "Fs", PDFObject::createReference(self) } }) } }));
+        PDFDictionaryBuilder resources;
+        resources.addEntry(PDFInplaceOrMemoryString("XObject"), Documents::createDictionaryObject({ { "Fs", form } }));
+        return resources;
+    });
+    const std::optional<PDFContentFragment> fragment = copyFormUses(source, &errorText);
+    QVERIFY2(fragment.has_value(), qPrintable(errorText));
+    const std::unique_ptr<PDFContentEditSession> target = pasteIntoNewDocument(*fragment, &errorText);
+    QVERIFY2(target, qPrintable(errorText));
+
+    const PDFContentContainerPointer page = target->getContainer(target->getPageKey(0));
+    const std::vector<PDFContentNodePointer> pageUses = Documents::findNodes(*page, PDFContentNodeKind::FormUse);
+    QCOMPARE(pageUses.size(), size_t(1));
+    const PDFObjectReference formReference = pageUses.front()->getData().xobject;
+    QCOMPARE(formReference.generation, PDFContentEditSession::NEW_OBJECT_GENERATION);
+    const PDFContentContainerPointer form = waitForContainer(target.get(), PDFContentContainerKey::createForm(formReference));
+    QVERIFY(form);
+
+    const std::vector<PDFContentNodePointer> innerUses = Documents::findNodes(*form, PDFContentNodeKind::FormUse);
+    QCOMPARE(innerUses.size(), size_t(1));
+    QCOMPARE(innerUses.front()->getData().xobject, formReference);
+    QCOMPARE(target->getContainerKeys().size(), size_t(2));
+    QCOMPARE(target->createSnapshot()->newObjects.size(), size_t(1));
+
+    const std::vector<PDFContentNodePointer> paths = Documents::findNodes(*form, PDFContentNodeKind::Path);
+    QCOMPARE(paths.size(), size_t(1));
+    const PDFContentDisplayContext context = createContext(target->getDocument());
+    QVERIFY(isClose(PDFContentDisplay::getBoundingBox(*form, paths.front()->getId(), context, { PDFContentDisplayUse{ page, pageUses.front()->getId() } }).box,
+                    QRectF(0, 0, 10, 10), 1e-9));
+}
+
+void ContentDisplayTest::pastedFormUndoAndRedo()
+{
+    // CLF: the paste of formOfAPastedCopy undone - the page has no use of a form - and done again: the use of a new
+    // object, whose container is loaded, with the rectangle at (20, 30) ... (60, 50) of the page as before
+    QString errorText;
+    const PDFDocument source = Documents::createDocument(QByteArrayLiteral("/Fm1 Do"), [](PDFDocumentBuilder* builder)
+    {
+        PDFDictionaryBuilder resources;
+        resources.addEntry(PDFInplaceOrMemoryString("XObject"), Documents::createDictionaryObject({ { "Fm1", Documents::addFormObject(builder) } }));
+        return resources;
+    });
+    const std::optional<PDFContentFragment> fragment = copyFormUses(source, &errorText);
+    QVERIFY2(fragment.has_value(), qPrintable(errorText));
+    const std::unique_ptr<PDFContentEditSession> target = pasteIntoNewDocument(*fragment, &errorText);
+    QVERIFY2(target, qPrintable(errorText));
+    const PDFContentContainerKey pageKey = target->getPageKey(0);
+    const std::vector<PDFContentNodePointer> pastedUses = Documents::findNodes(*target->getContainer(pageKey), PDFContentNodeKind::FormUse);
+    QCOMPARE(pastedUses.size(), size_t(1));
+    QVERIFY(waitForContainer(target.get(), PDFContentContainerKey::createForm(pastedUses.front()->getData().xobject)));
+
+    QVERIFY(target->undo().has_value());
+    QCOMPARE(Documents::findNodes(*target->getContainer(pageKey), PDFContentNodeKind::FormUse).size(), size_t(0));
+
+    QVERIFY(target->redo().has_value());
+    const PDFContentContainerPointer page = target->getContainer(pageKey);
+    const std::vector<PDFContentNodePointer> formUses = Documents::findNodes(*page, PDFContentNodeKind::FormUse);
+    QCOMPARE(formUses.size(), size_t(1));
+    const PDFObjectReference formReference = formUses.front()->getData().xobject;
+    QCOMPARE(formReference.generation, PDFContentEditSession::NEW_OBJECT_GENERATION);
+    const PDFContentContainerPointer form = target->getContainer(PDFContentContainerKey::createForm(formReference));
+    QVERIFY(form);
+    const std::vector<PDFContentNodePointer> paths = Documents::findNodes(*form, PDFContentNodeKind::Path);
+    QCOMPARE(paths.size(), size_t(1));
+    const PDFContentDisplayContext context = createContext(target->getDocument());
+    QVERIFY(isClose(PDFContentDisplay::getBoundingBox(*form, paths.front()->getId(), context, { PDFContentDisplayUse{ page, formUses.front()->getId() } }).box,
+                    QRectF(20, 30, 40, 20), 1e-9));
+}
+
+void ContentDisplayTest::pastedFormWithALargeImage()
+{
+    // CLF2 (RC3-1): /Fm0 ("q 2400 0 0 2400 0 0 cm /Im0 Do Q") draws /Im0, a DeviceRGB image of 2400 x 2400 samples of 8 bits,
+    // every pixel red (255 0 0), not compressed: 2400 x 2400 x 3 = 17 280 000 bytes of stream data - more than 16 MiB
+    // (16 777 216), less than PDFContentFragment::MAXIMUM_DATA_SIZE (64 MiB), so the copy is a fragment. The use pasted into
+    // another document: the container of the form is loaded, and the canvas decodes its image with the new objects of the
+    // session - 2400 x 2400 red pixels under the CTM [2400 0 0 2400 0 0] of the form (ISO 32000-2, 8.9.5: the unit square)
+    static constexpr int SIZE = 2400;
+    QByteArray samples(qsizetype(SIZE) * SIZE * 3, '\0');
+    for (qsizetype i = 0; i < samples.size(); i += 3)
+    {
+        samples[i] = '\xFF';
+    }
+    QString errorText;
+    const PDFDocument source = Documents::createDocument(QByteArrayLiteral("/Fm0 Do"), [&samples](PDFDocumentBuilder* builder)
+    {
+        const PDFObject image = Documents::addStreamObject(builder, { { "Type", PDFObject::createName("XObject") },
+                                                                      { "Subtype", PDFObject::createName("Image") },
+                                                                      { "Width", PDFObject::createInteger(SIZE) },
+                                                                      { "Height", PDFObject::createInteger(SIZE) },
+                                                                      { "ColorSpace", PDFObject::createName("DeviceRGB") },
+                                                                      { "BitsPerComponent", PDFObject::createInteger(8) } }, samples);
+        const PDFObject form = addForm(builder, PDFObjectReference(), QByteArrayLiteral("q 2400 0 0 2400 0 0 cm /Im0 Do Q"), { },
+                                       Documents::createDictionaryObject({ { "XObject", Documents::createDictionaryObject({ { "Im0", image } }) } }));
+        PDFDictionaryBuilder resources;
+        resources.addEntry(PDFInplaceOrMemoryString("XObject"), Documents::createDictionaryObject({ { "Fm0", form } }));
+        return resources;
+    });
+    const std::optional<PDFContentFragment> fragment = copyFormUses(source, &errorText);
+    QVERIFY2(fragment.has_value(), qPrintable(errorText));
+    const std::unique_ptr<PDFContentEditSession> target = pasteIntoNewDocument(*fragment, &errorText);
+    QVERIFY2(target, qPrintable(errorText));
+
+    const std::vector<PDFContentNodePointer> uses = formUses(target->getContainer(target->getPageKey(0)));
+    QCOMPARE(uses.size(), size_t(1));
+    const PDFContentContainerPointer form = waitForContainer(target.get(), PDFContentContainerKey::createForm(uses.front()->getData().xobject));
+    QVERIFY(form);
+    const std::vector<PDFContentNodePointer> images = Documents::findNodes(*form, PDFContentNodeKind::Image);
+    QCOMPARE(images.size(), size_t(1));
+    QCOMPARE(images.front()->getData().xobject.generation, PDFContentEditSession::NEW_OBJECT_GENERATION);
+
+    const PDFContentEditSnapshotPointer snapshot = target->createSnapshot();
+    PDFContentDisplayImageOptions options;
+    options.newObjects = &snapshot->newObjects;
+    options.maximumPixels = qint64(SIZE) * SIZE;    // The whole image (the default budget of the canvas is 4 000 000 pixels)
+    const PDFContentDisplayImage image = PDFContentDisplay::decodeImage(target->getDocument(), form, images.front()->getId(), options, nullptr);
+    QCOMPARE(image.status, PDFContentDisplayImage::Status::Decoded);
+    QCOMPARE(image.image.size(), QSize(SIZE, SIZE));
+    QCOMPARE(getPixel(image.image, 0, 0), QByteArray("255 0 0 255"));
+    QCOMPARE(getPixel(image.image, SIZE - 1, SIZE - 1), QByteArray("255 0 0 255"));
+    QVERIFY(isClose(image.matrix, QTransform(2400, 0, 0, 2400, 0, 0)));
+}
+
+void ContentDisplayTest::pastedFormsSharedByTwoPaths()
+{
+    // CLF2 (RC3-4, CLAUDE.md: a node shared by two paths): the page draws /Fa twice and /Fb once; /Fa and /Fb both draw
+    // /F1; /Fk (k = 1 ... 16) draws /F(k+1) twice ("/A Do /B Do", both names the same form); /F17 is the blue square. The
+    // three uses pasted into another document: 19 new objects (Fa, Fb, F1 ... F17), each one container - the two uses of /Fa
+    // name one reference, /Fa and /Fb name the same /F1, the two uses inside of each /Fk the same /F(k+1). Through the
+    // paths, /F17 is reached 2 x 2^15 times from /F1 alone: a walk without one visited set would meet 2^17 - 1 objects.
+    QString errorText;
+    const PDFDocument source = Documents::createDocument(QByteArrayLiteral("/Fa Do /Fa Do /Fb Do"), [](PDFDocumentBuilder* builder)
+    {
+        PDFObject next = addForm(builder, PDFObjectReference(), QByteArrayLiteral("0 0 1 rg 0 0 10 10 re f"), { }, PDFObject());
+        for (int level = 16; level >= 1; --level)
+        {
+            next = addForm(builder, PDFObjectReference(), QByteArrayLiteral("/A Do /B Do"), { },
+                           Documents::createDictionaryObject({ { "XObject", Documents::createDictionaryObject({ { "A", next }, { "B", next } }) } }));
+        }
+        const PDFObject inner = Documents::createDictionaryObject({ { "XObject", Documents::createDictionaryObject({ { "F1", next } }) } });
+        const PDFObject fa = addForm(builder, PDFObjectReference(), QByteArrayLiteral("/F1 Do"), { }, inner);
+        const PDFObject fb = addForm(builder, PDFObjectReference(), QByteArrayLiteral("q 1 0 0 1 100 0 cm /F1 Do Q"), { }, inner);
+        PDFDictionaryBuilder resources;
+        resources.addEntry(PDFInplaceOrMemoryString("XObject"), Documents::createDictionaryObject({ { "Fa", fa }, { "Fb", fb } }));
+        return resources;
+    });
+    const std::optional<PDFContentFragment> fragment = copyFormUses(source, &errorText);
+    QVERIFY2(fragment.has_value(), qPrintable(errorText));
+    const std::unique_ptr<PDFContentEditSession> target = pasteIntoNewDocument(*fragment, &errorText);
+    QVERIFY2(target, qPrintable(errorText));
+
+    const std::vector<PDFContentNodePointer> pageUses = formUses(target->getContainer(target->getPageKey(0)));
+    QCOMPARE(pageUses.size(), size_t(3));
+    const PDFObjectReference fa = pageUses[0]->getData().xobject;
+    const PDFObjectReference fb = pageUses[2]->getData().xobject;
+    QCOMPARE(pageUses[1]->getData().xobject, fa);
+    QVERIFY(fa != fb);
+
+    const std::vector<PDFContentNodePointer> faUses = formUses(waitForContainer(target.get(), PDFContentContainerKey::createForm(fa)));
+    const std::vector<PDFContentNodePointer> fbUses = formUses(waitForContainer(target.get(), PDFContentContainerKey::createForm(fb)));
+    QVERIFY(faUses.size() == 1 && fbUses.size() == 1);
+    PDFObjectReference current = faUses.front()->getData().xobject;
+    QCOMPARE(fbUses.front()->getData().xobject, current);
+
+    std::set<PDFObjectReference> levels;
+    for (int level = 1; level <= 16; ++level)
+    {
+        QVERIFY(levels.insert(current).second);
+        const std::vector<PDFContentNodePointer> uses = formUses(waitForContainer(target.get(), PDFContentContainerKey::createForm(current)));
+        QVERIFY2(uses.size() == 2, qPrintable(QString("level %1").arg(level)));
+        QCOMPARE(uses[0]->getData().xobject, uses[1]->getData().xobject);
+        current = uses[0]->getData().xobject;
+        QCOMPARE(current.generation, PDFContentEditSession::NEW_OBJECT_GENERATION);
+    }
+    QVERIFY(levels.insert(current).second);
+    const PDFContentContainerPointer last = waitForContainer(target.get(), PDFContentContainerKey::createForm(current));
+    QVERIFY(last);
+    QCOMPARE(formUses(last).size(), size_t(0));
+    QCOMPARE(Documents::findNodes(*last, PDFContentNodeKind::Path).size(), size_t(1));
+
+    QCOMPARE(target->getContainerKeys().size(), size_t(20));
+    QCOMPARE(target->createSnapshot()->newObjects.size(), size_t(19));
+}
+
+void ContentDisplayTest::pastedFormsNamingEachOther()
+{
+    // CLF2 (RC3-4): /Fp (the red square, then /Fq) and /Fq (the green square, then /Fp) name each other (hostile input:
+    // ISO 32000-2, 8.10.1 does not allow it). The use of /Fp pasted into another document: two new objects, each loaded
+    // once - the use inside of each names the other one; the page, /Fp and /Fq are the containers of the session.
+    QString errorText;
+    const PDFDocument source = Documents::createDocument(QByteArrayLiteral("/Fp Do"), [](PDFDocumentBuilder* builder)
+    {
+        const PDFObjectReference p = builder->addObject(PDFObject());
+        const PDFObjectReference q = builder->addObject(PDFObject());
+        addForm(builder, p, QByteArrayLiteral("1 0 0 rg 0 0 10 10 re f /Fq Do"), { },
+                Documents::createDictionaryObject({ { "XObject", Documents::createDictionaryObject({ { "Fq", PDFObject::createReference(q) } }) } }));
+        addForm(builder, q, QByteArrayLiteral("0 1 0 rg 20 0 10 10 re f /Fp Do"), { },
+                Documents::createDictionaryObject({ { "XObject", Documents::createDictionaryObject({ { "Fp", PDFObject::createReference(p) } }) } }));
+        PDFDictionaryBuilder resources;
+        resources.addEntry(PDFInplaceOrMemoryString("XObject"), Documents::createDictionaryObject({ { "Fp", PDFObject::createReference(p) } }));
+        return resources;
+    });
+    const std::optional<PDFContentFragment> fragment = copyFormUses(source, &errorText);
+    QVERIFY2(fragment.has_value(), qPrintable(errorText));
+    const std::unique_ptr<PDFContentEditSession> target = pasteIntoNewDocument(*fragment, &errorText);
+    QVERIFY2(target, qPrintable(errorText));
+
+    const std::vector<PDFContentNodePointer> pageUses = formUses(target->getContainer(target->getPageKey(0)));
+    QCOMPARE(pageUses.size(), size_t(1));
+    const PDFObjectReference p = pageUses.front()->getData().xobject;
+    const PDFContentContainerPointer formP = waitForContainer(target.get(), PDFContentContainerKey::createForm(p));
+    const std::vector<PDFContentNodePointer> pUses = formUses(formP);
+    QCOMPARE(pUses.size(), size_t(1));
+    const PDFObjectReference q = pUses.front()->getData().xobject;
+    QCOMPARE(q.generation, PDFContentEditSession::NEW_OBJECT_GENERATION);
+    QVERIFY(q != p);
+    const PDFContentContainerPointer formQ = waitForContainer(target.get(), PDFContentContainerKey::createForm(q));
+    const std::vector<PDFContentNodePointer> qUses = formUses(formQ);
+    QCOMPARE(qUses.size(), size_t(1));
+    QCOMPARE(qUses.front()->getData().xobject, p);
+    QCOMPARE(Documents::findNodes(*formP, PDFContentNodeKind::Path).size(), size_t(1));
+    QCOMPARE(Documents::findNodes(*formQ, PDFContentNodeKind::Path).size(), size_t(1));
+
+    QCOMPARE(target->getContainerKeys().size(), size_t(3));
+    QCOMPARE(target->createSnapshot()->newObjects.size(), size_t(2));
+}
+
+void ContentDisplayTest::pastedFormsNestedTooDeep()
+{
+    // CLF2 (RC3-4): a chain of 33 forms - /F1 draws /F2 ... /F32 draws /F33, the blue square (33 tiny objects; a fragment
+    // takes 10 000). The use of /F1 pasted into another document: /Fk is drawn at the nesting k (1 for a form of the page),
+    // PDFContentEditSession::MAXIMUM_CONTAINER_NESTING = 32 (zadani_overeni.md 6.1) - /F1 ... /F32 are loaded, /F33 is not:
+    // its request fails with the reason, and so does its load.
+    QString errorText;
+    const PDFDocument source = Documents::createDocument(QByteArrayLiteral("/X Do"), [](PDFDocumentBuilder* builder)
+    {
+        PDFObject next = addForm(builder, PDFObjectReference(), QByteArrayLiteral("0 0 1 rg 0 0 10 10 re f"), { }, PDFObject());
+        for (int level = 32; level >= 1; --level)
+        {
+            next = addForm(builder, PDFObjectReference(), QByteArrayLiteral("/X Do"), { },
+                           Documents::createDictionaryObject({ { "XObject", Documents::createDictionaryObject({ { "X", next } }) } }));
+        }
+        PDFDictionaryBuilder resources;
+        resources.addEntry(PDFInplaceOrMemoryString("XObject"), Documents::createDictionaryObject({ { "X", next } }));
+        return resources;
+    });
+    const std::optional<PDFContentFragment> fragment = copyFormUses(source, &errorText);
+    QVERIFY2(fragment.has_value(), qPrintable(errorText));
+    const std::unique_ptr<PDFContentEditSession> target = pasteIntoNewDocument(*fragment, &errorText);
+    QVERIFY2(target, qPrintable(errorText));
+    QCOMPARE(target->createSnapshot()->newObjects.size(), size_t(33));
+
+    std::vector<PDFContentNodePointer> uses = formUses(target->getContainer(target->getPageKey(0)));
+    for (int level = 1; level <= 32; ++level)
+    {
+        QVERIFY2(uses.size() == 1, qPrintable(QString("level %1").arg(level)));
+        const PDFContentContainerPointer form = waitForContainer(target.get(), PDFContentContainerKey::createForm(uses.front()->getData().xobject));
+        QVERIFY2(form, qPrintable(QString("level %1").arg(level)));
+        uses = formUses(form);
+    }
+    QCOMPARE(uses.size(), size_t(1));
+    const PDFContentContainerKey deepest = PDFContentContainerKey::createForm(uses.front()->getData().xobject);
+    QCOMPARE(deepest.reference.generation, PDFContentEditSession::NEW_OBJECT_GENERATION);
+
+    QList<PDFContentContainerKey> loaded;
+    QList<PDFContentContainerKey> failed;
+    QStringList failures;
+    connect(target.get(), &PDFContentEditSession::containerLoaded, this, [&loaded](const PDFContentContainerKey& key) { loaded.push_back(key); });
+    connect(target.get(), &PDFContentEditSession::containerFailed, this, [&failed, &failures](const PDFContentContainerKey& key, const QString& text)
+    {
+        failed.push_back(key);
+        failures.push_back(text);
+    });
+    target->requestContainer(deepest);
+    QTRY_VERIFY_WITH_TIMEOUT(loaded.contains(deepest) || failed.contains(deepest), 30000 * getTimeoutFactor());
+    QVERIFY(!loaded.contains(deepest));
+    QCOMPARE(failures.value(failed.indexOf(deepest)), QStringLiteral("The forms are nested too deep."));
+    QVERIFY(!target->getContainer(deepest));
+    QVERIFY(!target->loadContainer(deepest, nullptr, &errorText));
+    QCOMPARE(errorText, QStringLiteral("The forms are nested too deep."));
+    QCOMPARE(target->getContainerKeys().size(), size_t(33));
+}
+
+void ContentDisplayTest::pastedFormRequestedFromTheEventLoop()
+{
+    // CLF2 (RC3-4, RC3-6): the request of the container of a pasted form is answered from the event loop, never inside of
+    // the call (PDFContentEditSession::requestContainer): after the paste nothing is loaded and nothing told yet; a request
+    // while the worker builds gives no second answer; a request of the loaded container is answered from the event loop too
+    // and keeps the same container
+    QString errorText;
+    const PDFDocument source = Documents::createDocument(QByteArrayLiteral("/Fm1 Do"), [](PDFDocumentBuilder* builder)
+    {
+        PDFDictionaryBuilder resources;
+        resources.addEntry(PDFInplaceOrMemoryString("XObject"), Documents::createDictionaryObject({ { "Fm1", Documents::addFormObject(builder) } }));
+        return resources;
+    });
+    const std::optional<PDFContentFragment> fragment = copyFormUses(source, &errorText);
+    QVERIFY2(fragment.has_value(), qPrintable(errorText));
+    const std::unique_ptr<PDFContentEditSession> target = pasteIntoNewDocument(*fragment, &errorText);
+    QVERIFY2(target, qPrintable(errorText));
+    const std::vector<PDFContentNodePointer> uses = formUses(target->getContainer(target->getPageKey(0)));
+    QCOMPARE(uses.size(), size_t(1));
+    const PDFContentContainerKey formKey = PDFContentContainerKey::createForm(uses.front()->getData().xobject);
+
+    QList<PDFContentContainerKey> loaded;
+    connect(target.get(), &PDFContentEditSession::containerLoaded, this, [&loaded](const PDFContentContainerKey& key) { loaded.push_back(key); });
+    QVERIFY(!target->getContainer(formKey));
+    target->requestContainer(formKey);
+    QVERIFY(loaded.isEmpty());
+    QVERIFY(!target->getContainer(formKey));
+    QTRY_VERIFY_WITH_TIMEOUT(loaded.contains(formKey), 30000 * getTimeoutFactor());
+    QCOMPARE(loaded.count(formKey), qsizetype(1));
+    const PDFContentContainerPointer form = target->getContainer(formKey);
+    QVERIFY(form);
+
+    loaded.clear();
+    target->requestContainer(formKey);
+    QVERIFY(loaded.isEmpty());
+    QTRY_COMPARE_WITH_TIMEOUT(loaded.size(), qsizetype(1), 30000 * getTimeoutFactor());
+    QCOMPARE(loaded.front(), formKey);
+    QCOMPARE(target->getContainer(formKey), form);
+}
+
+void ContentDisplayTest::twoPastesBeforeTheEventLoop()
+{
+    // CLF2 (RC3-7 a): two pastes of the use of /Fm1 one after the other, before the event loop runs: the second one adds new
+    // objects while the first form is being built, so that build is for an older revision of the new objects - dropped and
+    // the form requested again. Both forms (two new objects) are loaded, each the rectangle 5 5 20 10 of formContent.
+    QString errorText;
+    const PDFDocument source = Documents::createDocument(QByteArrayLiteral("/Fm1 Do"), [](PDFDocumentBuilder* builder)
+    {
+        PDFDictionaryBuilder resources;
+        resources.addEntry(PDFInplaceOrMemoryString("XObject"), Documents::createDictionaryObject({ { "Fm1", Documents::addFormObject(builder) } }));
+        return resources;
+    });
+    const std::optional<PDFContentFragment> fragment = copyFormUses(source, &errorText);
+    QVERIFY2(fragment.has_value(), qPrintable(errorText));
+    const std::unique_ptr<PDFContentEditSession> target = pasteIntoNewDocument(*fragment, &errorText);
+    QVERIFY2(target, qPrintable(errorText));
+    const PDFContentContainerKey pageKey = target->getPageKey(0);
+    const PDFContentNodeReference root{ pageKey, target->getContainer(pageKey)->getRoot()->getId() };
+    QVERIFY2(target->execute(PDFContentCommandFactory::createPaste(*fragment, root, -1, QTransform()), &errorText), qPrintable(errorText));
+
+    const std::vector<PDFContentNodePointer> uses = formUses(target->getContainer(pageKey));
+    QCOMPARE(uses.size(), size_t(2));
+    QVERIFY(uses[0]->getData().xobject != uses[1]->getData().xobject);
+    for (const PDFContentNodePointer& use : uses)
+    {
+        const PDFContentContainerPointer form = waitForContainer(target.get(), PDFContentContainerKey::createForm(use->getData().xobject));
+        QVERIFY(form);
+        const std::vector<PDFContentNodePointer> paths = Documents::findNodes(*form, PDFContentNodeKind::Path);
+        QCOMPARE(paths.size(), size_t(1));
+        QVERIFY(isClose(PDFContentDisplay::getBoundingBox(*form, paths.front()->getId(), createContext(target->getDocument())).box, QRectF(5, 5, 20, 10), 1e-9));
+    }
+    QCOMPARE(target->getContainerKeys().size(), size_t(3));
+}
+
+void ContentDisplayTest::droppedPasteForgetsItsForm()
+{
+    // CLF2 (RC3-7 c): paste the use of /Fm1 (its container is loaded), undo (the container stays: redo may bring the use
+    // back), then another command (a move of the square of the page): the redo step and its new object are dropped - the
+    // container of the form goes with it; the session has the page alone and no new object
+    QString errorText;
+    const PDFDocument source = Documents::createDocument(QByteArrayLiteral("/Fm1 Do"), [](PDFDocumentBuilder* builder)
+    {
+        PDFDictionaryBuilder resources;
+        resources.addEntry(PDFInplaceOrMemoryString("XObject"), Documents::createDictionaryObject({ { "Fm1", Documents::addFormObject(builder) } }));
+        return resources;
+    });
+    const std::optional<PDFContentFragment> fragment = copyFormUses(source, &errorText);
+    QVERIFY2(fragment.has_value(), qPrintable(errorText));
+    const std::unique_ptr<PDFContentEditSession> target = pasteIntoNewDocument(*fragment, &errorText);
+    QVERIFY2(target, qPrintable(errorText));
+    const PDFContentContainerKey pageKey = target->getPageKey(0);
+    const std::vector<PDFContentNodePointer> uses = formUses(target->getContainer(pageKey));
+    QCOMPARE(uses.size(), size_t(1));
+    const PDFContentContainerKey formKey = PDFContentContainerKey::createForm(uses.front()->getData().xobject);
+    QVERIFY(waitForContainer(target.get(), formKey));
+
+    QVERIFY(target->undo().has_value());
+    std::vector<PDFContentContainerKey> keys = target->getContainerKeys();
+    QVERIFY(std::find(keys.cbegin(), keys.cend(), formKey) != keys.cend());
+
+    const std::vector<PDFContentNodePointer> paths = Documents::findNodes(*target->getContainer(pageKey), PDFContentNodeKind::Path);
+    QCOMPARE(paths.size(), size_t(1));
+    QVERIFY2(target->execute(PDFContentCommandFactory::createTransform({ PDFContentNodeReference{ pageKey, paths.front()->getId() } }, QTransform::fromTranslate(1, 0)), &errorText), qPrintable(errorText));
+    QVERIFY(!target->getContainer(formKey));
+    keys = target->getContainerKeys();
+    QCOMPARE(keys, std::vector<PDFContentContainerKey>({ pageKey }));
+    QVERIFY(target->createSnapshot()->newObjects.empty());
+}
+
+void ContentDisplayTest::danglingReferenceOfAPastedForm()
+{
+    // CLF2 (RC3-3 a): the page names /Fx an object one past the end of the table of objects of its document - a dangling
+    // reference, the null object (ISO 32000-2, 7.3.10). /Fp (no /Resources: it takes those of the page) draws a square and
+    // /Fx. /Fp changed in the session (its square moved), its use copied and pasted inside of the same document: the pasted
+    // form is a new object (a new stream, FX12 B.20), built from a reading document, whose first fresh object has the
+    // number of that dangling reference. The reference stays the null object: no use in the container of the pasted form
+    // names a new object (it would be the pasted form itself, if the reference were taken for a fresh one).
+    PDFObjectReference resourcesReference;
+    const PDFDocument built = Documents::createDocument(QByteArrayLiteral("/Fp Do"), [&resourcesReference](PDFDocumentBuilder* builder)
+    {
+        resourcesReference = builder->addObject(PDFObject());
+        PDFDictionaryBuilder resources;
+        resources.addEntry(PDFInplaceOrMemoryString("XObject"), PDFObject::createReference(resourcesReference));
+        return resources;
+    });
+    PDFObjectStorage storage(built.getStorage());
+    const PDFInteger pastTheEnd = PDFInteger(storage.getObjects().size());
+    PDFDictionaryBuilder formDictionary;
+    formDictionary.addEntry(PDFInplaceOrMemoryString("Type"), PDFObject::createName("XObject"));
+    formDictionary.addEntry(PDFInplaceOrMemoryString("Subtype"), PDFObject::createName("Form"));
+    formDictionary.addEntry(PDFInplaceOrMemoryString("BBox"), Documents::createIntegerArrayObject({ 0, 0, 1000, 1000 }));
+    const QByteArray formContent = QByteArrayLiteral("0 0 1 rg 10 10 20 20 re f /Fx Do");
+    formDictionary.addEntry(PDFInplaceOrMemoryString(PDF_STREAM_DICT_LENGTH), PDFObject::createInteger(formContent.size()));
+    const PDFObjectReference formReference = storage.addObject(PDFObject::createStream(PDFStream(std::move(formDictionary), QByteArray(formContent))));
+    QCOMPARE(formReference.objectNumber, pastTheEnd);
+    const PDFInteger danglingNumber = pastTheEnd + 1;
+    storage.setObject(resourcesReference, Documents::createDictionaryObject({ { "Fp", PDFObject::createReference(formReference) },
+                                                                              { "Fx", PDFObject::createReference(PDFObjectReference(danglingNumber, 0)) } }));
+    QCOMPARE(PDFInteger(storage.getObjects().size()), danglingNumber);
+    const PDFDocumentPointer document(new PDFDocument(std::move(storage), built.getInfo()->version, QByteArray()));
+
+    QString errorText;
+    PDFContentEditSession session(document, PDFCMSPointer(), nullptr);
+    const PDFContentContainerKey pageKey = session.getPageKey(0);
+    QVERIFY2(session.loadContainer(pageKey, nullptr, &errorText), qPrintable(errorText));
+    const std::vector<PDFContentNodePointer> pageUses = formUses(session.getContainer(pageKey));
+    QCOMPARE(pageUses.size(), size_t(1));
+    const PDFContentContainerKey documentFormKey = PDFContentContainerKey::createForm(pageUses.front()->getData().xobject);
+    QCOMPARE(documentFormKey.reference, formReference);
+    QVERIFY2(session.loadContainer(documentFormKey, nullptr, &errorText), qPrintable(errorText));
+    const std::vector<PDFContentNodePointer> documentPaths = Documents::findNodes(*session.getContainer(documentFormKey), PDFContentNodeKind::Path);
+    QCOMPARE(documentPaths.size(), size_t(1));
+    QVERIFY2(session.execute(PDFContentCommandFactory::createTransform({ PDFContentNodeReference{ documentFormKey, documentPaths.front()->getId() } }, QTransform::fromTranslate(5, 0)), &errorText),
+             qPrintable(errorText));
+
+    const std::optional<PDFContentFragment> fragment = PDFContentFragment::create(&session, { PDFContentNodeReference{ pageKey, pageUses.front()->getId() } }, QRectF(), &errorText);
+    QVERIFY2(fragment.has_value(), qPrintable(errorText));
+    const PDFContentNodeReference root{ pageKey, session.getContainer(pageKey)->getRoot()->getId() };
+    QVERIFY2(session.execute(PDFContentCommandFactory::createPaste(*fragment, root, -1, QTransform()), &errorText), qPrintable(errorText));
+
+    const std::vector<PDFContentNodePointer> uses = formUses(session.getContainer(pageKey));
+    QCOMPARE(uses.size(), size_t(2));
+    const PDFObjectReference pasted = uses[1]->getData().xobject;
+    QCOMPARE(pasted.generation, PDFContentEditSession::NEW_OBJECT_GENERATION);
+    const PDFContentContainerPointer form = waitForContainer(&session, PDFContentContainerKey::createForm(pasted));
+    QVERIFY(form);
+    QCOMPARE(Documents::findNodes(*form, PDFContentNodeKind::Path).size(), size_t(1));
+    for (const PDFContentNodePointer& use : formUses(form))
+    {
+        QVERIFY(use->getData().xobject.generation != PDFContentEditSession::NEW_OBJECT_GENERATION);
+    }
+    for (const PDFContentResources::Entry& entry : form->getResources().getEntries(PDFContentResourceCategory::XObject))
+    {
+        QVERIFY(!entry.object.isReference() || entry.object.getReference().generation != PDFContentEditSession::NEW_OBJECT_GENERATION);
+    }
+}
+
+void ContentDisplayTest::commandInAPastedFormIsRefused()
+{
+    // CLF2 (RC3-8): the JSON of a transform naming the rectangle inside of a pasted form ("p1:<use>/<path>", zadani_overeni.md
+    // 7.1) is read, and the command is refused with its own reason - the content of the pasted form is shown only until the
+    // changes are applied - not with the reason of a content, which cannot be decoded; nothing is pushed
+    QString errorText;
+    const PDFDocument source = Documents::createDocument(QByteArrayLiteral("/Fm1 Do"), [](PDFDocumentBuilder* builder)
+    {
+        PDFDictionaryBuilder resources;
+        resources.addEntry(PDFInplaceOrMemoryString("XObject"), Documents::createDictionaryObject({ { "Fm1", Documents::addFormObject(builder) } }));
+        return resources;
+    });
+    const std::optional<PDFContentFragment> fragment = copyFormUses(source, &errorText);
+    QVERIFY2(fragment.has_value(), qPrintable(errorText));
+    const std::unique_ptr<PDFContentEditSession> target = pasteIntoNewDocument(*fragment, &errorText);
+    QVERIFY2(target, qPrintable(errorText));
+    const std::vector<PDFContentNodePointer> uses = formUses(target->getContainer(target->getPageKey(0)));
+    QCOMPARE(uses.size(), size_t(1));
+    const PDFContentContainerPointer form = waitForContainer(target.get(), PDFContentContainerKey::createForm(uses.front()->getData().xobject));
+    QVERIFY(form);
+    const std::vector<PDFContentNodePointer> paths = Documents::findNodes(*form, PDFContentNodeKind::Path);
+    QCOMPARE(paths.size(), size_t(1));
+
+    const QJsonObject json({ { "type", "transform" },
+                             { "ids", QJsonArray({ QStringLiteral("p1:%1/%2").arg(uses.front()->getId().value).arg(paths.front()->getId().value) }) },
+                             { "matrix", QJsonArray({ 1, 0, 0, 1, 5, 0 }) } });
+    std::vector<QString> errors;
+    const PDFContentCommandPointer command = PDFContentCommandFactory::fromJson(json, target.get(), QStringLiteral("operations.items[0]"), &errors);
+    QVERIFY2(command && errors.empty(), errors.empty() ? "" : qPrintable(errors.front()));
+    QVERIFY(!target->execute(command, &errorText));
+    QCOMPARE(errorText, QStringLiteral("The content of a pasted form can be changed after the changes are applied."));
+    QCOMPARE(target->getUndoStack()->getCount(), size_t(1));
+    QCOMPARE(target->getContainer(PDFContentContainerKey::createForm(uses.front()->getData().xobject)), form);
 }
 
 QTEST_MAIN(ContentDisplayTest)

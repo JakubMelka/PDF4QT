@@ -66,15 +66,16 @@ namespace pdf
 {
 
 /// The entry of the tab Objects (zadani_gui.md 4.18): the model of the tree lives as long as the tool
-class PDFAppEditContentObjectsTabEntry : public PDFAppEditContentTabEntry
+class PDFAppEditContentObjectsTabEntry : public PDFAppEditContentDescribedTabEntry
 {
     Q_DECLARE_TR_FUNCTIONS(pdf::PDFAppEditContentObjectsTabEntry)
 
 public:
-    virtual QString getId() const override { return QString::fromLatin1(TAB_OBJECTS); }
-    virtual int getOrder() const override { return 100; }
-    virtual QString getTitle() const override { return tr("Objects"); }
-    virtual QString getIconName() const override { return QStringLiteral("object-tree"); }
+    PDFAppEditContentObjectsTabEntry() :
+        PDFAppEditContentDescribedTabEntry({ .id = TAB_OBJECTS, .order = 100, .translate = &PDFAppEditContentObjectsTabEntry::tr,
+                                             .title = QT_TR_NOOP("Objects"), .iconName = "object-tree" })
+    {
+    }
 
     virtual QObject* createState(PDFAppEditContentContext* context, QObject* parent) const override
     {
@@ -2089,11 +2090,6 @@ QToolButton* PDFAppEditContentObjectsPanel::getFilterButton() const
 PDFAppHeaderText* PDFAppEditContentObjectsPanel::getSubtitle() const
 {
     return m_subtitle.data();
-}
-
-PDFAppParagraph* PDFAppEditContentObjectsPanel::getHint() const
-{
-    return m_hint.data();
 }
 
 void PDFAppEditContentObjectsPanel::registerParts(PDFAppEditContentRegistry* registry)

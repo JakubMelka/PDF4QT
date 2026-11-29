@@ -39,6 +39,7 @@
 #include "pdfappeditcontenttools.h"
 #include "pdfappeditcontenttools_text.h"
 
+#include <QCoreApplication>
 #include <QtGlobal>
 
 #include <algorithm>
@@ -169,6 +170,164 @@ void PDFAppEditContentActionEntry::triggerChoice(PDFAppEditContentContext* conte
 {
     Q_UNUSED(context);
     Q_UNUSED(choiceId);
+}
+
+// ---------------------------------------------------------------- entries written as data
+
+/// Helpers of the entries written as data
+class PDFAppEditContentDescriptorHelper
+{
+public:
+    PDFAppEditContentDescriptorHelper() = delete;
+
+    /// The translation of the source text by the tr of its class (no disambiguation, n = -1, as tr("...") was called);
+    /// empty without a text, the source text itself without a tr function
+    static QString translate(PDFAppEditContentTranslateFunction function, const char* sourceText)
+    {
+        if (!sourceText)
+        {
+            return QString();
+        }
+        return function ? function(sourceText, nullptr, -1) : QString::fromUtf8(sourceText);
+    }
+};
+
+PDFAppEditContentDescribedToolEntry::PDFAppEditContentDescribedToolEntry(PDFAppEditContentToolDescriptor descriptor) :
+    m_descriptor(std::move(descriptor))
+{
+
+}
+
+PDFAppEditContentDescribedToolEntry::~PDFAppEditContentDescribedToolEntry() = default;
+
+QString PDFAppEditContentDescribedToolEntry::getId() const
+{
+    return QString::fromLatin1(m_descriptor.id);
+}
+
+PDFAppEditContentToolEntry::Place PDFAppEditContentDescribedToolEntry::getPlace() const
+{
+    return m_descriptor.place;
+}
+
+int PDFAppEditContentDescribedToolEntry::getOrder() const
+{
+    return m_descriptor.order;
+}
+
+QString PDFAppEditContentDescribedToolEntry::getTitle() const
+{
+    return PDFAppEditContentDescriptorHelper::translate(m_descriptor.translate,m_descriptor.title);
+}
+
+QString PDFAppEditContentDescribedToolEntry::getDescription() const
+{
+    return PDFAppEditContentDescriptorHelper::translate(m_descriptor.translate,m_descriptor.description);
+}
+
+QString PDFAppEditContentDescribedToolEntry::getIconName() const
+{
+    return QString::fromLatin1(m_descriptor.iconName);
+}
+
+QKeySequence PDFAppEditContentDescribedToolEntry::getKey() const
+{
+    return m_descriptor.key;
+}
+
+PDFAppEditContentDescribedTabEntry::PDFAppEditContentDescribedTabEntry(PDFAppEditContentTabDescriptor descriptor) :
+    m_descriptor(std::move(descriptor))
+{
+
+}
+
+PDFAppEditContentDescribedTabEntry::~PDFAppEditContentDescribedTabEntry() = default;
+
+QString PDFAppEditContentDescribedTabEntry::getId() const
+{
+    return QString::fromLatin1(m_descriptor.id);
+}
+
+int PDFAppEditContentDescribedTabEntry::getOrder() const
+{
+    return m_descriptor.order;
+}
+
+QString PDFAppEditContentDescribedTabEntry::getTitle() const
+{
+    return PDFAppEditContentDescriptorHelper::translate(m_descriptor.translate,m_descriptor.title);
+}
+
+QString PDFAppEditContentDescribedTabEntry::getIconName() const
+{
+    return QString::fromLatin1(m_descriptor.iconName);
+}
+
+PDFAppEditContentActionEntry::Key PDFAppEditContentActionDescriptor::key(QKeyCombination combination, PDFAppEditContentKeyScope scope)
+{
+    PDFAppEditContentActionEntry::Key result;
+    result.sequence = QKeySequence(combination);
+    result.scope = scope;
+    return result;
+}
+
+PDFAppEditContentActionEntry::Placement PDFAppEditContentActionDescriptor::placement(const char* menuId, int group, int order)
+{
+    PDFAppEditContentActionEntry::Placement result;
+    result.menuId = QString::fromLatin1(menuId);
+    result.group = group;
+    result.order = order;
+    return result;
+}
+
+PDFAppEditContentDescribedActionEntry::PDFAppEditContentDescribedActionEntry(PDFAppEditContentActionDescriptor descriptor) :
+    m_descriptor(std::move(descriptor))
+{
+
+}
+
+PDFAppEditContentDescribedActionEntry::~PDFAppEditContentDescribedActionEntry() = default;
+
+QString PDFAppEditContentDescribedActionEntry::getId() const
+{
+    return QString::fromLatin1(m_descriptor.id);
+}
+
+QString PDFAppEditContentDescribedActionEntry::getTitle(const PDFAppEditContentContext* context) const
+{
+    Q_UNUSED(context);
+    return PDFAppEditContentDescriptorHelper::translate(m_descriptor.translate,m_descriptor.title);
+}
+
+QString PDFAppEditContentDescribedActionEntry::getIconName() const
+{
+    return QString::fromLatin1(m_descriptor.iconName);
+}
+
+QString PDFAppEditContentDescribedActionEntry::getDescription(const PDFAppEditContentContext* context) const
+{
+    Q_UNUSED(context);
+    return PDFAppEditContentDescriptorHelper::translate(m_descriptor.translate,m_descriptor.description);
+}
+
+std::vector<PDFAppEditContentActionEntry::Key> PDFAppEditContentDescribedActionEntry::getKeys() const
+{
+    return m_descriptor.keys;
+}
+
+std::vector<PDFAppEditContentActionEntry::Placement> PDFAppEditContentDescribedActionEntry::getPlacements() const
+{
+    return m_descriptor.placements;
+}
+
+QStringList PDFAppEditContentDescribedActionEntry::getApplicationCommandIds() const
+{
+    return m_descriptor.applicationCommandIds;
+}
+
+bool PDFAppEditContentDescribedActionEntry::isCheckable() const
+{
+    return m_descriptor.isCheckable;
 }
 
 // ---------------------------------------------------------------- order of the cards

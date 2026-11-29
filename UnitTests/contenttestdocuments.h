@@ -34,7 +34,12 @@
 // Every document has one page with the media box [0 0 200 200] (PAGE_SIZE), no rotation.
 // The header needs only Pdf4QtLibCore, Qt6::Core and Qt6::Gui.
 
+#include "pdfcms.h"
 #include "pdfconstants.h"
+#include "pdfcontentcommands.h"
+#include "pdfcontentdocumentwriter.h"
+#include "pdfcontenteditsession.h"
+#include "pdfcontentnode.h"
 #include "pdfdocument.h"
 #include "pdfdocumentbuilder.h"
 #include "pdfobject.h"
@@ -42,8 +47,10 @@
 #include <QByteArray>
 #include <QList>
 #include <QRectF>
+#include <QString>
 
 #include <functional>
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -1695,6 +1702,166 @@ public:
             return resources;
         });
     }
+
+    // ---------------------------------------------------------------------------------------
+    //  Reading the trees and the contents of the tests
+    // ---------------------------------------------------------------------------------------
+
+    /// The nodes of a kind of the container in the order of the content: depth first, a node
+    /// before its children (also inside of groups and texts)
+    static inline std::vector<pdf::PDFContentNodePointer> findNodes(const pdf::PDFContentContainer& container, pdf::PDFContentNodeKind kind)
+    {
+        std::vector<pdf::PDFContentNodePointer> result;
+        std::vector<pdf::PDFContentNodePointer> stack = { container.getRoot() };
+        while (!stack.empty())
+        {
+            const pdf::PDFContentNodePointer node = stack.back();
+            stack.pop_back();
+            if (!node)
+            {
+                continue;
+            }
+
+            if (node->getKind() == kind)
+            {
+                result.push_back(node);
+            }
+
+            const std::vector<pdf::PDFContentNodePointer>& children = node->getChildren();
+            stack.insert(stack.end(), children.crbegin(), children.crend());
+        }
+        return result;
+    }
+
+    /// The nodes of findNodes as references into the container; none without a container
+    static inline std::vector<pdf::PDFContentNodeReference> findNodeReferences(const pdf::PDFContentContainerPointer& container, pdf::PDFContentNodeKind kind)
+    {
+        std::vector<pdf::PDFContentNodeReference> result;
+        if (container)
+        {
+            for (const pdf::PDFContentNodePointer& node : findNodes(*container, kind))
+            {
+                result.push_back(pdf::PDFContentNodeReference{ container->getKey(), node->getId() });
+            }
+        }
+        return result;
+    }
+
+    /// A content as its tokens joined by one space: white space is collapsed, and the
+    /// delimiters, which need no white space around them (ISO 32000-2, 7.2.3: the solidus of
+    /// a name, the brackets of an array and of a dictionary), stand apart - "EMC/P" and
+    /// "EMC /P" are the same content
+    static inline QByteArray tokens(const QByteArray& content)
+    {
+        QByteArray result;
+        for (qsizetype i = 0; i < content.size(); ++i)
+        {
+            const char character = content[i];
+            if ((character == '<' || character == '>') && i + 1 < content.size() && content[i + 1] == character)
+            {
+                result += ' ';
+                result += character;
+                result += character;
+                result += ' ';
+                ++i;
+            }
+            else if (character == '[' || character == ']')
+            {
+                result += ' ';
+                result += character;
+                result += ' ';
+            }
+            else if (character == '/')
+            {
+                result += ' ';
+                result += character;
+            }
+            else
+            {
+                result += character;
+            }
+        }
+        return result.simplified();
+    }
+};
+
+/// A session over a copy of a document of a test (no color management): the part the fixtures of
+/// the core programs share. A program derives its fixture from it and adds its own accessors.
+class ContentSessionFixture
+{
+public:
+    explicit ContentSessionFixture(const pdf::PDFDocument& document) :
+        m_document(new pdf::PDFDocument(document)),
+        m_session(new pdf::PDFContentEditSession(m_document, pdf::PDFCMSPointer(), nullptr))
+    {
+
+    }
+
+    pdf::PDFContentEditSession* session() const { return m_session.get(); }
+
+    /// Loads the container of the key into the session; false, when it cannot be loaded
+    bool loadContainer(const pdf::PDFContentContainerKey& key) const
+    {
+        QString errorText;
+        return m_session->loadContainer(key, nullptr, &errorText);
+    }
+
+    /// The key of a page, whose container is loaded (not valid, when it cannot be loaded)
+    pdf::PDFContentContainerKey loadPage(pdf::PDFInteger pageIndex = 0) const
+    {
+        const pdf::PDFContentContainerKey key = m_session->getPageKey(pageIndex);
+        return loadContainer(key) ? key : pdf::PDFContentContainerKey();
+    }
+
+    /// The nodes of a kind of the current version of a container, in the order of the content
+    /// (ContentTestDocuments::findNodes); none, when the container is not loaded
+    std::vector<pdf::PDFContentNodeId> getNodeIds(const pdf::PDFContentContainerKey& key, pdf::PDFContentNodeKind kind) const
+    {
+        std::vector<pdf::PDFContentNodeId> result;
+        for (const pdf::PDFContentNodeReference& reference : ContentTestDocuments::findNodeReferences(m_session->getContainer(key), kind))
+        {
+            result.push_back(reference.node);
+        }
+        return result;
+    }
+
+    /// Executes a command in the session; the error of a refused command into \p errorText
+    bool execute(const pdf::PDFContentCommandPointer& command, QString* errorText = nullptr)
+    {
+        m_counterBeforeCommand = m_session->getNodeIdCounter();
+
+        QString text;
+        const bool result = m_session->execute(command, &text);
+        if (errorText)
+        {
+            *errorText = text;
+        }
+        return result;
+    }
+
+    /// The counter of the identifiers of the session before the last command of execute
+    quint64 counterBeforeCommand() const { return m_counterBeforeCommand; }
+
+    /// The document written from the snapshot of the session (the preview of the first page);
+    /// nullptr, when it is not written. \p result (may be nullptr) gets the result of the writer.
+    pdf::PDFDocumentPointer writePagePreview(pdf::PDFContentWriteResult* result) const
+    {
+        pdf::PDFContentWriteResult writeResult;
+        const pdf::PDFContentEditSnapshotPointer snapshot = m_session->createSnapshot();
+        const pdf::PDFDocumentPointer written = pdf::PDFContentDocumentWriter::writePagePreview(m_document.data(), *snapshot, 0, nullptr, &writeResult);
+        if (result)
+        {
+            *result = writeResult;
+        }
+        return written;
+    }
+
+protected:
+    pdf::PDFDocumentPointer m_document;
+    std::unique_ptr<pdf::PDFContentEditSession> m_session;
+
+private:
+    quint64 m_counterBeforeCommand = 0;
 };
 
 }   // namespace pdftest

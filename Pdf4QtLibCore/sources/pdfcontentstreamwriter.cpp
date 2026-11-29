@@ -127,6 +127,66 @@ public:
         return std::abs(left - right) <= 1e-9 * qMax(PDFReal(1.0), qMax(std::abs(left), std::abs(right)));
     }
 
+    /// The matrix of the override of a node, as it is written: the identity, when the matrix is
+    /// the identity in the precision of the written numbers (isWrittenIdentity). A move and a
+    /// move back of a content under a scale, which no power of two is, leave a matrix like
+    /// [1 0 0 1 -7.28e-12 0] (T x CTM x D x CTM^-1 in doubles): no "cm" is written for it
+    /// (owner's decision of 2026-11-29). Every place of the writer, which asks for the matrix of
+    /// an override (the cm, the space of a soft mask, a clipping path rewritten in place), takes
+    /// this one, so the written operators agree with each other.
+    static QTransform getWrittenTransform(const PDFContentNode* node, const PDFContentStateOverride& override)
+    {
+        return isWrittenIdentity(override.transform, getNodeMatrix(node)) ? QTransform() : override.transform;
+    }
+
+    /// The matrix \p matrix applied in the space \p space (matrix x space, ISO 32000-2, 8.3.4)
+    /// moves nothing in the precision of the written numbers: its linear part is the identity
+    /// by isSameNumber - relative to the numbers of \p matrix, not of the product, so a scale or a
+    /// rotation is never taken for the identity because the space is small - and only the
+    /// translations of matrix x space are compared with those of \p space, in the units of the
+    /// page. A point at the distance D from the image of the origin of the space moves by at most
+    /// about 1e-9 x D + 1e-9 x max(1, |e|, |f|) points at every space.
+    static bool isIdentityInSpace(const QTransform& matrix, const QTransform& space)
+    {
+        const QTransform drawnMatrix = matrix * space;
+        return matrix.isAffine() && space.isAffine() &&
+               isSameNumber(matrix.m11(), 1.0) && isSameNumber(matrix.m12(), 0.0) &&
+               isSameNumber(matrix.m21(), 0.0) && isSameNumber(matrix.m22(), 1.0) &&
+               std::isfinite(drawnMatrix.dx()) && std::isfinite(drawnMatrix.dy()) &&
+               isSameNumber(drawnMatrix.dx(), space.dx()) && isSameNumber(drawnMatrix.dy(), space.dy());
+    }
+
+    /// The matrix T of a wrap is the identity in the precision of the written numbers: every
+    /// number within 1e-9 of the identity (isSameMatrix), or the linear part of T is the
+    /// identity in that precision and the matrix in effect inside of the wrap, T x CTM, has the
+    /// translations of the current transformation matrix \p nodeMatrix of the node
+    /// (isIdentityInSpace: a content of the coordinates 254757.8 under a scale 0.001 has T = [1 0
+    /// 0 1 0 1.4e-9] after a move and a move back, which moves nothing by 1.4e-12 of the page),
+    /// or the text of T is "1 0 0 1 0 0" (a scale 1.000000003 is written as 1). The linear part
+    /// is compared in the numbers of T itself (RL1-F1): under a CTM of the scale 1e-6 a width
+    /// changed by 0.01 point of a 100 point object is the scale 1.0001 of T, which T x CTM
+    /// differs from the CTM only by 1e-10. A point at the distance D points from the image of the
+    /// user origin moves by at most about 1e-9 x D + 1e-9 x max(1, |e|, |f|) points at every
+    /// CTM. A matrix, which is not affine or has a number, which is not finite, is none (it is an
+    /// error of its node).
+    static bool isWrittenIdentity(const QTransform& matrix, const QTransform& nodeMatrix)
+    {
+        QByteArray text;
+        if (!formatMatrix(matrix, &text))
+        {
+            return false;
+        }
+
+        return text == "1 0 0 1 0 0" || isSameMatrix(matrix, QTransform()) || isIdentityInSpace(matrix, nodeMatrix);
+    }
+
+    /// The override of a node writes nothing: its matrix is the identity as written, it has no
+    /// properties
+    static bool isWrittenEmpty(const PDFContentNode* node, const PDFContentStateOverride& override)
+    {
+        return override.properties.empty() && isWrittenIdentity(override.transform, getNodeMatrix(node));
+    }
+
     static bool isEndOfLine(char character)
     {
         return character == '\n' || character == '\r';
@@ -477,15 +537,15 @@ void PDFContentStreamWriterHelper::appendSoftMask(const PDFContentNode* node, co
     // R-6, ISO 32000-2, 11.6.5.1: the space of a mask is the matrix of its group x the current
     // transformation matrix of the moment gs sets it. The value says, which matrix that has to
     // be (value.matrix); at this place of the wrap the matrix is override.transform x the
-    // matrix of the node. So "X cm gs X^-1 cm" with X x (transform x matrix) = value.matrix.
-    const QTransform currentMatrix = override.transform * getNodeMatrix(node);
+    // matrix of the node. So "X cm gs X^-1 cm" with X x (transform x matrix) = value.matrix
+    // (the transform as written: no cm for the identity in the written precision). X is the
+    // identity, when it moves nothing in that precision (isIdentityInSpace, the rule of the cm of
+    // a wrap): its linear part in its own numbers, not the numbers of the two matrices, which a
+    // small CTM makes small (RL1-F2: a mask space off by 0.1 % under a CTM of the scale 1e-6).
+    // A current matrix, which cannot be inverted, gives no X: the mask is set without one, when
+    // it has that very matrix.
+    const QTransform currentMatrix = getWrittenTransform(node, override) * getNodeMatrix(node);
     const PDFObject dictionary = PDFContentExtGStateWriter::createSoftMaskDictionary(value.object);
-
-    if (isSameMatrix(value.matrix, currentMatrix))
-    {
-        appendExtGState(node, dictionary);
-        return;
-    }
 
     QTransform inverseCurrentMatrix;
     QTransform maskMatrix;
@@ -497,6 +557,17 @@ void PDFContentStreamWriterHelper::appendSoftMask(const PDFContentNode* node, co
     if (isPlaced)
     {
         maskMatrix = value.matrix * inverseCurrentMatrix;
+    }
+
+    const bool isMaskSpaceCurrent = isPlaced ? isIdentityInSpace(maskMatrix, currentMatrix) : isSameMatrix(value.matrix, currentMatrix);
+    if (isMaskSpaceCurrent)
+    {
+        appendExtGState(node, dictionary);
+        return;
+    }
+
+    if (isPlaced)
+    {
         isPlaced = invertMatrix(maskMatrix, &inverseMaskMatrix) &&
                    formatMatrix(maskMatrix, &maskMatrixText) &&
                    formatMatrix(inverseMaskMatrix, &inverseMaskMatrixText);
@@ -720,18 +791,19 @@ void PDFContentStreamWriterHelper::appendOperatorProperty(const PDFContentNode* 
 
 void PDFContentStreamWriterHelper::appendOverride(const PDFContentNode* node, const PDFContentStateOverride& override)
 {
-    // 1. The matrix
-    if (!override.transform.isIdentity())
+    // 1. The matrix (none for the identity in the precision of the written numbers)
+    const QTransform transform = getWrittenTransform(node, override);
+    if (!transform.isIdentity())
     {
         QTransform inverse;
-        if (!invertMatrix(override.transform, &inverse))
+        if (!invertMatrix(transform, &inverse))
         {
             addError(node, PDFTranslationContext::tr("The transformation of the object is not a regular matrix of finite numbers."));
             return;
         }
 
         QString errorText;
-        const QByteArray matrixText = PDFContentStreamWriter::writeMatrix(override.transform, &errorText);
+        const QByteArray matrixText = PDFContentStreamWriter::writeMatrix(transform, &errorText);
         if (!errorText.isEmpty())
         {
             addError(node, errorText);
@@ -846,8 +918,9 @@ void PDFContentStreamWriterHelper::enterNode(Frame* frame)
         return;
     }
 
-    // A node with a clipping effect is never wrapped: Q would end its clip for the nodes after it
-    if (override->isEmpty())
+    // A node with a clipping effect is never wrapped: Q would end its clip for the nodes after it.
+    // An override, which writes nothing, leaves its bytes as they are.
+    if (isWrittenEmpty(node, *override))
     {
         appendBody(node);
         return;
@@ -860,15 +933,16 @@ void PDFContentStreamWriterHelper::enterNode(Frame* frame)
         return;
     }
 
+    const QTransform transform = getWrittenTransform(node, *override);
     QTransform inverse;
-    if (!invertMatrix(override->transform, &inverse))
+    if (!invertMatrix(transform, &inverse))
     {
         addError(node, PDFTranslationContext::tr("The transformation of the object is not a regular matrix of finite numbers."));
         return;
     }
 
     // The geometry is rewritten in place: a point p of the wrap "M cm" is the point p x M here
-    const PDFContentPath movedPath = data.path.transformed(override->transform);
+    const PDFContentPath movedPath = data.path.transformed(transform);
 
     PDFContentPathPaint clipPaint;
     clipPaint.clip = data.paint.clip;

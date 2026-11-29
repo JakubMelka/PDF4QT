@@ -49,15 +49,16 @@ namespace pdf
 {
 
 /// The entry of the tab Pages (zadani_gui.md 4.18)
-class PDFAppEditContentPagesTabEntry : public PDFAppEditContentTabEntry
+class PDFAppEditContentPagesTabEntry : public PDFAppEditContentDescribedTabEntry
 {
     Q_DECLARE_TR_FUNCTIONS(pdf::PDFAppEditContentPagesTabEntry)
 
 public:
-    virtual QString getId() const override { return QString::fromLatin1(TAB_PAGES); }
-    virtual int getOrder() const override { return 200; }
-    virtual QString getTitle() const override { return tr("Pages"); }
-    virtual QString getIconName() const override { return QStringLiteral("pages"); }
+    PDFAppEditContentPagesTabEntry() :
+        PDFAppEditContentDescribedTabEntry({ .id = TAB_PAGES, .order = 200, .translate = &PDFAppEditContentPagesTabEntry::tr,
+                                             .title = QT_TR_NOOP("Pages"), .iconName = "pages" })
+    {
+    }
 
     virtual QWidget* createPanel(PDFAppEditContentContext* context, QObject* state, QWidget* parent) const override
     {

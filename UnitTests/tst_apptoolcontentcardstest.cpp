@@ -275,23 +275,7 @@ public:
     /// The nodes of the kind in the order of the content, also inside of groups and texts
     static std::vector<pdf::PDFContentNodeReference> getNodes(const Context* context, pdf::PDFContentNodeKind kind)
     {
-        std::vector<pdf::PDFContentNodeReference> nodes;
-        const pdf::PDFContentContainerPointer container = context->getContainer();
-        std::vector<const pdf::PDFContentNode*> stack = { container->getRoot().get() };
-        while (!stack.empty())
-        {
-            const pdf::PDFContentNode* node = stack.back();
-            stack.pop_back();
-            if (node->getKind() == kind)
-            {
-                nodes.push_back(pdf::PDFContentNodeReference{ container->getKey(), node->getId() });
-            }
-            for (auto it = node->getChildren().crbegin(); it != node->getChildren().crend(); ++it)
-            {
-                stack.push_back(it->get());
-            }
-        }
-        return nodes;
+        return pdftest::ContentTestDocuments::findNodeReferences(context->getContainer(), kind);
     }
 
     /// The paint of a path of the current container

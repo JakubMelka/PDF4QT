@@ -272,7 +272,7 @@ protected:
         }
 
         // A singular or infinite matrix is an error of the command (zadani_overeni.md 6.2)
-        if (!Helper::isRegularMatrix(m_matrix))
+        if (!PDFGeometryUtils::isRegularMatrix(m_matrix))
         {
             *errorText = PDFTranslationContext::tr("The transformation is not a regular matrix of finite numbers.");
             return false;
@@ -280,54 +280,16 @@ protected:
 
         // All the objects are checked in the tree as it is before the command, then they move:
         // the set of the named objects is made once, and each object walks up its tree once
-        const std::set<PDFContentNodeReference> named(m_nodes.cbegin(), m_nodes.cend());
-        std::set<PDFContentContainerKey> placed;
-        std::vector<std::pair<Work::Container*, PDFContentNodeId>> moved;
-
-        for (const PDFContentNodeReference& reference : m_nodes)
+        std::vector<std::pair<Work::Container*, size_t>> moved;
+        if (!collectMovedNodes(work, m_nodes, PDFTranslationContext::tr("A part of a text cannot be moved yet."), true, &moved, errorText))
         {
-            Work::Container* container = nullptr;
-            const PDFContentNodePointer node = work.getNode(reference, &container, errorText);
-            if (!node)
-            {
-                return false;
-            }
-
-            if (placed.insert(reference.container).second)
-            {
-                setPlace(work.getSession(), reference.container);
-            }
-
-            bool isCovered = false;
-            for (const PDFContentNodePointer& ancestor : Work::getSourceAncestors(container, reference.node))
-            {
-                if (ancestor->getKind() == Kind::TextObject)
-                {
-                    *errorText = PDFTranslationContext::tr("A part of a text cannot be moved yet.");
-                    return false;
-                }
-
-                // An object below another named one moves with it, once
-                isCovered = isCovered || named.count(PDFContentNodeReference{ reference.container, ancestor->getId() }) > 0;
-            }
-
-            // The object itself only: an object inside of an unclosed one gets its wrap there
-            if (container->source->isUnclosed(reference.node))
-            {
-                *errorText = PDFTranslationContext::tr("The object is not closed in the content, so it cannot be moved.");
-                return false;
-            }
-
-            if (!isCovered)
-            {
-                moved.emplace_back(container, reference.node);
-            }
+            return false;
         }
 
         size_t count = 0;
         for (const auto& item : moved)
         {
-            if (!work.transformNode(item.first, item.second, m_matrix, true, 0, &count, errorText))
+            if (!work.transformNode(item.first, m_nodes[item.second].node, m_matrix, true, 0, &count, errorText))
             {
                 return false;
             }
@@ -456,41 +418,11 @@ public:
 
         // One regular matrix per identifier (bounded by the limit of the identifiers)
         std::vector<QTransform> matrices;
-        const QJsonValue matricesValue = object.value(QLatin1String(KEY_MATRICES));
-        const QJsonArray array = matricesValue.toArray();
-        if (!matricesValue.isArray())
-        {
-            Json::addError(errors, path, KEY_MATRICES, PDFContentCommandFactory::tr("A list of matrices is expected."));
-            result = false;
-        }
-        else if (size_t(array.size()) > PDFContentCommand::MAXIMUM_NODES_OF_COMMAND)
-        {
-            Json::addError(errors, path, KEY_MATRICES, PDFContentCommandFactory::tr("The operation has more than %Ln matrix(es).", nullptr, int(PDFContentCommand::MAXIMUM_NODES_OF_COMMAND)));
-            result = false;
-        }
-        else
-        {
-            bool isMatricesRead = true;
-            for (qsizetype i = 0; i < array.size(); ++i)
-            {
-                const std::optional<QTransform> matrix = PDFContentJson::readMatrix(array[i]);
-                if (!matrix || !Helper::isRegularMatrix(*matrix))
-                {
-                    const QByteArray key = QByteArray(KEY_MATRICES) + '[' + QByteArray::number(qlonglong(i)) + ']';
-                    Json::addError(errors, path, key.constData(), PDFContentCommandFactory::tr("A regular matrix of six finite numbers is expected."));
-                    isMatricesRead = false;
-                    continue;
-                }
-                matrices.push_back(*matrix);
-            }
-
-            if (isMatricesRead && isNodesRead && matrices.size() != nodes.size())
-            {
-                Json::addError(errors, path, KEY_MATRICES, PDFContentCommandFactory::tr("One matrix for every object is expected."));
-                isMatricesRead = false;
-            }
-            result = isMatricesRead && result;
-        }
+        const Json::MatricesTexts texts{ PDFContentCommandFactory::tr("A list of matrices is expected."),
+                                         PDFContentCommandFactory::tr("The operation has more than %Ln matrix(es).", nullptr, int(PDFContentCommand::MAXIMUM_NODES_OF_COMMAND)),
+                                         PDFContentCommandFactory::tr("A regular matrix of six finite numbers is expected."),
+                                         PDFContentCommandFactory::tr("One matrix for every object is expected.") };
+        result = Json::readMatrices(object, KEY_MATRICES, nodes.size(), isNodesRead, texts, path, errors, &matrices) && result;
 
         return result ? PDFContentCommandFactory::createTransformEach(std::move(nodes), std::move(matrices), operation) : nullptr;
     }
@@ -498,92 +430,11 @@ public:
 protected:
     virtual bool compute(Work& work, QString* errorText) override
     {
-        if (!checkNodes(m_nodes, PDFTranslationContext::tr("There is no object to move."), errorText))
-        {
-            return false;
-        }
-
-        if (m_matrices.size() != m_nodes.size())
-        {
-            *errorText = PDFContentCommandFactory::tr("The command needs one matrix for every object.");
-            return false;
-        }
-
-        // A singular or infinite matrix is an error of the command (zadani_overeni.md 6.2)
-        for (const QTransform& matrix : m_matrices)
-        {
-            if (!Helper::isRegularMatrix(matrix))
-            {
-                *errorText = PDFContentCommandFactory::tr("A transformation is not a regular matrix of finite numbers.");
-                return false;
-            }
-        }
-
-        // As Transform: all the objects are checked in the tree as it is before the command,
-        // then they move; the set of the named objects is made once, each object walks up its
-        // tree once, and an object below another named one moves with it only
-        const std::set<PDFContentNodeReference> named(m_nodes.cbegin(), m_nodes.cend());
-        std::set<PDFContentContainerKey> placed;
-        std::vector<std::pair<Work::Container*, size_t>> moved;
-
-        for (size_t i = 0; i < m_nodes.size(); ++i)
-        {
-            const PDFContentNodeReference& reference = m_nodes[i];
-            Work::Container* container = nullptr;
-            const PDFContentNodePointer node = work.getNode(reference, &container, errorText);
-            if (!node)
-            {
-                return false;
-            }
-
-            if (placed.insert(reference.container).second)
-            {
-                setPlace(work.getSession(), reference.container);
-            }
-
-            bool isCovered = false;
-            for (const PDFContentNodePointer& ancestor : Work::getSourceAncestors(container, reference.node))
-            {
-                if (ancestor->getKind() == Kind::TextObject)
-                {
-                    *errorText = PDFTranslationContext::tr("A part of a text cannot be moved yet.");
-                    return false;
-                }
-
-                isCovered = isCovered || named.count(PDFContentNodeReference{ reference.container, ancestor->getId() }) > 0;
-            }
-
-            if (container->source->isUnclosed(reference.node))
-            {
-                *errorText = PDFTranslationContext::tr("The object is not closed in the content, so it cannot be moved.");
-                return false;
-            }
-
-            if (!isCovered && !m_matrices[i].isIdentity())
-            {
-                moved.emplace_back(container, i);
-            }
-        }
-
-        size_t count = 0;
-        for (const auto& item : moved)
-        {
-            if (!work.transformNode(item.first, m_nodes[item.second].node, m_matrices[item.second], true, 0, &count, errorText))
-            {
-                return false;
-            }
-        }
-
-        if (count == 0)
-        {
-            // Every matrix is the identity, or the objects hold nothing, which moves: the model
-            // is what the command asks for already
-            *errorText = PDFContentCommandFactory::tr("The objects are where the command puts them already, or hold nothing, which could be moved.");
-            setRefusedAsUnchanged(true);
-            return false;
-        }
-
-        return true;
+        const TransformEachTexts texts{ PDFTranslationContext::tr("There is no object to move."),
+                                        PDFContentCommandFactory::tr("The command needs one matrix for every object."),
+                                        PDFContentCommandFactory::tr("A transformation is not a regular matrix of finite numbers."),
+                                        PDFContentCommandFactory::tr("The objects are where the command puts them already, or hold nothing, which could be moved.") };
+        return transformEach(work, m_nodes, m_matrices, texts, errorText);
     }
 
 private:
@@ -1028,48 +879,18 @@ protected:
             return false;
         }
 
-        // As a transform: the checks in the tree before the command, then the changes
-        const std::set<PDFContentNodeReference> named(m_nodes.cbegin(), m_nodes.cend());
-        std::set<PDFContentContainerKey> placed;
-        std::vector<std::pair<Work::Container*, PDFContentNodeId>> changed;
-
-        for (const PDFContentNodeReference& reference : m_nodes)
+        // As a transform: the checks in the tree before the command, then the changes (an object
+        // below another named one is changed with it, once)
+        std::vector<std::pair<Work::Container*, size_t>> changed;
+        if (!collectMovedNodes(work, m_nodes, PDFTranslationContext::tr("A part of a text cannot be restyled yet."), false, &changed, errorText))
         {
-            Work::Container* container = nullptr;
-            const PDFContentNodePointer node = work.getNode(reference, &container, errorText);
-            if (!node)
-            {
-                return false;
-            }
-
-            if (placed.insert(reference.container).second)
-            {
-                setPlace(work.getSession(), reference.container);
-            }
-
-            bool isCovered = false;
-            for (const PDFContentNodePointer& ancestor : Work::getSourceAncestors(container, reference.node))
-            {
-                if (ancestor->getKind() == Kind::TextObject)
-                {
-                    *errorText = PDFTranslationContext::tr("A part of a text cannot be restyled yet.");
-                    return false;
-                }
-
-                // An object below another named one is changed with it, once
-                isCovered = isCovered || named.count(PDFContentNodeReference{ reference.container, ancestor->getId() }) > 0;
-            }
-
-            if (!isCovered)
-            {
-                changed.emplace_back(container, reference.node);
-            }
+            return false;
         }
 
         size_t count = 0;
         for (const auto& item : changed)
         {
-            if (!work.setProperties(item.first, item.second, m_properties, m_switches, m_isAppearance, true, 0, &count, errorText))
+            if (!work.setProperties(item.first, m_nodes[item.second].node, m_properties, m_switches, m_isAppearance, true, 0, &count, errorText))
             {
                 return false;
             }
@@ -1830,7 +1651,7 @@ protected:
             return false;
         }
 
-        if (!Helper::isRegularMatrix(m_matrix))
+        if (!PDFGeometryUtils::isRegularMatrix(m_matrix))
         {
             *errorText = PDFTranslationContext::tr("The transformation is not a regular matrix of finite numbers.");
             return false;

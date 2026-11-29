@@ -388,28 +388,13 @@ public:
             guard->endMacro();
         }
     }
-
-    static PDFAppEditContentActionEntry::Key key(QKeyCombination combination)
-    {
-        PDFAppEditContentActionEntry::Key result;
-        result.sequence = QKeySequence(combination);
-        result.scope = PDFAppEditContentKeyScope::Tool;
-        return result;
-    }
-
-    static PDFAppEditContentActionEntry::Placement placement(const char* menuId, int group, int order)
-    {
-        PDFAppEditContentActionEntry::Placement result;
-        result.menuId = QString::fromLatin1(menuId);
-        result.group = group;
-        result.order = order;
-        return result;
-    }
 };
 
 /// The base of the entries of this file
-class PDFAppEditContentMenuEntry : public PDFAppEditContentActionEntry
+class PDFAppEditContentMenuEntry : public PDFAppEditContentDescribedActionEntry
 {
+public:
+    using PDFAppEditContentDescribedActionEntry::PDFAppEditContentDescribedActionEntry;
 };
 
 /// Delete: the one owner of "delete the selection" (pe1_skeleton_notes.md 11, R3-7); the key Delete of the tool
@@ -419,15 +404,15 @@ class PDFAppEditContentDeleteEntry : public PDFAppEditContentMenuEntry
     Q_DECLARE_TR_FUNCTIONS(pdf::PDFAppEditContentDeleteEntry)
 
 public:
-    virtual QString getId() const override { return QString::fromLatin1(PDFAppEditContentActionIds::DELETE_SELECTION); }
-    virtual QString getTitle(const PDFAppEditContentContext* context) const override { Q_UNUSED(context); return tr("Delete"); }
-    virtual QString getIconName() const override { return QStringLiteral("trash"); }
-    virtual QStringList getApplicationCommandIds() const override { return QStringList{ PDFAppCommands::deleteSelection() }; }
+    using D = PDFAppEditContentActionDescriptor;
 
-    virtual std::vector<Placement> getPlacements() const override
+    PDFAppEditContentDeleteEntry() :
+        PDFAppEditContentMenuEntry({ .id = PDFAppEditContentActionIds::DELETE_SELECTION, .translate = &PDFAppEditContentDeleteEntry::tr,
+                                     .title = QT_TR_NOOP("Delete"), .iconName = "trash",
+                                     // edit-content-v2-objects-context-menu: Cut, Copy, Paste, Paste in Place (P23), Delete
+                                     .placements = { D::placement(PDFAppEditContentMenuIds::CONTEXT, PDFAppEditContentMenuIds::GROUP_CLIPBOARD, 500) },
+                                     .applicationCommandIds = { PDFAppCommands::deleteSelection() } })
     {
-        // edit-content-v2-objects-context-menu: Cut, Copy, Paste, Paste in Place (P23), Delete
-        return { PDFAppEditContentMenusHelper::placement(PDFAppEditContentMenuIds::CONTEXT, PDFAppEditContentMenuIds::GROUP_CLIPBOARD, 500) };
     }
 
     virtual bool isEnabled(const PDFAppEditContentContext* context) const override
@@ -453,10 +438,12 @@ class PDFAppEditContentSelectAllEntry : public PDFAppEditContentMenuEntry
     Q_DECLARE_TR_FUNCTIONS(pdf::PDFAppEditContentSelectAllEntry)
 
 public:
-    virtual QString getId() const override { return QString::fromLatin1(PDFAppEditContentActionIds::SELECT_ALL); }
-    virtual QString getTitle(const PDFAppEditContentContext* context) const override { Q_UNUSED(context); return tr("Select All"); }
-    virtual QString getIconName() const override { return QStringLiteral("select-all"); }
-    virtual QStringList getApplicationCommandIds() const override { return QStringList{ PDFAppCommands::selectAll() }; }
+    PDFAppEditContentSelectAllEntry() :
+        PDFAppEditContentMenuEntry({ .id = PDFAppEditContentActionIds::SELECT_ALL, .translate = &PDFAppEditContentSelectAllEntry::tr,
+                                     .title = QT_TR_NOOP("Select All"), .iconName = "select-all",
+                                     .applicationCommandIds = { PDFAppCommands::selectAll() } })
+    {
+    }
 
     virtual bool isEnabled(const PDFAppEditContentContext* context) const override
     {
@@ -502,89 +489,35 @@ class PDFAppEditContentOrderEntry : public PDFAppEditContentMenuEntry
 public:
     using Order = PDFAppEditContentMenusHelper::Order;
 
-    explicit PDFAppEditContentOrderEntry(Order order) : m_order(order) { }
-
-    virtual QString getId() const override
+    PDFAppEditContentOrderEntry(Order order, PDFAppEditContentActionDescriptor descriptor) :
+        PDFAppEditContentMenuEntry(std::move(descriptor)),
+        m_order(order)
     {
-        switch (m_order)
-        {
-            case Order::BringToFront:
-                return QString::fromLatin1(PDFAppEditContentActionIds::ORDER_BRING_TO_FRONT);
-            case Order::BringForward:
-                return QString::fromLatin1(PDFAppEditContentActionIds::ORDER_BRING_FORWARD);
-            case Order::SendBackward:
-                return QString::fromLatin1(PDFAppEditContentActionIds::ORDER_SEND_BACKWARD);
-            case Order::SendToBack:
-                return QString::fromLatin1(PDFAppEditContentActionIds::ORDER_SEND_TO_BACK);
-        }
-        return QString();
     }
 
-    virtual QString getTitle(const PDFAppEditContentContext* context) const override
+    /// The four entries in their order
+    static void registerAll(PDFAppEditContentRegistry* registry)
     {
-        Q_UNUSED(context);
-        switch (m_order)
-        {
-            case Order::BringToFront:
-                return tr("Bring to Front");
-            case Order::BringForward:
-                return tr("Bring Forward");
-            case Order::SendBackward:
-                return tr("Send Backward");
-            case Order::SendToBack:
-                return tr("Send to Back");
-        }
-        return QString();
-    }
+        using D = PDFAppEditContentActionDescriptor;
+        const PDFAppEditContentTranslateFunction translate = &PDFAppEditContentOrderEntry::tr;
 
-    virtual QString getIconName() const override
-    {
-        switch (m_order)
-        {
-            case Order::BringToFront:
-                return QStringLiteral("bring-front");
-            case Order::BringForward:
-                return QStringLiteral("bring-forward");
-            case Order::SendBackward:
-                return QStringLiteral("send-backward");
-            case Order::SendToBack:
-                return QStringLiteral("send-back");
-        }
-        return QString();
-    }
-
-    virtual std::vector<Key> getKeys() const override
-    {
         // zadani_gui.md 4.20: Ctrl+Shift+], Ctrl+], Ctrl+[, Ctrl+Shift+[
-        using H = PDFAppEditContentMenusHelper;
-        switch (m_order)
-        {
-            case Order::BringToFront:
-                return { H::key(Qt::CTRL | Qt::SHIFT | Qt::Key_BracketRight) };
-            case Order::BringForward:
-                return { H::key(Qt::CTRL | Qt::Key_BracketRight) };
-            case Order::SendBackward:
-                return { H::key(Qt::CTRL | Qt::Key_BracketLeft) };
-            case Order::SendToBack:
-                return { H::key(Qt::CTRL | Qt::SHIFT | Qt::Key_BracketLeft) };
-        }
-        return { };
-    }
-
-    virtual std::vector<Placement> getPlacements() const override
-    {
         // edit-content-v2-objects-context-menu has Bring to Front and Send to Back; the steps by one are keys and
         // buttons of the card Arrange
-        using H = PDFAppEditContentMenusHelper;
-        switch (m_order)
-        {
-            case Order::BringToFront:
-                return { H::placement(PDFAppEditContentMenuIds::CONTEXT, PDFAppEditContentMenuIds::GROUP_ORDER, 100) };
-            case Order::SendToBack:
-                return { H::placement(PDFAppEditContentMenuIds::CONTEXT, PDFAppEditContentMenuIds::GROUP_ORDER, 400) };
-            default:
-                return { };
-        }
+        registry->addAction(std::make_unique<PDFAppEditContentOrderEntry>(Order::BringToFront, D{
+            .id = PDFAppEditContentActionIds::ORDER_BRING_TO_FRONT, .translate = translate, .title = QT_TR_NOOP("Bring to Front"),
+            .iconName = "bring-front", .keys = { D::key(Qt::CTRL | Qt::SHIFT | Qt::Key_BracketRight) },
+            .placements = { D::placement(PDFAppEditContentMenuIds::CONTEXT, PDFAppEditContentMenuIds::GROUP_ORDER, 100) } }));
+        registry->addAction(std::make_unique<PDFAppEditContentOrderEntry>(Order::BringForward, D{
+            .id = PDFAppEditContentActionIds::ORDER_BRING_FORWARD, .translate = translate, .title = QT_TR_NOOP("Bring Forward"),
+            .iconName = "bring-forward", .keys = { D::key(Qt::CTRL | Qt::Key_BracketRight) } }));
+        registry->addAction(std::make_unique<PDFAppEditContentOrderEntry>(Order::SendBackward, D{
+            .id = PDFAppEditContentActionIds::ORDER_SEND_BACKWARD, .translate = translate, .title = QT_TR_NOOP("Send Backward"),
+            .iconName = "send-backward", .keys = { D::key(Qt::CTRL | Qt::Key_BracketLeft) } }));
+        registry->addAction(std::make_unique<PDFAppEditContentOrderEntry>(Order::SendToBack, D{
+            .id = PDFAppEditContentActionIds::ORDER_SEND_TO_BACK, .translate = translate, .title = QT_TR_NOOP("Send to Back"),
+            .iconName = "send-back", .keys = { D::key(Qt::CTRL | Qt::SHIFT | Qt::Key_BracketLeft) },
+            .placements = { D::placement(PDFAppEditContentMenuIds::CONTEXT, PDFAppEditContentMenuIds::GROUP_ORDER, 400) } }));
     }
 
     virtual bool isEnabled(const PDFAppEditContentContext* context) const override
@@ -618,14 +551,14 @@ class PDFAppEditContentGroupEntry : public PDFAppEditContentMenuEntry
     Q_DECLARE_TR_FUNCTIONS(pdf::PDFAppEditContentGroupEntry)
 
 public:
-    virtual QString getId() const override { return QString::fromLatin1(PDFAppEditContentActionIds::GROUP); }
-    virtual QString getTitle(const PDFAppEditContentContext* context) const override { Q_UNUSED(context); return tr("Group"); }
-    virtual QString getIconName() const override { return QStringLiteral("group"); }
-    virtual std::vector<Key> getKeys() const override { return { PDFAppEditContentMenusHelper::key(Qt::CTRL | Qt::ALT | Qt::Key_G) }; }
+    using D = PDFAppEditContentActionDescriptor;
 
-    virtual std::vector<Placement> getPlacements() const override
+    PDFAppEditContentGroupEntry() :
+        PDFAppEditContentMenuEntry({ .id = PDFAppEditContentActionIds::GROUP, .translate = &PDFAppEditContentGroupEntry::tr,
+                                     .title = QT_TR_NOOP("Group"), .iconName = "group",
+                                     .keys = { D::key(Qt::CTRL | Qt::ALT | Qt::Key_G) },
+                                     .placements = { D::placement(PDFAppEditContentMenuIds::CONTEXT, PDFAppEditContentMenuIds::GROUP_GROUPING, 100) } })
     {
-        return { PDFAppEditContentMenusHelper::placement(PDFAppEditContentMenuIds::CONTEXT, PDFAppEditContentMenuIds::GROUP_GROUPING, 100) };
     }
 
     virtual bool isEnabled(const PDFAppEditContentContext* context) const override
@@ -649,14 +582,14 @@ class PDFAppEditContentUngroupEntry : public PDFAppEditContentMenuEntry
     Q_DECLARE_TR_FUNCTIONS(pdf::PDFAppEditContentUngroupEntry)
 
 public:
-    virtual QString getId() const override { return QString::fromLatin1(PDFAppEditContentActionIds::UNGROUP); }
-    virtual QString getTitle(const PDFAppEditContentContext* context) const override { Q_UNUSED(context); return tr("Ungroup"); }
-    virtual QString getIconName() const override { return QStringLiteral("ungroup"); }
-    virtual std::vector<Key> getKeys() const override { return { PDFAppEditContentMenusHelper::key(Qt::CTRL | Qt::ALT | Qt::SHIFT | Qt::Key_G) }; }
+    using D = PDFAppEditContentActionDescriptor;
 
-    virtual std::vector<Placement> getPlacements() const override
+    PDFAppEditContentUngroupEntry() :
+        PDFAppEditContentMenuEntry({ .id = PDFAppEditContentActionIds::UNGROUP, .translate = &PDFAppEditContentUngroupEntry::tr,
+                                     .title = QT_TR_NOOP("Ungroup"), .iconName = "ungroup",
+                                     .keys = { D::key(Qt::CTRL | Qt::ALT | Qt::SHIFT | Qt::Key_G) },
+                                     .placements = { D::placement(PDFAppEditContentMenuIds::CONTEXT, PDFAppEditContentMenuIds::GROUP_GROUPING, 200) } })
     {
-        return { PDFAppEditContentMenusHelper::placement(PDFAppEditContentMenuIds::CONTEXT, PDFAppEditContentMenuIds::GROUP_GROUPING, 200) };
     }
 
     virtual bool isVisible(const PDFAppEditContentContext* context) const override
@@ -681,9 +614,25 @@ class PDFAppEditContentStateEntry : public PDFAppEditContentMenuEntry
     Q_DECLARE_TR_FUNCTIONS(pdf::PDFAppEditContentStateEntry)
 
 public:
-    explicit PDFAppEditContentStateEntry(bool isLock) : m_isLock(isLock) { }
+    PDFAppEditContentStateEntry(bool isLock, PDFAppEditContentActionDescriptor descriptor) :
+        PDFAppEditContentMenuEntry(std::move(descriptor)),
+        m_isLock(isLock)
+    {
+    }
 
-    virtual QString getId() const override { return QString::fromLatin1(m_isLock ? PDFAppEditContentActionIds::LOCK : PDFAppEditContentActionIds::HIDE); }
+    /// Hide, then Lock (the title is of the state: no title in the descriptors)
+    static void registerAll(PDFAppEditContentRegistry* registry)
+    {
+        using D = PDFAppEditContentActionDescriptor;
+
+        // KE.23: Ctrl+Alt+L, Ctrl+Alt+H
+        registry->addAction(std::make_unique<PDFAppEditContentStateEntry>(false, D{
+            .id = PDFAppEditContentActionIds::HIDE, .iconName = "eye-off", .keys = { D::key(Qt::CTRL | Qt::ALT | Qt::Key_H) },
+            .placements = { D::placement(PDFAppEditContentMenuIds::CONTEXT, PDFAppEditContentMenuIds::GROUP_STATE, 100) } }));
+        registry->addAction(std::make_unique<PDFAppEditContentStateEntry>(true, D{
+            .id = PDFAppEditContentActionIds::LOCK, .iconName = "lock", .keys = { D::key(Qt::CTRL | Qt::ALT | Qt::Key_L) },
+            .placements = { D::placement(PDFAppEditContentMenuIds::CONTEXT, PDFAppEditContentMenuIds::GROUP_STATE, 200) } }));
+    }
 
     virtual QString getTitle(const PDFAppEditContentContext* context) const override
     {
@@ -693,19 +642,6 @@ public:
             return isOn ? tr("Unlock") : tr("Lock");
         }
         return isOn ? tr("Show") : tr("Hide");
-    }
-
-    virtual QString getIconName() const override { return m_isLock ? QStringLiteral("lock") : QStringLiteral("eye-off"); }
-
-    virtual std::vector<Key> getKeys() const override
-    {
-        // KE.23: Ctrl+Alt+L, Ctrl+Alt+H
-        return { PDFAppEditContentMenusHelper::key(Qt::CTRL | Qt::ALT | (m_isLock ? Qt::Key_L : Qt::Key_H)) };
-    }
-
-    virtual std::vector<Placement> getPlacements() const override
-    {
-        return { PDFAppEditContentMenusHelper::placement(PDFAppEditContentMenuIds::CONTEXT, PDFAppEditContentMenuIds::GROUP_STATE, m_isLock ? 200 : 100) };
     }
 
     virtual bool isEnabled(const PDFAppEditContentContext* context) const override
@@ -777,10 +713,14 @@ class PDFAppEditContentDuplicateEntry : public PDFAppEditContentMenuEntry
     Q_DECLARE_TR_FUNCTIONS(pdf::PDFAppEditContentDuplicateEntry)
 
 public:
-    virtual QString getId() const override { return QString::fromLatin1(PDFAppEditContentActionIds::DUPLICATE); }
-    virtual QString getTitle(const PDFAppEditContentContext* context) const override { Q_UNUSED(context); return tr("Duplicate"); }
-    virtual QString getIconName() const override { return QStringLiteral("copy"); }
-    virtual std::vector<Key> getKeys() const override { return { PDFAppEditContentMenusHelper::key(Qt::CTRL | Qt::SHIFT | Qt::Key_D) }; }
+    using D = PDFAppEditContentActionDescriptor;
+
+    PDFAppEditContentDuplicateEntry() :
+        PDFAppEditContentMenuEntry({ .id = PDFAppEditContentActionIds::DUPLICATE, .translate = &PDFAppEditContentDuplicateEntry::tr,
+                                     .title = QT_TR_NOOP("Duplicate"), .iconName = "copy",
+                                     .keys = { D::key(Qt::CTRL | Qt::SHIFT | Qt::Key_D) } })
+    {
+    }
 
     virtual bool isEnabled(const PDFAppEditContentContext* context) const override
     {
@@ -831,84 +771,37 @@ class PDFAppEditContentViewEntry : public PDFAppEditContentMenuEntry
     Q_DECLARE_TR_FUNCTIONS(pdf::PDFAppEditContentViewEntry)
 
 public:
-    enum class View
+    /// \p optionName is the option of PDFAppEditContentOptions, which the row switches
+    PDFAppEditContentViewEntry(const char* optionName, PDFAppEditContentActionDescriptor descriptor) :
+        PDFAppEditContentMenuEntry(std::move(descriptor)),
+        m_optionName(optionName)
     {
-        ClippingPaths,
-        InvisibleText,
-        Annotations
-    };
-
-    explicit PDFAppEditContentViewEntry(View view) : m_view(view) { }
-
-    virtual QString getId() const override
-    {
-        switch (m_view)
-        {
-            case View::ClippingPaths:
-                return QString::fromLatin1(PDFAppEditContentActionIds::VIEW_CLIPPING_PATHS);
-            case View::InvisibleText:
-                return QString::fromLatin1(PDFAppEditContentActionIds::VIEW_INVISIBLE_TEXT);
-            case View::Annotations:
-                return QString::fromLatin1(PDFAppEditContentActionIds::VIEW_ANNOTATIONS);
-        }
-        return QString();
     }
 
-    virtual QString getTitle(const PDFAppEditContentContext* context) const override
+    /// The three rows in their order
+    static void registerAll(PDFAppEditContentRegistry* registry)
     {
-        Q_UNUSED(context);
-        switch (m_view)
-        {
-            case View::ClippingPaths:
-                return tr("Clipping paths");
-            case View::InvisibleText:
-                return tr("Invisible text");
-            case View::Annotations:
-                return tr("Annotations and fields");
-        }
-        return QString();
-    }
+        using D = PDFAppEditContentActionDescriptor;
+        const PDFAppEditContentTranslateFunction translate = &PDFAppEditContentViewEntry::tr;
 
-    virtual QString getDescription(const PDFAppEditContentContext* context) const override
-    {
-        Q_UNUSED(context);
-        switch (m_view)
-        {
-            case View::ClippingPaths:
-                return tr("Blue dashed outlines");
-            case View::InvisibleText:
-                return tr("Text with rendering mode Invisible");
-            case View::Annotations:
-                return tr("Dimmed underlay, cannot be edited here");
-        }
-        return QString();
-    }
-
-    virtual QString getIconName() const override
-    {
-        switch (m_view)
-        {
-            case View::ClippingPaths:
-                return QStringLiteral("clip-path");
-            case View::InvisibleText:
-                return QStringLiteral("text-hidden");
-            case View::Annotations:
-                return QStringLiteral("annotations-underlay");
-        }
-        return QString();
-    }
-
-    virtual std::vector<Placement> getPlacements() const override
-    {
         // The rows of SHOW in the order of the frame: Rulers 100, Grid 200, Guides 300 (P32), Clipping paths 400,
         // Invisible text 500, Annotations and fields 600, Reading order 700 (P52)
-        const int order = m_view == View::ClippingPaths ? 400 : (m_view == View::InvisibleText ? 500 : 600);
-        return { PDFAppEditContentMenusHelper::placement(PDFAppEditContentMenuIds::VIEW, PDFAppEditContentMenuIds::GROUP_SHOW, order) };
+        registry->addAction(std::make_unique<PDFAppEditContentViewEntry>(PDFAppEditContentOptions::SHOW_CLIPPING_PATHS, D{
+            .id = PDFAppEditContentActionIds::VIEW_CLIPPING_PATHS, .translate = translate, .title = QT_TR_NOOP("Clipping paths"),
+            .description = QT_TR_NOOP("Blue dashed outlines"), .iconName = "clip-path",
+            .placements = { D::placement(PDFAppEditContentMenuIds::VIEW, PDFAppEditContentMenuIds::GROUP_SHOW, 400) }, .isCheckable = true }));
+        registry->addAction(std::make_unique<PDFAppEditContentViewEntry>(PDFAppEditContentOptions::SHOW_INVISIBLE_TEXT, D{
+            .id = PDFAppEditContentActionIds::VIEW_INVISIBLE_TEXT, .translate = translate, .title = QT_TR_NOOP("Invisible text"),
+            .description = QT_TR_NOOP("Text with rendering mode Invisible"), .iconName = "text-hidden",
+            .placements = { D::placement(PDFAppEditContentMenuIds::VIEW, PDFAppEditContentMenuIds::GROUP_SHOW, 500) }, .isCheckable = true }));
+        registry->addAction(std::make_unique<PDFAppEditContentViewEntry>(PDFAppEditContentOptions::SHOW_ANNOTATIONS, D{
+            .id = PDFAppEditContentActionIds::VIEW_ANNOTATIONS, .translate = translate, .title = QT_TR_NOOP("Annotations and fields"),
+            .description = QT_TR_NOOP("Dimmed underlay, cannot be edited here"), .iconName = "annotations-underlay",
+            .placements = { D::placement(PDFAppEditContentMenuIds::VIEW, PDFAppEditContentMenuIds::GROUP_SHOW, 600) }, .isCheckable = true }));
     }
 
     /// A display option: also in Preview and during a run (it changes no content)
     virtual bool isEnabled(const PDFAppEditContentContext* context) const override { return context && context->getOptions(); }
-    virtual bool isCheckable() const override { return true; }
 
     virtual bool isChecked(const PDFAppEditContentContext* context) const override
     {
@@ -925,21 +818,9 @@ public:
     }
 
 private:
-    QString getOptionName() const
-    {
-        switch (m_view)
-        {
-            case View::ClippingPaths:
-                return QString::fromLatin1(PDFAppEditContentOptions::SHOW_CLIPPING_PATHS);
-            case View::InvisibleText:
-                return QString::fromLatin1(PDFAppEditContentOptions::SHOW_INVISIBLE_TEXT);
-            case View::Annotations:
-                return QString::fromLatin1(PDFAppEditContentOptions::SHOW_ANNOTATIONS);
-        }
-        return QString();
-    }
+    QString getOptionName() const { return QString::fromLatin1(m_optionName); }
 
-    View m_view;
+    const char* m_optionName;
 };
 
 /// The rows of a panel of the toolbar filled by fillPanel: a child of the panel (it dies with it), it keeps the rows it
@@ -1295,23 +1176,14 @@ void PDFAppEditContentMenus::fillPanel(PDFAppToolPanelPopup* panel, const QStrin
 
 void PDFAppEditContentMenus::registerParts(PDFAppEditContentRegistry* registry)
 {
-    using Order = PDFAppEditContentMenusHelper::Order;
-    using View = PDFAppEditContentViewEntry::View;
-
     registry->addAction(std::make_unique<PDFAppEditContentDeleteEntry>());
     registry->addAction(std::make_unique<PDFAppEditContentSelectAllEntry>());
-    registry->addAction(std::make_unique<PDFAppEditContentOrderEntry>(Order::BringToFront));
-    registry->addAction(std::make_unique<PDFAppEditContentOrderEntry>(Order::BringForward));
-    registry->addAction(std::make_unique<PDFAppEditContentOrderEntry>(Order::SendBackward));
-    registry->addAction(std::make_unique<PDFAppEditContentOrderEntry>(Order::SendToBack));
+    PDFAppEditContentOrderEntry::registerAll(registry);
     registry->addAction(std::make_unique<PDFAppEditContentGroupEntry>());
     registry->addAction(std::make_unique<PDFAppEditContentUngroupEntry>());
-    registry->addAction(std::make_unique<PDFAppEditContentStateEntry>(false));
-    registry->addAction(std::make_unique<PDFAppEditContentStateEntry>(true));
+    PDFAppEditContentStateEntry::registerAll(registry);
     registry->addAction(std::make_unique<PDFAppEditContentDuplicateEntry>());
-    registry->addAction(std::make_unique<PDFAppEditContentViewEntry>(View::ClippingPaths));
-    registry->addAction(std::make_unique<PDFAppEditContentViewEntry>(View::InvisibleText));
-    registry->addAction(std::make_unique<PDFAppEditContentViewEntry>(View::Annotations));
+    PDFAppEditContentViewEntry::registerAll(registry);
 }
 
 void PDFAppEditContentMenus::retire()

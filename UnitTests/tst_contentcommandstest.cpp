@@ -157,38 +157,18 @@ private:
 };
 
 /// A session over a document of the test
-class ContentCommandsFixture
+class ContentCommandsFixture : public pdftest::ContentSessionFixture
 {
 public:
-    explicit ContentCommandsFixture(const PDFDocument& document) :
-        m_document(new PDFDocument(document)),
-        m_session(new PDFContentEditSession(m_document, PDFCMSPointer(), nullptr))
-    {
+    using ContentSessionFixture::ContentSessionFixture;
 
-    }
-
-    PDFContentEditSession* session() const { return m_session.get(); }
     const PDFDocumentPointer& document() const { return m_document; }
 
     /// The key of a page, whose container is loaded (not valid, when it cannot be loaded)
-    Key page(PDFInteger pageIndex = 0)
-    {
-        const Key key = m_session->getPageKey(pageIndex);
-        QString errorText;
-        return m_session->loadContainer(key, nullptr, &errorText) ? key : Key();
-    }
+    Key page(PDFInteger pageIndex = 0) { return loadPage(pageIndex); }
 
     /// The nodes of a kind of the current version of a container, in the order of the tree
-    std::vector<PDFContentNodeId> nodes(const Key& key, Kind kind) const
-    {
-        std::vector<PDFContentNodeId> result;
-        const PDFContentContainerPointer container = m_session->getContainer(key);
-        if (container && container->getRoot())
-        {
-            collect(container->getRoot(), kind, &result);
-        }
-        return result;
-    }
+    std::vector<PDFContentNodeId> nodes(const Key& key, Kind kind) const { return getNodeIds(key, kind); }
 
     /// The node of a kind by its order in the tree (not valid, when there is none)
     PDFContentNodeReference node(const Key& key, Kind kind, size_t index = 0) const
@@ -226,44 +206,7 @@ public:
             return text;
         }
 
-        return tokens(result.content);
-    }
-
-    /// A content as its tokens joined by one space: white space is collapsed, and the
-    /// delimiters, which need no white space around them (ISO 32000-2, 7.2.3: the solidus of
-    /// a name, the brackets of an array and of a dictionary), stand apart - "EMC/P" and
-    /// "EMC /P" are the same content
-    static QByteArray tokens(const QByteArray& content)
-    {
-        QByteArray result;
-        for (qsizetype i = 0; i < content.size(); ++i)
-        {
-            const char character = content[i];
-            if ((character == '<' || character == '>') && i + 1 < content.size() && content[i + 1] == character)
-            {
-                result += ' ';
-                result += character;
-                result += character;
-                result += ' ';
-                ++i;
-            }
-            else if (character == '[' || character == ']')
-            {
-                result += ' ';
-                result += character;
-                result += ' ';
-            }
-            else if (character == '/')
-            {
-                result += ' ';
-                result += character;
-            }
-            else
-            {
-                result += character;
-            }
-        }
-        return result.simplified();
+        return Documents::tokens(result.content);
     }
 
     /// The resources the writer gives with the content of a container
@@ -272,39 +215,6 @@ public:
         const PDFContentContainerPointer container = m_session->getContainer(key);
         return container ? PDFContentStreamWriter::write(*container).resources : PDFContentResources();
     }
-
-    /// The counter of the identifiers of the session before the last command of execute
-    quint64 counterBeforeCommand() const { return m_counterBeforeCommand; }
-
-    bool execute(const PDFContentCommandPointer& command, QString* errorText = nullptr)
-    {
-        m_counterBeforeCommand = m_session->getNodeIdCounter();
-
-        QString text;
-        const bool result = m_session->execute(command, &text);
-        if (errorText)
-        {
-            *errorText = text;
-        }
-        return result;
-    }
-
-private:
-    static void collect(const PDFContentNodePointer& node, Kind kind, std::vector<PDFContentNodeId>* result)
-    {
-        if (node->getKind() == kind)
-        {
-            result->push_back(node->getId());
-        }
-        for (const PDFContentNodePointer& child : node->getChildren())
-        {
-            collect(child, kind, result);
-        }
-    }
-
-    PDFDocumentPointer m_document;
-    std::unique_ptr<PDFContentEditSession> m_session;
-    quint64 m_counterBeforeCommand = 0;
 };
 
 class ContentCommandsTest : public QObject
@@ -349,6 +259,7 @@ private Q_SLOTS:
     void transformRefusals_data();
     void transformRefusals();
     void transformPattern();
+    void transformShadingPattern();
     void transformSoftMask();
 
     // Set Appearance, Set Transparency
@@ -516,6 +427,11 @@ private Q_SLOTS:
     void fragmentBoxAtTheNewState();
     void fragmentOfAChangedForm();
     void fragmentBoxLimits();
+
+    // ---- stage E2, the fixes after the corpus gate (pe2_corpus_fixes.md, PF): the cost of a command in a form ----
+    void commandInFormLooksAtItsContainer();
+    void formPathFollowsFormUses();
+    void refusedCommandLeavesFormUsesAsTheyWere();
 
 private:
     /// A page with a content, the font /F1 and the tiling pattern /P1 with /Matrix [2 0 0 2 3 4]
@@ -2296,6 +2212,76 @@ void ContentCommandsTest::transformPattern()
     const Key otherKey = other.page();
     QVERIFY(other.execute(Factory::createTransform({ other.node(otherKey, Kind::Path, 0) }, matrix(1, 0, 0, 1, 30, 40))));
     QVERIFY(other.session()->createSnapshot()->newObjects.empty());
+}
+
+void ContentCommandsTest::transformShadingPattern()
+{
+    // RL1-F6: R-5 for a shading pattern, which is a dictionary << /PatternType 2 /Shading
+    // /Matrix /ExtGState >> (ISO 32000-2, 8.7.4.1, Table 75), not a stream. Its /Matrix maps
+    // the pattern space to the default space of the content as for a tiling pattern (8.7.2), so
+    // a moved object gets a copy with /Matrix' = /Matrix x D. /Matrix [0.5 0 0 -0.5 0 200], D =
+    // [1 0 0 1 30 40]: (x, y) -> (0.5 x, -0.5 y + 200) -> (0.5 x + 30, -0.5 y + 240), so
+    // /Matrix' = [0.5 0 0 -0.5 30 240] (D x /Matrix would be [0.5 0 0 -0.5 15 180], /Matrix
+    // without D [0.5 0 0 -0.5 0 200]).
+    PDFObjectReference patternReference;
+    PDFObject shading;
+    PDFObject graphicState;
+    const PDFDocument document = Documents::createDocument("/Pattern cs /Sh1 scn 25 25 40 40 re f 0 0 5 5 re f", [&patternReference, &shading, &graphicState](PDFDocumentBuilder* builder)
+    {
+        const PDFObject function = Documents::createDictionaryObject({ { "FunctionType", PDFObject::createInteger(2) },
+                                                                       { "Domain", Documents::createIntegerArrayObject({ 0, 1 }) },
+                                                                       { "C0", Documents::createIntegerArrayObject({ 1, 0, 0 }) },
+                                                                       { "C1", Documents::createIntegerArrayObject({ 0, 0, 1 }) },
+                                                                       { "N", PDFObject::createInteger(1) } });
+        shading = Documents::addObject(builder, Documents::createDictionaryObject({ { "ShadingType", PDFObject::createInteger(2) },
+                                                                                    { "ColorSpace", PDFObject::createName("DeviceRGB") },
+                                                                                    { "Coords", Documents::createIntegerArrayObject({ 0, 0, 100, 0 }) },
+                                                                                    { "Function", function } }));
+        graphicState = Documents::addObject(builder, Documents::createDictionaryObject({ { "Type", PDFObject::createName("ExtGState") }, { "LW", PDFObject::createInteger(2) } }));
+        const PDFObject pattern = Documents::addObject(builder, Documents::createDictionaryObject({ { "Type", PDFObject::createName("Pattern") },
+                                                                                                   { "PatternType", PDFObject::createInteger(2) },
+                                                                                                   { "Shading", shading },
+                                                                                                   { "Matrix", Documents::createNumberArrayObject({ 0.5, 0, 0, -0.5, 0, 200 }) },
+                                                                                                   { "ExtGState", graphicState } }));
+        patternReference = pattern.getReference();
+
+        PDFDictionaryBuilder resources;
+        resources.addEntry(PDFInplaceOrMemoryString("Pattern"), Documents::createDictionaryObject({ { "Sh1", pattern } }));
+        return resources;
+    });
+
+    ContentCommandsFixture fixture(document);
+    PDFContentEditSession* session = fixture.session();
+    const Key key = fixture.page();
+    const PDFContentContainerPointer before = session->getContainer(key);
+    const PDFContentNodeReference first = fixture.node(key, Kind::Path, 0);
+
+    QString errorText;
+    QVERIFY2(fixture.execute(Factory::createTransform({ first }, matrix(1, 0, 0, 1, 30, 40)), &errorText), qPrintable(errorText));
+
+    // The wrap sets the color again with the copy: the first free name of a pattern is /P1
+    QCOMPARE(fixture.written(key), QByteArray("/Pattern cs /Sh1 scn q 1 0 0 1 30 40 cm /Pattern cs /P1 scn 25 25 40 40 re f Q 0 0 5 5 re f"));
+    const PDFContentResources resources = fixture.resources(key);
+    QCOMPARE(resources.getObject(PDFContentResourceCategory::Pattern, "Sh1"), PDFObject::createReference(patternReference));
+    const PDFObject copyReference = resources.getObject(PDFContentResourceCategory::Pattern, "P1");
+    QVERIFY(copyReference.isReference());
+    QCOMPARE(copyReference.getReference().generation, PDFInteger(PDFContentEditSession::NEW_OBJECT_GENERATION));
+
+    // The copy is a dictionary as the original, /Shading and /ExtGState the same objects, the
+    // same keys, only /Matrix moved by D
+    const PDFObject copy = session->getNewObject(copyReference.getReference());
+    const PDFObject& original = fixture.document()->getObjectByReference(patternReference);
+    QVERIFY(copy.isDictionary() && original.isDictionary());
+    QCOMPARE(copy.getDictionary()->get("Matrix"), Documents::createNumberArrayObject({ 0.5, 0, 0, -0.5, 30, 240 }));
+    QCOMPARE(copy.getDictionary()->get("Shading"), shading);
+    QCOMPARE(copy.getDictionary()->get("ExtGState"), graphicState);
+    QCOMPARE(keys(copy), keys(original));
+    for (const char* name : { "Type", "PatternType" })
+    {
+        QCOMPARE(copy.getDictionary()->get(name), original.getDictionary()->get(name));
+    }
+    QCOMPARE(original.getDictionary()->get("Matrix"), Documents::createNumberArrayObject({ 0.5, 0, 0, -0.5, 0, 200 }));
+    QVERIFY(isUndoRedoExact(fixture, key, before));
 }
 
 void ContentCommandsTest::transformSoftMask()
@@ -5567,7 +5553,7 @@ void ContentCommandsTest::copyIntoTaggedContent()
     }
 
     QVERIFY2(isExecuted, qPrintable(errorText));
-    QCOMPARE(fixture.written(key), ContentCommandsFixture::tokens(expected));
+    QCOMPARE(fixture.written(key), Documents::tokens(expected));
 
     // The copy (a square in every row) is the first added node, also when a piece of the
     // sequence was added for its place; no sequence of the structure is above it
@@ -5602,7 +5588,7 @@ void ContentCommandsTest::copyIntoTaggedContent()
     QCOMPARE(session->getContainer(key), before);
     QCOMPARE(session->getStructure(), original);
     QVERIFY(session->redo().has_value());
-    QCOMPARE(fixture.written(key), ContentCommandsFixture::tokens(expected));
+    QCOMPARE(fixture.written(key), Documents::tokens(expected));
     QCOMPARE(session->getStructure(), model);
 }
 
@@ -5685,7 +5671,7 @@ void ContentCommandsTest::copyIntoTaggedLayer()
     const PDFContentCommandPointer command = Factory::createCopy({ fixture.node(key, Kind::Path, 3) }, layerWrap, 1, QTransform());
     QString errorText;
     QVERIFY2(fixture.execute(command, &errorText), qPrintable(errorText));
-    QCOMPARE(fixture.written(key), ContentCommandsFixture::tokens("/P << /MCID 0 >> BDC /OC /L1 BDC 0 0 10 10 re f EMC EMC "
+    QCOMPARE(fixture.written(key), Documents::tokens("/P << /MCID 0 >> BDC /OC /L1 BDC 0 0 10 10 re f EMC EMC "
                                                                   "/OC /L1 BDC 80 0 10 10 re f EMC "
                                                                   "/P << /MCID 2 >> BDC /OC /L1 BDC 20 0 10 10 re f EMC EMC " + span + " 80 0 10 10 re f"));
 
@@ -5704,7 +5690,7 @@ void ContentCommandsTest::copyIntoTaggedLayer()
     // source, which is the layer of its place - one wrap of the layer, not two
     QVERIFY(session->undo().has_value());
     QVERIFY2(fixture.execute(Factory::createCopy({ fixture.node(key, Kind::Path, 0) }, layerWrap, 1, QTransform()), &errorText), qPrintable(errorText));
-    QCOMPARE(fixture.written(key), ContentCommandsFixture::tokens("/P << /MCID 0 >> BDC /OC /L1 BDC 0 0 10 10 re f EMC EMC "
+    QCOMPARE(fixture.written(key), Documents::tokens("/P << /MCID 0 >> BDC /OC /L1 BDC 0 0 10 10 re f EMC EMC "
                                                                   "/OC /L1 BDC 0 0 10 10 re f EMC "
                                                                   "/P << /MCID 2 >> BDC /OC /L1 BDC 20 0 10 10 re f EMC EMC " + span + " 80 0 10 10 re f"));
 }
@@ -6486,7 +6472,7 @@ void ContentCommandsTest::placeBehindUnclosedClippingText()
         {
             QString errorText;
             QVERIFY2(fixture.execute(Factory::createCopy({ square }, root, index, QTransform()), &errorText), qPrintable(errorText));
-            QCOMPARE(fixture.written(key), ContentCommandsFixture::tokens("0 0 5 5 re f " + content));
+            QCOMPARE(fixture.written(key), Documents::tokens("0 0 5 5 re f " + content));
             QVERIFY(session->undo().has_value());
             QCOMPARE(session->getContainer(key)->getVersion(), before->getVersion());
         }
@@ -7434,7 +7420,7 @@ void ContentCommandsTest::structureUndoKeepsDifference()
     QVERIFY(session->getStructure()->isEqual(*reference));
     QVERIFY(!session->getStructure()->isModified());
     QVERIFY(session->createSnapshot()->isEmpty());
-    QCOMPARE(fixture.written(key), ContentCommandsFixture::tokens(taggedContent()));
+    QCOMPARE(fixture.written(key), Documents::tokens(taggedContent()));
 
     // Redo of both, over models, which were made again: the second command finds the model
     // the first one has made
@@ -7839,8 +7825,8 @@ void ContentCommandsTest::undoDropsOperationsOfCommand()
         QCOMPARE(squares.size(), size_t(COUNT));
 
         const QByteArray original = fixture.written(key);
-        QCOMPARE(original, ContentCommandsFixture::tokens(content));
-        const QByteArray duplicated = ContentCommandsFixture::tokens(content + content);
+        QCOMPARE(original, Documents::tokens(content));
+        const QByteArray duplicated = Documents::tokens(content + content);
 
         std::vector<PDFContentContainerPointer> snapshot;
         auto hold = [&]()
@@ -8958,7 +8944,7 @@ public:
         return fixture.execute(Factory::createPaste(fragment, fixture.root(key), -1, matrix), errorText);
     }
 
-    static QByteArray tokens(const PDFContentFragment& fragment) { return ContentCommandsFixture::tokens(fragment.getData().content); }
+    static QByteArray tokens(const PDFContentFragment& fragment) { return Documents::tokens(fragment.getData().content); }
 
     /// The value of a resource of the written container, a provisional reference resolved by the session
     static PDFObject resource(const ContentCommandsFixture& fixture, const Key& key, PDFContentResourceCategory category, const QByteArray& name)
@@ -9783,6 +9769,347 @@ void ContentCommandsTest::fragmentJson()
         QCOMPARE(errors.size(), size_t(1));
         QVERIFY(errors.front().startsWith(QStringLiteral("operations.items[1].fragment")));
     }
+}
+
+// -------------------------------------------------------------------------------------------------
+//  Stage E2, the fixes after the corpus gate (pe2_corpus_fixes.md, PF): the cost of a command in a form
+// -------------------------------------------------------------------------------------------------
+
+void ContentCommandsTest::commandInFormLooksAtItsContainer()
+{
+    // A command in a form asks the session for its place (the page and the form uses leading to the
+    // form), and the views ask for the dirty pages after it. Both walked the trees of all loaded
+    // containers: a command in a form of ten rectangles cost the more, the more forms the session
+    // held (the corpus gate: 0.17 ms a command with 300 containers, 2 ms with 1200). The session
+    // keeps the form uses now and looks only at the containers, which were loaded, replaced or
+    // dropped since it was asked last (PDFContentEditSession::getContainerScanCount counts the
+    // looks, so the row does not depend on the machine).
+    //
+    // 40 pages, each draws its form A, which draws its form B of two squares: 120 containers.
+    //   page i: /A Do (the node 2)      A i: /B Do (the node 2)      B i: two squares (the nodes 2, 3)
+    constexpr int PAGE_COUNT = 40;
+    constexpr quint64 CONTAINER_COUNT = 3 * PAGE_COUNT;
+
+    std::vector<PDFObjectReference> formsA(PAGE_COUNT);
+    std::vector<PDFObjectReference> formsB(PAGE_COUNT);
+    PDFDocumentBuilder builder;
+    for (int i = 0; i < PAGE_COUNT; ++i)
+    {
+        formsA[size_t(i)] = builder.addObject(PDFObject());
+        formsB[size_t(i)] = builder.addObject(PDFObject());
+    }
+    for (int i = 0; i < PAGE_COUNT; ++i)
+    {
+        setFormObject(&builder, formsA[size_t(i)], "/B Do", { { "B", PDFObject::createReference(formsB[size_t(i)]) } });
+        setFormObject(&builder, formsB[size_t(i)], "0 0 10 10 re f 20 0 10 10 re f", { });
+
+        const PDFObjectReference pageReference = builder.appendPage(QRectF(0, 0, Documents::PAGE_SIZE, Documents::PAGE_SIZE));
+        builder.mergeTo(pageReference, Documents::createDictionaryObject({ { "Resources", Documents::createDictionaryObject({ { "XObject", Documents::createDictionaryObject({ { "A", PDFObject::createReference(formsA[size_t(i)]) } }) } }) },
+                                                                           { "Contents", Documents::addStreamObject(&builder, Documents::DictionaryEntries(), "/A Do") } }));
+    }
+
+    ContentCommandsFixture fixture(builder.build());
+    PDFContentEditSession* session = fixture.session();
+    QString errorText;
+    for (int i = 0; i < PAGE_COUNT; ++i)
+    {
+        QVERIFY(fixture.page(i).isValid());
+    }
+    for (const std::vector<PDFObjectReference>* forms : { &formsA, &formsB })
+    {
+        for (const PDFObjectReference& reference : *forms)
+        {
+            QVERIFY2(session->loadContainer(Key::createForm(reference), nullptr, &errorText), qPrintable(errorText));
+        }
+    }
+
+    // Loading asks nothing
+    QCOMPARE(session->getContainerScanCount(), quint64(0));
+
+    // A square of the form B of a page moved by a command of its own (never merged into the
+    // command before it: no two commands in a row name the same square)
+    auto moveSquare = [&fixture, &formsB](int page, size_t square, PDFContentCommandPointer* command) -> bool
+    {
+        *command = Factory::createTransform({ fixture.node(Key::createForm(formsB[size_t(page)]), Kind::Path, square) }, matrix(1, 0, 0, 1, 1, 0));
+        return fixture.execute(*command);
+    };
+
+    // The place of a form B is found once and kept (RL2-2: the reads of the kept form uses count
+    // too). The walk goes over the loaded pages by their index, each breadth first: a page p'
+    // before the page p of the form reads the uses of p', of its A and of its B (3 lists), the
+    // page p the uses of p and of its A, where it meets B (2 lists): 3 p + 2 reads. A form,
+    // whose place is kept, is not walked again while the form uses stay (no command here adds,
+    // removes or reorders a form use).
+    std::set<int> keptPlaces;
+    const auto placeReads = [&keptPlaces](int page) -> quint64
+    {
+        return keptPlaces.insert(page).second ? quint64(3 * page + 2) : quint64(0);
+    };
+
+    // The first command in a form: its place is asked, and every loaded container is looked at
+    // once for its form uses. The square is the node 2 of B, drawn by the node 2 of A, drawn by
+    // the node 2 of the last page: the walk reads 3 x 39 + 2 = 119 lists.
+    PDFContentCommandPointer command;
+    QVERIFY(moveSquare(PAGE_COUNT - 1, 0, &command));
+    QCOMPARE(command->getPageIndex(), PDFInteger(PAGE_COUNT - 1));
+    QCOMPARE(command->toJson().value("ids").toArray(), QJsonArray({ "p40:2/2/2" }));
+    quint64 expected = CONTAINER_COUNT + placeReads(PAGE_COUNT - 1);
+    QCOMPARE(expected, quint64(120 + 119));
+    QCOMPARE(session->getContainerScanCount(), expected);
+
+    // Thirty more commands in the forms of other pages: each asks its place, and the session
+    // looks at one container - the form the command before has replaced - and walks the lists
+    // for a form, whose place it has not kept. The answers are right for every form (the page of
+    // the command is the page of its form). 7 i mod 40 for i < 30 are thirty pages; 39 (i = 17)
+    // is kept already, the other 29 sum to 526: 3 x 526 + 2 x 29 = 1636 reads.
+    constexpr int COMMAND_COUNT = 30;
+    std::set<PDFInteger> changedPages = { PAGE_COUNT - 1 };
+    quint64 walkReads = 0;
+    for (int i = 0; i < COMMAND_COUNT; ++i)
+    {
+        const int page = (7 * i) % PAGE_COUNT;
+        QVERIFY(moveSquare(page, size_t(i % 2), &command));
+        QCOMPARE(command->getPageIndex(), PDFInteger(page));
+        changedPages.insert(page);
+        walkReads += placeReads(page);
+    }
+    QCOMPARE(walkReads, quint64(1636));
+    expected += COMMAND_COUNT + walkReads;
+    QCOMPARE(session->getContainerScanCount(), expected);
+
+    // The dirty pages are asked for the first time: every loaded container is looked at once,
+    // whether it differs from the document, and the form of the last command for its form uses;
+    // the users of the forms are computed from the 120 kept lists, each read once. The pages of
+    // the changed forms are dirty: 7 i mod 40 for i < 30 - thirty pages, the last page (7 x 17
+    // mod 40 = 39) among them.
+    QCOMPARE(changedPages.size(), size_t(COMMAND_COUNT));
+    QCOMPARE(session->getDirtyPages(), std::vector<PDFInteger>(changedPages.cbegin(), changedPages.cend()));
+    expected += CONTAINER_COUNT + 1 + CONTAINER_COUNT;
+    QCOMPARE(session->getContainerScanCount(), expected);
+
+    // A command and the dirty pages after it, as the pages panel asks: two looks at the one
+    // container the command has replaced (its form uses; whether it differs from the document),
+    // however many containers the session holds - the users are kept, and the place of a form
+    // is walked only the first time. (11 i + 3) mod 40 for i < 20: 3 14 25 36 7 18 29 0 11 22 33
+    // 4 15 26 37 8 19 30 1 12; new are 33, 26, 19 and 12: 101 + 80 + 59 + 38 = 278 reads. The
+    // same two looks for an undo.
+    constexpr int PANEL_COUNT = 20;
+    walkReads = 0;
+    for (int i = 0; i < PANEL_COUNT; ++i)
+    {
+        const int page = (11 * i + 3) % PAGE_COUNT;
+        QVERIFY(moveSquare(page, size_t(i % 2), &command));
+        QCOMPARE(command->getPageIndex(), PDFInteger(page));
+        changedPages.insert(page);
+        walkReads += placeReads(page);
+        QCOMPARE(session->getDirtyPages(), std::vector<PDFInteger>(changedPages.cbegin(), changedPages.cend()));
+    }
+    QCOMPARE(walkReads, quint64(278));
+    expected += 2 * PANEL_COUNT + walkReads;
+    QCOMPARE(session->getContainerScanCount(), expected);
+
+    // The last command moved the second square of the form of the page 11 x 19 + 3 mod 40 = 12,
+    // which no other command has touched: undone, the page is not dirty any more
+    QVERIFY(changedPages.count(12) == 1);
+    QCOMPARE(session->undo(), std::optional<PDFInteger>(12));
+    changedPages.erase(12);
+    QCOMPARE(session->getDirtyPages(), std::vector<PDFInteger>(changedPages.cbegin(), changedPages.cend()));
+    QCOMPARE(session->getContainerScanCount(), expected + 2);
+}
+
+void ContentCommandsTest::formPathFollowsFormUses()
+{
+    // The session keeps the place of a form (PDFContentEditSession::getFormPath) and the users of
+    // a form (getDirtyPages) for the form uses of the loaded containers as they are. They follow
+    // every change of the uses: a page loaded later, a use deleted, the deletion undone.
+    //
+    //   page 1: a square (the node 2), /S Do (the node 3)        page 2: /S Do (the node 2)
+    //   S: a square (2), /S Do (3: it draws itself), /T Do (4)   T: two squares (2, 3)
+    //
+    // T is reached through S, which two pages draw (it belongs to the first loaded one) and which
+    // draws itself (the walk enters it once).
+    PDFDocumentBuilder builder;
+    const PDFObjectReference s = builder.addObject(PDFObject());
+    const PDFObjectReference t = builder.addObject(PDFObject());
+    setFormObject(&builder, s, "0 0 10 10 re f /S Do /T Do", { { "S", PDFObject::createReference(s) }, { "T", PDFObject::createReference(t) } });
+    setFormObject(&builder, t, "0 0 10 10 re f 20 0 10 10 re f", { });
+
+    const QByteArray pages[] = { "0 0 5 5 re f /S Do", "/S Do" };
+    for (const QByteArray& content : pages)
+    {
+        const PDFObjectReference pageReference = builder.appendPage(QRectF(0, 0, Documents::PAGE_SIZE, Documents::PAGE_SIZE));
+        builder.mergeTo(pageReference, Documents::createDictionaryObject({ { "Resources", Documents::createDictionaryObject({ { "XObject", Documents::createDictionaryObject({ { "S", PDFObject::createReference(s) } }) } }) },
+                                                                           { "Contents", Documents::addStreamObject(&builder, Documents::DictionaryEntries(), content) } }));
+    }
+
+    ContentCommandsFixture fixture(builder.build());
+    PDFContentEditSession* session = fixture.session();
+    const Key formS = Key::createForm(s);
+    const Key formT = Key::createForm(t);
+    QString errorText;
+
+    // Only the second page is loaded, with the forms
+    const Key secondPage = fixture.page(1);
+    QVERIFY(secondPage.isValid());
+    QVERIFY2(session->loadContainer(formS, nullptr, &errorText), qPrintable(errorText));
+    QVERIFY2(session->loadContainer(formT, nullptr, &errorText), qPrintable(errorText));
+
+    const PDFContentNodeReference firstSquare = fixture.node(formT, Kind::Path, 0);
+    const PDFContentNodeReference secondSquare = fixture.node(formT, Kind::Path, 1);
+    QCOMPARE(firstSquare.node.value, quint64(2));
+    QCOMPARE(secondSquare.node.value, quint64(3));
+
+    // The place of T: the node 2 of the second page draws S, whose node 4 draws T
+    PDFContentCommandPointer command = Factory::createTransform({ firstSquare }, matrix(1, 0, 0, 1, 1, 0));
+    QVERIFY2(fixture.execute(command, &errorText), qPrintable(errorText));
+    QCOMPARE(command->getPageIndex(), PDFInteger(1));
+    QCOMPARE(command->toJson().value("ids").toArray(), QJsonArray({ "p2:2/4/2" }));
+    QCOMPARE(session->getDirtyPages(), std::vector<PDFInteger>({ 1 }));
+
+    PDFInteger pageIndex = -1;
+    std::vector<PDFContentNodeId> path;
+    QVERIFY(session->getFormPath(formT, &pageIndex, &path));
+    QCOMPARE(pageIndex, PDFInteger(1));
+    QCOMPARE(path, std::vector<PDFContentNodeId>({ PDFContentNodeId{ 2 }, PDFContentNodeId{ 4 } }));
+
+    // The first page is loaded: it is the first page, which reaches T now (its node 3 draws S)
+    const Key firstPage = fixture.page(0);
+    QVERIFY(firstPage.isValid());
+    command = Factory::createTransform({ secondSquare }, matrix(1, 0, 0, 1, 1, 0));
+    QVERIFY2(fixture.execute(command, &errorText), qPrintable(errorText));
+    QCOMPARE(command->getPageIndex(), PDFInteger(0));
+    QCOMPARE(command->toJson().value("ids").toArray(), QJsonArray({ "p1:3/4/3" }));
+    QCOMPARE(session->getDirtyPages(), std::vector<PDFInteger>({ 0, 1 }));
+
+    // The first page does not draw S any more: the place of T is on the second page again
+    const PDFContentNodeReference use = fixture.node(firstPage, Kind::FormUse, 0);
+    QCOMPARE(use.node.value, quint64(3));
+    QVERIFY2(fixture.execute(Factory::createDelete({ use }), &errorText), qPrintable(errorText));
+    command = Factory::createTransform({ firstSquare }, matrix(1, 0, 0, 1, 0, 1));
+    QVERIFY2(fixture.execute(command, &errorText), qPrintable(errorText));
+    QCOMPARE(command->getPageIndex(), PDFInteger(1));
+    QCOMPARE(command->toJson().value("ids").toArray(), QJsonArray({ "p2:2/4/2" }));
+    QVERIFY(session->getFormPath(formS, &pageIndex, &path));
+    QCOMPARE(pageIndex, PDFInteger(1));
+    QCOMPARE(path, std::vector<PDFContentNodeId>({ PDFContentNodeId{ 2 } }));
+
+    // The last move and the deletion undone: the first page is as it was loaded and draws S
+    // again, so it is dirty by the changed T alone, and T has its place there
+    QCOMPARE(session->undo(), std::optional<PDFInteger>(1));
+    QCOMPARE(session->undo(), std::optional<PDFInteger>(0));
+    QVERIFY(session->getContainer(firstPage)->isUnchanged());
+    QCOMPARE(session->getDirtyPages(), std::vector<PDFInteger>({ 0, 1 }));
+
+    command = Factory::createTransform({ firstSquare }, matrix(1, 0, 0, 1, 0, 1));
+    QVERIFY2(fixture.execute(command, &errorText), qPrintable(errorText));
+    QCOMPARE(command->getPageIndex(), PDFInteger(0));
+    QCOMPARE(command->toJson().value("ids").toArray(), QJsonArray({ "p1:3/4/2" }));
+
+    // A page, a pattern cell and a form nothing loaded draws have no path of form uses
+    QVERIFY(!session->getFormPath(firstPage, &pageIndex, &path));
+    QCOMPARE(pageIndex, PDFInteger(-1));
+    QVERIFY(path.empty());
+    QVERIFY(!session->getFormPath(Key::createPatternCell(t), &pageIndex, &path));
+    QVERIFY(!session->getFormPath(Key::createForm(PDFObjectReference(9999, 0)), &pageIndex, &path));
+    QCOMPARE(pageIndex, PDFInteger(-1));
+    QVERIFY(path.empty());
+
+    // RL2-1: a use is a form and the node, which draws it. A page draws U twice (the nodes 2 and
+    // 3, U: a square, its node 2); the place of U is the first use. Deleted, the page draws the
+    // same forms in the same order, but by the node 3: the place of U names the node 3.
+    PDFDocumentBuilder twiceBuilder;
+    const PDFObjectReference u = twiceBuilder.addObject(PDFObject());
+    setFormObject(&twiceBuilder, u, "0 0 10 10 re f", { });
+    const PDFObjectReference twicePage = twiceBuilder.appendPage(QRectF(0, 0, Documents::PAGE_SIZE, Documents::PAGE_SIZE));
+    twiceBuilder.mergeTo(twicePage, Documents::createDictionaryObject({ { "Resources", Documents::createDictionaryObject({ { "XObject", Documents::createDictionaryObject({ { "U", PDFObject::createReference(u) } }) } }) },
+                                                                        { "Contents", Documents::addStreamObject(&twiceBuilder, Documents::DictionaryEntries(), "/U Do /U Do") } }));
+
+    ContentCommandsFixture twice(twiceBuilder.build());
+    PDFContentEditSession* twiceSession = twice.session();
+    const Key twiceKey = twice.page();
+    const Key formU = Key::createForm(u);
+    QVERIFY(twiceKey.isValid());
+    QVERIFY2(twiceSession->loadContainer(formU, nullptr, &errorText), qPrintable(errorText));
+
+    QVERIFY(twiceSession->getFormPath(formU, &pageIndex, &path));
+    QCOMPARE(pageIndex, PDFInteger(0));
+    QCOMPARE(path, std::vector<PDFContentNodeId>({ PDFContentNodeId{ 2 } }));
+
+    const PDFContentNodeReference firstUse = twice.node(twiceKey, Kind::FormUse, 0);
+    QCOMPARE(firstUse.node.value, quint64(2));
+    QVERIFY2(twice.execute(Factory::createDelete({ firstUse }), &errorText), qPrintable(errorText));
+    QVERIFY(twiceSession->getFormPath(formU, &pageIndex, &path));
+    QCOMPARE(pageIndex, PDFInteger(0));
+    QCOMPARE(path, std::vector<PDFContentNodeId>({ PDFContentNodeId{ 3 } }));
+
+    // A command in U names its place by the second use
+    command = Factory::createTransform({ twice.node(formU, Kind::Path, 0) }, matrix(1, 0, 0, 1, 1, 0));
+    QVERIFY2(twice.execute(command, &errorText), qPrintable(errorText));
+    QCOMPARE(command->getPageIndex(), PDFInteger(0));
+    QCOMPARE(command->toJson().value("ids").toArray(), QJsonArray({ "p1:3/2" }));
+}
+
+void ContentCommandsTest::refusedCommandLeavesFormUsesAsTheyWere()
+{
+    // A refused command leaves the model unchanged (sessionRollsBackRefusedCommand) - also what
+    // the session keeps about the containers: the form uses and the set of the changed
+    // containers, when they were asked while the command had its version set.
+    //
+    //   the page: /S Do (the node 2)      S: a square
+    PDFDocumentBuilder builder;
+    const PDFObjectReference s = builder.addObject(PDFObject());
+    setFormObject(&builder, s, "0 0 10 10 re f", { });
+    const PDFObjectReference pageReference = builder.appendPage(QRectF(0, 0, Documents::PAGE_SIZE, Documents::PAGE_SIZE));
+    builder.mergeTo(pageReference, Documents::createDictionaryObject({ { "Resources", Documents::createDictionaryObject({ { "XObject", Documents::createDictionaryObject({ { "S", PDFObject::createReference(s) } }) } }) },
+                                                                       { "Contents", Documents::addStreamObject(&builder, Documents::DictionaryEntries(), "/S Do") } }));
+
+    ContentCommandsFixture fixture(builder.build());
+    PDFContentEditSession* session = fixture.session();
+    const Key key = fixture.page();
+    const Key formS = Key::createForm(s);
+    QString errorText;
+    QVERIFY(key.isValid());
+    QVERIFY2(session->loadContainer(formS, nullptr, &errorText), qPrintable(errorText));
+    const PDFContentContainerPointer original = session->getContainer(key);
+
+    PDFInteger pageIndex = -1;
+    std::vector<PDFContentNodeId> path;
+    QVERIFY(session->getFormPath(formS, &pageIndex, &path));
+    QCOMPARE(pageIndex, PDFInteger(0));
+    QCOMPARE(path, std::vector<PDFContentNodeId>({ PDFContentNodeId{ 2 } }));
+    QVERIFY(session->getDirtyPages().empty());
+
+    // A version of the page, which does not draw S, made by hand
+    PDFContentContainerEditor editor(original);
+    QVERIFY(editor.removeNode(fixture.node(key, Kind::FormUse, 0).node));
+    const PDFContentContainerPointer changed = editor.build();
+    QVERIFY(changed != nullptr && changed != original);
+
+    // The command sets it and asks: no page draws S, the page is dirty
+    bool isFoundInside = true;
+    std::vector<PDFInteger> dirtyInside;
+    std::shared_ptr<ContentCommandsTestCommand> refused = std::make_shared<ContentCommandsTestCommand>(QStringLiteral("Refused"));
+    refused->isRefused = true;
+    refused->onApply = [&changed, &formS, &isFoundInside, &dirtyInside](PDFContentEditSession* current)
+    {
+        current->setContainer(changed);
+
+        PDFInteger insidePageIndex = -1;
+        std::vector<PDFContentNodeId> insidePath;
+        isFoundInside = current->getFormPath(formS, &insidePageIndex, &insidePath);
+        dirtyInside = current->getDirtyPages();
+    };
+
+    QVERIFY(!session->execute(refused, &errorText));
+    QVERIFY(!isFoundInside);
+    QCOMPARE(dirtyInside, std::vector<PDFInteger>({ 0 }));
+
+    // Refused: the page is the loaded one, it draws S and nothing is dirty
+    QCOMPARE(session->getContainer(key), original);
+    QVERIFY(session->getFormPath(formS, &pageIndex, &path));
+    QCOMPARE(pageIndex, PDFInteger(0));
+    QCOMPARE(path, std::vector<PDFContentNodeId>({ PDFContentNodeId{ 2 } }));
+    QVERIFY(session->getDirtyPages().empty());
 }
 
 QTEST_MAIN(ContentCommandsTest)
