@@ -29,6 +29,7 @@
 #include "pdfupdatechecker.h"
 
 #include "pdfdeferreddeletion.h"
+#include "pdfutils.h"
 #include "pdfwidgetstyle.h"
 
 #include <QApplication>
@@ -49,6 +50,9 @@ int main(int argc, char* argv[])
     QCoreApplication::setOrganizationName(QStringLiteral("MelkaJ"));
     QCoreApplication::setApplicationName(QStringLiteral("PDF4QT"));
     QCoreApplication::setApplicationVersion(QStringLiteral(PDF4QT_PROJECT_VERSION));
+
+    // The first use of the system locale is made here, before any thread of the application starts
+    pdf::PDFSysUtils::prepareSystemLocale();
 
     // Invalid arguments are shown in the window, never a crash
     const pdf::PDFAppCommandLine commandLine = pdf::PDFAppCommandLine::parse(QCoreApplication::arguments(), QDir::currentPath());
