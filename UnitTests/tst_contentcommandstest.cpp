@@ -4328,6 +4328,12 @@ void ContentCommandsTest::sessionsInThreads()
         }
     };
 
+    // Qt on Windows caches the digits of the system locale at their first use without a lock
+    // (QSystemLocalePrivate::zeroDigit, qlocale_win.cpp). Eight threads, which translate a text
+    // with %Ln for the first time at the same moment, corrupted the heap about once in 200 runs
+    // of this row. The first use is made here, in one thread, as an executable does at its start.
+    PDFSysUtils::prepareSystemLocale();
+
     std::vector<std::thread> threads;
     for (int i = 0; i < threadCount; ++i)
     {

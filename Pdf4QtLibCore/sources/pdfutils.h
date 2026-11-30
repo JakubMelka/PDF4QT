@@ -685,6 +685,18 @@ public:
 
     /// Returns the size of the physical memory of the computer in bytes, 0 when it is not known
     static qint64 getPhysicalMemorySize();
+
+    /// Makes the first use of the system locale in the calling thread. Qt on Windows fills the
+    /// cached values of the system locale (the zero digit, the grouping sizes, the substitution
+    /// of digits: QSystemLocalePrivate, qlocale_win.cpp of Qt 6.11) at their first use without
+    /// a lock. Two threads, which format the first number or date of the process at the same
+    /// moment - a text with %Ln translated in two worker threads is enough -, write the same
+    /// cached string at once and corrupt the heap (seen about once in 200 runs of eight such
+    /// threads). An executable calls this function once at its start, after the application
+    /// object is created and before any thread, which may format a number or a date, starts.
+    /// Qt empties the cache again, when the user changes the regional settings of the system,
+    /// while the process runs; that case is not covered.
+    static void prepareSystemLocale();
 };
 
 /// Settings of the author name, which is used, when new user generated content

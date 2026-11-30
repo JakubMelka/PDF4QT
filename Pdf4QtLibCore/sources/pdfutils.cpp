@@ -27,6 +27,8 @@
 #include <QtGlobal>
 #include <QtMath>
 #include <QMutex>
+#include <QDate>
+#include <QLocale>
 #include <QLineF>
 #include <QPainterPath>
 #include <QTransform>
@@ -627,6 +629,20 @@ QString PDFSysUtils::getUserName()
         userName = qgetenv("USERNAME");
     }
     return userName;
+}
+
+void PDFSysUtils::prepareSystemLocale()
+{
+    // A number with a group separator reads the zero digit, the separators and the grouping
+    // sizes; a date reads the substitution of digits. The default locale of the process is
+    // the system locale, until an application sets another one.
+    const QLocale systemLocale = QLocale::system();
+    const QString number = systemLocale.toString(1234567);
+    const QString date = systemLocale.toString(QDate(2000, 1, 2), QLocale::ShortFormat);
+    const QString defaultNumber = QLocale().toString(1234567);
+    Q_UNUSED(number);
+    Q_UNUSED(date);
+    Q_UNUSED(defaultNumber);
 }
 
 qint64 PDFSysUtils::getPhysicalMemorySize()
