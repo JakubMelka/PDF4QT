@@ -138,6 +138,7 @@ public:
     static constexpr const char* NODE = "node";                         ///< E3, P31
     static constexpr const char* CLIPPING = "clipping";                 ///< E3, P31
     static constexpr const char* IMAGE = "image";                       ///< E3, P33 (Image, Actions)
+    static constexpr const char* PLACING = "placing";                   ///< E3, P33: the tool Image places a chosen file (the frame -image-place: Smooth when enlarged); right after Image
     static constexpr const char* CROP = "crop";                         ///< E3, P33
     static constexpr const char* SHARED_CONTENT = "shared-content";     ///< E4, P43
     static constexpr const char* SHADING = "shading";                   ///< E4, P43
@@ -259,8 +260,20 @@ public:
     static constexpr const char* VIEW_GRID = "view.grid";                           ///< Ctrl+'
     static constexpr const char* VIEW_GUIDES = "view.guides";
     static constexpr const char* VIEW_SNAP_OBJECTS = "view.snap-objects";
-    static constexpr const char* VIEW_SNAP_GRID = "view.snap-grid";
+    static constexpr const char* VIEW_SNAP_GRID = "view.snap-grid";                 ///< The row "Grid and guides": checked when both PDFAppEditContentOptions::SNAP_TO_GRID and SNAP_TO_GUIDES are on, sets both
     static constexpr const char* VIEW_GRID_AND_UNITS = "view.grid-and-units";
+
+    // Stage E3, the skeleton of the stage (2026-12-01): the actions more files name - a button of a card starts
+    // the action of the file of its package (PDFAppEditContentContext::triggerAction)
+    static constexpr const char* RELEASE_CLIPPING = "release-clipping";             ///< P31 (pdfappeditcontenttools_clip.cpp): the button Release of the card Clipping; ReleaseClipping of the selected clipping group
+    static constexpr const char* EDIT_CLIPPING_PATH = "edit-clipping-path";         ///< P31: the button Edit Clipping Path of the card Clipping; the tool NODES with the clipping path of the selected group as its target
+    static constexpr const char* IMAGE_REPLACE = "image.replace";                   ///< P33 (pdfappeditcontenttools_image.cpp): Replace... of the card Image - the file dialog, then ReplaceImage
+    static constexpr const char* IMAGE_CROP = "image.crop";                         ///< P33: Crop of the card Image - the tool IMAGE_CROP with the selected image as its target
+    static constexpr const char* IMAGE_SAVE = "image.save";                         ///< P33: Save Image... of the card Image
+    static constexpr const char* PATH_UNITE = "path.unite";                         ///< P34 (pdfappeditcontenttools_eyedropper.cpp registers the four): the row Path operations of the card Arrange; PathOperation with the key object of the selection
+    static constexpr const char* PATH_SUBTRACT = "path.subtract";
+    static constexpr const char* PATH_INTERSECT = "path.intersect";
+    static constexpr const char* PATH_EXCLUDE = "path.exclude";
 
     // Stage E4: P42; stage E5: P52
     static constexpr const char* MOVE_TO_LAYER = "move-to-layer";
@@ -279,6 +292,7 @@ public:
     static constexpr const char* TEXT_EDITOR = "text-editor";   ///< E2, P22 (pdfappeditcontenttextedit.cpp): typing - the edited text, the caret, the selected characters
     static constexpr const char* CLIPBOARD = "clipboard";       ///< E2, P23 (pdfappeditcontentclipboard.cpp): the state of the clipboard cached on QClipboard::dataChanged
     static constexpr const char* FIND = "find";                 ///< E2, P23 (pdfappeditcontentfind.cpp): the controller of Find and Replace (the matches, the search over all pages)
+    static constexpr const char* SNAPPING = "snapping";         ///< E3, P32 (pdfappeditcontentgrid.cpp): a PDFAppEditContentSnapService (pdfappeditcontenttools.h) - the snap index of the shown container, the lines of the snap in progress, the guides of the pages (they belong to the session: not stored, no undo)
 };
 
 /// Where a key of the tool acts (zadani_gui.md 4.20: the three ways of the keys)
@@ -337,6 +351,19 @@ public:
     /// Creates the tool. \returns the tool; the caller (PDFAppEditContentToolController) owns
     /// it and deletes it with itself, never while a function of the tool runs.
     virtual std::unique_ptr<PDFAppEditContentTool> createTool(PDFAppEditContentContext* context) const = 0;
+
+    /// Stage E3: the cards of the right panel, while this tool is the active one (a mode shows the cards of
+    /// its frame: node editing = Selection, Node, Fill and stroke, Position and size; editing a clipping path =
+    /// Selection, Node, Clipping, Position and size; cropping = Selection, Crop; a creation tool = Selection,
+    /// Fill and stroke, Transparency, Arrange). The identifiers of PDFAppEditContentCardIds; empty (the default) =
+    /// no restriction: every card, whose entry says isShown, as before. With a list the card stack shows only the
+    /// cards of the list, each still by its own PDFAppEditContentCardEntry::isShown - the list hides, it never
+    /// shows. Not restricted by any list: a card requested by PDFAppEditContentContext::setCardRequested
+    /// (Keyboard, Locked object, Grid and units). Preview ends every mode (the controller returns to Select), so
+    /// its cards are those of Select. \p context gives the target of the tool
+    /// (PDFAppEditContentToolController::getActiveToolTarget: the same tool NODES edits a path or a clipping
+    /// path). Cheap and without side effects: the stack asks at every rebuild.
+    virtual QStringList getCardIds(const PDFAppEditContentContext* context) const;
 };
 
 /// Layers of the scene from the bottom (zadani_gui.md 4.15); the z value of an item is its layer
@@ -350,6 +377,7 @@ enum class PDFAppEditContentSceneLayer
     Guides,
     Markers,        ///< Clipping paths, hidden objects, invisible text, reading order
     Selection,      ///< The one item of the frames and handles
+    SnapLines,      ///< Stage E3, P32: the lines and the spacing labels of the snap in progress (over the selection frame, under the preview of the tool)
     ToolPreview     ///< The one item, which paints the preview of the active tool; the text edit item of stage E2
 };
 
@@ -417,12 +445,18 @@ public:
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentCanvasWidgetEntry
 {
 public:
-    /// Where the canvas puts the widget (the order from the top: ruler, bar, mode label)
+    /// Where the canvas puts the widget (the order from the top: ruler, bar, mode label). Stage E3 (the frame
+    /// -grid-rulers; coordinator 2026-12-01): the rulers are strips OVER the edges of the view - the view is
+    /// not made smaller, its scroll range grows by the strips; the bar of the group, the mode label and the
+    /// floating panels start below the top ruler and beside the left one. A ruler, which is hidden or whose
+    /// sizeHint is empty, takes no room (the rows Rulers of the menu View hides and shows the three widgets:
+    /// each of them shows and hides itself by the option, the canvas only places them and follows their
+    /// Show / Hide / LayoutRequest events).
     enum class Place
     {
-        TopRuler,       ///< Above the view, as wide as the view
-        LeftRuler,      ///< At the leading side of the view, as high as the view
-        RulerCorner,    ///< The corner between the two rulers
+        TopRuler,       ///< Over the top edge of the view, as wide as the view, the height of its sizeHint (18 px)
+        LeftRuler,      ///< Over the leading edge of the view, as high as the view, the width of its sizeHint (18 px)
+        RulerCorner,    ///< The square in the top leading corner, where the two rulers meet (placed only while both are shown)
         TopBar,         ///< Over the top edge of the view, below the ruler (the bar of the group); hidden when its sizeHint is empty
         FloatingPanel   ///< Over the view at its top trailing corner, 12 px from both edges, its sizeHint (the panel Find and Replace of P23, the frame -text-find-replace); the widget shows and hides itself (it starts hidden), the canvas only places it and keeps it inside of the view
     };

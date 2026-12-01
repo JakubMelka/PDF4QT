@@ -110,7 +110,7 @@ public:
     static constexpr const char* PARAMETER_SHOW_ANNOTATIONS = "showAnnotations";        ///< Default true
     static constexpr const char* PARAMETER_SHOW_READING_ORDER = "showReadingOrder";     ///< Default false
     static constexpr const char* PARAMETER_SNAP_TO_OBJECTS = "snapToObjects";           ///< Default true
-    static constexpr const char* PARAMETER_SNAP_TO_GRID = "snapToGrid";                 ///< Default true (the grid and the guides)
+    static constexpr const char* PARAMETER_SNAP_TO_GRID = "snapToGrid";                 ///< Default true (the grid; stage E3: the guides have their own parameter)
     static constexpr const char* PARAMETER_UNITS = "units";                             ///< Enum UNITS_*; default UNITS_POINTS
     static constexpr const char* PARAMETER_GRID_SPACING = "gridSpacing";                ///< Real, points, MINIMUM_GRID_SPACING ... MAXIMUM_GRID_SPACING; default 36
     static constexpr const char* PARAMETER_GRID_ORIGIN = "gridOrigin";                  ///< Enum GRID_ORIGIN_*; default GRID_ORIGIN_BOTTOM_LEFT
@@ -118,6 +118,28 @@ public:
     static constexpr const char* PARAMETER_PREVIEW_ANNOTATIONS = "previewAnnotations";  ///< Default true
     static constexpr const char* PARAMETER_PREVIEW_PAPER_COLOR = "previewPaperColor";   ///< String "#rrggbb" (the panels read it); default "#ffffff"
     static constexpr const char* PARAMETER_LEFT_TAB = "leftTab";                        ///< String, the id of the tab of the left panel; default "objects"
+
+    /// Stored options of stage E3 (zadani_gui.md 4.26: snapping, "the appearance of the next shape"; the names of
+    /// PDFAppEditContentOptions), after the options above in this order. Panels only, never in MCP, not read by a run.
+    static constexpr const char* PARAMETER_SNAP_TO_GUIDES = "snapToGuides";             ///< Default true (the frame -grid-rulers: Snap to guides)
+    static constexpr const char* PARAMETER_NEXT_SHAPE_FILL = "nextShapeFill";           ///< Default false (the frame -menus-shape)
+    static constexpr const char* PARAMETER_NEXT_SHAPE_FILL_COLOR = "nextShapeFillColor";    ///< String, the compact JSON of PDFContentJson::writeColor (a device color); default NEXT_SHAPE_DEFAULT_FILL_COLOR
+    static constexpr const char* PARAMETER_NEXT_SHAPE_STROKE = "nextShapeStroke";       ///< Default true
+    static constexpr const char* PARAMETER_NEXT_SHAPE_STROKE_COLOR = "nextShapeStrokeColor";    ///< String, as the fill color; default NEXT_SHAPE_DEFAULT_STROKE_COLOR
+    static constexpr const char* PARAMETER_NEXT_SHAPE_LINE_WIDTH = "nextShapeLineWidth";    ///< Real, points, 0 ... MAXIMUM_NEXT_SHAPE_LINE_WIDTH; default 1
+    static constexpr const char* PARAMETER_NEXT_SHAPE_DASH = "nextShapeDash";           ///< String: the lengths of the dash array separated by a space; empty (the default) = a solid line
+    static constexpr const char* PARAMETER_NEXT_SHAPE_LINE_CAP = "nextShapeLineCap";    ///< Integer 0 ... 2 (ISO 32000-2, 8.4.3.3: butt, round, projecting square); default 0
+    static constexpr const char* PARAMETER_NEXT_SHAPE_LINE_JOIN = "nextShapeLineJoin";  ///< Integer 0 ... 2 (8.4.3.4: miter, round, bevel); default 0
+    static constexpr const char* PARAMETER_NEXT_SHAPE_MITER_LIMIT = "nextShapeMiterLimit";  ///< Real 1 ... MAXIMUM_NEXT_SHAPE_MITER_LIMIT (8.4.3.5); default 10
+
+    /// The defaults of the colors of the next shape: white and black of DeviceCMYK (the frame -menus-shape)
+    static constexpr const char* NEXT_SHAPE_DEFAULT_FILL_COLOR = "{\"space\":\"DeviceCMYK\",\"values\":[0,0,0,0]}";
+    static constexpr const char* NEXT_SHAPE_DEFAULT_STROKE_COLOR = "{\"space\":\"DeviceCMYK\",\"values\":[0,0,0,1]}";
+
+    /// Ranges of the parameters of the next shape
+    static constexpr double MAXIMUM_NEXT_SHAPE_LINE_WIDTH = 1000.0;
+    static constexpr double MAXIMUM_NEXT_SHAPE_MITER_LIMIT = 1000.0;
+    static constexpr int MAXIMUM_NEXT_SHAPE_TEXT_LENGTH = 256;      ///< Characters of a color and of a dash
 
     /// Values of the parameter units
     static constexpr const char* UNITS_POINTS = "pt";

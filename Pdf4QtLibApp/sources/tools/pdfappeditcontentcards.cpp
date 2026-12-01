@@ -1503,6 +1503,10 @@ PDFAppEditContentCardStack::PDFAppEditContentCardStack(PDFAppEditContentContext*
     PDFDeferredDeletion::connect(context->getSelection(), &PDFAppEditContentSelection::changed, this, &PDFAppEditContentCardStack::onStateChanged);
     PDFDeferredDeletion::connect(context->getOptions(), &PDFAppEditContentOptions::changed, this, &PDFAppEditContentCardStack::onStateChanged);
     PDFDeferredDeletion::connect(context, &PDFAppEditContentContext::sessionReplaced, this, &PDFAppEditContentCardStack::onSessionReplaced);
+
+    // Stage E3: the active tool may restrict the cards (PDFAppEditContentToolEntry::getCardIds: a mode shows the
+    // cards of its frame), so a change of the tool or of its target rebuilds the stack
+    PDFDeferredDeletion::connect(context->getToolController(), &PDFAppEditContentToolController::activeToolChanged, this, &PDFAppEditContentCardStack::onStateChanged);
     connectSession();
 
     // The first cards now: the stack is created by the shell, not inside of a signal of a card
@@ -1599,11 +1603,24 @@ void PDFAppEditContentCardStack::onRebuild()
 
     // The cards of the entries shown, in the fixed order of the registry; a card shown before is kept. Whether a card
     // changes the model is asked of its entry (R7-8), not of a list of identifiers here.
+    // Stage E3: the cards of the active tool (PDFAppEditContentToolEntry::getCardIds; empty = no restriction). The
+    // list only hides: a card of it is still shown by its own entry. A card requested by the context (Keyboard,
+    // Locked object, Grid and units) is not restricted. Preview needs no rule here: it ends every mode (the
+    // controller returns to Select before this rebuild runs from the event loop).
+    const PDFAppEditContentToolController* controller = m_context->getToolController();
+    const PDFAppEditContentToolEntry* toolEntry = controller ? controller->getActiveToolEntry() : nullptr;
+    const QStringList toolCards = toolEntry ? toolEntry->getCardIds(m_context) : QStringList();
+
     std::vector<QPointer<PDFAppEditContentCard>> cards;
     std::set<const PDFAppEditContentCard*> displayCards;
     for (const PDFAppEditContentCardEntry* entry : m_context->getRegistry()->getCards())
     {
         if (!entry->isShown(m_context))
+        {
+            continue;
+        }
+
+        if (!toolCards.isEmpty() && !toolCards.contains(entry->getId()) && !m_context->isCardRequested(entry->getId()))
         {
             continue;
         }

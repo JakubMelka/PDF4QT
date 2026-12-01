@@ -74,6 +74,91 @@ void PDFAppEditContentTool::handleApplicationCommand(const QString& commandId)
 
 PDFAppEditContentTool::~PDFAppEditContentTool() = default;
 
+// ---------------------------------------------------------------- snapping (stage E3, real code of the skeleton)
+
+PDFAppEditContentSnapService::PDFAppEditContentSnapService(QObject* parent) :
+    BaseClass(parent)
+{
+
+}
+
+PDFAppEditContentSnapService::~PDFAppEditContentSnapService() = default;
+
+/// The service of snapping of a context, as the helpers of the tools ask it
+class PDFAppEditContentToolSnapHelper
+{
+public:
+    PDFAppEditContentToolSnapHelper() = delete;
+
+    /// The service, nullptr = none registered (or the context is going)
+    static PDFAppEditContentSnapService* getService(const PDFAppEditContentContext* context)
+    {
+        return context ? qobject_cast<PDFAppEditContentSnapService*>(context->getService(QString::fromLatin1(PDFAppEditContentServiceIds::SNAPPING))) : nullptr;
+    }
+
+    /// Snapping answers the position unchanged: Alt is held (zadani_gui.md 4.16), or nothing may be edited
+    static bool isSwitchedOff(const PDFAppEditContentContext* context, Qt::KeyboardModifiers modifiers)
+    {
+        return modifiers.testFlag(Qt::AltModifier) || !context || !context->isEditingAllowed();
+    }
+};
+
+QPointF PDFAppEditContentTool::snapPoint(const QPointF& scenePoint, Qt::KeyboardModifiers modifiers, const std::vector<PDFContentNodeReference>& excludedNodes)
+{
+    PDFAppEditContentSnapService* service = PDFAppEditContentToolSnapHelper::getService(m_context);
+    if (!service)
+    {
+        return scenePoint;
+    }
+
+    if (PDFAppEditContentToolSnapHelper::isSwitchedOff(m_context, modifiers))
+    {
+        // The lines of the answer before Alt go with it
+        service->endSnap();
+        return scenePoint;
+    }
+
+    return service->snapPoint(scenePoint, excludedNodes);
+}
+
+QPointF PDFAppEditContentTool::snapRectangle(const QRectF& sceneRectangle, Qt::KeyboardModifiers modifiers, PDFContentSnapEdges movingEdges,
+                                             const std::vector<PDFContentNodeReference>& excludedNodes)
+{
+    PDFAppEditContentSnapService* service = PDFAppEditContentToolSnapHelper::getService(m_context);
+    if (!service)
+    {
+        return QPointF();
+    }
+
+    if (PDFAppEditContentToolSnapHelper::isSwitchedOff(m_context, modifiers))
+    {
+        service->endSnap();
+        return QPointF();
+    }
+
+    return service->snapRectangle(sceneRectangle, movingEdges, excludedNodes);
+}
+
+void PDFAppEditContentTool::endSnap()
+{
+    if (PDFAppEditContentSnapService* service = PDFAppEditContentToolSnapHelper::getService(m_context))
+    {
+        service->endSnap();
+    }
+}
+
+QString PDFAppEditContentTool::getSnapText() const
+{
+    const PDFAppEditContentSnapService* service = PDFAppEditContentToolSnapHelper::getService(m_context);
+    return service ? service->getSnapText() : QString();
+}
+
+PDFAppEditContentToolSelectionInfo PDFAppEditContentTool::getSelectionInfo() const
+{
+    // Real code of the skeleton: a tool says nothing about the selection unless it overrides this
+    return PDFAppEditContentToolSelectionInfo();
+}
+
 void PDFAppEditContentTool::activate(const PDFAppEditContentToolRequest& request)
 {
     Q_UNUSED(request);
@@ -1207,9 +1292,12 @@ void PDFAppEditContentSelectTool::finishGesture()
         return;
     }
 
-    // One command of the gesture (Copy with the move for Ctrl, else Transform); its slots may close the tool
+    // One command of the gesture (Copy with the move for Ctrl, else Transform); its slots may close the tool. A
+    // resize by a handle is the resize of the core (zadani.md 12.2, QE.6: a path takes it into its coordinates and
+    // holds its line width; PDFContentCommandFactory::createResize) - a move and a rotation stay the matrix.
     PDFContentCommandPointer command = isCopy ? PDFContentCommandFactory::createCopy(nodes, context->getEditedRoot(), -1, transform)
-                                              : PDFContentCommandFactory::createTransform(nodes, transform);
+                                              : (gesture == Gesture::Resize ? PDFContentCommandFactory::createResize(nodes, transform)
+                                                                            : PDFContentCommandFactory::createTransform(nodes, transform));
     context->execute(command);
     if (isAlive())
     {

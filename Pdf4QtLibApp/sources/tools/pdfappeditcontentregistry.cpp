@@ -26,17 +26,27 @@
 #include "pdfappeditcontentcards.h"
 #include "pdfappeditcontentcards_appearance.h"
 #include "pdfappeditcontentcards_geometry.h"
+#include "pdfappeditcontentcards_grid.h"
+#include "pdfappeditcontentcards_image.h"
+#include "pdfappeditcontentcards_path.h"
 #include "pdfappeditcontentcards_text.h"
 #include "pdfappeditcontentclipboard.h"
 #include "pdfappeditcontentcontext.h"
 #include "pdfappeditcontentfind.h"
+#include "pdfappeditcontentgrid.h"
 #include "pdfappeditcontentitems.h"
 #include "pdfappeditcontentkeyboard.h"
 #include "pdfappeditcontentmenus.h"
 #include "pdfappeditcontentpanels_objects.h"
 #include "pdfappeditcontentpanels_pages.h"
+#include "pdfappeditcontentrulers.h"
 #include "pdfappeditcontenttextedit.h"
 #include "pdfappeditcontenttools.h"
+#include "pdfappeditcontenttools_clip.h"
+#include "pdfappeditcontenttools_eyedropper.h"
+#include "pdfappeditcontenttools_image.h"
+#include "pdfappeditcontenttools_nodes.h"
+#include "pdfappeditcontenttools_shapes.h"
 #include "pdfappeditcontenttools_text.h"
 
 #include <QCoreApplication>
@@ -72,6 +82,12 @@ bool PDFAppEditContentToolEntry::isEditorOf(const PDFContentNode& node, const PD
     Q_UNUSED(node);
     Q_UNUSED(container);
     return false;
+}
+
+QStringList PDFAppEditContentToolEntry::getCardIds(const PDFAppEditContentContext* context) const
+{
+    Q_UNUSED(context);
+    return QStringList();
 }
 
 PDFAppEditContentItemEntry::~PDFAppEditContentItemEntry() = default;
@@ -339,8 +355,9 @@ int PDFAppEditContentCardIds::getOrder(const QString& cardId)
     // the cards shown without a selection or on request follow. The frames decide the place of two cards (stage
     // E1): Locked object, requested by a click on a locked object, is right below Selection (-locked-click),
     // Annotations and fields is between Selection and Arrange (-annotations-underlay, -annotations-hidden).
-    static constexpr std::array<const char*, 24> ORDER = {
-        SELECTION, LOCKED_OBJECT, ANNOTATIONS, GLYPH, NODE, CLIPPING, IMAGE, CROP, SHARED_CONTENT, SHADING, TILING_PATTERN, TEXT,
+    // Stage E3: Placing (the frame -image-place) right after Image.
+    static constexpr std::array<const char*, 25> ORDER = {
+        SELECTION, LOCKED_OBJECT, ANNOTATIONS, GLYPH, NODE, CLIPPING, IMAGE, PLACING, CROP, SHARED_CONTENT, SHADING, TILING_PATTERN, TEXT,
         FILL_AND_STROKE, TRANSPARENCY, PRINT_PRODUCTION, POSITION_AND_SIZE, LAYER_AND_TAG, ARRANGE, LAYER, TAG, ARTIFACT,
         GRID_AND_UNITS, PREVIEW, KEYBOARD
     };
@@ -1012,9 +1029,24 @@ void PDFAppEditContentBuiltins::registerAll(PDFAppEditContentRegistry* registry)
     PDFAppEditContentClipboard::registerParts(registry);        // pdfappeditcontentclipboard.cpp: Cut, Copy, Paste, Paste in Place, the drop of a text
     PDFAppEditContentFind::registerParts(registry);             // pdfappeditcontentfind.cpp: Find, its panel and controller
 
-    // Stage E3: P31 pdfappeditcontenttools_shapes.cpp, _nodes.cpp, _clip.cpp, pdfappeditcontentcards_path.cpp;
-    //           P32 pdfappeditcontentrulers.cpp, pdfappeditcontentgrid.cpp, pdfappeditcontentcards_grid.cpp;
-    //           P33 pdfappeditcontenttools_image.cpp, pdfappeditcontentcards_image.cpp; P34 pdfappeditcontenttools_eyedropper.cpp
+    // Stage E3, P31 - shapes, pen, freehand, nodes, clipping
+    PDFAppEditContentShapeTools::registerParts(registry);       // pdfappeditcontenttools_shapes.cpp: the nine shapes, Pen, Freehand
+    PDFAppEditContentNodeTools::registerParts(registry);        // pdfappeditcontenttools_nodes.cpp: the editing of the nodes of a path
+    PDFAppEditContentClipTools::registerParts(registry);        // pdfappeditcontenttools_clip.cpp: Clipping Path, Make Clipping Group, Release, Edit Clipping Path
+    PDFAppEditContentPathCards::registerParts(registry);        // pdfappeditcontentcards_path.cpp: Node, Clipping
+
+    // Stage E3, P32 - snapping, grid, rulers, guides (the service SNAPPING first: the overlays and the rulers read it)
+    PDFAppEditContentGrid::registerParts(registry);             // pdfappeditcontentgrid.cpp: the service of snapping and of the guides, the overlays of the grid, of the guides and of the snap lines, the rows of View
+    PDFAppEditContentRulers::registerParts(registry);           // pdfappeditcontentrulers.cpp: the two rulers and their corner
+    PDFAppEditContentGridCards::registerParts(registry);        // pdfappeditcontentcards_grid.cpp: Grid and units
+
+    // Stage E3, P33 - images and SVG
+    PDFAppEditContentImageTools::registerParts(registry);       // pdfappeditcontenttools_image.cpp: Image, the crop mode, the drop of a file and of a picture, Replace, Crop, Save Image
+    PDFAppEditContentImageCards::registerParts(registry);       // pdfappeditcontentcards_image.cpp: Image, Placing, Crop
+
+    // Stage E3, P34 - path operations, eyedropper
+    PDFAppEditContentEyedropperTools::registerParts(registry);  // pdfappeditcontenttools_eyedropper.cpp: the eyedropper, the four path operations
+
     // Stage E4: P41 pdfappeditcontentcards_color.cpp, _production.cpp; P42 pdfappeditcontentpanels_layers.cpp,
     //           pdfappeditcontentcards_layer.cpp; P43 pdfappeditcontentisolation.cpp, pdfappeditcontentcards_groups.cpp
     // Stage E5: P52 pdfappeditcontentpanels_structure.cpp, pdfappeditcontentcards_tag.cpp

@@ -387,6 +387,24 @@ public:
     /// Forgets every temporary name (the beginning and the end of a replay)
     void clearScriptNames();
 
+    // ---- stage E3: the files of a replayed script (outside of undo; the contract of the images:
+    //      pdfcontentimages.h) ----
+
+    /// The files a replayed script may name by their index (the operations add_image and
+    /// replace_image: "image": <index>; a script never carries a path or the data of a file,
+    /// zadani_overeni.md 7.1): the bytes of each file, read once by whoever replays the script (the
+    /// run of the tool from its parameter imagePaths, when stage E6 declares it; a test). The session
+    /// only keeps them (implicitly shared, never changed) for the creators of those operations
+    /// (PDFContentCommandFactory::fromJson) and reads nothing itself. A new list replaces the old
+    /// one; an empty list forgets the files. Not a part of undo, of a snapshot or of the work.
+    void setScriptFiles(std::vector<QByteArray> files);
+
+    /// The bytes of the file of an index; a null array for an index out of range
+    QByteArray getScriptFile(PDFInteger index) const;
+
+    /// The number of the files of setScriptFiles
+    PDFInteger getScriptFileCount() const;
+
 Q_SIGNALS:
     /// A requested container is loaded (getContainer gives it)
     void containerLoaded(const pdf::PDFContentContainerKey& key);

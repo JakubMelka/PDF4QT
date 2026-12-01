@@ -35,6 +35,7 @@
 #include "pdfappdocument.h"
 #include "pdfappdocumenttab.h"
 #include "pdfappdocumentview.h"
+#include "pdfappeditcontentcards.h"
 #include "pdfappeditcontentcontext.h"
 #include "pdfappeditcontentpanels_objects.h"
 #include "pdfappeditcontentpreview.h"
@@ -532,6 +533,108 @@ private:
     ContentSkeletonLifeRecorder* m_recorder;
 };
 
+/// Stage E3: a tool entry, which names the cards of its mode (PDFAppEditContentToolEntry::getCardIds)
+class ContentSkeletonCardToolEntry : public ContentSkeletonToolEntry
+{
+public:
+    ContentSkeletonCardToolEntry(QString id, QStringList cardIds) : ContentSkeletonToolEntry(std::move(id), Place::Mode, 100), m_cardIds(std::move(cardIds)) { }
+
+    virtual QStringList getCardIds(const pdf::PDFAppEditContentContext* context) const override
+    {
+        Q_UNUSED(context);
+        return m_cardIds;
+    }
+
+private:
+    QStringList m_cardIds;
+};
+
+/// Stage E3: a card of a test, which shows nothing
+class ContentSkeletonCard : public pdf::PDFAppEditContentCard
+{
+public:
+    using pdf::PDFAppEditContentCard::PDFAppEditContentCard;
+
+    virtual void updateCard() override { }
+};
+
+/// Stage E3: a card entry of a test, whose card is shown always, or only while the context has it requested
+class ContentSkeletonShownCardEntry : public pdf::PDFAppEditContentCardEntry
+{
+public:
+    ContentSkeletonShownCardEntry(QString id, bool isOnRequest) : m_id(std::move(id)), m_isOnRequest(isOnRequest) { }
+
+    virtual QString getId() const override { return m_id; }
+    virtual bool isShown(const pdf::PDFAppEditContentContext* context) const override { return !m_isOnRequest || context->isCardRequested(m_id); }
+    virtual pdf::PDFAppEditContentCard* createCard(pdf::PDFAppEditContentContext* context, QWidget* parent) const override { return new ContentSkeletonCard(context, m_id, parent); }
+
+private:
+    QString m_id;
+    bool m_isOnRequest;
+};
+
+/// Stage E3: a tool, which lets a test call the snapping helpers of the base of the tools
+class ContentSkeletonSnapTool : public pdf::PDFAppEditContentTool
+{
+public:
+    using pdf::PDFAppEditContentTool::PDFAppEditContentTool;
+    using pdf::PDFAppEditContentTool::endSnap;
+    using pdf::PDFAppEditContentTool::getSnapText;
+    using pdf::PDFAppEditContentTool::snapPoint;
+    using pdf::PDFAppEditContentTool::snapRectangle;
+};
+
+/// Stage E3: a snapping service of a test. A point snaps to x = 50; a rectangle gets the offset (-3, 4); every call
+/// is written into the log.
+class ContentSkeletonSnapService : public pdf::PDFAppEditContentSnapService
+{
+public:
+    ContentSkeletonSnapService(QObject* parent, QStringList* log) : pdf::PDFAppEditContentSnapService(parent), m_log(log) { }
+
+    virtual QPointF snapPoint(const QPointF& pagePoint, const std::vector<pdf::PDFContentNodeReference>& excludedNodes) override
+    {
+        *m_log << QStringLiteral("point %1 %2 excluded %3").arg(pagePoint.x()).arg(pagePoint.y()).arg(excludedNodes.size());
+        excluded = excludedNodes;
+        return QPointF(50.0, pagePoint.y());
+    }
+
+    virtual QPointF snapRectangle(const QRectF& pageRectangle, pdf::PDFContentSnapEdges movingEdges, const std::vector<pdf::PDFContentNodeReference>& excludedNodes) override
+    {
+        *m_log << QStringLiteral("rectangle %1 %2 %3 %4 edges %5 excluded %6").arg(pageRectangle.x()).arg(pageRectangle.y()).arg(pageRectangle.width()).arg(pageRectangle.height())
+                                                                          .arg(int(movingEdges.toInt())).arg(excludedNodes.size());
+        excluded = excludedNodes;
+        return QPointF(-3.0, 4.0);
+    }
+
+    virtual void endSnap() override { *m_log << QStringLiteral("end"); }
+    virtual QString getSnapText() const override { return QStringLiteral("Snapped to the test"); }
+
+    std::vector<pdf::PDFContentNodeReference> excluded;
+
+private:
+    QStringList* m_log;
+};
+
+/// Stage E3: the service entry of the identifier PDFAppEditContentServiceIds::SNAPPING: the snapping service of the
+/// test, or an object of the identifier, which is no snapping service
+class ContentSkeletonSnapServiceEntry : public pdf::PDFAppEditContentServiceEntry
+{
+public:
+    ContentSkeletonSnapServiceEntry(QStringList* log, bool isSnapService) : m_log(log), m_isSnapService(isSnapService) { }
+
+    virtual QString getId() const override { return QString::fromLatin1(pdf::PDFAppEditContentServiceIds::SNAPPING); }
+
+    virtual QObject* createService(pdf::PDFAppEditContentContext* context, QObject* parent) const override
+    {
+        Q_UNUSED(context);
+        return m_isSnapService ? static_cast<QObject*>(new ContentSkeletonSnapService(parent, m_log)) : new QObject(parent);
+    }
+
+private:
+    QStringList* m_log;
+    bool m_isSnapService;
+};
+
 /// A command of a test, which records its applications (the order of requestExecute)
 class ContentSkeletonRecordingCommand : public pdf::PDFContentCommand
 {
@@ -790,6 +893,10 @@ private Q_SLOTS:
     void helpWithoutTopic();
     void statesFollowTheUndoStack();
     void optionsAreStoredParameters();
+
+    // stage E3, the skeleton: the cards of a mode, the call of the snapping
+    void stackShowsTheCardsOfTheTool();
+    void toolSnapHelpers();
 };
 
 void AppToolContentSkeletonTest::initTestCase()
@@ -933,10 +1040,12 @@ void AppToolContentSkeletonTest::registryCardsInTableOrder()
     // zadani_gui.md 4.19, the table of the cards from the top (Selection always the first, Arrange the last card of
     // the selection; the cards without a selection or on request after it). The frames place two cards: Locked object
     // right below Selection (-locked-click: Selection, Locked object, Arrange), Annotations and fields between
-    // Selection and Arrange (-annotations-underlay, -annotations-hidden)
+    // Selection and Arrange (-annotations-underlay, -annotations-hidden). Stage E3: the card Placing of the frame
+    // -image-place stands where the card Image of a selected image stands - right after it.
     using C = pdf::PDFAppEditContentCardIds;
     using H = ContentSkeletonHelper;
-    const QStringList table = { C::SELECTION, C::LOCKED_OBJECT, C::ANNOTATIONS, C::GLYPH, C::NODE, C::CLIPPING, C::IMAGE, C::CROP, C::SHARED_CONTENT,
+    QCOMPARE(QString::fromLatin1(C::PLACING), QStringLiteral("placing"));
+    const QStringList table = { C::SELECTION, C::LOCKED_OBJECT, C::ANNOTATIONS, C::GLYPH, C::NODE, C::CLIPPING, C::IMAGE, C::PLACING, C::CROP, C::SHARED_CONTENT,
                                 C::SHADING, C::TILING_PATTERN, C::TEXT, C::FILL_AND_STROKE, C::TRANSPARENCY, C::PRINT_PRODUCTION, C::POSITION_AND_SIZE,
                                 C::LAYER_AND_TAG, C::ARRANGE, C::LAYER, C::TAG, C::ARTIFACT, C::GRID_AND_UNITS, C::PREVIEW, C::KEYBOARD };
     int previous = 0;
@@ -1445,8 +1554,21 @@ void AppToolContentSkeletonTest::optionsDefaultsAndSessionValues()
         { O::SHOW_INVISIBLE_TEXT, false }, { O::SHOW_ANNOTATIONS, true }, { O::SHOW_READING_ORDER, false }, { O::SNAP_TO_OBJECTS, true },
         { O::SNAP_TO_GRID, true }, { O::UNITS, QStringLiteral("pt") }, { O::GRID_SPACING, 36.0 }, { O::GRID_ORIGIN, QStringLiteral("bottom-left") },
         { O::PREVIEW_OVERPRINT, true }, { O::PREVIEW_ANNOTATIONS, true }, { O::PREVIEW_PAPER_COLOR, QStringLiteral("#ffffff") },
-        { O::LEFT_TAB, QStringLiteral("objects") }
+        { O::LEFT_TAB, QStringLiteral("objects") },
+        // Stage E3. The frame -grid-rulers: the snapping to the guides is its own check box, on. The frame
+        // -menus-shape and zadani_gui.md 4.16: a new shape has no fill and a black line of 1 pt (0 0 0 1 k: the
+        // black of the print, not a mix of the four inks), a solid line with the defaults of the graphics state
+        // (ISO 32000-2, table 51: line cap 0, line join 0, miter limit 10). The values of the session: the button
+        // Shape draws a rectangle first, a clipping path is a rectangle with the nonzero winding rule, a placed image
+        // is smoothed (the check box of the card Placing is on).
+        { O::SNAP_TO_GUIDES, true }, { O::NEXT_SHAPE_FILL, false },
+        { O::NEXT_SHAPE_FILL_COLOR, QStringLiteral("{\"space\":\"DeviceCMYK\",\"values\":[0,0,0,0]}") }, { O::NEXT_SHAPE_STROKE, true },
+        { O::NEXT_SHAPE_STROKE_COLOR, QStringLiteral("{\"space\":\"DeviceCMYK\",\"values\":[0,0,0,1]}") }, { O::NEXT_SHAPE_LINE_WIDTH, 1.0 },
+        { O::NEXT_SHAPE_DASH, QString() }, { O::NEXT_SHAPE_LINE_CAP, 0 }, { O::NEXT_SHAPE_LINE_JOIN, 0 }, { O::NEXT_SHAPE_MITER_LIMIT, 10.0 },
+        { O::LAST_SHAPE, QStringLiteral("shape.rectangle") }, { O::CLIPPING_SHAPE, QStringLiteral("rectangle") }, { O::CLIPPING_EVEN_ODD, false },
+        { O::IMAGE_SMOOTH, true }
     };
+    QCOMPARE(QString::fromLatin1(pdf::PDFAppEditContentToolIds::SHAPE_RECTANGLE), QStringLiteral("shape.rectangle"));
     for (const auto& [name, value] : defaults)
     {
         QCOMPARE(O::getDefaultValue(QString::fromLatin1(name)), value);
@@ -2643,7 +2765,10 @@ void AppToolContentSkeletonTest::optionsAreStoredParameters()
     QCOMPARE(options->getValue(QString::fromLatin1(O::UNITS)), QVariant(QStringLiteral("pt")));
     for (const char* name : { O::SHOW_RULERS, O::SHOW_GRID, O::SHOW_GUIDES, O::SHOW_CLIPPING_PATHS, O::SHOW_INVISIBLE_TEXT, O::SHOW_ANNOTATIONS,
                               O::SHOW_READING_ORDER, O::SNAP_TO_OBJECTS, O::SNAP_TO_GRID, O::UNITS, O::GRID_SPACING, O::GRID_ORIGIN, O::PREVIEW_OVERPRINT,
-                              O::PREVIEW_ANNOTATIONS, O::PREVIEW_PAPER_COLOR, O::LEFT_TAB })
+                              O::PREVIEW_ANNOTATIONS, O::PREVIEW_PAPER_COLOR, O::LEFT_TAB,
+                              // Stage E3: the snapping to the guides and the appearance of the next shape (zadani_gui.md 4.16: kept for the next opening)
+                              O::SNAP_TO_GUIDES, O::NEXT_SHAPE_FILL, O::NEXT_SHAPE_FILL_COLOR, O::NEXT_SHAPE_STROKE, O::NEXT_SHAPE_STROKE_COLOR,
+                              O::NEXT_SHAPE_LINE_WIDTH, O::NEXT_SHAPE_DASH, O::NEXT_SHAPE_LINE_CAP, O::NEXT_SHAPE_LINE_JOIN, O::NEXT_SHAPE_MITER_LIMIT })
     {
         const QString parameter = QString::fromLatin1(name);
         bool isStored = false;
@@ -2684,6 +2809,172 @@ void AppToolContentSkeletonTest::optionsAreStoredParameters()
             }
         }
     }
+}
+
+void AppToolContentSkeletonTest::stackShowsTheCardsOfTheTool()
+{
+    // The frames of stage E3 (the decision of 2026-12-01; pdfappeditcontentregistry.h, PDFAppEditContentToolEntry::
+    // getCardIds): a mode shows a reduced set of the cards - node editing Selection, Node, Fill and stroke, Position
+    // and size. The tool entry names them; the list only hides (a card of the list is shown by its own entry), a card
+    // requested by the context is shown in every mode, and Preview shows what it shows without a tool. A tool
+    // without a list (Select) restricts nothing.
+    using H = ContentSkeletonHelper;
+    using C = pdf::PDFAppEditContentCardIds;
+    const QString selectId = QString::fromLatin1(pdf::PDFAppEditContentToolIds::SELECT);
+    const QString nodes = QStringLiteral("test.nodes");
+    const QString crop = QStringLiteral("test.crop");
+
+    Registry registry;
+    QVERIFY(registry.addTool(std::make_unique<ContentSkeletonToolEntry>(selectId, ToolEntry::Place::Toolbar, 100)));
+    QVERIFY(registry.addTool(std::make_unique<ContentSkeletonCardToolEntry>(nodes, QStringList{ C::SELECTION, C::NODE, C::FILL_AND_STROKE, C::POSITION_AND_SIZE })));
+    // A list may name a card, which is not shown now (Crop needs its image): nothing is added by it
+    QVERIFY(registry.addTool(std::make_unique<ContentSkeletonCardToolEntry>(crop, QStringList{ C::SELECTION, C::CROP })));
+    for (const char* cardId : { C::SELECTION, C::FILL_AND_STROKE, C::TRANSPARENCY, C::POSITION_AND_SIZE, C::ARRANGE })
+    {
+        QVERIFY(registry.addCard(std::make_unique<ContentSkeletonShownCardEntry>(QString::fromLatin1(cardId), false)));
+    }
+    QVERIFY(registry.addCard(std::make_unique<ContentSkeletonShownCardEntry>(QString::fromLatin1(C::KEYBOARD), true)));
+
+    QPointer<Context> context = new Context(H::createDocument(1), pdf::PDFCMSPointer(), &registry, nullptr);
+    auto cleanup = qScopeGuard([&context]() { ContentSkeletonHelper::finish(context); });
+    QVERIFY(H::showPage(context, 0));
+    pdf::PDFAppEditContentToolController* controller = context->getToolController();
+    QCOMPARE(controller->getActiveToolId(), selectId);
+
+    QWidget host;
+    pdf::PDFAppEditContentCardStack* stack = new pdf::PDFAppEditContentCardStack(context, &host);
+    const auto shown = [stack]()
+    {
+        QCoreApplication::processEvents();
+        return stack->isRebuildScheduled() ? QStringList{ QStringLiteral("<scheduled>") } : stack->getCardIds();
+    };
+    const QStringList all = { C::SELECTION, C::FILL_AND_STROKE, C::TRANSPARENCY, C::POSITION_AND_SIZE, C::ARRANGE };
+    QCOMPARE(shown(), all);
+
+    // Node editing: the cards of its list, which are shown; the stack follows the change of the tool from the event loop
+    QVERIFY(controller->activateTool(nodes));
+    QVERIFY(stack->isRebuildScheduled());
+    QCOMPARE(stack->getCardIds(), all);
+    QCOMPARE(shown(), QStringList({ C::SELECTION, C::FILL_AND_STROKE, C::POSITION_AND_SIZE }));
+
+    // A requested card is shown in the mode too, and goes with its request
+    context->setCardRequested(QString::fromLatin1(C::KEYBOARD), true);
+    QCOMPARE(shown(), QStringList({ C::SELECTION, C::FILL_AND_STROKE, C::POSITION_AND_SIZE, C::KEYBOARD }));
+    context->setCardRequested(QString::fromLatin1(C::KEYBOARD), false);
+    QCOMPARE(shown(), QStringList({ C::SELECTION, C::FILL_AND_STROKE, C::POSITION_AND_SIZE }));
+
+    // Another mode
+    QVERIFY(controller->activateTool(crop));
+    QCOMPARE(shown(), QStringList({ C::SELECTION }));
+
+    // Back in Select: everything again
+    QVERIFY(controller->activateTool(selectId));
+    QCOMPARE(shown(), all);
+
+    // Preview ends the mode (the controller returns to Select), and the cards of Preview are not those of a mode
+    QVERIFY(controller->activateTool(nodes));
+    QCOMPARE(shown(), QStringList({ C::SELECTION, C::FILL_AND_STROKE, C::POSITION_AND_SIZE }));
+    context->setPreviewActive(true);
+    QCOMPARE(shown(), all);
+    context->setPreviewActive(false);
+    QCOMPARE(controller->getActiveToolId(), selectId);
+    QCOMPARE(shown(), all);
+
+    // The default of an entry: no list
+    QVERIFY(registry.findTool(selectId) && registry.findTool(nodes));
+    QVERIFY(registry.findTool(selectId)->getCardIds(context).isEmpty());
+    QCOMPARE(registry.findTool(nodes)->getCardIds(context), QStringList({ C::SELECTION, C::NODE, C::FILL_AND_STROKE, C::POSITION_AND_SIZE }));
+
+    pdf::PDFDeferredDeletion::retire(stack);
+    pdf::PDFDeferredDeletion::flush();
+}
+
+void AppToolContentSkeletonTest::toolSnapHelpers()
+{
+    // pdfappeditcontenttools.h, stage E3: the one call of snapping of a tool (PDFAppEditContentTool::snapPoint,
+    // snapRectangle, endSnap, getSnapText) asks the service PDFAppEditContentServiceIds::SNAPPING of the context.
+    // The position comes back unchanged without a service, with Alt (zadani_gui.md 4.16: Alt switches snapping off)
+    // and while nothing may be edited; the lines of an earlier answer go then.
+    using H = ContentSkeletonHelper;
+    const std::vector<pdf::PDFContentNodeReference> moved = { H::node(pdf::PDFContentContainerKey(), 5), H::node(pdf::PDFContentContainerKey(), 6) };
+    const QRectF rectangle(10, 20, 30, 40);
+    const pdf::PDFContentSnapEdges leftAndTop = pdf::PDFContentSnapEdges(pdf::PDFContentSnapEdge::Left) | pdf::PDFContentSnapEdge::Top;
+
+    // No service (a registry without the package): nothing snaps, nothing fails
+    {
+        Registry registry;
+        QPointer<Context> context = new Context(H::createDocument(1), pdf::PDFCMSPointer(), &registry, nullptr);
+        auto cleanup = qScopeGuard([&context]() { ContentSkeletonHelper::finish(context); });
+        QVERIFY(H::showPage(context, 0));
+        ContentSkeletonSnapTool tool(context);
+        QCOMPARE(tool.snapPoint(QPointF(47, 12), Qt::NoModifier), QPointF(47, 12));
+        QCOMPARE(tool.snapRectangle(rectangle, Qt::NoModifier), QPointF(0, 0));
+        tool.endSnap();
+        QCOMPARE(tool.getSnapText(), QString());
+    }
+
+    // An object of the identifier, which is no snapping service: as no service
+    {
+        QStringList log;
+        Registry registry;
+        QVERIFY(registry.addService(std::make_unique<ContentSkeletonSnapServiceEntry>(&log, false)));
+        QPointer<Context> context = new Context(H::createDocument(1), pdf::PDFCMSPointer(), &registry, nullptr);
+        auto cleanup = qScopeGuard([&context]() { ContentSkeletonHelper::finish(context); });
+        QVERIFY(H::showPage(context, 0));
+        QVERIFY(context->getService(QString::fromLatin1(pdf::PDFAppEditContentServiceIds::SNAPPING)));
+        ContentSkeletonSnapTool tool(context);
+        QCOMPARE(tool.snapPoint(QPointF(47, 12), Qt::NoModifier), QPointF(47, 12));
+        QCOMPARE(tool.snapRectangle(rectangle, Qt::NoModifier), QPointF(0, 0));
+        tool.endSnap();
+        QCOMPARE(tool.getSnapText(), QString());
+        QVERIFY(log.isEmpty());
+    }
+
+    // The service of the test: a point snaps to x = 50, a rectangle gets the offset (-3, 4)
+    QStringList log;
+    Registry registry;
+    QVERIFY(registry.addService(std::make_unique<ContentSkeletonSnapServiceEntry>(&log, true)));
+    QPointer<Context> context = new Context(H::createDocument(1), pdf::PDFCMSPointer(), &registry, nullptr);
+    auto cleanup = qScopeGuard([&context]() { ContentSkeletonHelper::finish(context); });
+    QVERIFY(H::showPage(context, 0));
+    ContentSkeletonSnapService* service = dynamic_cast<ContentSkeletonSnapService*>(context->getService(QString::fromLatin1(pdf::PDFAppEditContentServiceIds::SNAPPING)));
+    QVERIFY(service);
+    ContentSkeletonSnapTool tool(context);
+
+    // The point and the rectangle of the page, the edges and the excluded nodes reach the service as they are
+    QCOMPARE(tool.snapPoint(QPointF(47, 12), Qt::NoModifier), QPointF(50, 12));
+    QCOMPARE(tool.snapPoint(QPointF(47, 12), Qt::ShiftModifier | Qt::ControlModifier, moved), QPointF(50, 12));
+    QVERIFY(service->excluded == moved);
+    QCOMPARE(tool.snapRectangle(rectangle, Qt::NoModifier), QPointF(-3, 4));
+    QCOMPARE(tool.snapRectangle(rectangle, Qt::ShiftModifier, leftAndTop, moved), QPointF(-3, 4));
+    QVERIFY(service->excluded == moved);
+    QCOMPARE(log, QStringList({ QStringLiteral("point 47 12 excluded 0"), QStringLiteral("point 47 12 excluded 2"),
+                                QStringLiteral("rectangle 10 20 30 40 edges 63 excluded 0"), QStringLiteral("rectangle 10 20 30 40 edges 33 excluded 2") }));
+    QCOMPARE(tool.getSnapText(), QStringLiteral("Snapped to the test"));
+
+    // Alt (alone or with other modifiers): the position as it is, no query, the lines of the last answer go
+    log.clear();
+    QCOMPARE(tool.snapPoint(QPointF(47, 12), Qt::AltModifier), QPointF(47, 12));
+    QCOMPARE(tool.snapRectangle(rectangle, Qt::AltModifier | Qt::ShiftModifier, leftAndTop, moved), QPointF(0, 0));
+    QCOMPARE(log, QStringList({ QStringLiteral("end"), QStringLiteral("end") }));
+
+    // The end of a gesture
+    log.clear();
+    tool.endSnap();
+    QCOMPARE(log, QStringList({ QStringLiteral("end") }));
+
+    // Nothing may be edited (Preview, a run): no query
+    log.clear();
+    context->setPreviewActive(true);
+    QVERIFY(!context->isEditingAllowed());
+    QCOMPARE(tool.snapPoint(QPointF(47, 12), Qt::NoModifier), QPointF(47, 12));
+    QCOMPARE(tool.snapRectangle(rectangle, Qt::NoModifier), QPointF(0, 0));
+    QCOMPARE(log, QStringList({ QStringLiteral("end"), QStringLiteral("end") }));
+    context->setPreviewActive(false);
+    QVERIFY(context->isEditingAllowed());
+    log.clear();
+    QCOMPARE(tool.snapPoint(QPointF(47, 12), Qt::NoModifier), QPointF(50, 12));
+    QCOMPARE(log, QStringList({ QStringLiteral("point 47 12 excluded 0") }));
 }
 
 QTEST_MAIN(AppToolContentSkeletonTest)

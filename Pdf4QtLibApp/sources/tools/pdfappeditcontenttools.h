@@ -26,6 +26,7 @@
 #include "pdfappeditcontentregistry.h"
 #include "pdfappglobal.h"
 #include "pdfcontentcommands.h"
+#include "pdfcontentsnap.h"
 #include "pdfdeferreddeletion.h"
 
 #include <QCoreApplication>
@@ -77,6 +78,79 @@ class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentToolPaintContext
 public:
     qreal pixelSize = 1.0;      ///< The size of a pixel of the view in the units of the scene (a line of 1 px on the screen has this width)
     bool isFocused = false;     ///< The canvas has the keyboard focus
+};
+
+/// Stage E3: what the card Selection shows for the state of the active tool instead of the description of the
+/// selection (PDFAppEditContentTool::getSelectionInfo; the frames of row 4 and of the images: "New rectangle",
+/// "Path - editing nodes", "New clipping path", "Image - cropping", "New image"). A plain value of translated
+/// texts; the card shows what is not empty.
+class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentToolSelectionInfo
+{
+public:
+    QString badge;      ///< The tag of the header of the card ("New", "Path", "Clipping path", "Image"); empty = no tag
+    QString title;      ///< The first line ("New rectangle", "Path · editing nodes"); empty = the tool has nothing to say, the card describes the selection
+    QString subtitle;   ///< The second line ("4 nodes · open · node 2 selected"); empty = none
+    QStringList path;   ///< The segments of the breadcrumb from the page on ("Page 3", "Path", "Node 2"); empty = no breadcrumb. The card makes a segment a link only when it knows its node (the segments of the selected object); the others are texts.
+    QString note;       ///< The note below ("Enter or a double-click finishes the path; ..."); empty = none
+
+    bool isValid() const { return !title.isEmpty(); }
+};
+
+/// Stage E3: the service of snapping (PDFAppEditContentServiceIds::SNAPPING), as the tools see it. The package of
+/// the snapping (pdfappeditcontentgrid.cpp) derives its service from this class and registers it by a service
+/// entry; the tools never call it directly - they call the helpers of PDFAppEditContentTool (snapPoint,
+/// snapRectangle, endSnap, getSnapText), which find the service by PDFAppEditContentContext::getService and
+/// qobject_cast and answer "unchanged" without it. A service by its reason (pe2k2_state.md, section 3): the snap
+/// index of the shown container, the lines of the snap in progress and the guides of the pages must live as long as
+/// the tool and are shared by every tool, by the overlays of the scene and by the rulers, while the parts of the
+/// canvas are rebuilt.
+///
+/// What an implementation does (the contract for the package; the geometry is PDFContentSnapEngine,
+/// pdfcontentsnap.h):
+///  - The points and rectangles it gets are of the default space of the page shown by the context. It builds the
+///    PDFContentSnapIndex of the edited container (PDFAppEditContentContext::getContainer, the subtree of
+///    getEditedRoot, mapped by PDFAppEditContentGeometryHelper::getContainerToPageMatrix) once per version of the
+///    container and per isolation path - lazily at the first query after a change, never per move of the pointer -
+///    and gives the engine the options of the context (PDFAppEditContentOptions: SNAP_TO_OBJECTS, SNAP_TO_GRID,
+///    SNAP_TO_GUIDES, GRID_SPACING, GRID_ORIGIN), the crop box of the page, its guides, and the tolerance of
+///    SNAP_TOLERANCE pixels of the screen (PDFAppEditContentView::getPixelSize). The excluded nodes are given with
+///    their subtrees (the leaves below a moved group), and the nodes hidden in the editor are excluded too.
+///  - It keeps the last answer (PDFContentSnapResult) for its overlay of the layer
+///    PDFAppEditContentSceneLayer::SnapLines and asks the scene to repaint only when the lines changed; endSnap
+///    drops them. It drops them by itself too, when the active tool, the page, the edited root or the session
+///    changes (it follows PDFAppEditContentToolController::activeToolChanged, pageChanged, containerChanged,
+///    sessionReplaced), so a tool, which was deactivated in the middle of a gesture, leaves no line behind.
+///  - A query runs inside of a mouse event of a tool: it executes no command, shows no dialog and emits nothing,
+///    which another object answers by a change of the model.
+///
+/// Threads and ownership: a QObject of the GUI thread, a child of the context (the context creates it by its
+/// service entry and deletes it; PDFAppEditContentServiceEntry). The tools reach it through the context at the
+/// moment of use and keep no pointer.
+class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentSnapService : public QObject
+{
+    Q_OBJECT
+
+private:
+    using BaseClass = QObject;
+
+public:
+    /// The tolerance of snapping in the pixels of the screen (as the hit tolerance of the canvas)
+    static constexpr qreal SNAP_TOLERANCE = 6.0;
+
+    explicit PDFAppEditContentSnapService(QObject* parent);
+    virtual ~PDFAppEditContentSnapService() override;
+
+    /// Snaps a point of the page. \returns the snapped point (the point itself, when nothing snaps)
+    virtual QPointF snapPoint(const QPointF& pagePoint, const std::vector<PDFContentNodeReference>& excludedNodes) = 0;
+
+    /// Snaps a rectangle of the page. \returns the offset to add to it ((0, 0), when nothing snaps)
+    virtual QPointF snapRectangle(const QRectF& pageRectangle, PDFContentSnapEdges movingEdges, const std::vector<PDFContentNodeReference>& excludedNodes) = 0;
+
+    /// The lines of the last answer are not drawn any more (the end of a gesture, Alt)
+    virtual void endSnap() = 0;
+
+    /// The translated text of the snap in effect for the status bar; empty without one
+    virtual QString getSnapText() const = 0;
 };
 
 /// A tool of the canvas: a state machine over the events of the view (zadani_gui.md 4.16).
@@ -161,6 +235,14 @@ public:
     /// PDFDocumentToolGUI::getEscapeModeName gives. Default: empty.
     virtual QString getModeLabel() const;
 
+    /// Stage E3: what the card Selection shows while this tool is the active one (the tag, the two lines, the
+    /// breadcrumb, the note of its frame) instead of the description of the selection; a value, which is not valid
+    /// (the default), leaves the card to the selection. Cheap and without side effects: the card asks at every
+    /// update, and after every update() of the tool, while the tool has or had a valid answer. The card Selection
+    /// (pdfappeditcontentcards.cpp) shows it - package P31 writes that part of the card; every package overrides
+    /// this function in its own tools and tests its values there.
+    virtual PDFAppEditContentToolSelectionInfo getSelectionInfo() const;
+
     /// The cursor over the canvas for the state of the tool at the point. Default: the arrow.
     virtual QCursor getCursor(const QPointF& scenePoint) const;
 
@@ -203,6 +285,42 @@ protected:
 
     /// The tool may go on after a call, which ran foreign code: its controller is not retired
     bool isAlive() const;
+
+    // ---- stage E3: snapping (zadani_gui.md 4.16 "Snapping"; the contract of the engine: pdfcontentsnap.h) ----
+    //
+    // The ONE call a tool makes during a gesture, at every move of the pointer (and from modifiersChanged, when Alt
+    // is pressed or released). The points are of the default space of the page (the scene), as every point of a
+    // tool. The helpers ask the service PDFAppEditContentServiceIds::SNAPPING of the context
+    // (PDFAppEditContentSnapService, the package of the snapping registers it); the service reads the options
+    // SNAP_TO_OBJECTS / SNAP_TO_GRID / SNAP_TO_GUIDES, the grid and its guides itself, keeps the lines of the answer
+    // and lets its overlay of the layer SnapLines draw them until endSnap. The position comes back UNCHANGED - and
+    // the lines of an earlier answer go - when: Alt is among \p modifiers (Alt switches snapping off), no service is
+    // registered (the package is missing; a test registry), the editing is not allowed, or nothing is near.
+    // A helper never executes a command, never emits and never touches the selection; the tool may be closed only
+    // by what it does itself afterwards.
+
+    /// Snaps a point: a node of the pen, a corner of a new shape, a dragged node of a path.
+    /// \param excludedNodes The nodes, which must not attract the point (the path being edited); with their subtrees
+    /// \returns the snapped point
+    QPointF snapPoint(const QPointF& scenePoint, Qt::KeyboardModifiers modifiers, const std::vector<PDFContentNodeReference>& excludedNodes = { });
+
+    /// Snaps a rectangle: the box of the moved selection, the frame of a new shape or of a placed image.
+    /// \param movingEdges The edges and center lines of the rectangle, which may snap (a move: All; a resize: the
+    ///        edges the handle moves)
+    /// \param excludedNodes The nodes being moved (they do not attract themselves); with their subtrees
+    /// \returns the offset to add to the rectangle (0, 0, when nothing snaps)
+    QPointF snapRectangle(const QRectF& sceneRectangle, Qt::KeyboardModifiers modifiers, PDFContentSnapEdges movingEdges = PDFContentSnapEdge::All,
+                          const std::vector<PDFContentNodeReference>& excludedNodes = { });
+
+    /// The gesture ended (a command was executed, the gesture was canceled, the tool is deactivated): the lines of
+    /// the snap are not drawn any more. A tool calls it at every end of a gesture, which snapped; calling it
+    /// without a snap costs nothing.
+    void endSnap();
+
+    /// The translated text of the snap in effect for the status bar ("Snapped to the left edge of the text and
+    /// 21 pt below Shading"); empty, when nothing is snapped or no service is registered. A tool puts it into its
+    /// getStatusText.
+    QString getSnapText() const;
 
 private:
     friend class PDFAppEditContentToolController;

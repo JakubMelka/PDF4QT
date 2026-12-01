@@ -60,6 +60,7 @@
 #include <QPointer>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <functional>
@@ -214,13 +215,19 @@ private:
 //  Transform
 // ---------------------------------------------------------------------------------------------
 
-/// Moves nodes by a matrix of the default space of their container (R-1, R-5, R-6)
+/// Moves nodes by a matrix of the default space of their container (R-1, R-5, R-6). As a resize
+/// (stage E3, zadani.md 12.2: PDFContentCommandFactory::createResize) a named Path takes the
+/// matrix into its coordinates (PDFContentCommandWork::setPathResize).
 class PDFContentTransformCommand : public PDFContentModelCommand
 {
 public:
-    explicit PDFContentTransformCommand(std::vector<PDFContentNodeReference> nodes, const QTransform& matrix) :
+    /// The key of the JSON of a resize: true (a missing key: a transform by the matrix)
+    static constexpr const char* KEY_RESIZE = "resize";
+
+    explicit PDFContentTransformCommand(std::vector<PDFContentNodeReference> nodes, const QTransform& matrix, bool isResize) :
         m_nodes(std::move(nodes)),
-        m_matrix(matrix)
+        m_matrix(matrix),
+        m_isResize(isResize)
     {
         if (!m_nodes.empty())
         {
@@ -228,14 +235,20 @@ public:
         }
     }
 
-    virtual QString getText() const override { return PDFContentCommandFactory::tr("Move %Ln Object(s)", nullptr, int(m_nodes.size())); }
+    virtual QString getText() const override
+    {
+        return m_isResize ? PDFContentCommandFactory::tr("Resize %Ln Object(s)", nullptr, int(m_nodes.size()))
+                          : PDFContentCommandFactory::tr("Move %Ln Object(s)", nullptr, int(m_nodes.size()));
+    }
+
     virtual QByteArray getType() const override { return PDFContentCommandFactory::TYPE_TRANSFORM; }
 
     virtual bool mergeWith(const PDFContentCommand& next) override
     {
-        // Moves by the arrow keys: the same objects again within the merge interval
+        // Moves by the arrow keys, the steps of a field: the same objects again within the merge interval; a resize
+        // and a transform by the matrix never merge (the merged command could say only one of them)
         const PDFContentTransformCommand* other = dynamic_cast<const PDFContentTransformCommand*>(&next);
-        if (!other || other->m_nodes != m_nodes || !mergeResult(*other))
+        if (!other || other->m_isResize != m_isResize || other->m_nodes != m_nodes || !mergeResult(*other))
         {
             return false;
         }
@@ -250,6 +263,10 @@ public:
         object.insert(QLatin1String(PDFContentJson::KEY_TYPE), QString::fromLatin1(PDFContentCommandFactory::TYPE_TRANSFORM));
         object.insert(QLatin1String(PDFContentCommandJson::KEY_IDS), writeIds(m_nodes));
         object.insert(QLatin1String(PDFContentCommandJson::KEY_MATRIX), PDFContentJson::writeMatrix(m_matrix));
+        if (m_isResize)
+        {
+            object.insert(QLatin1String(KEY_RESIZE), true);
+        }
         return object;
     }
 
@@ -257,15 +274,30 @@ public:
     {
         std::vector<PDFContentNodeReference> nodes;
         QTransform matrix;
-        bool result = PDFContentCommandJson::checkKeys(object, { PDFContentJson::KEY_ID, PDFContentCommandJson::KEY_IDS, PDFContentCommandJson::KEY_MATRIX }, path, errors);
+        bool result = PDFContentCommandJson::checkKeys(object, { PDFContentJson::KEY_ID, PDFContentCommandJson::KEY_IDS, PDFContentCommandJson::KEY_MATRIX, KEY_RESIZE }, path, errors);
         result = PDFContentCommandJson::readNodes(object, session, path, errors, &nodes) && result;
         result = PDFContentCommandJson::readMatrix(object, true, path, errors, &matrix) && result;
-        return result ? PDFContentCommandFactory::createTransform(std::move(nodes), matrix) : nullptr;
+
+        // The resize is optional: a transform by the matrix
+        const QJsonValue resizeValue = object.value(QLatin1String(KEY_RESIZE));
+        if (!resizeValue.isUndefined() && !resizeValue.isBool())
+        {
+            PDFContentCommandJson::addError(errors, path, KEY_RESIZE, PDFContentCommandFactory::tr("One of true and false is expected."));
+            result = false;
+        }
+
+        if (!result)
+        {
+            return nullptr;
+        }
+        return resizeValue.toBool() ? PDFContentCommandFactory::createResize(std::move(nodes), matrix) : PDFContentCommandFactory::createTransform(std::move(nodes), matrix);
     }
 
 protected:
     virtual bool compute(Work& work, QString* errorText) override
     {
+        work.setPathResize(m_isResize);
+
         if (!checkNodes(m_nodes, PDFTranslationContext::tr("There is no object to move."), errorText))
         {
             return false;
@@ -311,6 +343,7 @@ protected:
 private:
     std::vector<PDFContentNodeReference> m_nodes;
     QTransform m_matrix;
+    bool m_isResize = false;    ///< Stage E3: createResize
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -349,6 +382,8 @@ public:
                 return PDFContentCommandFactory::tr("Scale %Ln Object(s)", nullptr, count);
             case Operation::Shear:
                 return PDFContentCommandFactory::tr("Shear %Ln Object(s)", nullptr, count);
+            case Operation::Resize:
+                return PDFContentCommandFactory::tr("Resize %Ln Object(s)", nullptr, count);
             case Operation::Transform:
                 break;
         }
@@ -407,7 +442,7 @@ public:
             const std::optional<Operation> named = operationValue.isString() ? getOperation(operationValue.toString().toUtf8()) : std::nullopt;
             if (!named)
             {
-                Json::addError(errors, path, KEY_OPERATION, PDFContentCommandFactory::tr("One of 'transform', 'rotate', 'scale', 'shear' is expected."));
+                Json::addError(errors, path, KEY_OPERATION, PDFContentCommandFactory::tr("One of 'transform', 'rotate', 'scale', 'shear', 'resize' is expected."));
                 result = false;
             }
             else
@@ -430,6 +465,9 @@ public:
 protected:
     virtual bool compute(Work& work, QString* errorText) override
     {
+        // Stage E3 (zadani.md 12.2): the operation Resize is the resize of each object (createResize)
+        work.setPathResize(m_operation == Operation::Resize);
+
         const TransformEachTexts texts{ PDFTranslationContext::tr("There is no object to move."),
                                         PDFContentCommandFactory::tr("The command needs one matrix for every object."),
                                         PDFContentCommandFactory::tr("A transformation is not a regular matrix of finite numbers."),
@@ -448,6 +486,8 @@ private:
                 return "scale";
             case Operation::Shear:
                 return "shear";
+            case Operation::Resize:
+                return "resize";
             case Operation::Transform:
                 break;
         }
@@ -456,7 +496,7 @@ private:
 
     static std::optional<Operation> getOperation(const QByteArray& name)
     {
-        for (const Operation operation : { Operation::Transform, Operation::Rotate, Operation::Scale, Operation::Shear })
+        for (const Operation operation : { Operation::Transform, Operation::Rotate, Operation::Scale, Operation::Shear, Operation::Resize })
         {
             if (name == getOperationName(operation))
             {
@@ -2918,7 +2958,37 @@ PDFContentCommandPointer PDFContentCommandFactory::createDelete(std::vector<PDFC
 
 PDFContentCommandPointer PDFContentCommandFactory::createTransform(std::vector<PDFContentNodeReference> nodes, const QTransform& matrix)
 {
-    return std::make_shared<PDFContentTransformCommand>(std::move(nodes), matrix);
+    return std::make_shared<PDFContentTransformCommand>(std::move(nodes), matrix, false);
+}
+
+PDFContentCommandPointer PDFContentCommandFactory::createResize(std::vector<PDFContentNodeReference> nodes, const QTransform& matrix)
+{
+    return std::make_shared<PDFContentTransformCommand>(std::move(nodes), matrix, true);
+}
+
+/// The function of the resize of a path (PDFContentCommandFactory::setPathResizeFunction). Ownership: one value
+/// for the process, set before a thread executes a command and only read afterwards; atomic, so a late
+/// registration is no data race.
+class PDFContentPathResizeRegistry
+{
+public:
+    PDFContentPathResizeRegistry() = delete;
+
+    static std::atomic<PDFContentCommandFactory::PathResizeFunction>& getFunction()
+    {
+        static std::atomic<PDFContentCommandFactory::PathResizeFunction> function{ nullptr };
+        return function;
+    }
+};
+
+PDFContentCommandFactory::PathResizeFunction PDFContentCommandFactory::setPathResizeFunction(PathResizeFunction function)
+{
+    return PDFContentPathResizeRegistry::getFunction().exchange(function);
+}
+
+PDFContentCommandFactory::PathResizeFunction PDFContentCommandFactory::getPathResizeFunction()
+{
+    return PDFContentPathResizeRegistry::getFunction().load();
 }
 
 PDFContentCommandPointer PDFContentCommandFactory::createTransformEach(std::vector<PDFContentNodeReference> nodes, std::vector<QTransform> matrices, TransformEachOperation operation)

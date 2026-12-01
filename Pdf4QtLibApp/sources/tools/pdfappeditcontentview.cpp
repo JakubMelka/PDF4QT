@@ -264,6 +264,20 @@ void PDFAppEditContentView::setOverlayMargins(int top, int bottom)
     updateSceneRectangle();
 }
 
+void PDFAppEditContentView::setRulerMargins(int leading, int top)
+{
+    leading = qMax(0, leading);
+    top = qMax(0, top);
+    if (m_rulerLeading == leading && m_rulerTop == top)
+    {
+        return;
+    }
+
+    m_rulerLeading = leading;
+    m_rulerTop = top;
+    updateSceneRectangle();
+}
+
 void PDFAppEditContentView::onSceneRectChanged(const QRectF& rectangle)
 {
     Q_UNUSED(rectangle);
@@ -289,7 +303,11 @@ void PDFAppEditContentView::updateSceneRectangle()
     const QRectF device = matrix.mapRect(m_scene->sceneRect());
     const qreal horizontal = viewport()->width() * 0.5;
     const qreal vertical = viewport()->height() * 0.5;
-    const QRectF grown = device.adjusted(-horizontal, -vertical - m_overlayTop, horizontal, vertical + m_overlayBottom);
+    // Stage E3: the strip of the ruler over the leading edge (the left one; the right one in a right-to-left layout)
+    const bool isRightToLeft = layoutDirection() == Qt::RightToLeft;
+    const qreal leading = isRightToLeft ? 0.0 : m_rulerLeading;
+    const qreal trailing = isRightToLeft ? m_rulerLeading : 0.0;
+    const QRectF grown = device.adjusted(-horizontal - leading, -vertical - m_overlayTop, horizontal + trailing, vertical + m_overlayBottom);
     const QRectF rectangle = matrix.inverted().mapRect(grown);
     if (!rectangle.isValid() || rectangle == sceneRect())
     {
@@ -360,8 +378,10 @@ void PDFAppEditContentView::fit(bool isWidth, bool isHeight)
     const bool isSwapped = rotation == PageRotation::Rotate90 || rotation == PageRotation::Rotate270;
     const qreal width = (isSwapped ? paper.height() : paper.width()) * getDeviceScale();
     const qreal height = (isSwapped ? paper.width() : paper.height()) * getDeviceScale();
-    const qreal availableWidth = qMax(1, viewport()->width() - 2 * FIT_MARGIN);
-    const qreal availableHeight = qMax(1, viewport()->height() - 2 * FIT_MARGIN);
+    // Stage E3: the strips of the rulers cover the top and the leading edge of the viewport (setRulerMargins): the
+    // paper is fitted into the rest and centered there
+    const qreal availableWidth = qMax(1, viewport()->width() - 2 * FIT_MARGIN - m_rulerLeading);
+    const qreal availableHeight = qMax(1, viewport()->height() - 2 * FIT_MARGIN - m_rulerTop);
     qreal zoom = m_zoom;
     if (isWidth && isHeight)
     {
@@ -378,7 +398,17 @@ void PDFAppEditContentView::fit(bool isWidth, bool isHeight)
 
     m_zoom = qBound(MINIMUM_ZOOM, zoom, MAXIMUM_ZOOM);
     applyTransform();
-    centerOn(paper.center());
+
+    // The center of the paper goes to the center of the part of the viewport without the strips: half of each strip
+    // away from the center of the viewport (the transform of the view has no scroll: it maps the scene to pixels)
+    QPointF center = paper.center();
+    const QTransform matrix = transform();
+    if ((m_rulerLeading > 0 || m_rulerTop > 0) && matrix.isInvertible())
+    {
+        const qreal shiftX = (layoutDirection() == Qt::RightToLeft ? -0.5 : 0.5) * m_rulerLeading;
+        center = matrix.inverted().map(matrix.map(center) - QPointF(shiftX, 0.5 * m_rulerTop));
+    }
+    centerOn(center);
     schedulePreview();
     Q_EMIT viewChanged();
 }
@@ -1290,14 +1320,29 @@ PDFAppEditContentCanvas::PDFAppEditContentCanvas(PDFAppEditContentContext* conte
             m_entryWidgets.emplace_back(entry->getId(), widget);
             switch (entry->getPlace())
             {
+                // Stage E3 (the frame -grid-rulers): the rulers are strips over the edges of the view, placed by
+                // layoutOverlays - not cells of the layout, the view keeps the whole canvas. The first entry of a
+                // place is the ruler; a second one stays an unplaced child.
                 case PDFAppEditContentCanvasWidgetEntry::Place::TopRuler:
-                    layout->addWidget(widget, 0, 1);
+                    if (!m_topRuler)
+                    {
+                        m_topRuler = widget;
+                        widget->installEventFilter(this);
+                    }
                     break;
                 case PDFAppEditContentCanvasWidgetEntry::Place::LeftRuler:
-                    layout->addWidget(widget, 1, 0);
+                    if (!m_leftRuler)
+                    {
+                        m_leftRuler = widget;
+                        widget->installEventFilter(this);
+                    }
                     break;
                 case PDFAppEditContentCanvasWidgetEntry::Place::RulerCorner:
-                    layout->addWidget(widget, 0, 0);
+                    if (!m_rulerCorner)
+                    {
+                        m_rulerCorner = widget;
+                        widget->installEventFilter(this);
+                    }
                     break;
                 case PDFAppEditContentCanvasWidgetEntry::Place::TopBar:
                     m_topBars.push_back(widget);
@@ -1337,6 +1382,13 @@ PDFAppEditContentCanvas::~PDFAppEditContentCanvas()
         }
     }
     for (const QPointer<QWidget>& widget : m_floatingPanels)
+    {
+        if (widget)
+        {
+            widget->removeEventFilter(this);
+        }
+    }
+    for (const QPointer<QWidget>& widget : { m_topRuler, m_leftRuler, m_rulerCorner })
     {
         if (widget)
         {
@@ -1445,10 +1497,47 @@ void PDFAppEditContentCanvas::layoutOverlays()
         return;
     }
 
-    // From the top: the bar of the group over the top edge, the mode label below it at the left, the floating panels
-    // at the top trailing corner; the notice at the bottom edge (zadani_gui.md 4.15)
-    const QRect area = m_view->geometry();
+    // From the top: the rulers over the top and the leading edge (stage E3), the bar of the group over the top edge
+    // below the ruler, the mode label below it at the left, the floating panels at the top trailing corner; the notice
+    // at the bottom edge (zadani_gui.md 4.15: "the order from the top: ruler, bar, label")
+    const QRect viewArea = m_view->geometry();
     const int margin = OVERLAY_MARGIN;
+
+    // The rulers are strips over the view (the frame -grid-rulers), which is not made smaller. A ruler, which is
+    // hidden or has no size hint, takes no room; the corner square exists only between two shown rulers.
+    QWidget* topRuler = m_topRuler.data();
+    QWidget* leftRuler = m_leftRuler.data();
+    QWidget* rulerCorner = m_rulerCorner.data();
+    const int rulerTop = (topRuler && !topRuler->isHidden() && !topRuler->sizeHint().isEmpty()) ? qMin(topRuler->sizeHint().height(), viewArea.height()) : 0;
+    const int rulerLeading = (leftRuler && !leftRuler->isHidden() && !leftRuler->sizeHint().isEmpty()) ? qMin(leftRuler->sizeHint().width(), viewArea.width()) : 0;
+    if (rulerTop > 0)
+    {
+        topRuler->setGeometry(QStyle::visualRect(layoutDirection(), viewArea, QRect(viewArea.left() + rulerLeading, viewArea.top(), viewArea.width() - rulerLeading, rulerTop)));
+        topRuler->raise();
+    }
+    if (rulerLeading > 0)
+    {
+        leftRuler->setGeometry(QStyle::visualRect(layoutDirection(), viewArea, QRect(viewArea.left(), viewArea.top() + rulerTop, rulerLeading, viewArea.height() - rulerTop)));
+        leftRuler->raise();
+    }
+    if (rulerCorner)
+    {
+        const bool isCornerShown = rulerTop > 0 && rulerLeading > 0 && !rulerCorner->isHidden();
+        if (isCornerShown)
+        {
+            rulerCorner->setGeometry(QStyle::visualRect(layoutDirection(), viewArea, QRect(viewArea.left(), viewArea.top(), rulerLeading, rulerTop)));
+            rulerCorner->raise();
+        }
+        else if (rulerTop == 0 || rulerLeading == 0)
+        {
+            // Out of the way of the pointer, while a ruler is missing (its own visibility stays its own)
+            rulerCorner->setGeometry(QRect(viewArea.topLeft(), QSize(0, 0)));
+        }
+    }
+
+    // The other overlays lie in the part of the view the rulers leave
+    const QRect area = QStyle::visualRect(layoutDirection(), viewArea, QRect(viewArea.left() + rulerLeading, viewArea.top() + rulerTop,
+                                                                             viewArea.width() - rulerLeading, viewArea.height() - rulerTop));
     int top = area.top();
     for (const QPointer<QWidget>& bar : m_topBars)
     {
@@ -1511,8 +1600,10 @@ void PDFAppEditContentCanvas::layoutOverlays()
         }
     }
 
-    // Last: the view may scroll (its slots of viewChanged run)
-    m_view->setOverlayMargins(overlayTop, overlayBottom);
+    // Last: the view may scroll (its slots of viewChanged run). The top ruler is a part of the top margin (overlayTop
+    // is measured from the top of the area below it).
+    m_view->setRulerMargins(rulerLeading, rulerTop);
+    m_view->setOverlayMargins(overlayTop + rulerTop, overlayBottom);
 }
 
 }   // namespace pdf

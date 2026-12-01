@@ -381,6 +381,25 @@ add_library(Pdf4QtLibCore SHARED
     sources/pdfstandardfontmetrics.cpp
     sources/pdfcontentsearch.h
     sources/pdfcontentsearch.cpp
+    # Edit Content, stage E3 (GUI_overhaul/edit_tool/zadani.md 11.3, 12.2): P31 the shapes and their commands
+    # (AddPath, EditPath, MakeClippingGroup, ReleaseClipping; the resize of a path), P32 the snap engine, P33 the
+    # images, the SVG import and their commands, P34 the path operations and their command
+    sources/pdfcontentshapes.h
+    sources/pdfcontentshapes.cpp
+    sources/pdfcontentcommands_shapes.h
+    sources/pdfcontentcommands_shapes.cpp
+    sources/pdfcontentsnap.h
+    sources/pdfcontentsnap.cpp
+    sources/pdfcontentimages.h
+    sources/pdfcontentimages.cpp
+    sources/pdfcontentpaintdevice.h
+    sources/pdfcontentpaintdevice.cpp
+    sources/pdfcontentcommands_images.h
+    sources/pdfcontentcommands_images.cpp
+    sources/pdfcontentpathoperations.h
+    sources/pdfcontentpathoperations.cpp
+    sources/pdfcontentcommands_paths.h
+    sources/pdfcontentcommands_paths.cpp
     sources/pdfcontentbinary.h
     sources/pdfcontenthash.h
     sources/pdfcontentfragment.h

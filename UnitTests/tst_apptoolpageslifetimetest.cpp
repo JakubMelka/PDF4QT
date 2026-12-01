@@ -3694,6 +3694,10 @@ const std::vector<ToolPagesLifetimeScenario>& ToolPagesLifetimePackages::getScen
         registerContentCardsScenarios(&result);
         registerContentTextScenarios(&result);
         registerContentFindScenarios(&result);
+        registerContentShapesScenarios(&result);
+        registerContentGridScenarios(&result);
+        registerContentImagesScenarios(&result);
+        registerContentPathsScenarios(&result);
         return result;
     }();
     return scenarios;

@@ -135,8 +135,11 @@ void PDFAppEditContentOptions::setValue(const QString& name, const QVariant& val
 QVariant PDFAppEditContentOptions::getDefaultValue(const QString& name)
 {
     // zadani_gui.md 4.26; the frames -menus-view (checked rows) and -grid-rulers (grid 36 pt, origin bottom left)
+    // Stage E3: the guides snap by an option of their own; the next shape is stroked (the frame -menus-shape); the
+    // next image is smoothed (the frame -image-place)
     const QLatin1StringView enabled[] = { QLatin1StringView(SHOW_GUIDES), QLatin1StringView(SHOW_ANNOTATIONS), QLatin1StringView(SNAP_TO_OBJECTS),
-                                          QLatin1StringView(SNAP_TO_GRID), QLatin1StringView(PREVIEW_OVERPRINT), QLatin1StringView(PREVIEW_ANNOTATIONS) };
+                                          QLatin1StringView(SNAP_TO_GRID), QLatin1StringView(PREVIEW_OVERPRINT), QLatin1StringView(PREVIEW_ANNOTATIONS),
+                                          QLatin1StringView(SNAP_TO_GUIDES), QLatin1StringView(NEXT_SHAPE_STROKE), QLatin1StringView(IMAGE_SMOOTH) };
     for (const QLatin1StringView& item : enabled)
     {
         if (name == item)
@@ -146,7 +149,8 @@ QVariant PDFAppEditContentOptions::getDefaultValue(const QString& name)
     }
 
     const QLatin1StringView disabled[] = { QLatin1StringView(SHOW_RULERS), QLatin1StringView(SHOW_GRID), QLatin1StringView(SHOW_CLIPPING_PATHS),
-                                           QLatin1StringView(SHOW_INVISIBLE_TEXT), QLatin1StringView(SHOW_READING_ORDER) };
+                                           QLatin1StringView(SHOW_INVISIBLE_TEXT), QLatin1StringView(SHOW_READING_ORDER),
+                                           QLatin1StringView(NEXT_SHAPE_FILL), QLatin1StringView(CLIPPING_EVEN_ODD) };
     for (const QLatin1StringView& item : disabled)
     {
         if (name == item)
@@ -174,6 +178,42 @@ QVariant PDFAppEditContentOptions::getDefaultValue(const QString& name)
     if (name == QLatin1StringView(LEFT_TAB))
     {
         return QStringLiteral("objects");
+    }
+
+    // Stage E3: the appearance of the next shape (the frame -menus-shape: no fill, a black stroke of DeviceCMYK,
+    // 1 pt, solid; the defaults of the graphics state for the cap, the join and the miter limit - ISO 32000-2,
+    // 8.4.1, Table 51) and the options kept for the session
+    if (name == QLatin1StringView(NEXT_SHAPE_FILL_COLOR))
+    {
+        return QStringLiteral("{\"space\":\"DeviceCMYK\",\"values\":[0,0,0,0]}");
+    }
+    if (name == QLatin1StringView(NEXT_SHAPE_STROKE_COLOR))
+    {
+        return QStringLiteral("{\"space\":\"DeviceCMYK\",\"values\":[0,0,0,1]}");
+    }
+    if (name == QLatin1StringView(NEXT_SHAPE_LINE_WIDTH))
+    {
+        return 1.0;
+    }
+    if (name == QLatin1StringView(NEXT_SHAPE_DASH))
+    {
+        return QString();
+    }
+    if (name == QLatin1StringView(NEXT_SHAPE_LINE_CAP) || name == QLatin1StringView(NEXT_SHAPE_LINE_JOIN))
+    {
+        return 0;
+    }
+    if (name == QLatin1StringView(NEXT_SHAPE_MITER_LIMIT))
+    {
+        return 10.0;
+    }
+    if (name == QLatin1StringView(LAST_SHAPE))
+    {
+        return QStringLiteral("shape.rectangle");
+    }
+    if (name == QLatin1StringView(CLIPPING_SHAPE))
+    {
+        return QStringLiteral("rectangle");
     }
     return QVariant();
 }

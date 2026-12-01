@@ -36,6 +36,7 @@
 #include "contenttestdocuments.h"
 
 #include "pdfcms.h"
+#include "pdfcontentarrange.h"
 #include "pdfcontentcommands.h"
 #include "pdfcontentdocumentwriter.h"
 #include "pdfcontenteditsession.h"
@@ -401,6 +402,14 @@ private Q_SLOTS:
     void transformEachRefusals();
     void transformEachJson();
     void sessionBatchEditorState();
+
+    // ---- stage E3, the skeleton: the resize of a path (zadani.md 12.2; the contract: pdfcontentshapes.h), the files of a script ----
+    void resizeIsTransformWithoutFunction();
+    void resizeCallsTheFunction();
+    void resizeAroundTheFunction();
+    void resizeJsonAndMerge();
+    void matchSizeIsResize();
+    void sessionScriptFiles();
 
     // ---- stage E2, fix package FX5: the self-contained fragment of the clipboard, createPaste ----
     void fragmentOfPath();
@@ -10116,6 +10125,466 @@ void ContentCommandsTest::refusedCommandLeavesFormUsesAsTheyWere()
     QCOMPARE(pageIndex, PDFInteger(0));
     QCOMPARE(path, std::vector<PDFContentNodeId>({ PDFContentNodeId{ 2 } }));
     QVERIFY(session->getDirtyPages().empty());
+}
+
+// ---------------------------------------------------------------------------------------------
+//  Stage E3, the skeleton: the resize of a path (zadani.md 12.2, QE.6)
+// ---------------------------------------------------------------------------------------------
+
+/// The function of the resize of a path of these tests (PDFContentCommandFactory::setPathResizeFunction): it records
+/// its calls and does what the contract of pdfcontentshapes.h asks of PDFContentShapes::resizePath - the path mapped
+/// by the matrix, the node modified, its box. The rows below test the base (who is called, with which matrix, what is
+/// written around the call); they hold with and without the package of the shapes.
+class ContentResizeRecorder
+{
+public:
+    ContentResizeRecorder() = delete;
+
+    struct Call
+    {
+        PDFContentNodeId node;
+        QTransform matrix;
+    };
+
+    static std::vector<Call>& calls()
+    {
+        static std::vector<Call> items;
+        return items;
+    }
+
+    static bool& isRefusing()
+    {
+        static bool value = false;
+        return value;
+    }
+
+    static bool resize(PDFContentNode::Data* data, const QTransform& matrix, QString* errorText)
+    {
+        calls().push_back(Call{ data->id, matrix });
+        if (isRefusing())
+        {
+            *errorText = QStringLiteral("refused by the test");
+            return false;
+        }
+
+        data->path = data->path.transformed(matrix);
+        data->isModified = true;
+        if (data->state)
+        {
+            data->boundingBox = data->path.transformed(data->state->getCurrentTransformationMatrix()).getBoundingBox();
+        }
+        return true;
+    }
+
+    /// The matrices are equal up to the rounding of their products
+    static bool isSame(const QTransform& actual, const QTransform& expected)
+    {
+        const bool isSame = qAbs(actual.m11() - expected.m11()) < 1e-12 && qAbs(actual.m12() - expected.m12()) < 1e-12 && qAbs(actual.m21() - expected.m21()) < 1e-12 &&
+                            qAbs(actual.m22() - expected.m22()) < 1e-12 && qAbs(actual.dx() - expected.dx()) < 1e-12 && qAbs(actual.dy() - expected.dy()) < 1e-12;
+        if (!isSame)
+        {
+            qWarning() << "matrix" << actual << "expected" << expected;
+        }
+        return isSame;
+    }
+};
+
+/// Sets the function of the resize for the life of the object and puts the previous one back
+class ContentResizeScope
+{
+public:
+    explicit ContentResizeScope(PDFContentCommandFactory::PathResizeFunction function) :
+        m_previous(PDFContentCommandFactory::setPathResizeFunction(function))
+    {
+        ContentResizeRecorder::calls().clear();
+        ContentResizeRecorder::isRefusing() = false;
+    }
+
+    ~ContentResizeScope()
+    {
+        PDFContentCommandFactory::setPathResizeFunction(m_previous);
+    }
+
+    ContentResizeScope(const ContentResizeScope&) = delete;
+    ContentResizeScope& operator=(const ContentResizeScope&) = delete;
+
+private:
+    PDFContentCommandFactory::PathResizeFunction m_previous;
+};
+
+void ContentCommandsTest::resizeIsTransformWithoutFunction()
+{
+    // pdfcontentcommands.h, createResize: "While no function is set, the command writes what createTransform writes."
+    // Twice the width: R-1 - the wrap q, [2 0 0 1 0 0] cm, the path, Q (the line width 2 is scaled with it: the state
+    // before the package of the shapes). Only the text of the step differs.
+    ContentResizeScope scope(nullptr);
+    QVERIFY(Factory::getPathResizeFunction() == nullptr);
+
+    ContentCommandsFixture resized(plainDocument("2 w 0 0 10 10 re S"));
+    const Key resizedKey = resized.page();
+    const PDFContentCommandPointer resize = Factory::createResize({ resized.node(resizedKey, Kind::Path, 0) }, matrix(2, 0, 0, 1, 0, 0));
+    QCOMPARE(resize->getText(), QStringLiteral("Resize 1 Object(s)"));
+    QCOMPARE(resize->getType(), QByteArray("transform"));
+    QString errorText;
+    QVERIFY2(resized.execute(resize, &errorText), qPrintable(errorText));
+    QCOMPARE(resized.written(resizedKey), QByteArray("2 w q 2 0 0 1 0 0 cm 0 0 10 10 re S Q"));
+
+    ContentCommandsFixture transformed(plainDocument("2 w 0 0 10 10 re S"));
+    const Key transformedKey = transformed.page();
+    const PDFContentCommandPointer transform = Factory::createTransform({ transformed.node(transformedKey, Kind::Path, 0) }, matrix(2, 0, 0, 1, 0, 0));
+    QCOMPARE(transform->getText(), QStringLiteral("Move 1 Object(s)"));
+    QVERIFY2(transformed.execute(transform, &errorText), qPrintable(errorText));
+    QCOMPARE(transformed.written(transformedKey), resized.written(resizedKey));
+
+    // The function set and taken away again: the previous one comes back from the setter
+    QVERIFY(Factory::setPathResizeFunction(&ContentResizeRecorder::resize) == nullptr);
+    QVERIFY(Factory::getPathResizeFunction() == &ContentResizeRecorder::resize);
+    QVERIFY(Factory::setPathResizeFunction(nullptr) == &ContentResizeRecorder::resize);
+    QVERIFY(Factory::getPathResizeFunction() == nullptr);
+}
+
+void ContentCommandsTest::resizeCallsTheFunction()
+{
+    // pdfcontentshapes.h, contract 1, items 3 and 4: which nodes take a resize into their coordinates, and the matrix
+    // D = E x T x E^-1 they are given (row vectors; E = the matrix of the override x the matrix of the state).
+    ContentResizeScope scope(&ContentResizeRecorder::resize);
+    std::vector<ContentResizeRecorder::Call>& calls = ContentResizeRecorder::calls();
+    QString errorText;
+
+    // A path under the rotation [0.8 0.6 -0.6 0.8 0 0], twice the width of the container: T = [2 0 0 1 0 0].
+    //  (x, y) x E = (0.8 x - 0.6 y, 0.6 x + 0.8 y); x T = (1.6 x - 1.2 y, 0.6 x + 0.8 y);
+    //  x E^-1, (X, Y) -> (0.8 X + 0.6 Y, -0.6 X + 0.8 Y): (1.64 x - 0.48 y, -0.48 x + 1.36 y): D = [1.64 -0.48 -0.48 1.36 0 0]
+    //  (E^-1 x T x E would be [1.64 0.48 0.48 1.36 0 0]). The rectangle 0 0 10 10: (0, 0), (16.4, -4.8), (11.6, 8.8),
+    //  (-4.8, 13.6) - no rectangle of re any more. The line width and the matrix of the group are not touched.
+    {
+        ContentCommandsFixture fixture(plainDocument("q 0.8 0.6 -0.6 0.8 0 0 cm 2 w 0 0 10 10 re S Q"));
+        const Key key = fixture.page();
+        const PDFContentNodeReference path = fixture.node(key, Kind::Path, 0);
+        QVERIFY2(fixture.execute(Factory::createResize({ path }, matrix(2, 0, 0, 1, 0, 0)), &errorText), qPrintable(errorText));
+        QCOMPARE(calls.size(), size_t(1));
+        QCOMPARE(calls.front().node, path.node);
+        QVERIFY(ContentResizeRecorder::isSame(calls.front().matrix, matrix(1.64, -0.48, -0.48, 1.36, 0, 0)));
+        QCOMPARE(fixture.written(key), QByteArray("q 0.8 0.6 -0.6 0.8 0 0 cm 2 w 0 0 m 16.4 -4.8 l 11.6 8.8 l -4.8 13.6 l h S Q"));
+        QVERIFY(fixture.get(path)->getOverride() == nullptr);
+    }
+
+    // No wrap for a path without one: "2 w 100 100 50 20 re S" twice as wide about its left edge x = 100,
+    // T = [2 0 0 1 -100 0], E the identity, D = T: x -> 2 x - 100, the rectangle (100, 100, 100, 20); the 2 pt of the
+    // line stay (12.2). Its box follows.
+    calls.clear();
+    {
+        ContentCommandsFixture fixture(plainDocument("2 w 100 100 50 20 re S"));
+        const Key key = fixture.page();
+        const PDFContentNodeReference path = fixture.node(key, Kind::Path, 0);
+        QVERIFY2(fixture.execute(Factory::createResize({ path }, matrix(2, 0, 0, 1, -100, 0)), &errorText), qPrintable(errorText));
+        QCOMPARE(calls.size(), size_t(1));
+        QVERIFY(ContentResizeRecorder::isSame(calls.front().matrix, matrix(2, 0, 0, 1, -100, 0)));
+        QCOMPARE(fixture.written(key), QByteArray("2 w 100 100 100 20 re S"));
+        QVERIFY(fixture.get(path)->getOverride() == nullptr);
+        QVERIFY(fixture.get(path)->isModified());
+        QCOMPARE(fixture.get(path)->getBoundingBox(), QRectF(100, 100, 100, 20));
+    }
+
+    // The override of an earlier move stays and the resize composes with it: moved by M = [1 0 0 1 100 0] the box is
+    // (110, 10, 20, 5); twice as wide about its left edge 110, T = [2 0 0 1 -110 0]. E = M:
+    //  x -> x + 100 -> 2 (x + 100) - 110 = 2 x + 90 -> 2 x - 10: D = [2 0 0 1 -10 0] (D = T would give x = -90).
+    calls.clear();
+    {
+        ContentCommandsFixture fixture(plainDocument("10 10 20 5 re f"));
+        const Key key = fixture.page();
+        const PDFContentNodeReference path = fixture.node(key, Kind::Path, 0);
+        QVERIFY2(fixture.execute(Factory::createTransform({ path }, matrix(1, 0, 0, 1, 100, 0)), &errorText), qPrintable(errorText));
+        QVERIFY(calls.empty());
+        fixture.session()->getUndoStack()->setClean();
+        QVERIFY2(fixture.execute(Factory::createResize({ path }, matrix(2, 0, 0, 1, -110, 0)), &errorText), qPrintable(errorText));
+        QCOMPARE(calls.size(), size_t(1));
+        QVERIFY(ContentResizeRecorder::isSame(calls.front().matrix, matrix(2, 0, 0, 1, -10, 0)));
+        QCOMPARE(fixture.written(key), QByteArray("q 1 0 0 1 100 0 cm 10 10 40 5 re f Q"));
+    }
+
+    // A group is scaled as a whole by the matrix, its lines included (12.2): the path below a named Group is not
+    // given to the function and gets the wrap of Transform
+    calls.clear();
+    {
+        ContentCommandsFixture fixture(plainDocument("q 1 w 0 0 10 10 re S Q"));
+        const Key key = fixture.page();
+        QVERIFY2(fixture.execute(Factory::createResize({ fixture.node(key, Kind::Group, 0) }, matrix(2, 0, 0, 1, 0, 0)), &errorText), qPrintable(errorText));
+        QVERIFY(calls.empty());
+        QCOMPARE(fixture.written(key), QByteArray("q 1 w q 2 0 0 1 0 0 cm 0 0 10 10 re S Q Q"));
+    }
+
+    // A marked content is no group of the user: the path below a named one is resized by its coordinates
+    calls.clear();
+    {
+        ContentCommandsFixture fixture(plainDocument("/Span BMC 0 0 10 10 re f EMC"));
+        const Key key = fixture.page();
+        QVERIFY2(fixture.execute(Factory::createResize({ fixture.node(key, Kind::MarkedContent, 0) }, matrix(2, 0, 0, 1, 0, 0)), &errorText), qPrintable(errorText));
+        QCOMPARE(calls.size(), size_t(1));
+        QCOMPARE(calls.front().node, fixture.node(key, Kind::Path, 0).node);
+        QCOMPARE(fixture.written(key), QByteArray("/Span BMC 0 0 20 10 re f EMC"));
+    }
+
+    // ... but not through a group inside of it
+    calls.clear();
+    {
+        ContentCommandsFixture fixture(plainDocument("/Span BMC q 0 0 10 10 re f Q EMC"));
+        const Key key = fixture.page();
+        QVERIFY2(fixture.execute(Factory::createResize({ fixture.node(key, Kind::MarkedContent, 0) }, matrix(2, 0, 0, 1, 0, 0)), &errorText), qPrintable(errorText));
+        QVERIFY(calls.empty());
+        QCOMPARE(fixture.written(key), QByteArray("/Span BMC q q 2 0 0 1 0 0 cm 0 0 10 10 re f Q Q EMC"));
+    }
+
+    // A clipping path follows the same rule; it is written in place, the group is not touched
+    calls.clear();
+    {
+        ContentCommandsFixture fixture(plainDocument("q 0 0 10 10 re W n 0 0 50 50 re f Q"));
+        const Key key = fixture.page();
+        const PDFContentNodeReference clip = fixture.node(key, Kind::Path, 0);
+        QVERIFY(fixture.get(clip)->getData().paint.isClippingPath());
+        QVERIFY2(fixture.execute(Factory::createResize({ clip }, matrix(2, 0, 0, 2, 0, 0)), &errorText), qPrintable(errorText));
+        QCOMPARE(calls.size(), size_t(1));
+        QCOMPARE(fixture.written(key), QByteArray("q 0 0 20 20 re W n 0 0 50 50 re f Q"));
+    }
+
+    // A move and a rotation are no resize: createTransform never calls the function
+    calls.clear();
+    {
+        ContentCommandsFixture fixture(plainDocument("0 0 10 10 re f"));
+        const Key key = fixture.page();
+        QVERIFY2(fixture.execute(Factory::createTransform({ fixture.node(key, Kind::Path, 0) }, matrix(2, 0, 0, 1, 0, 0)), &errorText), qPrintable(errorText));
+        QVERIFY(calls.empty());
+        QCOMPARE(fixture.written(key), QByteArray("q 2 0 0 1 0 0 cm 0 0 10 10 re f Q"));
+    }
+
+    // Each object by its own matrix (createTransformEach, the operation Resize): the two calls get their own D
+    calls.clear();
+    {
+        ContentCommandsFixture fixture(plainDocument("0 0 10 10 re f 20 0 10 10 re f"));
+        const Key key = fixture.page();
+        const PDFContentNodeReference first = fixture.node(key, Kind::Path, 0);
+        const PDFContentNodeReference second = fixture.node(key, Kind::Path, 1);
+        const PDFContentCommandPointer command = Factory::createTransformEach({ first, second }, { matrix(2, 0, 0, 1, 0, 0), matrix(1, 0, 0, 3, 0, 0) }, Factory::TransformEachOperation::Resize);
+        QCOMPARE(command->getText(), QStringLiteral("Resize 2 Object(s)"));
+        QVERIFY2(fixture.execute(command, &errorText), qPrintable(errorText));
+        QCOMPARE(calls.size(), size_t(2));
+        QCOMPARE(fixture.written(key), QByteArray("0 0 20 10 re f 20 0 10 30 re f"));
+
+        // The same matrices as a scale of the matrices of the objects (the fields of the matrix of the card): wraps
+        calls.clear();
+        ContentCommandsFixture scaled(plainDocument("0 0 10 10 re f 20 0 10 10 re f"));
+        const Key scaledKey = scaled.page();
+        QVERIFY2(scaled.execute(Factory::createTransformEach({ scaled.node(scaledKey, Kind::Path, 0), scaled.node(scaledKey, Kind::Path, 1) },
+                                                             { matrix(2, 0, 0, 1, 0, 0), matrix(1, 0, 0, 3, 0, 0) }, Factory::TransformEachOperation::Scale), &errorText), qPrintable(errorText));
+        QVERIFY(calls.empty());
+        QCOMPARE(scaled.written(scaledKey), QByteArray("q 2 0 0 1 0 0 cm 0 0 10 10 re f Q q 1 0 0 3 0 0 cm 20 0 10 10 re f Q"));
+    }
+}
+
+void ContentCommandsTest::resizeAroundTheFunction()
+{
+    // pdfcontentshapes.h, contract 1, items 6 and 7: what the base does around the call - the pattern of the path moves
+    // with it (R-5), undo gives the original bytes back, a refusal of the function refuses the command
+    ContentResizeScope scope(&ContentResizeRecorder::resize);
+    std::vector<ContentResizeRecorder::Call>& calls = ContentResizeRecorder::calls();
+    QString errorText;
+
+    // R-5 (ISO 32000-2, 8.7.3.1): the pattern /P1 has /Matrix [2 0 0 2 3 4]; the path "25 25 40 40 re" twice as wide,
+    // T = [2 0 0 1 0 0]: the copy has /Matrix x T - (x, y) -> (2 x + 3, 2 y + 4) -> (4 x + 6, 2 y + 4): [4 0 0 2 6 4].
+    // The coordinates are rewritten (50 25 80 40) and the wrap, which sets the copy, has no cm.
+    {
+        ContentCommandsFixture fixture(patternDocument("/Pattern cs /P1 scn 25 25 40 40 re f 0 0 5 5 re f", nullptr));
+        const Key key = fixture.page();
+        QVERIFY2(fixture.execute(Factory::createResize({ fixture.node(key, Kind::Path, 0) }, matrix(2, 0, 0, 1, 0, 0)), &errorText), qPrintable(errorText));
+        QCOMPARE(calls.size(), size_t(1));
+        QCOMPARE(fixture.written(key), QByteArray("/Pattern cs /P1 scn q /Pattern cs /P2 scn 50 25 80 40 re f Q 0 0 5 5 re f"));
+        const PDFObject copyReference = fixture.resources(key).getObject(PDFContentResourceCategory::Pattern, "P2");
+        QVERIFY(copyReference.isReference());
+        const PDFObject copy = fixture.session()->getNewObject(copyReference.getReference());
+        QVERIFY(copy.isStream());
+        QCOMPARE(copy.getStream()->getDictionary()->get("Matrix"), Documents::createNumberArrayObject({ 4, 0, 0, 2, 6, 4 }));
+    }
+
+    // Undo: the node is the node it was and the content its original bytes; redo: the resized path again
+    calls.clear();
+    {
+        ContentCommandsFixture fixture(plainDocument("2 w 100 100 50 20 re S"));
+        PDFContentEditSession* session = fixture.session();
+        const Key key = fixture.page();
+        const PDFContentContainerPointer before = session->getContainer(key);
+        QVERIFY2(fixture.execute(Factory::createResize({ fixture.node(key, Kind::Path, 0) }, matrix(2, 0, 0, 1, -100, 0)), &errorText), qPrintable(errorText));
+        QVERIFY(!session->getContainer(key)->isUnchanged());
+        QVERIFY(session->undo().has_value());
+        QCOMPARE(session->getContainer(key), before);
+        QVERIFY(session->getContainer(key)->isUnchanged());
+        QCOMPARE(fixture.written(key), QByteArray("2 w 100 100 50 20 re S"));
+        QVERIFY(session->redo().has_value());
+        QCOMPARE(fixture.written(key), QByteArray("2 w 100 100 100 20 re S"));
+        QCOMPARE(calls.size(), size_t(1));  // Redo is the kept version, not a second computation
+    }
+
+    // The function refuses: the command is refused with its text (not as unchanged), nothing changes
+    calls.clear();
+    {
+        ContentCommandsFixture fixture(plainDocument("0 0 10 10 re f"));
+        PDFContentEditSession* session = fixture.session();
+        const Key key = fixture.page();
+        const PDFContentContainerPointer before = session->getContainer(key);
+        ContentResizeRecorder::isRefusing() = true;
+        const PDFContentCommandPointer command = Factory::createResize({ fixture.node(key, Kind::Path, 0) }, matrix(2, 0, 0, 1, 0, 0));
+        QVERIFY(!fixture.execute(command, &errorText));
+        ContentResizeRecorder::isRefusing() = false;
+        QCOMPARE(errorText, QStringLiteral("refused by the test"));
+        QVERIFY(!command->isRefusedAsUnchanged());
+        QCOMPARE(calls.size(), size_t(1));
+        QCOMPARE(session->getContainer(key), before);
+        QCOMPARE(session->getUndoStack()->getCount(), size_t(0));
+    }
+
+    // A singular or infinite matrix is an error of the command (zadani_overeni.md 6.2), as for Transform: refused
+    // before the function is asked (a size of zero would leave a path nobody can take hold of)
+    calls.clear();
+    for (const QTransform& wrong : { matrix(1, 2, 2, 4, 0, 0), matrix(0, 0, 0, 0, 0, 0), matrix(2, 0, 0, 0, 0, 0), matrix(2, 0, 0, 1, qInf(), 0) })
+    {
+        ContentCommandsFixture fixture(plainDocument("0 0 10 10 re f"));
+        PDFContentEditSession* session = fixture.session();
+        const Key key = fixture.page();
+        const PDFContentContainerPointer before = session->getContainer(key);
+        errorText.clear();
+        QVERIFY(!fixture.execute(Factory::createResize({ fixture.node(key, Kind::Path, 0) }, wrong), &errorText));
+        QVERIFY(!errorText.isEmpty());
+        QVERIFY(calls.empty());
+        QCOMPARE(session->getContainer(key), before);
+    }
+}
+
+void ContentCommandsTest::resizeJsonAndMerge()
+{
+    // pdfcontentcommands.h, createResize: JSON "transform" with "resize": true; merged only with a resize
+    ContentCommandsFixture fixture(plainDocument("0 0 1 1 re f 2 2 1 1 re f"));
+    PDFContentEditSession* session = fixture.session();
+    const Key key = fixture.page();
+    const PDFContentNodeReference first{ key, PDFContentNodeId{ 2 } };
+    const PDFContentNodeReference second{ key, PDFContentNodeId{ 3 } };
+    QCOMPARE(fixture.node(key, Kind::Path, 1), second);
+
+    const QJsonObject written = Factory::createResize({ first }, matrix(2, 0, 0, 1, 0, 0))->toJson();
+    QCOMPARE(written, QJsonObject({ { "type", "transform" }, { "ids", QJsonArray({ "p1:2" }) }, { "matrix", QJsonArray({ 2, 0, 0, 1, 0, 0 }) }, { "resize", true } }));
+    QVERIFY(!Factory::createTransform({ first }, matrix(2, 0, 0, 1, 0, 0))->toJson().contains(QStringLiteral("resize")));
+
+    std::vector<QString> errors;
+    const PDFContentCommandPointer read = Factory::fromJson(written, session, QStringLiteral("operations.items[0]"), &errors);
+    QVERIFY(read != nullptr && errors.empty());
+    QCOMPARE(read->toJson(), written);
+    QCOMPARE(read->getText(), QStringLiteral("Resize 1 Object(s)"));
+
+    // false is a transform by the matrix; anything else than a boolean is an error with its path
+    QJsonObject plain = written;
+    plain.insert(QStringLiteral("resize"), false);
+    const PDFContentCommandPointer moved = Factory::fromJson(plain, session, QStringLiteral("operations.items[0]"), &errors);
+    QVERIFY(moved != nullptr && errors.empty());
+    QCOMPARE(moved->getText(), QStringLiteral("Move 1 Object(s)"));
+    QVERIFY(!moved->toJson().contains(QStringLiteral("resize")));
+
+    QJsonObject wrong = written;
+    wrong.insert(QStringLiteral("resize"), 1);
+    QVERIFY(Factory::fromJson(wrong, session, QStringLiteral("operations.items[1]"), &errors) == nullptr);
+    QCOMPARE(errors.size(), size_t(1));
+    QVERIFY2(errors.front().startsWith(QStringLiteral("operations.items[1].resize: ")), qPrintable(errors.front()));
+    errors.clear();
+
+    // transform_each: the operation "resize"
+    QJsonArray matrices;
+    matrices.append(QJsonArray({ 2, 0, 0, 1, 0, 0 }));
+    matrices.append(QJsonArray({ 1, 0, 0, 3, 0, 0 }));
+    const QJsonObject each({ { "type", "transform_each" }, { "operation", "resize" }, { "ids", QJsonArray({ "p1:2", "p1:3" }) }, { "matrices", matrices } });
+    const PDFContentCommandPointer readEach = Factory::fromJson(each, session, QStringLiteral("operations.items[0]"), &errors);
+    QVERIFY(readEach != nullptr && errors.empty());
+    QCOMPARE(readEach->toJson(), each);
+    QCOMPARE(readEach->getText(), QStringLiteral("Resize 2 Object(s)"));
+
+    // Merge: two resizes of the same object right after each other are one step, whose matrix is their product
+    // (x -> 2 x -> 6 x: [6 0 0 1 0 0]); a transform of the same object behind them is another step, and a resize
+    // behind that transform is a third one
+    ContentResizeScope scope(nullptr);
+    PDFContentUndoStack* stack = session->getUndoStack();
+    QVERIFY(fixture.execute(Factory::createResize({ first }, matrix(2, 0, 0, 1, 0, 0))));
+    QVERIFY(fixture.execute(Factory::createResize({ first }, matrix(3, 0, 0, 1, 0, 0))));
+    QCOMPARE(stack->getCount(), size_t(1));
+    QCOMPARE(stack->getUndoStep()->commands.front()->toJson().value("matrix").toArray(), QJsonArray({ 6, 0, 0, 1, 0, 0 }));
+    QCOMPARE(stack->getUndoStep()->commands.front()->toJson().value("resize").toBool(), true);
+    QVERIFY(fixture.execute(Factory::createTransform({ first }, matrix(1, 0, 0, 1, 1, 0))));
+    QCOMPARE(stack->getCount(), size_t(2));
+    QVERIFY(fixture.execute(Factory::createResize({ first }, matrix(2, 0, 0, 1, 0, 0))));
+    QCOMPARE(stack->getCount(), size_t(3));
+    QCOMPARE(stack->getUndoText(), QStringLiteral("Resize 1 Object(s)"));
+}
+
+void ContentCommandsTest::matchSizeIsResize()
+{
+    // pdfcontentarrange.h, Match size + zadani.md 12.2: Match size is a resize. The page of
+    // ContentArrangeTest::commandContainerToPage: A (0, 0, 10, 10) and B (30, 5, 10, 20) in the container, which maps to
+    // the page by C = [2 0 0 2 10 20]; B is matched to the size of A about its upper left corner: in the container
+    // [1 0 0 0.5 0 12.5] (y -> 0.5 y + 12.5: 5 -> 15, the height 20 -> 10). E is the identity, D = T: "30 15 10 10 re".
+    ContentResizeScope scope(&ContentResizeRecorder::resize);
+    const QByteArray content("0 0 10 10 re f 30 5 10 20 re f");
+    const QTransform containerToPage(2, 0, 0, 2, 10, 20);
+    const std::vector<QRectF> boxes = { QRectF(10, 20, 20, 20), QRectF(70, 30, 20, 40) };
+    QString errorText;
+
+    {
+        ContentCommandsFixture fixture(plainDocument(content));
+        const Key key = fixture.page();
+        const PDFContentCommandPointer command = PDFContentArrange::createCommand(PDFContentArrange::Operation::MatchSize, { fixture.node(key, Kind::Path, 0), fixture.node(key, Kind::Path, 1) },
+                                                                                  boxes, 0, QRectF(0, 0, 200, 200), containerToPage, &errorText);
+        QVERIFY2(command, qPrintable(errorText));
+        QVERIFY2(fixture.execute(command, &errorText), qPrintable(errorText));
+        QCOMPARE(ContentResizeRecorder::calls().size(), size_t(1));
+        QVERIFY(ContentResizeRecorder::isSame(ContentResizeRecorder::calls().front().matrix, matrix(1, 0, 0, 0.5, 0, 12.5)));
+        QCOMPARE(fixture.written(key), QByteArray("0 0 10 10 re f 30 15 10 10 re f"));
+    }
+
+    // Align only moves: the matrix, as before (the row of ContentArrangeTest::commandContainerToPage)
+    ContentResizeRecorder::calls().clear();
+    {
+        ContentCommandsFixture fixture(plainDocument(content));
+        const Key key = fixture.page();
+        const PDFContentCommandPointer command = PDFContentArrange::createCommand(PDFContentArrange::Operation::AlignLeft, { fixture.node(key, Kind::Path, 0), fixture.node(key, Kind::Path, 1) },
+                                                                                  boxes, 0, QRectF(0, 0, 200, 200), containerToPage, &errorText);
+        QVERIFY2(command, qPrintable(errorText));
+        QVERIFY2(fixture.execute(command, &errorText), qPrintable(errorText));
+        QVERIFY(ContentResizeRecorder::calls().empty());
+        QCOMPARE(fixture.written(key), QByteArray("0 0 10 10 re f q 1 0 0 1 -30 0 cm 30 5 10 20 re f Q"));
+    }
+}
+
+void ContentCommandsTest::sessionScriptFiles()
+{
+    // pdfcontenteditsession.h, setScriptFiles: the files a replayed script names by their index; an index out of
+    // range is no file; a new list replaces the old one; nothing of it is work (the undo stack, the dirty pages)
+    ContentCommandsFixture fixture(plainDocument("0 0 1 1 re f"));
+    PDFContentEditSession* session = fixture.session();
+    QCOMPARE(session->getScriptFileCount(), PDFInteger(0));
+    QVERIFY(session->getScriptFile(0).isNull());
+
+    session->setScriptFiles({ QByteArray("first"), QByteArray("second file") });
+    QCOMPARE(session->getScriptFileCount(), PDFInteger(2));
+    QCOMPARE(session->getScriptFile(0), QByteArray("first"));
+    QCOMPARE(session->getScriptFile(1), QByteArray("second file"));
+    QVERIFY(session->getScriptFile(2).isNull());
+    QVERIFY(session->getScriptFile(-1).isNull());
+    QVERIFY(session->getScriptFile(std::numeric_limits<PDFInteger>::max()).isNull());
+    QVERIFY(session->getScriptFile(std::numeric_limits<PDFInteger>::min()).isNull());
+    QVERIFY(session->getUndoStack()->isClean());
+    QVERIFY(session->getDirtyPages().empty());
+
+    session->setScriptFiles({ QByteArray("other") });
+    QCOMPARE(session->getScriptFileCount(), PDFInteger(1));
+    QCOMPARE(session->getScriptFile(0), QByteArray("other"));
+    QVERIFY(session->getScriptFile(1).isNull());
+
+    session->setScriptFiles({ });
+    QCOMPARE(session->getScriptFileCount(), PDFInteger(0));
+    QVERIFY(session->getScriptFile(0).isNull());
 }
 
 QTEST_MAIN(ContentCommandsTest)

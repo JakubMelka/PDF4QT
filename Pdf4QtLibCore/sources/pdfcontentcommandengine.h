@@ -1524,6 +1524,17 @@ public:
     static inline ClippingTextTransform s_clippingTextTransform = nullptr;
     static inline ClippingTextProperties s_clippingTextProperties = nullptr;
 
+    /// Stage E3 (zadani.md 12.2, QE.6; the contract: pdfcontentshapes.h, "The resize of a path"): the command of
+    /// this computation is a resize - PDFContentCommandFactory::createResize, createTransformEach with the
+    /// operation Resize, Match size of pdfcontentarrange.cpp. A Path node, which the command names itself or
+    /// reaches from a named node through marked contents only (never through a Group: a group is scaled as a whole
+    /// by the matrix, the lines inside included), then takes the change into the coordinates of its path instead of
+    /// into the matrix of its wrap, when a function of PDFContentCommandFactory::setPathResizeFunction is set
+    /// (transformLeaf). Without the function, and for every other node, a resize is a transform by the matrix.
+    /// Set by the command at the beginning of its compute; false by default.
+    void setPathResize(bool isPathResize) { m_isPathResize = isPathResize; }
+    bool isPathResize() const { return m_isPathResize; }
+
     /// The container of a key for a change: it must be loaded and not read-only
     Container* getContainer(const PDFContentContainerKey& key, QString* errorText)
     {
@@ -2440,7 +2451,12 @@ public:
     /// Moves a leaf by a matrix of the default space of its container (R-1; R-5 for its
     /// patterns, R-6 for its soft mask)
     /// \param stateOperations See insertResidual
-    bool transformLeaf(Container* container, PDFContentNodeId id, const QTransform& displacement, QString* errorText, const PDFContentOperationList* stateOperations = nullptr)
+    /// \param isPathResize Stage E3 (zadani.md 12.2; the contract: pdfcontentshapes.h): a Path takes the change
+    ///        into the coordinates of its path, when a function of PDFContentCommandFactory::setPathResizeFunction
+    ///        is set - the matrix of its wrap stays as it is, so its line width, dash, cap and join are painted as
+    ///        before. Its pattern and its soft mask move by \p displacement as with the matrix (R-5, R-6).
+    bool transformLeaf(Container* container, PDFContentNodeId id, const QTransform& displacement, QString* errorText, const PDFContentOperationList* stateOperations = nullptr,
+                       bool isPathResize = false)
     {
         const PDFContentNodePointer node = container->editor->getNode(id);
         PDFContentNode::Data data = node->getData();
@@ -2486,10 +2502,40 @@ public:
             return true;
         }
 
-        // Inside of the wrap the matrix is T x CTM. The object moves by D in the space of the
-        // container: T' x CTM = T x CTM x D, so T' = T x CTM x D x CTM^-1.
         PDFContentStateOverride override = data.override ? *data.override : PDFContentStateOverride();
-        override.transform = override.transform * matrix * displacement * inverted;
+
+        const PDFContentCommandFactory::PathResizeFunction resize = (isPathResize && data.kind == Kind::Path) ? PDFContentCommandFactory::getPathResizeFunction() : nullptr;
+        if (resize)
+        {
+            // Stage E3 (zadani.md 12.2): the matrix of the wrap stays; the coordinates take the change. A point p of
+            // the path is drawn at p x E, E = T x CTM (T = the matrix of the wrap). It must be drawn at p x E x D:
+            // p' x E = p x E x D, so p' = p x (E x D x E^-1).
+            const QTransform effective = override.transform * matrix;
+            QTransform effectiveInverted;
+            if (!Helper::invertMatrix(effective, &effectiveInverted))
+            {
+                *errorText = PDFTranslationContext::tr("The object cannot be moved, because its transformation matrix cannot be inverted.");
+                return false;
+            }
+
+            const QTransform coordinateMatrix = effective * displacement * effectiveInverted;
+            if (!PDFGeometryUtils::isRegularMatrix(coordinateMatrix))
+            {
+                *errorText = PDFTranslationContext::tr("The transformation is not a regular matrix of finite numbers.");
+                return false;
+            }
+
+            if (!resize(&data, coordinateMatrix, errorText))
+            {
+                return false;
+            }
+        }
+        else
+        {
+            // Inside of the wrap the matrix is T x CTM. The object moves by D in the space of the
+            // container: T' x CTM = T x CTM x D, so T' = T x CTM x D x CTM^-1.
+            override.transform = override.transform * matrix * displacement * inverted;
+        }
 
         const bool isClippingPath = data.kind == Kind::Path && data.paint.isClippingPath();
         if (!isClippingPath)
@@ -2563,7 +2609,11 @@ public:
             }
         }
 
-        data.override = std::move(override);
+        // A resized path, which had no wrap and needs none (no pattern, no soft mask to move), stays without one
+        if (!resize || data.override || !override.isEmpty())
+        {
+            data.override = std::move(override);
+        }
         return setOverride(container, std::move(data), errorText, stateOperations);
     }
 
@@ -2577,6 +2627,9 @@ public:
     ///        the states of its source below its top (the top has the state of its new place), and
     ///        a state names the operation, which set a color, by its index in its own container:
     ///        the tint components of a pattern are read from there.
+    /// \param isBelowGroup Stage E3: a Group lies between the node the command names and this node (the
+    ///        recursion sets it; a caller leaves it false). A resize (setPathResize) reaches a Path only
+    ///        through marked contents: a group is scaled as a whole by the matrix (zadani.md 12.2).
     bool transformNode(Container* container,
                        PDFContentNodeId id,
                        const QTransform& displacement,
@@ -2584,7 +2637,8 @@ public:
                        int depth,
                        size_t* count,
                        QString* errorText,
-                       const PDFContentOperationList* nestedOperations = nullptr)
+                       const PDFContentOperationList* nestedOperations = nullptr,
+                       bool isBelowGroup = false)
     {
         const PDFContentNodePointer node = container->editor->getNode(id);
         if (!node)
@@ -2600,7 +2654,7 @@ public:
             case Kind::FormUse:
             case Kind::TextObject:
                 ++*count;
-                return transformLeaf(container, id, displacement, errorText, depth > 0 ? nestedOperations : nullptr);
+                return transformLeaf(container, id, displacement, errorText, depth > 0 ? nestedOperations : nullptr, m_isPathResize && !isBelowGroup && !nestedOperations);
 
             case Kind::Group:
             case Kind::MarkedContent:
@@ -2619,7 +2673,7 @@ public:
 
                 for (const PDFContentNodeId childId : children)
                 {
-                    if (!transformNode(container, childId, displacement, false, depth + 1, count, errorText, nestedOperations))
+                    if (!transformNode(container, childId, displacement, false, depth + 1, count, errorText, nestedOperations, isBelowGroup || node->getKind() == Kind::Group))
                     {
                         return false;
                     }
@@ -3300,6 +3354,7 @@ private:
     size_t m_createdCount = 0;                          ///< The nodes the command has created (PDFContentCommand::MAXIMUM_NODES_OF_COMMAND)
     size_t m_objectCount = 0;                           ///< The added nodes at the beginning of m_added, which are objects of the command (setAddedNodeAsObject)
     std::map<PDFObjectReference, PDFObject> m_replacedObjects;  ///< FX10: reference -> its replacement by the command (replaceObject)
+    bool m_isPathResize = false;                        ///< Stage E3: the command is a resize (setPathResize)
 };
 
 /// A command, which changes the containers and the structure model: it computes the new versions

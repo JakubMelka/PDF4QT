@@ -718,7 +718,7 @@ PDFDocumentToolParameterDefinitions PDFDocumentToolContent::getParameters() cons
     options.push_back(Definition::createBool(tr, QString::fromLatin1(PARAMETER_SHOW_ANNOTATIONS), QT_TR_NOOP("Annotations and fields"), QT_TR_NOOP("The annotations and form fields are shown dimmed under the canvas"), true));
     options.push_back(Definition::createBool(tr, QString::fromLatin1(PARAMETER_SHOW_READING_ORDER), QT_TR_NOOP("Reading order"), QT_TR_NOOP("The reading order of the tagged content is shown on the canvas"), false));
     options.push_back(Definition::createBool(tr, QString::fromLatin1(PARAMETER_SNAP_TO_OBJECTS), QT_TR_NOOP("Snap to objects"), QT_TR_NOOP("A moved object snaps to the edges and centers of other objects"), true));
-    options.push_back(Definition::createBool(tr, QString::fromLatin1(PARAMETER_SNAP_TO_GRID), QT_TR_NOOP("Snap to grid and guides"), QT_TR_NOOP("A moved object snaps to the grid and to the guides"), true));
+    options.push_back(Definition::createBool(tr, QString::fromLatin1(PARAMETER_SNAP_TO_GRID), QT_TR_NOOP("Snap to the grid"), QT_TR_NOOP("A moved object snaps to the grid"), true));
 
     std::vector<PDFDocumentToolParameterOption> units;
     units.push_back({ QString::fromLatin1(UNITS_POINTS), QT_TR_NOOP("Points") });
@@ -736,6 +736,22 @@ PDFDocumentToolParameterDefinitions PDFDocumentToolContent::getParameters() cons
     options.push_back(Definition::createBool(tr, QString::fromLatin1(PARAMETER_PREVIEW_ANNOTATIONS), QT_TR_NOOP("Show annotations and fields"), QT_TR_NOOP("The preview shows the annotations and form fields"), true));
     options.push_back(Definition::createString(tr, QString::fromLatin1(PARAMETER_PREVIEW_PAPER_COLOR), QT_TR_NOOP("Paper color"), QT_TR_NOOP("The color of the paper of the preview as #rrggbb"), QStringLiteral("#ffffff")).setPanelOnly(true).setMaximumLength(9));
     options.push_back(Definition::createString(tr, QString::fromLatin1(PARAMETER_LEFT_TAB), QT_TR_NOOP("Left panel tab"), QT_TR_NOOP("The tab of the left panel shown when the tool opens"), QStringLiteral("objects")).setPanelOnly(true).setMaximumLength(64));
+
+    // Stage E3 (zadani_gui.md 4.26): the snapping to the guides and the appearance of the next shape (the frames
+    // -grid-rulers, -menus-shape); the panels write and read the colors and the dash as texts
+    options.push_back(Definition::createBool(tr, QString::fromLatin1(PARAMETER_SNAP_TO_GUIDES), QT_TR_NOOP("Snap to guides"), QT_TR_NOOP("A moved object snaps to the guides"), true));
+    options.push_back(Definition::createBool(tr, QString::fromLatin1(PARAMETER_NEXT_SHAPE_FILL), QT_TR_NOOP("Fill of the next shape"), QT_TR_NOOP("A new shape is filled"), false));
+    options.push_back(Definition::createString(tr, QString::fromLatin1(PARAMETER_NEXT_SHAPE_FILL_COLOR), QT_TR_NOOP("Fill color of the next shape"), QT_TR_NOOP("The fill color of a new shape"),
+                                               QString::fromLatin1(NEXT_SHAPE_DEFAULT_FILL_COLOR)).setMaximumLength(MAXIMUM_NEXT_SHAPE_TEXT_LENGTH));
+    options.push_back(Definition::createBool(tr, QString::fromLatin1(PARAMETER_NEXT_SHAPE_STROKE), QT_TR_NOOP("Stroke of the next shape"), QT_TR_NOOP("A new shape is stroked"), true));
+    options.push_back(Definition::createString(tr, QString::fromLatin1(PARAMETER_NEXT_SHAPE_STROKE_COLOR), QT_TR_NOOP("Stroke color of the next shape"), QT_TR_NOOP("The stroke color of a new shape"),
+                                               QString::fromLatin1(NEXT_SHAPE_DEFAULT_STROKE_COLOR)).setMaximumLength(MAXIMUM_NEXT_SHAPE_TEXT_LENGTH));
+    options.push_back(Definition::createReal(tr, QString::fromLatin1(PARAMETER_NEXT_SHAPE_LINE_WIDTH), QT_TR_NOOP("Line width of the next shape"), QT_TR_NOOP("The line width of a new shape in points"), 1.0, 0.0, MAXIMUM_NEXT_SHAPE_LINE_WIDTH));
+    options.push_back(Definition::createString(tr, QString::fromLatin1(PARAMETER_NEXT_SHAPE_DASH), QT_TR_NOOP("Dash of the next shape"), QT_TR_NOOP("The lengths of the dashes and gaps of a new shape in points; empty for a solid line"),
+                                               QString()).setMaximumLength(MAXIMUM_NEXT_SHAPE_TEXT_LENGTH));
+    options.push_back(Definition::createInteger(tr, QString::fromLatin1(PARAMETER_NEXT_SHAPE_LINE_CAP), QT_TR_NOOP("Line cap of the next shape"), QT_TR_NOOP("The line cap of a new shape: 0 butt, 1 round, 2 square"), 0, 0, 2));
+    options.push_back(Definition::createInteger(tr, QString::fromLatin1(PARAMETER_NEXT_SHAPE_LINE_JOIN), QT_TR_NOOP("Line join of the next shape"), QT_TR_NOOP("The line join of a new shape: 0 miter, 1 round, 2 bevel"), 0, 0, 2));
+    options.push_back(Definition::createReal(tr, QString::fromLatin1(PARAMETER_NEXT_SHAPE_MITER_LIMIT), QT_TR_NOOP("Miter limit of the next shape"), QT_TR_NOOP("The miter limit of a new shape"), 10.0, 1.0, MAXIMUM_NEXT_SHAPE_MITER_LIMIT));
 
     for (Definition& option : options)
     {
