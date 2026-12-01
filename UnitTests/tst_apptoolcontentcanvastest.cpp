@@ -610,6 +610,9 @@ private Q_SLOTS:
     void selectionAnnouncedOncePerTurn();
     void scrollRangeCoversOverlays();
 
+    // Stage E3, the skeleton: the place of the rulers (the frame -grid-rulers)
+    void rulersLieOverTheView();
+
     // FX2 scene and items
     void formsSharedAndNestedUnderBudget();
     void editorStateIsOneWalkPerTurn();
@@ -985,6 +988,12 @@ void AppToolContentCanvasTest::moveIssuesTransform()
     QVERIFY(CanvasTestHelper::isSame(CanvasTestHelper::box(fixture.context, objects[0]), QRectF(10, 10, 50, 50).translated(delta)));
     QVERIFY(CanvasTestHelper::isSame(CanvasTestHelper::box(fixture.context, objects[2]), QRectF(30, 30, 40, 40)));
     QVERIFY(fixture.scene()->findItem(objects[0])->transform().isIdentity());
+
+    // Stage E3 (zadani.md 12.2): a move is no resize - it goes into the matrix of the object
+    const pdf::PDFContentUndoStack* undoStack = fixture.context->getSession()->getUndoStack();
+    QCOMPARE(undoStack->getUndoText(), QStringLiteral("Move 1 Object(s)"));
+    QCOMPARE(undoStack->getUndoStep()->commands.front()->getType(), QByteArray("transform"));
+    QVERIFY(!undoStack->getUndoStep()->commands.front()->toJson().contains(QStringLiteral("resize")));
 }
 
 void AppToolContentCanvasTest::shiftMoveKeepsDirection()
@@ -1057,6 +1066,14 @@ void AppToolContentCanvasTest::resizeByHandle()
     fixture.drag(from, to);
     QCOMPARE(fixture.context->getSession()->getUndoStack()->getCount(), size_t(1));
     QVERIFY(CanvasTestHelper::isSame(CanvasTestHelper::box(fixture.context, objects[0]), QRectF(10, 10, 50 + dx, 50)));
+
+    // Stage E3 (zadani.md 12.2): the drag of a handle is one command, and it is a resize (the coordinates of a path
+    // take it and its line width stays, once the package of the shapes sets the function of the resize)
+    const pdf::PDFContentUndoStack* undoStack = fixture.context->getSession()->getUndoStack();
+    QCOMPARE(undoStack->getUndoText(), QStringLiteral("Resize 1 Object(s)"));
+    QCOMPARE(undoStack->getUndoStep()->commands.size(), size_t(1));
+    QCOMPARE(undoStack->getUndoStep()->commands.front()->getType(), QByteArray("transform"));
+    QCOMPARE(undoStack->getUndoStep()->commands.front()->toJson().value(QStringLiteral("resize")), QJsonValue(true));
 
     // The pure function: a corner with the proportions kept takes the larger scale for both axes
     const QTransform corner = SelectTool::getResizeTransform(QRectF(10, 10, 50, 50), int(Handle::TopRight), QPointF(110, 80), true);
@@ -1920,6 +1937,158 @@ void AppToolContentCanvasTest::scrollRangeCoversOverlays()
     panel->hide();
     QCoreApplication::processEvents();
     QVERIFY(qAbs(topGap() - top0) <= 2);
+}
+
+// ---------------------------------------------------------------- stage E3, the skeleton: the rulers
+
+/// The widgets of the test around the view: the two rulers (strips of RULER px), the square of their corner, a bar of
+/// the group (BAR px high) and the floating panel of the test
+class CanvasRulerEntry : public pdf::PDFAppEditContentCanvasWidgetEntry
+{
+public:
+    static constexpr int RULER = 18;    ///< The frame -grid-rulers: strips of 18 px
+    static constexpr int BAR = 24;
+
+    CanvasRulerEntry(QString id, Place place, QSize size) : m_id(std::move(id)), m_place(place), m_size(size) { }
+
+    virtual QString getId() const override { return m_id; }
+    virtual Place getPlace() const override { return m_place; }
+    virtual QWidget* createWidget(Context*, pdf::PDFAppEditContentCanvas* canvas) const override { return new CanvasOverlayWidget(canvas, m_size); }
+
+    static void addParts(Registry* registry)
+    {
+        // The size hint of a ruler along the edge is of no meaning: the canvas makes it as long as the edge
+        registry->addCanvasWidget(std::make_unique<CanvasRulerEntry>(QStringLiteral("test.ruler.top"), Place::TopRuler, QSize(40, RULER)));
+        registry->addCanvasWidget(std::make_unique<CanvasRulerEntry>(QStringLiteral("test.ruler.left"), Place::LeftRuler, QSize(RULER, 40)));
+        registry->addCanvasWidget(std::make_unique<CanvasRulerEntry>(QStringLiteral("test.ruler.corner"), Place::RulerCorner, QSize(RULER, RULER)));
+        registry->addCanvasWidget(std::make_unique<CanvasRulerEntry>(QStringLiteral("test.bar"), Place::TopBar, QSize(40, BAR)));
+        registry->addCanvasWidget(std::make_unique<CanvasFloatingPanelEntry>());
+    }
+
+private:
+    QString m_id;
+    Place m_place;
+    QSize m_size;
+};
+
+void AppToolContentCanvasTest::rulersLieOverTheView()
+{
+    // The frame -grid-rulers (the decision of 2026-12-01; pdfappeditcontentregistry.h, PDFAppEditContentCanvasWidgetEntry::
+    // Place): the rulers are strips of 18 px over the top and the left edge of the view, which is not made smaller; from
+    // the top the ruler, the bar of the group, then the mode label and the floating panels 12 px below the bar. A hidden
+    // ruler takes no room; the square of the corner exists only between two shown rulers.
+    CanvasTestFixture fixture(CanvasTestHelper::createDocument(CanvasTestHelper::basicContent()), &CanvasRulerEntry::addParts);
+    QVERIFY(fixture.showPage(0));
+    pdf::PDFAppEditContentCanvas* canvas = fixture.canvas;
+    pdf::PDFAppEditContentView* view = fixture.view();
+    QWidget* top = canvas->getEntryWidget(QStringLiteral("test.ruler.top"));
+    QWidget* left = canvas->getEntryWidget(QStringLiteral("test.ruler.left"));
+    QWidget* corner = canvas->getEntryWidget(QStringLiteral("test.ruler.corner"));
+    QWidget* bar = canvas->getEntryWidget(QStringLiteral("test.bar"));
+    QWidget* panel = canvas->getEntryWidget(QStringLiteral("test.floating"));
+    QVERIFY(top && left && corner && bar && panel);
+    QCOMPARE(canvas->getTopRuler(), top);
+    QCOMPARE(canvas->getLeftRuler(), left);
+    QCOMPARE(canvas->getRulerCorner(), corner);
+    panel->show();
+    QCoreApplication::processEvents();
+
+    constexpr int ruler = CanvasRulerEntry::RULER;
+    constexpr int barHeight = CanvasRulerEntry::BAR;
+    const int margin = pdf::PDFAppEditContentCanvas::OVERLAY_MARGIN;
+    QCOMPARE(margin, 12);
+
+    // The view keeps the whole canvas
+    const QRect area = view->geometry();
+    QCOMPARE(area, canvas->rect());
+    QVERIFY(area.width() > 400 && area.height() > 400);
+
+    // The strips and the square where they meet
+    QVERIFY(top->isVisible() && left->isVisible() && corner->isVisible());
+    QCOMPARE(top->geometry(), QRect(area.left() + ruler, area.top(), area.width() - ruler, ruler));
+    QCOMPARE(left->geometry(), QRect(area.left(), area.top() + ruler, ruler, area.height() - ruler));
+    QCOMPARE(corner->geometry(), QRect(area.left(), area.top(), ruler, ruler));
+    QCOMPARE(view->getRulerTopMargin(), ruler);
+    QCOMPARE(view->getRulerLeadingMargin(), ruler);
+
+    // The bar below the top ruler and beside the left one; the floating panel 12 px below the bar and 12 px from the
+    // right edge
+    QCOMPARE(bar->geometry(), QRect(area.left() + ruler, area.top() + ruler, area.width() - ruler, barHeight));
+    QCOMPARE(panel->geometry().top(), area.top() + ruler + barHeight + margin);
+    QCOMPARE(panel->geometry().right(), area.right() - margin);
+    QCOMPARE(panel->geometry().size(), QSize(200, CanvasFloatingPanelEntry::HEIGHT));
+
+    // The widgets over the view are above it (a child later in the order of the siblings is painted over an earlier one)
+    const QObjectList& children = canvas->children();
+    for (QWidget* widget : { top, left, corner, bar, panel })
+    {
+        QVERIFY2(children.indexOf(widget) > children.indexOf(view), qPrintable(widget->objectName()));
+    }
+
+    // A fit of the page: the paper (200 x 200 pt) is fitted into the part of the viewport the strips leave, 16 px
+    // (PDFAppEditContentView::FIT_MARGIN) from its edges, and centered there - half of a strip away from the center of
+    // the viewport. The viewport is higher than wide or wider than high: the smaller side decides.
+    panel->hide();
+    QCoreApplication::processEvents();
+    view->fitPage();
+    QCoreApplication::processEvents();
+    const QSize viewport = view->viewport()->size();
+    const int fitMargin = pdf::PDFAppEditContentView::FIT_MARGIN;
+    QCOMPARE(fitMargin, 16);
+    const qreal expectedSide = qMin(viewport.width() - ruler - 2 * fitMargin, viewport.height() - ruler - 2 * fitMargin);
+    const QRectF paper = fixture.scene()->getPaperRectangle();
+    QCOMPARE(paper, QRectF(0, 0, 200, 200));
+    const QRectF fitted = QRectF(QPointF(view->mapFromScene(paper.topLeft())), QPointF(view->mapFromScene(paper.bottomRight()))).normalized();
+    QVERIFY2(qAbs(fitted.width() - expectedSide) <= 2.0, qPrintable(QStringLiteral("%1 %2").arg(fitted.width()).arg(expectedSide)));
+    QVERIFY2(qAbs(fitted.height() - expectedSide) <= 2.0, qPrintable(QStringLiteral("%1 %2").arg(fitted.height()).arg(expectedSide)));
+    const QPointF expectedCenter(ruler + (viewport.width() - ruler) * 0.5, ruler + (viewport.height() - ruler) * 0.5);
+    QVERIFY2(qAbs(fitted.center().x() - expectedCenter.x()) <= 2.0, qPrintable(QStringLiteral("%1 %2").arg(fitted.center().x()).arg(expectedCenter.x())));
+    QVERIFY2(qAbs(fitted.center().y() - expectedCenter.y()) <= 2.0, qPrintable(QStringLiteral("%1 %2").arg(fitted.center().y()).arg(expectedCenter.y())));
+    // Nothing of the paper lies under a strip
+    QVERIFY(fitted.left() >= ruler && fitted.top() >= ruler);
+
+    // The scroll range grows by the left strip: at a large zoom the left edge of the paper can be scrolled into the
+    // clear area as far as without the ruler - 18 px further from the left edge of the viewport
+    view->setZoom(8.0 * 72.0 / view->logicalDpiX());     // the paper is 1600 px
+    QCoreApplication::processEvents();
+    const auto leftGap = [view, &paper]()
+    {
+        view->horizontalScrollBar()->setValue(view->horizontalScrollBar()->minimum());
+        QCoreApplication::processEvents();
+        return view->mapFromScene(QPointF(paper.left(), paper.center().y())).x();
+    };
+    const int gapWithRuler = leftGap();
+
+    // The left ruler hides itself (the row Rulers of the menu View): the top ruler takes the whole edge, the square
+    // of the corner covers nothing, the bar starts at the left edge
+    left->hide();
+    QCoreApplication::processEvents();
+    QCOMPARE(top->geometry(), QRect(area.left(), area.top(), area.width(), ruler));
+    QVERIFY(corner->geometry().isEmpty());
+    QCOMPARE(bar->geometry(), QRect(area.left(), area.top() + ruler, area.width(), barHeight));
+    QCOMPARE(view->getRulerLeadingMargin(), 0);
+    QCOMPARE(view->getRulerTopMargin(), ruler);
+    QCOMPARE(view->geometry(), area);
+    const int gapWithoutRuler = leftGap();
+    QVERIFY2(qAbs(gapWithRuler - gapWithoutRuler - ruler) <= 2, qPrintable(QStringLiteral("%1 %2").arg(gapWithRuler).arg(gapWithoutRuler)));
+
+    // The top ruler too: the bar is at the top edge
+    top->hide();
+    QCoreApplication::processEvents();
+    QCOMPARE(bar->geometry(), QRect(area.left(), area.top(), area.width(), barHeight));
+    QCOMPARE(view->getRulerTopMargin(), 0);
+    QCOMPARE(view->getRulerLeadingMargin(), 0);
+
+    // Both again
+    top->show();
+    left->show();
+    QCoreApplication::processEvents();
+    QCOMPARE(top->geometry(), QRect(area.left() + ruler, area.top(), area.width() - ruler, ruler));
+    QCOMPARE(left->geometry(), QRect(area.left(), area.top() + ruler, ruler, area.height() - ruler));
+    QCOMPARE(corner->geometry(), QRect(area.left(), area.top(), ruler, ruler));
+    QCOMPARE(bar->geometry(), QRect(area.left() + ruler, area.top() + ruler, area.width() - ruler, barHeight));
+    QCOMPARE(view->getRulerTopMargin(), ruler);
+    QCOMPARE(view->getRulerLeadingMargin(), ruler);
 }
 
 // ---------------------------------------------------------------- FX2: the scene and the items

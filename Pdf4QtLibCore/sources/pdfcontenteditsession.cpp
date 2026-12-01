@@ -906,6 +906,7 @@ public:
     std::set<PDFContentNodeReference> lockedNodes;
     std::set<PDFContentNodeReference> hiddenNodes;
     std::map<QString, PDFContentNodeReference> scriptNames;
+    std::vector<QByteArray> scriptFiles;    ///< Stage E3: the files of a replayed script (setScriptFiles)
 
     // ---- a change in progress ----
 
@@ -2541,6 +2542,26 @@ PDFContentNodeReference PDFContentEditSession::getScriptName(const QString& name
 void PDFContentEditSession::clearScriptNames()
 {
     m_impl->scriptNames.clear();
+}
+
+void PDFContentEditSession::setScriptFiles(std::vector<QByteArray> files)
+{
+    m_impl->scriptFiles = std::move(files);
+}
+
+QByteArray PDFContentEditSession::getScriptFile(PDFInteger index) const
+{
+    // An index of a script: out of range is "no file", never an access behind the list
+    if (index < 0 || index >= PDFInteger(m_impl->scriptFiles.size()))
+    {
+        return QByteArray();
+    }
+    return m_impl->scriptFiles[size_t(index)];
+}
+
+PDFInteger PDFContentEditSession::getScriptFileCount() const
+{
+    return PDFInteger(m_impl->scriptFiles.size());
 }
 
 bool PDFContentEditSession::isNodeLocked(const PDFContentNodeReference& node) const

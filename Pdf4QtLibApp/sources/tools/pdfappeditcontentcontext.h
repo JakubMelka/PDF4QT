@@ -144,7 +144,7 @@ public:
     static constexpr const char* SHOW_ANNOTATIONS = "showAnnotations";          ///< Default true (the dimmed underlay)
     static constexpr const char* SHOW_READING_ORDER = "showReadingOrder";       ///< Default false
     static constexpr const char* SNAP_TO_OBJECTS = "snapToObjects";             ///< Default true
-    static constexpr const char* SNAP_TO_GRID = "snapToGrid";                   ///< Default true (grid and guides)
+    static constexpr const char* SNAP_TO_GRID = "snapToGrid";                   ///< Default true (the grid; stage E3: the guides have SNAP_TO_GUIDES)
     static constexpr const char* UNITS = "units";                               ///< String "pt", "mm", "in"; default "pt"
     static constexpr const char* GRID_SPACING = "gridSpacing";                  ///< Real, points; default 36
     static constexpr const char* GRID_ORIGIN = "gridOrigin";                    ///< String "bottom-left", "top-left"; default "bottom-left"
@@ -152,6 +152,24 @@ public:
     static constexpr const char* PREVIEW_ANNOTATIONS = "previewAnnotations";    ///< Default true
     static constexpr const char* PREVIEW_PAPER_COLOR = "previewPaperColor";     ///< String "#rrggbb"; default "#ffffff"
     static constexpr const char* LEFT_TAB = "leftTab";                          ///< String, the id of the tab; default "objects"
+
+    // Stage E3. Stored (parameters of the core tool of the same names, zadani_gui.md 4.26):
+    static constexpr const char* SNAP_TO_GUIDES = "snapToGuides";               ///< Default true (the frame -grid-rulers: two check boxes; the row Grid and guides of View is checked when this and SNAP_TO_GRID are on, and sets both)
+    static constexpr const char* NEXT_SHAPE_FILL = "nextShapeFill";             ///< The next shape is filled; default false (the frame -menus-shape)
+    static constexpr const char* NEXT_SHAPE_FILL_COLOR = "nextShapeFillColor";  ///< String: the compact JSON of PDFContentJson::writeColor of a device color; default {"space":"DeviceCMYK","values":[0,0,0,0]}
+    static constexpr const char* NEXT_SHAPE_STROKE = "nextShapeStroke";         ///< The next shape is stroked; default true
+    static constexpr const char* NEXT_SHAPE_STROKE_COLOR = "nextShapeStrokeColor";  ///< String, as the fill color; default {"space":"DeviceCMYK","values":[0,0,0,1]}
+    static constexpr const char* NEXT_SHAPE_LINE_WIDTH = "nextShapeLineWidth";  ///< Real, points; default 1
+    static constexpr const char* NEXT_SHAPE_DASH = "nextShapeDash";             ///< String: the lengths of the dash array separated by a space, empty = a solid line; default empty
+    static constexpr const char* NEXT_SHAPE_LINE_CAP = "nextShapeLineCap";      ///< Integer 0 (butt), 1 (round), 2 (projecting square); default 0
+    static constexpr const char* NEXT_SHAPE_LINE_JOIN = "nextShapeLineJoin";    ///< Integer 0 (miter), 1 (round), 2 (bevel); default 0
+    static constexpr const char* NEXT_SHAPE_MITER_LIMIT = "nextShapeMiterLimit";    ///< Real >= 1; default 10
+
+    // Stage E3. Kept until the tool closes (no stored parameter: zadani_gui.md 4.26 does not list them):
+    static constexpr const char* LAST_SHAPE = "lastShape";                      ///< String: the PDFAppEditContentToolIds of the shape tool used last (the button Shape, the keys); default "shape.rectangle"
+    static constexpr const char* CLIPPING_SHAPE = "clippingShape";              ///< String "rectangle", "ellipse": the row Shape of the card Clipping (the tool Clipping Path); default "rectangle"
+    static constexpr const char* CLIPPING_EVEN_ODD = "clippingEvenOdd";         ///< The row Rule of the card Clipping for a new clipping path; default false (Nonzero winding)
+    static constexpr const char* IMAGE_SMOOTH = "imageSmooth";                  ///< Smooth when enlarged of the next placed image (the card Placing); default true
 
     explicit PDFAppEditContentOptions(QObject* parent);
     virtual ~PDFAppEditContentOptions() override;

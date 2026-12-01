@@ -482,8 +482,10 @@ private:
         return pageBox.isNull() ? pageBox : PDFAppEditContentCardTools::getDisplayedPageMatrix(context).mapRect(pageBox);
     }
 
-    /// One Transform command of the whole changeable selection by the matrix of the space the user sees
-    void transformAll(const QTransform& pageMatrix)
+    /// One Transform command of the whole changeable selection by the matrix of the space the user sees; \p isResize:
+    /// the resize of the core instead (zadani.md 12.2, QE.6: W, H and the flips - a path takes the change into its
+    /// coordinates and holds its line width, PDFContentCommandFactory::createResize; X and Y are moves)
+    void transformAll(const QTransform& pageMatrix, bool isResize)
     {
         PDFAppEditContentContext* context = getContext();
         const std::vector<PDFContentNodeReference> nodes = PDFAppEditContentCardTools::getReferences(PDFAppEditContentCardTools::getCommandNodes(context));
@@ -493,7 +495,7 @@ private:
         {
             return;
         }
-        context->execute(PDFContentCommandFactory::createTransform(nodes, *matrix));
+        context->execute(isResize ? PDFContentCommandFactory::createResize(nodes, *matrix) : PDFContentCommandFactory::createTransform(nodes, *matrix));
     }
 
     /// Each object by its own matrix of the space the user sees (\p pageMatrices: one per item of \p nodes): one
@@ -596,7 +598,7 @@ private:
         const double left = value * factor + (pageBox.isNull() ? 0.0 : pageBox.left());
         if (!box.isNull())
         {
-            transformAll(QTransform::fromTranslate(left - box.left(), 0.0));
+            transformAll(QTransform::fromTranslate(left - box.left(), 0.0), false);
         }
     }
 
@@ -609,19 +611,20 @@ private:
         const double bottom = value * factor + (pageBox.isNull() ? 0.0 : pageBox.top());
         if (!box.isNull())
         {
-            transformAll(QTransform::fromTranslate(0.0, bottom - box.top()));
+            transformAll(QTransform::fromTranslate(0.0, bottom - box.top()), false);
         }
     }
 
     void onWidthEntered(double value)
     {
-        // QE.6: until stage E3 a path is resized by a matrix too; a box without a width cannot be scaled
+        // QE.6: a resize of the core (a path takes it into its coordinates, once the package of the shapes has set its
+        // function; until then by the matrix); a box without a width cannot be scaled
         PDFAppEditContentContext* context = getContext();
         const QRectF box = getBox(context);
         const double width = value * PDFAppEditContentCardTools::getUnitFactor(context);
         if (!box.isNull() && box.width() > 0.0 && width > 0.0)
         {
-            transformAll(PDFAppEditContentGeometryCardHelper::scaleAboutUpperLeft(box, width / box.width(), 1.0));
+            transformAll(PDFAppEditContentGeometryCardHelper::scaleAboutUpperLeft(box, width / box.width(), 1.0), true);
         }
     }
 
@@ -632,7 +635,7 @@ private:
         const double height = value * PDFAppEditContentCardTools::getUnitFactor(context);
         if (!box.isNull() && box.height() > 0.0 && height > 0.0)
         {
-            transformAll(PDFAppEditContentGeometryCardHelper::scaleAboutUpperLeft(box, 1.0, height / box.height()));
+            transformAll(PDFAppEditContentGeometryCardHelper::scaleAboutUpperLeft(box, 1.0, height / box.height()), true);
         }
     }
 
@@ -689,7 +692,7 @@ private:
         if (!box.isNull())
         {
             const QPointF center = box.center();
-            transformAll(QTransform::fromTranslate(-center.x(), -center.y()) * QTransform::fromScale(-1.0, 1.0) * QTransform::fromTranslate(center.x(), center.y()));
+            transformAll(QTransform::fromTranslate(-center.x(), -center.y()) * QTransform::fromScale(-1.0, 1.0) * QTransform::fromTranslate(center.x(), center.y()), true);
         }
     }
 
@@ -699,7 +702,7 @@ private:
         if (!box.isNull())
         {
             const QPointF center = box.center();
-            transformAll(QTransform::fromTranslate(-center.x(), -center.y()) * QTransform::fromScale(1.0, -1.0) * QTransform::fromTranslate(center.x(), center.y()));
+            transformAll(QTransform::fromTranslate(-center.x(), -center.y()) * QTransform::fromScale(1.0, -1.0) * QTransform::fromTranslate(center.x(), center.y()), true);
         }
     }
 

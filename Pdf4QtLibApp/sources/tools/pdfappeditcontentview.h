@@ -165,6 +165,15 @@ public:
     /// (zadani_gui.md 4.15). PDFAppEditContentCanvas sets them when it places the overlays.
     void setOverlayMargins(int top, int bottom);
 
+    /// Stage E3 (the frame -grid-rulers): the strips of the rulers over the top edge and over the leading edge of
+    /// the view (pixels; 0 = no ruler there). The view is not made smaller: the scroll range grows by the leading
+    /// strip (the top one is a part of setOverlayMargins), and the fits of the paper (fitPage, fitWidth, fitHeight)
+    /// fit and center it in the part of the viewport the strips do not cover. PDFAppEditContentCanvas sets them
+    /// when it places the rulers. Emits nothing; the zoom and the scroll position do not change by the call.
+    void setRulerMargins(int leading, int top);
+    int getRulerLeadingMargin() const { return m_rulerLeading; }
+    int getRulerTopMargin() const { return m_rulerTop; }
+
     /// The announcement of the selection for the assistive technologies (zadani_gui.md 4.23): the
     /// kind of one selected object as the card Selection titles it ("Path"), "3 objects" for more,
     /// "No object selected"; one announcement per change of the selection, from the event loop
@@ -262,6 +271,8 @@ private:
     bool m_isCommandKeysLoaded = false;
     int m_overlayTop = 0;                           ///< Pixels of the overlays over the top edge (setOverlayMargins)
     int m_overlayBottom = 0;                        ///< Pixels of the overlays over the bottom edge
+    int m_rulerLeading = 0;                         ///< Pixels of the ruler strip over the leading edge (setRulerMargins)
+    int m_rulerTop = 0;                             ///< Pixels of the ruler strip over the top edge
     bool m_isAnnouncementQueued = false;
     QString m_requestedAnnouncement;                ///< announce (empty: the selection)
     QString m_announcementText;
@@ -313,6 +324,13 @@ public:
     /// The widget of a canvas widget entry (nullptr = none)
     QWidget* getEntryWidget(const QString& entryId) const;
 
+    /// Stage E3: the rulers of the canvas widget entries of the places TopRuler, LeftRuler and RulerCorner (the
+    /// first entry of each place; nullptr = none registered). The canvas places them over the edges of the view
+    /// (PDFAppEditContentCanvasWidgetEntry::Place) at every layout of the overlays.
+    QWidget* getTopRuler() const { return m_topRuler.data(); }
+    QWidget* getLeftRuler() const { return m_leftRuler.data(); }
+    QWidget* getRulerCorner() const { return m_rulerCorner.data(); }
+
 protected:
     virtual bool eventFilter(QObject* watched, QEvent* event) override;
     virtual void resizeEvent(QResizeEvent* event) override;
@@ -329,6 +347,9 @@ private:
     std::vector<std::pair<QString, QPointer<QWidget>>> m_entryWidgets;     ///< The widgets of the entries by their identifiers
     std::vector<QPointer<QWidget>> m_topBars;
     std::vector<QPointer<QWidget>> m_floatingPanels;
+    QPointer<QWidget> m_topRuler;                   ///< Stage E3: the ruler over the top edge of the view (a child)
+    QPointer<QWidget> m_leftRuler;                  ///< ... over its leading edge
+    QPointer<QWidget> m_rulerCorner;                ///< ... the square, where they meet
 };
 
 }   // namespace pdf

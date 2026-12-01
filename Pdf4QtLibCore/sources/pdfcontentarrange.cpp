@@ -592,6 +592,10 @@ public:
 protected:
     virtual bool compute(Work& work, QString* errorText) override
     {
+        // Stage E3 (zadani.md 12.2, QE.6): Match size is a resize - a path takes it into its coordinates, when the
+        // function of the resize is set (PDFContentCommandFactory::createResize); Align and Distribute only move
+        work.setPathResize(getType() == PDFContentArrange::TYPE_MATCH_SIZE);
+
         // As Transform: all the objects are checked in the tree as it is before the command,
         // then they move; an object below another named one moves with it only. The last text:
         // every object is where the operation puts it already, or holds nothing, which moves.

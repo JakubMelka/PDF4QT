@@ -292,14 +292,16 @@ public:
     /// A Group or a MarkedContent gives the change to its leaves inside of the one command.
     static PDFContentCommandPointer createTransform(std::vector<PDFContentNodeReference> nodes, const QTransform& matrix);
 
-    /// What the user did by createTransformEach: only the text of the undo step and the field
-    /// "operation" of its JSON ("transform", "rotate", "scale", "shear") depend on it
+    /// What the user did by createTransformEach: the text of the undo step and the field
+    /// "operation" of its JSON ("transform", "rotate", "scale", "shear", "resize") depend on it.
+    /// Resize (stage E3) also changes what is written for a Path: see createResize.
     enum class TransformEachOperation
     {
         Transform,      ///< "Transform %n Object(s)"
         Rotate,         ///< "Rotate %n Object(s)"
-        Scale,          ///< "Scale %n Object(s)"
-        Shear           ///< "Shear %n Object(s)"
+        Scale,          ///< "Scale %n Object(s)": the scale of the matrix of each object (the fields of the matrix of the card Position and size)
+        Shear,          ///< "Shear %n Object(s)"
+        Resize          ///< "Resize %n Object(s)": each node as createResize resizes it, by its own matrix (stage E3)
     };
 
     /// Transforms each node by its own matrix of the default space of its container (Rotation,
@@ -322,6 +324,49 @@ public:
     /// \param operation The text of the step
     static PDFContentCommandPointer createTransformEach(std::vector<PDFContentNodeReference> nodes, std::vector<QTransform> matrices,
                                                         TransformEachOperation operation = TransformEachOperation::Transform);
+
+    // ---- stage E3: the resize of a path (zadani.md 12.2, QE.6; the whole contract: pdfcontentshapes.h) ----
+
+    /// Resizes nodes by a matrix of the default space of their container: the command of the resize
+    /// by the handles of the selection, of the fields W and H, of a flip (and, with one matrix per
+    /// node, of Match size: createTransformEach with the operation Resize, PDFContentArrange). It is
+    /// createTransform in everything (the same nodes moved, the same refusals, R-5 for the patterns,
+    /// R-6 for the soft mask, the merge of the steps of a field) except one thing: a Path node -
+    /// also a clipping path - which the command names itself, or reaches from a named node through
+    /// marked contents only, takes the whole matrix into the coordinates of its path construction
+    /// operators instead of into the matrix of its wrap, so its line width, dash, cap and join are
+    /// painted as before (PDFContentShapes::resizePath, given by setPathResizeFunction). A Path below
+    /// a named Group, and a node of every other kind (text, image, form use, shading), is transformed
+    /// by the matrix as createTransform does: a group is scaled as a whole, its lines included.
+    /// A move and a rotation are never a resize: they are createTransform / createTransformEach
+    /// (Rotate), which keep the coordinates and change the matrix (R-1).
+    /// While no function is set (getPathResizeFunction is nullptr), the command writes what
+    /// createTransform writes.
+    /// JSON: the type "transform" with "resize": true (a missing key or false is createTransform).
+    /// Text of the undo step: "Resize %n Object(s)". Merge: with a following resize of the same nodes
+    /// within the merge interval (never with a transform, which is no resize).
+    static PDFContentCommandPointer createResize(std::vector<PDFContentNodeReference> nodes, const QTransform& matrix);
+
+    /// The function, which takes a resize into the coordinates of a path: PDFContentShapes::resizePath
+    /// (pdfcontentshapes.h has its contract; the command file of the shapes sets it by its static
+    /// registration, a test may set its own and must set the previous one back). The engine calls it
+    /// for a Path node of a resize with
+    ///  - \p data: the data of the node as they are (path, paint, state, override), which it changes;
+    ///  - \p matrix: the regular matrix D of finite numbers, which maps a point p of the space of the
+    ///    node (the coordinates of its path) to its new place p x D (row vectors, QTransform::map);
+    ///    D = E x T x E^-1 with E = (the matrix of the override of the node) x (the current
+    ///    transformation matrix of its state) and T = the matrix of the command;
+    ///  - \p errorText: the translated reason of a refusal.
+    /// It returns false, when it refuses (the command is refused then, the model stays unchanged).
+    /// It must not touch the override of the node: the engine keeps it and adds the pattern copies
+    /// (R-5) and the soft mask (R-6) moved by T afterwards.
+    using PathResizeFunction = bool (*)(PDFContentNode::Data* data, const QTransform& matrix, QString* errorText);
+
+    /// Sets the function (nullptr: a resize is a transform by the matrix again). Called before any
+    /// thread executes a command (a static registration; a test in its own thread).
+    /// \returns the function set before
+    static PathResizeFunction setPathResizeFunction(PathResizeFunction function);
+    static PathResizeFunction getPathResizeFunction();
 
     /// Moves nodes of one container to another place of its tree (R-2)
     /// \param nodes Nodes of one container, kept in their mutual order

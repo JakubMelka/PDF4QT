@@ -715,19 +715,28 @@ void AppToolContentCardsTest::positionAndSize()
     QCOMPARE(x->value(), 100.0);
     QCOMPARE(w->value(), 20.0);
 
+    // Stage E3 (zadani.md 12.2): X and Y move the object, W and H resize it - the command says which (a resize goes
+    // into the coordinates of a path and keeps its line width, a move into its matrix)
+    const pdf::PDFContentUndoStack* undoStack = setup.context->getSession()->getUndoStack();
     H::enter(x, QStringLiteral("50"));
     QVERIFY(H::isSame(H::box(setup.context, paths[1]), QRectF(50, 100, 20, 20)));
+    QCOMPARE(undoStack->getUndoText(), QStringLiteral("Move 1 Object(s)"));
+    QVERIFY(!undoStack->getUndoStep()->commands.front()->toJson().contains(QStringLiteral("resize")));
     x->clearFocus();
     QVERIFY(setup.settle());
 
     H::enter(w, QStringLiteral("40"));
     QVERIFY(H::isSame(H::box(setup.context, paths[1]), QRectF(50, 100, 40, 20)));
+    QCOMPARE(undoStack->getUndoText(), QStringLiteral("Resize 1 Object(s)"));
+    QCOMPARE(undoStack->getUndoStep()->commands.front()->toJson().value(QStringLiteral("resize")), QJsonValue(true));
     w->clearFocus();
     QVERIFY(setup.settle());
 
     // H = 10 keeps the upper edge 120: the box is (50 110) - (90 120)
     H::enter(h, QStringLiteral("10"));
     QVERIFY(H::isSame(H::box(setup.context, paths[1]), QRectF(50, 110, 40, 10)));
+    QCOMPARE(undoStack->getUndoText(), QStringLiteral("Resize 1 Object(s)"));
+    QCOMPARE(undoStack->getUndoStep()->commands.front()->toJson().value(QStringLiteral("resize")), QJsonValue(true));
 }
 
 void AppToolContentCardsTest::rotationAndFlip()
@@ -756,6 +765,15 @@ void AppToolContentCardsTest::rotationAndFlip()
     const pdf::PDFContentDisplayState state = H::getState(setup.context, paths[1]);
     QCOMPARE(state.matrix.m11(), -1.0);
     QVERIFY(H::isSame(H::box(setup.context, paths[1]), QRectF(100, 100, 20, 20)));
+
+    // Stage E3 (zadani.md 12.2): a flip is a resize by -1 (it goes into the coordinates of a path, once the package of
+    // the shapes sets the function of the resize); a rotation is no resize
+    const pdf::PDFContentUndoStack* undoStack = setup.context->getSession()->getUndoStack();
+    QCOMPARE(undoStack->getUndoText(), QStringLiteral("Resize 1 Object(s)"));
+    QCOMPARE(undoStack->getUndoStep()->commands.front()->toJson().value(QStringLiteral("resize")), QJsonValue(true));
+    QVERIFY(setup.context->getSession()->undo().has_value());
+    QVERIFY(!undoStack->getUndoStep()->commands.front()->toJson().contains(QStringLiteral("resize")));
+    QVERIFY(undoStack->getUndoText() != QStringLiteral("Resize 1 Object(s)"));
 }
 
 void AppToolContentCardsTest::arrangeAlignToTheKey()

@@ -202,6 +202,15 @@ public:
     /// apptoolpageslifetime_content_find.cpp
     static void registerContentTextScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
     static void registerContentFindScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
+
+    /// Edit Content, stage E3 (zadani.md 11.3): P31, the shape tools, the node editing and the clipping:
+    /// apptoolpageslifetime_content_shapes.cpp; P32, the grid, the guides, the rulers and the snapping:
+    /// apptoolpageslifetime_content_grid.cpp; P33, the images: apptoolpageslifetime_content_images.cpp; P34, the
+    /// eyedropper and the operations with paths: apptoolpageslifetime_content_paths.cpp
+    static void registerContentShapesScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
+    static void registerContentGridScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
+    static void registerContentImagesScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
+    static void registerContentPathsScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
 };
 
 /// The steps and the inputs of the test for the scenarios of the packages: every input is sent

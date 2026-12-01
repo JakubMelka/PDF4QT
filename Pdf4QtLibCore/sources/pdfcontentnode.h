@@ -263,6 +263,14 @@ public:
         PDFContentPath path;
         PDFContentPathPaint paint;
 
+        /// Stage E3 (the contract of the clipping: pdfcontentcommands_shapes.h): how the path was painted,
+        /// before MakeClippingGroup made it the clipping path of its group (its painting operator became
+        /// n with W or W*); ReleaseClipping gives the painting back. No value for a path, which was never
+        /// painted (a clipping path of the document, the shape drawn by the tool Clipping Path). A value
+        /// of the editing session only: nothing writes or reads it but those two commands, a copy of the
+        /// node keeps it, the clipboard does not carry it.
+        std::optional<PDFContentPathPaint> paintBeforeClip;
+
         // Image
         bool isInlineImage = false;
         PDFObjectReference xobject;                     ///< Image, FormUse: the XObject (not valid for an inline image or a direct object)

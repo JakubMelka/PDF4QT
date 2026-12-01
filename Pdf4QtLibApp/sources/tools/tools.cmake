@@ -348,4 +348,27 @@ list(APPEND PDF4QT_LIBAPP_TOOLS_SOURCES
     sources/tools/pdfappeditcontentclipboard.h
     sources/tools/pdfappeditcontentfind.cpp
     sources/tools/pdfappeditcontentfind.h
+    # Edit Content, stage E3 (zadani.md 11.3): the files of the packages P31 (shapes, pen, freehand, nodes,
+    # clipping, the cards Node and Clipping), P32 (snapping, grid, guides, rulers, the card Grid and units), P33
+    # (images and SVG, the cards Image, Placing and Crop) and P34 (eyedropper, path operations)
+    sources/tools/pdfappeditcontenttools_shapes.cpp
+    sources/tools/pdfappeditcontenttools_shapes.h
+    sources/tools/pdfappeditcontenttools_nodes.cpp
+    sources/tools/pdfappeditcontenttools_nodes.h
+    sources/tools/pdfappeditcontenttools_clip.cpp
+    sources/tools/pdfappeditcontenttools_clip.h
+    sources/tools/pdfappeditcontentcards_path.cpp
+    sources/tools/pdfappeditcontentcards_path.h
+    sources/tools/pdfappeditcontentgrid.cpp
+    sources/tools/pdfappeditcontentgrid.h
+    sources/tools/pdfappeditcontentrulers.cpp
+    sources/tools/pdfappeditcontentrulers.h
+    sources/tools/pdfappeditcontentcards_grid.cpp
+    sources/tools/pdfappeditcontentcards_grid.h
+    sources/tools/pdfappeditcontenttools_image.cpp
+    sources/tools/pdfappeditcontenttools_image.h
+    sources/tools/pdfappeditcontentcards_image.cpp
+    sources/tools/pdfappeditcontentcards_image.h
+    sources/tools/pdfappeditcontenttools_eyedropper.cpp
+    sources/tools/pdfappeditcontenttools_eyedropper.h
 )

@@ -5275,7 +5275,9 @@ void DocumentToolContentTest::toolDeclaration()
     }
     QCOMPARE(names.mid(0, 8), QStringList({ QStringLiteral("mode"), QStringLiteral("session"), QStringLiteral("operations"), QStringLiteral("pages"),
                                             QStringLiteral("depth"), QStringLiteral("offset"), QStringLiteral("maximumObjects"), QStringLiteral("skipPages") }));
-    QCOMPARE(names.size(), 8 + 16);
+    // The parameters of a run, the 16 options of the display and the 10 options of stage E3 (the snapping to the
+    // guides and the appearance of the next shape; their names, types and defaults: toolDisplayOptions)
+    QCOMPARE(names.size(), 8 + 16 + 10);
 
     const auto find = [&definitions](const char* name) { return PDFDocumentToolParameters::find(definitions, QString::fromLatin1(name)); };
 
@@ -5402,6 +5404,20 @@ void DocumentToolContentTest::toolDisplayOptions()
         { "previewAnnotations", Type::Bool, true, false },
         { "previewPaperColor", Type::String, QStringLiteral("#ffffff"), QStringLiteral("#336699") },
         { "leftTab", Type::String, QStringLiteral("objects"), QStringLiteral("layers") },
+        // Stage E3. The frame -grid-rulers: the snapping to the guides has its own check box. zadani_gui.md 4.16: the
+        // appearance of the next shape is kept for the next opening - no fill, a black line (0 0 0 1 k) of 1 pt, solid,
+        // with the line cap, the line join and the miter limit of the initial graphics state (ISO 32000-2, table 51:
+        // 0, 0, 10). A color is the compact JSON of PDFContentJson::writeColor.
+        { "snapToGuides", Type::Bool, true, false },
+        { "nextShapeFill", Type::Bool, false, true },
+        { "nextShapeFillColor", Type::String, QStringLiteral("{\"space\":\"DeviceCMYK\",\"values\":[0,0,0,0]}"), QStringLiteral("{\"space\":\"DeviceRGB\",\"values\":[1,0,0]}") },
+        { "nextShapeStroke", Type::Bool, true, false },
+        { "nextShapeStrokeColor", Type::String, QStringLiteral("{\"space\":\"DeviceCMYK\",\"values\":[0,0,0,1]}"), QStringLiteral("{\"space\":\"DeviceGray\",\"values\":[0.5]}") },
+        { "nextShapeLineWidth", Type::Real, 1.0, 2.5 },
+        { "nextShapeDash", Type::String, QString(), QStringLiteral("3 2") },
+        { "nextShapeLineCap", Type::Integer, 0, 1 },
+        { "nextShapeLineJoin", Type::Integer, 0, 2 },
+        { "nextShapeMiterLimit", Type::Real, 10.0, 4.0 },
     };
 
     Tool tool;
@@ -5471,6 +5487,30 @@ void DocumentToolContentTest::toolDisplayOptions()
     QVERIFY(!find(Tool::PARAMETER_GRID_SPACING)->normalize(1000.5, &normalized).isEmpty());
     QCOMPARE(find(Tool::PARAMETER_GRID_SPACING)->normalize(1000.0, &normalized), QString());
     QVERIFY(!find(Tool::PARAMETER_PREVIEW_PAPER_COLOR)->normalize(QStringLiteral("#0123456789"), &normalized).isEmpty());
+
+    // Stage E3, the ranges of the next shape: a line width of 0 (the thinnest line of the device, ISO 32000-2,
+    // 8.4.3.2) to 1000 pt, a miter limit from 1 (below it no miter exists, 8.4.3.5), the three line caps and line
+    // joins of tables 53 and 54, a text of a color or of a dash of at most 256 characters
+    QCOMPARE(find(Tool::PARAMETER_NEXT_SHAPE_LINE_WIDTH)->normalize(0.0, &normalized), QString());
+    QCOMPARE(find(Tool::PARAMETER_NEXT_SHAPE_LINE_WIDTH)->normalize(1000.0, &normalized), QString());
+    QVERIFY(!find(Tool::PARAMETER_NEXT_SHAPE_LINE_WIDTH)->normalize(-0.5, &normalized).isEmpty());
+    QVERIFY(!find(Tool::PARAMETER_NEXT_SHAPE_LINE_WIDTH)->normalize(1000.5, &normalized).isEmpty());
+    QCOMPARE(find(Tool::PARAMETER_NEXT_SHAPE_MITER_LIMIT)->normalize(1.0, &normalized), QString());
+    QCOMPARE(find(Tool::PARAMETER_NEXT_SHAPE_MITER_LIMIT)->normalize(1000.0, &normalized), QString());
+    QVERIFY(!find(Tool::PARAMETER_NEXT_SHAPE_MITER_LIMIT)->normalize(0.5, &normalized).isEmpty());
+    QVERIFY(!find(Tool::PARAMETER_NEXT_SHAPE_MITER_LIMIT)->normalize(1000.5, &normalized).isEmpty());
+    for (const char* name : { Tool::PARAMETER_NEXT_SHAPE_LINE_CAP, Tool::PARAMETER_NEXT_SHAPE_LINE_JOIN })
+    {
+        QCOMPARE(find(name)->normalize(0, &normalized), QString());
+        QCOMPARE(find(name)->normalize(2, &normalized), QString());
+        QVERIFY2(!find(name)->normalize(-1, &normalized).isEmpty(), name);
+        QVERIFY2(!find(name)->normalize(3, &normalized).isEmpty(), name);
+    }
+    for (const char* name : { Tool::PARAMETER_NEXT_SHAPE_FILL_COLOR, Tool::PARAMETER_NEXT_SHAPE_STROKE_COLOR, Tool::PARAMETER_NEXT_SHAPE_DASH })
+    {
+        QCOMPARE(find(name)->normalize(QString(256, QLatin1Char('1')), &normalized), QString());
+        QVERIFY2(!find(name)->normalize(QString(257, QLatin1Char('1')), &normalized).isEmpty(), name);
+    }
 
     // ---- MCP is unchanged: the schema has the five parameters of the listing and the mode
     //      only (toolDeclaration), and the JSON of the values (the results and the activity of
