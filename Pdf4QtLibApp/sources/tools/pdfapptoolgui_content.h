@@ -308,6 +308,10 @@ private:
     /// The button Shape with its panel of the shape tools (the tool entries of the place ShapeMenu)
     void addShapeMenu(PDFAppToolPanelBuilder* builder, const std::vector<const PDFAppEditContentToolEntry*>& shapes);
 
+    /// Stage E3: the icon of the button Shape and the checked row of its panel follow the shape used last
+    /// (PDFAppEditContentOptions::LAST_SHAPE)
+    void updateShapeMenu();
+
     /// The states of the buttons of the toolbar: the checked tool, the visibility, the enabled and the checked state
     /// of the buttons of the entries
     void updateToolbarStates();

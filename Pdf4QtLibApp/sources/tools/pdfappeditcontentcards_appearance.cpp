@@ -26,18 +26,26 @@
 #include "pdfappeditcontentcontext.h"
 #include "pdfappeditcontentregistry.h"
 #include "pdfappeditcontentselection.h"
+#include "pdfappdocumenttoolbar.h"
+#include "pdfappeditcontenttools.h"
+#include "pdfappeditcontenttools_eyedropper.h"
+#include "pdfappeditcontenttools_shapes.h"
 #include "pdfcolorspaces.h"
 #include "pdfcomponentbuttons.h"
 #include "pdfcomponentsections.h"
 #include "pdfcontentcommands.h"
 #include "pdfcontentdisplay.h"
 #include "pdfcontenteditsession.h"
+#include "pdfcontentjson.h"
 #include "pdffluentwidgets.h"
 
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QGridLayout>
 #include <QHBoxLayout>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -460,6 +468,83 @@ public:
     PDFAppEditContentMixedValue<QByteArray> colorSpace;                 ///< Their color spaces
     bool isPainted = false;                 ///< Some leaf has the paint
     Qt::CheckState shownState = Qt::Unchecked;  ///< The state of the check box the objects have (updateCard)
+    QToolButton* eyedropper = nullptr;      ///< Stage E3: the button swatch-pick (the tool EYEDROPPER of the row)
+};
+
+/// Stage E3: the appearance of the next shape (the frames -new-shape, -pen, -freehand, -multiple, -menus-shape): while a
+/// creation tool is the active one, the cards Fill and stroke and Transparency show and set the stored options
+/// PDFAppEditContentOptions::NEXT_SHAPE_* instead of the selection (one stored set for every creation tool, coordinator
+/// 2026-12-02)
+class PDFAppEditContentNextShapeHelper
+{
+public:
+    PDFAppEditContentNextShapeHelper() = delete;
+
+    /// A creation tool is the active one (a shape of the menu Shape, the pen, the freehand curve)
+    static bool isNextShape(const PDFAppEditContentContext* context)
+    {
+        const PDFAppEditContentToolController* controller = context ? context->getToolController() : nullptr;
+        if (!controller)
+        {
+            return false;
+        }
+        // Also the eyedropper started from a creation tool: it takes its color for the next shape (P34)
+        const QString& toolId = controller->getActiveToolId();
+        return toolId.startsWith(QLatin1String("shape.")) || toolId == QLatin1String(PDFAppEditContentToolIds::PEN) || toolId == QLatin1String(PDFAppEditContentToolIds::FREEHAND) ||
+               PDFAppEditContentEyedropperTools::isNextShapeTarget(context);
+    }
+
+    /// The paint color of a device color (the display color by the formulas of ISO 32000-2, 10.4.2)
+    static PDFAppEditContentPaintColor getPaintColor(const PDFContentColorValue& color)
+    {
+        PDFAppEditContentPaintColor result;
+        result.space = color.deviceSpace;
+        result.components = color.components;
+        const std::vector<PDFReal>& c = color.components;
+        if (color.deviceSpace == "DeviceGray" && c.size() == 1)
+        {
+            result.color = QColor::fromRgbF(float(c[0]), float(c[0]), float(c[0]));
+        }
+        else if (color.deviceSpace == "DeviceRGB" && c.size() == 3)
+        {
+            result.color = QColor::fromRgbF(float(c[0]), float(c[1]), float(c[2]));
+        }
+        else if (color.deviceSpace == "DeviceCMYK" && c.size() == 4)
+        {
+            result.color = QColor::fromCmykF(float(c[0]), float(c[1]), float(c[2]), float(c[3]));
+        }
+        return result;
+    }
+
+    /// The stored color of a paint as a device color (the compact JSON of PDFContentJson::writeColor)
+    static std::optional<PDFContentColorValue> getColor(const PDFAppEditContentContext* context, bool isFill)
+    {
+        const QJsonDocument document = QJsonDocument::fromJson(context->getOptions()->getValue(QString::fromLatin1(isFill ? PDFAppEditContentOptions::NEXT_SHAPE_FILL_COLOR
+                                                                                                                         : PDFAppEditContentOptions::NEXT_SHAPE_STROKE_COLOR)).toString().toUtf8());
+        QString errorText;
+        return document.isObject() ? PDFContentJson::readColor(document.object(), &errorText) : std::nullopt;
+    }
+
+    static void setColor(PDFAppEditContentContext* context, bool isFill, const QByteArray& space, const std::vector<PDFReal>& components)
+    {
+        PDFContentColorValue color;
+        color.deviceSpace = space;
+        color.components = components;
+        const QJsonValue json = PDFContentJson::writeColor(color);
+        const QByteArray text = QJsonDocument(json.toObject()).toJson(QJsonDocument::Compact);
+        context->getOptions()->setValue(QString::fromLatin1(isFill ? PDFAppEditContentOptions::NEXT_SHAPE_FILL_COLOR : PDFAppEditContentOptions::NEXT_SHAPE_STROKE_COLOR), QString::fromUtf8(text));
+    }
+
+    /// The dash of the option (the lengths separated by a space) for a pattern of the combo box Solid / Dashed / Dotted
+    static QString getDashText(const PDFLineDashPattern& dash)
+    {
+        QStringList lengths;
+        for (const PDFReal length : dash.getDashArray())
+        {
+            lengths << QString::number(length);
+        }
+        return lengths.join(QLatin1Char(' '));
+    }
 };
 
 /// The card Fill and stroke in the device color spaces (stage E1; stage E4, P41, replaces the entry)
@@ -518,6 +603,13 @@ public:
         const PDFContentContainerPointer container = context ? context->getContainer() : nullptr;
         if (!container)
         {
+            return;
+        }
+
+        // Stage E3: a creation tool shows the appearance of the next shape
+        if (PDFAppEditContentNextShapeHelper::isNextShape(context))
+        {
+            updateNextShape();
             return;
         }
 
@@ -627,6 +719,8 @@ public:
         {
             m_expanded->setEnabled(isChangeable && m_stroke.isPainted);
         }
+
+        updateEyedroppers();
 
         // The note of the frame of the state
         const bool isMixed = m_fill.color.isMixed() || m_stroke.color.isMixed() || line.width.isMixed();
@@ -804,6 +898,21 @@ private:
             paint->swatches.push_back(swatch);
             connect(swatch, &PDFColorSwatch::clicked, this, &PDFAppEditContentFillAndStrokeCard::onSwatchClicked);
         }
+
+        // Stage E3 (the frame -eyedropper, swatch-pick): the eyedropper of the row starts the tool EYEDROPPER with the row as
+        // its argument; the button exists only, when the tool is registered ("hidden, not disabled")
+        const PDFAppEditContentContext* context = getContext();
+        if (context && context->getRegistry()->findTool(QString::fromLatin1(PDFAppEditContentToolIds::EYEDROPPER)))
+        {
+            paint->eyedropper = PDFAppDocumentToolbar::createToolbarButton(QStringLiteral("editContent%1Eyedropper").arg(name), QStringLiteral("eyedropper"), paint->swatchRow);
+            paint->eyedropper->setIconSize(QSize(14, 14));
+            paint->eyedropper->setCheckable(true);
+            const QString toolTip = name == QLatin1String("Fill") ? tr("Pick the fill color from an object on the page") : tr("Pick the stroke color from an object on the page");
+            paint->eyedropper->setToolTip(toolTip);
+            paint->eyedropper->setAccessibleName(toolTip);
+            swatchLayout->addWidget(paint->eyedropper);
+            connect(paint->eyedropper, &QToolButton::clicked, this, &PDFAppEditContentFillAndStrokeCard::onEyedropperClicked);
+        }
         swatchLayout->addStretch(1);
         layout->addWidget(paint->swatchRow);
 
@@ -967,6 +1076,130 @@ private:
         return m_colors;
     }
 
+    /// Stage E3: the controls show the stored appearance of the next shape (the frames of the creation tools)
+    void updateNextShape()
+    {
+        PDFAppEditContentContext* context = getContext();
+        const PDFContentShapeAppearance appearance = PDFAppEditContentShapeTools::getNextShapeAppearance(context);
+        const PDFAppEditContentOptions* options = context->getOptions();
+        PDFAppEditContentPaintControls* paints[] = { &m_fill, &m_stroke };
+        for (int i = 0; i < 2; ++i)
+        {
+            PDFAppEditContentPaintControls* paint = paints[i];
+            const bool isFill = i == 0;
+            const bool isOn = options->getBool(QString::fromLatin1(isFill ? PDFAppEditContentOptions::NEXT_SHAPE_FILL : PDFAppEditContentOptions::NEXT_SHAPE_STROKE));
+            const std::optional<PDFContentColorValue> color = PDFAppEditContentNextShapeHelper::getColor(context, isFill);
+            paint->color = PDFAppEditContentMixedValue<PDFAppEditContentPaintColor>();
+            paint->colorSpace = PDFAppEditContentMixedValue<QByteArray>();
+            if (color)
+            {
+                paint->color.add(PDFAppEditContentNextShapeHelper::getPaintColor(*color));
+                paint->colorSpace.add(color->deviceSpace);
+            }
+            paint->isPainted = isOn;
+            updatePaint(paint, isOn ? 1 : 0, 1);
+        }
+
+        const double factor = PDFAppEditContentCardTools::getUnitFactor(context);
+        m_widthRow->setEnabled(m_stroke.isPainted);
+        m_width->setDisplaySuffix(PDFAppEditContentCardTools::getUnitSuffix(context));
+        if (!m_width->hasFocus())
+        {
+            m_width->setValue(appearance.lineWidth / factor);
+            m_width->setMixed(false);
+        }
+        PDFAppEditContentMixedValue<int> dash;
+        dash.add(PDFAppEditContentAppearanceHelper::getDashIndex(appearance.dash));
+        setComboValue(m_dash, dash);
+        if (m_expanded)
+        {
+            PDFAppEditContentMixedValue<int> cap;
+            cap.add(int(appearance.lineCap));
+            PDFAppEditContentMixedValue<int> join;
+            join.add(int(appearance.lineJoin));
+            PDFAppEditContentMixedValue<double> miterLimit;
+            miterLimit.add(appearance.miterLimit);
+            m_expanded->setEnabled(m_stroke.isPainted);
+            setComboValue(m_cap, cap);
+            setComboValue(m_join, join);
+            PDFAppEditContentAppearanceHelper::setFieldValue(m_miterLimit, miterLimit);
+        }
+        m_content->setEnabled(true);
+        m_note->setText(tr("The appearance of every next shape, pen path and freehand curve; the objects already on the page keep their look."));
+        updateEyedroppers();
+    }
+
+    /// Stage E3 (the frame -eyedropper): the eyedropper of the row of the active eyedropper is shown pressed
+    void updateEyedroppers()
+    {
+        const QString row = PDFAppEditContentEyedropperTools::getActiveRow(getContext());
+        for (PDFAppEditContentPaintControls* paint : { &m_fill, &m_stroke })
+        {
+            if (paint->eyedropper)
+            {
+                const QSignalBlocker blocker(paint->eyedropper);
+                paint->eyedropper->setChecked(row == QLatin1String(paint == &m_fill ? PDFAppEditContentEyedropperTool::ROW_FILL : PDFAppEditContentEyedropperTool::ROW_STROKE));
+            }
+        }
+    }
+
+    /// Stage E3: the eyedropper of a row starts the tool of the eyedropper with the row ("fill", "stroke")
+    void onEyedropperClicked()
+    {
+        PDFAppEditContentContext* context = getContext();
+        if (!context)
+        {
+            return;
+        }
+        PDFAppEditContentToolRequest request;
+        request.argument = sender() == m_fill.eyedropper ? QStringLiteral("fill") : QStringLiteral("stroke");
+        context->getToolController()->activateTool(QString::fromLatin1(PDFAppEditContentToolIds::EYEDROPPER), request);
+    }
+
+    /// Stage E3: a change of the next shape: the options instead of a command (no undo step: an option of the tool)
+    void setNextShapeProperties(const std::map<PDFContentStateProperty, PDFContentStateValue>& properties)
+    {
+        using Options = PDFAppEditContentOptions;
+        PDFAppEditContentContext* context = getContext();
+        PDFAppEditContentOptions* options = context ? context->getOptions() : nullptr;
+        if (!options)
+        {
+            return;
+        }
+
+        for (const auto& [property, value] : properties)
+        {
+            switch (property)
+            {
+                case PDFContentStateProperty::FillColor:
+                case PDFContentStateProperty::StrokeColor:
+                    PDFAppEditContentNextShapeHelper::setColor(context, property == PDFContentStateProperty::FillColor, value.color.deviceSpace, value.color.components);
+                    break;
+                case PDFContentStateProperty::LineWidth:
+                    options->setValue(QString::fromLatin1(Options::NEXT_SHAPE_LINE_WIDTH), value.real);
+                    break;
+                case PDFContentStateProperty::MiterLimit:
+                    options->setValue(QString::fromLatin1(Options::NEXT_SHAPE_MITER_LIMIT), value.real);
+                    break;
+                case PDFContentStateProperty::LineCap:
+                    options->setValue(QString::fromLatin1(Options::NEXT_SHAPE_LINE_CAP), int(value.integer));
+                    break;
+                case PDFContentStateProperty::LineJoin:
+                    options->setValue(QString::fromLatin1(Options::NEXT_SHAPE_LINE_JOIN), int(value.integer));
+                    break;
+                case PDFContentStateProperty::DashPattern:
+                    options->setValue(QString::fromLatin1(Options::NEXT_SHAPE_DASH), PDFAppEditContentNextShapeHelper::getDashText(value.dash));
+                    break;
+                default:
+                    break;
+            }
+        }
+        if (!PDFDeferredDeletion::isRetired(this))
+        {
+            updateCard();
+        }
+    }
+
     PDFAppEditContentPaintControls* getPaintOf(const QObject* object)
     {
         for (PDFAppEditContentPaintControls* paint : { &m_fill, &m_stroke })
@@ -1004,6 +1237,11 @@ private:
     {
         // The whole changeable selection (R7-1, R7-4), read when the user acts
         PDFAppEditContentContext* context = getContext();
+        if (PDFAppEditContentNextShapeHelper::isNextShape(context))
+        {
+            setNextShapeProperties(properties);
+            return;
+        }
         const std::vector<PDFContentNodeReference> nodes = PDFAppEditContentCardTools::getReferences(PDFAppEditContentCardTools::getCommandNodes(context));
         if (!context || nodes.empty())
         {
@@ -1089,6 +1327,18 @@ private:
             return;
         }
 
+        if (PDFAppEditContentNextShapeHelper::isNextShape(context))
+        {
+            // Stage E3: the switch of the next shape (an option)
+            const char* name = paint == &m_fill ? PDFAppEditContentOptions::NEXT_SHAPE_FILL : PDFAppEditContentOptions::NEXT_SHAPE_STROKE;
+            context->getOptions()->setValue(QString::fromLatin1(name), !context->getOptions()->getBool(QString::fromLatin1(name)));
+            if (!PDFDeferredDeletion::isRetired(this))
+            {
+                updateCard();
+            }
+            return;
+        }
+
         QPointer<QCheckBox> check = paint->check;
         const Qt::CheckState shownState = paint->shownState;
         const bool isOn = shownState != Qt::Checked;
@@ -1159,6 +1409,20 @@ private:
         }
 
         const bool isFill = paint == &m_fill;
+        if (PDFAppEditContentNextShapeHelper::isNextShape(context))
+        {
+            // Stage E3: the color of the next shape converted into the space (10.4.2), as an object's
+            const std::optional<PDFContentColorValue> color = PDFAppEditContentNextShapeHelper::getColor(context, isFill);
+            if (color && color->deviceSpace != space)
+            {
+                PDFAppEditContentNextShapeHelper::setColor(context, isFill, space, PDFAppEditContentAppearanceHelper::convert(PDFAppEditContentNextShapeHelper::getPaintColor(*color), space));
+            }
+            if (!PDFDeferredDeletion::isRetired(this))
+            {
+                updateCard();
+            }
+            return;
+        }
         const PDFContentDisplayContext displayContext = PDFAppEditContentCardTools::getDisplayContext(context);
         std::map<std::vector<PDFReal>, size_t> groupIndices;
         Groups groups;
@@ -1203,6 +1467,12 @@ private:
         // typed width divided by the scale of its matrix to the page. Objects of one scale are one command - the whole
         // changeable selection, when all of them have it; all of them one undo step.
         PDFAppEditContentContext* context = getContext();
+        if (PDFAppEditContentNextShapeHelper::isNextShape(context))
+        {
+            // Stage E3: the width of the next shape (points of the default space of the container, as AddPath takes it)
+            setNextShapeProperties({ { PDFContentStateProperty::LineWidth, PDFAppEditContentAppearanceHelper::createRealValue(value * PDFAppEditContentCardTools::getUnitFactor(context)) } });
+            return;
+        }
         const PDFContentContainerPointer container = context ? context->getContainer() : nullptr;
         const std::optional<QTransform> containerToPage = PDFAppEditContentCardTools::getContainerToDisplayed(context);
         if (!container || !containerToPage)
@@ -1346,6 +1616,21 @@ public:
             return;
         }
 
+        // Stage E3: the next shape is opaque and Normal (AddPath resets the transparency of its place); no option sets it
+        if (PDFAppEditContentNextShapeHelper::isNextShape(context))
+        {
+            m_content->setEnabled(false);
+            PDFAppEditContentMixedValue<double> opaque;
+            opaque.add(1.0);
+            PDFAppEditContentAppearanceHelper::setFieldValue(m_fillOpacity, opaque, 100.0);
+            PDFAppEditContentAppearanceHelper::setFieldValue(m_strokeOpacity, opaque, 100.0);
+            m_blendMode->setMixed(false);
+            m_blendMode->setCurrentIndex(0);
+            m_softMask->setVisible(false);
+            m_section->setSummaryText(tr("Opacity %1 · blend mode %2").arg(tr("%1 %").arg(PDFAppEditContentCardTools::formatReal(100.0, 0)), PDFAppEditContentAppearanceHelper::getBlendModeTitle(0)));
+            return;
+        }
+
         // The values of the inspected nodes (bounded); the command takes the whole changeable selection (R7-1, R7-4)
         bool isTruncated = false;
         bool isChangeable = false;
@@ -1452,7 +1737,9 @@ public:
 
     virtual bool isShown(const PDFAppEditContentContext* context) const override
     {
-        return PDFAppEditContentCardTools::isSelectionStateShown(context) && !context->getSelection()->isEmpty() && PDFAppEditContentAppearanceHelper::hasPaintedLeaf(context);
+        // Stage E3: a creation tool shows the next shape
+        return PDFAppEditContentNextShapeHelper::isNextShape(context) ||
+               (PDFAppEditContentCardTools::isSelectionStateShown(context) && !context->getSelection()->isEmpty() && PDFAppEditContentAppearanceHelper::hasPaintedLeaf(context));
     }
 
     virtual PDFAppEditContentCard* createCard(PDFAppEditContentContext* context, QWidget* parent) const override { return new PDFAppEditContentFillAndStrokeCard(context, parent); }
@@ -1466,7 +1753,8 @@ public:
 
     virtual bool isShown(const PDFAppEditContentContext* context) const override
     {
-        return PDFAppEditContentCardTools::isSelectionStateShown(context) && !context->getSelection()->isEmpty();
+        // Stage E3: a creation tool shows the transparency of the next shape (AddPath: 100 %, Normal)
+        return PDFAppEditContentNextShapeHelper::isNextShape(context) || (PDFAppEditContentCardTools::isSelectionStateShown(context) && !context->getSelection()->isEmpty());
     }
 
     virtual PDFAppEditContentCard* createCard(PDFAppEditContentContext* context, QWidget* parent) const override { return new PDFAppEditContentTransparencyCard(context, parent); }

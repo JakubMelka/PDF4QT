@@ -114,13 +114,25 @@ namespace pdf
 // 4. JPEG 2000 unchanged. Only a file, which begins with the JP2 signature box (the 12 bytes 00 00 00 0C 6A 50 20
 //    20 0D 0A 87 0A) and whose boxes are walked with these bounds: at most MAXIMUM_JP2_BOXES boxes of the top level
 //    and of jp2h together, each box length checked against the rest of the data before it is entered (a length 0 =
-//    to the end of the file, a length 1 = the 64-bit length follows), no recursion. /Width and /Height are those of
-//    the ihdr box (both >= 1, their product within the pixel limit). It is NOT passed through - and is then decoded
-//    by QImageReader, when the installation reads the format, else refused with a text - when it has no ihdr, a
-//    palette (pclr), a channel definition with an opacity channel (cdef with a type 1 or 2: /SMaskInData would be
-//    needed), or is a raw codestream (FF 4F FF 51).
+//    to the end of the file, a length 1 = the 64-bit length follows), no recursion (the superbox res of jp2h is the
+//    one more level). /Width and /Height are those of the ihdr box (both >= 1, their product within the pixel limit).
+//    It is passed through only when its packaging agrees with what is written (ISO 32000-2, 7.4.9): ftyp lists "jp2 "
+//    among its compatible brands (I.5.2); ihdr has 1, 3 or 4 components of one bit depth of 1 ... 38 bits and the
+//    compression type 7 (I.5.3.1); the first colr box is the enumerated sRGB (16) of 3 components, greyscale (17)
+//    of 1 or CMYK (12) of 4 (METH 1, I.5.3.3) - the color spaces THIS program draws: PDFImage decodes /JPXDecode
+//    without /ColorSpace by the color space OpenJPEG reports, which is set from the enumerated color space of METH 1
+//    only, and draws sRGB, greyscale and CMYK (pdfimage.cpp: anything else is "Unknown color space for JPEG 2000
+//    image."). 7.4.9 allows more (the baseline color spaces of JPX with sYCC 18, CIEJab 19, an ICC profile of METH 2),
+//    but such a file would show an error here, so it is not passed through; exactly one jp2c
+//    box after jp2h, whose marker SIZ (A.5.1) has Xsiz - XOsiz = /Width, Ysiz - YOsiz = /Height, Csiz = the
+//    components and each Ssiz = the bit depth of ihdr; no fragment table (ftbl). It is NOT passed through - and is
+//    then decoded by QImageReader, when the installation reads the format, else refused ("The JPEG 2000 file cannot
+//    be placed as it is, and this installation cannot decode it.") - otherwise, and when it has a palette (pclr), a
+//    channel definition with an opacity channel (cdef with a type 1 or 2: /SMaskInData would be needed), or is a raw
+//    codestream (FF 4F FF 51).
 //
-// 5. Placement (the size the tool offers): getSize = the pixels as shown / the resolution of the file x 72, by the
+// 5. Placement (the size the tool offers): getSize = the pixels as shown / the resolution of the file x 72 (of a
+//    JPEG 2000 file passed through: its box resd, else resc), by the
 //    rules of PDFImagePageFactory (a resolution, which is missing, 0, negative, not finite or out of 72 ... 2400 dpi,
 //    is DEFAULT_RESOLUTION = 72 dpi here - one pixel is one point, zadani_jadro.md 4.9; NOT the 300 dpi of the
 //    image pages). The image is drawn in its unit square (8.9.5: the image space is 1 x 1, the first row of the
@@ -129,7 +141,9 @@ namespace pdf
 //    square (the identity for every other source).
 //
 // 6. Refusals of read (a text; isValid false): an empty file; too large; a format QImageReader does not know; an
-//    SVG (the caller asks PDFContentPaintDevice instead: isSvg tells it before) and a PDF (the image filter of the
+//    SVG (the caller asks PDFContentPaintDevice instead: isSvg tells it before) - every data, which the image plugin
+//    of Qt would render (isSvg is at least as wide as its detector), is refused BEFORE QImageReader opens it, so an
+//    SVG never reaches the plugin without the check pass of pdfcontentpaintdevice.h - and a PDF (the image filter of the
 //    dialogs may list both: pe1_skeleton_notes.md 11.4); a header without a size, which then decodes to nothing;
 //    pixels over the limit; a JPEG with another number of components than 1, 3, 4.
 //
@@ -165,7 +179,11 @@ namespace pdf
 //                              /BitsPerComponent; with a cdef opacity channel: not passed through.
 //   jp2HostileBoxes            a box longer than the file, a box length of 2, 10 000 boxes, a 64-bit length of
 //                              2^63: refused or not passed through, no read behind the data.
-//   limits                     readFileData with the limit 10 refuses a file of 11 bytes and reads a file of 10; a PNG
+//   jp2Packaging               the packaging of item 4: the minimal file passes; each change of one box does not -
+//                              among them ftyp without "jp2 ", no colr, greyscale for 3 components, sYCC (18),
+//                              CIEJab (19), an ICC profile (METH 2), a colr of the method 3, 2 components, a SIZ of
+//                              another size, two codestreams, ftbl.
+//   limits                  readFileData with the limit 10 refuses a file of 11 bytes and reads a file of 10; a PNG
 //                              header of 70 000 x 70 000 pixels (a hand-written IHDR, no pixel data) is refused
 //                              before it is decoded. The limit MAXIMUM_FILE_SIZE itself has no row (no test
 //                              allocates gigabytes, owner 2026-11-28): it is the same comparison with another
@@ -249,8 +267,11 @@ public:
     static PDFObjectReference getSoftMaskPlaceholder();
     static PDFObjectReference getIccProfilePlaceholder();
 
-    /// The bytes are an SVG document (the first element of the XML is svg, or the data begin with the gzip magic of
-    /// an svgz file): the caller places it by PDFContentPaintDevice. Reads at most the first 4096 bytes.
+    /// The bytes are an SVG document: the data begin with the gzip magic of an svgz file, or the detector of the image
+    /// plugin of Qt says so (hasSvgHeader of qsvgdocument.cpp, repeated: the trimmed text begins with "<svg" or
+    /// "<!DOCTYPE svg", or begins with "<?xml" or "<!--" and contains one of them), or QImageReader::imageFormat of
+    /// the bytes begins with "svg", or the first element of the XML is svg. The caller places it by
+    /// PDFContentPaintDevice. Reads at most the first 4096 bytes.
     static bool isSvg(const QByteArray& data);
 
     /// The source of the bytes of a file.
@@ -277,6 +298,12 @@ public:
     /// For commands only, inside of their computation.
     /// \returns the provisional reference of the image XObject; not valid for a source without an image
     static PDFObjectReference addToSession(PDFContentEditSession* session, const PDFContentImageSource& source, bool isInterpolated);
+
+    /// The image XObject of a source as addToSession adds it: the placeholders replaced by \p softMask and
+    /// \p iccProfile (the references the caller has given the two objects), /Interpolate true when \p isInterpolated.
+    /// For ReplaceImage, which merges the keys of the old image into it before it adds it. Any thread.
+    /// \returns a null object for a source without an image
+    static PDFObject createImageObject(const PDFContentImageSource& source, PDFObjectReference softMask, PDFObjectReference iccProfile, bool isInterpolated);
 };
 
 }   // namespace pdf

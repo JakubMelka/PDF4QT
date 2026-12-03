@@ -34,6 +34,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QImageReader>
+#include <QImageWriter>
 #include <QMimeData>
 #include <QPointer>
 #include <QUrl>
@@ -620,6 +621,37 @@ PDFAppFileDialogRequest::Settings PDFAppFileDialogs::getPrintFileNameSettings(co
     settings.title = QCoreApplication::translate("pdf::PDFAppFileDialogs", "Print to File");
     settings.path = filePath;
     settings.filter = filter;
+    return settings;
+}
+
+PDFAppFileDialogRequest::Settings PDFAppFileDialogs::getSaveImageFileNameSettings(const QString& filePath)
+{
+    // PNG first (lossless, with the alpha of the masks), then the formats the installation writes
+    const QList<QByteArray> formats = QImageWriter::supportedImageFormats();
+    QStringList filters = { QCoreApplication::translate("pdf::PDFAppFileDialogs", "PNG image (*.png)") };
+    if (formats.contains("jpg"))
+    {
+        filters << QCoreApplication::translate("pdf::PDFAppFileDialogs", "JPEG image (*.jpg *.jpeg)");
+    }
+    if (formats.contains("tiff"))
+    {
+        filters << QCoreApplication::translate("pdf::PDFAppFileDialogs", "TIFF image (*.tif *.tiff)");
+    }
+    if (formats.contains("webp"))
+    {
+        filters << QCoreApplication::translate("pdf::PDFAppFileDialogs", "WebP image (*.webp)");
+    }
+    if (formats.contains("bmp"))
+    {
+        filters << QCoreApplication::translate("pdf::PDFAppFileDialogs", "BMP image (*.bmp)");
+    }
+
+    PDFAppFileDialogRequest::Settings settings;
+    settings.mode = PDFAppFileDialogRequest::Mode::SaveFile;
+    settings.title = QCoreApplication::translate("pdf::PDFAppFileDialogs", "Save Image");
+    settings.path = filePath;
+    settings.filter = filters.join(QStringLiteral(";;"));
+    settings.defaultSuffix = QStringLiteral("png");
     return settings;
 }
 

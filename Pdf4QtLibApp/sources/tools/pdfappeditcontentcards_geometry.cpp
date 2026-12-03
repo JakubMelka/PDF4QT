@@ -27,6 +27,7 @@
 #include "pdfappeditcontentcontext.h"
 #include "pdfappeditcontentregistry.h"
 #include "pdfappeditcontentselection.h"
+#include "pdfappeditcontenttools_eyedropper.h"
 #include "pdfcomponentsections.h"
 #include "pdfcontentarrange.h"
 #include "pdfcontentcommands.h"
@@ -811,6 +812,13 @@ public:
                 const PDFAppEditContentActionEntry* entry = context->getRegistry()->findAction(button.actionId);
                 button.button->setVisible(entry != nullptr);
                 button.button->setEnabled(entry && entry->isVisible(context) && entry->isEnabled(context));
+
+                // Stage E3, the row Path operations: a disabled button tells why as its tooltip (its title otherwise)
+                if (PDFAppEditContentEyedropperTools::isPathOperation(button.actionId))
+                {
+                    const QString reason = button.button->isEnabled() ? QString() : PDFAppEditContentEyedropperTools::getPathOperationsDisabledReason(context);
+                    button.button->setToolTip(reason.isEmpty() ? button.button->accessibleName() : reason);
+                }
             }
         }
     }
@@ -887,7 +895,28 @@ private:
         bottomLayout->addStretch(1);
         layout->addWidget(bottom);
 
-        // Path operations come with stage E3 (P34): hidden until then, not disabled (zadani_gui.md 4.16)
+        // Stage E3: Path operations (the frame -path-operations: Unite, Subtract, Intersect, Exclude and the caption under
+        // them; the actions of pdfappeditcontenttools_eyedropper.cpp), shown when the actions are registered
+        PDFAppEditContentContext* context = getContext();
+        if (context && context->getRegistry()->findAction(QLatin1String(PDFAppEditContentActionIds::PATH_UNITE)))
+        {
+            QWidget* paths = new QWidget(blocks);
+            QHBoxLayout* pathsLayout = new QHBoxLayout(paths);
+            pathsLayout->setContentsMargins(0, 0, 0, 0);
+            pathsLayout->setSpacing(8);
+            QWidget* pathBlock = createActionBlock(tr("Path operations"), {
+                { PDFAppEditContentActionIds::PATH_UNITE, QStringLiteral("path-union"), tr("Unite") },
+                { PDFAppEditContentActionIds::PATH_SUBTRACT, QStringLiteral("path-subtract"), tr("Subtract (front object from the back one)") },
+                { PDFAppEditContentActionIds::PATH_INTERSECT, QStringLiteral("path-intersect"), tr("Intersect") },
+                { PDFAppEditContentActionIds::PATH_EXCLUDE, QStringLiteral("path-exclude"), tr("Exclude (overlap removed)") } }, paths);
+            PDFLabel* caption = PDFAppEditContentCardTools::createNote(tr("Unite · Subtract · Intersect · Exclude"), pathBlock);
+            caption->setObjectName(QStringLiteral("editContentArrangePathCaption"));
+            pathBlock->layout()->addWidget(caption);
+            pathsLayout->addWidget(pathBlock, 0, Qt::AlignTop);
+            pathsLayout->addStretch(1);
+            layout->addWidget(paths);
+        }
+
         if (m_isOpen)
         {
             m_section->setSummaryText(QString());

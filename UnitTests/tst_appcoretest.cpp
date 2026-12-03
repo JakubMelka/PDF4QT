@@ -51,6 +51,7 @@
 #include <QProcess>
 #include <QRandomGenerator>
 #include <QScopeGuard>
+#include <QSemaphore>
 #include <QSignalSpy>
 #include <QStyleHints>
 #include <QTimeZone>
@@ -308,6 +309,7 @@ private Q_SLOTS:
     void logRotationAndRetention();
     void logSizeLimit();
     void logPortable();
+    void logMessageLimit();
     void certificateDirectories();
     void contextColorScheme();
     void authorSettingApplied();
@@ -2158,6 +2160,86 @@ void AppCoreTest::logPortable()
     QVERIFY(pdf::PDFAppLog::getLogDirectory().isEmpty());
     pdf::PDFAppLog::uninstall();
     QVERIFY(!QDir(directory).exists());
+}
+
+void AppCoreTest::logMessageLimit()
+{
+    // PDFAppLogMessageLimit: while a scope of 100 messages lives in a thread, the first 100 messages of that thread
+    // are written as without it and the others dropped; when it ends, one warning says how many were dropped (250 -
+    // 100 = 150). Another thread, which writes 50 messages meanwhile (both threads wait for each other inside the
+    // scope), is not limited; a scope inside the scope counts against both (a message passes only when both have
+    // room); after the scope a message passes again; a scope without a dropped message writes no line.
+    const QString directory = m_directory.filePath(QStringLiteral("limitedlogs"));
+    pdf::PDFAppLogOptions options;
+    options.directory = directory;
+    pdf::PDFAppLog::setCurrentDateTimeForTesting(QDateTime(QDate(2026, 10, 20), QTime(9, 0)));
+    QVERIFY(pdf::PDFAppLog::install(options));
+
+    QSemaphore scopeEntered;
+    QSemaphore otherDone;
+    int passed = -1;
+    int dropped = -1;
+    int innerPassed = -1;
+    std::thread limited([&]()
+    {
+        {
+            pdf::PDFAppLogMessageLimit limit(100);
+            scopeEntered.release();
+            otherDone.acquire();
+            for (int i = 0; i < 240; ++i)
+            {
+                qInfo("limited message %d.", i);
+            }
+            {
+                // 10 more: the outer scope is full - dropped by both
+                pdf::PDFAppLogMessageLimit inner(5);
+                for (int i = 240; i < 250; ++i)
+                {
+                    qInfo("limited message %d.", i);
+                }
+                innerPassed = inner.getPassedCount();
+            }
+            passed = limit.getPassedCount();
+            dropped = limit.getDroppedCount();
+        }
+        qInfo("after the scope.");
+        {
+            pdf::PDFAppLogMessageLimit unused(100);
+            qInfo("within a scope with room.");
+        }
+    });
+    std::thread other([&]()
+    {
+        scopeEntered.acquire();
+        for (int i = 0; i < 50; ++i)
+        {
+            qInfo("other message %d.", i);
+        }
+        otherDone.release();
+    });
+    other.join();
+    limited.join();
+    pdf::PDFAppLog::flush();
+    const QString fileName = pdf::PDFAppLog::getCurrentLogFile();
+    pdf::PDFAppLog::uninstall();
+    pdf::PDFAppLog::setCurrentDateTimeForTesting(QDateTime());
+
+    QCOMPARE(passed, 100);
+    // The summary line of the inner scope (10 dropped) is a message of the outer one: dropped too
+    QCOMPARE(dropped, 151);
+    QCOMPARE(innerPassed, 0);
+
+    QFile file(fileName);
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    const QString content = QString::fromUtf8(file.readAll());
+    QCOMPARE(content.count(QStringLiteral("limited message ")), 100);
+    QVERIFY(content.contains(QStringLiteral("limited message 99.")));
+    QVERIFY(!content.contains(QStringLiteral("limited message 100.")));
+    QCOMPARE(content.count(QStringLiteral("other message ")), 50);
+    QCOMPARE(content.count(QStringLiteral("messages of this thread were left out of the log")), 1);
+    QVERIFY(content.contains(QStringLiteral("[warning] 151 messages of this thread were left out of the log (more than 100 messages of one operation).")));
+    QVERIFY(content.contains(QStringLiteral("after the scope.")));
+    QVERIFY(content.contains(QStringLiteral("within a scope with room.")));
 }
 
 void AppCoreTest::certificateDirectories()

@@ -182,6 +182,123 @@ public:
             *codedMask = PDFObject::createStream(PDFImage::createStreamFromImage(mask, maskOptions));
         }
     }
+
+    /// The coded samples of a frame: those of a compacted frame, else the samples coded now (codeSamples)
+    static void getCodedSamples(const PDFImagePageFactory::Frame& frame, PDFObject* codedImage, PDFObject* codedMask, int* components)
+    {
+        *codedImage = frame.codedImage;
+        *codedMask = frame.codedMask;
+        *components = frame.codedComponents;
+        if (codedImage->isNull())
+        {
+            codeSamples(frame.image, codedImage, codedMask, components);
+        }
+    }
+
+    /// The device color space of samples of \p components components
+    static const char* getDeviceColorSpaceName(int components)
+    {
+        return components == 1 ? "DeviceGray" : (components == 4 ? "DeviceCMYK" : "DeviceRGB");
+    }
+
+    /// The stream of an ICC profile of the samples (8.6.5.5: /N is the number of the components, /Alternate the
+    /// device space of the samples); null, when there is no profile or it does not describe samples of \p components
+    /// components
+    static PDFObject createProfileStream(const QByteArray& iccProfile, int components)
+    {
+        if (iccProfile.isEmpty())
+        {
+            return PDFObject();
+        }
+
+        // The profile must describe the samples
+        const QColorSpace colorSpace = QColorSpace::fromIccProfile(iccProfile);
+        int profileComponents = 0;
+        if (colorSpace.isValid())
+        {
+            switch (colorSpace.colorModel())
+            {
+                case QColorSpace::ColorModel::Gray:
+                    profileComponents = 1;
+                    break;
+                case QColorSpace::ColorModel::Rgb:
+                    profileComponents = 3;
+                    break;
+                case QColorSpace::ColorModel::Cmyk:
+                    profileComponents = 4;
+                    break;
+                default:
+                    break;
+            }
+        }
+        if (profileComponents != components)
+        {
+            return PDFObject();
+        }
+
+        PDFDictionaryBuilder profileDictionary;
+        profileDictionary.addEntry(PDFInplaceOrMemoryString("N"), PDFObject::createInteger(components));
+        profileDictionary.addEntry(PDFInplaceOrMemoryString("Alternate"), PDFObject::createName(getDeviceColorSpaceName(components)));
+        profileDictionary.addEntry(PDFInplaceOrMemoryString("Length"), PDFObject::createInteger(iccProfile.size()));
+        QByteArray profileData = iccProfile;
+        return PDFObject::createStream(PDFStream(std::move(profileDictionary), std::move(profileData)));
+    }
+
+    /// The color space of the samples: [/ICCBased profile] for a valid reference of the profile, else the device space
+    static PDFObject createColorSpaceObject(int components, PDFObjectReference profileReference)
+    {
+        if (!profileReference.isValid())
+        {
+            return PDFObject::createName(getDeviceColorSpaceName(components));
+        }
+
+        PDFArrayBuilder array;
+        array.appendItem(PDFObject::createName("ICCBased"));
+        array.appendItem(PDFObject::createReference(profileReference));
+        return PDFObject::createArray(std::move(array));
+    }
+
+    /// The image XObject of a JPEG written unchanged (DCTDecode, 7.4.8; /Decode of an Adobe CMYK)
+    static PDFObject createJpegImage(const PDFImagePageFactory::Frame& frame, PDFObject colorSpace)
+    {
+        PDFDictionaryBuilder dictionary;
+        dictionary.addEntry(PDFInplaceOrMemoryString("Type"), PDFObject::createName("XObject"));
+        dictionary.addEntry(PDFInplaceOrMemoryString("Subtype"), PDFObject::createName("Image"));
+        dictionary.addEntry(PDFInplaceOrMemoryString("Width"), PDFObject::createInteger(frame.jpegSize.width()));
+        dictionary.addEntry(PDFInplaceOrMemoryString("Height"), PDFObject::createInteger(frame.jpegSize.height()));
+        dictionary.addEntry(PDFInplaceOrMemoryString("BitsPerComponent"), PDFObject::createInteger(8));
+        dictionary.addEntry(PDFInplaceOrMemoryString("ColorSpace"), std::move(colorSpace));
+        if (frame.isAdobeCmyk)
+        {
+            // Adobe writes the samples of CMYK inverted (5.3 of the plan)
+            PDFArrayBuilder decode;
+            for (int i = 0; i < 4; ++i)
+            {
+                decode.appendItem(PDFObject::createInteger(1));
+                decode.appendItem(PDFObject::createInteger(0));
+            }
+            dictionary.addEntry(PDFInplaceOrMemoryString("Decode"), PDFObject::createArray(std::move(decode)));
+        }
+        dictionary.addEntry(PDFInplaceOrMemoryString("Filter"), PDFObject::createName("DCTDecode"));
+        dictionary.addEntry(PDFInplaceOrMemoryString("Length"), PDFObject::createInteger(frame.jpegData.size()));
+        QByteArray content = frame.jpegData;
+        return PDFObject::createStream(PDFStream(std::move(dictionary), std::move(content)));
+    }
+
+    /// The image XObject of losslessly coded samples (codeSamples) with its color space and its soft mask
+    static PDFObject createCodedImage(const PDFObject& codedImage, PDFObject colorSpace, PDFObjectReference maskReference)
+    {
+        const PDFStream* stream = codedImage.getStream();
+        PDFDictionaryBuilder dictionary(*stream->getDictionary());
+        dictionary.setEntry(PDFInplaceOrMemoryString("ColorSpace"), std::move(colorSpace));
+        if (maskReference.isValid())
+        {
+            dictionary.setEntry(PDFInplaceOrMemoryString("SMask"), PDFObject::createReference(maskReference));
+        }
+
+        QByteArray content = *stream->getContent();
+        return PDFObject::createStream(PDFStream(std::move(dictionary), std::move(content)));
+    }
 };
 
 bool PDFImagePageFactory::readJpegHeader(const QByteArray& data, JpegHeader* header)
@@ -643,48 +760,13 @@ std::optional<PDFImagePageFactory::Frame> PDFImagePageFactory::decodeFrame(QImag
 
 PDFObject PDFImagePageFactory::createColorSpace(PDFDocumentBuilder* builder, const QByteArray& iccProfile, int components)
 {
-    const char* deviceName = components == 1 ? "DeviceGray" : (components == 4 ? "DeviceCMYK" : "DeviceRGB");
-    if (iccProfile.isEmpty())
-    {
-        return PDFObject::createName(deviceName);
-    }
+    using Helper = PDFImagePageFactoryHelper;
 
-    // The profile must describe the samples (8.6.5.5: /N is the number of the components)
-    const QColorSpace colorSpace = QColorSpace::fromIccProfile(iccProfile);
-    int profileComponents = 0;
-    if (colorSpace.isValid())
-    {
-        switch (colorSpace.colorModel())
-        {
-            case QColorSpace::ColorModel::Gray:
-                profileComponents = 1;
-                break;
-            case QColorSpace::ColorModel::Rgb:
-                profileComponents = 3;
-                break;
-            case QColorSpace::ColorModel::Cmyk:
-                profileComponents = 4;
-                break;
-            default:
-                break;
-        }
-    }
-    if (profileComponents != components)
-    {
-        return PDFObject::createName(deviceName);
-    }
-
-    PDFDictionaryBuilder profileDictionary;
-    profileDictionary.addEntry(PDFInplaceOrMemoryString("N"), PDFObject::createInteger(components));
-    profileDictionary.addEntry(PDFInplaceOrMemoryString("Alternate"), PDFObject::createName(deviceName));
-    profileDictionary.addEntry(PDFInplaceOrMemoryString("Length"), PDFObject::createInteger(iccProfile.size()));
-    QByteArray profileData = iccProfile;
-    const PDFObjectReference profile = builder->addObject(PDFObject::createStream(PDFStream(std::move(profileDictionary), std::move(profileData))));
-
-    PDFArrayBuilder array;
-    array.appendItem(PDFObject::createName("ICCBased"));
-    array.appendItem(PDFObject::createReference(profile));
-    return PDFObject::createArray(std::move(array));
+    // The profile must describe the samples (8.6.5.5: /N is the number of the components); it is added to the
+    // builder before the image, which names it
+    const PDFObject profile = Helper::createProfileStream(iccProfile, components);
+    const PDFObjectReference profileReference = profile.isNull() ? PDFObjectReference() : builder->addObject(profile);
+    return Helper::createColorSpaceObject(components, profileReference);
 }
 
 PDFObjectReference PDFImagePageFactory::createImageXObject(PDFDocumentBuilder* builder, const Frame& frame)
@@ -697,53 +779,82 @@ PDFObjectReference PDFImagePageFactory::createImageXObject(PDFDocumentBuilder* b
         throw PDFException(tr("The image is empty."));
     }
 
+    // The same lines as createImageObjects; the objects are added in the order profile, mask, image
     if (!frame.jpegData.isEmpty())
     {
-        PDFDictionaryBuilder dictionary;
-        dictionary.addEntry(PDFInplaceOrMemoryString("Type"), PDFObject::createName("XObject"));
-        dictionary.addEntry(PDFInplaceOrMemoryString("Subtype"), PDFObject::createName("Image"));
-        dictionary.addEntry(PDFInplaceOrMemoryString("Width"), PDFObject::createInteger(frame.jpegSize.width()));
-        dictionary.addEntry(PDFInplaceOrMemoryString("Height"), PDFObject::createInteger(frame.jpegSize.height()));
-        dictionary.addEntry(PDFInplaceOrMemoryString("BitsPerComponent"), PDFObject::createInteger(8));
-        dictionary.addEntry(PDFInplaceOrMemoryString("ColorSpace"), createColorSpace(builder, frame.iccProfile, frame.jpegComponents));
-        if (frame.isAdobeCmyk)
-        {
-            // Adobe writes the samples of CMYK inverted (5.3 of the plan)
-            PDFArrayBuilder decode;
-            for (int i = 0; i < 4; ++i)
-            {
-                decode.appendItem(PDFObject::createInteger(1));
-                decode.appendItem(PDFObject::createInteger(0));
-            }
-            dictionary.addEntry(PDFInplaceOrMemoryString("Decode"), PDFObject::createArray(std::move(decode)));
-        }
-        dictionary.addEntry(PDFInplaceOrMemoryString("Filter"), PDFObject::createName("DCTDecode"));
-        dictionary.addEntry(PDFInplaceOrMemoryString("Length"), PDFObject::createInteger(frame.jpegData.size()));
-        QByteArray content = frame.jpegData;
-        return builder->addObject(PDFObject::createStream(PDFStream(std::move(dictionary), std::move(content))));
+        PDFObject colorSpace = createColorSpace(builder, frame.iccProfile, frame.jpegComponents);
+        return builder->addObject(Helper::createJpegImage(frame, std::move(colorSpace)));
     }
 
     // Lossless coding; the alpha channel is the soft mask (11.6.5.3); a compacted frame was
     // coded already
-    PDFObject codedImage = frame.codedImage;
-    PDFObject codedMask = frame.codedMask;
-    int components = frame.codedComponents;
-    if (codedImage.isNull())
+    PDFObject codedImage;
+    PDFObject codedMask;
+    int components = 0;
+    Helper::getCodedSamples(frame, &codedImage, &codedMask, &components);
+
+    PDFObject colorSpace = createColorSpace(builder, frame.iccProfile, components);
+    const PDFObjectReference maskReference = codedMask.isNull() ? PDFObjectReference() : builder->addObject(codedMask);
+    return builder->addObject(Helper::createCodedImage(codedImage, std::move(colorSpace), maskReference));
+}
+
+PDFImagePageFactory::ImageObjects PDFImagePageFactory::createImageObjects(const Frame& frame, PDFObjectReference softMaskReference, PDFObjectReference iccProfileReference)
+{
+    using Helper = PDFImagePageFactoryHelper;
+
+    ImageObjects objects;
+    if (frame.image.isNull() && frame.codedImage.isNull() && frame.jpegData.isEmpty())
     {
-        Helper::codeSamples(frame.image, &codedImage, &codedMask, &components);
+        return objects;
     }
 
-    const PDFStream* stream = codedImage.getStream();
-    PDFDictionaryBuilder dictionary(*stream->getDictionary());
-    dictionary.setEntry(PDFInplaceOrMemoryString("ColorSpace"), createColorSpace(builder, frame.iccProfile, components));
-    if (!codedMask.isNull())
+    // The objects of createImageXObject; the image names the other two by the references of the caller
+    if (!frame.jpegData.isEmpty())
     {
-        const PDFObjectReference maskReference = builder->addObject(codedMask);
-        dictionary.setEntry(PDFInplaceOrMemoryString("SMask"), PDFObject::createReference(maskReference));
+        objects.iccProfile = Helper::createProfileStream(frame.iccProfile, frame.jpegComponents);
+        PDFObject colorSpace = Helper::createColorSpaceObject(frame.jpegComponents, objects.iccProfile.isNull() ? PDFObjectReference() : iccProfileReference);
+        objects.image = Helper::createJpegImage(frame, std::move(colorSpace));
+        return objects;
     }
 
-    QByteArray content = *stream->getContent();
-    return builder->addObject(PDFObject::createStream(PDFStream(std::move(dictionary), std::move(content))));
+    PDFObject codedImage;
+    PDFObject codedMask;
+    int components = 0;
+    Helper::getCodedSamples(frame, &codedImage, &codedMask, &components);
+
+    objects.iccProfile = Helper::createProfileStream(frame.iccProfile, components);
+    PDFObject colorSpace = Helper::createColorSpaceObject(components, objects.iccProfile.isNull() ? PDFObjectReference() : iccProfileReference);
+    objects.softMask = codedMask;
+    objects.image = Helper::createCodedImage(codedImage, std::move(colorSpace), codedMask.isNull() ? PDFObjectReference() : softMaskReference);
+    return objects;
+}
+
+QPointF PDFImagePageFactory::getFileResolution(const QByteArray& data, const QByteArray& format, const QImage& image, QImageIOHandler::Transformations transformation)
+{
+    double resolutionX = readFileResolution(data, format, image, true);
+    double resolutionY = readFileResolution(data, format, image, false);
+    if (transformation.testFlag(QImageIOHandler::TransformationRotate90))
+    {
+        std::swap(resolutionX, resolutionY);
+    }
+    return QPointF(resolutionX, resolutionY);
+}
+
+QTransform PDFImagePageFactory::getOrientationMatrix(QImageIOHandler::Transformations transformation)
+{
+    using Helper = PDFImagePageFactoryHelper;
+
+    // A point of the image space (the origin at the lower left corner) of the stored image -> the stored image from
+    // its top left corner -> the shown image (transformPoint) -> the image space of the shown image (as createPage)
+    const auto mapPoint = [transformation](QPointF point)
+    {
+        const QPointF shown = Helper::transformPoint(QPointF(point.x(), 1.0 - point.y()), transformation);
+        return QPointF(shown.x(), 1.0 - shown.y());
+    };
+    const QPointF origin = mapPoint(QPointF(0.0, 0.0));
+    const QPointF xAxis = mapPoint(QPointF(1.0, 0.0)) - origin;
+    const QPointF yAxis = mapPoint(QPointF(0.0, 1.0)) - origin;
+    return QTransform(xAxis.x(), xAxis.y(), yAxis.x(), yAxis.y(), origin.x(), origin.y());
 }
 
 PDFObjectReference PDFImagePageFactory::createPage(PDFDocumentBuilder* builder, const Frame& frame, QSizeF pageSize, QRectF clip)

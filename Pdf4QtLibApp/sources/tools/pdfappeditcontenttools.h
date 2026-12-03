@@ -151,6 +151,14 @@ public:
 
     /// The translated text of the snap in effect for the status bar; empty without one
     virtual QString getSnapText() const = 0;
+
+    /// The snap in effect for the middle of a sentence of a tool, without a capital ("snapped to a corner of Shading";
+    /// an axis aligned by an edge: "the left edge is aligned with the text"); empty without one. Default: getSnapText.
+    virtual QString getEmbeddedSnapText() const;
+
+    /// The kind of the point the last point query snapped to ("a corner", "the middle of an edge", "a center", "a
+    /// node"); empty, when no point snapped. Default: empty.
+    virtual QString getSnappedPointText() const;
 };
 
 /// A tool of the canvas: a state machine over the events of the view (zadani_gui.md 4.16).
@@ -235,6 +243,10 @@ public:
     /// PDFDocumentToolGUI::getEscapeModeName gives. Default: empty.
     virtual QString getModeLabel() const;
 
+    /// The name of the icon of the label of the mode (PDFThemeIcons, the frames: "node-edit" of the node editing,
+    /// "eyedropper" of the eyedropper); empty = the label has no icon. Default: empty.
+    virtual QString getModeIconName() const;
+
     /// Stage E3: what the card Selection shows while this tool is the active one (the tag, the two lines, the
     /// breadcrumb, the note of its frame) instead of the description of the selection; a value, which is not valid
     /// (the default), leaves the card to the selection. Cheap and without side effects: the card asks at every
@@ -262,6 +274,11 @@ public:
     /// PDFAppEditContentContext::execute). Default: nothing.
     virtual void modelChanged(const PDFContentChange& change);
 
+    /// The selection of the context changed (PDFAppEditContentSelection::changed; the controller forwards it to the
+    /// active tool only). Possibly inside of the emission of a command: never executes a command and never switches the
+    /// tool here - a mode, which ends by it, asks PDFAppEditContentToolController::requestToolEnd. Default: nothing.
+    virtual void selectionChanged();
+
     /// A command of the application routed to the tool (zadani_gui.md 4.20, way 2; the ids of
     /// PDFAppCommands): the active tool is asked before the action entries
     /// (PDFAppEditContentContext::getApplicationCommandState) - typing (E2, P22) answers Select
@@ -276,6 +293,12 @@ public:
     /// the state was asked again; the rules of the other events hold (a command, isAlive).
     /// Default (real code of the skeleton): nothing.
     virtual void handleApplicationCommand(const QString& commandId);
+
+    /// The tool walks parts of its own by Tab / Shift+Tab (the nodes of the node mode: its keyPress takes the keys).
+    /// A Tab, which its keyPress did not take (after the last part, before the first one), leaves the canvas to the
+    /// next / the previous widget of the focus chain: the view does not walk the objects of the page then (that would
+    /// change the selection and end the mode; zadani_gui.md 4.20, no trap of the keyboard). Default: false.
+    virtual bool hasOwnTabWalk() const;
 
 protected:
     /// Asks the scene to repaint the preview of the tool and the controller to tell the changed
@@ -321,6 +344,11 @@ protected:
     /// 21 pt below Shading"); empty, when nothing is snapped or no service is registered. A tool puts it into its
     /// getStatusText.
     QString getSnapText() const;
+
+    /// The same for the middle of a sentence ("Pen: snapped to a corner of Shading · ..."; the frames -pen, -new-shape;
+    /// PDFAppEditContentSnapService::getEmbeddedSnapText) and the kind of a snapped point ("a corner"); empty without one
+    QString getEmbeddedSnapText() const;
+    QString getSnappedPointText() const;
 
 private:
     friend class PDFAppEditContentToolController;
@@ -417,11 +445,17 @@ public:
     /// Of the active tool (empty / the arrow without one)
     QString getStatusText() const;
     QString getModeLabel() const;
+    QString getModeIconName() const;
     QCursor getCursor(const QPointF& scenePoint) const;
     bool isDragActive() const;
 
     /// PDFAppEditContentTool::update of a tool: stateChanged from the event loop (once)
     void requestStateUpdate();
+
+    /// A mode ends by itself (its target was removed, the selection left it): Select becomes the active tool from the
+    /// event loop, when \p tool is still the active one with the same target then (a tool calls it from modelChanged or
+    /// selectionChanged, where it must not switch the tool itself)
+    void requestToolEnd(const PDFAppEditContentTool* tool);
 
 Q_SIGNALS:
     /// The active tool or its target changed
@@ -438,8 +472,10 @@ protected:
 
 private:
     void onQueuedStateUpdate();
+    void onQueuedToolEnd();
     void onEditingAllowedChanged();
     void onPageChanged();
+    void onSelectionChanged();
 
     /// The model changed: the active tool is told (PDFAppEditContentTool::modelChanged)
     void onModelChanged(const PDFContentChange& change);
@@ -460,6 +496,9 @@ private:
     bool m_isMultiple = false;
     bool m_isStateUpdateQueued = false;
     bool m_isToolsCreated = false;      ///< createTools has run
+    const PDFAppEditContentTool* m_toolEndRequest = nullptr;   ///< requestToolEnd: the tool (owned by m_tools; compared only)
+    PDFContentNodeReference m_toolEndTarget;                    ///< requestToolEnd: the target of the tool then
+    bool m_isToolEndQueued = false;
 };
 
 /// The tool Select (V; zadani_gui.md 4.16, the first row of the table): a click selects, Shift /
@@ -506,7 +545,8 @@ public:
         Move,
         RubberBand,
         Resize,
-        Rotate
+        Rotate,
+        Guide           ///< Stage E3, P32: a guide of the page is dragged (a drop on a ruler removes it; Esc puts it back)
     };
 
     Gesture getGesture() const { return m_gesture; }
@@ -547,6 +587,10 @@ private:
     /// The size of a pixel of the view in the scene
     qreal getPixelSize() const;
 
+    /// The status of the selection without a gesture (the frames of stage E3: one path, one image, one clipping group,
+    /// paths only); empty for another selection (one pass over the selected nodes)
+    QString getSelectionStatusText() const;
+
     Gesture m_gesture = Gesture::None;
     Gesture m_pendingGesture = Gesture::None;       ///< What Pending becomes behind the drag distance: Move, Resize or Rotate
     QPointF m_pressPoint;
@@ -561,11 +605,27 @@ private:
     QTransform m_transform;
     std::vector<PDFContentNodeReference> m_cycleNodes; ///< Alt + click: the nodes under the point of the last cycle
     size_t m_cycleIndex = 0;
+
+    // Stage E3, P32: snapping and the guides
+    /// The box of the moved nodes, when the move started (the rectangle, which snaps)
+    QRectF m_moveBox;
+    /// The dragged guide (Gesture::Guide): its direction, its index on the shown page and its position at the press
+    Qt::Orientation m_guideOrientation = Qt::Vertical;
+    int m_guideIndex = -1;
+    qreal m_guideStart = 0.0;
+    PDFInteger m_guidePage = -1;    ///< The page of the dragged guide (the page shown at the press)
+    /// The pointer of the guide drag is over a ruler (the release removes the guide)
+    bool m_isGuideOverRuler = false;
+
+    /// The gesture of the guide follows the pointer (\p event: the position over the rulers)
+    void updateGuideGesture(QMouseEvent* event);
 };
 
 /// The entries of this file for the registry (the tool Select; the action Select Enclosing Group)
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentTools
 {
+    Q_DECLARE_TR_FUNCTIONS(pdf::PDFAppEditContentTools)
+
 public:
     PDFAppEditContentTools() = delete;
 
@@ -579,6 +639,20 @@ public:
     static constexpr const char* SELECT_ENCLOSING_GROUP = PDFAppEditContentActionIds::SELECT_ENCLOSING_GROUP;
 
     static void registerParts(PDFAppEditContentRegistry* registry);
+
+    /// The shape of a path as the frames name it: a rectangle (PDFContentPath::isRectangle), an ellipse (one subpath of
+    /// m, four c and h - PDFContentShapes::createEllipse), otherwise none (the texts of the card Selection, of the status
+    /// and of the tools)
+    enum class PathShape
+    {
+        Other,
+        Rectangle,
+        Ellipse
+    };
+    static PathShape getPathShape(const PDFContentPath& path);
+
+    /// The translated name of the shape ("Rectangle", "Ellipse"); empty for Other
+    static QString getPathShapeName(PathShape shape);
 };
 
 }   // namespace pdf

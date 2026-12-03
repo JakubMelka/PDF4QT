@@ -69,22 +69,36 @@ namespace pdf
 //    crossings (the corners, the middles of the edges, the center);
 //  - a Path: the end points of its segments (never the control points), at most MAXIMUM_PATH_POINTS of one path (a
 //    path with more gives its box only);
-//  - a TextObject: the base line of each of its lines, which is parallel to an axis of the space (a horizontal or a
+//  - a TextObject: the baseline of each of its lines, which is parallel to an axis of the space (a horizontal or a
 //    vertical line; a rotated text gives its box only), at most MAXIMUM_TEXT_LINES of one text.
 // Bounds of the index (hostile content): the nodes are walked once, not deeper than PDFContentContainer::
 // MAXIMUM_DEPTH + 2; at most MAXIMUM_NODES nodes give candidates (the first ones in the order of the content; the
-// index says isTruncated beyond); above COMPLEX_NODES nodes with a box (the limit of the complex page of zadani.md
-// QE.10: 20 000 objects) every node gives its box only - no points of paths, no base lines. So an index has at most
-// MAXIMUM_NODES x 9 box points + COMPLEX_NODES x (MAXIMUM_PATH_POINTS or MAXIMUM_TEXT_LINES) other candidates.
+// index says isTruncated beyond); above COMPLEX_NODES nodes with a box or above COMPLEX_SEGMENTS segments of all
+// paths together (the two limits of the complex page of zadani.md QE.10: 20 000 objects or 500 000 segments of paths)
+// every node gives its box only - no points of paths, no baselines. So an index has at most MAXIMUM_NODES x 9 box
+// points + COMPLEX_NODES x (MAXIMUM_PATH_POINTS or MAXIMUM_TEXT_LINES) other candidates.
 // The index is sorted: the vertical lines by x, the horizontal lines by y, the points in a uniform grid of cells of
 // CELL_SIZE units.
 //
 // A query (the bound for a complex page, zadani_gui.md 4.24): it looks only at the neighborhood - a binary search
 // of the lines within the tolerance of each edge and center of the query (O(log n) + the lines found), the cells of
 // the points within the tolerance of the query point (at most 9 cells), and for the spacing the boxes, which overlap
-// the query rectangle grown by SPACING_REACH in the direction of an axis; of each of them at most
-// MAXIMUM_QUERY_CANDIDATES nearest ones are compared. A query never walks the nodes and never allocates in
-// proportion to the container.
+// the query rectangle grown by SPACING_REACH in the direction of an axis. The bound is PER PROBE: a query makes at
+// most PDFContentSnapEngine::MAXIMUM_QUERY_PROBES probes (a line of the rectangle, a neighbor search of the spacing,
+// the points of the query point), and each probe compares at most MAXIMUM_QUERY_CANDIDATES candidates, the nearest
+// first - so a query compares at most MAXIMUM_QUERY_PROBES x MAXIMUM_QUERY_CANDIDATES. The points of a probe: in
+// every cell the tolerance reaches, the points are sorted by x (then y, the node, the feature - an order independent
+// of the order of the content); the probe compares them across all those cells in the order of their distance in x
+// to the query, and stops when that distance exceeds the tolerance or reaches the best distance found (then the
+// answer is the nearest point within the tolerance) or after MAXIMUM_QUERY_CANDIDATES points (a dense neighborhood:
+// the answer is the nearest of the points nearest in x - deterministic, whatever the order of the nodes; points of
+// the same x are taken in the order of the index, by their y upward). Of two
+// points at the same distance - within 1e-9, so the matrices of a moved path or of a form, multiplied in another
+// order for the corner of a box than for a node, do not decide - the one earlier in the order of PDFContentSnapFeature
+// wins (a corner of a box before a node of a path at the same place: "Corner of Shading" of the frame -pen), then the
+// smaller node identifier. The candidates of the excluded nodes are skipped without using up the budget of the probe
+// (at most PDFContentSnapEngine::MAXIMUM_QUERY_EXCLUDED of them per probe). A query never walks the nodes and never
+// allocates in proportion to the container.
 //
 // What snaps to what:
 //  - snapPoint (a new node of the pen, a corner of a new shape, a node being dragged): the point snaps to a candidate
@@ -147,8 +161,19 @@ namespace pdf
 //   optionsOff                each of snapToObjects / snapToGrid / snapToGuides off removes its candidates.
 //   hostileInput              a not finite query, tolerance 0, a NaN spacing, an empty container: unchanged.
 //   bounds                    a container of MAXIMUM_NODES + 10 paths: isTruncated; above COMPLEX_NODES no path
-//                             points; a query on it compares at most MAXIMUM_QUERY_CANDIDATES candidates
-//                             (PDFContentSnapResult::comparedCandidates).
+//                             points; a query on it compares at most MAXIMUM_QUERY_PROBES x
+//                             MAXIMUM_QUERY_CANDIDATES candidates (PDFContentSnapResult::comparedCandidates).
+//   pointNearestAcrossCells   tolerance 3: a dense cell (0, 0) of 8 rectangles (104 points, none within 3) and one
+//                             path node at (64.5, 10) in the cell (1, 0): (63.5, 10) snaps to it, in either order of
+//                             the content.
+//   pointNearestInDenseCell   more than MAXIMUM_QUERY_CANDIDATES points in one cell, the nearest one written last:
+//                             it wins, and the same result for the content in the reverse order; a column of 109
+//                             points nearer in x than the nearest point: the budget ends the probe, the answer is
+//                             the nearest of the compared points.
+//   pointTieUnderMatrix       a corner of a box and a node of a path at one place in a space scaled by 1 / 3, 0.1,
+//                             1 / 7: the corner wins from every side.
+//   excludedWithoutBudget     an excluded column of points and 75 excluded lines nearer than the candidate of
+//                             another object: the probe skips them and snaps to that candidate.
 // Mutations to name: the box with the line width; the tolerance compared with the wrong sign; the two axes snapped
 // together; the grid origin ignored; an excluded node not skipped; the limit of a query removed.
 
@@ -162,12 +187,28 @@ enum class PDFContentSnapTargetKind
     Point,          ///< A point of an object: a corner, the middle of an edge or the center of its box, an end point of a segment of a path
     Edge,           ///< A line of the box of an object (left, right, bottom, top)
     Center,         ///< A center line of the box of an object
-    Baseline,       ///< The base line of a line of a text
+    Baseline,       ///< The baseline of a line of a text
     PageEdge,
     PageCenter,
     Grid,
     Guide,
     Spacing         ///< An equal gap between objects
+};
+
+/// Which part of its object a candidate is (package P32: the texts of the GUI, "the left edge of the text", "Corner
+/// of Shading"). In the space of the queries the y axis is up: the low edge of a vertical line is the left one, of a
+/// horizontal line the bottom one.
+enum class PDFContentSnapFeature
+{
+    None,           ///< The grid, a guide, a spacing
+    LowEdge,        ///< Edge, PageEdge: the left or the bottom edge
+    HighEdge,       ///< Edge, PageEdge: the right or the top edge
+    Middle,         ///< Center, PageCenter: a center line
+    Corner,         ///< Point: a corner of the box
+    EdgeMiddle,     ///< Point: the middle of an edge of the box
+    BoxCenter,      ///< Point: the center of the box
+    PathNode,       ///< Point: an end point of a segment of a path
+    Baseline        ///< Baseline: a baseline of a text
 };
 
 /// What one axis of a result snapped to (a plain value)
@@ -176,6 +217,7 @@ struct PDFContentSnapTarget
     PDFContentSnapTargetKind kind = PDFContentSnapTargetKind::None;
     PDFContentNodeId node;      ///< The object of the candidate; not valid for the page, the grid and a guide
     QLineF line;                ///< The guide line to draw, in the space of the query; a null line: none
+    PDFContentSnapFeature feature = PDFContentSnapFeature::None;   ///< Package P32: which part of its object the candidate is
 
     bool isSnapped() const { return kind != PDFContentSnapTargetKind::None; }
 };
@@ -241,6 +283,7 @@ public:
     /// Bounds (the head of this file)
     static constexpr size_t MAXIMUM_NODES = 100000;
     static constexpr size_t COMPLEX_NODES = 20000;
+    static constexpr size_t COMPLEX_SEGMENTS = 500000;
     static constexpr size_t MAXIMUM_PATH_POINTS = 256;
     static constexpr size_t MAXIMUM_TEXT_LINES = 256;
     static constexpr PDFReal CELL_SIZE = 64.0;
@@ -273,7 +316,7 @@ public:
     /// More than MAXIMUM_NODES nodes had a box: the rest gave no candidate
     bool isTruncated() const;
 
-    /// More than COMPLEX_NODES nodes had a box: boxes only
+    /// More than COMPLEX_NODES nodes had a box, or the paths had more than COMPLEX_SEGMENTS segments: boxes only
     bool isBoxesOnly() const;
 
 private:
@@ -293,6 +336,20 @@ public:
     static constexpr size_t MAXIMUM_QUERY_CANDIDATES = 64;
     static constexpr size_t MAXIMUM_GUIDES = 1000;
     static constexpr PDFReal SPACING_REACH = 2000.0;
+
+    /// Package P32: the probes of one query, each of which compares at most MAXIMUM_QUERY_CANDIDATES candidates of the
+    /// index (a rectangle: its six lines, the neighbors before and behind it in both axes for the spacing, the same
+    /// again for the two spacing labels of the snapped rectangle; a point: its cells and its two lines), so
+    /// PDFContentSnapResult::comparedCandidates is at most MAXIMUM_QUERY_PROBES x MAXIMUM_QUERY_CANDIDATES. The cells
+    /// of the points of one probe are those within the tolerance, which is taken as at most
+    /// PDFContentSnapIndex::CELL_SIZE for the points (so at most 9 cells).
+    static constexpr size_t MAXIMUM_QUERY_PROBES = 14;
+
+    /// The candidates of the excluded nodes, which a probe of the nearest line or of the nearest point skips: they do
+    /// not use up MAXIMUM_QUERY_CANDIDATES (a dense dragged object or edited path would hide the candidates of the
+    /// others) and are not counted in PDFContentSnapResult::comparedCandidates; a probe skips at most this many (then
+    /// it ends as after its budget), so the work of a probe stays bounded.
+    static constexpr size_t MAXIMUM_QUERY_EXCLUDED = 4096;
 
     /// Snaps a point.
     /// \param index The candidates of the objects; nullptr: none

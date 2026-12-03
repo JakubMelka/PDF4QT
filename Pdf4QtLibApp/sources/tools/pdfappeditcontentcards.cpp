@@ -29,11 +29,13 @@
 #include "pdfappeditcontentselection.h"
 #include "pdfappeditcontenttextedit.h"
 #include "pdfappeditcontenttools.h"
+#include "pdfappeditcontenttools_image.h"
 #include "pdfappeditcontenttools_text.h"
 #include "pdfapplocale.h"
 #include "pdfcatalog.h"
 #include "pdfcomponentsections.h"
 #include "pdfcontentarrange.h"
+#include "pdfcontentcommands_shapes.h"
 #include "pdfcontentcommands_text.h"
 #include "pdfcontenteditsession.h"
 #include "pdfcontenttextlayout.h"
@@ -43,6 +45,7 @@
 #include <QCheckBox>
 #include <QColor>
 #include <QHBoxLayout>
+#include <QLineF>
 #include <QPushButton>
 #include <QVBoxLayout>
 #include <QtGlobal>
@@ -711,6 +714,14 @@ public:
         {
             PDFDeferredDeletion::connect(find, &PDFAppEditContentFindController::changed, this, &PDFAppEditContentSelectionCard::onEditorChanged);
         }
+
+        // Stage E3: the state of the active tool (PDFAppEditContentTool::getSelectionInfo) changes without a change of the
+        // selection - read again from the event loop, while the tool has or had something to say
+        if (PDFAppEditContentToolController* controller = context ? context->getToolController() : nullptr)
+        {
+            PDFDeferredDeletion::connect(controller, &PDFAppEditContentToolController::stateChanged, this, &PDFAppEditContentSelectionCard::onToolStateChanged);
+            PDFDeferredDeletion::connect(controller, &PDFAppEditContentToolController::activeToolChanged, this, &PDFAppEditContentSelectionCard::onEditorChanged);
+        }
     }
 
     static PDFAppEditContentFindController* getFind(const PDFAppEditContentContext* context)
@@ -750,6 +761,23 @@ public:
         if (!context)
         {
             return;
+        }
+
+        // Stage E3: the state of the active tool first (a new shape, the node editing, a clipping path being drawn, ...)
+        const PDFAppEditContentTool* tool = context->getToolController() ? context->getToolController()->getActiveTool() : nullptr;
+        const PDFAppEditContentToolSelectionInfo info = tool ? tool->getSelectionInfo() : PDFAppEditContentToolSelectionInfo();
+        const bool wasToolInfoShown = std::exchange(m_isToolInfoShown, info.isValid());
+        if (info.isValid())
+        {
+            showToolInfo(info);
+            return;
+        }
+        if (wasToolInfoShown)
+        {
+            // The parts the state of the tool hid are shown again; the branches below hide what they do not use
+            m_subtitle->setVisible(true);
+            m_path->setVisible(true);
+            m_note->setVisible(true);
         }
 
         bool isTruncated = false;
@@ -803,6 +831,32 @@ private:
         {
             updateCard();
         }
+    }
+
+    /// Stage E3: the state of the active tool changed - the card reads it again, while the tool has or had something to
+    /// say (the description of the selection follows the selection by itself)
+    void onToolStateChanged()
+    {
+        const PDFAppEditContentContext* context = getContext();
+        const PDFAppEditContentTool* tool = context && context->getToolController() ? context->getToolController()->getActiveTool() : nullptr;
+        if (m_isToolInfoShown || (tool && tool->getSelectionInfo().isValid()))
+        {
+            onEditorChanged();
+        }
+    }
+
+    /// Stage E3: the texts of the state of the active tool (PDFAppEditContentToolSelectionInfo; the frames of row 4 and of
+    /// the images): what is empty is hidden; the segments of the breadcrumb are texts (no node to select)
+    void showToolInfo(const PDFAppEditContentToolSelectionInfo& info)
+    {
+        m_section->setBadgeText(info.badge);
+        m_title->setText(info.title);
+        m_subtitle->setText(info.subtitle);
+        m_subtitle->setVisible(!info.subtitle.isEmpty());
+        m_path->setSegments(info.path);
+        m_path->setVisible(!info.path.isEmpty());
+        m_note->setText(info.note);
+        m_note->setVisible(!info.note.isEmpty());
     }
 
     /// A new text before its first character (frame -text-new-box: the tag New)
@@ -953,6 +1007,80 @@ private:
         return m_measure;
     }
 
+    /// Whether the subpaths of a path are closed (the frame -path-selected: "open subpaths"); a path, which is painted
+    /// by s, b or b*, closes its subpaths. One pass over the segments.
+    static QString getSubpathText(const PDFContentNode::Data& data)
+    {
+        size_t subpaths = 0;
+        bool isOpen = false;
+        bool isCurrentClosed = true;
+        for (const PDFContentPath::Segment& segment : data.path.getSegments())
+        {
+            if (segment.type == PDFContentPath::SegmentType::MoveTo)
+            {
+                isOpen = isOpen || (subpaths > 0 && !isCurrentClosed);
+                ++subpaths;
+                isCurrentClosed = false;
+            }
+            else if (segment.type == PDFContentPath::SegmentType::Close)
+            {
+                isCurrentClosed = true;
+            }
+        }
+        isOpen = !data.paint.closeBeforePaint && (isOpen || (subpaths > 0 && !isCurrentClosed));
+        if (subpaths > 1)
+        {
+            return isOpen ? tr("open subpaths") : tr("closed subpaths");
+        }
+        return isOpen ? tr("open") : tr("closed");
+    }
+
+    /// The pixels of an image object and the resolution it is placed at (the frame -image-selected: "1,280 × 598 px ·
+    /// placed at 562 ppi"; the resolution as the card Image computes it - the larger of the two axes); empty for an
+    /// inline image or an object without its sizes
+    static QString getImageText(const PDFAppEditContentContext* context, const PDFContentNodeReference& image)
+    {
+        const PDFContentEditSession* session = context->getSession();
+        const PDFContentContainerPointer container = session->getContainer(image.container);
+        const PDFContentNodePointer node = container ? container->getNode(image.node) : PDFContentNodePointer();
+        if (!node || node->getData().isInlineImage)
+        {
+            return QString();
+        }
+
+        const PDFContentNode::Data& data = node->getData();
+        const PDFObject object = data.xobject.isValid() ? session->getObjectByReference(data.xobject)
+                                                        : session->getObject(container->getResources().getObject(PDFContentResourceCategory::XObject, data.resourceName));
+        if (!object.isStream())
+        {
+            return QString();
+        }
+        const PDFDictionary* dictionary = object.getStream()->getDictionary();
+        const PDFObject width = session->getObject(dictionary->get("Width"));
+        const PDFObject height = session->getObject(dictionary->get("Height"));
+        if (!width.isInt() || !height.isInt() || width.getInteger() <= 0 || height.getInteger() <= 0)
+        {
+            return QString();
+        }
+
+        QString text = tr("%1 × %2 px").arg(PDFAppLocale::formatNumber(width.getInteger()), PDFAppLocale::formatNumber(height.getInteger()));
+        if (const std::optional<QTransform> matrix = PDFAppEditContentImageService::getImageToPageMatrix(context, image))
+        {
+            const QPointF origin = matrix->map(QPointF(0.0, 0.0));
+            const qreal pageWidth = QLineF(origin, matrix->map(QPointF(1.0, 0.0))).length();
+            const qreal pageHeight = QLineF(origin, matrix->map(QPointF(0.0, 1.0))).length();
+            if (pageWidth > 0.0 && pageHeight > 0.0)
+            {
+                const double resolution = qMax(double(width.getInteger()) * 72.0 / pageWidth, double(height.getInteger()) * 72.0 / pageHeight);
+                if (std::isfinite(resolution) && resolution < 1.0e9)
+                {
+                    text = tr("%1 · placed at %2 ppi").arg(text, PDFAppLocale::formatNumber(qint64(std::llround(resolution))));
+                }
+            }
+        }
+        return text;
+    }
+
     void showOne(const PDFAppEditContentContext* context, const PDFAppEditContentCardTools::SelectedNode& selected, const PDFAppEditContentTextEditor* typing)
     {
         const PDFContentContainerPointer container = context->getContainer();
@@ -978,15 +1106,17 @@ private:
                 if (nodeData.path.isRectangle())
                 {
                     title = tr("%1 · rectangle").arg(kind);
+                    if (!size.isEmpty())
+                    {
+                        subtitle << size;
+                    }
                 }
                 else
                 {
-                    // The drawn segments, as the row of the tree counts them (R7-10)
+                    // The drawn segments, as the row of the tree counts them (R7-10); the subtitle of the frame
+                    // -path-selected: whether its subpaths are open, then what it paints ("open subpaths · stroke only")
                     title = tr("%1 · %Ln segment(s)", nullptr, PDFAppEditContentObjectsModel::getSegmentCount(node)).arg(kind);
-                }
-                if (!size.isEmpty())
-                {
-                    subtitle << size;
+                    subtitle << getSubpathText(nodeData);
                 }
                 if (nodeData.paint.fill && nodeData.paint.stroke)
                 {
@@ -1018,16 +1148,33 @@ private:
             case PDFContentNodeKind::MarkedContent:
             {
                 // The objects as the tree has rows for them; a marked content adds its description (the name of the
-                // layer, an artifact, the tag) as its row does
-                title = tr("%1 · %Ln object(s)", nullptr, PDFAppEditContentObjectsModel::getChildRowCount(node)).arg(kind);
+                // layer, an artifact, the tag) as its row does. A clipping group (the frame -clip-made: "Clipping group ·
+                // 1 object" / "Clipped by Ellipse · 273 × 114 pt") counts the clipped objects, not its clipping path,
+                // and names the shape of the path.
+                const int rows = PDFAppEditContentObjectsModel::getChildRowCount(node);
+                const PDFContentNodeId clipId = node.getKind() == PDFContentNodeKind::Group ? PDFContentShapeCommands::getClippingPath(*container, node.getId()) : PDFContentNodeId();
+                const PDFContentNodePointer clip = clipId.isValid() ? container->getNode(clipId) : PDFContentNodePointer();
+                title = tr("%1 · %Ln object(s)", nullptr, clip ? qMax(0, rows - 1) : rows).arg(kind);
                 if (node.getKind() == PDFContentNodeKind::MarkedContent)
                 {
                     subtitle << PDFAppEditContentObjectsModel::getDescription(node, document);
+                }
+                if (clip)
+                {
+                    const QString shape = PDFAppEditContentTools::getPathShapeName(PDFAppEditContentTools::getPathShape(clip->getData().path));
+                    subtitle << (shape.isEmpty() ? tr("Clipped by a path") : tr("Clipped by %1").arg(shape));
                 }
                 if (!size.isEmpty())
                 {
                     subtitle << size;
                 }
+                break;
+            }
+
+            case PDFContentNodeKind::Image:
+            {
+                // The frame -image-selected: "1,280 × 598 px · placed at 562 ppi"
+                subtitle << getImageText(context, selected.reference);
                 break;
             }
 
@@ -1110,8 +1257,9 @@ private:
         m_path->setVisible(true);
 
         // The contextual transition of the node (zadani_gui.md 4.16): only when a tool edits it (not while it is edited)
+        // An image has no note (the frame -image-selected; its editor crops, the status bar says so)
         const PDFAppEditContentRegistry* registry = context->getRegistry();
-        const bool hasEditor = !typing && registry && registry->findEditorTool(node, *container);
+        const bool hasEditor = !typing && registry && node.getKind() != PDFContentNodeKind::Image && registry->findEditorTool(node, *container);
         m_note->setVisible(hasEditor || isNewBlock);
         if (isNewBlock)
         {
@@ -1134,7 +1282,11 @@ private:
         QStringList kinds;
         for (size_t i = 0; i < nodes.size() && i < MAXIMUM_LISTED; ++i)
         {
-            kinds << PDFAppEditContentCardTools::getKindTitle(*nodes[i].node, context->getSession()->getDocument());
+            // A path with the name of its shape (the frame -path-operations: "Path Rectangle, Path Ellipse")
+            const PDFContentNode& node = *nodes[i].node;
+            const QString kind = PDFAppEditContentCardTools::getKindTitle(node, context->getSession()->getDocument());
+            const QString shape = node.getKind() == PDFContentNodeKind::Path ? PDFAppEditContentTools::getPathShapeName(PDFAppEditContentTools::getPathShape(node.getData().path)) : QString();
+            kinds << (shape.isEmpty() ? kind : tr("%1 %2").arg(kind, shape));
         }
         QString list = kinds.join(QStringLiteral(", "));
         if (size_t(count) > MAXIMUM_LISTED)
@@ -1185,6 +1337,7 @@ private:
     std::vector<Target> m_targets;
     Measure m_measure;
     bool m_isUpdateQueued = false;      ///< onQueuedUpdate is posted (one per turn of the event loop)
+    bool m_isToolInfoShown = false;     ///< Stage E3: the card shows the state of the active tool (showToolInfo)
 };
 
 /// The card Locked object (-locked-click): the clicked object is locked; Unlock

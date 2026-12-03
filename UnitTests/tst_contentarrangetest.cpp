@@ -738,9 +738,12 @@ void ContentArrangeTest::commandJsonReplay_data()
     QTest::newRow("distribute") << int(Operation::DistributeInRow) << 3 << 0 << QStringLiteral("Distribute 3 Object(s)")
                                 << QByteArray("10 10 50 50 re f q 1 0 0 1 -20 0 cm 80 30 40 20 re f Q q 1 0 0 1 -50 0 cm 150 100 30 30 re f Q");
 
-    // The height of A (50) for B (height 20, upper edge 50): y' = 2.5 (y - 50) + 50 = 2.5 y - 75
+    // The height of A (50) for B (height 20, upper edge 50): y' = 2.5 (y - 50) + 50 = 2.5 y - 75. Changed expectation
+    // (stage E3, zadani.md 12.2: Match size is a resize, which goes into the coordinates of a path and keeps its line
+    // width; it was the wrap "q 1 0 0 2.5 0 -75 cm 80 30 40 20 re f Q"): E is the identity, D = T, so the lower edge
+    // 30 -> 0 and the height 20 -> 50: "80 0 40 50 re"
     QTest::newRow("match size") << int(Operation::MatchHeight) << 2 << 0 << QStringLiteral("Match Size of 2 Object(s)")
-                                << QByteArray("10 10 50 50 re f q 1 0 0 2.5 0 -75 cm 80 30 40 20 re f Q 150 100 30 30 re f");
+                                << QByteArray("10 10 50 50 re f 80 0 40 50 re f 150 100 30 30 re f");
 }
 
 void ContentArrangeTest::commandJsonReplay()
@@ -929,7 +932,9 @@ void ContentArrangeTest::commandContainerToPage()
     // Match size to A (20 x 20 on the page): B 20 x 40 gets sy = 0.5 around its upper left
     // corner (70, 70): T: x' = x, y' = 0.5 (y - 70) + 70 = 0.5 y + 35. In the container:
     // y -> 2 y + 20 -> y + 10 + 35 = y + 45 -> (y + 45 - 20) / 2 = 0.5 y + 12.5: [1 0 0 0.5 0 12.5]
-    // (the upper edge 25 of B stays: 12.5 + 12.5)
+    // (the upper edge 25 of B stays: 12.5 + 12.5). Changed expectation (stage E3, zadani.md 12.2: Match size is a resize,
+    // which goes into the coordinates of a path; it was the wrap "q 1 0 0 0.5 0 12.5 cm 30 5 10 20 re f Q"): the state
+    // matrix is the identity, D = T - y 5 -> 15, the height 20 -> 10; the JSON of the command stays
     {
         ContentArrangeFixture fixture(content);
         QString errorText;
@@ -937,7 +942,7 @@ void ContentArrangeTest::commandContainerToPage()
                                                                         boxes, 0, QRectF(0, 0, 200, 200), containerToPage, &errorText);
         QVERIFY2(command, qPrintable(errorText));
         QVERIFY2(fixture.execute(command, &errorText), qPrintable(errorText));
-        QCOMPARE(fixture.written(), QByteArray("0 0 10 10 re f q 1 0 0 0.5 0 12.5 cm 30 5 10 20 re f Q"));
+        QCOMPARE(fixture.written(), QByteArray("0 0 10 10 re f 30 15 10 10 re f"));
         QCOMPARE(command->toJson().value("matrices").toArray().at(1).toArray(), matrixArray(1, 0, 0, 0.5, 0, 12.5));
     }
 }

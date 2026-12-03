@@ -2636,6 +2636,31 @@ protected:
                 *errorText = PDFTranslationContext::tr("An object to group sets a clipping path for the objects behind it: in a group it would not clip them any more. Group it together with them.");
                 return false;
             }
+
+            // A clip, which is not grouped, between the first and the last grouped object: the grouped objects
+            // behind it would be moved in front of it into the group and lose it (zadani_jadro.md 4.4: an object the
+            // user did not touch sees the same state, and the objects the user groups are painted as before)
+            const std::vector<PDFContentNodePointer>& children = parent->getChildren();
+            size_t firstGrouped = children.size();
+            size_t lastGrouped = 0;
+            for (size_t i = 0; i < children.size(); ++i)
+            {
+                if (grouped.count(children[i]->getId()))
+                {
+                    firstGrouped = std::min(firstGrouped, i);
+                    lastGrouped = i;
+                }
+            }
+
+            for (size_t i = firstGrouped + 1; i < lastGrouped; ++i)
+            {
+                const PDFContentNodePointer& child = children[i];
+                if (!grouped.count(child->getId()) && (child->hasClipEffect() || child->getLeak().isClipChanged))
+                {
+                    *errorText = PDFTranslationContext::tr("A clipping path lies between the objects to group: the objects behind it would lose it. Group it together with them, or group objects on one side of it.");
+                    return false;
+                }
+            }
         }
 
         const PDFContentNodePointer first = container->editor->getNode(ordered.cbegin()->second);

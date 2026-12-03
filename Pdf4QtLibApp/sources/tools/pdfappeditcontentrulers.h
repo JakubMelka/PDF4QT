@@ -25,9 +25,17 @@
 
 #include "pdfappglobal.h"
 
+#include <QtGlobal>
+
+#include <optional>
+#include <vector>
+
+class QWidget;
+
 namespace pdf
 {
 
+class PDFAppEditContentContext;
 class PDFAppEditContentRegistry;
 
 // Edit Content, stage E3, package P32 (rulers). Plan: zadani_gui.md 4.15 ("Rulers, grid, guides": the rulers are
@@ -49,6 +57,45 @@ public:
     PDFAppEditContentRulers() = delete;
 
     static void registerParts(PDFAppEditContentRegistry* registry);
+
+    // ---- package P32: the scale of a ruler (the widgets and the tests of the package) ----
+
+    /// The size of a ruler (the frame -grid-rulers: strips of 18 px)
+    static constexpr int RULER_SIZE = 18;
+
+    /// The major ticks are at least this far apart (pixels): the frame has 100 pt at 91 px
+    static constexpr qreal MINIMUM_MAJOR_PIXELS = 50.0;
+
+    /// A tick of a ruler: its pixel along the ruler, its value (in the units of the option UNITS, measured from the
+    /// origin of the option GRID_ORIGIN into the page) and whether it is a major tick with a label (the minor ticks are
+    /// at the halves)
+    struct Tick
+    {
+        qreal pixel = 0.0;
+        qreal value = 0.0;
+        bool isMajor = false;
+    };
+
+    /// What a ruler shows along its length: the axis of the page space (Qt::Horizontal = x of the page, Qt::Vertical =
+    /// y of the page; on a page rotated by 90 degrees the top ruler shows y) and the values at its two ends
+    struct Scale
+    {
+        Qt::Orientation axis = Qt::Horizontal;
+        qreal startValue = 0.0;     ///< At pixel 0 of the ruler
+        qreal endValue = 0.0;       ///< At pixel length of the ruler
+        qreal length = 0.0;         ///< Pixels
+    };
+
+    /// The scale of a ruler widget, which lies over the view of the context (\p isTop: the top ruler, else the leading
+    /// one); no value without a view or a page
+    static std::optional<Scale> getScale(const PDFAppEditContentContext* context, const QWidget* ruler, bool isTop);
+
+    /// The ticks of a scale: the major step is 1, 2 or 5 times a power of ten, the smallest one at least
+    /// MINIMUM_MAJOR_PIXELS apart; bounded by the length (at most length / (MINIMUM_MAJOR_PIXELS / 2) + 2 ticks)
+    static std::vector<Tick> getTicks(const Scale& scale);
+
+    /// The major step of a scale (in its units); 0 for a scale without a length or a range
+    static qreal getMajorStep(const Scale& scale);
 };
 
 }   // namespace pdf

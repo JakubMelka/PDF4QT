@@ -316,6 +316,9 @@ public:
     /// empty text)
     QString getModeLabelText() const;
 
+    /// The name of the icon of the label of the mode (PDFAppEditContentTool::getModeIconName); empty = none
+    QString getModeLabelIconName() const;
+
     // ---- P11 (the canvas and its tests) ----
 
     /// The margin of the overlays from the edges of the view (pixels)

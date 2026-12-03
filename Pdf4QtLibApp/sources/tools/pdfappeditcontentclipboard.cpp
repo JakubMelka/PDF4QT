@@ -28,6 +28,7 @@
 #include "pdfappeditcontentcontext.h"
 #include "pdfappeditcontentregistry.h"
 #include "pdfappeditcontentselection.h"
+#include "pdfappeditcontenttools_image.h"
 #include "pdfappeditcontentview.h"
 #include "pdfdocumenttoolgui.h"
 
@@ -583,6 +584,18 @@ public:
             return;
         }
 
+        // Stage E3 (zadani_gui.md 4.22: "an image -> AddImage"): a picture of another application, at the center of the
+        // visible part - only when the clipboard has no plain text: a spreadsheet or an office application puts its
+        // text and a picture of it, and the text wins. Hostile input: the bytes of the picture (an SVG under any name
+        // too) are read by the service of the images in its worker, an SVG through its check pass, never by a decoder
+        // of Qt, which chooses its plugin by the content (placePicture says when and why); a picture the platform
+        // decoded itself is checked by PDFContentImageFactory::create; a refused one is a notice.
+        if (!data && mimeData && !mimeData->hasText() && PDFAppEditContentImageTools::hasPicture(mimeData))
+        {
+            PDFAppEditContentImageTools::placePicture(context, mimeData, getPasteCenter(context), false);
+            return;
+        }
+
         // A text: of the own content, which cannot be copied here, or a plain text of another application
         QString text;
         if (data)
@@ -1086,7 +1099,8 @@ PDFAppEditContentClipboardState::PDFAppEditContentClipboardState(PDFAppEditConte
 
     const QMimeData* mimeData = QGuiApplication::clipboard()->mimeData();
     m_hasOwnFormat = mimeData && mimeData->hasFormat(QString::fromLatin1(PDFAppEditContentClipboard::MIME_TYPE));
-    m_hasText = mimeData && mimeData->hasText();
+    // Stage E3: a picture of another application (decoded or an SVG) can be pasted as well as a text (AddImage)
+    m_hasText = mimeData && (mimeData->hasText() || PDFAppEditContentImageTools::hasPicture(mimeData));
 }
 
 PDFAppEditContentClipboardState::~PDFAppEditContentClipboardState() = default;
@@ -1096,7 +1110,7 @@ void PDFAppEditContentClipboardState::refresh()
     // The formats only (QMimeData::formats asks the platform for the list, not for the data)
     const QMimeData* mimeData = QGuiApplication::clipboard()->mimeData();
     const bool hasOwnFormat = mimeData && mimeData->hasFormat(QString::fromLatin1(PDFAppEditContentClipboard::MIME_TYPE));
-    const bool hasText = mimeData && mimeData->hasText();
+    const bool hasText = mimeData && (mimeData->hasText() || PDFAppEditContentImageTools::hasPicture(mimeData));
     if (hasOwnFormat == m_hasOwnFormat && hasText == m_hasText)
     {
         return;

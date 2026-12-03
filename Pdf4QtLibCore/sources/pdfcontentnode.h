@@ -271,10 +271,34 @@ public:
         /// node keeps it, the clipboard does not carry it.
         std::optional<PDFContentPathPaint> paintBeforeClip;
 
+        /// With paintBeforeClip: the number of the clipped nodes, which were painted before the path, when
+        /// MakeClippingGroup made it the clipping path (0: the path was painted first); ReleaseClipping puts
+        /// the painted path back at this place among the released nodes (at most behind the last of them), when
+        /// the node of paintBeforeClipNext is no child of the group any more. Set and cleared with
+        /// paintBeforeClip; a value of the editing session only, as paintBeforeClip.
+        size_t paintBeforeClipIndex = 0;
+
+        /// With paintBeforeClip: the clipped node, which was painted right after the path, when
+        /// MakeClippingGroup made it the clipping path (the path stood behind it); not valid: the path was
+        /// painted after every clipped node (on top of them). ReleaseClipping puts the painted path back right
+        /// before that node, while it is a child of the group (so a clipped node deleted or moved meanwhile does
+        /// not move the path above a node it stood behind), else by paintBeforeClipIndex. Set and cleared with
+        /// paintBeforeClip; a value of the editing session only, as paintBeforeClip.
+        PDFContentNodeId paintBeforeClipNext;
+
         // Image
         bool isInlineImage = false;
         PDFObjectReference xobject;                     ///< Image, FormUse: the XObject (not valid for an inline image or a direct object)
         QByteArray resourceName;                        ///< Image, FormUse, Shading: the name of the operand
+
+        /// Image: the orientation matrix of the image data the node shows - PDFContentImageSource::
+        /// getOrientationMatrix of the source AddImage placed or ReplaceImage put in (a JPEG written unchanged,
+        /// which EXIF turns: the matrix maps the unit square onto itself so that the stored samples stand upright);
+        /// the identity for an image of the document. ReplaceImage divides it out, so that the new image stands
+        /// upright in the frame the old one is seen in (pdfcontentcommands_images.h). A value of the editing
+        /// session only: Duplicate copies it; Copy and Paste (a node read again from the bytes of the fragment) and a
+        /// save and a new load give the identity (the known limit of contract 3).
+        QTransform imageOrientation;
 
         // Opaque
         QString opaqueReason;                           ///< Why the node is opaque (shown by the GUI)

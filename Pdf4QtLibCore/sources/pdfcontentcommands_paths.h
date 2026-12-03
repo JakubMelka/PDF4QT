@@ -27,8 +27,10 @@
 #include "pdfcontentpathoperations.h"
 #include "pdfglobal.h"
 
+#include <QColor>
 #include <QCoreApplication>
 
+#include <optional>
 #include <vector>
 
 namespace pdf
@@ -40,8 +42,7 @@ namespace pdf
 //
 // This header is public and installed: it must not include pdfcontentcommandengine.h (the .cpp does). The JSON type
 // is registered by the static registration of the .cpp. The declarations and the comments are the contract of the
-// package (the skeleton of the stage, 2026-12-01). Until the package writes the body, createPathOperation returns
-// nullptr (PDFAppEditContentContext::execute refuses a null command) and no JSON type is registered.
+// package (the skeleton of the stage, 2026-12-01); the body is in pdfcontentcommands_paths.cpp.
 //
 // =====================================================================================================================
 // CONTRACT 5 (command) - PATH OPERATION (JSON "path_operation": "operation", "id" = the key object, "ids" = the others)
@@ -51,7 +52,9 @@ namespace pdf
 //    painted (a fill, a stroke or both). Refused with a text: a node of another kind (a text is converted to paths
 //    first), a clipping path and a path with a clip (PDFContentNode::hasClipEffect: its clip would be lost or kept by
 //    guess), a node inside of a text, a node the content does not close, more than
-//    PDFContentPathOperations::MAXIMUM_OPERANDS operands and what PDFContentPathOperations::compute refuses.
+//    PDFContentPathOperations::MAXIMUM_OPERANDS operands and what PDFContentPathOperations::compute refuses - among
+//    it an operand, which encloses no area (PDFContentPathOperations::hasArea: a stroked line, the cross mark of the
+//    tool), so no operand is deleted without a trace.
 //  - The two paths are in different spaces: each is drawn under its own matrix E = (the matrix of its override) x
 //    (the current transformation matrix of its state). The operation runs in the DEFAULT SPACE OF THE CONTAINER: each
 //    operand is its path mapped by its own E (PDFContentPath::transformed(E); row vectors: p x E). A path, whose E is
@@ -100,7 +103,7 @@ namespace pdf
 //   resultRule                 the painting operator of the result is f* exactly when the region reports even-odd.
 //   moreOperands               three squares united into one path.
 //   refusals                   a text, an image, a clipping path, a path with W, nodes of two containers, one node
-//                              only, an empty result: the model unchanged.
+//                              only, an empty result, a stroked line as an operand: the model unchanged.
 //   structureOfRemoved         the removed operand was the only content of a tagged sequence: the sequence leaves
 //                              the structure as after Delete.
 //   undoRedoJson               apply, revert, apply; toJson, fromJson, execute on a fresh session.
@@ -123,6 +126,50 @@ public:
     /// \param key The key object: the result takes its place and its appearance
     /// \param others The other operands (at least one; distinct, without \p key)
     static PDFContentCommandPointer createPathOperation(PDFContentPathOperations::Operation operation, PDFContentNodeReference key, std::vector<PDFContentNodeReference> others);
+};
+
+/// The color the eyedropper of the tool takes (zadani_gui.md 4.16, the row "eyedropper"; the GUI:
+/// pdfappeditcontenttools_eyedropper.cpp): the color of the fill or of the stroke of an object as the command
+/// SetAppearance sets it (PDFContentCommandFactory::createSetAppearance, the property FillColor / StrokeColor). The
+/// command engine, which knows how the content set a color, is private to the core, so the GUI asks here.
+///
+/// Thread: static, reentrant; any thread (the container is immutable).
+class PDF4QTLIBCORESHARED_EXPORT PDFContentEyedropper
+{
+    Q_DECLARE_TR_FUNCTIONS(pdf::PDFContentEyedropper)
+
+public:
+    PDFContentEyedropper() = delete;
+
+    /// The most nodes the search for the first show of a text object visits (the children of a text object, its
+    /// marked contents; a text object of more nodes gives the color of the first show found within the bound)
+    static constexpr size_t MAXIMUM_VISITED_NODES = 100000;
+
+    /// A color taken from an object (a plain value)
+    struct PickedColor
+    {
+        PDFContentStateValue value;     ///< The color as SetAppearance sets it (PDFContentStateValue::Kind::Color)
+        QByteArray family;              ///< The family of its color space: "DeviceGray", "DeviceRGB", "DeviceCMYK", "CalGray", "CalRGB", "Lab", "ICCBased", "Indexed", "Separation", "DeviceN", "Pattern"; empty, when it is not known
+        QByteArray colorant;            ///< Separation: the name of its colorant ("PANTONE 286 C"); empty otherwise
+        QColor displayColor;            ///< The color converted for the display (the converted color of the state; a device color of an override by ISO 32000-2, 10.4.2 without a profile); invalid for a pattern and for a color of an override in another space
+        bool isPainted = false;         ///< The object paints this part: a path by its painting operator, a text by its rendering mode
+    };
+
+    /// The color of the fill (\p isStroking false) or of the stroke of an object: the color of its effective override
+    /// (PDFContentContainer::getEffectiveOverride: a color the editor has set), else the color the content sets at
+    /// the beginning of the object - its color space as the content names it (a device space, or the object of the
+    /// color space of cs / CS) and its components, never converted (zadani_jadro.md 4.8); a pattern has its pattern
+    /// object (PDFContentColorValue::isPattern) - the caller decides, whether it takes it. A text object gives the
+    /// color of its first show (in the order of the content), whose rendering mode (of the override, else of the
+    /// state) tells whether the text paints the part. The family of a color the editor has set in a space, which is
+    /// no device space, is not known (empty).
+    /// \param container The container of the object
+    /// \param id The object: a Path, a TextObject or a TextShow
+    /// \param isStroking The stroke color (else the fill color)
+    /// \param errorText Translated reason, when there is no color
+    /// \returns no value: an unknown node, a node of another kind, a text object without a show, a node without a
+    ///          state, a color space, which is not known (the content did not set it and it is no device space)
+    static std::optional<PickedColor> getPaintColor(const PDFContentContainer& container, PDFContentNodeId id, bool isStroking, QString* errorText);
 };
 
 }   // namespace pdf

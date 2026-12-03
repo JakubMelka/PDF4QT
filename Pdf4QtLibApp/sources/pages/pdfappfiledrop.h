@@ -364,6 +364,15 @@ public:
         return connectRequest(begin(receiver, parent, getPrintFileNameSettings(filePath, suffix), Handler::PrintFile), receiver, slot);
     }
 
+    /// Save Image… of Edit Content: an image file, \p filePath is the proposed file; PNG first, the other formats the
+    /// installation writes after it, the dialog adds ".png" to a name without a suffix. The handler of the saved files
+    /// answers it in the tests.
+    template<typename Receiver>
+    static PDFAppFileDialogRequest* requestSaveImageFileName(QWidget* parent, const QString& filePath, Receiver* receiver, void (Receiver::*slot)(const QString&))
+    {
+        return connectRequest(begin(receiver, parent, getSaveImageFileNameSettings(filePath), Handler::SaveFile), receiver, slot);
+    }
+
     /// The dialogs of the request* functions
     static PDFAppFileDialogRequest::Settings getOpenFileNamesSettings(const QString& folder);
     static PDFAppFileDialogRequest::Settings getOpenDocumentFileNamesSettings(const QString& folder);
@@ -376,6 +385,7 @@ public:
     static PDFAppFileDialogRequest::Settings getSaveBackupFileNameSettings(const QString& filePath);
     static PDFAppFileDialogRequest::Settings getOpenBackupFileNameSettings(const QString& folder);
     static PDFAppFileDialogRequest::Settings getPrintFileNameSettings(const QString& filePath, const QString& suffix);
+    static PDFAppFileDialogRequest::Settings getSaveImageFileNameSettings(const QString& filePath);
 
     /// The filter of requestOpenDocumentFileNames: PDF files and assemblies together first, then each
     /// of them alone, then all files

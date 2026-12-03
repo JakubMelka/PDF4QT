@@ -1063,9 +1063,15 @@ void AppToolContentCanvasTest::resizeByHandle()
 
     const QPoint to = from + QPoint(50, 12);
     const qreal dx = fixture.point(to).x() - fixture.point(from).x();
+    QCOMPARE(fixture.context->getContainer()->getNode(objects[0].node)->getKind(), pdf::PDFContentNodeKind::Path);
+    const QTransform matrixBefore = pdf::PDFContentDisplay::getDisplayState(*fixture.context->getContainer(), objects[0].node, pdf::PDFContentDisplayContext()).value_or(pdf::PDFContentDisplayState()).matrix;
     fixture.drag(from, to);
     QCOMPARE(fixture.context->getSession()->getUndoStack()->getCount(), size_t(1));
     QVERIFY(CanvasTestHelper::isSame(CanvasTestHelper::box(fixture.context, objects[0]), QRectF(10, 10, 50 + dx, 50)));
+
+    // Stage E3 (zadani.md 12.2, contract 1 of pdfcontentshapes.h): the resize went into the coordinates of the path -
+    // the matrix, under which it is drawn (and so its line width), is the one it had before the drag
+    QCOMPARE(pdf::PDFContentDisplay::getDisplayState(*fixture.context->getContainer(), objects[0].node, pdf::PDFContentDisplayContext()).value_or(pdf::PDFContentDisplayState()).matrix, matrixBefore);
 
     // Stage E3 (zadani.md 12.2): the drag of a handle is one command, and it is a resize (the coordinates of a path
     // take it and its line width stays, once the package of the shapes sets the function of the resize)
@@ -3031,10 +3037,15 @@ void AppToolContentCanvasTest::gesturesOnNestedObject()
     QCOMPARE(fixture.scene()->getSelectionItem()->getHandleAt(fixture.point(handle), fixture.scene()->getPixelSize()), Handle::TopRight);
     const QPoint handleTo = handle + QPoint(30, -7);
     const QPointF handleDelta = fixture.point(handleTo) - fixture.point(handle);
+    const QTransform matrixBefore = pdf::PDFContentDisplay::getDisplayState(*fixture.context->getContainer(), nodes.rectangle.node, pdf::PDFContentDisplayContext()).value_or(pdf::PDFContentDisplayState()).matrix;
     fixture.drag(handle, handleTo);
     QCOMPARE(session->getUndoStack()->getCount(), size_t(1));
     QVERIFY(H::isSame(H::box(fixture.context, nodes.rectangle), QRectF(60, 10, 20 + handleDelta.x(), 20 + handleDelta.y()), 1e-4));
     QCOMPARE(H::getParent(fixture.context, nodes.rectangle), nodes.group2);
+
+    // Stage E3 (zadani.md 12.2, contract 1 of pdfcontentshapes.h): the gesture names the path itself, so the resize goes
+    // into its coordinates inside of its two groups - the matrix, under which it is drawn, is the one of before
+    QCOMPARE(pdf::PDFContentDisplay::getDisplayState(*fixture.context->getContainer(), nodes.rectangle.node, pdf::PDFContentDisplayContext()).value_or(pdf::PDFContentDisplayState()).matrix, matrixBefore);
 
     // Copy by Ctrl + drag: a new object of the edited root (the root of the page)
     QVERIFY(session->undo().has_value());

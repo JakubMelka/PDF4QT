@@ -98,6 +98,40 @@ public:
     static void setCurrentDateTimeForTesting(const QDateTime& dateTime);
 };
 
+/// At most a number of messages of the CURRENT THREAD while the object lives (a scope: RAII, on the stack of the
+/// thread). While it lives, the message handler of the log passes the first \p maximumMessages messages of this thread
+/// on as without a scope (to the file and to the previous handler) and drops the others - a fatal message is never
+/// dropped. When the scope ends and messages were dropped, one warning says how many. Scopes of one thread nest: a
+/// message passes only when every scope of the thread has room for it, and it is counted by all of them. Other threads
+/// are not limited; without a scope (and without an installed log) nothing changes. The scope is thread-local: it is
+/// neither copied nor moved, and it ends in the thread that made it.
+///
+/// What a dropped message still costs: Qt formats the text of a message (QDebug, the arguments of qWarning) before it
+/// calls the handler; the handler drops it at once (no mutex, no time, no file).
+class PDF4QTLIBAPPSHARED_EXPORT PDFAppLogMessageLimit
+{
+public:
+    explicit PDFAppLogMessageLimit(int maximumMessages);
+    ~PDFAppLogMessageLimit();
+
+    PDFAppLogMessageLimit(const PDFAppLogMessageLimit&) = delete;
+    PDFAppLogMessageLimit& operator=(const PDFAppLogMessageLimit&) = delete;
+    PDFAppLogMessageLimit(PDFAppLogMessageLimit&&) = delete;
+    PDFAppLogMessageLimit& operator=(PDFAppLogMessageLimit&&) = delete;
+
+    /// The messages passed on and dropped so far
+    int getPassedCount() const { return m_passedCount; }
+    int getDroppedCount() const { return m_droppedCount; }
+
+private:
+    friend class PDFAppLogHelper;
+
+    PDFAppLogMessageLimit* m_outer = nullptr;  ///< The scope of the thread around this one
+    int m_maximumMessages = 0;
+    int m_passedCount = 0;
+    int m_droppedCount = 0;
+};
+
 }   // namespace pdf
 
 #endif // PDFAPPLOG_H
