@@ -96,17 +96,35 @@ namespace pdf
 // ReplaceImage (JSON "replace_image": "id", "image", "interpolate"): the image of an Image node is another one in the
 // frame of the old one.
 //  - The node keeps its identifier, its place, its state and its override: the new image fills the same unit square
-//    ("the frame of the current image"; the orientation of the new source is NOT multiplied in - a source with an
-//    orientation other than the identity gets its pixels turned first by the factory, or is refused; the package
-//    decides by what PDFImagePageFactory offers and says it in its report).
+//    ("the frame of the current image"), upright in the frame the old image is SEEN in. A source may have an
+//    orientation (a JPEG written unchanged, which EXIF turns: PDFContentImageSource::getOrientationMatrix, O - it
+//    maps the unit square onto itself, so that the stored samples stand upright). The node remembers the orientation
+//    of the image it shows (PDFContentNode::Data::imageOrientation, O_old: set by AddImage and by ReplaceImage; the
+//    identity for an image of the document and for a node read again from a saved document). The old image is drawn
+//    by O_old x G, G being the frame of the upright picture; the new one must be drawn by O_new x G, so the override
+//    transform M of the node (the identity without one) becomes (O_new x O_old^-1) x M and the node remembers O_new.
+//    The frame is the same and the JPEG data stay unchanged. (O_new alone in front of M would turn a second photo by
+//    the orientation of the first.) KNOWN LIMIT: the orientation of the old image is known only to the node AddImage
+//    or Replace made and to its copies by Duplicate - after Copy and Paste (the pasted node is read again from the
+//    bytes of the fragment) and after a save and a new load the matrix of the node holds it and the node has the
+//    identity; a Replace of such an image composes with the identity (the new picture is seen turned by the
+//    orientation of the old one). The EXIF of a stored image is not read again.
 //  - The new image XObject: the objects of the source, its dictionary merged by PDFImageOptimizer::
 //    mergeImageDictionary(encoded = the new image, original = the old image dictionary). That function (read on
 //    2026-12-01) takes every key of the new image and adds every key of the old one except /Type, /Subtype, /Width,
 //    /Height, /BitsPerComponent, /ColorSpace, /Filter, /DecodeParms, /DL, /Length, /Decode, /Mask, /SMask,
 //    /ImageMask, /SMaskInData, /ColorTransform - so the samples, their coding and the masks are the new ones and
-//    /OC, /Metadata, /StructParent, /Intent, /Name, /ID, /AF, /Measure, /PtData survive. Two keys it keeps are
-//    removed here: /Alternates and /OPI (ISO 32000-2, 8.9.5.4, 14.11.7: other versions of the OLD picture - a
-//    printer would take them instead of the new one). /Interpolate is the argument (true written, false removed).
+//    /OC, /StructParent, /Intent, /Name, /ID, /Measure, /PtData survive. Seven keys it keeps are removed here:
+//    /Alternates and /OPI (ISO 32000-2, 8.9.5.4, 14.11.7: other versions of the OLD picture - a printer would take
+//    them instead of the new one), /F, /FFilter, /FDecodeParms (7.3.8.2, Table 5: the data of an external file,
+//    which a reader takes instead of the bytes of the stream), /Metadata (14.3.2: the metadata of the OLD picture -
+//    its author, its rights, its title) and /AF (14.13: its associated files, with /AFRelationship /Source the file
+//    it was made from) - they describe a picture, which is no longer there. /Interpolate is the argument (true
+//    written, false removed). Why each surviving key may stay: /OC (the layer of the place, 8.11.3), /StructParent
+//    (the figure of the structure tree at that place, 14.7.5.4), /Measure, /PtData (the geospatial measure of the
+//    place and frame, 12.10, 12.11), /Intent (the rendering intent chosen for the place, 8.6.5.8), /Name (the
+//    obsolete name of PDF 1.0, no meaning), /ID (the identifier of the Web Capture content set of the place,
+//    14.10.6) - none of them describes the samples, their coding, their size or the old picture.
 //    It is a NEW object of the session under a new resource name; the node gets a new generated
 //    "/ImN Do". The old XObject and its resource entry stay in the document (R-4: an entry, which existed at load, is
 //    never removed; another use, a form inheriting the resources or an opaque part may name it).
@@ -145,8 +163,9 @@ namespace pdf
 //        are copied. The new stream: /Width, /Height the new ones; /BitsPerComponent, /ColorSpace and /Decode of the
 //        old image written again by this command (mergeImageDictionary drops them from the original: they go into
 //        its "encoded" dictionary), /ImageMask too; every other key of the old image through mergeImageDictionary
-//        (/Intent, /Interpolate, /OC, /Metadata, /StructParent, ...), /Alternates and /OPI removed (they show the
-//        whole picture); the data FlateDecode without a predictor - except an image, whose filter is DCTDecode with 1 or 3
+//        (/Intent, /Interpolate, /OC, /Metadata, /AF, /StructParent, ... - the picture is the same one, smaller),
+//        /Alternates, /OPI, /F, /FFilter, /FDecodeParms removed (as at ReplaceImage: they would show the samples,
+//        which were cut off); the data FlateDecode without a predictor - except an image, whose filter is DCTDecode with 1 or 3
 //        components of 8 bits: coded again as a baseline JPEG of the quality JPEG_DISCARD_QUALITY (90) with the same
 //        components (zadani_jadro.md 4.9: "a JPEG stays a JPEG").
 //      * /SMask and a /Mask, which is a stream: cropped to the corresponding rectangle of their own samples (rounded
@@ -157,7 +176,14 @@ namespace pdf
 //        decoded whole for a crop).
 //      * The node draws the new image where the kept samples were: its override transform becomes S x M, S = the
 //        rounded rectangle as a matrix of the unit square, [w 0 0 h x y] (so the new unit square is that rectangle
-//        of the old one); a crop group of this image is removed as above. An inline image becomes an XObject.
+//        of the old one); a crop group of this image is removed as above. An inline image becomes an XObject: its
+//        samples are the data of its operation (8.9.7: the keys and the names of Tables 91, 92 written in full, a
+//        color space of the resources resolved), cropped as the samples of an image object. Of its dictionary ONLY
+//        the keys of Table 91 an image object takes are copied - /Width, /Height, /BitsPerComponent, /ColorSpace,
+//        /Decode, /ImageMask, /Filter, /DecodeParms, /Intent, /Interpolate; every other entry "shall be ignored"
+//        (8.9.7) by a reader of the inline image, so the image object must not get it (/Mask, /SMask, /SMaskInData,
+//        /OC, /Metadata, /Alternates, /Name ... would change what is drawn or describe nothing), and /L (the length
+//        of the inline data) is not the /Length of the stream.
 //  - The box of the node / of the group follows (the box of an image is its unit square under its matrix; the box
 //    of a group is the box of its children, not clipped).
 //
@@ -191,10 +217,23 @@ namespace pdf
 //                              [2 0 0 2 10 20]: "q\nq\n2 0 0 2 10 20 cm\n1 0 0 rg ... f\nQ\nq\n2 0 0 2 10 20 cm\n
 //                              0 0 1 RG\n2 w ... S\nQ\nQ" (the properties in the order of the stream writer).
 //   replaceKeepsFrameAndKeys   an image with /OC, /Metadata, /StructParent, /Intent /Perceptual, /Interpolate true
-//                              under "q 200 0 0 100 50 60 cm /Im1 Do Q", replaced by a PNG source: the cm is
-//                              unchanged, the new image has the four keys of the old one and the samples of the new;
-//                              /Im1 stays in the resources.
-//   replaceInlineImage         "BI /W 1 /H 1 /CS /G /BPC 8 ID x EI" replaced: an XObject, "/ImN Do".
+//                              and /Alternates under "q 200 0 0 100 50 60 cm /Im1 Do Q", replaced by a 2 x 2 RGB
+//                              source: the cm is unchanged, the new image has /OC, /StructParent and /Intent of the
+//                              old one and the samples of the new, no /Metadata, no /Alternates, no /Interpolate
+//                              (the argument false); /Im1 stays in the resources.
+//   replaceDropsExternalData   an image with /F, /FFilter, /FDecodeParms replaced, and cropped with Discard: the new
+//                              image has none of the three, /Intent stays.
+//   replaceDropsDescriptions   an image with /Metadata, /AF, /OC, /Intent replaced: the first two are gone.
+//   replaceWithOrientation     a JPEG of the EXIF orientation 6 over an image of the document: the corners of the
+//                              unit square under O x M (by hand), the JPEG bytes unchanged.
+//   replaceOverOrientedImage   an oriented photo, the same photo again (the matrix does not change), an upright
+//                              picture (the orientation is taken out), a photo again; AddImage of the photo and an
+//                              upright picture over it: the corners by hand each time.
+//   replaceInlineImage         "BI /W 1 /H 1 /CS /G /BPC 8 /Intent /Saturation ID x EI" replaced: an XObject,
+//                              "/ImN Do", /Intent kept.
+//   cropDiscardInlineImage     an inline 4 x 4 image (plain and /AHx), Discard: an XObject of the samples 5, 6, 9, 10.
+//   cropDiscardInlineIgnoredKeys   an inline image with /Mask, /OC, /Metadata, /Name, /SMaskInData, /L: the image
+//                              object of Discard has none of them, and /Intent of Table 91.
 //   cropNonDestructive         "q 200 0 0 100 50 60 cm /Im1 Do Q", crop (0.25, 0.5) - (0.75, 1): the image leaf has
 //                              no override (the cm is of its group), so "q\n0.25 0.5 0.5 0.5 re\nW n\n/Im1 Do\nQ"
 //                              inside of the old group; the image object is the same object.
@@ -210,8 +249,10 @@ namespace pdf
 //   setInterpolate             /Interpolate true on an image used on two pages: both uses read it; undo removes it;
 //                              an inline image and a direct image are refused.
 //   everyCommandUndoRedo, everyCommandJson   as contract 2 (the JSON with PDFContentEditSession::setScriptFiles).
-// Mutations to name: the old keys dropped at Replace; the crop rectangle not mapped by M; W* written; the samples
-// converted to RGB at Discard; the rectangle rounded inward; /Interpolate set on a copy for one use only.
+// Mutations to name: the old keys dropped at Replace; /Metadata or /AF kept at Replace; the orientation of the old
+// image not divided out; AddImage not remembering the orientation; every key of an inline image copied; the crop
+// rectangle not mapped by M; W* written; the samples converted to RGB at Discard; the rectangle rounded inward;
+// /Interpolate set on a copy for one use only.
 
 /// The commands of the images (see the head of this file)
 class PDF4QTLIBCORESHARED_EXPORT PDFContentImageCommands

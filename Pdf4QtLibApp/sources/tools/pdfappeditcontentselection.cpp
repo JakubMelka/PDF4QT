@@ -522,6 +522,8 @@ void PDFAppEditContentSelectionItem::updateGeometry()
     m_frames.clear();
     m_handleBox = QRectF();
     m_lockedBox = QRectF();
+    m_keyBox = QRectF();
+    m_keyLabel.clear();
     m_focusBox = QRectF();
     m_boundingRect = QRectF();
 
@@ -566,6 +568,13 @@ void PDFAppEditContentSelectionItem::updateGeometry()
         {
             m_frames.push_back(Frame{ gesture.mapRect(box.box), box.isKey });
             m_handleBox = m_handleBox.isNull() ? m_frames.back().box : m_handleBox.united(m_frames.back().box);
+            if (box.isKey)
+            {
+                // The key object of more objects carries its label (the frame -path-operations; owner 2026-11-28: the last
+                // selected one)
+                m_keyBox = m_frames.back().box;
+                m_keyLabel = QCoreApplication::translate("pdf::PDFAppEditContentSelectionItem", "Key object");
+            }
         }
     }
 
@@ -600,6 +609,13 @@ void PDFAppEditContentSelectionItem::updateGeometry()
         const QFontMetricsF metrics(PDFThemeFonts::getFont(PDFThemeFonts::Role::Caption));
         const qreal labelSize = qMax(40.0, metrics.horizontalAdvance(m_lockedLabel) + 20.0);
         m_boundingRect = m_boundingRect.united(Helper::grow(m_lockedBox, labelSize * m_pixelSize));
+    }
+    if (!m_keyLabel.isEmpty())
+    {
+        // The label of the key object above its frame (in any direction of /Rotate)
+        const QFontMetricsF metrics(PDFThemeFonts::getFont(QFont::Medium, 10));
+        const qreal labelSize = qMax(40.0, metrics.horizontalAdvance(m_keyLabel) + 20.0);
+        m_boundingRect = m_boundingRect.united(Helper::grow(m_keyBox, labelSize * m_pixelSize));
     }
     update();
 }
@@ -685,6 +701,25 @@ void PDFAppEditContentSelectionItem::paint(QPainter* painter, const QStyleOption
         painter->setFont(font);
         painter->setPen(Helper::getColor(PDFThemeColors::TextSecondary));
         painter->drawText(label, Qt::AlignCenter, m_lockedLabel);
+    }
+
+    // The label "Key object" above the frame of the key object (the frame -path-operations: Inter Medium 10, icon/on-accent
+    // on bg/accent, radius 4, padding 2 / 5; left-aligned 3 px inside the frame, its bottom 5 px above it), in the
+    // coordinates of the device
+    if (!m_keyLabel.isEmpty())
+    {
+        const QRectF device = painter->worldTransform().mapRect(Helper::grow(m_keyBox, offset));
+        PDFPainterStateGuard labelGuard(painter);
+        painter->resetTransform();
+        const QFont font = PDFThemeFonts::getFont(QFont::Medium, 10);
+        const QFontMetricsF metrics(font);
+        const QRectF label(device.left() + 3.0, device.top() - 5.0 - metrics.height() - 4.0, metrics.horizontalAdvance(m_keyLabel) + 10.0, metrics.height() + 4.0);
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(Helper::getColor(PDFThemeColors::BgAccent));
+        painter->drawRoundedRect(label, 4.0, 4.0);
+        painter->setFont(font);
+        painter->setPen(Helper::getColor(PDFThemeColors::IconOnAccent));
+        painter->drawText(label, Qt::AlignCenter, m_keyLabel);
     }
 
     // The focus ring of the canvas, when the keyboard has moved the focus here

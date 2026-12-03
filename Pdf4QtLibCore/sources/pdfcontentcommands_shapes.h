@@ -77,8 +77,12 @@ namespace pdf
 //      properties  always: LineWidth, LineCap, LineJoin, MiterLimit, DashPattern of the appearance; FillColor, when
 //                  it fills; StrokeColor, when it strokes. And what must not be inherited from the place: AlphaFilling
 //                  and AlphaStroking 1 and BlendMode Normal, each only when the state of the place differs from it;
-//                  SoftMask None, when the place has a soft mask (R-6). Nothing else (overprint, rendering intent,
-//                  flatness and the halftone family stay those of the place).
+//                  SoftMask None, when the place has a soft mask (R-6); OverprintFilling and OverprintStroking false
+//                  (/op false /OP false of the same ExtGState), when the place has either on - ISO 32000-2, 8.6.7: with
+//                  overprint and /OPM 1 a CMYK component 0 leaves the colorant below unchanged, so the chosen color
+//                  would not be what is painted. Nothing else (the overprint mode /OPM - without overprint it has no
+//                  effect -, a transfer function, rendering intent, flatness and the halftone family stay those of the
+//                  place).
 //    Written: "q [M cm] [/GSn gs] <colors> <w J j M d> <path> <painting operator> Q".
 //  - The painting operator by the appearance: f / f* (fill), S (stroke), B / B* (both). A path with neither is
 //    refused; an empty path is refused. Colors: device spaces only in this stage (DeviceGray, DeviceRGB, DeviceCMYK,
@@ -152,9 +156,16 @@ namespace pdf
 //  - A clipped node, which itself changes the clipping path (a path with W, a text with the rendering mode 4 - 7, a
 //    marked content holding one), is refused by the rule of Group: unless everything painted behind it in the parent
 //    is clipped too, its clip would end at the Q of the new group for the content left outside.
+//  - A node, which is not clipped (not named and not the clip of (a)) and changes the clipping path (hasClipEffect or
+//    PDFContentStateLeak::isClipChanged: a clip set without q), and lies between the first and the last named node
+//    (the clipped nodes and the clip of (a)) in the parent, is refused: the nodes behind it would be moved in front of
+//    it into the group and lose its clip (zadani_jadro.md 4.4: a node the user did not touch sees the same state).
+//    The same rule holds for Group (pdfcontentcommands.cpp).
 //  - The clipping path is the first child of the group (index 0, in front of every moved node):
 //      (a) the path node keeps its identifier. Its painting is remembered (Data::paintBeforeClip = its paint) and
-//          becomes n with W or W* - W*, when it filled by the even-odd rule (f*, B*, b*), else W; closeBeforePaint
+//          its place among the clipped nodes (Data::paintBeforeClipNext = the clipped node painted right after it,
+//          none when it was painted after all of them; Data::paintBeforeClipIndex = the number of the clipped nodes
+//          painted before it), and it becomes n with W or W* - W*, when it filled by the even-odd rule (f*, B*, b*), else W; closeBeforePaint
 //          is cleared (a clipping path is closed implicitly, 8.5.4); hasClipEffect = true. Then it is moved into
 //          the group as every clipped node. Because a node with a clipping effect has no wrap, its override is not
 //          written around it: the stream writer writes its path in place, mapped by the matrix of the override
@@ -175,11 +186,15 @@ namespace pdf
 //  - Refused for a node, which is no clipping group of this file (getClippingPath not valid), with the text of the
 //    reason: no group, not closed, no clipping path as its first object, more clips inside.
 //  - The clipping path: with paintBeforeClip it is a painted path again - paint = paintBeforeClip, the clip None,
-//    hasClipEffect false, paintBeforeClip cleared; it can have a wrap again, so its override (kept since Make) is
-//    written around it: it is painted as it was. Without paintBeforeClip (a clipping path of the document, the
+//    hasClipEffect false, paintBeforeClip, paintBeforeClipIndex and paintBeforeClipNext cleared; it can have a wrap
+//    again, so its override (kept since Make) is written around it: it is painted as it was, at the place it had
+//    among the clipped nodes - right before paintBeforeClipNext, while that node is a child of the group (a clipped
+//    node deleted or reordered inside of the group meanwhile does not put the path above a node it stood behind);
+//    else behind paintBeforeClipIndex of the other children (behind all of them, when the group has fewer now) -, so
+//    Make and then Release keep the order of painting. Without paintBeforeClip (a clipping path of the document, the
 //    shape drawn by the tool) it is deleted (no residual run: a path does not leak).
 //  - Then the group is dissolved as Ungroup dissolves a group (R-3): every child, which is no StateRun, moves in
-//    front of the group in its order with the difference of the states inside and outside (R-2,
+//    front of the group in its order (the restored path at its place among them) with the difference of the states inside and outside (R-2,
 //    PDFContentCommandWork::placeNode); the state runs of the group die with it; the group is erased.
 //  - The moved children are the added / changed nodes the views select.
 //
@@ -197,6 +212,8 @@ namespace pdf
 //   addPathUnderMatrix         the content "0.5 0 0 0.5 0 0 cm" (no q) and add_path at the end: the wrap begins
 //                              "q\n2 0 0 2 0 0 cm"; the line width written is the given one.
 //   addPathResetsTransparency  the place has /GS1 gs with /ca 0.5: the wrap sets an ExtGState with exactly /ca 1.
+//   addPathResetsOverprint     the place has /GS1 gs with /op true /OPM 1: the wrap sets an ExtGState with /OP false
+//                              /op false; a place without overprint: no such ExtGState.
 //   addPathRefusals            no fill and no stroke; an empty path; a color, which is no device color; a parent
 //                              inside of a text; a singular matrix of the place.
 //   addThenEditPath            add_path "0 0 m 10 0 l" then edit_path "0 0 m 10 0 l 10 10 l": one node, two undo
@@ -214,7 +231,11 @@ namespace pdf
 //   makeRefusals               nodes of two parents; a clipped path with W, whose clip would be lost; the clip among
 //                              the clipped nodes; a clip, which clips already; a text as the clip.
 //   releaseRestoresPaint       makeFromPath then release: the blue path is painted blue again (a wrap with
-//                              "0 0 1 rg" or its place state), the red one red, no group, no W.
+//                              "0 0 1 rg" or its place state) on top of the red one as before the make, no group,
+//                              no W.
+//   releaseKeepsOrder          the clip at the bottom, in the middle of nodes, which are not neighbors, and its place
+//                              clamped, when the group lost a node: the order of painting as before the make.
+//   makeUnselectedClip         an unselected clip set without q between the clipped nodes: refused.
 //   releaseDeletesDrawnClip    makeFromShape then release: the ellipse is gone, the two paths as before the make.
 //   releaseOfDocumentGroup     "q 0 0 50 50 re W n 1 0 0 rg 0 0 100 100 re f Q" released: "1 0 0 rg" is baked into
 //                              the wrap of the path (R-2), no group, no clip.

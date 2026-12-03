@@ -23,6 +23,7 @@
 #include "pdfappeditcontenttools.h"
 
 #include "pdfappeditcontentcontext.h"
+#include "pdfappeditcontentgrid.h"
 #include "pdfappeditcontentpanels_objects.h"
 #include "pdfappeditcontentregistry.h"
 #include "pdfappeditcontentscene.h"
@@ -31,6 +32,9 @@
 #include "pdfdocumenttoolgui.h"
 #include "pdfthemecolors.h"
 #include "pdfthememanager.h"
+
+#include "pdfcontentcommands_shapes.h"
+#include "pdfcontenteditsession.h"
 
 #include <QApplication>
 #include <QKeyEvent>
@@ -43,6 +47,7 @@
 
 #include <cmath>
 #include <set>
+#include <utility>
 
 namespace pdf
 {
@@ -70,6 +75,11 @@ PDFAppToolCommandState PDFAppEditContentTool::getApplicationCommandState(const Q
 void PDFAppEditContentTool::handleApplicationCommand(const QString& commandId)
 {
     Q_UNUSED(commandId);
+}
+
+bool PDFAppEditContentTool::hasOwnTabWalk() const
+{
+    return false;
 }
 
 PDFAppEditContentTool::~PDFAppEditContentTool() = default;
@@ -153,6 +163,28 @@ QString PDFAppEditContentTool::getSnapText() const
     return service ? service->getSnapText() : QString();
 }
 
+QString PDFAppEditContentTool::getEmbeddedSnapText() const
+{
+    const PDFAppEditContentSnapService* service = PDFAppEditContentToolSnapHelper::getService(m_context);
+    return service ? service->getEmbeddedSnapText() : QString();
+}
+
+QString PDFAppEditContentTool::getSnappedPointText() const
+{
+    const PDFAppEditContentSnapService* service = PDFAppEditContentToolSnapHelper::getService(m_context);
+    return service ? service->getSnappedPointText() : QString();
+}
+
+QString PDFAppEditContentSnapService::getEmbeddedSnapText() const
+{
+    return getSnapText();
+}
+
+QString PDFAppEditContentSnapService::getSnappedPointText() const
+{
+    return QString();
+}
+
 PDFAppEditContentToolSelectionInfo PDFAppEditContentTool::getSelectionInfo() const
 {
     // Real code of the skeleton: a tool says nothing about the selection unless it overrides this
@@ -223,6 +255,15 @@ QString PDFAppEditContentTool::getModeLabel() const
     return QString();
 }
 
+QString PDFAppEditContentTool::getModeIconName() const
+{
+    return QString();
+}
+
+void PDFAppEditContentTool::selectionChanged()
+{
+}
+
 QCursor PDFAppEditContentTool::getCursor(const QPointF& scenePoint) const
 {
     Q_UNUSED(scenePoint);
@@ -280,8 +321,53 @@ PDFAppEditContentToolController::PDFAppEditContentToolController(PDFAppEditConte
         PDFDeferredDeletion::connect(context, &PDFAppEditContentContext::editingAllowedChanged, this, &PDFAppEditContentToolController::onEditingAllowedChanged);
         PDFDeferredDeletion::connect(context, &PDFAppEditContentContext::pageChanged, this, &PDFAppEditContentToolController::onPageChanged);
         PDFDeferredDeletion::connect(context, &PDFAppEditContentContext::sessionReplaced, this, &PDFAppEditContentToolController::onSessionReplaced);
+        if (PDFAppEditContentSelection* selection = context->getSelection())
+        {
+            // The selection is created before the controller (pdfappeditcontentcontext.cpp) and deleted after it
+            PDFDeferredDeletion::connect(selection, &PDFAppEditContentSelection::changed, this, &PDFAppEditContentToolController::onSelectionChanged);
+        }
         connectSession();
     }
+}
+
+void PDFAppEditContentToolController::onSelectionChanged()
+{
+    PDFAppEditContentTool* tool = getActiveTool();
+    if (tool && !PDFDeferredDeletion::isRetired(this))
+    {
+        tool->selectionChanged();
+    }
+}
+
+void PDFAppEditContentToolController::requestToolEnd(const PDFAppEditContentTool* tool)
+{
+    if (!tool || tool != getActiveTool() || PDFDeferredDeletion::isRetired(this))
+    {
+        return;
+    }
+
+    m_toolEndRequest = tool;
+    m_toolEndTarget = m_activeRequest.target;
+    if (!m_isToolEndQueued)
+    {
+        m_isToolEndQueued = true;
+        QMetaObject::invokeMethod(this, &PDFAppEditContentToolController::onQueuedToolEnd, Qt::QueuedConnection);
+    }
+}
+
+void PDFAppEditContentToolController::onQueuedToolEnd()
+{
+    m_isToolEndQueued = false;
+    const PDFAppEditContentTool* tool = std::exchange(m_toolEndRequest, nullptr);
+    const PDFContentNodeReference target = std::exchange(m_toolEndTarget, PDFContentNodeReference());
+
+    // Only the mode, which asked, while it is still the active one on the same target (the user may have switched
+    // meanwhile); the slots of resetToSelect may close the tool
+    if (PDFDeferredDeletion::isRetired(this) || !tool || tool != getActiveTool() || target != m_activeRequest.target)
+    {
+        return;
+    }
+    resetToSelect();
 }
 
 void PDFAppEditContentToolController::connectSession()
@@ -545,6 +631,12 @@ QString PDFAppEditContentToolController::getModeLabel() const
     return tool ? tool->getModeLabel() : QString();
 }
 
+QString PDFAppEditContentToolController::getModeIconName() const
+{
+    const PDFAppEditContentTool* tool = getActiveTool();
+    return tool ? tool->getModeIconName() : QString();
+}
+
 QCursor PDFAppEditContentToolController::getCursor(const QPointF& scenePoint) const
 {
     const PDFAppEditContentTool* tool = getActiveTool();
@@ -773,6 +865,74 @@ public:
         }
         return Qt::SizeBDiagCursor;
     }
+
+    // ---- stage E3, P32: snapping and the guides ----
+
+    /// The box of the nodes in the default space of the page (the box without the line width of
+    /// PDFAppEditContentGeometryHelper, as the snap index measures the other objects); null for none
+    static QRectF getNodesBox(const PDFAppEditContentContext* context, const std::vector<PDFContentNodeReference>& nodes)
+    {
+        QRectF result;
+        for (const PDFContentNodeReference& node : nodes)
+        {
+            const QRectF box = PDFAppEditContentGeometryHelper::getPageBoundingBox(context, node);
+            if (!box.isNull())
+            {
+                result = result.isNull() ? box : result.united(box);
+            }
+        }
+        return result;
+    }
+
+    /// The edges of the box, which the handle moves (the point of the handle against the fixed opposite handle: a handle
+    /// dragged over the anchor moves the other edge of the normalized box)
+    static PDFContentSnapEdges getResizeEdges(Handle handle, const QPointF& handlePoint, const QPointF& anchor)
+    {
+        PDFContentSnapEdges edges;
+        if (handle != Handle::Top && handle != Handle::Bottom)
+        {
+            edges |= handlePoint.x() >= anchor.x() ? PDFContentSnapEdge::Right : PDFContentSnapEdge::Left;
+        }
+        if (handle != Handle::Left && handle != Handle::Right)
+        {
+            edges |= handlePoint.y() >= anchor.y() ? PDFContentSnapEdge::Top : PDFContentSnapEdge::Bottom;
+        }
+        return edges;
+    }
+
+    /// The pointer of a mouse event of the view lies over a strip of a ruler (the strips lie over the edges of the view,
+    /// PDFAppEditContentView::setRulerMargins) or beyond the top or the leading edge of the view
+    static bool isOverRuler(const PDFAppEditContentView* view, const QMouseEvent* event)
+    {
+        if (!view || !event)
+        {
+            return false;
+        }
+
+        const QPoint position = view->viewport()->mapTo(view, event->position().toPoint());
+        const int top = view->getRulerTopMargin();
+        const int leading = view->getRulerLeadingMargin();
+        if (top > 0 && position.y() < top)
+        {
+            return true;
+        }
+        if (leading > 0)
+        {
+            return view->layoutDirection() == Qt::RightToLeft ? position.x() >= view->width() - leading : position.x() < leading;
+        }
+        return false;
+    }
+
+    /// The cursor over a guide: a vertical line on the screen is dragged sideways
+    static Qt::CursorShape getGuideCursor(const PDFAppEditContentView* view, Qt::Orientation orientation)
+    {
+        QPointF direction = orientation == Qt::Vertical ? QPointF(0.0, 1.0) : QPointF(1.0, 0.0);
+        if (view)
+        {
+            direction = view->transform().map(direction) - view->transform().map(QPointF(0.0, 0.0));
+        }
+        return std::abs(direction.y()) >= std::abs(direction.x()) ? Qt::SplitHCursor : Qt::SplitVCursor;
+    }
 };
 
 PDFAppEditContentSelectTool::PDFAppEditContentSelectTool(PDFAppEditContentContext* context) :
@@ -895,6 +1055,7 @@ void PDFAppEditContentSelectTool::modelChanged(const PDFContentChange& change)
 
         case Gesture::None:
         case Gesture::RubberBand:
+        case Gesture::Guide:
             break;
     }
 }
@@ -1025,6 +1186,26 @@ void PDFAppEditContentSelectTool::mousePress(QMouseEvent* event, const QPointF& 
         }
     }
 
+    // Stage E3, P32: a guide under the point is dragged (the guides lie over the content; zadani_gui.md 4.15: a drop on a
+    // ruler removes it). A click on it without a drag changes nothing: the drag starts behind the drag distance (R6-10)
+    // and moves the guide by the way of the pointer from the press, so the grab offset stays.
+    if (const PDFAppEditContentSnapping* snapping = PDFAppEditContentSnapping::getInstance(context))
+    {
+        if (const std::optional<std::pair<Qt::Orientation, int>> guide = snapping->findGuide(scenePoint, Helper::HIT_TOLERANCE * pixelSize))
+        {
+            const std::vector<PDFReal> guides = snapping->getGuides(guide->first);
+            m_gesture = Gesture::Pending;
+            m_pendingGesture = Gesture::Guide;
+            m_guideOrientation = guide->first;
+            m_guideIndex = guide->second;
+            m_guideStart = guides[size_t(guide->second)];
+            m_guidePage = context->getPageIndex();
+            m_isGuideOverRuler = false;
+            update();
+            return;
+        }
+    }
+
     // The objects under the point from the top (the leaves at any depth, owner 2026-11-28): the first one, which is not
     // locked (a click goes through a locked object, whose frame and card are shown, -locked-click; an object inside of
     // a locked group shows that group); Alt walks down through them
@@ -1122,6 +1303,12 @@ void PDFAppEditContentSelectTool::mouseMove(QMouseEvent* event, const QPointF& s
         return;
     }
 
+    if (m_gesture == Gesture::Guide)
+    {
+        updateGuideGesture(event);
+        return;
+    }
+
     if (m_gesture == Gesture::Pending)
     {
         // A move, a resize or a rotation starts behind the distance of a drag of the system; the gesture then follows
@@ -1129,6 +1316,12 @@ void PDFAppEditContentSelectTool::mouseMove(QMouseEvent* event, const QPointF& s
         const qreal distance = QLineF(m_pressPoint, scenePoint).length() / getPixelSize();
         if (distance < QApplication::startDragDistance())
         {
+            return;
+        }
+        if (m_pendingGesture == Gesture::Guide)
+        {
+            m_gesture = Gesture::Guide;
+            updateGuideGesture(event);
             return;
         }
         m_nodes = getMovableSelection();
@@ -1139,9 +1332,33 @@ void PDFAppEditContentSelectTool::mouseMove(QMouseEvent* event, const QPointF& s
         }
         m_gesture = m_pendingGesture;
         m_isToggleDeferred = false;
+
+        // Stage E3, P32: the box of the moved nodes snaps (measured once, at the start of the move)
+        m_moveBox = m_gesture == Gesture::Move ? PDFAppEditContentSelectToolHelper::getNodesBox(getContext(), m_nodes) : QRectF();
     }
 
     updateGesture();
+}
+
+void PDFAppEditContentSelectTool::updateGuideGesture(QMouseEvent* event)
+{
+    // The guide follows the pointer across its direction; over a ruler the release removes it (no command: the guides
+    // belong to the session, zadani_gui.md 4.26)
+    PDFAppEditContentSnapping* snapping = PDFAppEditContentSnapping::getInstance(getContext());
+    if (!snapping || m_guideIndex < 0)
+    {
+        return;
+    }
+
+    // By the way of the pointer since the press (the guide does not jump to the pointer), on the page of the press
+    m_isGuideOverRuler = PDFAppEditContentSelectToolHelper::isOverRuler(getView(), event);
+    const QPointF delta = m_currentPoint - m_pressPoint;
+    const qreal position = m_guideStart + (m_guideOrientation == Qt::Vertical ? delta.x() : delta.y());
+    snapping->moveGuide(m_guidePage, m_guideOrientation, m_guideIndex, position);
+    if (isAlive())
+    {
+        update();
+    }
 }
 
 void PDFAppEditContentSelectTool::updateGesture()
@@ -1159,16 +1376,26 @@ void PDFAppEditContentSelectTool::updateGesture()
         {
             // Shift: only along the axis of the larger move
             QPointF delta = m_currentPoint - m_pressPoint;
+            PDFContentSnapEdges edges = PDFContentSnapEdge::All;
             if (isShift)
             {
                 if (qAbs(delta.x()) >= qAbs(delta.y()))
                 {
                     delta.setY(0.0);
+                    edges = PDFContentSnapEdge::Left | PDFContentSnapEdge::HorizontalCenter | PDFContentSnapEdge::Right;
                 }
                 else
                 {
                     delta.setX(0.0);
+                    edges = PDFContentSnapEdge::Bottom | PDFContentSnapEdge::VerticalCenter | PDFContentSnapEdge::Top;
                 }
+            }
+
+            // Stage E3, P32: the moved box snaps (zadani_gui.md 4.16; Alt switches it off - the helper of the base); the
+            // moved nodes do not attract themselves. Shift keeps the axis: only the lines of that axis snap.
+            if (!m_moveBox.isNull())
+            {
+                delta += snapRectangle(m_moveBox.translated(delta), m_modifiers, edges, m_nodes);
             }
             m_transform = QTransform::fromTranslate(delta.x(), delta.y());
             break;
@@ -1179,7 +1406,17 @@ void PDFAppEditContentSelectTool::updateGesture()
             // An image keeps its proportions (Shift frees them), the other objects the reverse (zadani_gui.md 4.16)
             // The handle moves by the move of the pointer (R6-10: the grab point keeps its distance from the edge)
             const bool isAspectKept = m_isAspectDefault != isShift;
-            const QPointF handlePoint = PDFAppEditContentSelectionItem::getHandlePoint(m_startBox, PDFAppEditContentSelectionItem::Handle(m_handle)) + (m_currentPoint - m_pressPoint);
+            using Handle = PDFAppEditContentSelectionItem::Handle;
+            QPointF handlePoint = PDFAppEditContentSelectionItem::getHandlePoint(m_startBox, Handle(m_handle)) + (m_currentPoint - m_pressPoint);
+
+            // Stage E3, P32: the edges the handle moves snap; the handle moves by the offset of the snap
+            const QPointF anchor = PDFAppEditContentSelectionItem::getHandlePoint(m_startBox, PDFAppEditContentSelectionItem::getOppositeHandle(Handle(m_handle)));
+            const PDFContentSnapEdges edges = PDFAppEditContentSelectToolHelper::getResizeEdges(Handle(m_handle), handlePoint, anchor);
+            if (edges)
+            {
+                const QRectF box = getResizeTransform(m_startBox, m_handle, handlePoint, isAspectKept).mapRect(m_startBox);
+                handlePoint += snapRectangle(box, m_modifiers, edges, m_nodes);
+            }
             m_transform = getResizeTransform(m_startBox, m_handle, handlePoint, isAspectKept);
 
             // Not smaller than a pixel: the scale is not degenerate
@@ -1205,6 +1442,7 @@ void PDFAppEditContentSelectTool::updateGesture()
 
         case Gesture::None:
         case Gesture::Pending:
+        case Gesture::Guide:
             return;
     }
 
@@ -1230,6 +1468,8 @@ void PDFAppEditContentSelectTool::mouseRelease(QMouseEvent* event, const QPointF
             const bool isToggle = m_isToggleDeferred;
             const PDFContentNodeReference node = m_pressNode;
             m_gesture = Gesture::None;
+            m_pendingGesture = Gesture::None;
+            m_guideIndex = -1;
             if (isToggle && getSelection())
             {
                 getSelection()->removeNode(node);
@@ -1267,6 +1507,24 @@ void PDFAppEditContentSelectTool::mouseRelease(QMouseEvent* event, const QPointF
         case Gesture::Rotate:
             finishGesture();
             return;
+
+        case Gesture::Guide:
+        {
+            // Stage E3, P32: the guide stays where it was dropped; dropped on a ruler, it is removed
+            updateGuideGesture(event);
+            const bool isRemoved = m_isGuideOverRuler;
+            const Qt::Orientation orientation = m_guideOrientation;
+            const int index = m_guideIndex;
+            m_gesture = Gesture::None;
+            m_guideIndex = -1;
+            m_isGuideOverRuler = false;
+            PDFAppEditContentSnapping* snapping = isAlive() ? PDFAppEditContentSnapping::getInstance(getContext()) : nullptr;
+            if (snapping && isRemoved)
+            {
+                snapping->removeGuide(orientation, index);
+            }
+            break;
+        }
 
         case Gesture::None:
             break;
@@ -1308,14 +1566,29 @@ void PDFAppEditContentSelectTool::finishGesture()
 void PDFAppEditContentSelectTool::abortGesture()
 {
     const bool wasActive = m_gesture != Gesture::None;
+    const bool wasGuide = m_gesture == Gesture::Guide;
     m_gesture = Gesture::None;
     m_pendingGesture = Gesture::None;
     m_transform = QTransform();
     m_nodes.clear();
     m_isToggleDeferred = false;
+    m_moveBox = QRectF();
     if (PDFAppEditContentScene* scene = getScene())
     {
         scene->clearGestureTransform();
+    }
+
+    // Stage E3, P32: the lines of the snap go; a dragged guide returns to its place (Esc, another tool) - the guide of the
+    // page of the drag, also when the page changed meanwhile (the change ends the gesture after the context shows the new
+    // page)
+    endSnap();
+    const int guideIndex = std::exchange(m_guideIndex, -1);
+    if (wasGuide && guideIndex >= 0)
+    {
+        if (PDFAppEditContentSnapping* snapping = PDFAppEditContentSnapping::getInstance(getContext()))
+        {
+            snapping->moveGuide(m_guidePage, m_guideOrientation, guideIndex, m_guideStart);
+        }
     }
     if (wasActive && isAlive())
     {
@@ -1478,12 +1751,18 @@ bool PDFAppEditContentSelectTool::isDragActive() const
 
 QString PDFAppEditContentSelectTool::getStatusText() const
 {
+    // Stage E3, P32: a snap in effect is said instead of the hint of the gesture (the frame -snapping)
+    const QString snapText = getSnapText();
     switch (m_gesture)
     {
         case Gesture::Move:
-            return tr("Drag to move - Shift keeps the direction, Ctrl makes a copy");
+            return snapText.isEmpty() ? tr("Drag to move - Shift keeps the direction, Ctrl makes a copy") : tr("%1 · hold Alt to move without snapping").arg(snapText);
 
         case Gesture::Resize:
+            if (!snapText.isEmpty())
+            {
+                return tr("%1 · hold Alt to resize without snapping").arg(snapText);
+            }
             return m_isAspectDefault ? tr("Drag to resize - Shift frees the proportions") : tr("Drag to resize - Shift keeps the proportions");
 
         case Gesture::Rotate:
@@ -1492,11 +1771,97 @@ QString PDFAppEditContentSelectTool::getStatusText() const
         case Gesture::RubberBand:
             return tr("Drag to select the objects inside of the rectangle");
 
+        case Gesture::Guide:
+            return tr("Drag the guide · drop it on a ruler to remove it · Esc puts it back");
+
         case Gesture::None:
+        {
+            // The selected objects of the frames -path-selected, -path-operations, -clip-made, -image-selected
+            const QString selectionText = getSelectionStatusText();
+            if (!selectionText.isEmpty())
+            {
+                return selectionText;
+            }
+
+            // Nothing selected with the grid or the rulers shown: the frame -grid-rulers
+            const PDFAppEditContentSnapping* snapping = PDFAppEditContentSnapping::getInstance(getContext());
+            return snapping ? snapping->getGridStatusText() : QString();
+        }
+
         case Gesture::Pending:
             break;
     }
     return QString();
+}
+
+QString PDFAppEditContentSelectTool::getSelectionStatusText() const
+{
+    const PDFAppEditContentContext* context = getContext();
+    const PDFAppEditContentSelection* selection = getSelection();
+    const PDFContentContainerPointer container = context ? context->getContainer() : PDFContentContainerPointer();
+    if (!selection || !container || selection->isEmpty())
+    {
+        return QString();
+    }
+
+    // One object: a path, a clipping group, an image (the hints of the frames; a group made in this session is the one,
+    // which the tool Clipping Path or Make Clipping Group has just made)
+    const std::vector<PDFContentNodeReference>& nodes = selection->getNodes();
+    if (nodes.size() == 1)
+    {
+        const PDFContentNodePointer node = nodes.front().container == container->getKey() ? container->getNode(nodes.front().node) : PDFContentNodePointer();
+        if (!node)
+        {
+            return QString();
+        }
+
+        switch (node->getKind())
+        {
+            case PDFContentNodeKind::Path:
+                return node->getData().paint.isClippingPath() ? QString() : tr("Path selected · drag to move · double-click or Enter edits its nodes");
+
+            case PDFContentNodeKind::Image:
+                return tr("Image selected · drag a handle to resize, the proportions are kept · Shift resizes freely · double-click crops it");
+
+            case PDFContentNodeKind::Group:
+            {
+                const PDFContentNodeId clipId = PDFContentShapeCommands::getClippingPath(*container, node->getId());
+                const PDFContentNodePointer clip = clipId.isValid() ? container->getNode(clipId) : PDFContentNodePointer();
+                if (!clip)
+                {
+                    return QString();
+                }
+                if (node->getId().value < PDFContentEditSession::FIRST_SESSION_NODE_ID)
+                {
+                    return tr("Clipping group selected · Enter enters the group · its clipping path is shown dashed");
+                }
+                switch (PDFAppEditContentTools::getPathShape(clip->getData().path))
+                {
+                    case PDFAppEditContentTools::PathShape::Rectangle:
+                        return tr("Clipping group made · the drawn rectangle is its clipping path · double-click the group to enter it");
+                    case PDFAppEditContentTools::PathShape::Ellipse:
+                        return tr("Clipping group made · the drawn ellipse is its clipping path · double-click the group to enter it");
+                    case PDFAppEditContentTools::PathShape::Other:
+                        break;
+                }
+                return tr("Clipping group made · the key object is its clipping path · double-click the group to enter it");
+            }
+
+            default:
+                return QString();
+        }
+    }
+
+    // Paths only (two and more, the frame -path-operations): the path operations of the card Arrange
+    for (const PDFContentNodeReference& reference : nodes)
+    {
+        const PDFContentNodePointer node = reference.container == container->getKey() ? container->getNode(reference.node) : PDFContentNodePointer();
+        if (!node || node->getKind() != PDFContentNodeKind::Path || node->getData().paint.isClippingPath())
+        {
+            return QString();
+        }
+    }
+    return tr("%Ln path(s) selected · path operations are in the Arrange card · the result keeps the look of the key object", nullptr, int(nodes.size()));
 }
 
 QCursor PDFAppEditContentSelectTool::getCursor(const QPointF& scenePoint) const
@@ -1526,6 +1891,9 @@ QCursor PDFAppEditContentSelectTool::getCursor(const QPointF& scenePoint) const
             }
             break;
 
+        case Gesture::Guide:
+            return QCursor(Helper::getGuideCursor(getView(), m_guideOrientation));
+
         default:
             break;
     }
@@ -1534,6 +1902,15 @@ QCursor PDFAppEditContentSelectTool::getCursor(const QPointF& scenePoint) const
     if (handle != Handle::None)
     {
         return QCursor(Helper::getHandleCursor(getView(), scene->getSelectionItem()->getHandleBox(), handle));
+    }
+
+    // Stage E3, P32: over a guide (a press drags it)
+    if (const PDFAppEditContentSnapping* snapping = PDFAppEditContentSnapping::getInstance(getContext()))
+    {
+        if (const std::optional<std::pair<Qt::Orientation, int>> guide = snapping->findGuide(scenePoint, Helper::HIT_TOLERANCE * scene->getPixelSize()))
+        {
+            return QCursor(Helper::getGuideCursor(getView(), guide->first));
+        }
     }
     return QCursor(Qt::ArrowCursor);
 }
@@ -1691,6 +2068,43 @@ void PDFAppEditContentTools::registerParts(PDFAppEditContentRegistry* registry)
 {
     registry->addTool(std::make_unique<PDFAppEditContentSelectToolEntry>());
     registry->addAction(std::make_unique<PDFAppEditContentSelectEnclosingGroupEntry>());
+}
+
+PDFAppEditContentTools::PathShape PDFAppEditContentTools::getPathShape(const PDFContentPath& path)
+{
+    if (path.isRectangle())
+    {
+        return PathShape::Rectangle;
+    }
+
+    // The ellipse of PDFContentShapes::createEllipse (and of most producers): m, four c, h
+    const std::vector<PDFContentPath::Segment>& segments = path.getSegments();
+    if (segments.size() != 6 || segments.front().type != PDFContentPath::SegmentType::MoveTo || segments.back().type != PDFContentPath::SegmentType::Close)
+    {
+        return PathShape::Other;
+    }
+    for (size_t i = 1; i < 5; ++i)
+    {
+        if (segments[i].type != PDFContentPath::SegmentType::CurveTo)
+        {
+            return PathShape::Other;
+        }
+    }
+    return PathShape::Ellipse;
+}
+
+QString PDFAppEditContentTools::getPathShapeName(PathShape shape)
+{
+    switch (shape)
+    {
+        case PathShape::Rectangle:
+            return tr("Rectangle");
+        case PathShape::Ellipse:
+            return tr("Ellipse");
+        case PathShape::Other:
+            break;
+    }
+    return QString();
 }
 
 }   // namespace pdf

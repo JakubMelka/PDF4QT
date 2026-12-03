@@ -454,11 +454,12 @@ void AppToolContentCardsTest::selectionTexts()
     Q_EMIT path->segmentActivated(0);
     QVERIFY(setup.context->getSelection()->isEmpty());
 
-    // Two objects: the count and the kinds
+    // Two objects: the count and the kinds - a path with the name of its shape since stage E3 (the frame
+    // -path-operations: "Path Rectangle, Path Ellipse"; both objects here are rectangles of re)
     setup.context->getSelection()->setNodes({ paths[0], paths[2] });
     QVERIFY(setup.settle());
     QCOMPARE(title->text(), QStringLiteral("2 object(s)"));     // the source text of %Ln (no translation in the test)
-    QCOMPARE(subtitle->text(), QStringLiteral("Path, Path"));
+    QCOMPARE(subtitle->text(), QStringLiteral("Path Rectangle, Path Rectangle"));
     QVERIFY(card->getSections().front()->getBadgeText().isEmpty());
 }
 
@@ -763,7 +764,13 @@ void AppToolContentCardsTest::rotationAndFlip()
     QVERIFY(setup.settle());
     setup.find<QToolButton>("editContentFlipHorizontally")->click();
     const pdf::PDFContentDisplayState state = H::getState(setup.context, paths[1]);
-    QCOMPARE(state.matrix.m11(), -1.0);
+    // Changed expectation (stage E3, zadani.md 12.2: a flip is a resize, which goes into the coordinates of a path; it
+    // was the matrix m11 = -1): the matrix stays 1, the rectangle "100 100 20 20 re" is mirrored about x = 110 by
+    // D = [-1 0 0 1 220 0] - the origin (120, 100), the width -20 (ISO 32000-2, 8.5.2.1: re is not normalized)
+    QCOMPARE(state.matrix.m11(), 1.0);
+    QRectF flipped;
+    QVERIFY(setup.context->getContainer()->getNode(paths[1].node)->getData().path.isRectangle(&flipped));
+    QCOMPARE(flipped, QRectF(120, 100, -20, 20));
     QVERIFY(H::isSame(H::box(setup.context, paths[1]), QRectF(100, 100, 20, 20)));
 
     // Stage E3 (zadani.md 12.2): a flip is a resize by -1 (it goes into the coordinates of a path, once the package of
@@ -1130,8 +1137,16 @@ void AppToolContentCardsTest::lockedObjectsLeftAlone()
     QVERIFY(setup.settle());
     QVERIFY(!setup.find<QToolButton>("editContentArrange_obj-align-left")->isEnabled());
 
+    // Changed expectation (stage E3, zadani.md 12.2: a flip is a resize, which goes into the coordinates of a path; it
+    // was the matrix m11 = -1 of A): A "10 10 50 30 re" is mirrored about its center x = 35 by D = [-1 0 0 1 70 0] (its
+    // override sets the opacity only) - the origin (60, 10), the width -50; the locked B is left alone
     setup.find<QToolButton>("editContentFlipHorizontally")->click();
-    QCOMPARE(H::getState(setup.context, paths[0]).matrix.m11(), -1.0);
+    QCOMPARE(H::getState(setup.context, paths[0]).matrix.m11(), 1.0);
+    QRectF flipped;
+    QVERIFY(setup.context->getContainer()->getNode(paths[0].node)->getData().path.isRectangle(&flipped));
+    QCOMPARE(flipped, QRectF(60, 10, -50, 30));
+    QVERIFY(setup.context->getContainer()->getNode(paths[1].node)->getData().path.isRectangle(&flipped));
+    QCOMPARE(flipped, QRectF(100, 100, 20, 20));
     QCOMPARE(H::getState(setup.context, paths[1]).matrix.m11(), 1.0);
 
     setup.context->getSelection()->setNode(paths[1]);
@@ -1309,8 +1324,15 @@ void AppToolContentCardsTest::rotatedPageDirections()
     QVERIFY(setup.settle());
     setup.find<QToolButton>("editContentFlipHorizontally")->click();
     const pdf::PDFContentDisplayState state = H::getState(setup.context, paths[0]);
+    // Changed expectation (stage E3, zadani.md 12.2: a flip is a resize, which goes into the coordinates of a path; it
+    // was m22 = -1): the mirror of the page y about the center 115 of the box, T = [1 0 0 -1 0 230], composed with the
+    // move M = [1 0 0 1 0 90] of A: D = M x T x M^-1 = [1 0 0 -1 0 50] - "10 10 50 30 re" becomes the origin (10, 40)
+    // and the height -30; the matrix of the state stays [1 0 0 1 0 90]
     QCOMPARE(state.matrix.m11(), 1.0);
-    QCOMPARE(state.matrix.m22(), -1.0);
+    QCOMPARE(state.matrix.m22(), 1.0);
+    QRectF flipped;
+    QVERIFY(setup.context->getContainer()->getNode(paths[0].node)->getData().path.isRectangle(&flipped));
+    QCOMPARE(flipped, QRectF(10, 40, 50, -30));
     QVERIFY(H::isSame(H::box(setup.context, paths[0]), QRectF(10, 100, 50, 30)));
 }
 

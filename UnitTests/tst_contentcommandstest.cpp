@@ -3986,7 +3986,7 @@ void ContentCommandsTest::jsonErrors_data()
     QTest::newRow("no type") << QJsonObject({ { "ids", ids } }) << path + ".type: ";
     QTest::newRow("type is a number") << QJsonObject({ { "type", 5 }, { "ids", ids } }) << path + ".type: ";
     QTest::newRow("unknown type") << QJsonObject({ { "type", "explode" }, { "ids", ids } }) << path + ".type: ";
-    QTest::newRow("type of a later stage") << QJsonObject({ { "type", "add_path" }, { "ids", ids } }) << path + ".type: ";
+    QTest::newRow("type of a later stage") << QJsonObject({ { "type", "edit_shading" }, { "ids", ids } }) << path + ".type: ";
     QTest::newRow("unknown key") << QJsonObject({ { "type", "delete" }, { "ids", ids }, { "force", true } }) << path + ": ";
     QTest::newRow("no object") << QJsonObject({ { "type", "delete" } }) << path + ": ";
     QTest::newRow("id and ids") << QJsonObject({ { "type", "delete" }, { "ids", ids }, { "id", "p1:2" } }) << path + ": ";
@@ -4086,7 +4086,7 @@ void ContentCommandsTest::registerType()
     // The commands of the core are registered without anybody asking - the basic ones and the
     // ones of the later command files (stage E1: align, distribute, match_size of
     // pdfcontentarrange.cpp; stage E2: transform_each and paste of the base file); the types are sorted
-    const std::vector<QByteArray> basicTypes = { "add_text", "align", "clear_page", "convert_text_to_paths", "copy", "delete", "distribute", "group", "join_lines", "match_size", "merge_texts", "paste", "reorder", "replace_text", "replace_text_parts", "set_appearance", "set_glyph_unicode", "set_text", "set_text_properties", "set_transparency", "split_text", "transform", "transform_each", "ungroup" };
+    const std::vector<QByteArray> basicTypes = { "add_image", "add_path", "add_text", "align", "clear_page", "convert_text_to_paths", "copy", "crop_image", "delete", "distribute", "edit_path", "group", "join_lines", "make_clipping_group", "match_size", "merge_texts", "paste", "path_operation", "release_clipping_group", "reorder", "replace_image", "replace_text", "replace_text_parts", "set_appearance", "set_glyph_unicode", "set_image_properties", "set_text", "set_text_properties", "set_transparency", "split_text", "transform", "transform_each", "ungroup" };
     QCOMPARE(Factory::getTypes(), basicTypes);
 
     // A command file of a later stage registers its types the same way: no change of the base
@@ -4101,7 +4101,7 @@ void ContentCommandsTest::registerType()
     QVERIFY(!Factory::registerType("test_custom", contentCommandsSilentCreator));
     QVERIFY(Factory::registerType("test_silent", contentCommandsSilentCreator));
 
-    const std::vector<QByteArray> allTypes = { "add_text", "align", "clear_page", "convert_text_to_paths", "copy", "delete", "distribute", "group", "join_lines", "match_size", "merge_texts", "paste", "reorder", "replace_text", "replace_text_parts", "set_appearance", "set_glyph_unicode", "set_text", "set_text_properties", "set_transparency", "split_text", "test_custom", "test_silent", "transform", "transform_each", "ungroup" };
+    const std::vector<QByteArray> allTypes = { "add_image", "add_path", "add_text", "align", "clear_page", "convert_text_to_paths", "copy", "crop_image", "delete", "distribute", "edit_path", "group", "join_lines", "make_clipping_group", "match_size", "merge_texts", "paste", "path_operation", "release_clipping_group", "reorder", "replace_image", "replace_text", "replace_text_parts", "set_appearance", "set_glyph_unicode", "set_image_properties", "set_text", "set_text_properties", "set_transparency", "split_text", "test_custom", "test_silent", "transform", "transform_each", "ungroup" };
     QCOMPARE(Factory::getTypes(), allTypes);
 
     // The factory gives the operation to the creator of its type
@@ -5954,6 +5954,17 @@ void ContentCommandsTest::groupKeepsClip_data()
         << QByteArray("q 0 0 50 50 re W n 0 0 100 100 re f Q");
     QTest::newRow("nothing behind it") << QByteArray("0 0 100 100 re f 0 0 50 50 re W n") << QList<int>({ path }) << QList<int>({ 1 })
         << QByteArray("0 0 100 100 re f q 0 0 50 50 re W n Q");
+
+    // A clip, which is not grouped, between the grouped objects: the grouped objects behind it would be moved in front
+    // of it into the group and lose it (the square at 10 0 is outside of 0 0 3 3 and invisible; grouped it would show)
+    QTest::newRow("an unselected clipping path between") << QByteArray("0 0 5 5 re f 0 0 3 3 re W n 10 0 5 5 re f") << QList<int>({ path, path }) << QList<int>({ 0, 2 }) << QByteArray();
+    QTest::newRow("an unselected path, which paints and clips, between") << QByteArray("0 0 5 5 re f 0 0 3 3 re W f 10 0 5 5 re f") << QList<int>({ path, path }) << QList<int>({ 0, 2 }) << QByteArray();
+    QTest::newRow("an unselected text, which clips, between") << QByteArray("0 0 5 5 re f BT /F1 12 Tf 7 Tr (A) Tj ET 10 0 5 5 re f") << QList<int>({ path, path }) << QList<int>({ 0, 1 }) << QByteArray();
+    QTest::newRow("an unselected clip in a marked content between") << QByteArray("0 0 5 5 re f /A BMC 0 0 3 3 re W n EMC 10 0 5 5 re f") << QList<int>({ path, path }) << QList<int>({ 0, 2 }) << QByteArray();
+
+    // The grouped objects on one side of the clip: the ones in front of it stay in front, nothing loses a clip
+    QTest::newRow("in front of an unselected clip") << QByteArray("0 0 5 5 re f 1 1 1 1 re f 0 0 3 3 re W n 10 0 5 5 re f") << QList<int>({ path, path }) << QList<int>({ 0, 1 })
+        << QByteArray("q 0 0 5 5 re f 1 1 1 1 re f Q 0 0 3 3 re W n 10 0 5 5 re f");
 }
 
 void ContentCommandsTest::groupKeepsClip()

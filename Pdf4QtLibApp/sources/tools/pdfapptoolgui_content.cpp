@@ -587,16 +587,52 @@ void PDFAppToolGUIContent::addShapeMenu(PDFAppToolPanelBuilder* builder, const s
     {
         button->setObjectName(QStringLiteral("editContentShape"));
     }
+    // Stage E3 (the frame -menus-shape): no descriptions, the key at the trailing side, a divider between Dot and the
+    // marks (the orders of the menu: Dot 700, Check mark 800), the current shape (LAST_SHAPE) checked
+    bool isDividerAdded = false;
     for (const PDFAppEditContentToolEntry* shape : shapes)
     {
-        const QString description = shape->getKey().isEmpty() ? shape->getDescription()
-                                                               : tr("%1 · %2").arg(shape->getKey().toString(QKeySequence::NativeText), shape->getDescription());
-        PDFTileRow* row = panel->addRow(shape->getTitle(), description, shape->getIconName(), PDFTileRow::Kind::MenuItem);
+        if (!isDividerAdded && shape->getOrder() > 700 && shape != shapes.front())
+        {
+            panel->addDividerRow();
+            isDividerAdded = true;
+        }
+        PDFTileRow* row = panel->addRow(shape->getTitle(), QString(), shape->getIconName(), PDFTileRow::Kind::MenuItem);
         row->setObjectName(QStringLiteral("editContentShape-") + shape->getId());
         row->setProperty(H::ID_PROPERTY, shape->getId());
+        row->setShortcutText(shape->getKey().toString(QKeySequence::NativeText));
+        row->setToolTip(shape->getDescription());
+        row->setSelectionBehavior(PDFComponentButton::SelectionBehavior::Toggle);
         connect(row, &QAbstractButton::clicked, this, &PDFAppToolGUIContent::onShapeRowClicked);
     }
     m_shapePanel = panel;
+}
+
+void PDFAppToolGUIContent::updateShapeMenu()
+{
+    // Stage E3: the button Shape shows the icon of the shape used last (PDFAppEditContentOptions::LAST_SHAPE), its row
+    // is the checked one
+    PDFAppToolPanelPopup* panel = m_shapePanel.data();
+    if (!panel || !m_context)
+    {
+        return;
+    }
+
+    const QString lastShape = m_context->getOptions()->getValue(QString::fromLatin1(PDFAppEditContentOptions::LAST_SHAPE)).toString();
+    const PDFAppEditContentToolEntry* entry = m_context->getRegistry()->findTool(lastShape);
+    if (QToolButton* button = panel->getButton())
+    {
+        button->setIcon(PDFThemeIcons::getIcon(entry && entry->getPlace() == PDFAppEditContentToolEntry::Place::ShapeMenu ? entry->getIconName() : QStringLiteral("shapes")));
+    }
+    for (PDFTileRow* row : panel->findChildren<PDFTileRow*>())
+    {
+        const QVariant id = row->property(PDFAppToolGUIContentHelper::ID_PROPERTY);
+        if (id.isValid())
+        {
+            const QSignalBlocker blocker(row);
+            row->setChecked(id.toString() == lastShape);
+        }
+    }
 }
 
 void PDFAppToolGUIContent::onShapeRowClicked()
@@ -836,6 +872,7 @@ void PDFAppToolGUIContent::updateToolbarStates()
         multiple->setEnabled(isEditingAllowed);
         multiple->setChecked(controller->isMultiple());
     }
+    updateShapeMenu();
 
     // The buttons of the entries: hidden, disabled and checked by their entries
     const PDFAppEditContentRegistry* registry = m_context->getRegistry();

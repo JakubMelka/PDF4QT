@@ -32,8 +32,10 @@
 #include <QImage>
 #include <QImageIOHandler>
 #include <QMarginsF>
+#include <QPointF>
 #include <QRectF>
 #include <QSizeF>
+#include <QTransform>
 
 #include <optional>
 #include <vector>
@@ -278,6 +280,42 @@ public:
     /// \returns the reference of the image XObject added to the builder
     /// Throws PDFException for an empty frame.
     static PDFObjectReference createImageXObject(PDFDocumentBuilder* builder, const Frame& frame);
+
+    /// The objects of the image XObject of a frame (Edit Content, stage E3: an editing session has
+    /// no builder; pdfcontentimages.h, contract 3, item 7)
+    struct ImageObjects
+    {
+        PDFObject image;        ///< The stream of the image XObject (null for an empty frame)
+        PDFObject softMask;     ///< The stream of the soft mask (11.6.5.3), the /SMask of the image; null = none
+        PDFObject iccProfile;   ///< The stream of the ICC profile (8.6.5.5), the /ICCBased of the image; null = none
+    };
+
+    /// Creates the objects of the image XObject of a frame without a builder: the same objects
+    /// createImageXObject adds to a builder (it codes the frame by the same lines), but the image
+    /// names its soft mask and its profile by the references the caller gives (the caller adds
+    /// the objects itself and puts its references in their places).
+    /// \param frame The frame (compacted or not)
+    /// \param softMaskReference The value of /SMask of the image, when it has a soft mask
+    /// \param iccProfileReference The second item of [/ICCBased ...] of the image, when it has a profile
+    /// \returns the objects; all null for an empty frame
+    static ImageObjects createImageObjects(const Frame& frame, PDFObjectReference softMaskReference, PDFObjectReference iccProfileReference);
+
+    /// The resolution of an image file, as the file gives it (Edit Content places an image of no
+    /// resolution at 72 dpi, not at the DEFAULT_RESOLUTION of the image pages): dots per inch of
+    /// the axes of the shown image (swapped for an orientation of EXIF, which turns by 90 degrees);
+    /// 0 for an axis, which the file does not give. No default and no range are applied.
+    /// \param data Bytes of the file
+    /// \param format Format of QImageReader of the file
+    /// \param image The decoded frame (Frame::image; the formats without a header known here read
+    ///        the resolution of Qt from it)
+    /// \param transformation The orientation of EXIF of the file (QImageReader::transformation)
+    static QPointF getFileResolution(const QByteArray& data, const QByteArray& format, const QImage& image, QImageIOHandler::Transformations transformation);
+
+    /// The matrix of an orientation of EXIF in the image space of PDF (ISO 32000-2, 8.9.5: the unit
+    /// square, its origin at the lower left corner): a point of the stored image goes to the point
+    /// of the shown image (the identity for no orientation). A JPEG written unchanged keeps its
+    /// stored samples; this matrix in front of the placement shows it turned.
+    static QTransform getOrientationMatrix(QImageIOHandler::Transformations transformation);
 
     /// Creates a page of the image: a page dictionary, which is not in the page tree (the
     /// caller adds it and sets its /Parent), with the image XObject and the content

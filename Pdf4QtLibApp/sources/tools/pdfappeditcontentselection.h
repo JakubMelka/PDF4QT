@@ -214,6 +214,10 @@ public:
     /// PDFAppEditContentScene::GESTURE_ITEM_LIMIT nodes only the common frame (zadani_gui.md 4.24)
     int getFrameCount() const;
 
+    /// The label over the frame of the key object of more selected objects ("Key object", the frame -path-operations:
+    /// on bg/accent, the text icon/on-accent); empty, when it is not painted
+    const QString& getKeyLabel() const { return m_keyLabel; }
+
 private:
     /// The frame of a node (its box, the key object, a locked node)
     struct Frame
@@ -239,6 +243,8 @@ private:
     QRectF m_handleBox;
     QRectF m_lockedBox;
     QString m_lockedLabel;      ///< "Locked · Path" (-locked-click)
+    QRectF m_keyBox;            ///< The frame of the key object of more objects (painted with the label)
+    QString m_keyLabel;         ///< "Key object" (-path-operations), empty = none
     QRectF m_focusBox;
     QRectF m_boundingRect;
     QPointF m_screenUp = QPointF(0.0, 1.0);    ///< The direction "up" of the screen in the scene (a unit vector)

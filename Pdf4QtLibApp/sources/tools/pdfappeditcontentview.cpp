@@ -37,6 +37,7 @@
 #include "pdfstylepainter.h"
 #include "pdfthemecolors.h"
 #include "pdfthemefonts.h"
+#include "pdfthemeiconengine.h"
 
 #include <QAccessible>
 #include <QContextMenuEvent>
@@ -112,10 +113,14 @@ public:
     }
 };
 
-/// The label of the mode at the top left of the canvas (zadani_gui.md 4.15): a small pill with the text
+/// The label of the mode at the top left of the canvas (zadani_gui.md 4.15): a small pill with the text and an optional
+/// icon before it (the frames of stage E3: icon 14 px, gap 6, the leading padding 10 instead of 12)
 class PDFAppEditContentModeLabel : public QWidget
 {
 public:
+    static constexpr int ICON_SIZE = 14;
+    static constexpr int ICON_GAP = 6;
+
     explicit PDFAppEditContentModeLabel(QWidget* parent) :
         QWidget(parent)
     {
@@ -124,13 +129,15 @@ public:
         hide();
     }
 
-    void setText(const QString& text)
+    void setText(const QString& text, const QString& iconName)
     {
-        if (m_text == text)
+        const QString icon = text.isEmpty() ? QString() : iconName;
+        if (m_text == text && m_iconName == icon)
         {
             return;
         }
         m_text = text;
+        m_iconName = icon;
         setAccessibleName(text);
         setVisible(!text.isEmpty());
         updateGeometry();
@@ -139,11 +146,13 @@ public:
     }
 
     const QString& getText() const { return m_text; }
+    const QString& getIconName() const { return m_iconName; }
 
     virtual QSize sizeHint() const override
     {
         const QFontMetrics metrics(PDFThemeFonts::getFont(PDFThemeFonts::Role::SmallMedium));
-        return QSize(metrics.horizontalAdvance(m_text) + 20, metrics.height() + 8);
+        const int icon = m_iconName.isEmpty() ? 0 : ICON_SIZE + ICON_GAP - 2;
+        return QSize(metrics.horizontalAdvance(m_text) + 20 + icon, qMax(metrics.height(), icon > 0 ? ICON_SIZE : 0) + 8);
     }
 
 protected:
@@ -155,11 +164,24 @@ protected:
         const QRectF area = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
         PDFStylePainter::fill(&painter, area, PDFStylePainter::Radii(area.height() * 0.5), PDFThemeColors::BgSurface);
         PDFStylePainter::strokeInside(&painter, QRectF(rect()), PDFStylePainter::Radii(height() * 0.5), PDFThemeColors::BorderDefault, 1.0);
-        PDFStylePainter::text(&painter, QRectF(rect()), Qt::AlignCenter, m_text, PDFThemeFonts::getFont(PDFThemeFonts::Role::SmallMedium), PDFStylePainter::color(PDFThemeColors::TextPrimary));
+        if (m_iconName.isEmpty())
+        {
+            PDFStylePainter::text(&painter, QRectF(rect()), Qt::AlignCenter, m_text, PDFThemeFonts::getFont(PDFThemeFonts::Role::SmallMedium), PDFStylePainter::color(PDFThemeColors::TextPrimary));
+            return;
+        }
+
+        // The icon at the leading side, the text after it (mirrored for right-to-left)
+        const QRect content = rect().adjusted(10, 0, -12, 0);
+        const QRect icon(content.left(), (height() - ICON_SIZE) / 2, ICON_SIZE, ICON_SIZE);
+        const QRect text(icon.right() + 1 + ICON_GAP, 0, qMax(0, content.right() - icon.right() - ICON_GAP), height());
+        PDFThemeIcons::paint(&painter, QStyle::visualRect(layoutDirection(), rect(), icon), m_iconName, PDFStylePainter::color(PDFThemeColors::TextPrimary));
+        PDFStylePainter::text(&painter, QRectF(QStyle::visualRect(layoutDirection(), rect(), text)), Qt::AlignVCenter | Qt::AlignLeading, m_text,
+                              PDFThemeFonts::getFont(PDFThemeFonts::Role::SmallMedium), PDFStylePainter::color(PDFThemeColors::TextPrimary));
     }
 
 private:
     QString m_text;
+    QString m_iconName;
 };
 
 // ---------------------------------------------------------------- PDFAppEditContentView
@@ -988,6 +1010,22 @@ bool PDFAppEditContentView::focusNextPrevChild(bool next)
         return BaseClass::focusNextPrevChild(next);
     }
 
+    // A mode, which walks its own parts by Tab (the nodes of a path), takes it first; the controller may close the tool,
+    // nothing of the view after it. Past its last part (before its first one) the focus leaves the canvas: the mode and
+    // the selection stay (no walk of the objects, which would end the mode)
+    if (PDFAppEditContentToolController* controller = context->getToolController(); controller && controller->getActiveTool())
+    {
+        QKeyEvent key(QEvent::KeyPress, next ? Qt::Key_Tab : Qt::Key_Backtab, next ? Qt::NoModifier : Qt::ShiftModifier);
+        if (controller->getActiveTool()->keyPress(&key))
+        {
+            return true;
+        }
+        if (controller->getActiveTool() && controller->getActiveTool()->hasOwnTabWalk())
+        {
+            return BaseClass::focusNextPrevChild(next);
+        }
+    }
+
     const std::vector<PDFContentNodeReference> nodes = m_scene->getSelectableLeaves();
     PDFAppEditContentSelection* selection = context->getSelection();
     const auto current = std::find(nodes.cbegin(), nodes.cend(), selection->getKeyNode());
@@ -1455,10 +1493,15 @@ QString PDFAppEditContentCanvas::getModeLabelText() const
     return static_cast<const PDFAppEditContentModeLabel*>(m_modeLabel)->getText();
 }
 
+QString PDFAppEditContentCanvas::getModeLabelIconName() const
+{
+    return static_cast<const PDFAppEditContentModeLabel*>(m_modeLabel)->getIconName();
+}
+
 void PDFAppEditContentCanvas::onToolStateChanged()
 {
     const PDFAppEditContentToolController* controller = m_context ? m_context->getToolController() : nullptr;
-    static_cast<PDFAppEditContentModeLabel*>(m_modeLabel)->setText(controller ? controller->getModeLabel() : QString());
+    static_cast<PDFAppEditContentModeLabel*>(m_modeLabel)->setText(controller ? controller->getModeLabel() : QString(), controller ? controller->getModeIconName() : QString());
     layoutOverlays();
 }
 

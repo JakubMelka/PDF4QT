@@ -306,7 +306,7 @@ public:
     /// and 8): data->path = data->path.transformed(matrix); data->isModified = true; data->boundingBox = the box of
     /// the new path under the current transformation matrix of data->state (the box of the builder: every point,
     /// control points included; a null rectangle for a path without points; unchanged without a state). Nothing else
-    /// of the data changes - not the paint, not the override, not the states, not paintBeforeClip.
+    /// of the data changes - not the paint, not the override, not the states, not paintBeforeClip and its index.
     /// \param data The data of a Path node (not nullptr)
     /// \param matrix The matrix D of item 4: regular, of finite numbers (the engine has checked it)
     /// \param errorText Translated reason of a refusal

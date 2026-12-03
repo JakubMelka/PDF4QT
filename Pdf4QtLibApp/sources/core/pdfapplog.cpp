@@ -95,9 +95,50 @@ public:
 
     /// The handler is running in this thread (a message of the log itself)
     static thread_local bool s_isInHandler;
+
+    /// The innermost scope of PDFAppLogMessageLimit of this thread; nullptr = none
+    static thread_local PDFAppLogMessageLimit* s_messageLimit;
+
+    /// The scopes of this thread take the message: true, when every one of them has room for it (each counts it as
+    /// passed or as dropped)
+    static bool takeLimitedMessage(QtMsgType type);
 };
 
 thread_local bool PDFAppLogHelper::s_isInHandler = false;
+thread_local PDFAppLogMessageLimit* PDFAppLogHelper::s_messageLimit = nullptr;
+
+bool PDFAppLogHelper::takeLimitedMessage(QtMsgType type)
+{
+    bool isPassed = true;
+    for (const PDFAppLogMessageLimit* limit = s_messageLimit; limit; limit = limit->m_outer)
+    {
+        isPassed = isPassed && limit->m_passedCount < limit->m_maximumMessages;
+    }
+    // A fatal message ends the process after the handler: never dropped
+    isPassed = isPassed || type == QtFatalMsg;
+    for (PDFAppLogMessageLimit* limit = s_messageLimit; limit; limit = limit->m_outer)
+    {
+        ++(isPassed ? limit->m_passedCount : limit->m_droppedCount);
+    }
+    return isPassed;
+}
+
+PDFAppLogMessageLimit::PDFAppLogMessageLimit(int maximumMessages) :
+    m_outer(PDFAppLogHelper::s_messageLimit),
+    m_maximumMessages(qMax(0, maximumMessages))
+{
+    PDFAppLogHelper::s_messageLimit = this;
+}
+
+PDFAppLogMessageLimit::~PDFAppLogMessageLimit()
+{
+    // The scope ends in its thread, innermost first: its summary is a message of the scopes around it
+    PDFAppLogHelper::s_messageLimit = m_outer;
+    if (m_droppedCount > 0)
+    {
+        qWarning("%d messages of this thread were left out of the log (more than %d messages of one operation).", m_droppedCount, m_maximumMessages);
+    }
+}
 
 PDFAppLogState& PDFAppLogHelper::getState()
 {
@@ -325,6 +366,12 @@ void PDFAppLogHelper::messageHandler(QtMsgType type, const QMessageLogContext& c
 {
     PDFAppLogState& state = getState();
     QtMessageHandler previousHandler = nullptr;
+
+    // A scope of this thread (PDFAppLogMessageLimit) drops the messages beyond its number - before anything else
+    if (s_messageLimit && !s_isInHandler && !takeLimitedMessage(type))
+    {
+        return;
+    }
 
     if (!s_isInHandler)
     {

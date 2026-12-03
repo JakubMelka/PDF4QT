@@ -48,6 +48,8 @@
 #include "pdfappeditcontentselection.h"
 #include "pdfappeditcontenttextedit.h"
 #include "pdfappeditcontenttools.h"
+#include "pdfappeditcontenttools_clip.h"
+#include "pdfappeditcontenttools_shapes.h"
 #include "pdfappeditcontentundo.h"
 #include "pdfappeditcontentview.h"
 #include "pdfapplocale.h"
@@ -64,6 +66,7 @@
 #include "pdfmessagebox.h"
 #include "pdfsettingdefinitions.h"
 #include "pdfthemecolors.h"
+#include "pdfthemeiconengine.h"
 #include "pdfthememanager.h"
 
 #include "pdfcomponentpanels.h"
@@ -520,6 +523,7 @@ private Q_SLOTS:
     // the tool in the window
     void toolbarOfTheTool();
     void shapeMenuAndMultiple();
+    void shapeMenuRows();
     void previewToggle();
     void leftPanelTabs();
     void leftPanelFillsHeight();
@@ -907,6 +911,83 @@ void AppToolContentTest::shapeMenuAndMultiple()
     QVERIFY(opened.context->getToolController()->isMultiple());
     QTest::mouseClick(multiple, Qt::LeftButton);
     QVERIFY(!opened.context->getToolController()->isMultiple());
+    H::close(opened);
+}
+
+void AppToolContentTest::shapeMenuRows()
+{
+    // The menu Shape of the frame -menus-shape with the real entries of the shapes: the nine rows in the order of the
+    // frame without descriptions, the keys R, E, L at the trailing side, one divider between Dot and the marks; the row of
+    // LAST_SHAPE is checked and the button carries the icon of that shape - first the default of the option
+    // (pdfappeditcontentcontext.h: "shape.rectangle"), after a row was chosen its shape, whose tool is active
+    using H = ContentToolHelper;
+    Registry registry;
+    pdf::PDFAppEditContentTools::registerParts(&registry);
+    pdf::PDFAppEditContentShapeTools::registerParts(&registry);
+    pdf::PDFAppEditContentClipTools::registerParts(&registry);
+    GUI::setRegistry(&registry);
+    auto resetRegistry = qScopeGuard([]() { GUI::setRegistry(nullptr); });
+
+    pdftest::AppToolShellFixture fixture;
+    QVERIFY(fixture.window);
+    ContentToolOpened opened = H::open(fixture, H::createDocument(1), QStringLiteral("shapes.pdf"));
+    QVERIFY(opened.isValid());
+    QAbstractButton* shape = opened.gui->getShapeButton();
+    QVERIFY(shape);
+
+    // The tooltips of the tools of the toolbar as Select, Text and Image have them: "Title (Key)", then the description
+    // capitalized without a period
+    QCOMPARE(opened.gui->getToolButton(QString::fromLatin1(pdf::PDFAppEditContentToolIds::PEN))->toolTip(), QStringLiteral("Pen (N)\nClick adds a corner, drag adds a curve"));
+    QCOMPARE(opened.gui->getToolButton(QString::fromLatin1(pdf::PDFAppEditContentToolIds::FREEHAND))->toolTip(), QStringLiteral("Freehand (F)\nDraw a curve with the button pressed"));
+    QCOMPARE(opened.gui->getToolButton(QString::fromLatin1(pdf::PDFAppEditContentToolIds::CLIPPING_PATH))->toolTip(), QStringLiteral("Clipping Path (C)\nDraw a shape; objects are shown only inside it"));
+
+    // The icons by the names of their engine (PDFThemeIconEngine::iconName)
+    QVERIFY(!shape->icon().name().isEmpty());
+    QCOMPARE(shape->icon().name(), pdf::PDFThemeIcons::getIcon(QStringLiteral("shape-rect")).name());
+
+    QTest::mouseClick(shape, Qt::LeftButton);
+    pdftest::AppToolShellFixture::settle();
+    pdf::PDFAppToolPanelPopup* panel = opened.shell->getToolbar()->getOpenPanel();
+    QVERIFY(panel);
+    QStringList titles;
+    QStringList keys;
+    pdf::PDFTileRow* dot = nullptr;
+    pdf::PDFTileRow* check = nullptr;
+    for (const QPointer<pdf::PDFTileRow>& row : panel->getRows())
+    {
+        QVERIFY(row);
+        titles << row->getTitle();
+        keys << row->getShortcutText();
+        QVERIFY(row->getDescription().isEmpty());
+        QCOMPARE(row->isChecked(), row->getTitle() == QLatin1String("Rectangle"));
+        dot = row->getTitle() == QLatin1String("Dot") ? row.data() : dot;
+        check = row->getTitle() == QLatin1String("Check mark") ? row.data() : check;
+    }
+    QCOMPARE(titles, QStringList({ QStringLiteral("Rectangle"), QStringLiteral("Rounded rectangle"), QStringLiteral("Ellipse"), QStringLiteral("Line"), QStringLiteral("Horizontal line"),
+                                   QStringLiteral("Vertical line"), QStringLiteral("Dot"), QStringLiteral("Check mark"), QStringLiteral("Cross mark") }));
+    QCOMPARE(keys, QStringList({ QStringLiteral("R"), QString(), QStringLiteral("E"), QStringLiteral("L"), QString(), QString(), QString(), QString(), QString() }));
+    const QList<QWidget*> dividers = panel->findChildren<QWidget*>(QStringLiteral("toolPanelDivider"));
+    QCOMPARE(dividers.size(), 1);
+    QVERIFY(dot && check);
+    QVERIFY(dividers.front()->geometry().top() >= dot->geometry().bottom());
+    QVERIFY(dividers.front()->geometry().bottom() <= check->geometry().top());
+
+    QTest::mouseClick(panel->findChild<QAbstractButton*>(QStringLiteral("editContentShape-shape.ellipse")), Qt::LeftButton);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.context->getToolController()->getActiveToolId(), QStringLiteral("shape.ellipse"), H::timeout(5000));
+    pdftest::AppToolShellFixture::settle();
+    QCOMPARE(opened.context->getOptions()->getValue(QString::fromLatin1(pdf::PDFAppEditContentOptions::LAST_SHAPE)).toString(), QStringLiteral("shape.ellipse"));
+    QCOMPARE(shape->icon().name(), pdf::PDFThemeIcons::getIcon(QStringLiteral("shape-ellipse")).name());
+
+    QTest::mouseClick(shape, Qt::LeftButton);
+    pdftest::AppToolShellFixture::settle();
+    panel = opened.shell->getToolbar()->getOpenPanel();
+    QVERIFY(panel);
+    for (const QPointer<pdf::PDFTileRow>& row : panel->getRows())
+    {
+        QCOMPARE(row->isChecked(), row->getTitle() == QLatin1String("Ellipse"));
+    }
+    panel->close();
+    pdftest::AppToolShellFixture::settle();
     H::close(opened);
 }
 
