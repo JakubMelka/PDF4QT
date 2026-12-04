@@ -25,6 +25,7 @@
 
 #include "pdfappglobal.h"
 
+#include <Qt>
 #include <QtGlobal>
 
 #include <optional>
