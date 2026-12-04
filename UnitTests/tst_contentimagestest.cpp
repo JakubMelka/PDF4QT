@@ -684,7 +684,9 @@ void ContentImagesTest::jpegAdobeCmyk()
     // Contract 3, item 3: a JPEG of four components with the Adobe marker APP14 (libjpeg writes it for every CMYK
     // file) stores the CMYK samples inverted: /Decode [1 0 1 0 1 0 1 0] (Adobe technical note 5116), /DeviceCMYK
     QImage cmyk(4, 4, QImage::Format_CMYK8888);
-    cmyk.fill(Qt::black);
+    // The samples are set directly: QImage::fill(QColor) paints with a QPainter, which cannot paint on this format,
+    // and would leave them uninitialized
+    std::fill_n(cmyk.bits(), cmyk.sizeInBytes(), uchar(0x40));
     const QByteArray data = ContentImagesTestData::encode(cmyk, "jpeg", 90);
     QVERIFY(!data.isEmpty());
     QVERIFY2(data.contains("Adobe"), "The JPEG of four components has the marker APP14 Adobe");
