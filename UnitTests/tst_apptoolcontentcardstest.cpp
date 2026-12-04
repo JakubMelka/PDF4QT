@@ -35,17 +35,22 @@
 #include "pdfappeditcontentcontext.h"
 #include "pdfappeditcontentregistry.h"
 #include "pdfappeditcontentselection.h"
+#include "pdfappeditcontenttools.h"
 
 #include "pdfcomponentbuttons.h"
+#include "pdfcomponentpanels.h"
 #include "pdfcomponentsections.h"
 #include "pdfdeferreddeletion.h"
 #include "pdffluentwidgets.h"
 
 #include "pdfcontentdisplay.h"
 #include "pdfcontenteditsession.h"
+#include "pdfcontentstreamwriter.h"
 #include "pdfcontentundostack.h"
 #include "pdfdocumentbuilder.h"
 
+#include <QAccessible>
+#include <QApplication>
 #include <QCheckBox>
 #include <QLocale>
 #include <QPushButton>
@@ -55,6 +60,7 @@
 #include <QtTest>
 
 #include <cmath>
+#include <iterator>
 #include <memory>
 
 using Context = pdf::PDFAppEditContentContext;
@@ -76,11 +82,30 @@ private:
     int* m_count = nullptr;
 };
 
+/// The eyedropper of the test (the tool of P34 is not in the registry of this test): with its entry the card Fill and
+/// stroke has the eyedropper button of each paint row
+class ContentCardsEyedropperTool : public pdf::PDFAppEditContentTool
+{
+public:
+    using pdf::PDFAppEditContentTool::PDFAppEditContentTool;
+};
+
+class ContentCardsEyedropperEntry : public pdf::PDFAppEditContentToolEntry
+{
+public:
+    virtual QString getId() const override { return QString::fromLatin1(pdf::PDFAppEditContentToolIds::EYEDROPPER); }
+    virtual Place getPlace() const override { return Place::Mode; }
+    virtual int getOrder() const override { return 900; }
+    virtual QString getTitle() const override { return QStringLiteral("Eyedropper"); }
+    virtual std::unique_ptr<pdf::PDFAppEditContentTool> createTool(Context* context) const override { return std::make_unique<ContentCardsEyedropperTool>(context); }
+};
+
 /// One test: the registry of P13, a context over the document and the stack of the cards (shown offscreen)
 class ContentCardsSetup
 {
 public:
-    explicit ContentCardsSetup(pdf::PDFDocumentPointer document, int* actionCount = nullptr)
+    /// \param hasEyedropper The registry has the eyedropper (the card shows its buttons)
+    explicit ContentCardsSetup(pdf::PDFDocumentPointer document, int* actionCount = nullptr, bool hasEyedropper = false)
     {
         pdf::PDFAppEditContentCardStack::registerParts(&registry);
         pdf::PDFAppEditContentAppearanceCards::registerParts(&registry);
@@ -88,6 +113,10 @@ public:
         if (actionCount)
         {
             registry.addAction(std::make_unique<ContentCardsCountingAction>(actionCount));
+        }
+        if (hasEyedropper)
+        {
+            registry.addTool(std::make_unique<ContentCardsEyedropperEntry>());
         }
         context = new Context(std::move(document), pdf::PDFCMSPointer(), &registry, nullptr);
     }
@@ -309,6 +338,71 @@ public:
         }
         return isSame;
     }
+
+    /// The widget has the focus (itself or a part of it, the line edit of a field)
+    static bool hasFocus(const QWidget* widget)
+    {
+        const QWidget* focus = QApplication::focusWidget();
+        const bool result = widget && focus && (focus == widget || widget->isAncestorOf(focus));
+        if (!result)
+        {
+            qWarning() << "focus" << focus << "expected" << widget;
+        }
+        return result;
+    }
+
+    /// Tab (or Shift+Tab) as the user presses it on the widget with the focus
+    static void tab(bool isBackward)
+    {
+        if (QWidget* focus = QApplication::focusWidget())
+        {
+            QTest::keyClick(focus, isBackward ? Qt::Key_Backtab : Qt::Key_Tab, isBackward ? Qt::ShiftModifier : Qt::NoModifier);
+        }
+    }
+
+    /// The next (or the previous) widget of the chain of the focus, which Tab (Shift+Tab) stops at: shown, enabled,
+    /// accepting Tab
+    static QWidget* getNextStop(QWidget* widget, bool isForward)
+    {
+        for (QWidget* next = isForward ? widget->nextInFocusChain() : widget->previousInFocusChain(); next && next != widget;
+             next = isForward ? next->nextInFocusChain() : next->previousInFocusChain())
+        {
+            if (next->isVisible() && next->isEnabled() && (next->focusPolicy() & Qt::TabFocus))
+            {
+                return next;
+            }
+        }
+        return nullptr;
+    }
+
+    /// The geometry of the widget in the coordinates of the ancestor
+    static QRect getRect(const QWidget* widget, const QWidget* ancestor)
+    {
+        return QRect(widget->mapTo(ancestor, QPoint(0, 0)), widget->size());
+    }
+
+    /// The eyedropper of a paint row is in front of the first swatch on its line (the geometry of the widgets): left of
+    /// it, and the middle of each of the two lies within the height of the other; the swatches of the first line follow
+    /// from the left, the second line (if shown) is under the first one and starts under the first swatch
+    static bool isEyedropperFirst(const QWidget* stack, const QWidget* eyedropper, const std::vector<QWidget*>& swatches, int lineLength)
+    {
+        const QRect button = getRect(eyedropper, stack);
+        const QRect first = getRect(swatches.front(), stack);
+        bool result = button.right() < first.left() && button.top() <= first.center().y() && first.center().y() <= button.bottom() &&
+                      first.top() <= button.center().y() && button.center().y() <= first.bottom();
+        for (size_t i = 1; result && i < swatches.size(); ++i)
+        {
+            const QRect previous = getRect(swatches[i - 1], stack);
+            const QRect current = getRect(swatches[i], stack);
+            const bool isLineStart = int(i) % lineLength == 0;
+            result = isLineStart ? (current.top() > previous.bottom() && current.left() == first.left()) : (current.left() > previous.right() && current.top() == previous.top());
+        }
+        if (!result)
+        {
+            qWarning() << "eyedropper" << button << "swatches" << first << (swatches.size() > size_t(lineLength) ? getRect(swatches[size_t(lineLength)], stack) : QRect());
+        }
+        return result;
+    }
 };
 
 class AppToolContentCardsTest : public QObject
@@ -325,6 +419,12 @@ private Q_SLOTS:
     void mixedValues();
     void colorEntryIsOneCommand();
     void spaceAndSwatches();
+    void standardSwatches();
+    void moreColorsThanSwatches();
+    void swatchesByKeyboard();
+    void eyedropperFirstInTheRow();
+    void standardSwatchNames();
+    void valuesInPercent();
     void widthOfTwoObjects();
     void transparency();
     void pendingValueCommittedBeforeUndo();
@@ -484,7 +584,8 @@ void AppToolContentCardsTest::fillAndStrokeValues()
     QCOMPARE(fillCheck->checkState(), Qt::Checked);
     QVERIFY(!width->isMixed());
     QCOMPARE(width->value(), 2.0);
-    const double fillValues[] = { 0.0, 0.0, 1.0 };
+    // The components in percent (owner 2026-12-04; they were 0 ... 1 before): 0 0 1 rg is 0 %, 0 %, 100 %
+    const double fillValues[] = { 0.0, 0.0, 100.0 };
     for (int i = 0; i < 3; ++i)
     {
         pdf::PDFDoubleSpinBox* field = setup.find<pdf::PDFDoubleSpinBox>(QStringLiteral("editContentFillValue%1").arg(i).toLatin1().constData());
@@ -497,7 +598,7 @@ void AppToolContentCardsTest::fillAndStrokeValues()
     setup.context->getSelection()->setNode(paths[1]);
     QVERIFY(setup.settle());
     QCOMPARE(fillSpace->currentText(), QStringLiteral("DeviceCMYK"));
-    QCOMPARE(setup.find<pdf::PDFDoubleSpinBox>("editContentFillValue3")->value(), 1.0);
+    QCOMPARE(setup.find<pdf::PDFDoubleSpinBox>("editContentFillValue3")->value(), 100.0);       // K 1 is 100 % (was 1.0)
     QCOMPARE(setup.find<QCheckBox>("editContentStrokeCheck")->checkState(), Qt::Unchecked);
     QVERIFY(!strokeSpace->isEnabled());
 
@@ -541,7 +642,8 @@ void AppToolContentCardsTest::mixedValues()
 
 void AppToolContentCardsTest::colorEntryIsOneCommand()
 {
-    // G of the fill of A entered as 1: the fill is DeviceRGB (0 1 1) - one command, one undo step; Undo returns (0 0 1)
+    // G of the fill of A entered as 100 % (it was entered as 1 before the fields showed percent, owner 2026-12-04): the
+    // fill is DeviceRGB (0 1 1) - one command, one undo step; Undo returns (0 0 1)
     using H = ContentCardsHelper;
     ContentCardsSetup setup(H::createDocument());
     QVERIFY(setup.open());
@@ -550,7 +652,7 @@ void AppToolContentCardsTest::colorEntryIsOneCommand()
     QVERIFY(setup.settle());
 
     const size_t count = H::getUndoCount(setup.context);
-    H::enter(setup.find<pdf::PDFDoubleSpinBox>("editContentFillValue1"), QStringLiteral("1"));
+    H::enter(setup.find<pdf::PDFDoubleSpinBox>("editContentFillValue1"), QStringLiteral("100"));
     QCOMPARE(H::getUndoCount(setup.context), count + 1);
     pdf::PDFContentDisplayState state = H::getState(setup.context, paths[0]);
     QVERIFY(state.fillColor.isOverridden);
@@ -567,9 +669,11 @@ void AppToolContentCardsTest::colorEntryIsOneCommand()
 void AppToolContentCardsTest::spaceAndSwatches()
 {
     // The swatches are the device colors of the content in the order of their first use (QE.9): A fill (0 0 1), A
-    // stroke (1 0 0), B fill CMYK (0 0 0 1), C stroke gray 0.5 - four swatches; the swatch of the color of the object is
-    // selected. Choosing DeviceGray for the fill of A converts its display color: 0.3 x 0 + 0.59 x 0 + 0.11 x 1 = 0.11
-    // (ISO 32000-2, 10.4.2.2)
+    // stroke (1 0 0), B fill CMYK (0 0 0 1), C stroke gray 0.5 - four swatches; then the standard colors (owner
+    // 2026-12-04; there were only the four before): white, red, orange, yellow, green, blue - black is not repeated, the
+    // CMYK black of B looks the same - ten swatches in all (of 14); the swatch of the color of the object is selected.
+    // Choosing DeviceGray for the fill of A converts its display color: 0.3 x 0 + 0.59 x 0 + 0.11 x 1 = 0.11 (ISO
+    // 32000-2, 10.4.2.2)
     using H = ContentCardsHelper;
     ContentCardsSetup setup(H::createDocument());
     QVERIFY(setup.open());
@@ -578,13 +682,14 @@ void AppToolContentCardsTest::spaceAndSwatches()
     QVERIFY(setup.settle());
 
     int shown = 0;
-    for (int i = 0; i < 7; ++i)
+    for (int i = 0; i < 14; ++i)
     {
         pdf::PDFColorSwatch* swatch = setup.find<pdf::PDFColorSwatch>(QStringLiteral("editContentFillSwatch%1").arg(i).toLatin1().constData());
         QVERIFY(swatch);
         shown += swatch->isHidden() ? 0 : 1;
     }
-    QCOMPARE(shown, 4);
+    QCOMPARE(shown, 10);
+    QCOMPARE(setup.find<pdf::PDFColorSwatch>("editContentFillSwatch4")->getColor(), QColor(0xff, 0xff, 0xff));
     QCOMPARE(setup.find<pdf::PDFColorSwatch>("editContentFillSwatch0")->getColor(), QColor(0, 0, 255));
     QVERIFY(setup.find<pdf::PDFColorSwatch>("editContentFillSwatch0")->isSelected());
     QVERIFY(setup.find<pdf::PDFColorSwatch>("editContentStrokeSwatch1")->isSelected());
@@ -603,6 +708,347 @@ void AppToolContentCardsTest::spaceAndSwatches()
     QCOMPARE(state.fillColor.value.deviceSpace, QByteArray("DeviceGray"));
     QCOMPARE(state.fillColor.value.components.size(), size_t(1));
     QVERIFY(qAbs(state.fillColor.value.components.front() - 0.11) < 1e-9);
+}
+
+void AppToolContentCardsTest::standardSwatches()
+{
+    // The owner, 2026-12-04: "only one or two colors" - a page of one color offers it and then the standard colors of the
+    // annotation tools for a row inline in a panel (PDFColorSwatchRow, Option::Inline: black #000000, white #ffffff,
+    // red #ff3b30, orange #ff9500, yellow #ffd60a, green #34c759, blue #0a84ff - pdfthemecolors.cpp, the light theme):
+    // eight swatches, the eighth on the second line. A click on red sets the fill to DeviceRGB (255, 59, 48) / 255 by
+    // one command - the paint takes the space of the swatch - and the red swatch is the selected one; Undo selects the
+    // blue of the page again
+    using H = ContentCardsHelper;
+    ContentCardsSetup setup(H::createContentDocument(QByteArrayLiteral("0 0 1 rg 10 10 50 30 re f\n")));
+    QVERIFY(setup.open());
+    const std::vector<pdf::PDFContentNodeReference> paths = H::getPaths(setup.context);
+    setup.context->getSelection()->setNode(paths[0]);
+    QVERIFY(setup.settle());
+
+    const auto swatch = [&setup](int index) { return setup.find<pdf::PDFColorSwatch>(QStringLiteral("editContentFillSwatch%1").arg(index).toLatin1().constData()); };
+    const QColor expected[] = { QColor(0, 0, 255), QColor(0x00, 0x00, 0x00), QColor(0xff, 0xff, 0xff), QColor(0xff, 0x3b, 0x30), QColor(0xff, 0x95, 0x00),
+                                QColor(0xff, 0xd6, 0x0a), QColor(0x34, 0xc7, 0x59), QColor(0x0a, 0x84, 0xff) };
+    for (int i = 0; i < 14; ++i)
+    {
+        QVERIFY(swatch(i));
+        QCOMPARE(!swatch(i)->isHidden(), i < 8);
+        if (i < 8)
+        {
+            QCOMPARE(swatch(i)->getColor(), expected[i]);
+            QCOMPARE(swatch(i)->isSelected(), i == 0);
+        }
+    }
+    QVERIFY(!setup.find<QWidget>("editContentFillSwatchLine2")->isHidden());
+    QCOMPARE(swatch(7)->parentWidget(), setup.find<QWidget>("editContentFillSwatchLine2"));
+    QVERIFY(swatch(6)->parentWidget() != swatch(7)->parentWidget());
+
+    const size_t count = H::getUndoCount(setup.context);
+    swatch(3)->click();
+    QCOMPARE(H::getUndoCount(setup.context), count + 1);
+    const pdf::PDFContentDisplayState state = H::getState(setup.context, paths[0]);
+    QCOMPARE(state.fillColor.value.deviceSpace, QByteArray("DeviceRGB"));
+    QCOMPARE(state.fillColor.value.components, std::vector<pdf::PDFReal>({ 1.0, 59.0 / 255.0, 48.0 / 255.0 }));
+    QVERIFY(setup.settle());
+
+    // Red is now the one color used on the page: it is the first swatch and the selected one, the standard red is not
+    // repeated - seven swatches, one line; the stroke row has the same swatches (the path does not stroke)
+    QCOMPARE(swatch(0)->getColor(), QColor(0xff, 0x3b, 0x30));
+    QVERIFY(swatch(0)->isSelected());
+    QCOMPARE(swatch(3)->getColor(), QColor(0xff, 0x95, 0x00));
+    QVERIFY(!swatch(6)->isHidden() && swatch(7)->isHidden());
+    QVERIFY(setup.find<QWidget>("editContentFillSwatchLine2")->isHidden());
+    QCOMPARE(setup.find<pdf::PDFColorSwatch>("editContentStrokeSwatch0")->getColor(), QColor(0xff, 0x3b, 0x30));
+
+    setup.context->getSession()->undo();
+    QVERIFY(setup.settle());
+    QCOMPARE(swatch(0)->getColor(), QColor(0, 0, 255));
+    QVERIFY(swatch(0)->isSelected() && !swatch(3)->isSelected());
+}
+
+void AppToolContentCardsTest::moreColorsThanSwatches()
+{
+    // Nine colors on the page: the first seven of them in the order of their first use (the bound of the colors of the
+    // page, as before), then the seven standard colors - fourteen swatches, two full lines; the eighth and the ninth
+    // color of the page are not offered (the eyedropper and the values reach them)
+    using H = ContentCardsHelper;
+    ContentCardsSetup setup(H::createContentDocument(QByteArrayLiteral("1 0 0 rg 0 0 5 5 re f 0 1 0 rg 10 0 5 5 re f 0 0 1 rg 20 0 5 5 re f\n"
+                                                                       "1 1 0 rg 30 0 5 5 re f 0 1 1 rg 40 0 5 5 re f 1 0 1 rg 50 0 5 5 re f\n"
+                                                                       "0.5 0.5 0.5 rg 60 0 5 5 re f 0.25 0.25 0.25 rg 70 0 5 5 re f 0.75 0 0 rg 80 0 5 5 re f\n")));
+    QVERIFY(setup.open());
+    setup.context->getSelection()->setNode(H::getPaths(setup.context)[8]);
+    QVERIFY(setup.settle());
+    const auto swatch = [&setup](int index) { return setup.find<pdf::PDFColorSwatch>(QStringLiteral("editContentFillSwatch%1").arg(index).toLatin1().constData()); };
+    for (int i = 0; i < 14; ++i)
+    {
+        QVERIFY2(!swatch(i)->isHidden(), qPrintable(QString::number(i)));
+        QVERIFY(!swatch(i)->isSelected());
+    }
+    QCOMPARE(swatch(0)->getColor(), QColor(255, 0, 0));
+    QCOMPARE(swatch(5)->getColor(), QColor(255, 0, 255));
+    QCOMPARE(swatch(7)->getColor(), QColor(0x00, 0x00, 0x00));
+    QCOMPARE(swatch(13)->getColor(), QColor(0x0a, 0x84, 0xff));
+    QVERIFY(!setup.find<QWidget>("editContentFillSwatchLine2")->isHidden());
+
+    // The color of the selected object (0.75 0 0) is none of the swatches: the values show it
+    QCOMPARE(setup.find<pdf::PDFDoubleSpinBox>("editContentFillValue0")->value(), 75.0);
+}
+
+void AppToolContentCardsTest::swatchesByKeyboard()
+{
+    // The keyboard reaches every shown swatch as before the second line: each is a stop of Tab, in the order of the
+    // swatches (the eight of a page of one color: the first line, then the second), a hidden one is no stop; the stop
+    // before the first swatch is the eyedropper of the row (owner 2026-12-04: the eyedropper first); Space on a focused
+    // swatch chooses its color as a click does (one command)
+    using H = ContentCardsHelper;
+    ContentCardsSetup setup(H::createContentDocument(QByteArrayLiteral("0 0 1 rg 10 10 50 30 re f\n")), nullptr, true);
+    QVERIFY(setup.open());
+    const std::vector<pdf::PDFContentNodeReference> paths = H::getPaths(setup.context);
+    setup.context->getSelection()->setNode(paths[0]);
+    QVERIFY(setup.settle());
+    const auto swatch = [&setup](int index) { return setup.find<pdf::PDFColorSwatch>(QStringLiteral("editContentFillSwatch%1").arg(index).toLatin1().constData()); };
+    const auto nextStop = [](QWidget* widget)
+    {
+        // The next widget of the chain of the focus, which Tab stops at (shown, enabled, accepting Tab)
+        for (QWidget* next = widget->nextInFocusChain(); next && next != widget; next = next->nextInFocusChain())
+        {
+            if (next->isVisible() && next->isEnabled() && (next->focusPolicy() & Qt::TabFocus))
+            {
+                return next;
+            }
+        }
+        return static_cast<QWidget*>(nullptr);
+    };
+
+    QWidget* stop = setup.find<QToolButton>("editContentFillEyedropper");
+    QVERIFY(stop && stop->isVisible() && (stop->focusPolicy() & Qt::TabFocus));
+    for (int i = 0; i < 8; ++i)
+    {
+        stop = nextStop(stop);
+        QCOMPARE(stop, static_cast<QWidget*>(swatch(i)));
+    }
+    QVERIFY(nextStop(stop) != swatch(8));
+
+    const size_t count = H::getUndoCount(setup.context);
+    swatch(7)->setFocus();
+    QTest::keyClick(swatch(7), Qt::Key_Space);
+    QCOMPARE(H::getUndoCount(setup.context), count + 1);
+    const pdf::PDFContentDisplayState state = H::getState(setup.context, paths[0]);
+    QCOMPARE(state.fillColor.value.deviceSpace, QByteArray("DeviceRGB"));
+    QCOMPARE(state.fillColor.value.components, std::vector<pdf::PDFReal>({ 10.0 / 255.0, 132.0 / 255.0, 1.0 }));
+}
+
+void AppToolContentCardsTest::eyedropperFirstInTheRow()
+{
+    // The owner, 2026-12-04: the eyedropper of a paint row comes first - on the screen in front of the first swatch, on
+    // its line, and for Tab: in the chain of the focus from the color space of the row come the eyedropper, the swatches
+    // in reading order (the first line from the left, then the second) and the first value field after them, backward
+    // in reverse; Tab and Shift+Tab of the keyboard walk that way (the swatches of a row are one stop of Tab). Both
+    // paint rows of a path, which fills and strokes, with two lines - the blue fill (0 0 1) and the red stroke (1 0 0) of
+    // the page and the seven standard colors, none of them the same on the screen (red #ff3b30, blue #0a84ff): nine
+    // swatches - and with one line - the black fill and stroke (DeviceGray 0, one color of the page) and the six
+    // standard colors without black: seven swatches, the second line hidden. The second line starts under the first
+    // swatch (the eyedropper has a column of its own)
+    using H = ContentCardsHelper;
+    struct Page
+    {
+        QByteArray content;
+        int swatchCount = 0;
+    };
+    const Page pages[] = { { QByteArrayLiteral("1 0 0 RG 0 0 1 rg 2 w 10 10 50 30 re B\n"), 9 }, { QByteArrayLiteral("0 g 0 G 2 w 10 10 50 30 re B\n"), 7 } };
+    for (const Page& page : pages)
+    {
+        ContentCardsSetup setup(H::createContentDocument(page.content), nullptr, true);
+        QVERIFY(setup.open());
+        setup.context->getSelection()->setNode(H::getPaths(setup.context)[0]);
+        QVERIFY(setup.settle());
+        setup.stack->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(setup.stack));
+
+        for (const QString& row : { QStringLiteral("Fill"), QStringLiteral("Stroke") })
+        {
+            QWidget* space = setup.find<QWidget>(qPrintable(QStringLiteral("editContent%1Space").arg(row)));
+            QWidget* eyedropper = setup.find<QToolButton>(qPrintable(QStringLiteral("editContent%1Eyedropper").arg(row)));
+            QWidget* field = setup.find<pdf::PDFDoubleSpinBox>(qPrintable(QStringLiteral("editContent%1Value0").arg(row)));
+            QVERIFY(space && eyedropper && field && field->isVisible());
+            std::vector<QWidget*> swatches;
+            for (int i = 0; i < 14; ++i)
+            {
+                pdf::PDFColorSwatch* swatch = setup.find<pdf::PDFColorSwatch>(qPrintable(QStringLiteral("editContent%1Swatch%2").arg(row).arg(i)));
+                QVERIFY(swatch);
+                QCOMPARE(!swatch->isHidden(), i < page.swatchCount);
+                if (i < page.swatchCount)
+                {
+                    swatches.push_back(swatch);
+                }
+            }
+            QCOMPARE(setup.find<QWidget>(qPrintable(QStringLiteral("editContent%1SwatchLine2").arg(row)))->isHidden(), page.swatchCount <= 7);
+            QVERIFY2(H::isEyedropperFirst(setup.stack, eyedropper, swatches, 7), qPrintable(row));
+
+            // The chain of the focus from the space (its stops of Tab before a swatch has had the focus): the eyedropper,
+            // the swatches in reading order, the field; backward the same in reverse, back to the space
+            std::vector<QWidget*> stops = { eyedropper };
+            stops.insert(stops.end(), swatches.cbegin(), swatches.cend());
+            stops.push_back(field);
+            QWidget* stop = space;
+            for (QWidget* expected : stops)
+            {
+                stop = H::getNextStop(stop, true);
+                QCOMPARE(stop, expected);
+            }
+            for (auto it = std::next(stops.crbegin()); it != stops.crend(); ++it)
+            {
+                stop = H::getNextStop(stop, false);
+                QCOMPARE(stop, *it);
+            }
+            QCOMPARE(H::getNextStop(stop, false), space);
+
+            // The keyboard: Tab from the space goes to the eyedropper, then to the first swatch - the swatches of a row are
+            // one QButtonGroup, which Qt makes one stop of Tab (the focused button keeps Qt::TabFocus, the others lose it)
+            // - then to the field; Shift+Tab walks back to the space
+            const std::vector<QWidget*> keyboardStops = { eyedropper, swatches.front(), field };
+            space->setFocus(Qt::TabFocusReason);
+            QVERIFY(H::hasFocus(space));
+            for (QWidget* keyboardStop : keyboardStops)
+            {
+                H::tab(false);
+                QVERIFY2(H::hasFocus(keyboardStop), qPrintable(row));
+            }
+            for (auto it = std::next(keyboardStops.crbegin()); it != keyboardStops.crend(); ++it)
+            {
+                H::tab(true);
+                QVERIFY2(H::hasFocus(*it), qPrintable(row));
+            }
+            H::tab(true);
+            QVERIFY(H::hasFocus(space));
+        }
+    }
+}
+
+void AppToolContentCardsTest::standardSwatchNames()
+{
+    // The owner, 2026-12-04: a standard swatch says the name of its color as the annotation tools say it - the entries of
+    // PDFColorSwatchRow::getAnnotationColors(Option::Inline), where the annotation rows take the names of their swatches
+    // from - as its accessible name, and its tooltip puts the name in front of the space and value, which the tooltip of
+    // a swatch of the page shows ("Red · DeviceRGB #ff3b30"; "DeviceRGB #0000ff"). The page: the blue fill (0 0 1) and the
+    // black stroke (DeviceGray 0) of one path - two colors of the page; the black of the page hides the standard black
+    // and stays a color of the page with its own name; then the standard colors white ... blue (#0a84ff is not the blue
+    // of the page): eight swatches, the same in both rows
+    using H = ContentCardsHelper;
+    using Row = pdf::PDFColorSwatchRow;
+    const std::vector<Row::Entry> entries = Row::getAnnotationColors(Row::Option::Inline);
+    QCOMPARE(entries.size(), size_t(7));
+    QCOMPARE(entries[0].name, QStringLiteral("Black"));
+    QCOMPARE(entries[2].name, QStringLiteral("Red"));
+    const auto name = [](QWidget* widget) { return QAccessible::queryAccessibleInterface(widget)->text(QAccessible::Name); };
+    {
+        ContentCardsSetup setup(H::createContentDocument(QByteArrayLiteral("0 0 1 rg 0 G 2 w 10 10 50 30 re B\n")));
+        QVERIFY(setup.open());
+        setup.context->getSelection()->setNode(H::getPaths(setup.context)[0]);
+        QVERIFY(setup.settle());
+        for (const QString& row : { QStringLiteral("Fill"), QStringLiteral("Stroke") })
+        {
+            const auto swatch = [&setup, &row](int index) { return setup.find<pdf::PDFColorSwatch>(qPrintable(QStringLiteral("editContent%1Swatch%2").arg(row).arg(index))); };
+
+            // The colors of the page: their space and value, also the black, which looks as the standard black
+            QCOMPARE(name(swatch(0)), QStringLiteral("DeviceRGB #0000ff"));
+            QCOMPARE(swatch(0)->toolTip(), QStringLiteral("DeviceRGB #0000ff"));
+            QCOMPARE(swatch(1)->getColor(), QColor(0, 0, 0));
+            QCOMPARE(name(swatch(1)), QStringLiteral("DeviceGray #000000"));
+            QCOMPARE(swatch(1)->toolTip(), QStringLiteral("DeviceGray #000000"));
+
+            // The standard colors white ... blue: the name of the entry; the tooltip the name, the space and the value
+            for (size_t i = 1; i < entries.size(); ++i)
+            {
+                pdf::PDFColorSwatch* standard = swatch(int(i) + 1);
+                QVERIFY(!standard->isHidden());
+                QCOMPARE(standard->getColor(), entries[i].canonicalColor);
+                QCOMPARE(name(standard), entries[i].name);
+                QCOMPARE(standard->toolTip(), QStringLiteral("%1 · DeviceRGB %2").arg(entries[i].name, entries[i].canonicalColor.name()));
+            }
+            QCOMPARE(name(swatch(3)), QStringLiteral("Red"));
+            QCOMPARE(swatch(3)->toolTip(), QStringLiteral("Red · DeviceRGB #ff3b30"));
+            QVERIFY(swatch(8)->isHidden());
+        }
+    }
+
+    // A swatch, which changes its kind, changes its name and its tooltip: two colors of the page, blue (0 0 1) and green
+    // (0 1 0), then the standard colors; the green swatch gives A the green of B - green is the one color of the page and
+    // the second swatch is the standard black; Undo makes it the green of the page again
+    ContentCardsSetup setup(H::createContentDocument(QByteArrayLiteral("0 0 1 rg 10 10 50 30 re f 0 1 0 rg 70 10 20 20 re f\n")));
+    QVERIFY(setup.open());
+    setup.context->getSelection()->setNode(H::getPaths(setup.context)[0]);
+    QVERIFY(setup.settle());
+    const auto second = [&setup]() { return setup.find<pdf::PDFColorSwatch>("editContentFillSwatch1"); };
+    QCOMPARE(name(second()), QStringLiteral("DeviceRGB #00ff00"));
+    QCOMPARE(second()->toolTip(), QStringLiteral("DeviceRGB #00ff00"));
+    second()->click();
+    QVERIFY(setup.settle());
+    QCOMPARE(second()->getColor(), QColor(0, 0, 0));
+    QCOMPARE(name(second()), QStringLiteral("Black"));
+    QCOMPARE(second()->toolTip(), QStringLiteral("Black · DeviceRGB #000000"));
+    setup.context->getSession()->undo();
+    QVERIFY(setup.settle());
+    QCOMPARE(second()->getColor(), QColor(0, 255, 0));
+    QCOMPARE(name(second()), QStringLiteral("DeviceRGB #00ff00"));
+    QCOMPARE(second()->toolTip(), QStringLiteral("DeviceRGB #00ff00"));
+}
+
+void AppToolContentCardsTest::valuesInPercent()
+{
+    // The owner, 2026-12-04: the components of a device space in percent, 0 ... 100, one decimal, the suffix of the
+    // opacity fields; the content keeps 0 ... 1. Showing writes nothing: 0.12345 is shown as 12.3 and Enter without
+    // typing is no command; an entry of one field sets that component to value / 100 and the others keep their stored
+    // values exactly (0.12345, 0.987654 - not 0.123, 0.988 of their fields)
+    using H = ContentCardsHelper;
+    ContentCardsSetup setup(H::createContentDocument(QByteArrayLiteral("0.12345 0.5 0.987654 rg 10 10 50 30 re f\n")));
+    QVERIFY(setup.open());
+    const std::vector<pdf::PDFContentNodeReference> paths = H::getPaths(setup.context);
+    setup.context->getSelection()->setNode(paths[0]);
+    QVERIFY(setup.settle());
+
+    pdf::PDFDoubleSpinBox* fields[] = { setup.find<pdf::PDFDoubleSpinBox>("editContentFillValue0"), setup.find<pdf::PDFDoubleSpinBox>("editContentFillValue1"),
+                                        setup.find<pdf::PDFDoubleSpinBox>("editContentFillValue2") };
+    const double shown[] = { 12.3, 50.0, 98.8 };
+    for (int i = 0; i < 3; ++i)
+    {
+        QVERIFY(fields[i]);
+        QCOMPARE(fields[i]->value(), shown[i]);
+        QCOMPARE(fields[i]->maximum(), 100.0);
+        QCOMPARE(fields[i]->decimals(), 1);
+        QCOMPARE(fields[i]->singleStep(), 1.0);
+        QVERIFY(fields[i]->isTrailingZerosHidden());
+        QCOMPARE(fields[i]->getDisplaySuffix(), setup.find<pdf::PDFDoubleSpinBox>("editContentFillOpacity")->getDisplaySuffix());
+    }
+    QCOMPARE(fields[0]->getDisplaySuffix(), QStringLiteral("%"));
+
+    // Enter in the field without typing: nothing is written
+    const size_t count = H::getUndoCount(setup.context);
+    fields[0]->setFocus();
+    QTest::keyClick(fields[0], Qt::Key_Return);
+    QCOMPARE(H::getUndoCount(setup.context), count);
+    QVERIFY(!H::getState(setup.context, paths[0]).fillColor.isOverridden);
+
+    // G = 25 %: one command, R and B keep their stored values - the numbers of the operator rg (the processor keeps a
+    // component as a float, which the writer would write as "0.123450004"), so the content keeps "0.12345" and
+    // "0.987654" (not "0.123" and "0.988" of the fields)
+    H::enter(fields[1], QStringLiteral("25"));
+    QCOMPARE(H::getUndoCount(setup.context), count + 1);
+    pdf::PDFContentDisplayState state = H::getState(setup.context, paths[0]);
+    QCOMPARE(state.fillColor.value.deviceSpace, QByteArray("DeviceRGB"));
+    QCOMPARE(state.fillColor.value.components, std::vector<pdf::PDFReal>({ 0.12345, 0.25, 0.987654 }));
+    const QByteArray written = pdftest::ContentTestDocuments::tokens(pdf::PDFContentStreamWriter::write(*setup.context->getContainer()).content);
+    QVERIFY2(written.contains("0.12345 0.25 0.987654 rg"), written.constData());
+
+    // B = 33.3 %: 33.3 / 100, the others as stored
+    fields[1]->clearFocus();
+    QVERIFY(setup.settle());
+    H::enter(fields[2], QStringLiteral("33.3"));
+    // One more command: merged with the step before when it comes within the merge interval (the same property of the
+    // same object, PDFContentCommand::mergeWith), its own step after the interval (a slow run)
+    const size_t after = H::getUndoCount(setup.context);
+    QVERIFY(after == count + 1 || after == count + 2);
+    state = H::getState(setup.context, paths[0]);
+    QCOMPARE(state.fillColor.value.components, std::vector<pdf::PDFReal>({ 0.12345, 0.25, 33.3 / 100.0 }));
 }
 
 void AppToolContentCardsTest::widthOfTwoObjects()
@@ -969,7 +1415,7 @@ void AppToolContentCardsTest::paintSwitchesOfPaths()
     QVERIFY(!setup.find<QWidget>("editContentFillSwatches")->isHidden());
     QVERIFY(!setup.find<QWidget>("editContentFillSwatches")->isEnabled());
     QVERIFY(setup.find<pdf::PDFDoubleSpinBox>("editContentFillValue2")->isVisibleTo(setup.stack));
-    QCOMPARE(setup.find<pdf::PDFDoubleSpinBox>("editContentFillValue2")->value(), 1.0);     // the color a switch on uses: 0 0 1 rg
+    QCOMPARE(setup.find<pdf::PDFDoubleSpinBox>("editContentFillValue2")->value(), 100.0);   // the color a switch on uses: 0 0 1 rg (in percent since 2026-12-04, was 1.0)
     QVERIFY(!setup.find<pdf::PDFDoubleSpinBox>("editContentFillValue2")->isEnabled());
 
     // On again: B. The second switch of the same objects merges with the first (PDFContentCommand::mergeWith: the same
@@ -1352,7 +1798,9 @@ void AppToolContentCardsTest::selectionCountsAsTheTree()
     QVERIFY(setup.settle());
     QCOMPARE(setup.find<pdf::PDFLabel>("editContentSelectionTitle")->text(), QStringLiteral("Path · 3 segment(s)"));
     QCOMPARE(setup.find<pdf::PDFDoubleSpinBox>("editContentFillValue0")->accessibleName(), QStringLiteral("Fill R"));
-    QCOMPARE(setup.find<pdf::PDFLabel>("editContentFillAndStrokeNote")->text().left(46), QStringLiteral("The swatches are the colors used on this page."));
+    // The note names the colors of this page first, then the standard colors (2026-12-04; it began "The swatches are the
+    // colors used on this page." before)
+    QVERIFY(setup.find<pdf::PDFLabel>("editContentFillAndStrokeNote")->text().startsWith(QStringLiteral("The first swatches are the colors used on this page, the others are standard colors in DeviceRGB.")));
 
     setup.context->getSelection()->setNode(groups[0]);
     QVERIFY(setup.settle());

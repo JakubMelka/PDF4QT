@@ -250,12 +250,22 @@ namespace pdf
 //    c 44.77152502 100 0 77.61423749 0 50; c 0 22.38576251 44.77152502 0 100 0; c 155.22847498 0 200 22.38576251
 //    200 50; h (compared as numbers within 1e-8: they are not exact in single precision).
 //  - Line: m p1, l p2 (open). The tools Horizontal line and Vertical line give it two points with the same y / x.
-//  - Dot: the ellipse of the box of the diameter d around the center (a filled circle; the tool gives the line
-//    width of the next shape as d, at least MINIMUM_DOT_DIAMETER, and paints it by a fill in the stroke color of
-//    the next shape). Not a line of the length 0 with a round cap: the renderers of Qt drop such a line.
-//  - Check mark in the box (x, y, w, h): the open polyline m (x + 0.10 w, y + 0.50 h), l (x + 0.40 w, y + 0.15 h),
-//    l (x + 0.90 w, y + 0.85 h). Cross mark: two open lines m (x + 0.15 w, y + 0.15 h) l (x + 0.85 w, y + 0.85 h),
-//    m (x + 0.15 w, y + 0.85 h) l (x + 0.85 w, y + 0.15 h). Both are stroked only.
+//  - Dot: the ellipse of the box of the diameter d around the center (a filled circle), d at least
+//    MINIMUM_DOT_DIAMETER. The tool Dot gives d (pdfappeditcontenttools_shapes.h: a click the larger of its default
+//    diameter and the line width of the next shape, a drag the dragged size) and paints it by a fill in the stroke
+//    color of the next shape. Not a line of the length 0 with a round cap: the renderers of Qt drop such a line.
+//  - Check mark, cross mark in the box (x, y, w, h): ONE closed subpath each, an outline with a body - the outline of
+//    the stroke of the glyph of the icon of the tool (icons/mark-accept.svg, mark-reject.svg of Pdf4QtLibFluent) with
+//    round ends and the outer side of the joint round (cubic curves), its inner corners sharp. Defined in the unit
+//    box (constants of pdfcontentshapes.cpp, PDFContentShapesHelper::CHECK_MARK / CROSS_MARK, with the comment how
+//    they were made), mapped by (u, v) -> (x + u w, y + v h) of the normalized box: a box, which is not a square,
+//    stretches it; the same numbers in every run. Counterclockwise, no self-intersection, every point (the control
+//    points too) inside the box. The check: a short left arm down to the joint, a long right arm up, the outline
+//    spans 0.05 ... 0.95 in u, 0.157 ... 0.843 in v, the arms 0.171 wide (12 segments: m, l, 2 c, l, 2 c, l, l, 2 c,
+//    h). The cross: the union of two bars of the same width 0.171 crossing in the center, written as one outline
+//    (no overlapping subpaths: a fill by either rule and a stroke around it look the same, and Node editing shows one
+//    shape), spanning 0.05 ... 0.95 in both axes (17 segments: m, then per arm l, 2 c, l - the last l is the h).
+//    The tools fill both in the stroke color of the next shape and stroke neither, as the dot.
 //  - Freehand curve (createFreehand): the points of the pointer in their order, at most MAXIMUM_FREEHAND_INPUT_POINTS
 //    (more: an empty path - the tool stops adding points at the limit); points, which are not finite, and a point
 //    equal to the one before it are left out. Then
@@ -290,7 +300,7 @@ public:
     /// (4 / 3) x tan(pi / 8): the distance of the control points of a quarter of a circle of the radius 1
     static constexpr PDFReal KAPPA = 0.5522847498;
 
-    /// The smallest diameter of a dot (points)
+    /// The smallest diameter of a dot (points; the lower bound of createDot)
     static constexpr PDFReal MINIMUM_DOT_DIAMETER = 1.0;
 
     /// The most points createFreehand takes (more: an empty path) and the most it simplifies (more are thinned)

@@ -91,8 +91,8 @@ public:
     // The texts are of PDFAppEditContentKeyboard (its tr): QT_TRANSLATE_NOOP with that context
     PDFAppEditContentKeyboardShortcutsEntry() :
         PDFAppEditContentDescribedActionEntry({ .id = PDFAppEditContentActionIds::VIEW_KEYBOARD, .translate = &PDFAppEditContentKeyboard::tr,
-                                                .title = QT_TRANSLATE_NOOP("pdf::PDFAppEditContentKeyboard", "Keyboard Shortcuts"),
-                                                .keys = { D::key(Qt::CTRL | Qt::Key_Slash, PDFAppEditContentKeyScope::Tool) },
+                                                .title = QT_TRANSLATE_NOOP("pdf::PDFAppEditContentKeyboard", "Keyboard Shortcuts"), .iconName = "keyboard",
+                                                .keys ={ D::key(Qt::CTRL | Qt::Key_Slash, PDFAppEditContentKeyScope::Tool) },
                                                 .placements = { D::placement(PDFAppEditContentMenuIds::VIEW, PDFAppEditContentMenuIds::GROUP_SETTINGS, 200) } })
     {
     }

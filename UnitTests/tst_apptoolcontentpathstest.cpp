@@ -611,7 +611,9 @@ void AppToolContentPathsTest::creationTools()
 void AppToolContentPathsTest::eyedropperHoverAndLabel()
 {
     // The red square (10, 10) - (60, 60) filled, the square (100, 100) - (140, 140) stroked blue (4 pt), the
-    // separation PANTONE 286 C at the tint 0.85 (20, 150) - (80, 170) filled
+    // separation PANTONE 286 C at the tint 0.85 (20, 150) - (80, 170) filled. The components of a device space are in
+    // percent as the card Fill and stroke shows them (owner 2026-12-04; they were "1.00 0.00 0.00" before), a tint of
+    // a separation keeps its number (the frame -eyedropper)
     ContentPathsFixture fixture(Helper::createDocument("1 0 0 rg 10 10 50 50 re f 0 0 1 RG 4 w 100 100 40 40 re S /CS0 cs 0.85 sc 20 150 60 20 re f"));
     QVERIFY(fixture.showPage());
     const std::vector<NodeReference> paths = Helper::getNodes(fixture.context, Kind::Path);
@@ -623,7 +625,7 @@ void AppToolContentPathsTest::eyedropperHoverAndLabel()
     fixture.move(QPointF(35, 35));
     QCOMPARE(tool->getHoverNode(), paths[0]);
     QCOMPARE(tool->getHoverBox(), QRectF(10, 10, 50, 50));
-    QCOMPARE(tool->getPointerLabel(), QStringLiteral("Fill · DeviceRGB · 1.00 0.00 0.00"));
+    QCOMPARE(tool->getPointerLabel(), QStringLiteral("Fill · DeviceRGB · 100 / 0 / 0 %"));
     QVERIFY(tool->getPreviewRectangle(1.0).contains(QRectF(10, 10, 50, 50)));
 
     // The frame: "Fill · PANTONE 286 C · 0.85"
@@ -636,7 +638,7 @@ void AppToolContentPathsTest::eyedropperHoverAndLabel()
     QCOMPARE(tool->getHoverNode(), paths[1]);
     QCOMPARE(tool->getPointerLabel(), QStringLiteral("No fill"));
     fixture.controller()->modifiersChanged(Qt::ShiftModifier);
-    QCOMPARE(tool->getPointerLabel(), QStringLiteral("Stroke · DeviceRGB · 0.00 0.00 1.00"));
+    QCOMPARE(tool->getPointerLabel(), QStringLiteral("Stroke · DeviceRGB · 0 / 0 / 100 %"));
     fixture.controller()->modifiersChanged(Qt::NoModifier);
     QCOMPARE(tool->getPointerLabel(), QStringLiteral("No fill"));
 
@@ -651,9 +653,9 @@ void AppToolContentPathsTest::eyedropperHoverAndLabel()
     tool = fixture.eyedropper();
     QVERIFY(!tool->getHoverNode().isValid());
     fixture.move(QPointF(100, 120));
-    QCOMPARE(tool->getPointerLabel(), QStringLiteral("Stroke · DeviceRGB · 0.00 0.00 1.00"));
+    QCOMPARE(tool->getPointerLabel(), QStringLiteral("Stroke · DeviceRGB · 0 / 0 / 100 %"));
     fixture.move(QPointF(35, 35), Qt::ShiftModifier);
-    QCOMPARE(tool->getPointerLabel(), QStringLiteral("Fill · DeviceRGB · 1.00 0.00 0.00"));
+    QCOMPARE(tool->getPointerLabel(), QStringLiteral("Fill · DeviceRGB · 100 / 0 / 0 %"));
 
     // The tool left: the hover goes
     fixture.controller()->activateSelectTool();

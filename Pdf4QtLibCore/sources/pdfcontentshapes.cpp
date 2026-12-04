@@ -129,6 +129,104 @@ public:
         return result;
     }
 
+    /// A segment of the outline of a mark in the unit box (y up): 'm' and 'l' with the point (x1, y1), 'c' with the
+    /// control points (x1, y1), (x2, y2) and the end point (x3, y3), 'h' without a point
+    class MarkSegment
+    {
+    public:
+        char type;
+        PDFReal x1;
+        PDFReal y1;
+        PDFReal x2;
+        PDFReal y2;
+        PDFReal x3;
+        PDFReal y3;
+    };
+
+    // The outlines of the marks (the head of pdfcontentshapes.h). How they were made: the glyphs of the icons of the
+    // tools (Pdf4QtLibFluent icons/mark-accept.svg: the polyline 8,12 11,15 16.5,9; mark-reject.svg: the lines
+    // 9,9 - 15,15 and 15,9 - 9,15; the grid of 24 with y down, the stroke width 2, round caps and joins) as the outline
+    // of their stroke - the lines offset by the half width to both sides, a circular arc around every end (the caps)
+    // and around the outer side of the joint of the check, the sharp inner corners where the offset lines meet; the
+    // check scaled by 0.9 / 10.5, so its outline spans 0.05 ... 0.95 in x and is centered in y; the cross drawn with the
+    // same half width 0.9 / 10.5 (the pen of the check: the two icons have one stroke width) and bars as long as its
+    // outline spans 0.05 ... 0.95 in both axes; y turned up; every arc as cubic curves of at most 90 degrees with the
+    // control points at 4 / 3 x tan(angle / 4) x radius; counterclockwise; rounded to 4 decimals (a script of FX22,
+    // 2026-12-04). The areas by hand: the check 2 r (L1 + L2) + pi r^2 + r^2 t / 2 - r^2 tan(t / 2) = 0.20328 (r the
+    // half width, L1, L2 the arms 0.36366, 0.69766, t the turn of the joint 92.49 degrees); the cross two capsules
+    // 2 r L + pi r^2 (L = 1.03037) without their square overlap (2 r)^2: 0.37004.
+    static constexpr MarkSegment CHECK_MARK[] = {
+        { 'm', 0.0751, 0.4394, 0.0, 0.0, 0.0, 0.0 },
+        { 'l', 0.3322, 0.1822, 0.0, 0.0, 0.0, 0.0 },
+        { 'c', 0.3488, 0.1657, 0.3713, 0.1567, 0.3947, 0.1572 },
+        { 'c', 0.4181, 0.1577, 0.4402, 0.1677, 0.4560, 0.1849 },
+        { 'l', 0.9275, 0.6992, 0.0, 0.0, 0.0, 0.0 },
+        { 'c', 0.9595, 0.7341, 0.9571, 0.7883, 0.9222, 0.8203 },
+        { 'c', 0.8873, 0.8523, 0.8331, 0.8500, 0.8011, 0.8151 },
+        { 'l', 0.3902, 0.3668, 0.0, 0.0, 0.0, 0.0 },
+        { 'l', 0.1963, 0.5606, 0.0, 0.0, 0.0, 0.0 },
+        { 'c', 0.1628, 0.5941, 0.1086, 0.5941, 0.0751, 0.5606 },
+        { 'c', 0.0416, 0.5271, 0.0416, 0.4729, 0.0751, 0.4394 },
+        { 'h', 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 }
+    };
+
+    static constexpr MarkSegment CROSS_MARK[] = {
+        { 'm', 0.6212, 0.5000, 0.0, 0.0, 0.0, 0.0 },
+        { 'l', 0.9249, 0.8037, 0.0, 0.0, 0.0, 0.0 },
+        { 'c', 0.9584, 0.8372, 0.9584, 0.8914, 0.9249, 0.9249 },
+        { 'c', 0.8914, 0.9584, 0.8372, 0.9584, 0.8037, 0.9249 },
+        { 'l', 0.5000, 0.6212, 0.0, 0.0, 0.0, 0.0 },
+        { 'l', 0.1963, 0.9249, 0.0, 0.0, 0.0, 0.0 },
+        { 'c', 0.1628, 0.9584, 0.1086, 0.9584, 0.0751, 0.9249 },
+        { 'c', 0.0416, 0.8914, 0.0416, 0.8372, 0.0751, 0.8037 },
+        { 'l', 0.3788, 0.5000, 0.0, 0.0, 0.0, 0.0 },
+        { 'l', 0.0751, 0.1963, 0.0, 0.0, 0.0, 0.0 },
+        { 'c', 0.0416, 0.1628, 0.0416, 0.1086, 0.0751, 0.0751 },
+        { 'c', 0.1086, 0.0416, 0.1628, 0.0416, 0.1963, 0.0751 },
+        { 'l', 0.5000, 0.3788, 0.0, 0.0, 0.0, 0.0 },
+        { 'l', 0.8037, 0.0751, 0.0, 0.0, 0.0, 0.0 },
+        { 'c', 0.8372, 0.0416, 0.8914, 0.0416, 0.9249, 0.0751 },
+        { 'c', 0.9584, 0.1086, 0.9584, 0.1628, 0.9249, 0.1963 },
+        { 'h', 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 }
+    };
+
+    /// The outline of a mark scaled from the unit box to the box (a box, which is not a square, stretches it)
+    template<size_t N>
+    static PDFContentPath createMark(const QRectF& rectangle, const MarkSegment (&segments)[N])
+    {
+        if (!isFinite(rectangle))
+        {
+            return PDFContentPath();
+        }
+
+        const QRectF box = rectangle.normalized();
+        const PDFReal x = box.x();
+        const PDFReal y = box.y();
+        const PDFReal w = box.width();
+        const PDFReal h = box.height();
+        PDFContentPath path;
+        for (const MarkSegment& segment : segments)
+        {
+            const QPointF p1(x + segment.x1 * w, y + segment.y1 * h);
+            switch (segment.type)
+            {
+                case 'm':
+                    path.moveTo(p1);
+                    break;
+                case 'l':
+                    path.lineTo(p1);
+                    break;
+                case 'c':
+                    path.curveTo(p1, QPointF(x + segment.x2 * w, y + segment.y2 * h), QPointF(x + segment.x3 * w, y + segment.y3 * h));
+                    break;
+                default:
+                    path.close();
+                    break;
+            }
+        }
+        return path;
+    }
+
     /// Every point of the path (and the rectangle of "re") is a finite number
     static bool isFinite(const PDFContentPath& path)
     {
@@ -303,43 +401,12 @@ PDFContentPath PDFContentShapes::createDot(const QPointF& center, PDFReal diamet
 
 PDFContentPath PDFContentShapes::createCheckMark(const QRectF& rectangle)
 {
-    if (!PDFContentShapesHelper::isFinite(rectangle))
-    {
-        return PDFContentPath();
-    }
-
-    const QRectF box = rectangle.normalized();
-    const PDFReal x = box.x();
-    const PDFReal y = box.y();
-    const PDFReal w = box.width();
-    const PDFReal h = box.height();
-
-    PDFContentPath path;
-    path.moveTo(QPointF(x + 0.10 * w, y + 0.50 * h));
-    path.lineTo(QPointF(x + 0.40 * w, y + 0.15 * h));
-    path.lineTo(QPointF(x + 0.90 * w, y + 0.85 * h));
-    return path;
+    return PDFContentShapesHelper::createMark(rectangle, PDFContentShapesHelper::CHECK_MARK);
 }
 
 PDFContentPath PDFContentShapes::createCrossMark(const QRectF& rectangle)
 {
-    if (!PDFContentShapesHelper::isFinite(rectangle))
-    {
-        return PDFContentPath();
-    }
-
-    const QRectF box = rectangle.normalized();
-    const PDFReal x = box.x();
-    const PDFReal y = box.y();
-    const PDFReal w = box.width();
-    const PDFReal h = box.height();
-
-    PDFContentPath path;
-    path.moveTo(QPointF(x + 0.15 * w, y + 0.15 * h));
-    path.lineTo(QPointF(x + 0.85 * w, y + 0.85 * h));
-    path.moveTo(QPointF(x + 0.15 * w, y + 0.85 * h));
-    path.lineTo(QPointF(x + 0.85 * w, y + 0.15 * h));
-    return path;
+    return PDFContentShapesHelper::createMark(rectangle, PDFContentShapesHelper::CROSS_MARK);
 }
 
 PDFContentPath PDFContentShapes::createFreehand(const std::vector<QPointF>& points, PDFReal tolerance)

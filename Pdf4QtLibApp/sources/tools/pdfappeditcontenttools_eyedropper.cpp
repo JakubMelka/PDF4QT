@@ -25,6 +25,7 @@
 
 #include "pdfappeditcontenttools_eyedropper.h"
 
+#include "pdfappeditcontentcards.h"
 #include "pdfappeditcontentcontext.h"
 #include "pdfappeditcontentregistry.h"
 #include "pdfappeditcontentscene.h"
@@ -174,9 +175,18 @@ QString PDFAppEditContentEyedropperTool::getColorText(const PDFContentEyedropper
 
     const std::vector<PDFReal>& components = color.value.color.components;
     QStringList values;
+    const bool isDevice = color.family == "DeviceGray" || color.family == "DeviceRGB" || color.family == "DeviceCMYK";
     for (const PDFReal component : components)
     {
-        values << Helper::formatComponent(component);
+        // A component of a device space in percent, as the card Fill and stroke shows it (owner 2026-12-04: one decimal,
+        // no trailing zero); another space (a tint, Lab, ICC) keeps its own numbers
+        values << (isDevice ? PDFAppEditContentCardTools::formatReal(component * 100.0, 1) : Helper::formatComponent(component));
+    }
+
+    // A device color: "DeviceRGB · 100 / 0 / 0 %"
+    if (isDevice)
+    {
+        return tr("%1 · %2").arg(QString::fromLatin1(color.family), tr("%1 %").arg(values.join(QStringLiteral(" / "))));
     }
 
     // The frame -eyedropper: "PANTONE 286 C · 0.85"
