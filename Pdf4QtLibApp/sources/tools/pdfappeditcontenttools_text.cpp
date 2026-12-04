@@ -663,7 +663,7 @@ public:
 
     PDFAppEditContentMergeTextsEntry() :
         PDFAppEditContentDescribedActionEntry({ .id = PDFAppEditContentActionIds::MERGE_TEXTS, .translate = &PDFAppEditContentMergeTextsEntry::tr,
-                                                .title = QT_TR_NOOP("Merge Texts"),
+                                                .title = QT_TR_NOOP("Merge Texts"), .iconName = "text-box",
                                                 .placements = { D::placement(PDFAppEditContentMenuIds::CONTEXT,
                                                                              PDFAppEditContentMenuIds::GROUP_CONVERT, 200) } })
     {
@@ -711,7 +711,7 @@ public:
 
     PDFAppEditContentSplitTextEntry() :
         PDFAppEditContentDescribedActionEntry({ .id = PDFAppEditContentActionIds::SPLIT_TEXT, .translate = &PDFAppEditContentSplitTextEntry::tr,
-                                                .title = QT_TR_NOOP("Split Text at the Caret"),
+                                                .title = QT_TR_NOOP("Split Text at the Caret"), .iconName = "text-cursor",
                                                 .placements = { D::placement(PDFAppEditContentMenuIds::CONTEXT,
                                                                              PDFAppEditContentMenuIds::GROUP_CONVERT, 300) } })
     {

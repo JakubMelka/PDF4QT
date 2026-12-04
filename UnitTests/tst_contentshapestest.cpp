@@ -44,6 +44,7 @@
 
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QPainterPath>
 
 #include <cmath>
 #include <functional>
@@ -153,6 +154,7 @@ private Q_SLOTS:
     void roundedRectangleGeometry();
     void ellipseGeometry();
     void lineDotAndMarks();
+    void marksAreOneClosedOutline();
     void notFiniteGivesEmpty();
     void freehandCorner();
     void freehandLine();
@@ -802,9 +804,181 @@ void ContentShapesTest::lineDotAndMarks()
     // Below MINIMUM_DOT_DIAMETER (1): the diameter 1 - the box (9.5, 19.5, 1, 1)
     QCOMPARE(PDFContentShapes::createDot(QPointF(10, 20), 0.2).getBoundingBox(), QRectF(9.5, 19.5, 1, 1));
 
-    // The marks in the box (0, 0, 100, 50)
-    QVERIFY(isPath(PDFContentShapes::createCheckMark(QRectF(0, 0, 100, 50)), { { 'm', { 10, 25 } }, { 'l', { 40, 7.5 } }, { 'l', { 90, 42.5 } } }));
-    QVERIFY(isPath(PDFContentShapes::createCrossMark(QRectF(0, 0, 100, 50)), { { 'm', { 15, 7.5 } }, { 'l', { 85, 42.5 } }, { 'm', { 15, 42.5 } }, { 'l', { 85, 7.5 } } }));
+    // The marks in the box (0, 0, 100, 50) are closed outlines now, no longer the open polylines of three / four points
+    // stroked by the line width (the owner, 2026-12-04: "just lines"); the start, the operators and the end by the
+    // contract (pdfcontentshapes.h: the check m, l, 2 c, l, 2 c, l, l, 2 c, h; the cross m, then l, 2 c, l per arm
+    // with the last l drawn by h), the start the first constant of the table scaled by (100, 50). The geometry of
+    // the outlines: marksAreOneClosedOutline.
+    const auto operators = [](const PDFContentPath& path)
+    {
+        QByteArray result;
+        for (const PDFContentPath::Segment& segment : path.getSegments())
+        {
+            result += segment.type == PDFContentPath::SegmentType::MoveTo ? 'm' : segment.type == PDFContentPath::SegmentType::LineTo ? 'l' :
+                      segment.type == PDFContentPath::SegmentType::CurveTo ? 'c' : 'h';
+        }
+        return result;
+    };
+    const PDFContentPath check = PDFContentShapes::createCheckMark(QRectF(0, 0, 100, 50));
+    const PDFContentPath cross = PDFContentShapes::createCrossMark(QRectF(0, 0, 100, 50));
+    QCOMPARE(operators(check), QByteArray("mlcclccllcch"));
+    QCOMPARE(operators(cross), QByteArray("mlccllccllccllcch"));
+    QVERIFY(qAbs(check.getSegments().front().points[0].x() - 7.51) < 1e-9 && qAbs(check.getSegments().front().points[0].y() - 21.97) < 1e-9);
+    QVERIFY(qAbs(cross.getSegments().front().points[0].x() - 62.12) < 1e-9 && qAbs(cross.getSegments().front().points[0].y() - 25.0) < 1e-9);
+}
+
+void ContentShapesTest::marksAreOneClosedOutline()
+{
+    // pdfcontentshapes.h, the check mark and the cross mark: one closed subpath, counterclockwise, every point inside the
+    // box, scaled by (u, v) -> (x + u w, y + v h), no self-intersection, the same numbers in every run. Expected values
+    // by hand (the comment of the table in pdfcontentshapes.cpp): the outline of the stroke of the glyph of the icon
+    // with the half width r = 0.9 / 10.5 = 0.0857143 of the box -
+    //   check: the arms A (0.135714, 0.5) - B (0.392857, 0.242857) - C (0.864286, 0.757143), L1 = 0.363656,
+    //          L2 = 0.697664, the turn at B t = 92.4896 degrees: the area 2 r (L1 + L2) + pi r^2 + r^2 t / 2 -
+    //          r^2 tan(t / 2) = 0.181941 + 0.023081 + 0.005930 - 0.007674 = 0.203278 of the unit box; spans u 0.05 ...
+    //          0.95 (A.x - r, C.x + r), v 0.157143 ... 0.842857 (B.y - r, C.y + r);
+    //   cross: two capsules of the length L = (0.864286 - 0.135714) sqrt(2) = 1.030366 (each 2 r L + pi r^2 =
+    //          0.199715) without their square overlap (2 r)^2 = 0.029388: 0.370042; spans 0.05 ... 0.95 in u and v.
+    // The constants are rounded to 4 decimals and the curves are Bezier arcs: the areas within 0.2 %, the spans
+    // within 2e-4.
+    struct Mark
+    {
+        const char* name;
+        std::function<PDFContentPath(const QRectF&)> create;
+        qreal area;
+        QRectF span;
+    };
+    const Mark marks[] = { { "check", &PDFContentShapes::createCheckMark, 0.203278, QRectF(QPointF(0.05, 0.157143), QPointF(0.95, 0.842857)) },
+                           { "cross", &PDFContentShapes::createCrossMark, 0.370042, QRectF(QPointF(0.05, 0.05), QPointF(0.95, 0.95)) } };
+
+    const auto toPainterPath = [](const PDFContentPath& path, Qt::FillRule rule)
+    {
+        QPainterPath result;
+        result.setFillRule(rule);
+        for (const PDFContentPath::Segment& segment : path.getSegments())
+        {
+            switch (segment.type)
+            {
+                case PDFContentPath::SegmentType::MoveTo:
+                    result.moveTo(segment.points[0]);
+                    break;
+                case PDFContentPath::SegmentType::LineTo:
+                    result.lineTo(segment.points[0]);
+                    break;
+                case PDFContentPath::SegmentType::CurveTo:
+                    result.cubicTo(segment.points[0], segment.points[1], segment.points[2]);
+                    break;
+                case PDFContentPath::SegmentType::Close:
+                    result.closeSubpath();
+                    break;
+            }
+        }
+        return result;
+    };
+    // The signed area of the flattened path by the shoelace formula (positive: counterclockwise with y up) and the
+    // number of its subpaths
+    const auto signedArea = [](const QPainterPath& path)
+    {
+        qreal area = 0.0;
+        for (const QPolygonF& polygon : path.toSubpathPolygons())
+        {
+            for (qsizetype i = 0; i < polygon.size(); ++i)
+            {
+                const QPointF& a = polygon[i];
+                const QPointF& b = polygon[(i + 1) % polygon.size()];
+                area += a.x() * b.y() - b.x() * a.y();
+            }
+        }
+        return area * 0.5;
+    };
+    const auto subpathCount = [](const QPainterPath& path)
+    {
+        int count = 0;
+        for (int i = 0; i < path.elementCount(); ++i)
+        {
+            count += path.elementAt(i).isMoveTo() ? 1 : 0;
+        }
+        return count;
+    };
+
+    // The geometry is measured on the box of 1000 x 1000 (Qt flattens a curve by a fixed tolerance of its units: the
+    // unit box itself would be flattened too coarsely for the areas)
+    const qreal size = 1000.0;
+    const QRectF large(0, 0, size, size);
+    for (const Mark& mark : marks)
+    {
+        const PDFContentPath path = mark.create(large);
+        const std::vector<PDFContentPath::Segment>& segments = path.getSegments();
+
+        // One closed subpath: one m at the start, h only at the end
+        QVERIFY2(segments.size() > 2 && segments.front().type == PDFContentPath::SegmentType::MoveTo && segments.back().type == PDFContentPath::SegmentType::Close, mark.name);
+        for (size_t i = 1; i + 1 < segments.size(); ++i)
+        {
+            QVERIFY2(segments[i].type == PDFContentPath::SegmentType::LineTo || segments[i].type == PDFContentPath::SegmentType::CurveTo, mark.name);
+        }
+
+        // Every point inside the box (the control points too: the box of the builder)
+        QVERIFY2(large.contains(path.getBoundingBox()), mark.name);
+
+        // The span of the outline itself and the area, counterclockwise
+        const QPainterPath winding = toPainterPath(path, Qt::WindingFill);
+        const QRectF span = winding.boundingRect();
+        const qreal spanTolerance = 2e-4 * size;
+        QVERIFY2(qAbs(span.left() - mark.span.left() * size) < spanTolerance && qAbs(span.right() - mark.span.right() * size) < spanTolerance &&
+                 qAbs(span.top() - mark.span.top() * size) < spanTolerance && qAbs(span.bottom() - mark.span.bottom() * size) < spanTolerance,
+                 qPrintable(QStringLiteral("%1 %2 %3 %4 %5").arg(mark.name).arg(span.left()).arg(span.top()).arg(span.right()).arg(span.bottom())));
+        const qreal area = signedArea(winding);
+        const qreal expectedArea = mark.area * size * size;
+        QVERIFY2(qAbs(area - expectedArea) < expectedArea * 0.002, qPrintable(QStringLiteral("%1 %2").arg(mark.name).arg(area)));
+
+        // No self-intersection: the outline made simple by Qt (QPainterPath::simplified joins what overlaps and splits a
+        // crossing into subpaths) is still one subpath of the same area, by the nonzero rule and by the even-odd rule
+        // alike - an outline, which crosses itself, or two overlapping bars give more subpaths or another area
+        const QPainterPath simple = winding.simplified();
+        const QPainterPath simpleEvenOdd = toPainterPath(path, Qt::OddEvenFill).simplified();
+        QCOMPARE(subpathCount(simple), 1);
+        QCOMPARE(subpathCount(simpleEvenOdd), 1);
+        QVERIFY2(qAbs(qAbs(signedArea(simple)) - area) < area * 1e-3, mark.name);
+        QVERIFY2(qAbs(qAbs(signedArea(simpleEvenOdd)) - area) < area * 1e-3, mark.name);
+
+        // Scaled with the box from the unit box (a box, which is not a square, stretches it; a box given from the other
+        // corner is the same box), the same numbers in every run
+        const PDFContentPath unit = mark.create(QRectF(0, 0, 1, 1));
+        const std::vector<PDFContentPath::Segment>& unitSegments = unit.getSegments();
+        QCOMPARE(unitSegments.size(), segments.size());
+        for (const QRectF& box : { QRectF(10, 20, 200, 100), QRectF(210, 120, -200, -100) })
+        {
+            const PDFContentPath scaled = mark.create(box);
+            QCOMPARE(scaled.getSegments().size(), unitSegments.size());
+            for (size_t i = 0; i < unitSegments.size(); ++i)
+            {
+                const PDFContentPath::SegmentType type = unitSegments[i].type;
+                QVERIFY(scaled.getSegments()[i].type == type);
+                const size_t count = type == PDFContentPath::SegmentType::CurveTo ? 3 : (type == PDFContentPath::SegmentType::Close ? 0 : 1);
+                for (size_t j = 0; j < count; ++j)
+                {
+                    const QPointF expected(10 + 200 * unitSegments[i].points[j].x(), 20 + 100 * unitSegments[i].points[j].y());
+                    QVERIFY2(qAbs(scaled.getSegments()[i].points[j].x() - expected.x()) < 1e-9 && qAbs(scaled.getSegments()[i].points[j].y() - expected.y()) < 1e-9, mark.name);
+                }
+            }
+        }
+        const PDFContentPath again = mark.create(large);
+        for (size_t i = 0; i < segments.size(); ++i)
+        {
+            QVERIFY(again.getSegments()[i].type == segments[i].type);
+            QVERIFY(again.getSegments()[i].points[0] == segments[i].points[0] && again.getSegments()[i].points[1] == segments[i].points[1] && again.getSegments()[i].points[2] == segments[i].points[2]);
+        }
+    }
+
+    // The cross is symmetric in both axes: (u, v), (1 - u, v) and (u, 1 - v) are all inside or all outside
+    const QPainterPath cross = toPainterPath(PDFContentShapes::createCrossMark(large), Qt::WindingFill);
+    for (const QPointF& point : { QPointF(200, 200), QPointF(500, 600), QPointF(900, 870), QPointF(500, 200), QPointF(300, 500) })
+    {
+        const bool inside = cross.contains(point);
+        QCOMPARE(cross.contains(QPointF(size - point.x(), point.y())), inside);
+        QCOMPARE(cross.contains(QPointF(point.x(), size - point.y())), inside);
+    }
+    QVERIFY(cross.contains(QPointF(200, 200)) && cross.contains(QPointF(500, 500)) && cross.contains(QPointF(900, 870)) && !cross.contains(QPointF(500, 200)) && !cross.contains(QPointF(300, 500)));
 }
 
 void ContentShapesTest::notFiniteGivesEmpty()

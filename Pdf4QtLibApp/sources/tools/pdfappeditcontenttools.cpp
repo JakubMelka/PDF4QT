@@ -1983,7 +1983,7 @@ public:
     PDFAppEditContentSelectEnclosingGroupEntry() :
         PDFAppEditContentDescribedActionEntry({ .id = PDFAppEditContentActionIds::SELECT_ENCLOSING_GROUP,
                                                 .translate = &PDFAppEditContentSelectEnclosingGroupEntry::tr,
-                                                .title = QT_TR_NOOP("Select Enclosing Group"),
+                                                .title = QT_TR_NOOP("Select Enclosing Group"), .iconName = "select-rect",
                                                 .placements = { D::placement(PDFAppEditContentMenuIds::CONTEXT,
                                                                              PDFAppEditContentMenuIds::GROUP_GROUPING, ORDER) } })
     {

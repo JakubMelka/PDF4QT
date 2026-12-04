@@ -47,6 +47,7 @@
 #include "pdfappeditcontentview.h"
 #include "pdfdeferreddeletion.h"
 
+#include "pdfcomponentbuttons.h"
 #include "pdfcomponentsections.h"
 #include "pdfcontentcommands_shapes.h"
 #include "pdfcontenteditsession.h"
@@ -55,6 +56,7 @@
 #include "pdfdocumentbuilder.h"
 #include "pdffluentwidgets.h"
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QElapsedTimer>
 #include <QImage>
@@ -67,6 +69,7 @@
 #include <QVBoxLayout>
 #include <QtTest>
 
+#include <algorithm>
 #include <iterator>
 #include <memory>
 #include <set>
@@ -345,6 +348,7 @@ private Q_SLOTS:
     void shiftAndClickSizes();
     void multipleKeepsTheTool();
     void dotAndMarks();
+    void dotSizes();
     void penDrawsThePathInTheDocument();
     void penClosesAndEscapeKeeps();
     void freehandSmoothsTheDrag();
@@ -356,11 +360,14 @@ private Q_SLOTS:
     void nodeCardEdits();
     void clippingCardStates();
     void cardsOfTheNextShape();
+    void nextShapeSwatchesAndPercent();
+    void nextShapeEyedropperFirst();
 
     // Fixes of stage E3 (the review of the tools on the canvas)
     void nodeDeleteThroughTheView();
     void nodeToolCostIsLinear();
     void clickPlacesEveryShape();
+    void dotOnRotatedPage();
     void nodeCardInTheShownSpace();
     void clippingToolWithoutSelection();
     void nodeEditsThatChangeNothing();
@@ -577,7 +584,10 @@ void AppToolContentShapesTest::multipleKeepsTheTool()
 
 void AppToolContentShapesTest::dotAndMarks()
 {
-    // A dot: a click, a filled circle in the stroke color, its diameter the line width (4 pt); a check mark: stroked only
+    // A dot: a click, a filled circle in the stroke color; the line width 4 pt is below DEFAULT_DOT_DIAMETER, so the
+    // diameter is 8 pt (it was the line width, 4 pt, before the owner's finding of 2026-12-04: "almost one pixel").
+    // A check mark and a cross mark: filled in the stroke color, not stroked, even with the fill of the next shape on
+    // and in another color (they were stroked only, open polylines of 3 / 4 points, before the same finding)
     ShapesTestFixture fixture(ShapesTestHelper::createDocument(""));
     QVERIFY(fixture.showPage());
     fixture.context->getOptions()->setValue(QString::fromLatin1(Options::NEXT_SHAPE_LINE_WIDTH), 4.0);
@@ -589,17 +599,112 @@ void AppToolContentShapesTest::dotAndMarks()
     QCOMPARE(paths.size(), size_t(1));
     const pdf::PDFContentNode::Data& dot = ShapesTestHelper::getData(fixture.context, paths[0]);
     QVERIFY(dot.paint.fill && !dot.paint.stroke);
-    QVERIFY(ShapesTestHelper::isSame(dot.path.getBoundingBox(), QRectF(center.x() - 2.0, center.y() - 2.0, 4.0, 4.0)));
+    QVERIFY(ShapesTestHelper::isSame(dot.path.getBoundingBox(), QRectF(center.x() - 4.0, center.y() - 4.0, 8.0, 8.0)));
     QCOMPARE(dot.override->properties.at(pdf::PDFContentStateProperty::FillColor).color.components, std::vector<pdf::PDFReal>({ 0.0, 0.0, 0.0, 1.0 }));
 
     fixture.context->getOptions()->setValue(QString::fromLatin1(Options::NEXT_SHAPE_FILL), true);
-    QVERIFY(fixture.controller()->activateTool(QString::fromLatin1(ToolIds::SHAPE_CHECK_MARK)));
-    fixture.drag(fixture.pixel(QPointF(100, 100)), fixture.pixel(QPointF(150, 60)));
-    paths = ShapesTestHelper::getPaths(fixture.context);
-    QCOMPARE(paths.size(), size_t(2));
-    const pdf::PDFContentNode::Data& mark = ShapesTestHelper::getData(fixture.context, paths[1]);
-    QVERIFY(mark.paint.stroke && !mark.paint.fill);
-    QCOMPARE(ShapesTestHelper::getEndPoints(mark.path).size(), size_t(3));
+    fixture.context->getOptions()->setValue(QString::fromLatin1(Options::NEXT_SHAPE_FILL_COLOR), QStringLiteral("{\"space\":\"DeviceRGB\",\"values\":[1,0,0]}"));
+    fixture.context->getOptions()->setValue(QString::fromLatin1(Options::NEXT_SHAPE_STROKE_COLOR), QStringLiteral("{\"space\":\"DeviceRGB\",\"values\":[0,0,1]}"));
+    const char* marks[] = { ToolIds::SHAPE_CHECK_MARK, ToolIds::SHAPE_CROSS_MARK };
+    const size_t segmentCounts[] = { 12, 17 };
+    for (size_t i = 0; i < std::size(marks); ++i)
+    {
+        QVERIFY(fixture.controller()->activateTool(QString::fromLatin1(marks[i])));
+        const QPoint from = fixture.pixel(QPointF(100, 100 + 60 * i));
+        const QPoint to = fixture.pixel(QPointF(150, 60 + 60 * i));
+        const QRectF box = QRectF(fixture.point(from), fixture.point(to)).normalized();
+        fixture.drag(from, to);
+        paths = ShapesTestHelper::getPaths(fixture.context);
+        QCOMPARE(paths.size(), size_t(2 + i));
+        const pdf::PDFContentNode::Data& mark = ShapesTestHelper::getData(fixture.context, paths.back());
+        QVERIFY2(mark.paint.fill && !mark.paint.stroke && !mark.paint.fillEvenOdd, marks[i]);
+        QVERIFY2(!mark.override->properties.contains(pdf::PDFContentStateProperty::StrokeColor), marks[i]);
+        const pdf::PDFContentColorValue& fill = mark.override->properties.at(pdf::PDFContentStateProperty::FillColor).color;
+        QCOMPARE(fill.deviceSpace, QByteArray("DeviceRGB"));
+        QCOMPARE(fill.components, std::vector<pdf::PDFReal>({ 0.0, 0.0, 1.0 }));
+
+        // One closed outline of the contract in the dragged box
+        const std::vector<pdf::PDFContentPath::Segment>& segments = mark.path.getSegments();
+        QCOMPARE(segments.size(), segmentCounts[i]);
+        QVERIFY(segments.front().type == pdf::PDFContentPath::SegmentType::MoveTo && segments.back().type == pdf::PDFContentPath::SegmentType::Close);
+        QCOMPARE(std::count_if(segments.cbegin(), segments.cend(), [](const pdf::PDFContentPath::Segment& segment) { return segment.type == pdf::PDFContentPath::SegmentType::MoveTo; }), 1);
+        QVERIFY2(box.adjusted(-1e-6, -1e-6, 1e-6, 1e-6).contains(mark.path.getBoundingBox()), marks[i]);
+    }
+
+    // Without a stroke of the next shape a mark has no paint, as a dot: nothing is placed (AddPath refuses a path
+    // without a fill and a stroke)
+    fixture.context->getOptions()->setValue(QString::fromLatin1(Options::NEXT_SHAPE_STROKE), false);
+    const size_t undo = fixture.undoCount();
+    for (const char* id : { ToolIds::SHAPE_CHECK_MARK, ToolIds::SHAPE_DOT })
+    {
+        QVERIFY(fixture.controller()->activateTool(QString::fromLatin1(id)));
+        fixture.drag(fixture.pixel(QPointF(30, 180)), fixture.pixel(QPointF(70, 150)));
+        QCOMPARE(fixture.undoCount(), undo);
+        QCOMPARE(ShapesTestHelper::getPaths(fixture.context).size(), size_t(3));
+    }
+}
+
+void AppToolContentShapesTest::dotSizes()
+{
+    // The coordinator's rule of 2026-12-04 (pdfappeditcontenttools_shapes.h): a click places a dot of the diameter
+    // max(DEFAULT_DOT_DIAMETER = 8 pt, the line width of the next shape), centered at the point; a drag places the circle
+    // inscribed in the square Ellipse draws of the same drag with Shift (the larger side, anchored at the press point);
+    // a drag shorter than the drag distance is a click; the size is in points of the page at every zoom and on a page
+    // turned by /Rotate
+    QCOMPARE(pdf::PDFAppEditContentShapeTools::DEFAULT_DOT_DIAMETER, 8.0);
+    ShapesTestFixture fixture(ShapesTestHelper::createDocument(""));
+    QVERIFY(fixture.showPage());
+    QVERIFY(fixture.controller()->activateTool(QString::fromLatin1(ToolIds::SHAPE_DOT)));
+    QCOMPARE(fixture.tool()->getStatusText(), QStringLiteral("Dot: click on the page to place a dot · drag to give it a size"));
+    const auto lastDot = [&fixture]() { return ShapesTestHelper::getData(fixture.context, ShapesTestHelper::getPaths(fixture.context).back()).path; };
+    // A placed dot ends the gesture (Select is the tool again): the tool is chosen before every gesture
+    const auto activate = [&fixture]() { return fixture.controller()->activateTool(QString::fromLatin1(ToolIds::SHAPE_DOT)); };
+    const auto isCircle = [](const pdf::PDFContentPath& path, const QPointF& center, qreal diameter)
+    {
+        // The ellipse of the contract: four curves, the box of the circle (the control points lie on it)
+        return path.getSegments().size() == 6 && ShapesTestHelper::isSame(path.getBoundingBox(), QRectF(center.x() - diameter * 0.5, center.y() - diameter * 0.5, diameter, diameter), 1e-6);
+    };
+
+    // The default appearance (1 pt): 8 pt
+    QPoint at = fixture.pixel(QPointF(40, 40));
+    fixture.click(at);
+    QVERIFY(isCircle(lastDot(), fixture.point(at), 8.0));
+
+    // A large line width: the line width
+    fixture.context->getOptions()->setValue(QString::fromLatin1(Options::NEXT_SHAPE_LINE_WIDTH), 12.5);
+    at = fixture.pixel(QPointF(80, 40));
+    QVERIFY(activate());
+    fixture.click(at);
+    QVERIFY(isCircle(lastDot(), fixture.point(at), 12.5));
+
+    // A drag: from (100, 150) by (+30, -20) in the page (y up) - the square of the side 30 from the press point in the
+    // direction of the drag, (100, 120) - (130, 150): the circle of the diameter 30 around (115, 135)
+    QPoint from = fixture.pixel(QPointF(100, 150));
+    QPoint to = fixture.pixel(QPointF(130, 130));
+    QPointF start = fixture.point(from);
+    QPointF end = fixture.point(to);
+    qreal side = qMax(qAbs(end.x() - start.x()), qAbs(end.y() - start.y()));
+    QVERIFY(activate());
+    fixture.drag(from, to);
+    QVERIFY(isCircle(lastDot(), QPointF(start.x() + side * 0.5, start.y() - side * 0.5), side));
+    QVERIFY(ShapesTestHelper::isSame(side, 30.0, 1.0));
+
+    // A drag shorter than the drag distance: a click (12.5 pt at the press point)
+    const int count = int(ShapesTestHelper::getPaths(fixture.context).size());
+    from = fixture.pixel(QPointF(60, 100));
+    QVERIFY(activate());
+    fixture.drag(from, from + QPoint(1, 0));
+    QCOMPARE(int(ShapesTestHelper::getPaths(fixture.context).size()), count + 1);
+    QVERIFY(isCircle(lastDot(), fixture.point(from), 12.5));
+
+    // At 200 % the same click places the same 12.5 pt (the size is no number of pixels)
+    pdf::PDFAppEditContentView* view = fixture.view();
+    view->setZoom(view->getZoom() * 2.0);
+    QCoreApplication::processEvents();
+    at = fixture.pixel(QPointF(150, 60));
+    QVERIFY(activate());
+    fixture.click(at);
+    QVERIFY(isCircle(lastDot(), fixture.point(at), 12.5));
 }
 
 void AppToolContentShapesTest::penDrawsThePathInTheDocument()
@@ -970,7 +1075,7 @@ void AppToolContentShapesTest::cardsOfTheNextShape()
     QCheckBox* stroke = fixture.find<QCheckBox>("editContentStrokeCheck");
     QCOMPARE(fill->checkState(), Qt::Unchecked);
     QCOMPARE(stroke->checkState(), Qt::Checked);
-    QCOMPARE(fixture.find<pdf::PDFDoubleSpinBox>("editContentStrokeValue3")->value(), 1.0);
+    QCOMPARE(fixture.find<pdf::PDFDoubleSpinBox>("editContentStrokeValue3")->value(), 100.0);     // K in percent (was 1.0 before 2026-12-04)
 
     fill->click();
     QVERIFY(fixture.context->getOptions()->getBool(QString::fromLatin1(Options::NEXT_SHAPE_FILL)));
@@ -996,6 +1101,155 @@ void AppToolContentShapesTest::cardsOfTheNextShape()
     eyedropper->click();
     QCOMPARE(fixture.controller()->getActiveToolId(), QString::fromLatin1(ToolIds::EYEDROPPER));
     QCOMPARE(ShapesEyedropperTool::argument, QStringLiteral("stroke"));
+}
+
+void AppToolContentShapesTest::nextShapeSwatchesAndPercent()
+{
+    // The card of the next shape (no selection, a shape tool active) has the swatches of the selection (owner 2026-12-04):
+    // the one color of the page (the black of "f", DeviceGray 0), then the standard colors without black - white #ffffff,
+    // red #ff3b30, orange #ff9500, yellow #ffd60a, green #34c759, blue #0a84ff: seven, one line. The default stroke
+    // DeviceCMYK 0 0 0 1 looks black: the black swatch is selected (the frame -new-shape). A click on blue sets the
+    // option (DeviceRGB 10 132 255 / 255, no undo step); the values show percent and an entry keeps the other components
+    ShapesTestFixture fixture(ShapesTestHelper::createDocument("10 10 50 50 re f"));
+    QVERIFY(fixture.showPage());
+    QVERIFY(fixture.controller()->activateTool(QString::fromLatin1(ToolIds::SHAPE_RECTANGLE)));
+    fixture.createStack();
+    const auto swatch = [&fixture](int index) { return fixture.find<pdf::PDFColorSwatch>(QStringLiteral("editContentStrokeSwatch%1").arg(index).toLatin1().constData()); };
+    const QColor expected[] = { QColor(0, 0, 0), QColor(0xff, 0xff, 0xff), QColor(0xff, 0x3b, 0x30), QColor(0xff, 0x95, 0x00), QColor(0xff, 0xd6, 0x0a),
+                                QColor(0x34, 0xc7, 0x59), QColor(0x0a, 0x84, 0xff) };
+    for (int i = 0; i < 14; ++i)
+    {
+        QVERIFY(swatch(i));
+        QCOMPARE(!swatch(i)->isHidden(), i < 7);
+        if (i < 7)
+        {
+            QCOMPARE(swatch(i)->getColor(), expected[i]);
+            QCOMPARE(swatch(i)->isSelected(), i == 0);
+        }
+    }
+    QVERIFY(fixture.find<QWidget>("editContentStrokeSwatchLine2")->isHidden());
+
+    swatch(6)->click();
+    QVERIFY(fixture.settle());
+    QCOMPARE(fixture.undoCount(), size_t(0));
+    const pdf::PDFContentShapeAppearance appearance = pdf::PDFAppEditContentShapeTools::getNextShapeAppearance(fixture.context);
+    QVERIFY(appearance.strokeColor && appearance.strokeColor->deviceSpace == "DeviceRGB");
+    QCOMPARE(appearance.strokeColor->components, std::vector<pdf::PDFReal>({ 10.0 / 255.0, 132.0 / 255.0, 1.0 }));
+    QVERIFY(swatch(6)->isSelected() && !swatch(0)->isSelected());
+
+    // R 10 / 255 = 3.92 % shown 3.9, G 132 / 255 = 51.76 % shown 51.8; G entered as 40: R keeps 10 / 255 exactly
+    pdf::PDFDoubleSpinBox* red = fixture.find<pdf::PDFDoubleSpinBox>("editContentStrokeValue0");
+    pdf::PDFDoubleSpinBox* green = fixture.find<pdf::PDFDoubleSpinBox>("editContentStrokeValue1");
+    QCOMPARE(red->value(), 3.9);
+    QCOMPARE(green->value(), 51.8);
+    green->setFocus();
+    QTest::keyClick(green, Qt::Key_A, Qt::ControlModifier);
+    QTest::keyClicks(green, QStringLiteral("40"));
+    QTest::keyClick(green, Qt::Key_Return);
+    QCOMPARE(pdf::PDFAppEditContentShapeTools::getNextShapeAppearance(fixture.context).strokeColor->components, std::vector<pdf::PDFReal>({ 10.0 / 255.0, 0.4, 1.0 }));
+    QCOMPARE(fixture.undoCount(), size_t(0));
+}
+
+void AppToolContentShapesTest::nextShapeEyedropperFirst()
+{
+    // The owner, 2026-12-04: the eyedropper of a paint row comes first also in the card of the next shape (no selection,
+    // a shape tool active). The page has one color, the blue fill (0 0 1): with the seven standard colors eight swatches,
+    // the eighth on the second line. In both rows the eyedropper is in front of the first swatch on its line (left of it,
+    // the middle of each within the height of the other) and the second line starts under the first swatch; in the row
+    // Stroke (the default stroke DeviceCMYK 0 0 0 1, the row Fill is off and disabled) the chain of the focus from the
+    // color space has the eyedropper, the eight swatches and the field C, backward in reverse, and the keyboard walks it
+    ShapesTestFixture fixture(ShapesTestHelper::createDocument("0 0 1 rg 10 10 50 50 re f"), &ShapesEyedropperEntry::addTo);
+    QVERIFY(fixture.showPage());
+    QVERIFY(fixture.controller()->activateTool(QString::fromLatin1(ToolIds::SHAPE_RECTANGLE)));
+    fixture.createStack();
+    const auto rect = [&fixture](const QWidget* widget) { return QRect(widget->mapTo(fixture.stack, QPoint(0, 0)), widget->size()); };
+    const auto hasFocus = [](const QWidget* widget)
+    {
+        const QWidget* focus = QApplication::focusWidget();
+        return widget && focus && (focus == widget || widget->isAncestorOf(focus));
+    };
+
+    std::vector<QWidget*> stops;
+    for (const QString& row : { QStringLiteral("Fill"), QStringLiteral("Stroke") })
+    {
+        QToolButton* eyedropper = fixture.find<QToolButton>(qPrintable(QStringLiteral("editContent%1Eyedropper").arg(row)));
+        QVERIFY(eyedropper);
+        std::vector<QWidget*> swatches;
+        for (int i = 0; i < 14; ++i)
+        {
+            pdf::PDFColorSwatch* swatch = fixture.find<pdf::PDFColorSwatch>(qPrintable(QStringLiteral("editContent%1Swatch%2").arg(row).arg(i)));
+            QVERIFY(swatch);
+            QCOMPARE(!swatch->isHidden(), i < 8);
+            if (i < 8)
+            {
+                swatches.push_back(swatch);
+            }
+        }
+        const QRect button = rect(eyedropper);
+        const QRect first = rect(swatches.front());
+        QVERIFY2(button.right() < first.left(), qPrintable(row));
+        QVERIFY2(button.top() <= first.center().y() && first.center().y() <= button.bottom(), qPrintable(row));
+        QVERIFY2(first.top() <= button.center().y() && button.center().y() <= first.bottom(), qPrintable(row));
+        QVERIFY2(rect(swatches[1]).left() > first.right() && rect(swatches[1]).top() == first.top(), qPrintable(row));
+        QVERIFY2(rect(swatches[7]).top() > first.bottom() && rect(swatches[7]).left() == first.left(), qPrintable(row));
+        if (row == QLatin1String("Stroke"))
+        {
+            stops.push_back(eyedropper);
+            stops.insert(stops.end(), swatches.cbegin(), swatches.cend());
+        }
+    }
+    QVERIFY(!fixture.find<QWidget>("editContentFillEyedropper")->isEnabled());
+
+    QWidget* space = fixture.find<QWidget>("editContentStrokeSpace");
+    QWidget* field = fixture.find<pdf::PDFDoubleSpinBox>("editContentStrokeValue0");
+    QVERIFY(space && field && field->isVisible());
+    stops.push_back(field);
+
+    // The chain of the focus (its stops of Tab before a swatch has had the focus), forward and backward
+    const auto nextStop = [](QWidget* widget, bool isForward)
+    {
+        for (QWidget* next = isForward ? widget->nextInFocusChain() : widget->previousInFocusChain(); next && next != widget;
+             next = isForward ? next->nextInFocusChain() : next->previousInFocusChain())
+        {
+            if (next->isVisible() && next->isEnabled() && (next->focusPolicy() & Qt::TabFocus))
+            {
+                return next;
+            }
+        }
+        return static_cast<QWidget*>(nullptr);
+    };
+    QWidget* stop = space;
+    for (QWidget* expected : stops)
+    {
+        stop = nextStop(stop, true);
+        QCOMPARE(stop, expected);
+    }
+    for (auto it = std::next(stops.crbegin()); it != stops.crend(); ++it)
+    {
+        stop = nextStop(stop, false);
+        QCOMPARE(stop, *it);
+    }
+    QCOMPARE(nextStop(stop, false), space);
+
+    // The keyboard: the eyedropper, the first swatch (the swatches of a row are one QButtonGroup, one stop of Tab), the
+    // field C; Shift+Tab back to the space
+    const std::vector<QWidget*> keyboardStops = { stops.front(), stops[1], field };
+    fixture.stack->activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(fixture.stack));
+    space->setFocus(Qt::TabFocusReason);
+    QVERIFY(hasFocus(space));
+    for (QWidget* keyboardStop : keyboardStops)
+    {
+        QTest::keyClick(QApplication::focusWidget(), Qt::Key_Tab);
+        QVERIFY(hasFocus(keyboardStop));
+    }
+    for (auto it = std::next(keyboardStops.crbegin()); it != keyboardStops.crend(); ++it)
+    {
+        QTest::keyClick(QApplication::focusWidget(), Qt::Key_Backtab, Qt::ShiftModifier);
+        QVERIFY(hasFocus(*it));
+    }
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_Backtab, Qt::ShiftModifier);
+    QVERIFY(hasFocus(space));
 }
 
 /// The registry parts the fixes of stage E3 add to the rows: the actions of the menus (Delete of the selection, as in the
@@ -1197,7 +1451,9 @@ void AppToolContentShapesTest::clickPlacesEveryShape()
         }
         else if (id == QLatin1String(ToolIds::SHAPE_DOT))
         {
-            const qreal diameter = qMax(1.0, pdf::PDFContentShapes::MINIMUM_DOT_DIAMETER);
+            // The default line width is 1 pt: the diameter is DEFAULT_DOT_DIAMETER, 8 pt (it was the line width, at
+            // least MINIMUM_DOT_DIAMETER, before the owner's finding of 2026-12-04)
+            const qreal diameter = 8.0;
             QVERIFY(ShapesTestHelper::isSame(path.getBoundingBox(), QRectF(p.x() - diameter * 0.5, p.y() - diameter * 0.5, diameter, diameter)));
         }
         else if (id == QLatin1String(ToolIds::SHAPE_CHECK_MARK) || id == QLatin1String(ToolIds::SHAPE_CROSS_MARK))
@@ -1226,6 +1482,41 @@ void AppToolContentShapesTest::clickPlacesEveryShape()
     QCOMPARE(points.size(), size_t(2));
     QVERIFY(ShapesTestHelper::isSame(points[0].x(), points[1].x()));
     QVERIFY(ShapesTestHelper::isSame(points[1].y() - points[0].y(), 72.0));
+}
+
+void AppToolContentShapesTest::dotOnRotatedPage()
+{
+    // A page turned by /Rotate 90 (pdfappeditcontenttools_shapes.h: the size of a dot is in points of the page): a click
+    // places a circle of DEFAULT_DOT_DIAMETER (8 pt) in the space of the content, a drag the circle of the larger side
+    // of the drag; Enter places the default dot in the middle of the view
+    ShapesTestFixture fixture(ShapesTestParts::createRotatedCroppedDocument(""));
+    QVERIFY(fixture.showPage());
+    QVERIFY(fixture.controller()->activateTool(QString::fromLatin1(ToolIds::SHAPE_DOT)));
+    fixture.click(fixture.pixel(QPointF(100, 100)));
+    std::vector<NodeReference> paths = ShapesTestHelper::getPaths(fixture.context);
+    QCOMPARE(paths.size(), size_t(1));
+    QRectF dot = ShapesTestHelper::getData(fixture.context, paths[0]).path.getBoundingBox();
+    QVERIFY(ShapesTestHelper::isSame(dot.width(), 8.0) && ShapesTestHelper::isSame(dot.height(), 8.0));
+
+    const QPoint from = fixture.pixel(QPointF(80, 120));
+    const QPoint to = fixture.pixel(QPointF(120, 140));
+    const QPointF start = fixture.point(from);
+    const QPointF end = fixture.point(to);
+    const qreal side = qMax(qAbs(end.x() - start.x()), qAbs(end.y() - start.y()));
+    QVERIFY(fixture.controller()->activateTool(QString::fromLatin1(ToolIds::SHAPE_DOT)));
+    fixture.drag(from, to);
+    paths = ShapesTestHelper::getPaths(fixture.context);
+    QCOMPARE(paths.size(), size_t(2));
+    dot = ShapesTestHelper::getData(fixture.context, paths[1]).path.getBoundingBox();
+    QVERIFY(ShapesTestHelper::isSame(dot.width(), side) && ShapesTestHelper::isSame(dot.height(), side));
+    QVERIFY(ShapesTestHelper::isSame(side, 40.0, 1.0));
+
+    QVERIFY(fixture.controller()->activateTool(QString::fromLatin1(ToolIds::SHAPE_DOT)));
+    fixture.viewKey(Qt::Key_Return);
+    paths = ShapesTestHelper::getPaths(fixture.context);
+    QCOMPARE(paths.size(), size_t(3));
+    dot = ShapesTestHelper::getData(fixture.context, paths[2]).path.getBoundingBox();
+    QVERIFY(ShapesTestHelper::isSame(dot.width(), 8.0) && ShapesTestHelper::isSame(dot.height(), 8.0));
 }
 
 void AppToolContentShapesTest::nodeCardInTheShownSpace()

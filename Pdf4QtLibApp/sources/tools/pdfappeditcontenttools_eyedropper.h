@@ -146,7 +146,9 @@ public:
 
     /// The text of a color of the pointer label after "Fill · " (the frame -eyedropper: "PANTONE 286 C · 0.85"): a
     /// separation by its colorant and its tint, another space by its family and its components, two decimals each in
-    /// the locale of the user interface
+    /// the locale of the user interface; a device space (DeviceGray, DeviceRGB, DeviceCMYK) by its family and its
+    /// components in percent as the card Fill and stroke shows them ("DeviceRGB · 100 / 0 / 23.1 %": one decimal, no
+    /// trailing zero)
     static QString getColorText(const PDFContentEyedropper::PickedColor& color);
 
     /// The label of the pointer for a color taken from the part (\p isStroke) of an object; \p color no value = the

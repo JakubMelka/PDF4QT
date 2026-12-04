@@ -501,6 +501,54 @@ public:
         result.data.insert(QString::fromLatin1(pdf::PDFDocumentToolContent::DATA_PAGE_ERRORS), pages);
         return result;
     }
+
+    /// The entries of the registry, which are shown in a menu or on the toolbar and do not resolve to an icon of the
+    /// design (no icon name, or a name without its resource): "tool <id> '<icon>'" / "action <id> '<icon>'". Shown are
+    /// a tool of the toolbar or of the menu Shape (a Mode tool has no button and no row) and an action with a placement
+    /// in any menu (View, the context menu, the toolbar, the rows of the tabs; an action without a placement is a key
+    /// only). No exception: every row of the frames -menus-view and -menus-shape and of the context menu
+    /// (pe2_figma_texts.md 12) has its icon, a check row too - the panel View draws the icon tile and the check on the
+    /// right (PDFTileRow), the menu style draws the icon of a non-exclusive check action and its check on the right
+    /// (only an exclusive check takes the icon slot, and the tool has no exclusive action); the choices of a submenu
+    /// (the layers of Move to Layer) are data of the document, no entries.
+    static QStringList getShownEntriesWithoutIcon(const Registry& registry)
+    {
+        QStringList result;
+        const auto hasIcon = [](const QString& name) { return pdf::PDFThemeIcons::hasIcon(name) && !pdf::PDFThemeIcons::getIcon(name).isNull(); };
+        for (const pdf::PDFAppEditContentToolEntry* tool : registry.getTools())
+        {
+            if (tool->getPlace() != pdf::PDFAppEditContentToolEntry::Place::Mode && !hasIcon(tool->getIconName()))
+            {
+                result << QStringLiteral("tool %1 '%2'").arg(tool->getId(), tool->getIconName());
+            }
+        }
+        for (const pdf::PDFAppEditContentActionEntry* action : registry.getActions())
+        {
+            if (!action->getPlacements().empty() && !hasIcon(action->getIconName()))
+            {
+                result << QStringLiteral("action %1 '%2'").arg(action->getId(), action->getIconName());
+            }
+        }
+        return result;
+    }
+};
+
+/// An action entry of a test registry (the check of the icons): it does nothing
+class ContentToolTestActionEntry : public pdf::PDFAppEditContentDescribedActionEntry
+{
+public:
+    explicit ContentToolTestActionEntry(pdf::PDFAppEditContentActionDescriptor descriptor) : pdf::PDFAppEditContentDescribedActionEntry(std::move(descriptor)) { }
+
+    virtual void trigger(pdf::PDFAppEditContentContext* context) const override { Q_UNUSED(context); }
+};
+
+/// A tool entry of a test registry described by its descriptor (the check of the icons)
+class ContentToolTestDescribedToolEntry : public pdf::PDFAppEditContentDescribedToolEntry
+{
+public:
+    explicit ContentToolTestDescribedToolEntry(pdf::PDFAppEditContentToolDescriptor descriptor) : pdf::PDFAppEditContentDescribedToolEntry(descriptor) { }
+
+    virtual std::unique_ptr<pdf::PDFAppEditContentTool> createTool(pdf::PDFAppEditContentContext* context) const override { return std::make_unique<pdf::PDFAppEditContentTool>(context); }
 };
 
 class AppToolContentTest : public QObject
@@ -519,6 +567,7 @@ private Q_SLOTS:
     // the keys (zadani_gui.md 4.20, 4.23)
     void keyRowsOfRegistry();
     void keyboardShortcutsAndRegions();
+    void menuAndToolbarIcons();
 
     // the tool in the window
     void toolbarOfTheTool();
@@ -734,6 +783,38 @@ void AppToolContentTest::keyRowsOfRegistry()
         QCOMPARE(entry->getId(), K::getCommandActionId(command));
     }
     QVERIFY(pdf::PDFAppEditContentKeyTable::check(pdf::PDFAppEditContentKeyTable::getRows(registry), { }).isEmpty());
+}
+
+void AppToolContentTest::menuAndToolbarIcons()
+{
+    // The frames -menus-view, -menus-shape and the context menu (pe2_figma_texts.md 12): every row of a menu and every
+    // button of the toolbar of the tool has its icon. The walk goes over the registry of the application, so an entry
+    // registered later without an icon fails here (the exceptions and why there are none: getShownEntriesWithoutIcon)
+    using H = ContentToolHelper;
+    using D = pdf::PDFAppEditContentActionDescriptor;
+    using T = pdf::PDFAppEditContentToolDescriptor;
+    using Place = pdf::PDFAppEditContentToolEntry::Place;
+    const Registry& application = Registry::getInstance();
+    QVERIFY(!application.getActions().empty() && !application.getTools(Place::ShapeMenu).empty());
+    const QStringList missing = H::getShownEntriesWithoutIcon(application);
+    QVERIFY2(missing.isEmpty(), qPrintable(missing.join(QStringLiteral(", "))));
+
+    // The walk itself: a shown entry without an icon name and one with a name without a resource are found; a key
+    // only action and a Mode tool without an icon are not shown and pass
+    Registry registry;
+    const pdf::PDFAppEditContentTranslateFunction translate = &pdf::PDFAppEditContentKeyboard::tr;
+    QVERIFY(registry.addAction(std::make_unique<ContentToolTestActionEntry>(D{ .id = "test.with-icon", .translate = translate, .title = "With icon", .iconName = "keyboard",
+                                                                                 .placements = { D::placement(pdf::PDFAppEditContentMenuIds::VIEW, pdf::PDFAppEditContentMenuIds::GROUP_SETTINGS, 100) } })));
+    QVERIFY(registry.addAction(std::make_unique<ContentToolTestActionEntry>(D{ .id = "test.no-icon", .translate = translate, .title = "No icon",
+                                                                                 .placements = { D::placement(pdf::PDFAppEditContentMenuIds::CONTEXT, pdf::PDFAppEditContentMenuIds::GROUP_STATE, 100) },
+                                                                                 .isCheckable = true })));
+    QVERIFY(registry.addAction(std::make_unique<ContentToolTestActionEntry>(D{ .id = "test.unknown-icon", .translate = translate, .title = "Unknown icon", .iconName = "no-such-icon",
+                                                                                 .placements = { D::placement(pdf::PDFAppEditContentMenuIds::TOOLBAR, pdf::PDFAppEditContentMenuIds::GROUP_TOOLBAR_PAGE, 200) } })));
+    QVERIFY(registry.addAction(std::make_unique<ContentToolTestActionEntry>(D{ .id = "test.key-only", .translate = translate, .title = "Key only", .keys = { D::key(Qt::CTRL | Qt::Key_F12) } })));
+    QVERIFY(registry.addTool(std::make_unique<ContentToolTestDescribedToolEntry>(T{ .id = "test.shape", .place = Place::ShapeMenu, .order = 100, .translate = translate, .title = "Shape" })));
+    QVERIFY(registry.addTool(std::make_unique<ContentToolTestDescribedToolEntry>(T{ .id = "test.button", .place = Place::Toolbar, .order = 100, .translate = translate, .title = "Button", .iconName = "shapes" })));
+    QVERIFY(registry.addTool(std::make_unique<ContentToolTestDescribedToolEntry>(T{ .id = "test.mode", .place = Place::Mode, .order = 100, .translate = translate, .title = "Mode" })));
+    QCOMPARE(H::getShownEntriesWithoutIcon(registry), QStringList({ QStringLiteral("tool test.shape ''"), QStringLiteral("action test.no-icon ''"), QStringLiteral("action test.unknown-icon 'no-such-icon'") }));
 }
 
 void AppToolContentTest::keyboardShortcutsAndRegions()

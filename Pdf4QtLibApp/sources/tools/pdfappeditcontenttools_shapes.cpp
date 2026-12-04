@@ -315,7 +315,7 @@ public:
         }
         else
         {
-            const QSizeF size = (getController()->isMultiple() && m_lastSize.isValid()) ? m_lastSize : QSizeF(PDFAppEditContentShapeTools::DEFAULT_SHAPE_SIZE, PDFAppEditContentShapeTools::DEFAULT_SHAPE_SIZE);
+            const QSizeF size = (getController()->isMultiple() && m_lastSize.isValid()) ? m_lastSize : getDefaultSize();
             placed = getClickBox(m_pressPoint, size);
         }
 
@@ -339,9 +339,10 @@ public:
                 return false;
             }
             const QPointF center = view->mapToScene(view->viewport()->rect().center());
-            const qreal size = PDFAppEditContentShapeTools::DEFAULT_SHAPE_SIZE;
-            m_pressPoint = QPointF(center.x() - size * 0.5, center.y() + size * 0.5);
-            execute(getClickBox(m_pressPoint, QSizeF(size, size)), false);
+            const QSizeF size = getDefaultSize();
+            // The box of a click is centered at the point for a dot, else from the point to the right and down
+            m_pressPoint = m_kind.shape == Shape::Dot ? center : QPointF(center.x() - size.width() * 0.5, center.y() + size.height() * 0.5);
+            execute(getClickBox(m_pressPoint, size), false);
             return true;
         }
         return false;
@@ -378,7 +379,7 @@ public:
         }
         if (m_kind.shape == Shape::Dot)
         {
-            return tr("Dot: click on the page to place a dot · its size is the line width");
+            return tr("Dot: click on the page to place a dot · drag to give it a size");
         }
         return tr("Shape: pick a shape, then drag on the page · Shift keeps the proportions");
     }
@@ -489,8 +490,9 @@ public:
                 return PDFContentShapes::createLine(box.topLeft(), box.bottomRight());
             case Shape::Dot:
             {
-                const PDFContentShapeAppearance appearance = PDFAppEditContentShapeTools::getNextShapeAppearance(getContext());
-                return PDFContentShapes::createDot(box.center(), qMax(appearance.lineWidth, PDFContentShapes::MINIMUM_DOT_DIAMETER));
+                // The circle inscribed in the box (a square for a drag and for a click); at least the minimum diameter
+                const QRectF normalized = box.normalized();
+                return PDFContentShapes::createDot(normalized.center(), qMin(normalized.width(), normalized.height()));
             }
             case Shape::CheckMark:
                 return PDFContentShapes::createCheckMark(box);
@@ -519,11 +521,23 @@ private:
         }
     }
 
-    /// The box of the drag from the press to the pointer (Shift: the constraint of the shape); no value for a click (a
-    /// drag shorter than the drag distance of the system) and for a dot (a click only)
+    /// The size of a shape placed by a click or by Enter: the square of DEFAULT_SHAPE_SIZE; a dot the square of
+    /// max(DEFAULT_DOT_DIAMETER, the line width of the next shape)
+    QSizeF getDefaultSize() const
+    {
+        if (m_kind.shape == Shape::Dot)
+        {
+            const qreal diameter = qMax(PDFAppEditContentShapeTools::DEFAULT_DOT_DIAMETER, PDFAppEditContentShapeTools::getNextShapeAppearance(getContext()).lineWidth);
+            return QSizeF(diameter, diameter);
+        }
+        return QSizeF(PDFAppEditContentShapeTools::DEFAULT_SHAPE_SIZE, PDFAppEditContentShapeTools::DEFAULT_SHAPE_SIZE);
+    }
+
+    /// The box of the drag from the press to the pointer (Shift: the constraint of the shape; a dot: always the square
+    /// of Shift); no value for a click (a drag shorter than the drag distance of the system)
     std::optional<QRectF> getDragBox() const
     {
-        if (!m_isPressed || m_kind.shape == Shape::Dot)
+        if (!m_isPressed)
         {
             return std::nullopt;
         }
@@ -555,7 +569,7 @@ private:
                 }
                 break;
             default:
-                if (isShift)
+                if (isShift || m_kind.shape == Shape::Dot)
                 {
                     // A square / a circle: the larger side for both, in the direction of the drag
                     const qreal side = qMax(std::abs(delta.x()), std::abs(delta.y()));
@@ -568,11 +582,14 @@ private:
 
     /// The box of a shape placed without a drag (a click, Enter): \p size from the point to the right and down the screen
     /// (the y of the page goes up); a horizontal line keeps the height 0 and goes to the right, a vertical line keeps the
-    /// width 0 and goes down - the box goes from its line's start to its end (createPath draws the diagonal of the box)
+    /// width 0 and goes down - the box goes from its line's start to its end (createPath draws the diagonal of the box);
+    /// a dot is centered at the point
     QRectF getClickBox(const QPointF& point, const QSizeF& size) const
     {
         switch (m_kind.shape)
         {
+            case Shape::Dot:
+                return QRectF(point.x() - size.width() * 0.5, point.y() - size.height() * 0.5, size.width(), size.height());
             case Shape::HorizontalLine:
                 return QRectF(point.x(), point.y(), size.width(), 0.0);
             case Shape::VerticalLine:
@@ -602,13 +619,14 @@ private:
             case Shape::Line:
             case Shape::HorizontalLine:
             case Shape::VerticalLine:
-            case Shape::CheckMark:
-            case Shape::CrossMark:
                 // Stroked only
                 appearance.fillColor.reset();
                 break;
             case Shape::Dot:
-                // A filled circle in the stroke color (a line of the length 0 is dropped by the renderers of Qt)
+            case Shape::CheckMark:
+            case Shape::CrossMark:
+                // An outline with a body filled in the stroke color, not stroked (a dot: a line of the length 0 is
+                // dropped by the renderers of Qt; the marks: drawn glyphs, pdfcontentshapes.h)
                 appearance.fillColor = appearance.strokeColor;
                 appearance.strokeColor.reset();
                 appearance.isFillEvenOdd = false;
@@ -617,8 +635,7 @@ private:
                 break;
         }
 
-        const PDFContentPath path = m_kind.shape == Shape::Dot ? PDFContentShapes::createDot(m_pressPoint, qMax(appearance.lineWidth, PDFContentShapes::MINIMUM_DOT_DIAMETER))
-                                                               : createPath(box);
+        const PDFContentPath path = createPath(box);
         const PDFContentCommandPointer command = H::createAddPath(getContext(), path, appearance);
         update();
         if (!command)

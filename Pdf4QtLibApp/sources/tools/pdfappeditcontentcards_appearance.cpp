@@ -32,11 +32,14 @@
 #include "pdfappeditcontenttools_shapes.h"
 #include "pdfcolorspaces.h"
 #include "pdfcomponentbuttons.h"
+#include "pdfcomponentpanels.h"
 #include "pdfcomponentsections.h"
 #include "pdfcontentcommands.h"
 #include "pdfcontentdisplay.h"
 #include "pdfcontenteditsession.h"
 #include "pdfcontentjson.h"
+#include "pdfcontentoperation.h"
+#include "pdfcontentstate.h"
 #include "pdffluentwidgets.h"
 
 #include <QButtonGroup>
@@ -69,10 +72,11 @@ public:
     QByteArray space;                   ///< "DeviceGray", "DeviceRGB", "DeviceCMYK", or the name of another space ("ICCBased", "Pattern")
     std::vector<PDFReal> components;    ///< The components of a device space (empty for another space)
     QColor color;                       ///< The display color
+    QString name;                       ///< The name of a standard color as the annotation tools say it ("Red", translated); empty for a color of the page
 
     bool isDevice() const { return space == "DeviceGray" || space == "DeviceRGB" || space == "DeviceCMYK"; }
 
-    /// The same color of the content (the display color is not compared: it follows from the rest)
+    /// The same color of the content (the display color and the name are not compared: they follow from the rest)
     bool operator==(const PDFAppEditContentPaintColor& other) const { return space == other.space && components == other.components; }
 };
 
@@ -84,8 +88,83 @@ class PDFAppEditContentAppearanceHelper
 public:
     PDFAppEditContentAppearanceHelper() = delete;
 
-    /// Most swatches of a row (-color-cmyk: seven colors and the eyedropper)
+    /// Most swatches of a line of a row (-color-cmyk: seven colors and the eyedropper) and the most colors of the page
+    /// a row shows
     static constexpr int SWATCH_COUNT = 7;
+
+    /// The lines of the swatches of a row: the colors of the page, then the standard colors (the eyedropper stands in
+    /// front of the first line, the second line starts under the first swatch)
+    static constexpr int SWATCH_LINES = 2;
+
+    /// The standard colors of the swatches: the palette of the annotation tools for a row inline in a panel (black,
+    /// white, red, orange, yellow, green, blue - PDFColorSwatchRow, Option::Inline; their canonical values and their
+    /// names) in DeviceRGB, each component its 8-bit value / 255
+    static std::vector<PDFAppEditContentPaintColor> getStandardColors()
+    {
+        std::vector<PDFAppEditContentPaintColor> colors;
+        for (const PDFColorSwatchRow::Entry& entry : PDFColorSwatchRow::getAnnotationColors(PDFColorSwatchRow::Option::Inline))
+        {
+            if (!entry.canonicalColor.isValid())
+            {
+                continue;
+            }
+            PDFAppEditContentPaintColor color;
+            color.space = "DeviceRGB";
+            color.components = { entry.canonicalColor.red() / 255.0, entry.canonicalColor.green() / 255.0, entry.canonicalColor.blue() / 255.0 };
+            color.color = entry.canonicalColor;
+            color.name = entry.name;
+            colors.push_back(std::move(color));
+        }
+        return colors;
+    }
+
+    /// The swatches of a row: the colors of the page in their order, then the standard colors, which do not look as one
+    /// of them (another display color), at most SWATCH_COUNT x SWATCH_LINES
+    static std::vector<PDFAppEditContentPaintColor> getSwatchColors(const std::vector<PDFAppEditContentPaintColor>& pageColors)
+    {
+        const size_t maximum = size_t(SWATCH_COUNT * SWATCH_LINES);
+        std::vector<PDFAppEditContentPaintColor> colors(pageColors.cbegin(), pageColors.cbegin() + qsizetype(std::min(pageColors.size(), maximum)));
+        const size_t pageCount = colors.size();
+        for (PDFAppEditContentPaintColor& standard : getStandardColors())
+        {
+            bool isShown = false;
+            for (size_t i = 0; i < pageCount; ++i)
+            {
+                isShown = isShown || colors[i].color.rgb() == standard.color.rgb();
+            }
+            if (colors.size() < maximum && !isShown)
+            {
+                colors.push_back(std::move(standard));
+            }
+        }
+        return colors;
+    }
+
+    /// The swatch selected for the color of the paint: the first one of the same color of the content (its space and
+    /// its components), else the first one of the same display color in 8-bit values (a standard color in another
+    /// device space: the frame -new-shape selects annotation/black for DeviceCMYK 0 0 0 1; the written content keeps 9
+    /// digits of a component, not the exact quotient of 255); -1 for none
+    static int getSelectedSwatch(const std::vector<PDFAppEditContentPaintColor>& swatches, const PDFAppEditContentPaintColor& color)
+    {
+        for (size_t i = 0; i < swatches.size(); ++i)
+        {
+            if (swatches[i] == color)
+            {
+                return int(i);
+            }
+        }
+        for (size_t i = 0; color.isDevice() && color.color.isValid() && i < swatches.size(); ++i)
+        {
+            if (swatches[i].color.rgb() == color.color.rgb())
+            {
+                return int(i);
+            }
+        }
+        return -1;
+    }
+
+    /// A component of a device space as the fields show it: percent, 0 ... 100 (the content keeps 0 ... 1)
+    static constexpr double PERCENT = 100.0;
 
     /// The blend modes of the combo box in the order of the enum (ISO 32000-2, Table 134, Table 135)
     static constexpr std::array<const char*, 16> BLEND_MODE_NAMES = { "Normal", "Multiply", "Screen", "Overlay", "Darken", "Lighten", "ColorDodge", "ColorBurn",
@@ -152,8 +231,11 @@ public:
         return QByteArray();
     }
 
-    /// The color of the paint of the leaf: the color of the effective override, else the color of the builder
-    static PDFAppEditContentPaintColor getPaintColor(const PDFContentNode& node, const PDFContentDisplayState& state, bool isFill)
+    /// The color of the paint of the leaf: the color of the effective override, else the color of the builder - the
+    /// components of a device space as the numbers of the operator, which set the color (rg, k, sc ...), in double
+    /// precision: the processor keeps a component as a float, and an edit of one component (onComponentEntered) must
+    /// write the others as the content has them ("0.12345", not "0.123450004")
+    static PDFAppEditContentPaintColor getPaintColor(const PDFContentContainer& container, const PDFContentNode& node, const PDFContentDisplayState& state, bool isFill)
     {
         PDFAppEditContentPaintColor result;
         const PDFContentDisplayColor& display = isFill ? state.fillColor : state.strokeColor;
@@ -188,6 +270,25 @@ public:
             for (size_t i = 0; i < original.size(); ++i)
             {
                 result.components.push_back(original[i]);
+            }
+
+            // The numbers of the operator of the container, which set the color, when there is one with as many numbers
+            const PDFContentSymbolicStatePointer& symbolic = node.getSymbolicState();
+            const PDFContentPropertySource* source = symbolic ? &symbolic->getSource(isFill ? PDFContentStateProperty::FillColor : PDFContentStateProperty::StrokeColor) : nullptr;
+            if (source && source->origin == PDFContentPropertySource::Origin::Operator && source->operationIndex < container.getOperations().getCount())
+            {
+                std::vector<PDFReal> numbers;
+                for (const PDFLexicalAnalyzer::Token& token : container.getOperations().getOperation(source->operationIndex).getOperands())
+                {
+                    if (token.type == PDFLexicalAnalyzer::TokenType::Integer || token.type == PDFLexicalAnalyzer::TokenType::Real)
+                    {
+                        numbers.push_back(token.data.toDouble());
+                    }
+                }
+                if (numbers.size() == result.components.size())
+                {
+                    result.components = std::move(numbers);
+                }
             }
         }
         return result;
@@ -456,11 +557,13 @@ public:
     QCheckBox* check = nullptr;
     PDFComboBox* space = nullptr;
     QWidget* swatchRow = nullptr;
+    QWidget* secondSwatchLine = nullptr;    ///< The second line of the swatches (hidden without a swatch in it)
     QButtonGroup* swatchGroup = nullptr;
     std::vector<PDFColorSwatch*> swatches;
     QWidget* values = nullptr;
     std::vector<PDFLabel*> labels;
     std::vector<PDFDoubleSpinBox*> fields;
+    std::vector<double> shownPercents;      ///< The value each field shows for the stored component (its rounding)
 
     QString title;                      ///< "Fill", "Stroke" (translated; the accessible names of the values, R7-13)
 
@@ -651,7 +754,7 @@ public:
             const bool painted[] = { PDFAppEditContentAppearanceHelper::hasFill(*leaf, *state), PDFAppEditContentAppearanceHelper::hasStroke(*leaf, *state) };
             for (int i = 0; i < 2; ++i)
             {
-                const PDFAppEditContentPaintColor color = PDFAppEditContentAppearanceHelper::getPaintColor(*leaf, *state, i == 0);
+                const PDFAppEditContentPaintColor color = PDFAppEditContentAppearanceHelper::getPaintColor(*container, *leaf, *state, i == 0);
                 allColors[i].add(color);
                 allSpaces[i].add(color.space);
                 if (painted[i])
@@ -742,8 +845,9 @@ public:
         }
         else
         {
-            // R7-11: the swatches are the colors of the edited content (KE.5, QE.9), not of the whole document
-            m_note->setText(tr("The swatches are the colors used on this page. The values are in the color space of the object; nothing is converted until you choose another space."));
+            // R7-11: the first swatches are the colors of the edited content (KE.5, QE.9), not of the whole document;
+            // the standard colors follow (owner 2026-12-04)
+            m_note->setText(tr("The first swatches are the colors used on this page, the others are standard colors in DeviceRGB. The values are in the color space of the object; nothing is converted until you choose another space."));
         }
     }
 
@@ -880,27 +984,19 @@ private:
         rowLayout->addWidget(paint->space);
         layout->addWidget(row);
 
-        // The swatches: the colors used in the document (QE.9), seven at most
+        // The swatches: the colors used on the page (QE.9), seven at most, then the standard colors - two lines of
+        // seven at most. The eyedropper comes first, on the screen and for Tab (owner 2026-12-04, unlike the frame
+        // -eyedropper): a column of its own in front of the first line, so that the second line starts under the first
+        // swatch
         paint->swatchRow = new QWidget(parent);
         paint->swatchRow->setObjectName(QStringLiteral("editContent%1Swatches").arg(name));
-        QHBoxLayout* swatchLayout = new QHBoxLayout(paint->swatchRow);
-        swatchLayout->setContentsMargins(0, 0, 0, 0);
-        swatchLayout->setSpacing(4);
-        paint->swatchGroup = new QButtonGroup(this);
-        paint->swatchGroup->setExclusive(true);
-        for (int i = 0; i < PDFAppEditContentAppearanceHelper::SWATCH_COUNT; ++i)
-        {
-            PDFColorSwatch* swatch = new PDFColorSwatch(paint->swatchRow);
-            swatch->setObjectName(QStringLiteral("editContent%1Swatch%2").arg(name).arg(i));
-            swatch->setCheckable(true);
-            paint->swatchGroup->addButton(swatch, i);
-            swatchLayout->addWidget(swatch);
-            paint->swatches.push_back(swatch);
-            connect(swatch, &PDFColorSwatch::clicked, this, &PDFAppEditContentFillAndStrokeCard::onSwatchClicked);
-        }
+        QGridLayout* swatchLines = new QGridLayout(paint->swatchRow);
+        swatchLines->setContentsMargins(0, 0, 0, 0);
+        swatchLines->setSpacing(4);
 
         // Stage E3 (the frame -eyedropper, swatch-pick): the eyedropper of the row starts the tool EYEDROPPER with the row as
-        // its argument; the button exists only, when the tool is registered ("hidden, not disabled")
+        // its argument; the button exists only, when the tool is registered ("hidden, not disabled"). Created before the
+        // swatches: the chain of the focus follows the order of creation
         const PDFAppEditContentContext* context = getContext();
         if (context && context->getRegistry()->findTool(QString::fromLatin1(PDFAppEditContentToolIds::EYEDROPPER)))
         {
@@ -910,13 +1006,40 @@ private:
             const QString toolTip = name == QLatin1String("Fill") ? tr("Pick the fill color from an object on the page") : tr("Pick the stroke color from an object on the page");
             paint->eyedropper->setToolTip(toolTip);
             paint->eyedropper->setAccessibleName(toolTip);
-            swatchLayout->addWidget(paint->eyedropper);
+            swatchLines->addWidget(paint->eyedropper, 0, 0);
             connect(paint->eyedropper, &QToolButton::clicked, this, &PDFAppEditContentFillAndStrokeCard::onEyedropperClicked);
         }
+        QWidget* firstLine = new QWidget(paint->swatchRow);
+        QHBoxLayout* swatchLayout = new QHBoxLayout(firstLine);
+        swatchLayout->setContentsMargins(0, 0, 0, 0);
+        swatchLayout->setSpacing(4);
+        paint->secondSwatchLine = new QWidget(paint->swatchRow);
+        paint->secondSwatchLine->setObjectName(QStringLiteral("editContent%1SwatchLine2").arg(name));
+        QHBoxLayout* secondLayout = new QHBoxLayout(paint->secondSwatchLine);
+        secondLayout->setContentsMargins(0, 0, 0, 0);
+        secondLayout->setSpacing(4);
+        swatchLines->addWidget(firstLine, 0, 1);
+        swatchLines->addWidget(paint->secondSwatchLine, 1, 1);
+        swatchLines->setColumnStretch(1, 1);
+        paint->swatchGroup = new QButtonGroup(this);
+        paint->swatchGroup->setExclusive(true);
+        for (int i = 0; i < PDFAppEditContentAppearanceHelper::SWATCH_COUNT * PDFAppEditContentAppearanceHelper::SWATCH_LINES; ++i)
+        {
+            const bool isFirstLine = i < PDFAppEditContentAppearanceHelper::SWATCH_COUNT;
+            PDFColorSwatch* swatch = new PDFColorSwatch(isFirstLine ? firstLine : paint->secondSwatchLine);
+            swatch->setObjectName(QStringLiteral("editContent%1Swatch%2").arg(name).arg(i));
+            swatch->setCheckable(true);
+            paint->swatchGroup->addButton(swatch, i);
+            (isFirstLine ? swatchLayout : secondLayout)->addWidget(swatch);
+            paint->swatches.push_back(swatch);
+            connect(swatch, &PDFColorSwatch::clicked, this, &PDFAppEditContentFillAndStrokeCard::onSwatchClicked);
+        }
+        secondLayout->addStretch(1);
         swatchLayout->addStretch(1);
         layout->addWidget(paint->swatchRow);
 
-        // The values: up to four fields of the components, two per row (-color-cmyk)
+        // The values: up to four fields of the components, two per row (-color-cmyk), in percent 0 ... 100 with one
+        // decimal (owner 2026-12-04; the form of the opacity fields); the content keeps 0 ... 1
         paint->values = new QWidget(parent);
         QGridLayout* grid = new QGridLayout(paint->values);
         grid->setContentsMargins(0, 0, 0, 0);
@@ -925,8 +1048,10 @@ private:
         for (int i = 0; i < 4; ++i)
         {
             PDFLabel* label = new PDFLabel(QString(), PDFThemeFonts::Role::CaptionRegular, PDFThemeColors::TextSecondary, paint->values);
-            PDFDoubleSpinBox* field = PDFAppEditContentAppearanceHelper::createRealField(paint->values, 0.0, 1.0, 2, 0.01, QString());
+            PDFDoubleSpinBox* field = PDFAppEditContentAppearanceHelper::createRealField(paint->values, 0.0, PDFAppEditContentAppearanceHelper::PERCENT, 1, 1.0, tr("%"));
+            field->setTrailingZerosHidden(true);
             field->setObjectName(QStringLiteral("editContent%1Value%2").arg(name).arg(i));
+            paint->shownPercents.push_back(0.0);
             label->setBuddy(field);
             grid->addWidget(label, i / 2, (i % 2) * 2);
             grid->addWidget(field, i / 2, (i % 2) * 2 + 1);
@@ -991,8 +1116,11 @@ private:
                     paint->fields[size_t(i)]->setAccessibleName(tr("%1 %2", "the paint and the component").arg(paint->title, labels[i]));
                     if (!paint->fields[size_t(i)]->hasFocus())
                     {
-                        paint->fields[size_t(i)]->setValue(size_t(i) < components.size() ? components[size_t(i)] : 0.0);
+                        // Shown in percent rounded to a tenth by the field; the value it shows is kept, so that an
+                        // entry of the same value (Enter without typing) writes nothing (onComponentEntered)
+                        paint->fields[size_t(i)]->setValue((size_t(i) < components.size() ? components[size_t(i)] : 0.0) * PDFAppEditContentAppearanceHelper::PERCENT);
                         paint->fields[size_t(i)]->setMixed(false);
+                        paint->shownPercents[size_t(i)] = paint->fields[size_t(i)]->value();
                     }
                 }
             }
@@ -1001,13 +1129,16 @@ private:
 
     void updateSwatches(PDFAppEditContentPaintControls* paint)
     {
-        const std::vector<PDFAppEditContentPaintColor>& colors = getDocumentColors();
+        // The colors of the page, then the standard colors (the same list for both rows; onSwatchClicked reads it)
+        m_swatchColors = PDFAppEditContentAppearanceHelper::getSwatchColors(getDocumentColors());
+        const std::vector<PDFAppEditContentPaintColor>& colors = m_swatchColors;
         const PDFAppEditContentMixedValue<PDFAppEditContentPaintColor>& color = paint->color;
+        const int selected = (!color.isMixed() && color.getValue()) ? PDFAppEditContentAppearanceHelper::getSelectedSwatch(colors, *color.getValue()) : -1;
         paint->swatchGroup->setExclusive(false);
-        for (int i = 0; i < PDFAppEditContentAppearanceHelper::SWATCH_COUNT; ++i)
+        for (size_t i = 0; i < paint->swatches.size(); ++i)
         {
-            PDFColorSwatch* swatch = paint->swatches[size_t(i)];
-            const bool isShown = size_t(i) < colors.size();
+            PDFColorSwatch* swatch = paint->swatches[i];
+            const bool isShown = i < colors.size();
             swatch->setVisible(isShown);
             if (!isShown)
             {
@@ -1015,11 +1146,18 @@ private:
                 continue;
             }
 
-            const PDFAppEditContentPaintColor& swatchColor = colors[size_t(i)];
+            const PDFAppEditContentPaintColor& swatchColor = colors[i];
             swatch->setColor(swatchColor.color);
-            swatch->setColorName(QStringLiteral("%1 %2").arg(QString::fromLatin1(swatchColor.space), swatchColor.color.name()));
-            swatch->setSelected(!color.isMixed() && color.getValue() && *color.getValue() == swatchColor);
+            // A color of the page is named by its space and value; a standard color by its name as the annotation
+            // tools say it, its tooltip adds the space and value. The tooltip is set each time: a swatch changes
+            // between the two kinds when the colors of the page change
+            const QString value = QStringLiteral("%1 %2").arg(QString::fromLatin1(swatchColor.space), swatchColor.color.name());
+            const bool isNamed = !swatchColor.name.isEmpty();
+            swatch->setColorName(isNamed ? swatchColor.name : value);
+            swatch->setToolTip(isNamed ? tr("%1 · %2", "the name of a standard color and its space and value").arg(swatchColor.name, value) : value);
+            swatch->setSelected(int(i) == selected);
         }
+        paint->secondSwatchLine->setVisible(colors.size() > size_t(PDFAppEditContentAppearanceHelper::SWATCH_COUNT));
         paint->swatchGroup->setExclusive(true);
     }
 
@@ -1065,7 +1203,7 @@ private:
                     continue;
                 }
 
-                const PDFAppEditContentPaintColor color = PDFAppEditContentAppearanceHelper::getPaintColor(*leaf, *state, isFill);
+                const PDFAppEditContentPaintColor color = PDFAppEditContentAppearanceHelper::getPaintColor(*container, *leaf, *state, isFill);
                 if (color.isDevice() && color.color.isValid() && m_colors.size() < size_t(PDFAppEditContentAppearanceHelper::SWATCH_COUNT) &&
                     std::find(m_colors.cbegin(), m_colors.cend(), color) == m_colors.cend())
                 {
@@ -1299,7 +1437,7 @@ private:
             const std::optional<PDFContentDisplayState> state = PDFContentDisplay::getDisplayState(container, leaf->getId(), displayContext);
             if (state && (isFill ? PDFAppEditContentAppearanceHelper::hasFill(*leaf, *state) : PDFAppEditContentAppearanceHelper::hasStroke(*leaf, *state)))
             {
-                color.add(PDFAppEditContentAppearanceHelper::getPaintColor(*leaf, *state, isFill));
+                color.add(PDFAppEditContentAppearanceHelper::getPaintColor(container, *leaf, *state, isFill));
             }
         }
         if (color.isMixed())
@@ -1357,12 +1495,14 @@ private:
     {
         PDFAppEditContentPaintControls* paint = getPaintOf(sender());
         const int index = paint ? paint->swatchGroup->id(qobject_cast<QAbstractButton*>(sender())) : -1;
-        const std::vector<PDFAppEditContentPaintColor>& colors = m_colors;
+        const std::vector<PDFAppEditContentPaintColor>& colors = m_swatchColors;
         if (!paint || index < 0 || size_t(index) >= colors.size())
         {
             return;
         }
 
+        // A color of the page in its space; a standard color in DeviceRGB - the paint takes the space of the swatch, as
+        // a color of the page of another space does
         const PDFAppEditContentPaintColor color = colors[size_t(index)];
         setProperties({ { getProperty(paint), PDFAppEditContentAppearanceHelper::createColorValue(color.space, color.components) } });
     }
@@ -1378,12 +1518,19 @@ private:
         const auto it = std::find(paint->fields.cbegin(), paint->fields.cend(), sender());
         const size_t index = size_t(it - paint->fields.cbegin());
         PDFAppEditContentPaintColor color = *paint->color.getValue();
-        if (index >= color.components.size())
+        if (index >= color.components.size() || index >= paint->shownPercents.size())
         {
             return;
         }
 
-        color.components[index] = value;
+        // The field shows percent: the value typed is value / 100 exactly; the other components keep their stored values
+        // (not the rounded ones of their fields). The value the field shows for the stored component (Enter without
+        // typing) writes nothing: showing never changes the content.
+        if (value == paint->shownPercents[index])
+        {
+            return;
+        }
+        color.components[index] = value / PDFAppEditContentAppearanceHelper::PERCENT;
         setProperties({ { getProperty(paint), PDFAppEditContentAppearanceHelper::createColorValue(color.space, color.components) } });
     }
 
@@ -1567,6 +1714,7 @@ private:
     QPointer<PDFDoubleSpinBox> m_miterLimit;
     std::vector<PDFAppEditContentPaintColor> m_colors;
     std::weak_ptr<const PDFContentContainer> m_colorsContainer;     ///< The container version of m_colors (a reloaded session has other objects)
+    std::vector<PDFAppEditContentPaintColor> m_swatchColors;        ///< The colors of the swatches shown (m_colors, then the standard colors)
 };
 
 /// The card Transparency (-transparency): the opacity of the fill and of the stroke, the blend mode
