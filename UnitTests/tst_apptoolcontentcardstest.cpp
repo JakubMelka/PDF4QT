@@ -52,6 +52,7 @@
 #include <QAccessible>
 #include <QApplication>
 #include <QCheckBox>
+#include <QLayout>
 #include <QLocale>
 #include <QPushButton>
 #include <QSignalSpy>
@@ -427,6 +428,7 @@ private Q_SLOTS:
     void valuesInPercent();
     void widthOfTwoObjects();
     void transparency();
+    void transparencyRowsOfOtherPackages();
     void pendingValueCommittedBeforeUndo();
     void pendingValueForgottenAtRetire();
     void positionAndSize();
@@ -1098,6 +1100,78 @@ void AppToolContentCardsTest::transparency()
     setup.find<pdf::PDFDoubleSpinBox>("editContentFillOpacity")->clearFocus();
     QVERIFY(setup.settle());
     QCOMPARE(setup.stack->getCard(QLatin1String(CardIds::TRANSPARENCY))->getSections().front()->getSummaryText(), QStringLiteral("Opacity 40 % · blend mode Multiply"));
+}
+
+/// A row of another package in the card Transparency (stage E4): shown while exactly \p shownCount objects are selected
+class ContentCardsForeignRowEntry : public pdf::PDFAppEditContentCardRowEntry
+{
+public:
+    explicit ContentCardsForeignRowEntry(QString id, int order, size_t shownCount, int* createdCount) :
+        m_id(std::move(id)), m_order(order), m_shownCount(shownCount), m_createdCount(createdCount) { }
+
+    virtual QString getId() const override { return m_id; }
+    virtual QString getCardId() const override { return QString::fromLatin1(CardIds::TRANSPARENCY); }
+    virtual int getOrder() const override { return m_order; }
+    virtual bool isShown(const Context* context) const override { return context && context->getSelection()->getNodes().size() == m_shownCount; }
+    virtual QWidget* createRow(Context*, QWidget* parent) const override
+    {
+        ++*m_createdCount;
+        QWidget* row = new QWidget(parent);
+        row->setObjectName(m_id);
+        return row;
+    }
+
+private:
+    QString m_id;
+    int m_order = 0;
+    size_t m_shownCount = 0;
+    int* m_createdCount = nullptr;
+};
+
+void AppToolContentCardsTest::transparencyRowsOfOtherPackages()
+{
+    // Stage E4 (PDFAppEditContentCardRowEntry): the card Transparency creates the row of every entry registered for
+    // it once, in the order of the entries, between its row Blend mode and its notes, and shows each row while its
+    // entry says isShown - asked again when the selection changes, without a new card
+    using H = ContentCardsHelper;
+    ContentCardsSetup setup(H::createDocument());
+    int createdCount = 0;
+    QVERIFY(setup.registry.addCardRow(std::make_unique<ContentCardsForeignRowEntry>(QStringLiteral("foreignRowOfTwo"), 200, 2, &createdCount)));
+    QVERIFY(setup.registry.addCardRow(std::make_unique<ContentCardsForeignRowEntry>(QStringLiteral("foreignRowOfOne"), 100, 1, &createdCount)));
+    QVERIFY(setup.open());
+    const std::vector<pdf::PDFContentNodeReference> paths = H::getPaths(setup.context);
+    setup.context->getSelection()->setNode(paths[1]);
+    QVERIFY(setup.settle());
+
+    pdf::PDFAppEditContentCard* card = setup.stack->getCard(QLatin1String(CardIds::TRANSPARENCY));
+    QVERIFY(card);
+    QWidget* rowOfOne = setup.find<QWidget>("foreignRowOfOne");
+    QWidget* rowOfTwo = setup.find<QWidget>("foreignRowOfTwo");
+    QVERIFY(rowOfOne && rowOfTwo);
+    QCOMPARE(createdCount, 2);
+    QVERIFY(card->isAncestorOf(rowOfOne));
+    QVERIFY(!rowOfOne->isHidden());
+    QVERIFY(rowOfTwo->isHidden());
+
+    // The order in the layout of the card: Blend mode, the row of the order 100, the row of the order 200, the notes
+    QWidget* content = rowOfOne->parentWidget();
+    QCOMPARE(rowOfTwo->parentWidget(), content);
+    QLayout* layout = content->layout();
+    QVERIFY(layout);
+    const int blendIndex = layout->indexOf(setup.find<pdf::PDFComboBox>("editContentBlendMode")->parentWidget());
+    const int softMaskIndex = layout->indexOf(setup.find<QWidget>("editContentSoftMask"));
+    QVERIFY(blendIndex >= 0);
+    QCOMPARE(layout->indexOf(rowOfOne), blendIndex + 1);
+    QCOMPARE(layout->indexOf(rowOfTwo), blendIndex + 2);
+    QVERIFY(softMaskIndex > blendIndex + 2);
+
+    // Two objects: the same card, the other row
+    setup.context->getSelection()->setNodes({ paths[0], paths[1] });
+    QVERIFY(setup.settle());
+    QCOMPARE(setup.stack->getCard(QLatin1String(CardIds::TRANSPARENCY)), card);
+    QCOMPARE(createdCount, 2);
+    QVERIFY(rowOfOne->isHidden());
+    QVERIFY(!rowOfTwo->isHidden());
 }
 
 void AppToolContentCardsTest::pendingValueCommittedBeforeUndo()

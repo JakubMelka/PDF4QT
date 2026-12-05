@@ -413,6 +413,7 @@ bool PDFAppToolGUIContent::ensureContext()
     connect(context, &PDFAppEditContentContext::containerChanged, this, &PDFAppToolGUIContent::onContainerChanged);
     connect(context, &PDFAppEditContentContext::previewActiveChanged, this, &PDFAppToolGUIContent::onPreviewActiveChanged);
     connect(context, &PDFAppEditContentContext::commandRefused, this, &PDFAppToolGUIContent::onCommandRefused);
+    connect(context, &PDFAppEditContentContext::partStatusTextChanged, this, &PDFAppToolGUIContent::onFindChanged);
     connect(context->getSession(), &PDFContentEditSession::modelChanged, this, &PDFAppToolGUIContent::onModelChanged);
     connect(context->getOptions(), &PDFAppEditContentOptions::changed, this, &PDFAppToolGUIContent::onOptionsChanged);
     connect(context->getToolController(), &PDFAppEditContentToolController::activeToolChanged, this, &PDFAppToolGUIContent::onToolStateChanged);
@@ -961,6 +962,15 @@ QString PDFAppToolGUIContent::getStatusText() const
         {
             return text;
         }
+    }
+
+    // Stage E4: a part of a package says its state (a selected layer, the isolation; PDFAppEditContentContext::
+    // setPartStatusText) - in place of the text of the selection while the tool Select is idle, over every tool
+    // when the part asked for it
+    const QString partText = m_context->getPartStatusText(isSelectIdle);
+    if (!partText.isEmpty())
+    {
+        return partText;
     }
 
     // The active tool says what it does (the selection, a drag, a mode)

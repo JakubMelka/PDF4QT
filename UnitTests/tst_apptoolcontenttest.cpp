@@ -624,6 +624,9 @@ private Q_SLOTS:
     // FX12 (review R13)
     void emptiedTextDeletedBeforeARun();
     void findStatusOnlyWhileSelectIdle();
+
+    // Stage E4
+    void partStatusInTheStatusBar();
 };
 
 void AppToolContentTest::initTestCase()
@@ -2727,6 +2730,50 @@ void AppToolContentTest::findStatusOnlyWhileSelectIdle()
     QVERIFY2(typing.startsWith(QStringLiteral("Typing in the text")), qPrintable(typing));
     QCOMPARE(opened.gui->getStatusText(), typing);
     find->setPanelVisible(false);
+    H::close(opened);
+}
+
+void AppToolContentTest::partStatusInTheStatusBar()
+{
+    // Stage E4 (PDFAppEditContentContext::setPartStatusText): a part of a package says its state in the status bar.
+    // While the tool Select is idle its text stands in place of the text of the selection, and the bar is told once
+    // per change; the text of Find stands before it; while typing only a text shown over the tools replaces the
+    // status of typing
+    using H = ContentToolHelper;
+    pdftest::AppToolShellFixture fixture;
+    QVERIFY(fixture.window);
+    ContentToolOpened opened = H::open(fixture, H::createTextDocument(), QStringLiteral("partstatus.pdf"));
+    QVERIFY(opened.isValid());
+    pdftest::AppToolShellFixture::settle();
+    const QString idle = opened.gui->getStatusText();
+    QVERIFY(!idle.isEmpty());
+
+    QSignalSpy status(opened.gui.data(), &GUI::statusTextChanged);
+    opened.context->setPartStatusText(QStringLiteral("layers"), QStringLiteral("a layer is selected"), false);
+    QCOMPARE(status.count(), 1);
+    QCOMPARE(opened.gui->getStatusText(), QStringLiteral("a layer is selected"));
+
+    pdf::PDFAppEditContentFindController* find = pdf::PDFAppEditContentFind::getController(opened.context);
+    QVERIFY(find);
+    find->setPanelVisible(true);
+    find->setQuery(QStringLiteral("DA"));
+    find->searchNow();
+    QCOMPARE(opened.gui->getStatusText(), QStringLiteral("Find and Replace · match 1 of 1 on this page · Enter goes to the next match"));
+    find->setPanelVisible(false);
+    QCOMPARE(opened.gui->getStatusText(), QStringLiteral("a layer is selected"));
+
+    QVERIFY(H::beginTyping(opened.context));
+    const QString typing = opened.context->getToolController()->getStatusText();
+    QVERIFY2(typing.startsWith(QStringLiteral("Typing in the text")), qPrintable(typing));
+    QCOMPARE(opened.gui->getStatusText(), typing);
+    opened.context->setPartStatusText(QStringLiteral("drag"), QStringLiteral("dragging onto a layer"), true);
+    QCOMPARE(opened.gui->getStatusText(), QStringLiteral("dragging onto a layer"));
+    opened.context->setPartStatusText(QStringLiteral("drag"), QString(), true);
+    QCOMPARE(opened.gui->getStatusText(), typing);
+
+    // The part takes its text away: the text the bar had before
+    opened.context->setPartStatusText(QStringLiteral("layers"), QString(), false);
+    QCOMPARE(opened.gui->getStatusText(), typing);
     H::close(opened);
 }
 

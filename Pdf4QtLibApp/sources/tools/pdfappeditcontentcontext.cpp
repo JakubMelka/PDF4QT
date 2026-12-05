@@ -223,6 +223,15 @@ void PDFAppEditContentOptions::onModelChanged(const QString& name)
     Q_EMIT changed(name);
 }
 
+// ---------------------------------------------------------------- PDFAppEditContentPatternService
+
+PDFAppEditContentPatternService::PDFAppEditContentPatternService(QObject* parent) :
+    BaseClass(parent)
+{
+}
+
+PDFAppEditContentPatternService::~PDFAppEditContentPatternService() = default;
+
 // ---------------------------------------------------------------- PDFAppEditContentContext
 
 PDFAppEditContentContext::PDFAppEditContentContext(PDFDocumentPointer document, PDFCMSPointer cms, const PDFAppEditContentRegistry* registry, QObject* parent) :
@@ -473,6 +482,56 @@ void PDFAppEditContentContext::requestLeaveIsolation(int levelCount)
     }
 }
 
+void PDFAppEditContentContext::setPartStatusText(const QString& partId, const QString& text, bool isShownOverTools)
+{
+    if (partId.isEmpty())
+    {
+        return;
+    }
+
+    auto it = m_partStatuses.begin();
+    while (it != m_partStatuses.end() && it->partId != partId)
+    {
+        ++it;
+    }
+
+    if (it != m_partStatuses.end())
+    {
+        if (it->text == text && it->isShownOverTools == isShownOverTools)
+        {
+            return;
+        }
+
+        // The part, which sets its text, becomes the last one
+        m_partStatuses.erase(it);
+    }
+    else if (text.isEmpty())
+    {
+        return;
+    }
+
+    if (!text.isEmpty())
+    {
+        m_partStatuses.push_back(PartStatus{ partId, text, isShownOverTools });
+    }
+
+    // Emitted last: the status bar is foreign code
+    Q_EMIT partStatusTextChanged();
+}
+
+QString PDFAppEditContentContext::getPartStatusText(bool isSelectIdle) const
+{
+    for (auto it = m_partStatuses.crbegin(); it != m_partStatuses.crend(); ++it)
+    {
+        if (it->isShownOverTools || isSelectIdle)
+        {
+            return it->text;
+        }
+    }
+
+    return QString();
+}
+
 bool PDFAppEditContentContext::isEditingAllowed() const
 {
     if (m_isPreviewActive || m_isRunning || PDFDeferredDeletion::isRetired(this) || m_session->isExecuting())
@@ -564,6 +623,7 @@ void PDFAppEditContentContext::reloadDocument(PDFDocumentPointer document)
     }
     m_lastRefusalText.clear();
     m_isolationPath.clear();
+    m_partStatuses.clear();
 
     // The selection and the mode of the canvas end over the old session (their slots read it, and may close the
     // tool: guarded)

@@ -201,6 +201,23 @@ public:
     QString tag;
 };
 
+/// A row of the card of another package (stage E4)
+class ContentSkeletonCardRowEntry : public pdf::PDFAppEditContentCardRowEntry
+{
+public:
+    explicit ContentSkeletonCardRowEntry(QString id, QString cardId, int order) : m_id(std::move(id)), m_cardId(std::move(cardId)), m_order(order) { }
+
+    virtual QString getId() const override { return m_id; }
+    virtual QString getCardId() const override { return m_cardId; }
+    virtual int getOrder() const override { return m_order; }
+    virtual QWidget* createRow(pdf::PDFAppEditContentContext*, QWidget*) const override { return nullptr; }
+
+private:
+    QString m_id;
+    QString m_cardId;
+    int m_order = 0;
+};
+
 /// What the action entries of a test registry did
 class ContentSkeletonActionRecorder
 {
@@ -847,6 +864,9 @@ private Q_SLOTS:
     void registryTabsByOrder();
     void registryServicesByRegistration();
     void registryCardsInTableOrder();
+    void registryCardRowsByCardAndOrder();
+    void registryIdentifiersOfStageE4();
+    void contextPartStatusText();
     void registryItemsByPriorityThenRegistration();
     void registryMenuActionsByGroupAndOrder();
     void registryActionByKeyAndScope();
@@ -1041,12 +1061,14 @@ void AppToolContentSkeletonTest::registryCardsInTableOrder()
     // the selection; the cards without a selection or on request after it). The frames place two cards: Locked object
     // right below Selection (-locked-click: Selection, Locked object, Arrange), Annotations and fields between
     // Selection and Arrange (-annotations-underlay, -annotations-hidden). Stage E3: the card Placing of the frame
-    // -image-place stands where the card Image of a selected image stands - right after it.
+    // -image-place stands where the card Image of a selected image stands - right after it. Stage E4: the frame
+    // -tiling-pattern has Selection, Fill and stroke, Tiling pattern (with its Actions), Transparency - the card Tiling
+    // pattern stands between Fill and stroke and Transparency.
     using C = pdf::PDFAppEditContentCardIds;
     using H = ContentSkeletonHelper;
     QCOMPARE(QString::fromLatin1(C::PLACING), QStringLiteral("placing"));
     const QStringList table = { C::SELECTION, C::LOCKED_OBJECT, C::ANNOTATIONS, C::GLYPH, C::NODE, C::CLIPPING, C::IMAGE, C::PLACING, C::CROP, C::SHARED_CONTENT,
-                                C::SHADING, C::TILING_PATTERN, C::TEXT, C::FILL_AND_STROKE, C::TRANSPARENCY, C::PRINT_PRODUCTION, C::POSITION_AND_SIZE,
+                                C::SHADING, C::TEXT, C::FILL_AND_STROKE, C::TILING_PATTERN, C::TRANSPARENCY, C::PRINT_PRODUCTION, C::POSITION_AND_SIZE,
                                 C::LAYER_AND_TAG, C::ARRANGE, C::LAYER, C::TAG, C::ARTIFACT, C::GRID_AND_UNITS, C::PREVIEW, C::KEYBOARD };
     int previous = 0;
     for (const QString& cardId : table)
@@ -1065,6 +1087,113 @@ void AppToolContentSkeletonTest::registryCardsInTableOrder()
         QVERIFY(registry.addCard(std::make_unique<ContentSkeletonCardEntry>(*it)));
     }
     QCOMPARE(H::ids(registry.getCards()), table);
+}
+
+void AppToolContentSkeletonTest::registryCardRowsByCardAndOrder()
+{
+    // Stage E4: a row a package adds to the card of another one (PDFAppEditContentCardRowEntry). The rows of a card
+    // are those registered for its identifier, by their order, equal orders in the order of the registration; an
+    // identifier registered twice is refused, unless it replaces; a row without a card is refused.
+    using C = pdf::PDFAppEditContentCardIds;
+    using H = ContentSkeletonHelper;
+    Registry registry;
+    QVERIFY(registry.getCardRows(QLatin1String(C::LAYER_AND_TAG)).empty());
+
+    QVERIFY(registry.addCardRow(std::make_unique<ContentSkeletonCardRowEntry>(QStringLiteral("late"), QLatin1String(C::LAYER_AND_TAG), 200)));
+    QVERIFY(registry.addCardRow(std::make_unique<ContentSkeletonCardRowEntry>(QStringLiteral("group"), QLatin1String(C::TRANSPARENCY), 100)));
+    QVERIFY(registry.addCardRow(std::make_unique<ContentSkeletonCardRowEntry>(QStringLiteral("tag"), QLatin1String(C::LAYER_AND_TAG), 100)));
+    QVERIFY(registry.addCardRow(std::make_unique<ContentSkeletonCardRowEntry>(QStringLiteral("equal"), QLatin1String(C::LAYER_AND_TAG), 100)));
+
+    QCOMPARE(H::ids(registry.getCardRows(QLatin1String(C::LAYER_AND_TAG))), QStringList({ "tag", "equal", "late" }));
+    QCOMPARE(H::ids(registry.getCardRows(QLatin1String(C::TRANSPARENCY))), QStringList({ "group" }));
+    QVERIFY(registry.getCardRows(QLatin1String(C::ARRANGE)).empty());
+
+    // The default of isShown is true (a row, which is always there)
+    QVERIFY(registry.getCardRows(QLatin1String(C::TRANSPARENCY)).front()->isShown(nullptr));
+
+    QTest::ignoreMessage(QtWarningMsg, "PDFAppEditContentRegistry: the card row 'tag' is registered already");
+    QVERIFY(!registry.addCardRow(std::make_unique<ContentSkeletonCardRowEntry>(QStringLiteral("tag"), QLatin1String(C::TRANSPARENCY), 50)));
+    QCOMPARE(H::ids(registry.getCardRows(QLatin1String(C::TRANSPARENCY))), QStringList({ "group" }));
+
+    // A replacing row takes the place of the registration of the old one and may name another card
+    QVERIFY(registry.addCardRow(std::make_unique<ContentSkeletonCardRowEntry>(QStringLiteral("tag"), QLatin1String(C::TRANSPARENCY), 50), true));
+    QCOMPARE(H::ids(registry.getCardRows(QLatin1String(C::TRANSPARENCY))), QStringList({ "tag", "group" }));
+    QCOMPARE(H::ids(registry.getCardRows(QLatin1String(C::LAYER_AND_TAG))), QStringList({ "equal", "late" }));
+
+    QTest::ignoreMessage(QtWarningMsg, "PDFAppEditContentRegistry: the card row 'nowhere' names no card and was refused");
+    QVERIFY(!registry.addCardRow(std::make_unique<ContentSkeletonCardRowEntry>(QStringLiteral("nowhere"), QString(), 10)));
+}
+
+void AppToolContentSkeletonTest::registryIdentifiersOfStageE4()
+{
+    // The identifiers the packages of stage E4 share are fixed texts (a stored key, the name of an action in a test
+    // and in the list of the keys): each is distinct from every other action / service identifier
+    using A = pdf::PDFAppEditContentActionIds;
+    using S = pdf::PDFAppEditContentServiceIds;
+    const QStringList actions = { A::COLOR_CONVERT, A::ENTER_GROUP, A::LEAVE_GROUP, A::FORM_MAKE_UNIQUE, A::MAKE_TRANSPARENCY_GROUP, A::EDIT_PATTERN_CELL,
+                                  A::EDIT_SHADING, A::LAYER_NEW, A::LAYER_RENAME, A::LAYER_DELETE, A::LAYER_SELECT_ON_PAGE, A::MOVE_TO_LAYER };
+    QCOMPARE(actions, QStringList({ "color.convert", "enter-group", "leave-group", "form.make-unique", "make-transparency-group", "edit-pattern-cell",
+                                    "edit-shading", "layer.new", "layer.rename", "layer.delete", "layer.select-on-page", "move-to-layer" }));
+    const QStringList earlier = { A::DELETE_SELECTION, A::SELECT_ALL, A::GROUP, A::UNGROUP, A::HIDE, A::LOCK, A::DUPLICATE, A::MAKE_CLIPPING_GROUP,
+                                  A::RELEASE_CLIPPING, A::EDIT_CLIPPING_PATH, A::IMAGE_REPLACE, A::IMAGE_CROP, A::IMAGE_SAVE, A::PREVIEW, A::FIND,
+                                  A::CUT, A::COPY, A::PASTE, A::PASTE_IN_PLACE, A::CONVERT_TO_PATHS, A::MERGE_TEXTS, A::SPLIT_TEXT };
+    for (const QString& action : actions)
+    {
+        QCOMPARE(actions.count(action), 1);
+        QVERIFY2(!earlier.contains(action), qPrintable(action));
+    }
+
+    const QStringList services = { S::TEXT_EDITOR, S::CLIPBOARD, S::FIND, S::SNAPPING, S::PATTERNS, S::ISOLATION, S::LAYERS };
+    QCOMPARE(services.mid(4), QStringList({ "patterns", "isolation", "layers" }));
+    for (const QString& service : services)
+    {
+        QCOMPARE(services.count(service), 1);
+    }
+}
+
+void AppToolContentSkeletonTest::contextPartStatusText()
+{
+    // Stage E4: the status message of a part. One text per part; the part, which set its text last, is shown; a text
+    // not shown over the tools only while the tool Select is idle; an empty text takes the text of the part away;
+    // partStatusTextChanged only for a change; nothing survives a new version of the document.
+    using H = ContentSkeletonHelper;
+    Registry registry;
+    QPointer<Context> context = new Context(H::createDocument(1), pdf::PDFCMSPointer(), &registry, nullptr);
+    auto cleanup = qScopeGuard([&context]() { ContentSkeletonHelper::finish(context); });
+    QSignalSpy changed(context.data(), &Context::partStatusTextChanged);
+
+    QVERIFY(context->getPartStatusText(true).isEmpty());
+    context->setPartStatusText(QStringLiteral("layers"), QString(), false);
+    context->setPartStatusText(QString(), QStringLiteral("nobody"), true);
+    QCOMPARE(changed.count(), 0);
+
+    context->setPartStatusText(QStringLiteral("layers"), QStringLiteral("a layer is selected"), false);
+    QCOMPARE(changed.count(), 1);
+    QCOMPARE(context->getPartStatusText(true), QStringLiteral("a layer is selected"));
+    QVERIFY(context->getPartStatusText(false).isEmpty());
+
+    context->setPartStatusText(QStringLiteral("layers"), QStringLiteral("a layer is selected"), false);
+    QCOMPARE(changed.count(), 1);
+
+    context->setPartStatusText(QStringLiteral("drag"), QStringLiteral("dragging onto a layer"), true);
+    QCOMPARE(changed.count(), 2);
+    QCOMPARE(context->getPartStatusText(true), QStringLiteral("dragging onto a layer"));
+    QCOMPARE(context->getPartStatusText(false), QStringLiteral("dragging onto a layer"));
+
+    // The part, which sets its text again, becomes the last one
+    context->setPartStatusText(QStringLiteral("layers"), QStringLiteral("another layer"), false);
+    QCOMPARE(changed.count(), 3);
+    QCOMPARE(context->getPartStatusText(true), QStringLiteral("another layer"));
+    QCOMPARE(context->getPartStatusText(false), QStringLiteral("dragging onto a layer"));
+
+    context->setPartStatusText(QStringLiteral("drag"), QString(), true);
+    QCOMPARE(changed.count(), 4);
+    QCOMPARE(context->getPartStatusText(true), QStringLiteral("another layer"));
+    QVERIFY(context->getPartStatusText(false).isEmpty());
+
+    context->reloadDocument(H::createDocument(1));
+    QVERIFY(context);
+    QVERIFY(context->getPartStatusText(true).isEmpty());
 }
 
 void AppToolContentSkeletonTest::registryItemsByPriorityThenRegistration()

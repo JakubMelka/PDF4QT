@@ -3259,6 +3259,31 @@ public:
         return insertNode(container, std::move(data), parentId, index, errorText);
     }
 
+    // ---- stage E4: the layers model (pdfcontentlayers.h, contract 4) ----
+
+    /// The layers model as the command sees it: the model it has set (setLayers), else the model of the session;
+    /// nullptr, until the session has read it
+    PDFContentLayersModelPointer getLayers() const
+    {
+        return m_layers ? m_layers : m_session->getLayers();
+    }
+
+    /// The command changes the layers model: the session gets \p layers, when the command is applied, and the model
+    /// before it, when it is reverted (the command keeps both). The objects of the document, which the change
+    /// replaces, are given to replaceObject by the command itself. Refused for a null model and while the session
+    /// has no model (it was not read yet).
+    bool setLayers(const PDFContentLayersModelPointer& layers, QString* errorText)
+    {
+        if (!layers || !m_session->getLayers())
+        {
+            *errorText = PDFTranslationContext::tr("The layers of the document are still being read.");
+            return false;
+        }
+
+        m_layers = layers;
+        return true;
+    }
+
     // ---- result ----
 
     struct Result
@@ -3270,6 +3295,8 @@ public:
         bool isStructureChanged = false;
         PDFContentChange change;
         std::map<PDFObjectReference, PDFObject> replacedObjects;    ///< FX10: the replacements of the command (replaceObject)
+        PDFContentLayersModelPointer layersBefore;                  ///< Stage E4: the layers model of the session before the command (setLayers); nullptr, when the command does not change it
+        PDFContentLayersModelPointer layersAfter;                   ///< Stage E4: the model the command has set
     };
 
     /// PDFContentCommand::MAXIMUM_NODES_OF_CONTAINER after the command: a container, which would
@@ -3316,6 +3343,14 @@ public:
 
         result.replacedObjects = m_replacedObjects;
 
+        // Stage E4: the layers model, when the command has set another one than the session has
+        if (m_layers && m_layers != m_session->getLayers())
+        {
+            result.layersBefore = m_session->getLayers();
+            result.layersAfter = m_layers;
+            result.change.isLayersChanged = true;
+        }
+
         // A node the command has added and removed again was never there
         for (const PDFContentNodeReference& reference : m_added)
         {
@@ -3354,6 +3389,7 @@ private:
     size_t m_createdCount = 0;                          ///< The nodes the command has created (PDFContentCommand::MAXIMUM_NODES_OF_COMMAND)
     size_t m_objectCount = 0;                           ///< The added nodes at the beginning of m_added, which are objects of the command (setAddedNodeAsObject)
     std::map<PDFObjectReference, PDFObject> m_replacedObjects;  ///< FX10: reference -> its replacement by the command (replaceObject)
+    PDFContentLayersModelPointer m_layers;              ///< Stage E4: the layers model the command has set (setLayers); nullptr, when it has set none
     bool m_isPathResize = false;                        ///< Stage E3: the command is a resize (setPathResize)
 };
 
@@ -3429,6 +3465,12 @@ public:
                 session->setReplacedObject(item.first, item.second.first);
             }
             refreshContainers(session, false, false);
+        }
+
+        // Stage E4: the layers model as it was
+        if (m_layersAfter)
+        {
+            session->setLayers(m_layersBefore);
         }
         setChange(m_revertChange);
     }
@@ -3684,6 +3726,12 @@ protected:
             return false;
         }
 
+        if (m_layersAfter || next.m_layersAfter)
+        {
+            // Stage E4: a command, which changes the layers model, is never merged
+            return false;
+        }
+
         const qint64 elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(next.m_time - m_time).count();
         if (elapsed < 0 || elapsed > Helper::MERGE_INTERVAL)
         {
@@ -3809,6 +3857,10 @@ private:
             // kept by reverted / reapplied).
             const PDFContentStructureModelPointer currentStructure = session->getStructure();
             bool isSameModel = !m_isStructureChanged || (currentStructure && currentStructure->getVersion() == m_structureDifference.getVersionBefore());
+
+            // Stage E4: the layers model is immutable and the command holds both of its versions, so the model the
+            // command was applied to is known by its object
+            isSameModel = isSameModel && (!m_layersAfter || session->getLayers() == m_layersBefore);
             for (const auto& item : m_containers)
             {
                 const PDFContentContainerPointer current = session->getContainer(item.first);
@@ -3856,6 +3908,10 @@ private:
                     }
                     refreshContainers(session, true, false);
                 }
+                if (m_layersAfter)
+                {
+                    session->setLayers(m_layersAfter);
+                }
                 setChange(m_applyChange);
                 return true;
             }
@@ -3879,7 +3935,7 @@ private:
         }
 
         Work::Result result = work.finish();
-        if (result.containers.empty() && !result.isStructureChanged && result.replacedObjects.empty())
+        if (result.containers.empty() && !result.isStructureChanged && result.replacedObjects.empty() && !result.layersAfter)
         {
             // The one refusal a replay of a script takes for a success without an effect
             session->setNodeIdCounter(counterBefore);
@@ -3946,6 +4002,14 @@ private:
                 session->setReplacedObject(item.first, item.second.second);
             }
             refreshContainers(session, true, true);
+        }
+
+        // Stage E4: the layers model - the command keeps both models (they are small and immutable)
+        m_layersBefore = result.layersBefore;
+        m_layersAfter = result.layersAfter;
+        if (m_layersAfter)
+        {
+            session->setLayers(m_layersAfter);
         }
 
         m_time = std::chrono::steady_clock::now();
@@ -4173,6 +4237,8 @@ private:
     std::vector<PDFObjectReference> m_newObjects;                   ///< The new objects of the session the command has created and still names
     std::weak_ptr<const PDFContentStructureModel> m_structureBefore;   ///< The model before, as long as somebody holds it
     std::weak_ptr<const PDFContentStructureModel> m_structureAfter;    ///< The model after, as long as somebody holds it
+    PDFContentLayersModelPointer m_layersBefore;                       ///< Stage E4: the layers model before the command; nullptr with m_layersAfter, when the command does not change the layers
+    PDFContentLayersModelPointer m_layersAfter;                        ///< Stage E4: the layers model after the command (PDFContentCommandWork::setLayers)
     PDFContentStructureDifference m_structureDifference;               ///< What the change touched in the model
     bool m_isStructureChanged = false;
     quint64 m_counterBefore = 0;

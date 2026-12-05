@@ -92,6 +92,7 @@ public:
     PDFContentEditSession* session = nullptr;                                   ///< Cleared by the destructor of the session
     std::map<quint64, PDFContentBuildResult> containerResults;                  ///< Request -> result, until the session takes it
     std::map<quint64, PDFContentStructureModelPointer> structureResults;        ///< Request -> model (nullptr: canceled)
+    std::map<quint64, PDFContentLayersModelPointer> layersResults;              ///< Stage E4: request -> layers model (nullptr: canceled)
     PDFContentEditSessionControl control;
 };
 
@@ -789,10 +790,17 @@ public:
     std::map<PDFContentContainerKey, UseInfo> uses;                                     ///< Forms and cells of patterns named by the loaded containers
     std::map<PDFContentContainerKey, std::vector<PDFContentContainerKey>> usedPatterns; ///< Container -> the tiling patterns it used, when it was loaded
     PDFContentStructureModelPointer structure;
+    PDFContentLayersModelPointer layers;                                                ///< Stage E4: the layers model (nullptr, until it was read)
+
+    /// Stage E4: the layer, which hides a node in the editor (PDFContentEditSession::getHidingLayer) - of the node or
+    /// of its nearest ancestor, which is a marked content of a layer hidden in the editor (\p isLockingOnly false) or
+    /// deleted with its content. Not deeper than the depth limit of a container.
+    PDFObjectReference getHidingLayer(const PDFContentNodeReference& node, bool isLockingOnly) const;
 
     std::map<quint64, Request> requests;                        ///< The requests waiting for their answer
     std::map<PDFContentContainerKey, quint64> buildingKeys;     ///< Key -> the request, whose worker builds it
     quint64 structureRequest = 0;                               ///< The request of the structure, 0 = none
+    quint64 layersRequest = 0;                                  ///< Stage E4: the request of the layers, 0 = none
     quint64 nextRequestId = 1;
 
     quint64 nodeIdCounter = PDFContentEditSession::FIRST_SESSION_NODE_ID;
@@ -905,6 +913,7 @@ public:
 
     std::set<PDFContentNodeReference> lockedNodes;
     std::set<PDFContentNodeReference> hiddenNodes;
+    std::set<PDFObjectReference> hiddenLayers;      ///< Stage E4: the layers hidden in the editor (setLayerHidden)
     std::map<QString, PDFContentNodeReference> scriptNames;
     std::vector<QByteArray> scriptFiles;    ///< Stage E3: the files of a replayed script (setScriptFiles)
 
@@ -918,7 +927,18 @@ public:
     std::vector<std::pair<PDFContentContainerKey, PDFContentContainerPointer>> containerJournal;
     PDFContentStructureModelPointer structureBefore;
     bool isStructureJournaled = false;
+    PDFContentLayersModelPointer layersBefore;      ///< Stage E4: as structureBefore
+    bool isLayersJournaled = false;
     quint64 nodeIdCounterBefore = 0;
+
+    /// Forgets the journal of the structure and of the layers (the beginning and the end of a change)
+    void clearModelJournal()
+    {
+        isStructureJournaled = false;
+        structureBefore = nullptr;
+        isLayersJournaled = false;
+        layersBefore = nullptr;
+    }
 };
 
 /// FX10: the replaced objects - the fonts of the loaded containers decoded again through the table.
@@ -2075,8 +2095,7 @@ bool PDFContentEditSession::execute(const PDFContentCommandPointer& command, QSt
 
     impl->isChanging = true;
     impl->containerJournal.clear();
-    impl->isStructureJournaled = false;
-    impl->structureBefore = nullptr;
+    impl->clearModelJournal();
     impl->nodeIdCounterBefore = impl->nodeIdCounter;
     const PDFInteger nextObjectNumberBefore = impl->nextObjectNumber;
 
@@ -2111,14 +2130,17 @@ bool PDFContentEditSession::execute(const PDFContentCommandPointer& command, QSt
         {
             impl->structure = impl->structureBefore;
         }
+        if (impl->isLayersJournaled)
+        {
+            impl->layers = impl->layersBefore;
+        }
         impl->nodeIdCounter = impl->nodeIdCounterBefore;
     }
 
     if (!isApplied)
     {
         impl->containerJournal.clear();
-        impl->isStructureJournaled = false;
-        impl->structureBefore = nullptr;
+        impl->clearModelJournal();
         impl->isChanging = false;
 
         if (errorText)
@@ -2134,8 +2156,7 @@ bool PDFContentEditSession::execute(const PDFContentCommandPointer& command, QSt
     impl->undoStack.push(command);
 
     impl->containerJournal.clear();
-    impl->isStructureJournaled = false;
-    impl->structureBefore = nullptr;
+    impl->clearModelJournal();
 
     // The new objects of the undone commands the push has dropped: nothing refers to them
     for (const PDFObjectReference& reference : impl->undoStack.takeDroppedNewObjects())
@@ -2196,8 +2217,7 @@ std::optional<PDFInteger> PDFContentEditSession::undo()
     // The journal is for a refused command only: the versions the step has replaced are let go
     // (a command keeps the difference of a version, the session must not keep the version)
     impl->containerJournal.clear();
-    impl->isStructureJournaled = false;
-    impl->structureBefore = nullptr;
+    impl->clearModelJournal();
 
     impl->undoStack.moveToPreviousStep();
 
@@ -2241,8 +2261,7 @@ std::optional<PDFInteger> PDFContentEditSession::redo()
 
     // As in undo: the versions the step has replaced are let go
     impl->containerJournal.clear();
-    impl->isStructureJournaled = false;
-    impl->structureBefore = nullptr;
+    impl->clearModelJournal();
 
     impl->undoStack.moveToNextStep();
 
@@ -2336,6 +2355,81 @@ bool PDFContentEditSession::loadStructure(const PDFOperationControl* control)
     return true;
 }
 
+PDFContentLayersModelPointer PDFContentEditSession::getLayers() const
+{
+    return m_impl->layers;
+}
+
+void PDFContentEditSession::requestLayers()
+{
+    Impl* impl = m_impl.get();
+
+    if (impl->layersRequest != 0)
+    {
+        // The one answer of the running request is the answer of this one too
+        return;
+    }
+
+    const quint64 requestId = impl->nextRequestId++;
+    impl->layersRequest = requestId;
+
+    if (impl->layers || !impl->document)
+    {
+        // Nothing to read: the answer still comes from the event loop
+        QMetaObject::invokeMethod(this, "onLayersRead", Qt::QueuedConnection, Q_ARG(quint64, requestId));
+        return;
+    }
+
+    // See requestContainer: the task co-owns what it reads and never touches the session
+    auto task = [shared = impl->shared, document = impl->document, requestId]() mutable
+    {
+        PDFContentLayersModelPointer model = PDFContentLayersModel::read(document.data(), &shared->control);
+
+        {
+            QMutexLocker locker(&shared->mutex);
+            if (shared->session)
+            {
+                shared->layersResults[requestId] = std::move(model);
+
+                PDFThreadAnnotations::happensBefore(shared.get());
+                PDFThreadAnnotations::TransportScope transportScope;
+                QMetaObject::invokeMethod(shared->session, "onLayersRead", Qt::QueuedConnection, Q_ARG(quint64, requestId));
+            }
+        }
+
+        model.reset();
+        document.clear();
+        shared.reset();
+    };
+
+    PDFExecutionPolicy::startTask(QThreadPool::globalInstance(), std::move(task));
+}
+
+bool PDFContentEditSession::loadLayers(const PDFOperationControl* control)
+{
+    Impl* impl = m_impl.get();
+
+    if (impl->layers)
+    {
+        // A loaded model may hold work: it is never replaced by a reading
+        return true;
+    }
+
+    PDFContentLayersModelPointer model = PDFContentLayersModel::read(impl->document.data(), control);
+    if (!model)
+    {
+        return false;
+    }
+
+    impl->layers = std::move(model);
+    return true;
+}
+
+const PDFCMSPointer& PDFContentEditSession::getCms() const
+{
+    return m_impl->cms;
+}
+
 PDFContentEditSnapshotPointer PDFContentEditSession::createSnapshot()
 {
     Impl* impl = m_impl.get();
@@ -2358,6 +2452,11 @@ PDFContentEditSnapshotPointer PDFContentEditSession::createSnapshot()
     if (impl->structure && impl->structure->isModified())
     {
         snapshot->structure = impl->structure;
+    }
+
+    if (impl->layers && impl->layers->isModified())
+    {
+        snapshot->layers = impl->layers;
     }
 
     snapshot->dirtyPages = getDirtyPages();
@@ -2469,6 +2568,25 @@ void PDFContentEditSession::setStructure(const PDFContentStructureModelPointer& 
     impl->structure = structure;
 }
 
+void PDFContentEditSession::setLayers(const PDFContentLayersModelPointer& layers)
+{
+    Impl* impl = m_impl.get();
+
+    Q_ASSERT(impl->isChanging);
+    if (!layers || !impl->isChanging)
+    {
+        return;
+    }
+
+    if (!impl->isLayersJournaled)
+    {
+        impl->isLayersJournaled = true;
+        impl->layersBefore = impl->layers;
+    }
+
+    impl->layers = layers;
+}
+
 PDFContentNodeId PDFContentEditSession::allocateNodeId()
 {
     return PDFContentNodeId{ m_impl->nodeIdCounter++ };
@@ -2564,9 +2682,83 @@ PDFInteger PDFContentEditSession::getScriptFileCount() const
     return PDFInteger(m_impl->scriptFiles.size());
 }
 
+PDFObjectReference PDFContentEditSession::Impl::getHidingLayer(const PDFContentNodeReference& node, bool isLockingOnly) const
+{
+    // The layers, which count: deleted with their content (hidden and locked), and - for hiding - hidden in the editor
+    const std::map<PDFObjectReference, PDFContentLayerContentMode>* deletedLayers = layers ? &layers->getDeletedLayers() : nullptr;
+    const bool hasDeletedLayers = deletedLayers && !deletedLayers->empty();
+    if (!hasDeletedLayers && (isLockingOnly || hiddenLayers.empty()))
+    {
+        return PDFObjectReference();
+    }
+
+    auto itContainer = containers.find(node.container);
+    if (itContainer == containers.end() || !itContainer->second)
+    {
+        return PDFObjectReference();
+    }
+
+    const PDFContentContainer& container = *itContainer->second;
+    PDFContentNodePointer current = container.getNode(node.node);
+    for (int depth = 0; current && depth <= PDFContentContainer::MAXIMUM_DEPTH + 2; ++depth)
+    {
+        const PDFObjectReference layer = current->getKind() == PDFContentNodeKind::MarkedContent ? current->getData().optionalContent : PDFObjectReference();
+        if (layer.isValid())
+        {
+            if (hasDeletedLayers)
+            {
+                auto itDeleted = deletedLayers->find(layer);
+                if (itDeleted != deletedLayers->end() && itDeleted->second == PDFContentLayerContentMode::DeleteContent)
+                {
+                    return layer;
+                }
+            }
+
+            if (!isLockingOnly && hiddenLayers.count(layer) > 0)
+            {
+                return layer;
+            }
+        }
+
+        current = current->getParentId().isValid() ? container.getNode(current->getParentId()) : PDFContentNodePointer();
+    }
+
+    return PDFObjectReference();
+}
+
+bool PDFContentEditSession::isLayerHidden(PDFObjectReference layer) const
+{
+    return m_impl->hiddenLayers.count(layer) > 0;
+}
+
+void PDFContentEditSession::setLayerHidden(PDFObjectReference layer, bool hidden)
+{
+    if (!layer.isValid())
+    {
+        return;
+    }
+
+    const bool isChanged = hidden ? m_impl->hiddenLayers.insert(layer).second : m_impl->hiddenLayers.erase(layer) > 0;
+    if (isChanged)
+    {
+        // Emitted last: a slot may delete the session
+        Q_EMIT layerVisibilityChanged(layer);
+    }
+}
+
+const std::set<PDFObjectReference>& PDFContentEditSession::getHiddenLayers() const
+{
+    return m_impl->hiddenLayers;
+}
+
+PDFObjectReference PDFContentEditSession::getHidingLayer(const PDFContentNodeReference& node) const
+{
+    return m_impl->getHidingLayer(node, false);
+}
+
 bool PDFContentEditSession::isNodeLocked(const PDFContentNodeReference& node) const
 {
-    return m_impl->lockedNodes.count(node) > 0;
+    return m_impl->lockedNodes.count(node) > 0 || m_impl->getHidingLayer(node, true).isValid();
 }
 
 void PDFContentEditSession::setNodeLocked(const PDFContentNodeReference& node, bool locked)
@@ -2586,7 +2778,7 @@ void PDFContentEditSession::setNodeLocked(const PDFContentNodeReference& node, b
 
 bool PDFContentEditSession::isNodeHidden(const PDFContentNodeReference& node) const
 {
-    return m_impl->hiddenNodes.count(node) > 0;
+    return m_impl->hiddenNodes.count(node) > 0 || m_impl->getHidingLayer(node, false).isValid();
 }
 
 void PDFContentEditSession::setNodeHidden(const PDFContentNodeReference& node, bool hidden)
@@ -2814,6 +3006,43 @@ void PDFContentEditSession::onStructureRead(quint64 requestId)
     {
         // Emitted last: a slot may delete the session
         Q_EMIT structureLoaded();
+    }
+}
+
+void PDFContentEditSession::onLayersRead(quint64 requestId)
+{
+    Impl* impl = m_impl.get();
+
+    if (impl->layersRequest != requestId)
+    {
+        // An outdated answer
+        return;
+    }
+    impl->layersRequest = 0;
+
+    PDFContentLayersModelPointer model;
+    {
+        QMutexLocker locker(&impl->shared->mutex);
+        PDFThreadAnnotations::happensAfter(impl->shared.get());
+
+        auto itResult = impl->shared->layersResults.find(requestId);
+        if (itResult != impl->shared->layersResults.end())
+        {
+            model = std::move(itResult->second);
+            impl->shared->layersResults.erase(itResult);
+        }
+    }
+
+    // A model loaded in this thread or set by a command meanwhile stays (it may hold work)
+    if (!impl->layers && model)
+    {
+        impl->layers = std::move(model);
+    }
+
+    if (impl->layers)
+    {
+        // Emitted last: a slot may delete the session
+        Q_EMIT layersLoaded();
     }
 }
 
