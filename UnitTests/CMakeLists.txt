@@ -556,6 +556,30 @@ foreach(PDF4QT_CONTENT_CORE_TEST ContentShapes ContentSnap ContentImages Content
     set_tests_properties(UnitTests${PDF4QT_CONTENT_CORE_TEST} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endforeach()
 
+# Edit Content, stage E4 (zadani.md 11.3, 12.5), the core, one program per package: P41 the color in any color space,
+# the commands of the colors and of the print production (ContentColor: tst_contentcolortest.cpp); P42 the layers
+# model, the writer of /OCProperties and the commands of the layers (ContentLayers: tst_contentlayerstest.cpp); P43
+# the forms, the transparency groups, the patterns and the shadings (ContentGroups: tst_contentgroupstest.cpp)
+foreach(PDF4QT_CONTENT_CORE_TEST ContentColor ContentLayers ContentGroups)
+    string(TOLOWER "${PDF4QT_CONTENT_CORE_TEST}" PDF4QT_CONTENT_CORE_TEST_FILE)
+    add_executable(UnitTests${PDF4QT_CONTENT_CORE_TEST}
+        tst_${PDF4QT_CONTENT_CORE_TEST_FILE}test.cpp
+    )
+
+    target_link_libraries(UnitTests${PDF4QT_CONTENT_CORE_TEST} PRIVATE Pdf4QtLibCore Qt6::Core Qt6::Gui Qt6::Test)
+    pdf4qt_target_precompile_headers(UnitTests${PDF4QT_CONTENT_CORE_TEST} REUSE_FROM UnitTestsPchCore)
+
+    set_target_properties(UnitTests${PDF4QT_CONTENT_CORE_TEST} PROPERTIES
+        WIN32_EXECUTABLE OFF
+        MACOSX_BUNDLE OFF
+        QT_EXCLUDE_FROM_TRANSLATION ON
+        LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_LIB_DIR}
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+    )
+    add_test(UnitTests${PDF4QT_CONTENT_CORE_TEST}  "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTests${PDF4QT_CONTENT_CORE_TEST}")
+    set_tests_properties(UnitTests${PDF4QT_CONTENT_CORE_TEST} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endforeach()
+
 add_executable(UnitTestsMeasure
 	tst_measuretest.cpp
 )
@@ -1350,6 +1374,29 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
         set_tests_properties(UnitTests${PDF4QT_CONTENT_APP_TEST} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     endforeach()
 
+    # Edit Content, stage E4 (zadani.md 11.3, 12.5): one program per package of the GUI - P41 the card Fill and
+    # stroke of every color space and the card Print production (AppToolContentColor:
+    # tst_apptoolcontentcolortest.cpp), P42 the tab Layers and the cards of the layers (AppToolContentLayers:
+    # tst_apptoolcontentlayerstest.cpp), P43 the isolation, the cards of the forms, the groups, the shadings and the
+    # tiling patterns (AppToolContentGroups: tst_apptoolcontentgroupstest.cpp); the precompiled header of the root
+    # fixture
+    foreach(PDF4QT_CONTENT_APP_TEST AppToolContentColor AppToolContentLayers AppToolContentGroups)
+        string(TOLOWER "${PDF4QT_CONTENT_APP_TEST}" PDF4QT_CONTENT_APP_TEST_FILE)
+        add_executable(UnitTests${PDF4QT_CONTENT_APP_TEST}
+            tst_${PDF4QT_CONTENT_APP_TEST_FILE}test.cpp
+        )
+        target_link_libraries(UnitTests${PDF4QT_CONTENT_APP_TEST} PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Test)
+        pdf4qt_target_precompile_headers(UnitTests${PDF4QT_CONTENT_APP_TEST} REUSE_FROM UnitTestsAppDocumentFixture)
+        set_target_properties(UnitTests${PDF4QT_CONTENT_APP_TEST} PROPERTIES
+            WIN32_EXECUTABLE OFF
+            MACOSX_BUNDLE OFF
+            QT_EXCLUDE_FROM_TRANSLATION ON
+            RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+        )
+        add_test(UnitTests${PDF4QT_CONTENT_APP_TEST} "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTests${PDF4QT_CONTENT_APP_TEST}")
+        set_tests_properties(UnitTests${PDF4QT_CONTENT_APP_TEST} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    endforeach()
+
     # The generic lifetime test of the tools in a document tab: the scenarios of the test
     # tool, the next waves add the scenarios of their tools (step 3a of phase 2: each package
     # in its own file apptoolpageslifetime_<package>.cpp)
@@ -1383,6 +1430,9 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
         apptoolpageslifetime_content_grid.cpp
         apptoolpageslifetime_content_images.cpp
         apptoolpageslifetime_content_paths.cpp
+        apptoolpageslifetime_content_color.cpp
+        apptoolpageslifetime_content_layers.cpp
+        apptoolpageslifetime_content_groups.cpp
     )
     target_link_libraries(UnitTestsAppToolPagesLifetime PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture UnitTestsAppToolOwnTabFixture Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Test)
     pdf4qt_target_precompile_headers(UnitTestsAppToolPagesLifetime REUSE_FROM UnitTestsAppDocumentFixture)

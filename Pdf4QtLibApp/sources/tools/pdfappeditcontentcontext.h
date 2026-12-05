@@ -35,10 +35,12 @@
 #include <QList>
 #include <QMetaType>
 #include <QObject>
+#include <QPixmap>
 #include <QPoint>
 #include <QPointer>
 #include <QRectF>
 #include <QSet>
+#include <QSize>
 #include <QString>
 #include <QTransform>
 #include <QVariant>
@@ -114,6 +116,70 @@ public:
     QString title;                      ///< The name of the segment of the bar ("Chart area"; data or a translated kind)
 
     bool operator==(const PDFAppEditContentIsolationLevel&) const = default;
+};
+
+/// A row of the choice, which "Pattern..." of a paint row opens (stage E4; zadani.md KE.27): a pattern or a shading
+/// of the document, or a new shading
+class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentPatternChoice
+{
+public:
+    QString id;             ///< What PDFAppEditContentPatternService::choose gets
+    QString title;          ///< Translated ("Tiling pattern 2", "Axial shading 1", "New axial shading")
+    QString iconName;       ///< Icon of the Fluent set; empty = none
+    bool isSeparated = false;   ///< A divider stands in front of the row (the new shadings after the patterns of the document)
+    bool isCurrent = false;     ///< The pattern the paint of the selection has now
+};
+
+/// The service of the patterns and shadings (stage E4, package P43; PDFAppEditContentServiceIds::PATTERNS): what
+/// a paint row of the card Fill and stroke (package P41) asks, so that neither package edits a file of the other.
+/// The row of P41 shows the color space of a fill or a stroke; when the paint is a pattern, or the user opens
+/// "Pattern..." at the end of the menu of the spaces, it asks this service:
+///
+///     auto* patterns = qobject_cast<PDFAppEditContentPatternService*>(context->getService(PDFAppEditContentServiceIds::PATTERNS));
+///
+/// Without the service (the file of P43 is not registered, or a test registry) the row shows the kind "Pattern"
+/// for a pattern paint with a plain placeholder swatch and its menu has NO row "Pattern..." - today's behavior.
+/// With it: the label and the swatch come from the service, the menu ends with "Pattern...", which shows the
+/// rows of getChoices in a popup of the row (P41 builds the popup as its other menus - opened by popup(), no nested
+/// event loop - and calls choose from its triggered slot through the event loop, as every menu slot of the tool).
+///
+/// Rules for the implementation: every function is called in the GUI thread, inside of a slot of a card - it shows
+/// no dialog and runs no nested event loop; choose executes ONE command (PDFAppEditContentContext::execute:
+/// SetPatternFill of the selection) and nothing else; the const functions change nothing and emit nothing.
+///
+/// Threads and ownership: a QObject of the GUI thread, a child of the context (PDFAppEditContentServiceEntry).
+/// A card reaches it through the context at the moment of use, or holds it by QPointer.
+class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentPatternService : public QObject
+{
+    Q_OBJECT
+
+private:
+    using BaseClass = QObject;
+
+public:
+    explicit PDFAppEditContentPatternService(QObject* parent);
+    virtual ~PDFAppEditContentPatternService() override;
+
+    /// The rows of the choice for the fill (\p isStroking false) or the stroke of the selection: the patterns and
+    /// shadings of the loaded containers (PDFContentPatterns::list), then "New axial shading" and "New radial
+    /// shading". Empty, when the selection has no object, which takes a pattern.
+    virtual std::vector<PDFAppEditContentPatternChoice> getChoices(bool isStroking) const = 0;
+
+    /// The user chose a row: one SetPatternFill command for the selection. An unknown identifier does nothing.
+    virtual void choose(const QString& choiceId, bool isStroking) = 0;
+
+    /// The translated kind of the pattern of the fill or of the stroke of a node ("Tiling pattern", "Axial shading",
+    /// "Radial shading", "Mesh shading"); empty for a paint, which is no pattern
+    virtual QString getPaintLabel(const PDFContentNodeReference& node, bool isStroking) const = 0;
+
+    /// A picture of the pattern for the swatch of the row (the size in device independent pixels); a null pixmap,
+    /// when there is none (the row then draws its placeholder)
+    virtual QPixmap getPaintSwatch(const PDFContentNodeReference& node, bool isStroking, const QSize& size, qreal devicePixelRatio) const = 0;
+
+Q_SIGNALS:
+    /// The rows of getChoices or the answers about a node may have changed (a container was loaded, the model or
+    /// the session changed)
+    void choicesChanged();
 };
 
 /// The options of the display of the tool, which are no work and no undo step (zadani_gui.md
@@ -353,6 +419,23 @@ public:
     void requestIsolation(const PDFContentNodeReference& node);
     void requestLeaveIsolation(int levelCount);
 
+    // ------------------------------------------------------------- status message of a part (stage E4)
+
+    /// A part of a package (a tab, a service, an overlay) says what the status bar shows for its state - "Layer
+    /// "Figures" · its 2 objects on this page are outlined", "Inside the form XObject "Revenue chart" · the rest of
+    /// the page is dimmed · Esc leaves" - without a change of the GUI of the tool. One text per \p partId; an empty
+    /// \p text takes the text of the part away. Of more parts with a text the one, which set its text last, is
+    /// shown. \p isShownOverTools: the text is shown also while a tool other than Select is active or a drag of the
+    /// tool Select runs (a drag of an object onto a layer); else only while the tool Select is idle - the text then
+    /// stands in place of the text of the selection, and typing, a drag and the other tools say what they do. A
+    /// part takes its text away, when its state ends (the level is left, the row loses the selection); the texts do
+    /// not survive reloadDocument. Emits partStatusTextChanged last, when the shown texts may have changed.
+    void setPartStatusText(const QString& partId, const QString& text, bool isShownOverTools);
+
+    /// The text of the parts for the status bar: of the part, which set its text last, among those shown for the state
+    /// of the tools (\p isSelectIdle: the tool Select is active and no drag of it runs); empty, when there is none
+    QString getPartStatusText(bool isSelectIdle) const;
+
     // ------------------------------------------------------------- commands
 
     /// The model may be changed now: a page is shown, its container is loaded and not read-only,
@@ -556,6 +639,9 @@ Q_SIGNALS:
     void isolationRequested(const pdf::PDFContentNodeReference& node);
     void leaveIsolationRequested(int levelCount);
 
+    /// Stage E4: the status message of a part was set or taken away (setPartStatusText)
+    void partStatusTextChanged();
+
     /// A command was refused (execute, requestExecute); the text is translated
     void commandRefused(const QString& text);
 
@@ -624,6 +710,16 @@ private:
     QPointer<PDFAppEditContentCanvas> m_canvas;
     PDFInteger m_pageIndex = -1;
     std::vector<PDFAppEditContentIsolationLevel> m_isolationPath;
+
+    /// A status message of a part (setPartStatusText); in the order, in which the parts set them
+    struct PartStatus
+    {
+        QString partId;
+        QString text;
+        bool isShownOverTools = false;
+    };
+    std::vector<PartStatus> m_partStatuses;
+
     std::vector<PDFContentCommandPointer> m_queuedCommands;
     std::vector<QueuedAction> m_queuedActions;
     QString m_lastRefusalText;

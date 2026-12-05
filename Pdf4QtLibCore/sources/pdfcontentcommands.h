@@ -276,6 +276,13 @@ public:
     static constexpr const char* TYPE_MOVE_TAG = "move_tag";
     static constexpr const char* TYPE_SET_TAG_PROPERTIES = "set_tag_properties";
 
+    /// JSON types of stage E4, which the table of the plan did not name (their files register them):
+    /// pdfcontentcommands_color.h (a color in any color space; set_appearance stays device only) and
+    /// pdfcontentgroups.h (the attributes of a transparency group; a new group of the selection)
+    static constexpr const char* TYPE_SET_COLOR = "set_color";
+    static constexpr const char* TYPE_SET_TRANSPARENCY_GROUP = "set_transparency_group";
+    static constexpr const char* TYPE_MAKE_TRANSPARENCY_GROUP = "make_transparency_group";
+
     /// How Reorder treats the layer and the tag of the moved nodes
     enum class ReorderMode
     {

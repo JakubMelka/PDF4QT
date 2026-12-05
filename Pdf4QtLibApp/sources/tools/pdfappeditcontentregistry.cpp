@@ -25,18 +25,24 @@
 #include "pdfappcommand.h"
 #include "pdfappeditcontentcards.h"
 #include "pdfappeditcontentcards_appearance.h"
+#include "pdfappeditcontentcards_color.h"
 #include "pdfappeditcontentcards_geometry.h"
 #include "pdfappeditcontentcards_grid.h"
+#include "pdfappeditcontentcards_groups.h"
 #include "pdfappeditcontentcards_image.h"
+#include "pdfappeditcontentcards_layer.h"
 #include "pdfappeditcontentcards_path.h"
+#include "pdfappeditcontentcards_production.h"
 #include "pdfappeditcontentcards_text.h"
 #include "pdfappeditcontentclipboard.h"
 #include "pdfappeditcontentcontext.h"
 #include "pdfappeditcontentfind.h"
 #include "pdfappeditcontentgrid.h"
+#include "pdfappeditcontentisolation.h"
 #include "pdfappeditcontentitems.h"
 #include "pdfappeditcontentkeyboard.h"
 #include "pdfappeditcontentmenus.h"
+#include "pdfappeditcontentpanels_layers.h"
 #include "pdfappeditcontentpanels_objects.h"
 #include "pdfappeditcontentpanels_pages.h"
 #include "pdfappeditcontentrulers.h"
@@ -123,6 +129,14 @@ int PDFAppEditContentCardEntry::getOrder() const
 
 bool PDFAppEditContentCardEntry::isChangingModel() const
 {
+    return true;
+}
+
+PDFAppEditContentCardRowEntry::~PDFAppEditContentCardRowEntry() = default;
+
+bool PDFAppEditContentCardRowEntry::isShown(const PDFAppEditContentContext* context) const
+{
+    Q_UNUSED(context);
     return true;
 }
 
@@ -355,10 +369,13 @@ int PDFAppEditContentCardIds::getOrder(const QString& cardId)
     // the cards shown without a selection or on request follow. The frames decide the place of two cards (stage
     // E1): Locked object, requested by a click on a locked object, is right below Selection (-locked-click),
     // Annotations and fields is between Selection and Arrange (-annotations-underlay, -annotations-hidden).
-    // Stage E3: Placing (the frame -image-place) right after Image.
+    // Stage E3: Placing (the frame -image-place) right after Image. Stage E4: Tiling pattern (with its Actions)
+    // between Fill and stroke and Transparency (the frame -tiling-pattern: Selection, Fill and stroke, Tiling pattern,
+    // Actions, Transparency); Shared content and Shading right after the cards of the selection kinds (the frames
+    // -form-xobject and -shading).
     static constexpr std::array<const char*, 25> ORDER = {
-        SELECTION, LOCKED_OBJECT, ANNOTATIONS, GLYPH, NODE, CLIPPING, IMAGE, PLACING, CROP, SHARED_CONTENT, SHADING, TILING_PATTERN, TEXT,
-        FILL_AND_STROKE, TRANSPARENCY, PRINT_PRODUCTION, POSITION_AND_SIZE, LAYER_AND_TAG, ARRANGE, LAYER, TAG, ARTIFACT,
+        SELECTION, LOCKED_OBJECT, ANNOTATIONS, GLYPH, NODE, CLIPPING, IMAGE, PLACING, CROP, SHARED_CONTENT, SHADING, TEXT,
+        FILL_AND_STROKE, TILING_PATTERN, TRANSPARENCY, PRINT_PRODUCTION, POSITION_AND_SIZE, LAYER_AND_TAG, ARRANGE, LAYER, TAG, ARTIFACT,
         GRID_AND_UNITS, PREVIEW, KEYBOARD
     };
 
@@ -435,6 +452,11 @@ public:
         return nullptr;
     }
 
+    static bool isCardRowBefore(const PDFAppEditContentCardRowEntry* left, const PDFAppEditContentCardRowEntry* right)
+    {
+        return left->getOrder() < right->getOrder();
+    }
+
     static bool isToolBefore(const PDFAppEditContentToolEntry* left, const PDFAppEditContentToolEntry* right)
     {
         if (left->getPlace() != right->getPlace())
@@ -497,6 +519,7 @@ public:
     std::vector<std::unique_ptr<const PDFAppEditContentServiceEntry>> services;
     std::vector<std::unique_ptr<const PDFAppEditContentCardEntry>> cards;
     std::vector<std::unique_ptr<const PDFAppEditContentActionEntry>> actions;
+    std::vector<std::unique_ptr<const PDFAppEditContentCardRowEntry>> cardRows;
 
     /// The action of each application command (findActionByApplicationCommand): built again after
     /// every addAction - the entries are immutable, so their commands never change afterwards
@@ -580,6 +603,17 @@ bool PDFAppEditContentRegistry::addAction(std::unique_ptr<const PDFAppEditConten
         m_impl->updateApplicationCommands();
     }
     return isAdded;
+}
+
+bool PDFAppEditContentRegistry::addCardRow(std::unique_ptr<const PDFAppEditContentCardRowEntry> entry, bool isReplacing)
+{
+    if (entry && entry->getCardId().isEmpty())
+    {
+        qWarning("PDFAppEditContentRegistry: the card row '%s' names no card and was refused", qPrintable(entry->getId()));
+        return false;
+    }
+
+    return PDFAppEditContentRegistryHelper::add(&m_impl->cardRows, std::move(entry), isReplacing, "card row");
 }
 
 std::vector<const PDFAppEditContentToolEntry*> PDFAppEditContentRegistry::getTools() const
@@ -701,6 +735,21 @@ std::vector<const PDFAppEditContentCardEntry*> PDFAppEditContentRegistry::getCar
 const PDFAppEditContentCardEntry* PDFAppEditContentRegistry::findCard(const QString& id) const
 {
     return PDFAppEditContentRegistryHelper::find(m_impl->cards, id);
+}
+
+std::vector<const PDFAppEditContentCardRowEntry*> PDFAppEditContentRegistry::getCardRows(const QString& cardId) const
+{
+    std::vector<const PDFAppEditContentCardRowEntry*> result;
+    for (const std::unique_ptr<const PDFAppEditContentCardRowEntry>& entry : m_impl->cardRows)
+    {
+        if (entry->getCardId() == cardId)
+        {
+            result.push_back(entry.get());
+        }
+    }
+
+    std::stable_sort(result.begin(), result.end(), &PDFAppEditContentRegistryHelper::isCardRowBefore);
+    return result;
 }
 
 std::vector<const PDFAppEditContentActionEntry*> PDFAppEditContentRegistry::getActions() const
@@ -1047,8 +1096,18 @@ void PDFAppEditContentBuiltins::registerAll(PDFAppEditContentRegistry* registry)
     // Stage E3, P34 - path operations, eyedropper
     PDFAppEditContentEyedropperTools::registerParts(registry);  // pdfappeditcontenttools_eyedropper.cpp: the eyedropper, the four path operations
 
-    // Stage E4: P41 pdfappeditcontentcards_color.cpp, _production.cpp; P42 pdfappeditcontentpanels_layers.cpp,
-    //           pdfappeditcontentcards_layer.cpp; P43 pdfappeditcontentisolation.cpp, pdfappeditcontentcards_groups.cpp
+    // Stage E4, P41 - colors and print
+    PDFAppEditContentColorCards::registerParts(registry);       // pdfappeditcontentcards_color.cpp: Fill and stroke in every color space (replaces the entry of E1), Convert...
+    PDFAppEditContentProductionCards::registerParts(registry);  // pdfappeditcontentcards_production.cpp: Print production
+
+    // Stage E4, P42 - layers (the service LAYERS first: the tab and the cards read it)
+    PDFAppEditContentLayersPanel::registerParts(registry);      // pdfappeditcontentpanels_layers.cpp: the service of the layers, the tab Layers, its menu, the drop of an object onto a layer, Move to Layer
+    PDFAppEditContentLayerCards::registerParts(registry);       // pdfappeditcontentcards_layer.cpp: Layer, Content of the layer, Actions; Layer and tag
+
+    // Stage E4, P43 - forms, groups, patterns, shading (the service ISOLATION first, then PATTERNS)
+    PDFAppEditContentIsolation::registerParts(registry);        // pdfappeditcontentisolation.cpp: the controller of the isolation, its bar, Enter Group, Leave, Edit Pattern Cell
+    PDFAppEditContentGroupCards::registerParts(registry);       // pdfappeditcontentcards_groups.cpp: the service of the patterns, Shared content, Shading, Tiling pattern, the group rows of Transparency, the tool Shading
+
     // Stage E5: P52 pdfappeditcontentpanels_structure.cpp, pdfappeditcontentcards_tag.cpp
 }
 

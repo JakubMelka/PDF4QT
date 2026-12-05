@@ -279,6 +279,21 @@ public:
     static constexpr const char* MOVE_TO_LAYER = "move-to-layer";
     static constexpr const char* TAG_AS = "tag-as";
     static constexpr const char* VIEW_READING_ORDER = "view.reading-order";
+
+    // Stage E4, the skeleton of the stage (2026-12-05): the actions more files name - a button of a card, a row of a
+    // menu or a key starts the action of the file of its package (PDFAppEditContentContext::triggerAction). Each is
+    // registered by the file named; until then triggerAction of its identifier does nothing.
+    static constexpr const char* COLOR_CONVERT = "color.convert";                   ///< P41 (pdfappeditcontentcards_color.cpp): Convert... of a paint row - ConvertColor of the selection into the space the row has chosen (getChoices: the targets; triggerChoice: the fill "fill:<index>" / the stroke "stroke:<index>" of PDFContentColorSpaces::list)
+    static constexpr const char* ENTER_GROUP = "enter-group";                       ///< P43 (pdfappeditcontentisolation.cpp): Enter Group of the card Shared content, Enter of the canvas and of the tab Objects - PDFAppEditContentContext::requestIsolation of the one selected node, which can be entered
+    static constexpr const char* LEAVE_GROUP = "leave-group";                       ///< P43: Leave of the bar of the isolation - one level (PDFAppEditContentContext::requestLeaveIsolation(1))
+    static constexpr const char* FORM_MAKE_UNIQUE = "form.make-unique";             ///< P43 (pdfappeditcontentcards_groups.cpp): Make this use unique of the card Shared content - MakeFormUnique of the selected use
+    static constexpr const char* MAKE_TRANSPARENCY_GROUP = "make-transparency-group";   ///< P43 (pdfappeditcontentcards_groups.cpp): a row of the context menu (GROUP_GROUPING, after Make Clipping Group) and of the card Arrange - MakeTransparencyGroup of the selection
+    static constexpr const char* EDIT_PATTERN_CELL = "edit-pattern-cell";           ///< P43 (pdfappeditcontentisolation.cpp): Edit Pattern Cell of the card Tiling pattern - the isolation of the cell of the fill pattern of the selected object
+    static constexpr const char* EDIT_SHADING = "edit-shading";                     ///< P43 (pdfappeditcontentcards_groups.cpp): the tool SHADING with the selected object as its target (the end points and the stops on the canvas)
+    static constexpr const char* LAYER_NEW = "layer.new";                           ///< P42 (pdfappeditcontentpanels_layers.cpp): the button of the header of the tab Layers - a new row with its name edited in place; AddLayer at Enter
+    static constexpr const char* LAYER_RENAME = "layer.rename";                     ///< P42: the row of the menu LAYER_ROW and F2 of the tab - the name of the selected layer edited in its row
+    static constexpr const char* LAYER_DELETE = "layer.delete";                     ///< P42: Delete Layer... of the card Layer and of the menu LAYER_ROW - the dialog (PDFAppDialogAnswer), then DeleteLayer
+    static constexpr const char* LAYER_SELECT_ON_PAGE = "layer.select-on-page";     ///< P42: Select on Page of the card Layer - the objects of the selected layer in the shown container become the selection
 };
 
 /// Identifiers of the services of the packages (PDFAppEditContentServiceEntry), which more files
@@ -293,6 +308,9 @@ public:
     static constexpr const char* CLIPBOARD = "clipboard";       ///< E2, P23 (pdfappeditcontentclipboard.cpp): the state of the clipboard cached on QClipboard::dataChanged
     static constexpr const char* FIND = "find";                 ///< E2, P23 (pdfappeditcontentfind.cpp): the controller of Find and Replace (the matches, the search over all pages)
     static constexpr const char* SNAPPING = "snapping";         ///< E3, P32 (pdfappeditcontentgrid.cpp): a PDFAppEditContentSnapService (pdfappeditcontenttools.h) - the snap index of the shown container, the lines of the snap in progress, the guides of the pages (they belong to the session: not stored, no undo)
+    static constexpr const char* PATTERNS = "patterns";         ///< E4, P43 (pdfappeditcontentcards_groups.cpp): a PDFAppEditContentPatternService (pdfappeditcontentcontext.h) - what a paint row of P41 asks about patterns and shadings
+    static constexpr const char* ISOLATION = "isolation";       ///< E4, P43 (pdfappeditcontentisolation.cpp): the controller of the isolation (the contract in pdfappeditcontentisolation.h); nobody but its own file casts it
+    static constexpr const char* LAYERS = "layers";             ///< E4, P42 (pdfappeditcontentpanels_layers.cpp): the state of the layers of the GUI, which outlives the parts - the selected layer, the background jobs of the counts and of the uses; nobody but the files of P42 casts it
 };
 
 /// Where a key of the tool acts (zadani_gui.md 4.20: the three ways of the keys)
@@ -612,6 +630,43 @@ public:
     virtual PDFAppEditContentCard* createCard(PDFAppEditContentContext* context, QWidget* parent) const = 0;
 };
 
+/// A row, which a package adds to the card of another package (stage E4): the card Layer and tag of P42 gets its row
+/// Tag from P52 of stage E5 without a change of the file of P42; the card Transparency of stage E1 gets the rows of
+/// a transparency group from P43. A card, which offers the place (the header of its file says so; since the skeleton
+/// of stage E4 the card Transparency does), asks PDFAppEditContentRegistry::getCardRows(its identifier) when it is
+/// built, creates the row of EVERY entry under its own rows, in the order of getOrder (equal orders: the order of the
+/// registration), and shows each row while its entry says isShown - asked again at every update of the card
+/// (PDFAppEditContentCard::updateCard: a card outlives a change of the selection). A card, which does not ask, shows
+/// no row of others.
+class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentCardRowEntry
+{
+public:
+    PDFAppEditContentCardRowEntry() = default;
+    virtual ~PDFAppEditContentCardRowEntry();
+
+    PDFAppEditContentCardRowEntry(const PDFAppEditContentCardRowEntry&) = delete;
+    PDFAppEditContentCardRowEntry& operator=(const PDFAppEditContentCardRowEntry&) = delete;
+
+    /// Identifier of the row; unique among the rows of all cards
+    virtual QString getId() const = 0;
+
+    /// The card, which gets the row (PDFAppEditContentCardIds)
+    virtual QString getCardId() const = 0;
+
+    /// Order among the rows of other packages in that card (the rows of the card itself come first)
+    virtual int getOrder() const = 0;
+
+    /// The row is shown for the state of now (the selection): cheap and without side effects, the card asks at
+    /// every update. Default: true.
+    virtual bool isShown(const PDFAppEditContentContext* context) const;
+
+    /// Creates the row (new, a child of \p parent - a widget of the card; the card owns it, hides and shows it, and it
+    /// is retired with the card). Called once per card, also while isShown is false. The row keeps itself up to date:
+    /// it connects to the context and to the session by PDFDeferredDeletion::connect and changes the model only by
+    /// commands. nullptr = no row.
+    virtual QWidget* createRow(PDFAppEditContentContext* context, QWidget* parent) const = 0;
+};
+
 /// A choice of an action with a submenu (Move to Layer > the layers; Tag as > the types)
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentActionChoice
 {
@@ -859,6 +914,7 @@ public:
     bool addService(std::unique_ptr<const PDFAppEditContentServiceEntry> entry, bool isReplacing = false);
     bool addCard(std::unique_ptr<const PDFAppEditContentCardEntry> entry, bool isReplacing = false);
     bool addAction(std::unique_ptr<const PDFAppEditContentActionEntry> entry, bool isReplacing = false);
+    bool addCardRow(std::unique_ptr<const PDFAppEditContentCardRowEntry> entry, bool isReplacing = false);
 
     // ---- reading (the pointers are valid as long as the registry) ----
 
@@ -894,6 +950,10 @@ public:
     /// Cards sorted by their order
     std::vector<const PDFAppEditContentCardEntry*> getCards() const;
     const PDFAppEditContentCardEntry* findCard(const QString& id) const;
+
+    /// The rows other packages add to a card (PDFAppEditContentCardRowEntry), sorted by their order, equal orders
+    /// in the order of the registration; empty for a card without such rows
+    std::vector<const PDFAppEditContentCardRowEntry*> getCardRows(const QString& cardId) const;
 
     /// Actions in the order of their registration / of a menu sorted by group and order
     std::vector<const PDFAppEditContentActionEntry*> getActions() const;

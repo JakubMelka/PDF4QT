@@ -25,6 +25,7 @@
 
 #include "pdfcms.h"
 #include "pdfcontentcommands.h"
+#include "pdfcontentlayers.h"
 #include "pdfcontentnode.h"
 #include "pdfcontentstructure.h"
 #include "pdfcontentundostack.h"
@@ -77,8 +78,9 @@ struct PDFContentEditSnapshot
     std::map<PDFObjectReference, PDFObject> newObjects;                         ///< The new objects of the session by their provisional references (PDFContentEditSession::addNewObject); the document writer adds those the written containers reach. A new object, which a command has replaced (PDFContentEditSession::setReplacedObject), is here with its replacement.
     std::map<PDFObjectReference, PDFContentReplacedObject> replacedObjects;     ///< FX10: the objects of the document the session replaces (PDFContentEditSession::setReplacedObject), by their references; the document writer writes each at its reference (PDFDocumentBuilder::setObject)
     std::map<PDFObjectReference, PDFObjectReference> fontVersions;              ///< FX10 (review R9-16): an older version of a fallback font -> its newest version (PDFContentFontProvider::getVersionMap; both are keys of newObjects), so the written document has one font object per fallback font
+    PDFContentLayersModelPointer layers;                                        ///< Stage E4: the layers model, when it differs from the document (PDFContentLayersModel::isModified); nullptr otherwise. The changed objects of the layers are in replacedObjects and newObjects (pdfcontentlayers.h, contract 4): the model is here for the run of the tool - the fact Layers, and the content of the layers deleted with their content on the pages the editor did not load
 
-    bool isEmpty() const { return containers.empty() && !structure && replacedObjects.empty(); }
+    bool isEmpty() const { return containers.empty() && !structure && replacedObjects.empty() && !layers; }
 };
 
 using PDFContentEditSnapshotPointer = std::shared_ptr<const PDFContentEditSnapshot>;
@@ -184,6 +186,25 @@ public:
     void requestStructure();
     bool loadStructure(const PDFOperationControl* control);
 
+    // ---- stage E4: the layers model (pdfcontentlayers.h, contract 4) ----
+
+    /// The layers model: nullptr, until it was read (requestLayers, loadLayers). A document without optional content
+    /// has an empty model, not nullptr.
+    PDFContentLayersModelPointer getLayers() const;
+
+    /// Reads the layers model in a worker: layersLoaded follows from the event loop (also when the model is there
+    /// already; not for a canceled reading). A request, while one is running, shares its answer. A model, which is
+    /// there (it may hold work), is never replaced by a reading.
+    void requestLayers();
+
+    /// Reads the layers model in this thread (the run of the tool; tests).
+    /// \returns false, when the model was not read (a cancellation); true also for a model, which is there already
+    bool loadLayers(const PDFOperationControl* control);
+
+    /// The color management of the session (never nullptr: the generic one, when none was given). Used in the thread of
+    /// the session only (pdfcontentcommands_color.h, contract 2).
+    const PDFCMSPointer& getCms() const;
+
     /// An immutable copy of the work for a run of the tool and for the preview
     PDFContentEditSnapshotPointer createSnapshot();
 
@@ -235,6 +256,10 @@ public:
 
     /// Replaces the structure model
     void setStructure(const PDFContentStructureModelPointer& structure);
+
+    /// Stage E4: replaces the layers model (a layer command sets the model after its change in apply and the model
+    /// before it in revert; the model of a refused command is put back by execute). A null model is not set.
+    void setLayers(const PDFContentLayersModelPointer& layers);
 
     /// A new identifier of a node: the value of the counter, which starts at
     /// FIRST_SESSION_NODE_ID and grows by one. The loaded containers never move the counter (a
@@ -375,6 +400,34 @@ public:
     void setNodesLocked(const std::vector<PDFContentNodeReference>& nodes, bool locked);
     void setNodesHidden(const std::vector<PDFContentNodeReference>& nodes, bool hidden);
 
+    // ---- stage E4: the layers in the editor (outside of undo, never written; pdfcontentlayers.h, contract 4) ----
+    //
+    // A layer hidden in the editor and a layer deleted with its content reach the nodes through isNodeHidden and
+    // isNodeLocked: both answer true also for a node, which is or stands inside of a marked content of such a layer
+    // (PDFContentNode::Data::optionalContent of the node or of an ancestor) - hidden for a layer of setLayerHidden,
+    // hidden and locked for a layer of PDFContentLayersModel::getDeletedLayers with
+    // PDFContentLayerContentMode::DeleteContent (its content in a container loaded after the command is removed by
+    // the write: pdfcontentcommands_layers.h, contract 6). So every part, which asks isNodeHidden / isNodeLocked,
+    // treats such content right without knowing layers. setNodeHidden / setNodeLocked do not change these answers.
+    // Cost: nothing, while no layer is hidden and none is deleted with its content; else the depth of the node.
+
+    /// The layer is hidden in the editor
+    bool isLayerHidden(PDFObjectReference layer) const;
+
+    /// Hides / shows a layer in the editor: layerVisibilityChanged follows, when the state changed (emitted last; a
+    /// slot may delete the session). A reference, which is not valid, changes nothing. The session does not check
+    /// that the reference is a layer of the model: a layer hidden before the model is read stays hidden.
+    void setLayerHidden(PDFObjectReference layer, bool hidden);
+
+    /// The layers hidden in the editor
+    const std::set<PDFObjectReference>& getHiddenLayers() const;
+
+    /// The layer, by which isNodeHidden answers true for a node, which setNodeHidden did not hide: the layer hidden in
+    /// the editor or deleted with its content, whose marked content is the node or the nearest such ancestor; a
+    /// reference, which is not valid, when there is none (the label "Hidden layer" of the canvas, the row Show of
+    /// the menu, which cannot show such a node)
+    PDFObjectReference getHidingLayer(const PDFContentNodeReference& node) const;
+
     // ---- state of a replay of a script (outside of undo; PDFContentJson::KEY_AS) ----
 
     /// Names a node for the later operations of the replayed script (the first added node of the
@@ -415,6 +468,13 @@ Q_SIGNALS:
     /// The structure model was read
     void structureLoaded();
 
+    /// Stage E4: the layers model was read (requestLayers)
+    void layersLoaded();
+
+    /// Stage E4: a layer was hidden or shown in the editor (setLayerHidden; no work, no undo). The nodes of its marked
+    /// contents in every loaded container may have another answer of isNodeHidden.
+    void layerVisibilityChanged(const pdf::PDFObjectReference& layer);
+
     /// The model changed by a command, by undo or by redo
     void modelChanged(const pdf::PDFContentChange& change);
 
@@ -435,6 +495,9 @@ private Q_SLOTS:
 
     /// The structure of a worker was read (queued from the worker)
     void onStructureRead(quint64 requestId);
+
+    /// The layers of a worker were read (queued from the worker)
+    void onLayersRead(quint64 requestId);
 
 private:
     /// CLF2 (RC3-2): the scratch session of PDFContentFragment::create writes a copy only, it never

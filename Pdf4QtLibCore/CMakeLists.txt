@@ -400,6 +400,22 @@ add_library(Pdf4QtLibCore SHARED
     sources/pdfcontentpathoperations.cpp
     sources/pdfcontentcommands_paths.h
     sources/pdfcontentcommands_paths.cpp
+    sources/pdfcontentcolor.h
+    sources/pdfcontentcolor.cpp
+    sources/pdfcontentcommands_color.h
+    sources/pdfcontentcommands_color.cpp
+    sources/pdfcontentlayers.h
+    sources/pdfcontentlayers.cpp
+    sources/pdfoptionalcontentwriter.h
+    sources/pdfoptionalcontentwriter.cpp
+    sources/pdfcontentcommands_layers.h
+    sources/pdfcontentcommands_layers.cpp
+    sources/pdfcontentgroups.h
+    sources/pdfcontentgroups.cpp
+    sources/pdfshadingwriter.h
+    sources/pdfshadingwriter.cpp
+    sources/pdfcontentcommands_groups.h
+    sources/pdfcontentcommands_groups.cpp
     sources/pdfcontentbinary.h
     sources/pdfcontenthash.h
     sources/pdfcontentfragment.h

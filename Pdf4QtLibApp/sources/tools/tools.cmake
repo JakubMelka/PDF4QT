@@ -371,4 +371,16 @@ list(APPEND PDF4QT_LIBAPP_TOOLS_SOURCES
     sources/tools/pdfappeditcontentcards_image.h
     sources/tools/pdfappeditcontenttools_eyedropper.cpp
     sources/tools/pdfappeditcontenttools_eyedropper.h
+    sources/tools/pdfappeditcontentcards_color.cpp
+    sources/tools/pdfappeditcontentcards_color.h
+    sources/tools/pdfappeditcontentcards_production.cpp
+    sources/tools/pdfappeditcontentcards_production.h
+    sources/tools/pdfappeditcontentpanels_layers.cpp
+    sources/tools/pdfappeditcontentpanels_layers.h
+    sources/tools/pdfappeditcontentcards_layer.cpp
+    sources/tools/pdfappeditcontentcards_layer.h
+    sources/tools/pdfappeditcontentisolation.cpp
+    sources/tools/pdfappeditcontentisolation.h
+    sources/tools/pdfappeditcontentcards_groups.cpp
+    sources/tools/pdfappeditcontentcards_groups.h
 )

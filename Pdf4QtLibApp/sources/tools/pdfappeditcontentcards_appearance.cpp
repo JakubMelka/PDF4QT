@@ -1743,6 +1743,23 @@ public:
         layout->addWidget(PDFAppEditContentCardTools::createFieldRow(tr("Fill opacity"), m_fillOpacity, expanded));
         layout->addWidget(PDFAppEditContentCardTools::createFieldRow(tr("Stroke opacity"), m_strokeOpacity, expanded));
         layout->addWidget(PDFAppEditContentCardTools::createFieldRow(tr("Blend mode"), m_blendMode, expanded, 150));
+
+        // Stage E4: the rows other packages add to this card (the rows of a transparency group), under the rows of
+        // the card and above its notes; each is shown while its entry says so (updateCardRows)
+        const PDFAppEditContentRegistry* registry = context ? context->getRegistry() : nullptr;
+        if (registry)
+        {
+            for (const PDFAppEditContentCardRowEntry* entry : registry->getCardRows(QLatin1String(PDFAppEditContentCardIds::TRANSPARENCY)))
+            {
+                if (QWidget* row = entry->createRow(context, expanded))
+                {
+                    row->setVisible(false);
+                    layout->addWidget(row);
+                    m_cardRows.emplace_back(entry, row);
+                }
+            }
+        }
+
         layout->addWidget(PDFAppEditContentCardTools::createNote(tr("Opacity and the common blend modes are drawn while editing. Hue, Saturation, Color and Luminosity are exact only in Preview."), expanded));
         m_softMask = PDFAppEditContentCardTools::createNote(tr("A soft mask is in effect; it is drawn exactly only in Preview."), expanded);
         m_softMask->setObjectName(QStringLiteral("editContentSoftMask"));
@@ -1765,7 +1782,9 @@ public:
         }
 
         // Stage E3: the next shape is opaque and Normal (AddPath resets the transparency of its place); no option sets it
-        if (PDFAppEditContentNextShapeHelper::isNextShape(context))
+        const bool isNextShape = PDFAppEditContentNextShapeHelper::isNextShape(context);
+        updateCardRows(context, !isNextShape);
+        if (isNextShape)
         {
             m_content->setEnabled(false);
             PDFAppEditContentMixedValue<double> opaque;
@@ -1872,9 +1891,23 @@ private:
     PDFExpanderCard* m_section = nullptr;
     PDFDoubleSpinBox* m_fillOpacity = nullptr;
     PDFDoubleSpinBox* m_strokeOpacity = nullptr;
+    /// Stage E4: shows the rows of other packages (PDFAppEditContentCardRowEntry), whose entries say isShown for
+    /// the state of now; none of them, when \p isAllowed is false
+    void updateCardRows(const PDFAppEditContentContext* context, bool isAllowed)
+    {
+        for (const auto& [entry, row] : m_cardRows)
+        {
+            if (row)
+            {
+                row->setVisible(isAllowed && entry->isShown(context));
+            }
+        }
+    }
+
     PDFComboBox* m_blendMode = nullptr;
     PDFLabel* m_softMask = nullptr;
     QWidget* m_content = nullptr;
+    std::vector<std::pair<const PDFAppEditContentCardRowEntry*, QPointer<QWidget>>> m_cardRows;    ///< Stage E4: the rows of other packages in this card; the entries live as long as the registry
 };
 
 /// The entry of the card Fill and stroke: a selected object paints a fill or a stroke

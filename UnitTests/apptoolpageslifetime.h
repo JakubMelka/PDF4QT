@@ -211,6 +211,13 @@ public:
     static void registerContentGridScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
     static void registerContentImagesScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
     static void registerContentPathsScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
+
+    /// Edit Content, stage E4 (zadani.md 11.3): P41, the colors and the print production:
+    /// apptoolpageslifetime_content_color.cpp; P42, the layers: apptoolpageslifetime_content_layers.cpp; P43, the
+    /// isolation, the forms, the groups, the patterns and the shadings: apptoolpageslifetime_content_groups.cpp
+    static void registerContentColorScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
+    static void registerContentLayersScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
+    static void registerContentGroupsScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
 };
 
 /// The steps and the inputs of the test for the scenarios of the packages: every input is sent
