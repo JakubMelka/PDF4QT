@@ -149,9 +149,18 @@ namespace pdf
 //    isEditable false - a show without a font, an unknown operator inside, a glyph without a width, a vertical font,
 //    a right-to-left glyph, a read-only or unclosed container). It is left alone and counted by
 //    PDFContentColorConversionResult::keptTextCount.
-//    The command is refused ("None of the selected objects has a color, which can be converted."; "A text of several
-//    colors cannot be converted, because it cannot be edited: %1" with the reason of the model, when such a text was
-//    among them), when it converts nothing, and refused as unchanged, when every paint is in the target space already.
+//  - A TEXT OF A TYPE 3 FONT, WHOSE GLYPHS SET THEIR OWN COLORS (R25-7; ISO 32000-2, 9.6.4, Table 111: a glyph
+//    described with d0 "specifies both its shape and its colour"; with d1 its color operators are ignored, 8.6.8): a
+//    text object, a show of which shows a d0 glyph, whose description sets a color (g, G, rg, RG, k, K, cs, CS, sc,
+//    SC, scn, SCN) or paints content with colors of its own (Do, sh, an inline image) - or which cannot be read -,
+//    keeps its look whatever the color of the text is: it is left alone (one or more colors, both paints) and counted
+//    by keptTextCount, never as converted. A d0 glyph without these operators paints with the color it inherits, so
+//    its text is converted as any other.
+//    The command is refused ("None of the selected objects has a color, which can be converted."; the refusal of the
+//    first kept text - "A text of several colors cannot be converted, because it cannot be edited. %1" with the reason
+//    of the model, or "A text of a Type 3 font, whose glyphs set their own colors, cannot be converted." -, when such a
+//    text was among them), when it converts nothing, and refused as unchanged, when every paint is in the target space
+//    already.
 //  - Refused with a text: a target, which is no target - Indexed ("A color cannot be converted into an indexed color
 //    space."), Lab, Separation, DeviceN, Pattern, an ICCBased space of another profile ("A color cannot be converted
 //    into this color space."), CalGray, CalRGB ("A color cannot be converted into a CalGray or CalRGB color space.":
@@ -233,6 +242,9 @@ namespace pdf
 //                             22.008 (Helvetica R e d at 12 points); undo gives the text back; a text of more colors,
 //                             whose first show has no font: kept (keptTextCount 1) and alone refused with the reason of
 //                             the model; a text, which sets the same color twice, is converted as a whole.
+//   convertType3ColoredGlyphs a Type 3 font: A = d0 with "0 1 0 rg", B = d1, C = d0 without a color operator; red texts
+//                             of A, B, C and a red path to DeviceCMYK: B, C and the path converted (0, 1, 1, 0), the
+//                             text of A kept (keptTextCount 1) and unchanged; A alone: refused with the text above.
 //   convertResultFormulas, convertResultColorManagement, convertResultCopied, convertResultMixed
 //                             getConversionResult: the counts per method, the profiles and the intent of "first"
 //                             (a color management of the test, which records its calls), the two "mixed" flags.
@@ -283,12 +295,12 @@ namespace pdf
 //    mode 0, RelativeColorimetric, text knockout on.
 //  - The decision of stage E3 stays: a new path switches the overprint off, where it is on at its place
 //    (pdfcontentcommands_shapes.cpp); this command does not change it.
-//  - Nothing of this is painted on the canvas of the editor. The Preview draws the overprint (when the application
-//    simulates it) and never the text knockout - the renderer of the project does not implement it (NOTES.txt,
-//    9.3.8; zadani.md KE.11). The card says only that, with its callout (the sentence of the frame
-//    -print-production was replaced by the decision 6 of the fix wave of E4, it claimed more than the code does):
-//    "Overprint and text knockout change how inks mix on paper. Preview in the toolbar shows the overprint, when
-//    Simulate overprint is on; the text knockout is not drawn by PDF4QT."
+//  - Nothing of this is painted on the canvas of the editor. The Preview (PDFTransparencyRenderer) draws the text
+//    knockout - a knockout group per text object, 9.3.8 (FX29: row textKnockout of UnitTestsTransparencyRenderer) -
+//    and the overprint, when the application simulates it
+//    (zadani.md KE.11). The card says that with its callout (the sentence of the frame -print-production was replaced
+//    by the decision 6 of the fix wave of E4): "Overprint and text knockout change how inks mix on paper. Preview in
+//    the toolbar shows the text knockout, and the overprint when Simulate overprint is on."
 //  - JSON: { "type": "set_production", "ids": [ ... ], "overprintFill": bool, "overprintStroke": bool,
 //    "overprintMode": 0 | 1, "intent": "<name>", "textKnockout": bool } - every key but "type" and "ids" optional.
 //
@@ -335,7 +347,7 @@ struct PDFContentColorConversionResult
     size_t managedCount = 0;            ///< Paints converted by the color management of the session
     size_t formulaCount = 0;            ///< Paints converted by the formulas of ISO 32000-2, 10.4.2 (the color management converted nothing)
     size_t copiedCount = 0;             ///< Paints, whose components were copied (PDFContentColorConversion::Method::Copied)
-    size_t keptTextCount = 0;           ///< Text objects of more than one color of an asked paint (ISO 32000-2, 8.6.8), which were left alone, because the text writer cannot rewrite them show by show (PDFContentTextModel::isEditable false; contract 2, "A text of more colors") - a text it can rewrite is converted show by show and counted as converted
+    size_t keptTextCount = 0;           ///< Text objects left alone: of more than one color of an asked paint (ISO 32000-2, 8.6.8), which the text writer cannot rewrite show by show (PDFContentTextModel::isEditable false; contract 2, "A text of more colors") - a text it can rewrite is converted show by show and counted as converted -, and texts of a Type 3 font, whose glyphs set their own colors (contract 2, R25-7; any number of colors)
     PDFContentColorConversion first;   ///< The conversion of the first paint the color management converted (the order of the nodes of the command, the fill before the stroke); when it converted none, of the first converted paint; Method::None, when nothing was converted
     bool isSourceProfileMixed = false;  ///< The paints the color management converted came from more than one source profile (first.sourceProfile is the one of the first; the target profile is one for the whole command)
     bool isIntentMixed = false;         ///< The paints the color management converted had more than one rendering intent (first.intent is the one of the first)

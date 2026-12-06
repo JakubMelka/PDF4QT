@@ -228,6 +228,7 @@ private Q_SLOTS:
     void makeGroupUndoRedoJson();
     void makeGroupInFormInherited();
     void makeGroupInFormWithoutResources();
+    void makeGroupInFormSharedContexts();
     void rendererGroupIsolation();
     void makeGroupInFormExplicit();
     void makeGroupInFormTransparency();
@@ -2992,6 +2993,75 @@ void ContentGroupsTest::makeGroupInFormWithoutResources()
     const QImage expected = renderPage(nested);
     QVERIFY(paintedPixels(expected.copy(60, 60, 40, 60)) > 0);
     QVERIFY2(differentPixels(expected, renderPage(*written), 1) == 0, "the glyph of the nested form is lost");
+}
+
+void ContentGroupsTest::makeGroupInFormSharedContexts()
+{
+    // R25-3: a form WITHOUT /Resources drawn by two pages takes /Im0 from each of them (ISO 32000-2, 7.8.3; NOTES.txt
+    // 7.8.3) - a dark gray image on page 1, a light gray one on page 2. A group made of the image keeps /Im0 BY VALUE
+    // in its own /Resources (7.8.3: the only resources of its content), and the content of the form is then
+    // "q /Fm1 Do Q", which names no /Im0 - so page 2 would show the image of page 1 (an image leaves no state behind,
+    // so no name of it is kept by the writer's check either; a text would leave its font). The command is refused
+    // with its reason, the session unchanged. When both pages give /Im0 the same image object, the group is made.
+    for (const bool isSameImage : { false, true })
+    {
+        PDFDocumentBuilder builder;
+        const PDFObject dark = addImage(&builder);
+        const PDFObject light = isSameImage ? dark : Documents::addStreamObject(&builder, { { "Type", PDFObject::createName("XObject") }, { "Subtype", PDFObject::createName("Image") },
+                                                                                            { "Width", PDFObject::createInteger(1) }, { "Height", PDFObject::createInteger(1) },
+                                                                                            { "ColorSpace", PDFObject::createName("DeviceGray") },
+                                                                                            { "BitsPerComponent", PDFObject::createInteger(8) } }, QByteArray(1, '\xC0'));
+        const PDFObject form = Documents::addStreamObject(&builder, { { "Type", PDFObject::createName("XObject") }, { "Subtype", PDFObject::createName("Form") },
+                                                                      { "BBox", Documents::createIntegerArrayObject({ 0, 0, 10, 10 }) } }, "q 4 0 0 4 5 1 cm /Im0 Do Q");
+        for (const PDFObject& image : { dark, light })
+        {
+            const PDFObjectReference pageReference = builder.appendPage(QRectF(0, 0, Documents::PAGE_SIZE, Documents::PAGE_SIZE));
+            builder.mergeTo(pageReference, Documents::createDictionaryObject({ { "Contents", Documents::addStreamObject(&builder, Documents::DictionaryEntries(), "q 10 0 0 10 20 20 cm /Fm0 Do Q") },
+                                                                               { "Resources", Documents::createDictionaryObject({ { "XObject", Documents::createDictionaryObject({ { "Fm0", form }, { "Im0", image } }) } }) } }));
+        }
+        const PDFDocument document = builder.build();
+
+        ContentGroupsFixture fixture(document);
+        QVERIFY(fixture.page().isValid());
+        const Key key = Key::createForm(form.getReference());
+        QVERIFY(fixture.loadContainer(key));
+        const PDFContentContainerPointer before = fixture.session()->getContainer(key);
+        QString errorText;
+        const bool isExecuted = fixture.execute(PDFContentGroupCommands::createMakeTransparencyGroup({ fixture.node(key, Kind::Group) }), &errorText);
+        if (isSameImage)
+        {
+            QVERIFY2(isExecuted, qPrintable(errorText));
+            const PDFObject group = formOfUse(fixture, fixture.node(key, Kind::FormUse));
+            QVERIFY(formDictionary(group));
+            const PDFObject resources = fixture.session()->getObject(formDictionary(group)->get("Resources"));
+            QVERIFY(resources.isDictionary());
+            const PDFObject xobjects = fixture.session()->getObject(resources.getDictionary()->get("XObject"));
+            QVERIFY(xobjects.isDictionary());
+            QCOMPARE(xobjects.getDictionary()->get("Im0"), dark);
+            continue;
+        }
+
+        if (isExecuted)
+        {
+            // The defect: the group took the image of page 1; the whole document is written, so page 2 shows it
+            const PDFContentEditSnapshotPointer snapshot = fixture.session()->createSnapshot();
+            PDFDocumentBuilder writtenBuilder(&document);
+            const PDFContentWriteResult result = PDFContentDocumentWriter::write(&document, *snapshot, &writtenBuilder, PDFContentDocumentWriter::Options(), nullptr, nullptr);
+            QStringList texts;
+            for (const auto& item : result.errors)
+            {
+                for (const PDFContentWriteError& error : item.second)
+                {
+                    texts.append(error.text);
+                }
+            }
+            QFAIL(qPrintable(result.status == PDFContentWriteResult::Status::Success ? QStringLiteral("the document is written: page 2 shows the image of page 1 (changed silently)")
+                                                                                       : QStringLiteral("refused only by the writer: ") + texts.join(QStringLiteral(" | "))));
+        }
+        QCOMPARE(errorText, QStringLiteral("The form has no resources of its own and the places, which draw it, give its objects different resources: a transparency group of them would change the look of another place."));
+        QVERIFY(fixture.session()->getContainer(key) == before);
+        QVERIFY(fixture.getNodeIds(key, Kind::FormUse).empty());
+    }
 }
 
 void ContentGroupsTest::rendererGroupIsolation()

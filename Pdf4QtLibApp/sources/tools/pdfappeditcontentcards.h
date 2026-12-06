@@ -128,11 +128,23 @@ public:
     /// The sections of the card from the top (tests)
     const std::vector<QPointer<PDFExpanderCard>>& getSections() const { return m_sections; }
 
+    /// Fix wave E4 (FX28; the status bar describes what the user works with right now): the status
+    /// text of the part of the card, which has the keyboard focus - \p focused is the focus widget,
+    /// the card or a widget inside of it. The stack shows it while the focus is inside of the card
+    /// (PDFAppEditContentCardStack::FOCUS_STATUS_PART). Empty (the default): the text of the tool
+    /// and of the selection stays.
+    virtual QString getFocusStatusText(const QWidget* focused) const;
+
 protected:
     /// Adds a section below the sections before. \p sectionName is empty for the one section of a
     /// card, or the name of the section of a card of more sections ("actions"): the expanded state
     /// is kept under "<card id>" or "<card id>/<section name>".
     PDFExpanderCard* addSection(const QString& title, const QString& sectionName = QString());
+
+    /// Fix wave E4 (FX28): the status text of an event of the card (a color converted, the frame
+    /// -color-converted), shown until the selection, the model or the status text of the focus
+    /// changes - the stack takes it away then (PDFAppEditContentCardStack::EVENT_STATUS_PART)
+    void setEventStatusText(const QString& text);
 
     virtual void retire() override;
 
@@ -164,10 +176,20 @@ private:
 ///   Annotations and fields, Locked object, Keyboard) stays usable then (R7-8).
 /// - The stack follows a new session of the context (PDFAppEditContentContext::sessionReplaced:
 ///   it connects to the signals of the new session and rebuilds).
+/// - Fix wave E4 (FX28), the status bar describes what the user works with right now: while the
+///   keyboard focus is inside of a card, the stack sets the text of the card for its focused part
+///   (PDFAppEditContentCard::getFocusStatusText) as the status text of the part FOCUS_STATUS_PART
+///   (shown while the tool Select is idle - a gesture of a tool wins); the focus on the canvas or
+///   in a tab takes it away, the text of the tool and of the selection is shown as before. The text
+///   follows QApplication::focusChanged and every update of the cards; while a popup is open (the
+///   list of a combo box) the text of the part, which opened it, stays. The text of an event of a
+///   card (EVENT_STATUS_PART) goes with the next change of the selection, of the model, or of the
+///   text of the focus. No timer.
 ///
 /// Threads and ownership: a part - created by the GUI of the tool for the right panel, built
 /// again after a change of the language, deleted by the shell or with the view of the document.
-/// GUI thread. It owns its cards (children). The hook retire() drops the scheduled rebuild.
+/// GUI thread. It owns its cards (children). The hook retire() drops the scheduled rebuild and
+/// takes the status texts of the cards away.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentCardStack : public QWidget, public PDFRetirable
 {
     Q_OBJECT
@@ -176,6 +198,10 @@ private:
     using BaseClass = QWidget;
 
 public:
+    /// The parts of the status texts of the cards (PDFAppEditContentContext::setPartStatusText)
+    static constexpr const char* FOCUS_STATUS_PART = "cards-focus";
+    static constexpr const char* EVENT_STATUS_PART = "cards-event";
+
     explicit PDFAppEditContentCardStack(PDFAppEditContentContext* context, QWidget* parent);
     virtual ~PDFAppEditContentCardStack() override;
 
@@ -208,10 +234,21 @@ private:
     /// The connections to the signals of the session of the context
     void connectSession();
 
+    /// The selection or the model changed: the text of an event of a card goes, the stack is rebuilt
+    void onContentChanged();
+
+    /// QApplication::focusChanged: the status text of the focus
+    void onFocusChanged(QWidget* old, QWidget* now);
+
+    /// Sets the status text of the focused part of a card (empty, when the focus is in no card); \p isFocusChange: a
+    /// changed text takes the text of an event away. The last call of its callers (it emits partStatusTextChanged).
+    void updateFocusStatus(bool isFocusChange);
+
     QPointer<PDFAppEditContentContext> m_context;
     QVBoxLayout* m_layout = nullptr;
     std::vector<QPointer<PDFAppEditContentCard>> m_cards;  ///< The cards shown, from the top
     bool m_isRebuildScheduled = false;
+    QString m_focusStatusText;                              ///< The text updateFocusStatus set last
 };
 
 /// A value of the selected objects for a card (zadani_gui.md 4.19 "Mixed"): the one value of all

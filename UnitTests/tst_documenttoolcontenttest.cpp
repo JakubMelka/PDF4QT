@@ -5342,6 +5342,7 @@ void DocumentToolContentTest::toolDeclaration()
     QCOMPARE(QByteArray(Tool::DATA_OBJECTS_EDITED), QByteArray("objectsEdited"));
     QCOMPARE(QByteArray(Tool::DATA_OBJECTS_REMOVED), QByteArray("objectsRemoved"));
     QCOMPARE(QByteArray(Tool::DATA_LAYERS), QByteArray("layers"));
+    QCOMPARE(QByteArray(Tool::DATA_OBJECTS_MOVED_TO_LAYERS), QByteArray("objectsMovedToLayers"));
     QCOMPARE(QByteArray(Tool::DATA_STRUCTURE), QByteArray("structure"));
     QCOMPARE(QByteArray(Tool::DATA_FONTS), QByteArray("fonts"));
     QCOMPARE(QByteArray(Tool::DATA_PAGE_ERRORS), QByteArray("pageErrors"));

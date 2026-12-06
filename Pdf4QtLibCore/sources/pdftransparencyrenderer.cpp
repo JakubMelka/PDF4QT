@@ -1111,6 +1111,11 @@ void PDFTransparencyRenderer::beginPaint(QSize pixelSize)
     deviceGroup.immediateBackdrop = deviceGroup.initialBackdrop;
     deviceGroup.blendColorSpace = m_deviceColorSpace;
 
+    // The device group is never composited: its soft mask is the opaque soft mask of the page size,
+    // shared (never changed: a new soft mask is a new object), with which the group of a text object
+    // is composited (performTextBegin, ISO 32000-2, 9.3.8)
+    deviceGroup.softMask = m_painterStateStack.top().softMask;
+
     m_transparencyGroupDataStack.emplace_back(qMove(deviceGroup));
 
     // Create page transparency group
@@ -2145,7 +2150,49 @@ void PDFTransparencyRenderer::processSoftMask(const PDFDictionary* softMask)
         softMaskRenderer.setProcessColorSpace(blendColorSpace);
 
         softMaskRenderer.beginPaint(QSize(int(m_drawBuffer.getWidth()), int(m_drawBuffer.getHeight())));
-        softMaskRenderer.clearColor(softMaskDefinition.getBackdropColor());
+
+        // ISO 32000-2, 11.5.3, 11.6.5.1: for a luminosity mask, G is composited with a fully opaque
+        // backdrop of the color BC (absent: the initial color of the group's space, black - Table
+        // 142), and outside G the mask is the luminosity of BC. The paper of the mask renderer is
+        // that backdrop and its page group is a non-isolated group over it, so the elements of a
+        // non-isolated G blend with BC (11.4.5) and an isolated G is composited onto it (11.5.3: "G
+        // may be any kind of group"). BC is consulted only for a luminosity mask (Table 142).
+        if (softMaskDefinition.getType() == PDFSoftMaskDefinition::Type::Luminosity)
+        {
+            Q_ASSERT(softMaskRenderer.m_transparencyGroupDataStack.size() == 2);
+            PDFTransparencyGroupPainterData& paperGroup = softMaskRenderer.m_transparencyGroupDataStack.front();
+            PDFTransparencyGroupPainterData& pageGroup = softMaskRenderer.m_transparencyGroupDataStack.back();
+            PDFFloatBitmapWithColorSpace& paper = paperGroup.immediateBackdrop;
+
+            const PDFPixelFormat pixelFormat = paper.getPixelFormat();
+            const uint8_t processColorChannelStart = pixelFormat.getProcessColorChannelIndexStart();
+            const size_t processColorChannelCount = pixelFormat.getProcessColorChannelCount();
+
+            PDFColor backdropColor = softMaskDefinition.getBackdropColor();
+            if (backdropColor.size() != processColorChannelCount)
+            {
+                if (!backdropColor.empty())
+                {
+                    reportRenderError(RenderErrorType::Error, PDFTranslationContext::tr("Invalid backdrop color of soft mask - it has %1 components, the color space of the group has %2.").arg(backdropColor.size()).arg(processColorChannelCount));
+                }
+                backdropColor = blendColorSpace->getDefaultColorOriginal();
+            }
+
+            for (size_t i = 0; i < processColorChannelCount && i < backdropColor.size(); ++i)
+            {
+                paper.fillChannel(processColorChannelStart + i, backdropColor[i]);
+            }
+            paper.makeOpaque();
+            paperGroup.initialBackdrop = paper;
+
+            // The page group begins as a non-isolated group over the paper (as in
+            // performBeginTransparencyGroup): a_0 = 1, the immediate backdrop holds a_g = 0
+            pageGroup.group.isolated = false;
+            pageGroup.initialBackdrop = paper;
+            pageGroup.initialBackdrop.convertToColorSpace(getCMS(), pageGroup.renderingIntent, pageGroup.blendColorSpace, this);
+            pageGroup.immediateBackdrop = pageGroup.initialBackdrop;
+            pageGroup.makeImmediateBackdropTransparent();
+        }
         softMaskRenderer.setGraphicsState(graphicState);
         softMaskRenderer.processForm(softMaskDefinition.getFormStream());
         const PDFFloatBitmap& renderedSoftMask = softMaskRenderer.endPaint();
@@ -2697,9 +2744,12 @@ void PDFTransparencyRenderer::performEndTransparencyGroup(ProcessOrder order, co
         // B211, R7-7: a group is no elementary object - the compatible overprinting applies only
         // to fills, strokes, text, images and shadings (ISO 32000-2, 11.7.4.3); a group paints all
         // its color components and is composited by its blend mode, never by the overprint and
-        // the overprint mode of the graphics state (Table 146, its last row; 11.7.4.5 NOTE 2)
+        // the overprint mode of the graphics state (Table 146, its last row; 11.7.4.5 NOTE 2).
+        // The group is an element of the target group: it is composited by the knockout flag of
+        // the TARGET (11.4.8: a_g,b = 0 and a_b = a_0 when the group it is composited into is a
+        // knockout group, 11.4.6), as every other element of the target is (flushDrawBuffer).
         PDFFloatBitmap::blend(sourceData.immediateBackdrop, targetData.immediateBackdrop, *getBackdrop(), *getInitialBackdrop(), *sourceData.softMask.getSoftMask(),
-                              sourceData.alphaIsShape, sourceData.alphaFill, sourceData.blendMode, sourceData.group.knockout, PDFFloatBitmap::OverprintMode::NoOveprint, getPaintRect());
+                              sourceData.alphaIsShape, sourceData.alphaFill, sourceData.blendMode, targetData.group.knockout, PDFFloatBitmap::OverprintMode::NoOveprint, getPaintRect());
 
         // Create draw buffer
         PDFFloatBitmapWithColorSpace* backdrop = getImmediateBackdrop();
@@ -2717,6 +2767,17 @@ void PDFTransparencyRenderer::performTextBegin(ProcessOrder order)
         PDFTransparencyGroup transparencyGroup;
         transparencyGroup.knockout = true;
         m_textTransparencyGroupGuard.reset(new PDFTransparencyGroupGuard(this, qMove(transparencyGroup)));
+
+        // ISO 32000-2, 9.3.8: each glyph is an element of the group painted with the blend mode,
+        // the alpha and the soft mask of the text (they are inherited, not reset), but "the group
+        // results shall be composited with the backdrop, using the Normal blend mode and alpha and
+        // soft mask values of 1.0" - not with the text's ones a second time. The opaque soft mask
+        // of the page size is the one of the device group (beginPaint).
+        PDFTransparencyGroupPainterData& textGroup = m_transparencyGroupDataStack.back();
+        textGroup.blendMode = BlendMode::Normal;
+        textGroup.alphaFill = 1.0;
+        textGroup.alphaStroke = 1.0;
+        textGroup.softMask = m_transparencyGroupDataStack.front().softMask;
     }
 }
 

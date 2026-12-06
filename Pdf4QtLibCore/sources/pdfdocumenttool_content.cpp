@@ -616,11 +616,15 @@ public:
         LayerContentResult result;
         result.document = written;
 
+        // The layers deleted with their content, and every deleted layer (R25-4: a membership dictionary is judged with
+        // all of them gone, as DeleteLayer judges it in a loaded container)
         std::set<PDFObjectReference> layers;
+        std::set<PDFObjectReference> goneLayers;
         if (snapshot.layers)
         {
             for (const auto& item : snapshot.layers->getDeletedLayers())
             {
+                goneLayers.insert(item.first);
                 if (item.second == PDFContentLayerContentMode::DeleteContent)
                 {
                     layers.insert(item.first);
@@ -658,7 +662,7 @@ public:
                 continue;
             }
 
-            const std::set<PDFObjectReference> groups = getUsedGroupsOfOwner(input, written.data(), node, layers);
+            const std::set<PDFObjectReference> groups = getUsedGroupsOfOwner(input, written.data(), node, goneLayers);
             if (std::any_of(groups.cbegin(), groups.cend(), [&layers](const PDFObjectReference& group) { return layers.count(group) > 0; }))
             {
                 for (const PDFInteger page : walk.getPageIndices(i))
@@ -758,7 +762,7 @@ public:
 
                 if (key.kind != PDFContentContainerKey::Kind::Page)
                 {
-                    const std::set<PDFObjectReference> groups = getUsedGroupsOfOwner(input, current.data(), node, layers);
+                    const std::set<PDFObjectReference> groups = getUsedGroupsOfOwner(input, current.data(), node, goneLayers);
                     nestedOwners.emplace_back(key, std::any_of(groups.cbegin(), groups.cend(), [&layers](const PDFObjectReference& group) { return layers.count(group) > 0; }));
                 }
             }
@@ -835,13 +839,13 @@ public:
                 if (container && !container->isReadOnly())
                 {
                     // A container without content of the layers is refused as unchanged: nothing to do there
-                    const PDFContentCommandPointer command = PDFContentLayerCommands::createRemoveLayerContent(key, layerList, input);
+                    const PDFContentCommandPointer command = PDFContentLayerCommands::createRemoveLayerContent(key, layerList, goneLayers, input);
                     if (session.execute(command, &errorText) || command->isRefusedAsUnchanged())
                     {
                         continue;
                     }
                 }
-                else if (!PDFContentLayerCommands::hasLayerContent(&session, key, layerList, input))
+                else if (!PDFContentLayerCommands::hasLayerContent(&session, key, layerList, goneLayers, input))
                 {
                     continue;
                 }
@@ -1634,6 +1638,7 @@ PDFDocumentToolResult PDFDocumentToolContent::execute(const PDFDocumentToolConte
     result.data.insert(QString::fromLatin1(DATA_OBJECTS_EDITED), qint64(writeResult.objectsEdited));
     result.data.insert(QString::fromLatin1(DATA_OBJECTS_REMOVED), qint64(objectsRemoved));
     result.data.insert(QString::fromLatin1(DATA_LAYERS), qint64(layerCount));
+    result.data.insert(QString::fromLatin1(DATA_OBJECTS_MOVED_TO_LAYERS), qint64(snapshot->objectsMovedToLayers));
     result.data.insert(QString::fromLatin1(DATA_STRUCTURE), writeResult.isStructureChanged);
     result.data.insert(QString::fromLatin1(DATA_FONTS), qint64(writeResult.fontsAdded));
 
@@ -1654,9 +1659,15 @@ PDFDocumentToolResult PDFDocumentToolContent::execute(const PDFDocumentToolConte
                                   tr("%Ln removed", "objects", int(objectsRemoved)) };
     result.facts.push_back({ QString::fromLatin1(FACT_OBJECTS), tr("Objects"), objects.join(QStringLiteral(", ")) });
 
-    if (layerCount > 0)
+    const PDFInteger objectsMoved = snapshot->objectsMovedToLayers;
+    if (objectsMoved > 0 || layerCount > 0)
     {
+        // The frame -done: "Layers  1 object moved"; the objects moved first, then the layers (the parts, which are not 0)
         QStringList layers;
+        if (objectsMoved > 0)
+        {
+            layers.append(objectsMoved == 1 ? tr("1 object moved") : tr("%Ln objects moved", "", int(objectsMoved)));
+        }
         if (layersAdded > 0)
         {
             layers.append(tr("%Ln added", "layers", int(layersAdded)));

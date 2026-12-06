@@ -161,7 +161,9 @@ class PDFOperationControl;
 //   group; a membership dictionary (8.11.2.2, Table 97) gives its own reference (when it has one: the fact row of the
 //   tab) and the groups, without which its content cannot be visible - none with /VE (used in preference to /OCGs
 //   and /P), every group of /OCGs with /P /AllOn, the one group of /OCGs with /P /AnyOn (the default, also for an
-//   unknown value), none with /AnyOff and /AllOff (their content is shown while the groups are off). A null entry
+//   unknown value) - for "Delete Content" the one group outside of the layers deleted in the session, or all of them,
+//   when none is outside (R25-4; the counts of the tab delete nothing and take the dictionary as it is) -, none with
+//   /AnyOff and /AllOff (their content is shown while the groups are off). A null entry
 //   of /OCGs and a reference to a missing object are ignored (Table 97). A direct membership dictionary in /Properties
 //   counts too (it has no reference of its own).
 //   An object counts ONCE for EVERY layer it belongs to (nested A in B: for A and for B); the key, which is not valid,
@@ -195,6 +197,16 @@ class PDFOperationControl;
 //     containers only, marked as not final by the GUI.
 //   - Bounds: PDFContentLayerCounts::MAXIMUM_ITEMS pairs (container, layer); beyond it isComplete is false and the
 //     row says "at least".
+//   - The memory of the walk (R25-5; PDFContentLayersHelper::LayerFrames): a set of layers met on the way is a link to
+//     its parent set and the list of the property list (or /OC) that opened it - never a copy of the layers above
+//     it; the list of each property list is read once per walk (a reference by the reference, a direct dictionary
+//     by its identity; at most MAXIMUM_MEMBERSHIP_GROUPS groups of a membership dictionary), sibling wrappers of the
+//     same list in the same set share one set; a text object joins the sets of its shows, each set once. So the walk
+//     holds at most: one entry per set (at most one per marked content of the tag OC and per image or use of a form),
+//     the layers of the lists read, and the lists of the object at hand (three buffers and the union of a text
+//     object, each at most the layers of one object) - PDFContentLayerContainerCounts::walkEntries is the peak. It
+//     never grows by the nesting depth times the nodes (a text of many shows or many sibling wrappers inside deep
+//     optional content); the counts stay exact and the lists of objects keep MAXIMUM_LISTED_OBJECTS.
 //
 // Thread: the model, the usage and the counts are immutable and may be read by any thread; the functions with... are
 // const and reentrant. PDFContentLayers is called in the thread of the session.
@@ -263,6 +275,10 @@ class PDFOperationControl;
 //                           M2 [A B] /AllOn, M3 [A B] (AnyOn), M4 [A] /AnyOff and an image of /OC M1: A 5, B 3, M1 2,
 //                           M2 - M4 1, none 1; the objects of A and B in the order of the content; countLoaded, the job,
 //                           countObjects and getObjects agree.
+//   countWalkMemory         R25-5: 20 nested wrappers of 20 groups around a text of 2 000 shows, and around 500 sibling
+//                           wrappers of 500 groups: the counts exact (1 / 500 per outer group, 1 per inner one) and
+//                           walkEntries within nodes + the layers of the lists read + 4 x the layers of one object
+//                           (the old walk: 40 000 and 10 500 entries).
 //   countContainerOneWalk   the container of countObjects plus a path of /MC1 (B) and an image of /OC C inside of the
 //                           wrapper of A: countLoaded and countContainer give A 3, B 1, C 1, none 1 and the version of
 //                           the container; a layer without an object gives 0; a
@@ -506,6 +522,7 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFContentLayerContainerCounts
     std::map<PDFObjectReference, PDFInteger> counts;    ///< By the layer (a group or a membership dictionary); the key, which is not valid, has the objects of no layer; a layer without an object has no entry
     std::map<PDFObjectReference, std::vector<PDFContentNodeId>> objects;    ///< By the layer (never the key, which is not valid): exactly the objects counts counts, in the order of the content (the same walk; fix wave E4, decision 4)
     bool isObjectsComplete = true;                      ///< False: MAXIMUM_LISTED_OBJECTS was reached and the lists are cut (the counts are not)
+    size_t walkEntries = 0;                             ///< The most entries the walk held at one time (the head of this file, "The counts", the memory of the walk; for the tests and the diagnostics)
 
     /// The objects of a layer (0 for a layer without an entry)
     PDFInteger getCount(PDFObjectReference layer) const;
@@ -590,8 +607,9 @@ public:
     /// \param original The document, whose membership dictionaries and property lists decide (the batches of the
     ///        run: the document of the run, because the write cleaned the deleted groups out of them); nullptr: the
     ///        objects of the session
-    /// \param goneLayers The groups deleted with their content together with \p layer (the batches of the run): a
-    ///        membership dictionary with /P /AnyOn, all of whose groups are deleted so, takes its content with them
+    /// \param goneLayers Every group deleted in the session, whatever its mode, \p layer among them (R25-4; DeleteLayer
+    ///        and the batches of the run): a membership dictionary with /P /AnyOn gives its one group outside of them,
+    ///        or all its groups, when none is outside
     static void getContentOfLayer(const PDFContentEditSession* session,
                                   const PDFContentContainerKey& container,
                                   PDFObjectReference layer,

@@ -97,6 +97,29 @@ class PDFTreeView;
 /// PDFContentContainer::MAXIMUM_DEPTH + 2 levels; the text of a row is read up to
 /// MAXIMUM_TEXT_LENGTH characters, its lines are counted over all its glyphs once per node.
 ///
+/// Stage E4, P44 - the content of a form under the row of its use (zadani_gui.md 4.18, 4.19): the row
+/// of a use of a form (also of a transparency group) has a chevron, when the container of the form is
+/// loaded and has rows; expanded, it lists the objects of the form as the tab lists them inside of
+/// the level (the same kinds, descriptions and icons; groups with their own chevrons). These rows are
+/// READ-ONLY: their indices carry serials of their own (never a serial of a row of the edited
+/// container), so getNode, flags, setData, mimeData and the drops see no node; they are not
+/// selectable, not dragged, never dropped into and have no toggles (IsFormContentRole tells the
+/// delegate to dim them). The rows exist only while their use is expanded (the expanded state of the
+/// model: isIndexExpanded / setIndexExpanded; the view's expanded / collapsed only record it, the rows
+/// follow from the event loop); hasChildren tells the chevron without building them, so painting
+/// never builds rows or loads a container (the session loads the forms of a page with the page). A
+/// use of a form nested in a form is listed in the same way, its rows exist only while it is
+/// expanded. Updates: a new version of a listed form (a command inside it, undo, redo), a use which
+/// names another form now, a collapse - the rows of that use are built again from the event loop; a
+/// load or a change of a form, whose use is not expanded, is one dataChanged of the use row (its
+/// chevron). Bounds: at most MAXIMUM_FORM_ROWS rows per expanded use, past it one row
+/// "… and N more"; the levels under the use row stop at the depth of the tab
+/// (PDFContentContainer::MAXIMUM_DEPTH + 2), nested forms at
+/// PDFContentEditSession::MAXIMUM_CONTAINER_NESTING; one chain of the containers of the walk (the
+/// levels of the isolation, the edited container, the forms above a row): a use of a form on the
+/// chain (a form which draws itself) has no chevron. The filter matches the rows of the edited
+/// container only; the rows of a form are shown under a matching, expanded use.
+///
 /// Threads and ownership: a child of the context (it lives as long as the tool), GUI thread. The
 /// panels (parts) hold it by a QPointer.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentObjectsModel : public QAbstractItemModel
@@ -118,7 +141,8 @@ public:
         IsLockedRole,                       ///< bool; setData toggles it (PDFContentEditSession::setNodeLocked)
         IsHiddenRole,                       ///< bool; setData toggles it (PDFContentEditSession::setNodeHidden)
         IsClippingRole,                     ///< bool: the node sets a clipping path
-        IsSelectableRole                    ///< bool: false for Unknown content (Opaque)
+        IsSelectableRole,                   ///< bool: false for Unknown content (Opaque)
+        IsFormContentRole                   ///< bool: a read-only row of the content of a form under the row of its use (P44)
     };
 
     /// Kinds of rows a filter may keep (zadani_gui.md 4.18: the filter button of the header)
@@ -144,12 +168,17 @@ public:
     /// The MIME type of dragged rows (the container key, its version and the node identifiers)
     static constexpr const char* MIME_TYPE = "application/x-pdf4qt-content-rows";
 
+    /// The rows of the content of a form listed under one expanded use (the tab itself lists every row
+    /// of the edited container; the rows of a form are built again after every change of the form)
+    static constexpr int MAXIMUM_FORM_ROWS = 1000;
+
     explicit PDFAppEditContentObjectsModel(PDFAppEditContentContext* context, QObject* parent);
     virtual ~PDFAppEditContentObjectsModel() override;
 
     virtual QModelIndex index(int row, int column, const QModelIndex& parent = QModelIndex()) const override;
     virtual QModelIndex parent(const QModelIndex& child) const override;
     virtual int rowCount(const QModelIndex& parent = QModelIndex()) const override;
+    virtual bool hasChildren(const QModelIndex& parent = QModelIndex()) const override;
     virtual int columnCount(const QModelIndex& parent = QModelIndex()) const override;
     virtual QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override;
     virtual bool setData(const QModelIndex& index, const QVariant& value, int role = Qt::EditRole) override;
@@ -191,6 +220,20 @@ public:
     /// built again and after a reset of the model
     bool isNodeExpanded(const PDFContentNodeReference& node) const { return m_expanded.count(node) > 0; }
     void setNodeExpanded(const PDFContentNodeReference& node, bool isExpanded);
+
+    // ---- Stage E4, P44: the read-only rows of the content of a form under the row of its use
+
+    /// A row of the content of a form under the row of its use (read-only, no node of the edited container)
+    bool isFormContent(const QModelIndex& index) const;
+
+    /// The use of a form in the edited container, under whose row the form row \p index lies; not valid for
+    /// another index
+    PDFContentNodeReference getFormUse(const QModelIndex& index) const;
+
+    /// The expanded state of any row: a row of a node by isNodeExpanded, a form row by its path from its use.
+    /// Setting it only records it; the rows of a use follow from the event loop.
+    bool isIndexExpanded(const QModelIndex& index) const;
+    void setIndexExpanded(const QModelIndex& index, bool isExpanded);
 
     /// The filter field of the panel is shown (the filter button of the header)
     bool isFilterShown() const { return m_isFilterShown; }
@@ -301,6 +344,40 @@ private:
         int data = 0;
     };
 
+    /// A read-only row of the content of a form (P44). Its key in m_formRows is the internal id of its index - a serial
+    /// of m_nextSerial, never one of m_serialToNode.
+    struct FormRow
+    {
+        quintptr parent = 0;                    ///< The internal id of the parent index: a row of m_entries (the use) or a form row
+        quint64 useId = 0;                      ///< The use row of the edited container, under which the row lies
+        PDFContentContainerPointer container;   ///< The version of the container the node is of (held: the node stays readable)
+        quint64 nodeId = 0;                     ///< The node of the row; 0 for the row "… and N more"
+        quint64 placeId = 0;                    ///< The node among the children of its parent (getPlaceId)
+        int hiddenCount = 0;                    ///< The row "… and N more": the rows, which are not listed
+        int row = 0;                            ///< The row in the parent (the rows of a parent are built at once)
+        std::vector<quintptr> children;         ///< The rows of a group, the rows of a listed use of a form
+        std::vector<quint64> path;              ///< The nodes from the use row to this one (the key of its expanded state)
+        PDFContentContainerPointer listed;      ///< A use of a form: the version of the form, whose rows are its children
+    };
+
+    /// The rows of the content of the form of an expanded use row of the edited container
+    struct UseListing
+    {
+        PDFContentContainerPointer container;   ///< The version of the form the rows show
+        std::vector<quintptr> rows;
+    };
+
+    /// The state of one build of the rows of a form (buildUseRows)
+    struct FormBuild
+    {
+        PDFContentNodeReference use;                    ///< The use row of the edited container
+        int budget = MAXIMUM_FORM_ROWS;                 ///< The rows, which may still be listed
+        int hiddenCount = 0;                            ///< The rows past the bound
+        std::vector<PDFContentContainerKey>* chain = nullptr;   ///< The containers of the walk above the rows (one set, pushed and popped)
+    };
+
+    using FormRowKey = std::pair<PDFContentNodeReference, std::vector<quint64>>;
+
     void onPageChanged();
     void onContainerChanged();
     void onContainerLoaded(const pdf::PDFContentContainerKey& key);
@@ -344,6 +421,28 @@ private:
     const PDFDocument* getDocument() const;
     std::vector<PDFContentNodeId> decodeNodes(const QMimeData* data) const;
 
+    // P44: the rows of the content of the forms
+    const FormRow* getFormRow(const QModelIndex& index) const;
+    QModelIndex createFormIndex(quintptr serial) const;
+    QVariant getFormRowData(const FormRow& formRow, int role) const;
+    QString getFormRowDescription(const PDFContentNode& node) const;
+    bool isFormRowExpanded(quint64 useId, const std::vector<quint64>& path) const;
+    std::vector<PDFContentContainerKey> getBaseChain() const;
+    std::vector<PDFContentContainerKey> getChainOf(quintptr serial) const;
+    PDFContentContainerPointer getListableForm(const PDFContentNode& use, const std::vector<PDFContentContainerKey>& chain, int depth) const;
+    std::vector<quintptr> buildUseRows(quintptr parentSerial, quint64 useId, const std::vector<quint64>& path, const PDFContentContainerPointer& form,
+                                       std::vector<PDFContentContainerKey>* chain);
+    void addFormRows(FormBuild& build, quintptr parentSerial, const PDFContentContainerPointer& container, const PDFContentNode& node, const std::vector<quint64>& parentPath,
+                     int depth, std::vector<quintptr>* rows);
+    void dropFormRows(const std::vector<quintptr>& rows);
+    void dropUseListing(quint64 useId);
+    bool areListedFormsCurrent(const std::vector<quintptr>& rows) const;
+    void buildListingsOfReset();
+    void syncFormRows();
+    void syncNestedRows(const std::vector<quintptr>& rows);
+    void queueFormSync();
+    void onQueuedFormSync();
+
     QPointer<PDFAppEditContentContext> m_context;
     QPointer<PDFContentEditSession> m_session;  ///< The session the model is connected to
     QString m_filterText;
@@ -368,6 +467,11 @@ private:
     bool m_isResetQueued = false;
     bool m_isStateRefreshQueued = false;
     bool m_isBulkDataChange = false;            ///< The refresh tells the changed rows of a parent by one range
+    std::unordered_map<quint64, UseListing> m_useListings;     ///< The rows of the forms of the expanded use rows (by their node ids)
+    std::unordered_map<quintptr, FormRow> m_formRows;          ///< The rows of the forms by the internal ids of their indices
+    std::set<FormRowKey> m_expandedFormRows;                    ///< The expanded form rows: the use row and the path
+    std::set<PDFContentContainerKey> m_touchedForms;           ///< Forms loaded or changed since the last sync (the chevrons of their uses)
+    bool m_isFormSyncQueued = false;
 };
 
 Q_DECLARE_OPERATORS_FOR_FLAGS(PDFAppEditContentObjectsModel::FilterKinds)
@@ -380,6 +484,11 @@ Q_DECLARE_OPERATORS_FOR_FLAGS(PDFAppEditContentObjectsModel::FilterKinds)
 /// one owner of what is deleted; the same entry answers the application command edit.delete),
 /// Enter starts the editor tool of the object,
 /// F2 nothing.
+///
+/// The read-only rows of a form (P44): a click selects the object of their use row (the current row
+/// stays on the form row, the tree shows the use row selected); a double click and Enter enter the form
+/// of that use (requestIsolation, as ENTER_GROUP of the selected use); no context menu; a press on such
+/// a row turns the drag of the tree off until the release (Qt would drag the selected use row from it).
 ///
 /// Threads and ownership: a part - created by the tab entry for the left panel, built again
 /// after a change of the language, deleted by the shell or with the view of the document. It

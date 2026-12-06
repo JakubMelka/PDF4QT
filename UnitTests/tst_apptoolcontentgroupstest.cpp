@@ -86,6 +86,19 @@ using Registry = pdf::PDFAppEditContentRegistry;
 using Documents = pdftest::ContentTestDocuments;
 using Kind = pdf::PDFContentNodeKind;
 
+/// FX28: a service in place of the service of the patterns, which is no PDFAppEditContentPatterns - no owners job, the
+/// uses are those of the loaded containers (PDFAppEditContentGroupCards::getUses without the service)
+class ContentGroupsNoPatternsEntry : public pdf::PDFAppEditContentServiceEntry
+{
+public:
+    virtual QString getId() const override { return QString::fromLatin1(pdf::PDFAppEditContentServiceIds::PATTERNS); }
+    virtual QObject* createService(pdf::PDFAppEditContentContext* context, QObject* parent) const override
+    {
+        Q_UNUSED(context);
+        return new QObject(parent);
+    }
+};
+
 /// One test: the registry of the package and a context over the document
 class ContentGroupsSetup
 {
@@ -375,6 +388,9 @@ private Q_SLOTS:
     void ownersJobOneAtATime();
     void positionCardInsideForm();
     void paintRowsInsideUncoloredCell();
+
+    // FX28 (L4): texts, which could show a count 0
+    void textsWithoutCount();
 
 private:
     /// A page with a use of the transparency group /FmG (/Group << /S /Transparency >>), a use of the plain form /FmP and
@@ -2223,6 +2239,131 @@ void AppToolContentGroupsTest::sharedContentCard()
     setup.context->getSelection()->setNode(setup.child(setup.page(), Kind::Path, 0));
     QVERIFY(QTest::qWaitFor([stack, &cardId]() { return stack->getCard(cardId) == nullptr; }, ContentIsolationSetup::timeout()));
     pdf::PDFDeferredDeletion::retire(stack);
+}
+
+void AppToolContentGroupsTest::textsWithoutCount()
+{
+    // FX28 (L4): (1) the use of an empty form /FmE (no row in its content): the card Selection says "nothing inside", not
+    // "0 objects inside"; (2) inside of the cell of the tiling pattern /PT, which draws the form /FmC twice: the card
+    // Shared content offers "Edit all 2 uses", and no page shows the uses themselves (contract 8: a use in a pattern
+    // cell has no page) - the note says "at every use", not "on pages ."
+    using pdf::PDFObject;
+    const pdf::PDFDocumentPointer document(new pdf::PDFDocument(Documents::createDocument("/FmE Do /Pattern cs /PT scn 0 0 30 30 re f", [](pdf::PDFDocumentBuilder* builder)
+    {
+        const auto addForm = [builder](const QByteArray& content)
+        {
+            return Documents::addStreamObject(builder, { { "Type", PDFObject::createName("XObject") }, { "Subtype", PDFObject::createName("Form") },
+                                                         { "BBox", Documents::createIntegerArrayObject({ 0, 0, 10, 10 }) }, { "Resources", Documents::createDictionaryObject({ }) } }, content);
+        };
+        const PDFObject formC = addForm("0 0 2 2 re f");
+        const PDFObject pattern = Documents::addStreamObject(builder, { { "Type", PDFObject::createName("Pattern") },
+                                                                        { "PatternType", PDFObject::createInteger(1) },
+                                                                        { "PaintType", PDFObject::createInteger(1) },
+                                                                        { "TilingType", PDFObject::createInteger(1) },
+                                                                        { "BBox", Documents::createIntegerArrayObject({ 0, 0, 10, 10 }) },
+                                                                        { "XStep", PDFObject::createInteger(10) },
+                                                                        { "YStep", PDFObject::createInteger(10) },
+                                                                        { "Resources", Documents::createDictionaryObject({ { "XObject", Documents::createDictionaryObject({ { "FmC", formC } }) } }) } },
+                                                             "/FmC Do q 1 0 0 1 5 5 cm /FmC Do Q");
+        pdf::PDFDictionaryBuilder resources;
+        resources.addEntry(pdf::PDFInplaceOrMemoryString("XObject"), Documents::createDictionaryObject({ { "FmE", addForm(QByteArray()) } }));
+        resources.addEntry(pdf::PDFInplaceOrMemoryString("Pattern"), Documents::createDictionaryObject({ { "PT", pattern } }));
+        return resources;
+    })));
+
+    ContentIsolationSetup setup(document, true);
+    QVERIFY(setup.open());
+    QVERIFY(setup.wait(setup.form(setup.page(), "FmE")));
+    pdf::PDFAppEditContentCardStack* stack = new pdf::PDFAppEditContentCardStack(setup.context, nullptr);
+    stack->resize(320, 900);
+    stack->show();
+
+    setup.context->getSelection()->setNode(setup.child(setup.page(), Kind::FormUse, 0));
+    QVERIFY(QTest::qWaitFor([stack]() { return stack->getCard(QString::fromLatin1(pdf::PDFAppEditContentCardIds::SELECTION)) != nullptr; }, ContentIsolationSetup::timeout()));
+    pdf::PDFLabel* subtitle = stack->getCard(QString::fromLatin1(pdf::PDFAppEditContentCardIds::SELECTION))->findChild<pdf::PDFLabel*>(QStringLiteral("editContentSelectionSubtitle"));
+    QVERIFY(subtitle);
+    QVERIFY2(QTest::qWaitFor([subtitle]() { return subtitle->text() == QStringLiteral("nothing inside · used on page 1"); }, ContentIsolationSetup::timeout()), qPrintable(subtitle->text()));
+
+    // Into the cell, the first use of /FmC: with the owners of the document (the job of the service of the patterns) the
+    // page of the pattern shows the uses - "on page 1"
+    const QString cardId = QString::fromLatin1(pdf::PDFAppEditContentCardIds::SHARED_CONTENT);
+    const auto enterCell = [](Context* context) -> pdf::PDFContentNodeReference
+    {
+        const pdf::PDFContentContainerPointer page = context->getContainer();
+        const PDFObject pattern = page ? page->getResources().getObject(pdf::PDFContentResourceCategory::Pattern, "PT") : PDFObject();
+        if (!pattern.isReference() || page->getRoot()->getChildren().empty())
+        {
+            return pdf::PDFContentNodeReference();
+        }
+        const pdf::PDFContentContainerKey cell = pdf::PDFContentContainerKey::createPatternCell(pattern.getReference());
+        for (const pdf::PDFContentNodePointer& child : page->getRoot()->getChildren())
+        {
+            if (child->getKind() == Kind::Path)
+            {
+                context->getSelection()->setNode(pdf::PDFContentNodeReference{ page->getKey(), child->getId() });
+                break;
+            }
+        }
+        if (!context->triggerAction(QString::fromLatin1(pdf::PDFAppEditContentActionIds::EDIT_PATTERN_CELL)) ||
+            !QTest::qWaitFor([context, &cell]() { return context->getContainerKey() == cell && context->getContainer(); }, ContentIsolationSetup::timeout()))
+        {
+            return pdf::PDFContentNodeReference();
+        }
+        const pdf::PDFContentContainerPointer content = context->getContainer();
+        const PDFObject form = content->getResources().getObject(pdf::PDFContentResourceCategory::XObject, "FmC");
+        const pdf::PDFContentContainerKey formKey = form.isReference() ? pdf::PDFContentContainerKey::createForm(form.getReference()) : pdf::PDFContentContainerKey();
+        if (!formKey.isValid() || !QTest::qWaitFor([context, &formKey]() { return context->getSession()->getContainer(formKey) != nullptr; }, ContentIsolationSetup::timeout()))
+        {
+            return pdf::PDFContentNodeReference();
+        }
+        for (const pdf::PDFContentNodePointer& child : content->getRoot()->getChildren())
+        {
+            if (child->getKind() == Kind::FormUse)
+            {
+                return pdf::PDFContentNodeReference{ cell, child->getId() };
+            }
+        }
+        return pdf::PDFContentNodeReference();
+    };
+    const auto editAllNote = [&cardId](pdf::PDFAppEditContentCardStack* cards) -> QString
+    {
+        pdf::PDFAppEditContentCard* card = nullptr;
+        QRadioButton* editAll = nullptr;
+        if (!QTest::qWaitFor([&]() { card = cards->getCard(cardId); editAll = card ? card->findChild<QRadioButton*>(QStringLiteral("editContentSharedEditAll")) : nullptr;
+                                     return editAll && !editAll->isHidden() && editAll->text().contains(QLatin1Char('2')); }, ContentIsolationSetup::timeout()))
+        {
+            return QStringLiteral("<no card Shared content with 2 uses: %1>").arg(editAll ? editAll->text() + (editAll->isHidden() ? QStringLiteral(" hidden") : QString()) : QStringLiteral("none"));
+        }
+        return card->findChild<pdf::PDFLabel*>(QStringLiteral("editContentSharedEditAllNote"))->text();
+    };
+
+    const pdf::PDFContentNodeReference use = enterCell(setup.context);
+    QVERIFY(use.isValid());
+    setup.context->getSelection()->setNode(use);
+    QVERIFY(QTest::qWaitFor([&]() { return editAllNote(stack) == QStringLiteral("Changes inside appear on page 1."); }, ContentIsolationSetup::timeout()));
+    pdf::PDFDeferredDeletion::retire(stack);
+
+    // Without the owners (the service of the patterns replaced by a plain object: the uses of the loaded containers only,
+    // contract 8) a use inside of the cell has no page
+    Registry registry;
+    pdf::PDFAppEditContentIsolation::registerParts(&registry);
+    pdf::PDFAppEditContentGroupCards::registerParts(&registry);
+    pdf::PDFAppEditContentCardStack::registerParts(&registry);
+    QVERIFY(registry.addService(std::make_unique<ContentGroupsNoPatternsEntry>(), true));
+    QPointer<Context> context = new Context(document, pdf::PDFCMSPointer(), &registry, nullptr);
+    QSignalSpy loaded(context.data(), &Context::containerChanged);
+    context->setPage(0);
+    QVERIFY(context->getContainer() || loaded.wait(ContentIsolationSetup::timeout()));
+    const pdf::PDFContentNodeReference cellUse = enterCell(context);
+    QVERIFY(cellUse.isValid());
+    context->getSelection()->setNode(cellUse);
+    pdf::PDFAppEditContentCardStack* cellStack = new pdf::PDFAppEditContentCardStack(context, nullptr);
+    cellStack->resize(320, 900);
+    cellStack->show();
+    QCOMPARE(editAllNote(cellStack), QStringLiteral("Changes inside appear at every use of the form."));
+    pdf::PDFDeferredDeletion::retire(cellStack);
+    pdf::PDFDeferredDeletion::retire(context.data());
+    pdf::PDFDeferredDeletion::flush();
 }
 
 void AppToolContentGroupsTest::transparencyGroupRows()

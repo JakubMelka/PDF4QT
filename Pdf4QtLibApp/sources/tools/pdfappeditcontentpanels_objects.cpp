@@ -53,6 +53,7 @@
 #include <QItemSelection>
 #include <QKeyEvent>
 #include <QMimeData>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QTimer>
@@ -379,8 +380,9 @@ public:
     virtual QList<Action> getActions(const QStyleOptionViewItem& option, const QModelIndex& index) const override
     {
         QList<Action> actions;
-        if (!index.isValid())
+        if (!index.isValid() || index.data(Model::IsFormContentRole).toBool())
         {
+            // P44: a row of the content of a form is read-only - no lock, no eye
             return actions;
         }
 
@@ -490,10 +492,16 @@ protected:
             }
         }
 
-        // The icon of the kind
+        // The icon of the kind; a read-only row of the content of a form (P44) is dimmed - the text and icon tokens of
+        // the secondary rows of the frames (text/tertiary)
+        const bool isFormContent = index.data(Model::IsFormContentRole).toBool();
         const QRectF iconRect(rect.left() + PADDING, rect.top() + (rect.height() - ICON) / 2.0, ICON, ICON);
-        const Color iconColor = !isEnabled ? Color::IconDisabled : (isSelected ? Color::IconAccent : Color::IconDefault);
-        PDFThemeIcons::paint(painter, state.visualRect(rect, iconRect), index.data(PDFComponentRoles::IconNameRole).toString(), PDFStylePainter::color(iconColor));
+        const Color iconColor = !isEnabled ? Color::IconDisabled : (isSelected ? Color::IconAccent : (isFormContent ? Color::IconMuted : Color::IconDefault));
+        const QString iconName = index.data(PDFComponentRoles::IconNameRole).toString();
+        if (!iconName.isEmpty())
+        {
+            PDFThemeIcons::paint(painter, state.visualRect(rect, iconRect), iconName, PDFStylePainter::color(iconColor));
+        }
 
         // The kind, then the description
         const QString kind = index.data(Model::KindTextRole).toString();
@@ -503,14 +511,14 @@ protected:
         const qreal left = iconRect.right() + GAP;
         const qreal kindWidth = qMin(qMax(right - left, 0.0), QFontMetricsF(kindFont).horizontalAdvance(kind) + 1.0);
         const QRectF kindRect(left, rect.top(), kindWidth, rect.height());
-        const Color kindColor = !isEnabled ? Color::TextDisabled : (isSelected ? Color::TextAccent : Color::TextPrimary);
+        const Color kindColor = !isEnabled ? Color::TextDisabled : (isSelected ? Color::TextAccent : (isFormContent ? Color::TextTertiary : Color::TextPrimary));
         PDFComponentPainter::drawElidedText(painter, state, state.visualRect(rect, kindRect), kind, kindFont, kindColor);
         const qreal descriptionLeft = kindRect.right() + GAP;
         if (!description.isEmpty() && right - descriptionLeft > 12.0)
         {
             const QRectF descriptionRect(descriptionLeft, rect.top(), right - descriptionLeft, rect.height());
             PDFComponentPainter::drawElidedText(painter, state, state.visualRect(rect, descriptionRect), description, descriptionFont,
-                                                isEnabled ? Color::TextSecondary : Color::TextDisabled, PDFComponentPainter::TextKind::Data);
+                                                !isEnabled ? Color::TextDisabled : (isFormContent ? Color::TextTertiary : Color::TextSecondary), PDFComponentPainter::TextKind::Data);
         }
 
         paintToggleActions(painter, option, index, state);
@@ -563,6 +571,8 @@ void PDFAppEditContentObjectsModel::onSessionReplaced()
     // expanded rows and the texts belong to the old one; the rows follow from the event loop (pageChanged follows)
     connectSession();
     m_expanded.clear();
+    m_expandedFormRows.clear();
+    m_touchedForms.clear();
     m_textCache.clear();
     m_isResetQueued = true;
     queueRefresh();
@@ -897,6 +907,183 @@ const PDFDocument* PDFAppEditContentObjectsModel::getDocument() const
     return session ? session->getDocument() : nullptr;
 }
 
+const PDFAppEditContentObjectsModel::FormRow* PDFAppEditContentObjectsModel::getFormRow(const QModelIndex& index) const
+{
+    if (!index.isValid() || index.model() != this)
+    {
+        return nullptr;
+    }
+    const auto it = m_formRows.find(index.internalId());
+    return it != m_formRows.cend() ? &it->second : nullptr;
+}
+
+QModelIndex PDFAppEditContentObjectsModel::createFormIndex(quintptr serial) const
+{
+    const auto it = m_formRows.find(serial);
+    return it != m_formRows.cend() ? createIndex(it->second.row, 0, serial) : QModelIndex();
+}
+
+bool PDFAppEditContentObjectsModel::isFormContent(const QModelIndex& index) const
+{
+    return getFormRow(index) != nullptr;
+}
+
+PDFContentNodeReference PDFAppEditContentObjectsModel::getFormUse(const QModelIndex& index) const
+{
+    const FormRow* formRow = getFormRow(index);
+    return formRow ? PDFContentNodeReference{ m_root.container, PDFContentNodeId{ formRow->useId } } : PDFContentNodeReference();
+}
+
+bool PDFAppEditContentObjectsModel::isFormRowExpanded(quint64 useId, const std::vector<quint64>& path) const
+{
+    return m_expandedFormRows.count(FormRowKey(PDFContentNodeReference{ m_root.container, PDFContentNodeId{ useId } }, path)) > 0;
+}
+
+bool PDFAppEditContentObjectsModel::isIndexExpanded(const QModelIndex& index) const
+{
+    if (const FormRow* formRow = getFormRow(index))
+    {
+        return isFormRowExpanded(formRow->useId, formRow->path);
+    }
+    return isNodeExpanded(getNode(index));
+}
+
+void PDFAppEditContentObjectsModel::setIndexExpanded(const QModelIndex& index, bool isExpanded)
+{
+    const FormRow* formRow = getFormRow(index);
+    if (!formRow)
+    {
+        setNodeExpanded(getNode(index), isExpanded);
+        return;
+    }
+
+    const FormRowKey key(PDFContentNodeReference{ m_root.container, PDFContentNodeId{ formRow->useId } }, formRow->path);
+    const bool isChanged = isExpanded ? m_expandedFormRows.insert(key).second : m_expandedFormRows.erase(key) > 0;
+    if (isChanged)
+    {
+        // The rows of a nested use follow from the event loop (the view tells the expansion inside of its own call)
+        queueFormSync();
+    }
+}
+
+QString PDFAppEditContentObjectsModel::getFormRowDescription(const PDFContentNode& node) const
+{
+    // The name of a layer by the layers model of the session (a rename is a command of the session), as getTexts gives it
+    const PDFContentEditSession* session = m_context ? m_context->getSession() : nullptr;
+    const PDFContentLayersModelPointer layers = session ? session->getLayers() : PDFContentLayersModelPointer();
+    const PDFContentLayer* layer = layers && isLayerContent(node) ? layers->getLayer(node.getData().optionalContent) : nullptr;
+    return layer ? PDFContentLayers::getDisplayName(*layer) : getDescription(node, getDocument());
+}
+
+QVariant PDFAppEditContentObjectsModel::getFormRowData(const FormRow& formRow, int role) const
+{
+    using Helper = PDFAppEditContentObjectsHelper;
+
+    if (role == IsFormContentRole)
+    {
+        return true;
+    }
+    if (formRow.nodeId == 0)
+    {
+        // The row past the bound of the rows of a form
+        switch (role)
+        {
+            case Qt::DisplayRole:
+            case Qt::AccessibleTextRole:
+            case KindTextRole:
+                return tr("… and %Ln more", nullptr, formRow.hiddenCount);
+            case DescriptionRole:
+            case BadgeRole:
+            case PDFComponentRoles::IconNameRole:
+                return QString();
+            case IsNewRole:
+            case IsLockedRole:
+            case IsHiddenRole:
+            case IsClippingRole:
+            case IsSelectableRole:
+                return false;
+            default:
+                return QVariant();
+        }
+    }
+
+    // The texts are read from the node at each call (a few visible rows; the language and the names of the layers are
+    // always the current ones)
+    const PDFContentNodePointer node = formRow.container ? formRow.container->getNode(PDFContentNodeId{ formRow.nodeId }) : PDFContentNodePointer();
+    if (!node)
+    {
+        return QVariant();
+    }
+    const PDFDocument* document = getDocument();
+    const bool isNew = formRow.nodeId >= PDFContentEditSession::FIRST_SESSION_NODE_ID;
+    switch (role)
+    {
+        case Qt::DisplayRole:
+        case Qt::AccessibleTextRole:
+        {
+            const QString kind = getKindText(*node, document);
+            const QString description = getFormRowDescription(*node);
+            return description.isEmpty() ? kind : kind + QLatin1Char(' ') + description;
+        }
+
+        case Qt::AccessibleDescriptionRole:
+        {
+            QStringList parts;
+            const QString badge = getFormRowData(formRow, BadgeRole).toString();
+            if (!badge.isEmpty())
+            {
+                parts << badge;
+            }
+            if (node->hasClipEffect())
+            {
+                parts << tr("Clipping");
+            }
+            return parts.join(PDFComponentPainter::getDetailSeparator());
+        }
+
+        case Qt::ToolTipRole:
+            return node->getKind() == PDFContentNodeKind::Opaque ? QVariant(node->getData().opaqueReason) : QVariant();
+
+        case PDFComponentRoles::IconNameRole:
+            return Helper::getIconName(*node, document);
+
+        case KindTextRole:
+            return getKindText(*node, document);
+
+        case DescriptionRole:
+            return getFormRowDescription(*node);
+
+        case BadgeRole:
+        {
+            if (isNew)
+            {
+                return tr("New");
+            }
+            if (formRow.placeId != formRow.nodeId)
+            {
+                const PDFContentNodePointer place = formRow.container->getNode(PDFContentNodeId{ formRow.placeId });
+                return place ? QString::fromLatin1(place->getData().tag) : QString();
+            }
+            return QString();
+        }
+
+        case IsNewRole:
+            return isNew;
+
+        case IsClippingRole:
+            return node->hasClipEffect();
+
+        case IsLockedRole:
+        case IsHiddenRole:
+        case IsSelectableRole:
+            return false;
+
+        default:
+            break;
+    }
+    return QVariant();
+}
+
 quint64 PDFAppEditContentObjectsModel::getNodeId(const QModelIndex& index) const
 {
     if (!index.isValid())
@@ -974,6 +1161,21 @@ QModelIndex PDFAppEditContentObjectsModel::index(int row, int column, const QMod
     {
         return QModelIndex();
     }
+
+    // P44: the rows of a form under a form row (a group, a nested use) and under a listed use row
+    if (const FormRow* formRow = getFormRow(parent))
+    {
+        return size_t(row) < formRow->children.size() ? createIndex(row, 0, formRow->children[size_t(row)]) : QModelIndex();
+    }
+    if (parent.isValid())
+    {
+        const auto listingIt = m_useListings.find(getNodeId(parent));
+        if (listingIt != m_useListings.cend())
+        {
+            return size_t(row) < listingIt->second.rows.size() ? createIndex(row, 0, listingIt->second.rows[size_t(row)]) : QModelIndex();
+        }
+    }
+
     const auto it = m_entries.find(getNodeId(parent));
     if (it == m_entries.cend() || size_t(row) >= it->second.children.size())
     {
@@ -989,6 +1191,16 @@ QModelIndex PDFAppEditContentObjectsModel::parent(const QModelIndex& child) cons
     {
         return QModelIndex();
     }
+    if (const FormRow* formRow = getFormRow(child))
+    {
+        // A form row is under a form row or under the row of its use
+        if (m_formRows.count(formRow->parent))
+        {
+            return createFormIndex(formRow->parent);
+        }
+        const auto useIt = m_serialToNode.find(formRow->parent);
+        return useIt != m_serialToNode.cend() ? createParentIndex(useIt->second) : QModelIndex();
+    }
     const auto it = m_entries.find(getNodeId(child));
     if (it == m_entries.cend())
     {
@@ -1003,8 +1215,43 @@ int PDFAppEditContentObjectsModel::rowCount(const QModelIndex& parent) const
     {
         return 0;
     }
+    if (const FormRow* formRow = getFormRow(parent))
+    {
+        return int(formRow->children.size());
+    }
+    if (parent.isValid())
+    {
+        const auto listingIt = m_useListings.find(getNodeId(parent));
+        if (listingIt != m_useListings.cend())
+        {
+            return int(listingIt->second.rows.size());
+        }
+    }
     const auto it = m_entries.find(getNodeId(parent));
     return it != m_entries.cend() ? int(it->second.children.size()) : 0;
+}
+
+bool PDFAppEditContentObjectsModel::hasChildren(const QModelIndex& parent) const
+{
+    if (rowCount(parent) > 0)
+    {
+        return true;
+    }
+    if (!parent.isValid() || parent.column() > 0 || !m_container)
+    {
+        return false;
+    }
+
+    // P44: the chevron of a use of a form, whose rows are not built (it is not expanded): the form is loaded, has a row
+    // and is not on the chain above the row - nothing is built or loaded here (the view asks at its layout)
+    if (const FormRow* formRow = getFormRow(parent))
+    {
+        const PDFContentNodePointer node = formRow->nodeId && formRow->container ? formRow->container->getNode(PDFContentNodeId{ formRow->nodeId }) : PDFContentNodePointer();
+        return node && !formRow->listed && getListableForm(*node, getChainOf(parent.internalId()), int(formRow->path.size())) != nullptr;
+    }
+    const quint64 id = getNodeId(parent);
+    const PDFContentNodePointer node = id != 0 && m_entries.count(id) ? m_container->getNode(PDFContentNodeId{ id }) : PDFContentNodePointer();
+    return node && getListableForm(*node, getBaseChain(), 0) != nullptr;
 }
 
 int PDFAppEditContentObjectsModel::columnCount(const QModelIndex& parent) const
@@ -1016,6 +1263,11 @@ int PDFAppEditContentObjectsModel::columnCount(const QModelIndex& parent) const
 QVariant PDFAppEditContentObjectsModel::data(const QModelIndex& index, int role) const
 {
     using Helper = PDFAppEditContentObjectsHelper;
+
+    if (const FormRow* formRow = getFormRow(index))
+    {
+        return getFormRowData(*formRow, role);
+    }
 
     const PDFContentNode* node = getRowNode(index);
     if (!node)
@@ -1105,6 +1357,9 @@ QVariant PDFAppEditContentObjectsModel::data(const QModelIndex& index, int role)
         case IsSelectableRole:
             return node->getKind() != PDFContentNodeKind::Opaque;
 
+        case IsFormContentRole:
+            return false;
+
         default:
             break;
     }
@@ -1140,6 +1395,12 @@ Qt::ItemFlags PDFAppEditContentObjectsModel::flags(const QModelIndex& index) con
     {
         // Between the top rows
         return Qt::ItemIsDropEnabled;
+    }
+    if (isFormContent(index))
+    {
+        // P44: the content of a form under its use - shown, never selected, dragged, dropped into or edited here (the
+        // selection holds only nodes under the edited root, contract 12)
+        return Qt::ItemIsEnabled;
     }
 
     const PDFContentNode* node = getRowNode(index);
@@ -1396,13 +1657,16 @@ int PDFAppEditContentObjectsModel::getNewObjectCount() const
 
 void PDFAppEditContentObjectsModel::setNodeExpanded(const PDFContentNodeReference& node, bool isExpanded)
 {
-    if (isExpanded)
+    const bool isChanged = isExpanded ? m_expanded.insert(node).second : m_expanded.erase(node) > 0;
+    if (isChanged && node.container == m_root.container && m_container)
     {
-        m_expanded.insert(node);
-    }
-    else
-    {
-        m_expanded.erase(node);
+        // P44: the rows of a use of a form are built / dropped from the event loop (a node of another kind: nothing
+        // changes there)
+        const PDFContentNodePointer contentNode = m_container->getNode(node.node);
+        if (contentNode && contentNode->getKind() == PDFContentNodeKind::FormUse)
+        {
+            queueFormSync();
+        }
     }
 }
 
@@ -1529,6 +1793,8 @@ void PDFAppEditContentObjectsModel::removeSubtree(quint64 id)
     {
         removeSubtree(child);
     }
+    // P44: the rows of the form of a removed use go with it (inside of the removal of its row)
+    dropUseListing(id);
     m_serialToNode.erase(it->second.serial);
     m_dirtyParents.erase(id);
     m_entries.erase(id);
@@ -1540,6 +1806,8 @@ void PDFAppEditContentObjectsModel::resetTo(Tree tree, PDFContentContainerPointe
     m_entries.clear();
     m_serialToNode.clear();
     m_dirtyParents.clear();
+    m_useListings.clear();
+    m_formRows.clear();
     m_container = std::move(container);
     m_root = root;
     m_objectCount = tree.objectCount;
@@ -1549,6 +1817,7 @@ void PDFAppEditContentObjectsModel::resetTo(Tree tree, PDFContentContainerPointe
     {
         insertSubtree(tree, tree.rootId, 0, nullptr, 0);
     }
+    buildListingsOfReset();
     endResetModel();
 }
 
@@ -1826,6 +2095,11 @@ void PDFAppEditContentObjectsModel::refresh(bool isReset)
     }
     if (self)
     {
+        // P44: the rows of the forms follow the new rows of their uses
+        syncFormRows();
+    }
+    if (self)
+    {
         pruneTextCache();
     }
 
@@ -1879,6 +2153,12 @@ void PDFAppEditContentObjectsModel::onContainerLoaded(const PDFContentContainerK
     {
         queueRefresh();
     }
+    else if (key.kind == PDFContentContainerKey::Kind::Form)
+    {
+        // P44: a form loaded - the chevrons of its uses (and an expanded use waiting for it)
+        m_touchedForms.insert(key);
+        queueFormSync();
+    }
 }
 
 void PDFAppEditContentObjectsModel::onModelChanged(const PDFContentChange& change)
@@ -1887,6 +2167,17 @@ void PDFAppEditContentObjectsModel::onModelChanged(const PDFContentChange& chang
     if (std::find(change.containers.cbegin(), change.containers.cend(), m_root.container) != change.containers.cend() || !m_container)
     {
         queueRefresh();
+    }
+
+    // P44: a new version of a form (a command inside of it in another level, undo, redo) - the rows listed under its
+    // uses and the chevrons of its uses follow from the event loop
+    for (const PDFContentContainerKey& key : change.containers)
+    {
+        if (key != m_root.container && key.kind == PDFContentContainerKey::Kind::Form)
+        {
+            m_touchedForms.insert(key);
+            queueFormSync();
+        }
     }
 
     // Stage E4: a command of the layers (a rename) changes the name of a layer row without a change of the container:
@@ -1967,6 +2258,441 @@ void PDFAppEditContentObjectsModel::onQueuedStateRefresh()
             continue;
         }
         Q_EMIT dataChanged(index(0, 0, parentIndex), index(parent.second - 1, 0, parentIndex), { IsLockedRole, IsHiddenRole, Qt::AccessibleDescriptionRole });
+    }
+}
+
+// ---------------------------------------------------------------- P44: the rows of the content of the forms
+
+std::vector<PDFContentContainerKey> PDFAppEditContentObjectsModel::getBaseChain() const
+{
+    // The containers above the rows of the edited container: the edited one and the levels of the isolation (a form,
+    // which is a level, is not listed again under a use of it - contract 12, a form which draws itself)
+    std::vector<PDFContentContainerKey> chain;
+    chain.push_back(m_root.container);
+    if (m_context)
+    {
+        for (const PDFAppEditContentIsolationLevel& level : m_context->getIsolationPath())
+        {
+            chain.push_back(level.root.container);
+            if (level.entry.isValid())
+            {
+                chain.push_back(level.entry.container);
+            }
+        }
+    }
+    return chain;
+}
+
+std::vector<PDFContentContainerKey> PDFAppEditContentObjectsModel::getChainOf(quintptr serial) const
+{
+    // The base chain and the forms of the form row and of its ancestors (bounded by the depth of the rows)
+    std::vector<PDFContentContainerKey> chain = getBaseChain();
+    auto it = m_formRows.find(serial);
+    for (int depth = 0; it != m_formRows.cend() && depth <= PDFAppEditContentObjectsHelper::MAXIMUM_DEPTH; ++depth)
+    {
+        if (it->second.container && std::find(chain.cbegin(), chain.cend(), it->second.container->getKey()) == chain.cend())
+        {
+            chain.push_back(it->second.container->getKey());
+        }
+        it = m_formRows.find(it->second.parent);
+    }
+    return chain;
+}
+
+PDFContentContainerPointer PDFAppEditContentObjectsModel::getListableForm(const PDFContentNode& use, const std::vector<PDFContentContainerKey>& chain, int depth) const
+{
+    // The rows of the form can be listed under the use: a use of a form, the depth of the tab and the nesting of the
+    // session not reached, the form not on the chain of the walk (a cycle), its container loaded (never loaded here),
+    // a row in it
+    const PDFContentEditSession* session = m_context ? m_context->getSession() : nullptr;
+    if (!session || use.getKind() != PDFContentNodeKind::FormUse || depth >= PDFAppEditContentObjectsHelper::MAXIMUM_DEPTH ||
+        chain.size() > size_t(PDFContentEditSession::MAXIMUM_CONTAINER_NESTING))
+    {
+        return nullptr;
+    }
+    const PDFContentContainerKey key = PDFContentContainerKey::createForm(use.getData().xobject);
+    if (!key.isValid() || std::find(chain.cbegin(), chain.cend(), key) != chain.cend())
+    {
+        return nullptr;
+    }
+    PDFContentContainerPointer form = session->getContainer(key);
+    const PDFContentNodePointer root = form ? form->getRoot() : PDFContentNodePointer();
+    if (!root)
+    {
+        return nullptr;
+    }
+    for (const PDFContentNodePointer& child : root->getChildren())
+    {
+        if (getRowNodeOfChild(*child))
+        {
+            return form;
+        }
+    }
+    return nullptr;
+}
+
+std::vector<quintptr> PDFAppEditContentObjectsModel::buildUseRows(quintptr parentSerial, quint64 useId, const std::vector<quint64>& path, const PDFContentContainerPointer& form,
+                                                                  std::vector<PDFContentContainerKey>* chain)
+{
+    // The rows of the content of the form under the row of its use, at most MAXIMUM_FORM_ROWS, then one row with the
+    // number of the rest. The form is on the chain while its rows are built (a use of it inside has no rows).
+    std::vector<quintptr> rows;
+    const PDFContentNodePointer root = form ? form->getRoot() : PDFContentNodePointer();
+    if (!root)
+    {
+        return rows;
+    }
+
+    FormBuild build;
+    build.use = PDFContentNodeReference{ m_root.container, PDFContentNodeId{ useId } };
+    build.chain = chain;
+    chain->push_back(form->getKey());
+    addFormRows(build, parentSerial, form, *root, path, int(path.size()) + 1, &rows);
+    chain->pop_back();
+
+    if (build.hiddenCount > 0)
+    {
+        const quintptr serial = m_nextSerial++;
+        FormRow& more = m_formRows[serial];
+        more.parent = parentSerial;
+        more.useId = useId;
+        more.container = form;
+        more.hiddenCount = build.hiddenCount;
+        more.row = int(rows.size());
+        more.path = path;
+        more.path.push_back(0);
+        rows.push_back(serial);
+    }
+    return rows;
+}
+
+void PDFAppEditContentObjectsModel::addFormRows(FormBuild& build, quintptr parentSerial, const PDFContentContainerPointer& container, const PDFContentNode& node,
+                                                const std::vector<quint64>& parentPath, int depth, std::vector<quintptr>* rows)
+{
+    using Helper = PDFAppEditContentObjectsHelper;
+
+    // The walk of buildRows over one container (every node once, the depth of the tab); past the bound the rows are
+    // counted only (\p rows is nullptr then)
+    for (const PDFContentNodePointer& child : node.getChildren())
+    {
+        const PDFContentNode* rowNode = getRowNodeOfChild(*child);
+        if (!rowNode)
+        {
+            continue;
+        }
+
+        if (!rows || build.budget <= 0)
+        {
+            ++build.hiddenCount;
+            if (hasChildRows(*rowNode) && depth < Helper::MAXIMUM_DEPTH)
+            {
+                addFormRows(build, 0, container, *rowNode, parentPath, depth + 1, nullptr);
+            }
+            continue;
+        }
+
+        --build.budget;
+        const quintptr serial = m_nextSerial++;
+        FormRow& formRow = m_formRows[serial];
+        formRow.parent = parentSerial;
+        formRow.useId = build.use.node.value;
+        formRow.container = container;
+        formRow.nodeId = rowNode->getId().value;
+        formRow.placeId = child->getId().value;
+        formRow.row = int(rows->size());
+        formRow.path = parentPath;
+        formRow.path.push_back(formRow.nodeId);
+        rows->push_back(serial);
+
+        // The references of the elements of the unordered map stay valid on insertion (the rows of the children)
+        if (hasChildRows(*rowNode))
+        {
+            if (depth < Helper::MAXIMUM_DEPTH)
+            {
+                addFormRows(build, serial, container, *rowNode, formRow.path, depth + 1, &formRow.children);
+            }
+        }
+        else if (rowNode->getKind() == PDFContentNodeKind::FormUse && isFormRowExpanded(formRow.useId, formRow.path))
+        {
+            // A use of a form inside, expanded: the rows of its form (its own bound); not expanded - none (its chevron
+            // comes from hasChildren)
+            const PDFContentContainerPointer nested = getListableForm(*rowNode, *build.chain, depth);
+            if (nested)
+            {
+                formRow.listed = nested;
+                formRow.children = buildUseRows(serial, formRow.useId, formRow.path, nested, build.chain);
+            }
+        }
+    }
+}
+
+void PDFAppEditContentObjectsModel::dropFormRows(const std::vector<quintptr>& rows)
+{
+    for (quintptr serial : rows)
+    {
+        const auto it = m_formRows.find(serial);
+        if (it == m_formRows.end())
+        {
+            continue;
+        }
+        const std::vector<quintptr> children = std::move(it->second.children);
+        dropFormRows(children);
+        m_formRows.erase(serial);
+    }
+}
+
+void PDFAppEditContentObjectsModel::dropUseListing(quint64 useId)
+{
+    const auto it = m_useListings.find(useId);
+    if (it != m_useListings.end())
+    {
+        const std::vector<quintptr> rows = std::move(it->second.rows);
+        m_useListings.erase(it);
+        dropFormRows(rows);
+    }
+}
+
+bool PDFAppEditContentObjectsModel::areListedFormsCurrent(const std::vector<quintptr>& rows) const
+{
+    // The listed nested forms are the current versions of their containers
+    const PDFContentEditSession* session = m_context ? m_context->getSession() : nullptr;
+    for (quintptr serial : rows)
+    {
+        const auto it = m_formRows.find(serial);
+        if (it == m_formRows.cend())
+        {
+            continue;
+        }
+        const FormRow& formRow = it->second;
+        if (formRow.listed && (!session || session->getContainer(formRow.listed->getKey()) != formRow.listed))
+        {
+            return false;
+        }
+        if (!areListedFormsCurrent(formRow.children))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+void PDFAppEditContentObjectsModel::buildListingsOfReset()
+{
+    // Inside of a reset: the expanded uses get their rows without signals of their own
+    if (!m_container)
+    {
+        return;
+    }
+    for (const PDFContentNodeReference& reference : m_expanded)
+    {
+        const auto entryIt = m_entries.find(reference.node.value);
+        if (reference.container != m_root.container || entryIt == m_entries.end())
+        {
+            continue;
+        }
+        const PDFContentNodePointer use = m_container->getNode(reference.node);
+        std::vector<PDFContentContainerKey> chain = getBaseChain();
+        const PDFContentContainerPointer form = use ? getListableForm(*use, chain, 0) : nullptr;
+        if (!form)
+        {
+            continue;
+        }
+        std::vector<quintptr> rows = buildUseRows(entryIt->second.serial, reference.node.value, std::vector<quint64>(), form, &chain);
+        if (!rows.empty())
+        {
+            UseListing& listing = m_useListings[reference.node.value];
+            listing.container = form;
+            listing.rows = std::move(rows);
+        }
+    }
+}
+
+void PDFAppEditContentObjectsModel::syncFormRows()
+{
+    // The rows of the forms follow the uses and the forms (from the event loop or at the end of a refresh). Every signal
+    // of the rows is emitted with the model consistent; the slots of the views do not delete the model (it lives as
+    // long as the tool), but the loop stops when it went.
+    const QPointer<PDFAppEditContentObjectsModel> self(this);
+    std::set<PDFContentContainerKey> touched;
+    touched.swap(m_touchedForms);
+    if (!m_container || !m_context || !m_context->getSession())
+    {
+        return;
+    }
+
+    // 1. The listings: dropped when the use is collapsed or gone or its form cannot be listed; built again when the use
+    //    names another form or a listed form has another version; else the nested uses follow their expanded state
+    std::vector<quint64> listedUses;
+    listedUses.reserve(m_useListings.size());
+    for (const auto& item : m_useListings)
+    {
+        listedUses.push_back(item.first);
+    }
+    std::sort(listedUses.begin(), listedUses.end());
+    for (quint64 useId : listedUses)
+    {
+        const auto it = self ? m_useListings.find(useId) : m_useListings.end();
+        if (it == m_useListings.end())
+        {
+            continue;
+        }
+        const PDFContentNodeReference reference{ m_root.container, PDFContentNodeId{ useId } };
+        const PDFContentNodePointer use = m_entries.count(useId) ? m_container->getNode(reference.node) : PDFContentNodePointer();
+        const PDFContentContainerPointer form = use && m_expanded.count(reference) ? getListableForm(*use, getBaseChain(), 0) : nullptr;
+        if (form && form == it->second.container && areListedFormsCurrent(it->second.rows))
+        {
+            syncNestedRows(it->second.rows);
+            continue;
+        }
+
+        if (it->second.rows.empty())
+        {
+            dropUseListing(useId);
+            continue;
+        }
+        beginRemoveRows(createParentIndex(useId), 0, int(it->second.rows.size()) - 1);
+        dropUseListing(useId);
+        endRemoveRows();
+    }
+
+    // 2. The expanded uses without rows: their forms listed (when loaded)
+    std::vector<quint64> expandedUses;
+    for (const PDFContentNodeReference& reference : m_expanded)
+    {
+        if (reference.container == m_root.container && m_entries.count(reference.node.value) && !m_useListings.count(reference.node.value))
+        {
+            expandedUses.push_back(reference.node.value);
+        }
+    }
+    for (quint64 useId : expandedUses)
+    {
+        const auto entryIt = self ? m_entries.find(useId) : m_entries.end();
+        const PDFContentNodePointer use = entryIt != m_entries.end() ? m_container->getNode(PDFContentNodeId{ useId }) : PDFContentNodePointer();
+        std::vector<PDFContentContainerKey> chain = getBaseChain();
+        const PDFContentContainerPointer form = use ? getListableForm(*use, chain, 0) : nullptr;
+        if (!form)
+        {
+            continue;
+        }
+        std::vector<quintptr> rows = buildUseRows(entryIt->second.serial, useId, std::vector<quint64>(), form, &chain);
+        if (rows.empty())
+        {
+            continue;
+        }
+        beginInsertRows(createParentIndex(useId), 0, int(rows.size()) - 1);
+        UseListing& listing = m_useListings[useId];
+        listing.container = form;
+        listing.rows = std::move(rows);
+        endInsertRows();
+    }
+
+    // 3. The chevrons of the uses of the loaded or changed forms (QTreeView reads hasChildren again at dataChanged)
+    if (touched.empty() || !self)
+    {
+        return;
+    }
+    std::vector<QModelIndex> changed;
+    for (const auto& item : m_entries)
+    {
+        const PDFContentNodePointer node = item.first != m_root.node.value ? m_container->getNode(PDFContentNodeId{ item.first }) : PDFContentNodePointer();
+        if (node && node->getKind() == PDFContentNodeKind::FormUse && touched.count(PDFContentContainerKey::createForm(node->getData().xobject)))
+        {
+            changed.push_back(createParentIndex(item.first));
+        }
+    }
+    for (const auto& item : m_formRows)
+    {
+        const PDFContentNodePointer node = item.second.nodeId && item.second.container ? item.second.container->getNode(PDFContentNodeId{ item.second.nodeId }) : PDFContentNodePointer();
+        if (node && node->getKind() == PDFContentNodeKind::FormUse && touched.count(PDFContentContainerKey::createForm(node->getData().xobject)))
+        {
+            changed.push_back(createFormIndex(item.first));
+        }
+    }
+    for (const QModelIndex& index : changed)
+    {
+        if (!self)
+        {
+            break;
+        }
+        if (index.isValid())
+        {
+            Q_EMIT dataChanged(index, index);
+        }
+    }
+}
+
+void PDFAppEditContentObjectsModel::syncNestedRows(const std::vector<quintptr>& rows)
+{
+    // A nested use, whose expanded state changed: its rows alone are inserted or removed (the other rows keep their
+    // indices - a keyboard user keeps his place)
+    const QPointer<PDFAppEditContentObjectsModel> self(this);
+    const std::vector<quintptr> serials = rows;
+    for (quintptr serial : serials)
+    {
+        const auto it = self ? m_formRows.find(serial) : m_formRows.end();
+        if (it == m_formRows.end())
+        {
+            continue;
+        }
+        FormRow& formRow = it->second;
+        const PDFContentNodePointer node = formRow.nodeId && formRow.container ? formRow.container->getNode(PDFContentNodeId{ formRow.nodeId }) : PDFContentNodePointer();
+        if (!node || node->getKind() != PDFContentNodeKind::FormUse)
+        {
+            if (!formRow.children.empty())
+            {
+                syncNestedRows(formRow.children);
+            }
+            continue;
+        }
+
+        const bool isExpanded = isFormRowExpanded(formRow.useId, formRow.path);
+        if (isExpanded && !formRow.listed)
+        {
+            std::vector<PDFContentContainerKey> chain = getChainOf(serial);
+            const PDFContentContainerPointer nested = getListableForm(*node, chain, int(formRow.path.size()));
+            std::vector<quintptr> children = nested ? buildUseRows(serial, formRow.useId, formRow.path, nested, &chain) : std::vector<quintptr>();
+            if (!children.empty())
+            {
+                beginInsertRows(createFormIndex(serial), 0, int(children.size()) - 1);
+                formRow.listed = nested;
+                formRow.children = std::move(children);
+                endInsertRows();
+            }
+        }
+        else if (!isExpanded && formRow.listed)
+        {
+            formRow.listed.reset();
+            if (!formRow.children.empty())
+            {
+                beginRemoveRows(createFormIndex(serial), 0, int(formRow.children.size()) - 1);
+                const std::vector<quintptr> children = std::move(formRow.children);
+                formRow.children.clear();
+                dropFormRows(children);
+                endRemoveRows();
+            }
+        }
+        else if (formRow.listed)
+        {
+            syncNestedRows(formRow.children);
+        }
+    }
+}
+
+void PDFAppEditContentObjectsModel::queueFormSync()
+{
+    if (!m_isFormSyncQueued)
+    {
+        m_isFormSyncQueued = true;
+        QMetaObject::invokeMethod(this, &PDFAppEditContentObjectsModel::onQueuedFormSync, Qt::QueuedConnection);
+    }
+}
+
+void PDFAppEditContentObjectsModel::onQueuedFormSync()
+{
+    m_isFormSyncQueued = false;
+    if (!PDFDeferredDeletion::isRetired(this))
+    {
+        syncFormRows();
     }
 }
 
@@ -2082,6 +2808,9 @@ PDFAppEditContentObjectsPanel::PDFAppEditContentObjectsPanel(PDFAppEditContentCo
     }
     m_tree->installEventFilter(this);
 
+    // P44: the press on a read-only row of a form turns the drag off until the release
+    m_tree->viewport()->installEventFilter(this);
+
     restoreExpanded(QModelIndex());
     syncTreeFromSelection();
     updateTexts();
@@ -2098,6 +2827,7 @@ PDFAppEditContentObjectsPanel::~PDFAppEditContentObjectsPanel()
     if (m_tree)
     {
         m_tree->removeEventFilter(this);
+        m_tree->viewport()->removeEventFilter(this);
     }
 }
 
@@ -2141,6 +2871,16 @@ void PDFAppEditContentObjectsPanel::retire()
 
 bool PDFAppEditContentObjectsPanel::eventFilter(QObject* watched, QEvent* event)
 {
+    if (m_tree && watched == m_tree->viewport() && (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonRelease))
+    {
+        // P44: Qt starts a drag from any pressed row with the SELECTED rows - a press on a read-only row of a form (its
+        // use row becomes selected) must not drag the use; the drag is on again at the next release or press elsewhere
+        const bool isFormRowPressed = event->type() == QEvent::MouseButtonPress && m_model &&
+                                      m_model->isFormContent(m_tree->indexAt(static_cast<QMouseEvent*>(event)->position().toPoint()));
+        m_tree->setDragEnabled(!isFormRowPressed);
+        return BaseClass::eventFilter(watched, event);
+    }
+
     if (watched == m_tree && (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress))
     {
         QKeyEvent* keyEvent = static_cast<QKeyEvent*>(event);
@@ -2228,8 +2968,16 @@ void PDFAppEditContentObjectsPanel::updateTexts()
         }
         else if (isClippingLevel && count > 0)
         {
-            // The first row of a clipping group is its clipping path (the frame -group-isolation)
-            parts << (count == 2 ? tr("clipping path and 1 object") : tr("clipping path and %Ln objects", nullptr, count - 1));
+            // The first row of a clipping group is its clipping path (the frame -group-isolation); a group of its
+            // clipping path alone has no other object to count
+            if (count == 1)
+            {
+                parts << tr("clipping path");
+            }
+            else
+            {
+                parts << (count == 2 ? tr("clipping path and 1 object") : tr("clipping path and %Ln objects", nullptr, count - 1));
+            }
             if (m_model->getNewObjectCount() > 0)
             {
                 parts << tr("%Ln new", nullptr, m_model->getNewObjectCount());
@@ -2333,7 +3081,11 @@ void PDFAppEditContentObjectsPanel::syncTreeFromSelection()
     m_isSyncing = true;
     selectionModel->select(itemSelection, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
     const QModelIndex keyIndex = m_model->getIndex(selection->getKeyNode());
-    if (keyIndex.isValid())
+
+    // P44: the current row on a read-only row of the form of the key object stays there (the click on it selected the
+    // use; a keyboard user walks the rows of the form)
+    const PDFContentNodeReference currentUse = m_model->getFormUse(m_tree->currentIndex());
+    if (keyIndex.isValid() && !(currentUse.isValid() && currentUse == selection->getKeyNode()))
     {
         // The key object is shown: scrollTo expands its groups (QTreeView), the expansion is kept by onExpanded
         selectionModel->setCurrentIndex(keyIndex, QItemSelectionModel::NoUpdate);
@@ -2354,7 +3106,7 @@ void PDFAppEditContentObjectsPanel::restoreExpanded(const QModelIndex& parent)
     for (int row = 0; row < count; ++row)
     {
         const QModelIndex index = m_model->index(row, 0, parent);
-        if (m_model->isNodeExpanded(m_model->getNode(index)))
+        if (m_model->isIndexExpanded(index))
         {
             m_tree->expand(index);
             restoreExpanded(index);
@@ -2364,6 +3116,17 @@ void PDFAppEditContentObjectsPanel::restoreExpanded(const QModelIndex& parent)
 
 void PDFAppEditContentObjectsPanel::activate(const QModelIndex& index)
 {
+    // P44: a read-only row of a form enters the form of its use row (inside of the level the row is an ordinary one)
+    const PDFContentNodeReference formUse = m_model ? m_model->getFormUse(index) : PDFContentNodeReference();
+    if (formUse.isValid())
+    {
+        if (m_context)
+        {
+            m_context->requestIsolation(formUse);
+        }
+        return;
+    }
+
     const PDFContentNodeReference node = m_model ? m_model->getNode(index) : PDFContentNodeReference();
     const PDFContentContainerPointer container = m_model ? m_model->getContainer() : PDFContentContainerPointer();
     const PDFContentNodePointer contentNode = container ? container->getNode(node.node) : PDFContentNodePointer();
@@ -2447,6 +3210,13 @@ void PDFAppEditContentObjectsPanel::onTreeSelectionChanged()
         }
     }
 
+    // P44: the current row on a read-only row of a form stands for its use row (a click on it selects the use)
+    const PDFContentNodeReference formUse = m_model->getFormUse(m_tree->currentIndex());
+    if (formUse.isValid() && treeNodes.insert(formUse).second)
+    {
+        treeOrder.push_back(formUse);
+    }
+
     // The selection of the tool keeps the nodes, which the tree does not show (R7-12: rows of the filter; nodes without a
     // row), so only a change of the shown rows is a change of the user
     Helper::CountedNodeSet selected(less);
@@ -2461,10 +3231,16 @@ void PDFAppEditContentObjectsPanel::onTreeSelectionChanged()
             shownSelected.insert(node);
         }
     }
-    const PDFContentNodeReference current = m_model->getNode(m_tree->currentIndex());
+    const PDFContentNodeReference current = formUse.isValid() ? formUse : m_model->getNode(m_tree->currentIndex());
     const bool isKeyChange = current.isValid() && treeNodes.count(current) && current != selection->getKeyNode();
     if (treeNodes.size() == shownSelected.size() && std::equal(treeNodes.cbegin(), treeNodes.cend(), shownSelected.cbegin()) && !isKeyChange)
     {
+        // The use row of a clicked form row may have lost its highlight (the view selected the row of the form)
+        const QModelIndex useIndex = m_model->getIndex(formUse);
+        if (useIndex.isValid() && !selectionModel->isRowSelected(useIndex.row(), useIndex.parent()))
+        {
+            syncTreeFromSelection();
+        }
         return;
     }
 
@@ -2504,6 +3280,11 @@ void PDFAppEditContentObjectsPanel::onTreeSelectionChanged()
     {
         m_isSyncing = false;
     }
+    if (self && formUse.isValid())
+    {
+        // The tree shows the use row selected (the view selected the row of the form, which is not selectable)
+        syncTreeFromSelection();
+    }
 }
 
 void PDFAppEditContentObjectsPanel::onTreeActivated(const QModelIndex& index)
@@ -2529,6 +3310,11 @@ void PDFAppEditContentObjectsPanel::onContextMenuRequested(const QPoint& positio
     // A row outside of the selection is selected first (the menu acts on the selection)
     const QPoint globalPosition = m_tree->viewport()->mapToGlobal(position);
     const QModelIndex index = m_tree->indexAt(position);
+    if (m_model->isFormContent(index))
+    {
+        // P44: a read-only row of a form has no menu of an object
+        return;
+    }
     const PDFContentNodeReference node = m_model->getNode(index);
     const QPointer<PDFAppEditContentObjectsPanel> self(this);
     if (node.isValid() && (m_model->flags(index) & Qt::ItemIsSelectable) && !m_context->getSelection()->contains(node))
@@ -2590,9 +3376,10 @@ void PDFAppEditContentObjectsPanel::onFilterButtonClicked()
 
 void PDFAppEditContentObjectsPanel::onExpanded(const QModelIndex& index)
 {
+    // The state only: the rows of a use of a form follow from the event loop (the model queues them)
     if (m_model)
     {
-        m_model->setNodeExpanded(m_model->getNode(index), true);
+        m_model->setIndexExpanded(index, true);
     }
 }
 
@@ -2600,7 +3387,7 @@ void PDFAppEditContentObjectsPanel::onCollapsed(const QModelIndex& index)
 {
     if (m_model)
     {
-        m_model->setNodeExpanded(m_model->getNode(index), false);
+        m_model->setIndexExpanded(index, false);
     }
 }
 
@@ -2618,7 +3405,7 @@ void PDFAppEditContentObjectsPanel::onRowsInserted(const QModelIndex& parent, in
     for (int row = first; row <= last; ++row)
     {
         const QModelIndex index = m_model->index(row, 0, parent);
-        if (m_model->isNodeExpanded(m_model->getNode(index)))
+        if (m_model->isIndexExpanded(index))
         {
             m_tree->expand(index);
             restoreExpanded(index);

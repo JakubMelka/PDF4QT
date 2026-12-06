@@ -38,8 +38,11 @@
 #include <QRegularExpression>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <functional>
+#include <limits>
+#include <set>
 #include <utility>
 
 namespace pdf
@@ -477,7 +480,8 @@ public:
     /// its own reference (when it has one) and the groups, without which its content cannot be visible: with /VE
     /// none (the expression is used in preference to /OCGs and /P); /P /AllOn every group of /OCGs; /P /AnyOn (the
     /// default, also for an unknown value, as PDFOptionalContentMembershipObject reads it) all groups of /OCGs, when
-    /// each is in \p goneLayers, else the one group not in \p goneLayers, when there is exactly one, else none; /P
+    /// each is in \p goneLayers (every group deleted in the session, R25-4), else the one group not in \p goneLayers,
+    /// when there is exactly one, else none; /P
     /// /AnyOff and /AllOff none (their content is visible while the groups are off). Null entries and references to
     /// missing objects of /OCGs are ignored (Table 97). The result is added to \p layers (not sorted).
     static void addLayersOf(const PDFObject& object,
@@ -598,6 +602,180 @@ public:
         return LayerSource{ ObjectResolver([session](PDFObjectReference reference) { return session->getObjectByReference(reference); }), {}, {} };
     }
 
+    /// The sets of layers met by walkLayers (R25-5). A frame is a link to its parent frame and the list of the layers
+    /// its own object gives (a list of the cache below, read once per object of the walk) - never a copy of the
+    /// layers of its parent, so the memory of a walk grows by the wrappers, not by the wrappers times their depth.
+    /// Frame 0 is the empty set. The lists of the object at hand are built on demand, each kind (Slot) into its own
+    /// buffer, which holds until the next request of that kind.
+    class LayerFrames
+    {
+    public:
+        enum class Slot
+        {
+            Object,     ///< A painting object, which is no text object
+            Own,        ///< The own layers of a text object
+            Show,       ///< A show inside of a text object
+            Count
+        };
+
+        explicit LayerFrames(const LayerSource& source) :
+            m_source(source),
+            m_frames(1)
+        {
+
+        }
+
+        /// The frame of the content inside of \p object (a property list of a marked content of the tag OC, or /OC
+        /// of an XObject) inside of \p frame: \p frame itself, when the object gives no layer or the chain of
+        /// \p frame has the list of the same object; the same frame for every object, which gives the same list in
+        /// the same parent frame (sibling wrappers of one layer)
+        size_t getFrame(size_t frame, const PDFObject& object)
+        {
+            const std::vector<PDFObjectReference>* layers = getList(object);
+            if (!layers)
+            {
+                return frame;
+            }
+            for (size_t current = frame; current != 0; current = m_frames[current].parent)
+            {
+                if (m_frames[current].layers == layers)
+                {
+                    return frame;
+                }
+            }
+
+            const auto key = std::make_pair(frame, layers);
+            auto it = m_children.find(key);
+            if (it != m_children.cend())
+            {
+                return it->second;
+            }
+
+            m_frames.push_back(Frame{ frame, layers });
+            m_children.emplace(key, m_frames.size() - 1);
+            updatePeak(0);
+            return m_frames.size() - 1;
+        }
+
+        /// The layers of \p frame (sorted, each once) in the buffer of \p slot
+        const std::vector<PDFObjectReference>& getLayers(size_t frame, Slot slot)
+        {
+            Buffer& buffer = m_buffers[size_t(slot)];
+            if (buffer.frame != frame)
+            {
+                buffer.frame = frame;
+                buffer.layers.clear();
+                std::set<size_t> visited;
+                appendChain(frame, &visited, &buffer.layers);
+                std::sort(buffer.layers.begin(), buffer.layers.end());
+                buffer.layers.erase(std::unique(buffer.layers.begin(), buffer.layers.end()), buffer.layers.end());
+                updatePeak(0);
+            }
+            return buffer.layers;
+        }
+
+        /// The union of the layers of \p frames (sorted, each once): each frame of their chains read once
+        void getLayers(const std::set<size_t>& frames, std::vector<PDFObjectReference>* layers)
+        {
+            layers->clear();
+            std::set<size_t> visited;
+            for (const size_t frame : frames)
+            {
+                appendChain(frame, &visited, layers);
+            }
+            std::sort(layers->begin(), layers->end());
+            layers->erase(std::unique(layers->begin(), layers->end()), layers->end());
+            updatePeak(layers->size());
+        }
+
+        /// The most entries the walk held at one time: a frame, a layer of a list of the cache, a layer of a buffer
+        /// or of a union being built (PDFContentLayerContainerCounts::walkEntries)
+        size_t getPeakEntryCount() const { return m_peak; }
+
+    private:
+        struct Frame
+        {
+            size_t parent = 0;
+            const std::vector<PDFObjectReference>* layers = nullptr;
+        };
+
+        struct Buffer
+        {
+            size_t frame = std::numeric_limits<size_t>::max();
+            std::vector<PDFObjectReference> layers;
+        };
+
+        /// The layers \p object gives (addLayersOf; sorted, each once), read once per object of the walk: a
+        /// reference by the reference, a direct dictionary by its identity (the object is kept, so the identity is
+        /// never taken by another one); nullptr, when it gives none
+        const std::vector<PDFObjectReference>* getList(const PDFObject& object)
+        {
+            std::vector<PDFObjectReference>* list = nullptr;
+            if (object.isReference())
+            {
+                auto it = m_referenced.find(object.getReference());
+                if (it == m_referenced.end())
+                {
+                    std::vector<PDFObjectReference> layers;
+                    addLayersOf(object, m_source.resolver, m_source.goneLayers, &layers);
+                    it = m_referenced.emplace(object.getReference(), std::move(layers)).first;
+                    addList(&it->second);
+                }
+                list = &it->second;
+            }
+            else if (object.isDictionary())
+            {
+                auto it = m_direct.find(object.getDictionary());
+                if (it == m_direct.end())
+                {
+                    std::vector<PDFObjectReference> layers;
+                    addLayersOf(object, m_source.resolver, m_source.goneLayers, &layers);
+                    it = m_direct.emplace(object.getDictionary(), std::make_pair(object, std::move(layers))).first;
+                    addList(&it->second.second);
+                }
+                list = &it->second.second;
+            }
+            return (list && !list->empty()) ? list : nullptr;
+        }
+
+        void addList(std::vector<PDFObjectReference>* list)
+        {
+            std::sort(list->begin(), list->end());
+            list->erase(std::unique(list->begin(), list->end()), list->end());
+            m_listEntries += list->size();
+            updatePeak(0);
+        }
+
+        /// Appends the lists of the chain of \p frame up to the first frame of \p visited (the chain above it is
+        /// there already); the depth of a chain is bounded by the depth of the container
+        void appendChain(size_t frame, std::set<size_t>* visited, std::vector<PDFObjectReference>* layers) const
+        {
+            for (size_t current = frame; current != 0 && visited->insert(current).second; current = m_frames[current].parent)
+            {
+                layers->insert(layers->end(), m_frames[current].layers->cbegin(), m_frames[current].layers->cend());
+            }
+        }
+
+        void updatePeak(size_t building)
+        {
+            size_t entries = m_frames.size() + m_listEntries + building;
+            for (const Buffer& buffer : m_buffers)
+            {
+                entries += buffer.layers.size();
+            }
+            m_peak = std::max(m_peak, entries);
+        }
+
+        const LayerSource& m_source;
+        std::vector<Frame> m_frames;
+        std::map<PDFObjectReference, std::vector<PDFObjectReference>> m_referenced;
+        std::map<const PDFDictionary*, std::pair<PDFObject, std::vector<PDFObjectReference>>> m_direct;
+        std::map<std::pair<size_t, const std::vector<PDFObjectReference>*>, size_t> m_children;
+        std::array<Buffer, size_t(Slot::Count)> m_buffers;
+        size_t m_listEntries = 0;
+        size_t m_peak = 0;
+    };
+
     /// The walk of "the objects of a layer" (contract 4): ONE walk over the tree of a container (explicit stack; the
     /// depth is bounded by the container), in the order of the content. \p onObject gets every painting object
     /// (isCountedObject) with the layers it belongs to - the layers of EVERY marked content of the tag OC around it
@@ -605,13 +783,16 @@ public:
     /// also those of /OC of its XObject (8.11.3.3); for a text object also the layers of the wrappers around its
     /// shows inside of it (14.6.1: marked content may stand inside of BT ... ET), \p ownLayers only those around the
     /// text object itself. \p onShow gets every TextShow inside of a text object with the layers around it and the
-    /// own layers of its text object (before the text object itself). Each list is sorted and has each layer once.
+    /// own layers of its text object (before the text object itself). Each list is sorted and has each layer once
+    /// and holds only during the call. The memory is bounded by LayerFrames (contract 4, "The counts", bounds);
+    /// \p peakEntryCount, when given, gets LayerFrames::getPeakEntryCount.
     /// False, when \p control canceled the walk (asked every CANCEL_CHECK_NODES nodes).
     static bool walkLayers(const PDFContentContainer& container,
                            const LayerSource& source,
                            const ObjectVisitor& onObject,
                            const ShowVisitor& onShow,
-                           const PDFOperationControl* control)
+                           const PDFOperationControl* control,
+                           size_t* peakEntryCount = nullptr)
     {
         if (!container.getRoot())
         {
@@ -626,45 +807,15 @@ public:
         };
 
         // The sets of layers met on the way (index 0: none); a node carries the index of its set
-        std::vector<std::vector<PDFObjectReference>> frames(1);
-        std::map<PDFObjectReference, std::vector<PDFObjectReference>> resolved;    // The layers of a referenced object, resolved once per walk
-        auto getFrame = [&frames, &resolved, &source](size_t frame, const PDFObject& object) -> size_t
-        {
-            std::vector<PDFObjectReference> added;
-            if (object.isReference())
-            {
-                auto it = resolved.find(object.getReference());
-                if (it == resolved.cend())
-                {
-                    std::vector<PDFObjectReference> layers;
-                    addLayersOf(object, source.resolver, source.goneLayers, &layers);
-                    it = resolved.emplace(object.getReference(), std::move(layers)).first;
-                }
-                added = it->second;
-            }
-            else
-            {
-                addLayersOf(object, source.resolver, source.goneLayers, &added);
-            }
-
-            std::vector<PDFObjectReference> merged = frames[frame];
-            merged.insert(merged.end(), added.cbegin(), added.cend());
-            std::sort(merged.begin(), merged.end());
-            merged.erase(std::unique(merged.begin(), merged.end()), merged.end());
-            if (merged.size() == frames[frame].size())
-            {
-                return frame;
-            }
-            frames.push_back(std::move(merged));
-            return frames.size() - 1;
-        };
-        auto getWrapperFrame = [&getFrame, &source, &container](size_t frame, const PDFContentNode& node) -> size_t
+        using Slot = LayerFrames::Slot;
+        LayerFrames frames(source);
+        auto getWrapperFrame = [&frames, &source, &container](size_t frame, const PDFContentNode& node) -> size_t
         {
             if (node.getKind() != Kind::MarkedContent || node.getData().tag != "OC")
             {
                 return frame;
             }
-            return getFrame(frame, source.getPropertyList ? source.getPropertyList(container.getKey(), node) : node.getData().properties);
+            return frames.getFrame(frame, source.getPropertyList ? source.getPropertyList(container.getKey(), node) : node.getData().properties);
         };
 
         std::vector<std::pair<PDFContentNodePointer, size_t>> stack;
@@ -687,9 +838,10 @@ public:
 
             if (node->getKind() == Kind::TextObject)
             {
-                // The shows inside: their layers join the layers of the text object
+                // The shows inside: their layers join the layers of the text object - the union of the frames met,
+                // each frame once (never a list per show: R25-5)
                 const size_t ownFrame = frame;
-                std::vector<PDFObjectReference> all = frames[ownFrame];
+                std::set<size_t> showFrames = { ownFrame };
                 std::vector<std::pair<PDFContentNodePointer, size_t>> textStack;
                 const std::vector<PDFContentNodePointer>& textChildren = node->getChildren();
                 for (auto it = textChildren.rbegin(); it != textChildren.rend(); ++it)
@@ -716,9 +868,9 @@ public:
                     {
                         if (onShow)
                         {
-                            onShow(*textNode, frames[textFrame], frames[ownFrame]);
+                            onShow(*textNode, frames.getLayers(textFrame, Slot::Show), frames.getLayers(ownFrame, Slot::Own));
                         }
-                        all.insert(all.end(), frames[textFrame].cbegin(), frames[textFrame].cend());
+                        showFrames.insert(textFrame);
                         continue;
                     }
 
@@ -729,9 +881,9 @@ public:
                     }
                 }
 
-                std::sort(all.begin(), all.end());
-                all.erase(std::unique(all.begin(), all.end()), all.end());
-                onObject(*node, all, frames[ownFrame]);
+                std::vector<PDFObjectReference> all;
+                frames.getLayers(showFrames, &all);
+                onObject(*node, all, frames.getLayers(ownFrame, Slot::Own));
                 continue;
             }
 
@@ -742,10 +894,11 @@ public:
                     const PDFObject xobject = source.resolver(node->getData().xobject);
                     if (xobject.isStream())
                     {
-                        frame = getFrame(frame, xobject.getStream()->getDictionary()->get("OC"));
+                        frame = frames.getFrame(frame, xobject.getStream()->getDictionary()->get("OC"));
                     }
                 }
-                onObject(*node, frames[frame], frames[frame]);
+                const std::vector<PDFObjectReference>& layers = frames.getLayers(frame, Slot::Object);
+                onObject(*node, layers, layers);
                 continue;
             }
 
@@ -756,19 +909,24 @@ public:
                 stack.emplace_back(*it, frame);
             }
         }
+        if (peakEntryCount)
+        {
+            *peakEntryCount = frames.getPeakEntryCount();
+        }
         return true;
     }
 
     /// The objects of a container by their layers (walkLayers): \p counts by the layer, the key, which is not valid,
     /// for an object of no layer; \p objects the objects of each layer in the order of the content, at most
     /// PDFContentLayerContainerCounts::MAXIMUM_LISTED_OBJECTS entries together (\p isObjectsComplete false beyond).
-    /// False, when \p control canceled the walk.
+    /// \p peakEntryCount gets the peak of the memory of the walk (walkLayers). False, when \p control canceled the walk.
     static bool countContainer(const PDFContentContainer& container,
                                const LayerSource& source,
                                std::map<PDFObjectReference, PDFInteger>* counts,
                                std::map<PDFObjectReference, std::vector<PDFContentNodeId>>* objects,
                                bool* isObjectsComplete,
-                               const PDFOperationControl* control = nullptr)
+                               const PDFOperationControl* control = nullptr,
+                               size_t* peakEntryCount = nullptr)
     {
         size_t listed = 0;
         auto onObject = [counts, objects, isObjectsComplete, &listed](const PDFContentNode& node, const std::vector<PDFObjectReference>& layers, const std::vector<PDFObjectReference>&)
@@ -802,7 +960,7 @@ public:
                 }
             }
         };
-        return walkLayers(container, source, onObject, ShowVisitor(), control);
+        return walkLayers(container, source, onObject, ShowVisitor(), control, peakEntryCount);
     }
 
     /// The reference of /OC of an XObject (a stream), when it is a reference
@@ -1655,7 +1813,7 @@ PDFContentLayerContainerCountsPointer PDFContentLayerCounter::countContainer(PDF
     result->container = container->getKey();
     result->version = container->getVersion();
 
-    if (!Helper::countContainer(*container, Helper::createSource(document), &result->counts, &result->objects, &result->isObjectsComplete, control))
+    if (!Helper::countContainer(*container, Helper::createSource(document), &result->counts, &result->objects, &result->isObjectsComplete, control, &result->walkEntries))
     {
         return nullptr;
     }
@@ -1858,7 +2016,7 @@ PDFContentLayerContainerCountsPointer PDFContentLayers::countLoaded(const PDFCon
     result->container = content->getKey();
     result->version = content->getVersion();
 
-    Helper::countContainer(*content, Helper::createSource(session), &result->counts, &result->objects, &result->isObjectsComplete);
+    Helper::countContainer(*content, Helper::createSource(session), &result->counts, &result->objects, &result->isObjectsComplete, nullptr, &result->walkEntries);
     return result;
 }
 

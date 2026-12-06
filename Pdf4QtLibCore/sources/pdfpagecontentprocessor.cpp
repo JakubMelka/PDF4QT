@@ -5142,7 +5142,8 @@ PDFPageContentProcessor::PDFSoftMaskDefinition PDFPageContentProcessor::PDFSoftM
     result.m_backdropColor = PDFAbstractColorSpace::convertToColor(backdropColor);
     if (result.m_backdropColor.empty() && result.m_transparencyGroup.colorSpacePointer)
     {
-        result.m_transparencyGroup.colorSpacePointer->getDefaultColorOriginal();
+        // ISO 32000-2, Table 142: BC absent - "the colour space's initial value, representing black" (/CS of the group)
+        result.m_backdropColor = result.m_transparencyGroup.colorSpacePointer->getDefaultColorOriginal();
     }
 
     if (softMask->hasKey("TR"))

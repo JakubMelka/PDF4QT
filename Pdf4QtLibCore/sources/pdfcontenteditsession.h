@@ -79,6 +79,7 @@ struct PDFContentEditSnapshot
     std::map<PDFObjectReference, PDFContentReplacedObject> replacedObjects;     ///< FX10: the objects of the document the session replaces (PDFContentEditSession::setReplacedObject), by their references; the document writer writes each at its reference (PDFDocumentBuilder::setObject)
     std::map<PDFObjectReference, PDFObjectReference> fontVersions;              ///< FX10 (review R9-16): an older version of a fallback font -> its newest version (PDFContentFontProvider::getVersionMap; both are keys of newObjects), so the written document has one font object per fallback font
     PDFContentLayersModelPointer layers;                                        ///< Stage E4: the layers model, when it differs from the document (PDFContentLayersModel::isModified); nullptr otherwise. The changed objects of the layers are in replacedObjects and newObjects (pdfcontentlayers.h, contract 4): the model is here for the run of the tool - the fact Layers, and the content of the layers deleted with their content on the pages the editor did not load
+    PDFInteger objectsMovedToLayers = 0;                                        ///< Fix wave E4 (FX28): the objects the applied AssignLayer commands of the session moved to another layer, each once by its node (PDFContentLayerCommands::getMovedObjects; an undone command does not count) - the fact Layers of the run of the tool
 
     bool isEmpty() const { return containers.empty() && !structure && replacedObjects.empty() && !layers; }
 };

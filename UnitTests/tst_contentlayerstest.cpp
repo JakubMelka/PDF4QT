@@ -534,6 +534,19 @@ public:
         return tool.execute(context, parameters, control, nullptr);
     }
 
+    /// The value of the fact Layers of a result (a null string, when the result has no such fact)
+    static QString layersFact(const PDFDocumentToolResult& result)
+    {
+        for (const PDFDocumentToolFact& fact : result.facts)
+        {
+            if (fact.id == QLatin1String(PDFDocumentToolContent::FACT_LAYERS))
+            {
+                return fact.value;
+            }
+        }
+        return QString();
+    }
+
     /// The renderer suppresses the content of a marked content of the reference (PDFPageContentProcessor::
     /// isContentSuppressedByOC): a group of the properties by its state; a membership dictionary without /OCGs and
     /// /VE has no effect on the visibility (ISO 32000-2, 8.11.2.2) - the class of the membership of the renderer is
@@ -606,6 +619,7 @@ private Q_SLOTS:
     void countCanceled();
     void countContainerOneWalk();
     void countAnyWrapper();
+    void countWalkMemory();
     void countWithThreads();
     void hiddenInEditor();
 
@@ -650,6 +664,10 @@ private Q_SLOTS:
     void assignUnchanged();
     void assignReorderKeeps();
     void assignUndoRedoJson();
+    void factMovedOne();
+    void factMovedTwice();
+    void factMovedUndone();
+    void factMovedInForm();
 
     // Contract 6: DeleteLayer
     void deleteKeepLoaded();
@@ -661,6 +679,8 @@ private Q_SLOTS:
     void deleteContentPageError();
     void deleteDirectMembershipWritten();
     void deleteDirectMembershipInherited();
+    void writeParentCycle();
+    void deleteDirectMembershipSharedParent();
     void deleteNewObjectCleaned();
     void deleteOrderShared();
     void deleteExpressionDepth();
@@ -670,6 +690,7 @@ private Q_SLOTS:
     void deleteContentInTextScaled();
     void deleteContentMembership();
     void deleteContentMembershipNotLoaded();
+    void deleteContentAnyOnOrder();
     void deleteContentSharedFormError();
     void deleteContentPatternCell();
     void deleteContentBatches();
@@ -1864,6 +1885,102 @@ void ContentLayersTest::countAnyWrapper()
     QCOMPARE(fixture.describe(PDFContentLayers::getObjects(fixture.session.get(), key, b)), QStringLiteral("P1 T P3"));
 }
 
+void ContentLayersTest::countWalkMemory()
+{
+    // R25-5: the memory of the walk of "the objects of a layer" does not grow by the nesting depth times the nodes
+    // (contract 4, "The counts", the memory of the walk). Counted by entries (walkEntries), never by allocating much.
+    //   Page 1: DEPTH nested wrappers of the groups G0 ... G19, inside ONE text object of SHOWS shows. The text object
+    //   is an object of every Gi (8.11.2.1): each count 1. The old walk appended the layers of every show:
+    //   SHOWS x DEPTH = 40 000 entries.
+    //   Page 2: the same nesting, inside SIBLINGS sibling wrappers of the groups H0 ... H499, one path in each: every
+    //   Gi counts SIBLINGS paths, every Hj one. The old walk copied the DEPTH layers above into the set of each
+    //   sibling: SIBLINGS x (DEPTH + 1) = 10 500 entries.
+    // The bound of the contract: one entry per set (at most the nodes), the layers of the lists read (one per group
+    // here), four lists of the layers of one object (three buffers and the union of a text object).
+    using H = ContentLayersTestHelper;
+    constexpr int DEPTH = 20;
+    constexpr int SHOWS = 2000;
+    constexpr int SIBLINGS = 500;
+    std::vector<PDFObjectReference> outer;
+    std::vector<PDFObjectReference> inner;
+    const PDFDocumentPointer document = H::build([&](PDFDocumentBuilder* builder)
+    {
+        Documents::DictionaryEntries properties;
+        std::vector<PDFObject> groups;
+        QByteArray nesting;
+        QByteArray closing;
+        for (int i = 0; i < DEPTH; ++i)
+        {
+            const QByteArray name = QByteArray("G") + QByteArray::number(i);
+            groups.push_back(H::addGroup(builder, name.constData()));
+            outer.push_back(groups.back().getReference());
+            properties.emplace_back(name, groups.back());
+            nesting.append("/OC /" + name + " BDC\n");
+            closing.append("EMC\n");
+        }
+
+        QByteArray text = nesting + "BT /F1 10 Tf\n";
+        for (int i = 0; i < SHOWS; ++i)
+        {
+            text.append("(a) Tj\n");
+        }
+        text.append("ET\n" + closing);
+
+        QByteArray siblings = nesting;
+        for (int i = 0; i < SIBLINGS; ++i)
+        {
+            const QByteArray name = QByteArray("H") + QByteArray::number(i);
+            groups.push_back(H::addGroup(builder, name.constData()));
+            inner.push_back(groups.back().getReference());
+            properties.emplace_back(name, groups.back());
+            siblings.append("/OC /" + name + " BDC 0 0 1 1 re f EMC\n");
+        }
+        siblings.append(closing);
+
+        const PDFObject font = Documents::addStandardFontObject(builder, "Helvetica");
+        const PDFObject propertiesObject = H::D(properties);
+        H::addPage(builder, text, H::D({ { "Properties", propertiesObject }, { "Font", H::D({ { "F1", font } }) } }));
+        H::addPage(builder, siblings, H::D({ { "Properties", propertiesObject } }));
+        H::setCatalogEntry(builder, "OCProperties", H::D({ { "OCGs", H::A(groups) }, { "D", H::D({ }) } }));
+    });
+
+    PDFContentEditSession session(document, PDFCMSPointer(), nullptr);
+    for (PDFInteger pageIndex = 0; pageIndex < 2; ++pageIndex)
+    {
+        const PDFContentContainerKey key = session.getPageKey(pageIndex);
+        QVERIFY(session.loadContainer(key, nullptr, nullptr));
+        const PDFContentContainerPointer container = session.getContainer(key);
+        QVERIFY(container);
+
+        const size_t listsRead = pageIndex == 0 ? size_t(DEPTH) : size_t(DEPTH + SIBLINGS);
+        const size_t layersOfObject = pageIndex == 0 ? size_t(DEPTH) : size_t(DEPTH + 1);
+        const size_t bound = container->getNodeCount() + listsRead + 4 * layersOfObject;
+        const size_t oldWalk = pageIndex == 0 ? size_t(SHOWS) * size_t(DEPTH) : size_t(SIBLINGS) * size_t(DEPTH + 1);
+        QVERIFY2(bound < oldWalk, "the row must tell the bound from the old walk");
+
+        const PDFContentLayerContainerCountsPointer loaded = PDFContentLayers::countLoaded(&session, key);
+        const PDFContentLayerContainerCountsPointer job = PDFContentLayerCounter::countContainer(container, document.data(), nullptr);
+        for (const PDFContentLayerContainerCountsPointer& counts : { loaded, job })
+        {
+            QVERIFY(counts);
+            QVERIFY(counts->walkEntries > 0);
+            QVERIFY2(counts->walkEntries <= bound, qPrintable(QStringLiteral("%1 entries, bound %2").arg(counts->walkEntries).arg(bound)));
+            QVERIFY(counts->isObjectsComplete);
+            for (const PDFObjectReference& group : outer)
+            {
+                QCOMPARE(counts->getCount(group), pageIndex == 0 ? PDFInteger(1) : PDFInteger(SIBLINGS));
+                QCOMPARE(counts->getObjects(group).size(), pageIndex == 0 ? size_t(1) : size_t(SIBLINGS));
+            }
+            for (const PDFObjectReference& group : inner)
+            {
+                QCOMPARE(counts->getCount(group), pageIndex == 0 ? PDFInteger(0) : PDFInteger(1));
+            }
+            QCOMPARE(counts->getCount(PDFObjectReference()), PDFInteger(0));
+        }
+        QVERIFY(loaded->counts == PDFContentLayers::countObjects(&session, key));
+    }
+}
+
 void ContentLayersTest::countWithThreads()
 {
     // The job counts in another thread, while the thread of the session executes and undoes AssignLayer commands on
@@ -2964,6 +3081,126 @@ void ContentLayersTest::assignUndoRedoJson()
     QCOMPARE(replay.written(), assigned);
 }
 
+void ContentLayersTest::factMovedOne()
+{
+    // Frame 21 (-done): the fact "Layers  1 object moved" (fix wave E4, FX28). One path moved to A: the snapshot counts
+    // one object; the result has the data objectsMovedToLayers 1 and the fact, although no layer changed (AssignLayer
+    // does not modify the layers model, so "layers" is 0)
+    using H = ContentLayersTestHelper;
+    ContentLayersPageFixture fixture({ QByteArray("0 0 1 1 re f 2 0 1 1 re f") });
+    QVERIFY(fixture.load().isValid());
+    const std::vector<PDFContentNodeReference> paths = fixture.nodes(PDFContentNodeKind::Path);
+    QVERIFY(fixture.assign({ paths[0] }, fixture.groups[0]));
+
+    const PDFContentEditSnapshotPointer snapshot = fixture.session->createSnapshot();
+    QCOMPARE(snapshot->objectsMovedToLayers, PDFInteger(1));
+    const PDFDocumentToolResult result = H::runTool(fixture.document, snapshot);
+    QVERIFY2(result.isSuccess(), qPrintable(result.message));
+    QCOMPARE(result.data.value(QLatin1String(PDFDocumentToolContent::DATA_OBJECTS_MOVED_TO_LAYERS)).toInteger(), qint64(1));
+    QCOMPARE(result.data.value(QStringLiteral("layers")).toInteger(), qint64(0));
+    QCOMPARE(H::layersFact(result), QStringLiteral("1 object moved"));
+
+    // A new layer and the second path moved into it: the objects first, then the layers
+    const PDFContentCommandPointer add = PDFContentLayerCommands::createAddLayer(QStringLiteral("New"));
+    QVERIFY(H::execute(fixture.session.get(), add));
+    QVERIFY(fixture.assign({ paths[1] }, PDFContentLayerCommands::getAddedLayer(add)));
+    const PDFDocumentToolResult both = H::runTool(fixture.document, fixture.session->createSnapshot());
+    QVERIFY2(both.isSuccess(), qPrintable(both.message));
+    QCOMPARE(H::layersFact(both), QStringLiteral("2 objects moved, 1 added"));
+
+    // A tagged sequence "0.5 g a b" named without a layer: its two paths are moved into the layer, the state run is
+    // no object
+    ContentLayersPageFixture tagged({ QByteArray("/P << /MCID 0 >> BDC 0.5 g 0 0 1 1 re f 2 0 1 1 re f EMC") });
+    QVERIFY(tagged.load().isValid());
+    QVERIFY(tagged.assign({ tagged.nodes(PDFContentNodeKind::MarkedContent).front() }, tagged.groups[0]));
+    QCOMPARE(tagged.session->createSnapshot()->objectsMovedToLayers, PDFInteger(2));
+}
+
+void ContentLayersTest::factMovedTwice()
+{
+    // An object moved twice is counted once (by its node, which AssignLayer keeps: the wrapper changes, the object
+    // stays); a named object, which is in the layer already, is not moved
+    using H = ContentLayersTestHelper;
+    ContentLayersPageFixture fixture({ QByteArray("0 0 1 1 re f 2 0 1 1 re f 4 0 1 1 re f") });
+    QVERIFY(fixture.load().isValid());
+    const std::vector<PDFContentNodeReference> paths = fixture.nodes(PDFContentNodeKind::Path);
+    QVERIFY(fixture.assign({ paths[0] }, fixture.groups[0]));
+    QVERIFY(fixture.assign({ paths[0] }, fixture.groups[1]));
+    QVERIFY(fixture.assign({ paths[0], paths[1] }, fixture.groups[1]));
+    QCOMPARE(fixture.written(), Documents::tokens("/OC /MC1 BDC 0 0 1 1 re f 2 0 1 1 re f EMC 4 0 1 1 re f"));
+    QCOMPARE(fixture.session->createSnapshot()->objectsMovedToLayers, PDFInteger(2));
+    QCOMPARE(H::layersFact(H::runTool(fixture.document, fixture.session->createSnapshot())), QStringLiteral("2 objects moved"));
+
+    // The first path is in A already: only the second one moves (it joins the wrapper in front)
+    ContentLayersPageFixture inLayer({ QByteArray("/OC /MC0 BDC 0 0 1 1 re f EMC 2 0 1 1 re f") });
+    QVERIFY(inLayer.load().isValid());
+    const std::vector<PDFContentNodeReference> inLayerPaths = inLayer.nodes(PDFContentNodeKind::Path);
+    QVERIFY(inLayer.assign({ inLayerPaths[0], inLayerPaths[1] }, inLayer.groups[0]));
+    QCOMPARE(inLayer.written(), Documents::tokens("/OC /MC0 BDC 0 0 1 1 re f 2 0 1 1 re f EMC"));
+    QCOMPARE(inLayer.session->createSnapshot()->objectsMovedToLayers, PDFInteger(1));
+}
+
+void ContentLayersTest::factMovedUndone()
+{
+    // An undone command does not count; redo counts it again
+    using H = ContentLayersTestHelper;
+    ContentLayersPageFixture fixture({ QByteArray("0 0 1 1 re f 2 0 1 1 re f") });
+    QVERIFY(fixture.load().isValid());
+    const std::vector<PDFContentNodeReference> paths = fixture.nodes(PDFContentNodeKind::Path);
+    QVERIFY(fixture.assign({ paths[0] }, fixture.groups[0]));
+    QVERIFY(fixture.assign({ paths[1] }, fixture.groups[1]));
+    QCOMPARE(fixture.session->createSnapshot()->objectsMovedToLayers, PDFInteger(2));
+
+    QVERIFY(fixture.session->undo().has_value());
+    QCOMPARE(fixture.session->createSnapshot()->objectsMovedToLayers, PDFInteger(1));
+    QCOMPARE(H::layersFact(H::runTool(fixture.document, fixture.session->createSnapshot())), QStringLiteral("1 object moved"));
+
+    QVERIFY(fixture.session->undo().has_value());
+    QCOMPARE(fixture.session->createSnapshot()->objectsMovedToLayers, PDFInteger(0));
+
+    QVERIFY(fixture.session->redo().has_value());
+    QVERIFY(fixture.session->redo().has_value());
+    QCOMPARE(fixture.session->createSnapshot()->objectsMovedToLayers, PDFInteger(2));
+    QCOMPARE(H::layersFact(H::runTool(fixture.document, fixture.session->createSnapshot())), QStringLiteral("2 objects moved"));
+}
+
+void ContentLayersTest::factMovedInForm()
+{
+    // An object moved inside of a form (the container of the form, drawn by page 1): one object moved, the written form
+    // has the wrapper
+    using H = ContentLayersTestHelper;
+    PDFObject a;
+    PDFObject form;
+    const PDFDocumentPointer document = H::build([&](PDFDocumentBuilder* builder)
+    {
+        a = H::addGroup(builder, "A");
+        form = Documents::addStreamObject(builder, { { "Type", H::N("XObject") }, { "Subtype", H::N("Form") }, { "BBox", Documents::createIntegerArrayObject({ 0, 0, 10, 10 }) },
+                                                     { "Resources", H::D({ { "Properties", H::D({ { "MC0", a } }) } }) } },
+                                          QByteArray("0 0 1 1 re f 2 2 1 1 re f"));
+        H::addPage(builder, QByteArray("/Fm Do"), H::D({ { "XObject", H::D({ { "Fm", form } }) } }));
+        H::setCatalogEntry(builder, "OCProperties", H::D({ { "OCGs", H::A({ a }) }, { "D", H::D({ }) } }));
+    });
+
+    PDFContentEditSession session(document, PDFCMSPointer(), nullptr);
+    QVERIFY(session.loadLayers(nullptr));
+    const PDFContentContainerKey formKey = PDFContentContainerKey::createForm(form.getReference());
+    QVERIFY(session.loadContainer(session.getPageKey(0), nullptr, nullptr));
+    QVERIFY(session.loadContainer(formKey, nullptr, nullptr));
+    const std::vector<PDFContentNodeReference> formPaths = H::nodes(session, formKey, PDFContentNodeKind::Path);
+    QCOMPARE(formPaths.size(), size_t(2));
+    QString errorText;
+    QVERIFY2(H::execute(&session, PDFContentLayerCommands::createAssignLayer({ formPaths[1] }, a.getReference()), &errorText), qPrintable(errorText));
+
+    const PDFContentEditSnapshotPointer snapshot = session.createSnapshot();
+    QCOMPARE(snapshot->objectsMovedToLayers, PDFInteger(1));
+    const PDFDocumentToolResult result = H::runTool(document, snapshot);
+    QVERIFY2(result.isSuccess(), qPrintable(result.message));
+    QCOMPARE(H::layersFact(result), QStringLiteral("1 object moved"));
+    const PDFDocument& written = *result.documents.front().document;
+    QCOMPARE(Documents::tokens(written.getDecodedStream(written.getObjectByReference(form.getReference()).getStream())),
+             Documents::tokens("0 0 1 1 re f /OC /MC0 BDC 2 2 1 1 re f EMC"));
+}
+
 // =====================================================================================================================
 //  Contract 6: DeleteLayer
 // =====================================================================================================================
@@ -3267,6 +3504,97 @@ void ContentLayersTest::deleteDirectMembershipInherited()
     QCOMPARE(getMembership(writtenForm.getStream()->getDictionary()->get("Resources")), expected);
 }
 
+void ContentLayersTest::writeParentCycle()
+{
+    // R25-6: the walk up the /Parent chain of the writer (getCurrentPageResources; ISO 32000-2, 7.7.3.4: Resources is
+    // inherited from the nearest ancestor) on a hostile page tree - the root /Pages node N has a /Parent N2, whose
+    // /Parent is N again (a cycle; 7.7.3.3: the root has no /Parent), and no node has /Resources. AssignLayer adds the
+    // name of the group A to the page, so it is written with resources of its own: the walk ends at the cycle (no
+    // hang), nothing is inherited, and the page has exactly the new entry of /Properties.
+    using H = ContentLayersTestHelper;
+    PDFObject a;
+    const PDFDocumentPointer document = H::build([&](PDFDocumentBuilder* builder)
+    {
+        a = H::addGroup(builder, "A");
+        const PDFObjectReference page = builder->appendPage(QRectF(0, 0, 200, 200));
+        builder->mergeTo(page, H::D({ { "Contents", Documents::addStreamObject(builder, Documents::DictionaryEntries(), QByteArray("0 0 1 1 re f")) } }));
+        const PDFObjectReference root = builder->getObjectByReference(builder->getCatalogReference()).getDictionary()->get("Pages").getReference();
+        const PDFObject above = Documents::addObject(builder, H::D({ { "Type", H::N("Pages") }, { "Kids", H::A({ H::R(root) }) }, { "Count", H::I(1) }, { "Parent", H::R(root) } }));
+        builder->mergeTo(root, H::D({ { "Parent", above } }));
+        H::setCatalogEntry(builder, "OCProperties", H::D({ { "OCGs", H::A({ a }) }, { "D", H::D({ }) } }));
+    });
+    QCOMPARE(document->getCatalog()->getPageCount(), size_t(1));
+    QVERIFY(document->getCatalog()->getPage(0)->getResources().isNull());
+
+    PDFContentEditSession session(document, PDFCMSPointer(), nullptr);
+    QVERIFY(session.loadLayers(nullptr));
+    QVERIFY(session.loadContainer(session.getPageKey(0), nullptr, nullptr));
+    QString errorText;
+    const std::vector<PDFContentNodeReference> paths = H::nodes(session, session.getPageKey(0), PDFContentNodeKind::Path);
+    QCOMPARE(paths.size(), size_t(1));
+    QVERIFY2(H::execute(&session, PDFContentLayerCommands::createAssignLayer({ paths[0] }, a.getReference()), &errorText), qPrintable(errorText));
+
+    const PDFDocumentToolResult result = H::runTool(document, session.createSnapshot());
+    QVERIFY2(result.isSuccess(), qPrintable(result.message));
+    const PDFDocument& written = *result.documents.front().document;
+    const PDFObject& resources = written.getObject(written.getCatalog()->getPage(0)->getResources());
+    QVERIFY(resources.isDictionary());
+    QCOMPARE(resources.getDictionary()->getCount(), size_t(1));
+    const PDFObject& properties = written.getObject(resources.getDictionary()->get("Properties"));
+    QVERIFY(properties.isDictionary());
+    QCOMPARE(properties.getDictionary()->getCount(), size_t(1));
+    QCOMPARE(properties.getDictionary()->getValue(0), a);
+    const QByteArray name = properties.getDictionary()->getKey(0).getString();
+    QCOMPARE(Documents::tokens(H::pageContent(written, 0)), Documents::tokens("/OC /" + name + " BDC 0 0 1 1 re f EMC"));
+}
+
+void ContentLayersTest::deleteDirectMembershipSharedParent()
+{
+    // R25-6: one /Pages node with the DIRECT /Resources (the membership dictionary /MC0 [A B] /AllOn and /MC1 A) is the
+    // parent of two pages without /Resources - a node shared by two paths of the walk up (7.7.3.4). DeleteLayer A (keep
+    // content) cleans the node (contract 7: /MC0 [B]) and dissolves the wrapper of /MC1 on both loaded pages; each is
+    // written with resources of its own based on the CLEANED inherited dictionary: /MC0 is [B] /AllOn on both.
+    using H = ContentLayersTestHelper;
+    PDFObject a;
+    PDFObject b;
+    const QByteArray content("/OC /MC0 BDC 0 0 1 1 re f EMC /OC /MC1 BDC 2 2 1 1 re f EMC");
+    const PDFDocumentPointer document = H::build([&](PDFDocumentBuilder* builder)
+    {
+        a = H::addGroup(builder, "A");
+        b = H::addGroup(builder, "B");
+        for (int i = 0; i < 2; ++i)
+        {
+            const PDFObjectReference page = builder->appendPage(QRectF(0, 0, 200, 200));
+            builder->mergeTo(page, H::D({ { "Contents", Documents::addStreamObject(builder, Documents::DictionaryEntries(), content) } }));
+        }
+        const PDFObjectReference root = builder->getObjectByReference(builder->getCatalogReference()).getDictionary()->get("Pages").getReference();
+        builder->mergeTo(root, H::D({ { "Resources", H::D({ { "Properties", H::D({ { "MC0", H::D({ { "Type", H::N("OCMD") }, { "OCGs", H::A({ a, b }) }, { "P", H::N("AllOn") } }) },
+                                                                                   { "MC1", a } }) } }) } }));
+        H::setCatalogEntry(builder, "OCProperties", H::D({ { "OCGs", H::A({ a, b }) }, { "D", H::D({ }) } }));
+    });
+    QCOMPARE(document->getCatalog()->getPageCount(), size_t(2));
+
+    PDFContentEditSession session(document, PDFCMSPointer(), nullptr);
+    QVERIFY(session.loadLayers(nullptr));
+    QVERIFY(session.loadContainer(session.getPageKey(0), nullptr, nullptr));
+    QVERIFY(session.loadContainer(session.getPageKey(1), nullptr, nullptr));
+    QString errorText;
+    QVERIFY2(H::execute(&session, PDFContentLayerCommands::createDeleteLayer(a.getReference(), PDFContentLayerContentMode::KeepContent, nullptr), &errorText), qPrintable(errorText));
+
+    const PDFDocumentToolResult result = H::runTool(document, session.createSnapshot());
+    QVERIFY2(result.isSuccess(), qPrintable(result.message));
+    const PDFDocument& written = *result.documents.front().document;
+    const PDFObject expected = H::D({ { "Type", H::N("OCMD") }, { "OCGs", H::A({ b }) }, { "P", H::N("AllOn") } });
+    for (size_t pageIndex = 0; pageIndex < 2; ++pageIndex)
+    {
+        const PDFObject& resources = written.getObject(written.getCatalog()->getPage(pageIndex)->getResources());
+        const PDFObject& properties = resources.isDictionary() ? written.getObject(resources.getDictionary()->get("Properties")) : PDFObject();
+        QVERIFY(properties.isDictionary());
+        QCOMPARE(written.getObject(properties.getDictionary()->get("MC0")), expected);
+        QCOMPARE(Documents::tokens(H::pageContent(written, PDFInteger(pageIndex))), Documents::tokens("/OC /MC0 BDC 0 0 1 1 re f EMC 2 2 1 1 re f"));
+    }
+}
+
 void ContentLayersTest::deleteExpressionDepth()
 {
     // R22 section 4, item 7: a visibility expression (ISO 32000-2, 8.11.2.2, /VE) nested deeper than the walk of the
@@ -3524,6 +3852,41 @@ void ContentLayersTest::deleteContentMembershipNotLoaded()
     QVERIFY2(result.isSuccess(), qPrintable(result.message));
     QCOMPARE(Documents::tokens(H::pageContent(*result.documents.front().document, 1)),
              Documents::tokens("/OC /M1 BDC EMC /OC /M2 BDC EMC /OC /MD BDC EMC /OC /M3 BDC 3 0 1 1 re f EMC /OC /M4 BDC 4 0 1 1 re f EMC 5 0 1 1 re f"));
+}
+
+void ContentLayersTest::deleteContentAnyOnOrder()
+{
+    // R25-4: M3 << /OCGs [A B] >> (/P /AnyOn, the default; ISO 32000-2, 8.11.2.2, Table 97: visible when A or B is on).
+    // B is deleted with "Keep Content" and A with "Delete Content". After both no group of M3 exists any more
+    // (Table 97: references to deleted objects are ignored, so M3 would have no effect and its content would always be
+    // visible); the content of M3 could be visible only through the deleted groups, and one of them is deleted with
+    // its content - so the content goes (contract 6). One rule for every path: the loaded page in both orders of the
+    // two commands, and the page the editor never loaded (removed by the run). The content of no layer stays.
+    using H = ContentLayersTestHelper;
+    const QByteArray content("/OC /M3 BDC 3 0 1 1 re f EMC 5 0 1 1 re f");
+    const QByteArray expected = Documents::tokens("/OC /M3 BDC EMC 5 0 1 1 re f");
+    for (const bool isKeepFirst : { true, false })
+    {
+        ContentLayersMembershipFixture fixture({ content, content }, false);
+        const PDFContentContainerKey key = fixture.load(0);
+        QVERIFY(key.isValid());
+        const PDFObjectReference a = fixture.groups[0];
+        const PDFObjectReference b = fixture.groups[1];
+        const std::vector<std::pair<PDFObjectReference, PDFContentLayerContentMode>> deletions = isKeepFirst
+            ? std::vector<std::pair<PDFObjectReference, PDFContentLayerContentMode>>{ { b, PDFContentLayerContentMode::KeepContent }, { a, PDFContentLayerContentMode::DeleteContent } }
+            : std::vector<std::pair<PDFObjectReference, PDFContentLayerContentMode>>{ { a, PDFContentLayerContentMode::DeleteContent }, { b, PDFContentLayerContentMode::KeepContent } };
+        for (const auto& deletion : deletions)
+        {
+            QString errorText;
+            QVERIFY2(H::execute(fixture.session.get(), PDFContentLayerCommands::createDeleteLayer(deletion.first, deletion.second, nullptr), &errorText), qPrintable(errorText));
+        }
+        QCOMPARE(H::written(*fixture.session, key), expected);
+
+        const PDFDocumentToolResult result = H::runTool(fixture.document, fixture.session->createSnapshot());
+        QVERIFY2(result.isSuccess(), qPrintable(result.message));
+        QCOMPARE(Documents::tokens(H::pageContent(*result.documents.front().document, 0)), expected);
+        QCOMPARE(Documents::tokens(H::pageContent(*result.documents.front().document, 1)), expected);
+    }
 }
 
 void ContentLayersTest::deleteContentSharedFormError()

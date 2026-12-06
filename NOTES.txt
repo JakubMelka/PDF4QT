@@ -165,7 +165,8 @@ Section 9: Issues
    unit (a ligature, a character outside of the basic multilingual plane) has
    no character in the text layout and in the extracted text (one QChar per
    glyph); PDFFont::getToUnicodeText gives its whole text (Edit Content)
- - 9.3.8 Text knockout not implemented
+ - 9.3.8 Text knockout not implemented in the QPainter renderer (the
+   transparency renderer, which draws the previews, implements it)
  - 9.5 Some type of fonts not supported yet (CIDFont, some others)
  - 9.6.2.1 Missing width is not used for missing characters
  - 9.6.4 d1 operator incorrectly doesn't ignore color/alpha operators

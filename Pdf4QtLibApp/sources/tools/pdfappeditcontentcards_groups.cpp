@@ -737,6 +737,12 @@ public:
         m_editAll->setChecked(true);
         m_editAllNote->setText(uses.pages.size() == 1 ? tr("Changes inside appear on page %1.").arg(getPageList(uses.pages))
                                                       : tr("Changes inside appear on pages %1.").arg(getPageList(uses.pages)));
+        if (uses.pages.empty())
+        {
+            // FX28 (L4): no page is known for the uses (inside of a pattern cell, contract 8 counts no page of its own for
+            // it, until the owners of the document are collected)
+            m_editAllNote->setText(tr("Changes inside appear at every use of the form."));
+        }
 
         // The pages, which keep the original: the pages of the uses but the shown one
         std::vector<PDFInteger> others;

@@ -30,6 +30,9 @@
 #include "pdfcontentjson.h"
 #include "pdfcontentresources.h"
 #include "pdfcontenttext.h"
+#include "pdfexception.h"
+#include "pdffont.h"
+#include "pdfparser.h"
 
 #include <QJsonArray>
 #include <QJsonObject>
@@ -38,6 +41,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <set>
 #include <tuple>
 #include <utility>
 
@@ -484,7 +488,7 @@ protected:
         using Family = PDFContentColorFamily;
 
         m_result = PDFContentColorConversionResult();
-        m_keptTextReason.clear();
+        m_keptTextRefusal.clear();
         if (!checkNodes(m_nodes, Commands::tr("There is no object to convert."), errorText))
         {
             return false;
@@ -529,6 +533,19 @@ protected:
                 const PDFContentNodePointer leaf = container->source->getNode(leafId);
                 if (!leaf)
                 {
+                    continue;
+                }
+
+                if (leaf->getKind() == Kind::TextObject && hasOwnColoredGlyphs(*leaf))
+                {
+                    // R25-7: a glyph of a Type 3 font described with d0, which sets colors of its own (ISO 32000-2,
+                    // Table 111: it "specifies both its shape and its colour"), keeps them whatever the color of the
+                    // text is - the text is left alone and counted as kept, never as converted
+                    ++result.keptTextCount;
+                    if (m_keptTextRefusal.isEmpty())
+                    {
+                        m_keptTextRefusal = Commands::tr("A text of a Type 3 font, whose glyphs set their own colors, cannot be converted.");
+                    }
                     continue;
                 }
 
@@ -637,7 +654,8 @@ protected:
 
             if (result.keptTextCount > 0)
             {
-                *errorText = Commands::tr("A text of several colors cannot be converted, because it cannot be edited: %1").arg(m_keptTextReason);
+                // The refusal of the first kept text (convertText, the Type 3 glyphs of R25-7)
+                *errorText = m_keptTextRefusal;
                 return false;
             }
 
@@ -663,6 +681,118 @@ private:
     bool isTextOfMoreColors(const PDFContentContainer& container, const PDFContentNodePointer& text) const
     {
         return (m_isFill && !CommandsHelper::isTextOfOneColor(container, text, false)) || (m_isStroke && !CommandsHelper::isTextOfOneColor(container, text, true));
+    }
+
+    /// The most tokens of a glyph description read by isOwnColoredGlyph; a longer one counts as colored
+    static constexpr size_t MAXIMUM_GLYPH_TOKENS = 100000;
+
+    /// R25-7: a glyph description of a Type 3 font, whose colors are its own (ISO 32000-2, 9.6.4, Table 111): it
+    /// begins with d0 (it "specifies both its shape and its colour"; with d1 the color operators are ignored, 8.6.8)
+    /// and sets a color (g, G, rg, RG, k, K, cs, CS, sc, SC, scn, SCN) or paints content, which may have colors of its
+    /// own (Do, sh, an inline image). A d0 glyph without these paints with the color of the text it inherits. A
+    /// description, which cannot be read or has more than MAXIMUM_GLYPH_TOKENS tokens, counts as colored (its colors
+    /// are not known, so the text is left alone).
+    static bool isOwnColoredGlyph(const QByteArray& description)
+    {
+        static const std::set<QByteArray> s_colorOperators = { "g", "G", "rg", "RG", "k", "K", "cs", "CS", "sc", "SC", "scn", "SCN", "Do", "sh", "BI" };
+        try
+        {
+            PDFLexicalAnalyzer analyzer(description.constData(), description.constData() + description.size());
+            bool isFirstOperator = true;
+            for (size_t tokens = 0; tokens < MAXIMUM_GLYPH_TOKENS; ++tokens)
+            {
+                const PDFLexicalAnalyzer::Token token = analyzer.fetch();
+                if (token.type == PDFLexicalAnalyzer::TokenType::EndOfFile)
+                {
+                    return false;
+                }
+                if (token.type != PDFLexicalAnalyzer::TokenType::Command)
+                {
+                    continue;
+                }
+
+                const QByteArray command = token.data.toByteArray();
+                if (isFirstOperator)
+                {
+                    if (command != "d0")
+                    {
+                        return false;
+                    }
+                    isFirstOperator = false;
+                    continue;
+                }
+                if (s_colorOperators.count(command))
+                {
+                    return true;
+                }
+            }
+        }
+        catch (const PDFException&)
+        {
+            return true;
+        }
+        return true;
+    }
+
+    /// R25-7: a show of the text object (also inside of a marked content in it) shows a glyph of a Type 3 font, whose
+    /// colors are its own (isOwnColoredGlyph; each glyph of a font read once). The walk is bounded by the text object
+    /// (a tree); a show without laid-out glyphs asks every glyph description of its font.
+    static bool hasOwnColoredGlyphs(const PDFContentNode& text)
+    {
+        std::map<std::pair<const PDFFont*, int>, bool> known;
+        auto isColored = [&known](const PDFType3Font* font, int code)
+        {
+            auto it = known.find(std::make_pair(font, code));
+            if (it == known.cend())
+            {
+                const QByteArray* description = font->getContentStream(code);
+                it = known.emplace(std::make_pair(font, code), description && isOwnColoredGlyph(*description)).first;
+            }
+            return it->second;
+        };
+
+        std::vector<const PDFContentNode*> stack = { &text };
+        while (!stack.empty())
+        {
+            const PDFContentNode* node = stack.back();
+            stack.pop_back();
+
+            const PDFContentNode::Data& data = node->getData();
+            if (node->getKind() == Kind::TextShow && data.textState.font && data.textState.font->getFontType() == FontType::Type3)
+            {
+                const PDFType3Font* font = dynamic_cast<const PDFType3Font*>(data.textState.font.get());
+                if (!font)
+                {
+                    continue;
+                }
+                if (data.textItems.empty())
+                {
+                    for (const auto& item : font->getContentStreams())
+                    {
+                        if (isColored(font, item.first))
+                        {
+                            return true;
+                        }
+                    }
+                }
+                for (const PDFContentTextItem& item : data.textItems)
+                {
+                    if (item.kind == PDFContentTextItem::Kind::Glyph && isColored(font, int(item.code)))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            for (const PDFContentNodePointer& child : node->getChildren())
+            {
+                if (child)
+                {
+                    stack.push_back(child.get());
+                }
+            }
+        }
+        return false;
     }
 
     /// Who converted each paint (the notice of the card names it)
@@ -704,7 +834,7 @@ private:
     /// mode, ISO 32000-2, 9.3.6, Table 104), converted from its own space with its own intent; a run of a pattern, of
     /// a color, which cannot be read, or already in the target space keeps its color. A paint of the text counts ONCE
     /// in \p conversions (the conversion of its first converted run; the color management first). A text, which cannot
-    /// be edited (PDFContentTextModel::isEditable), is kept: \p isKept, the reason in m_keptTextReason.
+    /// be edited (PDFContentTextModel::isEditable), is kept: \p isKept, the refusal with the reason in m_keptTextRefusal.
     /// \returns false with \p errorText: the command is refused (a refusal of the target, of the rewrite)
     bool convertText(Work& work,
                      Work::Container* container,
@@ -721,9 +851,10 @@ private:
         if (!model.isEditable())
         {
             *isKept = true;
-            if (m_keptTextReason.isEmpty())
+            if (m_keptTextRefusal.isEmpty())
             {
-                m_keptTextReason = PDFContentTextModel::getEditabilityText(model.getEditability());
+                // The reason is a sentence of its own with its full stop (PDFContentTextModel::getEditabilityText)
+                m_keptTextRefusal = Commands::tr("A text of several colors cannot be converted, because it cannot be edited. %1").arg(PDFContentTextModel::getEditabilityText(model.getEditability()));
             }
             return true;
         }
@@ -834,7 +965,7 @@ private:
     bool m_isStroke = false;
     PDFContentColorCommandSpaceName m_targetName;
     PDFContentColorConversionResult m_result;
-    QString m_keptTextReason;   ///< Why the first text of more colors, which was kept, cannot be converted
+    QString m_keptTextRefusal;  ///< The refusal with the reason of the first kept text (keptTextCount), when nothing was converted
 };
 
 const bool PDFContentConvertColorCommand::s_isRegistered = PDFContentConvertColorCommand::registerTypes();

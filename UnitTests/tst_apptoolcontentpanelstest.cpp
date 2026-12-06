@@ -35,6 +35,7 @@
 #include "pdfappdocument.h"
 #include "pdfappdocumenttab.h"
 #include "pdfappeditcontentcontext.h"
+#include "pdfappeditcontentisolation.h"
 #include "pdfappeditcontentmenus.h"
 #include "pdfappeditcontentpanels_objects.h"
 #include "pdfappeditcontentpanels_pages.h"
@@ -358,6 +359,124 @@ public:
         }
         return nodes;
     }
+
+    /// A form XObject (ISO 32000-2, 8.10.2, Table 93: /Type /XObject, /Subtype /Form, /BBox; its content is its stream)
+    static pdf::PDFObject addForm(pdf::PDFDocumentBuilder* builder, pdftest::ContentTestDocuments::DictionaryEntries entries, const QByteArray& content)
+    {
+        using D = pdftest::ContentTestDocuments;
+        entries.emplace_back("Type", pdf::PDFObject::createName("XObject"));
+        entries.emplace_back("Subtype", pdf::PDFObject::createName("Form"));
+        entries.emplace_back("BBox", D::createIntegerArrayObject({ 0, 0, 100, 50 }));
+        return D::addStreamObject(builder, std::move(entries), content);
+    }
+
+    /// The page of the forms (P44). Its rows: 0 a use of /FmA; 1 a group of a second use of /FmA (moved up by 100) and a
+    /// square; 2 a use of /FmS; 3 a rectangle. The rows of /FmA: 0 a group of two rectangles, 1 a rectangle, 2 and 3 two
+    /// uses of /FmB (a transparency group, ISO 32000-2, 11.6.6: /Group << /S /Transparency >>) of two rectangles. /FmS
+    /// draws a rectangle and itself (a cycle).
+    static pdf::PDFDocumentPointer createFormsDocument()
+    {
+        using D = pdftest::ContentTestDocuments;
+        return pdf::PDFDocumentPointer(new pdf::PDFDocument(D::createDocument(QByteArrayLiteral("/FmA Do q 1 0 0 1 0 100 cm /FmA Do 0 0 5 5 re f Q /FmS Do 150 150 10 10 re f\n"),
+                                                                              [](pdf::PDFDocumentBuilder* builder)
+        {
+            const pdf::PDFObject formB = addForm(builder, { { "Group", D::createDictionaryObject({ { "S", pdf::PDFObject::createName("Transparency") } }) },
+                                                            { "Resources", D::createDictionaryObject({ }) } },
+                                                 QByteArrayLiteral("0 1 1 rg 2 2 10 10 re f 0 0 5 5 re f"));
+            const pdf::PDFObject formA = addForm(builder, { { "Resources", D::createDictionaryObject({ { "XObject", D::createDictionaryObject({ { "FmB", formB } }) } }) } },
+                                                 QByteArrayLiteral("q 1 0 0 rg 5 5 20 10 re f 30 5 10 10 re f Q 0 0 1 rg 40 5 20 10 re f /FmB Do /FmB Do"));
+
+            // /FmS names itself in its own resources
+            const pdf::PDFObjectReference formSReference = builder->addObject(pdf::PDFObject());
+            const pdf::PDFObject formS = pdf::PDFObject::createReference(formSReference);
+            pdf::PDFDictionaryBuilder formSDictionary;
+            formSDictionary.addEntry(pdf::PDFInplaceOrMemoryString("Type"), pdf::PDFObject::createName("XObject"));
+            formSDictionary.addEntry(pdf::PDFInplaceOrMemoryString("Subtype"), pdf::PDFObject::createName("Form"));
+            formSDictionary.addEntry(pdf::PDFInplaceOrMemoryString("BBox"), D::createIntegerArrayObject({ 0, 0, 10, 10 }));
+            formSDictionary.addEntry(pdf::PDFInplaceOrMemoryString("Resources"), D::createDictionaryObject({ { "XObject", D::createDictionaryObject({ { "FmS", formS } }) } }));
+            builder->setObject(formSReference, pdf::PDFObject::createStream(pdf::PDFStream(std::move(formSDictionary), QByteArray("0 0 3 3 re f /FmS Do"))));
+
+            pdf::PDFDictionaryBuilder resources;
+            resources.addEntry(pdf::PDFInplaceOrMemoryString("XObject"), D::createDictionaryObject({ { "FmA", formA }, { "FmS", formS } }));
+            return resources;
+        })));
+    }
+
+    /// A page with one use of the form /FmL of \p count squares
+    static pdf::PDFDocumentPointer createLargeFormDocument(int count)
+    {
+        using D = pdftest::ContentTestDocuments;
+        QByteArray content;
+        for (int i = 0; i < count; ++i)
+        {
+            content += QByteArray::number(i % 90) + ' ' + QByteArray::number((i / 90) % 40) + " 1 1 re f\n";
+        }
+        return pdf::PDFDocumentPointer(new pdf::PDFDocument(D::createDocument(QByteArrayLiteral("/FmL Do"), [content](pdf::PDFDocumentBuilder* builder)
+        {
+            pdf::PDFDictionaryBuilder resources;
+            resources.addEntry(pdf::PDFInplaceOrMemoryString("XObject"), D::createDictionaryObject({ { "FmL", addForm(builder, { { "Resources", D::createDictionaryObject({ }) } }, content) } }));
+            return resources;
+        })));
+    }
+
+    /// The key of the container of the form of a use
+    static pdf::PDFContentContainerKey formKey(const Context* context, const pdf::PDFContentNodeReference& use)
+    {
+        const pdf::PDFContentContainerPointer container = context->getSession()->getContainer(use.container);
+        const pdf::PDFContentNodePointer node = container ? container->getNode(use.node) : pdf::PDFContentNodePointer();
+        return node ? pdf::PDFContentContainerKey::createForm(node->getData().xobject) : pdf::PDFContentContainerKey();
+    }
+
+    /// The session loads the forms of the page with the page, the forms of the forms too: waits for all of them
+    static bool waitForForms(const Context* context)
+    {
+        QElapsedTimer timer;
+        timer.start();
+        while (timer.elapsed() < timeout(30000))
+        {
+            bool isLoaded = context->getContainer() != nullptr;
+            std::vector<pdf::PDFContentContainerPointer> containers{ context->getContainer() };
+            for (size_t i = 0; isLoaded && i < containers.size() && i < 16; ++i)
+            {
+                for (const pdf::PDFContentNodeReference& use : pdftest::ContentTestDocuments::findNodeReferences(containers[i], pdf::PDFContentNodeKind::FormUse))
+                {
+                    const pdf::PDFContentContainerPointer form = context->getSession()->getContainer(formKey(context, use));
+                    isLoaded = isLoaded && form;
+                    if (form && std::find(containers.cbegin(), containers.cend(), form) == containers.cend())
+                    {
+                        containers.push_back(form);
+                    }
+                }
+            }
+            if (isLoaded)
+            {
+                settle();
+                return true;
+            }
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+        }
+        return false;
+    }
+
+    /// Expands a row in the model and waits until its rows are built (from the event loop)
+    static bool expand(Model* model, const QModelIndex& index, int expectedRows)
+    {
+        const QPersistentModelIndex persistent(index);
+        model->setIndexExpanded(index, true);
+        QElapsedTimer timer;
+        timer.start();
+        while (persistent.isValid() && model->rowCount(persistent) != expectedRows && timer.elapsed() < timeout(5000))
+        {
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+        }
+        return persistent.isValid() && model->rowCount(persistent) == expectedRows;
+    }
+
+    /// The point of the middle of a row of the tree (its viewport)
+    static QPoint rowCenter(const pdf::PDFTreeView* tree, const QModelIndex& index)
+    {
+        return tree->visualRect(index).center();
+    }
 };
 
 class AppToolContentPanelsTest : public QObject
@@ -395,6 +514,17 @@ private Q_SLOTS:
     void clippingBadgePaintedAndTold();
     void filteredTreeKeepsHiddenSelection();
     void selectAllOfHundredThousand();
+
+    // the rows of the content of a form under its use (stage E4, P44)
+    void formRowsListedReadOnly();
+    void formRowsBounded();
+    void formRowClickSelectsUse();
+    void formRowEntersForm();
+    void formRowsFollowTheForm();
+    void nestedFormAndCycle();
+    void formRowsFilter();
+    void formRowsSurviveUpdate();
+    void clippingPathAloneCounted();
 
     // the actions
     void deleteSelection();
@@ -1848,6 +1978,492 @@ void AppToolContentPanelsTest::contextMenuOfManyObjects()
     QVERIFY(!H::findMenuAction(menu, Ids::ORDER_BRING_TO_FRONT)->isEnabled());
     QVERIFY(!H::findMenuAction(menu, Ids::ORDER_SEND_TO_BACK)->isEnabled());
     H::finish(context, menus);
+}
+
+void AppToolContentPanelsTest::formRowsListedReadOnly()
+{
+    // P44 (zadani_gui.md 4.18, 4.19): the row of a use of a form has a chevron and no rows until it is expanded; expanded,
+    // it lists the objects of the form (ISO 32000-2, 8.10: the content stream of /FmA) with the kinds, descriptions and
+    // icons of the tab - a group with its own rows, two uses of /FmB, a transparency group (11.6.6). The rows are
+    // read-only: no node, not selectable, not dragged, no drop onto or between them, no rename, no lock / eye toggles.
+    using H = ContentPanelsHelper;
+    std::unique_ptr<Registry> registry = H::createRegistry();
+    QPointer<Context> context = new Context(H::createFormsDocument(), pdf::PDFCMSPointer(), registry.get(), nullptr);
+    QVERIFY(H::showPage(context, 0));
+    QVERIFY(H::waitForForms(context));
+    Model* model = H::model(context);
+    QWidget* host = new QWidget();
+    pdf::PDFAppEditContentObjectsPanel* panel = new pdf::PDFAppEditContentObjectsPanel(context, model, host);
+    pdf::PDFRowDelegate* delegate = qobject_cast<pdf::PDFRowDelegate*>(panel->getTree()->itemDelegate());
+    QVERIFY(delegate);
+
+    QCOMPARE(H::rows(model), QStringList({ QStringLiteral("Form XObject|FmA|"), QStringLiteral("Group|2 objects|"), QStringLiteral("Form XObject|FmS|"),
+                                           QStringLiteral("Path|Rectangle|") }));
+    QCOMPARE(model->getObjectCount(), 6);
+    const QModelIndex use = model->index(0, 0);
+    const pdf::PDFContentNodeReference useNode = model->getNode(use);
+    QVERIFY(model->hasChildren(use));
+    QCOMPARE(model->rowCount(use), 0);
+    QVERIFY(!model->hasChildren(model->index(3, 0)));
+
+    QVERIFY(H::expand(model, use, 4));
+    QCOMPARE(H::rows(model, use), QStringList({ QStringLiteral("Group|2 objects|"), QStringLiteral("Path|Rectangle|"), QStringLiteral("Transparency group|FmB|"),
+                                                QStringLiteral("Transparency group|FmB|") }));
+    const QModelIndex group = model->index(0, 0, use);
+    QCOMPARE(H::rows(model, group), QStringList({ QStringLiteral("Path|Rectangle|"), QStringLiteral("Path|Rectangle|") }));
+    QCOMPARE(model->parent(group), use);
+    QCOMPARE(model->parent(model->index(1, 0, group)), group);
+    QCOMPARE(group.data(pdf::PDFComponentRoles::IconNameRole).toString(), QStringLiteral("group"));
+    QCOMPARE(model->index(2, 0, use).data(pdf::PDFComponentRoles::IconNameRole).toString(), QStringLiteral("transparency-group"));
+    QCOMPARE(model->index(1, 0, use).data(Qt::DisplayRole).toString(), QStringLiteral("Path Rectangle"));
+
+    // The counts of the header stay the rows of the edited container
+    QCOMPARE(model->getObjectCount(), 6);
+
+    QStyleOptionViewItem option;
+    option.rect = QRect(0, 0, 240, 30);
+    const QList<QModelIndex> formRows{ group, model->index(0, 0, group), model->index(1, 0, group), model->index(1, 0, use), model->index(2, 0, use), model->index(3, 0, use) };
+    for (const QModelIndex& index : formRows)
+    {
+        QVERIFY(index.isValid());
+        QVERIFY(model->isFormContent(index));
+        QVERIFY(index.data(Model::IsFormContentRole).toBool());
+        QCOMPARE(model->flags(index), Qt::ItemFlags(Qt::ItemIsEnabled));
+        QVERIFY(!model->getNode(index).isValid());
+        QVERIFY(!index.data(Model::NodeIdRole).isValid());
+        QVERIFY(!index.data(Model::IsSelectableRole).toBool());
+        QCOMPARE(model->getFormUse(index), useNode);
+        QVERIFY(!model->mimeData({ index }));
+        QVERIFY(!model->setData(index, true, Model::IsLockedRole));
+        QVERIFY(!model->setData(index, true, Model::IsHiddenRole));
+        QVERIFY(!model->setData(index, QStringLiteral("name"), Qt::EditRole));
+        QVERIFY(delegate->getActions(option, index).isEmpty());
+    }
+
+    // A row of the edited container keeps its node and its toggles
+    QVERIFY(!model->isFormContent(model->index(3, 0)));
+    QVERIFY(!model->index(3, 0).data(Model::IsFormContentRole).toBool());
+    QCOMPARE(delegate->getActions(option, model->index(3, 0)).size(), 2);
+    QVERIFY(!model->getFormUse(model->index(3, 0)).isValid());
+
+    // The rectangle of the page dragged: never onto a row of the form, never between them
+    std::unique_ptr<QMimeData> data(model->mimeData({ model->index(3, 0) }));
+    QVERIFY(data);
+    QVERIFY(model->canDropMimeData(data.get(), Qt::MoveAction, -1, 0, QModelIndex()));
+    QVERIFY(!model->canDropMimeData(data.get(), Qt::MoveAction, -1, 0, group));
+    QVERIFY(!model->canDropMimeData(data.get(), Qt::MoveAction, 1, 0, group));
+    QVERIFY(!model->canDropMimeData(data.get(), Qt::MoveAction, 1, 0, use));
+    QVERIFY(!model->canDropMimeData(data.get(), Qt::MoveAction, -1, 0, model->index(1, 0, use)));
+
+    // Nothing became locked, hidden or a command
+    QCOMPARE(context->getSession()->getUndoStack()->getCount(), size_t(0));
+    QVERIFY(!context->getSession()->isNodeLocked(useNode) && !context->getSession()->isNodeHidden(useNode));
+    H::finish(context, host);
+}
+
+void AppToolContentPanelsTest::formRowsBounded()
+{
+    // At most MAXIMUM_FORM_ROWS rows of a form under one use, then one read-only row with the number of the rest: a form
+    // of 1005 squares lists 1000 of them and "… and 5 more"
+    using H = ContentPanelsHelper;
+    std::unique_ptr<Registry> registry = H::createRegistry();
+    QPointer<Context> context = new Context(H::createLargeFormDocument(1005), pdf::PDFCMSPointer(), registry.get(), nullptr);
+    QVERIFY(H::showPage(context, 0));
+    QVERIFY(H::waitForForms(context));
+    Model* model = H::model(context);
+    QCOMPARE(Model::MAXIMUM_FORM_ROWS, 1000);
+    const QModelIndex use = model->index(0, 0);
+    QVERIFY(H::expand(model, use, 1001));
+    QCOMPARE(model->index(999, 0, use).data(Model::KindTextRole).toString(), QStringLiteral("Path"));
+    const QModelIndex more = model->index(1000, 0, use);
+    QCOMPARE(more.data(Model::KindTextRole).toString(), QStringLiteral("… and 5 more"));
+    QCOMPARE(more.data(Qt::DisplayRole).toString(), QStringLiteral("… and 5 more"));
+    QVERIFY(more.data(Model::IsFormContentRole).toBool());
+    QVERIFY(more.data(pdf::PDFComponentRoles::IconNameRole).toString().isEmpty());
+    QCOMPARE(model->flags(more), Qt::ItemFlags(Qt::ItemIsEnabled));
+    QVERIFY(!model->getNode(more).isValid());
+    QCOMPARE(model->getObjectCount(), 1);
+    H::finish(context);
+}
+
+void AppToolContentPanelsTest::formRowClickSelectsUse()
+{
+    // A click on a row of the form selects the object of its use row (contract 12: the selection holds only nodes under
+    // the edited root); the current row stays on the row of the form, the tree shows the use row selected. A press on
+    // the row turns the drag of the tree off until the release (Qt would drag the selected use row); no context menu.
+    using H = ContentPanelsHelper;
+    std::unique_ptr<Registry> registry = H::createRegistry();
+    QPointer<Context> context = new Context(H::createFormsDocument(), pdf::PDFCMSPointer(), registry.get(), nullptr);
+    QVERIFY(H::showPage(context, 0));
+    QVERIFY(H::waitForForms(context));
+    Model* model = H::model(context);
+    QWidget* host = new QWidget();
+    pdf::PDFAppEditContentObjectsPanel* panel = new pdf::PDFAppEditContentObjectsPanel(context, model, host);
+    pdf::PDFTreeView* tree = panel->getTree();
+    host->resize(320, 600);
+    host->show();
+
+    const pdf::PDFContentNodeReference useNode = H::node(model, 0);
+    const pdf::PDFContentNodeReference rectangle = H::node(model, 3);
+    tree->expand(model->index(0, 0));
+    QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(model->index(0, 0)), 4, H::timeout(5000));
+    QVERIFY(tree->isExpanded(model->index(0, 0)));
+    const QPersistentModelIndex child(model->index(1, 0, model->index(0, 0)));
+    QVERIFY(tree->visualRect(child).isValid());
+
+    context->getSelection()->setNode(rectangle);
+    QTest::mouseClick(tree->viewport(), Qt::LeftButton, Qt::NoModifier, H::rowCenter(tree, child));
+    QTRY_COMPARE_WITH_TIMEOUT(context->getSelection()->getNodes(), std::vector<pdf::PDFContentNodeReference>({ useNode }), H::timeout(5000));
+    QCOMPARE(context->getSelection()->getKeyNode(), useNode);
+    H::settle();
+    QCOMPARE(QModelIndex(tree->currentIndex()), QModelIndex(child));
+    QVERIFY(tree->selectionModel()->isRowSelected(0, QModelIndex()));
+    QCOMPARE(context->getSelection()->getNodes(), std::vector<pdf::PDFContentNodeReference>({ useNode }));
+
+    // The drag: off while a row of the form is pressed, on for a row of the page
+    QTest::mousePress(tree->viewport(), Qt::LeftButton, Qt::NoModifier, H::rowCenter(tree, child));
+    QVERIFY(!tree->dragEnabled());
+    QTest::mouseRelease(tree->viewport(), Qt::LeftButton, Qt::NoModifier, H::rowCenter(tree, child));
+    QVERIFY(tree->dragEnabled());
+    const QModelIndex pageRow = model->getIndex(rectangle);
+    QTest::mousePress(tree->viewport(), Qt::LeftButton, Qt::NoModifier, H::rowCenter(tree, pageRow));
+    QVERIFY(tree->dragEnabled());
+    QTest::mouseRelease(tree->viewport(), Qt::LeftButton, Qt::NoModifier, H::rowCenter(tree, pageRow));
+    H::settle();
+
+    // No menu of an object on a row of the form (the selection is not empty); the row of the page has it
+    QSignalSpy menus(context.data(), &Context::contextMenuRequested);
+    context->getSelection()->setNode(useNode);
+    Q_EMIT tree->customContextMenuRequested(H::rowCenter(tree, child));
+    QCOMPARE(menus.count(), 0);
+    Q_EMIT tree->customContextMenuRequested(H::rowCenter(tree, pageRow));
+    QCOMPARE(menus.count(), 1);
+    H::finish(context, host);
+}
+
+void AppToolContentPanelsTest::formRowEntersForm()
+{
+    // A double click or Enter on a row of the form enters the form of its use (contract 12: the level has the root of
+    // the container of /FmA and the use as its entry); inside of the level the rows of /FmA are ordinary rows and the uses
+    // of /FmB have the read-only rows of /FmB
+    using H = ContentPanelsHelper;
+    std::unique_ptr<Registry> registry = H::createRegistry();
+    pdf::PDFAppEditContentIsolation::registerParts(registry.get());
+    QPointer<Context> context = new Context(H::createFormsDocument(), pdf::PDFCMSPointer(), registry.get(), nullptr);
+    QVERIFY(H::showPage(context, 0));
+    QVERIFY(H::waitForForms(context));
+    Model* model = H::model(context);
+    QWidget* host = new QWidget();
+    pdf::PDFAppEditContentObjectsPanel* panel = new pdf::PDFAppEditContentObjectsPanel(context, model, host);
+    pdf::PDFTreeView* tree = panel->getTree();
+    host->resize(320, 600);
+    host->show();
+
+    const pdf::PDFContentNodeReference useNode = H::node(model, 0);
+    const pdf::PDFContentContainerKey formA = H::formKey(context, useNode);
+    tree->expand(model->index(0, 0));
+    QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(model->index(0, 0)), 4, H::timeout(5000));
+    // A double click of a widget: press, release, then the event of the double click (QTest sends only the last one)
+    const QPoint point = H::rowCenter(tree, model->index(1, 0, model->index(0, 0)));
+    QTest::mouseClick(tree->viewport(), Qt::LeftButton, Qt::NoModifier, point);
+    QTest::mouseDClick(tree->viewport(), Qt::LeftButton, Qt::NoModifier, point);
+    QTRY_COMPARE_WITH_TIMEOUT(context->getIsolationPath().size(), size_t(1), H::timeout(5000));
+    QCOMPARE(context->getIsolationPath().back().entry, useNode);
+    QCOMPARE(context->getIsolationPath().back().root.container, formA);
+    QVERIFY(H::waitForModel(context));
+    QCOMPARE(H::rows(model), QStringList({ QStringLiteral("Group|2 objects|"), QStringLiteral("Path|Rectangle|"), QStringLiteral("Transparency group|FmB|"),
+                                           QStringLiteral("Transparency group|FmB|") }));
+    QVERIFY(!model->isFormContent(model->index(1, 0)));
+    QVERIFY(model->getNode(model->index(1, 0)).isValid());
+    QVERIFY(model->flags(model->index(1, 0)) & Qt::ItemIsSelectable);
+    QVERIFY(model->hasChildren(model->index(2, 0)));
+    QVERIFY(H::expand(model, model->index(2, 0), 2));
+    QVERIFY(model->isFormContent(model->index(0, 0, model->index(2, 0))));
+    QCOMPARE(model->getFormUse(model->index(0, 0, model->index(2, 0))), model->getNode(model->index(2, 0)));
+
+    // Left again; Enter on a row of the form enters again (the use row stays expanded: its state is of the model)
+    context->requestLeaveIsolation(1);
+    QTRY_VERIFY_WITH_TIMEOUT(context->getIsolationPath().empty(), H::timeout(5000));
+    QVERIFY(H::waitForModel(context));
+    QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(model->index(0, 0)), 4, H::timeout(5000));
+    QVERIFY(tree->isExpanded(model->index(0, 0)));
+    tree->setCurrentIndex(model->index(3, 0, model->index(0, 0)));
+    tree->setFocus();
+    QTest::keyClick(tree, Qt::Key_Return);
+    QTRY_COMPARE_WITH_TIMEOUT(context->getIsolationPath().size(), size_t(1), H::timeout(5000));
+    QCOMPARE(context->getIsolationPath().back().entry, useNode);
+    H::finish(context, host);
+}
+
+void AppToolContentPanelsTest::formRowsFollowTheForm()
+{
+    // The rows follow the container of the form: a change inside /FmA (as made in the level of another use), its Undo and
+    // Redo rebuild the rows under BOTH uses of /FmA (a form used twice); a nested /FmB, expanded, stays expanded in the
+    // model and in the tree; a change inside /FmB rebuilds its rows too
+    using H = ContentPanelsHelper;
+    std::unique_ptr<Registry> registry = H::createRegistry();
+    QPointer<Context> context = new Context(H::createFormsDocument(), pdf::PDFCMSPointer(), registry.get(), nullptr);
+    QVERIFY(H::showPage(context, 0));
+    QVERIFY(H::waitForForms(context));
+    Model* model = H::model(context);
+    QWidget* host = new QWidget();
+    pdf::PDFAppEditContentObjectsPanel* panel = new pdf::PDFAppEditContentObjectsPanel(context, model, host);
+    pdf::PDFTreeView* tree = panel->getTree();
+    host->resize(320, 600);
+    host->show();
+    pdf::PDFContentEditSession* session = context->getSession();
+
+    const pdf::PDFContentNodeReference useNode = H::node(model, 0);
+    const pdf::PDFContentNodeReference secondUseNode = H::node(model, 0, model->index(1, 0));
+    QCOMPARE(H::formKey(context, secondUseNode), H::formKey(context, useNode));
+    tree->expand(model->index(0, 0));
+    QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(model->index(0, 0)), 4, H::timeout(5000));
+    QVERIFY(H::expand(model, model->getIndex(secondUseNode), 4));
+    tree->expand(model->index(2, 0, model->index(0, 0)));
+    QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(model->index(2, 0, model->index(0, 0))), 2, H::timeout(5000));
+
+    // The rectangle of /FmA (its second row) deleted
+    const pdf::PDFContentContainerPointer formA = session->getContainer(H::formKey(context, useNode));
+    pdf::PDFContentNodeReference rectangle;
+    for (const pdf::PDFContentNodePointer& child : formA->getRoot()->getChildren())
+    {
+        if (child->getKind() == pdf::PDFContentNodeKind::Path)
+        {
+            rectangle = pdf::PDFContentNodeReference{ formA->getKey(), child->getId() };
+        }
+    }
+    QVERIFY(rectangle.isValid());
+    QString errorText;
+    QVERIFY2(session->execute(pdf::PDFContentCommandFactory::createDelete({ rectangle }), &errorText), qPrintable(errorText));
+    const QStringList without({ QStringLiteral("Group|2 objects|"), QStringLiteral("Transparency group|FmB|"), QStringLiteral("Transparency group|FmB|") });
+    QTRY_COMPARE_WITH_TIMEOUT(H::rows(model, model->index(0, 0)), without, H::timeout(5000));
+    QCOMPARE(H::rows(model, model->getIndex(secondUseNode)), without);
+
+    // The nested /FmB was built again with the form, still expanded
+    const QModelIndex nested = model->index(1, 0, model->index(0, 0));
+    QCOMPARE(model->rowCount(nested), 2);
+    QVERIFY(model->isIndexExpanded(nested));
+    QTRY_VERIFY_WITH_TIMEOUT(tree->isExpanded(model->index(1, 0, model->index(0, 0))), H::timeout(5000));
+
+    QVERIFY(session->undo().has_value());
+    const QStringList with({ QStringLiteral("Group|2 objects|"), QStringLiteral("Path|Rectangle|"), QStringLiteral("Transparency group|FmB|"),
+                             QStringLiteral("Transparency group|FmB|") });
+    QTRY_COMPARE_WITH_TIMEOUT(H::rows(model, model->index(0, 0)), with, H::timeout(5000));
+    QCOMPARE(H::rows(model, model->getIndex(secondUseNode)), with);
+    QVERIFY(session->redo().has_value());
+    QTRY_COMPARE_WITH_TIMEOUT(H::rows(model, model->index(0, 0)), without, H::timeout(5000));
+    QVERIFY(session->undo().has_value());
+    QTRY_COMPARE_WITH_TIMEOUT(H::rows(model, model->index(0, 0)), with, H::timeout(5000));
+
+    // A change inside the nested /FmB: its rows under the expanded use inside /FmA follow; the other use of /FmB is not
+    // expanded and has no rows
+    QCOMPARE(model->rowCount(model->index(2, 0, model->index(0, 0))), 2);
+    pdf::PDFContentContainerKey formBKey;
+    for (const pdf::PDFContentNodePointer& child : formA->getRoot()->getChildren())
+    {
+        if (child->getKind() == pdf::PDFContentNodeKind::FormUse)
+        {
+            formBKey = pdf::PDFContentContainerKey::createForm(child->getData().xobject);
+        }
+    }
+    const pdf::PDFContentContainerPointer formB = session->getContainer(formBKey);
+    QVERIFY(formB);
+    pdf::PDFContentNodeReference square;
+    for (const pdf::PDFContentNodePointer& child : formB->getRoot()->getChildren())
+    {
+        if (child->getKind() == pdf::PDFContentNodeKind::Path)
+        {
+            square = pdf::PDFContentNodeReference{ formBKey, child->getId() };
+        }
+    }
+    QVERIFY2(session->execute(pdf::PDFContentCommandFactory::createDelete({ square }), &errorText), qPrintable(errorText));
+    QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(model->index(2, 0, model->index(0, 0))), 1, H::timeout(5000));
+    QCOMPARE(model->rowCount(model->index(3, 0, model->index(0, 0))), 0);
+    QVERIFY(session->undo().has_value());
+    QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(model->index(2, 0, model->index(0, 0))), 2, H::timeout(5000));
+    H::finish(context, host);
+}
+
+void AppToolContentPanelsTest::nestedFormAndCycle()
+{
+    // A use of a form inside a form has its own chevron; its rows exist only while it is expanded. A form, which draws
+    // itself (/FmS names itself, ISO 32000-2, 8.10.1 forbids nothing, the session builds it once): the use inside of it
+    // has no chevron and no rows even when expanded (one chain of the containers of the walk). Keyboard: Right expands,
+    // Left collapses, as for a group.
+    using H = ContentPanelsHelper;
+    std::unique_ptr<Registry> registry = H::createRegistry();
+    QPointer<Context> context = new Context(H::createFormsDocument(), pdf::PDFCMSPointer(), registry.get(), nullptr);
+    QVERIFY(H::showPage(context, 0));
+    QVERIFY(H::waitForForms(context));
+    Model* model = H::model(context);
+    QWidget* host = new QWidget();
+    pdf::PDFAppEditContentObjectsPanel* panel = new pdf::PDFAppEditContentObjectsPanel(context, model, host);
+    pdf::PDFTreeView* tree = panel->getTree();
+    host->resize(320, 600);
+    host->show();
+
+    const pdf::PDFContentNodeReference useNode = H::node(model, 0);
+    QVERIFY(H::expand(model, model->index(0, 0), 4));
+    const QPersistentModelIndex firstB(model->index(2, 0, model->index(0, 0)));
+    const QPersistentModelIndex secondB(model->index(3, 0, model->index(0, 0)));
+    QVERIFY(model->hasChildren(firstB) && model->hasChildren(secondB));
+    QCOMPARE(model->rowCount(firstB), 0);
+    QCOMPARE(model->rowCount(secondB), 0);
+
+    QVERIFY(H::expand(model, firstB, 2));
+    QCOMPARE(H::rows(model, firstB), QStringList({ QStringLiteral("Path|Rectangle|"), QStringLiteral("Path|Rectangle|") }));
+    QCOMPARE(model->parent(model->index(1, 0, firstB)), QModelIndex(firstB));
+    QCOMPARE(model->getFormUse(model->index(1, 0, firstB)), useNode);
+    QVERIFY(model->isFormContent(model->index(1, 0, firstB)));
+    QCOMPARE(model->rowCount(secondB), 0);
+    model->setIndexExpanded(firstB, false);
+    QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(firstB), 0, H::timeout(5000));
+    QVERIFY(model->hasChildren(firstB));
+
+    // The form, which draws itself
+    const QModelIndex selfUse = model->index(2, 0);
+    QVERIFY(H::expand(model, selfUse, 2));
+    QCOMPARE(H::rows(model, selfUse), QStringList({ QStringLiteral("Path|Rectangle|"), QStringLiteral("Form XObject|FmS|") }));
+    const QPersistentModelIndex inner(model->index(1, 0, selfUse));
+    QVERIFY(!model->hasChildren(inner));
+    model->setIndexExpanded(inner, true);
+    H::settle();
+    QCOMPARE(model->rowCount(inner), 0);
+    QVERIFY(!model->hasChildren(inner));
+
+    // The keyboard of the tree: Left collapses the use row (its rows go), Right expands it (its rows come)
+    tree->setFocus();
+    tree->setCurrentIndex(model->index(0, 0));
+    tree->expand(model->index(0, 0));
+    H::settle();
+    QTest::keyClick(tree, Qt::Key_Left);
+    QVERIFY(!tree->isExpanded(model->index(0, 0)));
+    QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(model->index(0, 0)), 0, H::timeout(5000));
+    QVERIFY(model->hasChildren(model->index(0, 0)));
+    QTest::keyClick(tree, Qt::Key_Right);
+    QVERIFY(tree->isExpanded(model->index(0, 0)));
+    QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(model->index(0, 0)), 4, H::timeout(5000));
+    H::finish(context, host);
+}
+
+void AppToolContentPanelsTest::formRowsFilter()
+{
+    // The filter matches the rows of the edited container as before; the rows of a form are shown under a matching,
+    // expanded use - all of them, never matched on their own, never counted
+    using H = ContentPanelsHelper;
+    std::unique_ptr<Registry> registry = H::createRegistry();
+    QPointer<Context> context = new Context(H::createFormsDocument(), pdf::PDFCMSPointer(), registry.get(), nullptr);
+    QVERIFY(H::showPage(context, 0));
+    QVERIFY(H::waitForForms(context));
+    Model* model = H::model(context);
+    const Model::FilterKinds all = model->getFilterKinds();
+
+    model->setFilter(QStringLiteral("form"), all);
+    QCOMPARE(H::rows(model), QStringList({ QStringLiteral("Form XObject|FmA|"), QStringLiteral("Group|2 objects|"), QStringLiteral("Form XObject|FmS|") }));
+    QCOMPARE(model->getMatchCount(), 3);
+    QVERIFY(H::expand(model, model->index(0, 0), 4));
+    QCOMPARE(H::rows(model, model->index(0, 0)), QStringList({ QStringLiteral("Group|2 objects|"), QStringLiteral("Path|Rectangle|"), QStringLiteral("Transparency group|FmB|"),
+                                                               QStringLiteral("Transparency group|FmB|") }));
+    QCOMPARE(model->getMatchCount(), 3);
+
+    // Only rows of /FmA and /FmB carry this name: nothing of the page matches
+    model->setFilter(QStringLiteral("FmB"), all);
+    QCOMPARE(model->rowCount(), 0);
+    QCOMPARE(model->getMatchCount(), 0);
+
+    // The filter ends: the use is still expanded, its rows come with the reset
+    model->setFilter(QString(), all);
+    QCOMPARE(model->rowCount(), 4);
+    QCOMPARE(model->rowCount(model->index(0, 0)), 4);
+    H::finish(context);
+}
+
+void AppToolContentPanelsTest::formRowsSurviveUpdate()
+{
+    // The rows of an expanded use survive the incremental update of the page rows: another row deleted, the use itself
+    // transformed, another row moved in front of it - no row under the use removed or inserted, the use expanded in the
+    // model and in the tree; a reset (the filter) restores it
+    using H = ContentPanelsHelper;
+    std::unique_ptr<Registry> registry = H::createRegistry();
+    QPointer<Context> context = new Context(H::createFormsDocument(), pdf::PDFCMSPointer(), registry.get(), nullptr);
+    QVERIFY(H::showPage(context, 0));
+    QVERIFY(H::waitForForms(context));
+    Model* model = H::model(context);
+    QWidget* host = new QWidget();
+    pdf::PDFAppEditContentObjectsPanel* panel = new pdf::PDFAppEditContentObjectsPanel(context, model, host);
+    pdf::PDFTreeView* tree = panel->getTree();
+    host->resize(320, 600);
+    host->show();
+
+    const pdf::PDFContentNodeReference useNode = H::node(model, 0);
+    tree->expand(model->index(0, 0));
+    QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(model->index(0, 0)), 4, H::timeout(5000));
+    QSignalSpy reset(model, &QAbstractItemModel::modelReset);
+    QSignalSpy removed(model, &QAbstractItemModel::rowsRemoved);
+    QSignalSpy inserted(model, &QAbstractItemModel::rowsInserted);
+
+    QVERIFY(context->execute(pdf::PDFContentCommandFactory::createDelete({ H::node(model, 3) })));
+    QVERIFY(H::waitForModel(context));
+    H::settle();
+    QCOMPARE(reset.count(), 0);
+    QCOMPARE(removed.count(), 1);
+    QCOMPARE(removed.front().at(0).value<QModelIndex>(), QModelIndex());
+    QCOMPARE(inserted.count(), 0);
+
+    QVERIFY(context->execute(pdf::PDFContentCommandFactory::createTransform({ useNode }, QTransform::fromTranslate(5, 0))));
+    QVERIFY(H::waitForModel(context));
+    const pdf::PDFContentNodeReference root{ useNode.container, context->getEditedRoot().node };
+    QVERIFY(context->execute(pdf::PDFContentCommandFactory::createReorder({ H::node(model, 2) }, root, 0, pdf::PDFContentCommandFactory::ReorderMode::KeepLayerAndTag)));
+    QVERIFY(H::waitForModel(context));
+    H::settle();
+    QCOMPARE(reset.count(), 0);
+    QCOMPARE(removed.count(), 1);
+    QCOMPARE(inserted.count(), 0);
+    const QModelIndex use = model->getIndex(useNode);
+    QCOMPARE(use.row(), 1);
+    QCOMPARE(model->rowCount(use), 4);
+    QVERIFY(model->isIndexExpanded(use));
+    QVERIFY(tree->isExpanded(use));
+
+    // A reset of the rows
+    model->setFilter(QStringLiteral("no such object"), model->getFilterKinds());
+    model->setFilter(QString(), model->getFilterKinds());
+    QCOMPARE(model->rowCount(model->getIndex(useNode)), 4);
+    QVERIFY(tree->isExpanded(model->getIndex(useNode)));
+    H::finish(context, host);
+}
+
+void AppToolContentPanelsTest::clippingPathAloneCounted()
+{
+    // The header inside of a clipping group (the frame -group-isolation, "clipping path and 1 object"): a group of its
+    // clipping path alone counts no other object - "clipping path", never "clipping path and 0 objects"
+    using H = ContentPanelsHelper;
+    std::unique_ptr<Registry> registry = H::createRegistry();
+    pdf::PDFAppEditContentIsolation::registerParts(registry.get());
+    QPointer<Context> context = new Context(H::createDocumentWithFont(QByteArrayLiteral("q 0 0 50 50 re W n Q q 0 0 50 50 re W n 10 10 5 5 re f Q\n")), pdf::PDFCMSPointer(),
+                                            registry.get(), nullptr);
+    QVERIFY(H::showPage(context, 0));
+    Model* model = H::model(context);
+    QWidget* host = new QWidget();
+    pdf::PDFAppEditContentObjectsPanel* panel = new pdf::PDFAppEditContentObjectsPanel(context, model, host);
+    QCOMPARE(model->index(0, 0).data(Model::KindTextRole).toString(), QStringLiteral("Clipping group"));
+    QCOMPARE(model->index(1, 0).data(Model::KindTextRole).toString(), QStringLiteral("Clipping group"));
+    const pdf::PDFContentNodeReference clipOnly = H::node(model, 0);
+    const pdf::PDFContentNodeReference clipAndSquare = H::node(model, 1);
+
+    context->requestIsolation(clipOnly);
+    QTRY_COMPARE_WITH_TIMEOUT(context->getIsolationPath().size(), size_t(1), H::timeout(5000));
+    QVERIFY(H::waitForModel(context));
+    QTRY_COMPARE_WITH_TIMEOUT(panel->getSubtitle()->text(), QStringLiteral("Inside Clipping group · clipping path"), H::timeout(5000));
+
+    context->requestLeaveIsolation(1);
+    QTRY_VERIFY_WITH_TIMEOUT(context->getIsolationPath().empty(), H::timeout(5000));
+    QVERIFY(H::waitForModel(context));
+    context->requestIsolation(clipAndSquare);
+    QTRY_COMPARE_WITH_TIMEOUT(context->getIsolationPath().size(), size_t(1), H::timeout(5000));
+    QVERIFY(H::waitForModel(context));
+    QTRY_COMPARE_WITH_TIMEOUT(panel->getSubtitle()->text(), QStringLiteral("Inside Clipping group · clipping path and 1 object"), H::timeout(5000));
+    H::finish(context, host);
 }
 
 QTEST_MAIN(AppToolContentPanelsTest)

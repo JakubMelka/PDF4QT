@@ -137,7 +137,10 @@ class PDFContentEditSession;
 //
 // Failures (the texts of this header; all translated by the class named, each ends with a period):
 //   "The color space cannot be read."                                          (resolve: not a color space, too deep)
-//   "A color of the space %1 has %2 components, %3 were given."               (check)
+//   "A color of the space %1 has %2 components, %3 were given."               (check; when the space has one component:
+//                                                                               "... has 1 component, %Ln were given.",
+//                                                                               when one was given: "... has %Ln
+//                                                                               components, 1 was given.")
 //   "A color component is not a number."                                       (check: not finite)
 //   "A pattern is not a color of this command."                                (fromValue is given a pattern and the
 //                                                                               caller asked for a plain color)

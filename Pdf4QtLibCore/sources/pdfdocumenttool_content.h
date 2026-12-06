@@ -168,6 +168,7 @@ public:
     static constexpr const char* DATA_OBJECTS_EDITED = "objectsEdited";
     static constexpr const char* DATA_OBJECTS_REMOVED = "objectsRemoved";
     static constexpr const char* DATA_LAYERS = "layers";
+    static constexpr const char* DATA_OBJECTS_MOVED_TO_LAYERS = "objectsMovedToLayers";   ///< apply: the objects moved to another layer (PDFContentEditSnapshot::objectsMovedToLayers)
     static constexpr const char* DATA_STRUCTURE = "structure";
     static constexpr const char* DATA_FONTS = "fonts";
     static constexpr const char* DATA_PAGE_ERRORS = "pageErrors";           ///< Failed run of apply: [ { page, errors: [ { id, text } ] } ]
