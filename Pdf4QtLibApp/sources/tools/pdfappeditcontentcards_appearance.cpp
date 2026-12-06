@@ -23,23 +23,30 @@
 #include "pdfappeditcontentcards_appearance.h"
 
 #include "pdfappeditcontentcards.h"
+#include "pdfappeditcontentcards_color.h"
 #include "pdfappeditcontentcontext.h"
 #include "pdfappeditcontentregistry.h"
 #include "pdfappeditcontentselection.h"
 #include "pdfappdocumenttoolbar.h"
+#include "pdfapplocale.h"
 #include "pdfappeditcontenttools.h"
 #include "pdfappeditcontenttools_eyedropper.h"
 #include "pdfappeditcontenttools_shapes.h"
+#include "pdfcms.h"
 #include "pdfcolorspaces.h"
 #include "pdfcomponentbuttons.h"
 #include "pdfcomponentpanels.h"
 #include "pdfcomponentsections.h"
+#include "pdfcontentcolor.h"
 #include "pdfcontentcommands.h"
+#include "pdfcontentcommands_color.h"
 #include "pdfcontentdisplay.h"
 #include "pdfcontenteditsession.h"
 #include "pdfcontentjson.h"
 #include "pdfcontentoperation.h"
 #include "pdfcontentstate.h"
+#include "pdfdeferreddeletion.h"
+#include "pdfexception.h"
 #include "pdffluentwidgets.h"
 
 #include <QButtonGroup>
@@ -48,6 +55,9 @@
 #include <QHBoxLayout>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QKeyEvent>
+#include <QMenu>
+#include <QStandardItemModel>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -57,6 +67,8 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <typeinfo>
+#include <utility>
 
 namespace pdf
 {
@@ -69,15 +81,38 @@ namespace pdf
 class PDFAppEditContentPaintColor
 {
 public:
-    QByteArray space;                   ///< "DeviceGray", "DeviceRGB", "DeviceCMYK", or the name of another space ("ICCBased", "Pattern")
-    std::vector<PDFReal> components;    ///< The components of a device space (empty for another space)
+    QByteArray space;                   ///< "DeviceGray", "DeviceRGB", "DeviceCMYK", the family of another space ("ICCBased", "Separation", "Pattern"), "Other" for a space, which is not known
+    std::vector<PDFReal> components;    ///< The operands of the color (the components of a device space, the tint of a Separation, ...); empty for a pattern
     QColor color;                       ///< The display color
     QString name;                       ///< The name of a standard color as the annotation tools say it ("Red", translated); empty for a color of the page
+    PDFObject spaceObject;              ///< Stage E4: the color space object of cs / CS as the resources have it (a reference or a direct array); null for a device space
+    bool isInherited = false;           ///< Stage E4: the color is not set inside of the form or the pattern cell (the one of the place of the use, contract 3 of pdfcontentcommands_color.h)
 
     bool isDevice() const { return space == "DeviceGray" || space == "DeviceRGB" || space == "DeviceCMYK"; }
 
-    /// The same color of the content (the display color and the name are not compared: they follow from the rest)
-    bool operator==(const PDFAppEditContentPaintColor& other) const { return space == other.space && components == other.components; }
+    /// The same color of the content (the display color and the name are not compared: they follow from the rest); a
+    /// space of the document by its object
+    bool operator==(const PDFAppEditContentPaintColor& other) const
+    {
+        const bool isSameSpace = (!spaceObject.isNull() || !other.spaceObject.isNull()) ? spaceObject == other.spaceObject : space == other.space;
+        return isSameSpace && components == other.components && isInherited == other.isInherited;
+    }
+};
+
+/// Stage E4: the color space of a paint for the combo box (a device space by its name, a space of the document by its
+/// object)
+class PDFAppEditContentPaintSpace
+{
+public:
+    QByteArray space;           ///< As PDFAppEditContentPaintColor::space
+    PDFObject spaceObject;      ///< As PDFAppEditContentPaintColor::spaceObject
+    bool isInherited = false;
+
+    bool operator==(const PDFAppEditContentPaintSpace& other) const
+    {
+        const bool isSameSpace = (!spaceObject.isNull() || !other.spaceObject.isNull()) ? spaceObject == other.spaceObject : space == other.space;
+        return isSameSpace && isInherited == other.isInherited;
+    }
 };
 
 /// Helpers of the appearance cards
@@ -254,6 +289,13 @@ public:
             {
                 result.components = display.value.components;
             }
+            else if (!display.value.colorSpaceObject.isNull() && !display.value.isPattern())
+            {
+                // Stage E4: a color the editor has set in a space of the document (its family is completed by the card,
+                // which resolves the object - PDFAppEditContentFillAndStrokeCard::completeColor)
+                result.spaceObject = display.value.colorSpaceObject;
+                result.components = display.value.components;
+            }
             return result;
         }
 
@@ -264,6 +306,33 @@ public:
 
         const PDFPageContentProcessorState& processorState = node.getState()->getState();
         result.space = getSpaceName(isFill ? processorState.getFillColorSpace() : processorState.getStrokeColorSpace());
+
+        // Stage E4: the color of a form or of a pattern cell, which the content does not set, is the one of the place of
+        // the use (contract 3 of pdfcontentcommands_color.h: Inherited)
+        const PDFContentSymbolicStatePointer& symbolicState = node.getSymbolicState();
+        const PDFContentStateProperty property = isFill ? PDFContentStateProperty::FillColor : PDFContentStateProperty::StrokeColor;
+        result.isInherited = container.getKey().kind != PDFContentContainerKey::Kind::Page && symbolicState && symbolicState->isInherited(property);
+
+        if (!result.isDevice() && !result.space.isEmpty() && result.space != "Pattern")
+        {
+            // Stage E4: a space of the document - its object as the resources have it, the components as the numbers of
+            // the operator scn / SCN (double precision, as for a device space)
+            const PDFContentPropertySource* source = symbolicState ? &symbolicState->getSource(property) : nullptr;
+            if (source && source->origin == PDFContentPropertySource::Origin::Operator && !source->object.isNull() && source->patternObject.isNull() &&
+                source->operationIndex < container.getOperations().getCount())
+            {
+                result.spaceObject = source->object;
+                for (const PDFLexicalAnalyzer::Token& token : container.getOperations().getOperation(source->operationIndex).getOperands())
+                {
+                    if (token.type == PDFLexicalAnalyzer::TokenType::Integer || token.type == PDFLexicalAnalyzer::TokenType::Real)
+                    {
+                        result.components.push_back(token.data.toDouble());
+                    }
+                }
+            }
+            return result;
+        }
+
         if (result.isDevice())
         {
             const PDFColor& original = isFill ? processorState.getFillColorOriginal() : processorState.getStrokeColorOriginal();
@@ -434,6 +503,47 @@ public:
         return { tr("R"), tr("G"), tr("B") };
     }
 
+    /// Stage E4: the labels of the fields of a space of the document - the letters of a device space for the spaces
+    /// with the colorants of one (CalGray, CalRGB, an ICC profile of a device alternate), "Tint" of a Separation, the
+    /// colorants of a DeviceN, "L*", "a*", "b*" of Lab, "Index" of Indexed (pdfcontentcolor.h, the names of the
+    /// components); one per component
+    static QStringList getComponentLabels(const PDFContentColorSpace& space)
+    {
+        using Family = PDFContentColorFamily;
+        QByteArray deviceSpace;
+        switch (space.family)
+        {
+            case Family::DeviceGray:
+            case Family::CalGray:
+                deviceSpace = "DeviceGray";
+                break;
+            case Family::DeviceRGB:
+            case Family::CalRGB:
+                deviceSpace = "DeviceRGB";
+                break;
+            case Family::DeviceCMYK:
+                deviceSpace = "DeviceCMYK";
+                break;
+            case Family::ICCBased:
+                deviceSpace = space.baseFamily == Family::DeviceGray ? QByteArray("DeviceGray") : space.baseFamily == Family::DeviceRGB ? QByteArray("DeviceRGB")
+                                                                                              : space.baseFamily == Family::DeviceCMYK ? QByteArray("DeviceCMYK") : QByteArray();
+                break;
+            default:
+                break;
+        }
+
+        QStringList labels = !deviceSpace.isEmpty() ? getComponentLabels(deviceSpace) : QStringList();
+        if (labels.size() != qsizetype(space.components.size()))
+        {
+            labels.clear();
+            for (const PDFContentColorComponentInfo& info : space.components)
+            {
+                labels << info.name;
+            }
+        }
+        return labels;
+    }
+
     static PDFContentStateValue createColorValue(const QByteArray& space, const std::vector<PDFReal>& components)
     {
         PDFContentStateValue value;
@@ -561,17 +671,25 @@ public:
     QButtonGroup* swatchGroup = nullptr;
     std::vector<PDFColorSwatch*> swatches;
     QWidget* values = nullptr;
+    QGridLayout* valuesGrid = nullptr;      ///< Stage E4: the grid of the fields (a space of more components gets more of them)
+    QString name;                           ///< "Fill", "Stroke" (the object names, not translated)
     std::vector<PDFLabel*> labels;
     std::vector<PDFDoubleSpinBox*> fields;
-    std::vector<double> shownPercents;      ///< The value each field shows for the stored component (its rounding)
+    std::vector<double> shownPercents;      ///< The value each field shows for the stored component (its rounding; percent or the number itself)
+    std::vector<bool> isPercentField;       ///< Stage E4: the field shows percent (a component 0 ... 1), else the number
 
     QString title;                      ///< "Fill", "Stroke" (translated; the accessible names of the values, R7-13)
 
     PDFAppEditContentMixedValue<PDFAppEditContentPaintColor> color;     ///< Of the leaves with the paint, else of all (the color a switch on uses, R-1)
-    PDFAppEditContentMixedValue<QByteArray> colorSpace;                 ///< Their color spaces
+    PDFAppEditContentMixedValue<PDFAppEditContentPaintSpace> colorSpace;    ///< Their color spaces
     bool isPainted = false;                 ///< Some leaf has the paint
     Qt::CheckState shownState = Qt::Unchecked;  ///< The state of the check box the objects have (updateCard)
     QToolButton* eyedropper = nullptr;      ///< Stage E3: the button swatch-pick (the tool EYEDROPPER of the row)
+
+    // Stage E4: the menu of the color space and the color of one space
+    std::vector<PDFContentColorSpace> choices;      ///< The spaces of the items of the combo box (the role CHOICE_ROLE is the index)
+    QString itemsKey;                               ///< The items of the combo box as they were built (rebuilt only when they change)
+    std::optional<PDFContentColor> shownColor;      ///< The one color of the objects in its resolved space (no value: mixed, a pattern, a space, which cannot be read)
 };
 
 /// Stage E3: the appearance of the next shape (the frames -new-shape, -pen, -freehand, -multiple, -menus-shape): while a
@@ -698,6 +816,10 @@ public:
 
         connect(m_width, &PDFDoubleSpinBox::valueEntered, this, &PDFAppEditContentFillAndStrokeCard::onWidthEntered);
         connect(m_dash, &PDFComboBox::activated, this, &PDFAppEditContentFillAndStrokeCard::onDashActivated);
+        if (context && context->getSelection())
+        {
+            PDFDeferredDeletion::connect(context->getSelection(), &PDFAppEditContentSelection::changed, this, &PDFAppEditContentFillAndStrokeCard::onSelectionChanged);
+        }
     }
 
     virtual void updateCard() override
@@ -731,12 +853,13 @@ public:
         // paint, which no leaf paints, shows the values of all leaves (the color a switch on uses, R-1), disabled.
         PDFAppEditContentPaintControls* paints[] = { &m_fill, &m_stroke };
         PDFAppEditContentMixedValue<PDFAppEditContentPaintColor> allColors[2];
-        PDFAppEditContentMixedValue<QByteArray> allSpaces[2];
+        PDFAppEditContentMixedValue<PDFAppEditContentPaintSpace> allSpaces[2];
         int paintedCounts[2] = { 0, 0 };
+        refreshCaches();
         for (PDFAppEditContentPaintControls* paint : paints)
         {
             paint->color = PDFAppEditContentMixedValue<PDFAppEditContentPaintColor>();
-            paint->colorSpace = PDFAppEditContentMixedValue<QByteArray>();
+            paint->colorSpace = PDFAppEditContentMixedValue<PDFAppEditContentPaintSpace>();
             paint->isPainted = false;
         }
 
@@ -754,15 +877,15 @@ public:
             const bool painted[] = { PDFAppEditContentAppearanceHelper::hasFill(*leaf, *state), PDFAppEditContentAppearanceHelper::hasStroke(*leaf, *state) };
             for (int i = 0; i < 2; ++i)
             {
-                const PDFAppEditContentPaintColor color = PDFAppEditContentAppearanceHelper::getPaintColor(*container, *leaf, *state, i == 0);
+                const PDFAppEditContentPaintColor color = completeColor(PDFAppEditContentAppearanceHelper::getPaintColor(*container, *leaf, *state, i == 0));
                 allColors[i].add(color);
-                allSpaces[i].add(color.space);
+                allSpaces[i].add(getPaintSpace(color));
                 if (painted[i])
                 {
                     ++paintedCounts[i];
                     paints[i]->isPainted = true;
                     paints[i]->color.add(color);
-                    paints[i]->colorSpace.add(color.space);
+                    paints[i]->colorSpace.add(getPaintSpace(color));
                 }
             }
 
@@ -779,9 +902,9 @@ public:
             for (int i = 0; i < 2; ++i)
             {
                 paints[i]->color.add(PDFAppEditContentPaintColor{ QByteArray("Other"), { }, QColor() });
-                paints[i]->colorSpace.add(QByteArray("Other"));
+                paints[i]->colorSpace.add(PDFAppEditContentPaintSpace{ QByteArray("Other"), PDFObject() });
                 allColors[i].add(PDFAppEditContentPaintColor{ QByteArray("Other"), { }, QColor() });
-                allSpaces[i].add(QByteArray("Other"));
+                allSpaces[i].add(PDFAppEditContentPaintSpace{ QByteArray("Other"), PDFObject() });
             }
             stroked.addUnknown();
             all.addUnknown();
@@ -831,6 +954,10 @@ public:
         {
             m_note->setText(tr("The selected objects are locked. Unlock them to change their fill and stroke."));
         }
+        else if (isColorIgnoredCell(context))
+        {
+            m_note->setText(getColorIgnoredNote());
+        }
         else if (line.isUneven)
         {
             m_note->setText(tr("The matrix of an object scales its line differently in each direction, so its width on the page depends on the direction; a width typed here is set as the average of the two."));
@@ -843,12 +970,20 @@ public:
         {
             m_note->setText(tr("Fill and stroke are two paints. Each has its own color space, swatches and values under its check box; the eyedropper of a row sets only that paint."));
         }
+        else if (const QString spotNote = getSpotNote(m_fill.isPainted ? m_fill : m_stroke); !spotNote.isEmpty())
+        {
+            // Stage E4 (the frame -color-spot): the alternate color of a spot color
+            m_note->setText(spotNote);
+        }
         else
         {
             // R7-11: the first swatches are the colors of the edited content (KE.5, QE.9), not of the whole document;
             // the standard colors follow (owner 2026-12-04)
             m_note->setText(tr("The first swatches are the colors used on this page, the others are standard colors in DeviceRGB. The values are in the color space of the object; nothing is converted until you choose another space."));
         }
+
+        // Frame 9 (-color-converted): no note under the card after a conversion, until the selection changes (R21-12)
+        m_note->setVisible(!m_isNoteHiddenByConversion);
     }
 
     virtual void commitPendingEdit() override
@@ -977,9 +1112,7 @@ private:
         paint->space->setObjectName(QStringLiteral("editContent%1Space").arg(name));
         paint->space->setAccessibleName(tr("%1 color space").arg(title));
         paint->space->setFixedWidth(150);
-        paint->space->addItem(QStringLiteral("DeviceGray"), QByteArray("DeviceGray"));
-        paint->space->addItem(QStringLiteral("DeviceRGB"), QByteArray("DeviceRGB"));
-        paint->space->addItem(QStringLiteral("DeviceCMYK"), QByteArray("DeviceCMYK"));
+        paint->name = name;
         rowLayout->addWidget(paint->check, 1);
         rowLayout->addWidget(paint->space);
         layout->addWidget(row);
@@ -1033,6 +1166,10 @@ private:
             (isFirstLine ? swatchLayout : secondLayout)->addWidget(swatch);
             paint->swatches.push_back(swatch);
             connect(swatch, &PDFColorSwatch::clicked, this, &PDFAppEditContentFillAndStrokeCard::onSwatchClicked);
+
+            // Stage E4 (owner 2026-12-05): an arrow key on a focused swatch only moves the focus (eventFilter); the
+            // exclusive group would click the neighbor - a command and an undo step per key press
+            swatch->installEventFilter(this);
         }
         secondLayout->addStretch(1);
         swatchLayout->addStretch(1);
@@ -1041,29 +1178,190 @@ private:
         // The values: up to four fields of the components, two per row (-color-cmyk), in percent 0 ... 100 with one
         // decimal (owner 2026-12-04; the form of the opacity fields); the content keeps 0 ... 1
         paint->values = new QWidget(parent);
-        QGridLayout* grid = new QGridLayout(paint->values);
-        grid->setContentsMargins(0, 0, 0, 0);
-        grid->setHorizontalSpacing(6);
-        grid->setVerticalSpacing(6);
-        for (int i = 0; i < 4; ++i)
+        paint->valuesGrid = new QGridLayout(paint->values);
+        paint->valuesGrid->setContentsMargins(0, 0, 0, 0);
+        paint->valuesGrid->setHorizontalSpacing(6);
+        paint->valuesGrid->setVerticalSpacing(6);
+        ensureFields(paint, 4);
+        paint->valuesGrid->setColumnStretch(1, 1);
+        paint->valuesGrid->setColumnStretch(3, 1);
+        layout->addWidget(paint->values);
+
+        // Stage E4: the items of the menu of the color space (the device spaces until the first update); the keys of a
+        // closed combo open its list (eventFilter, R21-5)
+        updateSpaceItems(paint, nullptr, false, true);
+        connect(paint->space, &PDFComboBox::activated, this, &PDFAppEditContentFillAndStrokeCard::onSpaceActivated);
+        paint->space->installEventFilter(this);
+    }
+
+    /// The role of an item of the combo box of the color space: the index into PDFAppEditContentPaintControls::choices,
+    /// or one of the values below
+    static constexpr int CHOICE_ROLE = Qt::UserRole + 1;
+    static constexpr int CHOICE_NONE = -1;          ///< A caption of a group, a separator
+    static constexpr int CHOICE_PATTERN = -2;       ///< The row "Pattern..." (PDFAppEditContentPatternService)
+    static constexpr int CHOICE_SHOWN = -3;         ///< The item of the paint shown, which is no choice (a pattern, a space, which is not offered)
+
+    /// Stage E4: at least \p count fields of the components (a DeviceN has up to PDFContentColorSpace::
+    /// MAXIMUM_COMPONENTS colorants); two per row (-color-cmyk), created once and only hidden afterwards
+    void ensureFields(PDFAppEditContentPaintControls* paint, size_t count)
+    {
+        count = std::min(count, PDFContentColorSpace::MAXIMUM_COMPONENTS);
+        while (paint->fields.size() < count)
         {
+            const int i = int(paint->fields.size());
             PDFLabel* label = new PDFLabel(QString(), PDFThemeFonts::Role::CaptionRegular, PDFThemeColors::TextSecondary, paint->values);
             PDFDoubleSpinBox* field = PDFAppEditContentAppearanceHelper::createRealField(paint->values, 0.0, PDFAppEditContentAppearanceHelper::PERCENT, 1, 1.0, tr("%"));
             field->setTrailingZerosHidden(true);
-            field->setObjectName(QStringLiteral("editContent%1Value%2").arg(name).arg(i));
+            field->setObjectName(QStringLiteral("editContent%1Value%2").arg(paint->name).arg(i));
             paint->shownPercents.push_back(0.0);
+            paint->isPercentField.push_back(true);
             label->setBuddy(field);
-            grid->addWidget(label, i / 2, (i % 2) * 2);
-            grid->addWidget(field, i / 2, (i % 2) * 2 + 1);
+            paint->valuesGrid->addWidget(label, i / 2, (i % 2) * 2);
+            paint->valuesGrid->addWidget(field, i / 2, (i % 2) * 2 + 1);
             paint->labels.push_back(label);
             paint->fields.push_back(field);
             connect(field, &PDFDoubleSpinBox::valueEntered, this, &PDFAppEditContentFillAndStrokeCard::onComponentEntered);
         }
-        grid->setColumnStretch(1, 1);
-        grid->setColumnStretch(3, 1);
-        layout->addWidget(paint->values);
+    }
 
-        connect(paint->space, &PDFComboBox::activated, this, &PDFAppEditContentFillAndStrokeCard::onSpaceActivated);
+    /// Stage E4: the items of the combo box of the color space (the frame -menus-color-space): the caption "Device"
+    /// and the three device spaces, the caption "Profiles in the document" and the CalGray, CalRGB, Lab and ICC spaces,
+    /// the caption "Spot colors" and the Separation and DeviceN spaces (PDFContentColorSpaces::list), the space of the
+    /// paint shown, when it is none of them (Indexed, a pattern), and the row "Pattern..." of the service of the
+    /// patterns. The next shape takes a device color only (its stored option, PDFContentJson::writeColor). The items are
+    /// built again only when they change; the current item is the space of the paint.
+    /// \param shown The space of the one color of the objects (nullptr: none, mixed or not known)
+    /// \param isPattern The objects paint with a pattern
+    /// An item of the combo box of the color space
+    struct SpaceItem
+    {
+        QString text;
+        int choice = CHOICE_NONE;
+        bool isCaption = false;
+        bool isSeparator = false;
+    };
+
+    /// A group of the menu of the color space: a separator (not in front of the first group), the caption, the spaces
+    static void addSpaceGroup(const QString& caption, const std::vector<PDFContentColorSpace>& spaces, std::vector<PDFContentColorSpace>* choices, std::vector<SpaceItem>* items)
+    {
+        if (spaces.empty())
+        {
+            return;
+        }
+        if (!items->empty())
+        {
+            items->push_back(SpaceItem{ QString(), CHOICE_NONE, false, true });
+        }
+        items->push_back(SpaceItem{ caption, CHOICE_NONE, true, false });
+        for (const PDFContentColorSpace& space : spaces)
+        {
+            items->push_back(SpaceItem{ space.label, int(choices->size()), false, false });
+            choices->push_back(space);
+        }
+    }
+
+    void updateSpaceItems(PDFAppEditContentPaintControls* paint, const PDFContentColorSpace* shown, bool isPattern, bool isNextShape)
+    {
+        using Item = SpaceItem;
+
+        std::vector<PDFContentColorSpace> choices;
+        std::vector<Item> items;
+        const PDFContentColorSpaceList& list = m_spaceList;
+        addSpaceGroup(tr("Device"), list.device, &choices, &items);
+        if (!isNextShape)
+        {
+            addSpaceGroup(tr("Profiles in the document"), list.profiles, &choices, &items);
+            addSpaceGroup(tr("Spot colors"), list.spots, &choices, &items);
+        }
+
+        // The space of the paint, when no item offers it
+        int current = -1;
+        for (size_t i = 0; shown && i < choices.size(); ++i)
+        {
+            if (choices[i].isEqual(*shown))
+            {
+                current = int(i);
+            }
+        }
+        int shownItem = -1;
+        if (isPattern || (shown && current < 0))
+        {
+            items.push_back(Item{ QString(), CHOICE_NONE, false, true });
+            shownItem = int(items.size());
+            // A pattern paint says "Pattern" (frame 6, the frames-against-the-plan item 5); its kind and name are the
+            // tooltip of the combo (the cards Tiling pattern and Shading show them, R21-14)
+            items.push_back(Item{ isPattern ? tr("Pattern") : shown->label, CHOICE_SHOWN, false, false });
+        }
+        paint->space->setToolTip(isPattern ? getPatternLabel(paint) : QString());
+
+        // Pattern... of the service of package P43 (without it the row is not offered)
+        if (!isNextShape && getPatternService())
+        {
+            items.push_back(Item{ QString(), CHOICE_NONE, false, true });
+            items.push_back(Item{ tr("Pattern…"), CHOICE_PATTERN, false, false });
+        }
+
+        QString key;
+        for (const Item& item : items)
+        {
+            key += QString::number(item.choice) + QLatin1Char(item.isCaption ? 'c' : item.isSeparator ? 's' : 'i') + item.text + QChar(0x1F);
+        }
+
+        paint->choices = std::move(choices);
+        if (key != paint->itemsKey)
+        {
+            paint->itemsKey = key;
+            paint->space->clear();
+            for (const Item& item : items)
+            {
+                if (item.isSeparator)
+                {
+                    paint->space->insertSeparator(paint->space->count());
+                    continue;
+                }
+
+                // A device space keeps its name as the data (as since stage E1)
+                const int index = paint->space->count();
+                const bool isDevice = item.choice >= 0 && paint->choices[size_t(item.choice)].isDevice();
+                paint->space->addItem(item.text, isDevice ? QVariant(paint->choices[size_t(item.choice)].deviceSpace) : QVariant());
+                paint->space->setItemData(index, item.choice, CHOICE_ROLE);
+                if (item.isCaption)
+                {
+                    if (QStandardItemModel* model = qobject_cast<QStandardItemModel*>(paint->space->model()))
+                    {
+                        model->item(index)->setEnabled(false);
+                    }
+                }
+            }
+        }
+
+        // The current item: the space of the paint (the item of the shown space, which is no choice)
+        int currentIndex = -1;
+        for (int i = 0; i < paint->space->count(); ++i)
+        {
+            const QVariant choice = paint->space->itemData(i, CHOICE_ROLE);
+            if ((current >= 0 && choice.isValid() && choice.toInt() == current) || (shownItem >= 0 && choice.isValid() && choice.toInt() == CHOICE_SHOWN))
+            {
+                currentIndex = i;
+                break;
+            }
+        }
+        paint->space->setMixed(false);
+        paint->space->setCurrentIndex(currentIndex);
+    }
+
+    /// The edited container is the cell of an uncolored tiling pattern (/PaintType 2): its color comes from the object
+    /// that uses the pattern
+    static bool isColorIgnoredCell(const PDFAppEditContentContext* context)
+    {
+        const PDFContentContainerPointer container = context ? context->getContainer() : nullptr;
+        return container && container->isColorIgnored();
+    }
+
+    /// The note of the card inside of such a cell (the one sentence of the check of the engine, as its refusal says it)
+    static QString getColorIgnoredNote()
+    {
+        return tr("The cell of an uncolored pattern takes its color from the object that uses it; a color cannot be set inside of it.");
     }
 
     void updatePaint(PDFAppEditContentPaintControls* paint, int paintedCount, int leafCount)
@@ -1076,61 +1374,115 @@ private:
         paint->swatchRow->setEnabled(paint->isPainted);
         paint->values->setEnabled(paint->isPainted);
 
-        // The space: a device space is an item; another space is shown as an item of its own (it can only be
-        // replaced by a device space in stage E1)
+        // Stage E4: the space - an item of the menu of the spaces, or the item of the shown space, which is no choice; the
+        // one color in its resolved space (the fields of its components)
         const PDFAppEditContentMixedValue<PDFAppEditContentPaintColor>& color = paint->color;
-        while (paint->space->count() > 3)
-        {
-            paint->space->removeItem(3);
-        }
-
         const bool isSpaceMixed = paint->colorSpace.isMixed();
-        const QByteArray space = paint->colorSpace.getValue().value_or(QByteArray());
+        const std::optional<PDFAppEditContentPaintSpace>& paintSpace = paint->colorSpace.getValue();
+        const bool isInherited = !isSpaceMixed && paintSpace && paintSpace->isInherited;
+        const bool isPattern = !isSpaceMixed && paintSpace && paintSpace->space == "Pattern";
+        const bool isNextShape = PDFAppEditContentNextShapeHelper::isNextShape(getContext());
 
-        if (!space.isEmpty() && paint->space->findData(space) < 0)
+        paint->shownColor = std::nullopt;
+        std::optional<PDFContentColorSpace> shownSpace;
+        if (!isSpaceMixed && paintSpace && !isPattern)
         {
-            paint->space->addItem(QString::fromLatin1(space), space);
+            shownSpace = resolveSpace(*paintSpace);
         }
-        paint->space->setCurrentIndex(space.isEmpty() ? 0 : paint->space->findData(space));
+        if (shownSpace && !color.isMixed() && color.getValue())
+        {
+            PDFContentColor shown;
+            shown.space = *shownSpace;
+            shown.components = color.getValue()->components;
+            if (shown.components.empty())
+            {
+                // The space is set (cs) and no color yet: the initial color of the space (ISO 32000-2, 8.6.8)
+                shown.components = PDFContentColor::createInitial(*shownSpace).components;
+            }
+            if (shown.isValid())
+            {
+                paint->shownColor = std::move(shown);
+            }
+        }
+
+        updateSpaceItems(paint, (shownSpace && !isInherited) ? &*shownSpace : nullptr, isPattern && !isInherited, isNextShape);
+
+        // Inherited (contract 3 of pdfcontentcommands_color.h, the frames-against-the-plan item 18): the label stands,
+        // where Mixed would stand
+        paint->space->setPlaceholderText(isInherited ? tr("Inherited") : QString());
+        if (isInherited)
+        {
+            paint->space->setCurrentIndex(-1);
+        }
         paint->space->setMixed(isSpaceMixed);
 
-        // The swatches (none selected when the colors differ)
+        // The swatches (none selected when the colors differ). A pattern paint keeps them: a swatch is the one way to give
+        // it a plain color again (ConvertColor leaves a pattern alone) - frame 6 draws none; for the owner (R21-14)
         updateSwatches(paint);
 
-        // The values: one color of a device space
-        const bool hasValues = !color.isMixed() && color.getValue() && color.getValue()->isDevice();
+        // Decision 3 of the fix wave (FX26's request 1): inside of the cell of an uncolored tiling pattern a color has no
+        // effect (ISO 32000-2, 8.7.3.3) and every command that sets one is refused - the row keeps its check box (the
+        // painting) and shows no space, no swatches and no values; the note of the card says why (isColorIgnoredCell)
+        const bool isColorIgnored = isColorIgnoredCell(getContext());
+        paint->space->setVisible(!isColorIgnored);
+        paint->swatchRow->setVisible(!isColorIgnored);
+
+        // The values: one color of a space, whose components are known
+        const bool hasValues = paint->shownColor.has_value() && !isInherited && !isColorIgnored;
         paint->values->setVisible(hasValues);
         if (hasValues)
         {
-            const QStringList labels = PDFAppEditContentAppearanceHelper::getComponentLabels(color.getValue()->space);
-            const std::vector<PDFReal>& components = color.getValue()->components;
-            for (int i = 0; i < 4; ++i)
+            const PDFContentColor& shown = *paint->shownColor;
+            const QStringList labels = PDFAppEditContentAppearanceHelper::getComponentLabels(shown.space);
+            ensureFields(paint, shown.components.size());
+            for (size_t i = 0; i < paint->fields.size(); ++i)
             {
-                const bool isShown = i < labels.size();
-                paint->labels[size_t(i)]->setVisible(isShown);
-                paint->fields[size_t(i)]->setVisible(isShown);
-                if (isShown)
+                const bool isShown = i < shown.components.size() && qsizetype(i) < labels.size();
+                paint->labels[i]->setVisible(isShown);
+                paint->fields[i]->setVisible(isShown);
+                if (!isShown)
                 {
-                    // R7-13: the accessible name says which paint ("Fill R", "Stroke C")
-                    paint->labels[size_t(i)]->setText(labels[i]);
-                    paint->fields[size_t(i)]->setAccessibleName(tr("%1 %2", "the paint and the component").arg(paint->title, labels[i]));
-                    if (!paint->fields[size_t(i)]->hasFocus())
-                    {
-                        // Shown in percent rounded to a tenth by the field; the value it shows is kept, so that an
-                        // entry of the same value (Enter without typing) writes nothing (onComponentEntered)
-                        paint->fields[size_t(i)]->setValue((size_t(i) < components.size() ? components[size_t(i)] : 0.0) * PDFAppEditContentAppearanceHelper::PERCENT);
-                        paint->fields[size_t(i)]->setMixed(false);
-                        paint->shownPercents[size_t(i)] = paint->fields[size_t(i)]->value();
-                    }
+                    continue;
                 }
+
+                // R7-13: the accessible name says which paint ("Fill R", "Stroke C")
+                const PDFContentColorComponentInfo& info = shown.space.components[i];
+                PDFDoubleSpinBox* field = paint->fields[i];
+                paint->labels[i]->setText(labels[qsizetype(i)]);
+                field->setAccessibleName(tr("%1 %2", "the paint and the component").arg(paint->title, labels[qsizetype(i)]));
+                if (field->hasFocus())
+                {
+                    continue;
+                }
+
+                // Percent with one decimal for a component 0 ... 1 (owner 2026-12-04), else the number of the space: Lab in
+                // its ranges, the integer of Indexed (pdfcontentcolor.h, contract 1)
+                paint->isPercentField[i] = info.isPercent;
+                const double factor = info.isPercent ? PDFAppEditContentAppearanceHelper::PERCENT : 1.0;
+                field->setDecimals(info.isPercent ? 1 : (info.isInteger ? 0 : 2));
+                field->setSingleStep(1.0);
+                field->setDisplaySuffix(info.isPercent ? tr("%") : QString());
+                field->setRange(info.minimum * factor, info.maximum * factor);
+
+                // Shown rounded by the field; the value it shows is kept, so that an entry of the same value (Enter
+                // without typing) writes nothing (onComponentEntered)
+                field->setValue(shown.components[i] * factor);
+                field->setMixed(false);
+                paint->shownPercents[i] = field->value();
             }
         }
     }
 
     void updateSwatches(PDFAppEditContentPaintControls* paint)
     {
-        // The colors of the page, then the standard colors (the same list for both rows; onSwatchClicked reads it)
-        m_swatchColors = PDFAppEditContentAppearanceHelper::getSwatchColors(getDocumentColors());
+        // The colors of the page, then the standard colors (the same list for both rows; onSwatchClicked reads it); the
+        // next shape takes a device color only (its stored option)
+        std::vector<PDFAppEditContentPaintColor> pageColors = getDocumentColors();
+        if (PDFAppEditContentNextShapeHelper::isNextShape(getContext()))
+        {
+            pageColors.erase(std::remove_if(pageColors.begin(), pageColors.end(), &PDFAppEditContentFillAndStrokeCard::isNotDevice), pageColors.end());
+        }
+        m_swatchColors = PDFAppEditContentAppearanceHelper::getSwatchColors(pageColors);
         const std::vector<PDFAppEditContentPaintColor>& colors = m_swatchColors;
         const PDFAppEditContentMixedValue<PDFAppEditContentPaintColor>& color = paint->color;
         const int selected = (!color.isMixed() && color.getValue()) ? PDFAppEditContentAppearanceHelper::getSelectedSwatch(colors, *color.getValue()) : -1;
@@ -1148,10 +1500,12 @@ private:
 
             const PDFAppEditContentPaintColor& swatchColor = colors[i];
             swatch->setColor(swatchColor.color);
-            // A color of the page is named by its space and value; a standard color by its name as the annotation
-            // tools say it, its tooltip adds the space and value. The tooltip is set each time: a swatch changes
-            // between the two kinds when the colors of the page change
-            const QString value = QStringLiteral("%1 %2").arg(QString::fromLatin1(swatchColor.space), swatchColor.color.name());
+            // A color of the page is named by its space (a space of the document by its label) and value; a standard
+            // color by its name as the annotation tools say it, its tooltip adds the space and value. The tooltip is set
+            // each time: a swatch changes between the two kinds when the colors of the page change
+            const std::optional<PDFContentColorSpace> swatchSpace = swatchColor.spaceObject.isNull() ? std::nullopt : resolveObject(swatchColor.spaceObject);
+            const QString spaceName = swatchSpace ? swatchSpace->label : QString::fromLatin1(swatchColor.space);
+            const QString value = QStringLiteral("%1 %2").arg(spaceName, swatchColor.color.name());
             const bool isNamed = !swatchColor.name.isEmpty();
             swatch->setColorName(isNamed ? swatchColor.name : value);
             swatch->setToolTip(isNamed ? tr("%1 · %2", "the name of a standard color and its space and value").arg(swatchColor.name, value) : value);
@@ -1203,8 +1557,12 @@ private:
                     continue;
                 }
 
-                const PDFAppEditContentPaintColor color = PDFAppEditContentAppearanceHelper::getPaintColor(*container, *leaf, *state, isFill);
-                if (color.isDevice() && color.color.isValid() && m_colors.size() < size_t(PDFAppEditContentAppearanceHelper::SWATCH_COUNT) &&
+                // A color of a device space or of a space of the document (an ICC profile, a spot color, ...) in its own
+                // space with its components (P41's rest: a swatch takes the color as the page has it); not a pattern,
+                // not a space, which cannot be read
+                const PDFAppEditContentPaintColor color = completeColor(PDFAppEditContentAppearanceHelper::getPaintColor(*container, *leaf, *state, isFill));
+                const bool isOfDocument = !color.spaceObject.isNull() && !color.components.empty() && color.space != "Pattern" && color.space != "Other";
+                if ((color.isDevice() || isOfDocument) && color.color.isValid() && m_colors.size() < size_t(PDFAppEditContentAppearanceHelper::SWATCH_COUNT) &&
                     std::find(m_colors.cbegin(), m_colors.cend(), color) == m_colors.cend())
                 {
                     m_colors.push_back(color);
@@ -1228,11 +1586,11 @@ private:
             const bool isOn = options->getBool(QString::fromLatin1(isFill ? PDFAppEditContentOptions::NEXT_SHAPE_FILL : PDFAppEditContentOptions::NEXT_SHAPE_STROKE));
             const std::optional<PDFContentColorValue> color = PDFAppEditContentNextShapeHelper::getColor(context, isFill);
             paint->color = PDFAppEditContentMixedValue<PDFAppEditContentPaintColor>();
-            paint->colorSpace = PDFAppEditContentMixedValue<QByteArray>();
+            paint->colorSpace = PDFAppEditContentMixedValue<PDFAppEditContentPaintSpace>();
             if (color)
             {
                 paint->color.add(PDFAppEditContentNextShapeHelper::getPaintColor(*color));
-                paint->colorSpace.add(color->deviceSpace);
+                paint->colorSpace.add(PDFAppEditContentPaintSpace{ color->deviceSpace, PDFObject() });
             }
             paint->isPainted = isOn;
             updatePaint(paint, isOn ? 1 : 0, 1);
@@ -1263,7 +1621,8 @@ private:
             PDFAppEditContentAppearanceHelper::setFieldValue(m_miterLimit, miterLimit);
         }
         m_content->setEnabled(true);
-        m_note->setText(tr("The appearance of every next shape, pen path and freehand curve; the objects already on the page keep their look."));
+        m_note->setText(isColorIgnoredCell(context) ? getColorIgnoredNote()
+                                                    : tr("The appearance of every next shape, pen path and freehand curve; the objects already on the page keep their look."));
         updateEyedroppers();
     }
 
@@ -1422,32 +1781,6 @@ private:
         }
     }
 
-    /// The color of the paint of an object of the core (a path, or a text object as a whole: no value when its shows
-    /// differ in it, \p isDifferent), which paints it; no value for an object, which does not paint it
-    std::optional<PDFAppEditContentPaintColor> getObjectColor(const PDFContentContainer& container, const PDFAppEditContentCardTools::SelectedNode& object, bool isFill,
-                                                              const PDFContentDisplayContext& displayContext, bool* isDifferent) const
-    {
-        *isDifferent = false;
-        bool isTruncated = false;
-        const std::vector<PDFContentNodePointer> leaves = PDFAppEditContentCardTools::getLeaves(container, { object }, &PDFAppEditContentCardTools::isPaintedLeaf, &isTruncated,
-                                                                                                std::numeric_limits<size_t>::max());
-        PDFAppEditContentMixedValue<PDFAppEditContentPaintColor> color;
-        for (const PDFContentNodePointer& leaf : leaves)
-        {
-            const std::optional<PDFContentDisplayState> state = PDFContentDisplay::getDisplayState(container, leaf->getId(), displayContext);
-            if (state && (isFill ? PDFAppEditContentAppearanceHelper::hasFill(*leaf, *state) : PDFAppEditContentAppearanceHelper::hasStroke(*leaf, *state)))
-            {
-                color.add(PDFAppEditContentAppearanceHelper::getPaintColor(container, *leaf, *state, isFill));
-            }
-        }
-        if (color.isMixed())
-        {
-            *isDifferent = true;
-            return std::nullopt;
-        }
-        return color.getValue();
-    }
-
     void onCheckClicked()
     {
         // A click switches the paint on for all objects, unless all of them paint it already (then off); the check box
@@ -1502,36 +1835,83 @@ private:
         }
 
         // A color of the page in its space; a standard color in DeviceRGB - the paint takes the space of the swatch, as
-        // a color of the page of another space does
+        // a color of the page of another space does. A space of the document: SetColor with the space object (contract
+        // 1 of pdfcontentcommands_color.h)
         const PDFAppEditContentPaintColor color = colors[size_t(index)];
+        if (!color.isDevice())
+        {
+            const std::optional<PDFContentColorSpace> space = color.spaceObject.isNull() ? std::nullopt : resolveObject(color.spaceObject);
+            PDFContentColor content;
+            if (space)
+            {
+                content.space = *space;
+                content.components = color.components;
+            }
+            if (space && content.isValid() && !PDFAppEditContentNextShapeHelper::isNextShape(getContext()))
+            {
+                setColor(paint, content);
+            }
+            return;
+        }
         setProperties({ { getProperty(paint), PDFAppEditContentAppearanceHelper::createColorValue(color.space, color.components) } });
+    }
+
+    static bool isNotDevice(const PDFAppEditContentPaintColor& color) { return !color.isDevice(); }
+
+    /// A new selection shows the note again (it was hidden by a conversion, frame 9); the stack updates the card itself
+    void onSelectionChanged()
+    {
+        m_isNoteHiddenByConversion = false;
     }
 
     void onComponentEntered(double value)
     {
         PDFAppEditContentPaintControls* paint = getPaintOf(sender());
-        if (!paint || paint->color.isMixed() || !paint->color.getValue() || !paint->color.getValue()->isDevice())
+        if (!paint || paint->color.isMixed() || !paint->shownColor)
         {
             return;
         }
 
         const auto it = std::find(paint->fields.cbegin(), paint->fields.cend(), sender());
         const size_t index = size_t(it - paint->fields.cbegin());
-        PDFAppEditContentPaintColor color = *paint->color.getValue();
+        PDFContentColor color = *paint->shownColor;
         if (index >= color.components.size() || index >= paint->shownPercents.size())
         {
             return;
         }
 
-        // The field shows percent: the value typed is value / 100 exactly; the other components keep their stored values
-        // (not the rounded ones of their fields). The value the field shows for the stored component (Enter without
-        // typing) writes nothing: showing never changes the content.
+        // A field of percent: the value typed is value / 100 exactly; the other components keep their stored values (not
+        // the rounded ones of their fields). The value the field shows for the stored component (Enter without typing)
+        // writes nothing: showing never changes the content.
         if (value == paint->shownPercents[index])
         {
             return;
         }
-        color.components[index] = value / PDFAppEditContentAppearanceHelper::PERCENT;
-        setProperties({ { getProperty(paint), PDFAppEditContentAppearanceHelper::createColorValue(color.space, color.components) } });
+        color.components[index] = paint->isPercentField[index] ? value / PDFAppEditContentAppearanceHelper::PERCENT : value;
+
+        // A device color by SetAppearance (as since stage E1; also the next shape), a space of the document by SetColor
+        // (stage E4, contract 1 of pdfcontentcommands_color.h)
+        if (color.space.isDevice())
+        {
+            setProperties({ { getProperty(paint), PDFAppEditContentAppearanceHelper::createColorValue(color.space.deviceSpace, color.components) } });
+            return;
+        }
+        setColor(paint, color);
+    }
+
+    /// Stage E4: SetColor of one paint for the changeable selection (one command, one undo step)
+    void setColor(const PDFAppEditContentPaintControls* paint, const PDFContentColor& color)
+    {
+        PDFAppEditContentContext* context = getContext();
+        const std::vector<PDFContentNodeReference> nodes = PDFAppEditContentCardTools::getReferences(PDFAppEditContentCardTools::getCommandNodes(context));
+        if (!context || nodes.empty())
+        {
+            return;
+        }
+
+        const bool isFill = paint == &m_fill;
+        context->execute(PDFContentColorCommands::createSetColor(nodes, isFill ? std::optional<PDFContentColor>(color) : std::nullopt,
+                                                                 isFill ? std::nullopt : std::optional<PDFContentColor>(color)));
     }
 
     void onSpaceActivated(int index)
@@ -1549,62 +1929,492 @@ private:
             return;
         }
 
-        const QByteArray space = paint->space->itemData(index).toByteArray();
-        if (space != "DeviceGray" && space != "DeviceRGB" && space != "DeviceCMYK")
+        // Stage E4: the item - a space of the menu, the row "Pattern...", or an item, which is no choice
+        const QVariant choiceData = paint->space->itemData(index, CHOICE_ROLE);
+        const int choice = choiceData.isValid() ? choiceData.toInt() : CHOICE_NONE;
+        if (choice == CHOICE_PATTERN)
+        {
+            // The combo shows the space of the objects again (R20-5, R21-4: a choice dismissed by Esc leaves no "Pattern..."
+            // as the space of a plain fill); a chosen pattern updates the card by its command
+            updateCard();
+            openPatternMenu(paint);
+            return;
+        }
+        if (choice < 0 || size_t(choice) >= paint->choices.size())
         {
             return;
         }
 
+        const PDFContentColorSpace target = paint->choices[size_t(choice)];
+        const QByteArray space = target.deviceSpace;
         const bool isFill = paint == &m_fill;
-        if (PDFAppEditContentNextShapeHelper::isNextShape(context))
+        if (!PDFAppEditContentNextShapeHelper::isNextShape(context))
         {
-            // Stage E3: the color of the next shape converted into the space (10.4.2), as an object's
-            const std::optional<PDFContentColorValue> color = PDFAppEditContentNextShapeHelper::getColor(context, isFill);
-            if (color && color->deviceSpace != space)
-            {
-                PDFAppEditContentNextShapeHelper::setColor(context, isFill, space, PDFAppEditContentAppearanceHelper::convert(PDFAppEditContentNextShapeHelper::getPaintColor(*color), space));
-            }
-            if (!PDFDeferredDeletion::isRetired(this))
+            // A refused or partial conversion leaves the combo showing the space of the objects (R20-5, R21-4): the card
+            // is updated after the command - the last call
+            const QPointer<PDFAppEditContentFillAndStrokeCard> guard(this);
+            chooseSpace(paint, target);
+            if (guard && !PDFDeferredDeletion::isRetired(this))
             {
                 updateCard();
             }
             return;
         }
-        const PDFContentDisplayContext displayContext = PDFAppEditContentCardTools::getDisplayContext(context);
-        std::map<std::vector<PDFReal>, size_t> groupIndices;
-        Groups groups;
-        int keptTexts = 0;
-        for (const PDFAppEditContentCardTools::SelectedNode& object : PDFAppEditContentCardTools::getAppearanceObjects(*container, PDFAppEditContentCardTools::getCommandNodes(context)))
-        {
-            bool isDifferent = false;
-            const std::optional<PDFAppEditContentPaintColor> color = getObjectColor(*container, object, isFill, displayContext, &isDifferent);
-            keptTexts += isDifferent ? 1 : 0;
-            if (!color || color->space == space || color->space == "Pattern")
-            {
-                continue;
-            }
 
-            const std::vector<PDFReal> components = PDFAppEditContentAppearanceHelper::convert(*color, space);
-            auto it = groupIndices.find(components);
-            if (it == groupIndices.end())
-            {
-                it = groupIndices.emplace(components, groups.size()).first;
-                groups.emplace_back(PDFAppEditContentAppearanceHelper::createColorValue(space, components), std::vector<PDFContentNodeReference>());
-            }
-            groups[it->second].second.push_back(object.reference);
+        // Stage E3: the color of the next shape converted into the space (10.4.2), as an object's
+        if (!target.isDevice())
+        {
+            return;
+        }
+        const std::optional<PDFContentColorValue> color = PDFAppEditContentNextShapeHelper::getColor(context, isFill);
+        if (color && color->deviceSpace != space)
+        {
+            PDFAppEditContentNextShapeHelper::setColor(context, isFill, space, PDFAppEditContentAppearanceHelper::convert(PDFAppEditContentNextShapeHelper::getPaintColor(*color), space));
+        }
+        if (!PDFDeferredDeletion::isRetired(this))
+        {
+            updateCard();
+        }
+    }
+
+    /// Stage E4: a space chosen for the paint of the selection (the frames -menus-color-space, -color-converted,
+    /// -color-spot; contract 2 of pdfcontentcommands_color.h). A spot color sets its initial tint 1.00 (SetColor - no
+    /// conversion); a device space or a profile converts the color of each object from its own space (one ConvertColor,
+    /// one undo step) and shows the notice "convert-color" (an event notice: it leaves with the next change of the
+    /// selection). A text of shows of different colors is converted show by show by the core; a text it cannot rewrite
+    /// is kept (keptTextCount of the result) and the notice says so. Choosing the space shown changes nothing.
+    void chooseSpace(PDFAppEditContentPaintControls* paint, const PDFContentColorSpace& target)
+    {
+        PDFAppEditContentContext* context = getContext();
+        const PDFContentContainerPointer container = context ? context->getContainer() : nullptr;
+        if (!container)
+        {
+            return;
         }
 
-        QPointer<PDFAppEditContentContext> guard(context);
-        executeGroups(getProperty(paint), groups);
-
-        if (keptTexts > 0 && guard && !PDFDeferredDeletion::isRetired(guard))
+        const bool isFill = paint == &m_fill;
+        if (!paint->colorSpace.isMixed() && paint->shownColor && paint->shownColor->space.isEqual(target))
         {
-            PDFAppEditContentNoticeRequest notice;
-            notice.id = QStringLiteral("convert-color");
-            notice.kind = PDFAppEditContentNoticeRequest::Kind::Event;
-            notice.severity = PDFAppEditContentNoticeRequest::Severity::Warning;
-            notice.text = tr("%Ln text(s) of several colors kept their colors: a part of a text cannot be restyled yet.", nullptr, keptTexts);
-            guard->showNotice(notice);
+            return;
+        }
+
+        if (target.family == PDFContentColorFamily::Separation || target.family == PDFContentColorFamily::DeviceN)
+        {
+            setColor(paint, PDFContentColor::createInitial(target));
+            return;
+        }
+
+        // The objects of the selection (decision 2 of the last fixes of stage E4: the core converts a text of more colors
+        // show by show, each color from its own space; it keeps only a text it cannot rewrite and counts it in
+        // keptTextCount of the result - the card filters nothing itself, FX27a's request 1)
+        std::vector<PDFContentNodeReference> nodes;
+        for (const PDFAppEditContentCardTools::SelectedNode& object : PDFAppEditContentCardTools::getAppearanceObjects(*container, PDFAppEditContentCardTools::getCommandNodes(context)))
+        {
+            nodes.push_back(object.reference);
+        }
+
+        // The texts of the notice are read before the command (the card may be updated by it); a device space is named by
+        // its colorants in the sentence of Undo (frame 9: "Undo restores the CMYK values.")
+        const bool hasSource = !paint->colorSpace.isMixed() && paint->shownColor.has_value();
+        const QString sourceLabel = hasSource ? paint->shownColor->space.label : QString();
+        const QString sourceValues = hasSource ? getValuesName(paint->shownColor->space) : QString();
+        const PDFCMS* cms = context->getSession()->getCms().data();
+        const bool isCmsOff = !cms || typeid(*cms) == typeid(PDFCMSGeneric);
+
+        QPointer<PDFAppEditContentContext> guard(context);
+        bool isConverted = false;
+        int keptTexts = 0;
+        PDFContentColorConversionResult result;
+        if (!nodes.empty())
+        {
+            // A refused command (a kept text alone) says its reason by the notice of the context
+            const PDFContentCommandPointer command = PDFContentColorCommands::createConvertColor(nodes, target, isFill, !isFill);
+            const bool isExecuted = context->execute(command);
+            isConverted = isExecuted && PDFContentColorCommands::getConvertedCount(command) > 0;
+            result = PDFContentColorCommands::getConversionResult(command);
+            keptTexts = isExecuted ? int(std::min<size_t>(result.keptTextCount, size_t(std::numeric_limits<int>::max()))) : 0;
+        }
+
+        if (!guard || PDFDeferredDeletion::isRetired(guard) || (!isConverted && keptTexts == 0))
+        {
+            return;
+        }
+
+        PDFAppEditContentNoticeRequest notice;
+        notice.id = QStringLiteral("convert-color");
+        notice.kind = PDFAppEditContentNoticeRequest::Kind::Event;
+        notice.severity = keptTexts > 0 ? PDFAppEditContentNoticeRequest::Severity::Warning : PDFAppEditContentNoticeRequest::Severity::Information;
+        QStringList texts;
+        if (isConverted)
+        {
+            // Frame 9: the note of the card is not shown until the selection changes
+            m_isNoteHiddenByConversion = true;
+
+            // Who converted is told by the command (R20-14): the color management with its profiles and the intent
+            // (frame 9), or the formulas of ISO 32000-2, 10.4.2
+            notice.title = !sourceLabel.isEmpty() ? tr("Converted from %1").arg(sourceLabel) : tr("Converted to %1").arg(target.label);
+            if (result.isColorManaged())
+            {
+                const QString intent = result.isIntentMixed ? tr("the intent of each object")
+                                                            : tr("the %1 intent").arg(PDFAppEditContentColorCards::getIntentTitle(result.first.intent));
+                const QString source = result.isSourceProfileMixed ? tr("the profiles of the objects") : PDFAppEditContentColorCards::getProfileTitle(result.first.sourceProfile);
+                texts << tr("The color was converted from %1 to %2 by the color management with %3.")
+                             .arg(source, PDFAppEditContentColorCards::getProfileTitle(result.first.targetProfile), intent);
+                if (result.isByFormulas())
+                {
+                    texts << tr("The color management could not convert some of the colors; they were converted by the formulas of the PDF standard.");
+                }
+            }
+            else if (isCmsOff)
+            {
+                texts << tr("The color management is off: the color was converted by the formulas of the PDF standard.");
+            }
+            else
+            {
+                texts << tr("The color management could not convert the color: it was converted by the formulas of the PDF standard.");
+            }
+            texts << (!sourceValues.isEmpty() ? tr("Undo restores the %1 values.").arg(sourceValues) : tr("Undo restores the previous values."));
+        }
+        if (keptTexts > 0)
+        {
+            texts << tr("%Ln text(s) of several colors kept their colors: they cannot be edited.", nullptr, keptTexts);
+        }
+        notice.text = texts.join(QLatin1Char(' '));
+        guard->showNotice(notice);
+    }
+
+    /// The values of a space in the sentence of Undo (frame 9: "Undo restores the CMYK values."): a device space by
+    /// its colorants, another space by its label
+    static QString getValuesName(const PDFContentColorSpace& space)
+    {
+        switch (space.family)
+        {
+            case PDFContentColorFamily::DeviceGray:
+                return tr("Gray");
+            case PDFContentColorFamily::DeviceRGB:
+                return tr("RGB");
+            case PDFContentColorFamily::DeviceCMYK:
+                return tr("CMYK");
+            default:
+                return space.label;
+        }
+    }
+
+    // ---- stage E4: the patterns of package P43 ----
+
+    PDFAppEditContentPatternService* getPatternService() const
+    {
+        const PDFAppEditContentContext* context = getContext();
+        return context ? qobject_cast<PDFAppEditContentPatternService*>(context->getService(QString::fromLatin1(PDFAppEditContentServiceIds::PATTERNS))) : nullptr;
+    }
+
+    /// The label of a pattern paint: of the service (the kind and the name of the pattern), else "Pattern"
+    QString getPatternLabel(const PDFAppEditContentPaintControls* paint) const
+    {
+        const PDFAppEditContentPatternService* service = getPatternService();
+        const std::vector<PDFContentNodeReference> nodes = PDFAppEditContentCardTools::getReferences(PDFAppEditContentCardTools::getCommandNodes(getContext()));
+        const QString label = (service && !nodes.empty()) ? service->getPaintLabel(nodes.front(), paint == &m_stroke) : QString();
+        return !label.isEmpty() ? label : tr("Pattern");
+    }
+
+    /// The row "Pattern...": the choices of the service in a menu by popup() (no nested event loop); the menu is owned
+    /// by the card (PDFDeferredDeletion::setOwner) and closes itself
+    void openPatternMenu(PDFAppEditContentPaintControls* paint)
+    {
+        PDFAppEditContentPatternService* service = getPatternService();
+        if (!service || PDFDeferredDeletion::isRetired(this))
+        {
+            return;
+        }
+
+        if (QMenu* oldMenu = m_patternMenu.data())
+        {
+            m_patternMenu = nullptr;
+            oldMenu->close();
+            PDFDeferredDeletion::retire(oldMenu);
+        }
+
+        const bool isStroking = paint == &m_stroke;
+        QMenu* menu = new QMenu(window());
+        menu->setObjectName(QStringLiteral("editContent%1PatternMenu").arg(paint->name));
+        PDFDeferredDeletion::setOwner(menu, this);
+        menu->setLayoutDirection(layoutDirection());
+        for (const PDFAppEditContentPatternChoice& choice : service->getChoices(isStroking))
+        {
+            if (choice.isSeparated)
+            {
+                menu->addSeparator();
+            }
+            QAction* action = menu->addAction(choice.title);
+            action->setData(choice.id);
+            action->setProperty(PATTERN_STROKE_PROPERTY, isStroking);
+            action->setCheckable(choice.isCurrent);
+            action->setChecked(choice.isCurrent);
+        }
+        connect(menu, &QMenu::triggered, this, &PDFAppEditContentFillAndStrokeCard::onPatternTriggered);
+        m_patternMenu = menu;
+        menu->setAttribute(Qt::WA_DeleteOnClose);
+        menu->popup(paint->space->mapToGlobal(QPoint(0, paint->space->height())));
+    }
+
+    /// The property of an action of the menu of the patterns: the stroke (else the fill)
+    static constexpr const char* PATTERN_STROKE_PROPERTY = "editContentPatternStroke";
+
+    void onPatternTriggered(QAction* action)
+    {
+        // Only the request: Qt reads the menu after triggered (CLAUDE.md), the choice runs from the event loop
+        if (!action || PDFDeferredDeletion::isRetired(this))
+        {
+            return;
+        }
+        m_pendingPatternChoice = action->data().toString();
+        m_isPendingPatternStroke = action->property(PATTERN_STROKE_PROPERTY).toBool();
+        QMetaObject::invokeMethod(this, &PDFAppEditContentFillAndStrokeCard::onPatternChosen, Qt::QueuedConnection);
+    }
+
+    void onPatternChosen()
+    {
+        const QString choice = std::exchange(m_pendingPatternChoice, QString());
+        PDFAppEditContentPatternService* service = getPatternService();
+        if (service && !choice.isEmpty() && !PDFDeferredDeletion::isRetired(this))
+        {
+            // The last call: the service executes the command of P43 (SetPatternFill)
+            service->choose(choice, m_isPendingPatternStroke);
+        }
+    }
+
+    // ---- stage E4: the spaces of the document ----
+
+    /// The caches of the card follow the edited container (a new version or a reloaded session: the spaces are read
+    /// again) and the number of the loaded containers (a form loaded adds its spaces to the menu)
+    void refreshCaches()
+    {
+        const PDFAppEditContentContext* context = getContext();
+        const PDFContentEditSession* session = context ? context->getSession() : nullptr;
+        const PDFContentContainerPointer container = context ? context->getContainer() : nullptr;
+        const size_t containerCount = session ? session->getContainerKeys().size() : 0;
+        if (m_cacheContainer.lock() == container && m_cacheContainerCount == containerCount && container)
+        {
+            return;
+        }
+
+        m_cacheContainer = container;
+        m_cacheContainerCount = containerCount;
+        m_spaceCache.clear();
+        m_spaceList = PDFContentColorSpaces::list(session);
+    }
+
+    /// The family of a color of a space of the document (the object resolved once per version of the container)
+    PDFAppEditContentPaintColor completeColor(PDFAppEditContentPaintColor color)
+    {
+        if (!color.spaceObject.isNull())
+        {
+            const std::optional<PDFContentColorSpace> space = resolveObject(color.spaceObject);
+            color.space = (space && space->isValid()) ? QByteArray(getFamilyKey(space->family)) : QByteArray("Other");
+        }
+        return color;
+    }
+
+    static PDFAppEditContentPaintSpace getPaintSpace(const PDFAppEditContentPaintColor& color)
+    {
+        return PDFAppEditContentPaintSpace{ color.space, color.spaceObject, color.isInherited };
+    }
+
+    /// A family as the bytes of PDFAppEditContentPaintColor::space
+    static const char* getFamilyKey(PDFContentColorFamily family)
+    {
+        switch (family)
+        {
+            case PDFContentColorFamily::DeviceGray: return "DeviceGray";
+            case PDFContentColorFamily::DeviceRGB: return "DeviceRGB";
+            case PDFContentColorFamily::DeviceCMYK: return "DeviceCMYK";
+            case PDFContentColorFamily::CalGray: return "CalGray";
+            case PDFContentColorFamily::CalRGB: return "CalRGB";
+            case PDFContentColorFamily::Lab: return "Lab";
+            case PDFContentColorFamily::ICCBased: return "ICCBased";
+            case PDFContentColorFamily::Indexed: return "Indexed";
+            case PDFContentColorFamily::Separation: return "Separation";
+            case PDFContentColorFamily::DeviceN: return "DeviceN";
+            case PDFContentColorFamily::Pattern: return "Pattern";
+            case PDFContentColorFamily::Unknown: break;
+        }
+        return "Other";
+    }
+
+    /// A color space object resolved by the core (cached: at most MAXIMUM_CACHED_SPACES objects per version of the
+    /// container; beyond it each one is resolved when asked)
+    std::optional<PDFContentColorSpace> resolveObject(const PDFObject& object)
+    {
+        for (const auto& item : m_spaceCache)
+        {
+            if (item.first == object)
+            {
+                return item.second;
+            }
+        }
+
+        const PDFAppEditContentContext* context = getContext();
+        std::optional<PDFContentColorSpace> space = PDFContentColorSpaces::resolve(context ? context->getSession() : nullptr, object, nullptr);
+        if (m_spaceCache.size() < MAXIMUM_CACHED_SPACES)
+        {
+            m_spaceCache.emplace_back(object, space);
+        }
+        return space;
+    }
+
+    static constexpr size_t MAXIMUM_CACHED_SPACES = 64;
+
+    /// The space of the combo box of a paint: a device space, a space of the document, or - when it cannot be read - a
+    /// space of no family, labeled by its family name (it is shown, nothing is offered for it)
+    std::optional<PDFContentColorSpace> resolveSpace(const PDFAppEditContentPaintSpace& space)
+    {
+        if (space.spaceObject.isNull())
+        {
+            for (const PDFContentColorFamily family : { PDFContentColorFamily::DeviceGray, PDFContentColorFamily::DeviceRGB, PDFContentColorFamily::DeviceCMYK })
+            {
+                if (space.space == getFamilyKey(family))
+                {
+                    return PDFContentColorSpace::createDevice(family);
+                }
+            }
+        }
+        else if (std::optional<PDFContentColorSpace> resolved = resolveObject(space.spaceObject); resolved && resolved->isValid())
+        {
+            return resolved;
+        }
+
+        if (space.space.isEmpty())
+        {
+            return std::nullopt;
+        }
+
+        PDFContentColorSpace unknown;
+        unknown.label = space.space == "Other" ? tr("Other") : QString::fromLatin1(space.space);
+        return unknown;
+    }
+
+    /// Stage E4 (the frame -color-spot): the note of one Separation color - its alternate color, the tint transform
+    /// applied to the tint (ISO 32000-2, 8.6.6.4), four numbers with two decimals; empty for any other color
+    QString getSpotNote(const PDFAppEditContentPaintControls& paint) const
+    {
+        if (!paint.shownColor || paint.shownColor->space.family != PDFContentColorFamily::Separation || paint.shownColor->components.size() != 1)
+        {
+            return QString();
+        }
+
+        const PDFContentColorSpace& space = paint.shownColor->space;
+        if (space.isNone)
+        {
+            return tr("Spot color (Separation) of the colorant None: it paints nothing.");
+        }
+
+        const PDFAppEditContentContext* context = getContext();
+        const std::optional<std::vector<PDFReal>> alternate = PDFContentColorSpaces::getAlternateComponents(context ? context->getSession() : nullptr, *paint.shownColor);
+        if (!alternate)
+        {
+            return QString();
+        }
+
+        // Two decimals as the frame shows them ("1.00 · 0.75 · 0.00 · 0.00"), in the locale of the user interface
+        const QLocale locale = PDFAppLocale::getUiLocale();
+        QStringList values;
+        for (const PDFReal component : *alternate)
+        {
+            values << locale.toString(component, 'f', 2);
+        }
+
+        return tr("Spot color (Separation) with the alternate %1 %2. The editing view draws it by its alternate color; Preview shows the separation.")
+            .arg(PDFContentColorSpaces::getFamilyName(space.baseFamily), values.join(QStringLiteral(" · ")));
+    }
+
+    /// Stage E4 (owner 2026-12-05): an arrow key on a focused swatch moves the focus inside of its row only - Left and
+    /// Right to the neighbor (mirrored in the right-to-left layout), Up and Down to the line above or below, Home and End
+    /// to the first and the last swatch shown; no color is taken (Space and Enter take it, as a click). The row stays
+    /// one stop of Tab (its exclusive group). As PDFColorSwatchRow::moveFocus of the Fluent library.
+    virtual bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        if (event->type() == QEvent::KeyPress)
+        {
+            const QKeyEvent* keyEvent = static_cast<const QKeyEvent*>(event);
+            const int key = keyEvent->key();
+            const bool isNavigation = key == Qt::Key_Left || key == Qt::Key_Right || key == Qt::Key_Up || key == Qt::Key_Down || key == Qt::Key_Home || key == Qt::Key_End;
+            PDFColorSwatch* swatch = qobject_cast<PDFColorSwatch*>(watched);
+            PDFAppEditContentPaintControls* paint = swatch ? getPaintOf(swatch) : nullptr;
+            if (isNavigation && paint)
+            {
+                // With Shift or Ctrl too (R20-13): QAbstractButton would click the neighbor of the exclusive group for
+                // any modifier - a modified arrow is a plain navigation here
+                moveSwatchFocus(paint, swatch, key);
+                return true;
+            }
+
+            // The closed combo box of the color space (R21-5): Up, Down, Home, End, Page Up, Page Down and a typed letter
+            // would choose the neighbor item at once (QComboBox emits activated) - a conversion per key press. They open
+            // the list instead; the space is taken by a choice in the list (or Enter there), as a click takes it
+            PDFComboBox* combo = qobject_cast<PDFComboBox*>(watched);
+            const bool isSpaceCombo = combo && (combo == m_fill.space || combo == m_stroke.space);
+            const bool isListKey = key == Qt::Key_Up || key == Qt::Key_Down || key == Qt::Key_Home || key == Qt::Key_End || key == Qt::Key_PageUp || key == Qt::Key_PageDown;
+            const bool isTyped = !keyEvent->text().isEmpty() && keyEvent->text().front().isPrint() && !keyEvent->text().front().isSpace() &&
+                                 !(keyEvent->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier));
+            if (isSpaceCombo && combo->isEnabled() && (isListKey || isTyped) && !(keyEvent->modifiers() & Qt::AltModifier))
+            {
+                combo->showPopup();
+                return true;
+            }
+        }
+        return PDFAppEditContentCard::eventFilter(watched, event);
+    }
+
+    void moveSwatchFocus(PDFAppEditContentPaintControls* paint, PDFColorSwatch* swatch, int key)
+    {
+        std::vector<PDFColorSwatch*> shown;
+        for (PDFColorSwatch* item : paint->swatches)
+        {
+            if (!item->isHidden())
+            {
+                shown.push_back(item);
+            }
+        }
+
+        const auto it = std::find(shown.cbegin(), shown.cend(), swatch);
+        if (it == shown.cend())
+        {
+            return;
+        }
+
+        const int index = int(it - shown.cbegin());
+        const int count = int(shown.size());
+        const int line = PDFAppEditContentAppearanceHelper::SWATCH_COUNT;
+        const bool isRightToLeft = layoutDirection() == Qt::RightToLeft;
+        int target = index;
+        switch (key)
+        {
+            case Qt::Key_Left:
+                target = isRightToLeft ? index + 1 : index - 1;
+                break;
+            case Qt::Key_Right:
+                target = isRightToLeft ? index - 1 : index + 1;
+                break;
+            case Qt::Key_Up:
+                target = index - line >= 0 ? index - line : index;
+                break;
+            case Qt::Key_Down:
+                target = index + line < count ? index + line : index;
+                break;
+            case Qt::Key_Home:
+                target = 0;
+                break;
+            case Qt::Key_End:
+                target = count - 1;
+                break;
+            default:
+                break;
+        }
+
+        target = qBound(0, target, count - 1);
+        if (target != index)
+        {
+            shown[size_t(target)]->setFocus(target < index ? Qt::BacktabFocusReason : Qt::TabFocusReason);
         }
     }
 
@@ -1715,6 +2525,16 @@ private:
     std::vector<PDFAppEditContentPaintColor> m_colors;
     std::weak_ptr<const PDFContentContainer> m_colorsContainer;     ///< The container version of m_colors (a reloaded session has other objects)
     std::vector<PDFAppEditContentPaintColor> m_swatchColors;        ///< The colors of the swatches shown (m_colors, then the standard colors)
+
+    // Stage E4
+    PDFContentColorSpaceList m_spaceList = PDFContentColorSpaces::list(nullptr);   ///< The spaces of the menu (refreshCaches)
+    std::vector<std::pair<PDFObject, std::optional<PDFContentColorSpace>>> m_spaceCache;   ///< The objects resolved for the version of the container
+    std::weak_ptr<const PDFContentContainer> m_cacheContainer;      ///< The version of the container of the caches
+    size_t m_cacheContainerCount = 0;                               ///< The number of the loaded containers of the caches
+    QPointer<QMenu> m_patternMenu;                                  ///< The menu of "Pattern..." (owned by the card, PDFDeferredDeletion::setOwner)
+    QString m_pendingPatternChoice;                                 ///< The choice of the menu, which runs from the event loop
+    bool m_isPendingPatternStroke = false;
+    bool m_isNoteHiddenByConversion = false;                        ///< A conversion hid the note until the selection changes (frame 9)
 };
 
 /// The card Transparency (-transparency): the opacity of the fill and of the stroke, the blend mode
@@ -1760,7 +2580,9 @@ public:
             }
         }
 
-        layout->addWidget(PDFAppEditContentCardTools::createNote(tr("Opacity and the common blend modes are drawn while editing. Hue, Saturation, Color and Luminosity are exact only in Preview."), expanded));
+        m_objectNote = PDFAppEditContentCardTools::createNote(tr("Opacity and the common blend modes are drawn while editing. Hue, Saturation, Color and Luminosity are exact only in Preview."), expanded);
+        m_objectNote->setObjectName(QStringLiteral("editContentTransparencyNote"));
+        layout->addWidget(m_objectNote);
         m_softMask = PDFAppEditContentCardTools::createNote(tr("A soft mask is in effect; it is drawn exactly only in Preview."), expanded);
         m_softMask->setObjectName(QStringLiteral("editContentSoftMask"));
         layout->addWidget(m_softMask);
@@ -1895,16 +2717,26 @@ private:
     /// the state of now; none of them, when \p isAllowed is false
     void updateCardRows(const PDFAppEditContentContext* context, bool isAllowed)
     {
+        // FX26's request 2: the rows of a transparency group carry the note of frame 4 - the note of a single object goes
+        // while they are shown
+        bool isGroupShown = false;
         for (const auto& [entry, row] : m_cardRows)
         {
             if (row)
             {
-                row->setVisible(isAllowed && entry->isShown(context));
+                const bool isShown = isAllowed && entry->isShown(context);
+                row->setVisible(isShown);
+                isGroupShown = isGroupShown || (isShown && entry->getId() == QLatin1String(TRANSPARENCY_GROUP_ROW));
             }
         }
+        m_objectNote->setVisible(!isGroupShown);
     }
 
+    /// The identifier of the row entry of a transparency group (pdfappeditcontentcards_groups.cpp)
+    static constexpr const char* TRANSPARENCY_GROUP_ROW = "transparency-group";
+
     PDFComboBox* m_blendMode = nullptr;
+    PDFLabel* m_objectNote = nullptr;   ///< The note of single objects (hidden for a transparency group)
     PDFLabel* m_softMask = nullptr;
     QWidget* m_content = nullptr;
     std::vector<std::pair<const PDFAppEditContentCardRowEntry*, QPointer<QWidget>>> m_cardRows;    ///< Stage E4: the rows of other packages in this card; the entries live as long as the registry

@@ -32,6 +32,7 @@
 #include <QString>
 #include <QWidget>
 
+#include <memory>
 #include <set>
 #include <unordered_map>
 #include <unordered_set>
@@ -49,6 +50,7 @@ class PDFAppEditContentRegistry;
 class PDFAppHeaderText;
 class PDFAppParagraph;
 class PDFContentEditSession;
+class PDFContentLayersModel;
 class PDFDocument;
 class PDFLineEdit;
 class PDFTreeView;
@@ -355,6 +357,7 @@ private:
     mutable std::unordered_set<quint64> m_dirtyParents;
     std::set<PDFContentNodeReference> m_expanded;
     mutable std::unordered_map<quint64, TextEntry> m_textCache;
+    mutable std::shared_ptr<const PDFContentLayersModel> m_textCacheLayers;    ///< The layers model the cached texts name the layers by
     mutable int m_textComputationCount = 0;
     int m_objectCount = 0;
     int m_newObjectCount = 0;

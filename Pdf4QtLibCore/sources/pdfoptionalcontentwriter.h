@@ -123,10 +123,14 @@ class PDFContentEditSession;
 //     /D and every dictionary of /Configs: /ON, /OFF, /Locked - G removed; /Order - G removed with the rule of the
 //                              model (its children take its place; a label left alone stays; an emptied array without
 //                              a label is removed from its parent) - for /Configs on the raw arrays, to the depth
-//                              PDFContentLayersModel::MAXIMUM_ORDER_DEPTH (deeper: the command is refused);
+//                              PDFContentLayersModel::MAXIMUM_ORDER_DEPTH (deeper: the command is refused). An
+//                              indirect array met a second time (shared by two places, a cycle) is kept as it is -
+//                              in /D a Kind::Other item of the model, in /Configs the second mention: when it names G
+//                              (ISO 32000-2, 8.11.4.3, Table 99), the command is refused (fix wave E4, R22-9);
 //                              /RBGroups - G removed from each inner array, an emptied inner array removed; /AS - G
 //                              removed from /OCGs of each dictionary (a dictionary with an emptied /OCGs stays).
-//     the objects of PDFContentLayerUsage::Uses::cleanedObjects: in every membership dictionary (/Type /OCMD) inside -
+//     the objects of PDFContentLayerUsage::Uses::cleanedObjects and every new object of the session (R22-8): in every
+//                              membership dictionary (/Type /OCMD) inside -
 //                              /OCGs without G (a single reference G: the key removed; an array left empty: the key
 //                              removed - the membership then has no effect, as with a deleted object); in every
 //                              SetOCGState action (/S /SetOCGState, ISO 32000-2, 12.6.4.13) inside - /State without G,
@@ -135,8 +139,13 @@ class PDFContentEditSession;
 //                              its /Next chain).
 //
 // Failures (translated): "The optional content of the document cannot be changed: %1." with the reason - /OCProperties
-// or /D is no dictionary; the catalog cannot be replaced; a /Configs /Order is too deep; and what replaceObject
-// refuses (its own texts).
+// or /D is no dictionary; the catalog cannot be replaced; a /Configs /Order is too deep; G in an /Order array used more
+// than once (above); and what replaceObject refuses (its own texts).
+//   deleteOrderShared       (R22-9) /Order [6 0 R 6 0 R] with 6 0 obj [(L) A]; /Order 5 0 R, 5 0 obj [A 5 0 R]; /Configs
+//                           order [9 0 R 9 0 R] with 9 0 obj [(Label) A]: deleting A is refused, B is deleted; /Configs
+//                           /Order [A 9 0 R] with 9 0 obj [(Label) A]: [[(Label)]].
+//   deleteNewObjectCleaned  (R22-8) a new object of the session with a direct OCMD /OCGs [A B]: /OCGs [B]; undo.
+//   deleteDirectMembershipWritten (R22-6) the WRITTEN page / form carries the cleaned direct OCMD of its /Resources.
 //
 // Test rows (UnitTestsContentLayers; the replaced objects compared key by key with the expected dictionaries; "the
 // rest" means every other key is the same object as before):
@@ -219,7 +228,9 @@ public:
     /// The objects of the uses of a deleted group outside of /OCProperties (the membership dictionaries and the
     /// SetOCGState actions of PDFContentLayerUsage::Uses::cleanedObjects), cleaned. An object, which \p replacedObjects
     /// has already, is cleaned further (two layers deleted by one command are not a case of this stage, a second
-    /// command reads the objects of the first through the session).
+    /// command reads the objects of the first through the session). Every new object of the session (numbers 1 ...
+    /// PDFContentEditSession::getNextNewObjectNumber, as the session sees it) is cleaned the same way: the flat pass
+    /// reads the document only (fix wave E4, R22-8).
     /// \param session The session
     /// \param group The deleted group
     /// \param usage The usage of the document (complete, of the current revision of the replaced objects)

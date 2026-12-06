@@ -33,6 +33,7 @@
 #include "pdfappeditcontentcards_layer.h"
 #include "pdfappeditcontentcards_path.h"
 #include "pdfappeditcontentcards_production.h"
+#include "pdfappeditcontentcards_shading.h"
 #include "pdfappeditcontentcards_text.h"
 #include "pdfappeditcontentclipboard.h"
 #include "pdfappeditcontentcontext.h"
@@ -52,6 +53,7 @@
 #include "pdfappeditcontenttools_eyedropper.h"
 #include "pdfappeditcontenttools_image.h"
 #include "pdfappeditcontenttools_nodes.h"
+#include "pdfappeditcontenttools_shading.h"
 #include "pdfappeditcontenttools_shapes.h"
 #include "pdfappeditcontenttools_text.h"
 
@@ -1106,7 +1108,8 @@ void PDFAppEditContentBuiltins::registerAll(PDFAppEditContentRegistry* registry)
 
     // Stage E4, P43 - forms, groups, patterns, shading (the service ISOLATION first, then PATTERNS)
     PDFAppEditContentIsolation::registerParts(registry);        // pdfappeditcontentisolation.cpp: the controller of the isolation, its bar, Enter Group, Leave, Edit Pattern Cell
-    PDFAppEditContentGroupCards::registerParts(registry);       // pdfappeditcontentcards_groups.cpp: the service of the patterns, Shared content, Shading, Tiling pattern, the group rows of Transparency, the tool Shading
+    PDFAppEditContentGroupCards::registerParts(registry);       // pdfappeditcontentcards_groups.cpp: the service of the patterns, Shared content, Tiling pattern, the group rows of Transparency
+    PDFAppEditContentShadingCards::registerParts(registry);     // pdfappeditcontentcards_shading.cpp: Shading (the handles of a shading belong to the tool Select)
 
     // Stage E5: P52 pdfappeditcontentpanels_structure.cpp, pdfappeditcontentcards_tag.cpp
 }

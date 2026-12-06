@@ -182,6 +182,43 @@ public:
     static std::optional<PDFContentFragment> create(PDFContentEditSession* session, const std::vector<PDFContentNodeReference>& nodes, const QRectF& box,
                                                     const QTransform& containerToPage, QByteArray* bytes, QString* errorText);
 
+    /// The content of nodes written for a NEW FORM XOBJECT of their own container (createFormContent)
+    struct FormContent
+    {
+        QByteArray content;                 ///< The content stream of the form (not compressed)
+        std::vector<Resource> resources;    ///< The resources the content names, under the names of the content. The value of each is the value AS THE CONTAINER HAS IT - a reference of the document or of a new object of the session, or a direct object (the ExtGState dictionaries the stream writer makes): nothing is copied and no reference is a local one of a fragment
+    };
+
+    /// The content and the resources BY REFERENCE of nodes for a new form XObject of the same container
+    /// (MakeTransparencyGroup). No fragment is made: no scratch document, no copy of a resource object, no
+    /// serialization - so none of the limits and texts of a copy (MAXIMUM_DATA_SIZE, MAXIMUM_OBJECTS,
+    /// MAXIMUM_TOP_OBJECTS, "... cannot be copied at once.") applies; the caller checks the size of the content
+    /// against the limit of the object it writes. The session does not change (the work is done on a private editor
+    /// of the container; only node identifiers are taken).
+    ///
+    /// The content is written for a form, whose content begins with THE STATE THE CONTAINER BEGINS WITH and whose
+    /// form space is the default space of the container (the identity as the current transformation matrix):
+    ///  - each node gets the matrix it is drawn with (its current transformation matrix under its overrides) and
+    ///    every property, which differs from that beginning (R-2), inside of its own wrap - a group and a marked
+    ///    content as PDFContentCommandWork::placeNode gives it to them;
+    ///  - in a page the beginning is the default state of a page (ISO 32000-2, 8.4.1);
+    ///  - in a form or a pattern cell the beginning is the state of the place of each use (ISO 32000-2, 8.10.1: a
+    ///    form begins with the graphics state of its Do), which the editor knows for the first use only. A property a
+    ///    node INHERITS from there (PDFContentSymbolicState::isInherited) is left UNSET - the new form inherits it
+    ///    through its own Do, when it is drawn where that property is still the inherited one -, and a property the
+    ///    container sets itself in front of the node is set explicitly, also when it equals the value of the first
+    ///    use. So the content is right for every use of the container, not only for the first one.
+    /// The resources: only the entries the written content names - the names of the operations of the nodes, and
+    /// the names the stream writer gives to what the overrides need.
+    /// \param session The session (its thread)
+    /// \param nodes The nodes of one loaded container, which is not read-only, in the order of the content; the
+    ///        caller has checked, that each can be moved (PDFContentPlaceCommand::checkMovable)
+    /// \param errorText Translated reason of a refusal, EMPTY when the function has no text of its own for it (the
+    ///        caller says its own): the texts are those of the engine (a state, which is not known, a text, which
+    ///        adds to the clipping path, ...) and of the stream writer
+    /// \returns no value, when a node cannot be written so
+    static std::optional<FormContent> createFormContent(PDFContentEditSession* session, const std::vector<PDFContentNodeReference>& nodes, QString* errorText);
+
     /// FX9, R11-12: the largest magnitude of a corner of the box of a fragment (Data::box): a box
     /// beyond it is refused by validate - no page needs more (a page is at most 14 400 units of
     /// user space by default, ISO 32000-2, Annex C), and the paste must never move content beyond

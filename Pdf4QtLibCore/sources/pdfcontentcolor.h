@@ -225,6 +225,7 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFContentColorSpace
     QString label;                                                      ///< The row of the menu: the translated name of a device space ("DeviceRGB" stays as it is), the description of an ICC profile or "ICC profile (N components)", "CalRGB", "Lab", the colorant of a Separation, the colorants of a DeviceN joined by ", ", "Indexed (N colors)"
     QByteArray colorant;                                                ///< Separation: the name of the colorant, decoded ("PANTONE 286 C"); empty otherwise
     PDFContentColorFamily baseFamily = PDFContentColorFamily::Unknown;  ///< Indexed: the family of the base space; Separation, DeviceN: of the alternate space; ICCBased: of /Alternate, else by /N (1 DeviceGray, 3 DeviceRGB, 4 DeviceCMYK)
+    QByteArray profileSpace;                                            ///< ICCBased: the signature of the data color space of the profile - the bytes 16 - 19 of its header (ICC.1, 7.2.6): "GRAY", "RGB ", "CMYK", "Lab ", ... -, as PDFContentColorSpaces read it from the document; empty for a profile shorter than that, for every other family and for a space nobody resolved
     PDFInteger maximumIndex = 0;                                        ///< Indexed: hival
     bool isNone = false;                                                ///< Separation of the colorant /None, a DeviceN of /None colorants only: paints nothing (ISO 32000-2, 8.6.6.4)
     bool isAll = false;                                                 ///< Separation of the colorant /All
@@ -236,8 +237,12 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFContentColorSpace
     bool isDevice() const { return !deviceSpace.isEmpty(); }
 
     /// A space, in which a transparency group may blend and into which a color is converted: DeviceGray, DeviceRGB,
-    /// DeviceCMYK, CalGray, CalRGB, ICCBased (ISO 32000-2, 11.6.6: not Lab, not a special space - Pattern, Indexed,
-    /// Separation, DeviceN; PDFAbstractColorSpace::isBlendColorSpace answers the same for the old core)
+    /// DeviceCMYK, CalGray, CalRGB, and ICCBased WITH A PROFILE OF GRAY, RGB OR CMYK DATA (ISO 32000-2, 11.6.6: not
+    /// Lab, not a special space - Pattern, Indexed, Separation, DeviceN; 11.3.4 and 11.6.6 exclude the
+    /// "lightness-chromaticity ICCBased colour spaces" too - a profile of L*a*b* data, which 8.6.5.5 allows for a
+    /// space of three components, and the like). An ICCBased space is judged by profileSpace: "GRAY", "RGB " or
+    /// "CMYK"; a space without it (its profile was not read) is no blending space. (PDFAbstractColorSpace::
+    /// isBlendColorSpace of the old core answers by the family only.)
     bool isBlendSpace() const;
 
     /// The number of the components (0 for Pattern and for a space, which is not valid)
@@ -334,6 +339,55 @@ public:
     /// The translated name of a family ("DeviceGray", "ICC profile", "Spot color", "Pattern", ...): the label of the
     /// kind in a paint row, when a space has no label of its own
     static QString getFamilyName(PDFContentColorFamily family);
+
+    /// Added by package P41: the components of a color of a Separation, DeviceN or Indexed space in its alternate (base)
+    /// space - the tint transform applied to the tints (ISO 32000-2, 8.6.6.4, 8.6.6.5), the entry of the table of an
+    /// index (8.6.6.3); the family is PDFContentColorSpace::baseFamily. No value for any other space and when the
+    /// space or its function cannot be read (the note of a spot color in the card Fill and stroke).
+    static std::optional<std::vector<PDFReal>> getAlternateComponents(const PDFContentEditSession* session, const PDFContentColor& color);
+
+    /// Added by the fix wave E4 (FX27a, decision 2): the color space of the content processor for a space - what the
+    /// state of a show holds after "cs" of that space (ConvertColor of a text, show by show: the runs of the text get
+    /// the converted color into their states). nullptr for Pattern and for a space, which cannot be read.
+    static PDFColorSpacePointer createProcessorSpace(const PDFContentEditSession* session, const PDFContentColorSpace& space);
+};
+
+/// A profile, between which the color management converted a color (PDFContentColorConversion)
+struct PDFContentColorProfile
+{
+    enum class Kind
+    {
+        None,           ///< No profile (nothing was converted by the color management)
+        DeviceGray,     ///< The profile the color management of the session has for DeviceGray (PDFCMSSettings::deviceGray; the gray output intent of the document instead, when PDFCMSSettings::isConsiderOutputIntent and the document has one)
+        DeviceRGB,      ///< The same for DeviceRGB (PDFCMSSettings::deviceRGB)
+        DeviceCMYK,     ///< The same for DeviceCMYK (PDFCMSSettings::deviceCMYK)
+        Xyz,            ///< No profile: a CalGray, CalRGB or Lab space of the document, whose colors are given to the color management as CIE XYZ (ISO 32000-2, 8.6.5.2 - 8.6.5.4)
+        Icc             ///< The ICC profile of an ICCBased space of the document (ISO 32000-2, 8.6.5.5)
+    };
+
+    Kind kind = Kind::None;
+    QString name;       ///< Icc: the description of the profile (its tag 'desc', as PDFContentColorSpace::label), empty when the profile has none; DeviceGray / DeviceRGB / DeviceCMYK: the name of the device profile of the color management (PDFCMS::getDeviceProfileName - fix wave E4, FX27a), empty when it has none (PDFCMSGeneric); empty for Xyz and None
+
+    bool operator==(const PDFContentColorProfile&) const = default;
+};
+
+/// How one color was converted (PDFContentColorConverter::convert)
+struct PDFContentColorConversion
+{
+    enum class Method
+    {
+        None,               ///< Nothing was converted (convert returned no value)
+        ColorManagement,    ///< The color management of the session converted (PDFCMS::transformColorSpace answered true)
+        Formulas,           ///< The color management converted nothing (it is off - PDFCMSGeneric -, or it refused these profiles): the formulas of ISO 32000-2, 10.4.2 (contract 2, step 4)
+        Copied              ///< The two spaces are one space for the old core (two ICCBased objects of equal profile bytes): the components were copied, nobody was asked
+    };
+
+    Method method = Method::None;
+    PDFContentColorProfile sourceProfile;   ///< ColorManagement only: the profile the color was converted FROM (of an Indexed, Separation or DeviceN color: the profile of its base / alternate space)
+    PDFContentColorProfile targetProfile;   ///< ColorManagement only: the profile the color was converted INTO
+    RenderingIntent intent = RenderingIntent::RelativeColorimetric;     ///< The intent the conversion was asked with (the formulas do not use it)
+
+    bool operator==(const PDFContentColorConversion&) const = default;
 };
 
 /// Converts a color between two spaces (contract 2 in pdfcontentcommands_color.h, "The conversion of one color")
@@ -348,7 +402,8 @@ public:
     /// a 12 bit device)
     static constexpr int CONVERTED_DECIMALS = 4;
 
-    /// The space may be the target of a conversion: PDFContentColorSpace::isBlendSpace
+    /// The space may be the target of a conversion: PDFContentColorSpace::isBlendSpace (so an ICCBased space only
+    /// with a profile of gray, RGB or CMYK data)
     static bool isTarget(const PDFContentColorSpace& space);
 
     /// Converts one color
@@ -358,6 +413,10 @@ public:
     /// \param intent The rendering intent of the object
     /// \param errorText Translated reason, when there is no value
     static std::optional<PDFContentColor> convert(const PDFContentEditSession* session, const PDFContentColor& source, const PDFContentColorSpace& target, RenderingIntent intent, QString* errorText);
+
+    /// Converts one color and says how (the same as convert without \p conversion)
+    /// \param conversion How the color was converted (may be nullptr); Method::None, when no value is returned
+    static std::optional<PDFContentColor> convert(const PDFContentEditSession* session, const PDFContentColor& source, const PDFContentColorSpace& target, RenderingIntent intent, PDFContentColorConversion* conversion, QString* errorText);
 };
 
 }   // namespace pdf

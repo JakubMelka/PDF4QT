@@ -23,16 +23,114 @@
 #include "pdfappeditcontentcards_color.h"
 
 #include "pdfappeditcontentregistry.h"
+#include "pdfcontentnode.h"
+#include "pdfcontentstate.h"
+
+#include <algorithm>
 
 namespace pdf
 {
 
-// Edit Content, stage E4, package P41. The contract is the head of pdfappeditcontentcards_color.h. Until the package
-// writes the card, nothing is registered here: the card Fill and stroke of stage E1 stays.
+// The head of pdfappeditcontentcards_color.h says why nothing is registered here: the card Fill and stroke of every
+// color space is the card of pdfappeditcontentcards_appearance.cpp, rewritten in place.
 
 void PDFAppEditContentColorCards::registerParts(PDFAppEditContentRegistry* registry)
 {
     Q_UNUSED(registry);
+}
+
+std::vector<QByteArray> PDFAppEditContentColorCards::getIntentNames()
+{
+    return { QByteArrayLiteral("AbsoluteColorimetric"), QByteArrayLiteral("RelativeColorimetric"), QByteArrayLiteral("Saturation"), QByteArrayLiteral("Perceptual") };
+}
+
+QString PDFAppEditContentColorCards::getIntentTitle(const QByteArray& name)
+{
+    if (name == "AbsoluteColorimetric")
+    {
+        return tr("Absolute colorimetric");
+    }
+    if (name == "Saturation")
+    {
+        return tr("Saturation");
+    }
+    if (name == "Perceptual")
+    {
+        return tr("Perceptual");
+    }
+    return tr("Relative colorimetric");
+}
+
+QByteArray PDFAppEditContentColorCards::getNodeIntent(const PDFContentNode& node)
+{
+    const std::vector<QByteArray> names = getIntentNames();
+    if (const PDFContentStateOverride* override = node.getOverride())
+    {
+        auto it = override->properties.find(PDFContentStateProperty::RenderingIntent);
+        if (it != override->properties.cend() && it->second.kind == PDFContentStateValue::Kind::Name &&
+            std::find(names.cbegin(), names.cend(), it->second.name) != names.cend())
+        {
+            return it->second.name;
+        }
+    }
+
+    if (node.getState())
+    {
+        const QByteArray name = node.getState()->getState().getRenderingIntentName();
+        if (std::find(names.cbegin(), names.cend(), name) != names.cend())
+        {
+            return name;
+        }
+    }
+    return QByteArrayLiteral("RelativeColorimetric");
+}
+
+QString PDFAppEditContentColorCards::getIntentTitle(RenderingIntent intent)
+{
+    switch (intent)
+    {
+        case RenderingIntent::AbsoluteColorimetric:
+            return getIntentTitle(QByteArrayLiteral("AbsoluteColorimetric"));
+        case RenderingIntent::Saturation:
+            return getIntentTitle(QByteArrayLiteral("Saturation"));
+        case RenderingIntent::Perceptual:
+            return getIntentTitle(QByteArrayLiteral("Perceptual"));
+        case RenderingIntent::Auto:
+        case RenderingIntent::RelativeColorimetric:
+        case RenderingIntent::Unknown:
+            break;
+    }
+    return getIntentTitle(QByteArrayLiteral("RelativeColorimetric"));
+}
+
+QString PDFAppEditContentColorCards::getProfileTitle(const PDFContentColorProfile& profile)
+{
+    using Kind = PDFContentColorProfile::Kind;
+
+    // A profile with its name (an ICC profile of the document; a device profile of the color management, whose name the
+    // color management gives - frame 8: "the output profile Coated FOGRA39")
+    const bool isDevice = profile.kind == Kind::DeviceGray || profile.kind == Kind::DeviceRGB || profile.kind == Kind::DeviceCMYK;
+    if ((profile.kind == Kind::Icc || isDevice) && !profile.name.isEmpty())
+    {
+        return tr("the profile %1").arg(profile.name);
+    }
+
+    switch (profile.kind)
+    {
+        case Kind::Icc:
+            return tr("the ICC profile of the document");
+        case Kind::DeviceGray:
+            return tr("the DeviceGray profile of the color management");
+        case Kind::DeviceRGB:
+            return tr("the DeviceRGB profile of the color management");
+        case Kind::DeviceCMYK:
+            return tr("the DeviceCMYK profile of the color management");
+        case Kind::Xyz:
+            return tr("the CIE XYZ values of the color space");
+        case Kind::None:
+            break;
+    }
+    return tr("the color space of the object");
 }
 
 }   // namespace pdf

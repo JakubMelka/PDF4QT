@@ -94,7 +94,8 @@ class PDFAppEditContentRegistry;
 // PDFDeferredDeletion::isRetired(this) after each step, which emits):
 //    1. PDFAppEditContentContext::commitPendingEdits() - a pending field of a card is applied to the OLD selection
 //       (a card never learns about levels; a value typed for an object of the left level must not land elsewhere);
-//    2. the tool controller returns to the tool Select (typing, the nodes, a crop, the shading handles end);
+//    2. a drag of the active tool (of the tool Select too) is canceled without a command, and the tool controller
+//       returns to the tool Select (typing, the nodes, a crop, the shading handles end);
 //    3. the selection is cleared;
 //    4. PDFAppEditContentContext::setIsolationPath(the path with the new level) - it emits containerChanged, then
 //       editingAllowedChanged, last.

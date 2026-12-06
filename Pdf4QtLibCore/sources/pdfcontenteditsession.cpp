@@ -2702,7 +2702,20 @@ PDFObjectReference PDFContentEditSession::Impl::getHidingLayer(const PDFContentN
     PDFContentNodePointer current = container.getNode(node.node);
     for (int depth = 0; current && depth <= PDFContentContainer::MAXIMUM_DEPTH + 2; ++depth)
     {
-        const PDFObjectReference layer = current->getKind() == PDFContentNodeKind::MarkedContent ? current->getData().optionalContent : PDFObjectReference();
+        PDFObjectReference layer = current->getKind() == PDFContentNodeKind::MarkedContent ? current->getData().optionalContent : PDFObjectReference();
+        if ((current->getKind() == PDFContentNodeKind::Image || current->getKind() == PDFContentNodeKind::FormUse) && current->getData().xobject.isValid())
+        {
+            // An image or a use of a form, whose XObject names a layer by /OC (ISO 32000-2, 8.11.3.3), is in that layer
+            // as the content of a marked content of it (DeleteLayer deletes it with the content of its layer)
+            const PDFObjectReference xobject = current->getData().xobject;
+            auto itReplaced = replacedObjects.find(xobject);
+            auto itNew = newObjects.find(xobject);
+            const PDFObject object = itReplaced != replacedObjects.end() ? itReplaced->second
+                                                                         : (itNew != newObjects.end() ? itNew->second : (document ? document->getObjectByReference(xobject) : PDFObject()));
+            const PDFObject oc = object.isStream() ? object.getStream()->getDictionary()->get("OC") : PDFObject();
+            layer = oc.isReference() ? oc.getReference() : PDFObjectReference();
+        }
+
         if (layer.isValid())
         {
             if (hasDeletedLayers)

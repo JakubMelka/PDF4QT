@@ -37,6 +37,7 @@
 #include "pdfappeditcontentcontext.h"
 #include "pdfappeditcontentitems.h"
 #include "pdfappeditcontentkeyboard.h"
+#include "pdfappeditcontentpanels_layers.h"
 #include "pdfappeditcontentpreview.h"
 #include "pdfappeditcontentregistry.h"
 #include "pdfappeditcontentscene.h"
@@ -48,6 +49,8 @@
 #include "pdfdocumenttoolgui.h"
 #include "pdfdocumenttoolshell.h"
 #include "pdfsettingdefinitions.h"
+#include "pdfthemecolors.h"
+#include "pdfthememanager.h"
 
 #include "pdfcatalog.h"
 #include "pdfcontentcommands_text.h"
@@ -59,7 +62,9 @@
 #include <QAction>
 #include <QApplication>
 #include <QContextMenuEvent>
+#include <QDataStream>
 #include <QFontDatabase>
+#include <QImage>
 #include <QGraphicsRectItem>
 #include <QInputMethodEvent>
 #include <QKeyEvent>
@@ -578,6 +583,8 @@ private Q_SLOTS:
 
     // gestures: one command each
     void moveIssuesTransform();
+    void moveOutOfViewDragsNodes();
+    void moveOverLayersDragsNodes();
     void shiftMoveKeepsDirection();
     void ctrlDragCopies();
     void resizeByHandle();
@@ -994,6 +1001,123 @@ void AppToolContentCanvasTest::moveIssuesTransform()
     QCOMPARE(undoStack->getUndoText(), QStringLiteral("Move 1 Object(s)"));
     QCOMPARE(undoStack->getUndoStep()->commands.front()->getType(), QByteArray("transform"));
     QVERIFY(!undoStack->getUndoStep()->commands.front()->toJson().contains(QStringLiteral("resize")));
+}
+
+void AppToolContentCanvasTest::moveOutOfViewDragsNodes()
+{
+    // Decision 8 (stage E4, the frame -layers-assign): the MIME data of a drag of objects of the tool is NODES_MIME_TYPE
+    // with the key of the container, its version and the node identifiers (the layout of the rows of the tab Objects);
+    // nothing for no node. A move of the selection dragged out of the view stays a move (moveOverLayersDragsNodes: only
+    // over the list of the tab Layers it becomes such a drag).
+    CanvasTestFixture fixture(CanvasTestHelper::createDocument(CanvasTestHelper::basicContent()));
+    QVERIFY(fixture.showPage(0));
+    const std::vector<NodeReference> objects = CanvasTestHelper::getObjects(fixture.context);
+
+    std::unique_ptr<QMimeData> data(pdf::PDFAppEditContentSelectTool::createNodesMimeData(fixture.context, { objects[0], objects[2] }));
+    QVERIFY(data && data->hasFormat(QString::fromLatin1(pdf::PDFAppEditContentView::NODES_MIME_TYPE)));
+    QDataStream stream(data->data(QString::fromLatin1(pdf::PDFAppEditContentView::NODES_MIME_TYPE)));
+    qint32 kind = -1;
+    qint64 pageIndex = -1;
+    qint64 objectNumber = -1;
+    qint64 generation = -1;
+    quint64 version = 0;
+    quint32 count = 0;
+    quint64 first = 0;
+    quint64 second = 0;
+    stream >> kind >> pageIndex >> objectNumber >> generation >> version >> count >> first >> second;
+    QCOMPARE(stream.status(), QDataStream::Ok);
+    QCOMPARE(kind, qint32(pdf::PDFContentContainerKey::Kind::Page));
+    QCOMPARE(pageIndex, qint64(0));
+    QCOMPARE(version, quint64(fixture.context->getContainer()->getVersion()));
+    QCOMPARE(count, quint32(2));
+    QCOMPARE(first, quint64(objects[0].node.value));
+    QCOMPARE(second, quint64(objects[2].node.value));
+    QVERIFY(!pdf::PDFAppEditContentSelectTool::createNodesMimeData(fixture.context, { }));
+
+    // R24-3 (decision 7 of the last fixes of stage E4; this part of the row changed on purpose - the drag started at the
+    // edge of the view before): a move dragged beyond the edge of the view, where no list of the tab Layers lies, stays
+    // a move - the release there is ONE Transform by the move of the pointer (zadani_gui.md 4.16)
+    const QPoint from = fixture.pixel(QPointF(20, 20));
+    const QPoint inside = from + QPoint(30, 0);
+    const QPoint outside(-20, from.y());
+    const QPointF delta = fixture.point(outside) - fixture.point(from);
+    fixture.sendMouse(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
+    fixture.sendMouse(QEvent::MouseMove, inside, Qt::NoButton, Qt::LeftButton);
+    pdf::PDFAppEditContentSelectTool* select = dynamic_cast<pdf::PDFAppEditContentSelectTool*>(fixture.context->getToolController()->getActiveTool());
+    QVERIFY(select);
+    QCOMPARE(select->getGesture(), pdf::PDFAppEditContentSelectTool::Gesture::Move);
+    fixture.sendMouse(QEvent::MouseMove, outside, Qt::NoButton, Qt::LeftButton);
+    QCOMPARE(select->getGesture(), pdf::PDFAppEditContentSelectTool::Gesture::Move);
+    fixture.sendMouse(QEvent::MouseButtonRelease, outside, Qt::LeftButton, Qt::NoButton);
+    QCoreApplication::processEvents();
+    pdf::PDFContentUndoStack* undoStack = fixture.context->getSession()->getUndoStack();
+    QCOMPARE(undoStack->getCount(), size_t(1));
+    QCOMPARE(undoStack->getUndoStep()->commands.front()->getType(), QByteArray("transform"));
+    QVERIFY(CanvasTestHelper::isSame(CanvasTestHelper::box(fixture.context, objects[0]), QRectF(10, 10, 50, 50).translated(delta)));
+    QVERIFY(fixture.context->getSession()->undo().has_value());
+    QCoreApplication::processEvents();
+    QVERIFY(CanvasTestHelper::isSame(CanvasTestHelper::box(fixture.context, objects[0]), QRectF(10, 10, 50, 50)));
+}
+
+void AppToolContentCanvasTest::moveOverLayersDragsNodes()
+{
+    // R24-3 (decision 7 of the last fixes of stage E4): only a move, whose pointer comes over the list of the tab Layers
+    // of this tool, becomes the drag of its objects (QDrag; the offscreen platform ends it at once without a drop) - the
+    // move is canceled: the objects are back, no command at the drag nor at the release. A copy by Ctrl over the list
+    // stays a move: its release is ONE Copy by the move of the pointer, the original stays.
+    CanvasTestFixture fixture(CanvasTestHelper::createDocument(CanvasTestHelper::basicContent()), &pdf::PDFAppEditContentLayersPanel::registerParts);
+    fixture.window->resize(400, 500);
+    fixture.window->move(0, 0);
+    QVERIFY(fixture.showPage(0));
+    const std::vector<NodeReference> objects = CanvasTestHelper::getObjects(fixture.context);
+
+    // The tab Layers of the same context in a window to the right of the canvas, on the screen (QApplication::widgetAt
+    // finds only a window on a screen)
+    QPointer<pdf::PDFAppEditContentLayersTab> tab = new pdf::PDFAppEditContentLayersTab(fixture.context, nullptr);
+    tab->resize(300, 400);
+    tab->move(fixture.window->frameGeometry().right() + 20, 0);
+    tab->show();
+    QVERIFY(QTest::qWaitForWindowExposed(tab));
+    QVERIFY(QGuiApplication::primaryScreen()->geometry().contains(tab->frameGeometry()));
+    QWidget* listViewport = tab->getTree()->viewport();
+    const QPoint overList = listViewport->mapToGlobal(listViewport->rect().center());
+    QCOMPARE(QApplication::widgetAt(overList), listViewport);
+    QVERIFY(pdf::PDFAppEditContentLayersTab::isTreeAt(fixture.context, overList));
+    QVERIFY(!pdf::PDFAppEditContentLayersTab::isTreeAt(fixture.context, fixture.view()->viewport()->mapToGlobal(QPoint(-20, 10))));
+    const QPoint overListPixel = fixture.view()->viewport()->mapFromGlobal(overList);
+    QVERIFY(!fixture.view()->viewport()->rect().contains(overListPixel));
+
+    const QPoint from = fixture.pixel(QPointF(20, 20));
+    const QPoint inside = from + QPoint(30, 0);
+    pdf::PDFAppEditContentSelectTool* select = dynamic_cast<pdf::PDFAppEditContentSelectTool*>(fixture.context->getToolController()->getActiveTool());
+    QVERIFY(select);
+    pdf::PDFContentUndoStack* undoStack = fixture.context->getSession()->getUndoStack();
+    fixture.sendMouse(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
+    fixture.sendMouse(QEvent::MouseMove, inside, Qt::NoButton, Qt::LeftButton);
+    QCOMPARE(select->getGesture(), pdf::PDFAppEditContentSelectTool::Gesture::Move);
+    fixture.sendMouse(QEvent::MouseMove, overListPixel, Qt::NoButton, Qt::LeftButton);
+    QCOMPARE(select->getGesture(), pdf::PDFAppEditContentSelectTool::Gesture::None);
+    QVERIFY(fixture.scene()->findItem(objects[0])->transform().isIdentity());
+    fixture.sendMouse(QEvent::MouseButtonRelease, overListPixel, Qt::LeftButton, Qt::NoButton);
+    QCoreApplication::processEvents();
+    QVERIFY(undoStack->isClean());
+    QVERIFY(CanvasTestHelper::isSame(CanvasTestHelper::box(fixture.context, objects[0]), QRectF(10, 10, 50, 50)));
+
+    // Ctrl: a copy stays a move over the list
+    fixture.selection()->clear();
+    const QPointF delta = fixture.point(overListPixel) - fixture.point(from);
+    fixture.sendMouse(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton, Qt::ControlModifier);
+    fixture.sendMouse(QEvent::MouseMove, inside, Qt::NoButton, Qt::LeftButton, Qt::ControlModifier);
+    QCOMPARE(select->getGesture(), pdf::PDFAppEditContentSelectTool::Gesture::Move);
+    fixture.sendMouse(QEvent::MouseMove, overListPixel, Qt::NoButton, Qt::LeftButton, Qt::ControlModifier);
+    QCOMPARE(select->getGesture(), pdf::PDFAppEditContentSelectTool::Gesture::Move);
+    fixture.sendMouse(QEvent::MouseButtonRelease, overListPixel, Qt::LeftButton, Qt::NoButton, Qt::ControlModifier);
+    QCoreApplication::processEvents();
+    QCOMPARE(undoStack->getCount(), size_t(1));
+    QCOMPARE(CanvasTestHelper::getObjects(fixture.context).size(), objects.size() + 1);
+    QVERIFY(CanvasTestHelper::isSame(CanvasTestHelper::box(fixture.context, objects[0]), QRectF(10, 10, 50, 50)));
+    QVERIFY(CanvasTestHelper::isSame(CanvasTestHelper::box(fixture.context, fixture.selection()->getKeyNode()), QRectF(10, 10, 50, 50).translated(delta)));
+    pdf::PDFDeferredDeletion::retire(tab.data());
 }
 
 void AppToolContentCanvasTest::shiftMoveKeepsDirection()
@@ -2584,6 +2708,39 @@ void AppToolContentCanvasTest::hiddenObjectHitByOutline()
     QCoreApplication::processEvents();
     QVERIFY(fixture.scene()->getNodesAt(QPointF(15, 15), 1.0, false).empty());
     QCOMPARE(fixture.scene()->getNodesAt(QPointF(10.5, 15), 1.0, false), std::vector<NodeReference>{ objects[0] });
+
+    // R21-9 (frame 17, pe4_figma_texts.md: "1 px dashed border/separator"): the outline of the hidden object is drawn in
+    // the token border/separator - its left edge (x = 10, y 15 ... 55 at one pixel per point of the scene) has pixels of
+    // that color and none of border/strong
+    const QColor separator = pdf::PDFThemeManager::getInstance()->getColor(pdf::PDFThemeColors::BorderSeparator);
+    const QColor strong = pdf::PDFThemeManager::getInstance()->getColor(pdf::PDFThemeColors::BorderStrong);
+    QVERIFY(separator != strong);
+    QImage image(100, 100, QImage::Format_ARGB32);
+    image.fill(Qt::white);
+    {
+        QPainter painter(&image);
+        // Moved by half a pixel: the 1 px line at x = 10 covers the pixel 10 whole (not half of 9 and half of 10)
+        fixture.scene()->render(&painter, QRectF(0, 0, 100, 100), QRectF(-0.5, -0.5, 100, 100), Qt::IgnoreAspectRatio);
+    }
+    const auto isNear = [](const QColor& left, const QColor& right) { return qAbs(left.red() - right.red()) <= 6 && qAbs(left.green() - right.green()) <= 6 && qAbs(left.blue() - right.blue()) <= 6; };
+    int separatorPixels = 0;
+    int strongPixels = 0;
+    QStringList colors;
+    for (int x = 8; x <= 12; ++x)
+    {
+        for (int y = 15; y <= 55; ++y)
+        {
+            const QColor color = image.pixelColor(x, y);
+            separatorPixels += isNear(color, separator) ? 1 : 0;
+            strongPixels += isNear(color, strong) ? 1 : 0;
+            if (!colors.contains(color.name()))
+            {
+                colors << color.name();
+            }
+        }
+    }
+    QVERIFY2(separatorPixels > 0 && strongPixels == 0, qPrintable(QStringLiteral("%1 %2 sep %3 strong %4 seen %5").arg(separatorPixels).arg(strongPixels)
+                                                                   .arg(separator.name(), strong.name(), colors.join(QLatin1Char(' ')))));
 }
 
 void AppToolContentCanvasTest::dimmingKeepsConstantAlpha()

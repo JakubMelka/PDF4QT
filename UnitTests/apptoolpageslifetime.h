@@ -218,6 +218,9 @@ public:
     static void registerContentColorScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
     static void registerContentLayersScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
     static void registerContentGroupsScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
+
+    /// Edit Content, stage E4: the card and the tool of the shadings: apptoolpageslifetime_content_shading.cpp
+    static void registerContentShadingScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
 };
 
 /// The steps and the inputs of the test for the scenarios of the packages: every input is sent

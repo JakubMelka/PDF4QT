@@ -33,16 +33,22 @@
 
 #include "pdfcatalog.h"
 #include "pdfcontentcommands.h"
+#include "pdfcontentcommands_layers.h"
 #include "pdfcontentdocumentwriter.h"
 #include "pdfcontenteditsession.h"
 #include "pdfcontentjson.h"
 #include "pdfdocmdppermissions.h"
 #include "pdfdocumentbuilder.h"
 #include "pdfdocumentpageoperations.h"
+#include "pdfencoding.h"
 #include "pdfexception.h"
 #include "pdfform.h"
 #include "pdfoperationcontrol.h"
 #include "pdfpage.h"
+#include "pdfprogress.h"
+#include "pdfresourcewalk.h"
+
+#include <algorithm>
 
 #include <QFileInfo>
 #include <QJsonArray>
@@ -529,6 +535,448 @@ public:
         return PDFDocumentToolResult::createFailed(QStringLiteral("%1: %2").arg(path, errorText));
     }
 
+    // ---- stage E4: the layers (pdfcontentcommands_layers.h, contract 6; pdfcontentlayers.h, contract 4) ----
+
+    /// The groups an owner of resources uses: the values of /Properties and /OC of its XObjects
+    static std::set<PDFObjectReference> getUsedGroups(const PDFDocument* document, const PDFObject& resources, const std::set<PDFObjectReference>& goneLayers)
+    {
+        return PDFContentLayers::getUsedLayers(document, resources, goneLayers);
+    }
+
+    /// The layers an owner of a resource walk of the written document uses: by its resources there and by its
+    /// resources in the document of the run (fix wave E4, R23-2: the main write cleaned the deleted groups out of the
+    /// membership dictionaries, the document of the run still has them - PDFContentLayers::getContentOfLayer)
+    static std::set<PDFObjectReference> getUsedGroupsOfOwner(const PDFDocument* input,
+                                                             const PDFDocument* written,
+                                                             const PDFResourceWalkNode& node,
+                                                             const std::set<PDFObjectReference>& goneLayers)
+    {
+        std::set<PDFObjectReference> result = getUsedGroups(written, node.resources, goneLayers);
+
+        PDFObject originalResources;
+        if (node.kind == PDFResourceOwnerKind::Page)
+        {
+            const PDFCatalog* catalog = input->getCatalog();
+            const PDFPage* page = (node.pageIndex >= 0 && size_t(node.pageIndex) < catalog->getPageCount()) ? catalog->getPage(size_t(node.pageIndex)) : nullptr;
+            originalResources = page ? page->getResources() : PDFObject();
+        }
+        else if (node.reference.isValid())
+        {
+            const PDFObject owner = input->getObjectByReference(node.reference);
+            originalResources = owner.isStream() ? owner.getStream()->getDictionary()->get("Resources") : PDFObject();
+        }
+
+        const std::set<PDFObjectReference> original = getUsedGroups(input, originalResources, goneLayers);
+        result.insert(original.cbegin(), original.cend());
+        return result;
+    }
+
+    /// The name of a group in a document (its /Name), else "Layer <object number>"
+    static QString getGroupName(const PDFDocument* document, PDFObjectReference group)
+    {
+        PDFContentLayer layer;
+        layer.reference = group;
+        const PDFObject& object = document->getObjectByReference(group);
+        if (object.isDictionary())
+        {
+            const PDFObject& name = document->getObject(object.getDictionary()->get("Name"));
+            if (name.isString())
+            {
+                layer.name = PDFEncoding::convertTextString(name.getString());
+            }
+        }
+        return PDFContentLayers::getDisplayName(layer);
+    }
+
+    /// What the removal of the content of the deleted layers did
+    struct LayerContentResult
+    {
+        PDFDocumentPointer document;                    ///< The document after the batches (the written one, when nothing was removed)
+        std::map<PDFInteger, QStringList> errors;       ///< Page index -> the texts of its errors
+        std::set<PDFInteger> pagesChanged;
+        PDFInteger objectsRemoved = 0;
+        bool isCanceled = false;
+    };
+
+    /// Contract 6: the content of the layers deleted with their content is removed from the pages, which still name
+    /// them (the pages the editor did not load), after the main write, in batches of
+    /// PDFContentLayerCommands::DELETE_BATCH_PAGES pages: a scratch session of the document of the previous batch, the
+    /// pages of the batch with their forms loaded, one Delete per container, the snapshot written. One batch is in
+    /// memory at a time; the cancellation is asked between the pages.
+    /// \param input The document of the run (the names of the groups)
+    /// \param written The document of the main write
+    static LayerContentResult removeLayerContent(const PDFDocument* input,
+                                                 const PDFDocumentPointer& written,
+                                                 const PDFContentEditSnapshot& snapshot,
+                                                 const std::set<PDFInteger>& skippedPages,
+                                                 const PDFCMSPointer& cms,
+                                                 const PDFOperationControl* control,
+                                                 PDFProgressSink* progress)
+    {
+        LayerContentResult result;
+        result.document = written;
+
+        std::set<PDFObjectReference> layers;
+        if (snapshot.layers)
+        {
+            for (const auto& item : snapshot.layers->getDeletedLayers())
+            {
+                if (item.second == PDFContentLayerContentMode::DeleteContent)
+                {
+                    layers.insert(item.first);
+                }
+            }
+        }
+        if (layers.empty())
+        {
+            return result;
+        }
+
+        // The pages, whose content (their own, of a form or a pattern they reach) names such a layer
+        std::vector<PDFInteger> allPages;
+        const PDFInteger pageCount = PDFInteger(written->getCatalog()->getPageCount());
+        for (PDFInteger i = 0; i < pageCount; ++i)
+        {
+            allPages.push_back(i);
+        }
+
+        PDFResourceWalk::Options walkOptions;
+        walkOptions.includeAnnotations = false;
+        const PDFResourceWalkResult walk = PDFResourceWalk::walk(written.data(), allPages, walkOptions, control);
+        if (walk.isCanceled || PDFOperationControl::isOperationCanceled(control))
+        {
+            result.isCanceled = true;
+            return result;
+        }
+
+        std::set<PDFInteger> pageSet;
+        for (size_t i = 0; i < walk.nodes.size(); ++i)
+        {
+            const PDFResourceWalkNode& node = walk.nodes[i];
+            if (node.kind != PDFResourceOwnerKind::Page && node.kind != PDFResourceOwnerKind::Form && node.kind != PDFResourceOwnerKind::Pattern)
+            {
+                continue;
+            }
+
+            const std::set<PDFObjectReference> groups = getUsedGroupsOfOwner(input, written.data(), node, layers);
+            if (std::any_of(groups.cbegin(), groups.cend(), [&layers](const PDFObjectReference& group) { return layers.count(group) > 0; }))
+            {
+                for (const PDFInteger page : walk.getPageIndices(i))
+                {
+                    if (!skippedPages.count(page))
+                    {
+                        pageSet.insert(page);
+                    }
+                }
+            }
+        }
+
+        if (pageSet.empty())
+        {
+            return result;
+        }
+
+        const std::vector<PDFInteger> pages(pageSet.cbegin(), pageSet.cend());
+        if (progress)
+        {
+            progress->start(pages.size(), ProgressStartupInfo());
+        }
+
+        PDFDocumentPointer current = written;
+        const size_t batchSize = size_t(PDFContentLayerCommands::DELETE_BATCH_PAGES);
+        for (size_t first = 0; first < pages.size(); first += batchSize)
+        {
+            const size_t last = std::min(pages.size(), first + batchSize);
+
+            // A scratch session of the document of the previous batch; it lives for one batch
+            PDFContentEditSession session(current, cms, nullptr);
+            std::map<PDFInteger, QString> failedPages;
+            for (size_t i = first; i < last; ++i)
+            {
+                if (PDFOperationControl::isOperationCanceled(control))
+                {
+                    result.isCanceled = true;
+                    return result;
+                }
+
+                QString errorText;
+                if (!loadPage(&session, pages[i], control, &errorText))
+                {
+                    if (PDFOperationControl::isOperationCanceled(control))
+                    {
+                        result.isCanceled = true;
+                        return result;
+                    }
+                    failedPages[pages[i]] = errorText;
+                }
+            }
+
+            // The owners the pages of the batch reach in the document of the batch (one PDFResourceWalk: its own visited
+            // set and depth limit), and the pages of the batch, which reach each of them (R22-7: a form shared by more
+            // pages fails for every one of them)
+            const std::vector<PDFInteger> batchPages(pages.cbegin() + std::ptrdiff_t(first), pages.cbegin() + std::ptrdiff_t(last));
+            const PDFResourceWalkResult batchWalk = PDFResourceWalk::walk(current.data(), batchPages, walkOptions, control);
+            if (batchWalk.isCanceled || PDFOperationControl::isOperationCanceled(control))
+            {
+                result.isCanceled = true;
+                return result;
+            }
+
+            std::map<PDFContentContainerKey, std::vector<PDFInteger>> pagesOfContainers;
+            std::vector<std::pair<PDFContentContainerKey, bool>> nestedOwners;   // A form or a pattern cell; true: its resources name a deleted layer
+            for (size_t i = 0; i < batchWalk.nodes.size(); ++i)
+            {
+                const PDFResourceWalkNode& node = batchWalk.nodes[i];
+                PDFContentContainerKey key;
+                switch (node.kind)
+                {
+                    case PDFResourceOwnerKind::Page:
+                        key = session.getPageKey(node.pageIndex);
+                        break;
+                    case PDFResourceOwnerKind::Form:
+                        key = PDFContentContainerKey::createForm(node.reference);
+                        break;
+                    case PDFResourceOwnerKind::Pattern:
+                        key = PDFContentContainerKey::createPatternCell(node.reference);
+                        break;
+                    default:
+                        break;
+                }
+                if (!key.isValid())
+                {
+                    continue;
+                }
+
+                std::vector<PDFInteger>& keyPages = pagesOfContainers[key];
+                for (const PDFInteger page : batchWalk.getPageIndices(i))
+                {
+                    if (std::find(keyPages.cbegin(), keyPages.cend(), page) == keyPages.cend())
+                    {
+                        keyPages.push_back(page);
+                    }
+                }
+
+                if (key.kind != PDFContentContainerKey::Kind::Page)
+                {
+                    const std::set<PDFObjectReference> groups = getUsedGroupsOfOwner(input, current.data(), node, layers);
+                    nestedOwners.emplace_back(key, std::any_of(groups.cbegin(), groups.cend(), [&layers](const PDFObjectReference& group) { return layers.count(group) > 0; }));
+                }
+            }
+
+            // Contract 6: the cells of the tiling patterns (and the forms drawn only by them) the pages reach are loaded
+            // too; a cell is built after the content, which uses it, so the owners are loaded in rounds (at most
+            // MAXIMUM_CONTAINER_NESTING, the depth the session builds)
+            for (int round = 0; round < PDFContentEditSession::MAXIMUM_CONTAINER_NESTING; ++round)
+            {
+                bool isLoaded = false;
+                for (const auto& owner : nestedOwners)
+                {
+                    QString loadError;
+                    if (!session.getContainer(owner.first) && session.loadContainer(owner.first, control, &loadError))
+                    {
+                        isLoaded = true;
+                    }
+                    if (PDFOperationControl::isOperationCanceled(control))
+                    {
+                        result.isCanceled = true;
+                        return result;
+                    }
+                }
+                if (!isLoaded)
+                {
+                    break;
+                }
+            }
+
+            // The pages of the batch, which reach a container (the batch pages only, ascending)
+            auto getPagesOf = [&pagesOfContainers, &batchPages](const PDFContentContainerKey& key)
+            {
+                std::vector<PDFInteger> result;
+                auto it = pagesOfContainers.find(key);
+                if (it != pagesOfContainers.cend())
+                {
+                    for (const PDFInteger page : it->second)
+                    {
+                        if (std::find(batchPages.cbegin(), batchPages.cend(), page) != batchPages.cend())
+                        {
+                            result.push_back(page);
+                        }
+                    }
+                }
+                if (result.empty() && key.kind == PDFContentContainerKey::Kind::Page)
+                {
+                    result.push_back(key.pageIndex);
+                }
+                std::sort(result.begin(), result.end());
+                return result;
+            };
+
+            // A form or a cell, which names a deleted layer and could not be loaded, keeps its content: an error of
+            // every page reaching it
+            for (const auto& owner : nestedOwners)
+            {
+                if (owner.second && !session.getContainer(owner.first))
+                {
+                    for (const PDFInteger page : getPagesOf(owner.first))
+                    {
+                        failedPages.emplace(page, QString());
+                    }
+                }
+            }
+
+            // One command per container removes the content of the deleted layers as DeleteLayer does in a loaded
+            // container (PDFContentLayerCommands::createRemoveLayerContent: every ancestor wrapper, the shows inside of
+            // texts); a container, which cannot be changed, is an error of every page of the batch reaching it
+            const std::vector<PDFObjectReference> layerList(layers.cbegin(), layers.cend());
+            for (const PDFContentContainerKey& key : session.getContainerKeys())
+            {
+                const PDFContentContainerPointer container = session.getContainer(key);
+                QString errorText;
+                if (container && !container->isReadOnly())
+                {
+                    // A container without content of the layers is refused as unchanged: nothing to do there
+                    const PDFContentCommandPointer command = PDFContentLayerCommands::createRemoveLayerContent(key, layerList, input);
+                    if (session.execute(command, &errorText) || command->isRefusedAsUnchanged())
+                    {
+                        continue;
+                    }
+                }
+                else if (!PDFContentLayerCommands::hasLayerContent(&session, key, layerList, input))
+                {
+                    continue;
+                }
+
+                for (const PDFInteger page : getPagesOf(key))
+                {
+                    failedPages[page] = errorText;
+                }
+            }
+
+            const PDFContentEditSnapshotPointer batchSnapshot = session.createSnapshot();
+            if (batchSnapshot && !batchSnapshot->isEmpty())
+            {
+                // A page the user skipped stays as the main write made it, also in a form it shares with a page of
+                // the batch (the rule of the document writer); a page with an error of this batch is skipped too
+                PDFContentDocumentWriter::Options options;
+                options.skippedPages = skippedPages;
+                for (const auto& item : failedPages)
+                {
+                    options.skippedPages.insert(item.first);
+                }
+
+                PDFDocumentBuilder builder(current.data());
+                const PDFContentWriteResult writeResult = PDFContentDocumentWriter::write(current.data(), *batchSnapshot, &builder, options, control, nullptr);
+                if (writeResult.status == PDFContentWriteResult::Status::Canceled)
+                {
+                    result.isCanceled = true;
+                    return result;
+                }
+
+                if (writeResult.status == PDFContentWriteResult::Status::Success)
+                {
+                    try
+                    {
+                        current = PDFDocumentPointer(new PDFDocument(builder.build()));
+                    }
+                    catch (const PDFException& exception)
+                    {
+                        for (size_t i = first; i < last; ++i)
+                        {
+                            failedPages[pages[i]] = exception.getMessage();
+                        }
+                    }
+                    result.pagesChanged.insert(writeResult.pagesChanged.cbegin(), writeResult.pagesChanged.cend());
+                    result.objectsRemoved += writeResult.objectsRemoved;
+
+                    // R22-7: a changed form or cell, which a skipped page uses too, is left out by the writer: every
+                    // other page of the batch reaching it keeps the content of the layer - an error of that page
+                    for (const auto& item : writeResult.skippedContainers)
+                    {
+                        for (const PDFInteger page : getPagesOf(item.first))
+                        {
+                            failedPages.emplace(page, QString());
+                        }
+                    }
+                }
+                else
+                {
+                    // Nothing of the batch is written: every page of it, which has an error, says so
+                    for (const auto& item : writeResult.errors)
+                    {
+                        failedPages[item.first >= 0 ? item.first : pages[first]] = item.second.empty() ? QString() : item.second.front().text;
+                    }
+                    if (writeResult.errors.empty())
+                    {
+                        for (size_t i = first; i < last; ++i)
+                        {
+                            failedPages[pages[i]] = QString();
+                        }
+                    }
+                }
+            }
+
+            for (const auto& item : failedPages)
+            {
+                for (const PDFObjectReference& layer : layers)
+                {
+                    result.errors[item.first].append(Tool::tr("The content of the deleted layer \"%1\" could not be removed from page %2; it stays there and is always visible.")
+                                                         .arg(getGroupName(input, layer))
+                                                         .arg(item.first + 1));
+                }
+            }
+
+            if (progress)
+            {
+                for (size_t i = first; i < last; ++i)
+                {
+                    progress->step();
+                }
+            }
+        }
+
+        if (progress)
+        {
+            progress->finish();
+        }
+
+        result.document = current;
+        return result;
+    }
+
+    /// The fact Layers: the layers added, changed and deleted by the model of the snapshot against the document
+    static PDFInteger countChangedLayers(const PDFDocument* document, const PDFContentEditSnapshot& snapshot, PDFInteger* added, PDFInteger* changed, PDFInteger* deleted)
+    {
+        *added = 0;
+        *changed = 0;
+        *deleted = 0;
+        if (!snapshot.layers)
+        {
+            return 0;
+        }
+
+        const PDFContentLayersModelPointer original = PDFContentLayersModel::read(document, nullptr);
+        for (const PDFContentLayer& layer : snapshot.layers->getLayers())
+        {
+            const PDFContentLayer* old = original ? original->getLayer(layer.reference) : nullptr;
+            if (!old)
+            {
+                ++*added;
+            }
+            else if (!(*old == layer))
+            {
+                ++*changed;
+            }
+        }
+        for (const auto& item : snapshot.layers->getDeletedLayers())
+        {
+            if (original && original->getLayer(item.first))
+            {
+                ++*deleted;
+            }
+        }
+        return *added + *changed + *deleted;
+    }
+
     /// Replays a script in a session of its own (a local object of this function and of this
     /// thread; only its synchronous functions are used) and gives the snapshot of its work.
     /// \param withoutEffect Gets the operations, which changed nothing: [ { index, type } ]
@@ -550,6 +998,12 @@ public:
         }
 
         PDFContentEditSession session(input.document, context.cms, nullptr);
+
+        // Stage E4: the layers model (only /OCProperties is read), so an operation can name a layer
+        if (!session.loadLayers(control))
+        {
+            return PDFDocumentToolResult::createStopped();
+        }
 
         // The pages the script names by their revisions are the pages it can touch: each one is
         // loaded with its forms, as the mode list loads it, and its revision is compared (RE-15).
@@ -1062,7 +1516,10 @@ PDFDocumentToolResult PDFDocumentToolContent::execute(const PDFDocumentToolConte
         }
     }
 
-    if (writeResult.pagesChanged.empty() && !writeResult.isStructureChanged)
+    // Stage E4: a replaced object of the document (a font, an object of the layers) and a changed layers model are
+    // changes too, also without a changed page
+    const bool hasLayerContent = snapshot->layers && !snapshot->layers->getDeletedLayers().empty();
+    if (writeResult.pagesChanged.empty() && !writeResult.isStructureChanged && snapshot->replacedObjects.empty() && !hasLayerContent)
     {
         // Nothing was written - also when every change belongs to a skipped page or to a form,
         // which a skipped page uses: the result says, what was left as it is
@@ -1098,6 +1555,50 @@ PDFDocumentToolResult PDFDocumentToolContent::execute(const PDFDocumentToolConte
         return PDFDocumentToolResult::createFailed(exception.getMessage());
     }
 
+    // Stage E4 (pdfcontentcommands_layers.h, contract 6): the content of a layer deleted with its content is removed
+    // from the pages, which still name the layer, after the main write; a page, from which it cannot be removed, is an
+    // error of the write of that page ("Skip Page N" keeps the page as the main write made it)
+    std::vector<PDFInteger> changedPages = writeResult.pagesChanged;
+    PDFInteger objectsRemoved = writeResult.objectsRemoved;
+    if (hasLayerContent)
+    {
+        const PDFDocumentPointer written(new PDFDocument(std::move(output)));
+        const Helper::LayerContentResult layerContent = Helper::removeLayerContent(document, written, *snapshot, *skippedPages, context.cms, control, progress);
+        if (layerContent.isCanceled || PDFOperationControl::isOperationCanceled(control))
+        {
+            return PDFDocumentToolResult::createStopped();
+        }
+
+        if (!layerContent.errors.empty())
+        {
+            QJsonArray pages;
+            for (const auto& item : layerContent.errors)
+            {
+                QJsonArray errors;
+                for (const QString& text : item.second)
+                {
+                    QJsonObject error;
+                    error.insert(QStringLiteral("text"), text);
+                    errors.append(error);
+                }
+                QJsonObject page;
+                page.insert(QStringLiteral("page"), qint64(item.first + 1));
+                page.insert(QStringLiteral("errors"), errors);
+                pages.append(page);
+            }
+
+            PDFDocumentToolResult result = PDFDocumentToolResult::createFailed(tr("%Ln page(s) cannot be written.", "", int(layerContent.errors.size())));
+            result.data.insert(QString::fromLatin1(DATA_PAGE_ERRORS), pages);
+            return result;
+        }
+
+        output = *layerContent.document;
+        std::set<PDFInteger> allChangedPages(changedPages.cbegin(), changedPages.cend());
+        allChangedPages.insert(layerContent.pagesChanged.cbegin(), layerContent.pagesChanged.cend());
+        changedPages.assign(allChangedPages.cbegin(), allChangedPages.cend());
+        objectsRemoved += layerContent.objectsRemoved;
+    }
+
     // ISO 32000-2, 12.8.2.2, Table 257: no level of a certification allows a change of the content
     // of a page - the certification is removed and the result is only a copy (QE.3)
     const PDFDocumentToolOutputTraits traits = getOutputTraits(parameters);
@@ -1120,15 +1621,19 @@ PDFDocumentToolResult PDFDocumentToolContent::execute(const PDFDocumentToolConte
 
     // ---- The facts of the result and the data of MCP ----
     QJsonArray pagesChanged;
-    for (const PDFInteger pageIndex : writeResult.pagesChanged)
+    for (const PDFInteger pageIndex : changedPages)
     {
         pagesChanged.append(qint64(pageIndex + 1));
     }
+    PDFInteger layersAdded = 0;
+    PDFInteger layersChanged = 0;
+    PDFInteger layersDeleted = 0;
+    const PDFInteger layerCount = Helper::countChangedLayers(document, *snapshot, &layersAdded, &layersChanged, &layersDeleted);
     result.data.insert(QString::fromLatin1(DATA_PAGES_CHANGED), pagesChanged);
     result.data.insert(QString::fromLatin1(DATA_OBJECTS_ADDED), qint64(writeResult.objectsAdded));
     result.data.insert(QString::fromLatin1(DATA_OBJECTS_EDITED), qint64(writeResult.objectsEdited));
-    result.data.insert(QString::fromLatin1(DATA_OBJECTS_REMOVED), qint64(writeResult.objectsRemoved));
-    result.data.insert(QString::fromLatin1(DATA_LAYERS), 0);    // The layers are changed from stage E4
+    result.data.insert(QString::fromLatin1(DATA_OBJECTS_REMOVED), qint64(objectsRemoved));
+    result.data.insert(QString::fromLatin1(DATA_LAYERS), qint64(layerCount));
     result.data.insert(QString::fromLatin1(DATA_STRUCTURE), writeResult.isStructureChanged);
     result.data.insert(QString::fromLatin1(DATA_FONTS), qint64(writeResult.fontsAdded));
 
@@ -1137,17 +1642,35 @@ PDFDocumentToolResult PDFDocumentToolContent::execute(const PDFDocumentToolConte
         result.data.insert(QString::fromLatin1(DATA_PAGES_CHANGED_INCOMPLETE), true);
     }
 
-    if (!writeResult.pagesChanged.empty())
+    if (!changedPages.empty())
     {
-        const QString pages = tr("%Ln page(s): %1", "", int(writeResult.pagesChanged.size())).arg(PDFDocumentPageOperations::formatPageNumbers(writeResult.pagesChanged));
+        const QString pages = tr("%Ln page(s): %1", "", int(changedPages.size())).arg(PDFDocumentPageOperations::formatPageNumbers(changedPages));
         result.facts.push_back({ QString::fromLatin1(FACT_PAGES_CHANGED), tr("Pages changed"),
                                  writeResult.isPagesChangedIncomplete ? tr("%1 and possibly other pages, which use a changed form").arg(pages) : pages });
     }
 
     const QStringList objects = { tr("%Ln added", "objects", int(writeResult.objectsAdded)),
                                   tr("%Ln edited", "objects", int(writeResult.objectsEdited)),
-                                  tr("%Ln removed", "objects", int(writeResult.objectsRemoved)) };
+                                  tr("%Ln removed", "objects", int(objectsRemoved)) };
     result.facts.push_back({ QString::fromLatin1(FACT_OBJECTS), tr("Objects"), objects.join(QStringLiteral(", ")) });
+
+    if (layerCount > 0)
+    {
+        QStringList layers;
+        if (layersAdded > 0)
+        {
+            layers.append(tr("%Ln added", "layers", int(layersAdded)));
+        }
+        if (layersChanged > 0)
+        {
+            layers.append(tr("%Ln changed", "layers", int(layersChanged)));
+        }
+        if (layersDeleted > 0)
+        {
+            layers.append(tr("%Ln deleted", "layers", int(layersDeleted)));
+        }
+        result.facts.push_back({ QString::fromLatin1(FACT_LAYERS), tr("Layers"), layers.join(QStringLiteral(", ")) });
+    }
 
     if (writeResult.isStructureChanged)
     {

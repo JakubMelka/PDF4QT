@@ -94,8 +94,10 @@ class PDFOperationControl;
 //     /PrintState, /Export /ExportState, /View /ViewState (each /ON, /OFF or absent: PDFContentLayerUsageState). Every
 //     other key of the group and of its usage dictionary is not read and survives (the writer changes keys, it never
 //     writes a dictionary anew).
-//   - Of /D: the initial state of each group - /BaseState (/ON by default, /OFF, /Unchanged), then /OFF, then /ON (a
-//     group named by /ON is on; ISO 32000-2, 8.11.4.3). /Unchanged without a mention is taken as on (the state of a
+//   - Of /D: the initial state of each group - /BaseState (/ON by default, /OFF, /Unchanged), then /ON, then /OFF
+//     (ISO 32000-2, 8.11.4.3, Table 99: a group "shall not" be in both arrays and the standard orders nothing; a group
+//     named by both is off, as the renderer of the project applies them - PDFOptionalContentActivity::
+//     applyConfiguration; fix wave E4, R22-10). /Unchanged without a mention is taken as on (the state of a
 //     freshly opened document is on) and is remembered (PDFContentLayer::isInitialStateExplicit false). /Locked: the
 //     groups of the array. /Order: the tree below. /RBGroups, /AS, /Name, /Creator, /Intent, /ListMode and every
 //     unknown key: not read here, they survive in the document. /Configs: not read (the alternative configurations
@@ -139,16 +141,41 @@ class PDFOperationControl;
 // The layer of a node (one definition for the tab Objects, the cards, the counts and DeleteLayer):
 // PDFContentLayers::getLayerOfNode - of an Image or a use of a form, whose XObject dictionary has /OC, the value of
 // that /OC (isOfXObject); else of the nearest ancestor (or the node itself), which is a marked content with
-// PDFContentNode::Data::optionalContent; else none. The reference is a group of the model (isLayer), or a membership
+// PDFContentNode::Data::optionalContent; else, for a marked content (a tagged sequence, which AssignLayer wrapped
+// INSIDE, R22-11), whose children but its state runs are exactly ONE marked content with optionalContent, that one
+// (fix wave E4, FX24b's request 2; row assignTaggedSequence); else none. The reference is a group of the model (isLayer), or a membership
 // dictionary /Type /OCMD (isMembership - shown as a fact, never changed by AssignLayer).
 //
+// The objects of a layer (fix wave E4, decisions 3 - 5: ONE definition for the counts of the tab Layers, the status
+// text, the marks of the overlay, the number of the dialog "Delete Layer..." and what "Delete Content" removes).
+//   A painting node is a Path with a painting operator other than n, a TextObject, an Image (also an inline image), a
+//   Shading, a use of a form. Nothing else is an object (a group, a marked content, a state run, a clipping path, an
+//   Opaque node). A painting node is an OBJECT of the layer L, when
+//     - it is inside of ANY marked content of the tag OC, whose property list gives L - every ancestor, not the
+//       nearest (ISO 32000-2, 8.11.2.1: content of nested groups is visible only when all of them are on, it belongs
+//       to each), or
+//     - it is an image or a use of a form, whose XObject has /OC, which gives L (8.11.3.3), or
+//     - it is a text object, which holds a TextShow inside of such a marked content inside of BT ... ET (14.6.1):
+//       "Delete Content" removes those shows (contract 6), the text object is counted once.
+//   What a property list (or /OC) gives (PDFContentLayersHelper::addLayersOf): a reference to a group gives the
+//   group; a membership dictionary (8.11.2.2, Table 97) gives its own reference (when it has one: the fact row of the
+//   tab) and the groups, without which its content cannot be visible - none with /VE (used in preference to /OCGs
+//   and /P), every group of /OCGs with /P /AllOn, the one group of /OCGs with /P /AnyOn (the default, also for an
+//   unknown value), none with /AnyOff and /AllOff (their content is shown while the groups are off). A null entry
+//   of /OCGs and a reference to a missing object are ignored (Table 97). A direct membership dictionary in /Properties
+//   counts too (it has no reference of its own).
+//   An object counts ONCE for EVERY layer it belongs to (nested A in B: for A and for B); the key, which is not valid,
+//   counts the objects of no layer and no membership dictionary.
+//
 // The counts.
-//   An OBJECT of a layer is a leaf, which paints: a Path with a painting operator other than n, a TextObject, an Image,
-//   an InlineImage, a Shading, a use of a form - counted for the layer of that node. Nothing else is counted (a group,
-//   a marked content, a state run, a clipping path, an Opaque node).
-//   - "On this page": the objects of the layer in the container of the page (PDFContentLayers::countObjects; the
-//     thread of the session; one walk of the container per version of it - the panel keeps the answer for
-//     PDFContentContainer::getVersion). The content of the forms the page uses is not counted here.
+//   - "On this page": the objects of the layer in the container of the page. ONE walk of the container gives the
+//     counts of ALL layers and the objects of each in the order of the content (PDFContentLayerContainerCounts::counts
+//     and ::objects, the same walk; fix wave E4, decisions 4 and 7): PDFContentLayers::countLoaded in the thread of
+//     the session for a container of at most MAXIMUM_DIRECT_COUNT_NODES nodes, else nullptr and the GUI counts the
+//     immutable container by PDFContentLayerCounter::countContainer in its job (zadani_gui.md 4.24: a large page is
+//     never counted in the GUI thread). The panel keeps the answer for PDFContentContainer::getVersion and looks every
+//     row up in it (never a walk per row); the marks of the overlay take the objects of the same answer. countObjects
+//     and getObjects are the same walk without the bound. The content of the forms the page uses is not counted here.
 //   - "In the document": the sum over the containers of the document - every page, and every form XObject and cell
 //     of a tiling pattern, which the resources of a page reach (PDFResourceWalk: each owner once, also a form used by
 //     more pages) - of the objects of the layer in that container. For a loaded container the number comes from the
@@ -184,7 +211,8 @@ class PDFOperationControl;
 //   readEmpty               a document without /OCProperties: an empty model, hasProperties() false, isModified() false.
 //   readBaseState           /OCGs [A B C], /D << /BaseState /OFF /ON [B] >>: A off, B on, C off; /BaseState /ON with
 //                           /OFF [A]: A off, B on, C on; /BaseState /Unchanged with /OFF [A]: A off, B and C on with
-//                           isInitialStateExplicit false; a group in both /ON and /OFF: on (/ON is applied last).
+//                           isInitialStateExplicit false; a group in both /ON and /OFF: off (/OFF is applied last,
+//                           as the renderer does - the row compares with PDFOptionalContentActivity).
 //   readUsage               /Usage << /Print << /PrintState /OFF >> /Export << /ExportState /ON >> >>: printState Off,
 //                           exportState On, viewState Unset.
 //   readOrderLabel          /Order [[(Frog Anatomy) A B] [(Tree Anatomy) C D]]: two Label items with two Layer children
@@ -231,6 +259,15 @@ class PDFOperationControl;
 //   countAgrees             for each page of the test documents of this program: countObjects of the loaded container
 //                           equals the item of count for it.
 //   countCanceled           a canceled control: nullptr.
+//   countAnyWrapper         nested wrappers, a show of B inside of a text, the membership dictionaries M1 [A] (AnyOn),
+//                           M2 [A B] /AllOn, M3 [A B] (AnyOn), M4 [A] /AnyOff and an image of /OC M1: A 5, B 3, M1 2,
+//                           M2 - M4 1, none 1; the objects of A and B in the order of the content; countLoaded, the job,
+//                           countObjects and getObjects agree.
+//   countContainerOneWalk   the container of countObjects plus a path of /MC1 (B) and an image of /OC C inside of the
+//                           wrapper of A: countLoaded and countContainer give A 3, B 1, C 1, none 1 and the version of
+//                           the container; a layer without an object gives 0; a
+//                           page of MAXIMUM_DIRECT_COUNT_NODES + 1 nodes: countLoaded nullptr, countContainer counts it;
+//                           a canceled control: countContainer nullptr.
 //   countWithThreads        the job runs (QtConcurrent::run), while the thread of the session executes and undoes
 //                           AssignLayer commands on the same document: no report of the thread checkers (the job
 //                           holds only the immutable document), and its result equals the result of the same count
@@ -238,7 +275,7 @@ class PDFOperationControl;
 //   hiddenInEditor          setLayerHidden(A, true): isNodeHidden is true for the marked content of A, for a path
 //                           inside of it and for a path inside of a group inside of it, false for a neighbor; the
 //                           snapshot is unchanged and createSnapshot()->layers is nullptr (no work).
-// Mutations to name: /ON applied before /OFF; /BaseState /Unchanged read as off; a children array attached to the item
+// Mutations to name: /OFF applied before /ON; /BaseState /Unchanged read as off; a children array attached to the item
 // before the preceding one; the visited set of the order walk left out; newIndex taken from the object number; the
 // form counted once per page, which uses it; a clipping path counted; the XObject /OC ignored.
 
@@ -396,7 +433,13 @@ public:
     PDFContentLayersModelPointer withDeletedLayer(PDFObjectReference layer, PDFContentLayerContentMode mode, QString* errorText) const;
 
 private:
+    friend class PDFContentLayersHelper;
+
+    /// Makes the index of the layers by their references again (after m_layers changed)
+    void updateIndex();
+
     std::vector<PDFContentLayer> m_layers;
+    std::map<PDFObjectReference, size_t> m_layerIndex;  ///< The index of a layer of m_layers by its reference
     std::vector<PDFContentLayerOrderItem> m_order;
     std::map<PDFObjectReference, PDFContentLayerContentMode> m_deletedLayers;
     std::vector<QString> m_issues;
@@ -450,6 +493,29 @@ struct PDFContentLayerCounts
 
 using PDFContentLayerCountsPointer = std::shared_ptr<const PDFContentLayerCounts>;
 
+/// The objects of every layer in ONE container, counted by ONE walk of its tree (the head of this file, "The counts").
+/// Immutable; any thread.
+struct PDF4QTLIBCORESHARED_EXPORT PDFContentLayerContainerCounts
+{
+    /// The most entries of all the lists of objects together; beyond it isObjectsComplete is false (the counts stay
+    /// exact)
+    static constexpr size_t MAXIMUM_LISTED_OBJECTS = 1000000;
+
+    PDFContentContainerKey container;                   ///< The container counted
+    quint64 version = 0;                                ///< PDFContentContainer::getVersion of the tree counted: the answer holds while the session has this version
+    std::map<PDFObjectReference, PDFInteger> counts;    ///< By the layer (a group or a membership dictionary); the key, which is not valid, has the objects of no layer; a layer without an object has no entry
+    std::map<PDFObjectReference, std::vector<PDFContentNodeId>> objects;    ///< By the layer (never the key, which is not valid): exactly the objects counts counts, in the order of the content (the same walk; fix wave E4, decision 4)
+    bool isObjectsComplete = true;                      ///< False: MAXIMUM_LISTED_OBJECTS was reached and the lists are cut (the counts are not)
+
+    /// The objects of a layer (0 for a layer without an entry)
+    PDFInteger getCount(PDFObjectReference layer) const;
+
+    /// The objects of a layer in the order of the content; an empty list for a layer without an entry
+    const std::vector<PDFContentNodeId>& getObjects(PDFObjectReference layer) const;
+};
+
+using PDFContentLayerContainerCountsPointer = std::shared_ptr<const PDFContentLayerContainerCounts>;
+
 /// The background jobs of the layers: each reads only the immutable document it is given (any thread)
 class PDF4QTLIBCORESHARED_EXPORT PDFContentLayerCounter
 {
@@ -459,6 +525,14 @@ public:
     /// Counts the objects of the layers in every container of a document.
     /// \returns nullptr for a null document and for a cancellation
     static PDFContentLayerCountsPointer count(const PDFDocument* document, const PDFOperationControl* control);
+
+    /// Counts the objects of every layer of an immutable container in ONE walk (a loaded container given by the
+    /// thread of the session: PDFContentEditSession::getContainer; the job of the tab Layers counts so a container
+    /// above PDFContentLayers::MAXIMUM_DIRECT_COUNT_NODES). The layer of an image or a use of a form with /OC of its
+    /// XObject is read from \p document (PDFContentEditSession::getDocumentWithReplacedObjects; an XObject created in
+    /// the session is not in it and counts by its wrapper).
+    /// \returns nullptr for a null container, a null document and a cancellation
+    static PDFContentLayerContainerCountsPointer countContainer(PDFContentContainerPointer container, const PDFDocument* document, const PDFOperationControl* control);
 
     /// Collects the uses of the groups (contract 6: one flat pass over the indirect objects of the document, then
     /// PDFResourceWalk for the pages).
@@ -476,6 +550,11 @@ class PDF4QTLIBCORESHARED_EXPORT PDFContentLayers
 
 public:
     PDFContentLayers() = delete;
+
+    /// A container with more nodes than this is never counted in the thread of the session (zadani_gui.md 4.24; the
+    /// bound of the complex page, QE.10, PDFAppEditContentScene::COMPLEX_PAGE_OBJECTS): countLoaded returns nullptr,
+    /// the GUI counts it by PDFContentLayerCounter::countContainer in its job.
+    static constexpr size_t MAXIMUM_DIRECT_COUNT_NODES = 20000;
 
     /// The layer of a node
     struct NodeLayer
@@ -495,8 +574,37 @@ public:
     /// valid, has the objects of no layer. An empty map for a container, which is not loaded.
     static std::map<PDFObjectReference, PDFInteger> countObjects(const PDFContentEditSession* session, const PDFContentContainerKey& container);
 
-    /// The objects of a layer in a loaded container, in the order of the content (Select on Page; DeleteLayer)
+    /// The objects of every layer of a loaded container in ONE walk (the thread of the session). nullptr for a
+    /// container, which is not loaded, and for one with more than MAXIMUM_DIRECT_COUNT_NODES nodes (not walked).
+    /// The caller keeps the answer while PDFContentContainer::getVersion of the container stays the same.
+    static PDFContentLayerContainerCountsPointer countLoaded(const PDFContentEditSession* session, const PDFContentContainerKey& container);
+
+    /// The objects of a layer in a loaded container, in the order of the content (Select on Page; the same objects as
+    /// PDFContentLayerContainerCounts::getObjects of the same container)
     static std::vector<PDFContentNodeId> getObjects(const PDFContentEditSession* session, const PDFContentContainerKey& container, PDFObjectReference layer);
+
+    /// The content of a layer in a loaded container, which "Delete Content" removes (the head of this file, "The
+    /// objects of a layer"; contract 6 in pdfcontentcommands_layers.h): \p objects - the objects of the layer, which
+    /// are of it as a whole (getObjects without the text objects, which are of the layer only by shows inside of
+    /// them); \p shows - the shows of the layer inside of those text objects. One walk, in the order of the content.
+    /// \param original The document, whose membership dictionaries and property lists decide (the batches of the
+    ///        run: the document of the run, because the write cleaned the deleted groups out of them); nullptr: the
+    ///        objects of the session
+    /// \param goneLayers The groups deleted with their content together with \p layer (the batches of the run): a
+    ///        membership dictionary with /P /AnyOn, all of whose groups are deleted so, takes its content with them
+    static void getContentOfLayer(const PDFContentEditSession* session,
+                                  const PDFContentContainerKey& container,
+                                  PDFObjectReference layer,
+                                  const PDFDocument* original,
+                                  const std::set<PDFObjectReference>& goneLayers,
+                                  std::vector<PDFContentNodeId>* objects,
+                                  std::vector<PDFContentNodeId>* shows);
+
+    /// The layers the resources of an owner (a page, a form, a tiling pattern) give to its content: each value of
+    /// /Properties and /OC of each XObject of /XObject by the rule of "the objects of a layer" (a group; a membership
+    /// dictionary with the groups it requires, \p goneLayers as in getContentOfLayer). Any thread (the document is
+    /// immutable); an empty set for a null document.
+    static std::set<PDFObjectReference> getUsedLayers(const PDFDocument* document, const PDFObject& resources, const std::set<PDFObjectReference>& goneLayers);
 
     /// The name the GUI shows for a layer: its name, or "Layer <object number>" for an empty one
     static QString getDisplayName(const PDFContentLayer& layer);

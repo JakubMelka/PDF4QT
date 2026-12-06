@@ -471,7 +471,7 @@ bool PDFAppEditContentTextEditor::beginTyping(const PDFContentNodeReference& tex
 
     const PDFContentContainerPointer container = context->getContainer();
     const PDFContentNodePointer node = container && container->getKey() == text.container ? container->getNode(text.node) : PDFContentNodePointer();
-    if (!node || node->getKind() != PDFContentNodeKind::TextObject || container->getKey() != context->getPageKey() || !context->isNodeChangeable(text))
+    if (!node || node->getKind() != PDFContentNodeKind::TextObject || !context->isNodeChangeable(text))
     {
         return false;
     }

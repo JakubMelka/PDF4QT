@@ -27,6 +27,7 @@
 #include "pdfappeditcontentregistry.h"
 #include "pdfappeditcontentselection.h"
 #include "pdfappeditcontenttools.h"
+#include "pdfappeditcontentview.h"
 #include "pdfapplocale.h"
 #include "pdfappworkspace.h"
 
@@ -40,6 +41,7 @@
 
 #include "pdfcatalog.h"
 #include "pdfcontenteditsession.h"
+#include "pdfcontentlayers.h"
 #include "pdfdocument.h"
 #include "pdffont.h"
 #include "pdfpainterutils.h"
@@ -660,6 +662,16 @@ const PDFAppEditContentObjectsModel::TextEntry& PDFAppEditContentObjectsModel::g
 {
     // Valid, while the container has the same node object (a node, which no command changed, is shared by the
     // versions); the entry holds the node, so its address is never reused meanwhile
+    // A layer is named by the layers model of the session (stage E4: a rename is a command, the document keeps the old
+    // name until the write): a new model makes every cached text old
+    const PDFContentEditSession* session = m_context ? m_context->getSession() : nullptr;
+    const PDFContentLayersModelPointer layers = session ? session->getLayers() : PDFContentLayersModelPointer();
+    if (layers != m_textCacheLayers)
+    {
+        m_textCache.clear();
+        m_textCacheLayers = layers;
+    }
+
     const PDFContentNodePointer node = container.getNode(PDFContentNodeId{ id });
     TextEntry& entry = m_textCache[id];
     if (entry.node != node)
@@ -668,6 +680,11 @@ const PDFAppEditContentObjectsModel::TextEntry& PDFAppEditContentObjectsModel::g
         entry.node = node;
         entry.kind = node ? getKindText(*node, getDocument()) : QString();
         entry.description = node ? getDescription(*node, getDocument()) : QString();
+        const PDFContentLayer* layer = node && layers && isLayerContent(*node) ? layers->getLayer(node->getData().optionalContent) : nullptr;
+        if (layer)
+        {
+            entry.description = PDFContentLayers::getDisplayName(*layer);
+        }
     }
     return entry;
 }
@@ -1198,8 +1215,12 @@ QMimeData* PDFAppEditContentObjectsModel::mimeData(const QModelIndexList& indexe
         stream << quint64(node.second);
     }
 
+    // The rows are dragged inside of the tree (MIME_TYPE) and onto a row of the tab Layers (the node identifiers of the
+    // selection, PDFAppEditContentView::NODES_MIME_TYPE: the dragged rows are the selected ones - the drop takes the
+    // changeable selection)
     QMimeData* data = new QMimeData();
     data->setData(QString::fromLatin1(MIME_TYPE), bytes);
+    data->setData(QString::fromLatin1(PDFAppEditContentView::NODES_MIME_TYPE), bytes);
     return data;
 }
 
@@ -1867,6 +1888,14 @@ void PDFAppEditContentObjectsModel::onModelChanged(const PDFContentChange& chang
     {
         queueRefresh();
     }
+
+    // Stage E4: a command of the layers (a rename) changes the name of a layer row without a change of the container:
+    // the rows are painted again from the event loop (the texts are read again, getTexts)
+    const PDFContentEditSession* session = m_context ? m_context->getSession() : nullptr;
+    if (session && session->getLayers() != m_textCacheLayers && m_container)
+    {
+        onEditorStateChanged(PDFContentNodeReference{ m_root.container, PDFContentNodeId() });
+    }
 }
 
 void PDFAppEditContentObjectsModel::onEditorStateChanged(const PDFContentNodeReference& node)
@@ -2174,7 +2203,19 @@ void PDFAppEditContentObjectsPanel::updateTexts()
     QStringList parts;
     const PDFContentEditSession* session = m_context ? m_context->getSession() : nullptr;
     const PDFDocument* document = session ? session->getDocument() : nullptr;
-    if (document && m_context->getPageIndex() >= 0)
+
+    // Stage E4, inside of a level of the isolation (the frames -isolation, -group-isolation): "Inside <the name of the
+    // level> · N objects", the content of a clipping group as "clipping path and N objects"; the note says, how the
+    // level is left
+    const PDFAppEditContentIsolationLevel* level = m_context && !m_context->getIsolationPath().empty() ? &m_context->getIsolationPath().back() : nullptr;
+    const PDFContentContainerPointer levelContainer = level && session ? session->getContainer(level->root.container) : PDFContentContainerPointer();
+    const PDFContentNodePointer levelRoot = levelContainer ? levelContainer->getNode(level->root.node) : PDFContentNodePointer();
+    const bool isClippingLevel = levelRoot && !level->entry.isValid() && levelRoot->getKind() == PDFContentNodeKind::Group && PDFAppEditContentObjectsModel::isClippingGroup(*levelRoot);
+    if (level)
+    {
+        parts << tr("Inside %1").arg(level->title);
+    }
+    else if (document && m_context->getPageIndex() >= 0)
     {
         parts << PDFAppPanelWidgets::getPageTitle(document->getCatalog(), m_context->getPageIndex());
     }
@@ -2184,6 +2225,15 @@ void PDFAppEditContentObjectsPanel::updateTexts()
         if (m_model->isFiltered())
         {
             parts << tr("%1 of %Ln objects match", nullptr, count).arg(PDFAppLocale::formatNumber(m_model->getMatchCount()));
+        }
+        else if (isClippingLevel && count > 0)
+        {
+            // The first row of a clipping group is its clipping path (the frame -group-isolation)
+            parts << (count == 2 ? tr("clipping path and 1 object") : tr("clipping path and %Ln objects", nullptr, count - 1));
+            if (m_model->getNewObjectCount() > 0)
+            {
+                parts << tr("%Ln new", nullptr, m_model->getNewObjectCount());
+            }
         }
         else
         {
@@ -2210,9 +2260,28 @@ void PDFAppEditContentObjectsPanel::updateTexts()
     }
     if (m_hint)
     {
-        m_hint->setText(m_model && m_model->isFiltered()
-                        ? tr("The filter looks at the type and the name of an object. A group stays listed when something inside it matches. Clear the field to see every object again.")
-                        : tr("Rows follow the content stream: the last row is painted on top. Drag a row to reorder it or to move it into a group; double-click enters a group."));
+        QString hint;
+        if (m_model && m_model->isFiltered())
+        {
+            hint = tr("The filter looks at the type and the name of an object. A group stays listed when something inside it matches. Clear the field to see every object again.");
+        }
+        else if (level && level->entry.isValid() && level->root.container.kind == PDFContentContainerKey::Kind::PatternCell)
+        {
+            hint = tr("Only the content of the pattern cell is listed. Leave it with Esc, with the bar above the page or by a double-click outside of it.");
+        }
+        else if (level && level->entry.isValid())
+        {
+            hint = tr("Only the content of the form XObject is listed. Leave it with Esc, with the bar above the page or by a double-click outside of it.");
+        }
+        else if (level)
+        {
+            hint = tr("Only the content of the group is listed. Leave it with Esc, with the bar above the page or by a double-click outside of it.");
+        }
+        else
+        {
+            hint = tr("Rows follow the content stream: the last row is painted on top. Drag a row to reorder it or to move it into a group; double-click enters a group.");
+        }
+        m_hint->setText(hint);
     }
 }
 

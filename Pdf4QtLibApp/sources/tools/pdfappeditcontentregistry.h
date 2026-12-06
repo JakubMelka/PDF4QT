@@ -121,7 +121,6 @@ public:
     static constexpr const char* CLIPPING_PATH = "clipping-path";       ///< E3, P31 (C)
     static constexpr const char* NODES = "nodes";                       ///< E3, P31: editing the nodes of a path or of a clipping path (a mode)
     static constexpr const char* EYEDROPPER = "eyedropper";             ///< E3, P34 (a mode; its argument is the row "fill" / "stroke")
-    static constexpr const char* SHADING = "shading";                   ///< E4, P43 (a mode)
 };
 
 /// Identifiers of the cards of the right panel and their fixed order (zadani_gui.md 4.19: the
@@ -289,7 +288,6 @@ public:
     static constexpr const char* FORM_MAKE_UNIQUE = "form.make-unique";             ///< P43 (pdfappeditcontentcards_groups.cpp): Make this use unique of the card Shared content - MakeFormUnique of the selected use
     static constexpr const char* MAKE_TRANSPARENCY_GROUP = "make-transparency-group";   ///< P43 (pdfappeditcontentcards_groups.cpp): a row of the context menu (GROUP_GROUPING, after Make Clipping Group) and of the card Arrange - MakeTransparencyGroup of the selection
     static constexpr const char* EDIT_PATTERN_CELL = "edit-pattern-cell";           ///< P43 (pdfappeditcontentisolation.cpp): Edit Pattern Cell of the card Tiling pattern - the isolation of the cell of the fill pattern of the selected object
-    static constexpr const char* EDIT_SHADING = "edit-shading";                     ///< P43 (pdfappeditcontentcards_groups.cpp): the tool SHADING with the selected object as its target (the end points and the stops on the canvas)
     static constexpr const char* LAYER_NEW = "layer.new";                           ///< P42 (pdfappeditcontentpanels_layers.cpp): the button of the header of the tab Layers - a new row with its name edited in place; AddLayer at Enter
     static constexpr const char* LAYER_RENAME = "layer.rename";                     ///< P42: the row of the menu LAYER_ROW and F2 of the tab - the name of the selected layer edited in its row
     static constexpr const char* LAYER_DELETE = "layer.delete";                     ///< P42: Delete Layer... of the card Layer and of the menu LAYER_ROW - the dialog (PDFAppDialogAnswer), then DeleteLayer

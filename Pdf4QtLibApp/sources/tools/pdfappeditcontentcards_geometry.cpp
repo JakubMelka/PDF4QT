@@ -290,7 +290,8 @@ public:
         matrixLayout->addWidget(PDFAppEditContentCardTools::createFieldRow(tr("Scale in Y"), m_scaleY, m_matrix));
         matrixLayout->addWidget(PDFAppEditContentCardTools::createFieldRow(tr("Shear"), m_shear, m_matrix));
         layout->addWidget(m_matrix);
-        layout->addWidget(PDFAppEditContentCardTools::createNote(tr("The values describe the matrix of the object. Position is measured from the lower left corner of the page."), expanded));
+        m_note = PDFAppEditContentCardTools::createNote(getNoteText(context), expanded);
+        layout->addWidget(m_note);
         m_section->setExpandedWidget(expanded);
         m_expanded = expanded;
 
@@ -326,8 +327,28 @@ public:
         bool isChangeable = false;
         const std::vector<PDFAppEditContentCardTools::SelectedNode> nodes = PDFAppEditContentCardTools::getInspectedNodes(context, &isTruncated, &isChangeable);
         m_expanded->setEnabled(isChangeable);
-        m_box = isChangeable ? getBox(context) : PDFAppEditContentCardTools::getDisplayedPageMatrix(context).mapRect(context->getSelection()->getBoundingBox());
+        if (isChangeable)
+        {
+            m_box = getBox(context);
+        }
+        else if (isLevelSpace(context))
+        {
+            // Locked objects inside of a level: the box of the inspected nodes in the space of the container
+            m_box = QRectF();
+            for (const PDFAppEditContentCardTools::SelectedNode& node : nodes)
+            {
+                m_box |= getSpaceBox(context, node.reference);
+            }
+        }
+        else
+        {
+            m_box = PDFAppEditContentCardTools::getDisplayedPageMatrix(context).mapRect(context->getSelection()->getBoundingBox());
+        }
         m_pageBox = getPageBox(context);
+        if (m_note)
+        {
+            m_note->setText(getNoteText(context));
+        }
         const double factor = PDFAppEditContentCardTools::getUnitFactor(context);
         const QPointF origin = m_pageBox.isNull() ? QPointF() : m_pageBox.topLeft();
 
@@ -348,9 +369,21 @@ public:
                 value.add(values[i]);
                 H::setFieldValue(fields[i], value);
             }
-            m_section->setSummaryText(tr("X %1 · Y %2 · W %3 · H %4 %5").arg(PDFAppEditContentCardTools::formatReal(values[0], 1), PDFAppEditContentCardTools::formatReal(values[1], 1),
-                                                                            PDFAppEditContentCardTools::formatReal(values[2], 1), PDFAppEditContentCardTools::formatReal(values[3], 1),
-                                                                            PDFAppEditContentCardTools::getUnitSuffix(context)));
+            const QString summary = tr("X %1 · Y %2 · W %3 · H %4 %5").arg(PDFAppEditContentCardTools::formatReal(values[0], 1), PDFAppEditContentCardTools::formatReal(values[1], 1),
+                                                                          PDFAppEditContentCardTools::formatReal(values[2], 1), PDFAppEditContentCardTools::formatReal(values[3], 1),
+                                                                          PDFAppEditContentCardTools::getUnitSuffix(context));
+            switch (context->getContainerKey().kind)
+            {
+                case PDFContentContainerKey::Kind::Form:
+                    m_section->setSummaryText(tr("In the form: %1").arg(summary));
+                    break;
+                case PDFContentContainerKey::Kind::PatternCell:
+                    m_section->setSummaryText(tr("In the pattern cell: %1").arg(summary));
+                    break;
+                default:
+                    m_section->setSummaryText(summary);
+                    break;
+            }
         }
         else
         {
@@ -428,6 +461,47 @@ private:
         std::optional<PDFAppEditContentMatrixParts> parts;
     };
 
+    /// Decision 9 of the last fixes of stage E4 (the frame -isolation: "In the form: X 26.2 · Y 3.3 · W 322.6 · H
+    /// 106.1 pt"): inside of a level of a form or of a pattern cell the card measures in the default space of the edited
+    /// container, from its origin (the commands take the values in that space directly); on the page in the space the
+    /// user sees (R5-6: the page turned by its /Rotate), from the lower left corner of the page
+    static bool isLevelSpace(const PDFAppEditContentContext* context)
+    {
+        return context && context->getContainerKey().kind != PDFContentContainerKey::Kind::Page;
+    }
+
+    /// The note under the fields: where the position is measured from
+    static QString getNoteText(const PDFAppEditContentContext* context)
+    {
+        switch (context ? context->getContainerKey().kind : PDFContentContainerKey::Kind::Page)
+        {
+            case PDFContentContainerKey::Kind::Form:
+                return tr("The values describe the matrix of the object. Inside of the form, position is measured from the origin of the form.");
+            case PDFContentContainerKey::Kind::PatternCell:
+                return tr("The values describe the matrix of the object. Inside of the pattern cell, position is measured from the origin of the pattern.");
+            default:
+                break;
+        }
+        return tr("The values describe the matrix of the object. Position is measured from the lower left corner of the page.");
+    }
+
+    /// The matrix of the edited container to the space of the card
+    static std::optional<QTransform> getContainerToSpace(const PDFAppEditContentContext* context)
+    {
+        return isLevelSpace(context) ? std::optional<QTransform>(QTransform()) : PDFAppEditContentGeometryCardHelper::getContainerToPage(context);
+    }
+
+    /// The box of a node in the space of the card (null without a box)
+    static QRectF getSpaceBox(const PDFAppEditContentContext* context, const PDFContentNodeReference& node)
+    {
+        if (isLevelSpace(context))
+        {
+            const PDFContentContainerPointer container = context->getContainer();
+            return container && node.container == container->getKey() ? PDFAppEditContentGeometryHelper::getNodeBoundingBox(*container, node.node) : QRectF();
+        }
+        return PDFAppEditContentGeometryCardHelper::getDisplayedBox(context, node, PDFAppEditContentCardTools::getDisplayedPageMatrix(context));
+    }
+
     static QWidget* createPair(QWidget* left, QWidget* right, QWidget* parent)
     {
         QWidget* row = new QWidget(parent);
@@ -439,11 +513,11 @@ private:
         return row;
     }
 
-    /// The matrices of the nodes to the space the user sees and their parts, in the order of \p nodes
+    /// The matrices of the nodes to the space of the card and their parts, in the order of \p nodes
     static std::vector<Parts> getParts(const PDFAppEditContentContext* context, const std::vector<PDFAppEditContentCardTools::SelectedNode>& nodes)
     {
         std::vector<Parts> result;
-        const std::optional<QTransform> containerToPage = PDFAppEditContentGeometryCardHelper::getContainerToPage(context);
+        const std::optional<QTransform> containerToPage = getContainerToSpace(context);
         result.reserve(nodes.size());
         for (const PDFAppEditContentCardTools::SelectedNode& node : nodes)
         {
@@ -471,14 +545,31 @@ private:
             m_boxNodes = std::move(references);
             m_boxDisplayed = displayed;
             m_boxIsolation = context ? context->getIsolationPath() : std::vector<PDFAppEditContentIsolationLevel>();
-            m_boxValue = PDFAppEditContentGeometryCardHelper::getDisplayedBox(context, nodes);
+            if (isLevelSpace(context))
+            {
+                // Inside of a level: the union of the boxes in the space of the container
+                m_boxValue = QRectF();
+                for (const PDFAppEditContentCardTools::SelectedNode& node : nodes)
+                {
+                    m_boxValue |= getSpaceBox(context, node.reference);
+                }
+            }
+            else
+            {
+                m_boxValue = PDFAppEditContentGeometryCardHelper::getDisplayedBox(context, nodes);
+            }
         }
         return m_boxValue;
     }
 
-    /// The box of the page (its crop box) in the space the user sees
+    /// The box of the page (its crop box) in the space the user sees; null inside of a level (the origin of the space of
+    /// the container is the origin of the values)
     static QRectF getPageBox(const PDFAppEditContentContext* context)
     {
+        if (isLevelSpace(context))
+        {
+            return QRectF();
+        }
         const QRectF pageBox = PDFAppEditContentCardTools::getPageBox(context);
         return pageBox.isNull() ? pageBox : PDFAppEditContentCardTools::getDisplayedPageMatrix(context).mapRect(pageBox);
     }
@@ -490,7 +581,7 @@ private:
     {
         PDFAppEditContentContext* context = getContext();
         const std::vector<PDFContentNodeReference> nodes = PDFAppEditContentCardTools::getReferences(PDFAppEditContentCardTools::getCommandNodes(context));
-        const std::optional<QTransform> containerToPage = PDFAppEditContentGeometryCardHelper::getContainerToPage(context);
+        const std::optional<QTransform> containerToPage = getContainerToSpace(context);
         const std::optional<QTransform> matrix = containerToPage ? PDFAppEditContentGeometryCardHelper::toContainer(pageMatrix, *containerToPage) : std::nullopt;
         if (!context || !matrix || nodes.empty())
         {
@@ -507,7 +598,7 @@ private:
     void transformEach(const std::vector<Parts>& nodes, const std::vector<std::optional<QTransform>>& pageMatrices, PDFContentCommandFactory::TransformEachOperation operation)
     {
         PDFAppEditContentContext* context = getContext();
-        const std::optional<QTransform> containerToPage = PDFAppEditContentGeometryCardHelper::getContainerToPage(context);
+        const std::optional<QTransform> containerToPage = getContainerToSpace(context);
         if (!context || !containerToPage)
         {
             return;
@@ -645,12 +736,11 @@ private:
         // Each object turns about the center of its own box (in the space the user sees) to the angle (one undo step)
         const PDFAppEditContentContext* context = getContext();
         const std::vector<Parts> nodes = getParts(context, PDFAppEditContentCardTools::getCommandNodes(context));
-        const QTransform displayed = PDFAppEditContentCardTools::getDisplayedPageMatrix(context);
         std::vector<std::optional<QTransform>> matrices;
         for (const Parts& node : nodes)
         {
             std::optional<QTransform> result;
-            const QRectF box = PDFAppEditContentGeometryCardHelper::getDisplayedBox(context, node.node.reference, displayed);
+            const QRectF box = getSpaceBox(context, node.node.reference);
             if (node.parts && !box.isNull())
             {
                 const QPointF center = box.center();
@@ -730,7 +820,8 @@ private:
     PDFDoubleSpinBox* m_scaleY = nullptr;
     PDFDoubleSpinBox* m_shear = nullptr;
     QWidget* m_expanded = nullptr;
-    QRectF m_box;               ///< Shown by X, Y, W, H (the space the user sees)
+    PDFLabel* m_note = nullptr;
+    QRectF m_box;               ///< Shown by X, Y, W, H (the space of the card: isLevelSpace)
     QRectF m_pageBox;
 
     // The cache of getBox
@@ -891,6 +982,7 @@ private:
             { PDFAppEditContentActionIds::ORDER_SEND_TO_BACK, QStringLiteral("send-back"), tr("Send to back") } }, bottom), 0, Qt::AlignTop);
         bottomLayout->addWidget(createActionBlock(tr("Group"), {
             { PDFAppEditContentActionIds::GROUP, QStringLiteral("group"), tr("Group") },
+            { PDFAppEditContentActionIds::MAKE_TRANSPARENCY_GROUP, QStringLiteral("transparency-group"), tr("Make Transparency Group") },
             { PDFAppEditContentActionIds::UNGROUP, QStringLiteral("ungroup"), tr("Ungroup") } }, bottom), 0, Qt::AlignTop);
         bottomLayout->addStretch(1);
         layout->addWidget(bottom);

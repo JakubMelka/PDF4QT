@@ -28,6 +28,7 @@
 #include "pdfcontentresources.h"
 #include "pdfcontentextgstate.h"
 #include "pdfdocument.h"
+#include "pdfdocumentbuilder.h"
 
 #include <QtGlobal>
 
@@ -240,6 +241,7 @@ PDFContentResources PDFContentResources::read(const PDFDocument* document, const
     if (resourcesObject.isDictionary())
     {
         result.m_originalResources = resourcesObject;
+        result.m_originalResourcesReference = resources.isReference() ? resources.getReference() : PDFObjectReference();
 
         const PDFDictionary* resourcesDictionary = resourcesObject.getDictionary();
         for (const PDFContentResourceCategory category : getCategories())
@@ -541,14 +543,29 @@ std::vector<PDFContentResourceCategory> PDFContentResources::getCategories()
              PDFContentResourceCategory::Properties };
 }
 
-PDFObject PDFContentResources::write(PDFDocumentBuilder* builder) const
+PDFObject PDFContentResources::write(PDFDocumentBuilder* builder, const PDFObject& currentResources) const
 {
     // Everything needed was kept by read: the result is made of values only and the builder
-    // gets no object here (the dictionaries of the editor are direct)
-    Q_UNUSED(builder);
+    // gets no object here (the dictionaries of the editor are direct). The builder is read: an
+    // object of the resources, which the session replaced (R22-6: DeleteLayer cleans /OCGs of a
+    // direct membership dictionary in /Properties), is taken as it is now, not as it was read.
+    const auto getCurrent = [builder](const PDFObject& object) -> PDFObject
+    {
+        return (builder && object.isReference()) ? builder->getObjectByReference(object.getReference()) : object;
+    };
+
+    PDFObject baseResources = getCurrent(currentResources);
+    if (!baseResources.isDictionary() && m_originalResourcesReference.isValid())
+    {
+        baseResources = getCurrent(PDFObject::createReference(m_originalResourcesReference));
+    }
+    if (!baseResources.isDictionary())
+    {
+        baseResources = m_originalResources;
+    }
 
     // A copy of the original dictionary: /ProcSet and every key, which is not a category, stay
-    PDFDictionaryBuilder resourcesDictionary = m_originalResources.isDictionary() ? PDFDictionaryBuilder(*m_originalResources.getDictionary()) : PDFDictionaryBuilder();
+    PDFDictionaryBuilder resourcesDictionary = baseResources.isDictionary() ? PDFDictionaryBuilder(*baseResources.getDictionary()) : PDFDictionaryBuilder();
 
     for (const PDFContentResourceCategory category : getCategories())
     {
@@ -561,7 +578,12 @@ PDFObject PDFContentResources::write(PDFDocumentBuilder* builder) const
 
         // A new dictionary of this container only: the original one (often an indirect object
         // shared with other pages) is copied with all its entries, never changed in place
-        PDFDictionaryBuilder categoryDictionary = data->originalDictionary.isDictionary() ? PDFDictionaryBuilder(*data->originalDictionary.getDictionary()) : PDFDictionaryBuilder();
+        PDFObject baseCategory = baseResources.isDictionary() ? getCurrent(baseResources.getDictionary()->get(getCategoryKey(category))) : PDFObject();
+        if (!baseCategory.isDictionary())
+        {
+            baseCategory = data->originalDictionary;
+        }
+        PDFDictionaryBuilder categoryDictionary = baseCategory.isDictionary() ? PDFDictionaryBuilder(*baseCategory.getDictionary()) : PDFDictionaryBuilder();
         for (size_t i = data->originalCount; i < data->entries.size(); ++i)
         {
             const Entry& entry = data->entries[i];

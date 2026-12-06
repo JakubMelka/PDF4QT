@@ -178,6 +178,12 @@ public:
     /// \p pixelSize is the size of a pixel of the view in the units of the scene)
     Handle getHandleAt(const QPointF& scenePoint, qreal pixelSize) const;
 
+    /// Stage E4: the points of the scene of the handles getHandleAt hits now (the shown handles of the frame, the
+    /// rotation handle); each hits within HANDLE_REACH pixels along both axes (the rotation handle: within that
+    /// distance). Empty without a shown frame. The handles of a shading move away from them (decision 8 of the last
+    /// fixes of stage E4).
+    std::vector<QPointF> getHandlePoints(qreal pixelSize) const;
+
     /// The selection, the model or the zoom changed: the geometry is computed again
     void updateGeometry();
 
@@ -188,6 +194,7 @@ public:
     static constexpr qreal FRAME_OFFSET = 3.0;
     static constexpr qreal ROTATION_HANDLE_DISTANCE = 20.0;
     static constexpr qreal SMALL_FRAME = 24.0;  ///< Below it only the corner handles
+    static constexpr qreal HANDLE_REACH = HANDLE_SIZE * 0.5 + 3.0;     ///< A press hits a handle within it (pixels)
 
     /// The box the handles act on (the box of the one node, or the common box of more nodes) in the
     /// default space of the page, without the offset of the frame; empty without a selection

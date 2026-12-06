@@ -36,6 +36,7 @@
 #include "pdfcms.h"
 #include "pdfcolorspaces.h"
 #include "pdfcontentbinary.h"
+#include "pdfcontentcommandengine.h"
 #include "pdfcontenteditsession.h"
 #include "pdfcontentfragmenttranslator.h"
 #include "pdfcontentresources.h"
@@ -881,6 +882,68 @@ public:
         return false;
     }
 
+    /// The resource dictionary a form or a pattern cell without /Resources of its own is read with (fix wave E4,
+    /// R23-1; ISO 32000-2, 7.8.3, NOTES.txt 7.8.3): the merged resources of the content drawing it, which the tree
+    /// builder kept (PDFContentContainer::getInheritedResources), else the resources of the page it was built for
+    /// (getInheritedResourcesPageIndex); a null object for a page and for a container with /Resources of its own
+    static PDFObject getInheritedResourceDictionary(const PDFContentEditSession* session, const PDFContentContainer& container)
+    {
+        if (container.getInheritedResourcesPageIndex() < 0)
+        {
+            return PDFObject();
+        }
+        if (container.getInheritedResources().isDictionary())
+        {
+            return container.getInheritedResources();
+        }
+
+        const PDFCatalog* catalog = session->getDocument()->getCatalog();
+        const size_t pageIndex = size_t(container.getInheritedResourcesPageIndex());
+        const PDFPage* page = (catalog && pageIndex < catalog->getPageCount()) ? catalog->getPage(pageIndex) : nullptr;
+        return page ? session->getObject(page->getResources()) : PDFObject();
+    }
+
+    /// The value of a name of a category in a resource dictionary (as it stands there: a reference stays one); a null
+    /// object, when it is not defined
+    static PDFObject getResourceEntry(const PDFContentEditSession* session, const PDFObject& resources, PDFContentResourceCategory category, const QByteArray& name)
+    {
+        const PDFObject resourceObject = session->getObject(resources);
+        const PDFDictionary* resourceDictionary = resourceObject.isDictionary() ? resourceObject.getDictionary() : nullptr;
+        const PDFObject categoryObject = resourceDictionary ? session->getObject(resourceDictionary->get(PDFContentResources::getCategoryKey(category))) : PDFObject();
+        return categoryObject.isDictionary() ? categoryObject.getDictionary()->get(name) : PDFObject();
+    }
+
+    /// The resource is content, which takes its names from the content drawing it: a form XObject, a tiling pattern or
+    /// a Type 3 font without /Resources of its own (ISO 32000-2, Table 93, Table 75, Table 110; NOTES.txt 7.8.3)
+    static bool isWithoutOwnResources(const PDFContentEditSession* session, PDFContentResourceCategory category, const PDFObject& value)
+    {
+        const PDFObject object = session->getObject(value);
+        const PDFDictionary* dictionary = object.isStream() ? object.getStream()->getDictionary() : (object.isDictionary() ? object.getDictionary() : nullptr);
+        if (!dictionary || dictionary->hasKey("Resources"))
+        {
+            return false;
+        }
+
+        const PDFObject subtype = session->getObject(dictionary->get("Subtype"));
+        switch (category)
+        {
+            case PDFContentResourceCategory::XObject:
+                return object.isStream() && subtype.isName() && subtype.getString() == "Form";
+
+            case PDFContentResourceCategory::Pattern:
+            {
+                const PDFObject patternType = session->getObject(dictionary->get("PatternType"));
+                return object.isStream() && patternType.isInt() && patternType.getInteger() == 1;
+            }
+
+            case PDFContentResourceCategory::Font:
+                return subtype.isName() && subtype.getString() == "Type3";
+
+            default:
+                return false;
+        }
+    }
+
     /// R11-12: a box of finite numbers, not negative in size, whose corners are within MAXIMUM_BOX_COORDINATE (the
     /// right and the other vertical edge are checked as the sums of the position and the size)
     static bool isBoxValid(const QRectF& box)
@@ -1418,6 +1481,198 @@ std::optional<PDFContentFragment> PDFContentFragment::create(PDFContentEditSessi
     }
 
     return fragment;
+}
+
+std::optional<PDFContentFragment::FormContent> PDFContentFragment::createFormContent(PDFContentEditSession* session, const std::vector<PDFContentNodeReference>& nodes, QString* errorText)
+{
+    using Work = PDFContentCommandWork;
+
+    QString text;
+    auto refuse = [errorText, &text]() -> std::optional<FormContent>
+    {
+        if (errorText)
+        {
+            *errorText = text;
+        }
+        return std::nullopt;
+    };
+
+    if (!session || nodes.empty())
+    {
+        return refuse();
+    }
+
+    // A private editor of the container as the session has it: the nodes get the state of the beginning of the
+    // container there (R-2 by the engine), nothing of it reaches the session
+    Work work(session);
+    Work::Container* container = nullptr;
+    std::vector<PDFContentNodeId> topIds;
+    topIds.reserve(nodes.size());
+    for (const PDFContentNodeReference& reference : nodes)
+    {
+        if (reference.container != nodes.front().container)
+        {
+            return refuse();
+        }
+
+        const PDFContentNodePointer node = work.getNode(reference, &container, &text);
+        if (!node)
+        {
+            return refuse();
+        }
+
+        // The state the content of the new form begins with: the beginning of the container. In a form or a pattern
+        // cell every property of it is the unknown one of the use (isSourceForm, isTargetForm), and both states are
+        // of the same container: a property the node inherits is "the same unknown value" and stays unset, a
+        // property the container has set is baked (PDFContentCommandHelper::getDifference).
+        const PDFContentContainer::Data& containerData = container->editor->getContainerData();
+        const Work::State target{ containerData.initialState, containerData.initialSymbolicState };
+        const Work::State source{ node->getState(), node->getSymbolicState() };
+        if (!source.isValid() || !target.isValid())
+        {
+            text = PDFTranslationContext::tr("The graphics state behind the object is not known.");
+            return refuse();
+        }
+
+        PDFContentNodeId topId;
+        if (!work.placeNode(container, reference.node, source, target, container->isForm, true, container->editor->getOperations(), &topId, &text))
+        {
+            return refuse();
+        }
+        topIds.push_back(topId);
+    }
+
+    // The nodes as they are now, and the resources their operations name
+    const PDFContentOperationList& operations = container->editor->getOperations();
+    std::vector<PDFContentNodePointer> children;
+    std::set<PDFContentResourceName> usedNames;
+    children.reserve(topIds.size());
+    for (const PDFContentNodeId topId : topIds)
+    {
+        const PDFContentNodePointer top = container->editor->getNode(topId);
+        if (!top)
+        {
+            return refuse();
+        }
+
+        for (const size_t index : Work::getOperationIndices(top))
+        {
+            if (index >= operations.getCount())
+            {
+                continue;
+            }
+            for (const PDFContentResourceName& name : operations.getOperation(index).getResourceNames())
+            {
+                usedNames.insert(name);
+            }
+        }
+        children.push_back(top);
+    }
+
+    // The resources of the written content: the entries of those names only, each with the value the container
+    // has. The stream writer adds what the overrides need to them (and gives an object, which is among them
+    // already, its name), so the result holds exactly what the content names.
+    //  Fix wave E4, R23-1: the names are looked up where the container really takes them from. A form or a pattern
+    // cell without /Resources of its own (ISO 32000-2, Table 93: optional) is read with the resources of the content
+    // drawing it, else with those of its page (7.8.3; NOTES.txt 7.8.3) - the editor's resources of such a container
+    // hold only the names a command added. The group form has /Resources of its own, which are the only ones its
+    // content is read with, so a name not defined by the container's own resources is taken from those. A container
+    // with /Resources of its own uses them alone (7.8.3): a name it does not define stays undefined. And when a moved
+    // form, tiling pattern or Type 3 font has no /Resources of its own, it took ITS names from the container too
+    // (NOTES.txt 7.8.3: the content drawing it first): the group gets every entry the container is read with.
+    const PDFContentResources& containerResources = container->editor->getResources();
+    const PDFObject inheritedResources = PDFContentFragmentHelper::getInheritedResourceDictionary(session, *container->source);
+    std::map<PDFContentResourceCategory, PDFDictionaryBuilder> categories;
+    std::set<PDFContentResourceName> addedNames;
+    bool isEveryNameNeeded = false;
+    for (const PDFContentResourceName& name : usedNames)
+    {
+        PDFObject object = containerResources.getObject(name.category, name.name);
+        if (object.isNull())
+        {
+            object = PDFContentFragmentHelper::getResourceEntry(session, inheritedResources, name.category, name.name);
+        }
+        if (!object.isNull())
+        {
+            categories[name.category].addEntry(PDFInplaceOrMemoryString(name.name), object);
+            addedNames.insert(name);
+            isEveryNameNeeded = isEveryNameNeeded || PDFContentFragmentHelper::isWithoutOwnResources(session, name.category, object);
+        }
+    }
+
+    if (isEveryNameNeeded)
+    {
+        for (const PDFContentResourceCategory category : PDFContentResources::getCategories())
+        {
+            for (const PDFContentResources::Entry& entry : containerResources.getEntries(category))
+            {
+                if (!entry.object.isNull() && addedNames.insert(PDFContentResourceName{ category, entry.name }).second)
+                {
+                    categories[category].addEntry(PDFInplaceOrMemoryString(entry.name), entry.object);
+                }
+            }
+
+            const PDFObject resourceObject = session->getObject(inheritedResources);
+            const PDFDictionary* resourceDictionary = resourceObject.isDictionary() ? resourceObject.getDictionary() : nullptr;
+            const PDFObject categoryObject = resourceDictionary ? session->getObject(resourceDictionary->get(PDFContentResources::getCategoryKey(category))) : PDFObject();
+            const PDFDictionary* categoryDictionary = categoryObject.isDictionary() ? categoryObject.getDictionary() : nullptr;
+            for (size_t i = 0; categoryDictionary && i < categoryDictionary->getCount(); ++i)
+            {
+                const QByteArray key = categoryDictionary->getKey(i).getString();
+                if (!categoryDictionary->getValue(i).isNull() && addedNames.insert(PDFContentResourceName{ category, key }).second)
+                {
+                    categories[category].addEntry(PDFInplaceOrMemoryString(key), categoryDictionary->getValue(i));
+                }
+            }
+        }
+    }
+
+    PDFDictionaryBuilder resourcesBuilder;
+    for (auto& item : categories)
+    {
+        resourcesBuilder.addEntry(PDFInplaceOrMemoryString(PDFContentResources::getCategoryKey(item.first)), PDFObject::createDictionary(std::move(item.second)));
+    }
+
+    // A container of the nodes alone (the root, the states and the operations of the source; an immutable value,
+    // which nobody else sees) for the stream writer
+    PDFContentContainer::Data data = container->editor->getContainerData();
+    data.operations = operations;
+    data.resources = PDFContentResources::read(session->getDocument(), PDFObject::createDictionary(std::move(resourcesBuilder)), operations);
+    PDFContentNode::Data rootData = container->source->getRoot()->getData();
+    data.root = std::make_shared<const PDFContentNode>(std::move(rootData), std::move(children));
+    data.isReadOnly = false;
+
+    const PDFContentContainer written(std::move(data));
+    PDFContentStreamWriteResult result = PDFContentStreamWriter::write(written);
+    if (!result.isSuccess())
+    {
+        text = result.errors.front().text;
+        return refuse();
+    }
+
+    // The writer ends every content with the bytes behind the last operation of the source (comments, white
+    // space; PDFContentOperationList::getTail - "nothing is written after the tail"): they are no part of the nodes
+    FormContent content;
+    content.content = std::move(result.content);
+    const QByteArray& tail = operations.getTail();
+    if (!tail.isEmpty() && content.content.endsWith(tail))
+    {
+        content.content.chop(tail.size());
+    }
+
+    for (const PDFContentResourceCategory category : PDFContentResources::getCategories())
+    {
+        for (const PDFContentResources::Entry& entry : result.resources.getEntries(category))
+        {
+            Resource resource;
+            resource.category = category;
+            resource.name = entry.name;
+            resource.value = entry.object;
+            content.resources.push_back(std::move(resource));
+        }
+    }
+
+    return content;
 }
 
 QByteArray PDFContentFragment::write() const

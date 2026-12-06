@@ -35,9 +35,14 @@
 #include "pdfcomponentrows.h"
 #include "pdfthemeiconengine.h"
 
+#include "pdfcontentcommands_layers.h"
+#include "pdfcontenteditsession.h"
+#include "pdfcontentlayers.h"
+
 #include <QAction>
 #include <QCoreApplication>
 #include <QEvent>
+#include <QPointer>
 #include <QTransform>
 
 #include <algorithm>
@@ -670,7 +675,34 @@ public:
         }
         else
         {
-            session->setNodesHidden(nodes, isOn);
+            // Stage E4: Show of an object hidden by its layer in the editor shows the layer (the eye of the tab Layers;
+            // a layer deleted with its content stays hidden - it is no state of the editor)
+            std::set<PDFObjectReference> layers;
+            if (!isOn)
+            {
+                for (const PDFContentNodeReference& node : nodes)
+                {
+                    const PDFObjectReference layer = session->getHidingLayer(node);
+                    if (layer.isValid() && session->isLayerHidden(layer))
+                    {
+                        layers.insert(layer);
+                    }
+                }
+            }
+
+            // Guarded: a slot of a signal of the session may close the tool
+            const QPointer<PDFContentEditSession> guard(session);
+            for (const PDFObjectReference& layer : layers)
+            {
+                if (guard)
+                {
+                    guard->setLayerHidden(layer, false);
+                }
+            }
+            if (guard)
+            {
+                guard->setNodesHidden(nodes, isOn);
+            }
         }
     }
 
@@ -1174,6 +1206,95 @@ void PDFAppEditContentMenus::fillPanel(PDFAppToolPanelPopup* panel, const QStrin
     binding->fill();
 }
 
+/// Move to Layer (stage E4; edit-content-v2-objects-context-menu): a submenu of None and the layers of the document;
+/// AssignLayer of the changeable selection (pdfcontentcommands_layers.h, contract 5). The row exists, when the layers
+/// model is read; the layer of every selected object is checked.
+class PDFAppEditContentMoveToLayerEntry : public PDFAppEditContentMenuEntry
+{
+    Q_DECLARE_TR_FUNCTIONS(pdf::PDFAppEditContentMoveToLayerEntry)
+
+public:
+    using D = PDFAppEditContentActionDescriptor;
+
+    static constexpr const char* NONE_CHOICE = "none";
+
+    /// The most layers of the submenu (the first ones of the model)
+    static constexpr size_t MAXIMUM_LAYER_CHOICES = 100;
+
+    PDFAppEditContentMoveToLayerEntry() :
+        PDFAppEditContentMenuEntry({ .id = PDFAppEditContentActionIds::MOVE_TO_LAYER, .translate = &PDFAppEditContentMoveToLayerEntry::tr,
+                                     .title = QT_TR_NOOP("Move to Layer"), .iconName = "layers",
+                                     .placements = { D::placement(PDFAppEditContentMenuIds::CONTEXT, PDFAppEditContentMenuIds::GROUP_ASSIGN, 100) } })
+    {
+    }
+
+    virtual bool isVisible(const PDFAppEditContentContext* context) const override
+    {
+        return context && context->getSession() && context->getSession()->getLayers();
+    }
+
+    virtual bool isEnabled(const PDFAppEditContentContext* context) const override
+    {
+        return context && context->isEditingAllowed() && !context->getChangeableSelection().empty();
+    }
+
+    virtual std::vector<PDFAppEditContentActionChoice> getChoices(const PDFAppEditContentContext* context) const override
+    {
+        std::vector<PDFAppEditContentActionChoice> choices;
+        const PDFContentEditSession* session = context ? context->getSession() : nullptr;
+        const PDFContentLayersModelPointer model = session ? session->getLayers() : nullptr;
+        if (!model)
+        {
+            return choices;
+        }
+
+        // The layers of the selected objects (a check at each of them)
+        std::set<PDFObjectReference> layers;
+        for (const PDFContentNodeReference& node : context->getChangeableSelection())
+        {
+            layers.insert(PDFContentLayers::getLayerOfNode(session, node.container, node.node).reference);
+        }
+
+        PDFAppEditContentActionChoice none;
+        none.id = QLatin1String(NONE_CHOICE);
+        none.title = tr("None");
+        none.isChecked = layers.size() == 1 && !layers.begin()->isValid();
+        choices.push_back(std::move(none));
+        for (const PDFContentLayer& layer : model->getLayers())
+        {
+            if (choices.size() > MAXIMUM_LAYER_CHOICES)
+            {
+                // A document of very many layers (R20-18): the other layers are offered by the card Layer and tag
+                break;
+            }
+            PDFAppEditContentActionChoice choice;
+            choice.id = model->getLayerText(layer.reference);
+            choice.title = PDFContentLayers::getDisplayName(layer);
+            choice.isChecked = layers.size() == 1 && *layers.begin() == layer.reference;
+            choices.push_back(std::move(choice));
+        }
+        return choices;
+    }
+
+    virtual void trigger(PDFAppEditContentContext* context) const override
+    {
+        Q_UNUSED(context);
+    }
+
+    virtual void triggerChoice(PDFAppEditContentContext* context, const QString& choiceId) const override
+    {
+        const PDFContentEditSession* session = context ? context->getSession() : nullptr;
+        const PDFContentLayersModelPointer model = session ? session->getLayers() : nullptr;
+        const std::optional<PDFObjectReference> layer = model ? model->parseLayerText(choiceId) : std::nullopt;
+        std::vector<PDFContentNodeReference> nodes = context ? context->getChangeableSelection() : std::vector<PDFContentNodeReference>();
+        if (layer && !nodes.empty())
+        {
+            // One undo step; a refusal is told by commandRefused. The last call.
+            context->execute(PDFContentLayerCommands::createAssignLayer(std::move(nodes), *layer));
+        }
+    }
+};
+
 void PDFAppEditContentMenus::registerParts(PDFAppEditContentRegistry* registry)
 {
     registry->addAction(std::make_unique<PDFAppEditContentDeleteEntry>());
@@ -1184,6 +1305,7 @@ void PDFAppEditContentMenus::registerParts(PDFAppEditContentRegistry* registry)
     PDFAppEditContentStateEntry::registerAll(registry);
     registry->addAction(std::make_unique<PDFAppEditContentDuplicateEntry>());
     PDFAppEditContentViewEntry::registerAll(registry);
+    registry->addAction(std::make_unique<PDFAppEditContentMoveToLayerEntry>());
 }
 
 void PDFAppEditContentMenus::retire()

@@ -2584,7 +2584,10 @@ void PDFTransparencyRenderer::performBeginTransparencyGroup(ProcessOrder order, 
         // If group is knockout, use initial backdrop.
         data.initialBackdrop = *getBackdrop();
 
-        if (isTransparencyGroupIsolated())
+        // ISO 32000-2, 11.4.5: the elements of an isolated group are composited onto a fully
+        // transparent initial backdrop - the group's OWN /I decides (the top of the stack is still
+        // the parent here; the new group is pushed below). The page group is isolated (11.4.7).
+        if (transparencyGroup.isolated)
         {
             // Make initial backdrop transparent
             data.makeInitialBackdropTransparent();

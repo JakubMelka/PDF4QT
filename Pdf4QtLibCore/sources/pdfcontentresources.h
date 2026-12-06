@@ -128,9 +128,16 @@ public:
     /// of the original /Resources is kept (/ProcSet, unknown keys), each category dictionary,
     /// which has an added entry, is a new dictionary (a shared indirect one is copied, never
     /// changed in place), a category without a change keeps its original value.
-    /// \param builder Builder of the result
+    /// The base is the /Resources as it is in \p builder now, not as it was read (fix wave E4,
+    /// R22-6: an object the session replaced - a cleaned membership dictionary of DeleteLayer -
+    /// is not brought back by the copy read at load): \p currentResources (the value of /Resources
+    /// of the owner in the builder; a reference is read through the builder), else the object
+    /// read at load by its reference through the builder, else the copy read at load. A category
+    /// with an added entry is based on its current value in that base the same way.
+    /// \param builder Builder of the result (may be nullptr: the copy read at load)
+    /// \param currentResources /Resources of the owner in \p builder (null: not known)
     /// \returns the new /Resources dictionary (a direct object)
-    PDFObject write(PDFDocumentBuilder* builder) const;
+    PDFObject write(PDFDocumentBuilder* builder, const PDFObject& currentResources = PDFObject()) const;
 
 private:
     /// The data of one category (defined in the source file). The data held by more copies of
@@ -154,6 +161,7 @@ private:
     const std::set<QByteArray>* getReservedNamesPointer(PDFContentResourceCategory category) const;
 
     PDFObject m_originalResources;  ///< The dictionary /Resources as it was read (dereferenced); null, when there was none
+    PDFObjectReference m_originalResourcesReference;    ///< The reference /Resources was read through (not valid for a direct dictionary): write reads its current object
     std::array<CategoryDataPointer, CATEGORY_COUNT> m_categories;
     std::array<std::shared_ptr<const std::set<QByteArray>>, CATEGORY_COUNT> m_reservedNames;   ///< getReservedNames by category; nullptr = none (shared by the copies, never changed)
 };

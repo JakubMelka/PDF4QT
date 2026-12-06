@@ -67,9 +67,11 @@ namespace pdf
 //    resources of the container of the node.
 //  - Refused with a text: a pattern as the color ("A pattern is set by the command Set Pattern Fill."); a color of
 //    a space, which is not valid; a node of the cell of an uncolored tiling pattern (PDFContentContainer::
-//    isColorIgnored: "The cell of an uncolored pattern takes its color from the object, which uses the pattern; a
-//    color set inside has no effect."); a Separation of the colorant /None is NOT refused (it paints nothing - the
-//    card says so); what setProperties refuses (a read-only container, an Opaque node, an unknown node, a limit);
+//    isColorIgnored) - by the ONE check of the engine (PDFContentCommandWork::checkUncoloredCells) with its ONE
+//    text, "The cell of an uncolored pattern takes its color from the object that uses it; a color cannot be set
+//    inside of it."; this command has no check and no text of its own for it; a Separation of the colorant /None is
+//    NOT refused (it paints nothing - the card says so); what setProperties refuses (a read-only container, an
+//    Opaque node, an unknown node, a limit);
 //    every node has the color already -> refused as unchanged (PDFContentCommand::isRefusedAsUnchanged).
 //  - JSON: { "type": "set_color", "ids": [ ... ], "fill": <color>, "stroke": <color> } with <color> =
 //    { "space": "DeviceGray" | "DeviceRGB" | "DeviceCMYK" | "/<resource name>", "spaceOf": "<node id>",
@@ -79,7 +81,10 @@ namespace pdf
 //    which the object of the space is in the original resources of the container of the first node; when it is in none,
 //    it looks for a loaded container, which has it, and writes its first node as "spaceOf"; a space, which no original
 //    resource names (cannot happen for a space of PDFContentColorSpaces::list), makes toJson write "space": null and
-//    fromJson refuse it. The values are parsed by this file (PDFContentJson::readColor stays device only).
+//    fromJson refuse it. The values are read and written by the ONE reader and
+//    writer of a color with its space, PDFContentJson::readSpaceColor / writeSpaceColor / readColorSpace /
+//    writeColorSpace / getColorSpaceName ("base" of set_pattern_fill and "space" of edit_shading use the same;
+//    PDFContentJson::readColor stays device only).
 //  - Bounds: the nodes by PDFContentCommand::MAXIMUM_NODES_OF_COMMAND; the components by
 //    PDFContentColorSpace::MAXIMUM_COMPONENTS.
 //
@@ -98,8 +103,9 @@ namespace pdf
 //   setColorText            "BT /F1 12 Tf (A) Tj ET": the wrap stands around BT ... ET.
 //   setColorSkips           a path and an image selected: the path is colored, the image is unchanged; an image alone:
 //                           refused.
-//   setColorRefusals        a pattern value; a node of an uncolored pattern cell; two components for an ICCBased space
-//                           of /N 3: the model unchanged, the texts above.
+//   setColorRefusals        a pattern value; a node of an uncolored pattern cell (set_color and convert_color: the
+//                           text of the engine); two components for an ICCBased space of /N 3: the model unchanged,
+//                           the texts above.
 //   setColorUnchanged       the same color twice: the second command isRefusedAsUnchanged.
 //   setColorUndoRedoJson    apply, revert, apply; toJson, fromJson, execute on a fresh session gives the same content.
 //   setColorJsonSpaceOf     a path of a form, which inherits its resources from the page, colored with a space of the
@@ -111,8 +117,9 @@ namespace pdf
 // CONTRACT 2 - CONVERT COLOR (JSON "convert_color")
 // =====================================================================================================================
 //
-//  - In: nodes; the target space (PDFContentColorConverter::isTarget: DeviceGray, DeviceRGB, DeviceCMYK, or a CalGray,
-//    CalRGB or ICCBased space of PDFContentColorSpaces::list); which paints (fill, stroke or both).
+//  - In: nodes; the target space (PDFContentColorConverter::isTarget: DeviceGray, DeviceRGB, DeviceCMYK, or an
+//    ICCBased space of PDFContentColorSpaces::list with a profile of gray, RGB or CMYK data; a CalGray or CalRGB space
+//    is a blending space, but no target of this command - see the refusals); which paints (fill, stroke or both).
 //  - The nodes: as SetColor takes them. For each node and each asked paint: the color of the node - of its effective
 //    override, else the color the content sets at its beginning (as PDFContentEyedropper::getPaintColor reads it; a
 //    text object: the color of its first show) - is converted from ITS OWN space into the target, with the rendering
@@ -122,17 +129,44 @@ namespace pdf
 //    with a pattern (a tiling pattern or a shading: its colors are converted by the cards of package P43 - the base
 //    color of an uncolored pattern is left too); a node without that paint in the content (a path, which is only
 //    filled, has no stroke color to convert: its stroke color stays what the state has); a node, whose color space
-//    cannot be read. The command is refused ("None of the selected objects has a color, which can be converted."),
-//    when it converts nothing, and refused as unchanged, when every paint is in the target space already.
+//    cannot be read.
+//  - A TEXT OF MORE COLORS (fix wave E4, decision 2): a text object, whose shows have more than one color of an asked
+//    paint (ISO 32000-2, 8.6.8: a color operator inside of BT ... ET sets the color of the shows behind it; "more than
+//    one" is judged over the shows, which paint that part by their rendering mode, 9.3.6, Table 104; a text, where it
+//    cannot be told - a show, whose color cannot be read, more than PDFContentEyedropper::MAXIMUM_VISITED_NODES
+//    nodes -, counts as one of more colors), is converted SHOW BY SHOW: PDFContentTextCommands::rewriteRunColors
+//    rewrites the text object canonically (the text writer of stage E2) and every run, which paints an asked paint,
+//    gets the conversion of ITS OWN color, from its own space with its own intent. A run of a pattern, of a color,
+//    which cannot be read, and in the target space already keeps its color; a run, which does not paint the part
+//    (Tr 3, 7; a stroke-only run for the fill), too. Nothing else of the text changes: the positions of the shows
+//    (no layout), the spacings, the rendering modes (a clipping text is rewritten in place, R-1), the marked content
+//    inside (MCIDs, layer wrappers); behind the last show the colors are set back to what the original text left
+//    behind (R-3; 9.3.8: "changes made to graphics state parameters within the text object shall persist beyond the
+//    end of the text object"), so the content behind the text keeps its color. The text counts as ONE converted
+//    paint per asked paint (the method of its first converted run, the color management first). A text of one color
+//    is converted as a whole as before (its wrap suppresses the operators inside, R-1).
+//      What truly cannot be converted show by show: a text, which the model cannot rewrite (PDFContentTextModel::
+//    isEditable false - a show without a font, an unknown operator inside, a glyph without a width, a vertical font,
+//    a right-to-left glyph, a read-only or unclosed container). It is left alone and counted by
+//    PDFContentColorConversionResult::keptTextCount.
+//    The command is refused ("None of the selected objects has a color, which can be converted."; "A text of several
+//    colors cannot be converted, because it cannot be edited: %1" with the reason of the model, when such a text was
+//    among them), when it converts nothing, and refused as unchanged, when every paint is in the target space already.
 //  - Refused with a text: a target, which is no target - Indexed ("A color cannot be converted into an indexed color
-//    space."), Lab, Separation, DeviceN, Pattern ("A color cannot be converted into this color space."); an ICCBased
-//    target while the color management of the session is off ("The color management is off: a color cannot be
-//    converted into an ICC profile."); a node of the cell of an uncolored pattern (as SetColor).
+//    space."), Lab, Separation, DeviceN, Pattern, an ICCBased space of another profile ("A color cannot be converted
+//    into this color space."), CalGray, CalRGB ("A color cannot be converted into a CalGray or CalRGB color space.":
+//    the old core reads no gamma and no matrix of a target - SECURITY_TODO.md item 89); an ICCBased target while the
+//    color management of the session is off ("The color management is off: a color cannot be converted into an ICC
+//    profile."); a refusal of the rewrite of a text of more colors (the text of the text writer); a node of the cell
+//    of an uncolored pattern (as SetColor: the check and the text of the engine).
 //  - Choosing a spot color of the menu is NOT a conversion: it is set_color with PDFContentColor::createInitial (the
 //    tint 1.00). Choosing a row of the groups "Device" and "Profiles in the document" is this command.
 //  - Out / written: as SetColor with the converted color.
 //  - The notice of the card ("convert-color", since E1) stays the GUI's; the command returns the number of the
-//    converted paints by getConvertedCount of its text ("Convert Color of 3 Objects").
+//    converted paints by getConvertedCount of its text ("Convert Color of 3 Objects"), and by getConversionResult WHO
+//    converted them: the color management of the session (with the profiles of its call: an ICC profile of the
+//    document by its description, a device space by its kind and the name of its device profile, PDFCMS::
+//    getDeviceProfileName) or the formulas of ISO 32000-2, 10.4.2 of step 4 below (PDFContentColorConversionResult).
 //
 // The conversion of one color (PDFContentColorConverter::convert), in this order:
 //   1. The source is a pattern, or the target is no target: no value.
@@ -156,7 +190,7 @@ namespace pdf
 //      A source, which is no device space, is first taken to DeviceRGB by the color of the display
 //      (PDFAbstractColorSpace::getColor with the generic color management: red, green, blue of the QColor as numbers
 //      0 ... 1) and then by the formulas. When the target is no device space: no value (the text of the ICC target
-//      above; for CalGray / CalRGB: "The color management is off: a color cannot be converted into this color space.").
+//      above; a CalGray / CalRGB target never comes here - it is refused in step 1).
 //   5. Every component of the result is rounded to CONVERTED_DECIMALS decimals (half away from zero) and clamped into
 //      its range.
 //
@@ -192,9 +226,25 @@ namespace pdf
 //                             values, whose red is (1 - c)(1 - k); the input is chosen so that it and the formula of
 //                             ISO 32000-2, 10.4.2 agree -, so gray = 0.3.
 //   convertUndoRedoJson       apply, revert, apply; toJson ("space" as in set_color, "fill", "stroke"), fromJson.
+//   convertTextOfMoreColors   "BT /F1 12 Tf 1 0 0 rg (Red) Tj 0 0 1 rg (Blue) Tj ET 0 0 10 10 re f" to DeviceCMYK:
+//                             the text is rewritten show by show - "0 1 1 0 k" in front of "Red", "1 1 0 0 k" in front
+//                             of "Blue", "0 0 1 rg" set back behind the last show (9.3.8); read again, the shows are
+//                             CMYK (0, 1, 1, 0) and (1, 1, 0, 0), the path behind stays RGB (0, 0, 1), "Blue" begins at
+//                             22.008 (Helvetica R e d at 12 points); undo gives the text back; a text of more colors,
+//                             whose first show has no font: kept (keptTextCount 1) and alone refused with the reason of
+//                             the model; a text, which sets the same color twice, is converted as a whole.
+//   convertResultFormulas, convertResultColorManagement, convertResultCopied, convertResultMixed
+//                             getConversionResult: the counts per method, the profiles and the intent of "first"
+//                             (a color management of the test, which records its calls), the two "mixed" flags.
+//   convertLabNormalized      Lab (50, 20, -30) with /Range [-128 127 -128 127] and the white point (1, 1, 1) reaches
+//                             the color management as XYZ (0.2258, 0.1842, 0.3716) (8.6.5.4, by hand in the row).
+//   convertCalTargetsRefused  a CalGray and a CalRGB target with a converting color management: refused, the color
+//                             management never asked.
 // Mutations to name: the intent of the object replaced by RelativeColorimetric; the color management of the session
 // not used (a new PDFCMSGeneric); k of RGB -> CMYK left 0; the result not rounded; a pattern converted to its tint;
-// an object in the target space counted as converted.
+// an object in the target space counted as converted; a text of more colors converted as a whole; the method of the
+// result always "color management"; "first" the first paint instead of the first managed one; Lab not normalized;
+// a Cal target given to the old core.
 //
 // =====================================================================================================================
 // CONTRACT 3 - SET PRODUCTION: OVERPRINT, RENDERING INTENT, TEXT KNOCKOUT (JSON "set_production")
@@ -234,8 +284,11 @@ namespace pdf
 //  - The decision of stage E3 stays: a new path switches the overprint off, where it is on at its place
 //    (pdfcontentcommands_shapes.cpp); this command does not change it.
 //  - Nothing of this is painted on the canvas of the editor. The Preview draws the overprint (when the application
-//    simulates it) and never the text knockout (zadani.md KE.11): the card says so with the sentence of the frame
-//    -print-production.
+//    simulates it) and never the text knockout - the renderer of the project does not implement it (NOTES.txt,
+//    9.3.8; zadani.md KE.11). The card says only that, with its callout (the sentence of the frame
+//    -print-production was replaced by the decision 6 of the fix wave of E4, it claimed more than the code does):
+//    "Overprint and text knockout change how inks mix on paper. Preview in the toolbar shows the overprint, when
+//    Simulate overprint is on; the text knockout is not drawn by PDF4QT."
 //  - JSON: { "type": "set_production", "ids": [ ... ], "overprintFill": bool, "overprintStroke": bool,
 //    "overprintMode": 0 | 1, "intent": "<name>", "textKnockout": bool } - every key but "type" and "ids" optional.
 //
@@ -274,6 +327,24 @@ struct PDFContentProduction
 
     bool isEmpty() const { return !overprintFilling && !overprintStroking && !overprintMode && !renderingIntent && !textKnockout; }
     bool operator==(const PDFContentProduction&) const = default;
+};
+
+/// What the last apply of a ConvertColor command did (PDFContentColorCommands::getConversionResult)
+struct PDFContentColorConversionResult
+{
+    size_t managedCount = 0;            ///< Paints converted by the color management of the session
+    size_t formulaCount = 0;            ///< Paints converted by the formulas of ISO 32000-2, 10.4.2 (the color management converted nothing)
+    size_t copiedCount = 0;             ///< Paints, whose components were copied (PDFContentColorConversion::Method::Copied)
+    size_t keptTextCount = 0;           ///< Text objects of more than one color of an asked paint (ISO 32000-2, 8.6.8), which were left alone, because the text writer cannot rewrite them show by show (PDFContentTextModel::isEditable false; contract 2, "A text of more colors") - a text it can rewrite is converted show by show and counted as converted
+    PDFContentColorConversion first;   ///< The conversion of the first paint the color management converted (the order of the nodes of the command, the fill before the stroke); when it converted none, of the first converted paint; Method::None, when nothing was converted
+    bool isSourceProfileMixed = false;  ///< The paints the color management converted came from more than one source profile (first.sourceProfile is the one of the first; the target profile is one for the whole command)
+    bool isIntentMixed = false;         ///< The paints the color management converted had more than one rendering intent (first.intent is the one of the first)
+
+    size_t getConvertedCount() const { return managedCount + formulaCount + copiedCount; }
+    bool isColorManaged() const { return managedCount > 0; }    ///< The color management converted at least one paint
+    bool isByFormulas() const { return formulaCount > 0; }      ///< The formulas of ISO 32000-2, 10.4.2 converted at least one paint
+
+    bool operator==(const PDFContentColorConversionResult&) const = default;
 };
 
 /// The commands of the colors and of the print production (see the head of this file)
@@ -317,6 +388,10 @@ public:
     /// The number of the paints the last apply of a ConvertColor command converted; 0 for a command of another kind,
     /// for a null pointer and before the first apply (for the notice of the card)
     static size_t getConvertedCount(const PDFContentCommandPointer& command);
+
+    /// What the last apply of a ConvertColor command did; an empty result for a command of another kind, for a null
+    /// pointer and before the first apply (for the notice of the card: frame -color-converted)
+    static PDFContentColorConversionResult getConversionResult(const PDFContentCommandPointer& command);
 };
 
 }   // namespace pdf

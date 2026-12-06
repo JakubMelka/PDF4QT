@@ -77,12 +77,24 @@ namespace pdf
 //    shading there - "A shading cannot be used inside of the cell of an uncolored pattern."); a read-only container.
 //    Refused as unchanged, when the model equals the model read from the current shading of the node (the stops
 //    within 1e-9).
-//  - Merged with the EditShading before it of the same node and paint within the merge time (a dragged end point or
-//    stop): the merged command names the last new object, and the object of the command merged away is dropped
-//    (PDFContentEditSession::removeNewObject - as the pattern copies of a move by the arrow keys).
+//  - Merged with the EditShading before it of the same node and paint within the merge time, when both have the
+//    SAME merge key other than 0 - the rule of EditPath ("mergeKey" of the JSON, optional; one key per drag of one
+//    handle or per field of the card): a command without a key is never merged, so two clicks of the card, or a
+//    stop moved and then a stop added, are two steps of undo. The merged command names the last new object, and the
+//    object of the command merged away is dropped (PDFContentEditSession::removeNewObject - as the pattern copies
+//    of a move by the arrow keys).
 //  - Undo: the difference of the container; the new objects by PDFContentCommand::getNewObjects. Text: "Edit Shading".
 //  - JSON: "shading" = { "type": "axial" | "radial", "coords": [ numbers ], "extend": [ bool, bool ], "space": as in
-//    set_color (pdfcontentcommands_color.h), "stops": [ { "offset": n, "color": [ numbers ], "exponent": n } ] }.
+//    set_color (pdfcontentcommands_color.h; with "spaceOf"), "stops": [ { "offset": n, "color": [ numbers ],
+//    "exponent": n } ] }. "space" is OPTIONAL: without it the shading keeps the color space it has, and toJson writes
+//    it only for a command, which changes the space - the space of a shading is a value of the shading dictionary
+//    (8.7.4.3) and need not be a resource of any content, so a script could not name it; a changed space is one of
+//    PDFContentColorConverter (a device space, or a space of the /ColorSpace resources).
+//  - Added by the implementation: a Shading node (the operator sh) names its new object by a NEW entry of the
+//    /Shading resources of the container at once (a node carries the name of its shading, not its object); the entry
+//    of an earlier edit of the same node stays in the resources (as the old /XObject entry after ReplaceImage and
+//    MakeFormUnique), so a merge of such commands is one step of undo, but drops no object. A path or a text, whose
+//    paint is not a shading pattern (also a tiling pattern), has no shading.
 //
 // Test rows (UnitTestsContentGroups):
 //   editPatternNewObject    two paths filled with the same pattern 9 0 R (an axial shading); the end point of the
@@ -132,7 +144,7 @@ namespace pdf
 //          paint of the node has now (its space as the base), and DeviceGray 0, when the paint is a pattern or has no
 //          readable color. It is checked by PDFContentColorSpaces::check.
 //  - The pattern is used BY REFERENCE, in the space it has: its /Matrix maps the pattern space to the default space
-//    of the container of the node (ISO 32000-2, 8.7.3.1), whichever container it was listed from - the tiles do not
+//    of the container of the node (ISO 32000-2, 8.7.2), whichever container it was listed from - the tiles do not
 //    follow the object, they are anchored to the page (or to the form); a later move of the object copies the pattern
 //    by R-5 as for every pattern. No copy is made by this command.
 //  - A new shading: one new pattern object of the session per node (PDFShadingWriter::writePattern of
@@ -159,10 +171,14 @@ namespace pdf
 //  - a pattern, which is a new object of the session (a copy made by R-5 after a move), has a read-only cell until
 //    the changes are applied (contract 8): Edit Pattern Cell enters it, the content is shown and cannot be changed;
 //  - inside of an UNCOLORED cell (ISO 32000-2, 8.7.3.3: the content stream shall not set a color - no color
-//    operators, no images other than stencil masks, no shadings) the commands of this stage refuse: SetColor,
-//    ConvertColor, SetPatternFill, EditShading (their texts above and in pdfcontentcommands_color.h). The commands
-//    of the earlier stages do not check it (set_appearance with a color, add_image, add_path with a color): their
-//    check belongs to the engine and is a request of the skeleton to the coordinator, not a part of this contract.
+//    operators, no images other than stencil masks, no shadings) every command, whose result sets a color there,
+//    is refused by the ONE check of the engine (PDFContentCommandWork::checkUncoloredCells: set_appearance with a
+//    color, set_color, convert_color, add_image, a paste of content with a color, ...) with its one text, "The
+//    cell of an uncolored pattern takes its color from the object that uses it; a color cannot be set inside of
+//    it."; SetPatternFill and EditShading refuse earlier with their more specific texts (above). A NEW PATH
+//    (add_path: the shapes, the pen) is made there WITHOUT color operators (the decision 3 of the fix wave of E4;
+//    PDFContentAddPathCommand::compute drops the two colors of its override): the colors of its appearance say
+//    only, whether it is filled and stroked, and the path takes the color of the object, which uses the pattern.
 //  - the identifier of a node of a cell in a script: "p3:57#fill/12" - the page, the path of form uses down to the
 //    node, which uses the pattern, "#fill" or "#stroke", then the node of the cell (a cell inside of a cell repeats
 //    it). The form is fixed here; it is implemented with the list of stage E6 (no reader of a script names a cell
@@ -259,6 +275,7 @@ public:
     static constexpr const char* KEY_ISOLATED = "isolated";
     static constexpr const char* KEY_KNOCKOUT = "knockout";
     static constexpr const char* KEY_SPACE = "space";
+    static constexpr const char* KEY_MERGE_KEY = "mergeKey";
 
     /// The kind of a new shading of SetPatternFill
     enum class NewShading
@@ -294,7 +311,9 @@ public:
     /// \param node A Path or a TextObject with a shading pattern, or a Shading node
     /// \param isStroking The pattern of the stroke (else of the fill); not used for a Shading node
     /// \param model The new model
-    static PDFContentCommandPointer createEditShading(PDFContentNodeReference node, bool isStroking, PDFContentShadingModel model);
+    /// \param mergeKey 0: never merged; else merged with the next EditShading of the same node and paint with the
+    ///        same key (as PDFContentShapeCommands::createEditPath)
+    static PDFContentCommandPointer createEditShading(PDFContentNodeReference node, bool isStroking, PDFContentShadingModel model, quint64 mergeKey = 0);
 };
 
 }   // namespace pdf

@@ -24,11 +24,20 @@
 #define PDFAPPEDITCONTENTCARDS_COLOR_H
 
 #include "pdfappglobal.h"
+#include "pdfcontentcolor.h"
+#include "pdfglobal.h"
+
+#include <QByteArray>
+#include <QCoreApplication>
+#include <QString>
+
+#include <vector>
 
 namespace pdf
 {
 
 class PDFAppEditContentRegistry;
+class PDFContentNode;
 
 // Edit Content, stage E4, package P41 (colors and print). Plan: zadani_gui.md 4.19 (the card Fill and stroke),
 // zadani.md KE.5, KE.27, QE.9; the frames -color-cmyk, -menus-color-space, -color-converted, -multi-selected. Core:
@@ -61,14 +70,45 @@ class PDFAppEditContentRegistry;
 //    (a color command and an undo step per key press). The Tab model stays: one Tab stop per swatch row.
 //
 // The card class is private to the .cpp.
+//
+// DECIDED BY THE PACKAGE (P41, 2026-12-05): the paint rows of every color space are rewritten IN PLACE in
+// pdfappeditcontentcards_appearance.cpp (its one owner in this stage) - the entry of FILL_AND_STROKE is NOT replaced.
+// The card of stage E1 holds the appearance of the next shape (stage E3), the eyedroppers of the rows and the line
+// rows, which the existing rows of tst_apptoolcontentcardstest.cpp and of the shapes test test by their object names;
+// a second card would copy all of it. This file keeps what the card Fill and stroke and the card Print production
+// (pdfappeditcontentcards_production.cpp) share: the rendering intents of the objects. registerParts registers
+// nothing (the action COLOR_CONVERT of the registry is the item of the menu of the space, no entry of its own).
 
-/// The entries of this file for the registry: the card Fill and stroke of every color space, the action Convert
+/// The entries of this file for the registry (none) and what the cards of the colors and of the print production share
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentColorCards
 {
+    Q_DECLARE_TR_FUNCTIONS(pdf::PDFAppEditContentColorCards)
+
 public:
     PDFAppEditContentColorCards() = delete;
 
     static void registerParts(PDFAppEditContentRegistry* registry);
+
+    /// The four rendering intents of PDF in the order of the combo box Intent of the card Print production (ISO
+    /// 32000-2, 8.6.5.8): AbsoluteColorimetric, RelativeColorimetric, Saturation, Perceptual
+    static std::vector<QByteArray> getIntentNames();
+
+    /// The title of a rendering intent ("Relative colorimetric", the frame -print-production); the title of
+    /// RelativeColorimetric for a name, which is no intent
+    static QString getIntentTitle(const QByteArray& name);
+
+    /// The rendering intent an object is drawn with: of its override, else of its state; RelativeColorimetric, when
+    /// neither sets one (the default of ISO 32000-2, 8.6.5.8)
+    static QByteArray getNodeIntent(const PDFContentNode& node);
+
+    /// The title of a rendering intent of the core (the conversion notice; RelativeColorimetric for Unknown)
+    static QString getIntentTitle(RenderingIntent intent);
+
+    /// The name of a profile of a conversion of the color management for the notice "convert-color" (frame 9: "the
+    /// output profile Coated FOGRA39"): an ICC profile of the document by its description; a device profile of the
+    /// color management by its space (PDFCMS has no getter of the names of its profiles); the CIE XYZ of a CalGray,
+    /// CalRGB or Lab space
+    static QString getProfileTitle(const PDFContentColorProfile& profile);
 };
 
 }   // namespace pdf

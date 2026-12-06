@@ -24,10 +24,13 @@
 #define PDFAPPEDITCONTENTCARDS_GROUPS_H
 
 #include "pdfappglobal.h"
+#include "pdfcontentgroups.h"
+#include "pdfobject.h"
 
 namespace pdf
 {
 
+class PDFAppEditContentContext;
 class PDFAppEditContentRegistry;
 
 // Edit Content, stage E4, package P43 (forms, groups, patterns, shading). Plan: zadani_gui.md 4.19 (the cards Shared
@@ -51,11 +54,10 @@ class PDFAppEditContentRegistry;
 //    stage E1 (pdfappeditcontentcards_appearance.cpp, a file of package P41 in this stage) puts such rows under its
 //    row Blend mode and above its notes since the skeleton of this stage: this file changes nothing there.
 //  - the actions FORM_MAKE_UNIQUE, MAKE_TRANSPARENCY_GROUP (a row of the context menu, PDFAppEditContentMenuIds::
-//    GROUP_GROUPING after Make Clipping Group, and of the card Arrange) and EDIT_SHADING.
-//  - the tool PDFAppEditContentToolIds::SHADING (a mode: the end points and the stops of the shading of the selected
-//    object as handles of an overlay, in the space pdfshadingwriter.h fixes; a drag is merged EditShading commands)
-//    and the item entry of a shading (the picture of the fallback drawing, PDFAppEditContentItemEntry::getPriority
-//    above the item of E1).
+//    GROUP_GROUPING after Make Clipping Group, and a button of the card Arrange beside Group).
+//  - The handles of a shading are no mode (the owner's decision of 2026-12-05): the tool Select shows them on a plain
+//    selection (pdfappeditcontenttools_shading.h); the card Shading is in pdfappeditcontentcards_shading.*.
+//  - getUses keeps its answers while nothing they depend on changes (the service PATTERNS, R20-18).
 //
 // The classes are private to the .cpp.
 
@@ -67,6 +69,13 @@ public:
     PDFAppEditContentGroupCards() = delete;
 
     static void registerParts(PDFAppEditContentRegistry* registry);
+
+    /// The uses of a form XObject or of a pattern (PDFContentSharedContent::getUses) with the owners of the document
+    /// the service PATTERNS of \p context has collected so far (contract 8, "The number of uses"); without that
+    /// service the loaded containers only. The card Shared content, the card Tiling pattern, the tag of the bar of
+    /// the isolation and the card Selection ask here; PDFAppEditContentPatternService::choicesChanged of the service
+    /// tells, that an answer may have changed. GUI thread.
+    static PDFContentSharedUses getUses(const PDFAppEditContentContext* context, PDFObjectReference object);
 };
 
 }   // namespace pdf
