@@ -300,7 +300,8 @@ private:
     QRectF m_rectangle;
 };
 
-/// The parent of the items of the page (layer Content): paints nothing; hidden during Preview
+/// The parent of the items of the page (layer Content): paints nothing; hidden during Preview. Inside of a level of a
+/// form or of a pattern cell it cuts its children to the clip of the level (the painting and the hit of QGraphicsScene).
 class PDFAppEditContentContentRootItem : public QGraphicsItem
 {
 public:
@@ -309,8 +310,24 @@ public:
         setFlag(QGraphicsItem::ItemHasNoContents, true);
     }
 
-    virtual QRectF boundingRect() const override { return QRectF(); }
+    /// The children are cut to the path in the coordinates of the item; an empty path: no clip
+    void setClipPath(const QPainterPath& path)
+    {
+        if (path == m_clipPath)
+        {
+            return;
+        }
+        prepareGeometryChange();
+        m_clipPath = path;
+        setFlag(QGraphicsItem::ItemClipsChildrenToShape, !path.isEmpty());
+    }
+
+    virtual QRectF boundingRect() const override { return m_clipPath.boundingRect(); }
+    virtual QPainterPath shape() const override { return m_clipPath; }
     virtual void paint(QPainter*, const QStyleOptionGraphicsItem*, QWidget*) override { }
+
+private:
+    QPainterPath m_clipPath;
 };
 
 /// The picture of Preview over the paper (layer Content, above the content root, which is hidden then)
@@ -438,6 +455,10 @@ public:
     static constexpr qreal MAXIMUM_UNDERLAY_PIXELS = 4000000.0;
     static constexpr qreal MAXIMUM_UNDERLAY_SCALE = 4.0;
 
+    /// Stage E4: the opacity of the backdrop of an isolated form or pattern cell - the page is dimmed as a dimmed item
+    /// of the page is (PDFAppEditContentItem::setDimmed)
+    static constexpr qreal BACKDROP_OPACITY = 0.35;
+
     /// The two pointers name one node (the owner comparison never reads an expired node)
     static bool isSameNode(const std::weak_ptr<const PDFContentNode>& known, const PDFContentNodePointer& node)
     {
@@ -493,6 +514,37 @@ public:
                 break;
         }
         return false;
+    }
+
+    /// Stage E4 (zadani_gui.md 4.27): the clip of the isolation path in the coordinates of the page - the /BBox of each
+    /// level of a form (ISO 32000-2, 8.10.2, Table 93: the box clips the form) and of a pattern cell (8.7.3.1, Table 75:
+    /// the box clips the cell) under the matrix of its container to the page, intersected; a group adds nothing. No value on
+    /// the page, inside of groups only, or when a container on the way is not loaded (no content is shown then). The
+    /// path has at most PDFContentEditSession::MAXIMUM_CONTAINER_NESTING levels.
+    static std::optional<QPainterPath> getLevelClip(const PDFContentEditSession& session, const std::vector<PDFAppEditContentIsolationLevel>& path)
+    {
+        std::optional<QPainterPath> clip;
+        for (const PDFAppEditContentIsolationLevel& level : path)
+        {
+            const PDFContentContainerKey& key = level.root.container;
+            if (!level.entry.isValid() || key.kind == PDFContentContainerKey::Kind::Page)
+            {
+                continue;
+            }
+
+            const PDFContentContainerPointer container = session.getContainer(key);
+            const std::optional<QTransform> containerToPage = PDFAppEditContentGeometryHelper::getContainerToPageMatrix(session, key, path);
+            if (!container || !containerToPage)
+            {
+                return std::nullopt;
+            }
+
+            QPainterPath box;
+            box.addRect(container->getBoundingBox().normalized());
+            box = containerToPage->map(box);
+            clip = clip ? clip->intersected(box) : box;
+        }
+        return clip;
     }
 
     /// The node sets a clip for the content behind it in its scope: a path with W / W*, a text of the rendering modes
@@ -574,6 +626,12 @@ PDFAppEditContentScene::PDFAppEditContentScene(PDFAppEditContentContext* context
     paper->setZValue(getLayerZ(PDFAppEditContentSceneLayer::Paper));
     addItem(paper);
     m_paperItem = paper;
+
+    // Stage E4: the backdrop of an isolated form or pattern cell (the page, dimmed) lies below the content root
+    m_backdropRoot = new PDFAppEditContentContentRootItem();
+    m_backdropRoot->setZValue(getLayerZ(PDFAppEditContentSceneLayer::Content) - 1.0);
+    m_backdropRoot->setOpacity(PDFAppEditContentSceneHelper::BACKDROP_OPACITY);
+    addItem(m_backdropRoot);
 
     m_contentRoot = new PDFAppEditContentContentRootItem();
     m_contentRoot->setZValue(getLayerZ(PDFAppEditContentSceneLayer::Content));
@@ -704,7 +762,10 @@ void PDFAppEditContentScene::updateNodes(const PDFContentChange& change)
         return;
     }
 
+    // m_containerKey is the container of the items: the page, or (stage E4) the isolated form / pattern cell
     bool isPageChanged = false;
+    bool isBackdropChanged = false;
+    bool isOtherCellChanged = false;
     std::set<PDFContentContainerKey> forms;
     for (const PDFContentContainerKey& key : change.containers)
     {
@@ -716,11 +777,40 @@ void PDFAppEditContentScene::updateNodes(const PDFContentChange& change)
         {
             forms.insert(key);
         }
+        else if (key.kind == PDFContentContainerKey::Kind::PatternCell)
+        {
+            isOtherCellChanged = true;
+        }
+        else if (key == m_pageKey)
+        {
+            isBackdropChanged = true;
+        }
     }
 
-    // The page: one walk, only the changed nodes get new items (the unchanged nodes are shared by the versions)
+    // Stage E4: an object painted with a tiling pattern keeps no link to the cell of the pattern. A cell changed from
+    // outside of it (Undo or Redo of a step made inside): everything is built again.
+    if (isOtherCellChanged)
+    {
+        synchronize(true);
+        return;
+    }
+
+    // The container of the items: one walk, only the changed nodes get new items (the unchanged nodes are shared by
+    // the versions)
     if (isPageChanged)
     {
+        synchronize(false);
+
+        // The cell edited now: the objects of the backdrop painted with its pattern are drawn again
+        if (m_containerKey.kind == PDFContentContainerKey::Kind::PatternCell)
+        {
+            synchronizeBackdrop(true);
+        }
+    }
+    else if (isBackdropChanged)
+    {
+        // The page below an isolated container (an Undo of a step of the page): the backdrop follows, and the matrix
+        // of the container to the page with it
         synchronize(false);
     }
 
@@ -751,8 +841,9 @@ std::vector<PDFContentNodeReference> PDFAppEditContentScene::getNodesAt(const QP
     }
 
     const PDFContentContainerPointer container = getContainer(m_containerKey);
-    if (!container)
+    if (!container || (m_contentClip && !m_contentClip->contains(scenePoint)))
     {
+        // Stage E4: outside of the clip of a form or a cell nothing is drawn, so nothing is hit
         return result;
     }
 
@@ -921,9 +1012,11 @@ std::vector<PDFContentNodeReference> PDFAppEditContentScene::getNodesIn(const QR
     for (const PDFContentNodeReference& node : getSelectableLeaves())
     {
         // Inside by the edges (a box of a line has no height; QRectF::contains refuses such a rectangle)
+        // Stage E4: an object wholly outside of the clip of a form or a cell is not drawn, so it is not taken
         const QRectF box = PDFAppEditContentGeometryHelper::getPageBoundingBox(m_context.data(), node);
         const bool isInside = box.left() >= rectangle.left() && box.right() <= rectangle.right() && box.top() >= rectangle.top() && box.bottom() <= rectangle.bottom();
-        if (!box.isNull() && isInside)
+        const bool isDrawn = !m_contentClip || m_contentClip->intersects(box);
+        if (!box.isNull() && isInside && isDrawn)
         {
             result.push_back(node);
         }
@@ -938,7 +1031,14 @@ QRectF PDFAppEditContentScene::getPaperRectangle() const
 
 QRectF PDFAppEditContentScene::getContentRectangle() const
 {
-    return m_contentRoot->childrenBoundingRect();
+    // In the coordinates of the scene: the content root has the matrix of an isolated container (stage E4), the
+    // backdrop is the page
+    return m_contentRoot->mapRectToScene(m_contentRoot->childrenBoundingRect()).united(m_backdropRoot->childrenBoundingRect());
+}
+
+const std::optional<QPainterPath>& PDFAppEditContentScene::getContentClip() const
+{
+    return m_contentClip;
 }
 
 PDFAppEditContentSelectionItem* PDFAppEditContentScene::getSelectionItem() const
@@ -1042,10 +1142,20 @@ void PDFAppEditContentScene::setGestureTransform(const std::vector<PDFContentNod
         }
     }
 
+    // The gesture is given in the default space of the page; the items lie in the space of their container (stage E4:
+    // the content root has the matrix of an isolated container), so they get the same move seen from there
     m_gestureTransform = transform;
+    QTransform itemTransform = transform;
+    const QTransform containerToPage = m_contentRoot->transform();
+    if (!containerToPage.isIdentity())
+    {
+        bool isInvertible = false;
+        const QTransform pageToContainer = containerToPage.inverted(&isInvertible);
+        itemTransform = isInvertible ? containerToPage * transform * pageToContainer : QTransform();
+    }
     for (PDFAppEditContentItem* item : m_gestureItems)
     {
-        item->setGestureTransform(transform);
+        item->setGestureTransform(itemTransform);
     }
     m_selectionItem->updateGeometry();
 }
@@ -1463,7 +1573,7 @@ PDFAppEditContentItem* PDFAppEditContentScene::createItem(const PDFContentContai
         addItem(item);
     }
     m_liveItems[item->getSerial()] = item;
-    if (parentItem != m_contentRoot)
+    if (parentItem != m_contentRoot && parentItem != m_backdropRoot)
     {
         ++m_formItemCount;
     }
@@ -1485,7 +1595,7 @@ void PDFAppEditContentScene::forgetItemTree(QGraphicsItem* root)
         stack.pop_back();
         if (PDFAppEditContentItem* item = qgraphicsitem_cast<PDFAppEditContentItem*>(current))
         {
-            if (m_liveItems.erase(item->getSerial()) > 0 && item->parentItem() && item->parentItem() != m_contentRoot && m_formItemCount > 0)
+            if (m_liveItems.erase(item->getSerial()) > 0 && item->parentItem() && item->parentItem() != m_contentRoot && item->parentItem() != m_backdropRoot && m_formItemCount > 0)
             {
                 --m_formItemCount;
             }
@@ -1545,14 +1655,22 @@ void PDFAppEditContentScene::synchronize(bool isFullRebuild)
     ++m_walkCount;
 
     PDFContentEditSession* session = m_context->getSession();
-    const PDFContentContainerKey pageKey = m_context->getPageKey();
-    const PDFContentContainerPointer container = getContainer(pageKey);
+
+    // Stage E4 (contract 12): the items are those of the edited container - the page, or the form / the pattern cell
+    // of the innermost level of the isolation path, drawn through its matrix to the page. A container on the way,
+    // which is not loaded or has lost its entry node (between modelChanged and the check of the path), is "no content".
+    const PDFContentContainerKey shownPageKey = m_context->getPageKey();
+    const PDFContentContainerKey pageKey = m_context->getContainerKey();
+    const std::optional<QTransform> containerToPage = pageKey.isValid() ? PDFAppEditContentGeometryHelper::getContainerToPageMatrix(*session, pageKey, m_context->getIsolationPath())
+                                                                        : std::nullopt;
+    const PDFContentContainerPointer container = containerToPage ? getContainer(pageKey) : PDFContentContainerPointer();
 
     // Another page (or a rebuild): every item goes; another page: the pictures of its images too
-    if (pageKey != m_containerKey)
+    if (shownPageKey != m_pageKey)
     {
         clearPictures();
     }
+    m_pageKey = shownPageKey;
     if (isFullRebuild || pageKey != m_containerKey || !container)
     {
         clearGestureTransform();
@@ -1567,7 +1685,19 @@ void PDFAppEditContentScene::synchronize(bool isFullRebuild)
         m_containerVersion = 0;
     }
     m_containerKey = pageKey;
+    m_contentRoot->setTransform(containerToPage.value_or(QTransform()));
+
+    // Stage E4: inside of a form or a pattern cell the content is cut to the boxes of the levels, as the document draws
+    // it (it cannot be seen there, so it is not hit either)
+    m_contentClip = containerToPage ? Helper::getLevelClip(*session, m_context->getIsolationPath()) : std::nullopt;
+    QPainterPath localClip;
+    if (m_contentClip && containerToPage->isInvertible())
+    {
+        localClip = containerToPage->inverted().map(*m_contentClip);
+    }
+    static_cast<PDFAppEditContentContentRootItem*>(m_contentRoot)->setClipPath(localClip);
     updatePaper();
+    synchronizeBackdrop(isFullRebuild);
     if (!container || !container->getRoot())
     {
         updateComplexity();
@@ -1754,6 +1884,177 @@ void PDFAppEditContentScene::synchronize(bool isFullRebuild)
     m_selectionItem->updateGeometry();
 }
 
+void PDFAppEditContentScene::synchronizeBackdrop(bool isFullRebuild)
+{
+    using Helper = PDFAppEditContentSceneHelper;
+
+    // The backdrop is the page, while a form or a pattern cell is edited; built again for another version of the page
+    const PDFContentContainerPointer page = m_context && m_containerKey.isValid() && m_containerKey != m_pageKey ? getContainer(m_pageKey) : PDFContentContainerPointer();
+    const quint64 version = page && page->getRoot() ? page->getVersion() : 0;
+    if (!isFullRebuild && version == m_backdropVersion)
+    {
+        updateBackdropEntry();
+        return;
+    }
+
+    const QList<QGraphicsItem*> oldItems = m_backdropRoot->childItems();
+    for (QGraphicsItem* child : oldItems)
+    {
+        if (PDFAppEditContentItem* item = qgraphicsitem_cast<PDFAppEditContentItem*>(child))
+        {
+            retireItem(item);
+        }
+    }
+    m_backdropVersion = version;
+    m_backdropEntrySerial = 0;
+    if (version == 0)
+    {
+        return;
+    }
+
+    // The content of the page in its order with its clip scopes and its hidden nodes (as synchronize walks it; no
+    // records: an item of the backdrop is not an object of the edited root). Each node once: the container is a tree.
+    const PDFContentEditSession* session = m_context->getSession();
+    const PDFContentDisplayContext displayContext = getDisplayContext();
+    struct Entry
+    {
+        PDFContentNodePointer node;
+        PDFAppEditContentClipPathsPointer savedClip;
+        bool isExit = false;
+        bool isHidden = false;
+    };
+
+    std::vector<Entry> stack;
+    for (auto it = page->getRoot()->getChildren().crbegin(); it != page->getRoot()->getChildren().crend(); ++it)
+    {
+        stack.push_back(Entry{ *it, nullptr, false, false });
+    }
+
+    PDFAppEditContentClipPathsPointer clip;
+    qreal order = 0.0;
+    while (!stack.empty())
+    {
+        Entry entry = std::move(stack.back());
+        stack.pop_back();
+        if (entry.isExit)
+        {
+            clip = std::move(entry.savedClip);
+            continue;
+        }
+
+        const PDFContentNode& node = *entry.node;
+        const bool isHidden = entry.isHidden || session->isNodeHidden(PDFContentNodeReference{ m_pageKey, node.getId() });
+        PDFAppEditContentItem* item = nullptr;
+        if (!Helper::hasNoItem(node.getKind()))
+        {
+            item = createItem(*page, node, m_backdropRoot);
+            if (item)
+            {
+                item->setZValue(order);
+                item->setClipPaths(clip);
+                item->setEditorState(false, isHidden);
+            }
+            order += 1.0;
+        }
+
+        if (Helper::hasClip(node))
+        {
+            if (std::optional<QPainterPath> clipPath = Helper::getClipPath(node, *page, displayContext, item))
+            {
+                clip = Helper::appendClip(clip, std::move(*clipPath));
+            }
+        }
+
+        if (Helper::hasChildItems(node.getKind()))
+        {
+            if (node.getKind() == PDFContentNodeKind::Group)
+            {
+                stack.push_back(Entry{ nullptr, clip, true, false });
+            }
+            for (auto it = node.getChildren().crbegin(); it != node.getChildren().crend(); ++it)
+            {
+                stack.push_back(Entry{ *it, nullptr, false, isHidden });
+            }
+        }
+    }
+
+    // The forms of the backdrop are built as those of the page; the use of the edited form is hidden
+    updateBackdropEntry();
+    requestMissingForms();
+}
+
+void PDFAppEditContentScene::updateBackdropEntry()
+{
+    // The item hidden so far is shown again (its node may not be the entry of the level any more)
+    if (m_backdropEntrySerial != 0)
+    {
+        const auto it = m_liveItems.find(m_backdropEntrySerial);
+        if (it != m_liveItems.end())
+        {
+            if (PDFAppEditContentFormItem* outer = dynamic_cast<PDFAppEditContentFormItem*>(it->second->parentItem()))
+            {
+                // A use inside of a form follows the hidden state of that form
+                it->second->setVisible(true);
+                outer->updateChildrenVisibility();
+            }
+            else
+            {
+                it->second->setVisible(true);
+            }
+        }
+        m_backdropEntrySerial = 0;
+    }
+
+    if (!m_context || m_backdropVersion == 0 || m_containerKey.kind != PDFContentContainerKey::Kind::Form)
+    {
+        // A pattern cell: the object painted with the pattern stays in the backdrop (it shows the tiles around the cell)
+        return;
+    }
+
+    // The uses of the forms of the levels from the page down: the item of each use is a child of the item of the use
+    // of the level before (at most MAXIMUM_CONTAINER_NESTING levels; the children of one item are searched once)
+    QGraphicsItem* parent = m_backdropRoot;
+    PDFAppEditContentItem* found = nullptr;
+    PDFContentContainerKey current = m_pageKey;
+    for (const PDFAppEditContentIsolationLevel& level : m_context->getIsolationPath())
+    {
+        if (!level.entry.isValid() || level.root.container == current)
+        {
+            // A group of the same container
+            continue;
+        }
+        if (level.root.container.kind != PDFContentContainerKey::Kind::Form || level.entry.container != current)
+        {
+            return;
+        }
+
+        found = nullptr;
+        const QList<QGraphicsItem*> children = parent->childItems();
+        for (QGraphicsItem* child : children)
+        {
+            PDFAppEditContentItem* item = qgraphicsitem_cast<PDFAppEditContentItem*>(child);
+            if (item && item->getNodeId() == level.entry.node)
+            {
+                found = item;
+                break;
+            }
+        }
+        if (!found)
+        {
+            // Not built yet: requestMissingForms calls again after it has built the form around it
+            return;
+        }
+        parent = found;
+        current = level.root.container;
+    }
+
+    if (found && current == m_containerKey)
+    {
+        found->setVisible(false);
+        m_backdropEntrySerial = found->getSerial();
+    }
+}
+
 void PDFAppEditContentScene::requestMissingForms()
 {
     // The forms of the page, whose containers are loaded and not built into their items yet (the session loads the
@@ -1765,8 +2066,9 @@ void PDFAppEditContentScene::requestMissingForms()
         const auto it = m_liveItems.find(serial);
         PDFAppEditContentFormItem* formItem = it != m_liveItems.end() ? dynamic_cast<PDFAppEditContentFormItem*>(it->second) : nullptr;
         const PDFContentContainerPointer form = formItem ? getContainer(formItem->getFormKey()) : PDFContentContainerPointer();
-        if (!form || form->getVersion() == formItem->getFormVersion())
+        if (!form || form->getVersion() == formItem->getFormVersion() || serial == m_backdropEntrySerial)
         {
+            // Built already; or (stage E4) the hidden use of the form edited now - the items of the content root draw it
             continue;
         }
 
@@ -1796,6 +2098,12 @@ void PDFAppEditContentScene::requestMissingForms()
         {
             buildForm(formItem, build.depth, &queue);
         }
+    }
+
+    // Stage E4: a form of the backdrop built now may hold the use of the form edited now
+    if (!queue.empty())
+    {
+        updateBackdropEntry();
     }
 }
 
@@ -2274,6 +2582,7 @@ void PDFAppEditContentScene::onPreviewChanged()
     const bool isPreview = m_context && m_context->isPreviewActive();
     const PDFContentNodeReference typed = isPreview ? stopTyping() : PDFContentNodeReference();
     m_contentRoot->setVisible(!isPreview);
+    m_backdropRoot->setVisible(!isPreview);
     m_previewItem->setVisible(isPreview);
     m_selectionItem->setVisible(!isPreview);
     m_toolPreviewItem->setVisible(!isPreview);

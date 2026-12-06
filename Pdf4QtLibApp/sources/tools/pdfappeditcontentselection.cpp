@@ -126,7 +126,33 @@ void PDFAppEditContentSelection::assign(std::vector<PDFContentNodeReference> nod
 
 void PDFAppEditContentSelection::onSelectionChangeRequested(const QList<PDFContentNodeReference>& nodes)
 {
-    setNodes(std::vector<PDFContentNodeReference>(nodes.cbegin(), nodes.cend()));
+    // Stage E4 (contract 12 of pdfappeditcontentisolation.h, "Undo and Redo never enter a level"): only the nodes of
+    // the edited root are taken - a step made inside of a form and undone on the page names nodes of the form, a step
+    // made on the page and undone inside of a group names nodes outside of the group; they are not the user's to select
+    // now. A node inside of the root reaches it by its parents (at most the depth of a tree of the core).
+    const PDFContentContainerPointer container = m_context ? m_context->getContainer() : PDFContentContainerPointer();
+    const PDFContentNodeReference root = m_context ? m_context->getEditedRoot() : PDFContentNodeReference();
+    std::vector<PDFContentNodeReference> selected;
+    selected.reserve(size_t(nodes.size()));
+    for (const PDFContentNodeReference& node : nodes)
+    {
+        if (!container || node.container != container->getKey() || node.node == root.node)
+        {
+            continue;
+        }
+
+        PDFContentNodeId current = node.node;
+        for (int depth = 0; depth <= PDFContentContainer::MAXIMUM_DEPTH + 2 && current.isValid() && current != root.node; ++depth)
+        {
+            const PDFContentNodePointer parent = container->getParent(current);
+            current = parent ? parent->getId() : PDFContentNodeId();
+        }
+        if (current.isValid() && current == root.node)
+        {
+            selected.push_back(node);
+        }
+    }
+    setNodes(selected);
 }
 
 void PDFAppEditContentSelection::onChanged()
@@ -433,7 +459,7 @@ PDFAppEditContentSelectionItem::Handle PDFAppEditContentSelectionItem::getHandle
     }
 
     // The handles have a constant size on the screen; a hit has 3 px more around them
-    const qreal reach = (HANDLE_SIZE * 0.5 + 3.0) * pixelSize;
+    const qreal reach = HANDLE_REACH * pixelSize;
     if (QLineF(scenePoint, getRotationHandlePoint()).length() <= reach)
     {
         return Handle::Rotation;
@@ -449,6 +475,28 @@ PDFAppEditContentSelectionItem::Handle PDFAppEditContentSelectionItem::getHandle
         }
     }
     return Handle::None;
+}
+
+std::vector<QPointF> PDFAppEditContentSelectionItem::getHandlePoints(qreal pixelSize) const
+{
+    using Helper = PDFAppEditContentSelectionItemHelper;
+
+    // The points getHandleAt hits: the shown handles of the frame and the rotation handle
+    std::vector<QPointF> points;
+    if (m_handleBox.isNull() || !isVisible())
+    {
+        return points;
+    }
+    const QRectF box = Helper::grow(m_handleBox, Helper::getHandleOffset(m_isMultiple, pixelSize));
+    for (const Handle handle : Helper::HANDLES)
+    {
+        if (isHandleShown(handle))
+        {
+            points.push_back(getHandlePoint(box, handle));
+        }
+    }
+    points.push_back(getRotationHandlePoint());
+    return points;
 }
 
 int PDFAppEditContentSelectionItem::getFrameCount() const

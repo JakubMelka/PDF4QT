@@ -419,12 +419,23 @@ public:
         return toPage->inverted().map(pagePoint);
     }
 
-    /// The point, to which Paste moves the content: the center of the visible part of the page, else the center of the page
+    /// The point, to which Paste moves the content: the center of the visible part of the page, else - inside of a level of
+    /// the isolation (stage E4) the center of the box of the level on the page, on the page the center of the page
     static QPointF getPasteCenter(const PDFAppEditContentContext* context)
     {
         if (const PDFAppEditContentView* view = context->getView())
         {
             return view->getVisibleCenter();
+        }
+        if (!context->getIsolationPath().empty())
+        {
+            // The object, through which a form or a cell was entered (a node of the level above), else the group
+            const PDFAppEditContentIsolationLevel& level = context->getIsolationPath().back();
+            const QRectF box = PDFAppEditContentGeometryHelper::getPageBoundingBox(context, level.entry.isValid() ? level.entry : level.root);
+            if (!box.isNull())
+            {
+                return box.center();
+            }
         }
         const PDFContentContainerPointer page = context->getSession()->getContainer(context->getPageKey());
         return page ? page->getBoundingBox().center() : QPointF();

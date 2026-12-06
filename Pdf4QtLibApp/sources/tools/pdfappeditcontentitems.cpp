@@ -416,7 +416,8 @@ qreal PDFAppEditContentItem::getItemTolerance(qreal sceneTolerance) const
 
 void PDFAppEditContentItem::paintHiddenOutline(QPainter* painter, const QPainterPath& outline) const
 {
-    QPen pen(PDFAppEditContentItemsHelper::getThemeColor(PDFThemeColors::BorderStrong));
+    // The frame -layers-hidden (pe4_figma_texts.md frame 17): 1 px dashed border/separator, no fill (R21-9)
+    QPen pen(PDFAppEditContentItemsHelper::getThemeColor(PDFThemeColors::BorderSeparator));
     pen.setCosmetic(true);
     pen.setWidthF(1.0);
     pen.setStyle(Qt::DashLine);

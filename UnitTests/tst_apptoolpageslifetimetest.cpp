@@ -3701,6 +3701,7 @@ const std::vector<ToolPagesLifetimeScenario>& ToolPagesLifetimePackages::getScen
         registerContentColorScenarios(&result);
         registerContentLayersScenarios(&result);
         registerContentGroupsScenarios(&result);
+        registerContentShadingScenarios(&result);
         return result;
     }();
     return scenarios;

@@ -22,21 +22,31 @@
 
 #include "pdfappeditcontenttools.h"
 
+#include "pdfappeditcontentcards_groups.h"
 #include "pdfappeditcontentcontext.h"
 #include "pdfappeditcontentgrid.h"
+#include "pdfappeditcontentpanels_layers.h"
 #include "pdfappeditcontentpanels_objects.h"
 #include "pdfappeditcontentregistry.h"
 #include "pdfappeditcontentscene.h"
 #include "pdfappeditcontentselection.h"
+#include "pdfappeditcontenttools_shading.h"
 #include "pdfappeditcontentview.h"
+#include "pdfapplocale.h"
 #include "pdfdocumenttoolgui.h"
 #include "pdfthemecolors.h"
 #include "pdfthememanager.h"
 
+#include "pdfcontentcommands_groups.h"
 #include "pdfcontentcommands_shapes.h"
 #include "pdfcontenteditsession.h"
+#include "pdfcontentgroups.h"
 
 #include <QApplication>
+#include <QDataStream>
+#include <QDrag>
+#include <QMimeData>
+#include <QPainterPath>
 #include <QKeyEvent>
 #include <QLineF>
 #include <QMetaObject>
@@ -46,6 +56,7 @@
 #include <QtMath>
 
 #include <cmath>
+#include <memory>
 #include <set>
 #include <utility>
 
@@ -936,9 +947,11 @@ public:
 };
 
 PDFAppEditContentSelectTool::PDFAppEditContentSelectTool(PDFAppEditContentContext* context) :
-    PDFAppEditContentTool(context)
+    PDFAppEditContentTool(context),
+    m_shading(std::make_unique<PDFAppEditContentShadingTool>(context))
 {
-
+    // The engine of the handles of a shading is a tool of the same controller, which is never registered nor active:
+    // it is driven by this tool only (getShadingHandles)
 }
 
 PDFAppEditContentSelectTool::~PDFAppEditContentSelectTool() = default;
@@ -966,7 +979,14 @@ qreal PDFAppEditContentSelectTool::getPixelSize() const
 
 void PDFAppEditContentSelectTool::deactivate()
 {
+    // A drag of the objects out of the canvas ends (its exec returns; the tool checks its controller afterwards)
+    if (m_isNodesDragging)
+    {
+        m_isNodesDragging = false;
+        QDrag::cancel();
+    }
     abortGesture();
+    m_shading->deactivate();
 }
 
 std::vector<PDFContentNodeReference> PDFAppEditContentSelectTool::getMovableSelection() const
@@ -1056,8 +1076,105 @@ void PDFAppEditContentSelectTool::modelChanged(const PDFContentChange& change)
         case Gesture::None:
         case Gesture::RubberBand:
         case Gesture::Guide:
+        case Gesture::ShadingHandle:
             break;
     }
+
+    // Stage E4: the handles of the shading follow the model (a drag of a handle ends, when its object changed under it)
+    updateShadingHandles();
+}
+
+void PDFAppEditContentSelectTool::activate(const PDFAppEditContentToolRequest& request)
+{
+    PDFAppEditContentTool::activate(request);
+    updateShadingHandles();
+}
+
+void PDFAppEditContentSelectTool::selectionChanged()
+{
+    updateShadingHandles();
+}
+
+void PDFAppEditContentSelectTool::updateShadingHandles()
+{
+    const PDFAppEditContentShadingTarget target = PDFAppEditContentShadingTarget::readSelection(getContext());
+    if (target.hasHandles())
+    {
+        // The engine reads the target again (a new version of the shading; a drag over an old one ends)
+        PDFAppEditContentToolRequest request;
+        request.target = target.node;
+        m_shading->activate(request);
+    }
+    else if (m_shading->getTarget().isValid() || m_shading->isDragActive())
+    {
+        m_shading->deactivate();
+        update();
+    }
+
+    if (m_gesture == Gesture::ShadingHandle && !m_shading->isDragActive())
+    {
+        m_gesture = Gesture::None;
+        update();
+    }
+}
+
+QMimeData* PDFAppEditContentSelectTool::createNodesMimeData(const PDFAppEditContentContext* context, const std::vector<PDFContentNodeReference>& nodes)
+{
+    const PDFContentEditSession* session = context ? context->getSession() : nullptr;
+    const PDFContentContainerPointer container = session && !nodes.empty() ? session->getContainer(nodes.front().container) : PDFContentContainerPointer();
+    if (!container || nodes.size() > PDFContentCommand::MAXIMUM_NODES_OF_COMMAND)
+    {
+        return nullptr;
+    }
+
+    // The layout of the rows of the tab Objects: the key of the container, its version, the number and the identifiers
+    QByteArray bytes;
+    QDataStream stream(&bytes, QIODevice::WriteOnly);
+    const PDFContentContainerKey& key = container->getKey();
+    stream << qint32(key.kind) << qint64(key.pageIndex) << qint64(key.reference.objectNumber) << qint64(key.reference.generation) << quint64(container->getVersion())
+           << quint32(nodes.size());
+    for (const PDFContentNodeReference& node : nodes)
+    {
+        if (node.container != key)
+        {
+            return nullptr;
+        }
+        stream << quint64(node.node.value);
+    }
+
+    QMimeData* data = new QMimeData();
+    data->setData(QString::fromLatin1(PDFAppEditContentView::NODES_MIME_TYPE), bytes);
+    return data;
+}
+
+bool PDFAppEditContentSelectTool::startNodesDrag()
+{
+    // The nodes, which cannot be dragged (too many, of two containers): no drag, the move goes on
+    PDFAppEditContentView* view = getView();
+    std::unique_ptr<QMimeData> data(view ? createNodesMimeData(getContext(), m_nodes) : nullptr);
+    if (!data)
+    {
+        return false;
+    }
+
+    // The move ends without a command (the objects are back), the drag replaces it
+    abortGesture();
+
+    // The allowed nested event loop (CLAUDE.md: QDrag::exec): anything may be closed meanwhile - afterwards the tool
+    // touches itself only while its controller (the owner of the tool) lives and is not retired; Qt deletes the drag
+    // and its data
+    QDrag* drag = new QDrag(view);
+    drag->setMimeData(data.release());
+    QPointer<PDFAppEditContentToolController> controller(getController());
+    m_isNodesDragging = true;
+    drag->exec(Qt::MoveAction | Qt::CopyAction, Qt::MoveAction);
+    if (!controller || PDFDeferredDeletion::isRetired(controller.data()))
+    {
+        return true;
+    }
+    m_isNodesDragging = false;
+    update();
+    return true;
 }
 
 QTransform PDFAppEditContentSelectTool::getResizeTransform(const QRectF& box, int handleValue, const QPointF& point, bool isAspectKept)
@@ -1162,7 +1279,8 @@ void PDFAppEditContentSelectTool::mousePress(QMouseEvent* event, const QPointF& 
     }
 
     // A handle of the selection: a resize or a rotation, behind the distance of a drag of the system (R6-10: a click on
-    // a handle with a jitter of the hand changes nothing)
+    // a handle with a jitter of the hand changes nothing). Stage E4 (decision 8 of the last fixes): the handles of the
+    // frame win over the handles of a shading (those are displaced away from them) and over the object.
     const Handle handle = scene->getSelectionItem()->getHandleAt(scenePoint, pixelSize);
     if (handle != Handle::None)
     {
@@ -1184,6 +1302,16 @@ void PDFAppEditContentSelectTool::mousePress(QMouseEvent* event, const QPointF& 
             update();
             return;
         }
+    }
+
+    // Stage E4: a handle of the shading of the selection lies over the object - the press drags it (the engine of the
+    // handles: one EditShading at the release)
+    if (m_shading->getTarget().hasHandles() && m_shading->getHandleAt(scenePoint))
+    {
+        m_shading->mousePress(event, scenePoint);
+        m_gesture = m_shading->isDragActive() ? Gesture::ShadingHandle : Gesture::None;
+        update();
+        return;
     }
 
     // Stage E3, P32: a guide under the point is dragged (the guides lie over the content; zadani_gui.md 4.15: a drop on a
@@ -1306,6 +1434,23 @@ void PDFAppEditContentSelectTool::mouseMove(QMouseEvent* event, const QPointF& s
     if (m_gesture == Gesture::Guide)
     {
         updateGuideGesture(event);
+        return;
+    }
+
+    if (m_gesture == Gesture::ShadingHandle)
+    {
+        // The engine follows the pointer from the model of the press (it asks for the repaint itself)
+        m_shading->mouseMove(event, scenePoint);
+        return;
+    }
+
+    // Stage E4 (decision 7 of the last fixes): the moved selection over the list of the tab Layers becomes a drag of its
+    // objects; the move ends without a command. Elsewhere, beyond the edge of the view too, the move goes on (the view
+    // keeps the mouse); a copy by Ctrl and nodes, which cannot be dragged, stay a move. The last call: the drag runs its
+    // own event loop.
+    if (m_gesture == Gesture::Move && !m_modifiers.testFlag(Qt::ControlModifier) &&
+        PDFAppEditContentLayersTab::isTreeAt(getContext(), event->globalPosition().toPoint()) && startNodesDrag())
+    {
         return;
     }
 
@@ -1443,6 +1588,7 @@ void PDFAppEditContentSelectTool::updateGesture()
         case Gesture::None:
         case Gesture::Pending:
         case Gesture::Guide:
+        case Gesture::ShadingHandle:
             return;
     }
 
@@ -1462,6 +1608,12 @@ void PDFAppEditContentSelectTool::mouseRelease(QMouseEvent* event, const QPointF
 
     switch (m_gesture)
     {
+        case Gesture::ShadingHandle:
+            // Stage E4: one EditShading of the engine at the release; its slots may close the tool (the last call)
+            m_gesture = Gesture::None;
+            m_shading->mouseRelease(event, scenePoint);
+            return;
+
         case Gesture::Pending:
         {
             // A click without a drag: Ctrl + click on a selected object removes it
@@ -1550,12 +1702,23 @@ void PDFAppEditContentSelectTool::finishGesture()
         return;
     }
 
+    // Stage E4: the gesture is a matrix T of the default space of the page; inside of a level of the isolation the
+    // command takes it in the space of the edited container: C x T x C^-1 with C the matrix of the container to the
+    // page (QTransform maps row vectors: a point p of the container goes to p x C on the page, is moved there by T and
+    // goes back by C^-1). The page itself has C = the identity.
+    QTransform commandTransform = transform;
+    const std::optional<QTransform> containerToPage = PDFAppEditContentGeometryHelper::getContainerToPageMatrix(*context->getSession(), context->getContainerKey(), context->getIsolationPath());
+    if (containerToPage && containerToPage->isInvertible())
+    {
+        commandTransform = *containerToPage * transform * containerToPage->inverted();
+    }
+
     // One command of the gesture (Copy with the move for Ctrl, else Transform); its slots may close the tool. A
     // resize by a handle is the resize of the core (zadani.md 12.2, QE.6: a path takes it into its coordinates and
     // holds its line width; PDFContentCommandFactory::createResize) - a move and a rotation stay the matrix.
-    PDFContentCommandPointer command = isCopy ? PDFContentCommandFactory::createCopy(nodes, context->getEditedRoot(), -1, transform)
-                                              : (gesture == Gesture::Resize ? PDFContentCommandFactory::createResize(nodes, transform)
-                                                                            : PDFContentCommandFactory::createTransform(nodes, transform));
+    PDFContentCommandPointer command = isCopy ? PDFContentCommandFactory::createCopy(nodes, context->getEditedRoot(), -1, commandTransform)
+                                              : (gesture == Gesture::Resize ? PDFContentCommandFactory::createResize(nodes, commandTransform)
+                                                                            : PDFContentCommandFactory::createTransform(nodes, commandTransform));
     context->execute(command);
     if (isAlive())
     {
@@ -1567,6 +1730,11 @@ void PDFAppEditContentSelectTool::abortGesture()
 {
     const bool wasActive = m_gesture != Gesture::None;
     const bool wasGuide = m_gesture == Gesture::Guide;
+    if (m_gesture == Gesture::ShadingHandle && m_shading->isDragActive())
+    {
+        // Stage E4: the handle of the shading goes back (no command)
+        m_shading->cancel();
+    }
     m_gesture = Gesture::None;
     m_pendingGesture = Gesture::None;
     m_transform = QTransform();
@@ -1645,6 +1813,13 @@ bool PDFAppEditContentSelectTool::keyPress(QKeyEvent* event)
         return false;
     }
 
+    // Stage E4: the keys of the handles of a shading (Tab / Shift+Tab walks them, the arrows move the focused one); the
+    // last call - a move is a command, whose slots may close the tool
+    if (m_gesture == Gesture::None && m_shading->getTarget().hasHandles() && m_shading->keyPress(event))
+    {
+        return true;
+    }
+
     const Qt::KeyboardModifiers modifiers = event->modifiers() & ~Qt::KeypadModifier;
     switch (event->key())
     {
@@ -1681,7 +1856,15 @@ bool PDFAppEditContentSelectTool::keyPress(QKeyEvent* event)
 
             // Rounded to the axes of the page (the rotations of /Rotate are by 90 degrees)
             delta = QPointF(std::round(delta.x() * 1000.0) / 1000.0, std::round(delta.y() * 1000.0) / 1000.0);
-            context->execute(PDFContentCommandFactory::createTransform(nodes, QTransform::fromTranslate(delta.x(), delta.y())));
+
+            // Stage E4: the move of the page in the space of the edited container, C x T x C^-1 (as at the end of a drag)
+            QTransform move = QTransform::fromTranslate(delta.x(), delta.y());
+            const std::optional<QTransform> containerToPage = PDFAppEditContentGeometryHelper::getContainerToPageMatrix(*context->getSession(), context->getContainerKey(), context->getIsolationPath());
+            if (containerToPage && containerToPage->isInvertible())
+            {
+                move = *containerToPage * move * containerToPage->inverted();
+            }
+            context->execute(PDFContentCommandFactory::createTransform(nodes, move));
             return true;
         }
 
@@ -1734,10 +1917,11 @@ void PDFAppEditContentSelectTool::modifiersChanged(Qt::KeyboardModifiers modifie
 
 bool PDFAppEditContentSelectTool::cancel()
 {
-    // Esc ends a drag without a command (KE.16); without a drag Select has nothing to cancel
+    // Esc ends a drag without a command (KE.16); without a drag only the focus of the keyboard on a handle of a shading
+    // is taken away (stage E4), else Select has nothing to cancel
     if (m_gesture == Gesture::None)
     {
-        return false;
+        return m_shading->cancel();
     }
 
     abortGesture();
@@ -1753,20 +1937,58 @@ QString PDFAppEditContentSelectTool::getStatusText() const
 {
     // Stage E3, P32: a snap in effect is said instead of the hint of the gesture (the frame -snapping)
     const QString snapText = getSnapText();
+    QString gestureText;
     switch (m_gesture)
     {
         case Gesture::Move:
-            return snapText.isEmpty() ? tr("Drag to move - Shift keeps the direction, Ctrl makes a copy") : tr("%1 · hold Alt to move without snapping").arg(snapText);
+            gestureText = snapText.isEmpty() ? tr("Drag to move - Shift keeps the direction, Ctrl makes a copy") : tr("%1 · hold Alt to move without snapping").arg(snapText);
+            break;
 
         case Gesture::Resize:
             if (!snapText.isEmpty())
             {
-                return tr("%1 · hold Alt to resize without snapping").arg(snapText);
+                gestureText = tr("%1 · hold Alt to resize without snapping").arg(snapText);
             }
-            return m_isAspectDefault ? tr("Drag to resize - Shift frees the proportions") : tr("Drag to resize - Shift keeps the proportions");
+            else
+            {
+                gestureText = m_isAspectDefault ? tr("Drag to resize - Shift frees the proportions") : tr("Drag to resize - Shift keeps the proportions");
+            }
+            break;
 
         case Gesture::Rotate:
-            return tr("Drag to rotate - Shift turns by 15°");
+            gestureText = tr("Drag to rotate - Shift turns by 15°");
+            break;
+
+        default:
+            break;
+    }
+
+    if (!gestureText.isEmpty())
+    {
+        // Stage E4 (zadani_gui.md 4.27): inside of a form or a pattern cell the part of the dragged objects outside of
+        // the clip of the level is not drawn - the status says so while their box leaves it (a hair inside: an object,
+        // which fills the box exactly, does not leave it)
+        const PDFAppEditContentScene* scene = getScene();
+        const std::optional<QPainterPath>* clip = scene ? &scene->getContentClip() : nullptr;
+        const QRectF box = m_transform.mapRect(m_gesture == Gesture::Move ? m_moveBox : m_startBox).adjusted(0.01, 0.01, -0.01, -0.01);
+        if (clip && *clip && !box.isNull() &&
+            !((*clip)->contains(box.topLeft()) && (*clip)->contains(box.topRight()) && (*clip)->contains(box.bottomLeft()) && (*clip)->contains(box.bottomRight())))
+        {
+            const bool isCell = getContext()->getContainerKey().kind == PDFContentContainerKey::Kind::PatternCell;
+            gestureText = tr("%1 · %2").arg(gestureText, isCell ? tr("outside of the pattern cell it is cut off") : tr("outside of the box of the form it is cut off"));
+        }
+        return gestureText;
+    }
+
+    switch (m_gesture)
+    {
+        case Gesture::Move:
+        case Gesture::Resize:
+        case Gesture::Rotate:
+            break;
+
+        case Gesture::ShadingHandle:
+            return m_shading->getStatusText();
 
         case Gesture::RubberBand:
             return tr("Drag to select the objects inside of the rectangle");
@@ -1804,6 +2026,12 @@ QString PDFAppEditContentSelectTool::getSelectionStatusText() const
         return QString();
     }
 
+    // Stage E4: the handles of a shading are shown (the frame -shading)
+    if (m_shading->getTarget().hasHandles())
+    {
+        return m_shading->getStatusText();
+    }
+
     // One object: a path, a clipping group, an image (the hints of the frames; a group made in this session is the one,
     // which the tool Clipping Path or Make Clipping Group has just made)
     const std::vector<PDFContentNodeReference>& nodes = selection->getNodes();
@@ -1815,8 +2043,32 @@ QString PDFAppEditContentSelectTool::getSelectionStatusText() const
             return QString();
         }
 
+        // Stage E4: a path or a text filled with a tiling pattern (the frame -tiling-pattern)
+        if (node->getKind() == PDFContentNodeKind::Path || node->getKind() == PDFContentNodeKind::TextObject)
+        {
+            const PDFObject pattern = PDFContentPatterns::getPatternOfNode(context->getSession(), nodes.front().container, nodes.front().node, false);
+            const std::optional<PDFContentPatternInfo> info = pattern.isReference() ? PDFContentPatterns::describe(context->getSession(), pattern) : std::nullopt;
+            if (info && info->kind != PDFContentPatternInfo::Kind::Shading)
+            {
+                return tr("The fill is a tiling pattern · Edit Pattern Cell opens the cell like a group");
+            }
+        }
+
         switch (node->getKind())
         {
+            case PDFContentNodeKind::FormUse:
+            {
+                // Stage E4: a use of a form (the frame -form-xobject) or of a transparency group (-transparency-group)
+                if (PDFContentTransparencyGroups::isGroup(context->getSession(), nodes.front().container, nodes.front().node))
+                {
+                    return tr("Transparency group selected · opacity and blend mode apply to the group as a whole");
+                }
+                const PDFContentSharedUses uses = PDFAppEditContentGroupCards::getUses(context, node->getData().xobject);
+                const QString count = PDFAppLocale::formatNumber(uses.count);
+                return uses.isExact ? tr("Form XObject selected · it is used %1× in the document · double-click or Enter edits its content").arg(count)
+                                    : tr("Form XObject selected · it is used at least %1× in the document · double-click or Enter edits its content").arg(count);
+            }
+
             case PDFContentNodeKind::Path:
                 return node->getData().paint.isClippingPath() ? QString() : tr("Path selected · drag to move · double-click or Enter edits its nodes");
 
@@ -1894,14 +2146,22 @@ QCursor PDFAppEditContentSelectTool::getCursor(const QPointF& scenePoint) const
         case Gesture::Guide:
             return QCursor(Helper::getGuideCursor(getView(), m_guideOrientation));
 
+        case Gesture::ShadingHandle:
+            return QCursor(Qt::SizeAllCursor);
+
         default:
             break;
     }
 
+    // The order of mousePress: the handles of the frame, then a handle of the shading of the selection (stage E4)
     const Handle handle = scene->getSelectionItem()->getHandleAt(scenePoint, scene->getPixelSize());
     if (handle != Handle::None)
     {
         return QCursor(Helper::getHandleCursor(getView(), scene->getSelectionItem()->getHandleBox(), handle));
+    }
+    if (m_gesture == Gesture::None && m_shading->getTarget().hasHandles() && m_shading->getHandleAt(scenePoint))
+    {
+        return QCursor(Qt::SizeAllCursor);
     }
 
     // Stage E3, P32: over a guide (a press drags it)
@@ -1917,7 +2177,11 @@ QCursor PDFAppEditContentSelectTool::getCursor(const QPointF& scenePoint) const
 
 void PDFAppEditContentSelectTool::paint(QPainter* painter, const PDFAppEditContentToolPaintContext& paintContext) const
 {
-    Q_UNUSED(paintContext);
+    // Stage E4: the axis and the handles of the shading of the selection (the engine guards the painter state itself)
+    if (m_shading->getTarget().hasHandles())
+    {
+        m_shading->paint(painter, paintContext);
+    }
 
     if (m_gesture != Gesture::RubberBand)
     {
@@ -1938,14 +2202,17 @@ void PDFAppEditContentSelectTool::paint(QPainter* painter, const PDFAppEditConte
 
 QRectF PDFAppEditContentSelectTool::getPreviewRectangle(qreal pixelSize) const
 {
-    // R6-11: only the rubber band is painted; its pen is cosmetic, 1 px wide and antialiased (a pixel on each side)
+    // R6-11: the rubber band is painted (its pen is cosmetic, 1 px wide and antialiased: a pixel on each side) and, stage
+    // E4, the handles of a shading
+    QRectF result = m_shading->getTarget().hasHandles() ? m_shading->getPreviewRectangle(pixelSize) : QRectF();
     if (m_gesture != Gesture::RubberBand)
     {
-        return QRectF();
+        return result;
     }
 
     const qreal margin = 2.0 * pixelSize;
-    return QRectF(m_pressPoint, m_currentPoint).normalized().adjusted(-margin, -margin, margin, margin);
+    const QRectF band = QRectF(m_pressPoint, m_currentPoint).normalized().adjusted(-margin, -margin, margin, margin);
+    return result.isNull() ? band : result.united(band);
 }
 
 // ---------------------------------------------------------------- registration

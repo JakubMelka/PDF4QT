@@ -60,6 +60,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <set>
 #include <utility>
 
 namespace pdf
@@ -1380,19 +1381,65 @@ public:
         return true;
     }
 
+    /// The most /Parent steps getCurrentPageResources follows (each node once anyway: its visited set)
+    static constexpr int MAXIMUM_PAGE_TREE_DEPTH = 1024;
+
+    /// The /Resources entry of a page as the builder has it now (R23-3): of the page, else the one it inherits from the
+    /// nearest node of the page tree above it (ISO 32000-2, 7.7.3.4, Table 31: Resources is inheritable); a null object
+    /// for none. The walk up the /Parent chain has one visited set (a cycle ends it) and MAXIMUM_PAGE_TREE_DEPTH steps.
+    static PDFObject getCurrentPageResources(PDFDocumentBuilder* builder, PDFObjectReference page)
+    {
+        std::set<PDFObjectReference> visited;
+        PDFObjectReference node = page;
+        for (int depth = 0; node.isValid() && depth <= MAXIMUM_PAGE_TREE_DEPTH && visited.insert(node).second; ++depth)
+        {
+            const PDFObject object = builder->getObjectByReference(node);
+            const PDFDictionary* dictionary = object.isDictionary() ? object.getDictionary() : nullptr;
+            if (!dictionary)
+            {
+                break;
+            }
+            if (!dictionary->get("Resources").isNull())
+            {
+                return dictionary->get("Resources");
+            }
+            const PDFObject& parent = dictionary->get("Parent");
+            node = parent.isReference() ? parent.getReference() : PDFObjectReference();
+        }
+        return PDFObject();
+    }
+
     /// The copy of the resources of the build for a container without resources of its own, with
     /// the added names in copies of their categories (an added name wins over a name of those
     /// resources, which the content does not use; never with content without resources inside:
     /// prepareInheritedResources)
-    static PDFObject createInheritedResources(const PDFDocument* document, const Item& item)
+    static PDFObject createInheritedResources(const PDFDocument* document, PDFDocumentBuilder* builder, const Item& item)
     {
-        const PDFDictionary* inherited = item.inheritedResources.isDictionary() ? item.inheritedResources.getDictionary() : nullptr;
+        // R23-3: a container read with the resources of its page alone is written with those resources as the builder
+        // has them NOW (an object the session replaced - DeleteLayer cleaned a direct membership dictionary of the page -
+        // wins over the copy read at load); the merged resources of a caller are the copy of the build
+        PDFObject inheritedResources = item.inheritedResources;
+        const PDFCatalog* catalog = document->getCatalog();
+        const PDFInteger pageIndex = item.container->getInheritedResourcesPageIndex();
+        if (!item.container->getInheritedResources().isDictionary() && pageIndex >= 0 && size_t(pageIndex) < catalog->getPageCount())
+        {
+            const PDFObject current = getCurrentPageResources(builder, catalog->getPage(size_t(pageIndex))->getPageReference());
+            const PDFObject currentObject = current.isReference() ? builder->getObjectByReference(current.getReference()) : current;
+            if (currentObject.isDictionary())
+            {
+                inheritedResources = currentObject;
+            }
+        }
+
+        const PDFDictionary* inherited = inheritedResources.isDictionary() ? inheritedResources.getDictionary() : nullptr;
 
         PDFDictionaryBuilder resources = inherited ? PDFDictionaryBuilder(*inherited) : PDFDictionaryBuilder();
         for (const PDFContentResourceCategory category : PDFContentResources::getCategories())
         {
             const QByteArray categoryKey = PDFContentResources::getCategoryKey(category);
-            const PDFDictionary* inheritedCategory = inherited ? document->getDictionaryFromObject(inherited->get(categoryKey)) : nullptr;
+            const PDFObject inheritedCategoryObject = inherited ? inherited->get(categoryKey) : PDFObject();
+            const PDFObject currentCategory = inheritedCategoryObject.isReference() ? builder->getObjectByReference(inheritedCategoryObject.getReference()) : inheritedCategoryObject;
+            const PDFDictionary* inheritedCategory = currentCategory.isDictionary() ? currentCategory.getDictionary() : nullptr;
             PDFDictionaryBuilder categoryDictionary = inheritedCategory ? PDFDictionaryBuilder(*inheritedCategory) : PDFDictionaryBuilder();
 
             bool isAdded = false;
@@ -1429,11 +1476,11 @@ public:
         {
             case ResourcesMode::Own:
                 // Its own dictionary: a dictionary shared with another content is never changed in place
-                dictionary.setEntry(PDFInplaceOrMemoryString("Resources"), item.stream.resources.write(builder));
+                dictionary.setEntry(PDFInplaceOrMemoryString("Resources"), item.stream.resources.write(builder, original->get("Resources")));
                 break;
 
             case ResourcesMode::Inherited:
-                dictionary.setEntry(PDFInplaceOrMemoryString("Resources"), createInheritedResources(document, item));
+                dictionary.setEntry(PDFInplaceOrMemoryString("Resources"), createInheritedResources(document, builder, item));
                 break;
 
             case ResourcesMode::None:
@@ -1456,7 +1503,9 @@ public:
 
         PDFDictionaryBuilder page(*current.getDictionary());
         page.setEntry(PDFInplaceOrMemoryString("Contents"), PDFObject::createReference(contents));
-        page.setEntry(PDFInplaceOrMemoryString("Resources"), item.stream.resources.write(builder));
+        // R22-6: the base of the written resources is /Resources of the page as it is now (a replaced object wins);
+        // R23-3: also when the page inherits them from its page tree node
+        page.setEntry(PDFInplaceOrMemoryString("Resources"), item.stream.resources.write(builder, getCurrentPageResources(builder, reference)));
         builder->setObject(reference, PDFObject::createDictionary(std::move(page)));
     }
 };

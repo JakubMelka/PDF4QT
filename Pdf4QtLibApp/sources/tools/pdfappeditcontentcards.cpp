@@ -22,6 +22,7 @@
 
 #include "pdfappeditcontentcards.h"
 
+#include "pdfappeditcontentcards_groups.h"
 #include "pdfappeditcontentcontext.h"
 #include "pdfappeditcontentfind.h"
 #include "pdfappeditcontentpanels_objects.h"
@@ -30,14 +31,17 @@
 #include "pdfappeditcontenttextedit.h"
 #include "pdfappeditcontenttools.h"
 #include "pdfappeditcontenttools_image.h"
+#include "pdfappeditcontenttools_shading.h"
 #include "pdfappeditcontenttools_text.h"
 #include "pdfapplocale.h"
 #include "pdfcatalog.h"
 #include "pdfcomponentsections.h"
 #include "pdfcontentarrange.h"
+#include "pdfcontentcommands_groups.h"
 #include "pdfcontentcommands_shapes.h"
 #include "pdfcontentcommands_text.h"
 #include "pdfcontenteditsession.h"
+#include "pdfcontentgroups.h"
 #include "pdfcontenttextlayout.h"
 #include "pdfdocument.h"
 #include "pdffluentwidgets.h"
@@ -722,6 +726,13 @@ public:
             PDFDeferredDeletion::connect(controller, &PDFAppEditContentToolController::stateChanged, this, &PDFAppEditContentSelectionCard::onToolStateChanged);
             PDFDeferredDeletion::connect(controller, &PDFAppEditContentToolController::activeToolChanged, this, &PDFAppEditContentSelectionCard::onEditorChanged);
         }
+
+        // Stage E4: the pages of a use of a form come from the owners of the document, which the service of the patterns
+        // collects in the background
+        if (PDFAppEditContentPatternService* patterns = context ? qobject_cast<PDFAppEditContentPatternService*>(context->getService(QString::fromLatin1(PDFAppEditContentServiceIds::PATTERNS))) : nullptr)
+        {
+            PDFDeferredDeletion::connect(patterns, &PDFAppEditContentPatternService::choicesChanged, this, &PDFAppEditContentSelectionCard::onEditorChanged);
+        }
     }
 
     static PDFAppEditContentFindController* getFind(const PDFAppEditContentContext* context)
@@ -1007,6 +1018,48 @@ private:
         return m_measure;
     }
 
+    /// R21-11, the frame -tiling-pattern ("Fill: tiling pattern P1"): the kind of the pattern of the fill of a path in
+    /// the sentence and the name of the pattern in the resources of the container of the path (no name: the kind
+    /// alone); \p label is the kind of the service, the answer for a pattern, which cannot be described
+    static QString getFillPatternText(const PDFAppEditContentContext* context, const PDFContentNodeReference& node, const QString& label)
+    {
+        const PDFContentEditSession* session = context->getSession();
+        const PDFContentContainerPointer container = session ? session->getContainer(node.container) : nullptr;
+        const PDFObject pattern = container ? PDFContentPatterns::getPatternOfNode(session, node.container, node.node, false) : PDFObject();
+        const std::optional<PDFContentPatternInfo> info = pattern.isNull() ? std::nullopt : PDFContentPatterns::describe(session, pattern);
+        if (!info)
+        {
+            return tr("Fill: %1").arg(label);
+        }
+
+        const QString name = QString::fromLatin1(container->getResources().getName(PDFContentResourceCategory::Pattern, pattern));
+        QString text;
+        if (info->kind != PDFContentPatternInfo::Kind::Shading)
+        {
+            text = tr("Fill: tiling pattern %1");
+        }
+        else
+        {
+            // ISO 32000-2, 8.7.4.5: 1 function-based, 2 axial, 3 radial, 4 - 7 meshes
+            switch (info->shadingType)
+            {
+                case 1:
+                    text = tr("Fill: function shading %1");
+                    break;
+                case 2:
+                    text = tr("Fill: axial shading %1");
+                    break;
+                case 3:
+                    text = tr("Fill: radial shading %1");
+                    break;
+                default:
+                    text = tr("Fill: mesh shading %1");
+                    break;
+            }
+        }
+        return text.arg(name).trimmed();
+    }
+
     /// Whether the subpaths of a path are closed (the frame -path-selected: "open subpaths"); a path, which is painted
     /// by s, b or b*, closes its subpaths. One pass over the segments.
     static QString getSubpathText(const PDFContentNode::Data& data)
@@ -1118,7 +1171,14 @@ private:
                     title = tr("%1 · %Ln segment(s)", nullptr, PDFAppEditContentObjectsModel::getSegmentCount(node)).arg(kind);
                     subtitle << getSubpathText(nodeData);
                 }
-                if (nodeData.paint.fill && nodeData.paint.stroke)
+                // Stage E4 (the frame -tiling-pattern): a fill by a pattern names the pattern instead of the paint
+                const PDFAppEditContentPatternService* patterns = qobject_cast<const PDFAppEditContentPatternService*>(context->getService(QString::fromLatin1(PDFAppEditContentServiceIds::PATTERNS)));
+                const QString fillPattern = patterns && nodeData.paint.fill ? patterns->getPaintLabel(selected.reference, false) : QString();
+                if (!fillPattern.isEmpty())
+                {
+                    subtitle = QStringList{ getFillPatternText(context, selected.reference, fillPattern) };
+                }
+                else if (nodeData.paint.fill && nodeData.paint.stroke)
                 {
                     subtitle << tr("fill and stroke");
                 }
@@ -1182,6 +1242,46 @@ private:
                 subtitle << node.getData().opaqueReason;
                 break;
 
+            case PDFContentNodeKind::Shading:
+            {
+                // Stage E4 (the frame -shading): "Shading · axial" / "2 color stops" (an editable axial or radial
+                // shading; another one keeps the size)
+                const PDFAppEditContentShadingTarget target = PDFAppEditContentShadingTarget::read(context, selected.reference);
+                if (target.isEditable())
+                {
+                    title = target.model.isRadial() ? tr("%1 · radial").arg(kind) : tr("%1 · axial").arg(kind);
+                    // (a shading has two stops at least: the plural form only)
+                    subtitle << tr("%Ln color stops", nullptr, int(target.model.stops.size()));
+                }
+                else if (!size.isEmpty())
+                {
+                    subtitle << size;
+                }
+                break;
+            }
+
+            case PDFContentNodeKind::FormUse:
+            {
+                // Stage E4 (the frames -form-xobject, -transparency-group): "Form XObject · <name>" / "3 objects inside ·
+                // used on pages 3 and 41"; a transparency group by the number of its objects
+                const PDFContentContainerPointer formContainer = node.getData().xobject.isValid() ? context->getSession()->getContainer(PDFContentContainerKey::createForm(node.getData().xobject))
+                                                                                                    : PDFContentContainerPointer();
+                if (PDFContentTransparencyGroups::isGroup(context->getSession(), selected.reference.container, node.getId()))
+                {
+                    if (formContainer && formContainer->getRoot())
+                    {
+                        title = tr("%1 · %Ln object(s)", nullptr, PDFAppEditContentObjectsModel::getChildRowCount(*formContainer->getRoot())).arg(kind);
+                    }
+                }
+                else
+                {
+                    const QString name = PDFAppEditContentObjectsModel::getDescription(node, document);
+                    title = name.isEmpty() ? kind : tr("%1 · %2").arg(kind, name);
+                }
+                subtitle << getFormUseSubtitle(context, selected.reference, node);
+                break;
+            }
+
             default:
                 if (!size.isEmpty())
                 {
@@ -1203,7 +1303,9 @@ private:
         const std::vector<PDFAppEditContentIsolationLevel>& levels = context->getIsolationPath();
         for (size_t i = 0; i < levels.size(); ++i)
         {
-            segments << levels[i].title;
+            // Stage E4 (the frame -isolation, coordinator's item 32): the card names the levels by their kinds, the bar of
+            // the isolation by the names of the objects
+            segments << getLevelKind(context, levels[i]);
             Target target;
             target.leaveLevels = int(levels.size() - i - 1);
             m_targets.push_back(target);
@@ -1270,6 +1372,63 @@ private:
             m_note->setText(node.getKind() == PDFContentNodeKind::Path ? tr("Double-click the path, or press Enter, to edit its nodes.")
                                                                        : tr("Double-click the object, or press Enter, to edit it."));
         }
+    }
+
+    /// The kind of a level of the isolation (stage E4): of the use, through which a form was entered ("Form XObject",
+    /// "Transparency group"), "Tiling pattern" for a pattern cell, of the root node for a group; the title of the level,
+    /// when its node is gone
+    static QString getLevelKind(const PDFAppEditContentContext* context, const PDFAppEditContentIsolationLevel& level)
+    {
+        if (level.entry.isValid() && level.root.container.kind == PDFContentContainerKey::Kind::PatternCell)
+        {
+            return tr("Tiling pattern");
+        }
+
+        const PDFContentNodeReference reference = level.entry.isValid() ? level.entry : level.root;
+        const PDFContentEditSession* session = context->getSession();
+        const PDFContentContainerPointer container = session ? session->getContainer(reference.container) : PDFContentContainerPointer();
+        const PDFContentNodePointer node = container ? container->getNode(reference.node) : PDFContentNodePointer();
+        return node ? PDFAppEditContentCardTools::getKindTitle(*node, session->getDocument()) : level.title;
+    }
+
+    /// The facts of a use of a form (the frames -form-xobject, -transparency-group): the objects inside of the form, the
+    /// pages, which show it ("used on pages 3 and 41"); a transparency group says how it is written
+    static QStringList getFormUseSubtitle(const PDFAppEditContentContext* context, const PDFContentNodeReference& use, const PDFContentNode& node)
+    {
+        QStringList subtitle;
+        const PDFContentEditSession* session = context->getSession();
+        const PDFObjectReference form = node.getData().xobject;
+        const PDFContentContainerPointer formContainer = form.isValid() ? session->getContainer(PDFContentContainerKey::createForm(form)) : PDFContentContainerPointer();
+        const bool isGroup = PDFContentTransparencyGroups::isGroup(session, use.container, use.node);
+        if (formContainer && formContainer->getRoot() && !isGroup)
+        {
+            const int count = PDFAppEditContentObjectsModel::getChildRowCount(*formContainer->getRoot());
+            subtitle << (count == 1 ? tr("1 object inside") : tr("%Ln objects inside", nullptr, count));
+        }
+
+        if (isGroup)
+        {
+            subtitle << tr("Written as a form XObject with a group dictionary");
+            return subtitle;
+        }
+
+        // The pages by contract 8 (indices from 0; a number, which is not exact, is "at least")
+        const PDFContentSharedUses uses = form.isValid() ? PDFAppEditContentGroupCards::getUses(context, form) : PDFContentSharedUses();
+        QStringList pages;
+        for (const PDFInteger page : uses.pages)
+        {
+            pages << PDFAppLocale::formatNumber(page + 1);
+        }
+        if (pages.size() == 1)
+        {
+            subtitle << tr("used on page %1").arg(pages.front());
+        }
+        else if (pages.size() > 1)
+        {
+            const QString last = pages.takeLast();
+            subtitle << tr("used on pages %1 and %2").arg(pages.join(QStringLiteral(", ")), last);
+        }
+        return subtitle;
     }
 
     void showMany(const PDFAppEditContentContext* context, const std::vector<PDFAppEditContentCardTools::SelectedNode>& nodes, int count)

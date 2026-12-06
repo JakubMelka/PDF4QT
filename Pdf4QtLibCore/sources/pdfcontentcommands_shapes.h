@@ -84,6 +84,9 @@ namespace pdf
 //                  effect -, a transfer function, rendering intent, flatness and the halftone family stay those of the
 //                  place).
 //    Written: "q [M cm] [/GSn gs] <colors> <w J j M d> <path> <painting operator> Q".
+//    In the cell of an uncolored tiling pattern (PDFContentContainer::isColorIgnored) the path is made without its
+//    two colors (ISO 32000-2, 8.7.3.3): the colors of the appearance say only, whether it is filled and stroked (fix
+//    wave E4, decision 3; FX24a's request 3).
 //  - The painting operator by the appearance: f / f* (fill), S (stroke), B / B* (both). A path with neither is
 //    refused; an empty path is refused. Colors: device spaces only in this stage (DeviceGray, DeviceRGB, DeviceCMYK,
 //    components 0 ... 1), as set_appearance; anything else is refused. Line width >= 0 and finite, miter limit >= 1,

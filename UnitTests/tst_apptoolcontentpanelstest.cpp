@@ -40,6 +40,7 @@
 #include "pdfappeditcontentpanels_pages.h"
 #include "pdfappeditcontentregistry.h"
 #include "pdfappeditcontentselection.h"
+#include "pdfappeditcontentview.h"
 #include "pdfapptoolgui_content.h"
 #include "pdfapptoolpagegrid.h"
 #include "pdfapptoolpanelpopup.h"
@@ -664,6 +665,11 @@ void AppToolContentPanelsTest::dropRefusesInvalidTargets()
 
     // Unknown content is not dragged
     QVERIFY(!model->mimeData({ model->index(8, 0) }));
+
+    // Decision 8 (FX26): the dragged rows carry the node identifiers for the tab Layers too (NODES_MIME_TYPE), the same
+    // data as the rows of the tree
+    QVERIFY(group->hasFormat(QString::fromLatin1(pdf::PDFAppEditContentView::NODES_MIME_TYPE)));
+    QCOMPARE(group->data(QString::fromLatin1(pdf::PDFAppEditContentView::NODES_MIME_TYPE)), group->data(QString::fromLatin1(Model::MIME_TYPE)));
 
     // A run of the tool pauses the editing: no drop
     context->setRunning(true);

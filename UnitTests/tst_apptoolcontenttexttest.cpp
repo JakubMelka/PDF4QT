@@ -41,6 +41,7 @@
 #include "pdfappeditcontentclipboard.h"
 #include "pdfappeditcontentcontext.h"
 #include "pdfappeditcontentfind.h"
+#include "pdfappeditcontentisolation.h"
 #include "pdfappeditcontentitems.h"
 #include "pdfappeditcontentpanels_objects.h"
 #include "pdfappeditcontentregistry.h"
@@ -58,6 +59,7 @@
 
 #include "pdfcontentcommands_text.h"
 #include "pdfcontenteditsession.h"
+#include "pdfcontentstreamwriter.h"
 #include "pdfcontentundostack.h"
 #include "pdfdocumentbuilder.h"
 #include "pdfdocumentreader.h"
@@ -152,6 +154,25 @@ public:
             builder.mergeTo(page, D::createDictionaryObject({ { "Resources", D::createDictionaryObject({ { "Font", D::createDictionaryObject({ { "F1", font } }) } }) },
                                                               { "Contents", contents } }));
         }
+        return pdf::PDFDocumentPointer(new pdf::PDFDocument(builder.build()));
+    }
+
+    /// R24-10: one page [0 0 200 200] drawing the form /Fm (/Matrix [1 0 0 1 30 40], /BBox [0 0 150 100]), whose own
+    /// resources hold the simple font /F1 and whose content is the basic text "AB DA" of 20 pt at 20 50 of the form
+    static pdf::PDFDocumentPointer createFormTextDocument()
+    {
+        pdf::PDFDocumentBuilder builder;
+        const pdf::PDFObject font = addPlainFont(&builder);
+        const pdf::PDFObject form = D::addStreamObject(&builder, { { "Type", pdf::PDFObject::createName("XObject") },
+                                                                   { "Subtype", pdf::PDFObject::createName("Form") },
+                                                                   { "BBox", D::createIntegerArrayObject({ 0, 0, 150, 100 }) },
+                                                                   { "Matrix", D::createIntegerArrayObject({ 1, 0, 0, 1, 30, 40 }) },
+                                                                   { "Resources", D::createDictionaryObject({ { "Font", D::createDictionaryObject({ { "F1", font } }) } }) } },
+                                                       QByteArrayLiteral("BT /F1 20 Tf 20 50 Td (AB DA) Tj ET"));
+        const pdf::PDFObjectReference page = builder.appendPage(QRectF(0, 0, 200, 200));
+        const pdf::PDFObject contents = D::addStreamObject(&builder, D::DictionaryEntries(), QByteArrayLiteral("/Fm Do"));
+        builder.mergeTo(page, D::createDictionaryObject({ { "Resources", D::createDictionaryObject({ { "XObject", D::createDictionaryObject({ { "Fm", form } }) } }) },
+                                                          { "Contents", contents } }));
         return pdf::PDFDocumentPointer(new pdf::PDFDocument(builder.build()));
     }
 
@@ -307,7 +328,8 @@ class ContentTextTestFixture
 public:
     /// \p isFullRegistry: the registry of the application (PDFAppEditContentBuiltins::registerAll - the pages, Delete,
     /// the clipboard, Find, every card) and the tab Objects next to the canvas (R10-9)
-    explicit ContentTextTestFixture(pdf::PDFDocumentPointer document, bool isFullRegistry = false)
+    /// \p addParts: more entries of the registry (the isolation of R24-10)
+    explicit ContentTextTestFixture(pdf::PDFDocumentPointer document, bool isFullRegistry = false, void (*addParts)(Registry*) = nullptr)
     {
         ContentTextTestRecorder::previewKeyCount = 0;
         if (isFullRegistry)
@@ -317,6 +339,10 @@ public:
         else
         {
             ContentTextTestHelper::fillRegistry(&registry);
+        }
+        if (addParts)
+        {
+            addParts(&registry);
         }
         context = new Context(std::move(document), pdf::PDFCMSPointer(), &registry, nullptr);
 
@@ -498,6 +524,9 @@ private Q_SLOTS:
     void newBlockCardWhileTyping();
     void splitTextInTheTypingMenu();
     void beginTypingSurvivesTheEndOfThePendingText();
+
+    // The last fixes of stage E4 (control review R24)
+    void typingInsideFormLevel();
 };
 
 void AppToolContentTextTest::initTestCase()
@@ -2640,6 +2669,47 @@ void AppToolContentTextTest::beginTypingSurvivesTheEndOfThePendingText()
     QObject::connect(editor, &Editor::stateChanged, &receiver, [editor]() { pdf::PDFDeferredDeletion::retire(editor); });
     QVERIFY(!editor->beginTyping(fixture.text()));
     QVERIFY(!fixture.scene()->isTyping());
+}
+
+void AppToolContentTextTest::typingInsideFormLevel()
+{
+    // R24-10 (P43 opened the typing inside a level; no font of the system is needed for an EXISTING text): the use of
+    // /Fm entered (contract 12: the edited container is the form), typing into its "AB DA" at the caret 2 inserts A -
+    // ONE change of the form, written in the space of the form: the glyph behind the insertion moves by the advance of
+    // A (0.7 x 20 = 14) from 47 to 61 of the FORM (on the page, under the /Matrix, it is at 91), the page content stays
+    // "/Fm Do"; Undo restores "AB DA" with the space at 47 and typing goes on
+    ContentTextTestFixture fixture(ContentTextTestHelper::createFormTextDocument(), false, &pdf::PDFAppEditContentIsolation::registerParts);
+    QVERIFY(fixture.showPage(0));
+    const std::vector<NodeReference> uses = ContentTextTestHelper::findNodes(fixture.context, pdf::PDFContentNodeKind::FormUse);
+    QCOMPARE(uses.size(), size_t(1));
+    const pdf::PDFContentContainerKey pageKey = fixture.context->getPageKey();
+    const QByteArray pageContent = pdftest::ContentTestDocuments::tokens(pdf::PDFContentStreamWriter::write(*fixture.context->getContainer()).content);
+    fixture.context->requestIsolation(uses.front());
+    QVERIFY(QTest::qWaitFor([&fixture]() { return fixture.context->getIsolationPath().size() == 1; }, ContentTextTestHelper::timeout(15000)));
+    QCOMPARE(fixture.context->getContainerKey().kind, pdf::PDFContentContainerKey::Kind::Form);
+    QCoreApplication::processEvents();
+
+    QVERIFY(fixture.beginTyping());
+    QCOMPARE(fixture.text().container, fixture.context->getContainerKey());
+    QCOMPARE(fixture.modelText(), QStringLiteral("AB DA"));
+    pdf::PDFContentTextModel model = fixture.editor()->getModel();
+    QVERIFY(ContentTextTestHelper::isNear(model.getMatrix().map(model.getItems()[2].textMatrix.map(QPointF(0.0, 0.0))).x(), 47.0));
+    fixture.editor()->setCaret(2, false);
+    pdf::PDFContentUndoStack* undoStack = fixture.context->getSession()->getUndoStack();
+    QVERIFY(undoStack->isClean());
+
+    QTest::keyClicks(fixture.view(), QStringLiteral("A"));
+    QCOMPARE(fixture.modelText(), QStringLiteral("ABA DA"));
+    QCOMPARE(undoStack->getCount(), size_t(1));
+    model = fixture.editor()->getModel();
+    QVERIFY(ContentTextTestHelper::isNear(model.getMatrix().map(model.getItems()[3].textMatrix.map(QPointF(0.0, 0.0))).x(), 61.0));
+    QCOMPARE(pdftest::ContentTestDocuments::tokens(pdf::PDFContentStreamWriter::write(*fixture.context->getSession()->getContainer(pageKey)).content), pageContent);
+
+    QVERIFY(fixture.context->getSession()->undo().has_value());
+    QCOMPARE(fixture.modelText(), QStringLiteral("AB DA"));
+    model = fixture.editor()->getModel();
+    QVERIFY(ContentTextTestHelper::isNear(model.getMatrix().map(model.getItems()[2].textMatrix.map(QPointF(0.0, 0.0))).x(), 47.0));
+    QVERIFY(fixture.editor()->isTyping());
 }
 
 QTEST_MAIN(AppToolContentTextTest)

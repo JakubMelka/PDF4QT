@@ -28,16 +28,19 @@
 #include "pdfcontenttext.h"
 #include "pdfglobal.h"
 
+#include <QColor>
 #include <QCoreApplication>
 #include <QPointF>
 #include <QString>
 
+#include <functional>
 #include <optional>
 #include <tuple>
 #include <vector>
 
 namespace pdf
 {
+class PDFContentCommandWork;
 class PDFContentEditSession;
 
 // Edit Content, stage E2, package P21 (the core of the text). Plan: zadani_jadro.md 4.5 (the
@@ -277,6 +280,39 @@ public:
     /// front of its first item), the end of the line before for false (createReplaceText). Every line break of the
     /// text is inserted in one pass (PDFContentTextModel::insertedLines). JSON: "lineStart": true.
     static PDFContentCommandPointer createReplaceText(PDFContentNodeReference text, size_t first, size_t count, QString newText, std::optional<PDFContentTextWrapOptions> wrap, bool isLineStart);
+
+    // ---- addition of the fix wave E4 (FX27a, decision 2: ConvertColor of a text of more colors) ----
+
+    /// A new color of a run (rewriteRunColors): the value as an operator of the content sets it, the color the canvas
+    /// shows and the color space of the processor state (PDFContentColorSpaces::createProcessorSpace)
+    struct RunColor
+    {
+        PDFContentColorValue value;     ///< A device space by its name, or the object of the space as the resources have it; the components; no pattern
+        QColor displayColor;            ///< Resolved for the canvas (PDFContentColorSpaces::getDisplayColor)
+        PDFColorSpacePointer space;     ///< The space of the state (not null)
+    };
+
+    /// The color a run gets: \p color no value keeps the color of the run; false (with \p errorText) refuses the command
+    using RunColorFunction = std::function<bool(const PDFContentTextRun& run, bool isStroking, std::optional<RunColor>* color, QString* errorText)>;
+
+    /// ConvertColor of a text, whose shows have more than one color of a paint (pdfcontentcommands_color.h, contract 2):
+    /// the text object is rewritten canonically (PDFContentTextWriter, as SetTextProperties rewrites it) with the fill
+    /// (\p isFill) and the stroke (\p isStroke) color of every run replaced by \p colorOf - show by show, each color
+    /// from its own run. The text must be editable (PDFContentTextModel::isEditable; else the refusal of the model).
+    /// The own override of the text object keeps everything but the colors asked for, which are baked into the runs
+    /// first (R9-2). Nothing else changes: the items, their positions, the runs' other properties, the marked content
+    /// inside (MCIDs, layer wrappers), the rendering modes (a clipping text is rewritten in place, R-1); behind the
+    /// last show the colors are set back to what the original text object left behind (R-3, ISO 32000-2, 9.3.8: a
+    /// color set inside of BT ... ET stays in effect after ET), so the content behind the text keeps its color.
+    /// \param work The work of the command (pdfcontentcommandengine.h)
+    /// \param isChanged Set, when a run got a new color (false: nothing was rewritten)
+    static bool rewriteRunColors(PDFContentCommandWork& work,
+                                 const PDFContentNodeReference& text,
+                                 bool isFill,
+                                 bool isStroke,
+                                 const RunColorFunction& colorOf,
+                                 bool* isChanged,
+                                 QString* errorText);
 };
 
 }   // namespace pdf

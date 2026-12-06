@@ -44,6 +44,7 @@
 #include <vector>
 
 class QKeyEvent;
+class QMimeData;
 class QMouseEvent;
 class QPainter;
 
@@ -54,6 +55,7 @@ class PDFAppEditContentContext;
 class PDFAppEditContentRegistry;
 class PDFAppEditContentScene;
 class PDFAppEditContentSelection;
+class PDFAppEditContentShadingTool;
 class PDFAppEditContentToolController;
 class PDFAppEditContentView;
 class PDFAppEditContentToolEntry;
@@ -520,6 +522,7 @@ public:
     explicit PDFAppEditContentSelectTool(PDFAppEditContentContext* context);
     virtual ~PDFAppEditContentSelectTool() override;
 
+    virtual void activate(const PDFAppEditContentToolRequest& request) override;
     virtual void deactivate() override;
     virtual void mousePress(QMouseEvent* event, const QPointF& scenePoint) override;
     virtual void mouseMove(QMouseEvent* event, const QPointF& scenePoint) override;
@@ -534,6 +537,31 @@ public:
     virtual void paint(QPainter* painter, const PDFAppEditContentToolPaintContext& paintContext) const override;
     virtual QRectF getPreviewRectangle(qreal pixelSize) const override;
     virtual void modelChanged(const PDFContentChange& change) override;
+    virtual void selectionChanged() override;
+
+    /// Stage E4 (the frame -shading; the owner's decision of 2026-12-05): the handles of a shading are shown and used
+    /// by the tool Select itself - no mode is entered - while the selection the user may change is ONE object with an
+    /// editable axial or radial shading (PDFAppEditContentShadingTarget::readSelection: a Shading node, or a path or a
+    /// text with a shading pattern). The engine of the handles (the drag, one EditShading at the release, Esc, the
+    /// keyboard: Tab / Shift+Tab walks the handles, the arrows move the focused one) is a PDFAppEditContentShadingTool
+    /// owned by this tool and never registered; its target follows the selection and the model. Never nullptr.
+    /// The handles are a part of the Tab walk of the objects (decision 6 of the last fixes, zadani_gui.md 4.20): Tab
+    /// after the last handle (Shift+Tab before the first one) is not taken, so the view selects the next (the previous)
+    /// object - the tool has no Tab walk of its own (hasOwnTabWalk false). A press hits the handles of the frame of
+    /// the selection first, then the handles of the shading, then the object (decision 8 of the last fixes).
+    const PDFAppEditContentShadingTool* getShadingHandles() const { return m_shading.get(); }
+
+    /// Stage E4 (decision 8, the frame -layers-assign; decision 7 of the last fixes): a move of the selection, whose
+    /// pointer comes over the list of the tab Layers of this tool (PDFAppEditContentLayersTab::isTreeAt), ends without a
+    /// command (the objects are back) and becomes a drag of its objects - a QDrag with the view as its source (the
+    /// allowed nested event loop of CLAUDE.md; after exec the tool touches itself only while its controller lives and
+    /// is not retired; deactivate cancels a running drag) carrying createNodesMimeData of the moved nodes; a drag
+    /// without a drop changes nothing. Anywhere else - beyond the edge of the view too - the move goes on; a copy by
+    /// Ctrl and nodes, for which createNodesMimeData gives nothing, stay a move.
+    /// The MIME data: PDFAppEditContentView::NODES_MIME_TYPE with the key of the container of the nodes, its version
+    /// and the node identifiers (the layout of the rows of the tab Objects, PDFAppEditContentObjectsModel::MIME_TYPE);
+    /// nullptr without a node or for nodes of a container, which is not loaded. The caller owns it.
+    static QMimeData* createNodesMimeData(const PDFAppEditContentContext* context, const std::vector<PDFContentNodeReference>& nodes);
 
     // ---- P11 (tests of the canvas) ----
 
@@ -546,7 +574,8 @@ public:
         RubberBand,
         Resize,
         Rotate,
-        Guide           ///< Stage E3, P32: a guide of the page is dragged (a drop on a ruler removes it; Esc puts it back)
+        Guide,          ///< Stage E3, P32: a guide of the page is dragged (a drop on a ruler removes it; Esc puts it back)
+        ShadingHandle   ///< Stage E4: a handle of the shading of the selection is dragged (getShadingHandles)
     };
 
     Gesture getGesture() const { return m_gesture; }
@@ -619,6 +648,17 @@ private:
 
     /// The gesture of the guide follows the pointer (\p event: the position over the rulers)
     void updateGuideGesture(QMouseEvent* event);
+
+    /// Stage E4: the target of the handles of the shading follows the selection (getShadingHandles); a drag of a handle
+    /// ends, when the handles go. Reads only: never executes a command.
+    void updateShadingHandles();
+
+    /// Stage E4: the move becomes a drag of its objects out of the canvas (createNodesMimeData); false (the move goes on,
+    /// nothing changed), when the nodes cannot be dragged
+    bool startNodesDrag();
+
+    std::unique_ptr<PDFAppEditContentShadingTool> m_shading;    ///< getShadingHandles
+    bool m_isNodesDragging = false;                             ///< QDrag::exec of startNodesDrag runs
 };
 
 /// The entries of this file for the registry (the tool Select; the action Select Enclosing Group)

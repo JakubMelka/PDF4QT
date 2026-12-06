@@ -4167,4 +4167,107 @@ PDFContentCommandPointer PDFContentTextCommands::createReplaceTextParts(PDFConte
     return std::make_shared<PDFContentReplaceTextPartsCommand>(text, std::move(parts));
 }
 
+bool PDFContentTextCommands::rewriteRunColors(PDFContentCommandWork& work,
+                                              const PDFContentNodeReference& text,
+                                              bool isFill,
+                                              bool isStroke,
+                                              const RunColorFunction& colorOf,
+                                              bool* isChanged,
+                                              QString* errorText)
+{
+    using TextHelper = PDFContentTextCommandHelper;
+    using Work = PDFContentCommandWork;
+    using Property = PDFContentStateProperty;
+
+    *isChanged = false;
+    Work::Container* container = nullptr;
+    PDFContentNodePointer node;
+    PDFContentTextModel model;
+    if (!TextHelper::getText(work, text, &container, &node, &model, true, errorText))
+    {
+        return false;
+    }
+
+    // The colors asked for leave the own override of the text (R9-2, as SetTextProperties): every run gets them first
+    PDFContentStatePropertySet keys;
+    if (isFill)
+    {
+        keys.insert(Property::FillColor);
+    }
+    if (isStroke)
+    {
+        keys.insert(Property::StrokeColor);
+    }
+
+    std::optional<PDFContentStateOverride> override;
+    if (!TextHelper::bakeOverride(node->getOverride(), &model, &keys, &override, errorText))
+    {
+        return false;
+    }
+
+    std::vector<PDFContentTextRun> runs = model.getRuns();
+    for (PDFContentTextRun& run : runs)
+    {
+        if (!run.state || !run.symbolicState)
+        {
+            continue;
+        }
+
+        for (const bool isStroking : { false, true })
+        {
+            if ((isStroking && !isStroke) || (!isStroking && !isFill))
+            {
+                continue;
+            }
+
+            std::optional<RunColor> color;
+            if (!colorOf(run, isStroking, &color, errorText))
+            {
+                return false;
+            }
+            if (!color || !color->space)
+            {
+                continue;
+            }
+
+            PDFColor original;
+            for (const PDFReal component : color->value.components)
+            {
+                original.push_back(PDFColorComponent(component));
+            }
+
+            const PDFColorSpacePointer space = color->space;
+            const QColor displayColor = color->displayColor;
+            run.state = TextHelper::createState(*run.state, [isStroking, &space, &displayColor, &original](PDFPageContentProcessorState& state)
+            {
+                if (isStroking)
+                {
+                    state.setStrokeColorSpace(space);
+                    state.setStrokeColor(displayColor, original);
+                }
+                else
+                {
+                    state.setFillColorSpace(space);
+                    state.setFillColor(displayColor, original);
+                }
+            });
+
+            // The source of the color, as an operator of the content sets it: the writer writes "g", "rg", "k" for a
+            // device space and "/name cs ... scn" for a space of the resources (PDFContentCommandHelper::makeValue)
+            PDFContentPropertySource source;
+            source.origin = PDFContentPropertySource::Origin::Operator;
+            source.object = !color->value.deviceSpace.isEmpty() ? PDFObject::createName(color->value.deviceSpace) : color->value.colorSpaceObject;
+            run.symbolicState = std::make_shared<const PDFContentSymbolicState>(run.symbolicState->withSource(isStroking ? Property::StrokeColor : Property::FillColor, source));
+            *isChanged = true;
+        }
+    }
+
+    if (!*isChanged)
+    {
+        return true;
+    }
+
+    return TextHelper::rewrite(work, container, text.node, model.withRunsOnly(std::move(runs)), std::nullopt, errorText, TextHelper::withOverride(override));
+}
+
 }   // namespace pdf

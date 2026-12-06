@@ -283,6 +283,12 @@ public:
     /// it just transforms two float buffers from input color space to output color space.
     virtual bool transformColorSpace(const ColorSpaceTransformParams& params) const = 0;
 
+    /// The name of the profile, with which this color management converts the colors of a device space (\p type
+    /// DeviceGray, DeviceRGB or DeviceCMYK): the name of the PDFColorProfileIdentifier it chose for that space (the
+    /// output intent of the document, when the settings consider it); empty, when it uses no profile (PDFCMSGeneric)
+    /// and for another type. Added by the fix wave E4 of Edit Content (the notice of a conversion names the profile).
+    virtual QString getDeviceProfileName(ColorSpaceType type) const { Q_UNUSED(type); return QString(); }
+
     /// Get D50 white point for XYZ color space
     static PDFColor3 getDefaultXYZWhitepoint();
 };

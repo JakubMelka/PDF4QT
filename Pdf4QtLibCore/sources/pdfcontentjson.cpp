@@ -35,6 +35,7 @@
 #include "pdfblendfunction.h"
 #include "pdfcatalog.h"
 #include "pdfcolorspaces.h"
+#include "pdfcontentcommandengine.h"
 #include "pdfcontenteditsession.h"
 #include "pdfcontenthash.h"
 #include "pdfcontenttreebuilder.h"
@@ -307,6 +308,20 @@ public:
         }
 
         return true;
+    }
+
+    /// The name of an original entry of the /ColorSpace resources of a container, whose object is \p object (empty,
+    /// when there is none)
+    static QByteArray getOriginalColorSpaceName(const PDFContentContainer& container, const PDFObject& object)
+    {
+        for (const PDFContentResources::Entry& entry : container.getResources().getEntries(PDFContentResourceCategory::ColorSpace))
+        {
+            if (entry.isOriginal && entry.object == object)
+            {
+                return entry.name;
+            }
+        }
+        return QByteArray();
     }
 
     /// The name of the family of a color space, which is not a device space set by g / rg / k
@@ -1307,6 +1322,190 @@ std::optional<PDFContentColorValue> PDFContentJson::readColor(const QJsonValue& 
     }
 
     color.deviceSpace = spaceName.toLatin1();
+    return color;
+}
+
+PDFContentJson::ColorSpaceName PDFContentJson::getColorSpaceName(const PDFContentEditSession* session, const PDFContentColorSpace& space, const PDFContentContainerKey& firstContainer)
+{
+    ColorSpaceName result;
+    if (space.isDevice())
+    {
+        result.space = QString::fromLatin1(space.deviceSpace);
+        return result;
+    }
+
+    if (!session)
+    {
+        return result;
+    }
+
+    if (const PDFContentContainerPointer container = session->getContainer(firstContainer))
+    {
+        const QByteArray name = PDFContentJsonHelper::getOriginalColorSpaceName(*container, space.object);
+        if (!name.isEmpty())
+        {
+            result.space = QLatin1Char('/') + QString::fromLatin1(name);
+            return result;
+        }
+    }
+
+    for (const PDFContentContainerKey& key : session->getContainerKeys())
+    {
+        const PDFContentContainerPointer container = session->getContainer(key);
+        if (!container || key == firstContainer || !container->getRoot() || container->getRoot()->getChildren().empty())
+        {
+            continue;
+        }
+
+        const QByteArray name = PDFContentJsonHelper::getOriginalColorSpaceName(*container, space.object);
+        if (!name.isEmpty())
+        {
+            result.space = QLatin1Char('/') + QString::fromLatin1(name);
+            result.spaceOf = PDFContentNodeReference{ key, container->getRoot()->getChildren().front()->getId() };
+            return result;
+        }
+    }
+
+    return result;
+}
+
+void PDFContentJson::writeColorSpace(const ColorSpaceName& name, const QString& spaceOfId, QJsonObject* object)
+{
+    if (name.space.isEmpty())
+    {
+        object->insert(QLatin1String(KEY_COLOR_SPACE), QJsonValue(QJsonValue::Null));
+        return;
+    }
+
+    object->insert(QLatin1String(KEY_COLOR_SPACE), name.space);
+    if (name.spaceOf.isValid())
+    {
+        object->insert(QLatin1String(KEY_COLOR_SPACE_OF), spaceOfId);
+    }
+}
+
+std::optional<PDFContentColorSpace> PDFContentJson::readColorSpace(const QJsonObject& object, const PDFContentEditSession* session, const PDFContentContainerKey& defaultContainer,
+                                                                   const QString& path, std::vector<QString>* errors)
+{
+    const QJsonValue spaceValue = object.value(QLatin1String(KEY_COLOR_SPACE));
+    const QString text = spaceValue.toString();
+    if (!spaceValue.isString() || text.isEmpty())
+    {
+        PDFContentCommandJson::addError(errors, path, KEY_COLOR_SPACE, tr("The name of a color space is expected: \"DeviceGray\", \"DeviceRGB\", \"DeviceCMYK\" or \"/<resource name>\"."));
+        return std::nullopt;
+    }
+
+    if (!text.startsWith(QLatin1Char('/')))
+    {
+        const QByteArray name = text.toLatin1();
+        for (const PDFContentColorFamily family : { PDFContentColorFamily::DeviceGray, PDFContentColorFamily::DeviceRGB, PDFContentColorFamily::DeviceCMYK })
+        {
+            PDFContentColorSpace device = PDFContentColorSpace::createDevice(family);
+            if (device.deviceSpace == name)
+            {
+                return device;
+            }
+        }
+
+        PDFContentCommandJson::addError(errors, path, KEY_COLOR_SPACE, tr("The name of a color space is expected: \"DeviceGray\", \"DeviceRGB\", \"DeviceCMYK\" or \"/<resource name>\"."));
+        return std::nullopt;
+    }
+
+    PDFContentContainerKey containerKey = defaultContainer;
+    if (object.contains(QLatin1String(KEY_COLOR_SPACE_OF)))
+    {
+        PDFContentNodeReference spaceOf;
+        if (!PDFContentCommandJson::readNode(object.value(QLatin1String(KEY_COLOR_SPACE_OF)), session, path, KEY_COLOR_SPACE_OF, errors, &spaceOf))
+        {
+            return std::nullopt;
+        }
+        containerKey = spaceOf.container;
+    }
+
+    // A name the document has (an original entry), never one the editor allocated: those are not stable
+    const QByteArray name = text.mid(1).toUtf8();
+    const PDFContentContainerPointer container = session ? session->getContainer(containerKey) : PDFContentContainerPointer();
+    PDFObject spaceObject;
+    if (container)
+    {
+        for (const PDFContentResources::Entry& entry : container->getResources().getEntries(PDFContentResourceCategory::ColorSpace))
+        {
+            if (entry.isOriginal && entry.name == name)
+            {
+                spaceObject = entry.object;
+                break;
+            }
+        }
+    }
+
+    QString errorText;
+    const std::optional<PDFContentColorSpace> space = !spaceObject.isNull() ? PDFContentColorSpaces::resolve(session, spaceObject, &errorText) : std::nullopt;
+    if (!space)
+    {
+        PDFContentCommandJson::addError(errors, path, KEY_COLOR_SPACE,
+                                        !errorText.isEmpty() ? errorText : tr("The color space '%1' is not a color space of the resources of the content.").arg(text));
+        return std::nullopt;
+    }
+    return space;
+}
+
+QJsonObject PDFContentJson::writeSpaceColor(const ColorSpaceName& name, const QString& spaceOfId, const std::vector<PDFReal>& components)
+{
+    QJsonObject object;
+    writeColorSpace(name, spaceOfId, &object);
+
+    QJsonArray array;
+    for (const PDFReal component : components)
+    {
+        array.append(component);
+    }
+    object.insert(QLatin1String(KEY_COLOR_COMPONENTS), array);
+    return object;
+}
+
+std::optional<PDFContentColor> PDFContentJson::readSpaceColor(const QJsonValue& value, const PDFContentEditSession* session, const PDFContentContainerKey& defaultContainer,
+                                                              const QString& path, const char* key, std::vector<QString>* errors)
+{
+    const QString colorPath = QStringLiteral("%1.%2").arg(path, QString::fromLatin1(key));
+    if (!value.isObject())
+    {
+        PDFContentCommandJson::addError(errors, path, key, tr("A color { \"space\": ..., \"components\": [...] } is expected."));
+        return std::nullopt;
+    }
+
+    const QJsonObject object = value.toObject();
+    if (!PDFContentCommandJson::checkKeys(object, { KEY_COLOR_SPACE, KEY_COLOR_SPACE_OF, KEY_COLOR_COMPONENTS }, colorPath, errors))
+    {
+        return std::nullopt;
+    }
+
+    std::optional<PDFContentColorSpace> space = readColorSpace(object, session, defaultContainer, colorPath, errors);
+
+    const QJsonValue componentsValue = object.value(QLatin1String(KEY_COLOR_COMPONENTS));
+    const QJsonArray array = componentsValue.toArray();
+    std::vector<PDFReal> components;
+    bool isComponentsRead = componentsValue.isArray() && size_t(array.size()) <= PDFContentColorSpace::MAXIMUM_COMPONENTS;
+    for (qsizetype i = 0; isComponentsRead && i < array.size(); ++i)
+    {
+        PDFReal real = 0.0;
+        isComponentsRead = PDFContentCommandJson::readReal(array[i], &real);
+        components.push_back(real);
+    }
+
+    if (!isComponentsRead)
+    {
+        PDFContentCommandJson::addError(errors, colorPath, KEY_COLOR_COMPONENTS, tr("A list of at most %1 numbers is expected.").arg(PDFContentColorSpace::MAXIMUM_COMPONENTS));
+        return std::nullopt;
+    }
+
+    if (!space)
+    {
+        return std::nullopt;
+    }
+
+    PDFContentColor color;
+    color.space = std::move(*space);
+    color.components = std::move(components);
     return color;
 }
 

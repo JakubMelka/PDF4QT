@@ -3316,6 +3316,85 @@ public:
         return true;
     }
 
+    /// Stage E4 (the decision "Request 1 of K4"): the cell of an UNCOLORED tiling pattern (/PaintType 2) "shall not
+    /// explicitly specify any colours ...; it may paint an image mask ... but no other kind of image" (ISO 32000-2,
+    /// 8.7.3.3), and the operators CS cs SC SCN sc scn G g RG rg K k, ri and sh and every image, which is no image
+    /// mask, are ignored there (8.6.8) - so what a command would set, no reader would paint. The ONE check of every
+    /// command of the model (PDFContentModelCommand::applyImpl calls it with the result, before the session gets
+    /// it): a command, whose result puts into such a cell
+    ///  - a node, whose override sets the fill color, the stroke color or the rendering intent (the editor holds
+    ///    every color it sets in an override, also the color of a part of a text and of pasted or copied content;
+    ///    the stream writer writes the operators from it - no command appends a color operator itself),
+    ///  - a shading painted by sh, which is new or paints another shading than before,
+    ///  - an image, which is new or draws another XObject than before, and whose XObject is no image mask,
+    /// is refused, the model unchanged. What the cell had before the command (a broken document) is not looked at;
+    /// d0 / d1 are no operators of a cell. Not checked: the content of a form the cell draws (8.6.8 restricts it
+    /// too; the session does not know, from where a form is drawn), an inline image, and the entries TR, TR2, BG,
+    /// BG2, UCR, UCR2, HT and UseBlackPtComp of an ExtGState (ignored there by 8.6.8, set by no command of the cards
+    /// of a cell).
+    /// The fix wave of E4: this is the ONLY check and the only text of the rule (set_color and convert_color had
+    /// one of their own); and a NEW PATH is no refusal any more - PDFContentAddPathCommand::compute makes it in such
+    /// a cell without its two colors (the decision 3), so the shapes and the pen draw there.
+    /// The cost: the nodes of the cell the command made or changed (a subtree, which is the same object as before, is
+    /// not entered) - each once.
+    static bool checkUncoloredCells(const PDFContentEditSession* session, const Result& result, QString* errorText)
+    {
+        for (const auto& item : result.containers)
+        {
+            const PDFContentContainerKey& key = item.first;
+            const PDFContentContainerPointer& before = item.second.first;
+            const PDFContentContainerPointer& after = item.second.second;
+            if (key.kind != PDFContentContainerKey::Kind::PatternCell || !after || !after->getRoot() || !after->isColorIgnored())
+            {
+                continue;
+            }
+
+            // The nodes the command made or changed
+            bool isColorSet = false;
+            std::vector<const PDFContentNode*> stack{ after->getRoot().get() };
+            while (!stack.empty() && !isColorSet)
+            {
+                const PDFContentNode* node = stack.back();
+                stack.pop_back();
+
+                const PDFContentNodePointer old = before ? before->getNode(node->getId()) : PDFContentNodePointer();
+                if (old.get() == node)
+                {
+                    continue;
+                }
+
+                if (const PDFContentStateOverride* override = node->getOverride())
+                {
+                    isColorSet = override->properties.count(Property::FillColor) || override->properties.count(Property::StrokeColor) || override->properties.count(Property::RenderingIntent);
+                }
+
+                if (!isColorSet && node->getKind() == Kind::Shading)
+                {
+                    isColorSet = !old || old->getData().resourceName != node->getData().resourceName;
+                }
+
+                if (!isColorSet && node->getKind() == Kind::Image && (!old || old->getData().xobject != node->getData().xobject))
+                {
+                    const PDFObject image = session->getObjectByReference(node->getData().xobject);
+                    const PDFObject isMask = image.isStream() ? session->getObject(image.getStream()->getDictionary()->get("ImageMask")) : PDFObject();
+                    isColorSet = !isMask.isBool() || !isMask.getBool();
+                }
+
+                for (const PDFContentNodePointer& child : node->getChildren())
+                {
+                    stack.push_back(child.get());
+                }
+            }
+
+            if (isColorSet)
+            {
+                *errorText = PDFTranslationContext::tr("The cell of an uncolored pattern takes its color from the object that uses it; a color cannot be set inside of it.");
+                return false;
+            }
+        }
+        return true;
+    }
+
     /// Builds the new versions; the work must not be used afterwards
     Result finish()
     {
@@ -3935,6 +4014,12 @@ private:
         }
 
         Work::Result result = work.finish();
+        if (!Work::checkUncoloredCells(session, result, errorText))
+        {
+            session->setNodeIdCounter(counterBefore);
+            return false;
+        }
+
         if (result.containers.empty() && !result.isStructureChanged && result.replacedObjects.empty() && !result.layersAfter)
         {
             // The one refusal a replay of a script takes for a success without an effect

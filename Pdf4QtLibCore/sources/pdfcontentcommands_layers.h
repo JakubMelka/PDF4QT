@@ -87,17 +87,26 @@ namespace pdf
 //    has other content, it is SPLIT at the run: the content before the run stays in the wrapper, the content after it
 //    goes into a new wrapper like the original (PDFContentCommandWork::insertMarkedContentLike), and the run stands
 //    between them in its new wrapper (or bare for "none"). The nearest wrapper only: a node inside of two nested layer
-//    wrappers leaves the inner one and stays inside of the outer one.
+//    wrappers leaves the inner one and stays inside of the outer one. A node, whose nearest wrapper is ABOVE its
+//    direct parent (wrapper > group q ... Q > path), is refused ("The object is inside of a group, which is in a layer;
+//    move the whole group to the layer."): the wrapper cannot be split between the node and the rest of the group
+//    without splitting the group (ISO 32000-2, 8.4.2: q ... Q scopes the graphics state and the clipping path), and a
+//    wrapper of the new layer inside of the group would add the layer, not move the node (8.11.2.1: nested optional
+//    content belongs to every group around it). The whole group is moved instead.
 //  - "none": removes the nearest layer wrapper as above; a node without a layer is skipped; refused as unchanged, when
 //    no node has a layer.
 //  - Tagged content (a marked content with an MCID, zadani_jadro.md 4.12): the structure is never changed by this
-//    command and no MCID moves. A selected tagged sequence is wrapped from OUTSIDE (/OC ... BDC /P << /MCID 3 >> BDC
-//    ... EMC EMC); selected children of a sequence are wrapped INSIDE of it (the sequence keeps all its content). Both
-//    nestings are valid (ISO 32000-2, 14.6: marked-content sequences nest) and the reading order of E0 is that of
-//    the sequences, which do not move.
+//    command and no MCID moves. The layer goes INSIDE of a tagged sequence (fix wave E4, R22-11; ISO 32000-2, 8.11.3.2:
+//    "the optional content markers should be nested inside the other marked-content"): a selected sequence without a
+//    layer gets the wrapper around all its children (/P << /MCID 3 >> BDC /OC ... BDC ... EMC EMC), selected children
+//    of a sequence are wrapped inside of it (the sequence keeps all its content). A sequence, which is in a layer by a
+//    wrapper outside of it (a document of another producer; 14.6 allows that nesting too), is moved as any node: that
+//    wrapper is changed or split. The reading order of E0 is that of the sequences, which do not move. (The layer of
+//    the selected sequence itself, PDFContentLayers::getLayerOfNode, stays "none": its content is in the layer.)
 //  - A reorder keeps the layer of a node: PDFContentCommandFactory::ReorderMode::KeepLayerAndTag of E0 does it
 //    (the Copy command makes the layer wrap of a copy); FollowParent takes the layer of the new parent. Not changed.
-//  - Refused with a text: nodes of more containers; a node, whose layer is a membership dictionary ("The object is
+//  - Refused with a text: nodes of more containers ("The objects moved to a layer must be on the page or in one form.";
+//    R21-10); a node, whose layer is a membership dictionary ("The object is
 //    shown by a visibility rule of the document (a membership dictionary); it cannot be moved to a layer.") or the /OC
 //    of its XObject ("The image or form is assigned to a layer by its own dictionary; it cannot be moved to a layer
 //    here."); a node inside of a text object (a TextShow: the layer is of the whole text object); a node, which the
@@ -126,13 +135,15 @@ namespace pdf
 //   assignNone              "/OC /MC0 BDC 0.5 g 0 0 1 1 re f EMC": "0.5 g 0 0 1 1 re f" (the state run stays); b of
 //                           the split row to none: "/OC /MC0 BDC a EMC b /OC /MC0 BDC c EMC".
 //   assignNested            "/OC /MC0 BDC /OC /MC1 BDC a EMC EMC", a to none: "/OC /MC0 BDC a EMC".
-//   assignTaggedOutside     "/P << /MCID 0 >> BDC a EMC", the sequence to A: "/OC /MC0 BDC /P << /MCID 0 >> BDC a EMC
-//                           EMC"; the structure model is the same object as before.
+//   assignTaggedSequence    "/P << /MCID 0 >> BDC 0.5 g a b EMC", the sequence to A: "/P << /MCID 0 >> BDC /OC /MC0 BDC
+//                           0.5 g a b EMC EMC"; the structure model is the same object as before; "/OC /MC0 BDC /P <<
+//                           /MCID 0 >> BDC a EMC EMC", the sequence to B: "/OC /MC1 BDC /P ... EMC EMC".
 //   assignTaggedInside      "/P << /MCID 0 >> BDC a b EMC", b to A: "/P << /MCID 0 >> BDC a /OC /MC0 BDC b EMC EMC".
 //   assignClipInside        "a q 0 0 5 5 re W n b Q c" - a and c selected: two wrappers (the group between them is not
 //                           selected); a, the group and c selected: one wrapper around all three.
 //   assignRefusals          a node under an OCMD; an image, whose XObject has /OC; a TextShow; an Opaque node; nodes of
-//                           two pages; a deleted layer; the model not loaded: the model unchanged, the texts above.
+//                           two pages; a deleted layer; the model not loaded; a path inside of a group inside of a
+//                           wrapper: the model unchanged, the texts above.
 //   assignUnchanged         a path of A assigned to A: refused as unchanged; a bare path to none: refused as unchanged.
 //   assignReorderKeeps      a path of A brought to the front (KeepLayerAndTag): it is in a wrapper of A at its new
 //                           place.
@@ -140,7 +151,7 @@ namespace pdf
 //                           add_layer of the same script).
 // Mutations to name: the nodes of a run moved together to the place of the first run; a new wrapper nested into the
 // old one; the wrapper not split (the neighbors change their layer too); the state run dropped by "none"; the MCID
-// sequence wrapped inside for a selected sequence; a new /Properties name for a group, which has one.
+// sequence wrapped from outside for a selected sequence (R22-11); a new /Properties name for a group, which has one.
 //
 // =====================================================================================================================
 // CONTRACT 6 - DELETE LAYER (JSON "delete_layer": "layer", "content": "keep" | "delete")
@@ -201,11 +212,27 @@ namespace pdf
 //      KeepContent    every wrapper of the layer is dissolved (PDFContentCommandWork::dissolveMarkedContent: its
 //                     content and its state runs stay at their place); an Image or a use of a form, whose XObject
 //                     names the layer by /OC, is left as it is (the /OC now names the tombstone).
-//      DeleteContent  every object of the layer (PDFContentLayers::getObjects: also inside of nested groups, and the
-//                     Image / form use of an XObject with /OC of the layer) is deleted as the Delete command deletes it
-//                     (PDFContentCommandWork::removeNode: R-3 residual state, the consistency of the structure of
-//                     zadani_jadro.md 4.12 - a tagged sequence, which loses its last content, leaves the structure),
-//                     then every wrapper of the layer is dissolved (what is left in it: state runs, clipping paths).
+//      DeleteContent  the content of the layer is "the objects of a layer" of contract 4 (PDFContentLayers::
+//                     getContentOfLayer; the same objects the tab Layers counts and marks) - the content inside of ANY
+//                     wrapper of the layer, every ancestor, not the nearest one (fix wave E4, R22-2; ISO 32000-2,
+//                     8.11.2.1: content nested in optional content of more groups is visible only when all of them are
+//                     on, so it belongs to each), and the content under a membership dictionary, which cannot be
+//                     visible without the layer (fix wave E4, R23-2, decision 5; 8.11.2.2, Table 97: no /VE and /P
+//                     /AllOn with the layer in /OCGs, or /P /AnyOn - the default - whose only group is the layer; the
+//                     content of /AnyOff, /AllOff and of /AnyOn with another group stays, the dictionary is cleaned as
+//                     contract 7 says): every painting object inside of such a wrapper (also inside of nested groups
+//                     and of a wrapper of another layer inside of it) and every Image / form use of an XObject with
+//                     /OC of the layer (or of such a membership dictionary) is deleted as the
+//                     Delete command deletes it (PDFContentCommandWork::removeNode: R-3 residual state, the consistency
+//                     of the structure of zadani_jadro.md 4.12 - a tagged sequence, which loses its last content,
+//                     leaves the structure). A wrapper of the layer inside of BT ... ET (14.6.1 allows it): each show
+//                     inside of it becomes "[n] TJ" with the same move (9.4.3, Table 107; ' keeps T*, " keeps Tw Tc
+//                     T*), so the text after it stays where it was (8.11.3.1: the text position is updated also for
+//                     hidden content); a show of an unknown width refuses the command ("A part of a text of the layer
+//                     has no known width, so it cannot be deleted without moving the rest of the text."). Then every
+//                     wrapper of the layer is dissolved (what is left in it: state runs, clipping paths - they apply
+//                     also to hidden content, 8.11.3.1 - and emptied wrappers of other layers). ONE place does this for
+//                     a container (the command and createRemoveLayerContent of the run).
 //    A read-only container (a form created in this session, a container with an issue, which forbids editing) is
 //    left alone: its wrappers name the tombstone.
 //  - The pages the editor has NOT opened (and a container loaded after the command):
@@ -217,13 +244,22 @@ namespace pdf
 //                     PDFContentLayersModel::getDeletedLayers with DeleteContent it takes the written document, finds
 //                     the owners, which still name the reference of the layer (PDFResourceWalk as above), and rewrites
 //                     them through the tree builder and the stream writer in batches of DELETE_BATCH_PAGES pages: a
-//                     scratch session of the written document, loadContainer of the pages of the batch and of the
-//                     forms and pattern cells they reach, one Delete command per container for the nodes, whose layer
-//                     (PDFContentLayers::getLayerOfNode) is that reference, createSnapshot,
-//                     PDFContentDocumentWriter::write; the next batch works on the document of the previous one.
-//                     One batch is in memory at a time.
-//                       A page, which cannot be rewritten (its container does not load, the delete is refused, the
-//                       writer reports an error of the page) is an ERROR OF THE WRITE of that page with the text "The
+//                     scratch session of the written document (the membership dictionaries and the property lists are
+//                     read in the document of the run, because the main write cleaned the deleted groups out of them;
+//                     a membership dictionary /AnyOn, all of whose groups are deleted with their content, takes its
+//                     content with them), loadContainer of the pages of the batch and of the
+//                     forms and tiling-pattern cells they reach (PDFResourceWalk of the batch; the cells and the forms
+//                     inside of them in rounds, at most PDFContentEditSession::MAXIMUM_CONTAINER_NESTING), one
+//                     createRemoveLayerContent per container (the same change as the command's DeleteContent),
+//                     createSnapshot, PDFContentDocumentWriter::write with the pages the user skipped and the pages
+//                     with an error skipped; the next batch works on the document of the previous one. One batch is
+//                     in memory at a time.
+//                       A page, which cannot be rewritten (its container does not load, the change is refused, the
+//                       writer reports an error of the page), and EVERY page of the batch, which reaches a container
+//                       that keeps content of the layer (a form or a cell, which names the layer and does not load, a
+//                       read-only or refused container, a changed form the writer leaves out because a skipped page
+//                       uses it too - PDFContentWriteResult::skippedContainers; R22-7) is an ERROR OF THE WRITE of
+//                       that page with the text "The
 //                       content of the deleted layer \"%1\" could not be removed from page %2; it stays there and is
 //                       always visible." - shown by the dialog of the apply errors (-apply-error) with the errors of
 //                       the main write; "Skip Page N" keeps that page as the main write made it, "Back to Editing"
@@ -261,6 +297,20 @@ namespace pdf
 //   deleteContentPageError  page 2 has an unbalanced content, which the tree builder refuses: the run reports the
 //                           error of page 2 with the text above; with "Skip Page 2" the document is written and page 2
 //                           is what the main write made.
+//   deleteContentNested     "/OC /MC0 BDC a /OC /MC1 BDC b /Im1 Do EMC EMC c /OC /MC1 BDC d EMC", delete A: "/OC /MC1
+//                           BDC EMC c /OC /MC1 BDC d EMC".
+//   deleteContentInText     "BT /F1 12 Tf /OC /MC0 BDC (secret) Tj EMC (public) Tj ET" (Helvetica): "[-2723] TJ"
+//                           instead of the show; ' -> "T* [-2723] TJ"; "1 2 (secret) \"" -> "1 Tw 2 Tc T* [-3723] TJ";
+//                           a text object inside of A is deleted whole; undo gives the show back.
+//   deleteContentNestedNotLoaded  the same through the run of the tool on a page never loaded.
+//   deleteContentMembership the membership dictionaries M1 [A], M2 [A B] /AllOn, the direct MD /OCGs A, an image of /OC
+//                           M1 (removed with A), M3 [A B] and M4 [A] /AnyOff (kept); then B: the content of M3 (now [B])
+//                           goes too.
+//   deleteContentMembershipNotLoaded  the same through the run of the tool on a page never loaded.
+//   deleteContentSharedFormError  a form F with A drawn by page 2 (read-only, with content of A of its own) and page
+//                           3: errors of pages 2 and 3; "Skip Page 2": the error of page 3; pages 2 and 3 skipped: F
+//                           unchanged.
+//   deleteContentPatternCell the cell of a tiling pattern with a wrapper of A on a page never loaded: removed.
 //   deleteContentBatches    DELETE_BATCH_PAGES + 2 pages with a wrapper of A: all are rewritten (two batches).
 //   deleteContentCanceled   the control canceled after the first page of the batches: no document.
 //   deleteLoadedLater       delete with DeleteContent, then page 2 is loaded: isNodeHidden and isNodeLocked are true for
@@ -335,6 +385,23 @@ public:
     /// \param mode What happens to its content
     /// \param usage The uses of the groups of the document (may be nullptr: the command collects them)
     static PDFContentCommandPointer createDeleteLayer(PDFObjectReference layer, PDFContentLayerContentMode mode, PDFContentLayerUsagePointer usage);
+
+    /// The run of the tool (contract 6, the pages the editor has NOT opened, DeleteContent): one command per loaded
+    /// container of a scratch session, which removes the content of \p layers from \p container exactly as DeleteLayer
+    /// with DeleteContent removes it from a loaded container (the layers need not be in the layers model: in the
+    /// written document the reference of a deleted group is its tombstone). Not a command of a script (its type
+    /// "remove_layer_content" is not registered, toJson is empty); refused as DeleteLayer refuses the change of a
+    /// container. A container, which holds no content of the layers, is not changed (the command succeeds).
+    /// \param original The document of the run before the main write (PDFContentLayers::getContentOfLayer: the
+    ///        membership dictionaries, out of which the write cleaned the deleted groups, are read there; the layers
+    ///        are deleted together - a membership dictionary /AnyOn, all of whose groups are among them, goes too); it
+    ///        must outlive the command (the scratch session of a batch)
+    static PDFContentCommandPointer createRemoveLayerContent(PDFContentContainerKey container, std::vector<PDFObjectReference> layers, const PDFDocument* original);
+
+    /// The loaded container holds content of one of \p layers, which DeleteContent removes (PDFContentLayers::
+    /// getContentOfLayer with \p original): the run of the tool tells by it, whether a container it cannot change keeps
+    /// such content
+    static bool hasLayerContent(const PDFContentEditSession* session, const PDFContentContainerKey& container, const std::vector<PDFObjectReference>& layers, const PDFDocument* original);
 
     /// AssignLayer, JSON "assign_layer" (contract 5)
     /// \param nodes The nodes of one container

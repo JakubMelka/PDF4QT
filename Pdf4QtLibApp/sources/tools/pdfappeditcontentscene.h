@@ -33,12 +33,14 @@
 #include "pdfdeferreddeletion.h"
 
 #include <QGraphicsScene>
+#include <QPainterPath>
 #include <QPointer>
 #include <QTransform>
 
 #include <deque>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <vector>
 
@@ -157,6 +159,12 @@ public:
     /// coordinates of the scene; empty before a page is shown
     QRectF getPaperRectangle() const;
     QRectF getContentRectangle() const;
+
+    /// Stage E4 (zadani_gui.md 4.27): the clip of the edited container in the coordinates of the scene - inside of a
+    /// level of a form or of a pattern cell the content is cut to the /BBox of each such level of the isolation path
+    /// (ISO 32000-2, 8.10.2 and 8.7.3.1), as the document draws it: the items are clipped, getNodesAt hits nothing
+    /// outside of it and getNodesIn takes no object wholly outside of it. No value on the page and inside of groups.
+    const std::optional<QPainterPath>& getContentClip() const;
 
     /// The item of the selection (never nullptr while the scene lives)
     PDFAppEditContentSelectionItem* getSelectionItem() const;
@@ -353,8 +361,21 @@ private:
     /// Deletes the retired items (a queued slot; never called from an event of an item)
     void deleteRetiredItems();
 
-    /// Reconciles the items of the page container with its version (rebuild: everything new)
+    /// Reconciles the items of the edited container with its version (rebuild: everything new). Stage E4 (contract
+    /// 12): the edited container is the page, or the container of the innermost level of the isolation path (a form,
+    /// a pattern cell) - its items are the children of the content root, which then has the matrix of the container
+    /// to the page (PDFAppEditContentGeometryHelper::getContainerToPageMatrix), and the page itself is the backdrop.
     void synchronize(bool isFullRebuild);
+
+    /// Stage E4: the backdrop - the page drawn dimmed below the items of an isolated form or pattern cell (items
+    /// without records: they are not hit, not selected and not moved). Built again for another version of the page
+    /// container and for \p isFullRebuild; empty while the edited container is the page.
+    void synchronizeBackdrop(bool isFullRebuild);
+
+    /// Stage E4: the item of the backdrop, which draws the form edited now (the use of the innermost level through
+    /// the uses of the outer levels), is hidden - its content is drawn by the items of the content root. Called
+    /// after every build of the backdrop and of its forms.
+    void updateBackdropEntry();
 
     /// Builds the items of a form container as the children of the form item (fresh); the form
     /// items of its content are added to \p queue (the next level)
@@ -424,8 +445,13 @@ private:
     PDFContentNodeReference m_typingNode;                   ///< The text object typed in (not valid = none)
     std::vector<PDFContentNodeReference> m_queuedTypingEnds;    ///< R10-17: typingEnded queued for removed texts
     std::vector<QGraphicsItem*> m_overlays;
-    PDFContentContainerKey m_containerKey;          ///< The page container of the items
+    PDFContentContainerKey m_containerKey;          ///< The container of the items: the edited container (the page, or the form / pattern cell of the innermost level)
     quint64 m_containerVersion = 0;                 ///< Its version the items show (0 = none)
+    PDFContentContainerKey m_pageKey;               ///< Stage E4: the page shown (the pictures of the images are kept per page)
+    QGraphicsItem* m_backdropRoot = nullptr;        ///< Stage E4: the parent of the items of the backdrop (below the content root)
+    std::optional<QPainterPath> m_contentClip;      ///< Stage E4: getContentClip (the coordinates of the scene)
+    quint64 m_backdropVersion = 0;                  ///< The version of the page container the backdrop shows (0 = no backdrop)
+    quint64 m_backdropEntrySerial = 0;              ///< The serial of the item of the backdrop hidden as the edited form (0 = none)
     std::map<PDFContentNodeId, Record> m_records;
     std::vector<QGraphicsItem*> m_retiredItems;
     std::map<quint64, PDFAppEditContentItem*> m_liveItems;      ///< Serial -> item (every item of the content, forms included)

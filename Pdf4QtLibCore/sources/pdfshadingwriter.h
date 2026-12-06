@@ -72,20 +72,37 @@ class PDFContentEditSession;
 // Reading (PDFShadingWriter::read; the thread of the session). The parameter t of the shading runs over its /Domain
 // [t0 t1] (default [0 1]); the offset of a stop is (t - t0) / (t1 - t0). The function is read EXACTLY in these cases
 // (isExact true) - ISO 32000-2, 7.10.3 (type 2, exponential interpolation) and 7.10.4 (type 3, stitching):
-//   (a) one type 2 function with /Domain equal to the domain of the shading: two stops, C0 at 0 and C1 at 1 (defaults
-//       C0 [0], C1 [1]), the exponent N;
+//   (a) one type 2 function, whose /Domain contains the domain of the shading (8.7.4.5.3: "Each function's domain
+//       shall be a superset of that of the shading dictionary"), when the domain of the shading is [0 1]: two stops,
+//       C0 at 0 and C1 at 1 (defaults C0 [0], C1 [1]), the exponent N. A type 2 function does NOT scale its input by
+//       /Domain (7.10.3: y = C0 + x^N (C1 - C0) for the input x itself), so with another domain [t0 t1] the ends are
+//       not C0 and C1: with N = 1 the function is still linear and is read exactly as the two stops f(t0) and f(t1)
+//       with the exponent 1; with another N it is sampled;
 //   (b) one type 3 function with /Domain equal to the domain of the shading, whose k pieces are all of type 2 and each
-//       encoded [0 1], or [1 0] with N = 1 (the piece runs backward: its C0 and C1 are swapped): the stops are, per
-//       piece i, (the start of its subdomain, its C0, its N) and (the end of its subdomain, its C1); two successive
-//       stops with the same offset AND the same color are merged into one; a piece of the width 0 is skipped;
-//   (c) an array of n functions, one per component, which are all of the form (a) with the same N, or all of the form
-//       (b) with the same /Bounds, the same /Encode and per piece the same N: combined into the stops of (a) / (b);
-//   and only when every C0 and C1 lies inside of the /Range of its function, when it has one (a clamped end makes the
-//   piece no exponential any more).
+//       encoded [0 1], or [e0 e1] with N = 1 (any pair inside of the domain of the piece - [1 0]: the piece runs
+//       backward, its C0 and C1 are swapped; the ends of the piece are its values at e0 and e1): the stops are, per
+//       piece i, (the start of its subdomain, its first color, its N) and (the end of its subdomain, its last color);
+//       two successive stops with the same offset AND the same color are merged into one. Two equal bounds inside of
+//       the domain (not valid by 7.10.4: the bounds increase) make a piece no input reaches: it is skipped. A bound
+//       EQUAL TO AN END OF THE DOMAIN is valid in ISO 32000-2 (7.10.4: the first interval is then the one point
+//       Domain0, the last one the one point Domain1, each with the value of its own function - the color beyond an
+//       extended end of the shading): no stop of the model says that, so such a function is sampled;
+//   (c) an array of n functions, one per component, which are all of the form (a), or all of the form (b) with the
+//       same subdomains, and per piece the same N: combined into the stops of (a) / (b);
+//   and only when every color of a stop lies inside of the /Range of its function (of the piece and of the stitching
+//   function), when it has one, and inside of the range of its component of the color space (8.7.4.5.3: "If the value
+//   returned by the function for a given colour component is out of range, it shall be adjusted to the nearest valid
+//   value" - a clamped end makes the piece no exponential any more), and only when the stops are not more than
+//   MAXIMUM_STOPS.
 // Every other function (a sampled function of type 0, a PostScript calculator of type 4, a stitching of other pieces,
 // another domain) is read by SAMPLING (isExact false): SAMPLED_STOPS = 16 stops at the offsets j / 15, j = 0 ... 15,
 // each with the value of the function at t0 + (j / 15)(t1 - t0) (PDFFunction::apply; a function, which fails at
-// a point, makes the shading not editable) and the exponent 1. The samples are taken when the model is READ for the
+// a point, makes the shading not editable), adjusted into the range of its component of the color space as a reader
+// adjusts it, and the exponent 1. A shading, whose function cannot be created at all (not a function, a function
+// inside of itself, deeper than 8 functions or more than 4096 function objects - the bounds of the walk over the
+// functions -, another number of outputs than the color space has components), whose /Coords are not 4 / 6 numbers,
+// whose /Domain has two equal numbers or whose color space is none of a shading, is read with its type and is not
+// editable. The samples are taken when the model is READ for the
 // card; the document changes only at the first EditShading - a shading, which is not touched, is never rewritten, and
 // its card shows the 16 stops with the note of the package that they approximate the original function.
 //
@@ -154,11 +171,19 @@ class PDFContentEditSession;
 //   "The start and the end of an axial shading are the same point."            (within 1e-9 of the larger coordinate)
 //   "The radius of a radial shading cannot be negative."
 //   "Both circles of a radial shading are the same point."                     (the same center and both radii 0)
+//   "Both radii of a radial shading are zero."                                 (two centers and both radii 0: ISO
+//                                                                               32000-2, 8.7.4.5.4, the table of the
+//                                                                               entries - "if both are 0, nothing shall
+//                                                                               be painted"; the PDF 1.7 reference does
+//                                                                               not say it)
 //   "A value of the shading is not a number."                                  (a coordinate, a radius, an offset, an
 //                                                                               exponent, which is not finite; an
 //                                                                               exponent <= 0)
 //   "A shading cannot use this color space."                                   (Pattern, Indexed, not valid)
+//   "Only axial and radial shadings can be edited."                            (a model of another type)
 //   and the texts of PDFContentColorSpaces::check for a stop color.
+// check also sets the exponents nothing uses to 1 (of the last stop, and of the first stop of a hard edge: no piece
+// starts there), so two models, which write the same function, are equal.
 //
 // Thread: the thread of the session. Bounds: MAXIMUM_STOPS; the pieces of a stitching function read exactly at most
 // MAXIMUM_STOPS - 1 (more: sampled); the depth of the functions as PDFFunction::createFunction bounds it. Undo: nothing
@@ -279,7 +304,8 @@ public:
     /// A shading pattern dictionary around a shading dictionary
     /// \param shading The shading dictionary (written directly)
     /// \param matrix /Matrix of the pattern (not written for the identity)
-    /// \param oldPattern The pattern it replaces (its /ExtGState is kept); null for a new pattern
+    /// \param oldPattern The dictionary of the pattern it replaces (its /ExtGState is kept; a reference is read by
+    ///        the caller - this function has no session); null for a new pattern
     static PDFObject writePattern(const PDFObject& shading, const QTransform& matrix, const PDFObject& oldPattern);
 
     /// The model and the pattern matrix of a new shading of an object (the head of this file, "A NEW shading")
@@ -288,6 +314,12 @@ public:
     /// \param fillColor The fill color of the object; no value, when it has none, which can be used
     /// \param matrix The pattern matrix
     static PDFContentShadingModel createNew(bool isRadial, const QRectF& box, const std::optional<PDFContentColor>& fillColor, QTransform* matrix);
+
+    /// The space of a fill color can be the space of a new shading (the head of this file, "A NEW shading"): every
+    /// family but Pattern and Indexed, an ICCBased space only with 1, 3 or 4 components of the ranges 0 ... 1.
+    /// createNew uses DeviceRGB for a color of any other space; a caller with a session gives the color of the
+    /// display then (PDFContentColorSpaces::getDisplayColor).
+    static bool isSpaceOfNewShading(const PDFContentColorSpace& space);
 
     /// The matrix from the space of the shading of a node to the default space of its container (the head of this
     /// file, "The space of the handles"): for a pattern fill or stroke the pattern matrix, for a Shading node the

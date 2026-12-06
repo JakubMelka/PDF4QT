@@ -120,7 +120,11 @@ struct PDFContentWriteResult
 ///   content, which draws it, and a name that content lacks from the page (NOTES.txt 7.8.3), and
 ///   stays so: it is written without the entry. Only when a name was added, it gets a dictionary:
 ///   a copy of the resources it was built with (PDFContentContainer::getInheritedResources, else
-///   those of its page, getInheritedResourcesPageIndex) with the added names. A changed one is
+///   those of its page, getInheritedResourcesPageIndex - as the builder has them at the write, also
+///   inherited from the page tree; a category, which is a reference, as the builder has it) with the
+///   added names (fix wave E4, R23-3: an object the session replaced wins over the copy read at
+///   load). A page, which inherits /Resources from its page tree node (ISO 32000-2, Table 31), gets
+///   its own dictionary based on that inherited one as the builder has it. A changed one is
 ///   written only when every place, which draws it (a page, a form, an appearance, also through
 ///   a chain of content without resources), gives every name its written content uses or keeps
 ///   by value the same object as the resources it was built with - also when no name was added

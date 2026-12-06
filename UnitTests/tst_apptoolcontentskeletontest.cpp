@@ -1006,9 +1006,9 @@ void AppToolContentSkeletonTest::registryTabsByOrder()
     QVERIFY(registry.findTab(QStringLiteral("layers")));
     QVERIFY(!registry.findTab(QStringLiteral("find")));
 
-    // The tabs of the application in stage E1: Objects with its model, Pages without a state
+    // The tabs of the application: Objects with its model, Pages without a state (stage E1), Layers (stage E4)
     const Registry& application = Registry::getInstance();
-    QCOMPARE(H::ids(application.getTabs()), QStringList({ "objects", "pages" }));
+    QCOMPARE(H::ids(application.getTabs()), QStringList({ "objects", "pages", "layers" }));
     QCOMPARE(application.findTab(QStringLiteral("objects"))->getOrder(), 100);
     QCOMPARE(application.findTab(QStringLiteral("pages"))->getOrder(), 200);
     QCOMPARE(application.findTab(QStringLiteral("objects"))->getTitle(), QStringLiteral("Objects"));
@@ -1130,10 +1130,12 @@ void AppToolContentSkeletonTest::registryIdentifiersOfStageE4()
     // and in the list of the keys): each is distinct from every other action / service identifier
     using A = pdf::PDFAppEditContentActionIds;
     using S = pdf::PDFAppEditContentServiceIds;
+    // (changed on purpose by the last fixes of stage E4, FX26's request 4: the action "edit-shading" is gone - the
+    // handles of a shading belong to the tool Select, no action enters a mode of them)
     const QStringList actions = { A::COLOR_CONVERT, A::ENTER_GROUP, A::LEAVE_GROUP, A::FORM_MAKE_UNIQUE, A::MAKE_TRANSPARENCY_GROUP, A::EDIT_PATTERN_CELL,
-                                  A::EDIT_SHADING, A::LAYER_NEW, A::LAYER_RENAME, A::LAYER_DELETE, A::LAYER_SELECT_ON_PAGE, A::MOVE_TO_LAYER };
+                                  A::LAYER_NEW, A::LAYER_RENAME, A::LAYER_DELETE, A::LAYER_SELECT_ON_PAGE, A::MOVE_TO_LAYER };
     QCOMPARE(actions, QStringList({ "color.convert", "enter-group", "leave-group", "form.make-unique", "make-transparency-group", "edit-pattern-cell",
-                                    "edit-shading", "layer.new", "layer.rename", "layer.delete", "layer.select-on-page", "move-to-layer" }));
+                                    "layer.new", "layer.rename", "layer.delete", "layer.select-on-page", "move-to-layer" }));
     const QStringList earlier = { A::DELETE_SELECTION, A::SELECT_ALL, A::GROUP, A::UNGROUP, A::HIDE, A::LOCK, A::DUPLICATE, A::MAKE_CLIPPING_GROUP,
                                   A::RELEASE_CLIPPING, A::EDIT_CLIPPING_PATH, A::IMAGE_REPLACE, A::IMAGE_CROP, A::IMAGE_SAVE, A::PREVIEW, A::FIND,
                                   A::CUT, A::COPY, A::PASTE, A::PASTE_IN_PLACE, A::CONVERT_TO_PATHS, A::MERGE_TEXTS, A::SPLIT_TEXT };

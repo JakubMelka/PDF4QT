@@ -499,6 +499,16 @@ protected:
         data.paint.fillEvenOdd = data.paint.fill && m_appearance.isFillEvenOdd;
         data.isModified = true;
         data.override = ShapeHelper::createOverride(m_appearance, *state.resolved, inverse);
+        if (container->source->isColorIgnored())
+        {
+            // Decision 3 of the fix wave of E4: the cell of an uncolored tiling pattern takes its color from the
+            // object, which uses the pattern, and "shall not explicitly specify any colours" (ISO 32000-2, 8.7.3.3;
+            // the color operators are ignored there, 8.6.8) - the new path is made without its colors. The colors
+            // of the appearance say only, whether it is filled and stroked (data.paint above). The one check of
+            // the engine (PDFContentCommandWork::checkUncoloredCells) would refuse the path with them.
+            data.override->properties.erase(Property::FillColor);
+            data.override->properties.erase(Property::StrokeColor);
+        }
         data.boundingBox = ShapeHelper::getBox(m_path, state.resolved);
 
         const PDFContentNodeId id = data.id;

@@ -383,4 +383,8 @@ list(APPEND PDF4QT_LIBAPP_TOOLS_SOURCES
     sources/tools/pdfappeditcontentisolation.h
     sources/tools/pdfappeditcontentcards_groups.cpp
     sources/tools/pdfappeditcontentcards_groups.h
+    sources/tools/pdfappeditcontentcards_shading.cpp
+    sources/tools/pdfappeditcontentcards_shading.h
+    sources/tools/pdfappeditcontenttools_shading.cpp
+    sources/tools/pdfappeditcontenttools_shading.h
 )

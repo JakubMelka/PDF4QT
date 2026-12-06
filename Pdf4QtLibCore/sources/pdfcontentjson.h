@@ -23,6 +23,7 @@
 #ifndef PDFCONTENTJSON_H
 #define PDFCONTENTJSON_H
 
+#include "pdfcontentcolor.h"
 #include "pdfcontentcommands.h"
 #include "pdfcontentnode.h"
 
@@ -137,6 +138,47 @@ public:
     /// A color as { "space": ..., "values": [...] }; the short form "#rrggbb" is DeviceRGB
     static QJsonValue writeColor(const PDFContentColorValue& color);
     static std::optional<PDFContentColorValue> readColor(const QJsonValue& value, QString* errorText);
+
+    // A COLOR WITH ITS SPACE in a script (stage E4): { "space": "DeviceGray" | "DeviceRGB" | "DeviceCMYK" |
+    // "/<resource name>", "spaceOf": "<node id>", "components": [ numbers ] }. "/<resource name>" is a name of the
+    // /ColorSpace resources as they were read from the document (an ORIGINAL entry, never a name the editor
+    // allocated: it is not stable) of the container of "spaceOf", or, without "spaceOf", of the container of the
+    // first node of the command. The ONE reader and writer of it: "fill" / "stroke" of set_color, the target of
+    // convert_color, "base" of set_pattern_fill (pdfcontentcommands_color.h, pdfcontentcommands_groups.h). The
+    // errors are added as PDFContentCommandJson::addError adds them ("<path>.<key>: <text>").
+    static constexpr const char* KEY_COLOR_SPACE = "space";
+    static constexpr const char* KEY_COLOR_SPACE_OF = "spaceOf";
+    static constexpr const char* KEY_COLOR_COMPONENTS = "components";
+
+    /// How a color space is named in a script
+    struct ColorSpaceName
+    {
+        QString space;                      ///< "DeviceGray", "DeviceRGB", "DeviceCMYK" or "/<name>"; empty: no original resource names the space
+        PDFContentNodeReference spaceOf;    ///< Not valid: the container of the first node of the command
+    };
+
+    /// The name of a space for a script: a device space by its name; else the original name of the space in the
+    /// container \p firstContainer, else in a loaded container, whose first node becomes spaceOf; else an empty name
+    static ColorSpaceName getColorSpaceName(const PDFContentEditSession* session, const PDFContentColorSpace& space, const PDFContentContainerKey& firstContainer);
+
+    /// Writes "space" (null for an empty name) and, for a valid ColorSpaceName::spaceOf, "spaceOf" = \p spaceOfId
+    static void writeColorSpace(const ColorSpaceName& name, const QString& spaceOfId, QJsonObject* object);
+
+    /// Reads "space" and "spaceOf" of \p object
+    /// \param defaultContainer The container of the first node of the command
+    /// \param path The path of \p object in the script (for the errors)
+    static std::optional<PDFContentColorSpace> readColorSpace(const QJsonObject& object, const PDFContentEditSession* session, const PDFContentContainerKey& defaultContainer,
+                                                              const QString& path, std::vector<QString>* errors);
+
+    /// Writes a color { "space", "spaceOf", "components" }
+    static QJsonObject writeSpaceColor(const ColorSpaceName& name, const QString& spaceOfId, const std::vector<PDFReal>& components);
+
+    /// Reads a color { "space", "spaceOf", "components" } (no other key; at most
+    /// PDFContentColorSpace::MAXIMUM_COMPONENTS numbers; the number of the components is NOT compared with the space -
+    /// PDFContentColorSpaces::check of the command does it)
+    /// \param path The path of the object, which has the color under \p key
+    static std::optional<PDFContentColor> readSpaceColor(const QJsonValue& value, const PDFContentEditSession* session, const PDFContentContainerKey& defaultContainer,
+                                                         const QString& path, const char* key, std::vector<QString>* errors);
 
     /// The name of a node kind ("text", "path", "image", "form", "group", ...)
     static QString writeNodeKind(PDFContentNodeKind kind);

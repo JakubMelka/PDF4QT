@@ -33,7 +33,9 @@
 #include <QReadWriteLock>
 #include <QSet>
 
+#include <array>
 #include <deque>
+#include <tuple>
 
 #include "pdfdbgheap.h"
 
@@ -260,6 +262,7 @@ public:
     virtual bool fillRGBBufferFromICC(const std::vector<float>& colors, RenderingIntent renderingIntent, unsigned char* outputBuffer, const QByteArray& iccID, const QByteArray& iccData, PDFRenderErrorReporter* reporter) const override;
     virtual bool transformColorSpace(const ColorSpaceTransformParams& params) const override;
     virtual PDFColorConvertor getColorConvertor() const override;
+    virtual QString getDeviceProfileName(ColorSpaceType type) const override;
 
 private:
     void init();
@@ -296,6 +299,9 @@ private:
     /// \param profileDescriptors Profile descriptor list
     /// \param preferOutputProfile
     cmsHPROFILE createProfile(const QString& id, const PDFColorProfileIdentifiers& profileDescriptors, bool preferOutputProfile) const;
+
+    /// The identifier createProfile uses for the arguments (the same choice); nullptr, when there is none
+    static const PDFColorProfileIdentifier* findProfileIdentifier(const QString& id, const PDFColorProfileIdentifiers& profileDescriptors, bool preferOutputProfile);
 
     /// Gets transform from cache. If transform doesn't exist, then it is created.
     /// \param profile Color profile
@@ -345,6 +351,7 @@ private:
     cmsContext m_context = nullptr;     ///< Own context of Little CMS (B200); created first, deleted last
     QColor m_paperColor;
     std::array<cmsHPROFILE, ProfileCount> m_profiles;
+    std::array<QString, ProfileCount> m_profileNames;   ///< The name of the identifier of each profile, which was created (getDeviceProfileName)
     PDFColorConvertor m_colorConvertor;
 
     mutable QReadWriteLock m_transformationCacheLock;
@@ -919,6 +926,16 @@ void PDFLittleCMS::init()
     m_profiles[CMYK] = createProfile(m_settings.deviceCMYK, m_manager->getCMYKProfiles(), m_settings.isConsiderOutputIntent);
     m_profiles[XYZ] = cmsCreateXYZProfileTHR(m_context);
 
+    // The names of the device profiles (getDeviceProfileName): of the identifier each profile was created from
+    const std::array<std::tuple<Profile, const QString*, const PDFColorProfileIdentifiers*>, 3> deviceProfiles = { std::make_tuple(Gray, &m_settings.deviceGray, &m_manager->getGrayProfiles()),
+                                                                                                                  std::make_tuple(RGB, &m_settings.deviceRGB, &m_manager->getRGBProfiles()),
+                                                                                                                  std::make_tuple(CMYK, &m_settings.deviceCMYK, &m_manager->getCMYKProfiles()) };
+    for (const auto& item : deviceProfiles)
+    {
+        const PDFColorProfileIdentifier* identifier = findProfileIdentifier(*std::get<1>(item), *std::get<2>(item), m_settings.isConsiderOutputIntent);
+        m_profileNames[std::get<0>(item)] = (m_profiles[std::get<0>(item)] && identifier) ? identifier->name : QString();
+    }
+
     // The profile of the proof: an empty identifier is the first CMYK output intent of the document
     // (PDFCMSSettings::softProofingProfile); only when the proof or the gamut check is on
     if (m_settings.isSoftProofing || m_settings.isGamutChecking)
@@ -1059,7 +1076,7 @@ bool PDFLittleCMS::isSoftProofing() const
     return (m_settings.isSoftProofing || m_settings.isGamutChecking) && m_profiles[SoftProofing];
 }
 
-cmsHPROFILE PDFLittleCMS::createProfile(const QString& id, const PDFColorProfileIdentifiers& profileDescriptors, bool preferOutputProfile) const
+const PDFColorProfileIdentifier* PDFLittleCMS::findProfileIdentifier(const QString& id, const PDFColorProfileIdentifiers& profileDescriptors, bool preferOutputProfile)
 {
     auto it = std::find_if(profileDescriptors.cbegin(), profileDescriptors.cend(), [&id](const PDFColorProfileIdentifier& identifier) { return identifier.id == id; });
     if (preferOutputProfile && it != profileDescriptors.end())
@@ -1075,6 +1092,28 @@ cmsHPROFILE PDFLittleCMS::createProfile(const QString& id, const PDFColorProfile
             }
         }
     }
+    return it != profileDescriptors.cend() ? &*it : nullptr;
+}
+
+QString PDFLittleCMS::getDeviceProfileName(ColorSpaceType type) const
+{
+    switch (type)
+    {
+        case ColorSpaceType::DeviceGray:
+            return m_profileNames[Gray];
+        case ColorSpaceType::DeviceRGB:
+            return m_profileNames[RGB];
+        case ColorSpaceType::DeviceCMYK:
+            return m_profileNames[CMYK];
+        default:
+            return QString();
+    }
+}
+
+cmsHPROFILE PDFLittleCMS::createProfile(const QString& id, const PDFColorProfileIdentifiers& profileDescriptors, bool preferOutputProfile) const
+{
+    const PDFColorProfileIdentifier* found = findProfileIdentifier(id, profileDescriptors, preferOutputProfile);
+    auto it = found ? profileDescriptors.cbegin() + (found - profileDescriptors.data()) : profileDescriptors.cend();
 
     if (it != profileDescriptors.cend())
     {

@@ -1378,9 +1378,9 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     # stroke of every color space and the card Print production (AppToolContentColor:
     # tst_apptoolcontentcolortest.cpp), P42 the tab Layers and the cards of the layers (AppToolContentLayers:
     # tst_apptoolcontentlayerstest.cpp), P43 the isolation, the cards of the forms, the groups, the shadings and the
-    # tiling patterns (AppToolContentGroups: tst_apptoolcontentgroupstest.cpp); the precompiled header of the root
-    # fixture
-    foreach(PDF4QT_CONTENT_APP_TEST AppToolContentColor AppToolContentLayers AppToolContentGroups)
+    # tiling patterns (AppToolContentGroups: tst_apptoolcontentgroupstest.cpp), the card and the tool of the shadings
+    # (AppToolContentShading: tst_apptoolcontentshadingtest.cpp); the precompiled header of the root fixture
+    foreach(PDF4QT_CONTENT_APP_TEST AppToolContentColor AppToolContentLayers AppToolContentGroups AppToolContentShading)
         string(TOLOWER "${PDF4QT_CONTENT_APP_TEST}" PDF4QT_CONTENT_APP_TEST_FILE)
         add_executable(UnitTests${PDF4QT_CONTENT_APP_TEST}
             tst_${PDF4QT_CONTENT_APP_TEST_FILE}test.cpp
@@ -1433,6 +1433,7 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
         apptoolpageslifetime_content_color.cpp
         apptoolpageslifetime_content_layers.cpp
         apptoolpageslifetime_content_groups.cpp
+        apptoolpageslifetime_content_shading.cpp
     )
     target_link_libraries(UnitTestsAppToolPagesLifetime PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture UnitTestsAppToolOwnTabFixture Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Test)
     pdf4qt_target_precompile_headers(UnitTestsAppToolPagesLifetime REUSE_FROM UnitTestsAppDocumentFixture)
