@@ -289,6 +289,7 @@ private Q_SLOTS:
     void convertNonDeviceGeneric();
     void convertUndoRedoJson();
     void convertTextOfMoreColors();
+    void convertType3ColoredGlyphs();
     void convertResultFormulas();
     void convertResultColorManagement();
     void deviceProfileName();
@@ -979,6 +980,14 @@ void ContentColorTest::checkClamps()
     QVERIFY(!PDFContentColorSpaces::check(&shortColor, &errorText));
     QCOMPARE(errorText, QStringLiteral("A color of the space DeviceRGB has 3 components, 2 were given."));
 
+    // FX28 (L4): the singular forms - DeviceGray has one component; one value given to DeviceRGB
+    PDFContentColor longGray = deviceColor(Family::DeviceGray, { 0.5, 0.5, 0.5 });
+    QVERIFY(!PDFContentColorSpaces::check(&longGray, &errorText));
+    QCOMPARE(errorText, QStringLiteral("A color of the space DeviceGray has 1 component, 3 were given."));
+    PDFContentColor oneValue = deviceColor(Family::DeviceRGB, { 0.5 });
+    QVERIFY(!PDFContentColorSpaces::check(&oneValue, &errorText));
+    QCOMPARE(errorText, QStringLiteral("A color of the space DeviceRGB has 3 components, 1 was given."));
+
     PDFContentColor notANumber = deviceColor(Family::DeviceGray, { std::nan("") });
     QVERIFY(!PDFContentColorSpaces::check(&notANumber, &errorText));
     QCOMPARE(errorText, QStringLiteral("A color component is not a number."));
@@ -1565,7 +1574,8 @@ void ContentColorTest::convertTextOfMoreColors()
     const Key unknownKey = unknown.page();
     const PDFContentCommandPointer kept = Commands::createConvertColor({ unknown.node(unknownKey, Kind::TextObject) }, cmyk, true, false);
     QVERIFY(!unknown.execute(kept, &errorText));
-    QCOMPARE(errorText, QStringLiteral("A text of several colors cannot be converted, because it cannot be edited: %1").arg(PDFContentTextModel::getEditabilityText(PDFContentTextEditability::UnknownContent)));
+    // FX28 (L4): the refusal ends with a full stop and the reason follows as a sentence of its own
+    QCOMPARE(errorText, QStringLiteral("A text of several colors cannot be converted, because it cannot be edited. The text contains content the editor cannot rewrite, so its characters cannot be edited. It can still be moved, colored or deleted."));
     const PDFContentCommandPointer withPath = Commands::createConvertColor({ unknown.node(unknownKey, Kind::TextObject), unknown.node(unknownKey, Kind::Path) }, cmyk, true, false);
     QVERIFY2(unknown.execute(withPath, &errorText), qPrintable(errorText));
     QCOMPARE(Commands::getConversionResult(withPath).keptTextCount, size_t(1));
@@ -1582,6 +1592,90 @@ void ContentColorTest::convertTextOfMoreColors()
     QCOMPARE(single.written(singleKey), Documents::tokens("/F1 12 Tf 1 0 0 rg q 0 1 1 0 k BT (A) Tj (B) Tj ET Q"));
     QCOMPARE(Commands::getConversionResult(whole).keptTextCount, size_t(0));
     QCOMPARE(Commands::getConversionResult(whole).getConvertedCount(), size_t(1));
+}
+
+void ContentColorTest::convertType3ColoredGlyphs()
+{
+    // R25-7: ISO 32000-2, Table 111 - a glyph of a Type 3 font described with d0 "specifies both its shape and its
+    // colour", one with d1 "only shape" (8.6.8: its color operators are ignored, the glyph is painted with the current
+    // color). The font /T3 (/FontMatrix [0.01 0 0 0.01 0 0]): A = d0 that sets its own fill color "0 1 0 rg", B = d1,
+    // C = d0 without a color operator (it paints with the current color, which it inherits - 9.6.4). The red text of
+    // A keeps its look whatever its color is: it is NOT converted - left alone and counted as kept (keptTextCount),
+    // alone refused with the reason. The texts of B and C and the path are converted by 10.4.2.3: red (1, 0, 0) ->
+    // CMYK (0, 1, 1, 0).
+    const QByteArray content("BT /T3 10 Tf 1 0 0 rg (A) Tj ET BT /T3 10 Tf 1 0 0 rg (B) Tj ET BT /T3 10 Tf 1 0 0 rg (C) Tj ET 1 0 0 rg 0 0 10 10 re f");
+    const PDFDocument document = Documents::createDocument(content, [](PDFDocumentBuilder* builder)
+    {
+        const PDFObject own = Documents::addStreamObject(builder, Documents::DictionaryEntries(), "60 0 d0 0 1 0 rg 0 0 50 50 re f");
+        const PDFObject bar = Documents::addStreamObject(builder, Documents::DictionaryEntries(), "80 0 0 0 20 100 d1 0 0 20 100 re f");
+        const PDFObject plain = Documents::addStreamObject(builder, Documents::DictionaryEntries(), "70 0 d0 0 0 50 50 re f");
+        const PDFObject font = Documents::addObject(builder, Documents::createDictionaryObject({ { "Type", PDFObject::createName("Font") },
+                                                                                                 { "Subtype", PDFObject::createName("Type3") },
+                                                                                                 { "FontBBox", Documents::createIntegerArrayObject({ 0, 0, 100, 100 }) },
+                                                                                                 { "FontMatrix", Documents::createNumberArrayObject({ 0.01, 0, 0, 0.01, 0, 0 }) },
+                                                                                                 { "FirstChar", PDFObject::createInteger(65) },
+                                                                                                 { "LastChar", PDFObject::createInteger(67) },
+                                                                                                 { "Widths", Documents::createIntegerArrayObject({ 60, 80, 70 }) },
+                                                                                                 { "Encoding", Documents::createDictionaryObject({ { "Type", PDFObject::createName("Encoding") },
+                                                                                                                                                   { "Differences", Documents::createArrayObject({ PDFObject::createInteger(65), PDFObject::createName("own"),
+                                                                                                                                                                                                   PDFObject::createName("bar"), PDFObject::createName("plain") }) } }) },
+                                                                                                 { "CharProcs", Documents::createDictionaryObject({ { "own", own }, { "bar", bar }, { "plain", plain } }) },
+                                                                                                 { "Resources", Documents::createDictionaryObject({ }) } }));
+        PDFDictionaryBuilder resources;
+        resources.addEntry(PDFInplaceOrMemoryString("Font"), Documents::createDictionaryObject({ { "T3", font } }));
+        return resources;
+    });
+
+    const PDFContentColorSpace cmyk = PDFContentColorSpace::createDevice(Family::DeviceCMYK);
+
+    // The text of A alone: refused with the reason, nothing changed
+    {
+        ContentColorFixture fixture(document);
+        const Key key = fixture.page();
+        const QByteArray original = fixture.written(key);
+        QString errorText;
+        const PDFContentCommandPointer alone = Commands::createConvertColor({ fixture.node(key, Kind::TextObject, 0) }, cmyk, true, false);
+        QVERIFY(!fixture.execute(alone, &errorText));
+        QCOMPARE(errorText, QStringLiteral("A text of a Type 3 font, whose glyphs set their own colors, cannot be converted."));
+        QCOMPARE(fixture.written(key), original);
+    }
+
+    // All of them: B, C and the path converted (3), A kept (1) and unchanged
+    ContentColorFixture fixture(document);
+    const Key key = fixture.page();
+    QString errorText;
+    const PDFContentCommandPointer all = Commands::createConvertColor({ fixture.node(key, Kind::TextObject, 0), fixture.node(key, Kind::TextObject, 1),
+                                                                        fixture.node(key, Kind::TextObject, 2), fixture.node(key, Kind::Path) }, cmyk, true, false);
+    QVERIFY2(fixture.execute(all, &errorText), qPrintable(errorText));
+    const PDFContentColorConversionResult result = Commands::getConversionResult(all);
+    QCOMPARE(result.getConvertedCount(), size_t(3));
+    QCOMPARE(result.keptTextCount, size_t(1));
+    QVERIFY2(fixture.written(key).startsWith(Documents::tokens("BT /T3 10 Tf 1 0 0 rg (A) Tj ET")), fixture.written(key).constData());
+
+    // The written page read again: the fill color of each show and of the path
+    PDFContentWriteResult writeResult;
+    const PDFDocumentPointer writtenDocument = fixture.writePagePreview(&writeResult);
+    QVERIFY(writtenDocument);
+    ContentColorFixture reread(*writtenDocument);
+    const Key rereadKey = reread.page();
+    const PDFContentContainerPointer container = reread.session()->getContainer(rereadKey);
+    QVERIFY(container);
+    std::vector<PDFContentNodeId> nodes;
+    for (const PDFContentNodePointer& show : Documents::findNodes(*container, Kind::TextShow))
+    {
+        nodes.push_back(show->getId());
+    }
+    QCOMPARE(nodes.size(), size_t(3));
+    nodes.push_back(reread.node(rereadKey, Kind::Path).node);
+    const std::vector<std::vector<PDFReal>> expected = { { 1, 0, 0 }, { 0, 1, 1, 0 }, { 0, 1, 1, 0 }, { 0, 1, 1, 0 } };
+    for (size_t i = 0; i < nodes.size(); ++i)
+    {
+        QString pickText;
+        const std::optional<PDFContentEyedropper::PickedColor> picked = PDFContentEyedropper::getPaintColor(*container, nodes[i], false, &pickText);
+        QVERIFY2(picked && picked->value.kind == PDFContentStateValue::Kind::Color, qPrintable(pickText));
+        QCOMPARE(picked->value.color.deviceSpace, expected[i].size() == 4 ? QByteArray("DeviceCMYK") : QByteArray("DeviceRGB"));
+        QCOMPARE(picked->value.color.components, expected[i]);
+    }
 }
 
 void ContentColorTest::convertResultFormulas()

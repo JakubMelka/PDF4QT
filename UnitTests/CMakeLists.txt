@@ -580,6 +580,22 @@ foreach(PDF4QT_CONTENT_CORE_TEST ContentColor ContentLayers ContentGroups)
     set_tests_properties(UnitTests${PDF4QT_CONTENT_CORE_TEST} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endforeach()
 
+# The compositing of PDFTransparencyRenderer pixel by pixel against ISO 32000-2, clause 11: the result of a group in
+# its parent, the text group of 9.3.8, the soft masks of a soft-mask dictionary (FX30 of stage E4, R25-1, R25-2)
+add_executable(UnitTestsTransparencyRenderer
+    tst_transparencyrenderertest.cpp
+)
+target_link_libraries(UnitTestsTransparencyRenderer PRIVATE Pdf4QtLibCore Qt6::Core Qt6::Gui Qt6::Test)
+pdf4qt_target_precompile_headers(UnitTestsTransparencyRenderer REUSE_FROM UnitTestsPchCore)
+set_target_properties(UnitTestsTransparencyRenderer PROPERTIES
+    WIN32_EXECUTABLE OFF
+    MACOSX_BUNDLE OFF
+    QT_EXCLUDE_FROM_TRANSLATION ON
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+)
+add_test(UnitTestsTransparencyRenderer "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsTransparencyRenderer")
+set_tests_properties(UnitTestsTransparencyRenderer PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
 add_executable(UnitTestsMeasure
 	tst_measuretest.cpp
 )

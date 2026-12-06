@@ -1095,7 +1095,18 @@ bool PDFContentColorSpaces::check(PDFContentColor* color, QString* errorText)
     if (color->components.size() != color->space.components.size())
     {
         const QString spaceName = !color->space.label.isEmpty() ? color->space.label : getFamilyName(color->space.family);
-        return refuse(tr("A color of the space %1 has %2 components, %3 were given.").arg(spaceName).arg(color->space.components.size()).arg(color->components.size()));
+        // The counts differ, so at most one of them is 1 (the English text is what the user sees until translations exist)
+        const int expected = int(color->space.components.size());
+        const int given = int(color->components.size());
+        if (expected == 1)
+        {
+            return refuse(tr("A color of the space %1 has 1 component, %Ln were given.", "", given).arg(spaceName));
+        }
+        if (given == 1)
+        {
+            return refuse(tr("A color of the space %1 has %Ln components, 1 was given.", "", expected).arg(spaceName));
+        }
+        return refuse(tr("A color of the space %1 has %2 components, %3 were given.").arg(spaceName).arg(expected).arg(given));
     }
 
     for (const PDFReal component : color->components)

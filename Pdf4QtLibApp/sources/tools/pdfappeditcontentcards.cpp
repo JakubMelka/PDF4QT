@@ -46,6 +46,7 @@
 #include "pdfdocument.h"
 #include "pdffluentwidgets.h"
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QColor>
 #include <QHBoxLayout>
@@ -630,6 +631,22 @@ void PDFAppEditContentCard::commitPendingEdit()
 void PDFAppEditContentCard::discardPendingEdit()
 {
     // The default: a card without fields has nothing to discard
+}
+
+QString PDFAppEditContentCard::getFocusStatusText(const QWidget* focused) const
+{
+    // The default: the focused part says nothing, the text of the tool and of the selection stays
+    Q_UNUSED(focused);
+    return QString();
+}
+
+void PDFAppEditContentCard::setEventStatusText(const QString& text)
+{
+    // The last call of the caller: the status bar is foreign code
+    if (m_context)
+    {
+        m_context->setPartStatusText(QLatin1String(PDFAppEditContentCardStack::EVENT_STATUS_PART), text, false);
+    }
 }
 
 PDFExpanderCard* PDFAppEditContentCard::addSection(const QString& title, const QString& sectionName)
@@ -1244,9 +1261,11 @@ private:
 
             case PDFContentNodeKind::Shading:
             {
-                // Stage E4 (the frame -shading): "Shading · axial" / "2 color stops" (an editable axial or radial
-                // shading; another one keeps the size)
+                // Stage E4 (the frame -shading): "Shading · axial" / "Footer band · 2 color stops" - the name of the
+                // object as its row has it (FX28, L4), then the stops of an editable axial or radial shading; another one
+                // keeps the size
                 const PDFAppEditContentShadingTarget target = PDFAppEditContentShadingTarget::read(context, selected.reference);
+                subtitle << PDFAppEditContentObjectsModel::getDescription(node, document);
                 if (target.isEditable())
                 {
                     title = target.model.isRadial() ? tr("%1 · radial").arg(kind) : tr("%1 · axial").arg(kind);
@@ -1403,7 +1422,8 @@ private:
         if (formContainer && formContainer->getRoot() && !isGroup)
         {
             const int count = PDFAppEditContentObjectsModel::getChildRowCount(*formContainer->getRoot());
-            subtitle << (count == 1 ? tr("1 object inside") : tr("%Ln objects inside", nullptr, count));
+            // FX28 (L4): an empty form says so, never "0 objects inside"
+            subtitle << (count == 0 ? tr("nothing inside") : (count == 1 ? tr("1 object inside") : tr("%Ln objects inside", nullptr, count)));
         }
 
         if (isGroup)
@@ -1812,7 +1832,7 @@ PDFAppEditContentCardStack::PDFAppEditContentCardStack(PDFAppEditContentContext*
     PDFDeferredDeletion::connect(context, &PDFAppEditContentContext::editingAllowedChanged, this, &PDFAppEditContentCardStack::onStateChanged);
     PDFDeferredDeletion::connect(context, &PDFAppEditContentContext::pageChanged, this, &PDFAppEditContentCardStack::onStateChanged);
     PDFDeferredDeletion::connect(context, &PDFAppEditContentContext::containerChanged, this, &PDFAppEditContentCardStack::onStateChanged);
-    PDFDeferredDeletion::connect(context->getSelection(), &PDFAppEditContentSelection::changed, this, &PDFAppEditContentCardStack::onStateChanged);
+    PDFDeferredDeletion::connect(context->getSelection(), &PDFAppEditContentSelection::changed, this, &PDFAppEditContentCardStack::onContentChanged);
     PDFDeferredDeletion::connect(context->getOptions(), &PDFAppEditContentOptions::changed, this, &PDFAppEditContentCardStack::onStateChanged);
     PDFDeferredDeletion::connect(context, &PDFAppEditContentContext::sessionReplaced, this, &PDFAppEditContentCardStack::onSessionReplaced);
 
@@ -1820,6 +1840,12 @@ PDFAppEditContentCardStack::PDFAppEditContentCardStack(PDFAppEditContentContext*
     // cards of its frame), so a change of the tool or of its target rebuilds the stack
     PDFDeferredDeletion::connect(context->getToolController(), &PDFAppEditContentToolController::activeToolChanged, this, &PDFAppEditContentCardStack::onStateChanged);
     connectSession();
+
+    // FX28: the status text of the focused part of a card follows the focus (a signal, no timer)
+    if (QApplication* application = qobject_cast<QApplication*>(QCoreApplication::instance()))
+    {
+        PDFDeferredDeletion::connect(application, &QApplication::focusChanged, this, &PDFAppEditContentCardStack::onFocusChanged);
+    }
 
     // The first cards now: the stack is created by the shell, not inside of a signal of a card
     onRebuild();
@@ -1831,7 +1857,7 @@ void PDFAppEditContentCardStack::connectSession()
     PDFContentEditSession* session = m_context ? m_context->getSession() : nullptr;
     if (session)
     {
-        PDFDeferredDeletion::connect(session, &PDFContentEditSession::modelChanged, this, &PDFAppEditContentCardStack::onStateChanged);
+        PDFDeferredDeletion::connect(session, &PDFContentEditSession::modelChanged, this, &PDFAppEditContentCardStack::onContentChanged);
         PDFDeferredDeletion::connect(session, &PDFContentEditSession::editorStateChanged, this, &PDFAppEditContentCardStack::onStateChanged);
     }
 }
@@ -1848,7 +1874,15 @@ void PDFAppEditContentCardStack::onSessionReplaced()
     scheduleRebuild();
 }
 
-PDFAppEditContentCardStack::~PDFAppEditContentCardStack() = default;
+PDFAppEditContentCardStack::~PDFAppEditContentCardStack()
+{
+    // ~QWidget deletes the children after this destructor; a focused card calls QWidget::clearFocus then, and its
+    // focusChanged must not reach the slot of a stack, whose derived part is gone (as PDFAppScrollArea)
+    if (QApplication* application = qobject_cast<QApplication*>(QCoreApplication::instance()))
+    {
+        disconnect(application, &QApplication::focusChanged, this, &PDFAppEditContentCardStack::onFocusChanged);
+    }
+}
 
 QStringList PDFAppEditContentCardStack::getCardIds() const
 {
@@ -1885,8 +1919,19 @@ void PDFAppEditContentCardStack::registerParts(PDFAppEditContentRegistry* regist
 
 void PDFAppEditContentCardStack::retire()
 {
-    // The scheduled rebuild is dropped (step 8 of the retire removes the posted call as well)
+    // The scheduled rebuild is dropped (step 8 of the retire removes the posted call as well); the status texts of the
+    // cards go with the stack
     m_isRebuildScheduled = false;
+    m_focusStatusText.clear();
+    const QPointer<PDFAppEditContentContext> context = m_context;
+    if (context)
+    {
+        context->setPartStatusText(QLatin1String(EVENT_STATUS_PART), QString(), false);
+    }
+    if (context)
+    {
+        context->setPartStatusText(QLatin1String(FOCUS_STATUS_PART), QString(), false);
+    }
 }
 
 void PDFAppEditContentCardStack::scheduleRebuild()
@@ -1903,6 +1948,65 @@ void PDFAppEditContentCardStack::scheduleRebuild()
 void PDFAppEditContentCardStack::onStateChanged()
 {
     scheduleRebuild();
+}
+
+void PDFAppEditContentCardStack::onContentChanged()
+{
+    // The rule of the event texts (FX28): a converted color is told until the selection or the model changes - the
+    // command of the event emits its change before the card sets the text
+    scheduleRebuild();
+    if (m_context && !PDFDeferredDeletion::isRetired(this))
+    {
+        m_context->setPartStatusText(QLatin1String(EVENT_STATUS_PART), QString(), false);
+    }
+}
+
+void PDFAppEditContentCardStack::onFocusChanged(QWidget* old, QWidget* now)
+{
+    Q_UNUSED(old);
+    Q_UNUSED(now);
+    updateFocusStatus(true);
+}
+
+void PDFAppEditContentCardStack::updateFocusStatus(bool isFocusChange)
+{
+    if (!m_context || PDFDeferredDeletion::isRetired(this) || PDFDeferredDeletion::isRetired(m_context))
+    {
+        return;
+    }
+
+    // A popup (the list of a combo box) holds the focus while it is open: the text of the part, which opened it, stays
+    if (QApplication::activePopupWidget())
+    {
+        return;
+    }
+
+    QWidget* focused = QApplication::focusWidget();
+    QString text;
+    for (const QPointer<PDFAppEditContentCard>& card : m_cards)
+    {
+        if (card && focused && (card == focused || card->isAncestorOf(focused)))
+        {
+            text = card->getFocusStatusText(focused);
+            break;
+        }
+    }
+
+    // The focus moved to another part (or out of the cards, to the canvas or a tab): the text of an event goes
+    const bool isEventEnded = isFocusChange && text != m_focusStatusText;
+    m_focusStatusText = text;
+    const QPointer<PDFAppEditContentContext> context = m_context;
+    if (isEventEnded)
+    {
+        // The status bar is foreign code: only the context is used after the signal (a QPointer)
+        context->setPartStatusText(QLatin1String(EVENT_STATUS_PART), QString(), false);
+    }
+
+    // The last call
+    if (context)
+    {
+        context->setPartStatusText(QLatin1String(FOCUS_STATUS_PART), text, false);
+    }
 }
 
 void PDFAppEditContentCardStack::onRebuild()
@@ -1990,6 +2094,9 @@ void PDFAppEditContentCardStack::onRebuild()
             card->show();
         }
     }
+
+    // FX28: the focused part of a card may say something else now (the last call: it may emit)
+    updateFocusStatus(false);
 }
 
 }   // namespace pdf

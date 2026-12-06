@@ -40,6 +40,7 @@
 #include "pdfcontenteditsession.h"
 
 #include "pdfcolorspaces.h"
+#include "pdfcontentcommands_layers.h"
 #include "pdfcontentfonts.h"
 #include "pdfcontentfragment.h"
 #include "pdfcontentfragmenttranslator.h"
@@ -914,6 +915,25 @@ public:
     std::set<PDFContentNodeReference> lockedNodes;
     std::set<PDFContentNodeReference> hiddenNodes;
     std::set<PDFObjectReference> hiddenLayers;      ///< Stage E4: the layers hidden in the editor (setLayerHidden)
+
+    /// Fix wave E4 (FX28): every object an applied AssignLayer moved to another layer (PDFContentLayerCommands::
+    /// getMovedObjects) -> the number of the applied commands, which moved it (PDFContentEditSnapshot::objectsMovedToLayers)
+    std::map<PDFContentNodeReference, PDFInteger> movedToLayers;
+
+    /// The objects of an applied (\p delta 1) or reverted (\p delta -1) command in movedToLayers
+    void countMovedToLayers(const PDFContentCommandPointer& command, PDFInteger delta)
+    {
+        for (const PDFContentNodeReference& node : PDFContentLayerCommands::getMovedObjects(command))
+        {
+            PDFInteger& count = movedToLayers[node];
+            count += delta;
+            if (count <= 0)
+            {
+                movedToLayers.erase(node);
+            }
+        }
+    }
+
     std::map<QString, PDFContentNodeReference> scriptNames;
     std::vector<QByteArray> scriptFiles;    ///< Stage E3: the files of a replayed script (setScriptFiles)
 
@@ -2154,6 +2174,7 @@ bool PDFContentEditSession::execute(const PDFContentCommandPointer& command, QSt
     // is merged into the previous one by the push, finds the version between the two alive
     // (the commands keep differences and weak pointers, never the versions themselves)
     impl->undoStack.push(command);
+    impl->countMovedToLayers(command, 1);
 
     impl->containerJournal.clear();
     impl->clearModelJournal();
@@ -2212,6 +2233,7 @@ std::optional<PDFInteger> PDFContentEditSession::undo()
     {
         (*it)->revert(this);
         Impl::addChange(&change, (*it)->getChange());
+        impl->countMovedToLayers(*it, -1);
     }
 
     // The journal is for a refused command only: the versions the step has replaced are let go
@@ -2256,6 +2278,7 @@ std::optional<PDFInteger> PDFContentEditSession::redo()
         if (command->apply(this, &text))
         {
             Impl::addChange(&change, command->getChange());
+            impl->countMovedToLayers(command, 1);
         }
     }
 
@@ -2458,6 +2481,7 @@ PDFContentEditSnapshotPointer PDFContentEditSession::createSnapshot()
     {
         snapshot->layers = impl->layers;
     }
+    snapshot->objectsMovedToLayers = PDFInteger(impl->movedToLayers.size());
 
     snapshot->dirtyPages = getDirtyPages();
     snapshot->newObjects = impl->newObjects;

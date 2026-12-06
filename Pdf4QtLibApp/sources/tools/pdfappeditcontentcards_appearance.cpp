@@ -1011,7 +1011,57 @@ public:
         }
     }
 
+    /// FX28, the status texts of the frames: the menu of the color space (-menus-color-space), the check box of a paint
+    /// while both paints are on (-fill-and-stroke), a part of a paint row - the color of a Device / ICC space or of
+    /// another space by the name of the space (-color-cmyk), a spot color by its colorant (-color-spot). Nothing for a
+    /// paint, which is off, mixed or a pattern, and for the next shape (a creation tool says what it does).
+    virtual QString getFocusStatusText(const QWidget* focused) const override
+    {
+        if (!focused || PDFAppEditContentNextShapeHelper::isNextShape(getContext()))
+        {
+            return QString();
+        }
+
+        for (const PDFAppEditContentPaintControls* paint : { &m_fill, &m_stroke })
+        {
+            if (paint->space && (focused == paint->space || paint->space->isAncestorOf(focused)))
+            {
+                return tr("Choosing another color space converts the color of the selection");
+            }
+
+            const bool isInRow = focused == paint->check || (paint->swatchRow && paint->swatchRow->isAncestorOf(focused)) || (paint->values && paint->values->isAncestorOf(focused));
+            if (!isInRow)
+            {
+                continue;
+            }
+            if (focused == paint->check && m_fill.isPainted && m_stroke.isPainted)
+            {
+                return tr("Fill and stroke are both on · each has its own color space, swatches and values · the stroke is painted over the fill");
+            }
+            return getPaintStatusText(*paint);
+        }
+        return QString();
+    }
+
 private:
+    /// FX28: the status text of a paint row with the focus (the frames -color-cmyk, -color-spot)
+    QString getPaintStatusText(const PDFAppEditContentPaintControls& paint) const
+    {
+        if (!paint.isPainted || paint.colorSpace.isMixed() || !paint.shownColor)
+        {
+            return QString();
+        }
+
+        const PDFContentColorSpace& space = paint.shownColor->space;
+        const QString name = !space.label.isEmpty() ? space.label : PDFContentColorSpaces::getFamilyName(space.family);
+        if (space.family == PDFContentColorFamily::Separation)
+        {
+            return tr("Spot color %1 · the tint is the amount of the ink").arg(name);
+        }
+        return &paint == &m_fill ? tr("Fill color in %1 · pick a document color, type the values or use the eyedropper").arg(name)
+                                 : tr("Stroke color in %1 · pick a document color, type the values or use the eyedropper").arg(name);
+    }
+
     /// The values of the line of the leaves (the width in points of the page, R7-6)
     struct LineValues
     {
@@ -2077,10 +2127,22 @@ private:
         }
         if (keptTexts > 0)
         {
-            texts << tr("%Ln text(s) of several colors kept their colors: they cannot be edited.", nullptr, keptTexts);
+            texts << tr("%Ln text(s) kept their colors: they cannot be converted.", nullptr, keptTexts);
         }
         notice.text = texts.join(QLatin1Char(' '));
-        guard->showNotice(notice);
+
+        // FX28 (the frame -color-converted): the status bar tells the conversion until the selection, the focus or the
+        // next command changes it (PDFAppEditContentCardStack, EVENT_STATUS_PART)
+        if (isConverted)
+        {
+            const QString status = hasSource ? tr("Color converted from %1 to %2 · Undo restores the %3 values").arg(sourceLabel, target.label, sourceValues)
+                                             : tr("Color converted to %1 · Undo restores the previous values").arg(target.label);
+            setEventStatusText(status);
+        }
+        if (guard)
+        {
+            guard->showNotice(notice);
+        }
     }
 
     /// The values of a space in the sentence of Undo (frame 9: "Undo restores the CMYK values."): a device space by
@@ -2592,6 +2654,17 @@ public:
         connect(m_fillOpacity, &PDFDoubleSpinBox::valueEntered, this, &PDFAppEditContentTransparencyCard::onFillOpacityEntered);
         connect(m_strokeOpacity, &PDFDoubleSpinBox::valueEntered, this, &PDFAppEditContentTransparencyCard::onStrokeOpacityEntered);
         connect(m_blendMode, &PDFComboBox::activated, this, &PDFAppEditContentTransparencyCard::onBlendModeActivated);
+    }
+
+    /// FX28 (the frame -transparency): any part of the card with the focus; nothing for the next shape (a creation tool
+    /// says what it does)
+    virtual QString getFocusStatusText(const QWidget* focused) const override
+    {
+        if (!focused || PDFAppEditContentNextShapeHelper::isNextShape(getContext()))
+        {
+            return QString();
+        }
+        return tr("Opacity and blend mode of the selection");
     }
 
     virtual void updateCard() override

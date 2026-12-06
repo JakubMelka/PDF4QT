@@ -300,6 +300,7 @@ private Q_SLOTS:
     void cardLayerAndTagAssigns();
     void cardLayerAndTagRowsOfOthers();
     void deleteDialogDeletesContent();
+    void deleteDialogUnusedLayer();
     void moveToLayerChoices();
     void selectOnPage();
     void documentCount();
@@ -1008,6 +1009,30 @@ void AppToolContentLayersTest::deleteDialogOpensAtOnce()
     QVERIFY(setup.session()->getLayers()->isDeleted(setup.groups[0]));
     QVERIFY(setup.session()->getLayers()->getDeletedLayers().at(setup.groups[0]) == PDFContentLayerContentMode::KeepContent);
     QCOMPARE(setup.paths().size(), size_t(3));
+}
+
+void AppToolContentLayersTest::deleteDialogUnusedLayer()
+{
+    // FX28 (L4): a layer no page uses (C: no /Properties of the page names it, contract 6 - pageCount 0) - the dialog says
+    // so instead of "used on 0 pages"
+    ContentLayersGuiSetup setup;
+    QVERIFY(setup.open());
+    setup.service()->requestDelete(setup.groups[2]);
+    PDFMessageBox* dialog = setup.service()->getDeleteDialog();
+    QVERIFY(dialog);
+    QPushButton* keep = dialog->findChild<QPushButton*>(QStringLiteral("editContentDeleteLayerKeep"));
+    QVERIFY(keep);
+    QTRY_VERIFY_WITH_TIMEOUT(keep->isEnabled(), int(15000 * pdftest::AppDocumentFixture::getTimeoutFactor()));
+
+    QStringList texts;
+    for (const QLabel* label : dialog->findChildren<QLabel*>())
+    {
+        texts.append(label->text());
+    }
+    const QString all = texts.join(QLatin1Char('\n'));
+    QVERIFY2(all.contains(QStringLiteral("The layer is not used on any page of the document. Keep Content")), qPrintable(all));
+    QVERIFY2(!all.contains(QStringLiteral("used on 0")), qPrintable(all));
+    dialog->reject();
 }
 
 void AppToolContentLayersTest::marksOfSelectedLayer()

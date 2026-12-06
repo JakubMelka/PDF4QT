@@ -30,6 +30,7 @@
 #include <QCoreApplication>
 #include <QString>
 
+#include <set>
 #include <vector>
 
 namespace pdf
@@ -116,6 +117,9 @@ namespace pdf
 //    MAXIMUM_DEPTH.
 //  - Undo: the difference of the container, as every model command. The layers model is not changed by this command
 //    (isLayersChanged false); the views learn the new layers of the nodes from the changed nodes.
+//  - The objects moved (fix wave E4, FX28; the fact Layers of the frame -done, "1 object moved"): the command keeps the
+//    nodes it moved to another layer (PDFContentLayerCommands::getMovedObjects); the session counts them over the
+//    applied commands, an object moved twice once, an undone command not (PDFContentEditSnapshot::objectsMovedToLayers).
 //
 // Test rows (UnitTestsContentLayers; the written content compared token by token, the /Properties resources read back):
 //   assignOne               "0 0 1 1 re f 2 0 1 1 re f", the first path to A: "/OC /MC0 BDC 0 0 1 1 re f EMC 2 0 1 1 re
@@ -218,9 +222,17 @@ namespace pdf
 //                     8.11.2.1: content nested in optional content of more groups is visible only when all of them are
 //                     on, so it belongs to each), and the content under a membership dictionary, which cannot be
 //                     visible without the layer (fix wave E4, R23-2, decision 5; 8.11.2.2, Table 97: no /VE and /P
-//                     /AllOn with the layer in /OCGs, or /P /AnyOn - the default - whose only group is the layer; the
+//                     /AllOn with the layer in /OCGs, or /P /AnyOn - the default - whose only group outside of the
+//                     layers deleted in the session is the layer, or none of whose groups is outside of them; the
 //                     content of /AnyOff, /AllOff and of /AnyOn with another group stays, the dictionary is cleaned as
-//                     contract 7 says): every painting object inside of such a wrapper (also inside of nested groups
+//                     contract 7 says). R25-4, ONE rule for a loaded page, a page never loaded and either order of the
+//                     commands: a membership dictionary is read as the document the session was opened with has it
+//                     (not the session's copy, out of which every deletion cleans its group) and EVERY layer deleted
+//                     in the session counts as gone, whatever its mode (Table 97: a reference to a deleted object is
+//                     ignored) - so /AnyOn [A B] with B deleted with "Keep Content" and A with "Delete Content" loses
+//                     its content in either order: a DeleteLayer (of either mode) also removes, for every layer deleted
+//                     with its content by an EARLIER command, the content its own deletion has just made belong to that
+//                     layer (no wrapper dissolved, nothing else). Every painting object inside of such a wrapper (also inside of nested groups
 //                     and of a wrapper of another layer inside of it) and every Image / form use of an XObject with
 //                     /OC of the layer (or of such a membership dictionary) is deleted as the
 //                     Delete command deletes it (PDFContentCommandWork::removeNode: R-3 residual state, the consistency
@@ -245,9 +257,9 @@ namespace pdf
 //                     the owners, which still name the reference of the layer (PDFResourceWalk as above), and rewrites
 //                     them through the tree builder and the stream writer in batches of DELETE_BATCH_PAGES pages: a
 //                     scratch session of the written document (the membership dictionaries and the property lists are
-//                     read in the document of the run, because the main write cleaned the deleted groups out of them;
-//                     a membership dictionary /AnyOn, all of whose groups are deleted with their content, takes its
-//                     content with them), loadContainer of the pages of the batch and of the
+//                     read in the document of the run, because the main write cleaned the deleted groups out of them,
+//                     with every layer deleted in the session as gone - the rule of the loaded containers above),
+//                     loadContainer of the pages of the batch and of the
 //                     forms and tiling-pattern cells they reach (PDFResourceWalk of the batch; the cells and the forms
 //                     inside of them in rounds, at most PDFContentEditSession::MAXIMUM_CONTAINER_NESTING), one
 //                     createRemoveLayerContent per container (the same change as the command's DeleteContent),
@@ -304,9 +316,15 @@ namespace pdf
 //                           a text object inside of A is deleted whole; undo gives the show back.
 //   deleteContentNestedNotLoaded  the same through the run of the tool on a page never loaded.
 //   deleteContentMembership the membership dictionaries M1 [A], M2 [A B] /AllOn, the direct MD /OCGs A, an image of /OC
-//                           M1 (removed with A), M3 [A B] and M4 [A] /AnyOff (kept); then B: the content of M3 (now [B])
-//                           goes too.
+//                           M1 (removed with A), M3 [A B] and M4 [A] /AnyOff (kept); then B: the content of M3 (now
+//                           without a group outside of the deleted ones) goes too.
 //   deleteContentMembershipNotLoaded  the same through the run of the tool on a page never loaded.
+//   deleteContentAnyOnOrder M3 [A B]: B deleted with "Keep Content" and A with "Delete Content", in both orders: the
+//                           content of M3 goes on the loaded page and, by the run, on the page never loaded (R25-4).
+//   writeParentCycle        the walk up /Parent of the writer (R25-6): a root /Pages node in a /Parent cycle, no
+//                           /Resources anywhere, AssignLayer: the page is written with the new /Properties entry alone.
+//   deleteDirectMembershipSharedParent  two pages inherit one /Pages node with the direct /MC0 [A B] /AllOn (R25-6):
+//                           DeleteLayer A (keep): both written pages have /MC0 [B] /AllOn.
 //   deleteContentSharedFormError  a form F with A drawn by page 2 (read-only, with content of A of its own) and page
 //                           3: errors of pages 2 and 3; "Skip Page 2": the error of page 3; pages 2 and 3 skipped: F
 //                           unchanged.
@@ -393,15 +411,24 @@ public:
     /// "remove_layer_content" is not registered, toJson is empty); refused as DeleteLayer refuses the change of a
     /// container. A container, which holds no content of the layers, is not changed (the command succeeds).
     /// \param original The document of the run before the main write (PDFContentLayers::getContentOfLayer: the
-    ///        membership dictionaries, out of which the write cleaned the deleted groups, are read there; the layers
-    ///        are deleted together - a membership dictionary /AnyOn, all of whose groups are among them, goes too); it
-    ///        must outlive the command (the scratch session of a batch)
-    static PDFContentCommandPointer createRemoveLayerContent(PDFContentContainerKey container, std::vector<PDFObjectReference> layers, const PDFDocument* original);
+    ///        membership dictionaries, out of which the write cleaned the deleted groups, are read there); it must
+    ///        outlive the command (the scratch session of a batch)
+    /// \param goneLayers EVERY layer deleted in the session, whatever its mode (R25-4: a membership dictionary /AnyOn,
+    ///        all of whose groups are among them, goes with a layer of \p layers among its groups); \p layers are a
+    ///        part of it
+    static PDFContentCommandPointer createRemoveLayerContent(PDFContentContainerKey container,
+                                                             std::vector<PDFObjectReference> layers,
+                                                             std::set<PDFObjectReference> goneLayers,
+                                                             const PDFDocument* original);
 
     /// The loaded container holds content of one of \p layers, which DeleteContent removes (PDFContentLayers::
-    /// getContentOfLayer with \p original): the run of the tool tells by it, whether a container it cannot change keeps
-    /// such content
-    static bool hasLayerContent(const PDFContentEditSession* session, const PDFContentContainerKey& container, const std::vector<PDFObjectReference>& layers, const PDFDocument* original);
+    /// getContentOfLayer with \p original and \p goneLayers, as createRemoveLayerContent): the run of the tool tells by
+    /// it, whether a container it cannot change keeps such content
+    static bool hasLayerContent(const PDFContentEditSession* session,
+                                const PDFContentContainerKey& container,
+                                const std::vector<PDFObjectReference>& layers,
+                                const std::set<PDFObjectReference>& goneLayers,
+                                const PDFDocument* original);
 
     /// AssignLayer, JSON "assign_layer" (contract 5)
     /// \param nodes The nodes of one container
@@ -412,6 +439,13 @@ public:
     /// selects after the command); a reference, which is not valid, for a command of another kind, for a null pointer
     /// and before the first apply
     static PDFObjectReference getAddedLayer(const PDFContentCommandPointer& command);
+
+    /// The objects an AssignLayer command moved to another layer by its last apply (the fact Layers of the run of the
+    /// tool: PDFContentEditSnapshot::objectsMovedToLayers): the named nodes of the runs, whose layer changed - a node
+    /// named in the layer of the command already is not moved; for a tagged sequence named without a layer its
+    /// children; never a state run or a clipping path, which a run carries. An empty list for a command of another
+    /// kind, for a null pointer and before the first apply.
+    static std::vector<PDFContentNodeReference> getMovedObjects(const PDFContentCommandPointer& command);
 };
 
 }   // namespace pdf

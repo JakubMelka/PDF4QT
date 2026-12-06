@@ -429,13 +429,21 @@ public:
     /// of the layer is dissolved, the inner ones first (what is left in it stays at its place). A container, which is
     /// read-only or not loaded, is left alone. The content of the layer is PDFContentLayers::getContentOfLayer (the
     /// one rule of "the objects of a layer", contract 4) with \p original and \p goneLayers.
+    ///  R25-4: with \p previousGoneLayers (a layer deleted with its content by an EARLIER command, \p mode
+    /// DeleteContent) only the content, which belongs to the layer with \p goneLayers and did not with
+    /// \p previousGoneLayers, is deleted - the content of a membership dictionary, which the deletion of another layer
+    /// has just left without a group outside of the deleted ones -, and no wrapper is dissolved. \p handled (may be
+    /// nullptr) holds the objects and the shows an earlier call of the same command removed from this container; they
+    /// are skipped and the removed ones added.
     static bool changeContainer(Work& work,
                                 const PDFContentContainerKey& key,
                                 PDFObjectReference layer,
                                 PDFContentLayerContentMode mode,
                                 const PDFDocument* original,
                                 const std::set<PDFObjectReference>& goneLayers,
-                                QString* errorText)
+                                QString* errorText,
+                                const std::set<PDFObjectReference>* previousGoneLayers = nullptr,
+                                std::set<PDFContentNodeId>* handled = nullptr)
     {
         PDFContentEditSession* session = work.getSession();
         const PDFContentContainerPointer source = session->getContainer(key);
@@ -444,12 +452,37 @@ public:
             return true;
         }
 
-        const std::vector<PDFContentNodeId> wrappers = getWrappers(*source, layer);
+        const std::vector<PDFContentNodeId> wrappers = previousGoneLayers ? std::vector<PDFContentNodeId>() : getWrappers(*source, layer);
         std::vector<PDFContentNodeId> objects;
         std::vector<PDFContentNodeId> shows;
         if (mode == PDFContentLayerContentMode::DeleteContent)
         {
             PDFContentLayers::getContentOfLayer(session, key, layer, original, goneLayers, &objects, &shows);
+        }
+
+        std::set<PDFContentNodeId> skipped;
+        if (previousGoneLayers)
+        {
+            std::vector<PDFContentNodeId> previousObjects;
+            std::vector<PDFContentNodeId> previousShows;
+            PDFContentLayers::getContentOfLayer(session, key, layer, original, *previousGoneLayers, &previousObjects, &previousShows);
+            skipped.insert(previousObjects.cbegin(), previousObjects.cend());
+            skipped.insert(previousShows.cbegin(), previousShows.cend());
+        }
+        if (handled)
+        {
+            skipped.insert(handled->cbegin(), handled->cend());
+        }
+        if (!skipped.empty())
+        {
+            auto isSkipped = [&skipped](const PDFContentNodeId& id) { return skipped.count(id) > 0; };
+            objects.erase(std::remove_if(objects.begin(), objects.end(), isSkipped), objects.end());
+            shows.erase(std::remove_if(shows.begin(), shows.end(), isSkipped), shows.end());
+        }
+        if (handled)
+        {
+            handled->insert(objects.cbegin(), objects.cend());
+            handled->insert(shows.cbegin(), shows.cend());
         }
 
         if (wrappers.empty() && objects.empty() && shows.empty())
@@ -935,12 +968,43 @@ protected:
             return false;
         }
 
+        // R25-4: ONE rule with the run of the tool (contract 6): a membership dictionary is read as the document the
+        // session was opened with has it (each deletion cleans the deleted group out of the session's copy, which
+        // would make the answer depend on the order) and every group deleted in the session counts as gone, whatever
+        // the mode. A layer deleted with its content EARLIER takes the
+        // content of a membership dictionary, whose last group outside of the deleted ones this command deletes
+        // (/AnyOn of [A B]: B kept, A deleted with its content - in either order).
+        const PDFDocument* original = session->getDocument();
+        std::set<PDFObjectReference> goneLayers;
+        std::set<PDFObjectReference> previousGoneLayers;
+        std::vector<PDFObjectReference> earlierContentLayers;
+        for (const auto& item : after->getDeletedLayers())
+        {
+            goneLayers.insert(item.first);
+            if (item.first != m_layer)
+            {
+                previousGoneLayers.insert(item.first);
+                if (item.second == PDFContentLayerContentMode::DeleteContent)
+                {
+                    earlierContentLayers.push_back(item.first);
+                }
+            }
+        }
+
         // The loaded containers, which can be changed, in the order of their keys
         for (const PDFContentContainerKey& key : session->getContainerKeys())
         {
-            if (!Helper::changeContainer(work, key, m_layer, m_mode, nullptr, {}, errorText))
+            std::set<PDFContentNodeId> handled;
+            if (!Helper::changeContainer(work, key, m_layer, m_mode, original, goneLayers, errorText, nullptr, &handled))
             {
                 return false;
+            }
+            for (const PDFObjectReference& earlierLayer : earlierContentLayers)
+            {
+                if (!Helper::changeContainer(work, key, earlierLayer, PDFContentLayerContentMode::DeleteContent, original, goneLayers, errorText, &previousGoneLayers, &handled))
+                {
+                    return false;
+                }
             }
         }
 
@@ -969,9 +1033,10 @@ class PDFContentRemoveLayerContentCommand : public PDFContentModelCommand
 public:
     using Helper = PDFContentLayerCommandsHelper;
 
-    explicit PDFContentRemoveLayerContentCommand(PDFContentContainerKey container, std::vector<PDFObjectReference> layers, const PDFDocument* original) :
+    explicit PDFContentRemoveLayerContentCommand(PDFContentContainerKey container, std::vector<PDFObjectReference> layers, std::set<PDFObjectReference> goneLayers, const PDFDocument* original) :
         m_container(std::move(container)),
         m_layers(std::move(layers)),
+        m_goneLayers(std::move(goneLayers)),
         m_original(original)
     {
 
@@ -985,10 +1050,10 @@ protected:
     virtual bool compute(Work& work, QString* errorText) override
     {
         setPlace(work.getSession(), m_container);
-        const std::set<PDFObjectReference> goneLayers(m_layers.cbegin(), m_layers.cend());
+        std::set<PDFContentNodeId> handled;
         for (const PDFObjectReference& layer : m_layers)
         {
-            if (!Helper::changeContainer(work, m_container, layer, PDFContentLayerContentMode::DeleteContent, m_original, goneLayers, errorText))
+            if (!Helper::changeContainer(work, m_container, layer, PDFContentLayerContentMode::DeleteContent, m_original, m_goneLayers, errorText, nullptr, &handled))
             {
                 return false;
             }
@@ -999,6 +1064,7 @@ protected:
 private:
     PDFContentContainerKey m_container;
     std::vector<PDFObjectReference> m_layers;
+    std::set<PDFObjectReference> m_goneLayers;
     const PDFDocument* m_original;
 };
 
@@ -1020,6 +1086,9 @@ public:
 
     virtual QString getText() const override { return PDFContentLayerCommands::tr("Move to Layer"); }
     virtual QByteArray getType() const override { return PDFContentCommandFactory::TYPE_ASSIGN_LAYER; }
+
+    /// PDFContentLayerCommands::getMovedObjects
+    const std::vector<PDFContentNodeReference>& getMovedObjects() const { return m_movedObjects; }
 
     virtual QJsonObject toJson() const override
     {
@@ -1244,6 +1313,7 @@ protected:
         }
 
         bool isChanged = false;
+        std::vector<PDFContentNodeReference> movedObjects;
         for (const Run& run : runs)
         {
             bool isRunChanged = false;
@@ -1252,6 +1322,18 @@ protected:
                 return false;
             }
             isChanged = isChanged || isRunChanged;
+
+            // The objects of the run (getMovedObjects): the named nodes, not the state runs and clipping paths it carries
+            for (size_t i = 0; isRunChanged && i < run.nodes.size(); ++i)
+            {
+                const PDFContentNodeId id = run.nodes[i];
+                const PDFContentNodePointer node = source.getNode(id);
+                const bool isObject = node && node->getKind() != Kind::StateRun && !(node->getKind() == Kind::Path && node->getData().paint.isClippingPath());
+                if (named.count(id) && isObject)
+                {
+                    movedObjects.push_back(PDFContentNodeReference{ key, id });
+                }
+            }
         }
 
         if (!isChanged)
@@ -1261,6 +1343,7 @@ protected:
             return false;
         }
 
+        m_movedObjects = std::move(movedObjects);
         return true;
     }
 
@@ -1535,6 +1618,7 @@ private:
     std::vector<PDFContentNodeReference> m_nodes;
     PDFObjectReference m_layer;
     QString m_layerText = QStringLiteral("none");
+    std::vector<PDFContentNodeReference> m_movedObjects;    ///< getMovedObjects: set by the computation of the first apply
 };
 
 const bool PDFContentAssignLayerCommand::s_isRegistered = PDFContentAssignLayerCommand::registerTypes();
@@ -1566,12 +1650,19 @@ PDFContentCommandPointer PDFContentLayerCommands::createDeleteLayer(PDFObjectRef
     return std::make_shared<PDFContentDeleteLayerCommand>(layer, mode, std::move(usage));
 }
 
-PDFContentCommandPointer PDFContentLayerCommands::createRemoveLayerContent(PDFContentContainerKey container, std::vector<PDFObjectReference> layers, const PDFDocument* original)
+PDFContentCommandPointer PDFContentLayerCommands::createRemoveLayerContent(PDFContentContainerKey container,
+                                                                          std::vector<PDFObjectReference> layers,
+                                                                          std::set<PDFObjectReference> goneLayers,
+                                                                          const PDFDocument* original)
 {
-    return std::make_shared<PDFContentRemoveLayerContentCommand>(std::move(container), std::move(layers), original);
+    return std::make_shared<PDFContentRemoveLayerContentCommand>(std::move(container), std::move(layers), std::move(goneLayers), original);
 }
 
-bool PDFContentLayerCommands::hasLayerContent(const PDFContentEditSession* session, const PDFContentContainerKey& container, const std::vector<PDFObjectReference>& layers, const PDFDocument* original)
+bool PDFContentLayerCommands::hasLayerContent(const PDFContentEditSession* session,
+                                              const PDFContentContainerKey& container,
+                                              const std::vector<PDFObjectReference>& layers,
+                                              const std::set<PDFObjectReference>& goneLayers,
+                                              const PDFDocument* original)
 {
     const PDFContentContainerPointer content = session ? session->getContainer(container) : nullptr;
     if (!content || !content->getRoot())
@@ -1579,7 +1670,6 @@ bool PDFContentLayerCommands::hasLayerContent(const PDFContentEditSession* sessi
         return false;
     }
 
-    const std::set<PDFObjectReference> goneLayers(layers.cbegin(), layers.cend());
     for (const PDFObjectReference& layer : layers)
     {
         std::vector<PDFContentNodeId> objects;
@@ -1602,6 +1692,12 @@ PDFObjectReference PDFContentLayerCommands::getAddedLayer(const PDFContentComman
 {
     const PDFContentLayerModelCommand* modelCommand = dynamic_cast<const PDFContentLayerModelCommand*>(command.get());
     return modelCommand ? modelCommand->getAddedLayer() : PDFObjectReference();
+}
+
+std::vector<PDFContentNodeReference> PDFContentLayerCommands::getMovedObjects(const PDFContentCommandPointer& command)
+{
+    const PDFContentAssignLayerCommand* assignCommand = dynamic_cast<const PDFContentAssignLayerCommand*>(command.get());
+    return assignCommand ? assignCommand->getMovedObjects() : std::vector<PDFContentNodeReference>();
 }
 
 }   // namespace pdf

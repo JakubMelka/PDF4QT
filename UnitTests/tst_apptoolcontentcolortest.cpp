@@ -53,6 +53,7 @@
 
 #include <QApplication>
 #include <QCheckBox>
+#include <QLineEdit>
 #include <QMenu>
 #include <QSignalSpy>
 #include <QStandardItemModel>
@@ -262,6 +263,22 @@ public:
         return texts;
     }
 
+    /// FX28: the status text of the parts, as the status bar shows it while the tool Select is idle, and over the tools
+    QString idleStatus() const { return context->getPartStatusText(true); }
+    QString toolStatus() const { return context->getPartStatusText(false); }
+
+    /// FX28: gives the focus to a widget of the active window
+    static bool focusOn(QWidget* widget)
+    {
+        if (!widget)
+        {
+            return false;
+        }
+        widget->setFocus(Qt::TabFocusReason);
+        QCoreApplication::processEvents();
+        return widget->hasFocus() || widget->isAncestorOf(QApplication::focusWidget());
+    }
+
     /// Chooses the item of the text as the user does (activated)
     static bool choose(pdf::PDFComboBox* combo, const QString& text)
     {
@@ -316,6 +333,11 @@ private Q_SLOTS:
     // The last fixes of stage E4
     void textOfMoreColorsConverted();
     void profileTitleNamesDeviceProfile();
+
+    // FX28: the status bar describes what the user works with right now (the frames 7 - 13)
+    void statusOfPaintRows();
+    void statusAfterConversion();
+    void statusOfTransparencyAndProduction();
 
 private:
     static QByteArray iccProfile(const QByteArray& description)
@@ -844,8 +866,9 @@ void AppToolContentColorTest::conversionNoticeRefusedByCms()
 
 void AppToolContentColorTest::productionCalloutAndKnockout()
 {
-    // R21-7: the callout says what the code does (NOTES.txt: 9.3.8 text knockout is not drawn; the Preview simulates the
-    // overprint by the option Simulate overprint); R21-13: for a path the row Text knockout keeps its place, disabled,
+    // R21-7: the callout says what the code does (the Preview renders by PDFTransparencyRenderer, which draws the text
+    // knockout of 9.3.8 - UnitTestsTransparencyRenderer, textKnockout - and simulates the overprint by the option
+    // Simulate overprint); R21-13: for a path the row Text knockout keeps its place, disabled,
     // with the default of the graphics state (TK true, ISO 32000-2, 8.4.1) and the reason as its tooltip
     ContentColorSetup setup(createDocument("10 10 50 30 re f\n"));
     QVERIFY(setup.open());
@@ -855,8 +878,8 @@ void AppToolContentColorTest::productionCalloutAndKnockout()
     bool hasText = false;
     for (const QLabel* label : callout->findChildren<QLabel*>())
     {
-        hasText = hasText || label->text() == QStringLiteral("Overprint and text knockout change how inks mix on paper. Preview in the toolbar shows the overprint, when "
-                                                             "Simulate overprint is on; the text knockout is not drawn by PDF4QT.");
+        hasText = hasText || label->text() == QStringLiteral("Overprint and text knockout change how inks mix on paper. Preview in the toolbar shows the text knockout, "
+                                                             "and the overprint when Simulate overprint is on.");
     }
     QVERIFY(hasText);
 
@@ -1021,6 +1044,156 @@ void AppToolContentColorTest::profileTitleNamesDeviceProfile()
     const pdf::PDFAppEditContentNoticeRequest notice = notices.at(0).at(0).value<pdf::PDFAppEditContentNoticeRequest>();
     QCOMPARE(notice.text, QStringLiteral("The color was converted from the profile Test CMYK to the profile Test RGB by the color management with the Relative "
                                          "colorimetric intent. Undo restores the CMYK values."));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+//  FX28: the status bar describes what the user works with right now
+// ---------------------------------------------------------------------------------------------------------------------
+
+void AppToolContentColorTest::statusOfPaintRows()
+{
+    // The frames -color-cmyk (7), -menus-color-space (8), -color-spot (10), -fill-and-stroke (13): the focused part of a
+    // paint row says its text, with the space of the real object; the focus out of the cards (the canvas, a tab) gives the
+    // text of the tool and of the selection back (none of the parts); a gesture of a tool wins (not over the tools)
+    {
+        ContentColorSetup setup(createDocument("0 0.1 1 0 k 10 10 50 30 re f\n"));
+        QVERIFY(setup.open());
+        QVERIFY(setup.select(setup.nodes(pdf::PDFContentNodeKind::Path)));
+        setup.stack->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(setup.stack));
+
+        QVERIFY(ContentColorSetup::focusOn(setup.fillValue(1)));
+        QCOMPARE(setup.idleStatus(), QStringLiteral("Fill color in DeviceCMYK · pick a document color, type the values or use the eyedropper"));
+        QVERIFY(setup.toolStatus().isEmpty());
+        QVERIFY(ContentColorSetup::focusOn(setup.fillSwatch(2)));
+        QCOMPARE(setup.idleStatus(), QStringLiteral("Fill color in DeviceCMYK · pick a document color, type the values or use the eyedropper"));
+        QVERIFY(ContentColorSetup::focusOn(setup.fillSpace()));
+        QCOMPARE(setup.idleStatus(), QStringLiteral("Choosing another color space converts the color of the selection"));
+
+        // The stroke is off: its check box says nothing; one paint on - its check box has the text of the paint
+        QVERIFY(ContentColorSetup::focusOn(setup.find<QCheckBox>(QStringLiteral("editContentStrokeCheck"))));
+        QVERIFY(setup.idleStatus().isEmpty());
+        QVERIFY(ContentColorSetup::focusOn(setup.find<QCheckBox>(QStringLiteral("editContentFillCheck"))));
+        QCOMPARE(setup.idleStatus(), QStringLiteral("Fill color in DeviceCMYK · pick a document color, type the values or use the eyedropper"));
+
+        // The focus out of the cards (another window: the canvas of the tool)
+        QLineEdit other;
+        other.show();
+        other.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&other));
+        QVERIFY(ContentColorSetup::focusOn(&other));
+        QVERIFY(setup.idleStatus().isEmpty());
+    }
+    {
+        // A profile by its description, a stroke in DeviceRGB, both paints on (frame 13 on a check box)
+        ContentColorSetup setup(createDocument("/ICB cs 0.25 0.5 0.75 scn 1 0 0 RG 10 10 50 30 re B\n"));
+        QVERIFY(setup.open());
+        QVERIFY(setup.select(setup.nodes(pdf::PDFContentNodeKind::Path)));
+        setup.stack->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(setup.stack));
+
+        QVERIFY(ContentColorSetup::focusOn(setup.fillValue(0)));
+        QCOMPARE(setup.idleStatus(), QStringLiteral("Fill color in B profile · pick a document color, type the values or use the eyedropper"));
+        QVERIFY(ContentColorSetup::focusOn(setup.find<pdf::PDFDoubleSpinBox>(QStringLiteral("editContentStrokeValue0"))));
+        QCOMPARE(setup.idleStatus(), QStringLiteral("Stroke color in DeviceRGB · pick a document color, type the values or use the eyedropper"));
+        const QString both = QStringLiteral("Fill and stroke are both on · each has its own color space, swatches and values · the stroke is painted over the fill");
+        QVERIFY(ContentColorSetup::focusOn(setup.find<QCheckBox>(QStringLiteral("editContentFillCheck"))));
+        QCOMPARE(setup.idleStatus(), both);
+        QVERIFY(ContentColorSetup::focusOn(setup.find<QCheckBox>(QStringLiteral("editContentStrokeCheck"))));
+        QCOMPARE(setup.idleStatus(), both);
+    }
+    {
+        // A spot color by its colorant
+        ContentColorSetup setup(createDocument("/SP cs 0.85 scn 10 10 50 30 re f\n"));
+        QVERIFY(setup.open());
+        QVERIFY(setup.select(setup.nodes(pdf::PDFContentNodeKind::Path)));
+        setup.stack->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(setup.stack));
+        QVERIFY(ContentColorSetup::focusOn(setup.fillValue(0)));
+        QCOMPARE(setup.idleStatus(), QStringLiteral("Spot color PANTONE 286 C · the tint is the amount of the ink"));
+    }
+}
+
+void AppToolContentColorTest::statusAfterConversion()
+{
+    // The frame -color-converted (9): after a conversion the status bar says it, with the two spaces, until the focus moves
+    // to a part with another text, the next command (undo) or the selection changes it; the rebuild of the cards after the
+    // conversion keeps it
+    ContentColorSetup setup(createDocument("0.1 0.2 0.3 0.4 k 10 10 50 30 re f\n"));
+    QVERIFY(setup.open());
+    const std::vector<pdf::PDFContentNodeReference> paths = setup.nodes(pdf::PDFContentNodeKind::Path);
+    QVERIFY(setup.select(paths));
+    setup.stack->activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(setup.stack));
+    const QString menu = QStringLiteral("Choosing another color space converts the color of the selection");
+
+    QVERIFY(ContentColorSetup::focusOn(setup.fillSpace()));
+    QCOMPARE(setup.idleStatus(), menu);
+    QVERIFY(ContentColorSetup::choose(setup.fillSpace(), QStringLiteral("DeviceRGB")));
+    QCOMPARE(setup.idleStatus(), QStringLiteral("Color converted from DeviceCMYK to DeviceRGB · Undo restores the CMYK values"));
+    QVERIFY(setup.settle());
+    QCOMPARE(setup.idleStatus(), QStringLiteral("Color converted from DeviceCMYK to DeviceRGB · Undo restores the CMYK values"));
+
+    // The focus on a value: its own text; back on the menu - the conversion is not told again
+    QVERIFY(ContentColorSetup::focusOn(setup.fillValue(0)));
+    QCOMPARE(setup.idleStatus(), QStringLiteral("Fill color in DeviceRGB · pick a document color, type the values or use the eyedropper"));
+    QVERIFY(ContentColorSetup::focusOn(setup.fillSpace()));
+    QCOMPARE(setup.idleStatus(), menu);
+
+    // The next command (undo) ends it
+    QVERIFY(ContentColorSetup::choose(setup.fillSpace(), QStringLiteral("DeviceGray")));
+    QCOMPARE(setup.idleStatus(), QStringLiteral("Color converted from DeviceRGB to DeviceGray · Undo restores the RGB values"));
+    QVERIFY(setup.context->getSession()->undo().has_value());
+    QVERIFY(setup.settle());
+    QCOMPARE(setup.idleStatus(), menu);
+
+    // A change of the selection ends it
+    QVERIFY(ContentColorSetup::choose(setup.fillSpace(), QStringLiteral("DeviceGray")));
+    QCOMPARE(setup.idleStatus(), QStringLiteral("Color converted from DeviceRGB to DeviceGray · Undo restores the RGB values"));
+    setup.context->getSelection()->setNodes({ });
+    QVERIFY(!setup.idleStatus().startsWith(QStringLiteral("Color converted")));
+}
+
+void AppToolContentColorTest::statusOfTransparencyAndProduction()
+{
+    // The frames -transparency (11) and -print-production (12): any part of the card Transparency; the card Print
+    // production says the overprint, which is on (the fill: the frame; the stroke and both: texts without a frame), and
+    // nothing while both are off. The text follows a command without a move of the focus (the rebuild of the cards).
+    ContentColorSetup setup(createDocument("10 10 50 30 re f\n"));
+    QVERIFY(setup.open());
+    QVERIFY(setup.select(setup.nodes(pdf::PDFContentNodeKind::Path)));
+    for (const char* cardId : { CardIds::TRANSPARENCY, CardIds::PRINT_PRODUCTION })
+    {
+        pdf::PDFAppEditContentCard* card = setup.stack->getCard(QLatin1String(cardId));
+        QVERIFY(card && !card->getSections().empty());
+        card->getSections().front()->setExpanded(true);
+    }
+    QVERIFY(setup.settle());
+    setup.stack->activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(setup.stack));
+
+    QVERIFY(ContentColorSetup::focusOn(setup.find<pdf::PDFDoubleSpinBox>(QStringLiteral("editContentFillOpacity"))));
+    QCOMPARE(setup.idleStatus(), QStringLiteral("Opacity and blend mode of the selection"));
+    QVERIFY(ContentColorSetup::focusOn(setup.find<pdf::PDFComboBox>(QStringLiteral("editContentBlendMode"))));
+    QCOMPARE(setup.idleStatus(), QStringLiteral("Opacity and blend mode of the selection"));
+
+    QCheckBox* fill = setup.find<QCheckBox>(QStringLiteral("editContentOverprintFill"));
+    QCheckBox* stroke = setup.find<QCheckBox>(QStringLiteral("editContentOverprintStroke"));
+    QVERIFY(fill && stroke);
+    QVERIFY(ContentColorSetup::focusOn(fill));
+    QVERIFY(setup.idleStatus().isEmpty());
+    fill->click();
+    QVERIFY(setup.settle());
+    QCOMPARE(setup.idleStatus(), QStringLiteral("Overprint fill is on · not shown while editing · Preview shows the result"));
+    stroke->click();
+    QVERIFY(setup.settle());
+    QCOMPARE(setup.idleStatus(), QStringLiteral("Overprint fill and stroke are on · not shown while editing · Preview shows the result"));
+    fill->click();
+    QVERIFY(setup.settle());
+    QCOMPARE(setup.idleStatus(), QStringLiteral("Overprint stroke is on · not shown while editing · Preview shows the result"));
+    stroke->click();
+    QVERIFY(setup.settle());
+    QVERIFY(setup.idleStatus().isEmpty());
 }
 
 QTEST_MAIN(AppToolContentColorTest)

@@ -40,6 +40,9 @@
 //    the cards Shared content, Tiling pattern and Transparency of the objects inside, a value typed into a card and
 //    not confirmed, Undo of the copy (the entered container gone while the cards are shown), Enter Group of the card,
 //    the tool closed inside of a level with a field pending, the tool closed right after a copy (the owners job runs).
+//  - contentgroupsformrows (P44): the read-only rows of a form in the tab Objects - the use row expanded, a click on a
+//    row of the form, a double click on it (enters the form), the level left, Enter on a row of the form, the tool
+//    closed inside of the level.
 // The victims of the sweep are deleted inside of any event of a step; a step, whose part is gone, ends without a
 // failure.
 
@@ -49,6 +52,7 @@
 
 #include "pdfappeditcontentcards.h"
 #include "pdfappeditcontentcontext.h"
+#include "pdfappeditcontentpanels_objects.h"
 #include "pdfappeditcontentregistry.h"
 #include "pdfappeditcontentselection.h"
 #include "pdfappeditcontenttools.h"
@@ -65,6 +69,7 @@
 #include <QDir>
 #include <QMouseEvent>
 #include <QPushButton>
+#include <QTreeView>
 #include <QtTest>
 
 /// The steps of the scenarios contentisolation*
@@ -448,6 +453,98 @@ public:
         Steps::settle();
         return waitForContainer(run);
     }
+
+    /// The tree of the tab Objects, nullptr when the tab or the tree is gone
+    static QTreeView* objectsTree(const ToolPagesLifetimeRun& run)
+    {
+        return run.window ? run.window->findChild<QTreeView*>(QStringLiteral("editContentObjectsTree")) : nullptr;
+    }
+
+    /// P44: the row of the first use of a form in the tab Objects expanded by the tree (the rows of the form come from
+    /// the event loop)
+    static bool expandUseRow(ToolPagesLifetimeRun& run)
+    {
+        waitForForms(run);
+        QPointer<QTreeView> tree = objectsTree(run);
+        pdf::PDFAppEditContentObjectsModel* model = tree ? qobject_cast<pdf::PDFAppEditContentObjectsModel*>(tree->model()) : nullptr;
+        pdf::PDFAppEditContentContext* current = context(run);
+        const pdf::PDFContentContainerPointer container = current ? current->getContainer() : nullptr;
+        for (int row = 0; model && container && row < model->rowCount(); ++row)
+        {
+            const QModelIndex index = model->index(row, 0);
+            const pdf::PDFContentNodePointer node = container->getNode(model->getNode(index).node);
+            if (node && node->getKind() == Kind::FormUse)
+            {
+                tree->expand(index);
+                break;
+            }
+        }
+        Steps::settle();
+        return true;
+    }
+
+    /// The first row of the content of a form under an expanded use row (an invalid index when there is none)
+    static QModelIndex firstFormRow(QTreeView* tree)
+    {
+        const pdf::PDFAppEditContentObjectsModel* model = tree ? qobject_cast<const pdf::PDFAppEditContentObjectsModel*>(tree->model()) : nullptr;
+        for (int row = 0; model && row < model->rowCount(); ++row)
+        {
+            const QModelIndex child = model->index(0, 0, model->index(row, 0));
+            if (model->isFormContent(child))
+            {
+                return child;
+            }
+        }
+        return QModelIndex();
+    }
+
+    /// A click on the first row of the form: the use row becomes the selection (from the event loop)
+    static bool clickFormRow(ToolPagesLifetimeRun& run)
+    {
+        QPointer<QTreeView> tree = objectsTree(run);
+        const QModelIndex child = firstFormRow(tree);
+        if (child.isValid() && tree->visualRect(child).isValid())
+        {
+            QTest::mouseClick(tree->viewport(), Qt::LeftButton, Qt::NoModifier, tree->visualRect(child).center());
+        }
+        Steps::settle();
+        return true;
+    }
+
+    /// A double click on the first row of the form enters the form of its use (the relayed activation)
+    static bool enterByFormRow(ToolPagesLifetimeRun& run)
+    {
+        QPointer<QTreeView> tree = objectsTree(run);
+        const QModelIndex child = firstFormRow(tree);
+        if (child.isValid() && tree->visualRect(child).isValid())
+        {
+            const QPoint point = tree->visualRect(child).center();
+            QTest::mouseClick(tree->viewport(), Qt::LeftButton, Qt::NoModifier, point);
+            if (tree)
+            {
+                QTest::mouseDClick(tree->viewport(), Qt::LeftButton, Qt::NoModifier, point);
+            }
+        }
+        Steps::settle();
+        return true;
+    }
+
+    /// Enter on the first row of the form (the current row) enters the form of its use
+    static bool enterByFormRowKey(ToolPagesLifetimeRun& run)
+    {
+        QPointer<QTreeView> tree = objectsTree(run);
+        const QModelIndex child = firstFormRow(tree);
+        if (child.isValid())
+        {
+            tree->setCurrentIndex(child);
+            if (tree)
+            {
+                Steps::key(tree, Qt::Key_Return);
+            }
+        }
+        Steps::settle();
+        return true;
+    }
 };
 
 /// The scenarios contentisolation*
@@ -537,6 +634,23 @@ public:
         steps->push_back(&H::waitForContainer);
     }
 
+    /// The read-only rows of a form in the tab Objects (P44): the use row expanded, a click on a row of the form, a double
+    /// click on it enters the form, the level left, the use row (still expanded) entered by Enter on a row of its form, the
+    /// tool closed inside of the level, the tool again
+    static void addFormRowsSteps(std::vector<ToolPagesLifetimeStep>* steps)
+    {
+        steps->push_back(&Steps::openTool);
+        steps->push_back(&H::waitForContainer);
+        steps->push_back(&H::expandUseRow);
+        steps->push_back(&H::clickFormRow);
+        steps->push_back(&H::enterByFormRow);
+        steps->push_back(&H::leaveByAction);
+        steps->push_back(&H::expandUseRow);
+        steps->push_back(&H::enterByFormRowKey);
+        steps->push_back(&H::cancelAndReopen);
+        steps->push_back(&H::waitForContainer);
+    }
+
     static void add(std::vector<ToolPagesLifetimeScenario>* scenarios, const QString& name, void (*addSteps)(std::vector<ToolPagesLifetimeStep>*))
     {
         ToolPagesLifetimeScenario scenario;
@@ -554,4 +668,5 @@ void ToolPagesLifetimePackages::registerContentGroupsScenarios(std::vector<ToolP
     ContentIsolationLifetimeScenarios::add(scenarios, QStringLiteral("contentisolationrootgone"), &ContentIsolationLifetimeScenarios::addRootGoneSteps);
     ContentIsolationLifetimeScenarios::add(scenarios, QStringLiteral("contentisolationretireinside"), &ContentIsolationLifetimeScenarios::addRetireInsideSteps);
     ContentIsolationLifetimeScenarios::add(scenarios, QStringLiteral("contentgroupscardsinside"), &ContentIsolationLifetimeScenarios::addCardsInsideSteps);
+    ContentIsolationLifetimeScenarios::add(scenarios, QStringLiteral("contentgroupsformrows"), &ContentIsolationLifetimeScenarios::addFormRowsSteps);
 }

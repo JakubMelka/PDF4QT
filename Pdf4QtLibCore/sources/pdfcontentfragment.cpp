@@ -48,6 +48,7 @@
 #include "pdfexception.h"
 #include "pdffont.h"
 #include "pdfparser.h"
+#include "pdfresourcewalk.h"
 #include "pdfsecurityhandler.h"
 #include "pdfutils.h"
 
@@ -944,6 +945,156 @@ public:
         }
     }
 
+    /// R25-3: the places, which draw a form or a pattern cell without /Resources of its own, give every name of
+    /// \p taken the object the new form takes for it (the resources the container was built with; ISO 32000-2,
+    /// 7.8.3, NOTES.txt 7.8.3: a name from the content drawing it, a name that content lacks from the page). The
+    /// places are found by PDFResourceWalk over every page of the document of the session (one visited set, its depth
+    /// limit and budget): the owners with resources of their own, which draw the container - directly or through
+    /// content without resources of its own (walked up with one visited set) -, and for a name such an owner does not
+    /// define every page, which reaches it (one walk up from all of them together: more pages than needed, never
+    /// fewer). An empty text, when every place agrees (also when no page draws the container); else the refusal.
+    static QString checkTakenResources(const PDFContentEditSession* session, const PDFContentContainerKey& key, const std::map<PDFContentResourceName, PDFObject>& taken)
+    {
+        if (taken.empty() || (key.kind != PDFContentContainerKey::Kind::Form && key.kind != PDFContentContainerKey::Kind::PatternCell))
+        {
+            return QString();
+        }
+
+        const PDFDocumentPointer document = session->getDocumentWithReplacedObjects();
+        const PDFCatalog* catalog = document ? document->getCatalog() : nullptr;
+        if (!catalog)
+        {
+            return QString();
+        }
+
+        std::vector<PDFInteger> pageIndices(catalog->getPageCount());
+        for (size_t i = 0; i < pageIndices.size(); ++i)
+        {
+            pageIndices[i] = PDFInteger(i);
+        }
+        const PDFResourceWalkResult walk = PDFResourceWalk::walk(document.data(), pageIndices, PDFResourceWalk::Options(), nullptr);
+        if (walk.isLimitReached || walk.isCanceled)
+        {
+            return PDFTranslationContext::tr("The form has no resources of its own and the document has too many nested resources to find every place, which draws it: a transparency group of its objects cannot be made.");
+        }
+
+        const PDFResourceOwnerKind kind = key.kind == PDFContentContainerKey::Kind::Form ? PDFResourceOwnerKind::Form : PDFResourceOwnerKind::Pattern;
+        const size_t nodeCount = walk.nodes.size();
+        size_t target = nodeCount;
+        std::vector<std::vector<size_t>> parents(nodeCount);
+        for (size_t i = 0; i < nodeCount; ++i)
+        {
+            if (walk.nodes[i].kind == kind && walk.nodes[i].reference == key.reference)
+            {
+                target = i;
+            }
+            for (const size_t child : walk.nodes[i].children)
+            {
+                if (child < nodeCount)
+                {
+                    parents[child].push_back(i);
+                }
+            }
+        }
+        if (target == nodeCount)
+        {
+            return QString();
+        }
+
+        auto getEntry = [&document](const PDFObject& resources, const PDFContentResourceName& name)
+        {
+            const PDFObject resourceObject = document->getObject(resources);
+            const PDFDictionary* resourceDictionary = resourceObject.isDictionary() ? resourceObject.getDictionary() : nullptr;
+            const PDFObject categoryObject = resourceDictionary ? document->getObject(resourceDictionary->get(PDFContentResources::getCategoryKey(name.category))) : PDFObject();
+            return categoryObject.isDictionary() ? categoryObject.getDictionary()->get(name.name) : PDFObject();
+        };
+        auto isSame = [&document](const PDFObject& left, const PDFObject& right)
+        {
+            return left == right || document->getObject(left) == document->getObject(right);
+        };
+        const QString refusal = PDFTranslationContext::tr("The form has no resources of its own and the places, which draw it, give its objects different resources: a transparency group of them would change the look of another place.");
+
+        // The owners with resources of their own drawing the container (a page is one, also without /Resources)
+        std::vector<bool> visited(nodeCount, false);
+        std::vector<size_t> queue = { target };
+        visited[target] = true;
+        std::vector<size_t> lackingPlaces;
+        std::set<PDFContentResourceName> lackedNames;
+        while (!queue.empty())
+        {
+            const size_t current = queue.back();
+            queue.pop_back();
+            for (const size_t parent : parents[current])
+            {
+                if (visited[parent])
+                {
+                    continue;
+                }
+                visited[parent] = true;
+
+                const PDFResourceWalkNode& node = walk.nodes[parent];
+                if (node.kind != PDFResourceOwnerKind::Page && node.resources.isNull())
+                {
+                    queue.push_back(parent);
+                    continue;
+                }
+
+                bool isLacking = false;
+                for (const auto& [name, object] : taken)
+                {
+                    const PDFObject placeObject = getEntry(node.resources, name);
+                    if (placeObject.isNull() && node.kind != PDFResourceOwnerKind::Page)
+                    {
+                        isLacking = true;
+                        lackedNames.insert(name);
+                    }
+                    else if (!isSame(placeObject, object))
+                    {
+                        return refusal;
+                    }
+                }
+                if (isLacking)
+                {
+                    lackingPlaces.push_back(parent);
+                }
+            }
+        }
+
+        // The pages reaching an owner, which lacks a name: one walk up from all of them
+        std::vector<bool> reached(nodeCount, false);
+        queue = lackingPlaces;
+        for (const size_t place : lackingPlaces)
+        {
+            reached[place] = true;
+        }
+        while (!queue.empty())
+        {
+            const size_t current = queue.back();
+            queue.pop_back();
+            const PDFResourceWalkNode& node = walk.nodes[current];
+            if (node.kind == PDFResourceOwnerKind::Page)
+            {
+                for (const PDFContentResourceName& name : lackedNames)
+                {
+                    if (!isSame(getEntry(node.resources, name), taken.at(name)))
+                    {
+                        return refusal;
+                    }
+                }
+                continue;
+            }
+            for (const size_t parent : parents[current])
+            {
+                if (!reached[parent])
+                {
+                    reached[parent] = true;
+                    queue.push_back(parent);
+                }
+            }
+        }
+        return QString();
+    }
+
     /// R11-12: a box of finite numbers, not negative in size, whose corners are within MAXIMUM_BOX_COORDINATE (the
     /// right and the other vertical edge are checked as the sums of the position and the size)
     static bool isBoxValid(const QRectF& box)
@@ -1584,6 +1735,7 @@ std::optional<PDFContentFragment::FormContent> PDFContentFragment::createFormCon
     const PDFObject inheritedResources = PDFContentFragmentHelper::getInheritedResourceDictionary(session, *container->source);
     std::map<PDFContentResourceCategory, PDFDictionaryBuilder> categories;
     std::set<PDFContentResourceName> addedNames;
+    std::map<PDFContentResourceName, PDFObject> takenNames;     // Taken from the inherited resources (R25-3)
     bool isEveryNameNeeded = false;
     for (const PDFContentResourceName& name : usedNames)
     {
@@ -1591,6 +1743,10 @@ std::optional<PDFContentFragment::FormContent> PDFContentFragment::createFormCon
         if (object.isNull())
         {
             object = PDFContentFragmentHelper::getResourceEntry(session, inheritedResources, name.category, name.name);
+            if (!object.isNull())
+            {
+                takenNames.emplace(name, object);
+            }
         }
         if (!object.isNull())
         {
@@ -1622,9 +1778,18 @@ std::optional<PDFContentFragment::FormContent> PDFContentFragment::createFormCon
                 if (!categoryDictionary->getValue(i).isNull() && addedNames.insert(PDFContentResourceName{ category, key }).second)
                 {
                     categories[category].addEntry(PDFInplaceOrMemoryString(key), categoryDictionary->getValue(i));
+                    takenNames.emplace(PDFContentResourceName{ category, key }, categoryDictionary->getValue(i));
                 }
             }
         }
+    }
+
+    // R25-3: the new form keeps the taken names by value - every place drawing the container must give them the same
+    // objects, else another page would change its look silently (contract 9 of pdfcontentgroups.h, /Resources)
+    text = PDFContentFragmentHelper::checkTakenResources(session, container->source->getKey(), takenNames);
+    if (!text.isEmpty())
+    {
+        return refuse();
     }
 
     PDFDictionaryBuilder resourcesBuilder;

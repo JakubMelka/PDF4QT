@@ -923,7 +923,12 @@ void PDFAppEditContentLayersService::onUsageFinished()
     m_deleteUsage = usage;
     auto it = usage->uses.find(m_deleteLayer);
     const int pageCount = it != usage->uses.cend() ? int(it->second.pageCount) : 0;
-    const QString pages = pageCount == 1 ? tr("The layer is used on %Ln page of the document.", nullptr, pageCount) : tr("The layer is used on %Ln pages of the document.", nullptr, pageCount);
+    // FX28 (L4): a layer no page uses says so, never "used on 0 pages"
+    QString pages = pageCount == 1 ? tr("The layer is used on %Ln page of the document.", nullptr, pageCount) : tr("The layer is used on %Ln pages of the document.", nullptr, pageCount);
+    if (pageCount == 0)
+    {
+        pages = tr("The layer is not used on any page of the document.");
+    }
     m_deleteDialog->setText(pages + QLatin1Char(' ') +
                             tr("Keep Content leaves its objects in the document, always visible; Delete Content removes them from every page. Undo brings the layer back while the tool is open."));
     for (QPushButton* button : { m_deleteKeepButton.data(), m_deleteContentButton.data() })

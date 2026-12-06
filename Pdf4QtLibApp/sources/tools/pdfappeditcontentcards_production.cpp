@@ -145,10 +145,11 @@ public:
         layout->addWidget(PDFAppEditContentCardTools::createFieldRow(tr("Intent"), m_intent, expanded, 176));
         layout->addWidget(m_textKnockout);
 
-        // KE.11: nothing of this is painted on the canvas; Preview draws the overprint, never the text knockout
+        // KE.11: nothing of this is painted on the canvas; Preview (PDFTransparencyRenderer) draws the text knockout
+        // always (ISO 32000-2, 9.3.8; UnitTestsTransparencyRenderer, textKnockout) and the overprint, when it is simulated
         PDFAppToolCallout* callout = new PDFAppToolCallout(PDFAccentHue::Blue, QStringLiteral("preview-exact"), tr("Not shown while editing"),
-                                                           tr("Overprint and text knockout change how inks mix on paper. Preview in the toolbar shows the overprint, when Simulate overprint "
-                                                              "is on; the text knockout is not drawn by PDF4QT."),
+                                                           tr("Overprint and text knockout change how inks mix on paper. Preview in the toolbar shows the text knockout, and the overprint "
+                                                              "when Simulate overprint is on."),
                                                            expanded);
         callout->setObjectName(QStringLiteral("editContentProductionCallout"));
         layout->addWidget(callout);
@@ -213,6 +214,24 @@ public:
         }
         const QString intent = values.intent.isMixed() ? mixed : (values.intent.isInherited() ? inherited : PDFAppEditContentColorCards::getIntentTitle(values.intent.getValue()));
         m_section->setSummaryText(tr("Overprint %1 · %2").arg(overprint, intent));
+    }
+
+    /// FX28 (the frame -print-production): any part of the card with the focus says, which overprint is on - the fill
+    /// (the frame), the stroke or both (texts without a frame); nothing, when neither is on for all the objects
+    virtual QString getFocusStatusText(const QWidget* focused) const override
+    {
+        const bool isFill = m_overprintFill->checkState() == Qt::Checked;
+        const bool isStroke = m_overprintStroke->checkState() == Qt::Checked;
+        if (!focused || (!isFill && !isStroke))
+        {
+            return QString();
+        }
+        if (isFill && isStroke)
+        {
+            return tr("Overprint fill and stroke are on · not shown while editing · Preview shows the result");
+        }
+        return isFill ? tr("Overprint fill is on · not shown while editing · Preview shows the result")
+                      : tr("Overprint stroke is on · not shown while editing · Preview shows the result");
     }
 
 private:

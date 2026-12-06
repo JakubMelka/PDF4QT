@@ -294,6 +294,15 @@ class PDFOperationControl;
 //                 the content drawing it, else of its page; a container with /Resources of its own uses them alone.
 //                 A moved use of a form, a tiling pattern or a Type 3 font without /Resources of its own took its
 //                 names from the container too: then the group gets every entry the container is read with.
+//                 The group keeps a name taken so BY VALUE, while the container takes it from each place drawing it
+//                 (R25-3): every place (PDFResourceWalk over the pages of the document of the session; the owners with
+//                 resources of their own drawing the container, also through content without resources, and the pages
+//                 under them for a name such an owner lacks) must give each taken name the same object, else the
+//                 command is refused - "The form has no resources of its own and the places, which draw it, give its
+//                 objects different resources: a transparency group of them would change the look of another
+//                 place."; the walk at its limit: "The form has no resources of its own and the document has too many
+//                 nested resources to find every place, which draws it: a transparency group of its objects cannot be
+//                 made." (row makeGroupInFormSharedContexts).
 //      /BBox:     the union of PDFContentContainer::getDrawnBoundingBox of the moved nodes (the space of the
 //                 container), grown on every side by the margin m = the largest of, per node: a path, which is
 //                 stroked (also a text stroked by its rendering mode) - w x s x j / 2, with w the line width, s the
@@ -373,6 +382,10 @@ class PDFOperationControl;
 //                           of a page (a knockout one, one without /K).
 //   makeGroupManyResourceObjects  a form, which names 10 001 images, moved into a group: accepted, the session has
 //                           one new object, the /Resources of the group name the form by reference.
+//   makeGroupInFormSharedContexts  a form without /Resources drawn by two pages, /Im0 a dark image on one and a light
+//                           one on the other: MakeTransparencyGroup of the image refused with the text above, the
+//                           session unchanged (without the check the document is written and page 2 shows the image
+//                           of page 1); /Im0 the same image on both pages: the group is made, its /Im0 is that image.
 //   makeGroupComposited     rendered by PDFTransparencyRenderer, the same picture before and after: (1) in a form,
 //                           which is a group, a square with Multiply and the opacity 0.6 over the backdrop of that
 //                           group - (0, 0.4, 0) over green; (2) in a knockout form a square of the opacity 0.5 over

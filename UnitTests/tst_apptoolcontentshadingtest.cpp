@@ -766,9 +766,10 @@ void AppToolContentShadingTest::cardOfTheFrame()
     QCOMPARE(swatch->accessibleName(), QStringLiteral("Color of the stop 0 %"));
     QCOMPARE(setup.find<pdf::PDFIconButton>("editContentShadingStopRemove1")->accessibleName(), QStringLiteral("Remove the stop 100 %"));
 
-    // R21-11, the card Selection of frame 5: "Shading · axial" / "2 color stops"
+    // R21-11, the card Selection of frame 5: "Shading · axial" / "Footer band · 2 color stops" - FX28 (L4): the name of
+    // the object as its row of the tab Objects has it (the resource /Sh0 of "/Sh0 sh"), then the stops
     QCOMPARE(setup.find<pdf::PDFLabel>("editContentSelectionTitle")->text(), QStringLiteral("Shading · axial"));
-    QCOMPARE(setup.find<pdf::PDFLabel>("editContentSelectionSubtitle")->text(), QStringLiteral("2 color stops"));
+    QCOMPARE(setup.find<pdf::PDFLabel>("editContentSelectionSubtitle")->text(), QStringLiteral("Sh0 · 2 color stops"));
 
     // A path with a plain fill has no card Shading
     setup.select(setup.node(Kind::Path, 1));
