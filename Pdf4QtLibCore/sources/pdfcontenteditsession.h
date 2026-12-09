@@ -81,6 +81,14 @@ struct PDFContentEditSnapshot
     PDFContentLayersModelPointer layers;                                        ///< Stage E4: the layers model, when it differs from the document (PDFContentLayersModel::isModified); nullptr otherwise. The changed objects of the layers are in replacedObjects and newObjects (pdfcontentlayers.h, contract 4): the model is here for the run of the tool - the fact Layers, and the content of the layers deleted with their content on the pages the editor did not load
     PDFInteger objectsMovedToLayers = 0;                                        ///< Fix wave E4 (FX28): the objects the applied AssignLayer commands of the session moved to another layer, each once by its node (PDFContentLayerCommands::getMovedObjects; an undone command does not count) - the fact Layers of the run of the tool
 
+    // Stage E5 (pdfcontentcommands_structure.h, contract 1, "The facts of a run"): what the applied structure commands
+    // of the session did, an undone command does not count - the fact Structure of the run of the tool. The tags
+    // added and removed are not here: PDFContentStructureModel::getAddedAndRemovedElementCounts of structure. All three
+    // are counted by PDFContentEditSession::createSnapshot over the applied structure commands of the undo stack.
+    PDFInteger tagsMoved = 0;                   ///< The elements moved by MoveTag (PDFContentStructureCommands::getMovedTags), each once; an element the session added or removed does not count
+    PDFInteger tagsChanged = 0;                 ///< The elements changed by SetTagProperties (getChangedTags), each once; an element the session added or removed does not count
+    PDFInteger objectsMarkedAsArtifacts = 0;    ///< The objects marked by MarkArtifact (getArtifactObjects), each once by its node
+
     bool isEmpty() const { return containers.empty() && !structure && replacedObjects.empty() && !layers; }
 };
 

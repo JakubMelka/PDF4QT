@@ -65,6 +65,7 @@
 
 #include "pdfcomponentbuttons.h"
 #include "pdfdatabasenotifier.h"
+#include "pdfdeferreddeletion.h"
 #include "pdfapptoolbeforeafteroverlay.h"
 #include "pdfapppagesizepreview.h"
 #include "pdfapptoolgui_blank.h"
@@ -3702,6 +3703,8 @@ const std::vector<ToolPagesLifetimeScenario>& ToolPagesLifetimePackages::getScen
         registerContentLayersScenarios(&result);
         registerContentGroupsScenarios(&result);
         registerContentShadingScenarios(&result);
+        registerContentStructureScenarios(&result);
+        registerContentTagScenarios(&result);
         return result;
     }();
     return scenarios;
@@ -3762,8 +3765,10 @@ void ToolPagesLifetimeSteps::answerLater(const ToolPagesLifetimeRun& run, const 
 QTimer* ToolPagesLifetimeSteps::answerToolQuestionLater(const ToolPagesLifetimeRun& run, const QString& buttonName)
 {
     QPointer<pdf::PDFDocumentToolShell> toolShell = shell(run);
-    if (!toolShell)
+    if (!toolShell || pdf::PDFDeferredDeletion::isRetired(toolShell.data()))
     {
+        // A retired shell asks no question any more, and a timer given to it would be the test's own new child
+        // of a closed tab (finding (7) of the sweep)
         return nullptr;
     }
 

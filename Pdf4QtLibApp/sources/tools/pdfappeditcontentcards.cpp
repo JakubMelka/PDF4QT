@@ -2027,11 +2027,30 @@ void PDFAppEditContentCardStack::onRebuild()
     const PDFAppEditContentToolEntry* toolEntry = controller ? controller->getActiveToolEntry() : nullptr;
     const QStringList toolCards = toolEntry ? toolEntry->getCardIds(m_context) : QStringList();
 
+    // Stage E5 (the skeleton): a card, which stands instead of the cards of the selection (PDFAppEditContentCardEntry::
+    // isExclusive - the cards of a tag, of the artifacts, of the reading order). While one is shown, only such cards,
+    // the requested cards and the card Preview are shown.
+    bool isExclusiveShown = false;
+    for (const PDFAppEditContentCardEntry* entry : m_context->getRegistry()->getCards())
+    {
+        if (entry->isShown(m_context) && entry->isExclusive(m_context))
+        {
+            isExclusiveShown = true;
+            break;
+        }
+    }
+
     std::vector<QPointer<PDFAppEditContentCard>> cards;
     std::set<const PDFAppEditContentCard*> displayCards;
     for (const PDFAppEditContentCardEntry* entry : m_context->getRegistry()->getCards())
     {
         if (!entry->isShown(m_context))
+        {
+            continue;
+        }
+
+        if (isExclusiveShown && !entry->isExclusive(m_context) && !m_context->isCardRequested(entry->getId()) &&
+            entry->getId() != QLatin1StringView(PDFAppEditContentCardIds::PREVIEW))
         {
             continue;
         }

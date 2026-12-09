@@ -39,6 +39,7 @@
 #include <QCoreApplication>
 #include <QMetaObject>
 
+#include <algorithm>
 #include <utility>
 
 namespace pdf
@@ -215,6 +216,10 @@ QVariant PDFAppEditContentOptions::getDefaultValue(const QString& name)
     {
         return QStringLiteral("rectangle");
     }
+    if (name == QLatin1StringView(STRUCTURE_SCOPE))
+    {
+        return QStringLiteral("page");
+    }
     return QVariant();
 }
 
@@ -231,6 +236,51 @@ PDFAppEditContentPatternService::PDFAppEditContentPatternService(QObject* parent
 }
 
 PDFAppEditContentPatternService::~PDFAppEditContentPatternService() = default;
+
+// ---------------------------------------------------------------- the structure (stage E5)
+
+PDFAppEditContentStructureSelection PDFAppEditContentStructureSelection::createElements(std::vector<PDFContentStructureElementId> elements)
+{
+    PDFAppEditContentStructureSelection selection;
+    if (!elements.empty())
+    {
+        selection.kind = Kind::Elements;
+        selection.elements = std::move(elements);
+    }
+    return selection;
+}
+
+PDFAppEditContentStructureSelection PDFAppEditContentStructureSelection::createArtifacts()
+{
+    PDFAppEditContentStructureSelection selection;
+    selection.kind = Kind::Artifacts;
+    return selection;
+}
+
+PDFAppEditContentStructureService::PDFAppEditContentStructureService(QObject* parent) :
+    BaseClass(parent)
+{
+}
+
+PDFAppEditContentStructureService::~PDFAppEditContentStructureService() = default;
+
+PDFContentTaggedPagePointer PDFAppEditContentStructureService::getPageContentOf(const PDFAppEditContentContext* context)
+{
+    if (!context)
+    {
+        return nullptr;
+    }
+
+    if (const auto* service = qobject_cast<const PDFAppEditContentStructureService*>(context->getService(PDFAppEditContentServiceIds::STRUCTURE)))
+    {
+        if (PDFContentTaggedPagePointer content = service->getPageContent())
+        {
+            return content;
+        }
+    }
+
+    return PDFContentTagging::classifyLoaded(context->getSession(), context->getContainerKey());
+}
 
 // ---------------------------------------------------------------- PDFAppEditContentContext
 
@@ -250,6 +300,7 @@ PDFAppEditContentContext::PDFAppEditContentContext(PDFDocumentPointer document, 
     m_preview = new PDFAppEditContentPreview(this, this);
 
     connectSession();
+    connect(m_selection, &PDFAppEditContentSelection::changed, this, &PDFAppEditContentContext::onObjectSelectionChanged);
 
     for (const PDFAppEditContentTabEntry* tab : m_registry->getTabs())
     {
@@ -604,6 +655,10 @@ void PDFAppEditContentContext::connectSession()
 {
     connect(m_session, &PDFContentEditSession::containerLoaded, this, &PDFAppEditContentContext::onContainerLoaded);
     connect(m_session, &PDFContentEditSession::containerFailed, this, &PDFAppEditContentContext::onContainerFailed);
+
+    // Stage E5: the structure selection follows the structure model of the session
+    connect(m_session, &PDFContentEditSession::modelChanged, this, &PDFAppEditContentContext::onSessionModelChanged);
+    connect(m_session, &PDFContentEditSession::structureLoaded, this, &PDFAppEditContentContext::onSessionStructureLoaded);
 }
 
 void PDFAppEditContentContext::reloadDocument(PDFDocumentPointer document)
@@ -634,6 +689,11 @@ void PDFAppEditContentContext::reloadDocument(PDFDocumentPointer document)
         return;
     }
     setLockedClickNode(PDFContentNodeReference());
+    if (!guard || PDFDeferredDeletion::isRetired(this))
+    {
+        return;
+    }
+    applyStructureSelection(PDFAppEditContentStructureSelection());    // Its elements are numbers of the old model
     if (!guard || PDFDeferredDeletion::isRetired(this))
     {
         return;
@@ -865,6 +925,115 @@ void PDFAppEditContentContext::setLockedClickNode(const PDFContentNodeReference&
 
     m_lockedClickNode = node;
     Q_EMIT cardsChanged();
+}
+
+// ---------------------------------------------------------------- the selection of the tab Structure (stage E5)
+
+PDFAppEditContentStructureSelection PDFAppEditContentContext::getValidStructureSelection(const PDFAppEditContentStructureSelection& selection) const
+{
+    if (!selection.isElements())
+    {
+        return selection.isArtifacts() ? PDFAppEditContentStructureSelection::createArtifacts() : PDFAppEditContentStructureSelection();
+    }
+
+    const PDFContentStructureModelPointer model = m_session->getStructure();
+    std::vector<PDFContentStructureElementId> elements;
+    for (const PDFContentStructureElementId id : selection.elements)
+    {
+        const PDFContentStructureElement* element = (model && id > 0) ? model->getElement(id) : nullptr;
+        if (element && !element->isRemoved && std::find(elements.cbegin(), elements.cend(), id) == elements.cend())
+        {
+            elements.push_back(id);
+        }
+    }
+
+    return PDFAppEditContentStructureSelection::createElements(std::move(elements));
+}
+
+void PDFAppEditContentContext::applyStructureSelection(PDFAppEditContentStructureSelection selection)
+{
+    if (m_structureSelection == selection)
+    {
+        return;
+    }
+
+    m_structureSelection = std::move(selection);
+
+    QPointer<PDFAppEditContentContext> guard(this);
+    Q_EMIT structureSelectionChanged();
+    if (!guard || PDFDeferredDeletion::isRetired(this))
+    {
+        return;
+    }
+    Q_EMIT cardsChanged();
+}
+
+void PDFAppEditContentContext::setStructureSelection(const PDFAppEditContentStructureSelection& selection)
+{
+    if (PDFDeferredDeletion::isRetired(this))
+    {
+        return;
+    }
+
+    PDFAppEditContentStructureSelection valid = getValidStructureSelection(selection);
+    if (m_structureSelection == valid)
+    {
+        return;
+    }
+
+    if (!valid.isEmpty() && !m_selection->isEmpty())
+    {
+        // The cards of the tag stand instead of the cards of the selection: the objects are deselected first (the
+        // slots of the selection run foreign code and may close the tool)
+        QPointer<PDFAppEditContentContext> guard(this);
+        m_selection->clear();
+        if (!guard || PDFDeferredDeletion::isRetired(this))
+        {
+            return;
+        }
+
+        // A slot of the selection may have changed the model: the elements are checked again
+        valid = getValidStructureSelection(valid);
+    }
+
+    applyStructureSelection(std::move(valid));
+}
+
+bool PDFAppEditContentContext::isNodesDropTargetAt(const QPoint& globalPosition) const
+{
+    for (const PDFAppEditContentTabEntry* tab : m_registry->getTabs())
+    {
+        if (tab->isNodesDropTargetAt(this, globalPosition))
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+void PDFAppEditContentContext::onObjectSelectionChanged()
+{
+    if (!m_selection->isEmpty() && !m_structureSelection.isEmpty())
+    {
+        applyStructureSelection(PDFAppEditContentStructureSelection());
+    }
+}
+
+void PDFAppEditContentContext::onSessionModelChanged(const PDFContentChange& change)
+{
+    if (change.isStructureChanged && !m_structureSelection.isEmpty())
+    {
+        applyStructureSelection(getValidStructureSelection(m_structureSelection));
+    }
+}
+
+void PDFAppEditContentContext::onSessionStructureLoaded()
+{
+    if (!m_structureSelection.isEmpty())
+    {
+        applyStructureSelection(getValidStructureSelection(m_structureSelection));
+    }
 }
 
 void PDFAppEditContentContext::showNotice(const PDFAppEditContentNoticeRequest& request)

@@ -575,7 +575,8 @@ public:
         Resize,
         Rotate,
         Guide,          ///< Stage E3, P32: a guide of the page is dragged (a drop on a ruler removes it; Esc puts it back)
-        ShadingHandle   ///< Stage E4: a handle of the shading of the selection is dragged (getShadingHandles)
+        ShadingHandle,  ///< Stage E4: a handle of the shading of the selection is dragged (getShadingHandles)
+        ReadingOrderNumber  ///< Stage E5: a badge of the reading order is dragged onto another one (MoveTag at the release; PDFAppEditContentReadingOrderService of pdfappeditcontentreadingorder.h keeps the state: the tool holds no item); a click on a badge without a move selects its tag
     };
 
     Gesture getGesture() const { return m_gesture; }

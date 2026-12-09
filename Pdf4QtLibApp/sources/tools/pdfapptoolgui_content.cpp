@@ -32,6 +32,7 @@
 #include "pdfappeditcontentkeyboard.h"
 #include "pdfappeditcontentmenus.h"
 #include "pdfappeditcontentnotices.h"
+#include "pdfappeditcontentpanels_layers.h"
 #include "pdfappeditcontentpanels_objects.h"
 #include "pdfappeditcontentregistry.h"
 #include "pdfappeditcontentscene.h"
@@ -1064,7 +1065,8 @@ PDFAppToolCloseQuestion PDFAppToolGUIContent::getCloseQuestion() const
 bool PDFAppToolGUIContent::handleEscape()
 {
     // KE.16: (the menu, the panel and a drag of a widget are the shell's) the drag of the active tool and its mode,
-    // the group, the selection; then the shell leaves the tool with its question
+    // the group, the selection (of objects, then of the tab Structure, then the layer of the tab Layers); then the shell
+    // leaves the tool with its question
     if (!m_context)
     {
         return false;
@@ -1086,6 +1088,22 @@ bool PDFAppToolGUIContent::handleEscape()
     if (!selection->isEmpty())
     {
         selection->clear();
+        return true;
+    }
+
+    // A tag (or the row Artifacts, Not tagged) selected in the tab Structure, a layer selected in the tab Layers: a
+    // selection too, which the canvas outlines - deselected before the tool is left (R30-4, the decision told to the
+    // owner 2026-12-08)
+    if (!m_context->getStructureSelection().isEmpty())
+    {
+        m_context->setStructureSelection(PDFAppEditContentStructureSelection());
+        return true;
+    }
+
+    PDFAppEditContentLayersService* layers = PDFAppEditContentLayersService::find(m_context);
+    if (layers && layers->getSelectedLayer().isValid())
+    {
+        layers->setSelectedLayer(PDFObjectReference());
         return true;
     }
 
@@ -1119,7 +1137,8 @@ QString PDFAppToolGUIContent::getEscapeModeHint() const
     {
         return tr("Esc leaves the group");
     }
-    if (!m_context->getSelection()->isEmpty())
+    const PDFAppEditContentLayersService* layers = PDFAppEditContentLayersService::find(m_context);
+    if (!m_context->getSelection()->isEmpty() || !m_context->getStructureSelection().isEmpty() || (layers && layers->getSelectedLayer().isValid()))
     {
         return tr("Esc deselects");
     }

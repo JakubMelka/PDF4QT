@@ -28,6 +28,8 @@
 #include "pdfcms.h"
 #include "pdfcontentcommands.h"
 #include "pdfcontenteditsession.h"
+#include "pdfcontentstructure.h"
+#include "pdfcontenttagging.h"
 #include "pdfdeferreddeletion.h"
 #include "pdfdocument.h"
 #include "pdfdocumenttoolgui.h"
@@ -182,6 +184,97 @@ Q_SIGNALS:
     void choicesChanged();
 };
 
+/// Stage E5 (the skeleton): what is selected in the tab Structure - the ONE place of "the selected structure
+/// element" (PDFAppEditContentContext::getStructureSelection). A plain value.
+///
+/// Elements: one or more elements of the structure model of the session (never the root), in the order they were
+/// selected - the last one is the current one. Artifacts: the row Artifacts of the tab. The row Not tagged is NO
+/// kind: a click on it makes its objects the selection of content objects (the frame -structure-tag-selection is a
+/// plain selection of an object, which is not tagged).
+class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentStructureSelection
+{
+public:
+    enum class Kind
+    {
+        None,
+        Elements,
+        Artifacts
+    };
+
+    Kind kind = Kind::None;
+    std::vector<PDFContentStructureElementId> elements;     ///< Elements only; empty otherwise
+
+    bool isEmpty() const { return kind == Kind::None; }
+    bool isElements() const { return kind == Kind::Elements; }
+    bool isArtifacts() const { return kind == Kind::Artifacts; }
+
+    /// The current element (the last one selected); -1 without elements
+    PDFContentStructureElementId getCurrentElement() const { return elements.empty() ? PDFContentStructureElementId(-1) : elements.back(); }
+
+    static PDFAppEditContentStructureSelection createElements(std::vector<PDFContentStructureElementId> elements);
+    static PDFAppEditContentStructureSelection createArtifacts();
+
+    bool operator==(const PDFAppEditContentStructureSelection&) const = default;
+};
+
+/// Stage E5 (the skeleton): what the cards (P52b) and the numbers of the reading order (P52b) ask the tab Structure
+/// (P52a) - the service PDFAppEditContentServiceIds::STRUCTURE, registered by pdfappeditcontentpanels_structure.cpp.
+/// P52b reaches it through the context at the moment of use:
+///
+///     auto* structure = qobject_cast<PDFAppEditContentStructureService*>(context->getService(PDFAppEditContentServiceIds::STRUCTURE));
+///
+/// Without the service (the file of P52a is not registered, or a test registry) a caller uses
+/// PDFAppEditContentStructureService::getPageContentOf(context), which classifies in place - so P52b never waits for
+/// P52a, and its tests run with a registry of its own entries only.
+///
+/// What the service does (the contract 8 in pdfappeditcontentpanels_structure.h has the whole text): it asks the
+/// session for the structure model (PDFContentEditSession::requestStructure - nobody else in the GUI does) when the
+/// tab Structure is shown for the first time, when the reading order is switched on or when a part asks
+/// ensureModel; it keeps the classified content of the shown container (PDFContentTagging::classifyLoaded, or its
+/// job for a container above PDFContentTagging::MAXIMUM_DIRECT_NODES) and computes it again from the event loop
+/// after modelChanged, structureLoaded, containerChanged and pageChanged - never inside of the slot.
+///
+/// Rules for the implementation: every function is called in the GUI thread; the const functions change nothing and
+/// emit nothing; the signals are emitted last, from the event loop.
+///
+/// Threads and ownership: a QObject of the GUI thread, a child of the context (PDFAppEditContentServiceEntry). A
+/// part reaches it through the context at the moment of use, or holds it by QPointer.
+class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentStructureService : public QObject
+{
+    Q_OBJECT
+
+private:
+    using BaseClass = QObject;
+
+public:
+    explicit PDFAppEditContentStructureService(QObject* parent);
+    virtual ~PDFAppEditContentStructureService() override;
+
+    /// Asks for the structure model of the session, when it is not read and not being read (modelAvailableChanged
+    /// follows from the event loop). Cheap, when there is nothing to do.
+    virtual void ensureModel() = 0;
+
+    /// The structure model of the session (PDFContentEditSession::getStructure); nullptr while it is not read
+    virtual PDFContentStructureModelPointer getModel() const = 0;
+
+    /// The classified content of the container the context shows, for getModel of now; nullptr while it is not
+    /// known (the container is not loaded, the classification runs, the model is not read)
+    virtual PDFContentTaggedPagePointer getPageContent() const = 0;
+
+    /// getPageContent of the service of the context; without the service (or while it has none): the direct
+    /// classification of the shown container with the model the session has (PDFContentTagging::classifyLoaded:
+    /// nullptr for a container, which is not loaded or is above PDFContentTagging::MAXIMUM_DIRECT_NODES)
+    static PDFContentTaggedPagePointer getPageContentOf(const PDFAppEditContentContext* context);
+
+Q_SIGNALS:
+    /// getModel changed between nullptr and a model (a change of the model by a command is told by the session:
+    /// modelChanged with isStructureChanged)
+    void modelAvailableChanged();
+
+    /// getPageContent is another object (or nullptr) now
+    void pageContentChanged();
+};
+
 /// The options of the display of the tool, which are no work and no undo step (zadani_gui.md
 /// 4.26): what the menu View, the card Grid and units, the card Preview and the left panel set.
 /// A value is read from the stored parameter of the tool of the same name, when the tool has it
@@ -236,6 +329,9 @@ public:
     static constexpr const char* CLIPPING_SHAPE = "clippingShape";              ///< String "rectangle", "ellipse": the row Shape of the card Clipping (the tool Clipping Path); default "rectangle"
     static constexpr const char* CLIPPING_EVEN_ODD = "clippingEvenOdd";         ///< The row Rule of the card Clipping for a new clipping path; default false (Nonzero winding)
     static constexpr const char* IMAGE_SMOOTH = "imageSmooth";                  ///< Smooth when enlarged of the next placed image (the card Placing); default true
+
+    // Stage E5. Kept until the tool closes (no stored parameter):
+    static constexpr const char* STRUCTURE_SCOPE = "structureScope";            ///< String "page", "document": the switch This page / Whole document of the tab Structure; default "page"
 
     explicit PDFAppEditContentOptions(QObject* parent);
     virtual ~PDFAppEditContentOptions() override;
@@ -565,6 +661,35 @@ public:
     const PDFContentNodeReference& getLockedClickNode() const { return m_lockedClickNode; }
     void setLockedClickNode(const PDFContentNodeReference& node);
 
+    // ------------------------------------------------------------- the selection of the tab Structure (stage E5)
+
+    /// What is selected in the tab Structure (PDFAppEditContentStructureSelection). It lives BESIDE the selection of
+    /// content objects, and only one of the two is not empty:
+    ///   - setStructureSelection of elements or of the artifacts first clears the selection of content objects (the
+    ///     cards of the tag stand instead of the cards of the selection, the tab Objects and the canvas show no
+    ///     selected object; the canvas outlines the content of the tag - PDFContentTagging::getNodesOfElement - by
+    ///     an overlay of P52b, which is no selection);
+    ///   - a change of the selection of content objects to one, which is not empty (a click on the canvas, the tab
+    ///     Objects, Select on Page of a card), clears the structure selection.
+    /// Who forgets it: the context itself - an element, which the structure model of the session does not have any
+    /// more or has removed (Undo of AddTag, DeleteTag, a model replaced by structureLoaded), leaves the selection
+    /// when the session tells modelChanged with isStructureChanged or structureLoaded; reloadDocument clears it
+    /// before the session is replaced. The tab (P52a) and the cards (P52b) only read it and follow
+    /// structureSelectionChanged; a card, which removed or added a tag by a command, sets the new selection itself
+    /// after the command (PDFContentStructureCommands::getAddedTag).
+    const PDFAppEditContentStructureSelection& getStructureSelection() const { return m_structureSelection; }
+
+    /// Sets the structure selection. The elements, which the model of the session does not have (no model, out of
+    /// range, removed, the root), and the repeated ones are dropped; elements without any left are None. Nothing
+    /// happens for an equal selection. Emits structureSelectionChanged and then cardsChanged, last (the caller
+    /// guards itself: a slot may close the tool).
+    void setStructureSelection(const PDFAppEditContentStructureSelection& selection);
+
+    /// A tab of the left panel takes a drop of content objects at the global position
+    /// (PDFAppEditContentTabEntry::isNodesDropTargetAt of every tab entry of the registry). The tool Select asks
+    /// while it moves the selection: over such a place the move becomes a drag of the objects.
+    bool isNodesDropTargetAt(const QPoint& globalPosition) const;
+
     // ------------------------------------------------------------- requests, which another package answers
 
     /// Shows / hides a notice: only emits noticeRequested / noticeHideRequested (P14)
@@ -661,8 +786,13 @@ Q_SIGNALS:
     /// setPreviewActive
     void previewActiveChanged(bool isActive);
 
-    /// The set of the requested cards or the node of the card Locked object changed
+    /// The set of the requested cards or the node of the card Locked object changed; stage E5: also the structure
+    /// selection (right after structureSelectionChanged) - the stack asks the entries again
     void cardsChanged();
+
+    /// Stage E5: getStructureSelection changed (setStructureSelection, or the context dropped elements the model
+    /// has no more)
+    void structureSelectionChanged();
 
     /// showNotice / hideNotice
     void noticeRequested(const pdf::PDFAppEditContentNoticeRequest& request);
@@ -692,6 +822,18 @@ private:
     void onQueuedActions();
     void onContainerLoaded(const pdf::PDFContentContainerKey& key);
     void onContainerFailed(const pdf::PDFContentContainerKey& key, const QString& errorText);
+
+    /// Stage E5, the structure selection: the selection of content objects changed (one, which is not empty, clears
+    /// the structure selection); the session changed its structure model (the elements it has no more are dropped)
+    void onObjectSelectionChanged();
+    void onSessionModelChanged(const pdf::PDFContentChange& change);
+    void onSessionStructureLoaded();
+
+    /// The elements of \p selection the structure model of the session has (not removed, not the root, each once)
+    PDFAppEditContentStructureSelection getValidStructureSelection(const PDFAppEditContentStructureSelection& selection) const;
+
+    /// Stores the selection, when it differs, and emits structureSelectionChanged and cardsChanged last
+    void applyStructureSelection(PDFAppEditContentStructureSelection selection);
 
     /// The connections of the context to the session (the constructor, reloadDocument)
     void connectSession();
@@ -726,6 +868,7 @@ private:
     QSet<QString> m_requestedCards;
     QSet<QString> m_expandedSections;
     PDFContentNodeReference m_lockedClickNode;
+    PDFAppEditContentStructureSelection m_structureSelection;  ///< Stage E5 (getStructureSelection)
     int m_macroDepth = 0;
     bool m_isPreviewActive = false;
     bool m_isRunning = false;

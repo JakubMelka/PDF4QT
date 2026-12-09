@@ -38,6 +38,8 @@
 #include "pdfcontentcommandengine.h"
 #include "pdfcontenteditsession.h"
 #include "pdfcontenthash.h"
+#include "pdfcontentstructure.h"
+#include "pdfcontenttagging.h"
 #include "pdfcontenttreebuilder.h"
 #include "pdfdocument.h"
 #include "pdfdocumenttoolparameter.h"
@@ -782,31 +784,78 @@ private:
                 break;
             }
 
-            case PDFContentNodeKind::MarkedContent:
-            case PDFContentNodeKind::MarkedPoint:
-            {
-                // The tag is a name of the document, as the text is
-                QJsonObject tag;
-                tag.insert(QStringLiteral("name"), QString::fromLatin1(data.tag));
-                tag.insert(QStringLiteral("origin"), QStringLiteral("document"));
-                if (data.mcid)
-                {
-                    tag.insert(QStringLiteral("mcid"), qint64(*data.mcid));
-                }
-                if (data.isArtifact)
-                {
-                    tag.insert(QStringLiteral("artifact"), true);
-                }
-                if (data.actualText)
-                {
-                    tag.insert(QStringLiteral("actualText"), data.actualText->left(PDFContentJson::MAXIMUM_TEXT_LENGTH));
-                }
-                object.insert(QStringLiteral("tag"), tag);
-                break;
-            }
-
             default:
                 break;
+        }
+
+        // The key "tag" (pdfcontentjson.h, writePage): what the marked content operator says, and what the node is
+        // for the structure
+        QJsonObject tag;
+        if (kind == PDFContentNodeKind::MarkedContent || kind == PDFContentNodeKind::MarkedPoint)
+        {
+            // The tag is a name of the document, as the text is
+            tag.insert(QStringLiteral("name"), QString::fromLatin1(data.tag));
+            tag.insert(QStringLiteral("origin"), QStringLiteral("document"));
+            if (data.mcid)
+            {
+                tag.insert(QStringLiteral("mcid"), qint64(*data.mcid));
+            }
+            if (data.isArtifact)
+            {
+                tag.insert(QStringLiteral("artifact"), true);
+            }
+            if (data.actualText)
+            {
+                tag.insert(QStringLiteral("actualText"), data.actualText->left(PDFContentJson::MAXIMUM_TEXT_LENGTH));
+            }
+        }
+
+        // Stage E5 (pdfcontentcommands_structure.h, contract 11): only the content of a page is tagged
+        // (pdfcontenttagging.h, contract 7, "Not a page")
+        if (container.getKey().kind == PDFContentContainerKey::Kind::Page)
+        {
+            const PDFContentStructureModelPointer structure = m_session->getStructure();
+            const PDFContentNodeTag nodeTag = PDFContentTagging::getTagOfNode(&container, structure.get(), node.getId());
+            switch (nodeTag.kind)
+            {
+                case PDFContentNodeTag::Kind::Tagged:
+                {
+                    const PDFContentStructureElement* element = structure ? structure->getElement(nodeTag.element) : nullptr;
+                    if (element)
+                    {
+                        // The type is a name of the document too
+                        tag.insert(QStringLiteral("element"), structure->getElementText(nodeTag.element));
+                        tag.insert(QStringLiteral("type"), QString::fromLatin1(element->type));
+                        tag.insert(QStringLiteral("mcid"), qint64(nodeTag.mcid));
+                        tag.insert(QStringLiteral("origin"), QStringLiteral("document"));
+                    }
+                    break;
+                }
+
+                case PDFContentNodeTag::Kind::Artifact:
+                {
+                    tag.insert(QStringLiteral("artifact"), true);
+                    if (!nodeTag.artifactType.isEmpty())
+                    {
+                        tag.insert(QStringLiteral("artifactType"), QString::fromLatin1(nodeTag.artifactType));
+                        tag.insert(QStringLiteral("origin"), QStringLiteral("document"));
+                    }
+                    if (!nodeTag.artifactSubtype.isEmpty())
+                    {
+                        tag.insert(QStringLiteral("subtype"), QString::fromLatin1(nodeTag.artifactSubtype));
+                        tag.insert(QStringLiteral("origin"), QStringLiteral("document"));
+                    }
+                    break;
+                }
+
+                case PDFContentNodeTag::Kind::NotTagged:
+                    break;
+            }
+        }
+
+        if (!tag.isEmpty())
+        {
+            object.insert(QStringLiteral("tag"), tag);
         }
 
         if (container.isReadOnly() || kind == PDFContentNodeKind::Opaque)
@@ -1706,6 +1755,42 @@ QJsonObject PDFContentJson::writePage(const PDFContentEditSession* session, PDFI
     if (lister.getEmittedCount() > 0 && end < total)
     {
         result.insert(QStringLiteral("nextOffset"), qint64(end));
+    }
+
+    // Stage E5 (pdfcontentcommands_structure.h, contract 11): the reading order of the page, when the structure of
+    // the document is loaded and the document has one - the elements with content on the page in the order of the
+    // structure tree (the items of PDFContentTaggedPage, pdfcontenttagging.h, contract 7)
+    const PDFContentStructureModelPointer structure = session->getStructure();
+    if (structure && !structure->isEmpty())
+    {
+        QJsonObject structureObject;
+        if (container->getStructuralParentKey() >= 0)
+        {
+            structureObject.insert(QStringLiteral("key"), qint64(container->getStructuralParentKey()));
+        }
+
+        QJsonArray readingOrder;
+        const PDFContentTaggedPagePointer taggedPage = PDFContentTagging::classify(container, structure, nullptr);
+        bool isTruncated = !taggedPage || !taggedPage->isComplete;
+        if (taggedPage)
+        {
+            for (const PDFContentTaggedItem& item : taggedPage->items)
+            {
+                if (readingOrder.size() >= MAXIMUM_LIST_READING_ORDER)
+                {
+                    isTruncated = true;
+                    break;
+                }
+                readingOrder.append(structure->getElementText(item.element));
+            }
+        }
+
+        structureObject.insert(QStringLiteral("readingOrder"), readingOrder);
+        if (isTruncated)
+        {
+            structureObject.insert(QStringLiteral("truncated"), true);
+        }
+        result.insert(QStringLiteral("structure"), structureObject);
     }
 
     return result;

@@ -27,6 +27,7 @@
 #include "pdfappeditcontentgrid.h"
 #include "pdfappeditcontentpanels_layers.h"
 #include "pdfappeditcontentpanels_objects.h"
+#include "pdfappeditcontentreadingorder.h"
 #include "pdfappeditcontentregistry.h"
 #include "pdfappeditcontentscene.h"
 #include "pdfappeditcontentselection.h"
@@ -1059,6 +1060,13 @@ bool PDFAppEditContentSelectTool::isGestureTouched(const PDFContentChange& chang
 
 void PDFAppEditContentSelectTool::modelChanged(const PDFContentChange& change)
 {
+    // Stage E5: the drag of a number of the reading order ends at every change of the model (contract 10 of
+    // pdfappeditcontentreadingorder.h: the items are numbers of the model before the change)
+    if (m_gesture == Gesture::ReadingOrderNumber || m_pendingGesture == Gesture::ReadingOrderNumber)
+    {
+        abortGesture();
+    }
+
     // R6-21: a gesture, whose nodes changed under it (an undo by Ctrl+Z with the button held, a command of a key), ends
     // without a command: the release executes nothing, the scene drops the gesture transform
     switch (m_gesture)
@@ -1077,6 +1085,7 @@ void PDFAppEditContentSelectTool::modelChanged(const PDFContentChange& change)
         case Gesture::RubberBand:
         case Gesture::Guide:
         case Gesture::ShadingHandle:
+        case Gesture::ReadingOrderNumber:
             break;
     }
 
@@ -1334,6 +1343,22 @@ void PDFAppEditContentSelectTool::mousePress(QMouseEvent* event, const QPointF& 
         }
     }
 
+    // Stage E5: a badge of the reading order (contract 10 of pdfappeditcontentreadingorder.h; asked before the objects,
+    // only while the numbers are shown and the editing is allowed): a click selects its tag, a drag onto another badge
+    // moves the tag - both behind the drag distance at the release (the service keeps the item, the tool its gesture)
+    if (PDFAppEditContentReadingOrderService* order = context->isEditingAllowed() ? PDFAppEditContentReadingOrderService::find(context) : nullptr)
+    {
+        const int index = order->getItemAt(event->position());
+        if (index >= 0)
+        {
+            order->pressNumber(size_t(index));
+            m_gesture = Gesture::Pending;
+            m_pendingGesture = Gesture::ReadingOrderNumber;
+            update();
+            return;
+        }
+    }
+
     // The objects under the point from the top (the leaves at any depth, owner 2026-11-28): the first one, which is not
     // locked (a click goes through a locked object, whose frame and card are shown, -locked-click; an object inside of
     // a locked group shows that group); Alt walks down through them
@@ -1444,12 +1469,41 @@ void PDFAppEditContentSelectTool::mouseMove(QMouseEvent* event, const QPointF& s
         return;
     }
 
+    if (m_gesture == Gesture::ReadingOrderNumber || (m_gesture == Gesture::Pending && m_pendingGesture == Gesture::ReadingOrderNumber))
+    {
+        // Stage E5: the dragged badge follows the pointer behind the drag distance; the service marks the badge under it
+        // as the target. A press, which the service has forgotten meanwhile (its items were computed again), ends.
+        PDFAppEditContentReadingOrderService* order = PDFAppEditContentReadingOrderService::find(getContext());
+        if (!order || order->getPressedIndex() < 0)
+        {
+            abortGesture();
+            return;
+        }
+        if (m_gesture == Gesture::Pending)
+        {
+            const qreal distance = QLineF(m_pressPoint, scenePoint).length() / getPixelSize();
+            if (distance < QApplication::startDragDistance())
+            {
+                return;
+            }
+            m_gesture = Gesture::ReadingOrderNumber;
+        }
+        order->moveDrag(event->position());
+        if (isAlive())
+        {
+            update();
+        }
+        return;
+    }
+
     // Stage E4 (decision 7 of the last fixes): the moved selection over the list of the tab Layers becomes a drag of its
     // objects; the move ends without a command. Elsewhere, beyond the edge of the view too, the move goes on (the view
     // keeps the mouse); a copy by Ctrl and nodes, which cannot be dragged, stay a move. The last call: the drag runs its
-    // own event loop.
+    // own event loop. Stage E5 (the skeleton): the same over a place a tab entry names (PDFAppEditContentTabEntry::
+    // isNodesDropTargetAt - the tag rows of the tab Structure).
     if (m_gesture == Gesture::Move && !m_modifiers.testFlag(Qt::ControlModifier) &&
-        PDFAppEditContentLayersTab::isTreeAt(getContext(), event->globalPosition().toPoint()) && startNodesDrag())
+        (PDFAppEditContentLayersTab::isTreeAt(getContext(), event->globalPosition().toPoint()) ||
+         getContext()->isNodesDropTargetAt(event->globalPosition().toPoint())) && startNodesDrag())
     {
         return;
     }
@@ -1589,6 +1643,7 @@ void PDFAppEditContentSelectTool::updateGesture()
         case Gesture::Pending:
         case Gesture::Guide:
         case Gesture::ShadingHandle:
+        case Gesture::ReadingOrderNumber:
             return;
     }
 
@@ -1614,8 +1669,36 @@ void PDFAppEditContentSelectTool::mouseRelease(QMouseEvent* event, const QPointF
             m_shading->mouseRelease(event, scenePoint);
             return;
 
+        case Gesture::ReadingOrderNumber:
+        {
+            // Stage E5: over another badge ONE MoveTag from the event loop, elsewhere nothing; the last call (the service
+            // emits)
+            m_gesture = Gesture::None;
+            m_pendingGesture = Gesture::None;
+            update();
+            if (PDFAppEditContentReadingOrderService* order = PDFAppEditContentReadingOrderService::find(getContext()))
+            {
+                order->finishDrag();
+            }
+            return;
+        }
+
         case Gesture::Pending:
         {
+            if (m_pendingGesture == Gesture::ReadingOrderNumber)
+            {
+                // Stage E5: a click on a badge without a move selects its tag (the card Tag stands instead of the card of
+                // the reading order); the last call - the slots of the structure selection may close the tool
+                m_gesture = Gesture::None;
+                m_pendingGesture = Gesture::None;
+                update();
+                if (PDFAppEditContentReadingOrderService* order = PDFAppEditContentReadingOrderService::find(getContext()))
+                {
+                    order->clickNumber();
+                }
+                return;
+            }
+
             // A click without a drag: Ctrl + click on a selected object removes it
             const bool isToggle = m_isToggleDeferred;
             const PDFContentNodeReference node = m_pressNode;
@@ -1730,10 +1813,19 @@ void PDFAppEditContentSelectTool::abortGesture()
 {
     const bool wasActive = m_gesture != Gesture::None;
     const bool wasGuide = m_gesture == Gesture::Guide;
+    const bool wasNumber = m_gesture == Gesture::ReadingOrderNumber || m_pendingGesture == Gesture::ReadingOrderNumber;
     if (m_gesture == Gesture::ShadingHandle && m_shading->isDragActive())
     {
         // Stage E4: the handle of the shading goes back (no command)
         m_shading->cancel();
+    }
+    if (wasNumber)
+    {
+        // Stage E5: the dragged badge of the reading order goes back (no command)
+        if (PDFAppEditContentReadingOrderService* order = PDFAppEditContentReadingOrderService::find(getContext()))
+        {
+            order->cancelDrag();
+        }
     }
     m_gesture = Gesture::None;
     m_pendingGesture = Gesture::None;
@@ -1776,6 +1868,14 @@ void PDFAppEditContentSelectTool::mouseDoubleClick(QMouseEvent* event, const QPo
     }
 
     abortGesture();
+
+    // Stage E5 (R26-5): a double click on a badge of the reading order is a double click on the number - asked before
+    // the objects, as the press asks it; the object under the badge is not opened
+    if (const PDFAppEditContentReadingOrderService* order = PDFAppEditContentReadingOrderService::find(context); order && order->getItemAt(event->position()) >= 0)
+    {
+        return;
+    }
+
     const std::vector<PDFContentNodeReference> nodes = scene->getNodesAt(scenePoint, Helper::HIT_TOLERANCE * getPixelSize(), false);
     if (nodes.empty())
     {
@@ -1995,6 +2095,13 @@ QString PDFAppEditContentSelectTool::getStatusText() const
 
         case Gesture::Guide:
             return tr("Drag the guide · drop it on a ruler to remove it · Esc puts it back");
+
+        case Gesture::ReadingOrderNumber:
+        {
+            // Stage E5: the dragged number of the reading order (the texts of the service)
+            const PDFAppEditContentReadingOrderService* order = PDFAppEditContentReadingOrderService::find(getContext());
+            return order ? order->getDragStatusText() : QString();
+        }
 
         case Gesture::None:
         {

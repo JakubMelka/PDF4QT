@@ -387,4 +387,10 @@ list(APPEND PDF4QT_LIBAPP_TOOLS_SOURCES
     sources/tools/pdfappeditcontentcards_shading.h
     sources/tools/pdfappeditcontenttools_shading.cpp
     sources/tools/pdfappeditcontenttools_shading.h
+    sources/tools/pdfappeditcontentpanels_structure.cpp
+    sources/tools/pdfappeditcontentpanels_structure.h
+    sources/tools/pdfappeditcontentcards_tag.cpp
+    sources/tools/pdfappeditcontentcards_tag.h
+    sources/tools/pdfappeditcontentreadingorder.cpp
+    sources/tools/pdfappeditcontentreadingorder.h
 )

@@ -221,6 +221,12 @@ public:
 
     /// Edit Content, stage E4: the card and the tool of the shadings: apptoolpageslifetime_content_shading.cpp
     static void registerContentShadingScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
+
+    /// Edit Content, stage E5 (zadani.md 11.3): P52a, the tab Structure: apptoolpageslifetime_content_structure.cpp
+    /// (the names begin with "contentstructure"); P52b, the cards of the tags and the reading order on the canvas:
+    /// apptoolpageslifetime_content_tag.cpp (the names begin with "contenttag" and "contentreadingorder")
+    static void registerContentStructureScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
+    static void registerContentTagScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
 };
 
 /// The steps and the inputs of the test for the scenarios of the packages: every input is sent

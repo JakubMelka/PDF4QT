@@ -170,6 +170,24 @@ public:
     static constexpr const char* DATA_LAYERS = "layers";
     static constexpr const char* DATA_OBJECTS_MOVED_TO_LAYERS = "objectsMovedToLayers";   ///< apply: the objects moved to another layer (PDFContentEditSnapshot::objectsMovedToLayers)
     static constexpr const char* DATA_STRUCTURE = "structure";
+
+    // Stage E5: the fact Structure of a run counts. The five keys are present, each with its number (also 0), when
+    // the structure was written (DATA_STRUCTURE true) OR objects were marked as artifacts (MarkArtifact of content,
+    // which was not tagged, changes the content alone - the structure is not written then, and the fact is told all
+    // the same; the added and removed tags are 0 then).
+    // The fact text (FACT_STRUCTURE; the frame edit-content-v2-done, the decision of the
+    // coordinator of 2026-12-07): the parts, whose number is not 0, in THIS order, joined by ", " -
+    //   "%Ln tag(s) added", "%Ln tag(s) removed", "%Ln tag(s) moved", "%Ln tag(s) changed",
+    //   "%Ln object(s) marked as artifacts"
+    // ("1 tag added, 2 tags moved"); when every number is 0 and the structure was written all the same (the
+    // consistency rules of E0 changed it with the content): the text of today, "The tags of the changed content
+    // were updated". Content tagged into an EXISTING tag changes no number: the fact then reads as the text of
+    // today.
+    static constexpr const char* DATA_TAGS_ADDED = "tagsAdded";         ///< apply: PDFContentStructureModel::getAddedAndRemovedElementCounts().first of the written model
+    static constexpr const char* DATA_TAGS_REMOVED = "tagsRemoved";     ///< apply: ... .second
+    static constexpr const char* DATA_TAGS_MOVED = "tagsMoved";         ///< apply: PDFContentEditSnapshot::tagsMoved
+    static constexpr const char* DATA_TAGS_CHANGED = "tagsChanged";     ///< apply: PDFContentEditSnapshot::tagsChanged
+    static constexpr const char* DATA_OBJECTS_MARKED_AS_ARTIFACTS = "objectsMarkedAsArtifacts";    ///< apply: PDFContentEditSnapshot::objectsMarkedAsArtifacts
     static constexpr const char* DATA_FONTS = "fonts";
     static constexpr const char* DATA_PAGE_ERRORS = "pageErrors";           ///< Failed run of apply: [ { page, errors: [ { id, text } ] } ]
     static constexpr const char* DATA_PAGES = "pages";                      ///< list: the listings of the pages (PDFContentJson::writePage)

@@ -42,6 +42,7 @@
 #include "pdfappeditcontentfind.h"
 #include "pdfappeditcontentkeyboard.h"
 #include "pdfappeditcontentnotices.h"
+#include "pdfappeditcontentpanels_layers.h"
 #include "pdfappeditcontentpanels_objects.h"
 #include "pdfappeditcontentregistry.h"
 #include "pdfappeditcontentscene.h"
@@ -586,6 +587,7 @@ private Q_SLOTS:
     void confirmStateAtCleanPoint();
     void lockIsNoWork();
     void escapeOrder();
+    void escapeStructureAndLayer();
     void applyChangesResult();
     void applyErrorBackToEditing();
     void applyErrorSkipPage();
@@ -1607,6 +1609,43 @@ void AppToolContentTest::escapeOrder()
     // Without a selection and without work Esc leaves the tool
     QTest::keyClick(opened.shell->getHost()->getKeyWidget(), Qt::Key_Escape);
     QVERIFY(pdftest::AppToolShellFixture::waitFor([&opened]() { return !opened.shell || opened.shell->getState() == pdf::PDFDocumentToolShell::State::Closed; }));
+}
+
+void AppToolContentTest::escapeStructureAndLayer()
+{
+    // R30-4 (the decision told to the owner 2026-12-08): a selection of the tab Structure (here the row Artifacts) and
+    // the layer selected in the tab Layers are selections too - Esc deselects them, after the objects, before the shell
+    // leaves the tool; the status says so
+    using H = ContentToolHelper;
+    using D = pdftest::ContentTestDocuments;
+    pdftest::AppToolShellFixture fixture;
+    QVERIFY(fixture.window);
+    pdf::PDFDocument document = H::createDocument(1);
+    pdf::PDFDocumentBuilder builder(&document);
+    const pdf::PDFObject layer = D::addObject(&builder, D::createDictionaryObject({ { "Type", pdf::PDFObject::createName("OCG") }, { "Name", pdf::PDFObject::createString("Notes") } }));
+    builder.mergeTo(builder.getCatalogReference(), D::createDictionaryObject({ { "OCProperties", D::createDictionaryObject({ { "OCGs", D::createArrayObject({ layer }) },
+                                                                                                                             { "D", D::createDictionaryObject({ }) } }) } }));
+    ContentToolOpened opened = H::open(fixture, builder.build(), QStringLiteral("escape-structure.pdf"));
+    QVERIFY(opened.isValid());
+
+    // The tab Structure: the row Artifacts selected; the key Esc of the window deselects it, the tool stays
+    opened.context->setStructureSelection(pdf::PDFAppEditContentStructureSelection::createArtifacts());
+    QVERIFY(!opened.context->getStructureSelection().isEmpty());
+    QCOMPARE(opened.gui->getEscapeModeHint(), QStringLiteral("Esc deselects"));
+    QTest::keyClick(opened.shell->getHost()->getKeyWidget(), Qt::Key_Escape);
+    pdftest::AppToolShellFixture::settle();
+    QVERIFY(opened.shell && opened.context->getStructureSelection().isEmpty());
+    QCOMPARE(opened.shell->getState(), pdf::PDFDocumentToolShell::State::Editing);
+
+    // The tab Layers: the selected layer is deselected the same way
+    pdf::PDFAppEditContentLayersService* layers = pdf::PDFAppEditContentLayersService::find(opened.context);
+    QVERIFY(layers);
+    layers->setSelectedLayer(layer.getReference());
+    QCOMPARE(opened.gui->getEscapeModeHint(), QStringLiteral("Esc deselects"));
+    QVERIFY(opened.gui->handleEscape());
+    QVERIFY(!layers->getSelectedLayer().isValid());
+    QVERIFY(opened.gui->getEscapeModeHint().isEmpty());
+    QVERIFY(!opened.gui->handleEscape());
 }
 
 void AppToolContentTest::applyChangesResult()

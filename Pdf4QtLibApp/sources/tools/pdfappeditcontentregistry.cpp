@@ -34,6 +34,7 @@
 #include "pdfappeditcontentcards_path.h"
 #include "pdfappeditcontentcards_production.h"
 #include "pdfappeditcontentcards_shading.h"
+#include "pdfappeditcontentcards_tag.h"
 #include "pdfappeditcontentcards_text.h"
 #include "pdfappeditcontentclipboard.h"
 #include "pdfappeditcontentcontext.h"
@@ -46,6 +47,8 @@
 #include "pdfappeditcontentpanels_layers.h"
 #include "pdfappeditcontentpanels_objects.h"
 #include "pdfappeditcontentpanels_pages.h"
+#include "pdfappeditcontentpanels_structure.h"
+#include "pdfappeditcontentreadingorder.h"
 #include "pdfappeditcontentrulers.h"
 #include "pdfappeditcontenttextedit.h"
 #include "pdfappeditcontenttools.h"
@@ -120,6 +123,18 @@ QObject* PDFAppEditContentTabEntry::createState(PDFAppEditContentContext* contex
     return nullptr;
 }
 
+bool PDFAppEditContentTabEntry::isNodesDropTargetAt(const PDFAppEditContentContext* context, const QPoint& globalPosition) const
+{
+    Q_UNUSED(context);
+    Q_UNUSED(globalPosition);
+    return false;
+}
+
+std::vector<std::pair<QKeySequence, QString>> PDFAppEditContentTabEntry::getKeyRows() const
+{
+    return { };
+}
+
 PDFAppEditContentServiceEntry::~PDFAppEditContentServiceEntry() = default;
 
 PDFAppEditContentCardEntry::~PDFAppEditContentCardEntry() = default;
@@ -132,6 +147,12 @@ int PDFAppEditContentCardEntry::getOrder() const
 bool PDFAppEditContentCardEntry::isChangingModel() const
 {
     return true;
+}
+
+bool PDFAppEditContentCardEntry::isExclusive(const PDFAppEditContentContext* context) const
+{
+    Q_UNUSED(context);
+    return false;
 }
 
 PDFAppEditContentCardRowEntry::~PDFAppEditContentCardRowEntry() = default;
@@ -374,11 +395,15 @@ int PDFAppEditContentCardIds::getOrder(const QString& cardId)
     // Stage E3: Placing (the frame -image-place) right after Image. Stage E4: Tiling pattern (with its Actions)
     // between Fill and stroke and Transparency (the frame -tiling-pattern: Selection, Fill and stroke, Tiling pattern,
     // Actions, Transparency); Shared content and Shading right after the cards of the selection kinds (the frames
-    // -form-xobject and -shading).
-    static constexpr std::array<const char*, 25> ORDER = {
-        SELECTION, LOCKED_OBJECT, ANNOTATIONS, GLYPH, NODE, CLIPPING, IMAGE, PLACING, CROP, SHARED_CONTENT, SHADING, TEXT,
+    // -form-xobject and -shading). Stage E5: Actions of a selection in the tab Structure (TAG_ACTIONS) right below
+    // Selection and Locked object (the frame -structure-tag-selection: Selection, Actions, Layer and tag); the card
+    // of the reading order with the cards of a tag and of the artifacts (each of the three stands alone, see
+    // PDFAppEditContentCardEntry::isExclusive). The orders are 100 apart from the top: the numbers of the cards
+    // behind a new one grew with stage E5 - nobody may store an order.
+    static constexpr std::array<const char*, 27> ORDER = {
+        SELECTION, LOCKED_OBJECT, TAG_ACTIONS, ANNOTATIONS, GLYPH, NODE, CLIPPING, IMAGE, PLACING, CROP, SHARED_CONTENT, SHADING, TEXT,
         FILL_AND_STROKE, TILING_PATTERN, TRANSPARENCY, PRINT_PRODUCTION, POSITION_AND_SIZE, LAYER_AND_TAG, ARRANGE, LAYER, TAG, ARTIFACT,
-        GRID_AND_UNITS, PREVIEW, KEYBOARD
+        READING_ORDER, GRID_AND_UNITS, PREVIEW, KEYBOARD
     };
 
     for (size_t i = 0; i < ORDER.size(); ++i)
@@ -1111,7 +1136,12 @@ void PDFAppEditContentBuiltins::registerAll(PDFAppEditContentRegistry* registry)
     PDFAppEditContentGroupCards::registerParts(registry);       // pdfappeditcontentcards_groups.cpp: the service of the patterns, Shared content, Tiling pattern, the group rows of Transparency
     PDFAppEditContentShadingCards::registerParts(registry);     // pdfappeditcontentcards_shading.cpp: Shading (the handles of a shading belong to the tool Select)
 
-    // Stage E5: P52 pdfappeditcontentpanels_structure.cpp, pdfappeditcontentcards_tag.cpp
+    // Stage E5, P52a - the tab Structure (the service STRUCTURE first: the tab, the cards and the numbers read it)
+    PDFAppEditContentStructurePanel::registerParts(registry);   // pdfappeditcontentpanels_structure.cpp: the service of the structure, the tab Structure, its menu, the drop of an object onto a tag, New Tag
+
+    // Stage E5, P52b - the cards of the tags and the reading order on the canvas
+    PDFAppEditContentTagCards::registerParts(registry);         // pdfappeditcontentcards_tag.cpp: Tag, Artifact, Actions, the row Tag of Layer and tag, Tag as, Mark as Artifact, Remove Tag, Select on Page
+    PDFAppEditContentReadingOrder::registerParts(registry);     // pdfappeditcontentreadingorder.cpp: the numbers of the reading order (an overlay), the card Reading order, View > Reading Order
 }
 
 }   // namespace pdf

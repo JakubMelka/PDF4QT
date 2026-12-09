@@ -813,7 +813,9 @@ void ContentStructureModelTest::readRoleMap_data()
     QTest::newRow("standard type remapped") << QByteArray("Figure") << false << QByteArray("Div");
     QTest::newRow("chain ends at an unknown type") << QByteArray("U") << false << QByteArray("V");
     QTest::newRow("mapped to itself") << QByteArray("Q") << false << QByteArray("Q");
-    QTest::newRow("another namespace is not mapped by /RoleMap") << QByteArray("Para") << true << QByteArray("Para");
+    // 14.8.6.2: an element of another namespace is mapped by /RoleMapNS of its namespace only, never by /RoleMap; its
+    // namespace has no /RoleMapNS, so the mapping ends in no standard structure namespace - no standard type (R29-5)
+    QTest::newRow("another namespace is not mapped by /RoleMap") << QByteArray("Para") << true << QByteArray();
 
     // The chain is followed 32 steps at most (a limit of the model against a role map, which is one
     // long chain): /L0 /L1 ... /L30 /L31, /L31 /P are 32 steps from L0 to P; /M0 /M1 ... /M32 /P are

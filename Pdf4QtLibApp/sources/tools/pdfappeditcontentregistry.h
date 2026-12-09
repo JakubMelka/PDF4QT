@@ -33,11 +33,13 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <utility>
 #include <vector>
 
 class QGraphicsItem;
 class QMimeData;
 class QObject;
+class QPoint;
 class QWidget;
 
 namespace pdf
@@ -133,6 +135,7 @@ public:
 
     static constexpr const char* SELECTION = "selection";               ///< E1, P13: always the first
     static constexpr const char* LOCKED_OBJECT = "locked-object";       ///< E1, P13 (requested by a click on a locked object)
+    static constexpr const char* TAG_ACTIONS = "tag-actions";           ///< E5, P52b: the card Actions of a selection of content objects with the buttons Tag as... and Mark as Artifact, shown while the tab Structure is the current left tab (the frame -structure-tag-selection: Selection, Actions, Layer and tag)
     static constexpr const char* GLYPH = "glyph";                       ///< E2, P22
     static constexpr const char* NODE = "node";                         ///< E3, P31
     static constexpr const char* CLIPPING = "clipping";                 ///< E3, P31
@@ -150,8 +153,9 @@ public:
     static constexpr const char* LAYER_AND_TAG = "layer-and-tag";       ///< E4, P42 (the row Tag: E5, P52)
     static constexpr const char* ARRANGE = "arrange";                   ///< E1, P13: always the last of the selection
     static constexpr const char* LAYER = "layer";                       ///< E4, P42 (Layer, Content of the layer, Actions)
-    static constexpr const char* TAG = "tag";                           ///< E5, P52 (Tag, Content of the tag, Actions)
-    static constexpr const char* ARTIFACT = "artifact";                 ///< E5, P52
+    static constexpr const char* TAG = "tag";                           ///< E5, P52b (Tag, Content of the tag, Actions; the group Table): shown and EXCLUSIVE (PDFAppEditContentCardEntry::isExclusive) while the structure selection of the context names elements
+    static constexpr const char* ARTIFACT = "artifact";                 ///< E5, P52b (its own Selection card "Artifacts", Artifact, Actions): shown and exclusive while the structure selection is the row Artifacts
+    static constexpr const char* READING_ORDER = "reading-order";       ///< E5, P52b (its own Selection card "Reading order", On this page): shown and exclusive while the reading order is on (PDFAppEditContentOptions::SHOW_READING_ORDER), nothing is selected and the structure selection is empty
     static constexpr const char* GRID_AND_UNITS = "grid-and-units";     ///< E3, P32 (nothing selected and requested)
     static constexpr const char* ANNOTATIONS = "annotations";           ///< E1, P13 (nothing selected, the underlay is on)
     static constexpr const char* PREVIEW = "preview";                   ///< E1, P13 (Preview is on)
@@ -292,6 +296,20 @@ public:
     static constexpr const char* LAYER_RENAME = "layer.rename";                     ///< P42: the row of the menu LAYER_ROW and F2 of the tab - the name of the selected layer edited in its row
     static constexpr const char* LAYER_DELETE = "layer.delete";                     ///< P42: Delete Layer... of the card Layer and of the menu LAYER_ROW - the dialog (PDFAppDialogAnswer), then DeleteLayer
     static constexpr const char* LAYER_SELECT_ON_PAGE = "layer.select-on-page";     ///< P42: Select on Page of the card Layer - the objects of the selected layer in the shown container become the selection
+
+    // Stage E5, the skeleton of the stage (2026-12-07): the actions more files name. Each is registered by the file
+    // named; until then triggerAction of its identifier does nothing. TAG_AS and VIEW_READING_ORDER (above) are
+    // registered by P52b: TAG_AS has the choices of the menu Tag as (getChoices: the identifiers
+    // PDFAppEditContentTagCards::CHOICE_* of pdfappeditcontentcards_tag.h - the short list of the types, the
+    // artifact, More Types...; triggerChoice of a type runs TagContent of the changeable selection into a NEW element
+    // of the type), VIEW_READING_ORDER toggles
+    // PDFAppEditContentOptions::SHOW_READING_ORDER (the button of the tab Structure toggles the same option).
+    static constexpr const char* MARK_ARTIFACT = "mark-artifact";                   ///< P52b (pdfappeditcontentcards_tag.cpp): Mark as Artifact of the card Actions and of the context menu - MarkArtifact of the changeable selection as a generic artifact
+    static constexpr const char* UNTAG = "untag";                                   ///< P52b: the value None of the row Tag of the card Layer and tag - Untag of the changeable selection
+    static constexpr const char* TAG_NEW = "tag.new";                               ///< P52a (pdfappeditcontentpanels_structure.cpp): New Tag of the menu TAG_ROW (getChoices: the types as TAG_AS without "artifact") and the first action of the empty state - AddTag under the selected element (under the root for none), the new element becomes the structure selection
+    static constexpr const char* TAG_REMOVE = "tag.remove";                         ///< P52b: Remove Tag of the card Tag and of the menu TAG_ROW, Delete of the tab - DeleteTag (the mode "content") of the selected elements; no question
+    static constexpr const char* TAG_SELECT_ON_PAGE = "tag.select-on-page";         ///< P52b: Select on Page of the card Tag - the objects of the selected elements and of their descendants in the shown container become the selection (PDFContentTagging::getNodesOfElement); the structure selection is then cleared by the rule of the context
+    static constexpr const char* ARTIFACT_SELECT_ON_PAGE = "artifact.select-on-page";   ///< P52b: Select on Page of the card Artifact - the objects of the artifacts of the shown container become the selection
 };
 
 /// Identifiers of the services of the packages (PDFAppEditContentServiceEntry), which more files
@@ -309,6 +327,8 @@ public:
     static constexpr const char* PATTERNS = "patterns";         ///< E4, P43 (pdfappeditcontentcards_groups.cpp): a PDFAppEditContentPatternService (pdfappeditcontentcontext.h) - what a paint row of P41 asks about patterns and shadings
     static constexpr const char* ISOLATION = "isolation";       ///< E4, P43 (pdfappeditcontentisolation.cpp): the controller of the isolation (the contract in pdfappeditcontentisolation.h); nobody but its own file casts it
     static constexpr const char* LAYERS = "layers";             ///< E4, P42 (pdfappeditcontentpanels_layers.cpp): the state of the layers of the GUI, which outlives the parts - the selected layer, the background jobs of the counts and of the uses; nobody but the files of P42 casts it
+    static constexpr const char* STRUCTURE = "structure";       ///< E5, P52a (pdfappeditcontentpanels_structure.cpp): a PDFAppEditContentStructureService (pdfappeditcontentcontext.h) - it asks the session for the structure model and keeps the classified content of the shown page (PDFContentTaggedPage) for the tab, the cards and the numbers of the reading order
+    static constexpr const char* READING_ORDER = "reading-order";   ///< E5, P52b (pdfappeditcontentreadingorder.cpp): the boxes and the numbers of the reading order of the shown page, kept between two paints, and the hit test of a number for the tool Select; nobody but the files of P52b casts it
 };
 
 /// Where a key of the tool acts (zadani_gui.md 4.20: the three ways of the keys)
@@ -551,6 +571,20 @@ public:
     /// (PDFAppEditContentContext::getTabState of this tab; nullptr without one) and from the
     /// context, both held by QPointer, connected by PDFDeferredDeletion::connect.
     virtual QWidget* createPanel(PDFAppEditContentContext* context, QObject* state, QWidget* parent) const = 0;
+
+    /// Stage E5 (the skeleton): the place \p globalPosition is over the view of the tab, which takes a drop of
+    /// content objects (PDFAppEditContentView::NODES_MIME_TYPE) - a move of the selection by the tool Select,
+    /// which reaches the place, becomes a drag of its objects and ends without a command; the view of the tab then
+    /// takes the drop by its own dropMimeData (PDFAppEditContentContext::isNodesDropTargetAt asks every tab entry
+    /// at every mouse move of such a move; the tab Structure of P52a answers for its tree). Cheap, without side
+    /// effects, GUI thread. Default: false. (The tab Layers of E4 is asked by the tool directly,
+    /// PDFAppEditContentLayersTab::isTreeAt - not changed.)
+    virtual bool isNodesDropTargetAt(const PDFAppEditContentContext* context, const QPoint& globalPosition) const;
+
+    /// Stage E5 (FX32, R27-3): the keys the panel of the tab handles itself while its view has the focus - they are no
+    /// shortcuts of the tool (PDFAppEditContentKeyTable) and act nowhere else; the card Keyboard lists them after the
+    /// keys of the canvas (PDFAppEditContentKeyboard::getKeyRows): the key and its translated description. Default: none.
+    virtual std::vector<std::pair<QKeySequence, QString>> getKeyRows() const;
 };
 
 /// A service of a package: an object, which lives as long as the tool and belongs to no tab
@@ -623,6 +657,15 @@ public:
     /// usable then. Default: true.
     virtual bool isChangingModel() const;
 
+    /// Stage E5 (the skeleton): the card stands INSTEAD of the cards of the selection. While at least one entry,
+    /// which is shown, says true, the stack shows only the entries, which say true, the cards requested by the
+    /// context (PDFAppEditContentContext::isCardRequested: Keyboard, Locked object, Grid and units) and the card
+    /// Preview - the card Selection and the cards shown without a selection are hidden (the frames -structure,
+    /// -structure-artifact, -structure-reading-order: the stack starts with the card of the tag, of the artifacts
+    /// or of the reading order, which brings its own head). Asked only of a shown entry, at every rebuild; cheap
+    /// and without side effects. Default: false.
+    virtual bool isExclusive(const PDFAppEditContentContext* context) const;
+
     /// Creates the card (new, a child of \p parent). The stack owns it and retires it
     /// (PDFDeferredDeletion::retireLater) when the entry says isShown no more.
     virtual PDFAppEditContentCard* createCard(PDFAppEditContentContext* context, QWidget* parent) const = 0;
@@ -674,6 +717,7 @@ public:
     QString iconName;
     bool isChecked = false;
     bool isEnabled = true;
+    bool isSeparatorBefore = false; ///< Stage E5 (the skeleton): a separator stands above the row in the submenu (the menu Tag as of the frame -structure-tag-selection); ignored for the first row
 };
 
 /// An action of the tool: a row of a menu, a shortcut, or both (zadani_gui.md 4.20). The menus
