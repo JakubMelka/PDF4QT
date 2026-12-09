@@ -181,7 +181,7 @@ public:
     virtual bool hasOwnStatusItems() const override;                ///< true
     virtual bool hasUnsavedWork() const override;                   ///< The undo stack is not at its clean point
     virtual PDFAppToolCloseQuestion getCloseQuestion() const override;  ///< The frame -discard
-    virtual bool handleEscape() override;                           ///< KE.16: the drag and the mode of the active tool, the group, the selection
+    virtual bool handleEscape() override;                           ///< KE.16: the drag and the mode of the active tool, the group, the selection (of objects, of the tab Structure, the layer of the tab Layers)
     virtual QString getEscapeModeName() const override;             ///< The mode label of the active tool
     virtual QString getEscapeModeHint() const override;             ///< As handleEscape: the drag, the mode, the group, the selection
 

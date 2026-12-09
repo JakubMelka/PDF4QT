@@ -37,6 +37,7 @@
 #include "pdfappdocumentview.h"
 #include "pdfappeditcontentcards.h"
 #include "pdfappeditcontentcontext.h"
+#include "pdfappeditcontentmenus.h"
 #include "pdfappeditcontentpanels_objects.h"
 #include "pdfappeditcontentpreview.h"
 #include "pdfappeditcontentregistry.h"
@@ -67,6 +68,7 @@
 #include <QAbstractButton>
 #include <QAction>
 #include <QLabel>
+#include <QMenu>
 #include <QPushButton>
 #include <QScopeGuard>
 #include <QSignalSpy>
@@ -590,6 +592,62 @@ private:
     bool m_isOnRequest;
 };
 
+/// Stage E5: a card entry of a test, whose card is shown and stands alone (PDFAppEditContentCardEntry::isExclusive)
+/// while the structure selection of the context is the row Artifacts
+class ContentSkeletonExclusiveCardEntry : public pdf::PDFAppEditContentCardEntry
+{
+public:
+    explicit ContentSkeletonExclusiveCardEntry(QString id) : m_id(std::move(id)) { }
+
+    virtual QString getId() const override { return m_id; }
+    virtual bool isShown(const pdf::PDFAppEditContentContext* context) const override { return context->getStructureSelection().isArtifacts(); }
+    virtual bool isExclusive(const pdf::PDFAppEditContentContext* context) const override { return context->getStructureSelection().isArtifacts(); }
+    virtual pdf::PDFAppEditContentCard* createCard(pdf::PDFAppEditContentContext* context, QWidget* parent) const override { return new ContentSkeletonCard(context, m_id, parent); }
+
+private:
+    QString m_id;
+};
+
+/// Stage E5: a tab entry of a test, which takes a drop of objects inside of a rectangle of the screen
+class ContentSkeletonDropTabEntry : public ContentSkeletonTabEntry
+{
+public:
+    ContentSkeletonDropTabEntry(QString id, int order, QRect target) : ContentSkeletonTabEntry(std::move(id), order, false), m_target(target) { }
+
+    virtual bool isNodesDropTargetAt(const pdf::PDFAppEditContentContext* context, const QPoint& globalPosition) const override
+    {
+        Q_UNUSED(context);
+        return m_target.contains(globalPosition);
+    }
+
+private:
+    QRect m_target;
+};
+
+/// Stage E5: an action entry of a test with a submenu of choices
+class ContentSkeletonChoiceActionEntry : public pdf::PDFAppEditContentActionEntry
+{
+public:
+    ContentSkeletonChoiceActionEntry(QString id, Placement placement, std::vector<pdf::PDFAppEditContentActionChoice> choices) :
+        m_id(std::move(id)), m_placement(std::move(placement)), m_choices(std::move(choices))
+    {
+
+    }
+
+    virtual QString getId() const override { return m_id; }
+    virtual QString getTitle(const pdf::PDFAppEditContentContext*) const override { return m_id; }
+    virtual std::vector<Placement> getPlacements() const override { return { m_placement }; }
+    virtual bool isVisible(const pdf::PDFAppEditContentContext*) const override { return true; }
+    virtual bool isEnabled(const pdf::PDFAppEditContentContext*) const override { return true; }
+    virtual void trigger(pdf::PDFAppEditContentContext*) const override { }
+    virtual std::vector<pdf::PDFAppEditContentActionChoice> getChoices(const pdf::PDFAppEditContentContext*) const override { return m_choices; }
+
+private:
+    QString m_id;
+    Placement m_placement;
+    std::vector<pdf::PDFAppEditContentActionChoice> m_choices;
+};
+
 /// Stage E3: a tool, which lets a test call the snapping helpers of the base of the tools
 class ContentSkeletonSnapTool : public pdf::PDFAppEditContentTool
 {
@@ -917,6 +975,13 @@ private Q_SLOTS:
     // stage E3, the skeleton: the cards of a mode, the call of the snapping
     void stackShowsTheCardsOfTheTool();
     void toolSnapHelpers();
+
+    // stage E5, the skeleton: the selection of the tab Structure, the cards, which stand alone, the drop target of
+    // a tab, the groups of a submenu
+    void contextStructureSelection();
+    void stackShowsExclusiveCardsAlone();
+    void contextNodesDropTarget();
+    void menuChoiceSeparators();
 };
 
 void AppToolContentSkeletonTest::initTestCase()
@@ -1006,9 +1071,10 @@ void AppToolContentSkeletonTest::registryTabsByOrder()
     QVERIFY(registry.findTab(QStringLiteral("layers")));
     QVERIFY(!registry.findTab(QStringLiteral("find")));
 
-    // The tabs of the application: Objects with its model, Pages without a state (stage E1), Layers (stage E4)
+    // The tabs of the application: Objects with its model, Pages without a state, Layers, Structure
     const Registry& application = Registry::getInstance();
-    QCOMPARE(H::ids(application.getTabs()), QStringList({ "objects", "pages", "layers" }));
+    QCOMPARE(H::ids(application.getTabs()), QStringList({ "objects", "pages", "layers", "structure" }));
+    QCOMPARE(application.findTab(QStringLiteral("structure"))->getOrder(), 400);
     QCOMPARE(application.findTab(QStringLiteral("objects"))->getOrder(), 100);
     QCOMPARE(application.findTab(QStringLiteral("pages"))->getOrder(), 200);
     QCOMPARE(application.findTab(QStringLiteral("objects"))->getTitle(), QStringLiteral("Objects"));
@@ -1067,9 +1133,15 @@ void AppToolContentSkeletonTest::registryCardsInTableOrder()
     using C = pdf::PDFAppEditContentCardIds;
     using H = ContentSkeletonHelper;
     QCOMPARE(QString::fromLatin1(C::PLACING), QStringLiteral("placing"));
-    const QStringList table = { C::SELECTION, C::LOCKED_OBJECT, C::ANNOTATIONS, C::GLYPH, C::NODE, C::CLIPPING, C::IMAGE, C::PLACING, C::CROP, C::SHARED_CONTENT,
-                                C::SHADING, C::TEXT, C::FILL_AND_STROKE, C::TILING_PATTERN, C::TRANSPARENCY, C::PRINT_PRODUCTION, C::POSITION_AND_SIZE,
-                                C::LAYER_AND_TAG, C::ARRANGE, C::LAYER, C::TAG, C::ARTIFACT, C::GRID_AND_UNITS, C::PREVIEW, C::KEYBOARD };
+    // Stage E5: the frame -structure-tag-selection has Selection, Actions (C::TAG_ACTIONS), Layer and tag - the
+    // card Actions of a selection in the tab Structure stands right below Selection and Locked object; the card of
+    // the reading order (-structure-reading-order) stands with the cards of a tag and of the artifacts.
+    QCOMPARE(QString::fromLatin1(C::TAG_ACTIONS), QStringLiteral("tag-actions"));
+    QCOMPARE(QString::fromLatin1(C::READING_ORDER), QStringLiteral("reading-order"));
+    const QStringList table = { C::SELECTION, C::LOCKED_OBJECT, C::TAG_ACTIONS, C::ANNOTATIONS, C::GLYPH, C::NODE, C::CLIPPING, C::IMAGE, C::PLACING, C::CROP,
+                                C::SHARED_CONTENT, C::SHADING, C::TEXT, C::FILL_AND_STROKE, C::TILING_PATTERN, C::TRANSPARENCY, C::PRINT_PRODUCTION,
+                                C::POSITION_AND_SIZE, C::LAYER_AND_TAG, C::ARRANGE, C::LAYER, C::TAG, C::ARTIFACT, C::READING_ORDER, C::GRID_AND_UNITS,
+                                C::PREVIEW, C::KEYBOARD };
     int previous = 0;
     for (const QString& cardId : table)
     {
@@ -3106,6 +3178,213 @@ void AppToolContentSkeletonTest::toolSnapHelpers()
     log.clear();
     QCOMPARE(tool.snapPoint(QPointF(47, 12), Qt::NoModifier), QPointF(50, 12));
     QCOMPARE(log, QStringList({ QStringLiteral("point 47 12 excluded 0") }));
+}
+
+void AppToolContentSkeletonTest::contextStructureSelection()
+{
+    // Stage E5 (pdfappeditcontentcontext.h, "the selection of the tab Structure"): the ONE place of the selected tag.
+    // The tagged document: the root (0) and the elements 1 ... 5. Only one of the two selections is not empty; the
+    // elements the model does not have, the root and the repeated ones are dropped; reloadDocument clears it.
+    using H = ContentSkeletonHelper;
+    using Kind = pdf::PDFContentNodeKind;
+    using Selection = pdf::PDFAppEditContentStructureSelection;
+    Registry registry;
+    QPointer<Context> context = new Context(pdf::PDFDocumentPointer(new pdf::PDFDocument(pdftest::ContentTestDocuments::createTaggedDocument())),
+                                            pdf::PDFCMSPointer(), &registry, nullptr);
+    auto cleanup = qScopeGuard([&context]() { ContentSkeletonHelper::finish(context); });
+    QVERIFY(H::showPage(context, 0));
+
+    QStringList log;
+    connect(context, &Context::structureSelectionChanged, this, [&log]() { log << QStringLiteral("structure"); });
+    connect(context, &Context::cardsChanged, this, [&log]() { log << QStringLiteral("cards"); });
+
+    QVERIFY(context->getStructureSelection().isEmpty());
+    QCOMPARE(context->getStructureSelection().getCurrentElement(), pdf::PDFContentStructureElementId(-1));
+
+    // Without a structure model no element can be selected
+    QVERIFY(!context->getSession()->getStructure());
+    context->setStructureSelection(Selection::createElements({ 2, 3 }));
+    QVERIFY(context->getStructureSelection().isEmpty());
+    QVERIFY(log.isEmpty());
+
+    QVERIFY(context->getSession()->loadStructure(nullptr));
+    QCOMPARE(context->getSession()->getStructure()->getElements().size(), size_t(6));
+
+    // The valid elements in the order given, each once; the root, a number out of range and a negative one dropped;
+    // the two signals in their order, once
+    context->setStructureSelection(Selection::createElements({ 2, 2, 0, 99, -1, 5, 3, 2 }));
+    QVERIFY(context->getStructureSelection().isElements());
+    QCOMPARE(context->getStructureSelection().elements, std::vector<pdf::PDFContentStructureElementId>({ 2, 5, 3 }));
+    QCOMPARE(context->getStructureSelection().getCurrentElement(), pdf::PDFContentStructureElementId(3));
+    QCOMPARE(log, QStringList({ QStringLiteral("structure"), QStringLiteral("cards") }));
+    log.clear();
+
+    // The same selection again: nothing
+    context->setStructureSelection(Selection::createElements({ 2, 5, 3 }));
+    QVERIFY(log.isEmpty());
+
+    // Only elements, which do not exist: the selection is empty
+    context->setStructureSelection(Selection::createElements({ 0, 6 }));
+    QVERIFY(context->getStructureSelection().isEmpty());
+    QCOMPARE(log, QStringList({ QStringLiteral("structure"), QStringLiteral("cards") }));
+    log.clear();
+
+    // A selection of content objects, which is not empty, clears the structure selection ...
+    const std::vector<pdf::PDFContentNodeReference> paths = H::findNodes(context->getContainer(), Kind::Path);
+    QVERIFY(!paths.empty());
+    context->setStructureSelection(Selection::createElements({ 4 }));
+    QCOMPARE(context->getStructureSelection().elements, std::vector<pdf::PDFContentStructureElementId>({ 4 }));
+    log.clear();
+    context->getSelection()->setNode(paths.front());
+    QVERIFY(context->getStructureSelection().isEmpty());
+    QVERIFY(!context->getSelection()->isEmpty());
+    QCOMPARE(log, QStringList({ QStringLiteral("structure"), QStringLiteral("cards") }));
+    log.clear();
+
+    // ... and the structure selection clears the selection of the objects (the cards of the tag stand instead)
+    context->setStructureSelection(Selection::createElements({ 1 }));
+    QVERIFY(context->getSelection()->isEmpty());
+    QCOMPARE(context->getStructureSelection().elements, std::vector<pdf::PDFContentStructureElementId>({ 1 }));
+    log.clear();
+
+    // An emptied selection of the objects changes nothing
+    context->getSelection()->clear();
+    QCOMPARE(context->getStructureSelection().elements, std::vector<pdf::PDFContentStructureElementId>({ 1 }));
+    QVERIFY(log.isEmpty());
+
+    // The row Artifacts: a kind without elements; it clears the objects too
+    context->getSelection()->setNode(paths.front());
+    QVERIFY(context->getStructureSelection().isEmpty());
+    context->setStructureSelection(Selection::createArtifacts());
+    QVERIFY(context->getStructureSelection().isArtifacts());
+    QVERIFY(context->getStructureSelection().elements.empty());
+    QVERIFY(context->getSelection()->isEmpty());
+
+    // An empty selection given: None
+    context->setStructureSelection(Selection());
+    QVERIFY(context->getStructureSelection().isEmpty());
+
+    // reloadDocument: the numbers of the old model name nothing in the new session
+    context->setStructureSelection(Selection::createElements({ 2 }));
+    QVERIFY(context->getStructureSelection().isElements());
+    log.clear();
+    context->reloadDocument(pdf::PDFDocumentPointer(new pdf::PDFDocument(pdftest::ContentTestDocuments::createTaggedDocument())));
+    QVERIFY(context);
+    QVERIFY(context->getStructureSelection().isEmpty());
+    QVERIFY(log.contains(QStringLiteral("structure")));
+    QCoreApplication::processEvents();
+}
+
+void AppToolContentSkeletonTest::stackShowsExclusiveCardsAlone()
+{
+    // Stage E5 (PDFAppEditContentCardEntry::isExclusive; the frames -structure, -structure-artifact,
+    // -structure-reading-order have no card Selection): while a shown entry stands alone, the stack shows only such
+    // entries, the requested cards and the card Preview; with the structure selection gone the cards of the selection
+    // are back. The stack follows the structure selection from the event loop.
+    using H = ContentSkeletonHelper;
+    using C = pdf::PDFAppEditContentCardIds;
+    using Selection = pdf::PDFAppEditContentStructureSelection;
+
+    Registry registry;
+    QVERIFY(registry.addTool(std::make_unique<ContentSkeletonToolEntry>(QString::fromLatin1(pdf::PDFAppEditContentToolIds::SELECT), ToolEntry::Place::Toolbar, 100)));
+    for (const char* cardId : { C::SELECTION, C::ARRANGE, C::PREVIEW })
+    {
+        QVERIFY(registry.addCard(std::make_unique<ContentSkeletonShownCardEntry>(QString::fromLatin1(cardId), false)));
+    }
+    QVERIFY(registry.addCard(std::make_unique<ContentSkeletonExclusiveCardEntry>(QString::fromLatin1(C::ARTIFACT))));
+    QVERIFY(registry.addCard(std::make_unique<ContentSkeletonShownCardEntry>(QString::fromLatin1(C::KEYBOARD), true)));
+
+    QPointer<Context> context = new Context(H::createDocument(1), pdf::PDFCMSPointer(), &registry, nullptr);
+    auto cleanup = qScopeGuard([&context]() { ContentSkeletonHelper::finish(context); });
+    QVERIFY(H::showPage(context, 0));
+
+    QWidget host;
+    pdf::PDFAppEditContentCardStack* stack = new pdf::PDFAppEditContentCardStack(context, &host);
+    const auto shown = [stack]()
+    {
+        QCoreApplication::processEvents();
+        return stack->isRebuildScheduled() ? QStringList{ QStringLiteral("<scheduled>") } : stack->getCardIds();
+    };
+    QCOMPARE(shown(), QStringList({ C::SELECTION, C::ARRANGE, C::PREVIEW }));
+
+    // The row Artifacts selected: its card alone, with the card Preview
+    context->setStructureSelection(Selection::createArtifacts());
+    QVERIFY(stack->isRebuildScheduled());
+    QCOMPARE(shown(), QStringList({ C::ARTIFACT, C::PREVIEW }));
+
+    // A requested card is shown beside it, and goes with its request
+    context->setCardRequested(QString::fromLatin1(C::KEYBOARD), true);
+    QCOMPARE(shown(), QStringList({ C::ARTIFACT, C::PREVIEW, C::KEYBOARD }));
+    context->setCardRequested(QString::fromLatin1(C::KEYBOARD), false);
+    QCOMPARE(shown(), QStringList({ C::ARTIFACT, C::PREVIEW }));
+
+    // The structure selection gone: the cards of the selection again
+    context->setStructureSelection(Selection());
+    QCOMPARE(shown(), QStringList({ C::SELECTION, C::ARRANGE, C::PREVIEW }));
+}
+
+void AppToolContentSkeletonTest::contextNodesDropTarget()
+{
+    // Stage E5 (PDFAppEditContentTabEntry::isNodesDropTargetAt): the context asks every tab entry of the registry,
+    // whether it takes a drop of content objects at a place of the screen; an entry, which does not say, takes none
+    using H = ContentSkeletonHelper;
+    Registry plainRegistry;
+    QVERIFY(plainRegistry.addTab(std::make_unique<ContentSkeletonTabEntry>(QStringLiteral("plain"), 100, false)));
+    QPointer<Context> plain = new Context(H::createDocument(1), pdf::PDFCMSPointer(), &plainRegistry, nullptr);
+    auto cleanupPlain = qScopeGuard([&plain]() { ContentSkeletonHelper::finish(plain); });
+    QVERIFY(!plain->isNodesDropTargetAt(QPoint(15, 15)));
+
+    Registry registry;
+    QVERIFY(registry.addTab(std::make_unique<ContentSkeletonTabEntry>(QStringLiteral("plain"), 100, false)));
+    QVERIFY(registry.addTab(std::make_unique<ContentSkeletonDropTabEntry>(QStringLiteral("first"), 200, QRect(10, 10, 10, 10))));
+    QVERIFY(registry.addTab(std::make_unique<ContentSkeletonDropTabEntry>(QStringLiteral("second"), 300, QRect(100, 100, 10, 10))));
+    QPointer<Context> context = new Context(H::createDocument(1), pdf::PDFCMSPointer(), &registry, nullptr);
+    auto cleanup = qScopeGuard([&context]() { ContentSkeletonHelper::finish(context); });
+
+    QVERIFY(context->isNodesDropTargetAt(QPoint(15, 15)));      // The first tab
+    QVERIFY(context->isNodesDropTargetAt(QPoint(105, 105)));    // The second one
+    QVERIFY(!context->isNodesDropTargetAt(QPoint(50, 50)));
+    QVERIFY(!context->isNodesDropTargetAt(QPoint(9, 15)));
+    QVERIFY(!context->isNodesDropTargetAt(QPoint(20, 15)));     // QRect(10, 10, 10, 10) ends at 19
+}
+
+void AppToolContentSkeletonTest::menuChoiceSeparators()
+{
+    // Stage E5 (PDFAppEditContentActionChoice::isSeparatorBefore; the menu Tag as of the frame
+    // -structure-tag-selection: the types, a separator, Artifact, a separator, More Types...): a separator stands
+    // above a choice, which asks for it - not above the first row of the submenu
+    using H = ContentSkeletonHelper;
+    using M = pdf::PDFAppEditContentMenuIds;
+    const auto choice = [](const char* id, bool isSeparatorBefore)
+    {
+        pdf::PDFAppEditContentActionChoice result;
+        result.id = QString::fromLatin1(id);
+        result.title = result.id;
+        result.isSeparatorBefore = isSeparatorBefore;
+        return result;
+    };
+
+    Registry registry;
+    QVERIFY(registry.addAction(std::make_unique<ContentSkeletonChoiceActionEntry>(QStringLiteral("test.tag-as"), H::placement(M::CONTEXT, 100, 10),
+                                                                                  std::vector<pdf::PDFAppEditContentActionChoice>{ choice("type:P", true), choice("type:H1", false),
+                                                                                                                                   choice("artifact", true), choice("more", true) })));
+    QPointer<Context> context = new Context(H::createDocument(1), pdf::PDFCMSPointer(), &registry, nullptr);
+    auto cleanup = qScopeGuard([&context]() { ContentSkeletonHelper::finish(context); });
+    QVERIFY(H::showPage(context, 0));
+
+    pdf::PDFAppEditContentMenus* menus = new pdf::PDFAppEditContentMenus(context, context);
+    QPointer<QMenu> menu = menus->openMenu(QString::fromLatin1(M::CONTEXT), QPoint(50, 50));
+    QVERIFY(menu);
+    QMenu* submenu = menu->findChild<QMenu*>(QStringLiteral("editContentSubmenu-test.tag-as"));
+    QVERIFY(submenu);
+
+    QStringList rows;
+    for (const QAction* action : submenu->actions())
+    {
+        rows << (action->isSeparator() ? QStringLiteral("-") : action->text());
+    }
+    QCOMPARE(rows, QStringList({ QStringLiteral("type:P"), QStringLiteral("type:H1"), QStringLiteral("-"), QStringLiteral("artifact"), QStringLiteral("-"),
+                                 QStringLiteral("more") }));
 }
 
 QTEST_MAIN(AppToolContentSkeletonTest)

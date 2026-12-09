@@ -416,6 +416,14 @@ add_library(Pdf4QtLibCore SHARED
     sources/pdfshadingwriter.cpp
     sources/pdfcontentcommands_groups.h
     sources/pdfcontentcommands_groups.cpp
+    sources/pdfcontentstructuretypes.h
+    sources/pdfcontentstructuretypes.cpp
+    sources/pdfcontenttagging.h
+    sources/pdfcontenttagging.cpp
+    sources/pdfnametreewriter.h
+    sources/pdfnametreewriter.cpp
+    sources/pdfcontentcommands_structure.h
+    sources/pdfcontentcommands_structure.cpp
     sources/pdfcontentbinary.h
     sources/pdfcontenthash.h
     sources/pdfcontentfragment.h

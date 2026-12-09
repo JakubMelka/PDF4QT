@@ -853,10 +853,23 @@ void PDFDocumentToolShell::createContent()
         return;
     }
 
+    // The creation of a part and the replacement of the old one run code of the tool (a part, which is replaced with
+    // a value typed into it, gives the value: the slots of that command may close the tab or the page of the tool) -
+    // a shell retired meanwhile builds nothing more into the closed tab (R8-6)
+    QPointer<PDFDocumentToolShell> self(this);
+
     // The toolbar keeps the place of the actions
     QWidget* actions = m_gui->createToolActions(m_toolbar);
+    if (!self || PDFDeferredDeletion::isRetired(this) || !m_gui || !m_toolbar)
+    {
+        return;
+    }
     m_toolbar->setToolActions(actions);
     m_toolActions = actions;
+    if (!self || PDFDeferredDeletion::isRetired(this) || !m_gui)
+    {
+        return;
+    }
 
     const int spacing = m_gui->getRightPanelSpacing();
     const bool isEntering = m_state == State::Created;
@@ -875,7 +888,15 @@ void PDFDocumentToolShell::createContent()
     if (m_rightPanel)
     {
         QWidget* rightContent = m_gui->createRightPanel(m_rightPanel->getContentParent());
+        if (!self || PDFDeferredDeletion::isRetired(this) || !m_gui || !m_rightPanel)
+        {
+            return;
+        }
         m_rightPanel->setContent(rightContent);
+        if (!self || PDFDeferredDeletion::isRetired(this) || !m_gui)
+        {
+            return;
+        }
         m_rightContent = rightContent;
         if (!rightContent && isEntering)
         {
@@ -885,7 +906,15 @@ void PDFDocumentToolShell::createContent()
     if (m_leftPanel)
     {
         QWidget* leftContent = m_gui->createLeftPanel(m_leftPanel->getContentParent());
+        if (!self || PDFDeferredDeletion::isRetired(this) || !m_gui || !m_leftPanel)
+        {
+            return;
+        }
         m_leftPanel->setContent(leftContent);
+        if (!self || PDFDeferredDeletion::isRetired(this) || !m_gui)
+        {
+            return;
+        }
         m_leftContent = leftContent;
         if (!leftContent && isEntering)
         {
@@ -3737,7 +3766,7 @@ void PDFDocumentToolShell::onLanguageChanged()
     // close the tab (the shell is retired, its GUI and model are gone) - nothing is built in a closed tab then
     QPointer<PDFDocumentToolShell> guard(this);
     m_gui->retranslate();
-    if (!guard || m_state == State::Closed || !m_gui || !m_tool || !m_model)
+    if (!guard || PDFDeferredDeletion::isRetired(this) || m_state == State::Closed || !m_gui || !m_tool || !m_model)
     {
         return;
     }

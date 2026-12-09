@@ -34,6 +34,7 @@
 #include "pdfcatalog.h"
 #include "pdfcontentcommands.h"
 #include "pdfcontentcommands_layers.h"
+#include "pdfcontentcommands_structure.h"
 #include "pdfcontentdocumentwriter.h"
 #include "pdfcontenteditsession.h"
 #include "pdfcontentjson.h"
@@ -1009,6 +1010,20 @@ public:
             return PDFDocumentToolResult::createStopped();
         }
 
+        // Stage E5: the structure model, when the script has a structure command - its JSON form names the tags of
+        // the document ("tag:<number>"), which only the model can resolve (pdfcontentcommands_structure.h, contract 11)
+        for (const QJsonObject& item : script->items)
+        {
+            if (PDFContentStructureCommands::isStructureCommandType(item.value(QString::fromLatin1(PDFContentJson::KEY_TYPE)).toString()))
+            {
+                if (!session.loadStructure(control))
+                {
+                    return PDFDocumentToolResult::createStopped();
+                }
+                break;
+            }
+        }
+
         // The pages the script names by their revisions are the pages it can touch: each one is
         // loaded with its forms, as the mode list loads it, and its revision is compared (RE-15).
         // The revision covers the page and every form an identifier of the page can name: a form
@@ -1435,6 +1450,13 @@ PDFDocumentToolResult PDFDocumentToolContent::execute(const PDFDocumentToolConte
                 return PDFDocumentToolResult::createFailed(tr("Page %1: %2").arg(pageIndex + 1).arg(errorText));
             }
 
+            // Stage E5: with the structure model, the listing names the tag of each object and the reading order of
+            // the page (pdfcontentcommands_structure.h, contract 11)
+            if (!session.loadStructure(control))
+            {
+                return PDFDocumentToolResult::createStopped();
+            }
+
             options.maximumObjects = remainingObjects;
             options.maximumTextLength = remainingText;
             const QJsonObject page = PDFContentJson::writePage(&session, pageIndex, options);
@@ -1683,9 +1705,44 @@ PDFDocumentToolResult PDFDocumentToolContent::execute(const PDFDocumentToolConte
         result.facts.push_back({ QString::fromLatin1(FACT_LAYERS), tr("Layers"), layers.join(QStringLiteral(", ")) });
     }
 
-    if (writeResult.isStructureChanged)
+    // Marking as an artifact changes the content alone, when the objects were not tagged: the structure is not
+    // written then, and the fact is told all the same
+    if (writeResult.isStructureChanged || snapshot->objectsMarkedAsArtifacts > 0)
     {
-        result.facts.push_back({ QString::fromLatin1(FACT_STRUCTURE), tr("Structure"), tr("The tags of the changed content were updated") });
+        // Stage E5: what the structure commands of the session did (pdfdocumenttool_content.h, DATA_TAGS_ADDED ...).
+        // The parts, whose number is not 0, in this order; none of them - the consistency rules alone changed the
+        // tags with the content, or content went into an existing tag: the text of stage E0.
+        const std::pair<PDFInteger, PDFInteger> addedAndRemoved = (writeResult.isStructureChanged && snapshot->structure) ? snapshot->structure->getAddedAndRemovedElementCounts() : std::pair<PDFInteger, PDFInteger>(0, 0);
+        result.data.insert(QString::fromLatin1(DATA_TAGS_ADDED), qint64(addedAndRemoved.first));
+        result.data.insert(QString::fromLatin1(DATA_TAGS_REMOVED), qint64(addedAndRemoved.second));
+        result.data.insert(QString::fromLatin1(DATA_TAGS_MOVED), qint64(snapshot->tagsMoved));
+        result.data.insert(QString::fromLatin1(DATA_TAGS_CHANGED), qint64(snapshot->tagsChanged));
+        result.data.insert(QString::fromLatin1(DATA_OBJECTS_MARKED_AS_ARTIFACTS), qint64(snapshot->objectsMarkedAsArtifacts));
+
+        QStringList structure;
+        if (addedAndRemoved.first > 0)
+        {
+            structure.append(tr("%Ln tag(s) added", "", int(addedAndRemoved.first)));
+        }
+        if (addedAndRemoved.second > 0)
+        {
+            structure.append(tr("%Ln tag(s) removed", "", int(addedAndRemoved.second)));
+        }
+        if (snapshot->tagsMoved > 0)
+        {
+            structure.append(tr("%Ln tag(s) moved", "", int(snapshot->tagsMoved)));
+        }
+        if (snapshot->tagsChanged > 0)
+        {
+            structure.append(tr("%Ln tag(s) changed", "", int(snapshot->tagsChanged)));
+        }
+        if (snapshot->objectsMarkedAsArtifacts > 0)
+        {
+            structure.append(tr("%Ln object(s) marked as artifacts", "", int(snapshot->objectsMarkedAsArtifacts)));
+        }
+
+        result.facts.push_back({ QString::fromLatin1(FACT_STRUCTURE), tr("Structure"),
+                                 structure.isEmpty() ? tr("The tags of the changed content were updated") : structure.join(QStringLiteral(", ")) });
     }
 
     if (writeResult.fontsAdded > 0)

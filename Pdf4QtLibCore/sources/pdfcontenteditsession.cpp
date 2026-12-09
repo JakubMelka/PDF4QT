@@ -41,6 +41,7 @@
 
 #include "pdfcolorspaces.h"
 #include "pdfcontentcommands_layers.h"
+#include "pdfcontentcommands_structure.h"
 #include "pdfcontentfonts.h"
 #include "pdfcontentfragment.h"
 #include "pdfcontentfragmenttranslator.h"
@@ -932,6 +933,53 @@ public:
                 movedToLayers.erase(node);
             }
         }
+    }
+
+    /// Stage E5 (pdfcontentcommands_structure.h, contract 1, "The facts of a run"): every element an applied MoveTag
+    /// moved / an applied SetTagProperties changed, and every object an applied MarkArtifact marked -> the number of
+    /// the applied commands, which did it (PDFContentEditSnapshot::tagsMoved, tagsChanged, objectsMarkedAsArtifacts)
+    std::map<PDFContentStructureElementId, PDFInteger> movedTags;
+    std::map<PDFContentStructureElementId, PDFInteger> changedTags;
+    std::map<PDFContentNodeReference, PDFInteger> artifactObjects;
+
+    /// The items of an applied (\p delta 1) or reverted (\p delta -1) command in one of the maps above
+    template<typename Key>
+    static void countItems(std::map<Key, PDFInteger>& counts, const std::vector<Key>& items, PDFInteger delta)
+    {
+        for (const Key& item : items)
+        {
+            PDFInteger& count = counts[item];
+            count += delta;
+            if (count <= 0)
+            {
+                counts.erase(item);
+            }
+        }
+    }
+
+    /// What an applied (\p delta 1) or reverted (\p delta -1) structure command did, in the maps above. Asked after
+    /// the command was applied or reverted: it answers for the change it has made.
+    void countStructureFacts(const PDFContentCommandPointer& command, PDFInteger delta)
+    {
+        countItems(movedTags, PDFContentStructureCommands::getMovedTags(command), delta);
+        countItems(changedTags, PDFContentStructureCommands::getChangedTags(command), delta);
+        countItems(artifactObjects, PDFContentStructureCommands::getArtifactObjects(command), delta);
+    }
+
+    /// The elements of \p counts, which are elements of the document in the model now: an element the session has
+    /// added counts as added only, a removed one as removed only (contract 1)
+    PDFInteger countDocumentElements(const std::map<PDFContentStructureElementId, PDFInteger>& counts) const
+    {
+        PDFInteger count = 0;
+        for (const auto& item : counts)
+        {
+            const PDFContentStructureElement* element = structure ? structure->getElement(item.first) : nullptr;
+            if (element && element->reference.isValid() && !element->isRemoved)
+            {
+                ++count;
+            }
+        }
+        return count;
     }
 
     std::map<QString, PDFContentNodeReference> scriptNames;
@@ -2175,6 +2223,7 @@ bool PDFContentEditSession::execute(const PDFContentCommandPointer& command, QSt
     // (the commands keep differences and weak pointers, never the versions themselves)
     impl->undoStack.push(command);
     impl->countMovedToLayers(command, 1);
+    impl->countStructureFacts(command, 1);
 
     impl->containerJournal.clear();
     impl->clearModelJournal();
@@ -2234,6 +2283,7 @@ std::optional<PDFInteger> PDFContentEditSession::undo()
         (*it)->revert(this);
         Impl::addChange(&change, (*it)->getChange());
         impl->countMovedToLayers(*it, -1);
+        impl->countStructureFacts(*it, -1);
     }
 
     // The journal is for a refused command only: the versions the step has replaced are let go
@@ -2279,6 +2329,7 @@ std::optional<PDFInteger> PDFContentEditSession::redo()
         {
             Impl::addChange(&change, command->getChange());
             impl->countMovedToLayers(command, 1);
+            impl->countStructureFacts(command, 1);
         }
     }
 
@@ -2482,6 +2533,11 @@ PDFContentEditSnapshotPointer PDFContentEditSession::createSnapshot()
         snapshot->layers = impl->layers;
     }
     snapshot->objectsMovedToLayers = PDFInteger(impl->movedToLayers.size());
+
+    // Stage E5: the facts of the structure commands (contract 1 of pdfcontentcommands_structure.h)
+    snapshot->tagsMoved = impl->countDocumentElements(impl->movedTags);
+    snapshot->tagsChanged = impl->countDocumentElements(impl->changedTags);
+    snapshot->objectsMarkedAsArtifacts = PDFInteger(impl->artifactObjects.size());
 
     snapshot->dirtyPages = getDirtyPages();
     snapshot->newObjects = impl->newObjects;

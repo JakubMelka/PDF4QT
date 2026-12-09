@@ -397,34 +397,27 @@ public:
     explicit PDFAppEditContentLayerAndTagCard(PDFAppEditContentContext* context, QWidget* parent) :
         PDFAppEditContentCard(context, QLatin1String(PDFAppEditContentCardIds::LAYER_AND_TAG), parent)
     {
+        // Every frame draws the card open and without a link (edit-content-v2, -layers-assign, -structure-tag-selection,
+        // -text-new-box, -image-selected): the rows Layer and Tag next to each other, then the notes (R27-1) - all of it
+        // is the content of the card, nothing is in a collapsed part
         m_section = addSection(tr("Layer and tag"));
         QVBoxLayout* layout = nullptr;
-        QWidget* expanded = PDFAppEditContentCardTools::createColumn(m_section, &layout);
+        QWidget* content = PDFAppEditContentCardTools::createColumn(m_section, &layout);
 
-        m_layer = new PDFComboBox(expanded);
+        m_layer = new PDFComboBox(content);
         m_layer->setObjectName(QStringLiteral("editContentLayerOfObjects"));
         m_layer->setAccessibleName(tr("Layer"));
         m_layer->setCompact(true);
-        layout->addWidget(PDFAppEditContentCardTools::createFieldRow(tr("Layer"), m_layer, expanded, PDFAppEditContentLayerCardsHelper::LAYER_COMBO_WIDTH));
-        m_fact = PDFAppEditContentCardTools::createNote(QString(), expanded);
-        m_fact->setObjectName(QStringLiteral("editContentLayerFact"));
-        m_fact->setVisible(false);
-        layout->addWidget(m_fact);
+        layout->addWidget(PDFAppEditContentCardTools::createFieldRow(tr("Layer"), m_layer, content, PDFAppEditContentLayerCardsHelper::LAYER_COMBO_WIDTH));
 
-        // Frame -layers-assign: the note under the row Layer
-        m_note = PDFAppEditContentCardTools::createNote(tr("An object is moved to a layer by dragging it onto the layer, by this list or by the menu Move to Layer. "
-                                                           "In the content stream it is wrapped into the marked content of the layer."), expanded);
-        m_note->setObjectName(QStringLiteral("editContentLayerAndTagNote"));
-        layout->addWidget(m_note);
-
-        // The rows of other packages under the row Layer (the place of the row Tag of stage E5): created once, shown
-        // while their entries say so (updateCardRows)
+        // The rows of other packages right under the row Layer (the row Tag of stage E5): created once, shown while
+        // their entries say so (updateCardRows)
         const PDFAppEditContentRegistry* registry = context ? context->getRegistry() : nullptr;
         if (registry)
         {
             for (const PDFAppEditContentCardRowEntry* entry : registry->getCardRows(QLatin1String(PDFAppEditContentCardIds::LAYER_AND_TAG)))
             {
-                if (QWidget* row = entry->createRow(context, expanded))
+                if (QWidget* row = entry->createRow(context, content))
                 {
                     row->setVisible(false);
                     layout->addWidget(row);
@@ -433,7 +426,20 @@ public:
             }
         }
 
-        m_section->setExpandedWidget(expanded);
+        m_fact = PDFAppEditContentCardTools::createNote(QString(), content);
+        m_fact->setObjectName(QStringLiteral("editContentLayerFact"));
+        m_fact->setVisible(false);
+        layout->addWidget(m_fact);
+
+        // Frame -layers-assign: the note under the rows, while the tab Layers is the current one (the other frames do not
+        // draw it)
+        m_note = PDFAppEditContentCardTools::createNote(tr("An object is moved to a layer by dragging it onto the layer, by this list or by the menu Move to Layer. "
+                                                           "In the content stream it is wrapped into the marked content of the layer."), content);
+        m_note->setObjectName(QStringLiteral("editContentLayerAndTagNote"));
+        m_note->setVisible(false);
+        layout->addWidget(m_note);
+
+        m_section->setContentWidget(content);
         connect(m_layer, &PDFComboBox::activated, this, &PDFAppEditContentLayerAndTagCard::onLayerActivated);
     }
 
@@ -488,8 +494,10 @@ public:
         m_fact->setText(fact);
         m_fact->setVisible(!fact.isEmpty());
 
-        const QString name = isMixed ? tr("Mixed") : (m_layer->currentIndex() >= 0 ? m_layer->currentText() : tr("None"));
-        m_section->setSummaryText(tr("Layer %1").arg(name));
+        // No summary: the card is never collapsed (a summary would give it the link Expand, R27-1). The note of the
+        // layers while the tab Layers is current (frame -layers-assign)
+        const PDFAppEditContentOptions* options = context->getOptions();
+        m_note->setVisible(options && options->getValue(QString::fromLatin1(PDFAppEditContentOptions::LEFT_TAB)).toString() == QLatin1String(PDFAppEditContentTabEntry::TAB_LAYERS));
         updateCardRows(context);
     }
 

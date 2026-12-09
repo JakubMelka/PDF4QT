@@ -309,10 +309,24 @@ Section 14: Issues
    page instead of the page of its element (Tables 357, 358)
  - 14.7.2, 14.7.3 The structure model of Edit Content (PDFContentStructureModel,
    since 2026-11-26): the role map is followed at most 32 steps (a limit of
-   the implementation); /RoleMapNS is not read, an element with /NS keeps its
-   type as written; a structure element, which is a direct dictionary in /K
-   (not an indirect object), is not modeled - it is kept and written back
-   unchanged and reported as an issue of the document
+   the implementation), /RoleMapNS of a namespace the same way (since
+   2026-12-09; an element, whose chain does not end in a standard structure
+   namespace, has no standard type); a structure element, which is a direct
+   dictionary in /K (not an indirect object), is not modeled - it is kept and
+   written back unchanged and reported as an issue of the document
+ - 14.7, 14.8 Editing of the structure by Edit Content (since 2026-12-09):
+   only whole content objects of a page are tagged (no range of glyphs of
+   a text object, no content of a form XObject or of a pattern cell); a new
+   sequence made inside of optional content stands inside of the optional
+   content sequence (8.11.3.2 recommends the opposite nesting); the object of
+   a removed structure element is written as null and references to it from
+   elsewhere (/SE of an outline item, a structure destination, /Ref) are not
+   updated; the table attributes are read from the attribute objects with
+   /O /Table only (not from the objects owned by a namespace, /O /NSO), and
+   /Headers coming from an attribute class is not cleaned, when a header cell
+   is removed; the keys /StructParent and /StructParents of form XObjects are
+   not searched, when a new key of the parent tree is chosen; the nesting
+   rules of the standard structure types (Annex L) are not enforced
  - 14.9 Accessibility support not implemented
  - 14.10 Web capture not implemented
  - 14.11 Prepress support not implemented at all, only

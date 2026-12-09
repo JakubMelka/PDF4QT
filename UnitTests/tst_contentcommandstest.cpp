@@ -3986,7 +3986,8 @@ void ContentCommandsTest::jsonErrors_data()
     QTest::newRow("no type") << QJsonObject({ { "ids", ids } }) << path + ".type: ";
     QTest::newRow("type is a number") << QJsonObject({ { "type", 5 }, { "ids", ids } }) << path + ".type: ";
     QTest::newRow("unknown type") << QJsonObject({ { "type", "explode" }, { "ids", ids } }) << path + ".type: ";
-    QTest::newRow("type of a later stage") << QJsonObject({ { "type", "set_tag_properties" }, { "ids", ids } }) << path + ".type: ";
+    QTest::newRow("type of a later stage") << QJsonObject({ { "type", "set_page_numbers" }, { "ids", ids } }) << path + ".type: ";
+    QTest::newRow("tags named as objects") << QJsonObject({ { "type", "set_tag_properties" }, { "ids", ids } }) << path + ": ";
     QTest::newRow("unknown key") << QJsonObject({ { "type", "delete" }, { "ids", ids }, { "force", true } }) << path + ": ";
     QTest::newRow("no object") << QJsonObject({ { "type", "delete" } }) << path + ": ";
     QTest::newRow("id and ids") << QJsonObject({ { "type", "delete" }, { "ids", ids }, { "id", "p1:2" } }) << path + ": ";
@@ -4086,8 +4087,9 @@ void ContentCommandsTest::registerType()
     // The commands of the core are registered without anybody asking - the basic ones and the
     // ones of the later command files (stage E1: align, distribute, match_size of
     // pdfcontentarrange.cpp; stage E2: transform_each and paste of the base file; stage E4: the commands of colors,
-    // layers, forms and groups - a command file that registers a new type adds it to both lists here); the types are sorted
-    const std::vector<QByteArray> basicTypes = { "add_image", "add_layer", "add_path", "add_text", "align", "assign_layer", "clear_page", "convert_color", "convert_text_to_paths", "copy", "crop_image", "delete", "delete_layer", "distribute", "edit_path", "edit_shading", "group", "join_lines", "make_clipping_group", "make_form_unique", "make_transparency_group", "match_size", "merge_texts", "paste", "path_operation", "release_clipping_group", "rename_layer", "reorder", "reorder_layer", "replace_image", "replace_text", "replace_text_parts", "set_appearance", "set_color", "set_glyph_unicode", "set_image_properties", "set_layer_properties", "set_pattern_fill", "set_production", "set_text", "set_text_properties", "set_transparency", "set_transparency_group", "split_text", "transform", "transform_each", "ungroup" };
+    // layers, forms and groups; stage E5: the seven commands of the structure of pdfcontentcommands_structure.cpp - a
+    // command file that registers a new type adds it to both lists here); the types are sorted
+    const std::vector<QByteArray> basicTypes = { "add_image", "add_layer", "add_path", "add_tag", "add_text", "align", "assign_layer", "clear_page", "convert_color", "convert_text_to_paths", "copy", "crop_image", "delete", "delete_layer", "delete_tag", "distribute", "edit_path", "edit_shading", "group", "join_lines", "make_clipping_group", "make_form_unique", "make_transparency_group", "mark_artifact", "match_size", "merge_texts", "move_tag", "paste", "path_operation", "release_clipping_group", "rename_layer", "reorder", "reorder_layer", "replace_image", "replace_text", "replace_text_parts", "set_appearance", "set_color", "set_glyph_unicode", "set_image_properties", "set_layer_properties", "set_pattern_fill", "set_production", "set_tag_properties", "set_text", "set_text_properties", "set_transparency", "set_transparency_group", "split_text", "tag", "transform", "transform_each", "ungroup", "untag" };
     QCOMPARE(Factory::getTypes(), basicTypes);
 
     // A command file of a later stage registers its types the same way: no change of the base
@@ -4102,7 +4104,7 @@ void ContentCommandsTest::registerType()
     QVERIFY(!Factory::registerType("test_custom", contentCommandsSilentCreator));
     QVERIFY(Factory::registerType("test_silent", contentCommandsSilentCreator));
 
-    const std::vector<QByteArray> allTypes = { "add_image", "add_layer", "add_path", "add_text", "align", "assign_layer", "clear_page", "convert_color", "convert_text_to_paths", "copy", "crop_image", "delete", "delete_layer", "distribute", "edit_path", "edit_shading", "group", "join_lines", "make_clipping_group", "make_form_unique", "make_transparency_group", "match_size", "merge_texts", "paste", "path_operation", "release_clipping_group", "rename_layer", "reorder", "reorder_layer", "replace_image", "replace_text", "replace_text_parts", "set_appearance", "set_color", "set_glyph_unicode", "set_image_properties", "set_layer_properties", "set_pattern_fill", "set_production", "set_text", "set_text_properties", "set_transparency", "set_transparency_group", "split_text", "test_custom", "test_silent", "transform", "transform_each", "ungroup" };
+    const std::vector<QByteArray> allTypes = { "add_image", "add_layer", "add_path", "add_tag", "add_text", "align", "assign_layer", "clear_page", "convert_color", "convert_text_to_paths", "copy", "crop_image", "delete", "delete_layer", "delete_tag", "distribute", "edit_path", "edit_shading", "group", "join_lines", "make_clipping_group", "make_form_unique", "make_transparency_group", "mark_artifact", "match_size", "merge_texts", "move_tag", "paste", "path_operation", "release_clipping_group", "rename_layer", "reorder", "reorder_layer", "replace_image", "replace_text", "replace_text_parts", "set_appearance", "set_color", "set_glyph_unicode", "set_image_properties", "set_layer_properties", "set_pattern_fill", "set_production", "set_tag_properties", "set_text", "set_text_properties", "set_transparency", "set_transparency_group", "split_text", "tag", "test_custom", "test_silent", "transform", "transform_each", "ungroup", "untag" };
     QCOMPARE(Factory::getTypes(), allTypes);
 
     // The factory gives the operation to the creator of its type

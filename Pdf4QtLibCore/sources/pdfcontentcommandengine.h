@@ -3095,12 +3095,69 @@ public:
 
             case PDFContentStructureChange::Action::RemoveSequence:
                 m_structureChanges.push_back(change);
+                if (!change.page.isValid() && container->key.kind == PDFContentContainerKey::Kind::Page)
+                {
+                    // The page of the sequence: on a page, whose key another page carries too, the model removes
+                    // only the content items of this page (PDFContentStructureModel::applied)
+                    m_structureChanges.back().page = container->key.reference;
+                }
                 break;
 
             default:
                 break;
         }
         return true;
+    }
+
+    // ---- stage E5: the edits of a structure command (pdfcontentcommands_structure.h, contract 1) ----
+
+    /// Takes an edit of the structure model of a structure command (an action of stage E5 of
+    /// PDFContentStructureChange, or RemoveSequence / SplitSequence of stage E0 a structure command gives itself -
+    /// a split with the container, whose content gets the new identifier: addStructureChange). The edits are
+    /// applied once, in the order they were added among all the changes of the command, when the command has
+    /// succeeded (finish): the model of the session is not touched before, and a list the model refuses
+    /// (PDFContentStructureModel::applied with an error text) refuses the whole command with that text - the
+    /// containers the command has changed are dropped with it. Refused here: the session has no structure model
+    /// and cannot read it (a document without a catalog), and more than PDFContentCommand::MAXIMUM_NODES_OF_COMMAND
+    /// edits of one command.
+    bool addStructureEdit(const PDFContentStructureChange& change, QString* errorText)
+    {
+        if (!getStructure())
+        {
+            *errorText = PDFTranslationContext::tr("The tags of the document cannot be read.");
+            return false;
+        }
+
+        if (m_structureChanges.size() >= PDFContentCommand::MAXIMUM_NODES_OF_COMMAND)
+        {
+            *errorText = PDFTranslationContext::tr("The change names more than %Ln object(s).", nullptr, int(PDFContentCommand::MAXIMUM_NODES_OF_COMMAND));
+            return false;
+        }
+
+        switch (change.action)
+        {
+            case PDFContentStructureChange::Action::CreateRoot:
+            case PDFContentStructureChange::Action::AddElement:
+                ++m_structureElementsAdded;
+                break;
+
+            default:
+                break;
+        }
+
+        m_structureChanges.push_back(change);
+        m_isStructureEdited = true;
+        return true;
+    }
+
+    /// The identifier of the next element an edit CreateRoot or AddElement of this command creates: the number of
+    /// the elements of the model of the session and of the elements the edits added so far create (the root of an
+    /// empty model is 0). The command gives it to its edit as PDFContentStructureChange::element. -1 without a
+    /// structure model.
+    PDFContentStructureElementId allocateStructureElementId()
+    {
+        const PDFContentStructureModelPointer structure = getStructure();
+        return structure ? PDFContentStructureElementId(structure->getElements().size()) + m_structureElementsAdded : -1;
     }
 
     /// Every sequence of a subtree is gone with it
@@ -3293,6 +3350,8 @@ public:
         PDFContentStructureModelPointer structureAfter;
         PDFContentStructureDifference structureDifference;  ///< What the changes touched in the model, before and after
         bool isStructureChanged = false;
+        bool isStructureRefused = false;                    ///< Stage E5: the model refused the edits of a structure command (addStructureEdit): the command is refused with structureErrorText
+        QString structureErrorText;
         PDFContentChange change;
         std::map<PDFObjectReference, PDFObject> replacedObjects;    ///< FX10: the replacements of the command (replaceObject)
         PDFContentLayersModelPointer layersBefore;                  ///< Stage E4: the layers model of the session before the command (setLayers); nullptr, when the command does not change it
@@ -3412,7 +3471,24 @@ public:
             result.change.containers.push_back(item.first);
         }
 
-        if (!m_structureChanges.empty() && m_structure)
+        if (!m_structureChanges.empty() && m_structure && m_isStructureEdited)
+        {
+            // Stage E5: the edits of a structure command may be refused by the model as a whole
+            result.structureBefore = m_structure;
+            result.structureAfter = m_structure->applied(m_structureChanges, &result.structureDifference, &result.structureErrorText);
+            if (result.structureAfter)
+            {
+                result.isStructureChanged = true;
+                result.change.isStructureChanged = true;
+            }
+            else
+            {
+                result.isStructureRefused = true;
+                result.structureBefore = nullptr;
+                result.structureDifference = PDFContentStructureDifference();
+            }
+        }
+        else if (!m_structureChanges.empty() && m_structure)
         {
             result.structureBefore = m_structure;
             result.structureAfter = m_structure->applied(m_structureChanges, &result.structureDifference);
@@ -3461,6 +3537,8 @@ private:
     std::map<PDFContentContainerKey, std::unique_ptr<Container>> m_containers;
     PDFContentStructureModelPointer m_structure;
     std::vector<PDFContentStructureChange> m_structureChanges;
+    PDFContentStructureElementId m_structureElementsAdded = 0;  ///< Stage E5: the elements the edits of the command create (allocateStructureElementId)
+    bool m_isStructureEdited = false;                   ///< Stage E5: the command has added an edit by addStructureEdit (the model may refuse the list)
     std::vector<PDFContentNodeReference> m_added;       ///< In the order they were added (the objects first, see the commands)
     std::set<PDFContentNodeReference> m_addedSet;
     std::set<PDFContentNodeReference> m_removed;
@@ -4014,6 +4092,14 @@ private:
         }
 
         Work::Result result = work.finish();
+        if (result.isStructureRefused)
+        {
+            // Stage E5: the structure model refused the edits of the command - nothing of it reaches the session
+            session->setNodeIdCounter(counterBefore);
+            *errorText = result.structureErrorText;
+            return false;
+        }
+
         if (!Work::checkUncoloredCells(session, result, errorText))
         {
             session->setNodeIdCounter(counterBefore);

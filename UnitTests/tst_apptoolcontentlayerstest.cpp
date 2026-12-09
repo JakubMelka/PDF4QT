@@ -483,14 +483,31 @@ void AppToolContentLayersTest::cardLayerAndTagAssigns()
 
 void AppToolContentLayersTest::cardLayerAndTagRowsOfOthers()
 {
-    // The card offers its place to a row of another package (the row Tag of stage E5)
+    // The card offers its place to a row of another package (the row Tag of stage E5). The frames (edit-content-v2,
+    // -layers-assign, -structure-tag-selection; R27-1 of stage E5) draw the card open, without a link: the rows Layer
+    // and Tag are seen with a fresh context, the row Tag right after the row Layer; the note of the layers is drawn by
+    // -layers-assign (the tab Layers) and by no frame of another tab
     ContentLayersGuiSetup setup(true);
     QVERIFY(setup.open());
+    setup.context->getOptions()->setValue(QString::fromLatin1(PDFAppEditContentOptions::LEFT_TAB), QString::fromLatin1(PDFAppEditContentTabEntry::TAB_OBJECTS));
     setup.context->getSelection()->setNode(setup.paths()[0]);
     setup.settle();
     QWidget* row = setup.stack->findChild<QWidget*>(QStringLiteral("testTagRow"));
     QVERIFY(row);
-    QVERIFY(!row->isHidden());
+    QVERIFY(row->isVisibleTo(setup.stack));
+    PDFComboBox* layer = setup.stack->findChild<PDFComboBox*>(QStringLiteral("editContentLayerOfObjects"));
+    QVERIFY(layer && layer->isVisibleTo(setup.stack));
+    PDFAppEditContentCard* card = setup.stack->getCard(QLatin1String(PDFAppEditContentCardIds::LAYER_AND_TAG));
+    QVERIFY(card);
+    QVERIFY(!card->getSections().front()->isExpandable());
+    QVERIFY(layer->mapTo(card, QPoint(0, 0)).y() < row->mapTo(card, QPoint(0, 0)).y());
+    QWidget* note = setup.stack->findChild<QWidget*>(QStringLiteral("editContentLayerAndTagNote"));
+    QVERIFY(note && !note->isVisibleTo(setup.stack));
+
+    setup.context->getOptions()->setValue(QString::fromLatin1(PDFAppEditContentOptions::LEFT_TAB), QString::fromLatin1(PDFAppEditContentTabEntry::TAB_LAYERS));
+    setup.settle();
+    note = setup.stack->findChild<QWidget*>(QStringLiteral("editContentLayerAndTagNote"));
+    QVERIFY(note && note->isVisibleTo(setup.stack));
 }
 
 void AppToolContentLayersTest::deleteDialogDeletesContent()

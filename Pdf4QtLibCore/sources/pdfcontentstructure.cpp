@@ -36,6 +36,7 @@
 #include "pdfcontentstructure.h"
 
 #include "pdfcontenthash.h"
+#include "pdfcontentstructuretypes.h"
 #include "pdfdocument.h"
 #include "pdfencoding.h"
 #include "pdfobjectutils.h"
@@ -43,6 +44,7 @@
 #include "pdfstructuretree.h"   // PDFStructureItem::getTypeFromName only: the names of the standard structure types
 
 #include <QCryptographicHash>
+#include <QStringList>
 
 #include <algorithm>
 #include <atomic>
@@ -107,8 +109,8 @@ public:
         Model* model;
         PDFObjectWalk walk;                                     ///< The one visited set of the elements
         std::map<PDFObjectReference, ElementId> elementIds;
-        std::map<QByteArray, QByteArray> roleMap;
-        std::map<QByteArray, QByteArray> standardTypes;         ///< Type -> the result of the role map
+        std::map<QByteArray, QByteArray> standardTypes;         ///< Type -> the result of the role map (Model::m_roleMap)
+        qint64 attributeItemCount = 0;                          ///< Spent of MAXIMUM_READ_ATTRIBUTE_ITEMS
         std::set<PDFObjectReference> readOwners;                ///< Pages and streams, whose /StructParents was looked for
         std::vector<std::pair<ElementId, int>> pending;         ///< Elements to read, with their depth
         qint64 storedItemCount = 0;                             ///< Spent of MAXIMUM_STORED_ITEMS
@@ -168,10 +170,23 @@ public:
             return true;
         }
 
+        if (!readPageKeys(document, control, model))
+        {
+            return false;
+        }
+
         const PDFObject rootValue = catalog->get("StructTreeRoot");
         const PDFObject& rootObject = storage->getObject(rootValue);
         if (!rootObject.isDictionary())
         {
+            if (!rootValue.isNull())
+            {
+                // Stage E5: an entry, which is no dictionary (also a reference to nothing), is no "document without
+                // tags": a first tagging would replace what is there. The model stays empty and refuses every edit of
+                // the structure commands; the commands of stage E0 see a document without tags, as before stage E5.
+                model.m_isRootUnreadable = true;
+                addIssue(model, PDFTranslationContext::tr("The structure tree root of the document is not a dictionary. The tags of the document cannot be read or changed."));
+            }
             return true;
         }
         const PDFDictionary* rootDictionary = rootObject.getDictionary();
@@ -185,10 +200,14 @@ public:
                 const PDFObject& value = storage->getObject(roleMap->getValue(i));
                 if (value.isName())
                 {
-                    reader.roleMap.emplace(roleMap->getKey(i).getString(), value.getString());
+                    model.m_roleMap.emplace(roleMap->getKey(i).getString(), value.getString());
                 }
             }
         }
+
+        readClassMap(reader, rootDictionary);
+        readIdentifierTreeKeys(reader, rootDictionary);
+        readNamespaces(reader, rootDictionary);
 
         // The root is the element 0 of the model, but no structure element: it is not among the
         // elements a value of the parent tree can name (such a value is kept as a foreign one)
@@ -231,6 +250,142 @@ public:
         return readParentTree(reader, rootDictionary) && readContent(reader);
     }
 
+    /// The prefix of the identifiers (/ID) the editor gives header cells (allocateHeaderIdentifier)
+    static QByteArray getHeaderIdentifierPrefix() { return QByteArrayLiteral("pdf4qt-th-"); }
+
+    /// Stage E5: the keys of /IDTree of the root (ISO 32000-2, Table 354; 7.9.6), which have the prefix of the
+    /// identifiers the editor gives (Model::m_reservedIdentifiers): a new identifier never takes the key of an entry,
+    /// which names another object (an element the model does not read, a direct element). A walk without recursion,
+    /// one visited set of the nodes, MAXIMUM_NUMBER_TREE_DEPTH levels, at most MAXIMUM_STORED_ITEMS keys looked at;
+    /// a node, which cannot be read, is passed over (the writer refuses to re-point an entry of another object).
+    static void readIdentifierTreeKeys(Reader& reader, const PDFDictionary* rootDictionary)
+    {
+        const PDFObjectStorage* storage = reader.storage;
+        const QByteArray prefix = getHeaderIdentifierPrefix();
+        std::set<PDFObjectReference> visited;
+        std::vector<std::pair<PDFObject, int>> stack = { std::make_pair(rootDictionary->get("IDTree"), 0) };
+        qint64 keyCount = 0;
+
+        while (!stack.empty() && keyCount < MAXIMUM_STORED_ITEMS)
+        {
+            const std::pair<PDFObject, int> current = stack.back();
+            stack.pop_back();
+            if (current.first.isReference() && !visited.insert(current.first.getReference()).second)
+            {
+                continue;
+            }
+
+            const PDFDictionary* node = storage->getDictionaryFromObject(current.first);
+            if (!node)
+            {
+                continue;
+            }
+
+            const PDFObject& names = storage->getObject(node->get("Names"));
+            if (names.isArray())
+            {
+                const PDFArray* array = names.getArray();
+                for (size_t i = 0; i < array->getCount() && keyCount < MAXIMUM_STORED_ITEMS; i += 2, ++keyCount)
+                {
+                    const PDFObject& key = storage->getObject(array->getItem(i));
+                    if (key.isString() && key.getString().startsWith(prefix))
+                    {
+                        reader.model->m_reservedIdentifiers.insert(key.getString());
+                    }
+                }
+            }
+
+            const PDFObject& kids = storage->getObject(node->get("Kids"));
+            if (kids.isArray() && current.second < Model::MAXIMUM_NUMBER_TREE_DEPTH)
+            {
+                const PDFArray* array = kids.getArray();
+                for (size_t i = array->getCount(); i > 0; --i)
+                {
+                    stack.emplace_back(array->getItem(i - 1), current.second + 1);
+                }
+            }
+        }
+    }
+
+    /// Most items of /Annots of all the pages, which readPageKeys looks at (more are not looked at)
+    static constexpr size_t MAXIMUM_READ_ANNOTATIONS = size_t(PDFObjectWalk::DEFAULT_MAXIMUM_NODES);
+
+    /// Stage E5: one pass over the page objects of the catalog (no content is loaded; ISO 32000-2, Table 359):
+    /// /StructParents of every page (Model::m_pageKeys; a key two page objects carry goes to Model::m_sharedKeys) and
+    /// /StructParent of the annotations of /Annots; the largest of all of them is Model::m_largestUsedKey. Bounds:
+    /// the pages of the catalog (a page object listed twice is read once: a visited set), MAXIMUM_READ_ANNOTATIONS
+    /// items of /Annots of all pages (an annotation of two pages is read once: a visited set).
+    /// \returns false, when the reading was canceled
+    static bool readPageKeys(const PDFDocument* document, const PDFOperationControl* control, Model& model)
+    {
+        const PDFObjectStorage* storage = &document->getStorage();
+        const PDFCatalog* catalog = document->getCatalog();
+        std::set<PDFObjectReference> visitedPages;
+        std::set<PDFObjectReference> visitedAnnotations;
+        std::map<PDFInteger, PDFObjectReference> firstPageOfKey;
+        size_t annotationCount = 0;
+
+        auto useKey = [&model](const PDFObject& value) -> PDFInteger
+        {
+            if (!value.isInt() || value.getInteger() < 0)
+            {
+                return -1;
+            }
+            model.m_largestUsedKey = qMax(model.m_largestUsedKey, value.getInteger());
+            return value.getInteger();
+        };
+
+        const size_t pageCount = catalog ? catalog->getPageCount() : 0;
+        for (size_t i = 0; i < pageCount; ++i)
+        {
+            if (i % 1024 == 0 && PDFOperationControl::isOperationCanceled(control))
+            {
+                return false;
+            }
+
+            const PDFObjectReference page = catalog->getPage(i)->getPageReference();
+            const PDFDictionary* dictionary = page.isValid() && visitedPages.insert(page).second ? storage->getDictionaryFromObject(storage->getObject(page)) : nullptr;
+            if (!dictionary)
+            {
+                continue;
+            }
+
+            const PDFInteger key = useKey(storage->getObject(dictionary->get("StructParents")));
+            if (key >= 0)
+            {
+                model.m_pageKeys.emplace(page, key);
+                auto itFirst = firstPageOfKey.emplace(key, page).first;
+                if (itFirst->second != page && model.m_sharedKeys.insert(key).second)
+                {
+                    addIssue(model, PDFTranslationContext::tr("The key %1 of the parent tree of the structure is carried by more than one page. The content of those pages cannot be tagged and a part of their tagged content cannot be separated from the rest; deleted content is removed only from the tags of its own page.").arg(key));
+                }
+            }
+
+            const PDFObject& annotations = storage->getObject(dictionary->get("Annots"));
+            if (!annotations.isArray())
+            {
+                continue;
+            }
+
+            const PDFArray* array = annotations.getArray();
+            for (size_t j = 0; j < array->getCount() && annotationCount < MAXIMUM_READ_ANNOTATIONS; ++j, ++annotationCount)
+            {
+                const PDFObject& item = array->getItem(j);
+                if (item.isReference() && !visitedAnnotations.insert(item.getReference()).second)
+                {
+                    continue;
+                }
+
+                if (const PDFDictionary* annotation = storage->getDictionaryFromObject(storage->getObject(item)))
+                {
+                    useKey(storage->getObject(annotation->get("StructParent")));
+                }
+            }
+        }
+
+        return true;
+    }
+
     static void readElement(Reader& reader, ElementId id, int depth, const PDFDictionary* dictionary)
     {
         Model& model = *reader.model;
@@ -258,6 +413,13 @@ public:
                     continue;
                 }
 
+                // An /NS, which is a reference to nothing, is null (7.3.10), and a null entry is no entry (7.3.7): the
+                // element is in the default standard namespace (Table 355), mapped by /RoleMap
+                if (!isRoot && key == "NS" && reader.storage->getObject(value).isNull())
+                {
+                    continue;
+                }
+
                 otherEntries.addEntry(key, value);
             }
 
@@ -266,8 +428,27 @@ public:
             if (!isRoot)
             {
                 // /RoleMap of the root is the map of the default namespace; the types of another
-                // namespace are mapped by /RoleMapNS of the namespace (14.7.3), which is not read
-                element.standardType = dictionary->hasKey("NS") ? element.type : getStandardType(reader, element.type);
+                // namespace are mapped by /RoleMapNS of the namespace (14.7.3, 14.8.6.2)
+                const PDFObject& namespaceValue = dictionary->get("NS");
+                if (reader.storage->getObject(namespaceValue).isNull())
+                {
+                    element.standardType = getStandardType(reader, element.type);
+                }
+                else
+                {
+                    readNamespaceChain(reader, element.type, namespaceValue);
+                    element.standardType = getNamespaceStandardType(model, element.type, namespaceValue);
+                }
+
+                // The attribute objects behind references (the table attributes, 14.8.5.7)
+                if (dictionary->hasKey("A"))
+                {
+                    readAttributeObjects(reader, dictionary->get("A"));
+                }
+                if (dictionary->hasKey("C"))
+                {
+                    readClassNames(reader, dictionary->get("C"));
+                }
             }
         }
 
@@ -356,14 +537,23 @@ public:
             return itCached->second;
         }
 
+        QByteArray result = getStandardType(reader.model->m_roleMap, type);
+        reader.standardTypes.emplace(type, result);
+        return result;
+    }
+
+    /// The type a role map gives a type (see getStandardType of a reading): at most MAXIMUM_ROLE_MAP_CHAIN steps,
+    /// one set of the types met (a map, which maps in a circle, ends at the type met again)
+    static QByteArray getStandardType(const std::map<QByteArray, QByteArray>& roleMap, const QByteArray& type)
+    {
         QByteArray result = type;
         QByteArray current = type;
         std::set<QByteArray> met = { type };
 
         for (int step = 0; ; ++step)
         {
-            auto it = reader.roleMap.find(current);
-            if (it == reader.roleMap.end())
+            auto it = roleMap.find(current);
+            if (it == roleMap.end())
             {
                 result = current;
                 break;
@@ -382,8 +572,366 @@ public:
             }
         }
 
-        reader.standardTypes.emplace(type, result);
         return result;
+    }
+
+    // -------------------------------------------------------------------------------------------
+    //  Namespaces (stage E5; ISO 32000-2, 14.7.4, 14.8.6)
+    // -------------------------------------------------------------------------------------------
+
+    /// Most namespace dictionaries one model keeps (Model::m_namespaces)
+    static constexpr size_t MAXIMUM_NAMESPACES = 1000;
+
+    /// Reads a namespace dictionary, which an indirect reference names (Table 356: /NS, /RoleMapNS), once; nullptr for
+    /// a reference to no dictionary (a stream is no namespace dictionary, 14.7.4.2) and beyond MAXIMUM_NAMESPACES. The
+    /// items of /RoleMapNS spend the budget of the stored items of the reading (a value, which is neither a name nor
+    /// [name, reference], is not read).
+    static const PDFContentStructureNamespace* readNamespace(Reader& reader, PDFObjectReference reference)
+    {
+        Model& model = *reader.model;
+        auto it = model.m_namespaces.find(reference);
+        if (it != model.m_namespaces.end())
+        {
+            return &it->second;
+        }
+
+        const PDFObjectStorage* storage = reader.storage;
+        const PDFObject& object = storage->getObject(reference);
+        const PDFDictionary* dictionary = (model.m_namespaces.size() < MAXIMUM_NAMESPACES && object.isDictionary()) ? object.getDictionary() : nullptr;
+        if (!dictionary)
+        {
+            return nullptr;
+        }
+
+        PDFContentStructureNamespace item;
+        const PDFObject& name = storage->getObject(dictionary->get("NS"));
+        if (name.isString())
+        {
+            item.name = PDFEncoding::convertTextString(name.getString());
+        }
+
+        if (const PDFDictionary* roleMap = storage->getDictionaryFromObject(dictionary->get("RoleMapNS")))
+        {
+            if (spendStoredItems(reader, qint64(roleMap->getCount())))
+            {
+                for (size_t i = 0; i < roleMap->getCount(); ++i)
+                {
+                    const PDFObject& value = storage->getObject(roleMap->getValue(i));
+                    const PDFArray* array = value.isArray() ? value.getArray() : nullptr;
+                    if (value.isName())
+                    {
+                        item.roleMap.emplace(roleMap->getKey(i).getString(), std::make_pair(value.getString(), PDFObjectReference()));
+                    }
+                    else if (array && array->getCount() == 2 && storage->getObject(array->getItem(0)).isName() && array->getItem(1).isReference())
+                    {
+                        item.roleMap.emplace(roleMap->getKey(i).getString(), std::make_pair(storage->getObject(array->getItem(0)).getString(), array->getItem(1).getReference()));
+                    }
+                }
+            }
+        }
+
+        return &model.m_namespaces.emplace(reference, std::move(item)).first->second;
+    }
+
+    /// /Namespaces of the root (Table 354): its indirect namespace dictionaries; the first one of the name of the
+    /// standard structure namespace of PDF 2.0 is Model::m_namespace2. A value, which is no array, and an item, which is
+    /// no indirect dictionary, are not read (the writer keeps them as they are).
+    static void readNamespaces(Reader& reader, const PDFDictionary* rootDictionary)
+    {
+        const PDFObject& namespaces = reader.storage->getObject(rootDictionary->get("Namespaces"));
+        if (!namespaces.isArray())
+        {
+            return;
+        }
+
+        const PDFArray* array = namespaces.getArray();
+        for (size_t i = 0; i < array->getCount() && i < MAXIMUM_NAMESPACES; ++i)
+        {
+            const PDFObject& item = array->getItem(i);
+            const PDFContentStructureNamespace* item2 = item.isReference() ? readNamespace(reader, item.getReference()) : nullptr;
+            if (item2 && !reader.model->m_namespace2.isValid() && item2->name == QLatin1String(PDFContentStructureTypes::NAMESPACE_PDF_2_0))
+            {
+                reader.model->m_namespace2 = item.getReference();
+            }
+        }
+    }
+
+    /// Reads the namespaces the role mapping of a type of an element with /NS passes (14.8.6.2): one visited set of the
+    /// pairs (type, namespace), at most MAXIMUM_ROLE_MAP_CHAIN steps
+    static void readNamespaceChain(Reader& reader, const QByteArray& type, const PDFObject& namespaceValue)
+    {
+        if (!namespaceValue.isReference())
+        {
+            return;
+        }
+
+        QByteArray current = type;
+        PDFObjectReference reference = namespaceValue.getReference();
+        std::set<std::pair<QByteArray, PDFObjectReference>> visited;
+        for (int step = 0; step < MAXIMUM_ROLE_MAP_CHAIN && reference.isValid() && visited.emplace(current, reference).second; ++step)
+        {
+            const PDFContentStructureNamespace* item = readNamespace(reader, reference);
+            auto it = item ? item->roleMap.find(current) : std::map<QByteArray, std::pair<QByteArray, PDFObjectReference>>::const_iterator();
+            if (!item || it == item->roleMap.cend())
+            {
+                return;
+            }
+            current = it->second.first;
+            reference = it->second.second;
+        }
+    }
+
+    /// The name is the name of one of the two standard structure namespaces (14.8.6.1)
+    static bool isStandardNamespaceName(const QString& name)
+    {
+        return name == QLatin1String(PDFContentStructureTypes::NAMESPACE_PDF_2_0) || name == QLatin1String(PDFContentStructureTypes::NAMESPACE_PDF_1_7);
+    }
+
+    /// The standard type of a type in the namespace /NS names (ISO 32000-2, 14.8.6.2: an element of an explicit
+    /// namespace is mapped by /RoleMapNS of its namespace, never by /RoleMap of the root; a value of /RoleMapNS is a type
+    /// of the default standard namespace, or [type, namespace] followed on). The type is a standard type only, where
+    /// the mapping ends in a standard structure namespace: a name of /RoleMapNS (the default one), or a namespace of
+    /// one of the two standard names without a mapping of the type. Empty (no standard type): the mapping ends in
+    /// another namespace without a mapping of the type (MathML, 14.8.6.3, needs none: its types are no standard types),
+    /// at a namespace the model does not have (an /NS, which is no indirect reference, a reference to no dictionary), at
+    /// a circle (the visited set of the pairs (type, namespace)) or after MAXIMUM_ROLE_MAP_CHAIN steps.
+    static QByteArray getNamespaceStandardType(const Model& model, const QByteArray& type, const PDFObject& namespaceValue)
+    {
+        if (!namespaceValue.isReference())
+        {
+            return QByteArray();
+        }
+
+        QByteArray current = type;
+        PDFObjectReference reference = namespaceValue.getReference();
+        std::set<std::pair<QByteArray, PDFObjectReference>> visited;
+        for (int step = 0; step < MAXIMUM_ROLE_MAP_CHAIN && visited.emplace(current, reference).second; ++step)
+        {
+            auto itNamespace = model.m_namespaces.find(reference);
+            if (itNamespace == model.m_namespaces.cend())
+            {
+                return QByteArray();
+            }
+
+            auto it = itNamespace->second.roleMap.find(current);
+            if (it == itNamespace->second.roleMap.cend())
+            {
+                return isStandardNamespaceName(itNamespace->second.name) ? current : QByteArray();
+            }
+
+            current = it->second.first;
+            reference = it->second.second;
+            if (!reference.isValid())
+            {
+                // A name of /RoleMapNS: a type of the default standard structure namespace
+                return current;
+            }
+        }
+
+        return QByteArray();
+    }
+
+    /// The standard type of an element of the model by its type and its namespace (/NS of otherEntries, the namespace
+    /// the writer creates, or none: /RoleMap of the root)
+    static QByteArray getElementStandardType(const Model& model, const Element& element)
+    {
+        if (element.hasNewNamespace)
+        {
+            return element.type;
+        }
+
+        const PDFObject namespaceValue = element.otherEntries.isDictionary() ? element.otherEntries.getDictionary()->get("NS") : PDFObject();
+        return namespaceValue.isNull() ? getStandardType(model.m_roleMap, element.type) : getNamespaceStandardType(model, element.type, namespaceValue);
+    }
+
+    /// The element is in a namespace other than the two standard structure namespaces (14.8.6.1): its /NS names a
+    /// namespace dictionary of another name (\p name gets it), or a namespace without a usable name (\p name empty: a
+    /// dictionary without a text string /NS, an /NS, which is no indirect reference, or which names no dictionary the
+    /// model read). No /NS (also an /NS, which the reading found to be null, 7.3.10) is the default standard namespace.
+    static bool isElementInOtherNamespace(const Model& model, const Element& element, QString* name)
+    {
+        name->clear();
+        if (element.hasNewNamespace)
+        {
+            return false;
+        }
+
+        const PDFObject namespaceValue = element.otherEntries.isDictionary() ? element.otherEntries.getDictionary()->get("NS") : PDFObject();
+        if (namespaceValue.isNull())
+        {
+            return false;
+        }
+
+        auto it = namespaceValue.isReference() ? model.m_namespaces.find(namespaceValue.getReference()) : model.m_namespaces.cend();
+        if (it != model.m_namespaces.cend())
+        {
+            *name = it->second.name;
+        }
+        return !isStandardNamespaceName(*name);
+    }
+
+    /// Sets the namespace of an element by its type (stage E5, the editor sets a type): a type only PDF 2.0 defines -
+    /// the standard structure namespace of PDF 2.0 (/NS of the dictionary of the document, else the one the writer
+    /// creates); any other type - the default standard namespace (no /NS). The standard type follows.
+    static void setNamespaceOfType(Model& model, Element& element)
+    {
+        const bool isVersion2 = PDFContentStructureTypes::isOnlyInVersion2(element.type);
+        element.hasNewNamespace = isVersion2 && !model.m_namespace2.isValid();
+
+        const PDFObject namespaceValue = (isVersion2 && model.m_namespace2.isValid()) ? PDFObject::createReference(model.m_namespace2) : PDFObject();
+        if (element.otherEntries.isDictionary() || !namespaceValue.isNull())
+        {
+            setOtherEntry(element, "NS", namespaceValue);
+        }
+        element.standardType = getElementStandardType(model, element);
+    }
+
+    // -------------------------------------------------------------------------------------------
+    //  Reading of the attribute objects behind references (stage E5: the table attributes)
+    // -------------------------------------------------------------------------------------------
+
+    /// Most objects the reading stores for the attributes (Model::m_attributeObjects)
+    static constexpr qint64 MAXIMUM_STORED_ATTRIBUTE_OBJECTS = 1000000;
+
+    /// Most items of /A, of /C and of the classes one reading looks at (each costs a look into the storage)
+    static constexpr qint64 MAXIMUM_READ_ATTRIBUTE_ITEMS = PDFObjectWalk::DEFAULT_MAXIMUM_NODES;
+
+    /// Spends the budget of the attribute items; false (and the attributes are incomplete), when it is spent
+    static bool spendAttributeItems(Reader& reader, qint64 count)
+    {
+        if (!reader.model->m_isAttributesComplete || count > MAXIMUM_READ_ATTRIBUTE_ITEMS - reader.attributeItemCount)
+        {
+            reader.model->m_isAttributesComplete = false;
+            return false;
+        }
+
+        reader.attributeItemCount += count;
+        return true;
+    }
+
+    /// Keeps the object of a reference for the attributes (the first one wins: an object is one value)
+    static void storeAttributeObject(Reader& reader, const PDFObject& value, PDFObject object)
+    {
+        Model& model = *reader.model;
+        if (!value.isReference() || model.m_attributeObjects.count(value.getReference()))
+        {
+            return;
+        }
+
+        if (qint64(model.m_attributeObjects.size()) >= MAXIMUM_STORED_ATTRIBUTE_OBJECTS)
+        {
+            model.m_isAttributesComplete = false;
+            return;
+        }
+
+        model.m_attributeObjects.emplace(value.getReference(), std::move(object));
+    }
+
+    /// One attribute object (a dictionary, a stream or a reference to one): kept, when its owner is Table, with
+    /// the values of the keys the editor reads, which are references. Anything else is not looked into.
+    static void readAttributeObject(Reader& reader, const PDFObject& item)
+    {
+        const PDFObjectStorage* storage = reader.storage;
+        const PDFObject& object = storage->getObject(item);
+        const PDFDictionary* dictionary = object.isStream() ? object.getStream()->getDictionary() : (object.isDictionary() ? object.getDictionary() : nullptr);
+        if (!dictionary)
+        {
+            return;
+        }
+
+        const PDFObject& owner = storage->getObject(dictionary->get("O"));
+        if (!owner.isName() || owner.getString() != "Table")
+        {
+            return;
+        }
+
+        for (const char* key : { "O", "Scope", "RowSpan", "ColSpan", "Headers" })
+        {
+            const PDFObject& value = dictionary->get(key);
+            storeAttributeObject(reader, value, storage->getObject(value));
+        }
+
+        const PDFObject& headers = storage->getObject(dictionary->get("Headers"));
+        if (headers.isArray())
+        {
+            const size_t count = qMin(headers.getArray()->getCount(), Model::MAXIMUM_HEADERS);
+            for (size_t i = 0; i < count; ++i)
+            {
+                const PDFObject& header = headers.getArray()->getItem(i);
+                storeAttributeObject(reader, header, storage->getObject(header));
+            }
+        }
+
+        // A stream is kept as its dictionary: its data are no attributes
+        storeAttributeObject(reader, item, object.isStream() ? PDFObject::createDictionary(PDFDictionaryBuilder(*dictionary)) : object);
+    }
+
+    /// The value of /A of an element or of a class (14.7.6.1, 14.7.6.2): one attribute object, or an array of
+    /// them with revision numbers (at most MAXIMUM_ATTRIBUTE_OBJECTS items are looked at)
+    static void readAttributeObjects(Reader& reader, const PDFObject& value)
+    {
+        const PDFObject& object = reader.storage->getObject(value);
+        if (object.isArray())
+        {
+            const size_t count = qMin(object.getArray()->getCount(), Model::MAXIMUM_ATTRIBUTE_OBJECTS);
+            if (!spendAttributeItems(reader, qint64(count) + 1))
+            {
+                return;
+            }
+
+            storeAttributeObject(reader, value, object);
+            for (size_t i = 0; i < count; ++i)
+            {
+                readAttributeObject(reader, object.getArray()->getItem(i));
+            }
+        }
+        else if (spendAttributeItems(reader, 1))
+        {
+            readAttributeObject(reader, value);
+        }
+    }
+
+    /// The value of /C of an element (14.7.6.2): a name or an array of names with revision numbers; what of it is
+    /// behind a reference is kept
+    static void readClassNames(Reader& reader, const PDFObject& value)
+    {
+        const PDFObject& object = reader.storage->getObject(value);
+        if (object.isArray())
+        {
+            const size_t count = qMin(object.getArray()->getCount(), Model::MAXIMUM_ATTRIBUTE_OBJECTS);
+            if (!spendAttributeItems(reader, qint64(count) + 1))
+            {
+                return;
+            }
+
+            storeAttributeObject(reader, value, object);
+            for (size_t i = 0; i < count; ++i)
+            {
+                const PDFObject& item = object.getArray()->getItem(i);
+                storeAttributeObject(reader, item, reader.storage->getObject(item));
+            }
+        }
+        else if (object.isName() && spendAttributeItems(reader, 1))
+        {
+            storeAttributeObject(reader, value, object);
+        }
+    }
+
+    /// /ClassMap of the root (Table 354; 14.7.6.2): a class name -> an attribute object or an array of them
+    static void readClassMap(Reader& reader, const PDFDictionary* rootDictionary)
+    {
+        const PDFObject& classMap = reader.storage->getObject(rootDictionary->get("ClassMap"));
+        if (!classMap.isDictionary())
+        {
+            return;
+        }
+
+        reader.model->m_classMap = classMap;
+        const PDFDictionary* dictionary = classMap.getDictionary();
+        for (size_t i = 0; i < dictionary->getCount() && reader.model->m_isAttributesComplete; ++i)
+        {
+            readAttributeObjects(reader, dictionary->getValue(i));
+        }
     }
 
     static void readChildren(Reader& reader, ElementId id, int depth, const PDFObject& kidsValue)
@@ -1069,7 +1617,7 @@ public:
         // child right behind the child of the sequence. A sequence, which the parent tree does not
         // tie to that one element, cannot be tagged anew (zadani_overeni.md 6.2): no element
         // would list the rest, or the parent tree would name an element without such a child.
-        if (model.m_irregularContent.count(Model::ContentKey(key, mcid)))
+        if (model.m_irregularContent.count(Model::ContentKey(key, mcid)) || model.m_sharedKeys.count(key))
         {
             return createRefusal(model, key, mcid, PDFTranslationContext::tr("The structure of the document does not list this tagged content consistently, so a part of it cannot be tagged separately."));
         }
@@ -1151,18 +1699,42 @@ public:
     /// of a page: a pass for each change would cost their product). The result is the same as of
     /// the changes one at a time: a child is removed, when any of them names it, and a foreign
     /// child keeps its place among the children that stay.
+    /// A content item of a known page: (the page object, MCID)
+    using PageContent = std::pair<PDFObjectReference, PDFInteger>;
+
     struct RemovalBatch
     {
         std::map<ElementId, ElementRemoval> elements;   ///< The element the parent tree names
         std::set<Model::ContentKey> irregularContents;  ///< Removed from every element, which lists it
+        std::set<PageContent> pageContents;             ///< A key more pages carry: removed from every element, which lists it as a child of that page
     };
 
+    /// The child is a content item of the content stream of the page of \p pageContents, with its MCID: its owner
+    /// (getContentOwner) is the page. A marked-content reference with /Stm names a sequence of that stream (a form,
+    /// an appearance stream), never of the page, with or without its /Pg (Table 357, Stm: "If this entry is absent,
+    /// the marked-content sequence shall be contained in the content stream of the page identified by Pg").
+    static bool isPageContentChild(const Element& element, const Child& child, const std::set<PageContent>& pageContents)
+    {
+        if (pageContents.empty())
+        {
+            return false;
+        }
+
+        const PDFObjectReference owner = getContentOwner(element, child);
+        return owner.isValid() && pageContents.count(PageContent(owner, child.mcid));
+    }
+
     /// The child is named by a removal of the batch
-    static bool isRemovedChild(const Model& model, const Element& element, const Child& child, const ElementRemoval* removal, const std::set<Model::ContentKey>& irregularContents)
+    static bool isRemovedChild(const Model& model, const Element& element, const Child& child, const ElementRemoval* removal, const std::set<Model::ContentKey>& irregularContents, const std::set<PageContent>& pageContents)
     {
         if (!isContentKind(child))
         {
             return false;
+        }
+
+        if (isPageContentChild(element, child, pageContents))
+        {
+            return true;
         }
 
         const PDFInteger childKey = getStructuralParentKey(model, element, child);
@@ -1178,7 +1750,7 @@ public:
     }
 
     /// Removes the children of an element, which the batch names, in one pass
-    static void removeContentChildren(Model& model, Element& element, const ElementRemoval* removal, const std::set<Model::ContentKey>& irregularContents)
+    static void removeContentChildren(Model& model, Element& element, const ElementRemoval* removal, const std::set<Model::ContentKey>& irregularContents, const std::set<PageContent>& pageContents)
     {
         auto itForeign = model.m_foreignChildren.find(element.id);
         const bool hasForeignChildren = itForeign != model.m_foreignChildren.end() && !itForeign->second.empty();
@@ -1201,7 +1773,7 @@ public:
                 removedInFront.push_back(removedCount);
             }
 
-            if (isRemovedChild(model, element, element.children[i], removal, irregularContents))
+            if (isRemovedChild(model, element, element.children[i], removal, irregularContents, pageContents))
             {
                 ++removedCount;
                 continue;
@@ -1292,26 +1864,28 @@ public:
     /// Removes the children the batch collected and empties it
     static void applyRemovals(Model& model, RemovalBatch& batch)
     {
-        if (batch.irregularContents.empty())
+        if (batch.irregularContents.empty() && batch.pageContents.empty())
         {
             for (const auto& elementRemoval : batch.elements)
             {
-                removeContentChildren(model, model.m_elements[size_t(elementRemoval.first)], &elementRemoval.second, batch.irregularContents);
+                removeContentChildren(model, model.m_elements[size_t(elementRemoval.first)], &elementRemoval.second, batch.irregularContents, batch.pageContents);
             }
         }
         else
         {
-            // Every element may list an irregular content: one pass over all of them
+            // Every element may list an irregular content or a content of a page with a shared key: one pass over
+            // all of them
             for (Element& element : model.m_elements)
             {
                 auto it = batch.elements.find(element.id);
-                removeContentChildren(model, element, it != batch.elements.end() ? &it->second : nullptr, batch.irregularContents);
+                removeContentChildren(model, element, it != batch.elements.end() ? &it->second : nullptr, batch.irregularContents, batch.pageContents);
                 removeForeignContent(model, element, batch.irregularContents);
             }
         }
 
         batch.elements.clear();
         batch.irregularContents.clear();
+        batch.pageContents.clear();
     }
 
     /// Row "the last content of a sequence is deleted" of the table of zadani_jadro.md 4.12: the
@@ -1324,6 +1898,20 @@ public:
         const PDFInteger mcid = change.mcid;
         if (!model.m_isComplete || key < 0 || !isMarkedContentId(mcid))
         {
+            return;
+        }
+
+        // Stage E5: a key more pages carry - the parent tree cannot tell, whose content its array lists, so
+        // ParentTree[key] is not changed. The content items, whose page is known to be the page of the sequence (an
+        // integer child of an element with /Pg of the page, a marked-content reference with /Pg of the page and without
+        // /Stm), go; an item of another page, of a form or an appearance stream (/Stm) or of no known page stays (an
+        // edit on one page never changes an item of another content stream).
+        if (model.m_sharedKeys.count(key))
+        {
+            if (change.page.isValid())
+            {
+                batch.pageContents.insert(PageContent(change.page, mcid));
+            }
             return;
         }
 
@@ -1366,7 +1954,7 @@ public:
         const PDFInteger mcid = change.mcid;
         const PDFInteger newMcid = change.newMcid;
         if (!model.m_isComplete || key < 0 || !isMarkedContentId(mcid) || !isMarkedContentId(newMcid) || mcid == newMcid ||
-            model.m_irregularContent.count(Model::ContentKey(key, mcid)))
+            model.m_irregularContent.count(Model::ContentKey(key, mcid)) || model.m_sharedKeys.count(key))
         {
             return;
         }
@@ -1445,6 +2033,7 @@ public:
                first.standardType == second.standardType && first.title == second.title && first.alternateText == second.alternateText &&
                first.actualText == second.actualText && first.expandedText == second.expandedText && first.language == second.language &&
                first.elementId == second.elementId && first.page == second.page && first.isModified == second.isModified &&
+               first.isRemoved == second.isRemoved && first.hasNewNamespace == second.hasNewNamespace &&
                std::equal(first.children.cbegin(), first.children.cend(), second.children.cbegin(), second.children.cend(), &PDFContentStructureModelHelper::isEqualChild) &&
                first.otherEntries == second.otherEntries;
     }
@@ -1577,17 +2166,66 @@ public:
             }
         }
 
+        // The keys of the pages (stage E5: AttachContent, AssignKey)
+        computeKeyDifference(before.m_structuralParentKeys, after.m_structuralParentKeys, difference.m_before.structuralParentKeys, difference.m_after.structuralParentKeys);
+        computeKeyDifference(before.m_assignedKeys, after.m_assignedKeys, difference.m_before.assignedKeys, difference.m_after.assignedKeys);
+
         difference.m_before.elementCount = before.m_elements.size();
         difference.m_after.elementCount = after.m_elements.size();
         difference.m_before.nextParentTreeKey = before.m_nextParentTreeKey;
         difference.m_after.nextParentTreeKey = after.m_nextParentTreeKey;
         difference.m_before.isModified = before.m_isModified;
         difference.m_after.isModified = after.m_isModified;
+        difference.m_before.isEdited = before.m_isEdited;
+        difference.m_after.isEdited = after.m_isEdited;
+    }
+
+    using PageKeys = std::map<PDFObjectReference, PDFInteger>;
+    using PageKeyStates = std::map<PDFObjectReference, std::optional<PDFInteger>>;
+
+    /// The entries of two maps page -> key, which differ, as they are in each of them
+    static void computeKeyDifference(const PageKeys& before, const PageKeys& after, PageKeyStates& beforeState, PageKeyStates& afterState)
+    {
+        for (const auto& item : before)
+        {
+            auto it = after.find(item.first);
+            if (it == after.end() || it->second != item.second)
+            {
+                beforeState.emplace(item.first, item.second);
+                afterState.emplace(item.first, it != after.end() ? std::optional<PDFInteger>(it->second) : std::nullopt);
+            }
+        }
+        for (const auto& item : after)
+        {
+            if (!before.count(item.first))
+            {
+                beforeState.emplace(item.first, std::nullopt);
+                afterState.emplace(item.first, item.second);
+            }
+        }
+    }
+
+    static void applyKeyState(PageKeys& keys, const PageKeyStates& state)
+    {
+        for (const auto& item : state)
+        {
+            if (item.second)
+            {
+                keys[item.first] = *item.second;
+            }
+            else
+            {
+                keys.erase(item.first);
+            }
+        }
     }
 
     /// Puts the touched parts of \p state into the model
     static void applyState(Model& model, const Difference::State& state, const std::set<Model::ContentKey>& touchedContents)
     {
+        applyKeyState(model.m_structuralParentKeys, state.structuralParentKeys);
+        applyKeyState(model.m_assignedKeys, state.assignedKeys);
+
         model.m_elements.resize(state.elementCount);
         for (const auto& elementState : state.elements)
         {
@@ -1641,6 +2279,7 @@ public:
 
         model.m_nextParentTreeKey = state.nextParentTreeKey;
         model.m_isModified = state.isModified;
+        model.m_isEdited = state.isEdited;
     }
 
     /// Order of the children for a comparison as multisets (every field)
@@ -1667,7 +2306,8 @@ public:
         if (first.id != second.id || first.parent != second.parent || first.reference != second.reference || first.type != second.type ||
             first.standardType != second.standardType || first.title != second.title || first.alternateText != second.alternateText ||
             first.actualText != second.actualText || first.expandedText != second.expandedText || first.language != second.language ||
-            first.elementId != second.elementId || first.page != second.page || first.otherEntries != second.otherEntries)
+            first.elementId != second.elementId || first.page != second.page || first.otherEntries != second.otherEntries ||
+            first.isRemoved != second.isRemoved)
         {
             return false;
         }
@@ -2033,6 +2673,20 @@ public:
         // The model leaves something out: another content, another version
         model->m_version = Model::allocateVersion();
 
+        // Stage E5: a page left out, which got its key in the session, gets none (its page object stays as it is)
+        for (auto it = model->m_assignedKeys.begin(); it != model->m_assignedKeys.end();)
+        {
+            if (keys.count(it->second))
+            {
+                model->m_structuralParentKeys.erase(it->first);
+                it = model->m_assignedKeys.erase(it);
+            }
+            else
+            {
+                ++it;
+            }
+        }
+
         for (const ElementId id : restoredElements)
         {
             const Difference::ElementState& state = difference.m_before.elements.at(id);
@@ -2117,6 +2771,1619 @@ public:
         }
         model->m_isModified = isModified;
         return model;
+    }
+
+    // -------------------------------------------------------------------------------------------
+    //  Stage E5: the table attributes (ISO 32000-2, 14.7.6, 14.8.5.7, Table 384; the contract 5 of
+    //  pdfcontentcommands_structure.h)
+    // -------------------------------------------------------------------------------------------
+
+    using Scope = PDFContentTableAttributes::Scope;
+    using Source = PDFContentTableAttributes::Source;
+    using Properties = PDFContentStructureProperties;
+
+    /// The object an attribute value is: itself, or the object the reading kept for its reference (null, when
+    /// the reading kept none: something the editor does not read)
+    static PDFObject resolveAttribute(const Model& model, const PDFObject& object)
+    {
+        if (!object.isReference())
+        {
+            return object;
+        }
+
+        auto it = model.m_attributeObjects.find(object.getReference());
+        return it != model.m_attributeObjects.end() ? it->second : PDFObject();
+    }
+
+    /// One item of /A of an element or of a class
+    struct AttributeItem
+    {
+        PDFObject written;      ///< As the value holds it (a dictionary, a reference, anything else)
+        PDFObject revision;     ///< The revision number behind it (14.7.6.3); null for none
+        PDFObject table;        ///< Its dictionary, when it is an attribute object of the owner Table the model has read; null otherwise
+        bool isChanged = false; ///< \p table was changed: it is written instead of \p written, as a direct dictionary
+    };
+
+    /// The items of /A of an element or of a class
+    struct AttributeList
+    {
+        std::vector<AttributeItem> items;
+        bool isArray = false;       ///< The value was an array (it stays one)
+        bool isTruncated = false;   ///< The array has more items than are read (the rest is not in the list)
+    };
+
+    /// The dictionary of an item, when it is an attribute object of the owner Table (Table 376)
+    static PDFObject getTableDictionary(const Model& model, const PDFObject& item)
+    {
+        const PDFObject object = resolveAttribute(model, item);
+        if (!object.isDictionary())
+        {
+            return PDFObject();
+        }
+
+        const PDFObject owner = resolveAttribute(model, object.getDictionary()->get("O"));
+        return (owner.isName() && owner.getString() == "Table") ? object : PDFObject();
+    }
+
+    /// The attribute objects of a value of /A or of a class: one object, or an array, in which an integer behind
+    /// an object is its revision number (14.7.6.3). At most MAXIMUM_ATTRIBUTE_OBJECTS items of an array are read.
+    static AttributeList parseAttributes(const Model& model, const PDFObject& value)
+    {
+        AttributeList list;
+        if (value.isNull())
+        {
+            return list;
+        }
+
+        const PDFObject object = value.isReference() ? resolveAttribute(model, value) : value;
+        if (!object.isArray())
+        {
+            AttributeItem item;
+            item.written = value;
+            item.table = getTableDictionary(model, value);
+            list.items.push_back(std::move(item));
+            return list;
+        }
+
+        list.isArray = true;
+        const PDFArray* array = object.getArray();
+        const size_t count = qMin(array->getCount(), Model::MAXIMUM_ATTRIBUTE_OBJECTS);
+        list.isTruncated = count < array->getCount();
+        list.items.reserve(count);
+        for (size_t i = 0; i < count; ++i)
+        {
+            const PDFObject& arrayItem = array->getItem(i);
+            if (arrayItem.isInt() && !list.items.empty() && list.items.back().revision.isNull())
+            {
+                list.items.back().revision = arrayItem;
+                continue;
+            }
+
+            AttributeItem item;
+            item.written = arrayItem;
+            item.table = getTableDictionary(model, arrayItem);
+            list.items.push_back(std::move(item));
+        }
+
+        return list;
+    }
+
+    /// The value of /A of a list; null for no item
+    static PDFObject createAttributes(const AttributeList& list)
+    {
+        std::vector<PDFObject> items;
+        items.reserve(2 * list.items.size());
+        for (const AttributeItem& item : list.items)
+        {
+            items.push_back(item.isChanged ? item.table : item.written);
+            if (!item.revision.isNull())
+            {
+                items.push_back(item.revision);
+            }
+        }
+
+        if (items.empty())
+        {
+            return PDFObject();
+        }
+
+        if (items.size() == 1 && !list.isArray)
+        {
+            return items.front();
+        }
+
+        return PDFObject::createArray(PDFArrayBuilder(std::move(items)));
+    }
+
+    /// A dictionary without some keys
+    static PDFObject createDictionaryWithout(const PDFObject& dictionaryObject, const std::vector<QByteArray>& keys)
+    {
+        const PDFDictionary* dictionary = dictionaryObject.getDictionary();
+        PDFDictionaryBuilder builder;
+        for (size_t i = 0; i < dictionary->getCount(); ++i)
+        {
+            if (std::find(keys.cbegin(), keys.cend(), dictionary->getKey(i).getString()) == keys.cend())
+            {
+                builder.addEntry(dictionary->getKey(i), dictionary->getValue(i));
+            }
+        }
+        return PDFObject::createDictionary(std::move(builder));
+    }
+
+    /// Sets an entry of the other entries of an element (a null value removes the key); the other keys keep their order
+    static void setOtherEntry(Element& element, const char* key, const PDFObject& value)
+    {
+        PDFDictionaryBuilder builder;
+        bool isSet = false;
+        if (element.otherEntries.isDictionary())
+        {
+            const PDFDictionary* dictionary = element.otherEntries.getDictionary();
+            for (size_t i = 0; i < dictionary->getCount(); ++i)
+            {
+                if (dictionary->getKey(i) == key)
+                {
+                    if (!value.isNull() && !isSet)
+                    {
+                        builder.addEntry(dictionary->getKey(i), value);
+                    }
+                    isSet = true;
+                    continue;
+                }
+                builder.addEntry(dictionary->getKey(i), dictionary->getValue(i));
+            }
+        }
+
+        if (!isSet && !value.isNull())
+        {
+            builder.addEntry(PDFInplaceOrMemoryString(key), value);
+        }
+        element.otherEntries = PDFObject::createDictionary(std::move(builder));
+    }
+
+    /// The table attributes attribute objects give
+    struct TableValues
+    {
+        std::optional<Scope> scope;
+        std::optional<PDFInteger> rowSpan;
+        std::optional<PDFInteger> columnSpan;
+        std::optional<std::vector<QByteArray>> headers;
+    };
+
+    /// Takes the table attributes of an attribute object of the owner Table (Table 384): a later object wins over
+    /// an earlier one for the same key (14.7.6.1). A value of a wrong type or out of its range is no value.
+    static void readTableValues(const Model& model, const PDFObject& table, TableValues& values)
+    {
+        const PDFDictionary* dictionary = table.getDictionary();
+
+        const PDFObject scope = resolveAttribute(model, dictionary->get("Scope"));
+        if (scope.isName())
+        {
+            const QByteArray name = scope.getString();
+            if (name == "Row")
+            {
+                values.scope = Scope::Row;
+            }
+            else if (name == "Column")
+            {
+                values.scope = Scope::Column;
+            }
+            else if (name == "Both")
+            {
+                values.scope = Scope::Both;
+            }
+        }
+
+        const PDFObject rowSpan = resolveAttribute(model, dictionary->get("RowSpan"));
+        if (rowSpan.isInt() && rowSpan.getInteger() >= 1)
+        {
+            values.rowSpan = rowSpan.getInteger();
+        }
+
+        const PDFObject columnSpan = resolveAttribute(model, dictionary->get("ColSpan"));
+        if (columnSpan.isInt() && columnSpan.getInteger() >= 1)
+        {
+            values.columnSpan = columnSpan.getInteger();
+        }
+
+        const PDFObject headers = resolveAttribute(model, dictionary->get("Headers"));
+        if (headers.isArray())
+        {
+            std::vector<QByteArray> identifiers;
+            const size_t count = qMin(headers.getArray()->getCount(), Model::MAXIMUM_HEADERS);
+            for (size_t i = 0; i < count; ++i)
+            {
+                const PDFObject header = resolveAttribute(model, headers.getArray()->getItem(i));
+                if (header.isString())
+                {
+                    identifiers.push_back(header.getString());
+                }
+            }
+            values.headers = std::move(identifiers);
+        }
+    }
+
+    /// The table attributes of /A of an element
+    static TableValues getElementTableValues(const Model& model, const Element& element)
+    {
+        TableValues values;
+        if (element.otherEntries.isDictionary())
+        {
+            for (const AttributeItem& item : parseAttributes(model, element.otherEntries.getDictionary()->get("A")).items)
+            {
+                if (!item.table.isNull())
+                {
+                    readTableValues(model, item.table, values);
+                }
+            }
+        }
+        return values;
+    }
+
+    /// The table attributes of the classes of /C of an element through /ClassMap (14.7.6.2), in the order of /C
+    static TableValues getClassTableValues(const Model& model, const Element& element)
+    {
+        TableValues values;
+        if (!model.m_classMap.isDictionary() || !element.otherEntries.isDictionary())
+        {
+            return values;
+        }
+
+        std::vector<QByteArray> names;
+        const PDFObject classes = resolveAttribute(model, element.otherEntries.getDictionary()->get("C"));
+        if (classes.isName())
+        {
+            names.push_back(classes.getString());
+        }
+        else if (classes.isArray())
+        {
+            const size_t count = qMin(classes.getArray()->getCount(), Model::MAXIMUM_ATTRIBUTE_OBJECTS);
+            for (size_t i = 0; i < count; ++i)
+            {
+                const PDFObject name = resolveAttribute(model, classes.getArray()->getItem(i));
+                if (name.isName())
+                {
+                    names.push_back(name.getString());
+                }
+            }
+        }
+
+        for (const QByteArray& name : names)
+        {
+            for (const AttributeItem& item : parseAttributes(model, model.m_classMap.getDictionary()->get(name)).items)
+            {
+                if (!item.table.isNull())
+                {
+                    readTableValues(model, item.table, values);
+                }
+            }
+        }
+        return values;
+    }
+
+    /// "The same table": the nearest element above an element, whose standard type is Table; -1 for none. The
+    /// climb is bounded by MAXIMUM_DEPTH.
+    static ElementId getTableOfElement(const Model& model, ElementId id)
+    {
+        int depth = 0;
+        ElementId current = model.m_elements[size_t(id)].parent;
+        while (current > 0 && size_t(current) < model.m_elements.size() && depth++ <= Model::MAXIMUM_DEPTH + 1)
+        {
+            const Element& element = model.m_elements[size_t(current)];
+            if (PDFContentStructureTypes::isTable(element.standardType))
+            {
+                return current;
+            }
+            current = element.parent;
+        }
+        return -1;
+    }
+
+    /// The elements of some identifiers (/ID) in one pass over the elements: the first element in the order of
+    /// the model wins, a removed one does not count
+    static std::map<QByteArray, ElementId> findIdentifiers(const Model& model, const std::set<QByteArray>& identifiers)
+    {
+        std::map<QByteArray, ElementId> result;
+        if (identifiers.empty())
+        {
+            return result;
+        }
+
+        for (const Element& element : model.m_elements)
+        {
+            if (!element.isRemoved && element.elementId.has_value() && identifiers.count(*element.elementId))
+            {
+                result.emplace(*element.elementId, element.id);
+            }
+        }
+        return result;
+    }
+
+    static PDFContentTableAttributes getTableAttributes(const Model& model, ElementId id)
+    {
+        PDFContentTableAttributes result;
+        if (id <= 0 || size_t(id) >= model.m_elements.size() || model.m_elements[size_t(id)].isRemoved)
+        {
+            return result;
+        }
+
+        const Element& element = model.m_elements[size_t(id)];
+        result.isCell = PDFContentStructureTypes::isTableCell(element.standardType);
+        result.isHeaderCell = PDFContentStructureTypes::isTableHeaderCell(element.standardType);
+        if (!result.isCell)
+        {
+            return result;
+        }
+
+        result.table = getTableOfElement(model, id);
+
+        // A value of /A wins over a value of a class (14.7.6.2)
+        const TableValues own = getElementTableValues(model, element);
+        const TableValues inherited = getClassTableValues(model, element);
+
+        if (result.isHeaderCell && (own.scope || inherited.scope))
+        {
+            result.scope = own.scope ? *own.scope : *inherited.scope;
+            result.scopeSource = own.scope ? Source::Element : Source::Class;
+        }
+
+        if (own.rowSpan || inherited.rowSpan)
+        {
+            result.rowSpan = own.rowSpan ? *own.rowSpan : *inherited.rowSpan;
+            result.rowSpanSource = own.rowSpan ? Source::Element : Source::Class;
+        }
+
+        if (own.columnSpan || inherited.columnSpan)
+        {
+            result.columnSpan = own.columnSpan ? *own.columnSpan : *inherited.columnSpan;
+            result.columnSpanSource = own.columnSpan ? Source::Element : Source::Class;
+        }
+
+        if (own.headers || inherited.headers)
+        {
+            const std::vector<QByteArray>& identifiers = own.headers ? *own.headers : *inherited.headers;
+            result.headersSource = own.headers ? Source::Element : Source::Class;
+
+            const std::map<QByteArray, ElementId> elements = findIdentifiers(model, std::set<QByteArray>(identifiers.cbegin(), identifiers.cend()));
+            result.headers.reserve(identifiers.size());
+            for (const QByteArray& identifier : identifiers)
+            {
+                auto it = elements.find(identifier);
+                result.headers.push_back(PDFContentTableHeader{ it != elements.end() ? it->second : ElementId(-1), identifier });
+            }
+        }
+
+        return result;
+    }
+
+    // -------------------------------------------------------------------------------------------
+    //  Stage E5: the edits of the structure commands (the contracts 1 - 5 of pdfcontentcommands_structure.h)
+    // -------------------------------------------------------------------------------------------
+
+    /// What the edits of one list share (PDFContentStructureModel::applied with an error text)
+    struct EditState
+    {
+        std::set<ElementId> removedElements;                    ///< The elements the list removed
+        std::set<QByteArray> removedIdentifiers;                ///< Their /ID
+        std::optional<std::multimap<ElementId, PDFInteger>> objectKeys;     ///< An element -> the keys of the parent tree, whose value it is (an object with /StructParent); made when the first removal needs it
+        std::optional<std::set<QByteArray>> headerIdentifiers;  ///< The identifiers "pdf4qt-th-<n>" in use; made when the first one is given
+        PDFInteger nextHeaderIdentifier = 1;
+        std::optional<std::map<PDFInteger, std::optional<PDFObjectReference>>> keyOwners;  ///< A key -> the page or stream, which carries it (std::nullopt: more than one); made when the first content is attached
+    };
+
+    /// The page or the content stream of the document, which carries a key (/StructParents of a page object, of an
+    /// owner a child of an element names, of a page the session gave a key): std::nullopt for more than one owner,
+    /// an invalid reference for none. One pass over the keys of the model when the first content is attached.
+    static std::optional<PDFObjectReference> getKeyOwner(const Model& model, EditState& state, PDFInteger key)
+    {
+        if (!state.keyOwners)
+        {
+            state.keyOwners.emplace();
+            for (const auto* keys : { &model.m_pageKeys, &model.m_structuralParentKeys, &model.m_assignedKeys })
+            {
+                for (const auto& item : *keys)
+                {
+                    auto it = state.keyOwners->emplace(item.second, item.first).first;
+                    if (it->second.has_value() && *it->second != item.first)
+                    {
+                        it->second = std::nullopt;
+                    }
+                }
+            }
+        }
+
+        auto it = state.keyOwners->find(key);
+        return it != state.keyOwners->end() ? it->second : std::optional<PDFObjectReference>(PDFObjectReference());
+    }
+
+    static bool refuse(QString* errorText, const QString& text)
+    {
+        *errorText = text;
+        return false;
+    }
+
+    static QString getNoElementText()
+    {
+        return PDFTranslationContext::tr("The tag does not exist.");
+    }
+
+    static bool hasStructureEdit(const std::vector<Change>& changes)
+    {
+        for (const Change& change : changes)
+        {
+            switch (change.action)
+            {
+                case Change::Action::CreateRoot:
+                case Change::Action::AddElement:
+                case Change::Action::RemoveElement:
+                case Change::Action::MoveElement:
+                case Change::Action::SetElementProperties:
+                case Change::Action::AttachContent:
+                case Change::Action::AssignKey:
+                    return true;
+
+                default:
+                    break;
+            }
+        }
+        return false;
+    }
+
+    /// The element exists and is not removed
+    static bool isElement(const Model& model, ElementId id)
+    {
+        return id >= 0 && size_t(id) < model.m_elements.size() && !model.m_elements[size_t(id)].isRemoved;
+    }
+
+    /// The number of the elements above an element (the root: 0); bounded
+    static int getDepth(const Model& model, ElementId id)
+    {
+        int depth = 0;
+        while (id > 0 && size_t(id) < model.m_elements.size() && depth <= Model::MAXIMUM_DEPTH + 1)
+        {
+            id = model.m_elements[size_t(id)].parent;
+            ++depth;
+        }
+        return depth;
+    }
+
+    /// The elements of the subtree of an element (itself first), by a walk without recursion with one visited
+    /// set; \p height (may be nullptr) gets the number of the levels below the element
+    static std::vector<ElementId> getSubtree(const Model& model, ElementId id, int* height)
+    {
+        std::vector<ElementId> result;
+        std::set<ElementId> visited = { id };
+        std::vector<std::pair<ElementId, int>> stack = { std::make_pair(id, 0) };
+        int maximumLevel = 0;
+
+        while (!stack.empty())
+        {
+            const ElementId current = stack.back().first;
+            const int level = stack.back().second;
+            stack.pop_back();
+
+            result.push_back(current);
+            maximumLevel = qMax(maximumLevel, level);
+            if (level > Model::MAXIMUM_DEPTH + 1)
+            {
+                continue;
+            }
+
+            const std::vector<Child>& children = model.m_elements[size_t(current)].children;
+            for (auto it = children.crbegin(); it != children.crend(); ++it)
+            {
+                if (it->kind == Child::Kind::Element && isElement(model, it->element) && visited.insert(it->element).second)
+                {
+                    stack.emplace_back(it->element, level + 1);
+                }
+            }
+        }
+
+        if (height)
+        {
+            *height = maximumLevel;
+        }
+        return result;
+    }
+
+    /// The index of a child element among the children of its parent; -1, when the parent does not list it
+    static PDFInteger findElementChild(const Element& parent, ElementId id)
+    {
+        for (size_t i = 0; i < parent.children.size(); ++i)
+        {
+            if (parent.children[i].kind == Child::Kind::Element && parent.children[i].element == id)
+            {
+                return PDFInteger(i);
+            }
+        }
+        return -1;
+    }
+
+    /// The index a place among \p count children names (-1: behind the last one); -1 for a place out of range
+    static PDFInteger getPlace(PDFInteger position, size_t count)
+    {
+        if (position < 0)
+        {
+            return position == -1 ? PDFInteger(count) : -1;
+        }
+        return position <= PDFInteger(count) ? position : -1;
+    }
+
+    static QString getPlaceText()
+    {
+        return PDFTranslationContext::tr("The place among the children of the tag is not valid.");
+    }
+
+    static QString getDepthText()
+    {
+        return PDFTranslationContext::tr("The tags would be nested deeper than %1 levels.").arg(Model::MAXIMUM_DEPTH);
+    }
+
+    /// An element has a content item, whose page is its /Pg (an integer, or a marked-content reference without
+    /// /Pg and /Stm): its /Pg cannot change without moving that content to another page
+    static bool hasContentOfOwnPage(const Element& element)
+    {
+        for (const Child& child : element.children)
+        {
+            if (child.kind == Child::Kind::MarkedContent || (child.kind == Child::Kind::MarkedContentReference && !child.page.isValid() && !child.stream.isValid()))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static bool createRoot(Model& model, QString* errorText)
+    {
+        if (!model.m_elements.empty())
+        {
+            return refuse(errorText, PDFTranslationContext::tr("The document has tags already."));
+        }
+
+        Element root;
+        root.id = 0;
+        root.isModified = true;
+        model.m_elements.push_back(std::move(root));
+        model.m_nextParentTreeKey = 0;
+        model.m_isModified = true;
+        return true;
+    }
+
+    static bool addElement(Model& model, const Change& change, QString* errorText)
+    {
+        if (change.element != ElementId(model.m_elements.size()) || !isElement(model, change.parent))
+        {
+            return refuse(errorText, getNoElementText());
+        }
+
+        if (!Model::isValidTypeName(change.type))
+        {
+            return refuse(errorText, PDFTranslationContext::tr("The type of the tag is not a valid name."));
+        }
+
+        if (getDepth(model, change.parent) + 1 > Model::MAXIMUM_DEPTH)
+        {
+            return refuse(errorText, getDepthText());
+        }
+
+        const PDFInteger index = getPlace(change.position, model.m_elements[size_t(change.parent)].children.size());
+        if (index < 0)
+        {
+            return refuse(errorText, getPlaceText());
+        }
+
+        Element element;
+        element.id = change.element;
+        element.parent = change.parent;
+        element.type = change.type;
+        element.page = change.page;
+        element.isModified = true;
+
+        // A type only PDF 2.0 defines is in the standard structure namespace of PDF 2.0 (/NS; 14.8.6.1), never mapped
+        // by /RoleMap of the root; any other type is in the default namespace and mapped by /RoleMap (14.8.6.2)
+        setNamespaceOfType(model, element);
+        model.m_elements.push_back(std::move(element));
+
+        Child child;
+        child.kind = Child::Kind::Element;
+        child.element = change.element;
+        insertChild(model, model.m_elements[size_t(change.parent)], size_t(index), child);
+        return true;
+    }
+
+    static bool moveElement(Model& model, const Change& change, QString* errorText)
+    {
+        const ElementId id = change.element;
+        if (!isElement(model, id) || !isElement(model, change.parent))
+        {
+            return refuse(errorText, getNoElementText());
+        }
+
+        if (id == 0)
+        {
+            return refuse(errorText, PDFTranslationContext::tr("The root of the tags cannot be moved."));
+        }
+
+        // Into itself or below itself: the new parent and the elements above it, up to the root
+        int steps = 0;
+        for (ElementId current = change.parent; current >= 0 && size_t(current) < model.m_elements.size() && steps <= Model::MAXIMUM_DEPTH + 1; ++steps)
+        {
+            if (current == id)
+            {
+                return refuse(errorText, PDFTranslationContext::tr("A tag cannot be moved into itself."));
+            }
+            current = model.m_elements[size_t(current)].parent;
+        }
+
+        int height = 0;
+        getSubtree(model, id, &height);
+        if (getDepth(model, change.parent) + 1 + height > Model::MAXIMUM_DEPTH)
+        {
+            return refuse(errorText, getDepthText());
+        }
+
+        const ElementId oldParentId = model.m_elements[size_t(id)].parent;
+        const PDFInteger oldIndex = isElement(model, oldParentId) ? findElementChild(model.m_elements[size_t(oldParentId)], id) : -1;
+        if (oldIndex < 0)
+        {
+            return refuse(errorText, getNoElementText());
+        }
+
+        const bool isSameParent = oldParentId == change.parent;
+        const PDFInteger index = getPlace(change.position, model.m_elements[size_t(change.parent)].children.size() - (isSameParent ? 1 : 0));
+        if (index < 0)
+        {
+            return refuse(errorText, getPlaceText());
+        }
+
+        if (isSameParent && index == oldIndex)
+        {
+            return true;
+        }
+
+        const Child child = model.m_elements[size_t(oldParentId)].children[size_t(oldIndex)];
+        removeChild(model, model.m_elements[size_t(oldParentId)], size_t(oldIndex));
+        insertChild(model, model.m_elements[size_t(change.parent)], size_t(index), child);
+
+        // /P of the moved element changes; its /Pg, its children and the parent tree do not
+        Element& element = model.m_elements[size_t(id)];
+        element.parent = change.parent;
+        element.isModified = true;
+        return true;
+    }
+
+    /// The item of the parent tree of a content item of an element is set to another element (-1: null), when
+    /// it names the element
+    static void retargetContent(Model& model, const Element& element, const Child& child, ElementId target)
+    {
+        const PDFInteger key = getStructuralParentKey(model, element, child);
+        ParentTreeItem* item = getContentArray(model, key);
+        if (item && isMarkedContentId(child.mcid) && size_t(child.mcid) < item->elements.size() && item->elements[size_t(child.mcid)] == element.id)
+        {
+            item->elements[size_t(child.mcid)] = target;
+            item->isModified = true;
+            model.m_isModified = true;
+        }
+    }
+
+    /// The keys of the parent tree, whose value is an element (an object with /StructParent, 14.7.5.4)
+    static std::multimap<ElementId, PDFInteger>& getObjectKeys(const Model& model, EditState& state)
+    {
+        if (!state.objectKeys)
+        {
+            state.objectKeys.emplace();
+            for (const auto& item : model.m_parentTree)
+            {
+                if (item.second.kind == ParentTreeItem::Kind::Element && !item.second.elements.empty())
+                {
+                    state.objectKeys->emplace(item.second.elements.front(), item.first);
+                }
+            }
+        }
+        return *state.objectKeys;
+    }
+
+    /// Marks an element as removed (it keeps its place in the model: the identifiers are indices)
+    static void markRemoved(Model& model, EditState& state, ElementId id)
+    {
+        Element& element = model.m_elements[size_t(id)];
+        element.isRemoved = true;
+        element.parent = -1;
+        element.children.clear();
+        element.isModified = true;
+        model.m_foreignChildren.erase(id);
+        model.m_isModified = true;
+
+        state.removedElements.insert(id);
+        if (element.elementId.has_value())
+        {
+            state.removedIdentifiers.insert(*element.elementId);
+        }
+    }
+
+    /// RemoveElement with MoveChildrenToParent or DetachContent
+    static bool removeElementOnly(Model& model, EditState& state, ElementId id, bool isContentDetached, QString* errorText)
+    {
+        const ElementId parentId = model.m_elements[size_t(id)].parent;
+        const PDFInteger place = isElement(model, parentId) ? findElementChild(model.m_elements[size_t(parentId)], id) : -1;
+        if (place < 0)
+        {
+            return refuse(errorText, getNoElementText());
+        }
+
+        const size_t index = size_t(place);
+        Element& element = model.m_elements[size_t(id)];
+        Element& parent = model.m_elements[size_t(parentId)];
+
+        // The root holds structure elements only (Table 354, /K): the content items of a child of the root are
+        // not tagged any more in every mode, and an object reference cannot go there
+        std::multimap<ElementId, PDFInteger>& objectKeys = getObjectKeys(model, state);
+        const bool isParentRoot = parentId == 0;
+        isContentDetached = isContentDetached || isParentRoot;
+
+        bool hasOwnPageContent = false;
+        bool hasObject = objectKeys.count(id) > 0;
+        for (const Child& child : element.children)
+        {
+            hasOwnPageContent = hasOwnPageContent || (isContentKind(child) && !child.page.isValid() && !child.stream.isValid());
+            hasObject = hasObject || child.kind == Child::Kind::ObjectReference;
+        }
+
+        if (isParentRoot && hasObject)
+        {
+            return refuse(errorText, PDFTranslationContext::tr("The tag holds an annotation or a form field and is a child of the root of the tags; it cannot be removed."));
+        }
+
+        // A content item, which goes to the parent: an integer stays an integer, when /Pg of the parent is /Pg of
+        // the element; a parent without /Pg (and without content of its own page) gets that /Pg
+        if (!isContentDetached && hasOwnPageContent)
+        {
+            if (!element.page.isValid() && parent.page.isValid())
+            {
+                return refuse(errorText, PDFTranslationContext::tr("The tag holds content, whose page is not known; remove the tag with its content untagged instead."));
+            }
+
+            if (element.page.isValid() && !parent.page.isValid() && !hasContentOfOwnPage(parent))
+            {
+                parent.page = element.page;
+            }
+        }
+
+        std::vector<Child> moved;
+        std::vector<size_t> movedInFront;   // [i]: the moved children of the indices below i
+        moved.reserve(element.children.size());
+        movedInFront.reserve(element.children.size() + 1);
+
+        for (const Child& child : element.children)
+        {
+            movedInFront.push_back(moved.size());
+
+            switch (child.kind)
+            {
+                case Child::Kind::Element:
+                    if (isElement(model, child.element))
+                    {
+                        Element& childElement = model.m_elements[size_t(child.element)];
+                        childElement.parent = parentId;
+                        childElement.isModified = true;     // /P
+                        moved.push_back(child);
+                    }
+                    break;
+
+                case Child::Kind::ObjectReference:
+                {
+                    // Table 358: without /Pg the page is /Pg of the element
+                    Child movedChild = child;
+                    if (!movedChild.page.isValid() && element.page.isValid() && element.page != parent.page)
+                    {
+                        movedChild.page = element.page;
+                    }
+                    moved.push_back(movedChild);
+                    break;
+                }
+
+                case Child::Kind::MarkedContent:
+                case Child::Kind::MarkedContentReference:
+                {
+                    if (isContentDetached)
+                    {
+                        // No element owns the content any more
+                        retargetContent(model, element, child, -1);
+                        break;
+                    }
+
+                    Child movedChild = child;
+                    const bool isOwnPage = !child.page.isValid() && !child.stream.isValid();
+                    if (isOwnPage && element.page.isValid() && element.page != parent.page)
+                    {
+                        // Table 357: a marked-content reference with /Pg of the removed element
+                        movedChild.kind = Child::Kind::MarkedContentReference;
+                        movedChild.page = element.page;
+                    }
+                    retargetContent(model, element, child, parentId);
+                    moved.push_back(movedChild);
+                    break;
+                }
+            }
+        }
+        movedInFront.push_back(moved.size());
+
+        // An object with /StructParent, whose element this is: the parent is its element now
+        const auto range = objectKeys.equal_range(id);
+        std::vector<PDFInteger> keys;
+        for (auto it = range.first; it != range.second; ++it)
+        {
+            keys.push_back(it->second);
+        }
+        objectKeys.erase(range.first, range.second);
+        for (const PDFInteger key : keys)
+        {
+            ParentTreeItem& item = model.m_parentTree[key];
+            item.elements.front() = parentId;
+            item.isModified = true;
+            objectKeys.emplace(parentId, key);
+        }
+
+        // The foreign children: those of the parent in front of the element, those of the element at their
+        // places among the moved children, the rest of the parent
+        const size_t childCount = element.children.size();
+        ForeignChildren merged;
+        auto itParentForeign = model.m_foreignChildren.find(parentId);
+        auto itForeign = model.m_foreignChildren.find(id);
+        if (itParentForeign != model.m_foreignChildren.end())
+        {
+            for (const Model::ForeignChild& foreignChild : itParentForeign->second)
+            {
+                if (foreignChild.position <= index)
+                {
+                    merged.push_back(foreignChild);
+                }
+            }
+        }
+        if (itForeign != model.m_foreignChildren.end())
+        {
+            for (Model::ForeignChild foreignChild : itForeign->second)
+            {
+                foreignChild.position = index + movedInFront[qMin(foreignChild.position, childCount)];
+                merged.push_back(std::move(foreignChild));
+            }
+        }
+        if (itParentForeign != model.m_foreignChildren.end())
+        {
+            for (Model::ForeignChild foreignChild : itParentForeign->second)
+            {
+                if (foreignChild.position > index)
+                {
+                    foreignChild.position = foreignChild.position - 1 + moved.size();
+                    merged.push_back(std::move(foreignChild));
+                }
+            }
+        }
+
+        parent.children.erase(parent.children.begin() + std::ptrdiff_t(index));
+        parent.children.insert(parent.children.begin() + std::ptrdiff_t(index), moved.cbegin(), moved.cend());
+        parent.isModified = true;
+
+        markRemoved(model, state, id);
+        if (merged.empty())
+        {
+            model.m_foreignChildren.erase(parentId);
+        }
+        else
+        {
+            model.m_foreignChildren[parentId] = std::move(merged);
+        }
+        return true;
+    }
+
+    /// RemoveElement with RemoveSubtree
+    static bool removeSubtree(Model& model, EditState& state, ElementId id, QString* errorText)
+    {
+        const ElementId parentId = model.m_elements[size_t(id)].parent;
+        const PDFInteger place = isElement(model, parentId) ? findElementChild(model.m_elements[size_t(parentId)], id) : -1;
+        if (place < 0)
+        {
+            return refuse(errorText, getNoElementText());
+        }
+
+        const std::vector<ElementId> subtree = getSubtree(model, id, nullptr);
+        std::multimap<ElementId, PDFInteger>& objectKeys = getObjectKeys(model, state);
+        for (const ElementId elementId : subtree)
+        {
+            bool hasObject = objectKeys.count(elementId) > 0;
+            for (const Child& child : model.m_elements[size_t(elementId)].children)
+            {
+                hasObject = hasObject || child.kind == Child::Kind::ObjectReference;
+            }
+
+            if (hasObject)
+            {
+                return refuse(errorText, PDFTranslationContext::tr("The tag holds an annotation or a form field; remove the tag only, not its subtree."));
+            }
+        }
+
+        for (const ElementId elementId : subtree)
+        {
+            const Element& element = model.m_elements[size_t(elementId)];
+            for (const Child& child : element.children)
+            {
+                if (isContentKind(child))
+                {
+                    retargetContent(model, element, child, -1);
+                }
+            }
+        }
+
+        removeChild(model, model.m_elements[size_t(parentId)], size_t(place));
+        for (const ElementId elementId : subtree)
+        {
+            markRemoved(model, state, elementId);
+        }
+        return true;
+    }
+
+    static bool removeElement(Model& model, EditState& state, const Change& change, QString* errorText)
+    {
+        if (!isElement(model, change.element))
+        {
+            return refuse(errorText, getNoElementText());
+        }
+
+        if (change.element == 0)
+        {
+            return refuse(errorText, PDFTranslationContext::tr("The root of the tags cannot be removed."));
+        }
+
+        switch (change.removal)
+        {
+            case Change::Removal::RemoveSubtree:
+                return removeSubtree(model, state, change.element, errorText);
+
+            case Change::Removal::DetachContent:
+                return removeElementOnly(model, state, change.element, true, errorText);
+
+            case Change::Removal::MoveChildrenToParent:
+                break;
+        }
+
+        return removeElementOnly(model, state, change.element, false, errorText);
+    }
+
+    static bool attachContent(Model& model, EditState& state, const Change& change, QString* errorText)
+    {
+        const ElementId id = change.element;
+        const PDFInteger key = change.structuralParentKey;
+        const PDFInteger mcid = change.mcid;
+        if (!isElement(model, id))
+        {
+            return refuse(errorText, getNoElementText());
+        }
+
+        if (id == 0)
+        {
+            // Table 354: /K of the root holds structure elements only
+            return refuse(errorText, PDFTranslationContext::tr("Content cannot be placed directly under the root of the tags."));
+        }
+
+        if (key < 0 || !isMarkedContentId(mcid) || !change.page.isValid())
+        {
+            return refuse(errorText, PDFTranslationContext::tr("The content to tag is not valid."));
+        }
+
+        auto itKey = model.m_structuralParentKeys.find(change.page);
+        auto itPageKey = model.m_pageKeys.find(change.page);
+        if ((itKey != model.m_structuralParentKeys.end() && itKey->second != key) || (itPageKey != model.m_pageKeys.end() && itPageKey->second != key))
+        {
+            return refuse(errorText, PDFTranslationContext::tr("The page has another key in the tags of the document."));
+        }
+
+        // ISO 32000-2, 14.7.5.4: one key of the parent tree per page - a key another page (or a content stream)
+        // carries too names an array the two would share
+        const std::optional<PDFObjectReference> owner = getKeyOwner(model, state, key);
+        if (model.m_sharedKeys.count(key) || !owner.has_value() || (owner->isValid() && *owner != change.page))
+        {
+            return refuse(errorText, PDFTranslationContext::tr("The key of the page in the parent tree of the tags is carried by another page of the document, so the content of the page cannot be tagged."));
+        }
+
+        auto itItem = model.m_parentTree.find(key);
+        if (itItem != model.m_parentTree.end() && itItem->second.kind != ParentTreeItem::Kind::MarkedContentArray)
+        {
+            return refuse(errorText, PDFTranslationContext::tr("The entry of the page in the parent tree of the tags is no list of tags, so the content of the page cannot be tagged."));
+        }
+
+        const Model::ContentKey contentKey(key, mcid);
+        const PDFInteger size = itItem != model.m_parentTree.end() ? PDFInteger(itItem->second.elements.size()) : 0;
+        const bool isOwned = (mcid < size && itItem->second.elements[size_t(mcid)] >= 0) || model.m_foreignParentTreeItems.count(contentKey) || model.m_irregularContent.count(contentKey);
+        if (isOwned)
+        {
+            return refuse(errorText, PDFTranslationContext::tr("The content is tagged already."));
+        }
+
+        if (mcid >= size && mcid - size > MAXIMUM_MARKED_CONTENT_GAP)
+        {
+            return refuse(errorText, PDFTranslationContext::tr("The page has no free number for a marked content."));
+        }
+
+        Element& element = model.m_elements[size_t(id)];
+        const PDFInteger index = getPlace(change.position, element.children.size());
+        if (index < 0)
+        {
+            return refuse(errorText, getPlaceText());
+        }
+
+        if (itKey == model.m_structuralParentKeys.end())
+        {
+            model.m_structuralParentKeys.emplace(change.page, key);
+        }
+
+        if (itItem == model.m_parentTree.end())
+        {
+            ParentTreeItem newItem;
+            newItem.kind = ParentTreeItem::Kind::MarkedContentArray;
+            itItem = model.m_parentTree.emplace(key, std::move(newItem)).first;
+        }
+
+        ParentTreeItem& item = itItem->second;
+        if (mcid >= size)
+        {
+            item.elements.resize(size_t(mcid) + 1, ElementId(-1));
+        }
+        item.elements[size_t(mcid)] = id;
+        item.isModified = true;
+
+        // An integer, when /Pg of the element is the page (an element without /Pg and without content of its own
+        // page gets the page as its /Pg), else a marked-content reference (Table 355, /K; Table 357)
+        Child child;
+        child.mcid = mcid;
+        if (!element.page.isValid() && !hasContentOfOwnPage(element))
+        {
+            element.page = change.page;
+        }
+
+        if (element.page == change.page)
+        {
+            child.kind = Child::Kind::MarkedContent;
+        }
+        else
+        {
+            child.kind = Child::Kind::MarkedContentReference;
+            child.page = change.page;
+        }
+
+        insertChild(model, element, size_t(index), child);
+
+        auto itLargest = model.m_largestChildContentId.emplace(key, mcid).first;
+        itLargest->second = qMax(itLargest->second, mcid);
+        return true;
+    }
+
+    static bool assignKey(Model& model, const Change& change, QString* errorText)
+    {
+        const PDFInteger key = change.structuralParentKey;
+        if (model.m_elements.empty() || !change.page.isValid() || model.m_structuralParentKeys.count(change.page) || model.m_assignedKeys.count(change.page) ||
+            key != model.getNextParentTreeKey() || key == std::numeric_limits<PDFInteger>::max() || model.m_parentTree.count(key))
+        {
+            return refuse(errorText, PDFTranslationContext::tr("The page cannot get a key of the parent tree of the tags."));
+        }
+
+        ParentTreeItem item;
+        item.kind = ParentTreeItem::Kind::MarkedContentArray;
+        item.isModified = true;
+        model.m_parentTree.emplace(key, std::move(item));
+        model.m_assignedKeys.emplace(change.page, key);
+        model.m_structuralParentKeys.emplace(change.page, key);
+        model.m_nextParentTreeKey = key + 1;
+        model.m_isModified = true;
+        return true;
+    }
+
+    /// Sets a text key: an empty text removes it
+    static void setText(std::optional<QString>& target, const std::optional<QString>& value, bool* isChanged)
+    {
+        if (!value.has_value())
+        {
+            return;
+        }
+
+        std::optional<QString> newValue;
+        if (!value->isEmpty())
+        {
+            newValue = value;
+        }
+
+        if (target != newValue)
+        {
+            target = std::move(newValue);
+            *isChanged = true;
+        }
+    }
+
+    /// A new identifier of a header cell: "pdf4qt-th-<n>" with the first n no element of the model has and no key of
+    /// /IDTree of the document (Table 355: /ID "shall be unique among all elements in the document's structure
+    /// hierarchy" - an entry of /IDTree may name an element the model does not read)
+    static QByteArray allocateHeaderIdentifier(const Model& model, EditState& state)
+    {
+        const QByteArray prefix = getHeaderIdentifierPrefix();
+        if (!state.headerIdentifiers)
+        {
+            state.headerIdentifiers.emplace(model.m_reservedIdentifiers);
+            for (const Element& element : model.m_elements)
+            {
+                if (!element.isRemoved && element.elementId.has_value() && element.elementId->startsWith(prefix))
+                {
+                    state.headerIdentifiers->insert(*element.elementId);
+                }
+            }
+        }
+
+        // Ends: the set has less identifiers than the numbers tried
+        for (;;)
+        {
+            const QByteArray identifier = prefix + QByteArray::number(qlonglong(state.nextHeaderIdentifier++));
+            if (state.headerIdentifiers->insert(identifier).second)
+            {
+                return identifier;
+            }
+        }
+    }
+
+    /// Removes the changed attribute objects, which are left with /O alone
+    static void removeEmptyAttributeObjects(AttributeList& list)
+    {
+        auto isEmptyObject = [](const AttributeItem& item)
+        {
+            return item.isChanged && item.table.getDictionary()->getCount() == 1 && item.table.getDictionary()->hasKey("O");
+        };
+        list.items.erase(std::remove_if(list.items.begin(), list.items.end(), isEmptyObject), list.items.end());
+    }
+
+    /// The table attributes of SetElementProperties (the contract 5)
+    static bool setTableProperties(Model& model, EditState& state, ElementId id, const Properties& properties, bool* isChanged, QString* errorText)
+    {
+        const PDFContentTableAttributes current = getTableAttributes(model, id);
+        if (properties.scope && !current.isHeaderCell)
+        {
+            return refuse(errorText, PDFTranslationContext::tr("The scope can be set for a header cell only."));
+        }
+
+        if (!current.isCell)
+        {
+            return refuse(errorText, PDFTranslationContext::tr("The table attributes can be set for a table cell only."));
+        }
+
+        if (current.table < 0)
+        {
+            return refuse(errorText, PDFTranslationContext::tr("The cell is not inside of a table."));
+        }
+
+        if (!model.m_isAttributesComplete)
+        {
+            return refuse(errorText, PDFTranslationContext::tr("The attributes of the tags of the document were not read whole, so the table attributes cannot be changed."));
+        }
+
+        for (const std::optional<PDFInteger>& span : { properties.rowSpan, properties.columnSpan })
+        {
+            if (span && (*span < 1 || *span > Model::MAXIMUM_SPAN))
+            {
+                return refuse(errorText, PDFTranslationContext::tr("A cell can span from 1 to %1 rows or columns.").arg(Model::MAXIMUM_SPAN));
+            }
+        }
+
+        // The headers: each one a TH of the same table; a header, which names no element, is kept by its identifier
+        std::vector<ElementId> headerElements;
+        std::vector<QByteArray> headerIdentifiers;
+        bool isHeaderWithoutIdentifier = false;
+        if (properties.headers)
+        {
+            if (properties.headers->size() > Model::MAXIMUM_HEADERS)
+            {
+                return refuse(errorText, PDFTranslationContext::tr("A cell can name at most %1 header cells.").arg(Model::MAXIMUM_HEADERS));
+            }
+
+            std::set<QByteArray> named;
+            for (const PDFContentTableHeader& header : *properties.headers)
+            {
+                if (header.element < 0)
+                {
+                    named.insert(header.identifier);
+                }
+            }
+            const std::map<QByteArray, ElementId> elements = findIdentifiers(model, named);
+
+            for (const PDFContentTableHeader& header : *properties.headers)
+            {
+                ElementId headerElement = header.element;
+                if (headerElement < 0)
+                {
+                    auto it = elements.find(header.identifier);
+                    headerElement = it != elements.end() ? it->second : ElementId(-1);
+                    if (headerElement < 0 && header.identifier.isEmpty())
+                    {
+                        return refuse(errorText, getNoElementText());
+                    }
+                }
+
+                QByteArray identifier = header.identifier;
+                if (headerElement >= 0)
+                {
+                    if (!isElement(model, headerElement))
+                    {
+                        return refuse(errorText, getNoElementText());
+                    }
+
+                    const Element& cell = model.m_elements[size_t(headerElement)];
+                    if (!PDFContentStructureTypes::isTableHeaderCell(cell.standardType) || getTableOfElement(model, headerElement) != current.table)
+                    {
+                        return refuse(errorText, PDFTranslationContext::tr("The header cell is not a part of the same table."));
+                    }
+
+                    identifier = cell.elementId.value_or(QByteArray());
+                    isHeaderWithoutIdentifier = isHeaderWithoutIdentifier || !cell.elementId.has_value();
+                }
+
+                headerElements.push_back(headerElement);
+                headerIdentifiers.push_back(std::move(identifier));
+            }
+        }
+
+        // What differs from the values in effect
+        std::vector<QByteArray> currentIdentifiers;
+        for (const PDFContentTableHeader& header : current.headers)
+        {
+            currentIdentifiers.push_back(header.identifier);
+        }
+
+        const bool isScopeSet = properties.scope && *properties.scope != current.scope;
+        const bool isRowSpanSet = properties.rowSpan && *properties.rowSpan != current.rowSpan;
+        const bool isColumnSpanSet = properties.columnSpan && *properties.columnSpan != current.columnSpan;
+        const bool isHeadersSet = properties.headers && (isHeaderWithoutIdentifier || headerIdentifiers != currentIdentifiers);
+        if (!isScopeSet && !isRowSpanSet && !isColumnSpanSet && !isHeadersSet)
+        {
+            return true;
+        }
+
+        Element& element = model.m_elements[size_t(id)];
+        AttributeList list = parseAttributes(model, element.otherEntries.isDictionary() ? element.otherEntries.getDictionary()->get("A") : PDFObject());
+        if (list.isTruncated)
+        {
+            return refuse(errorText, PDFTranslationContext::tr("The tag has more than %1 attribute objects, so its table attributes cannot be changed.").arg(Model::MAXIMUM_ATTRIBUTE_OBJECTS));
+        }
+
+        // A value equal to the default removes the key - unless a class gives the key another value: then the
+        // default is written (removing it would give the value of the class back)
+        const TableValues inherited = getClassTableValues(model, element);
+        std::vector<QByteArray> removedKeys;
+        std::vector<std::pair<QByteArray, PDFObject>> writtenKeys;
+
+        if (isScopeSet)
+        {
+            removedKeys.push_back("Scope");
+            switch (*properties.scope)
+            {
+                case Scope::None:
+                    if (inherited.scope)
+                    {
+                        return refuse(errorText, PDFTranslationContext::tr("The scope of the header cell comes from a class of the document; it can be changed, not removed."));
+                    }
+                    break;
+
+                case Scope::Row:
+                    writtenKeys.emplace_back("Scope", PDFObject::createName("Row"));
+                    break;
+
+                case Scope::Column:
+                    writtenKeys.emplace_back("Scope", PDFObject::createName("Column"));
+                    break;
+
+                case Scope::Both:
+                    writtenKeys.emplace_back("Scope", PDFObject::createName("Both"));
+                    break;
+            }
+        }
+
+        if (isRowSpanSet)
+        {
+            removedKeys.push_back("RowSpan");
+            if (*properties.rowSpan != 1 || (inherited.rowSpan && *inherited.rowSpan != 1))
+            {
+                writtenKeys.emplace_back("RowSpan", PDFObject::createInteger(*properties.rowSpan));
+            }
+        }
+
+        if (isColumnSpanSet)
+        {
+            removedKeys.push_back("ColSpan");
+            if (*properties.columnSpan != 1 || (inherited.columnSpan && *inherited.columnSpan != 1))
+            {
+                writtenKeys.emplace_back("ColSpan", PDFObject::createInteger(*properties.columnSpan));
+            }
+        }
+
+        if (isHeadersSet)
+        {
+            // A header cell without /ID gets one (Table 355: unique among the elements of the structure)
+            PDFArrayBuilder headers;
+            for (size_t i = 0; i < headerElements.size(); ++i)
+            {
+                if (headerElements[i] >= 0 && !model.m_elements[size_t(headerElements[i])].elementId.has_value())
+                {
+                    Element& cell = model.m_elements[size_t(headerElements[i])];
+                    cell.elementId = allocateHeaderIdentifier(model, state);
+                    cell.isModified = true;
+                    headerIdentifiers[i] = *cell.elementId;
+                }
+                headers.appendItem(PDFObject::createString(headerIdentifiers[i]));
+            }
+
+            removedKeys.push_back("Headers");
+            if (!headerIdentifiers.empty() || (inherited.headers && !inherited.headers->empty()))
+            {
+                writtenKeys.emplace_back("Headers", PDFObject::createArray(std::move(headers)));
+            }
+        }
+
+        // The keys leave every attribute object of the owner Table of /A (a shared or indirect object is copied:
+        // the copy is a direct dictionary of this element) ...
+        for (AttributeItem& item : list.items)
+        {
+            if (item.table.isNull())
+            {
+                continue;
+            }
+
+            bool hasKey = false;
+            for (const QByteArray& key : removedKeys)
+            {
+                hasKey = hasKey || item.table.getDictionary()->hasKey(key);
+            }
+
+            if (hasKey)
+            {
+                item.table = createDictionaryWithout(item.table, removedKeys);
+                item.isChanged = true;
+            }
+        }
+
+        // ... and the new values go into the last one of them, which wins (14.7.6.1); a new one, when there is none
+        if (!writtenKeys.empty())
+        {
+            auto itTarget = std::find_if(list.items.rbegin(), list.items.rend(), [](const AttributeItem& item) { return !item.table.isNull(); });
+            if (itTarget == list.items.rend())
+            {
+                PDFDictionaryBuilder builder;
+                builder.addEntry(PDFInplaceOrMemoryString("O"), PDFObject::createName("Table"));
+
+                AttributeItem item;
+                item.table = PDFObject::createDictionary(std::move(builder));
+                list.items.push_back(std::move(item));
+                itTarget = list.items.rbegin();
+            }
+
+            PDFDictionaryBuilder builder(*itTarget->table.getDictionary());
+            for (auto& key : writtenKeys)
+            {
+                builder.addEntry(PDFInplaceOrMemoryString(key.first), std::move(key.second));
+            }
+            itTarget->table = PDFObject::createDictionary(std::move(builder));
+            itTarget->isChanged = true;
+        }
+
+        removeEmptyAttributeObjects(list);
+        setOtherEntry(element, "A", createAttributes(list));
+        *isChanged = true;
+        return true;
+    }
+
+    static bool setElementProperties(Model& model, EditState& state, const Change& change, QString* errorText)
+    {
+        const ElementId id = change.element;
+        if (!isElement(model, id))
+        {
+            return refuse(errorText, getNoElementText());
+        }
+
+        if (id == 0)
+        {
+            return refuse(errorText, PDFTranslationContext::tr("The properties of the root of the tags cannot be changed."));
+        }
+
+        const Properties& properties = change.properties;
+        if (properties.type && !Model::isValidTypeName(*properties.type))
+        {
+            return refuse(errorText, PDFTranslationContext::tr("The type of the tag is not a valid name."));
+        }
+
+        for (const std::optional<QString>* text : { &properties.title, &properties.alternateText, &properties.actualText, &properties.expandedText, &properties.language })
+        {
+            if (text->has_value() && (*text)->size() > Model::MAXIMUM_TEXT_LENGTH)
+            {
+                return refuse(errorText, PDFTranslationContext::tr("The text of a tag is longer than %1 characters.").arg(Model::MAXIMUM_TEXT_LENGTH));
+            }
+        }
+
+        bool isChanged = false;
+        {
+            Element& element = model.m_elements[size_t(id)];
+            if (properties.type && *properties.type != element.type)
+            {
+                // The namespace follows the new type (Table 355, /NS; 14.8.6.2): the default namespace, or that of
+                // PDF 2.0 for a type only PDF 2.0 defines. An element of another namespace (MathML ...) becomes a
+                // standard type only - a type of its own namespace would be read by its /RoleMapNS, which the editor
+                // does not change.
+                QString namespaceName;
+                if (isElementInOtherNamespace(model, element, &namespaceName) && !PDFContentStructureTypes::isStandardType(*properties.type))
+                {
+                    return refuse(errorText, namespaceName.isEmpty() ? PDFTranslationContext::tr("The tag is in a namespace without a name; its type can be changed to a standard type only.")
+                                                                     : PDFTranslationContext::tr("The tag is in the namespace %1; its type can be changed to a standard type only.").arg(namespaceName));
+                }
+
+                element.type = *properties.type;
+                setNamespaceOfType(model, element);
+                isChanged = true;
+            }
+
+            setText(element.title, properties.title, &isChanged);
+            setText(element.alternateText, properties.alternateText, &isChanged);
+            setText(element.actualText, properties.actualText, &isChanged);
+            setText(element.expandedText, properties.expandedText, &isChanged);
+            setText(element.language, properties.language, &isChanged);
+        }
+
+        if (properties.isTableChanged() && !setTableProperties(model, state, id, properties, &isChanged, errorText))
+        {
+            return false;
+        }
+
+        if (isChanged)
+        {
+            model.m_elements[size_t(id)].isModified = true;
+            model.m_isModified = true;
+        }
+        return true;
+    }
+
+    static bool applyEdit(Model& model, EditState& state, const Change& change, QString* errorText)
+    {
+        switch (change.action)
+        {
+            case Change::Action::CreateRoot:
+                return createRoot(model, errorText);
+
+            case Change::Action::AddElement:
+                return addElement(model, change, errorText);
+
+            case Change::Action::RemoveElement:
+                return removeElement(model, state, change, errorText);
+
+            case Change::Action::MoveElement:
+                return moveElement(model, change, errorText);
+
+            case Change::Action::SetElementProperties:
+                return setElementProperties(model, state, change, errorText);
+
+            case Change::Action::AttachContent:
+                return attachContent(model, state, change, errorText);
+
+            case Change::Action::AssignKey:
+                return assignKey(model, change, errorText);
+
+            default:
+                break;
+        }
+        return true;
+    }
+
+    /// The /Headers of the model lose the identifiers of removed header cells (one pass over the elements): by
+    /// the write rule of the table attributes - a list left empty removes the key, an attribute object left with
+    /// /O alone is removed, an indirect object is copied. The headers a class gives are not cleaned.
+    static void removeHeaderIdentifiers(Model& model, const std::set<QByteArray>& identifiers)
+    {
+        for (Element& element : model.m_elements)
+        {
+            if (element.isRemoved || !element.otherEntries.isDictionary() || !element.otherEntries.getDictionary()->hasKey("A"))
+            {
+                continue;
+            }
+
+            AttributeList list = parseAttributes(model, element.otherEntries.getDictionary()->get("A"));
+            if (list.isTruncated)
+            {
+                continue;
+            }
+
+            bool isListChanged = false;
+            for (AttributeItem& item : list.items)
+            {
+                if (item.table.isNull())
+                {
+                    continue;
+                }
+
+                const PDFObject headers = resolveAttribute(model, item.table.getDictionary()->get("Headers"));
+                if (!headers.isArray())
+                {
+                    continue;
+                }
+
+                PDFArrayBuilder kept;
+                const PDFArray* array = headers.getArray();
+                for (size_t i = 0; i < array->getCount(); ++i)
+                {
+                    const PDFObject header = resolveAttribute(model, array->getItem(i));
+                    if (!header.isString() || !identifiers.count(header.getString()))
+                    {
+                        kept.appendItem(array->getItem(i));
+                    }
+                }
+
+                if (kept.getCount() == array->getCount())
+                {
+                    continue;
+                }
+
+                if (kept.isEmpty())
+                {
+                    item.table = createDictionaryWithout(item.table, { QByteArray("Headers") });
+                }
+                else
+                {
+                    PDFDictionaryBuilder builder(*item.table.getDictionary());
+                    builder.setEntry(PDFInplaceOrMemoryString("Headers"), PDFObject::createArray(std::move(kept)));
+                    item.table = PDFObject::createDictionary(std::move(builder));
+                }
+                item.isChanged = true;
+                isListChanged = true;
+            }
+
+            if (isListChanged)
+            {
+                removeEmptyAttributeObjects(list);
+                setOtherEntry(element, "A", createAttributes(list));
+                element.isModified = true;
+                model.m_isModified = true;
+            }
+        }
+    }
+
+    /// The end of a list of edits: what the removed elements leave behind
+    static void finishEdits(Model& model, EditState& state)
+    {
+        if (state.removedElements.empty())
+        {
+            return;
+        }
+
+        // No item of an array of the parent tree names a removed element (a content the tree and /K disagree about)
+        for (auto& itemOfKey : model.m_parentTree)
+        {
+            ParentTreeItem& item = itemOfKey.second;
+            if (item.kind != ParentTreeItem::Kind::MarkedContentArray)
+            {
+                continue;
+            }
+
+            for (ElementId& element : item.elements)
+            {
+                if (element >= 0 && size_t(element) < model.m_elements.size() && model.m_elements[size_t(element)].isRemoved)
+                {
+                    element = -1;
+                    item.isModified = true;
+                }
+            }
+        }
+
+        // The identifiers no element has any more
+        if (!state.removedIdentifiers.empty())
+        {
+            for (const auto& item : findIdentifiers(model, state.removedIdentifiers))
+            {
+                state.removedIdentifiers.erase(item.first);
+            }
+
+            if (!state.removedIdentifiers.empty())
+            {
+                removeHeaderIdentifiers(model, state.removedIdentifiers);
+            }
+        }
     }
 
     // -------------------------------------------------------------------------------------------
@@ -2289,6 +4556,54 @@ quint64 PDFContentStructureModel::allocateVersion()
     return ++counter;
 }
 
+/// The indexes of the names of the elements of one model (PDFContentStructureModel::getIdentifierIndex). Immutable,
+/// once it is built; shared by the threads, which read the model.
+struct PDFContentStructureIdentifierIndex
+{
+    std::map<PDFObjectReference, PDFContentStructureElementId> objects;   ///< The object of the document -> the least element with it (a removed one too)
+    std::vector<PDFContentStructureElementId> newElements;                 ///< The elements without an object, the root aside, ascending ("tag:new<k>" is the item k - 1)
+    std::map<QByteArray, PDFContentStructureElementId> identifiers;        ///< /ID -> the least element with it, which is not removed
+
+    /// The elements, which the passes building the indexes visited (PDFContentStructureModel::getIndexedElementCount)
+    static inline std::atomic<quint64> indexedElementCount = 0;
+};
+
+quint64 PDFContentStructureModel::getIndexedElementCount()
+{
+    return PDFContentStructureIdentifierIndex::indexedElementCount.load(std::memory_order_relaxed);
+}
+
+std::shared_ptr<const PDFContentStructureIdentifierIndex> PDFContentStructureModel::getIdentifierIndex() const
+{
+    std::lock_guard<std::mutex> lock(m_identifierIndex.mutex);
+    if (!m_identifierIndex.index)
+    {
+        // One pass over the elements
+        auto index = std::make_shared<PDFContentStructureIdentifierIndex>();
+        for (size_t i = 1; i < m_elements.size(); ++i)
+        {
+            const PDFContentStructureElement& element = m_elements[i];
+            if (element.reference.isValid())
+            {
+                index->objects.emplace(element.reference, element.id);
+            }
+            else
+            {
+                index->newElements.push_back(element.id);
+            }
+
+            if (!element.isRemoved && element.elementId.has_value())
+            {
+                index->identifiers.emplace(*element.elementId, element.id);
+            }
+        }
+
+        PDFContentStructureIdentifierIndex::indexedElementCount.fetch_add(m_elements.size(), std::memory_order_relaxed);
+        m_identifierIndex.index = std::move(index);
+    }
+    return m_identifierIndex.index;
+}
+
 PDFContentStructureModelPointer PDFContentStructureModel::read(const PDFDocument* document, const PDFOperationControl* control)
 {
     if (PDFOperationControl::isOperationCanceled(control))
@@ -2342,13 +4657,17 @@ PDFInteger PDFContentStructureModel::getNextParentTreeKey() const
 {
     // ISO 32000-2, Table 354: "an integer greater than any key in the parent tree"
     PDFInteger nextKey = qMax<PDFInteger>(m_nextParentTreeKey, 0);
+    PDFInteger largestKey = m_largestUsedKey;
     if (!m_parentTree.empty())
     {
-        const PDFInteger largestKey = m_parentTree.rbegin()->first;
-        if (largestKey >= nextKey)
-        {
-            nextKey = largestKey < std::numeric_limits<PDFInteger>::max() ? largestKey + 1 : largestKey;
-        }
+        largestKey = qMax(largestKey, m_parentTree.rbegin()->first);
+    }
+
+    // Stage E5: also above the keys the pages and their annotations carry (Table 359), which the parent tree may
+    // not have (a document, whose tags were removed and whose pages kept their keys)
+    if (largestKey >= nextKey)
+    {
+        nextKey = largestKey < std::numeric_limits<PDFInteger>::max() ? largestKey + 1 : largestKey;
     }
 
     return nextKey;
@@ -2520,6 +4839,18 @@ PDFContentStructureModelPointer PDFContentStructureModel::applied(const std::vec
             case PDFContentStructureChange::Action::Refused:
                 // The structure stays as it is
                 break;
+
+            case PDFContentStructureChange::Action::CreateRoot:
+            case PDFContentStructureChange::Action::AddElement:
+            case PDFContentStructureChange::Action::RemoveElement:
+            case PDFContentStructureChange::Action::MoveElement:
+            case PDFContentStructureChange::Action::SetElementProperties:
+            case PDFContentStructureChange::Action::AttachContent:
+            case PDFContentStructureChange::Action::AssignKey:
+                // Stage E5: applied only by applied(changes, difference, errorText), which may refuse the
+                // list; a list with such an edit never comes here from a command (the engine calls the
+                // other function for it), and here the edit is left out
+                break;
         }
     }
 
@@ -2536,6 +4867,337 @@ PDFContentStructureModelPointer PDFContentStructureModel::applied(const std::vec
     }
 
     return model;
+}
+
+// ---- Stage E5: the edits of the structure commands (pdfcontentstructure.h, "Stage E5: the structure commands") ----
+
+PDFContentStructureModelPointer PDFContentStructureModel::applied(const std::vector<PDFContentStructureChange>& changes, PDFContentStructureDifference* difference, QString* errorText) const
+{
+    using Helper = PDFContentStructureModelHelper;
+
+    // A list without an edit of stage E5 is the list of a command of stage E0: never refused
+    if (!Helper::hasStructureEdit(changes))
+    {
+        return applied(changes, difference);
+    }
+
+    QString text;
+    if (!isComplete())
+    {
+        text = m_elements.empty() ? PDFTranslationContext::tr("The tags of the document cannot be read.") : Helper::getIncompleteText();
+    }
+
+    std::shared_ptr<PDFContentStructureModel> model;
+    if (text.isEmpty())
+    {
+        model = std::make_shared<PDFContentStructureModel>(*this);
+
+        // In the order of the list: the children of the removed sequences are removed before an edit looks at
+        // the elements (see applied(changes, difference))
+        Helper::RemovalBatch removals;
+        Helper::EditState state;
+        for (const PDFContentStructureChange& change : changes)
+        {
+            switch (change.action)
+            {
+                case PDFContentStructureChange::Action::RemoveSequence:
+                    Helper::removeSequence(*model, change, removals);
+                    break;
+
+                case PDFContentStructureChange::Action::SplitSequence:
+                    Helper::applyRemovals(*model, removals);
+                    Helper::splitSequence(*model, change);
+                    break;
+
+                case PDFContentStructureChange::Action::None:
+                case PDFContentStructureChange::Action::Untag:
+                case PDFContentStructureChange::Action::KeepWithWrap:
+                case PDFContentStructureChange::Action::Refused:
+                    break;
+
+                case PDFContentStructureChange::Action::CreateRoot:
+                case PDFContentStructureChange::Action::AddElement:
+                case PDFContentStructureChange::Action::RemoveElement:
+                case PDFContentStructureChange::Action::MoveElement:
+                case PDFContentStructureChange::Action::SetElementProperties:
+                case PDFContentStructureChange::Action::AttachContent:
+                case PDFContentStructureChange::Action::AssignKey:
+                    Helper::applyRemovals(*model, removals);
+                    if (!Helper::applyEdit(*model, state, change, &text))
+                    {
+                        model = nullptr;
+                    }
+                    break;
+            }
+
+            if (!model)
+            {
+                break;
+            }
+        }
+
+        if (model)
+        {
+            Helper::applyRemovals(*model, removals);
+            Helper::finishEdits(*model, state);
+        }
+    }
+
+    if (!model)
+    {
+        if (errorText)
+        {
+            *errorText = text;
+        }
+        return nullptr;
+    }
+
+    model->m_version = allocateVersion();
+
+    // The model is edited by a structure command, when the list has changed something (a list, which changes nothing,
+    // gives an empty difference - a command tells by it, that there is nothing to do)
+    PDFContentStructureDifference ownDifference;
+    PDFContentStructureDifference& usedDifference = difference ? *difference : ownDifference;
+    Helper::computeDifference(*this, *model, usedDifference);
+    if (!usedDifference.isEmpty())
+    {
+        model->m_isEdited = true;
+        usedDifference.m_after.isEdited = true;
+    }
+    usedDifference.m_versionBefore = m_version;
+    usedDifference.m_versionAfter = model->m_version;
+
+    return model;
+}
+
+bool PDFContentStructureModel::isValidTypeName(const QByteArray& name)
+{
+    if (name.isEmpty() || name.size() > MAXIMUM_TYPE_LENGTH)
+    {
+        return false;
+    }
+
+    for (const char character : name)
+    {
+        if (character < 0x21 || character > 0x7E)
+        {
+            return false;
+        }
+
+        switch (character)
+        {
+            case '(':
+            case ')':
+            case '<':
+            case '>':
+            case '[':
+            case ']':
+            case '{':
+            case '}':
+            case '/':
+            case '%':
+            case '#':
+                return false;
+
+            default:
+                break;
+        }
+    }
+
+    return true;
+}
+
+bool PDFContentStructureModel::isContentRegular(PDFInteger structuralParentKey, PDFInteger mcid) const
+{
+    return getElementOfMarkedContent(structuralParentKey, mcid) >= 0 && !m_irregularContent.count(ContentKey(structuralParentKey, mcid)) && !m_sharedKeys.count(structuralParentKey);
+}
+
+PDFInteger PDFContentStructureModel::getStructuralParentKey(PDFObjectReference page) const
+{
+    auto itAssigned = m_assignedKeys.find(page);
+    if (itAssigned != m_assignedKeys.cend())
+    {
+        return itAssigned->second;
+    }
+
+    auto it = m_structuralParentKeys.find(page);
+    return it != m_structuralParentKeys.cend() ? it->second : -1;
+}
+
+PDFContentStructureElementId PDFContentStructureModel::getElementByIdentifier(const QByteArray& identifier) const
+{
+    // The root has no /ID the model reads (its entries are kept as they are)
+    const std::shared_ptr<const PDFContentStructureIdentifierIndex> index = getIdentifierIndex();
+    auto it = index->identifiers.find(identifier);
+    return it != index->identifiers.cend() ? it->second : -1;
+}
+
+PDFContentTableAttributes PDFContentStructureModel::getTableAttributes(PDFContentStructureElementId element) const
+{
+    return PDFContentStructureModelHelper::getTableAttributes(*this, element);
+}
+
+std::vector<PDFContentStructureElementId> PDFContentStructureModel::getTableHeaderCells(PDFContentStructureElementId table) const
+{
+    std::vector<PDFContentStructureElementId> result;
+    if (!PDFContentStructureModelHelper::isElement(*this, table) || table == 0 || !PDFContentStructureTypes::isTable(m_elements[size_t(table)].standardType))
+    {
+        return result;
+    }
+
+    // Depth first in the order of /K, without recursion, each element once; a table below is not entered: its
+    // cells belong to it
+    size_t visitedCount = 0;
+    std::set<PDFContentStructureElementId> visited = { table };
+    std::vector<std::pair<PDFContentStructureElementId, int>> stack = { std::make_pair(table, 0) };
+    while (!stack.empty() && visitedCount < MAXIMUM_TABLE_CELLS)
+    {
+        const PDFContentStructureElementId current = stack.back().first;
+        const int level = stack.back().second;
+        stack.pop_back();
+        ++visitedCount;
+
+        const PDFContentStructureElement& element = m_elements[size_t(current)];
+        if (current != table)
+        {
+            if (PDFContentStructureTypes::isTable(element.standardType))
+            {
+                continue;
+            }
+
+            if (PDFContentStructureTypes::isTableHeaderCell(element.standardType))
+            {
+                result.push_back(current);
+            }
+        }
+
+        if (level >= MAXIMUM_DEPTH)
+        {
+            continue;
+        }
+
+        for (auto it = element.children.crbegin(); it != element.children.crend(); ++it)
+        {
+            if (it->kind == PDFContentStructureChild::Kind::Element && PDFContentStructureModelHelper::isElement(*this, it->element) && visited.insert(it->element).second)
+            {
+                stack.emplace_back(it->element, level + 1);
+            }
+        }
+    }
+
+    return result;
+}
+
+std::pair<PDFInteger, PDFInteger> PDFContentStructureModel::getAddedAndRemovedElementCounts() const
+{
+    PDFInteger added = 0;
+    PDFInteger removed = 0;
+    for (const PDFContentStructureElement& element : m_elements)
+    {
+        if (element.id <= 0)
+        {
+            continue;
+        }
+
+        if (element.isRemoved)
+        {
+            removed += element.reference.isValid() ? 1 : 0;
+        }
+        else if (!element.reference.isValid())
+        {
+            ++added;
+        }
+    }
+
+    return std::make_pair(added, removed);
+}
+
+QString PDFContentStructureModel::getElementText(PDFContentStructureElementId element) const
+{
+    const PDFContentStructureElement* data = getElement(element);
+    if (!data)
+    {
+        return QString();
+    }
+
+    if (element == 0)
+    {
+        return QStringLiteral("root");
+    }
+
+    if (!data->reference.isValid())
+    {
+        // The number of the new element: the elements without an object before it, the root aside, + 1
+        const std::shared_ptr<const PDFContentStructureIdentifierIndex> index = getIdentifierIndex();
+        const auto it = std::lower_bound(index->newElements.cbegin(), index->newElements.cend(), element);
+        return QStringLiteral("tag:new%1").arg(qlonglong(it - index->newElements.cbegin()) + 1);
+    }
+
+    if (data->reference.generation == 0)
+    {
+        return QStringLiteral("tag:%1").arg(data->reference.objectNumber);
+    }
+    return QStringLiteral("tag:%1:%2").arg(data->reference.objectNumber).arg(data->reference.generation);
+}
+
+PDFContentStructureElementId PDFContentStructureModel::parseElementText(const QString& text) const
+{
+    if (text == QLatin1String("root"))
+    {
+        return (!m_elements.empty() && !m_elements.front().isRemoved) ? 0 : -1;
+    }
+
+    const QLatin1String prefix("tag:");
+    if (!text.startsWith(prefix))
+    {
+        return -1;
+    }
+
+    const QString name = text.mid(prefix.size());
+    const QLatin1String newPrefix("new");
+    if (name.startsWith(newPrefix))
+    {
+        bool isNumber = false;
+        const qlonglong newIndex = name.mid(newPrefix.size()).toLongLong(&isNumber);
+        if (!isNumber || newIndex < 1)
+        {
+            return -1;
+        }
+
+        const std::shared_ptr<const PDFContentStructureIdentifierIndex> index = getIdentifierIndex();
+        if (newIndex > qlonglong(index->newElements.size()))
+        {
+            return -1;
+        }
+
+        const PDFContentStructureElement& element = m_elements[size_t(index->newElements[size_t(newIndex - 1)])];
+        return element.isRemoved ? -1 : element.id;
+    }
+
+    const QStringList parts = name.split(QLatin1Char(':'));
+    if (parts.size() < 1 || parts.size() > 2)
+    {
+        return -1;
+    }
+
+    bool isObjectNumber = false;
+    bool isGeneration = true;
+    const qlonglong objectNumber = parts[0].toLongLong(&isObjectNumber);
+    const qlonglong generation = parts.size() == 2 ? parts[1].toLongLong(&isGeneration) : 0;
+    if (!isObjectNumber || !isGeneration || objectNumber < 1 || generation < 0 || (parts.size() == 2 && generation == 0))
+    {
+        // "tag:12:0" is not the name getElementText gives: one element has one name
+        return -1;
+    }
+
+    const std::shared_ptr<const PDFContentStructureIdentifierIndex> index = getIdentifierIndex();
+    auto it = index->objects.find(PDFObjectReference(objectNumber, generation));
+    if (it == index->objects.cend())
+    {
+        return -1;
+    }
+
+    return m_elements[size_t(it->second)].isRemoved ? -1 : it->second;
 }
 
 PDFContentStructureModelPointer PDFContentStructureModel::reverted(const PDFContentStructureDifference& difference) const
@@ -2571,10 +5233,12 @@ bool PDFContentStructureModel::isEqual(const PDFContentStructureModel& other) co
 
     if (m_elements.size() != other.m_elements.size() || m_parentTree.size() != other.m_parentTree.size() ||
         m_nextParentTreeKey != other.m_nextParentTreeKey || m_issues != other.m_issues || m_structureTreeRoot != other.m_structureTreeRoot ||
-        m_isModified != other.m_isModified || m_isComplete != other.m_isComplete || m_singleChildElements != other.m_singleChildElements ||
+        m_isModified != other.m_isModified || m_isComplete != other.m_isComplete || m_isRootUnreadable != other.m_isRootUnreadable || m_singleChildElements != other.m_singleChildElements ||
         m_foreignParentTreeItems != other.m_foreignParentTreeItems || m_structuralParentKeys != other.m_structuralParentKeys ||
         m_irregularContent != other.m_irregularContent || m_largestChildContentId != other.m_largestChildContentId ||
-        m_sourceFingerprint != other.m_sourceFingerprint)
+        m_sourceFingerprint != other.m_sourceFingerprint || m_assignedKeys != other.m_assignedKeys || m_isEdited != other.m_isEdited ||
+        m_pageKeys != other.m_pageKeys || m_sharedKeys != other.m_sharedKeys || m_largestUsedKey != other.m_largestUsedKey ||
+        m_reservedIdentifiers != other.m_reservedIdentifiers || m_namespaces != other.m_namespaces || m_namespace2 != other.m_namespace2)
     {
         return false;
     }
@@ -2641,6 +5305,7 @@ QByteArray PDFContentStructureModel::computeSourceFingerprint(const PDFDocument*
 bool PDFContentStructureDifference::isEmpty() const
 {
     return m_before.elements.empty() && m_before.parentTree.empty() && m_touchedContents.empty() && m_before.largestChildContentId.empty() &&
+           m_before.structuralParentKeys.empty() && m_before.assignedKeys.empty() &&
            m_before.elementCount == m_after.elementCount && m_before.nextParentTreeKey == m_after.nextParentTreeKey && m_before.isModified == m_after.isModified;
 }
 

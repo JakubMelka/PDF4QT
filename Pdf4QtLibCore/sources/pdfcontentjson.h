@@ -84,6 +84,7 @@ public:
     static constexpr int DEFAULT_LIST_DEPTH = 4;
     static constexpr int MAXIMUM_LIST_DEPTH = 16;
     static constexpr int MAXIMUM_LIST_PAGE_COUNT = 20;
+    static constexpr int MAXIMUM_LIST_READING_ORDER = 10000;    ///< Stage E5: most elements of "structure.readingOrder" of one page; the rest is cut ("truncated": true)
 
     /// Most characters (UTF-16 code units) of the texts of the document one listing returns: the
     /// values of "text" and "actualText" of its objects together. A densely printed page has
@@ -213,9 +214,27 @@ public:
 
     /// The listing of one page for the mode list: { page, revision, width, height, rotation,
     /// userUnit, objects: [ { id, kind, rect, text?, appearance?, layer?, tag?, readOnly?,
-    /// children? } ], nextOffset? }. Text of the document carries "origin": "document".
+    /// children? } ], nextOffset?, structure? }. Text of the document carries "origin": "document".
     ///
     /// "revision" is getPageRevision in hexadecimal digits.
+    ///
+    /// "tag" (stage E0, and stage E5: pdfcontentcommands_structure.h, contract 11) is an object:
+    ///  - of a marked content node, what its operator says: "name" (the tag of BDC / BMC / MP /
+    ///    DP), "mcid", "artifact": true, "actualText" - each only when it is there;
+    ///  - of EVERY node of the page (a marked content too), what the node is for the structure
+    ///    (PDFContentTagging::getTagOfNode with the structure model of the session, when it is
+    ///    loaded): inside of a regular sequence "element" (PDFContentStructureModel::
+    ///    getElementText: "tag:<number>"), "type" (/S of the element) and "mcid" (of the sequence);
+    ///    inside of an artifact "artifact": true and, when given, "artifactType" and "subtype";
+    ///  - "origin": "document" with every name of the document.
+    /// A node, which is not tagged and is no marked content, has no "tag"; the nodes of a form
+    /// carry only what their marked content operators say.
+    ///
+    /// "structure" (stage E5; only when the structure model of the session is loaded and the
+    /// document has a structure tree): { key?, readingOrder, truncated? } - "key" is
+    /// /StructParents of the page (left out for a page without one), "readingOrder" the elements
+    /// with content on the page in the order of the structure tree (at most
+    /// MAXIMUM_LIST_READING_ORDER; "truncated": true, when the list is not whole).
     ///
     /// "rect" is in points of the unrotated default user space of the page, also for an object
     /// inside of a form: such an object is listed below one use of its form, and its box in the

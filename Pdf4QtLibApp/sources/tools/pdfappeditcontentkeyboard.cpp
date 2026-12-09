@@ -513,6 +513,15 @@ std::vector<std::pair<QString, QString>> PDFAppEditContentKeyboard::getKeyRows(c
         }
     }
 
+    // Stage E5 (FX32): the keys of the views of the tabs (the tab Structure), in the order of the tabs
+    for (const PDFAppEditContentTabEntry* tab : registry.getTabs())
+    {
+        for (const std::pair<QKeySequence, QString>& row : tab->getKeyRows())
+        {
+            rows.emplace_back(row.first.toString(QKeySequence::NativeText), row.second);
+        }
+    }
+
     rows.emplace_back(QKeySequence(Qt::Key_F6).toString(QKeySequence::NativeText), tr("Next pane"));
     return rows;
 }

@@ -1904,7 +1904,8 @@ PDFContentWriteResult PDFContentDocumentWriter::write(const PDFDocument* documen
     //      builder in part A, and the steps above have touched no object of the structure. ----
     if (isStructureWritten && structure)
     {
-        PDFStructureTreeWriteResult structureResult = PDFStructureTreeWriter::write(builder, *structure);
+        // Stage E5: with the version of the header - a first tagging of a document older than PDF 1.4 sets /Version
+        PDFStructureTreeWriteResult structureResult = PDFStructureTreeWriter::write(builder, *structure, document->getInfo()->version);
         Q_ASSERT(structureResult.errors.empty());
         for (QString& error : structureResult.errors)
         {

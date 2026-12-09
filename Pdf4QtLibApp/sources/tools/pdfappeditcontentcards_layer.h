@@ -48,6 +48,10 @@ class PDFAppEditContentRegistry;
 //    says isShown, asked at every update of the card. Package P52 of stage E5 registers its row Tag so, without a
 //    change of this file. In this stage no such row is registered and the card has the row Layer only; the test of
 //    the card registers a row of its own to prove the place.
+//    After the review R27 of stage E5 (R27-1): the card is never collapsed and has no link (every frame draws it open)
+//    - the row Layer, the rows of the other packages right under it (the row Tag), the fact, and the note of the layers
+//    of the frame -layers-assign, which is shown while the tab Layers is the current tab - all of it the content of
+//    the card, no summary.
 //
 // The card classes are private to the .cpp.
 

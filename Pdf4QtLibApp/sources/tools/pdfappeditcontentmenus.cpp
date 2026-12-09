@@ -1137,6 +1137,12 @@ QMenu* PDFAppEditContentMenus::openMenu(const QString& menuId, const QPoint& glo
             submenu->setEnabled(entry->isEnabled(m_context));
             for (const PDFAppEditContentActionChoice& choice : choices)
             {
+                if (choice.isSeparatorBefore && !submenu->isEmpty())
+                {
+                    // Stage E5 (the skeleton): the groups of the menu Tag as (the types, Artifact, More Types...)
+                    submenu->addSeparator();
+                }
+
                 QAction* action = submenu->addAction(choice.iconName.isEmpty() ? QIcon() : PDFThemeIcons::getIcon(choice.iconName), choice.title);
                 action->setProperty(ACTION_PROPERTY, entry->getId());
                 action->setProperty(CHOICE_PROPERTY, choice.id);

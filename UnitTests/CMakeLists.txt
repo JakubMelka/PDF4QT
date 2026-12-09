@@ -559,8 +559,10 @@ endforeach()
 # Edit Content, stage E4 (zadani.md 11.3, 12.5), the core, one program per package: P41 the color in any color space,
 # the commands of the colors and of the print production (ContentColor: tst_contentcolortest.cpp); P42 the layers
 # model, the writer of /OCProperties and the commands of the layers (ContentLayers: tst_contentlayerstest.cpp); P43
-# the forms, the transparency groups, the patterns and the shadings (ContentGroups: tst_contentgroupstest.cpp)
-foreach(PDF4QT_CONTENT_CORE_TEST ContentColor ContentLayers ContentGroups)
+# the forms, the transparency groups, the patterns and the shadings (ContentGroups: tst_contentgroupstest.cpp).
+# Stage E5 (zadani.md 11.3, 12.8): P51 the structure commands, the tagging of the content, the list of the structure
+# types, the writer of the structure and of a name tree (ContentStructure: tst_contentstructuretest.cpp)
+foreach(PDF4QT_CONTENT_CORE_TEST ContentColor ContentLayers ContentGroups ContentStructure)
     string(TOLOWER "${PDF4QT_CONTENT_CORE_TEST}" PDF4QT_CONTENT_CORE_TEST_FILE)
     add_executable(UnitTests${PDF4QT_CONTENT_CORE_TEST}
         tst_${PDF4QT_CONTENT_CORE_TEST_FILE}test.cpp
@@ -1395,8 +1397,11 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     # tst_apptoolcontentcolortest.cpp), P42 the tab Layers and the cards of the layers (AppToolContentLayers:
     # tst_apptoolcontentlayerstest.cpp), P43 the isolation, the cards of the forms, the groups, the shadings and the
     # tiling patterns (AppToolContentGroups: tst_apptoolcontentgroupstest.cpp), the card and the tool of the shadings
-    # (AppToolContentShading: tst_apptoolcontentshadingtest.cpp); the precompiled header of the root fixture
-    foreach(PDF4QT_CONTENT_APP_TEST AppToolContentColor AppToolContentLayers AppToolContentGroups AppToolContentShading)
+    # (AppToolContentShading: tst_apptoolcontentshadingtest.cpp); the precompiled header of the root fixture.
+    # Stage E5: P52a the tab Structure (AppToolContentStructure: tst_apptoolcontentstructuretest.cpp), P52b the cards
+    # of the tags and the reading order on the canvas (AppToolContentTag: tst_apptoolcontenttagtest.cpp) - two
+    # programs, one source each, so that the two packages never build each other's source
+    foreach(PDF4QT_CONTENT_APP_TEST AppToolContentColor AppToolContentLayers AppToolContentGroups AppToolContentShading AppToolContentStructure AppToolContentTag)
         string(TOLOWER "${PDF4QT_CONTENT_APP_TEST}" PDF4QT_CONTENT_APP_TEST_FILE)
         add_executable(UnitTests${PDF4QT_CONTENT_APP_TEST}
             tst_${PDF4QT_CONTENT_APP_TEST_FILE}test.cpp
@@ -1450,6 +1455,8 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
         apptoolpageslifetime_content_layers.cpp
         apptoolpageslifetime_content_groups.cpp
         apptoolpageslifetime_content_shading.cpp
+        apptoolpageslifetime_content_structure.cpp
+        apptoolpageslifetime_content_tag.cpp
     )
     target_link_libraries(UnitTestsAppToolPagesLifetime PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture UnitTestsAppToolOwnTabFixture Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Test)
     pdf4qt_target_precompile_headers(UnitTestsAppToolPagesLifetime REUSE_FROM UnitTestsAppDocumentFixture)
