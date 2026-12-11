@@ -23,6 +23,7 @@
 #include "pdfappmcpconfirmdialog.h"
 #include "pdfappmcpchange.h"
 #include "pdfappmcpclientnames.h"
+#include "pdfappmcpcontenttool.h"
 #include "pdfappmcpdocumentresolver.h"
 #include "pdfapplocale.h"
 #include "pdfappdocument.h"
@@ -41,11 +42,13 @@
 #include <QDateTime>
 #include <QEvent>
 #include <QFileInfo>
+#include <QFontMetrics>
 #include <QHBoxLayout>
 #include <QJsonArray>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QVBoxLayout>
 
 #include <cmath>
@@ -311,11 +314,36 @@ QString PDFAppMcpConfirmDialog::formatRemainingTime(qint64 milliseconds)
     return QStringLiteral("%1:%2").arg(seconds / 60).arg(seconds % 60, 2, 10, QLatin1Char('0'));
 }
 
+std::vector<PDFTextLink*> PDFAppMcpConfirmDialog::getContentPageLinks() const
+{
+    std::vector<PDFTextLink*> links;
+    for (const QPointer<PDFTextLink>& link : m_contentPageLinks)
+    {
+        if (link)
+        {
+            links.push_back(link.data());
+        }
+    }
+    return links;
+}
+
+bool PDFAppMcpConfirmDialog::isContentChange() const
+{
+    return m_confirmation->details.value(QString::fromLatin1(PDFAppMcpContentTool::DETAIL_CONTENT_CHANGE)).toBool();
+}
+
 void PDFAppMcpConfirmDialog::setShowOnPageVisible(bool isVisible)
 {
     if (m_showOnPageLink)
     {
         m_showOnPageLink->setVisible(isVisible);
+    }
+    for (const QPointer<PDFTextLink>& link : m_contentPageLinks)
+    {
+        if (link)
+        {
+            link->setVisible(isVisible);
+        }
     }
 }
 
@@ -369,6 +397,18 @@ QString PDFAppMcpConfirmDialog::createReason(const PDFAppMcpConfirmation& confir
     if (names.size() == 3)
     {
         return tr("Asked because %1, %2 and %3 are set to Ask").arg(names[0], names[1], names[2]);
+    }
+
+    // A change of the content (Edit Content, contract 5): asked by its own rule; the rule of the overwrite and the
+    // modal dialog keep their texts
+    const bool isContentChange = confirmation.details.value(QString::fromLatin1(PDFAppMcpContentTool::DETAIL_CONTENT_CHANGE)).toBool();
+    if (isContentChange && confirmation.isAlwaysConfirmed)
+    {
+        if (confirmation.isAfterDialog)
+        {
+            return tr("Asked because a dialog was open when the request came");
+        }
+        return confirmation.kind == PDFAppMcpConfirmationKind::Save ? tr("Overwriting the original file is always confirmed") : PDFAppMcpContentTool::getReasonText();
     }
     if (confirmation.isAlwaysConfirmed)
     {
@@ -455,6 +495,142 @@ QWidget* PDFAppMcpConfirmDialog::createInfoRow(const QString& iconName, PDFLabel
     return row;
 }
 
+int PDFAppMcpConfirmDialog::getContentRowsHeight(int fontMetricsHeight)
+{
+    const int rowHeight = qMax(16, fontMetricsHeight);
+    return MAXIMUM_ROWS * rowHeight + (MAXIMUM_ROWS - 1) * CONTENT_ROW_SPACING;
+}
+
+QWidget* PDFAppMcpConfirmDialog::createChangeRow(QWidget* parent, const PDFAppMcpChangeRow& row, int detailLength)
+{
+    using Helper = PDFAppMcpConfirmDialogHelper;
+
+    // Change row (940:134128): icon 16, gap 10, the action Medium 12 with the
+    // page Regular 12 text/tertiary, the quote Regular 11 text/muted
+    QWidget* rowWidget = new QWidget(parent);
+    rowWidget->setObjectName(QStringLiteral("changeRow"));
+    QHBoxLayout* rowLayout = new QHBoxLayout(rowWidget);
+    rowLayout->setContentsMargins(0, 0, 0, 0);
+    rowLayout->setSpacing(10);
+    rowLayout->addWidget(Helper::createIcon(row.iconName.isEmpty() ? QStringLiteral("edit") : row.iconName, 16, PDFThemeColors::IconDefault, rowWidget), 0, Qt::AlignTop);
+
+    QVBoxLayout* textLayout = new QVBoxLayout();
+    textLayout->setContentsMargins(0, 0, 0, 0);
+    textLayout->setSpacing(2);
+    QHBoxLayout* lineLayout = new QHBoxLayout();
+    lineLayout->setContentsMargins(0, 0, 0, 0);
+    lineLayout->setSpacing(8);
+    PDFLabel* action = Helper::createLabel(PDFThemeFonts::Role::SmallMedium, PDFThemeColors::TextPrimary, rowWidget, false);
+    action->setText(sanitize(row.text));
+    lineLayout->addWidget(action, 1);
+    if (row.pageIndex >= 0 && m_confirmation->document)
+    {
+        // A changed page of a change of the content: its own Show on Page (the result of the page on the canvas)
+        PDFTextLink* link = new PDFTextLink(QString(), rowWidget);
+        link->setObjectName(QStringLiteral("showOnPage%1").arg(row.pageIndex));
+        link->setProperty("pageIndex", qlonglong(row.pageIndex));
+        connect(link, &PDFTextLink::clicked, this, &PDFAppMcpConfirmDialog::onShowContentPageClicked);
+        lineLayout->addWidget(link, 0, Qt::AlignVCenter);
+        m_contentPageLinks.emplace_back(link);
+    }
+    else if (!row.page.isEmpty())
+    {
+        PDFLabel* page = Helper::createLabel(PDFThemeFonts::Role::Small, PDFThemeColors::TextTertiary, rowWidget, false);
+        page->setText(sanitize(row.page));
+        lineLayout->addWidget(page, 0);
+    }
+    textLayout->addLayout(lineLayout);
+    m_rowLabels.emplace_back(action);
+
+    if (!row.detail.isEmpty())
+    {
+        PDFLabel* detail = Helper::createLabel(PDFThemeFonts::Role::CaptionRegular, PDFThemeColors::TextMuted, rowWidget, true);
+        detail->setLineHeight(15);
+        detail->setText(sanitize(row.detail, detailLength));
+        textLayout->addWidget(detail);
+    }
+    rowLayout->addLayout(textLayout, 1);
+    return rowWidget;
+}
+
+void PDFAppMcpConfirmDialog::addContentRows(QWidget* box, QBoxLayout* layout, bool isWithAllFacts)
+{
+    using Helper = PDFAppMcpConfirmDialogHelper;
+
+    // The rows scroll inside of the box; the viewport and the body are transparent (the box draws bg/subtle)
+    QScrollArea* scrollArea = new QScrollArea(box);
+    scrollArea->setObjectName(QStringLiteral("contentRowsScrollArea"));
+    scrollArea->setFrameShape(QFrame::NoFrame);
+    scrollArea->setWidgetResizable(true);
+    scrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scrollArea->viewport()->setAutoFillBackground(false);
+
+    QWidget* body = new QWidget(scrollArea);
+    body->setObjectName(QStringLiteral("contentRows"));
+    body->setAutoFillBackground(false);
+    QVBoxLayout* bodyLayout = new QVBoxLayout(body);
+    bodyLayout->setContentsMargins(0, 0, 0, 0);
+    bodyLayout->setSpacing(CONTENT_ROW_SPACING);
+
+    // EVERY row: the kinds of the operations, then one row per changed page with its own link (N3); the detail of a
+    // row of a layer may start with the whole name of the layer (R35-7)
+    std::vector<QWidget*> rowWidgets;
+    for (const QJsonValue& value : m_confirmation->details.value(QStringLiteral("rows")).toArray())
+    {
+        QWidget* rowWidget = createChangeRow(body, PDFAppMcpChangeRow::fromJson(value.toObject()), MAXIMUM_CONTENT_TEXT_LENGTH);
+        bodyLayout->addWidget(rowWidget);
+        rowWidgets.push_back(rowWidget);
+    }
+
+    // The facts of the texts whole (what an image of a page cannot show), each line of a text sanitized
+    for (const QJsonValue& value : m_confirmation->details.value(QStringLiteral("facts")).toArray())
+    {
+        const QJsonObject fact = value.toObject();
+        const QString key = fact.value(QStringLiteral("key")).toString();
+        if (key.isEmpty() || (!isWithAllFacts && !fact.value(QString::fromLatin1(PDFAppMcpContentTool::DETAIL_CONTENT_FACT)).toBool()))
+        {
+            continue;
+        }
+
+        // A line holds one text, whole up to PDFContentMcp::MAXIMUM_HIDDEN_TEXT_LENGTH characters, with its label (R35-1)
+        QStringList lines;
+        for (const QString& line : fact.value(QStringLiteral("value")).toString().split(QLatin1Char('\n')))
+        {
+            lines << sanitize(line, MAXIMUM_CONTENT_TEXT_LENGTH);
+        }
+
+        QWidget* factWidget = new QWidget(body);
+        factWidget->setObjectName(QStringLiteral("contentFact"));
+        QVBoxLayout* factLayout = new QVBoxLayout(factWidget);
+        factLayout->setContentsMargins(26, 0, 0, 0);
+        factLayout->setSpacing(2);
+        PDFLabel* keyLabel = Helper::createLabel(PDFThemeFonts::Role::SmallMedium, PDFThemeColors::TextPrimary, factWidget, true);
+        keyLabel->setText(sanitize(key, 40));
+        PDFLabel* valueLabel = Helper::createLabel(PDFThemeFonts::Role::CaptionRegular, PDFThemeColors::TextMuted, factWidget, true);
+        valueLabel->setLineHeight(15);
+        valueLabel->setText(lines.join(QLatin1Char('\n')));
+        factLayout->addWidget(keyLabel);
+        factLayout->addWidget(valueLabel);
+        bodyLayout->addWidget(factWidget);
+        rowWidgets.push_back(factWidget);
+    }
+    bodyLayout->addStretch(1);
+    scrollArea->setWidget(body);
+
+    // The height of all rows, at most the pixel height of MAXIMUM_ROWS plain rows (R35-5: a fact of many long texts is
+    // one widget - it scrolls inside of the box, the card keeps its buttons inside of the tab)
+    const int width = qMax(1, CARD_WIDTH - 2 * 22 - 2 * 12);
+    int allHeight = 0;
+    for (size_t i = 0; i < rowWidgets.size(); ++i)
+    {
+        QWidget* rowWidget = rowWidgets[i];
+        allHeight += (rowWidget->hasHeightForWidth() ? rowWidget->heightForWidth(width) : rowWidget->sizeHint().height()) + (i > 0 ? bodyLayout->spacing() : 0);
+    }
+    const int boundedHeight = getContentRowsHeight(QFontMetrics(PDFThemeFonts::getFont(PDFThemeFonts::Role::SmallMedium)).height());
+    scrollArea->setFixedHeight(qMax(1, qMin(allHeight, boundedHeight)));
+    layout->addWidget(scrollArea);
+}
+
 void PDFAppMcpConfirmDialog::addChangeBody()
 {
     using Helper = PDFAppMcpConfirmDialogHelper;
@@ -481,59 +657,30 @@ void PDFAppMcpConfirmDialog::addChangeBody()
         rows.push_back(row);
     }
 
-    const int shown = qMin<int>(int(rows.size()), MAXIMUM_ROWS);
-    for (int i = 0; i < shown; ++i)
+    if (isContentChange())
     {
-        const PDFAppMcpChangeRow& row = rows[i];
-
-        // Change row (940:134128): icon 16, gap 10, the action Medium 12 with the
-        // page Regular 12 text/tertiary, the quote Regular 11 text/muted
-        QWidget* rowWidget = new QWidget(box);
-        rowWidget->setObjectName(QStringLiteral("changeRow"));
-        QHBoxLayout* rowLayout = new QHBoxLayout(rowWidget);
-        rowLayout->setContentsMargins(0, 0, 0, 0);
-        rowLayout->setSpacing(10);
-        rowLayout->addWidget(Helper::createIcon(row.iconName.isEmpty() ? QStringLiteral("edit") : row.iconName, 16, PDFThemeColors::IconDefault, rowWidget), 0, Qt::AlignTop);
-
-        QVBoxLayout* textLayout = new QVBoxLayout();
-        textLayout->setContentsMargins(0, 0, 0, 0);
-        textLayout->setSpacing(2);
-        QHBoxLayout* lineLayout = new QHBoxLayout();
-        lineLayout->setContentsMargins(0, 0, 0, 0);
-        lineLayout->setSpacing(8);
-        PDFLabel* action = Helper::createLabel(PDFThemeFonts::Role::SmallMedium, PDFThemeColors::TextPrimary, rowWidget, false);
-        action->setText(sanitize(row.text));
-        lineLayout->addWidget(action, 1);
-        if (!row.page.isEmpty())
-        {
-            PDFLabel* page = Helper::createLabel(PDFThemeFonts::Role::Small, PDFThemeColors::TextTertiary, rowWidget, false);
-            page->setText(sanitize(row.page));
-            lineLayout->addWidget(page, 0);
-        }
-        textLayout->addLayout(lineLayout);
-        m_rowLabels.emplace_back(action);
-
-        if (!row.detail.isEmpty())
-        {
-            PDFLabel* detail = Helper::createLabel(PDFThemeFonts::Role::CaptionRegular, PDFThemeColors::TextMuted, rowWidget, true);
-            detail->setLineHeight(15);
-            detail->setText(sanitize(row.detail, MAXIMUM_QUOTE_LENGTH * 2));
-            textLayout->addWidget(detail);
-        }
-        rowLayout->addLayout(textLayout, 1);
-        layout->addWidget(rowWidget);
+        // Edit Content (contract 5): all rows with a link per changed page, the facts of the texts
+        addContentRows(box, layout, true);
     }
-
-    if (int(rows.size()) > shown)
+    else
     {
-        PDFLabel* more = Helper::createLabel(PDFThemeFonts::Role::CaptionRegular, PDFThemeColors::TextMuted, box, false);
-        more->setText(tr("and %Ln more", nullptr, int(rows.size()) - shown));
-        more->setContentsMargins(26, 0, 0, 0);
-        layout->addWidget(more);
-    }
+        const int shown = qMin<int>(int(rows.size()), MAXIMUM_ROWS);
+        for (int i = 0; i < shown; ++i)
+        {
+            layout->addWidget(createChangeRow(box, rows[i], MAXIMUM_QUOTE_LENGTH * 2));
+        }
 
-    // Show on Page of the proposed annotations (955:143756, aligned to the text)
-    addShowOnPageLink(box, layout);
+        if (int(rows.size()) > shown)
+        {
+            PDFLabel* more = Helper::createLabel(PDFThemeFonts::Role::CaptionRegular, PDFThemeColors::TextMuted, box, false);
+            more->setText(tr("and %Ln more", nullptr, int(rows.size()) - shown));
+            more->setContentsMargins(26, 0, 0, 0);
+            layout->addWidget(more);
+        }
+
+        // Show on Page of the proposed annotations (955:143756, aligned to the text)
+        addShowOnPageLink(box, layout);
+    }
     addContent(box);
 
     // The signature warning of a signed or certified document (958:27533), above the undo note as in 958:27126
@@ -696,11 +843,16 @@ void PDFAppMcpConfirmDialog::addSaveBody()
         facts->addRow(tr("Unsaved changes"), unsaved.isEmpty() ? tr("None") : sanitize(unsaved, 256));
     }
 
-    // A tool of the catalog gives its own facts
+    // A tool of the catalog gives its own facts (the facts of the texts of a change of the content are shown whole
+    // with its rows below)
     for (const QJsonValue& value : m_confirmation->details.value(QStringLiteral("facts")).toArray())
     {
         const QJsonObject fact = value.toObject();
         const QString key = fact.value(QStringLiteral("key")).toString();
+        if (fact.value(QString::fromLatin1(PDFAppMcpContentTool::DETAIL_CONTENT_FACT)).toBool() && isContentChange())
+        {
+            continue;
+        }
         if (!key.isEmpty() && facts->getRowCount() < 8)
         {
             facts->addRow(sanitize(key, 40), sanitize(fact.value(QStringLiteral("value")).toString(), 256));
@@ -718,6 +870,18 @@ void PDFAppMcpConfirmDialog::addSaveBody()
         layout->addLayout(linkBox);
     }
     addContent(box);
+
+    // A change of the content saved to a file (contract 5): its rows with a link per changed page in their own box
+    if (isContentChange())
+    {
+        PDFAppMcpBodyBox* changesBox = new PDFAppMcpBodyBox(this);
+        changesBox->setObjectName(QStringLiteral("changes"));
+        QVBoxLayout* changesLayout = new QVBoxLayout(changesBox);
+        changesLayout->setContentsMargins(12, 10, 12, 10);
+        changesLayout->setSpacing(10);
+        addContentRows(changesBox, changesLayout, false);
+        addContent(changesBox);
+    }
 
     // The overwrite note (940:134698): the previous content of the file is lost
     if ((!isCopy && !isNewTab) || isOverwrite)
@@ -882,6 +1046,15 @@ void PDFAppMcpConfirmDialog::updateTexts()
     {
         m_showOnPageLink->setText(tr("Show on Page"));
     }
+    for (const QPointer<PDFTextLink>& link : m_contentPageLinks)
+    {
+        if (link)
+        {
+            // Every link of a page row names its page for a screen reader (the visible text is the same in each row)
+            link->setText(tr("Show on Page"));
+            link->setAccessibleName(PDFAppMcpContentTool::getShowPageLinkName(PDFInteger(link->property("pageIndex").toLongLong()) + 1));
+        }
+    }
 
     const int changeCount = qMax(1, confirmation.details.value(QStringLiteral("changeCount")).toInt(1));
     const int signatureCount = qMax(0, confirmation.details.value(QStringLiteral("signatureCount")).toInt());
@@ -912,6 +1085,15 @@ void PDFAppMcpConfirmDialog::updateTexts()
             label->setText(confirmation.details.value(QStringLiteral("fileDamaged")).toBool()
                                ? tr("This document comes from a damaged file, so it cannot keep the signed revision. When you save the result, its signatures will no longer be valid.")
                                : tr("This tool rewrites the whole file, so it cannot keep the signed revision. When you save the result, its signatures will no longer be valid."));
+        }
+        else if (kind == QLatin1String("signatureTitle") && isContentChange())
+        {
+            // A change of the content of the pages (contract 5), not of the annotations
+            label->setText(PDFAppMcpContentTool::getSignatureTitle(signatureCount));
+        }
+        else if (kind == QLatin1String("signatureText") && isContentChange())
+        {
+            label->setText(PDFAppMcpContentTool::getSignatureText(document));
         }
         else if (kind == QLatin1String("signatureTitle"))
         {
@@ -1092,6 +1274,16 @@ void PDFAppMcpConfirmDialog::onDenyClicked()
 void PDFAppMcpConfirmDialog::onShowOnPageClicked()
 {
     Q_EMIT showOnPageRequested(getConfirmationId());
+}
+
+void PDFAppMcpConfirmDialog::onShowContentPageClicked()
+{
+    const QObject* link = sender();
+    const QVariant pageIndex = link ? link->property("pageIndex") : QVariant();
+    if (pageIndex.isValid())
+    {
+        Q_EMIT showContentPageRequested(getConfirmationId(), PDFInteger(pageIndex.toLongLong()));
+    }
 }
 
 bool PDFAppMcpConfirmDialog::focusNextPrevChild(bool next)

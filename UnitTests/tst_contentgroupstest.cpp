@@ -1437,7 +1437,7 @@ void ContentGroupsTest::patternJsonRefusals()
     const QString expectedName = QStringLiteral("The name of a color space is expected: \"DeviceGray\", \"DeviceRGB\", \"DeviceCMYK\" or \"/<resource name>\".");
     const std::vector<std::pair<QJsonValue, QString>> colors = {
         { QJsonValue(QStringLiteral("red")), QStringLiteral(": A color { \"space\": ..., \"components\": [...] } is expected.") },
-        { QJsonObject{ { "space", QStringLiteral("/Nope") }, { "components", QJsonArray{ 1 } } }, QStringLiteral(".space: The color space '/Nope' is not a color space of the resources of the content.") },
+        { QJsonObject{ { "space", QStringLiteral("/Nope") }, { "components", QJsonArray{ 1 } } }, QStringLiteral(".space: The color space “/Nope” is not a color space of the resources of the content.") },
         { QJsonObject{ { "space", QStringLiteral("CMYK") }, { "components", QJsonArray{ 0, 0, 0, 1 } } }, QStringLiteral(".space: ") + expectedName },
         { QJsonObject{ { "space", QStringLiteral("DeviceCMYK") }, { "components", QStringLiteral("x") } }, QStringLiteral(".components: A list of at most 32 numbers is expected.") } };
     for (const auto& [color, text] : colors)

@@ -393,4 +393,8 @@ list(APPEND PDF4QT_LIBAPP_TOOLS_SOURCES
     sources/tools/pdfappeditcontentcards_tag.h
     sources/tools/pdfappeditcontentreadingorder.cpp
     sources/tools/pdfappeditcontentreadingorder.h
+    # Edit Content, stage E6, package P62c: the accessibility, which is not a property of one widget (the names of
+    # the icon buttons, the description of the selection)
+    sources/tools/pdfappeditcontentaccessibility.cpp
+    sources/tools/pdfappeditcontentaccessibility.h
 )

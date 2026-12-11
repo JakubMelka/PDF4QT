@@ -2114,7 +2114,8 @@ private:
                     }
 
                     const bool isArtifactWrap = container->editor->getNodeData(wrap)->isArtifact;
-                    const QString tag = QString::fromLatin1(parent->tag);
+                    // A name of the content of the document in an error text: sanitized and bounded
+                    const QString tag = PDFContentJson::quoteForMessage(QString::fromLatin1(parent->tag));
                     if (isMarkedText)
                     {
                         *errorText = isArtifactWrap ? Commands::tr("The artifact is inside of a marked text (%1), which is a part of tagged content; untag the artifact, then tag the whole marked text.").arg(tag)
@@ -2144,8 +2145,9 @@ private:
 
                     if (!parent->optionalContent.isValid())
                     {
-                        *errorText = isTag() ? Commands::tr("The object is a part of a marked text (%1); tag the whole marked text.").arg(QString::fromLatin1(parent->tag))
-                                             : Commands::tr("The object is a part of a marked text (%1); select the whole marked text.").arg(QString::fromLatin1(parent->tag));
+                        const QString tag = PDFContentJson::quoteForMessage(QString::fromLatin1(parent->tag));
+                        *errorText = isTag() ? Commands::tr("The object is a part of a marked text (%1); tag the whole marked text.").arg(tag)
+                                             : Commands::tr("The object is a part of a marked text (%1); select the whole marked text.").arg(tag);
                         return false;
                     }
 

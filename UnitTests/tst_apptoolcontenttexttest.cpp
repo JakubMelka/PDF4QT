@@ -1803,7 +1803,7 @@ void AppToolContentTextTest::typingIsAnnounced()
     QCOMPARE(view->getAnnouncementText(), QStringLiteral("2 character(s) selected"));
     QTest::keyClick(view, Qt::Key_Escape);
     QCoreApplication::processEvents();
-    QCOMPARE(view->getAnnouncementText(), QStringLiteral("Text"));
+    QCOMPARE(view->getAnnouncementText(), QStringLiteral("Text selected. Select tool."));
 }
 
 void AppToolContentTextTest::typingEndsByTheSession()

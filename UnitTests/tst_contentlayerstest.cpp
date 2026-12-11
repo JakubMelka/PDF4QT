@@ -702,6 +702,7 @@ private Q_SLOTS:
     void deleteActionChainCycle();
     void deleteActionPlaces();
     void deleteBlockedObject();
+    void deleteRefusedHostileName();
     void deleteUsageStale();
     void deleteUsageBound();
     void deleteNewLayer();
@@ -4109,9 +4110,9 @@ void ContentLayersTest::deleteRefusedExpression()
 
     QString errorText;
     QVERIFY(!H::execute(&session, PDFContentLayerCommands::createDeleteLayer(g[0], PDFContentLayerContentMode::KeepContent, nullptr), &errorText));
-    QCOMPARE(errorText, QStringLiteral("The layer \"A\" is used by a visibility expression of the document (object %1) and cannot be deleted.").arg(membership.getReference().objectNumber));
+    QCOMPARE(errorText, QStringLiteral("The layer “A” is used by a visibility expression of the document (object %1) and cannot be deleted.").arg(membership.getReference().objectNumber));
     QVERIFY(!H::execute(&session, PDFContentLayerCommands::createDeleteLayer(g[1], PDFContentLayerContentMode::KeepContent, nullptr), &errorText));
-    QCOMPARE(errorText, QStringLiteral("The layer \"B\" is used by a visibility expression of the document (object %1) and cannot be deleted.").arg(membership.getReference().objectNumber));
+    QCOMPARE(errorText, QStringLiteral("The layer “B” is used by a visibility expression of the document (object %1) and cannot be deleted.").arg(membership.getReference().objectNumber));
     QVERIFY(session.getLayers()->getLayer(g[0]));
     QCOMPARE(session.getReplacedObjectCount(), size_t(0));
 
@@ -4157,7 +4158,7 @@ void ContentLayersTest::deleteExpressionShared()
 
     QString errorText;
     QVERIFY(!H::execute(&session, PDFContentLayerCommands::createDeleteLayer(g[0], PDFContentLayerContentMode::KeepContent, usage), &errorText));
-    QCOMPARE(errorText, QStringLiteral("The layer \"A\" is used by a visibility expression of the document (object %1) and cannot be deleted.").arg(first.getReference().objectNumber));
+    QCOMPARE(errorText, QStringLiteral("The layer “A” is used by a visibility expression of the document (object %1) and cannot be deleted.").arg(first.getReference().objectNumber));
 }
 
 void ContentLayersTest::deleteActionChainCycle()
@@ -4238,7 +4239,50 @@ void ContentLayersTest::deleteBlockedObject()
 
     QString errorText;
     QVERIFY(!H::execute(&session, PDFContentLayerCommands::createDeleteLayer(g[0], PDFContentLayerContentMode::KeepContent, nullptr), &errorText));
-    QCOMPARE(errorText, QStringLiteral("The layer \"A\" is used at a place of the document, which the editor cannot change (object %1).").arg(holder.getReference().objectNumber));
+    QCOMPARE(errorText, QStringLiteral("The layer “A” is used at a place of the document, which the editor cannot change (object %1).").arg(holder.getReference().objectNumber));
+}
+
+void ContentLayersTest::deleteRefusedHostileName()
+{
+    // The name of a layer of the document goes into the errors of delete_layer, which an assistant reads and the
+    // application shows: two layers named U+202E (a direction override, a format character), "A", U+0007 (a control
+    // character) and 64 997 times "B" - 65 000 characters, a text string in UTF-16BE with its byte order mark (ISO
+    // 32000-2, 7.9.2.2). The first is used by a visibility expression, the second at a place the editor cannot change.
+    // Both errors quote the name without the two characters and cut to 32 characters, the last one "…"
+    // (PDFContentJson::quoteForMessage): "A", 30 times "B", "…"
+    using H = ContentLayersTestHelper;
+    const QString name = QString(QChar(0x202E)) + QLatin1Char('A') + QChar(0x0007) + QString(64997, QLatin1Char('B'));
+    QCOMPARE(name.size(), 65000);
+    QByteArray bytes("\xFE\xFF", 2);
+    for (const QChar character : name)
+    {
+        bytes.append(char(character.unicode() >> 8));
+        bytes.append(char(character.unicode() & 0xFF));
+    }
+
+    std::vector<PDFObjectReference> g;
+    PDFObject membership;
+    PDFObject holder;
+    PDFContentEditSession session(H::build([&](PDFDocumentBuilder* builder)
+    {
+        const PDFObject first = Documents::addObject(builder, H::D({ { "Type", H::N("OCG") }, { "Name", PDFObject::createString(bytes) } }));
+        const PDFObject second = Documents::addObject(builder, H::D({ { "Type", H::N("OCG") }, { "Name", PDFObject::createString(bytes) } }));
+        g = { first.getReference(), second.getReference() };
+        H::addPage(builder, QByteArray("0 0 10 10 re f"), H::D({ }));
+        membership = Documents::addObject(builder, H::D({ { "Type", H::N("OCMD") }, { "VE", H::A({ H::N("Not"), first }) } }));
+        holder = Documents::addObject(builder, H::A({ H::D({ { "S", H::N("SetOCGState") }, { "State", H::A({ H::N("OFF"), second }) } }) }));
+        H::setCatalogEntry(builder, "OCProperties", H::D({ { "OCGs", H::A({ first, second }) }, { "D", H::D({ }) } }));
+    }), PDFCMSPointer(), nullptr);
+    QVERIFY(session.loadLayers(nullptr));
+    QCOMPARE(PDFContentLayers::getDisplayName(*session.getLayers()->getLayer(g[0])), name);
+
+    const QString quoted = QStringLiteral("A") + QString(30, QLatin1Char('B')) + QChar(0x2026);
+    QString errorText;
+    QVERIFY(!H::execute(&session, PDFContentLayerCommands::createDeleteLayer(g[0], PDFContentLayerContentMode::KeepContent, nullptr), &errorText));
+    QCOMPARE(errorText, QStringLiteral("The layer “%1” is used by a visibility expression of the document (object %2) and cannot be deleted.").arg(quoted).arg(membership.getReference().objectNumber));
+    QVERIFY(!H::execute(&session, PDFContentLayerCommands::createDeleteLayer(g[1], PDFContentLayerContentMode::DeleteContent, nullptr), &errorText));
+    QCOMPARE(errorText, QStringLiteral("The layer “%1” is used at a place of the document, which the editor cannot change (object %2).").arg(quoted).arg(holder.getReference().objectNumber));
+    QVERIFY(session.getLayers()->getLayer(g[0]) && session.getLayers()->getLayer(g[1]));
 }
 
 void ContentLayersTest::deleteUsageStale()

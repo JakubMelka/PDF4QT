@@ -647,6 +647,15 @@ public:
     /// \returns Index of the segment
     int addSegment(const QString& text, const QString& iconName = QString());
 
+    /// Adds a segment with an object name (the caller makes it unique in its window: a test or a client of UI
+    /// Automation tells the segments apart by it); the first segment becomes the current one
+    /// \returns Index of the segment
+    int addSegment(const QString& text, const QString& iconName, const QString& objectName);
+
+    /// Sets the tooltip of a segment, which is also its accessible name (a segment with a text is named by the text; a
+    /// segment of an icon only by this)
+    void setSegmentToolTip(int index, const QString& toolTip);
+
     int getCount() const;
     int getCurrentIndex() const;
     void setCurrentIndex(int index);

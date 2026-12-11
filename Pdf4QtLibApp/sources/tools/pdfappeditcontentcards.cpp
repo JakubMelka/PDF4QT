@@ -22,6 +22,7 @@
 
 #include "pdfappeditcontentcards.h"
 
+#include "pdfappeditcontentaccessibility.h"
 #include "pdfappeditcontentcards_groups.h"
 #include "pdfappeditcontentcontext.h"
 #include "pdfappeditcontentfind.h"
@@ -2113,6 +2114,10 @@ void PDFAppEditContentCardStack::onRebuild()
             card->show();
         }
     }
+
+    // Contract 9, item 6: the icon buttons of the cards built now and of the rows a card built in its update (a retired
+    // card or row is skipped by the walk)
+    PDFAppEditContentAccessibility::applyButtonNames(this);
 
     // FX28: the focused part of a card may say something else now (the last call: it may emit)
     updateFocusStatus(false);

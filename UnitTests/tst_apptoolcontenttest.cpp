@@ -339,22 +339,13 @@ public:
         return pdftest::ContentTestDocuments::findNodeReferences(container, kind);
     }
 
-    static bool setDeveloperMode(pdf::PDFAppContext* context, bool isOn)
-    {
-        if (context->getSettings().setValue(pdf::PDFSettingKeys::advancedDeveloperMode(), isOn).isError())
-        {
-            return false;
-        }
-        return pdftest::AppToolShellFixture::waitFor([isOn]() { return GUI::isContentToolRegistered() == isOn; });
-    }
-
-    /// Writes the document into the folder of the fixture, opens it and the tool, waits for the container of the
-    /// shown page
+    /// Writes the document into the folder of the fixture, opens it and the tool (registered by the application since
+    /// its release, no setting), waits for the container of the shown page
     static ContentToolOpened open(pdftest::AppToolShellFixture& fixture, pdf::PDFDocument document, const QString& name)
     {
         ContentToolOpened opened;
         const QString path = QDir(fixture.folder()).absoluteFilePath(name);
-        if (!setDeveloperMode(fixture.context.get(), true) || !pdftest::AppDocumentSamples::write(document, path))
+        if (!GUI::isContentToolRegistered() || !pdftest::AppDocumentSamples::write(document, path))
         {
             return opened;
         }
@@ -606,6 +597,7 @@ private Q_SLOTS:
     void reloadWithoutWork();
     void reloadWithWorkIsStale();
     void complexPageBySegments();
+    void complexPageOfEnteredContainer();
     void pageNoticesFollowCommands();
     void clearPageOfThePage();
     void windowCommandsFollowSelection();
@@ -2297,6 +2289,89 @@ void AppToolContentTest::complexPageBySegments()
         ContentToolOpened opened = H::open(fixture, H::createSegmentsDocument(int(Scene::COMPLEX_PAGE_PATH_SEGMENTS) - 1), QStringLiteral("fewsegments.pdf"));
         QVERIFY(opened.isValid());
         QVERIFY(!H::currentNotice(opened.gui));
+        H::close(opened);
+    }
+}
+
+void AppToolContentTest::complexPageOfEnteredContainer()
+{
+    // R32-3, contract 8 ("nothing is turned off silently"): the notice and the scene decide by the count of the SAME
+    // container - the one edited. (a) A form of 20 000 paths (20 001 nodes with its root, more than
+    // COMPLEX_PAGE_OBJECTS) used once on a page of two nodes: the page is simple, the entered form is complex - the scene
+    // drags its objects by the outline and the notice says so. (b) A page of 20 000 paths and a rectangle filled with a
+    // tiling pattern of one square (ISO 32000-2, 8.7.3.1): the page is complex, the entered cell (two nodes) is not -
+    // no notice, the scene moves the items.
+    using H = ContentToolHelper;
+    using D = pdftest::ContentTestDocuments;
+    using Scene = pdf::PDFAppEditContentScene;
+    const int count = int(Scene::COMPLEX_PAGE_OBJECTS);
+    QByteArray squares;
+    squares.reserve(count * 14);
+    for (int i = 0; i < count; ++i)
+    {
+        squares += QByteArrayLiteral("0 0 1 1 re f\n");
+    }
+    pdftest::AppToolShellFixture fixture;
+    QVERIFY(fixture.window);
+
+    {
+        const pdf::PDFDocument document = D::createDocument(QByteArrayLiteral("q 1 0 0 1 10 10 cm /Fm Do Q\n"), [&squares](pdf::PDFDocumentBuilder* builder)
+        {
+            const pdf::PDFObject form = D::addStreamObject(builder, { { "Type", pdf::PDFObject::createName("XObject") }, { "Subtype", pdf::PDFObject::createName("Form") },
+                                                                      { "BBox", D::createIntegerArrayObject({ 0, 0, 10, 10 }) }, { "Resources", D::createDictionaryObject({ }) } },
+                                                           squares);
+            pdf::PDFDictionaryBuilder resources;
+            resources.addEntry(pdf::PDFInplaceOrMemoryString("XObject"), D::createDictionaryObject({ { "Fm", form } }));
+            return resources;
+        });
+        ContentToolOpened opened = H::open(fixture, document, QStringLiteral("complexform.pdf"));
+        QVERIFY(opened.isValid());
+        Context* context = opened.context;
+        QVERIFY(!H::currentNotice(opened.gui));
+        QVERIFY(!context->getScene()->isComplexPage());
+
+        const std::vector<pdf::PDFContentNodeReference> uses = D::findNodeReferences(context->getContainer(), pdf::PDFContentNodeKind::FormUse);
+        QCOMPARE(uses.size(), size_t(1));
+        context->requestIsolation(uses.front());
+        QVERIFY(QTest::qWaitFor([context]() { return context->getContainerKey().kind == pdf::PDFContentContainerKey::Kind::Form && context->getContainer(); }, H::timeout(30000)));
+        QTRY_VERIFY(H::currentNotice(opened.gui).has_value());
+        const std::optional<Notice> notice = H::currentNotice(opened.gui);
+        QCOMPARE(notice->id, QString::fromLatin1(NoticeIds::COMPLEX_PAGE));
+        QCOMPARE(notice->text, QStringLiteral("20,000 objects. Everything can be edited as usual; moving many objects at once and snapping may respond more slowly."));
+        QTRY_VERIFY(context->getScene()->isComplexPage());
+
+        context->requestLeaveIsolation(1);
+        QVERIFY(QTest::qWaitFor([context]() { return context->getContainerKey() == context->getPageKey() && context->getContainer(); }, H::timeout(30000)));
+        QTRY_VERIFY(!H::currentNotice(opened.gui).has_value());
+        QTRY_VERIFY(!context->getScene()->isComplexPage());
+        H::close(opened);
+    }
+
+    {
+        const pdf::PDFDocument document = D::createDocument(squares + QByteArrayLiteral("/Pattern cs /P0 scn 10 10 40 40 re f\n"), [](pdf::PDFDocumentBuilder* builder)
+        {
+            const pdf::PDFObject pattern = D::addStreamObject(builder, { { "Type", pdf::PDFObject::createName("Pattern") }, { "PatternType", pdf::PDFObject::createInteger(1) },
+                                                                         { "PaintType", pdf::PDFObject::createInteger(1) }, { "TilingType", pdf::PDFObject::createInteger(1) },
+                                                                         { "BBox", D::createIntegerArrayObject({ 0, 0, 10, 10 }) }, { "XStep", pdf::PDFObject::createInteger(10) },
+                                                                         { "YStep", pdf::PDFObject::createInteger(10) }, { "Resources", D::createDictionaryObject({ }) } },
+                                                              QByteArrayLiteral("1 0 0 rg 0 0 5 5 re f"));
+            pdf::PDFDictionaryBuilder resources;
+            resources.addEntry(pdf::PDFInplaceOrMemoryString("Pattern"), D::createDictionaryObject({ { "P0", pattern } }));
+            return resources;
+        });
+        ContentToolOpened opened = H::open(fixture, document, QStringLiteral("complexpage.pdf"));
+        QVERIFY(opened.isValid());
+        Context* context = opened.context;
+        QVERIFY(H::currentNotice(opened.gui).has_value());
+        QCOMPARE(H::currentNotice(opened.gui)->id, QString::fromLatin1(NoticeIds::COMPLEX_PAGE));
+        QVERIFY(context->getScene()->isComplexPage());
+
+        const std::vector<pdf::PDFContentNodeReference> paths = D::findNodeReferences(context->getContainer(), pdf::PDFContentNodeKind::Path);
+        QCOMPARE(paths.size(), size_t(count + 1));
+        context->requestIsolation(paths.back());
+        QVERIFY(QTest::qWaitFor([context]() { return context->getContainerKey().kind == pdf::PDFContentContainerKey::Kind::PatternCell && context->getContainer(); }, H::timeout(30000)));
+        QTRY_VERIFY(!H::currentNotice(opened.gui).has_value());
+        QTRY_VERIFY(!context->getScene()->isComplexPage());
         H::close(opened);
     }
 }

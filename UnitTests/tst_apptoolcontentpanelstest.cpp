@@ -332,15 +332,6 @@ public:
         })));
     }
 
-    /// The developer switch of the application (the tool is registered only with it, zadani.md 11.2)
-    static bool setDeveloperMode(pdf::PDFAppContext* context, bool isOn)
-    {
-        if (context->getSettings().setValue(pdf::PDFSettingKeys::advancedDeveloperMode(), isOn).isError())
-        {
-            return false;
-        }
-        return pdftest::AppToolShellFixture::waitFor([isOn]() { return pdf::PDFAppToolGUIContent::isContentToolRegistered() == isOn; });
-    }
 
     /// The image of a row of the tree as the view paints it
     static QImage rowImage(pdf::PDFTreeView* tree, const QModelIndex& index)
@@ -1911,7 +1902,7 @@ void AppToolContentPanelsTest::shownKeyFollowsRebinding()
 
     pdftest::AppToolShellFixture fixture;
     QVERIFY(fixture.window);
-    QVERIFY(H::setDeveloperMode(fixture.context.get(), true));
+    QVERIFY(pdf::PDFAppToolGUIContent::isContentToolRegistered());     // registered by the application (released)
     pdf::PDFAppDocumentTab* tab = fixture.openDocument(3);
     QVERIFY(tab);
     QVERIFY(pdftest::AppToolShellFixture::waitFor([tab]() { return tab->getDocument() && tab->getDocument()->isReady(); }));

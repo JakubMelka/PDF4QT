@@ -1978,8 +1978,8 @@ PDFAppEditContentFindPanel::PDFAppEditContentFindPanel(PDFAppEditContentContext*
     // scope: This page / All pages - a segmented control (owner 2026-11-28, "Frames against the plan" 23)
     PDFSegmentedControl* scope = new PDFSegmentedControl(this);
     scope->setObjectName(QStringLiteral("editContentFindScope"));
-    scope->addSegment(QString());
-    scope->addSegment(QString());
+    scope->addSegment(QString(), QString(), QStringLiteral("editContentFindScopePage"));
+    scope->addSegment(QString(), QString(), QStringLiteral("editContentFindScopeDocument"));
     connect(scope, &PDFSegmentedControl::currentIndexChanged, this, &PDFAppEditContentFindPanel::onScopeChanged);
     m_scopeControl = scope;
     QHBoxLayout* scopeRow = new QHBoxLayout();

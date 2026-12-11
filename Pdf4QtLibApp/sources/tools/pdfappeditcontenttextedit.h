@@ -167,7 +167,8 @@ public:
     /// The service of the context (nullptr: none registered, or the context is gone)
     static PDFAppEditContentTextEditor* get(const PDFAppEditContentContext* context);
 
-    PDFAppEditContentContext* getContext() const { return m_context.data(); }
+    /// Out of line: QPointer<T>::data needs the whole type, which this header does not include (R32-9)
+    PDFAppEditContentContext* getContext() const;
 
     // ------------------------------------------------------------- typing
 

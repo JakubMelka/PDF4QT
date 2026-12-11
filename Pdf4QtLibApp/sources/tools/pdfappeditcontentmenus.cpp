@@ -1133,6 +1133,7 @@ QMenu* PDFAppEditContentMenus::openMenu(const QString& menuId, const QPoint& glo
         {
             QMenu* submenu = menu->addMenu(icon, entry->getTitle(m_context));
             submenu->setObjectName(QStringLiteral("editContentSubmenu-") + entry->getId());
+            submenu->menuAction()->setObjectName(QStringLiteral("editContentMenuAction-") + entry->getId());
             submenu->menuAction()->setProperty(ACTION_PROPERTY, entry->getId());
             submenu->setEnabled(entry->isEnabled(m_context));
             for (const PDFAppEditContentActionChoice& choice : choices)
@@ -1144,6 +1145,7 @@ QMenu* PDFAppEditContentMenus::openMenu(const QString& menuId, const QPoint& glo
                 }
 
                 QAction* action = submenu->addAction(choice.iconName.isEmpty() ? QIcon() : PDFThemeIcons::getIcon(choice.iconName), choice.title);
+                action->setObjectName(QStringLiteral("editContentMenuChoice-%1-%2").arg(entry->getId(), choice.id));
                 action->setProperty(ACTION_PROPERTY, entry->getId());
                 action->setProperty(CHOICE_PROPERTY, choice.id);
                 action->setCheckable(choice.isChecked);

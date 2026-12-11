@@ -24,7 +24,7 @@
 // zadani_gui.md 4.15, 4.16; zadani_overeni.md 8, the row of UnitTestsAppToolContentCanvas). Expected values from
 // hand-written content and the plan (the boxes, the hit, the matrices of the gestures), never from a run. The canvas
 // runs over a context of its own registry (the entries of P11 and test entries) without a GUI, except Preview, which
-// needs the document of the tool (the real tool behind the developer switch).
+// needs the document of the tool (the real tool, registered by the application).
 
 #include "appdocumentfixture.h"
 #include "apptoolshellfixture.h"
@@ -1600,11 +1600,10 @@ void AppToolContentCanvasTest::previewOfMissingPageFails()
 void AppToolContentCanvasTest::previewRendersThePage()
 {
     // zadani_gui.md 4.15, KE.11: the exact rendering of the page of the snapshot for the visible paper; the paper color
-    // of the card Preview renders again. The real tool (the developer switch) over a written document.
+    // of the card Preview renders again. The real tool over a written document.
     pdftest::AppToolShellFixture fixture;
     QVERIFY(fixture.window);
-    QVERIFY(!fixture.context->getSettings().setValue(pdf::PDFSettingKeys::advancedDeveloperMode(), true).isError());
-    QVERIFY(pdftest::AppToolShellFixture::waitFor([]() { return pdf::PDFAppToolGUIContent::isContentToolRegistered(); }));
+    QVERIFY(pdf::PDFAppToolGUIContent::isContentToolRegistered());
 
     const QString path = fixture.path(QStringLiteral("canvas-preview.pdf"));
     const pdf::PDFDocumentPointer document = CanvasTestHelper::createDocument(CanvasTestHelper::basicContent());
@@ -1751,8 +1750,7 @@ void AppToolContentCanvasTest::previewZoomWithoutScrollRendersAgain()
     // renders a new picture of Preview for the new visible part. The real tool (its document holds the picture).
     pdftest::AppToolShellFixture fixture;
     QVERIFY(fixture.window);
-    QVERIFY(!fixture.context->getSettings().setValue(pdf::PDFSettingKeys::advancedDeveloperMode(), true).isError());
-    QVERIFY(pdftest::AppToolShellFixture::waitFor([]() { return pdf::PDFAppToolGUIContent::isContentToolRegistered(); }));
+    QVERIFY(pdf::PDFAppToolGUIContent::isContentToolRegistered());
 
     const QString path = fixture.path(QStringLiteral("canvas-preview-zoom.pdf"));
     const pdf::PDFDocumentPointer document = CanvasTestHelper::createDocument(CanvasTestHelper::basicContent());
@@ -1976,8 +1974,9 @@ void AppToolContentCanvasTest::gesturesLeaveLockedNodes()
 
 void AppToolContentCanvasTest::selectionAnnouncedOncePerTurn()
 {
-    // zadani_gui.md 4.23 (item 4 of FX2): the view announces the selection as the card Selection titles it - the kind of
-    // one object, the count of more - once per change, from the event loop; five changes in one turn are one announcement
+    // zadani_gui.md 4.23 (contract 9, item 3): the view announces the description of the selection - "<kind> selected."
+    // for one object (the kind as the card Selection titles it), "<count> objects selected." for more, then the active
+    // tool ("Select tool.") - once per change, from the event loop; five changes in one turn are one announcement
     CanvasTestFixture fixture(CanvasTestHelper::createDocument(CanvasTestHelper::basicContent()));
     QVERIFY(fixture.showPage(0));
     const std::vector<NodeReference> objects = CanvasTestHelper::getObjects(fixture.context);
@@ -1990,7 +1989,7 @@ void AppToolContentCanvasTest::selectionAnnouncedOncePerTurn()
     QCOMPARE(view->getAnnouncementCount(), count);
     QCoreApplication::processEvents();
     QCOMPARE(view->getAnnouncementCount(), count + 1);
-    QCOMPARE(view->getAnnouncementText(), QStringLiteral("Path"));
+    QCOMPARE(view->getAnnouncementText(), QStringLiteral("Path selected. Select tool."));
 
     selection->setNode(objects[4]);
     selection->addNode(objects[1]);
@@ -2005,7 +2004,7 @@ void AppToolContentCanvasTest::selectionAnnouncedOncePerTurn()
     // D (q 120 20 20 20 re W n ... Q): a group, whose first object is a clipping path
     selection->setNode(objects[3]);
     QCoreApplication::processEvents();
-    QCOMPARE(view->getAnnouncementText(), QStringLiteral("Clipping group"));
+    QCOMPARE(view->getAnnouncementText(), QStringLiteral("Clipping group selected. Select tool."));
     selection->clear();
     QCoreApplication::processEvents();
     QCOMPARE(view->getAnnouncementCount(), count + 4);

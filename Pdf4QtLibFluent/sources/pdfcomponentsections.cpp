@@ -143,6 +143,7 @@ PDFExpanderCard::PDFExpanderCard(const QString& title, QWidget* parent) :
     m_expandLink->setObjectName(QStringLiteral("expanderLink"));
     headerLayout->addWidget(m_expandLink, 0, Qt::AlignVCenter);
     connect(m_expandLink, &PDFTextLink::clicked, this, &PDFExpanderCard::onExpandLinkClicked);
+    connect(this, &QObject::objectNameChanged, this, &PDFExpanderCard::updatePartIdentifiers);
 
     m_card = new PDFExpanderCardSurface(this);
     m_card->setObjectName(QStringLiteral("expanderCard"));
@@ -289,6 +290,19 @@ void PDFExpanderCard::changeEvent(QEvent* event)
     if (event->type() == QEvent::LanguageChange)
     {
         updateLinkText();
+    }
+}
+
+void PDFExpanderCard::updatePartIdentifiers()
+{
+    const QString cardName = objectName();
+    if (m_expandLink)
+    {
+        m_expandLink->setAccessibleIdentifier(cardName.isEmpty() ? QString() : cardName + QStringLiteral("-expanderLink"));
+    }
+    if (m_badge)
+    {
+        m_badge->setAccessibleIdentifier(cardName.isEmpty() ? QString() : cardName + QStringLiteral("-expanderBadge"));
     }
 }
 
@@ -476,7 +490,23 @@ PDFPathBar::PDFPathBar(const QStringList& segments, QWidget* parent) :
 {
     setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
     PDFDeferredDeletion::connect(PDFThemeManager::getInstance(), &PDFThemeManager::themeChanged, this, qOverload<>(&QWidget::update));
+    connect(this, &QObject::objectNameChanged, this, &PDFPathBar::updateSegmentIdentifiers);
     setSegments(segments);
+}
+
+void PDFPathBar::updateSegmentIdentifiers()
+{
+    // Every segment has the object name "pathSegment": the accessible identifier (it replaces the whole AutomationId
+    // path of UI Automation and AT-SPI) tells them apart - the name of the bar and the index of the segment in the
+    // path. A bar without a name gives none (two such bars would give the same identifiers).
+    const QString barName = objectName();
+    for (int i = 0; i < int(m_segmentWidgets.size()); ++i)
+    {
+        if (PDFPathSegment* segment = m_segmentWidgets[i].data())
+        {
+            segment->setAccessibleIdentifier(barName.isEmpty() ? QString() : QStringLiteral("%1-segment-%2").arg(barName).arg(toSegmentIndex(i)));
+        }
+    }
 }
 
 PDFPathBar::~PDFPathBar()
@@ -527,6 +557,7 @@ void PDFPathBar::setSegments(const QStringList& segments)
         segment->setSegmentSize(m_size);
         segment->setCurrent(i == count - 1);
     }
+    updateSegmentIdentifiers();
 
     updateGeometry();
     updateLayout();

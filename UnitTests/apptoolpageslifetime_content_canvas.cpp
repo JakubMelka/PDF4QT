@@ -69,7 +69,7 @@ public:
     /// it, so a larger drawing asks for a larger picture (closeWhileDecoding)
     static constexpr int IMAGE_SIZE = 1024;
 
-    /// The document of the scenario with the developer switch on: three pages [0 0 200 200], each with two rectangles to
+    /// The document of the scenario: three pages [0 0 200 200], each with two rectangles to
     /// drag and a use of one image XObject (R6-23: the canvas decodes pictures while the victims die)
     static pdf::PDFAppDocumentTab* openDocument(pdftest::AppToolShellFixture& fixture)
     {

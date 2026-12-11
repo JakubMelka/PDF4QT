@@ -144,6 +144,12 @@ protected:
 private:
     void onExpandLinkClicked();
 
+    /// The accessible identifiers of the link and of the badge: "<name of the card>-expanderLink" and
+    /// "<name of the card>-expanderBadge" (none for a card without a name). Every link has the object name
+    /// "expanderLink", every badge "expanderBadge"; the identifier replaces the whole AutomationId path of UI
+    /// Automation and AT-SPI and tells the parts of the cards of a window apart.
+    void updatePartIdentifiers();
+
     /// Shows the parts of the state and the link of the expandable card
     void updateParts();
 
@@ -286,6 +292,11 @@ private:
     };
 
     void onSegmentClicked();
+
+    /// The accessible identifiers of the segments: "<name of the bar>-segment-<index in the path>" (none for a bar
+    /// without a name); made again when the segments or the name of the bar change
+    void updateSegmentIdentifiers();
+
     Layout computeLayout(int width) const;
     void updateLayout();
 

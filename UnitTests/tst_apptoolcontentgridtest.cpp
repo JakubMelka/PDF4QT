@@ -1042,11 +1042,12 @@ void AppToolContentGridTest::gridAndUnitsCard()
 
 void AppToolContentGridTest::gridStatusText()
 {
-    // Nothing selected, the grid and the rulers shown, two guides: the status of the frame -grid-rulers
+    // Nothing selected, the grid and the rulers shown, two guides: the status of the frame -grid-rulers (without them
+    // the status of the frame -nothing-selected)
     GridTestFixture fixture(GridTestHelper::createDocument());
     QVERIFY(fixture.showPage(0));
     const pdf::PDFAppEditContentToolController* controller = fixture.context->getToolController();
-    QVERIFY(controller->getStatusText().isEmpty());
+    QCOMPARE(controller->getStatusText(), QStringLiteral("Click an object to select it · double-click a text to type in it · Ctrl+A selects everything on the page"));
     fixture.setOption(Options::SHOW_GRID, true);
     fixture.setOption(Options::SHOW_RULERS, true);
     fixture.snapping()->addGuide(Qt::Vertical, 50.0);

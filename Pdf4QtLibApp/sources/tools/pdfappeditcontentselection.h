@@ -195,6 +195,11 @@ public:
     static constexpr qreal ROTATION_HANDLE_DISTANCE = 20.0;
     static constexpr qreal SMALL_FRAME = 24.0;  ///< Below it only the corner handles
     static constexpr qreal HANDLE_REACH = HANDLE_SIZE * 0.5 + 3.0;     ///< A press hits a handle within it (pixels)
+    static constexpr qreal FOCUS_RING_WIDTH = 2.0;  ///< The focus ring of the canvas (the frame -keyboard; contract 9, item 5)
+
+    /// The rectangle, on which the focus ring of the canvas is centered (the rectangle of the selection, the paper
+    /// without a selection; default space of the page); empty while the canvas has no focus moved by the keyboard
+    const QRectF& getFocusBox() const { return m_focusBox; }
 
     /// The box the handles act on (the box of the one node, or the common box of more nodes) in the
     /// default space of the page, without the offset of the frame; empty without a selection

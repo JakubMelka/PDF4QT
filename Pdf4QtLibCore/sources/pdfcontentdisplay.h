@@ -38,6 +38,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <vector>
 
 namespace pdf
@@ -354,6 +355,18 @@ struct PDFContentDisplayShading
 };
 
 /// The cell of a tiling pattern for the display (item 7)
+/// A cell of a tiling pattern as an edit session has it (PDFContentDisplay::writeSessionCell): the content the writer of
+/// the editor gives and the resources the cell is painted with. A plain value.
+struct PDFContentDisplaySessionCell
+{
+    QByteArray content;
+    PDFObject resources;
+};
+
+/// The cells an edit session has changed: the reference of the pattern -> its cell (immutable, given to a job)
+using PDFContentDisplaySessionCells = std::map<PDFObjectReference, PDFContentDisplaySessionCell>;
+using PDFContentDisplaySessionCellsPointer = std::shared_ptr<const PDFContentDisplaySessionCells>;
+
 struct PDFContentDisplayTilingCell
 {
     enum class Status
@@ -602,6 +615,94 @@ public:
                                                      bool isStroke,
                                                      const PDFContentDisplayImageOptions& options,
                                                      const PDFOperationControl* control);
+
+    /// The same, the cell painted from \p cell, when it is given: the container of the cell of the pattern in an edit
+    /// session (PDFContentContainerKey::createPatternCell of the pattern), as the session has it now, so an edited cell
+    /// shows its edits before they are written (F1); the content is the container written by PDFContentStreamWriter,
+    /// the resources those the writer gave over those the cell inherits. A cell the writer refuses is painted from the
+    /// document. Limits: an object, which exists only in the session and which the written cell names by a reference
+    /// (a pasted image, the pattern copy of an override), is not drawn; a pattern used INSIDE of the cell is painted
+    /// from the document (this overload knows no other cell of the session - the overload with
+    /// PDFContentDisplaySessionCells paints the nested cells). /BBox, /Matrix and the steps are of the pattern.
+    static PDFContentDisplayTilingCell getTilingCell(const PDFDocument* document,
+                                                     const PDFContentContainerPointer& container,
+                                                     PDFContentNodeId id,
+                                                     bool isStroke,
+                                                     const PDFContentDisplayImageOptions& options,
+                                                     const PDFOperationControl* control,
+                                                     const PDFContentContainerPointer& cell);
+
+    /// The resources, with which the cell of a tiling pattern is painted (the one source of getTilingCell and of a
+    /// caller, which asks what the cell can draw): of \p cell, the container of the cell in an edit session (its own
+    /// resources over those it inherits), else /Resources of the pattern stream \p pattern of the document. Null, when
+    /// there are none (a cell without resources of its own inherits those of the content drawing it, ISO 32000-2,
+    /// 7.8.3).
+    static PDFObject getTilingCellResources(const PDFDocument* document, PDFObjectReference pattern, const PDFContentContainer* cell);
+
+    /// The reference of the pattern, which the fill (\p isStroke false) or the stroke of a node is
+    /// painted with: the override of the session first, then the state of the content (the source of
+    /// the color of getTilingCell and getShading). Not valid, when the paint has no pattern, the node
+    /// is unknown or the pattern is a direct object (a shading pattern may be one). The scene asks it
+    /// to find the items, which paint with a changed pattern cell (contract 8, R20-12).
+    /// Thread: any. Cost: the override of the node (its ancestors up to the root).
+    static PDFObjectReference getPatternReference(const PDFContentContainer& container, PDFContentNodeId id, bool isStroke);
+
+    // ---- The nested cell (the open part of F1, FX38): the cells an edit session has changed, wherever a tile draws them ----
+    //
+    // The scene gives a job the cells the session has CHANGED (a cell only loaded is painted from the document - its
+    // container is the loaded one, PDFContentContainer::isUnchanged), each written once in the thread of the session
+    // (writeSessionCell; the scene keeps them for the version of the container) - an immutable map, the worker never
+    // reads the session. getTilingCell paints the outer cell from the map (or from the document) and gives the painter
+    // the resources of substituteSessionCells: every /Pattern (a tiling pattern) and /XObject (a form) entry of the
+    // resources, which reaches a changed cell, is replaced by a DIRECT COPY of its stream - the content of the session's
+    // cell (or the decoded content of the document's object, when only something below it changed), its own resources
+    // substituted the same way. One walk with ONE visited set: an object reached by two paths is copied once and shared
+    // (a node shared by two paths); an object reached again inside of its own copy (a cell, which draws itself through
+    // its resources: a cycle) keeps its reference to the DOCUMENT's object there - so the copies are a finite tree, the
+    // renderer, which has no cycle guard of tiling patterns (SECURITY_TODO.md; not changed here), paints at most
+    // MAXIMUM_SESSION_CELL_DEPTH levels of copies and then the document's cells, as it did before the substitution. The
+    // bounds: MAXIMUM_SESSION_CELL_DEPTH levels, MAXIMUM_SESSION_CELL_COPIES copies and MAXIMUM_SESSION_CELL_BYTES bytes
+    // of their content per walk; beyond them the reference of the document stays (its old cell is painted) and nothing
+    // fails. The same walk tells the scene, which patterns reach a changed cell (\p reached), so the items it paints
+    // again after a command inside of a cell are those, whose tiles the walk would change (one source).
+    // Limit: an object, which exists only in the session and which a written cell names by a reference (a pasted image,
+    // the pattern copy of an override), is not drawn (it is no object of the document).
+
+    static constexpr int MAXIMUM_SESSION_CELL_DEPTH = 8;                        ///< Nested patterns and forms a substitution copies
+    static constexpr int MAXIMUM_SESSION_CELL_COPIES = 256;                     ///< Copies of one substitution
+    static constexpr qint64 MAXIMUM_SESSION_CELL_BYTES = 16 * 1024 * 1024;      ///< Bytes of the content of the copies of one substitution
+
+    /// The cell \p cell of an edit session written by PDFContentStreamWriter (reentrant; the immutable container) with
+    /// the resources it is painted with (its written resources over those it inherits); no value, when the writer
+    /// refuses it (the cell of the document is painted then)
+    static std::optional<PDFContentDisplaySessionCell> writeSessionCell(const PDFDocument* document, const PDFContentContainer& cell);
+
+    /// \p resources with every entry of /Pattern and /XObject, which reaches a cell of \p cells, replaced by a direct
+    /// copy (see above). \p pattern is the pattern, whose cell these resources are (it counts as entered: a use of it
+    /// inside is a cycle); not valid for other resources. \p reached gets every tiling pattern the walk entered (may
+    /// be nullptr). \p copies gets the number of the copies (may be nullptr; the rows of the bounds).
+    /// Thread: any (the document and the map are immutable).
+    static PDFObject substituteSessionCells(const PDFDocument* document,
+                                            const PDFObject& resources,
+                                            const PDFContentDisplaySessionCells& cells,
+                                            PDFObjectReference pattern,
+                                            std::set<PDFObjectReference>* reached,
+                                            int* copies);
+
+    /// The tiling patterns, whose tiles a change of a cell of \p cells may change: \p pattern itself and every tiling
+    /// pattern its cell reaches through the walk of substituteSessionCells (the session's cell of \p pattern, when it
+    /// is in \p cells, else the document's)
+    static std::set<PDFObjectReference> getReachedPatterns(const PDFDocument* document, PDFObjectReference pattern, const PDFContentDisplaySessionCells& cells);
+
+    /// getTilingCell with the changed cells of a session: the cell of the pattern of the node from \p cells (else from
+    /// the document), its resources substituted by substituteSessionCells
+    static PDFContentDisplayTilingCell getTilingCell(const PDFDocument* document,
+                                                     const PDFContentContainerPointer& container,
+                                                     PDFContentNodeId id,
+                                                     bool isStroke,
+                                                     const PDFContentDisplayImageOptions& options,
+                                                     const PDFOperationControl* control,
+                                                     const PDFContentDisplaySessionCellsPointer& cells);
 };
 
 }   // namespace pdf

@@ -77,7 +77,7 @@ public:
         return pdf::PDFAppEditContentTextEditor::get(context(run));
     }
 
-    /// The document of the scenario with the developer switch on: three pages [0 0 200 200], each with the text "AB" of
+    /// The document of the scenario: three pages [0 0 200 200], each with the text "AB" of
     /// 20 pt at 20 100 (the simple font of the test documents) and a red square
     static pdf::PDFAppDocumentTab* openDocument(pdftest::AppToolShellFixture& fixture)
     {

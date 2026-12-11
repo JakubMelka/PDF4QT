@@ -1013,21 +1013,49 @@ void DocumentToolContentTest::scriptNames()
 
 void DocumentToolContentTest::scriptLimits()
 {
-    // ---- A script of 4 MiB is read, one character more is refused before it is parsed ----
+    // ---- A script of 4 MiB is read, one character more is refused before it is parsed. Stage E6: one string of an
+    //      operation has at most 65 536 characters (pdfcontentmcp.h, contract 2, check 5), so the 4 MiB are strings of
+    //      at most that length in an array ----
     const int maximumLength = 4 * 1024 * 1024;
-    const QString begin = QStringLiteral("{\"items\":[{\"type\":\"delete\",\"note\":\"");
-    const QString end = QStringLiteral("\"}]}");
+    const QString begin = QStringLiteral("{\"items\":[{\"type\":\"delete\",\"note\":[\"");
+    const QString end = QStringLiteral("\"]}]}");
+    const QString separator = QStringLiteral("\",\"");
 
-    const QString longest = begin + QString(maximumLength - begin.size() - end.size(), QLatin1Char('x')) + end;
+    QString body;
+    qsizetype remaining = maximumLength - begin.size() - end.size();
+    qsizetype characters = 0;
+    while (remaining > 0)
+    {
+        qsizetype take = qMin(qsizetype(65536), remaining);
+        if (remaining - take > 0 && remaining - take <= separator.size())
+        {
+            take = remaining - separator.size() - 1;
+        }
+        body += QString(take, QLatin1Char('x'));
+        characters += take;
+        remaining -= take;
+        if (remaining > 0)
+        {
+            body += separator;
+            remaining -= separator.size();
+        }
+    }
+
+    const QString longest = begin + body + end;
     QCOMPARE(longest.size(), maximumLength);
 
     std::vector<QString> errors;
     const std::optional<PDFContentScript> longestScript = PDFContentJson::readScript(longest, &errors);
-    QVERIFY(longestScript.has_value());
+    QVERIFY2(longestScript.has_value(), qPrintable(errors.empty() ? QString() : errors.front()));
     QCOMPARE(longestScript->items.size(), size_t(1));
-    QCOMPARE(longestScript->items[0].value(QStringLiteral("note")).toString().size(), maximumLength - begin.size() - end.size());
+    qsizetype readCharacters = 0;
+    for (const QJsonValueConstRef note : longestScript->items[0].value(QStringLiteral("note")).toArray())
+    {
+        readCharacters += note.toString().size();
+    }
+    QCOMPARE(readCharacters, characters);
 
-    const QString tooLong = begin + QString(maximumLength + 1 - begin.size() - end.size(), QLatin1Char('x')) + end;
+    const QString tooLong = begin + QLatin1Char('x') + body + end;
     QCOMPARE(tooLong.size(), maximumLength + 1);
     QVERIFY(!PDFContentJson::readScript(tooLong, &errors).has_value());
     QCOMPARE(errors.size(), size_t(1));
@@ -5268,16 +5296,18 @@ void DocumentToolContentTest::toolDeclaration()
         // Nothing of a run is a last value of the tool: the values belong to one document. The
         // mode and the options of the display of the editor are (zadani_gui.md 4.26; the test
         // toolDisplayOptions).
-        if (definition.getName() != QLatin1String("mode") && names.size() <= 8)
+        if (definition.getName() != QLatin1String("mode") && names.size() <= 10)
         {
             QVERIFY2(!definition.isStored(), qPrintable(definition.getName()));
         }
     }
-    QCOMPARE(names.mid(0, 8), QStringList({ QStringLiteral("mode"), QStringLiteral("session"), QStringLiteral("operations"), QStringLiteral("pages"),
-                                            QStringLiteral("depth"), QStringLiteral("offset"), QStringLiteral("maximumObjects"), QStringLiteral("skipPages") }));
+    // Stage E6 (pdfcontentmcp.h, contract 1): section and parent of the mode list after maximumObjects
+    QCOMPARE(names.mid(0, 10), QStringList({ QStringLiteral("mode"), QStringLiteral("session"), QStringLiteral("operations"), QStringLiteral("pages"),
+                                             QStringLiteral("depth"), QStringLiteral("offset"), QStringLiteral("maximumObjects"), QStringLiteral("section"),
+                                             QStringLiteral("parent"), QStringLiteral("skipPages") }));
     // The parameters of a run, the 16 options of the display and the 10 options of stage E3 (the snapping to the
     // guides and the appearance of the next shape; their names, types and defaults: toolDisplayOptions)
-    QCOMPARE(names.size(), 8 + 16 + 10);
+    QCOMPARE(names.size(), 10 + 16 + 10);
 
     const auto find = [&definitions](const char* name) { return PDFDocumentToolParameters::find(definitions, QString::fromLatin1(name)); };
 
@@ -5327,14 +5357,27 @@ void DocumentToolContentTest::toolDeclaration()
     QVERIFY(noPage.has_value());
     QVERIFY(noPage->isNone);
 
-    // ---- The schema of the assistant: the mode and the parameters of the listing. The value of
-    //      the panels and the skipped pages are never there; the operations stay out until the
-    //      actions of the assistant are written (zadani_overeni.md 7.1: until stage E6 an
-    //      assistant may only read) ----
+    // ---- The schema of the assistant: the mode, the script of the mode apply (stage E6, pdfcontentmcp.h, contract 2)
+    //      and the parameters of the listing. The value of the panels, the skipped pages and the options of the
+    //      display are never there; there is no parameter of files (contract 3) ----
     const QJsonObject schema = PDFDocumentToolParameters::toJsonSchema(definitions);
     const QStringList properties = schema.value(QStringLiteral("properties")).toObject().keys();
-    QCOMPARE(properties, QStringList({ QStringLiteral("depth"), QStringLiteral("maximumObjects"), QStringLiteral("mode"), QStringLiteral("offset"), QStringLiteral("pages") }));
-    QVERIFY(operations->isMcpExcluded());
+    QCOMPARE(properties, QStringList({ QStringLiteral("depth"), QStringLiteral("maximumObjects"), QStringLiteral("mode"), QStringLiteral("offset"),
+                                       QStringLiteral("operations"), QStringLiteral("pages"), QStringLiteral("parent"), QStringLiteral("section") }));
+    QVERIFY(!operations->isMcpExcluded());
+
+    // The section of the mode list (pages by default) and the parent tag of the section structure (64 characters)
+    const PDFDocumentToolParameterDefinition* section = find(Tool::PARAMETER_SECTION);
+    QVERIFY(section && section->getType() == PDFDocumentToolParameterType::Enum);
+    QCOMPARE(section->getOptions().size(), size_t(3));
+    QCOMPARE(section->getOptions()[0].id, QStringLiteral("pages"));
+    QCOMPARE(section->getOptions()[1].id, QStringLiteral("layers"));
+    QCOMPARE(section->getOptions()[2].id, QStringLiteral("structure"));
+    QCOMPARE(section->getDefaultValue().toString(), QStringLiteral("pages"));
+    const PDFDocumentToolParameterDefinition* parent = find(Tool::PARAMETER_PARENT);
+    QVERIFY(parent && parent->getType() == PDFDocumentToolParameterType::String);
+    QCOMPARE(parent->getMaximumLength(), 64);
+    QCOMPARE(parent->getDefaultValue().toString(), QString());
 
     // ---- The names of the data and of the facts (zadani_jadro.md 4.6) ----
     QCOMPARE(QByteArray(Tool::DATA_PAGES_CHANGED), QByteArray("pagesChanged"));
@@ -5428,7 +5471,7 @@ void DocumentToolContentTest::toolDisplayOptions()
 
     // The options follow the parameters of a run, in the order above
     QStringList names;
-    for (size_t i = 8; i < definitions.size(); ++i)
+    for (size_t i = 10; i < definitions.size(); ++i)
     {
         names << definitions[i].getName();
     }
@@ -5513,12 +5556,13 @@ void DocumentToolContentTest::toolDisplayOptions()
         QVERIFY2(!find(name)->normalize(QString(257, QLatin1Char('1')), &normalized).isEmpty(), name);
     }
 
-    // ---- MCP is unchanged: the schema has the five parameters of the listing and the mode
-    //      only (toolDeclaration), and the JSON of the values (the results and the activity of
-    //      MCP) has none of the options ----
+    // ---- MCP has none of the options: the schema has the mode, the script and the parameters of the listing only
+    //      (toolDeclaration), and the JSON of the values (the results and the activity of MCP) has none of the
+    //      options ----
     const QJsonObject schema = PDFDocumentToolParameters::toJsonSchema(definitions);
     QCOMPARE(schema.value(QStringLiteral("properties")).toObject().keys(),
-             QStringList({ QStringLiteral("depth"), QStringLiteral("maximumObjects"), QStringLiteral("mode"), QStringLiteral("offset"), QStringLiteral("pages") }));
+             QStringList({ QStringLiteral("depth"), QStringLiteral("maximumObjects"), QStringLiteral("mode"), QStringLiteral("offset"), QStringLiteral("operations"),
+                           QStringLiteral("pages"), QStringLiteral("parent"), QStringLiteral("section") }));
     QVariantMap values = PDFDocumentToolParameters::getDefaultValues(definitions);
     for (auto it = otherValues.cbegin(); it != otherValues.cend(); ++it)
     {

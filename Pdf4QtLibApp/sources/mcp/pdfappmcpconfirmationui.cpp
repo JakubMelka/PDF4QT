@@ -23,6 +23,7 @@
 #include "pdfappmcpconfirmationui.h"
 #include "pdfappmcpclientnames.h"
 #include "pdfappmcpconfirmdialog.h"
+#include "pdfappmcpcontenttool.h"
 #include "pdfappmcphost.h"
 #include "pdfappmcppreview.h"
 #include "pdfappannotationcontroller.h"
@@ -772,6 +773,7 @@ void PDFAppMcpConfirmationUi::showDialogEntry(Entry& entry, PDFAppTab* tab, int 
     connect(dialog, &PDFAppMcpConfirmDialog::allowed, this, &PDFAppMcpConfirmationUi::onDialogAllowed);
     connect(dialog, &PDFAppMcpConfirmDialog::denied, this, &PDFAppMcpConfirmationUi::onDialogDenied);
     connect(dialog, &PDFAppMcpConfirmDialog::showOnPageRequested, this, &PDFAppMcpConfirmationUi::onShowOnPageRequested);
+    connect(dialog, &PDFAppMcpConfirmDialog::showContentPageRequested, this, &PDFAppMcpConfirmationUi::onShowContentPageRequested);
     dialog->setShowOnPageVisible(!isCanvasReplaced(qobject_cast<PDFAppDocumentTab*>(tab)));
     m_scrim = scrim;
     m_dialog = dialog;
@@ -876,12 +878,49 @@ void PDFAppMcpConfirmationUi::showPreview(Entry& entry, PDFAppDocumentTab* tab)
         return;
     }
 
+    const PDFAppMcpContentPreviewPointer& contentPreview = entry.confirmation->contentPreview;
     if (m_previewId == entry.confirmation->id && m_previewView == view && m_previewBar)
     {
+        // A change of the content shown already: another page row changes only the page and the text of the bar
+        if (contentPreview)
+        {
+            showContentPage(entry, view);
+        }
         return;
     }
 
     closePreview();
+
+    // A change of the content (Edit Content, contract 5): the rendered result of its pages over the pages of the view,
+    // no ghosts; the overlay holds the images until closePreview
+    if (contentPreview)
+    {
+        m_ghostOverlay->setGhosts(std::vector<PDFAppMcpGhost>());
+        m_ghostOverlay->setContentPreview(contentPreview);
+        m_previewId = entry.confirmation->id;
+        m_previewView = view;
+
+        PDFAppMcpPreviewBar* contentBar = new PDFAppMcpPreviewBar(entry.confirmation->id, entry.confirmation->clientName, entry.confirmation->clientNameRaw,
+                                                                  entry.confirmation->details.value(QStringLiteral("summary")).toString(), view->getCanvasArea());
+        connect(contentBar, &PDFAppMcpPreviewBar::allowed, this, &PDFAppMcpConfirmationUi::onDialogAllowed);
+        connect(contentBar, &PDFAppMcpPreviewBar::denied, this, &PDFAppMcpConfirmationUi::onDialogDenied);
+        m_previewBar = contentBar;
+
+        if (PDFDrawWidgetProxy* proxy = view->getProxy())
+        {
+            m_ghostToken = new PDFAppCanvasDrawToken(contentBar, proxy, m_ghostOverlay.get());
+        }
+
+        if (PDFAppDocumentStatusBar* statusBar = view->getStatusBar())
+        {
+            statusBar->showMessage(getPreviewStatusText());
+        }
+        showContentPage(entry, view);
+        contentBar->placeAtTop();
+        contentBar->show();
+        contentBar->raise();
+        return;
+    }
 
     std::vector<PDFAppMcpGhost> ghosts;
     for (const QJsonValue& value : entry.confirmation->details.value(QStringLiteral("ghosts")).toArray())
@@ -932,6 +971,39 @@ void PDFAppMcpConfirmationUi::showPreview(Entry& entry, PDFAppDocumentTab* tab)
     }
 }
 
+void PDFAppMcpConfirmationUi::showContentPage(const Entry& entry, PDFAppDocumentView* view)
+{
+    const PDFAppMcpContentPreviewPointer& contentPreview = entry.confirmation->contentPreview;
+    if (!contentPreview || contentPreview->pages.empty() || !view)
+    {
+        return;
+    }
+
+    // The page of the row (the first changed page without one), its place among the changed pages
+    size_t position = 0;
+    for (size_t i = 0; i < contentPreview->pages.size(); ++i)
+    {
+        if (contentPreview->pages[i].pageIndex == entry.previewPage)
+        {
+            position = i;
+            break;
+        }
+    }
+    const PDFInteger pageIndex = contentPreview->pages[position].pageIndex;
+    if (PDFAppMcpPreviewBar* bar = m_previewBar.data())
+    {
+        bar->setContentPage(pageIndex + 1, int(position) + 1, int(contentPreview->pages.size()));
+    }
+    if (PDFDrawWidgetProxy* proxy = view->getProxy())
+    {
+        Q_EMIT proxy->repaintNeeded();
+    }
+    if (pageIndex >= 0 && pageIndex < view->getPageCount())
+    {
+        view->goToPage(pageIndex);
+    }
+}
+
 QString PDFAppMcpConfirmationUi::getPreviewStatusText()
 {
     return tr("Preview of the requested changes – nothing is changed until you allow them");
@@ -960,6 +1032,7 @@ void PDFAppMcpConfirmationUi::closePreview()
     if (m_ghostOverlay)
     {
         m_ghostOverlay->setGhosts(std::vector<PDFAppMcpGhost>());
+        m_ghostOverlay->setContentPreview(nullptr);
     }
 
     // The bar is retired: hidden and disconnected now, deleted later (its button may be on the stack); from the event
@@ -1222,6 +1295,17 @@ void PDFAppMcpConfirmationUi::onShowOnPageRequested(quint64 confirmationId)
     if (Entry* entry = findEntry(confirmationId))
     {
         entry->isPreview = true;
+        scheduleRefresh();
+    }
+}
+
+void PDFAppMcpConfirmationUi::onShowContentPageRequested(quint64 confirmationId, PDFInteger pageIndex)
+{
+    // The dialog emits: the preview replaces it from the event loop (refresh), as Show on Page of the annotations
+    if (Entry* entry = findEntry(confirmationId))
+    {
+        entry->isPreview = true;
+        entry->previewPage = pageIndex;
         scheduleRefresh();
     }
 }

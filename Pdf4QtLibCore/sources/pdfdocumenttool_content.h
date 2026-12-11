@@ -36,8 +36,8 @@ namespace pdf
 /// operations of MCP) and writes the result; in the mode list it only reads the structure of the
 /// content of pages.
 ///
-/// **The tool is not registered in stage E0** (no registry names it; the page of the tool leads to
-/// Page Not Found). Stage E1 registers it behind the developer switch.
+/// The application registers the tool (PDFAppBuiltinTools::registerAll); it is released in stage E6
+/// without a developer switch.
 ///
 /// Parameters (the names are PARAMETER_*; zadani_jadro.md 4.6):
 ///   - mode (Enum apply, list): list only reads; getResultKind tells them apart;
@@ -45,10 +45,10 @@ namespace pdf
 ///   - operations (String, structured data up to MAXIMUM_OPERATIONS_LENGTH; the script of
 ///     PDFContentJson::readScript); checkGivenParameters refuses apply with none or both of
 ///     session and operations;
-///   - imagePaths (files of images for add_image / replace_image, named by their index; from
-///     stage E3);
-///   - pages, depth, offset, maximumObjects (mode list: the pages, the depth of the listing and
-///     its paging);
+///   - no parameter for the files of images: add_image / replace_image name a file by its index
+///     in PDFDocumentToolContext::images (pdfcontentmcp.h, contract 3);
+///   - section, pages, depth, offset, maximumObjects, parent (mode list: the section, the pages,
+///     the depth of the listing and its paging, the parent tag of the section structure);
 ///   - skipPages (PageSelection, panels only: pages left out after an error of writing);
 ///   - the options of the display of the editor (PARAMETER_SHOW_RULERS ... PARAMETER_LEFT_TAB;
 ///     zadani_gui.md 4.26): stored as the last values of the tool, given only by the panels,
@@ -93,12 +93,21 @@ public:
     static constexpr const char* PARAMETER_MODE = "mode";
     static constexpr const char* PARAMETER_SESSION = "session";
     static constexpr const char* PARAMETER_OPERATIONS = "operations";
-    static constexpr const char* PARAMETER_IMAGE_PATHS = "imagePaths";
+    static constexpr const char* PARAMETER_IMAGE_PATHS = "imagePaths";      ///< No parameter of this tool: the argument of the bridge, whose files come to the run in PDFDocumentToolContext::images (pdfcontentmcp.h, contract 3)
     static constexpr const char* PARAMETER_PAGES = "pages";
     static constexpr const char* PARAMETER_DEPTH = "depth";
     static constexpr const char* PARAMETER_OFFSET = "offset";
     static constexpr const char* PARAMETER_MAXIMUM_OBJECTS = "maximumObjects";
     static constexpr const char* PARAMETER_SKIP_PAGES = "skipPages";
+
+    /// Stage E6 (pdfcontentmcp.h, contract 1; the package P61a declares the parameters): what the mode list lists,
+    /// and the element, whose subtree the section structure lists
+    static constexpr const char* PARAMETER_SECTION = "section";     ///< Enum SECTION_*; default SECTION_PAGES
+    static constexpr const char* PARAMETER_PARENT = "parent";       ///< String of at most 64 characters: "root" or "tag:12"; only with SECTION_STRUCTURE
+    static constexpr const char* SECTION_PAGES = "pages";
+    static constexpr const char* SECTION_LAYERS = "layers";
+    static constexpr const char* SECTION_STRUCTURE = "structure";
+    static constexpr int MAXIMUM_PARENT_LENGTH = 64;                ///< Characters of the parameter parent
 
     /// Names of the stored options of the display of the editor (zadani_gui.md 4.26; the names
     /// of PDFAppEditContentOptions). Bool unless said otherwise.
@@ -162,7 +171,7 @@ public:
     static constexpr int MAXIMUM_OPERATIONS_LENGTH = PDFDocumentToolParameterDefinition::MAXIMUM_DATA_TEXT_LENGTH;
 
     /// Names of the data of the result (MCP)
-    static constexpr const char* DATA_PAGES_CHANGED = "pagesChanged";       ///< apply: numbers of the written pages from 1
+    static constexpr const char* DATA_PAGES_CHANGED = "pagesChanged";       ///< apply: numbers of the changed pages from 1 (written; with a script also the pages of a changed layer, DATA_PAGES_CHANGED_BY_LAYERS)
     static constexpr const char* DATA_PAGES_CHANGED_INCOMPLETE = "pagesChangedIncomplete";  ///< apply: true, when a changed form or pattern was written and the document nests its resources too deep to find every page using it (pagesChanged may miss some); only present then
     static constexpr const char* DATA_OBJECTS_ADDED = "objectsAdded";
     static constexpr const char* DATA_OBJECTS_EDITED = "objectsEdited";
@@ -195,6 +204,61 @@ public:
     static constexpr const char* DATA_OPERATIONS_WITHOUT_EFFECT = "operationsWithoutEffect";    ///< apply with a script: the operations, which changed nothing: [ { index (in "items", from 0), type } ]; also in a NothingToDo result
     static constexpr const char* DATA_FORMS_NOT_WRITTEN = "formsNotWritten";    ///< apply: the changed forms and patterns left as they are, because a skipped page uses them: [ { object (the number of the stream object), kind ("form", "pattern"), skippedPages (numbers from 1) } ]
 
+    /// Stage E6 (pdfcontentmcp.h, contracts 1 - 3; the package P61a writes them). The mode list gives its section
+    /// layers under DATA_LAYERS and its section structure under DATA_STRUCTURE.
+    static constexpr const char* DATA_OPERATION_COUNTS = "operationCounts";     ///< apply with a script: { type: count } of the operations, which ran
+    static constexpr const char* DATA_TEXTS_WRITTEN = "textsWritten";           ///< apply with a script: the strings the operations write: [ { kind, page? (from 1), text, length, invisible?, layer? } ] - the hidden items first, whole (at most PDFContentMcp::MAXIMUM_HIDDEN_TEXT_LENGTH characters, else the run fails), then at most PDFContentMcp::MAXIMUM_WRITTEN_TEXT_COUNT visible ones, each cut to PDFContentMcp::WRITTEN_TEXT_LENGTH characters (pdfcontentmcp.h, contract 2)
+    static constexpr const char* DATA_TEXTS_WRITTEN_COUNT = "textsWrittenCount";    ///< apply with a script: the number of all items (hidden and visible, listed or not)
+    static constexpr const char* DATA_FONTS_NOT_INSTALLED = "fontsNotInstalled";    ///< apply with a script: the font families the system does not have: [ { index (of the operation in "items"), family } ]
+    static constexpr const char* DATA_CHANGED_SECTION = "changedSection";       ///< Failed run of apply: SECTION_LAYERS or SECTION_STRUCTURE, whose revision of the script is not the one of the document
+
+    /// Fix wave of stage E6 (pdfcontentmcp.h, contract 2, "What the image of a page cannot show"): the data of apply
+    /// with a script, which the bridge shows before Allow. The existing keys keep their names and meaning.
+    static constexpr const char* DATA_TEXTS_INVISIBLE_COUNT = "textsInvisibleCount";   ///< The invisible text objects of the whole script
+    static constexpr const char* DATA_LAYERS_CHANGED = "layersChanged";                ///< [ { name, change, on?, print?, export?, pages } ]
+    static constexpr const char* DATA_PAGES_CHANGED_BY_LAYERS = "pagesChangedByLayers"; ///< The pages of pagesChanged, whose content streams the script did not write (a layer state changed)
+    static constexpr const char* DATA_OBJECTS_IN_HIDDEN_LAYERS = "objectsInHiddenLayers";   ///< [ { layer, count } ]: objects put into a layer off for the screen
+
+    /// The keys of an item of DATA_TEXTS_WRITTEN
+    static constexpr const char* TEXT_KEY_KIND = "kind";
+    static constexpr const char* TEXT_KEY_PAGE = "page";
+    static constexpr const char* TEXT_KEY_TEXT = "text";
+    static constexpr const char* TEXT_KEY_LENGTH = "length";
+    static constexpr const char* TEXT_KEY_INVISIBLE = "invisible";
+    static constexpr const char* TEXT_KEY_LAYER = "layer";              ///< A text the image of a page does not draw, because its layer is hidden on screen: the name of that layer
+
+    /// The values of TEXT_KEY_KIND; every kind but TEXT_KIND_TEXT is hidden (the image of a page cannot show it)
+    static constexpr const char* TEXT_KIND_TEXT = "text";
+    static constexpr const char* TEXT_KIND_LAYER_NAME = "layer_name";
+    static constexpr const char* TEXT_KIND_TAG_TITLE = "tag_title";
+    static constexpr const char* TEXT_KIND_TAG_ALT = "tag_alt";
+    static constexpr const char* TEXT_KIND_TAG_ACTUAL_TEXT = "tag_actual_text";
+    static constexpr const char* TEXT_KIND_TAG_EXPANDED = "tag_expanded";
+    static constexpr const char* TEXT_KIND_TAG_LANG = "tag_lang";
+    static constexpr const char* TEXT_KIND_TAG_TYPE = "tag_type";
+    static constexpr const char* TEXT_KIND_ARTIFACT_SUBTYPE = "artifact_subtype";
+    static constexpr const char* TEXT_KIND_GLYPH_UNICODE = "glyph_unicode";
+
+    /// The keys of an item of DATA_LAYERS_CHANGED, of its states and of an item of DATA_OBJECTS_IN_HIDDEN_LAYERS
+    static constexpr const char* LAYER_KEY_NAME = "name";
+    static constexpr const char* LAYER_KEY_CHANGE = "change";
+    static constexpr const char* LAYER_KEY_ON = "on";
+    static constexpr const char* LAYER_KEY_PRINT = "print";
+    static constexpr const char* LAYER_KEY_EXPORT = "export";
+    static constexpr const char* LAYER_KEY_PAGES = "pages";
+    static constexpr const char* STATE_KEY_FROM = "from";
+    static constexpr const char* STATE_KEY_TO = "to";
+    static constexpr const char* HIDDEN_KEY_LAYER = "layer";
+    static constexpr const char* HIDDEN_KEY_COUNT = "count";
+
+    /// The values of LAYER_KEY_CHANGE, and of a print / export state ("on", "off", "unset" as the section layers)
+    static constexpr const char* LAYER_CHANGE_ADDED = "added";
+    static constexpr const char* LAYER_CHANGE_CHANGED = "changed";
+    static constexpr const char* LAYER_CHANGE_DELETED = "deleted";
+    static constexpr const char* USAGE_STATE_ON = "on";
+    static constexpr const char* USAGE_STATE_OFF = "off";
+    static constexpr const char* USAGE_STATE_UNSET = "unset";
+
     /// Names of the facts of the result dialog (the frame edit-content-v2-done)
     static constexpr const char* FACT_PAGES_CHANGED = "pagesChanged";
     static constexpr const char* FACT_OBJECTS = "objects";                  ///< Objects added / edited / removed
@@ -206,6 +270,23 @@ public:
     static constexpr const char* FACT_FORMS_NOT_WRITTEN = "formsNotWritten";    ///< Changed forms left as they are, because a skipped page uses them
 
     PDFDocumentToolContent() = default;
+
+    /// The states on screen, in which the image of a page of the result of a script draws the layers (pdfcontentmcp.h,
+    /// contract 2, "What the image of a page cannot show"; R35-3: ONE rule for the preview of the bridge and for the
+    /// facts of the core): a layer, whose state on screen the script did not change (the same state in \p before and
+    /// in \p after), is drawn in the state of the tab, when the tab has it; every other layer in its state of
+    /// \p after. A layer, which is not in \p after (deleted), is not in the result. Without a tab (PdfTool, a test)
+    /// \p tabStates is empty and the result is \p after.
+    /// \param before The states on screen of the document of the run (OCUsage::View of its default configuration)
+    /// \param after The states on screen after the script
+    /// \param tabStates The states of the layers of the tab (PDFDocumentToolRenderContext::layerStates)
+    static std::map<PDFObjectReference, OCState> getDrawnLayerStates(const std::map<PDFObjectReference, OCState>& before,
+                                                                     const std::map<PDFObjectReference, OCState>& after,
+                                                                     const std::map<PDFObjectReference, OCState>& tabStates);
+
+    /// The same of two documents: the states on screen are those of PDFOptionalContentActivity with OCUsage::View
+    /// (the renderer: the default configuration, then /AS of the event View) of \p input and of \p output
+    static std::map<PDFObjectReference, OCState> getDrawnLayerStates(const PDFDocument* input, const PDFDocument* output, const std::map<PDFObjectReference, OCState>& tabStates);
 
     virtual QString getId() const override;
     virtual PDFDocumentToolParameterDefinitions getParameters() const override;

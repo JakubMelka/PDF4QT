@@ -178,6 +178,51 @@ public:
 
     // ---- P11 (the items, the tools and the view of the canvas; no other package calls these) ----
 
+    // =================================================================================================================
+    // CONTRACT 8 (stage E6, package P62b) - the performance pass
+    // =================================================================================================================
+    //
+    // What is measured (GUI_overhaul/edit_tool/zadani_gui.md 4.23, zadani_overeni.md 6.4), on the documents the
+    // harness builds itself (UnitTestsAppToolContentPerformance, no file of the disk): a page of 20 000 small paths,
+    // a page of 500 000 path segments in 200 paths, a page of 5 000 text lines, a page with one form used 200 times,
+    // a page with a tiling pattern of 2 000 objects in its cell, a document of 1 000 tagged pages. For each: the
+    // first show of the page (load, items, first paint of the viewport), one zoom step, one scroll of a viewport,
+    // a rubber band over everything, a drag of one object and of everything, a typed character, Undo of each.
+    //
+    // The two kinds of rows:
+    //   - COUNT rows run always and assert WORK, never time: how many items were built, walked or painted by an
+    //     operation (the counters of this class - getContentItemCount, getFormItemCount, getWalkCount,
+    //     getStartedJobCount - and those the package adds next to them). The expected count follows from the
+    //     document the row built (a drag of one object of 20 000 rebuilds 1 item, not 20 000), so a row fails,
+    //     when an operation starts to do work proportional to the page instead of to the change.
+    //   - MEASUREMENT rows run only with PDF4QT_CONTENT_MEASURE=<file>: they write "operation;document;milliseconds"
+    //     lines (the median of 5 runs) into the file and assert NOTHING - a time depends on the machine and on the
+    //     load, and a test with a time limit fails on a busy machine (CLAUDE.md: time limits scale by
+    //     PDF4QT_TEST_TIMEOUT_FACTOR; here there is none). VTune is allowed for the search of a cause; its output is
+    //     never a test.
+    //
+    // What is fixed: a cost, which grows with the page instead of with the change, in the files of the package (the
+    // scene, the items, the preview, the snap and display queries of the core). The known one: R20-12 - updateNodes
+    // rebuilds the whole backdrop (synchronizeBackdrop(true)), when the edited container is a pattern cell, and
+    // every item (synchronize(true)) for another changed cell; only the backdrop items painted with the edited
+    // pattern have to be made again. A cost in a file of another package is reported, not edited.
+    // Done: updateNodes gives the changed cells to rebuildPatternUsers - the items painted with them (of the edited
+    // container, of the backdrop, of the forms of both; an item of a pattern, whose cell reaches a changed cell through
+    // the walk the tiles are painted with, counts as a user - R36-5, the nested cell) are made again at their places,
+    // nothing else; the users come from a map kept when the items are built, the cells of the session are written once
+    // per version. The version of the backdrop stays the one of the page it shows, so a later change of the page still
+    // builds the backdrop again. The counters below (getItemBuildCount, getBackdropBuildCount, getFullSynchronizeCount,
+    // getPatternUserVisitCount, getSessionCellWriteCount) are the work the rows of the package count.
+    //
+    // The limits below (COMPLEX_PAGE_OBJECTS, COMPLEX_PAGE_PATH_SEGMENTS, GESTURE_ITEM_LIMIT) STAY as they are,
+    // until the measurement of the package gives a reason to move one: the package reports the measured times at
+    // 0.5x, 1x and 2x of each limit and recommends; the owner decides. What the complex page turns off is listed in
+    // PDFAppEditContentContext::isComplexPage and in the notice of the tool; nothing is turned off silently.
+    //
+    // What "fast enough" means for a row of the report (the aim of zadani_gui.md 4.23, not asserted): the first
+    // show of a page under the limits within 1 s, a step of a drag within one frame of 16 ms with the outline and
+    // within 50 ms with the items, a typed character within 16 ms.
+
     /// Limits of the complex page (zadani.md 12.1, QE.10): above them a drag shows the common
     /// outline instead of moving the items (PDFAppEditContentContext::isComplexPage reads them)
     static constexpr size_t COMPLEX_PAGE_OBJECTS = 20000;
@@ -203,7 +248,9 @@ public:
     /// (R6-22: a coordinate of 10^12 does not make the scroll bars useless)
     static constexpr qreal CONTENT_REACH = 2.0;
 
-    PDFAppEditContentContext* getContext() const { return m_context.data(); }
+    /// The context of the scene (nullptr when it is gone). Out of line: the header of the context includes the view,
+    /// which includes this header, and QPointer<T>::data needs the whole type T.
+    PDFAppEditContentContext* getContext() const;
 
     /// What the items give to the display queries of the core (the document, the color management)
     PDFContentDisplayContext getDisplayContext() const;
@@ -254,6 +301,22 @@ public:
 
     /// Number of the walks over the page container (tests: R6-2)
     int getWalkCount() const { return m_walkCount; }
+
+    /// Items of the content constructed since the scene was made, of the backdrop among them (tests: contract 8)
+    int getItemBuildCount() const { return m_itemBuildCount; }
+    int getBackdropBuildCount() const { return m_backdropBuildCount; }
+
+    /// Walks, which built every item of the edited container again (synchronize of a rebuild; tests: contract 8)
+    int getFullSynchronizeCount() const { return m_fullSynchronizeCount; }
+
+    /// R36-5 (tests: contract 8): the items rebuildPatternUsers looked at (the users of the patterns it judged, never
+    /// every live item) and the cells of the session written for the tiles (once per version of a changed cell)
+    int getPatternUserVisitCount() const { return m_patternUserVisitCount; }
+    int getSessionCellWriteCount() const { return m_sessionCellWriteCount; }
+
+    /// Tests and the measurement of contract 8 only: the complex page forced on (true) or off (false) whatever the
+    /// counts of the page are; no value = the counts decide (PDFAppEditContentContext::isComplexPage)
+    void setComplexPageForced(std::optional<bool> isComplexPage);
 
     /// The overlay of the annotations (nullptr without its entry in the registry)
     PDFAppEditContentUnderlayItem* getUnderlayItem() const { return m_underlayItem; }
@@ -372,6 +435,29 @@ private:
     /// container and for \p isFullRebuild; empty while the edited container is the page.
     void synchronizeBackdrop(bool isFullRebuild);
 
+
+    /// R20-12 (contract 8): the cells of the tiling patterns \p cells changed - only the items, which paint with one of
+    /// them, are made again (the items of the edited container, of the backdrop and of the forms of both; each at its
+    /// place: its parent, its order, its clips, its editor state). R36-5, the nested cell: the users are looked up in
+    /// m_patternUsers (kept when the items are built and forgotten) - per pattern of the page, never per live item -
+    /// and a pattern is judged by the walk the tiles are painted with (PDFContentDisplay::getReachedPatterns over the
+    /// changed cells of getSessionCells): it is a user, when its cell reaches one of \p cells. A pattern of the session
+    /// (a copy of a moved object) and a cell without resources of its own (it inherits those of the content, ISO
+    /// 32000-2, 7.8.3) count as users. \returns false, when an item cannot be made again at its place (its node or its
+    /// container is gone): the caller builds everything.
+    bool rebuildPatternUsers(const std::set<PDFObjectReference>& cells);
+
+    /// The pattern's tiles may change by a change of one of \p cells (rebuildPatternUsers)
+    bool isPatternReaching(PDFObjectReference pattern, const std::set<PDFObjectReference>& cells, const PDFContentDisplaySessionCells& sessionCells) const;
+
+    /// The cells the session has CHANGED (a cell only loaded is painted from the document), each written once per
+    /// version of its container (PDFContentDisplay::writeSessionCell; the counter getSessionCellWriteCount); one
+    /// immutable map shared by the jobs until a cell changes. GUI thread.
+    PDFContentDisplaySessionCellsPointer getSessionCells();
+
+    /// The patterns of a path item (its fill and its stroke; R36-5: m_patternUsers)
+    static std::vector<PDFObjectReference> getItemPatterns(const PDFAppEditContentItem* item);
+
     /// Stage E4: the item of the backdrop, which draws the form edited now (the use of the innermost level through
     /// the uses of the outer levels), is hidden - its content is drawn by the items of the content root. Called
     /// after every build of the backdrop and of its forms.
@@ -383,6 +469,9 @@ private:
 
     /// Creates the item of a node by the registry (nullptr = no entry draws it)
     PDFAppEditContentItem* createItem(const PDFContentContainer& container, const PDFContentNode& node, QGraphicsItem* parentItem);
+
+    /// The item is the root of the backdrop or lies below it
+    bool isInBackdrop(const QGraphicsItem* item) const;
 
     /// Retires an item: hidden, forgotten (with its descendants), deleted from the event loop
     void retireItem(PDFAppEditContentItem* item);
@@ -451,11 +540,24 @@ private:
     QGraphicsItem* m_backdropRoot = nullptr;        ///< Stage E4: the parent of the items of the backdrop (below the content root)
     std::optional<QPainterPath> m_contentClip;      ///< Stage E4: getContentClip (the coordinates of the scene)
     quint64 m_backdropVersion = 0;                  ///< The version of the page container the backdrop shows (0 = no backdrop)
+    mutable std::optional<QRectF> m_backdropBounds; ///< Contract 8: the bounding rectangle of the items of the backdrop (none = to be computed; reset when they change)
     quint64 m_backdropEntrySerial = 0;              ///< The serial of the item of the backdrop hidden as the edited form (0 = none)
     std::map<PDFContentNodeId, Record> m_records;
     std::vector<QGraphicsItem*> m_retiredItems;
     std::map<quint64, PDFAppEditContentItem*> m_liveItems;      ///< Serial -> item (every item of the content, forms included)
     std::set<quint64> m_formItems;                              ///< The serials of the live form items
+    std::map<PDFObjectReference, std::set<quint64>> m_patternUsers;     ///< R36-5: a tiling pattern -> the serials of the live items painted with it
+
+    /// A cell of the session written for the tiles (getSessionCells)
+    struct WrittenCell
+    {
+        quint64 version = 0;                                    ///< The version of the container written
+        std::optional<PDFContentDisplaySessionCell> cell;       ///< No value: the container is the loaded one, or the writer refused it
+    };
+    std::map<PDFObjectReference, WrittenCell> m_writtenCells;   ///< The pattern -> its cell as written last
+    PDFContentDisplaySessionCellsPointer m_sessionCells;        ///< The changed cells of the last getSessionCells (immutable, shared by the jobs)
+    int m_patternUserVisitCount = 0;
+    int m_sessionCellWriteCount = 0;
     size_t m_formItemCount = 0;                                 ///< The live items inside of forms
     size_t m_formItemBudget = FORM_ITEM_BUDGET;
     std::map<std::pair<quint64, int>, std::shared_ptr<PDFAppEditContentDecodeJob>> m_itemJobs;       ///< (serial, kind) -> its job (shadings, patterns, the underlay with serial 0)
@@ -467,7 +569,11 @@ private:
     int m_runningJobCount = 0;
     int m_startedJobCount = 0;
     int m_walkCount = 0;
-    PDFInteger m_underlayPage = -1;                 ///< The page the picture of the annotations was asked for
+    int m_itemBuildCount = 0;
+    int m_backdropBuildCount = 0;
+    int m_fullSynchronizeCount = 0;
+    std::optional<bool> m_isComplexPageForced;      ///< setComplexPageForced (tests and the measurement only)
+    PDFInteger m_underlayPage = -1;                ///< The page the picture of the annotations was asked for
     PDFContentEditSnapshotPointer m_snapshot;
     std::shared_ptr<PDFAppEditContentDecodeLink> m_decodeLink;
     QRectF m_paperRectangle;

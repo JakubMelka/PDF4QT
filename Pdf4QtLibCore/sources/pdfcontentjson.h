@@ -55,6 +55,12 @@ struct PDFContentScript
     /// its revision is refused.
     std::map<PDFInteger, QByteArray> revisions;
 
+    /// Stage E6 (pdfcontentmcp.h, contract 2): the revision of the layers (the key "layers" of "revisions", the
+    /// revision of the section layers of the mode list) and of the structure (the key "structure"); no value, when
+    /// the script does not give it. An empty value is the revision of a document without layers / without tags.
+    std::optional<QByteArray> layersRevision;
+    std::optional<QByteArray> structureRevision;
+
     /// The operations in their order ("type" and the fields of the command)
     std::vector<QJsonObject> items;
 };
@@ -104,7 +110,11 @@ public:
     static constexpr const char* KEY_AS = "as";     ///< A temporary name of a node created by an operation, for the later operations of the same script: the replay names the first added node of the executed command (PDFContentEditSession::setScriptName), readNodeId resolves the name
 
     /// Reads a script: strict (an unknown key of the top level, a wrong type, too many items are
-    /// errors with their path "operations.items[3]: ...").
+    /// errors with their path "operations.items[3]: ..."). Stage E6 (pdfcontentmcp.h, contract 2,
+    /// checks 3 - 5): the keys "layers" and "structure" of "revisions", at most
+    /// PDFContentMcp::MAXIMUM_SCRIPT_PAGE_COUNT pages named, no operation a script may not use
+    /// (PDFContentMcp::isScriptOperation), the strings of every operation
+    /// (PDFContentMcp::checkItemTexts).
     /// \returns no value with at least one error
     static std::optional<PDFContentScript> readScript(const QString& text, std::vector<QString>* errors);
 
@@ -115,7 +125,9 @@ public:
     /// The identifier of a node of a page, or of a node inside of the forms used by a node of
     /// the page: "p3:57" is the path [57], "p3:57/12" the path [57, 12]. Each item but the last
     /// is a FormUse node, the next item is a node of the container of that form; forms in forms
-    /// continue the path. A cell of a tiling pattern has no identifier in stage E0 (stage E4).
+    /// continue the path. A node of the cell of a tiling pattern (stage E6, pdfcontentmcp.h, contract
+    /// 1) continues the identifier of the node painted with the pattern by "#fill/" or "#stroke/" and
+    /// the node of the cell ("p3:57#fill/12"): the listing writes it, readNodeId reads it.
     /// \param pageIndex Index of the page from 0 (written as the page number from 1)
     /// \param path The nodes from the page to the node; not empty
     static QString writeNodeId(PDFInteger pageIndex, const std::vector<PDFContentNodeId>& path);
@@ -184,6 +196,15 @@ public:
     /// The name of a node kind ("text", "path", "image", "form", "group", ...)
     static QString writeNodeKind(PDFContentNodeKind kind);
 
+    /// The Unicode text of the glyphs of a node and of its subtree in the order of the content (the "text" of the
+    /// listing), at most MAXIMUM_TEXT_LENGTH characters; \p isTruncated gets true, when it was cut. The walk is
+    /// bounded by the nodes of the subtree.
+    static QString getNodeText(const PDFContentNode& node, bool* isTruncated);
+
+    /// A key or a value of a script quoted in an error text: control and format characters removed, at most 32
+    /// characters (PDFDocumentToolParameterDefinition::sanitizeForMessage, as readScript quotes an unknown key)
+    static QString quoteForMessage(const QString& text);
+
     /// Options of a listing (a plain value)
     struct ListOptions
     {
@@ -198,7 +219,8 @@ public:
     /// patterns its objects are painted with: a SHA-256 hash of the fingerprint of the container
     /// of the page and, for every loaded container of a form the page reaches through its form
     /// uses (also through forms in forms) and for every tiling pattern named by the /Pattern
-    /// resources of the page and of those forms, of its key and its fingerprint. So "p3:57/12"
+    /// resources of the page, of those forms and of the loaded pattern cells (a cell inside of a
+    /// cell; the forms a cell draws), of its key and its fingerprint. So "p3:57/12"
     /// stops being valid, when the form of the node 57 was rewritten, though nothing of the page
     /// itself changed. The walk over the forms has one visited set and the nesting limit of the
     /// session; it reads only containers, which are loaded, so its value depends on what the

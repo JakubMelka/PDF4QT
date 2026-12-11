@@ -46,6 +46,7 @@
 #include "pdfdocumentbuilder.h"
 #include "pdfdocumenttool.h"
 #include "pdfdocumenttool_content.h"
+#include "pdfdocumentwriter.h"
 #include "pdfencoding.h"
 #include "pdfnametreewriter.h"
 #include "pdfobjectutils.h"
@@ -781,6 +782,22 @@ public:
     static const PDFDictionary* dictionary(const PDFDocument& document, PDFObjectReference reference)
     {
         return document.getDictionaryFromObject(PDFObject::createReference(reference));
+    }
+
+    /// The first object, in which two object tables differ, as a failure message ("object 7: <<...>> / <<...>>"); empty,
+    /// when they are the same
+    static QByteArray firstDifference(const PDFObjectStorage::PDFObjects& first, const PDFObjectStorage::PDFObjects& second)
+    {
+        for (size_t i = 0; i < qMax(first.size(), second.size()); ++i)
+        {
+            if (i >= first.size() || i >= second.size() || first[i] != second[i])
+            {
+                const QByteArray firstText = i < first.size() ? PDFDocumentWriter::getSerializedObject(first[i].object) : QByteArray("(none)");
+                const QByteArray secondText = i < second.size() ? PDFDocumentWriter::getSerializedObject(second[i].object) : QByteArray("(none)");
+                return "object " + QByteArray::number(qulonglong(i)) + ": " + firstText.left(500) + " / " + secondText.left(500);
+            }
+        }
+        return QByteArray();
     }
 
     /// The value of a key of the parent tree of a document, whose tree is ONE node with /Nums (ISO 32000-2, 7.9.7),
@@ -5007,6 +5024,18 @@ void ContentStructureTest::tagRefused()
         QCOMPARE(fixture.written(key), H::tokens("/P << /MCID 0 >> BDC /Span << /ActualText (x) >> BDC " + H::A + " " + H::B + " EMC EMC"));
     }
 
+    // The same with a hostile tag of the document (FX39): /Sp#07nnn... - "Sp", the control character U+0007 (7.3.5: #07
+    // is the byte 7 of the name) and 60 times "n"; the error quotes it without the control character and cut to 32
+    // characters, the last one "…" (PDFContentJson::quoteForMessage): "Sp", 29 times "n", "…"
+    {
+        ContentStructureDocument document({ "/Sp#07" + QByteArray(60, 'n') + " << /ActualText (x) >> BDC " + H::A + " " + H::B + " EMC" });
+        document.addElement("Document");
+        ContentStructureFixture fixture(document.build());
+        const PDFContentContainerKey key = fixture.load();
+        Refusal::check(fixture, key, PDFContentStructureCommands::createTagContent({ fixture.reference(key, Kind::Path, 1) }, QByteArray("P")),
+                       QStringLiteral("The object is a part of a marked text (Sp%1%2); tag the whole marked text.").arg(QString(29, QLatin1Char('n'))).arg(QChar(0x2026)));
+    }
+
     // tagInsideGroupOfSequenceRefused: sequence > q ... Q > node
     {
         ContentStructureParagraph paragraph({ "/P << /MCID 0 >> BDC q " + H::A + " " + H::B + " Q EMC" });
@@ -7066,7 +7095,7 @@ void ContentStructureTest::jsonErrors()
         { QJsonObject{ { "type", "tag" }, { "ids", QJsonArray{ path } }, { "tagType", 5 } }, QStringLiteral("items[3].tagType: A name is expected.") },
         { QJsonObject{ { "type", "tag" }, { "ids", QJsonArray{ path } }, { "tag", "tag:999999" } }, QStringLiteral("items[3].tag: The tag does not exist.") },
         { QJsonObject{ { "type", "tag" }, { "tag", cell } }, QStringLiteral("items[3]: ") },
-        { QJsonObject{ { "type", "untag" }, { "ids", QJsonArray{ path } }, { "tag", cell } }, QStringLiteral("items[3]: The operation has an unknown key 'tag'.") },
+        { QJsonObject{ { "type", "untag" }, { "ids", QJsonArray{ path } }, { "tag", cell } }, QStringLiteral("items[3]: The operation has an unknown key “tag”.") },
         { QJsonObject{ { "type", "mark_artifact" }, { "ids", QJsonArray{ path } }, { "artifact", true } }, QStringLiteral("items[3].artifact: A name is expected.") },
         { QJsonObject{ { "type", "add_tag" }, { "tagType", "P" } }, QStringLiteral("items[3].parent: ") },
         { QJsonObject{ { "type", "add_tag" }, { "parent", cell } }, QStringLiteral("items[3].tagType: A name is expected.") },
@@ -7364,6 +7393,10 @@ void ContentStructureTest::writeRemovedElement()
 
     PDFDocumentBuilder builder(sections.builtDocument().data());
     QVERIFY(PDFStructureTreeWriter::write(&builder, *changed).isWritten);
+
+    // The objects the writer left, before build(): build() merges the time of the call into /ModDate of the document
+    // information dictionary (PDFDocumentBuilder::updateTrailerDictionary, seconds) - not a part of the write
+    const PDFObjectStorage::PDFObjects writtenObjects = builder.getStorage()->getObjects();
     const PDFDocument written = builder.build();
 
     QVERIFY(sections.builtDocument()->getObjectByReference(sections.document.element(sections.G)).isDictionary());
@@ -7387,7 +7420,7 @@ void ContentStructureTest::writeRemovedElement()
     QVERIFY2(withAdded, qPrintable(errorText));
     PDFDocumentBuilder otherBuilder(sections.builtDocument().data());
     QVERIFY(PDFStructureTreeWriter::write(&otherBuilder, *withAdded).isWritten);
-    QVERIFY(otherBuilder.getStorage()->getObjects() == builder.getStorage()->getObjects());
+    QVERIFY2(otherBuilder.getStorage()->getObjects() == writtenObjects, H::firstDifference(otherBuilder.getStorage()->getObjects(), writtenObjects).constData());
 }
 
 void ContentStructureTest::writeAssignedKey()
@@ -8400,7 +8433,15 @@ void ContentStructureTest::namespaceTypeChange()
     const PDFObject unnamed = Documents::addObject(document.builder(), Documents::createDictionaryObject({ { "Type", PDFObject::createName("Namespace") } }));
     const int nameless = document.addElement("x", d, -1, { { "NS", unnamed } });
     const int dangling = document.addElement("Strong", d, -1, { { "NS", PDFObject::createReference(PDFObjectReference(9999, 0)) } });
-    document.setRootEntries({ { "Namespaces", Documents::createArrayObject({ mathML, version2, version17, unnamed }) } });
+    QByteArray hostileName("\xFE\xFF", 2);
+    for (const QChar character : QString(QChar(0x202E)) + QStringLiteral("urn:") + QChar(0x0007) + QString(1000, QLatin1Char('n')))
+    {
+        hostileName.append(char(character.unicode() >> 8));
+        hostileName.append(char(character.unicode() & 0xFF));
+    }
+    const PDFObject hostileNamespace = H::namespaceObject(document.builder(), hostileName);
+    const int hostile = document.addElement("z", d, -1, { { "NS", hostileNamespace } });
+    document.setRootEntries({ { "Namespaces", Documents::createArrayObject({ mathML, version2, version17, unnamed, hostileNamespace }) } });
     const PDFDocument built = document.build();
     const PDFContentStructureModelPointer model = PDFContentStructureModel::read(&built, nullptr);
     auto id = [&](int index) { return ContentStructureFixture::element(model, document.element(index)); };
@@ -8447,6 +8488,12 @@ void ContentStructureTest::namespaceTypeChange()
     // standard type it changes as MathML does
     QVERIFY(!apply(model, { H::createProperties(id(nameless), type("y")) }, &errorText));
     QCOMPARE(errorText, QStringLiteral("The tag is in a namespace without a name; its type can be changed to a standard type only."));
+
+    // A hostile name of a namespace (FX39): U+202E (a direction override), "urn:", U+0007 and 1 000 times "n" (a text
+    // string in UTF-16BE, 7.9.2.2) is quoted without the two characters and cut to 256 characters, the last one "…":
+    // "urn:", 251 times "n", "…"
+    QVERIFY(!apply(model, { H::createProperties(id(hostile), type("y")) }, &errorText));
+    QCOMPARE(errorText, QStringLiteral("The tag is in the namespace urn:%1%2; its type can be changed to a standard type only.").arg(QString(251, QLatin1Char('n'))).arg(QChar(0x2026)));
     const PDFContentStructureModelPointer namelessToP = apply(model, { H::createProperties(id(nameless), type("P")) }, &errorText);
     QVERIFY2(namelessToP, qPrintable(errorText));
     QVERIFY(H::otherEntry(*namelessToP, id(nameless), "NS").isNull());
@@ -9069,7 +9116,17 @@ void ContentStructureTest::toolFactsOfStructure()
     const QJsonObject page = listed.data.value(QStringLiteral("pages")).toArray()[0].toObject();
     const QString path = page.value(QStringLiteral("objects")).toArray()[0].toObject().value(QStringLiteral("id")).toString();
     QVERIFY(path.startsWith(QStringLiteral("p2:")));
-    const QJsonObject revisions{ { "2", page.value(QStringLiteral("revision")).toString() } };
+
+    // Stage E6 (pdfcontentmcp.h, contract 2, check 9): the scripts name existing tags, so they give the revision of
+    // the tags, which the section structure of the mode list gives
+    QVariantMap structureParameters;
+    structureParameters.insert(QString::fromLatin1(PDFDocumentToolContent::PARAMETER_MODE), QString::fromLatin1(PDFDocumentToolContent::MODE_LIST));
+    structureParameters.insert(QString::fromLatin1(PDFDocumentToolContent::PARAMETER_SECTION), QString::fromLatin1(PDFDocumentToolContent::SECTION_STRUCTURE));
+    const PDFDocumentToolResult structureListed = tool.run(context, structureParameters, nullptr, nullptr);
+    QVERIFY2(structureListed.isSuccess(), qPrintable(structureListed.message));
+    const QString structureRevision = structureListed.data.value(QStringLiteral("structure")).toObject().value(QStringLiteral("revision")).toString();
+    QVERIFY(!structureRevision.isEmpty());
+    const QJsonObject revisions{ { "2", page.value(QStringLiteral("revision")).toString() }, { "structure", structureRevision } };
 
     auto run = [&tool, &context, &revisions](const QJsonArray& items)
     {

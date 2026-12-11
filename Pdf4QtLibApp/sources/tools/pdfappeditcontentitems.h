@@ -345,6 +345,10 @@ public:
     /// The fill / the stroke is painted with a pattern
     bool hasPattern(bool isStroke) const;
 
+    /// The pattern of the fill / the stroke as a reference (not valid: no pattern, or a direct object); the scene finds
+    /// the items of a changed pattern cell by it (contract 8, R20-12)
+    PDFObjectReference getPatternReference(bool isStroke) const { return m_patternReferences[isStroke ? 1 : 0]; }
+
     /// The paint of the pattern of the fill / the stroke (the scene; a late result of an older zoom
     /// step or version never comes - the scene drops it)
     void setPatternPaint(bool isStroke, const PDFAppEditContentPatternPaint& paint);
@@ -368,6 +372,7 @@ private:
     PDFAppEditContentPatternPaint m_fillPattern;
     PDFAppEditContentPatternPaint m_strokePattern;
     qint64 m_requestedPixels[2] = { 0, 0 }; ///< The step asked for (fill, stroke); 0 = none
+    PDFObjectReference m_patternReferences[2];  ///< getPatternReference (fill, stroke)
 };
 
 /// The item of a clipping path, which paints nothing ("n" with W / W*): the blue dashed outline,

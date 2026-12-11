@@ -40,6 +40,7 @@
 #include "pdfcontenttreebuilder.h"
 #include "pdfdocument.h"
 #include "pdfdocumentbuilder.h"
+#include "pdfdocumentreader.h"
 #include "pdffont.h"
 #include "pdfobject.h"
 #include "pdfoperationcontrol.h"
@@ -126,6 +127,10 @@ private slots:
     void imageCodestreamHeaders();
     void imageResourcesInheritedFromCaller();
     void patternOfMovedObject();
+    void tilingCellOfSession();
+    void nestedCellOfSession();
+    void nestedCellCycleAndSharedNode();
+    void nestedCellDepthBound();
     void boundingBoxOfMiterAndUnpaintedPath();
     void boundingBoxOfLongStrokedPath();
     void clippedNodesOfTextInMarkedContent();
@@ -168,6 +173,16 @@ private slots:
     void commandInAPastedFormIsRefused();
 
 private:
+    /// The nested cell (FX38): a document of the objects 1, 2, ... (1 the catalog, 2 the pages, 3 the page with
+    /// \p pageResources, 4 its content \p pageContent, then \p objects from 5), read from its bytes
+    static PDFDocument createRawDocument(const QByteArray& pageContent, const QByteArray& pageResources, const QList<QByteArray>& objects);
+
+    /// A colored tiling pattern stream (ISO 32000-2, 8.7.3.1): /BBox [0 0 20 20], the steps 20, \p resources, \p content
+    static QByteArray patternObject(const QByteArray& resources, const QByteArray& content);
+
+    /// The changed cells of \p session (the cells the scene gives a job: only a changed container, written once)
+    static PDFContentDisplaySessionCellsPointer changedCells(const PDFDocument* document, const PDFContentEditSession& session);
+
     /// The fragment of the FormUse nodes of the page of \p document (copied by a session of its own)
     static std::optional<PDFContentFragment> copyFormUses(const PDFDocument& document, QString* errorText);
 
@@ -495,6 +510,58 @@ PDFContentDisplayImage ContentDisplayTest::decodeFirstImage(const PDFDocument& d
         return PDFContentDisplayImage();
     }
     return PDFContentDisplay::decodeImage(&document, container, images[0]->getId(), options, control);
+}
+
+PDFDocument ContentDisplayTest::createRawDocument(const QByteArray& pageContent, const QByteArray& pageResources, const QList<QByteArray>& objects)
+{
+    QList<QByteArray> all;
+    all << QByteArray("<< /Type /Catalog /Pages 2 0 R >>");
+    all << QByteArray("<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+    all << QByteArray("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources ") + pageResources + " /Contents 4 0 R >>";
+    all << QByteArray("<< /Length ") + QByteArray::number(pageContent.size()) + " >>\nstream\n" + pageContent + "\nendstream";
+    all << objects;
+
+    QByteArray data("%PDF-1.7\n");
+    std::vector<qsizetype> offsets;
+    for (qsizetype i = 0; i < all.size(); ++i)
+    {
+        offsets.push_back(data.size());
+        data += QByteArray::number(i + 1) + " 0 obj\n" + all[i] + "\nendobj\n";
+    }
+    const qsizetype xref = data.size();
+    data += "xref\n0 " + QByteArray::number(all.size() + 1) + "\n0000000000 65535 f \n";
+    for (const qsizetype offset : offsets)
+    {
+        data += QByteArray::number(offset).rightJustified(10, '0') + " 00000 n \n";
+    }
+    data += "trailer\n<< /Size " + QByteArray::number(all.size() + 1) + " /Root 1 0 R >>\nstartxref\n" + QByteArray::number(xref) + "\n%%EOF\n";
+
+    PDFDocumentReader reader(nullptr, [](bool* ok) { *ok = false; return QString(); }, true, false);
+    return reader.readFromBuffer(data);
+}
+
+QByteArray ContentDisplayTest::patternObject(const QByteArray& resources, const QByteArray& content)
+{
+    return QByteArray("<< /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 20 20] /XStep 20 /YStep 20 /Resources ") + resources +
+           " /Length " + QByteArray::number(content.size()) + " >>\nstream\n" + content + "\nendstream";
+}
+
+PDFContentDisplaySessionCellsPointer ContentDisplayTest::changedCells(const PDFDocument* document, const PDFContentEditSession& session)
+{
+    std::shared_ptr<PDFContentDisplaySessionCells> cells = std::make_shared<PDFContentDisplaySessionCells>();
+    for (const PDFContentContainerKey& key : session.getContainerKeys())
+    {
+        const PDFContentContainerPointer container = key.kind == PDFContentContainerKey::Kind::PatternCell ? session.getContainer(key) : PDFContentContainerPointer();
+        if (container && !container->isUnchanged())
+        {
+            std::optional<PDFContentDisplaySessionCell> cell = PDFContentDisplay::writeSessionCell(document, *container);
+            if (cell)
+            {
+                (*cells)[key.reference] = std::move(*cell);
+            }
+        }
+    }
+    return cells;
 }
 
 QByteArray ContentDisplayTest::getPixel(const QImage& image, int x, int y)
@@ -2248,6 +2315,271 @@ void ContentDisplayTest::imageResourcesInheritedFromCaller()
     const PDFContentDisplayImage pageImage = PDFContentDisplay::decodeImage(&document, formOfPage, Documents::findNodes(*formOfPage, PDFContentNodeKind::Image)[0]->getId(), options, nullptr);
     QCOMPARE(pageImage.status, PDFContentDisplayImage::Status::Decoded);
     QCOMPARE(getPixel(pageImage.image, 0, 0), QByteArray("0 0 255 255"));
+}
+
+void ContentDisplayTest::tilingCellOfSession()
+{
+    // F1 (pe6p62b_state.md, R32-8): the cell of a tiling pattern, which an edit session has changed, is painted as the
+    // session has it. The pattern /P2 of the tiling pattern documents (/BBox [0 0 20 20], a blue mark [0 0 5 5]) is
+    // reached by two paths: the square of the page and the square of the form /FmP (/P2 of the resources of the form is
+    // the same object). The picture of 400 pixels is 20 x 20, one pixel a point of the pattern space, the row 0 at the
+    // top (y 20): the mark covers the columns 0 - 4 and the rows 15 - 19. Moved by [1 0 0 1 10 10] in the cell it covers
+    // the columns 10 - 14 and the rows 5 - 9 - on the tiles of both paths; Undo paints the old cell again.
+    PDFDocumentPointer document(new PDFDocument(Documents::createTilingPatternDocument(QByteArray("/Pattern cs /P2 scn 0 0 40 40 re f\n/P3 scn 50 50 10 10 re f\n/FmP Do\n"))));
+    PDFContentEditSession session(document, PDFCMSPointer(), nullptr);
+    const PDFContentContainerKey pageKey = session.getPageKey(0);
+    QString errorText;
+    QVERIFY2(session.loadContainer(pageKey, nullptr, &errorText), qPrintable(errorText));
+    const PDFContentContainerPointer page = session.getContainer(pageKey);
+    const PDFContentNodeId pagePath = Documents::findNodes(*page, PDFContentNodeKind::Path)[0]->getId();
+    const PDFObjectReference pattern = PDFContentDisplay::getPatternReference(*page, pagePath, false);
+    QVERIFY(pattern.isValid());
+    const PDFObjectReference formReference = Documents::findNodes(*page, PDFContentNodeKind::FormUse)[0]->getData().xobject;
+    const PDFContentContainerKey formKey = PDFContentContainerKey::createForm(formReference);
+    QVERIFY2(session.loadContainer(formKey, nullptr, &errorText), qPrintable(errorText));
+    const PDFContentContainerPointer form = session.getContainer(formKey);
+    const PDFContentNodeId formPath = Documents::findNodes(*form, PDFContentNodeKind::Path)[0]->getId();
+    QCOMPARE(PDFContentDisplay::getPatternReference(*form, formPath, false), pattern);
+
+    const PDFContentContainerKey cellKey = PDFContentContainerKey::createPatternCell(pattern);
+    QVERIFY2(session.loadContainer(cellKey, nullptr, &errorText), qPrintable(errorText));
+    const PDFContentNodeId mark = Documents::findNodes(*session.getContainer(cellKey), PDFContentNodeKind::Path)[0]->getId();
+
+    PDFContentDisplayImageOptions options;
+    options.maximumPixels = 400;
+    const auto paint = [&](const PDFContentContainerPointer& container, PDFContentNodeId id)
+    {
+        return PDFContentDisplay::getTilingCell(document.get(), container, id, false, options, nullptr, session.getContainer(cellKey));
+    };
+
+    // The cell as loaded: the mark of the document
+    for (const PDFContentDisplayTilingCell& cell : { paint(page, pagePath), paint(form, formPath) })
+    {
+        QCOMPARE(cell.status, PDFContentDisplayTilingCell::Status::Done);
+        QCOMPARE(cell.picture.size(), QSize(20, 20));
+        QCOMPARE(getPixel(cell.picture, 2, 17), QByteArray("0 0 255 255"));
+        QCOMPARE(getPixel(cell.picture, 12, 7), QByteArray("0 0 0 0"));
+    }
+
+    // The mark moved in the session: both tiles show it moved; the document still has the old cell
+    QVERIFY2(session.execute(PDFContentCommandFactory::createTransform({ PDFContentNodeReference{ cellKey, mark } }, QTransform(1, 0, 0, 1, 10, 10)), &errorText), qPrintable(errorText));
+    for (const PDFContentDisplayTilingCell& cell : { paint(page, pagePath), paint(form, formPath) })
+    {
+        QCOMPARE(cell.status, PDFContentDisplayTilingCell::Status::Done);
+        QCOMPARE(getPixel(cell.picture, 2, 17), QByteArray("0 0 0 0"));
+        QCOMPARE(getPixel(cell.picture, 12, 7), QByteArray("0 0 255 255"));
+    }
+    const PDFContentDisplayTilingCell ofDocument = PDFContentDisplay::getTilingCell(document.get(), page, pagePath, false, options, nullptr);
+    QCOMPARE(getPixel(ofDocument.picture, 2, 17), QByteArray("0 0 255 255"));
+
+    // Undo: the old cell again
+    QVERIFY(session.undo().has_value());
+    for (const PDFContentDisplayTilingCell& cell : { paint(page, pagePath), paint(form, formPath) })
+    {
+        QCOMPARE(getPixel(cell.picture, 2, 17), QByteArray("0 0 255 255"));
+        QCOMPARE(getPixel(cell.picture, 12, 7), QByteArray("0 0 0 0"));
+    }
+
+    // R32-8, the resources the cell is painted with (getTilingCellResources, the one source of the painting and of the
+    // scene's question, which cells draw other patterns): the cell of /P2 has /Resources << >> in the document; the
+    // square of the page painted with /P3 copied into the cell in the session gives the session's cell a /Pattern
+    // entry, the document's cell keeps none
+    const PDFContentNodeId squareOfP3 = Documents::findNodes(*page, PDFContentNodeKind::Path)[1]->getId();
+    const PDFContentNodeReference cellRoot{ cellKey, session.getContainer(cellKey)->getRoot()->getId() };
+    QVERIFY2(session.execute(PDFContentCommandFactory::createCopy({ PDFContentNodeReference{ pageKey, squareOfP3 } }, cellRoot, -1, QTransform()), &errorText), qPrintable(errorText));
+    // (the returned objects are kept: a dictionary of a temporary object is gone with it - C1 of the fix wave)
+    const PDFObject sessionResourcesObject = PDFContentDisplay::getTilingCellResources(document.get(), pattern, session.getContainer(cellKey).get());
+    const PDFDictionary* sessionResources = document->getDictionaryFromObject(sessionResourcesObject);
+    QVERIFY(sessionResources && sessionResources->hasKey("Pattern"));
+    const PDFObject documentResourcesObject = PDFContentDisplay::getTilingCellResources(document.get(), pattern, nullptr);
+    const PDFDictionary* documentResources = document->getDictionaryFromObject(documentResourcesObject);
+    QVERIFY(documentResources && !documentResources->hasKey("Pattern"));
+}
+
+void ContentDisplayTest::nestedCellOfSession()
+{
+    // The nested cell (FX38): /PI (object 5) - a blue mark [0 0 5 5] in its cell 20 x 20 - is drawn INSIDE of the cell of
+    // /PO (object 6), which fills its whole cell [0 0 20 20] with /PI (the pattern matrix of /PI is the identity, so in the
+    // cell of /PO the tile of /PI is [0 0 20 20]: ISO 32000-2, 8.7.3.1, the pattern matrix maps to the default space of
+    // the content, which paints with it - here the cell). The picture of /PO of 400 pixels is 20 x 20, the row 0 at the
+    // top (y 20): the mark covers the columns 0 - 4 and the rows 15 - 19. The mark of /PI moved by [1 0 0 1 10 10] in the
+    // session covers the columns 10 - 14 and the rows 5 - 9 of the tile of /PO before Apply; Undo paints the old tile.
+    PDFDocumentPointer document(new PDFDocument(createRawDocument("/Pattern cs /PO scn 0 0 40 40 re f\n/PI scn 50 50 10 10 re f\n",
+                                                                  "<< /Pattern << /PO 6 0 R /PI 5 0 R >> >>",
+                                                                  { patternObject("<< >>", "0 0 1 rg 0 0 5 5 re f"),
+                                                                    patternObject("<< /Pattern << /PI 5 0 R >> >>", "/Pattern cs /PI scn 0 0 20 20 re f") })));
+    PDFContentEditSession session(document, PDFCMSPointer(), nullptr);
+    const PDFContentContainerKey pageKey = session.getPageKey(0);
+    QString errorText;
+    QVERIFY2(session.loadContainer(pageKey, nullptr, &errorText), qPrintable(errorText));
+    const PDFContentContainerPointer page = session.getContainer(pageKey);
+    const PDFContentNodeId pagePath = Documents::findNodes(*page, PDFContentNodeKind::Path)[0]->getId();
+    const PDFObjectReference outer = PDFContentDisplay::getPatternReference(*page, pagePath, false);
+    QCOMPARE(outer, PDFObjectReference(6, 0));
+    const PDFObjectReference inner(5, 0);
+    const PDFContentContainerKey innerKey = PDFContentContainerKey::createPatternCell(inner);
+    QVERIFY2(session.loadContainer(innerKey, nullptr, &errorText), qPrintable(errorText));
+
+    PDFContentDisplayImageOptions options;
+    options.maximumPixels = 400;
+    const auto paint = [&]()
+    {
+        return PDFContentDisplay::getTilingCell(document.get(), page, pagePath, false, options, nullptr, changedCells(document.get(), session));
+    };
+
+    // Loaded only: no changed cell, the tile of the document
+    QVERIFY(changedCells(document.get(), session)->empty());
+    PDFContentDisplayTilingCell cell = paint();
+    QCOMPARE(cell.status, PDFContentDisplayTilingCell::Status::Done);
+    QCOMPARE(cell.picture.size(), QSize(20, 20));
+    QCOMPARE(getPixel(cell.picture, 2, 17), QByteArray("0 0 255 255"));
+    QCOMPARE(getPixel(cell.picture, 12, 7), QByteArray("0 0 0 0"));
+
+    // The mark of /PI moved in the session: the tile of /PO shows it, before Apply; /PO reaches /PI
+    const PDFContentNodeId mark = Documents::findNodes(*session.getContainer(innerKey), PDFContentNodeKind::Path)[0]->getId();
+    QVERIFY2(session.execute(PDFContentCommandFactory::createTransform({ PDFContentNodeReference{ innerKey, mark } }, QTransform(1, 0, 0, 1, 10, 10)), &errorText), qPrintable(errorText));
+    const PDFContentDisplaySessionCellsPointer cells = changedCells(document.get(), session);
+    QCOMPARE(cells->size(), size_t(1));
+    QVERIFY(PDFContentDisplay::getReachedPatterns(document.get(), outer, *cells).count(inner));
+    cell = paint();
+    QCOMPARE(cell.status, PDFContentDisplayTilingCell::Status::Done);
+    QCOMPARE(getPixel(cell.picture, 2, 17), QByteArray("0 0 0 0"));
+    QCOMPARE(getPixel(cell.picture, 12, 7), QByteArray("0 0 255 255"));
+
+    // Undo: the cell is the loaded one again - the old tile
+    QVERIFY(session.undo().has_value());
+    cell = paint();
+    QCOMPARE(getPixel(cell.picture, 2, 17), QByteArray("0 0 255 255"));
+    QCOMPARE(getPixel(cell.picture, 12, 7), QByteArray("0 0 0 0"));
+}
+
+void ContentDisplayTest::nestedCellCycleAndSharedNode()
+{
+    // CLAUDE.md, a walk over the object graph: (a) a cycle - a changed cell of /PI, which uses /PI. The editor refuses
+    // to make one (a copy into the cell: "the pattern would draw itself", set_pattern_fill: "A pattern cannot be used
+    // inside of its own cell"), so the cell is given to the walk by hand: the square [0 0 10 10] filled with /PI and the
+    // blue mark [10 10 5 5]. The walk copies /PI once; inside of the copy /PI stays the reference of the DOCUMENT's /PI
+    // (the old cell: the mark [0 0 5 5]), so the copies are finite and the tile ends: the mark of the session (columns
+    // 10 - 14, rows 5 - 9) and, inside of the square, the old mark of the document (columns 0 - 4, rows 15 - 19). (b) A
+    // node shared by two paths: /PS (object 7) names /PI twice (/PA, /PB) - one copy, the same object at both entries.
+    PDFDocumentPointer document(new PDFDocument(createRawDocument("/Pattern cs /PO scn 0 0 40 40 re f\n/PI scn 50 50 10 10 re f\n/PS scn 100 100 40 40 re f\n",
+                                                                  "<< /Pattern << /PO 6 0 R /PI 5 0 R /PS 7 0 R >> >>",
+                                                                  { patternObject("<< >>", "0 0 1 rg 0 0 5 5 re f"),
+                                                                    patternObject("<< /Pattern << /PI 5 0 R >> >>", "/Pattern cs /PI scn 0 0 20 20 re f"),
+                                                                    patternObject("<< /Pattern << /PA 5 0 R /PB 5 0 R >> >>", "/Pattern cs /PA scn 0 0 10 20 re f /PB scn 10 0 10 20 re f") })));
+    PDFContentEditSession session(document, PDFCMSPointer(), nullptr);
+    const PDFContentContainerKey pageKey = session.getPageKey(0);
+    QString errorText;
+    QVERIFY2(session.loadContainer(pageKey, nullptr, &errorText), qPrintable(errorText));
+    const PDFContentContainerPointer page = session.getContainer(pageKey);
+    const std::vector<PDFContentNodePointer> paths = Documents::findNodes(*page, PDFContentNodeKind::Path);
+    QCOMPARE(paths.size(), size_t(3));
+    const PDFObjectReference inner(5, 0);
+    const PDFObjectReference outer(6, 0);
+    const PDFObjectReference shared(7, 0);
+
+    // The editor refuses the cycle (the answer of the brief: a user cannot build a pattern, which paints itself)
+    const PDFContentContainerKey innerKey = PDFContentContainerKey::createPatternCell(inner);
+    QVERIFY2(session.loadContainer(innerKey, nullptr, &errorText), qPrintable(errorText));
+    const PDFContentNodeReference innerRoot{ innerKey, session.getContainer(innerKey)->getRoot()->getId() };
+    QVERIFY(!session.execute(PDFContentCommandFactory::createCopy({ PDFContentNodeReference{ pageKey, paths[1]->getId() } }, innerRoot, -1, QTransform(1, 0, 0, 1, -50, -50)), &errorText));
+    QCOMPARE(errorText, QStringLiteral("The copy cannot be placed into this pattern: the pattern would draw itself."));
+
+    PDFDictionaryBuilder cyclePatterns;
+    cyclePatterns.addEntry(PDFInplaceOrMemoryString("PI"), PDFObject::createReference(inner));
+    PDFDictionaryBuilder cycleResources;
+    cycleResources.addEntry(PDFInplaceOrMemoryString("Pattern"), PDFObject::createDictionary(std::move(cyclePatterns)));
+    std::shared_ptr<PDFContentDisplaySessionCells> cellMap = std::make_shared<PDFContentDisplaySessionCells>();
+    (*cellMap)[inner] = PDFContentDisplaySessionCell{ QByteArray("/Pattern cs /PI scn 0 0 10 10 re f 0 0 1 rg 10 10 5 5 re f"), PDFObject::createDictionary(std::move(cycleResources)) };
+    const PDFContentDisplaySessionCellsPointer cells = cellMap;
+
+    // (a) The cell of /PO: one copy (of /PI); inside of it /PI is the reference of the document
+    const PDFObject& outerObject = document->getObjectByReference(outer);
+    std::set<PDFObjectReference> reached;
+    int copies = -1;
+    const PDFObject outerResources = PDFContentDisplay::substituteSessionCells(document.get(), outerObject.getStream()->getDictionary()->get("Resources"), *cells, outer, &reached, &copies);
+    QCOMPARE(copies, 1);
+    QCOMPARE(reached, std::set<PDFObjectReference>({ inner, outer }));
+    const PDFDictionary* outerPatterns = document->getDictionaryFromObject(document->getDictionaryFromObject(outerResources)->get("Pattern"));
+    QVERIFY(outerPatterns && outerPatterns->get("PI").isStream());
+    const PDFDictionary* copyResources = document->getDictionaryFromObject(outerPatterns->get("PI").getStream()->getDictionary()->get("Resources"));
+    const PDFDictionary* copyPatterns = copyResources ? document->getDictionaryFromObject(copyResources->get("Pattern")) : nullptr;
+    QVERIFY(copyPatterns);
+    bool isDocumentReference = false;
+    for (size_t i = 0; i < copyPatterns->getCount(); ++i)
+    {
+        isDocumentReference = isDocumentReference || (copyPatterns->getValue(i).isReference() && copyPatterns->getValue(i).getReference() == inner);
+    }
+    QVERIFY(isDocumentReference);
+
+    PDFContentDisplayImageOptions options;
+    options.maximumPixels = 400;
+    const PDFContentDisplayTilingCell cell = PDFContentDisplay::getTilingCell(document.get(), page, paths[0]->getId(), false, options, nullptr, cells);
+    QCOMPARE(cell.status, PDFContentDisplayTilingCell::Status::Done);
+    QCOMPARE(getPixel(cell.picture, 12, 7), QByteArray("0 0 255 255"));
+    QCOMPARE(getPixel(cell.picture, 2, 17), QByteArray("0 0 255 255"));
+    QCOMPARE(getPixel(cell.picture, 17, 17), QByteArray("0 0 0 0"));
+
+    // The cell of /PI itself (a cycle at the outer level): it ends and paints
+    const PDFContentDisplayTilingCell own = PDFContentDisplay::getTilingCell(document.get(), page, paths[1]->getId(), false, options, nullptr, cells);
+    QCOMPARE(own.status, PDFContentDisplayTilingCell::Status::Done);
+    QCOMPARE(getPixel(own.picture, 12, 7), QByteArray("0 0 255 255"));
+
+    // (b) /PS names /PI twice: one copy, the same object at both entries
+    const PDFObject& sharedObject = document->getObjectByReference(shared);
+    copies = -1;
+    const PDFObject sharedResources = PDFContentDisplay::substituteSessionCells(document.get(), sharedObject.getStream()->getDictionary()->get("Resources"), *cells, shared, nullptr, &copies);
+    QCOMPARE(copies, 1);
+    const PDFDictionary* sharedPatterns = document->getDictionaryFromObject(document->getDictionaryFromObject(sharedResources)->get("Pattern"));
+    QVERIFY(sharedPatterns && sharedPatterns->get("PA").isStream());
+    QVERIFY(sharedPatterns->get("PA") == sharedPatterns->get("PB"));
+    QCOMPARE(PDFContentDisplay::getTilingCell(document.get(), page, paths[2]->getId(), false, options, nullptr, cells).status, PDFContentDisplayTilingCell::Status::Done);
+}
+
+void ContentDisplayTest::nestedCellDepthBound()
+{
+    // The bound of the depth: /P0 ... /P9 (objects 5 ... 14), the cell of /Pk fills itself with /Pk+1, the cell of /P9 is
+    // the blue mark - the one cell changed in the session. From /P1 the changed /P9 is MAXIMUM_SESSION_CELL_DEPTH (8)
+    // levels deep: /P2 ... /P8 are copied (something below them changed) and /P9 - 8 copies. From /P0 it is one level
+    // deeper: nothing is copied, the old cells of the document are painted and nothing fails.
+    QCOMPARE(PDFContentDisplay::MAXIMUM_SESSION_CELL_DEPTH, 8);
+    QList<QByteArray> objects;
+    for (int k = 0; k < 9; ++k)
+    {
+        objects << patternObject("<< /Pattern << /N " + QByteArray::number(6 + k) + " 0 R >> >>", "/Pattern cs /N scn 0 0 20 20 re f");
+    }
+    objects << patternObject("<< >>", "0 0 1 rg 0 0 5 5 re f");
+    PDFDocumentPointer document(new PDFDocument(createRawDocument("/Pattern cs /P0 scn 0 0 40 40 re f\n", "<< /Pattern << /P0 5 0 R >> >>", objects)));
+    PDFContentEditSession session(document, PDFCMSPointer(), nullptr);
+    QString errorText;
+    const PDFContentContainerKey pageKey = session.getPageKey(0);
+    QVERIFY2(session.loadContainer(pageKey, nullptr, &errorText), qPrintable(errorText));
+    // A cell is loaded after the content, which uses it: /P0 (used by the page), /P1 (used by the cell of /P0), ...
+    for (int number = 5; number <= 14; ++number)
+    {
+        QVERIFY2(session.loadContainer(PDFContentContainerKey::createPatternCell(PDFObjectReference(number, 0)), nullptr, &errorText), qPrintable(errorText));
+    }
+    const PDFContentContainerKey lastKey = PDFContentContainerKey::createPatternCell(PDFObjectReference(14, 0));
+    const PDFContentNodeId mark = Documents::findNodes(*session.getContainer(lastKey), PDFContentNodeKind::Path)[0]->getId();
+    QVERIFY2(session.execute(PDFContentCommandFactory::createTransform({ PDFContentNodeReference{ lastKey, mark } }, QTransform(1, 0, 0, 1, 10, 10)), &errorText), qPrintable(errorText));
+    const PDFContentDisplaySessionCellsPointer cells = changedCells(document.get(), session);
+    QCOMPARE(cells->size(), size_t(1));
+
+    const auto copiesFrom = [&](int number)
+    {
+        const PDFObject& object = document->getObjectByReference(PDFObjectReference(number, 0));
+        int copies = -1;
+        PDFContentDisplay::substituteSessionCells(document.get(), object.getStream()->getDictionary()->get("Resources"), *cells, PDFObjectReference(number, 0), nullptr, &copies);
+        return copies;
+    };
+    QCOMPARE(copiesFrom(6), PDFContentDisplay::MAXIMUM_SESSION_CELL_DEPTH);
+    QCOMPARE(copiesFrom(5), 0);
+
+    PDFContentDisplayImageOptions options;
+    options.maximumPixels = 400;
+    const PDFContentContainerPointer page = session.getContainer(pageKey);
+    const PDFContentDisplayTilingCell cell = PDFContentDisplay::getTilingCell(document.get(), page, Documents::findNodes(*page, PDFContentNodeKind::Path)[0]->getId(), false, options, nullptr, cells);
+    QCOMPARE(cell.status, PDFContentDisplayTilingCell::Status::Done);
 }
 
 void ContentDisplayTest::patternOfMovedObject()

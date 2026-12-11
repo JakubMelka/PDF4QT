@@ -30,7 +30,9 @@
 #include "pdfdocumentdrawinterface.h"
 
 #include <QPointer>
+#include <QTransform>
 
+#include <memory>
 #include <vector>
 
 class QPushButton;
@@ -39,6 +41,7 @@ class QTimer;
 namespace pdf
 {
 
+class PDFAppMcpContentPreview;
 class PDFIconButton;
 class PDFLabel;
 
@@ -53,6 +56,14 @@ public:
 
     void setGhosts(std::vector<PDFAppMcpGhost> ghosts) { m_ghosts = std::move(ghosts); }
     const std::vector<PDFAppMcpGhost>& getGhosts() const { return m_ghosts; }
+
+    /// The result of a change of the content (Edit Content, pdfappmcpcontenttool.h, contract 5): every page the
+    /// preview has is drawn as its image over the page; nullptr: none (closePreview drops it)
+    void setContentPreview(std::shared_ptr<const PDFAppMcpContentPreview> preview) { m_contentPreview = std::move(preview); }
+    const std::shared_ptr<const PDFAppMcpContentPreview>& getContentPreview() const { return m_contentPreview; }
+
+    /// Draws the image of the page of the content preview (tests draw into an image)
+    void drawContentPage(QPainter* painter, PDFInteger pageIndex, const QTransform& matrix) const;
 
     virtual void drawPage(QPainter* painter,
                           PDFInteger pageIndex,
@@ -70,6 +81,7 @@ public:
 
 private:
     std::vector<PDFAppMcpGhost> m_ghosts;
+    std::shared_ptr<const PDFAppMcpContentPreview> m_contentPreview;   ///< Immutable images made by the worker of the run
 };
 
 /// Floating bar of the assistants over the canvas (preview 555 x 48, notification
@@ -132,6 +144,11 @@ public:
     QPushButton* getAllowButton() const;
     QPushButton* getDenyButton() const;
 
+    /// The page of a change of the content, to which the view went (the number from 1, its position among the changed
+    /// pages from 1, their count): the message of the bar becomes the text of a change of the content with the count
+    /// (PDFAppMcpContentTool::getPreviewBarText; it names no single page - every changed page shows its result)
+    void setContentPage(PDFInteger pageNumber, int position, int count);
+
 Q_SIGNALS:
     void allowed(quint64 confirmationId);
     void denied(quint64 confirmationId);
@@ -147,6 +164,9 @@ private:
     quint64 m_confirmationId = 0;
     QString m_clientName;
     QString m_summary;
+    PDFInteger m_contentPageNumber = 0;     ///< 0: the bar of the ghosts of annotations
+    int m_contentPagePosition = 0;
+    int m_contentPageCount = 0;
     QPointer<QPushButton> m_allowButton;
     QPointer<QPushButton> m_denyButton;
 };

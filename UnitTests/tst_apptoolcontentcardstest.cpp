@@ -43,6 +43,7 @@
 #include "pdfdeferreddeletion.h"
 #include "pdffluentwidgets.h"
 
+#include "pdfcontentcommandengine.h"
 #include "pdfcontentdisplay.h"
 #include "pdfcontenteditsession.h"
 #include "pdfcontentstreamwriter.h"
@@ -52,6 +53,7 @@
 #include <QAccessible>
 #include <QApplication>
 #include <QCheckBox>
+#include <QElapsedTimer>
 #include <QLayout>
 #include <QLocale>
 #include <QPushButton>
@@ -1950,25 +1952,50 @@ void AppToolContentCardsTest::rotationOfObjectsInGroupsIsOneCommand()
     pdf::PDFDoubleSpinBox* rotation = setup.find<pdf::PDFDoubleSpinBox>("editContentRotation");
     QCOMPARE(rotation->value(), 0.0);
     QVERIFY(!rotation->isMixed());
-    H::enter(rotation, QStringLiteral("90"));
-    QVERIFY(H::isSame(H::box(setup.context, paths[0]), QRectF(25, 15, 10, 20)));
-    QVERIFY(H::isSame(H::box(setup.context, paths[1]), QRectF(105, 45, 10, 20)));
-    QCOMPARE(modelChanged.count(), 1);
-    QCOMPARE(H::getUndoCount(setup.context), count + 1);
-    const pdf::PDFContentUndoStack::Step* step = session->getUndoStack()->getUndoStep();
-    QVERIFY(step && step->commands.size() == 1);
-    QCOMPARE(step->commands.front()->getType(), QByteArray("transform_each"));
-    QCOMPARE(step->commands.front()->getText(), QStringLiteral("Rotate 2 Object(s)"));
-    QVERIFY(setup.settle());
 
-    // The arrows of the field (the field keeps the focus): steps of the same objects merge
-    QTest::keyClick(rotation, Qt::Key_Up);
+    // R32-4, R36-4: the commands merge, when each follows within PDFContentCommandHelper::MERGE_INTERVAL of the core (a
+    // user who waits longer gets more steps - the designed rule). The three commands are executed synchronously, one
+    // right after the other (no event loop between them): the span of the timer holds all three, so when it is at
+    // most the interval, every pair is within it - and the merge is ALWAYS asserted. A span over the interval (a machine
+    // so loaded that three commands of two small paths took a second) is undone and tried again; after five such
+    // tries the row fails - it never passes without asserting the merge.
+    bool isMergeAsserted = false;
+    for (int attempt = 0; attempt < 5 && !isMergeAsserted; ++attempt)
+    {
+        modelChanged.clear();
+        QElapsedTimer timer;
+        timer.start();
+        H::enter(rotation, QStringLiteral("90"));
+        const int changesOfEnter = int(modelChanged.count());
+        const bool isTurned = H::isSame(H::box(setup.context, paths[0]), QRectF(25, 15, 10, 20)) && H::isSame(H::box(setup.context, paths[1]), QRectF(105, 45, 10, 20));
+        QTest::keyClick(rotation, Qt::Key_Up);
+        QTest::keyClick(rotation, Qt::Key_Up);
+        const qint64 span = timer.elapsed();
+        QCOMPARE(changesOfEnter, 1);
+        QVERIFY(isTurned);
+        QCOMPARE(modelChanged.count(), 3);
+
+        if (span <= pdf::PDFContentCommandHelper::MERGE_INTERVAL)
+        {
+            QCOMPARE(H::getUndoCount(setup.context), count + 1);
+            const pdf::PDFContentUndoStack::Step* step = session->getUndoStack()->getUndoStep();
+            QVERIFY(step && step->commands.size() == 1);
+            QCOMPARE(step->commands.front()->getType(), QByteArray("transform_each"));
+            QCOMPARE(step->commands.front()->getText(), QStringLiteral("Rotate 2 Object(s)"));
+            isMergeAsserted = true;
+        }
+        else
+        {
+            while (session->getUndoStack()->getPosition() > count)
+            {
+                QVERIFY(session->undo().has_value());
+            }
+            QVERIFY(setup.settle());
+            QCOMPARE(rotation->value(), 0.0);
+        }
+    }
+    QVERIFY2(isMergeAsserted, "Five tries took longer than the merge interval each; run the row alone");
     QVERIFY(setup.settle());
-    QTest::keyClick(rotation, Qt::Key_Up);
-    QVERIFY(setup.settle());
-    QCOMPARE(modelChanged.count(), 3);
-    QCOMPARE(H::getUndoCount(setup.context), count + 1);
-    QCOMPARE(session->getUndoStack()->getUndoStep()->commands.size(), size_t(1));
     for (const pdf::PDFContentNodeReference& path : paths)
     {
         const QTransform matrix = H::getState(setup.context, path).matrix;
@@ -1978,6 +2005,7 @@ void AppToolContentCardsTest::rotationOfObjectsInGroupsIsOneCommand()
     QVERIFY(qAbs(H::box(setup.context, paths[0]).center().x() - 30.0) < 1e-6 && qAbs(H::box(setup.context, paths[0]).center().y() - 25.0) < 1e-6);
     QVERIFY(qAbs(H::box(setup.context, paths[1]).center().x() - 110.0) < 1e-6 && qAbs(H::box(setup.context, paths[1]).center().y() - 55.0) < 1e-6);
 
+    // One Undo gives both boxes back
     QVERIFY(session->undo().has_value());
     QVERIFY(H::isSame(H::box(setup.context, paths[0]), QRectF(20, 20, 20, 10)));
     QVERIFY(H::isSame(H::box(setup.context, paths[1]), QRectF(100, 50, 20, 10)));

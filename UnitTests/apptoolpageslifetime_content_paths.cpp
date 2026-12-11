@@ -62,7 +62,7 @@ public:
     using Steps = ToolPagesLifetimeSteps;
 
     /// The document of the layers (pdftest::AppDocumentSamples::layers: the squares (10, 10) - (60, 60) and
-    /// (70, 10) - (120, 60) in the layers A and B, a text) with the developer switch on
+    /// (70, 10) - (120, 60) in the layers A and B, a text)
     static pdf::PDFAppDocumentTab* openLayersDocument(pdftest::AppToolShellFixture& fixture)
     {
         if (!enableTool(fixture))

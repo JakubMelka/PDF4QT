@@ -22,6 +22,7 @@
 
 #include "pdfappmcpcontent.h"
 #include "pdfapphelpcatalog.h"
+#include "pdfappmcpcatalogtools.h"
 #include "pdfappmcptoolset.h"
 
 #include "pdfdocumenttoolcatalog.h"
@@ -206,7 +207,10 @@ public:
         {
             const QString name = category.getId();
             const QByteArray content = readFile(QStringLiteral("%1/docs/tools/%2.md").arg(PDFAppMcpContent::getResourceDirectory(), name));
-            if (content.contains(QStringLiteral("## `%1.").arg(name).toUtf8()))
+            // The reference of a category is served only when the category has an implemented tool - the reference
+            // of "edit" has only Edit Content (registered by PDFAppBuiltinTools::registerAll; the resources are made
+            // once in a process, before which a test may remove the tool - R33-13)
+            if (content.contains(QStringLiteral("## `%1.").arg(name).toUtf8()) && !PDFAppMcpCatalogTools::getImplementedTools(category.getCategory()).empty())
             {
                 names << name;
             }

@@ -62,7 +62,7 @@ public:
 
     using Steps = ToolPagesLifetimeSteps;
 
-    /// The document of the scenario with the developer switch on: three pages [0 0 200 200], each with A = 20 20 40 40
+    /// The document of the scenario: three pages [0 0 200 200], each with A = 20 20 40 40
     /// and B = 100 20 40 40 (a drag of A by 41 to the right snaps its right edge to the left edge of B)
     static pdf::PDFAppDocumentTab* openDocument(pdftest::AppToolShellFixture& fixture)
     {

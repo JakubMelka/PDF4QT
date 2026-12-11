@@ -687,6 +687,13 @@ void PDFAppEditContentPathItem::setData(const PDFContentNode& node, const PDFCon
     m_strokePattern = PDFAppEditContentPatternPaint();
     m_requestedPixels[0] = 0;
     m_requestedPixels[1] = 0;
+
+    // The references of the patterns (only for a paint with a pattern: the query walks the overrides of the ancestors)
+    for (const bool isStroke : { false, true })
+    {
+        const bool isPattern = m_state && (isStroke ? m_state->strokeColor : m_state->fillColor).kind == PDFContentDisplayColor::Kind::Pattern;
+        m_patternReferences[isStroke ? 1 : 0] = isPattern ? PDFContentDisplay::getPatternReference(container, node.getId(), isStroke) : PDFObjectReference();
+    }
 }
 
 QRectF PDFAppEditContentPathItem::boundingRect() const

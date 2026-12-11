@@ -636,10 +636,13 @@ void PDFAppEditContentSelectionItem::updateGeometry()
         m_lockedLabel = QCoreApplication::translate("pdf::PDFAppEditContentSelectionItem", "Locked · %1").arg(Helper::getKindName(node ? node->getKind() : PDFContentNodeKind::Opaque));
     }
 
-    // The focus ring of the canvas (zadani_gui.md 4.23): around the selection, or around the paper
+    // The focus ring of the canvas (zadani_gui.md 4.23; the frame -keyboard, focus-ring 422 x 50 around the selection
+    // 420 x 48: 2 px of border/focus, its outer edge 1 px outside of the rectangle of the selection - the frame of one
+    // object, the common frame of more objects): m_focusBox is that rectangle, the paper without a selection; the ring is
+    // painted centered on it. Only after a move of the focus by the keyboard (a click shows none).
     if (view && view->hasFocus() && PDFWidgetStyle::isFocusRingVisible(view))
     {
-        m_focusBox = !m_handleBox.isNull() ? m_handleBox : scene->getPaperRectangle();
+        m_focusBox = !m_handleBox.isNull() ? Helper::grow(m_handleBox, Helper::getHandleOffset(m_isMultiple, m_pixelSize)) : scene->getPaperRectangle();
     }
 
     const qreal margin = (FRAME_OFFSET * 2.0 + HANDLE_SIZE + ROTATION_HANDLE_DISTANCE + 8.0) * m_pixelSize;
@@ -770,11 +773,12 @@ void PDFAppEditContentSelectionItem::paint(QPainter* painter, const QStyleOption
         painter->drawText(label, Qt::AlignCenter, m_keyLabel);
     }
 
-    // The focus ring of the canvas, when the keyboard has moved the focus here
+    // The focus ring of the canvas, when the keyboard has moved the focus here: a 2 px band from 1 px inside to 1 px
+    // outside of the rectangle of the selection (a cosmetic pen centered on it)
     if (!m_focusBox.isNull())
     {
-        painter->setPen(Helper::createPen(PDFThemeColors::BorderFocus, 2.0));
-        painter->drawRect(Helper::grow(m_focusBox, 6.0 * m_pixelSize));
+        painter->setPen(Helper::createPen(PDFThemeColors::BorderFocus, FOCUS_RING_WIDTH));
+        painter->drawRect(m_focusBox);
     }
 }
 

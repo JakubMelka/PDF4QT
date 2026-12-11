@@ -43,6 +43,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPen>
+#include <QPointer>
 
 #include <algorithm>
 #include <cmath>
@@ -447,7 +448,20 @@ bool PDFAppEditContentTextTool::keyPress(QKeyEvent* event)
 
     if ((event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) && !editor->isTyping() && !editor->isNewTextPending())
     {
-        // A new text by the keyboard: a line in the middle of the visible part (zadani_gui.md 4.23)
+        // Contract 9, item 4 (decisions 17 - 19 of pe6_packages.md): Enter on a selected object edits it as Enter of the
+        // tool Select does - the tool Select takes the key (the controller outlives this tool, which the switch ends);
+        // with nothing selected a new text by the keyboard: a line in the middle of the visible part (zadani_gui.md 4.23)
+        if (!getContext()->getSelection()->isEmpty())
+        {
+            // More objects: no new text and no edit (Enter of Select does nothing for them either)
+            if (getContext()->getSelection()->getCount() != 1)
+            {
+                return false;
+            }
+            QPointer<PDFAppEditContentToolController> controller(getController());
+            controller->activateSelectTool();
+            return controller && controller->getActiveToolId() == QLatin1String(PDFAppEditContentToolIds::SELECT) && controller->keyPress(event);
+        }
         if (PDFAppEditContentView* view = getContext()->getView())
         {
             editor->startNewText(view->mapToScene(view->viewport()->rect().center()), std::nullopt);

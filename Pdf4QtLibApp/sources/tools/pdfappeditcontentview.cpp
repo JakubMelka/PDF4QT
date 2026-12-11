@@ -24,6 +24,7 @@
 
 #include "pdfappcommand.h"
 #include "pdfappcontext.h"
+#include "pdfappeditcontentaccessibility.h"
 #include "pdfappeditcontentcards.h"
 #include "pdfappeditcontentcontext.h"
 #include "pdfappeditcontentregistry.h"
@@ -202,7 +203,6 @@ PDFAppEditContentView::PDFAppEditContentView(PDFAppEditContentContext* context, 
     setFrameShape(QFrame::NoFrame);
     viewport()->setMouseTracking(true);
     setAccessibleName(tr("Page canvas"));
-    setAccessibleDescription(tr("The objects of the page; Tab selects the next object"));
 
     m_scene = new PDFAppEditContentScene(context, this);
     setScene(m_scene);
@@ -224,11 +224,18 @@ PDFAppEditContentView::PDFAppEditContentView(PDFAppEditContentContext* context, 
         PDFDeferredDeletion::connect(context->getPreview(), &PDFAppEditContentPreview::imageChanged, this, &PDFAppEditContentView::onPreviewImageChanged);
         PDFDeferredDeletion::connect(context->getOptions(), &PDFAppEditContentOptions::changed, this, &PDFAppEditContentView::onOptionChanged);
         PDFDeferredDeletion::connect(context->getToolController(), &PDFAppEditContentToolController::stateChanged, this, &PDFAppEditContentView::onToolStateChanged);
+        PDFDeferredDeletion::connect(context->getToolController(), &PDFAppEditContentToolController::activeToolChanged, this, &PDFAppEditContentView::onActiveToolChanged);
         PDFDeferredDeletion::connect(context->getSelection(), &PDFAppEditContentSelection::changed, this, &PDFAppEditContentView::onSelectionChanged);
         m_shownPage = context->getPageIndex();
     }
 
     applyTransform();
+
+    // Contract 9, item 3: the description tells the selection, the tool and the edited container from the start; the
+    // mode of now is the one later changes are compared with
+    m_modeKey = getModeKey();
+    m_isModeKnown = context != nullptr;
+    updateDescription();
 }
 
 PDFAppEditContentView::~PDFAppEditContentView() = default;
@@ -650,6 +657,14 @@ bool PDFAppEditContentView::event(QEvent* event)
         event->accept();
         return true;
     }
+
+    // R34-10: the canvas lives through a change of the language (the parts of the tool are built again, the view is
+    // not): its name and its description are made in the new language (no signal, only the accessible texts)
+    if (event->type() == QEvent::LanguageChange && !PDFDeferredDeletion::isRetired(this))
+    {
+        setAccessibleName(tr("Page canvas"));
+        updateDescription();
+    }
     return BaseClass::event(event);
 }
 
@@ -764,6 +779,13 @@ void PDFAppEditContentView::keyReleaseEvent(QKeyEvent* event)
 void PDFAppEditContentView::mousePressEvent(QMouseEvent* event)
 {
     setFocus(Qt::MouseFocusReason);
+
+    // A press ends the focus ring of a move by the keyboard (the window forgot the move; contract 9, item 5), also when
+    // it changes no selection
+    if (m_scene)
+    {
+        m_scene->getSelectionItem()->updateGeometry();
+    }
 
     // The middle button pans the view
     if (event->button() == Qt::MiddleButton)
@@ -967,13 +989,30 @@ void PDFAppEditContentView::focusOutEvent(QFocusEvent* event)
 
 void PDFAppEditContentView::contextMenuEvent(QContextMenuEvent* event)
 {
-    // The menu of the selection (P12 opens it by popup)
+    // The menu of the selection (P12 opens it by popup); opened by the keyboard (Shift+F10, the menu key: the platform
+    // sends the event with the reason Keyboard to the focus widget) at the selection (contract 9, item 4)
     if (m_context && m_context->isEditingAllowed())
     {
-        const QPoint position = event->reason() == QContextMenuEvent::Mouse ? event->globalPos() : viewport()->mapToGlobal(viewport()->rect().center());
+        const QPoint position = event->reason() == QContextMenuEvent::Mouse ? event->globalPos() : viewport()->mapToGlobal(getKeyboardMenuPoint());
         m_context->requestContextMenu(QString::fromLatin1(PDFAppEditContentMenuIds::CONTEXT), position);
     }
     event->accept();
+}
+
+QPoint PDFAppEditContentView::getKeyboardMenuPoint() const
+{
+    const QRect area = viewport()->rect();
+    const QRectF selection = m_scene && m_context && !m_context->getSelection()->isEmpty() ? m_scene->getSelectionItem()->getHandleBox() : QRectF();
+    if (!selection.isNull())
+    {
+        // The middle of the part of the selection, which is visible; the selection out of the view: the middle of the view
+        const QRect shown = mapFromScene(selection).boundingRect().intersected(area);
+        if (!shown.isEmpty())
+        {
+            return shown.center();
+        }
+    }
+    return area.center();
 }
 
 void PDFAppEditContentView::resizeEvent(QResizeEvent* event)
@@ -1146,6 +1185,7 @@ void PDFAppEditContentView::onPageChanged()
 void PDFAppEditContentView::onContainerChanged()
 {
     fitPendingPage();
+    checkModeChange();
 }
 
 void PDFAppEditContentView::onPreviewActiveChanged(bool isActive)
@@ -1159,6 +1199,7 @@ void PDFAppEditContentView::onPreviewActiveChanged(bool isActive)
         m_previewTimer->stop();
     }
     viewport()->update();
+    checkModeChange();
 }
 
 void PDFAppEditContentView::onPreviewImageChanged()
@@ -1184,19 +1225,19 @@ void PDFAppEditContentView::onToolStateChanged()
     {
         updateCursor(mapToScene(viewport()->mapFromGlobal(QCursor::pos())));
     }
+    checkModeChange();
 }
 
 void PDFAppEditContentView::onSelectionChanged()
 {
     // One announcement per turn of the event loop (Select All, a rubber band and the pruning after a command change the
-    // selection more times in one turn; nothing per item)
-    if (m_isAnnouncementQueued || PDFDeferredDeletion::isRetired(this))
+    // selection more times in one turn; nothing per item - the description is built once, from the event loop)
+    if (PDFDeferredDeletion::isRetired(this))
     {
         return;
     }
-
-    m_isAnnouncementQueued = true;
-    QMetaObject::invokeMethod(this, &PDFAppEditContentView::onAnnouncementQueued, Qt::QueuedConnection);
+    m_isSelectionAnnounced = true;
+    queueAnnouncement();
 }
 
 void PDFAppEditContentView::announce(const QString& text)
@@ -1207,6 +1248,13 @@ void PDFAppEditContentView::announce(const QString& text)
         return;
     }
     m_requestedAnnouncement = text;
+    m_isSelectionAnnounced = true;
+    queueAnnouncement();
+}
+
+void PDFAppEditContentView::queueAnnouncement()
+{
+    // The view is the context object of the queued call: a view deleted meanwhile drops it
     if (!m_isAnnouncementQueued)
     {
         m_isAnnouncementQueued = true;
@@ -1214,41 +1262,104 @@ void PDFAppEditContentView::announce(const QString& text)
     }
 }
 
+QString PDFAppEditContentView::getModeKey() const
+{
+    const PDFAppEditContentContext* context = m_context.data();
+    if (!context)
+    {
+        return QString();
+    }
+
+    // The tool, Preview and the levels of the isolation (the node of each level and its name); a few short strings
+    QString key = context->getToolController()->getActiveToolId();
+    key += context->isPreviewActive() ? QLatin1String("|preview") : QLatin1String("|edit");
+    for (const PDFAppEditContentIsolationLevel& level : context->getIsolationPath())
+    {
+        key += QLatin1Char('|') + QString::number(level.root.node.value) + QLatin1Char(':') + level.title;
+    }
+    return key;
+}
+
+void PDFAppEditContentView::checkModeChange()
+{
+    if (!m_context || PDFDeferredDeletion::isRetired(this))
+    {
+        return;
+    }
+
+    // The description follows at once; the announcement from the event loop (one per turn)
+    const QString key = getModeKey();
+    const bool isChanged = m_isModeKnown && key != m_modeKey;
+    const bool isFirst = !m_isModeKnown;
+    m_modeKey = key;
+    m_isModeKnown = true;
+    if (isChanged)
+    {
+        m_isModeAnnounced = true;
+        queueAnnouncement();
+    }
+    if (isChanged || isFirst)
+    {
+        updateDescription();
+    }
+}
+
+void PDFAppEditContentView::onActiveToolChanged(const QString& toolId)
+{
+    Q_UNUSED(toolId);
+    checkModeChange();
+}
+
+QString PDFAppEditContentView::updateDescription()
+{
+    const QString description = PDFAppEditContentAccessibility::getSelectionDescription(m_context.data());
+    if (description != accessibleDescription())
+    {
+        // QWidget tells the change to the assistive technologies itself (QAccessible::DescriptionChanged)
+        setAccessibleDescription(description);
+    }
+    return description;
+}
+
 void PDFAppEditContentView::onAnnouncementQueued()
 {
     m_isAnnouncementQueued = false;
     const QString requested = std::exchange(m_requestedAnnouncement, QString());
+    const bool isSelection = std::exchange(m_isSelectionAnnounced, false);
+    const bool isMode = std::exchange(m_isModeAnnounced, false);
     const PDFAppEditContentContext* context = m_context.data();
     if (!context || PDFDeferredDeletion::isRetired(this))
     {
         return;
     }
 
-    // The rule of the title of the card Selection: the kind of one object (PDFAppEditContentCardTools::getKindTitle),
-    // the count of more objects; a requested text of a part of the canvas instead (announce)
-    const PDFAppEditContentSelection* selection = context->getSelection();
+    // Contract 9, item 3: the description first (it is current also when nothing is announced); then one text - a
+    // requested text of a part of the canvas (announce), else the status text of a changed mode, else the description
+    const QString description = updateDescription();
     QString text;
     if (!requested.isEmpty())
     {
         text = requested;
     }
-    else if (selection->isEmpty())
+    else if (isMode)
     {
-        text = tr("No object selected");
+        // The status bar of the mode; where it says nothing of the tool (empty, or the general text of every tool: the
+        // name of the document and its size) the description
+        const PDFDocumentToolGUI* gui = context->getGUI();
+        const QString status = gui ? gui->getStatusText() : QString();
+        const bool isGeneral = status.isEmpty() || status == gui->PDFDocumentToolGUI::getStatusText();
+        text = isGeneral ? description : status;
     }
-    else if (selection->getCount() == 1)
+    else if (isSelection)
     {
-        const PDFContentNodeReference node = selection->getKeyNode();
-        const PDFContentContainerPointer container = context->getSession()->getContainer(node.container);
-        const PDFContentNodePointer target = container ? container->getNode(node.node) : PDFContentNodePointer();
-        text = target ? PDFAppEditContentCardTools::getKindTitle(*target, context->getSession()->getDocument()) : tr("%Ln object(s)", nullptr, 1);
+        text = description;
     }
     else
     {
-        text = tr("%Ln object(s)", nullptr, selection->getCount());
+        return;
     }
 
-    // One event: the announcement (a changed description would be a second one)
+    // One event: the announcement (the changed description is told by QWidget, a property, not a second announcement)
     m_announcementText = text;
     ++m_announcementCount;
 

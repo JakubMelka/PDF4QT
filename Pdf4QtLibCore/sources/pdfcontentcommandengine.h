@@ -4461,10 +4461,14 @@ public:
         }
     }
 
-    /// Every key of an operation is known (the type and the temporary name are allowed everywhere)
+    /// Every key of an operation is known (the type and the temporary name are allowed everywhere). An unknown key is
+    /// quoted sanitized and cut (PDFContentJson::quoteForMessage); at most MAXIMUM_UNKNOWN_KEY_ERRORS of them are
+    /// reported, the rest only fails the operation.
+    static constexpr int MAXIMUM_UNKNOWN_KEY_ERRORS = 100;
     static bool checkKeys(const QJsonObject& object, std::initializer_list<const char*> keys, const QString& path, std::vector<QString>* errors)
     {
         bool result = true;
+        int reported = 0;
         for (auto it = object.constBegin(); it != object.constEnd(); ++it)
         {
             const QString key = it.key();
@@ -4475,7 +4479,11 @@ public:
 
             if (std::none_of(keys.begin(), keys.end(), [&key](const char* item) { return key == QLatin1String(item); }))
             {
-                addError(errors, path, nullptr, PDFTranslationContext::tr("The operation has an unknown key '%1'.").arg(key));
+                if (reported < MAXIMUM_UNKNOWN_KEY_ERRORS)
+                {
+                    addError(errors, path, nullptr, PDFTranslationContext::tr("The operation has an unknown key “%1”.").arg(PDFContentJson::quoteForMessage(key)));
+                    ++reported;
+                }
                 result = false;
             }
         }

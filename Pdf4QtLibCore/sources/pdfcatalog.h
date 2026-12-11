@@ -30,6 +30,7 @@
 #include "pdfaction.h"
 
 #include <array>
+#include <map>
 #include <optional>
 #include <vector>
 #include <utility>
@@ -615,6 +616,8 @@ public:
     const PDFPage* getPage(size_t index) const { return &m_pages.at(index); }
 
     /// Returns page index. If page is not found, then INVALID_PAGE_INDEX is returned.
+    /// A lookup in a map made once with the pages (O(log n)); a reference, which more pages
+    /// have, answers the index of its first place.
     size_t getPageIndexFromPageReference(PDFObjectReference reference) const;
 
     /// Maximal length of the prefix of a page label returned by getPageLabel (a
@@ -761,6 +764,7 @@ private:
     QByteArray m_version;
     PDFViewerPreferences m_viewerPreferences;
     std::vector<PDFPage> m_pages;
+    std::map<PDFObjectReference, size_t> m_pageIndices;    ///< The reference of a page -> its first index in m_pages; filled by parse with m_pages, never changed afterwards (the catalog is read by many threads)
     std::vector<PDFPageLabel> m_pageLabels;
     PDFOptionalContentProperties m_optionalContentProperties;
     QSharedPointer<PDFOutlineItem> m_outlineRoot;

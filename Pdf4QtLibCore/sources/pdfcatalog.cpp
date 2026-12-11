@@ -147,10 +147,10 @@ std::optional<PDFInteger> PDFCatalog::findPageIndexByLabel(const QString& label)
 
 size_t PDFCatalog::getPageIndexFromPageReference(PDFObjectReference reference) const
 {
-    auto it = std::find_if(m_pages.cbegin(), m_pages.cend(), [reference](const PDFPage& page) { return page.getPageReference() == reference; });
-    if (it != m_pages.cend())
+    auto it = m_pageIndices.find(reference);
+    if (it != m_pageIndices.cend())
     {
-        return std::distance(m_pages.cbegin(), it);
+        return it->second;
     }
 
     return INVALID_PAGE_INDEX;
@@ -268,6 +268,15 @@ PDFCatalog PDFCatalog::parse(const PDFObject& catalog, const PDFDocument* docume
     PDFCatalog catalogObject;
     catalogObject.m_viewerPreferences = PDFViewerPreferences::parse(catalog, document);
     catalogObject.m_pages = PDFPage::parse(&document->getStorage(), catalogDictionary->get("Pages"));
+
+    // The index of a page by its reference (getPageIndexFromPageReference): made once here, before
+    // the catalog is shared by threads. A reference, which more pages have, keeps its first index
+    // (emplace does not replace) - the answer of a search from the first page.
+    for (size_t i = 0; i < catalogObject.m_pages.size(); ++i)
+    {
+        catalogObject.m_pageIndices.emplace(catalogObject.m_pages[i].getPageReference(), i);
+    }
+
     catalogObject.m_pageLabels = PDFNumberTreeLoader<PDFPageLabel>::parse(&document->getStorage(), catalogDictionary->get("PageLabels"));
 
     // A number tree of a damaged document may be out of order: the labels are

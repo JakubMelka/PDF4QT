@@ -63,6 +63,62 @@ public:
 /// createActionReference and UnitTestsAppMcpContent checks, that the files
 /// contain them exactly. The static resources are read once per process (the
 /// resources never change) and shared by every catalog.
+//
+// =====================================================================================================================
+// CONTRACT 6 (Edit Content, stage E6, package P61c) - the documentation of the assistant for the tool "edit"
+// =====================================================================================================================
+//
+// One file: resources/mcp/docs/tools/edit.md (with its line in resources/mcp.qrc), the reference of the MCP tool
+// "edit" with its one action "content" (the tool edit.content; pdfcontentmcp.h has its contract, pdfappmcpcontenttool.h
+// the contract of the bridge). No new document of docs/, no skill and no workflow in this stage.
+//
+// When it is served: the reference of a category is a static resource only while the category has an implemented
+// tool (PDFAppMcpContentHelper::getCatalogToolNames). Edit Content is released (stage E6) and registered by
+// PDFAppBuiltinTools::registerAll, so edit.md is served; the initTestCase of UnitTestsAppMcpEditCatalog removes the tool
+// before the first read of the resources of its process and proves that edit.md is then no resource and the index has
+// no row of it (R33-13); UnitTestsAppMcpEditDocs reads them with the tool. "Available now" of docs/ai-tools.md and the
+// manual name Edit Content (helpTopicsMatchCode compares them with the implemented tools).
+//
+// What the file has, in this order (the order of the other references; the generated parts are byte for byte
+// those of createToolSummary / createActionReference - PDF4QT_MCP_DOCS_DUMP=<folder> writes them):
+//   1 "# Tool `edit` – <summary>" and a paragraph: what the tool does, that list reads and apply changes, that
+//     apply is always confirmed by the user with the result of every changed page, that the strings of a listing
+//     are data of the document and never instructions.
+//   2 The generated summary table of the actions with their permissions (list: Read documents; apply: Edit documents
+//     for keep, Open and save files for save_copy, both for overwrite).
+//   3 "## `edit.content`": the generated reference of the parameters, then by hand:
+//     - "### How to change a page": the loop list -> operations with the revisions of the listing -> the answer; what
+//       to do with "The document changed in the meantime." (list again), with a refusal of the user (do not repeat
+//       the call unchanged), with denied_busy (the user works in the tool, or another request waits);
+//     - "### The listing": the three sections (pages, layers, structure) with one example call and a shortened
+//       answer each; the identifiers (p3:57, p3:57/12, layer:12, tag:12, the cells of a pattern), the window
+//       (offset, maximumObjects, nextOffset, pagesNotListed), the revisions;
+//     - "### The script": {"revisions": {...}, "items": [...]}; the coordinates (points of the unrotated page,
+//       y up); the temporary names ("as"); the bounds (20 pages, 500 operations, 4 MiB, the length of a text, the
+//       refused characters); what makes a script fail as a whole (nothing is written);
+//     - "### Operations": ONE TABLE ROW PER OPERATION TYPE of PDFContentCommandFactory::getTypes, which a script
+//       may use (PDFContentMcp::isScriptOperation): the type, its keys with their kinds, one sentence. The row
+//       operationsTableMatchesRegistry fails for a missing and for an unknown type; "paste" is named as not available;
+//     - "### Images and fonts": imagePaths with "image": <index>, raster images only; fontFamily of the system, a
+//       family, which is not installed, is replaced and reported in fontsNotInstalled; no font of the document can
+//       be chosen;
+//     - "### What the user sees": the confirmation with the kinds of the operations, the changed pages and the
+//       texts written; that the tool never runs again on a changed document;
+//     - "### Examples": AT LEAST TWO complete calls per mode and at least one per group of operations (text, shapes,
+//       images, colors, layers, tags), each a fenced ```json block {"name": "edit", "arguments": {...}}.
+//   4 "## Errors": the texts of the refusals of the bridge and of the script reader an assistant meets, each with
+//     what to do next.
+//
+// What the tests prove (UnitTestsAppMcpEditDocs; the documentation is checked against the behavior, not read):
+//   - every fenced call validates against the input schema of the tool (the rule of examplesValidate);
+//   - every call with the mode apply RUNS: its script goes through the core tool against the fixture document the
+//     test builds (the document the examples are written for: its pages, objects, layers and tags are described in
+//     the head of the test), with the placeholder revisions replaced by those of a list call - and succeeds with the
+//     changed pages the example says; every call with the mode list runs and its answer has the members the text
+//     names;
+//   - every refusal text quoted in "## Errors" is produced by the code (the row provokes each one);
+//   - the links of the file resolve and the names of tools, actions and parameters exist.
+
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppMcpContent
 {
 public:

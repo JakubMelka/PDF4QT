@@ -562,7 +562,10 @@ endforeach()
 # the forms, the transparency groups, the patterns and the shadings (ContentGroups: tst_contentgroupstest.cpp).
 # Stage E5 (zadani.md 11.3, 12.8): P51 the structure commands, the tagging of the content, the list of the structure
 # types, the writer of the structure and of a name tree (ContentStructure: tst_contentstructuretest.cpp)
-foreach(PDF4QT_CONTENT_CORE_TEST ContentColor ContentLayers ContentGroups ContentStructure)
+# Stage E6 (zadani.md 11.3): P61a the tool for an assistant - the sections of the mode list, the rules of a script
+# (ContentMcp: tst_contentmcptest.cpp); P62a the narrow way of a tool without a canvas to add content
+# (ContentAppender: tst_contentappendertest.cpp)
+foreach(PDF4QT_CONTENT_CORE_TEST ContentColor ContentLayers ContentGroups ContentStructure ContentMcp ContentAppender)
     string(TOLOWER "${PDF4QT_CONTENT_CORE_TEST}" PDF4QT_CONTENT_CORE_TEST_FILE)
     add_executable(UnitTests${PDF4QT_CONTENT_CORE_TEST}
         tst_${PDF4QT_CONTENT_CORE_TEST_FILE}test.cpp
@@ -1401,7 +1404,12 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     # Stage E5: P52a the tab Structure (AppToolContentStructure: tst_apptoolcontentstructuretest.cpp), P52b the cards
     # of the tags and the reading order on the canvas (AppToolContentTag: tst_apptoolcontenttagtest.cpp) - two
     # programs, one source each, so that the two packages never build each other's source
-    foreach(PDF4QT_CONTENT_APP_TEST AppToolContentColor AppToolContentLayers AppToolContentGroups AppToolContentShading AppToolContentStructure AppToolContentTag)
+    # Stage E6, one program and one source per package: P62b the performance pass (AppToolContentPerformance:
+    # tst_apptoolcontentperformancetest.cpp), P62c the accessibility pass (AppToolContentAccessibility:
+    # tst_apptoolcontentaccessibilitytest.cpp), P62d the help, F1 and What's New (AppToolContentHelp:
+    # tst_apptoolcontenthelptest.cpp)
+    foreach(PDF4QT_CONTENT_APP_TEST AppToolContentColor AppToolContentLayers AppToolContentGroups AppToolContentShading AppToolContentStructure AppToolContentTag
+            AppToolContentPerformance AppToolContentAccessibility AppToolContentHelp)
         string(TOLOWER "${PDF4QT_CONTENT_APP_TEST}" PDF4QT_CONTENT_APP_TEST_FILE)
         add_executable(UnitTests${PDF4QT_CONTENT_APP_TEST}
             tst_${PDF4QT_CONTENT_APP_TEST_FILE}test.cpp
@@ -1457,6 +1465,8 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
         apptoolpageslifetime_content_shading.cpp
         apptoolpageslifetime_content_structure.cpp
         apptoolpageslifetime_content_tag.cpp
+        apptoolpageslifetime_content_accessibility.cpp
+        apptoolpageslifetime_content_performance.cpp
     )
     target_link_libraries(UnitTestsAppToolPagesLifetime PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture UnitTestsAppToolOwnTabFixture Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Test)
     pdf4qt_target_precompile_headers(UnitTestsAppToolPagesLifetime REUSE_FROM UnitTestsAppDocumentFixture)
@@ -1623,6 +1633,10 @@ endif()
 # package D in UnitTestsAppMcpContent, all with the fixture appmcpfixture (the
 # fixture of the document tab with the controller, the host and the client);
 # UnitTestsAppXfa: the paged XFA forms of step 8 (document tab and MCP)
+# Edit Content, stage E6, one program and one source per package: P61b the tool edit.content through the bridge and
+# the confirmation of its changes (UnitTestsAppMcpEditCatalog: tst_appmcpeditcatalogtest.cpp; with the fixtures of
+# the tools - it opens the tool in the tab), P61c the documentation of the assistant checked against the behavior
+# (UnitTestsAppMcpEditDocs: tst_appmcpeditdocstest.cpp)
 if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     foreach(PDF4QT_MCP_TEST
             AppMcp
@@ -1630,7 +1644,9 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
             AppAi
             AppMcpContent
             AppMcpLifetime
-            AppXfa)
+            AppXfa
+            AppMcpEditCatalog
+            AppMcpEditDocs)
         string(TOLOWER "${PDF4QT_MCP_TEST}" PDF4QT_MCP_TEST_FILE)
         add_executable(UnitTests${PDF4QT_MCP_TEST}
             tst_${PDF4QT_MCP_TEST_FILE}test.cpp
@@ -1649,6 +1665,8 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     endforeach()
     # The print of a paged XFA form (the printers of the test)
     target_link_libraries(UnitTestsAppXfa PRIVATE Qt6::PrintSupport)
+    # The tool Edit Content open in the tab of the document of a request (stage E6, P61b)
+    target_link_libraries(UnitTestsAppMcpEditCatalog PRIVATE UnitTestsAppToolsFixture UnitTestsAppToolShellFixture)
     # Check 9 of the lifetime victims (lifetimevictimcheck.h), as UnitTestsAppSettingsLifetime
     find_package(Qt6 QUIET COMPONENTS CorePrivate)
     if(TARGET Qt6::CorePrivate)

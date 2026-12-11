@@ -1076,6 +1076,7 @@ QMenu* PDFAppEditContentTagService::createTagAsMenu()
             menu->addSeparator();
         }
         QAction* action = menu->addAction(choice.iconName.isEmpty() ? QIcon() : PDFThemeIcons::getIcon(choice.iconName), choice.title);
+        action->setObjectName(QStringLiteral("editContentTagAs-") + choice.id);
         action->setData(choice.id);
         action->setEnabled(isEnabled && choice.isEnabled);
     }
@@ -1101,6 +1102,7 @@ QMenu* PDFAppEditContentTagService::openMoreTypesMenu(const QPoint& globalPositi
         }
         lastCategory = info.category;
         QAction* action = menu->addAction(PDFThemeIcons::getIcon(QStringLiteral("structure-tag")), PDFContentStructureTypes::getMenuText(info.name));
+        action->setObjectName(QStringLiteral("editContentTagType-") + QString::fromLatin1(info.name));
         action->setData(QString::fromLatin1(PDFAppEditContentTagCards::CHOICE_TYPE_PREFIX) + QString::fromLatin1(info.name));
     }
     return showMenu(menu, globalPosition);
@@ -1997,10 +1999,14 @@ private:
                     PDFDeferredDeletion::retire(row.box.data());
                 }
             }
+            int index = 0;
             for (HeaderRow& row : rows)
             {
                 row.box = new QCheckBox(row.text, m_headers);
+                // The object name is shared by the rows (the tests find them as a group); the accessible identifier,
+                // which replaces the whole AutomationId path, makes each row unique in the window (one card Tag exists)
                 row.box->setObjectName(QStringLiteral("editContentTagHeader"));
+                row.box->setAccessibleIdentifier(QStringLiteral("editContentTagHeader-%1").arg(index++));
                 m_headersLayout->addWidget(row.box);
                 connect(row.box.data(), &QCheckBox::clicked, this, &PDFAppEditContentTagCard::onHeaderClicked);
             }

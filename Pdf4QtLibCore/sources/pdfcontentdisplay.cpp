@@ -25,6 +25,7 @@
 #include "pdfcms.h"
 #include "pdfcolorspaces.h"
 #include "pdfcontentfonts.h"
+#include "pdfcontentstreamwriter.h"
 #include "pdfdocument.h"
 #include "pdfexception.h"
 #include "pdffunction.h"
@@ -231,6 +232,9 @@ public:
     /// them over the resources it was built with (getInheritedResourceDictionary): every category of
     /// those, its own entries replace the entries of the same names
     static PDFObject getResourceDictionary(const PDFContentContainer& container, const PDFDocument* document);
+
+    /// The same with the own resources \p own given (the resources a writer of the container gave)
+    static PDFObject getResourceDictionary(const PDFContentContainer& container, const PDFObject& own, const PDFDocument* document);
 
     /// The resources a form or a pattern cell without /Resources of its own inherits (ISO 32000-2,
     /// 7.8.3 with NOTES.txt 7.8.3): those of the content drawing it, which the builder kept
@@ -1323,7 +1327,10 @@ PDFObject PDFContentDisplayHelper::getResource(const PDFContentContainer& contai
     {
         // A form or a pattern cell without /Resources of its own: the resources it was built with
         // (those of the content drawing it, NOTES.txt 7.8.3), else the resources of the page (7.8.3)
-        const PDFDictionary* resources = document->getDictionaryFromObject(getInheritedResourceDictionary(container, document));
+        // The object is kept while its dictionary is read (C1 of the fix wave of stage E6: never the dictionary of a
+        // temporary object)
+        const PDFObject inheritedResources = getInheritedResourceDictionary(container, document);
+        const PDFDictionary* resources = document->getDictionaryFromObject(inheritedResources);
         const PDFDictionary* categoryDictionary = resources ? document->getDictionaryFromObject(resources->get(PDFContentResources::getCategoryKey(category))) : nullptr;
         if (categoryDictionary)
         {
@@ -2329,6 +2336,10 @@ public:
     /// added); null for a container without resources of its own (the processor takes the page's)
     static PDFObject createResources(const PDFContentContainer& container);
 
+    /// The same from resources (of a written container, PDFContentStreamWriteResult::resources); \p isPage: a page has
+    /// a dictionary also without entries
+    static PDFObject createResources(const PDFContentResources& resources, bool isPage);
+
     /// Processes the operation of the image
     void decode(const PDFObject& resources, const QByteArray& content, const PDFContentDisplayState& state);
 
@@ -2394,7 +2405,11 @@ PDFContentDisplayImageProcessor::PDFContentDisplayImageProcessor(const PDFPage* 
 
 PDFObject PDFContentDisplayImageProcessor::createResources(const PDFContentContainer& container)
 {
-    const PDFContentResources& resources = container.getResources();
+    return createResources(container.getResources(), container.getKey().kind == PDFContentContainerKey::Kind::Page);
+}
+
+PDFObject PDFContentDisplayImageProcessor::createResources(const PDFContentResources& resources, bool isPage)
+{
     PDFDictionaryBuilder dictionary;
     bool isEmpty = true;
     for (const PDFContentResourceCategory category : PDFContentResources::getCategories())
@@ -2414,7 +2429,7 @@ PDFObject PDFContentDisplayImageProcessor::createResources(const PDFContentConta
         isEmpty = false;
     }
 
-    if (isEmpty && container.getKey().kind != PDFContentContainerKey::Kind::Page)
+    if (isEmpty && !isPage)
     {
         return PDFObject();
     }
@@ -2857,7 +2872,11 @@ bool PDFContentDisplayImageProcessor::isContentSuppressedByOC(PDFObjectReference
 
 PDFObject PDFContentDisplayHelper::getResourceDictionary(const PDFContentContainer& container, const PDFDocument* document)
 {
-    const PDFObject own = PDFContentDisplayImageProcessor::createResources(container);
+    return getResourceDictionary(container, PDFContentDisplayImageProcessor::createResources(container), document);
+}
+
+PDFObject PDFContentDisplayHelper::getResourceDictionary(const PDFContentContainer& container, const PDFObject& own, const PDFDocument* document)
+{
     const PDFObject inheritedObject = getInheritedResourceDictionary(container, document);
     const PDFDictionary* inherited = document ? document->getDictionaryFromObject(inheritedObject) : nullptr;
     if (!inherited)
@@ -2930,6 +2949,10 @@ public:
 
     /// Paints the cell; an uncolored cell (/PaintType 2) in \p color (ISO 32000-2, 8.7.3.3)
     void paintCell(const PDFTilingPattern& pattern, const QColor& color);
+
+    /// The cell with the content and the resources given (the cell of an edit session, F1) instead of those of the
+    /// pattern; the box, the paint type and the rest are of the pattern
+    void paintCell(const PDFTilingPattern& pattern, const QColor& color, const PDFObject& resources, const QByteArray& content);
 };
 
 PDFContentDisplayCellPainter::PDFContentDisplayCellPainter(QPainter* painter,
@@ -2949,6 +2972,11 @@ PDFContentDisplayCellPainter::PDFContentDisplayCellPainter(QPainter* painter,
 
 void PDFContentDisplayCellPainter::paintCell(const PDFTilingPattern& pattern, const QColor& color)
 {
+    paintCell(pattern, color, pattern.getResources(), pattern.getContent());
+}
+
+void PDFContentDisplayCellPainter::paintCell(const PDFTilingPattern& pattern, const QColor& color, const PDFObject& resources, const QByteArray& content)
+{
     initializeProcessor();
 
     const bool isUncolored = pattern.getPaintingType() == PDFTilingPattern::PaintType::Uncolored;
@@ -2963,7 +2991,7 @@ void PDFContentDisplayCellPainter::paintCell(const PDFTilingPattern& pattern, co
 
     // The cell of an uncolored pattern specifies no color: its color operators are ignored
     PDFUncoloredTilingPatternGuard guard(this, isUncolored);
-    processForm(QTransform(), pattern.getBoundingBox(), pattern.getResources(), PDFObject(), pattern.getContent(), -1);
+    processForm(QTransform(), pattern.getBoundingBox(), resources, PDFObject(), content, -1);
 }
 
 // ---------------------------------------------------------------- PDFContentDisplay
@@ -3439,12 +3467,338 @@ PDFContentDisplayShading PDFContentDisplay::getShading(const PDFDocument* docume
     return result;
 }
 
+/// One walk of PDFContentDisplay::substituteSessionCells (pdfcontentdisplay.h, "The nested cell"): a local object of one
+/// call in one thread. The recursion is bounded by MAXIMUM_SESSION_CELL_DEPTH.
+class PDFContentDisplaySubstitution
+{
+public:
+    explicit PDFContentDisplaySubstitution(const PDFDocument* document, const PDFContentDisplaySessionCells& cells) :
+        m_document(document),
+        m_cells(cells)
+    {
+
+    }
+
+    /// \p resources with the entries of /Pattern and /XObject, which reach a changed cell, replaced by their copies
+    /// \param depth The nesting of the owner of the resources (the outer cell 0)
+    /// \param isChanged Set, when something was replaced
+    PDFObject substituteResources(const PDFObject& resources, int depth, bool* isChanged)
+    {
+        *isChanged = false;
+        const PDFDictionary* dictionary = m_document->getDictionaryFromObject(resources);
+        if (!dictionary || depth >= PDFContentDisplay::MAXIMUM_SESSION_CELL_DEPTH)
+        {
+            return resources;
+        }
+
+        std::map<QByteArray, PDFObject> replacedCategories;
+        for (const char* category : { "Pattern", "XObject" })
+        {
+            const bool isPattern = qstrcmp(category, "Pattern") == 0;
+            const PDFDictionary* entries = m_document->getDictionaryFromObject(dictionary->get(category));
+            if (!entries)
+            {
+                continue;
+            }
+
+            bool isCategoryChanged = false;
+            PDFDictionaryBuilder replaced;
+            for (size_t i = 0; i < entries->getCount(); ++i)
+            {
+                const PDFObject& value = entries->getValue(i);
+                PDFObject newValue = value;
+                if (value.isReference())
+                {
+                    bool isEntryChanged = false;
+                    newValue = substituteOwner(value.getReference(), isPattern, depth + 1, &isEntryChanged);
+                    isCategoryChanged = isCategoryChanged || isEntryChanged;
+                }
+                replaced.addEntry(PDFInplaceOrMemoryString(entries->getKey(i).getString()), std::move(newValue));
+            }
+            if (isCategoryChanged)
+            {
+                replacedCategories[QByteArray(category)] = PDFObject::createDictionary(std::move(replaced));
+            }
+        }
+
+        if (replacedCategories.empty())
+        {
+            return resources;
+        }
+
+        PDFDictionaryBuilder result;
+        for (size_t i = 0; i < dictionary->getCount(); ++i)
+        {
+            const QByteArray key = dictionary->getKey(i).getString();
+            auto it = replacedCategories.find(key);
+            result.addEntry(PDFInplaceOrMemoryString(key), it != replacedCategories.cend() ? it->second : dictionary->getValue(i));
+        }
+        *isChanged = true;
+        return PDFObject::createDictionary(std::move(result));
+    }
+
+    /// The resources of the cell of the pattern \p owner (the outer cell): the pattern is on the path of the walk, so its
+    /// own use inside is a cycle
+    PDFObject substituteResourcesOf(PDFObjectReference owner, const PDFObject& resources, bool* isChanged)
+    {
+        m_entered.insert(owner);
+        PDFObject result = substituteResources(resources, 0, isChanged);
+        m_entered.erase(owner);
+        return result;
+    }
+
+    /// Enters the owner \p reference (a tiling pattern or a form): its copy, when it reaches a changed cell, else its
+    /// reference. One visited set: an owner entered before gives its result again; an owner, which is being entered (a
+    /// cycle), keeps its reference to the document's object.
+    PDFObject substituteOwner(PDFObjectReference reference, bool isPattern, int depth, bool* isChanged)
+    {
+        *isChanged = false;
+        const PDFObject referenceObject = PDFObject::createReference(reference);
+        auto it = m_done.find(reference);
+        if (it != m_done.cend())
+        {
+            *isChanged = !it->second.isReference();
+            return it->second;
+        }
+        if (m_entered.count(reference) || depth > PDFContentDisplay::MAXIMUM_SESSION_CELL_DEPTH)
+        {
+            return referenceObject;
+        }
+
+        const PDFObject& object = m_document->getObjectByReference(reference);
+        const PDFDictionary* streamDictionary = object.isStream() ? object.getStream()->getDictionary() : nullptr;
+        if (!streamDictionary)
+        {
+            return referenceObject;
+        }
+        const PDFObject& kind = m_document->getObject(streamDictionary->get(isPattern ? "PatternType" : "Subtype"));
+        const bool isOwner = isPattern ? (kind.isInt() && kind.getInteger() == 1) : (kind.isName() && kind.getString() == "Form");
+        if (!isOwner)
+        {
+            return referenceObject;
+        }
+
+        if (isPattern)
+        {
+            reached.insert(reference);
+        }
+
+        // The cell of the session, else the object of the document; its own resources substituted first
+        auto cellIt = isPattern ? m_cells.find(reference) : m_cells.cend();
+        const bool isSessionCell = cellIt != m_cells.cend();
+        m_entered.insert(reference);
+        bool isResourcesChanged = false;
+        const PDFObject resources = substituteResources(isSessionCell ? cellIt->second.resources : streamDictionary->get("Resources"), depth, &isResourcesChanged);
+        m_entered.erase(reference);
+
+        PDFObject result = referenceObject;
+        if (isReachOnly)
+        {
+            // The walk only tells what it reaches: an owner, which reaches a changed cell, counts as changed
+            *isChanged = isSessionCell || isResourcesChanged;
+            m_done[reference] = *isChanged ? PDFObject() : referenceObject;
+            return referenceObject;
+        }
+        if (isSessionCell || isResourcesChanged)
+        {
+            QByteArray content = isSessionCell ? cellIt->second.content : QByteArray();
+            if (!isSessionCell)
+            {
+                try
+                {
+                    content = m_document->getDecodedStream(object.getStream());
+                }
+                catch (const PDFException&)
+                {
+                    content.clear();
+                    isResourcesChanged = false;
+                }
+            }
+
+            const bool isWithinBounds = copies < PDFContentDisplay::MAXIMUM_SESSION_CELL_COPIES && m_bytes + content.size() <= PDFContentDisplay::MAXIMUM_SESSION_CELL_BYTES;
+            if ((isSessionCell || isResourcesChanged) && isWithinBounds)
+            {
+                // The copy: the dictionary of the stream without its filters and its length, the substituted resources,
+                // the content decoded (or written by the session)
+                PDFDictionaryBuilder copy;
+                for (size_t i = 0; i < streamDictionary->getCount(); ++i)
+                {
+                    const QByteArray key = streamDictionary->getKey(i).getString();
+                    if (key != "Length" && key != "Filter" && key != "DecodeParms" && key != "DL" && key != "Resources")
+                    {
+                        copy.addEntry(PDFInplaceOrMemoryString(key), streamDictionary->getValue(i));
+                    }
+                }
+                if (!resources.isNull())
+                {
+                    copy.addEntry(PDFInplaceOrMemoryString("Resources"), resources);
+                }
+                copy.addEntry(PDFInplaceOrMemoryString("Length"), PDFObject::createInteger(PDFInteger(content.size())));
+                ++copies;
+                m_bytes += content.size();
+                result = PDFObject::createStream(PDFStream(std::move(copy), std::move(content)));
+                *isChanged = true;
+            }
+        }
+
+        m_done[reference] = result;
+        return result;
+    }
+
+    std::set<PDFObjectReference> reached;   ///< The tiling patterns entered
+    int copies = 0;                         ///< The copies made
+    bool isReachOnly = false;               ///< Only what the walk reaches is asked (no copy is made, no stream decoded)
+
+private:
+    const PDFDocument* m_document;
+    const PDFContentDisplaySessionCells& m_cells;
+    std::map<PDFObjectReference, PDFObject> m_done;     ///< The visited set: the result of each owner entered
+    std::set<PDFObjectReference> m_entered;             ///< The owners being entered (the path of the walk)
+    qint64 m_bytes = 0;
+};
+
+std::optional<PDFContentDisplaySessionCell> PDFContentDisplay::writeSessionCell(const PDFDocument* document, const PDFContentContainer& cell)
+{
+    const PDFContentStreamWriteResult written = PDFContentStreamWriter::write(cell);
+    if (!written.isSuccess())
+    {
+        return std::nullopt;
+    }
+
+    PDFContentDisplaySessionCell result;
+    result.content = written.content;
+    result.resources = PDFContentDisplayHelper::getResourceDictionary(cell, PDFContentDisplayImageProcessor::createResources(written.resources, false), document);
+    return result;
+}
+
+PDFObject PDFContentDisplay::substituteSessionCells(const PDFDocument* document,
+                                                    const PDFObject& resources,
+                                                    const PDFContentDisplaySessionCells& cells,
+                                                    PDFObjectReference pattern,
+                                                    std::set<PDFObjectReference>* reached,
+                                                    int* copies)
+{
+    if (!document)
+    {
+        return resources;
+    }
+
+    PDFContentDisplaySubstitution substitution(document, cells);
+    if (pattern.isValid())
+    {
+        // The outer cell counts as entered: a use of its own pattern inside is a cycle (the document's cell is drawn)
+        substitution.reached.insert(pattern);
+    }
+
+    // The outer pattern is on the path of the walk: its own use inside keeps the reference
+    bool isChanged = false;
+    const PDFObject result = pattern.isValid() ? substitution.substituteResourcesOf(pattern, resources, &isChanged) : substitution.substituteResources(resources, 0, &isChanged);
+    if (reached)
+    {
+        *reached = substitution.reached;
+    }
+    if (copies)
+    {
+        *copies = substitution.copies;
+    }
+    return result;
+}
+
+std::set<PDFObjectReference> PDFContentDisplay::getReachedPatterns(const PDFDocument* document, PDFObjectReference pattern, const PDFContentDisplaySessionCells& cells)
+{
+    std::set<PDFObjectReference> reached;
+    if (!document || !pattern.isValid())
+    {
+        return reached;
+    }
+
+    auto it = cells.find(pattern);
+    PDFObject resources;
+    if (it != cells.cend())
+    {
+        resources = it->second.resources;
+    }
+    else
+    {
+        const PDFObject& object = document->getObjectByReference(pattern);
+        resources = object.isStream() ? object.getStream()->getDictionary()->get("Resources") : PDFObject();
+    }
+    // The walk of substituteSessionCells, which only tells what it reaches
+    PDFContentDisplaySubstitution substitution(document, cells);
+    substitution.isReachOnly = true;
+    bool isChanged = false;
+    substitution.substituteResourcesOf(pattern, resources, &isChanged);
+    reached = std::move(substitution.reached);
+    reached.insert(pattern);
+    return reached;
+}
+
+PDFObjectReference PDFContentDisplay::getPatternReference(const PDFContentContainer& container, PDFContentNodeId id, bool isStroke)
+{
+    const PDFContentNodePointer node = container.getNode(id);
+    const PDFObject patternObject = node ? PDFContentDisplayHelper::getPatternObject(container, *node, isStroke) : PDFObject();
+    return patternObject.isReference() ? patternObject.getReference() : PDFObjectReference();
+}
+
+PDFObject PDFContentDisplay::getTilingCellResources(const PDFDocument* document, PDFObjectReference pattern, const PDFContentContainer* cell)
+{
+    if (cell)
+    {
+        // As getTilingCell paints it: the resources of the written cell (they hold the names of the overrides too)
+        const PDFContentStreamWriteResult written = PDFContentStreamWriter::write(*cell);
+        if (written.isSuccess())
+        {
+            return PDFContentDisplayHelper::getResourceDictionary(*cell, PDFContentDisplayImageProcessor::createResources(written.resources, false), document);
+        }
+    }
+    if (!document || !pattern.isValid())
+    {
+        return PDFObject();
+    }
+    const PDFObject& object = document->getObjectByReference(pattern);
+    return object.isStream() ? object.getStream()->getDictionary()->get("Resources") : PDFObject();
+}
+
 PDFContentDisplayTilingCell PDFContentDisplay::getTilingCell(const PDFDocument* document,
                                                              const PDFContentContainerPointer& container,
                                                              PDFContentNodeId id,
                                                              bool isStroke,
                                                              const PDFContentDisplayImageOptions& options,
                                                              const PDFOperationControl* control)
+{
+    return getTilingCell(document, container, id, isStroke, options, control, PDFContentContainerPointer());
+}
+
+PDFContentDisplayTilingCell PDFContentDisplay::getTilingCell(const PDFDocument* document,
+                                                             const PDFContentContainerPointer& container,
+                                                             PDFContentNodeId id,
+                                                             bool isStroke,
+                                                             const PDFContentDisplayImageOptions& options,
+                                                             const PDFOperationControl* control,
+                                                             const PDFContentContainerPointer& cell)
+{
+    // The one cell given: the cells of the session of the walk are this one (a cell the writer refuses: the document's)
+    std::shared_ptr<PDFContentDisplaySessionCells> cells;
+    const PDFObjectReference pattern = (cell && container) ? getPatternReference(*container, id, isStroke) : PDFObjectReference();
+    if (pattern.isValid())
+    {
+        std::optional<PDFContentDisplaySessionCell> written = writeSessionCell(document, *cell);
+        if (written)
+        {
+            cells = std::make_shared<PDFContentDisplaySessionCells>();
+            (*cells)[pattern] = std::move(*written);
+        }
+    }
+    return getTilingCell(document, container, id, isStroke, options, control, PDFContentDisplaySessionCellsPointer(std::move(cells)));
+}
+
+PDFContentDisplayTilingCell PDFContentDisplay::getTilingCell(const PDFDocument* document,
+                                                             const PDFContentContainerPointer& container,
+                                                             PDFContentNodeId id,
+                                                             bool isStroke,
+                                                             const PDFContentDisplayImageOptions& options,
+                                                             const PDFOperationControl* control,
+                                                             const PDFContentDisplaySessionCellsPointer& cells)
 {
     PDFContentDisplayTilingCell result;
     const PDFContentNodePointer node = container ? container->getNode(id) : PDFContentNodePointer();
@@ -3547,24 +3901,47 @@ PDFContentDisplayTilingCell PDFContentDisplay::getTilingCell(const PDFDocument* 
         pageIndex = 0;
     }
 
+    // F1: the cell of an edit session is painted as the session has it now - its tree written by the writer of the
+    // editor (writeSessionCell, made by the caller), with the resources the writer gave over those it inherits; a
+    // cell the session has not changed is painted from the document. The nested cell (FX38): every pattern and form
+    // its resources reach, which draws a changed cell, is a copy with that cell (substituteSessionCells: one visited
+    // set, a cycle keeps the document's cell, the bounds of depth, copies and bytes)
+    QByteArray cellContent = tilingPattern->getContent();
+    PDFObject cellResources = tilingPattern->getResources();
+    if (cells)
+    {
+        const PDFObjectReference patternReference = patternObject.isReference() ? patternObject.getReference() : PDFObjectReference();
+        auto it = patternReference.isValid() ? cells->find(patternReference) : cells->cend();
+        if (it != cells->cend())
+        {
+            cellContent = it->second.content;
+            cellResources = it->second.resources;
+        }
+        cellResources = substituteSessionCells(document, cellResources, *cells, patternReference, nullptr, nullptr);
+    }
+
     {
         PDFOptionalContentActivity activity(document, OCUsage::View, nullptr);
         PDFFontCache fontCache(16, 16);
         fontCache.setDocument(PDFModifiedDocument(const_cast<PDFDocument*>(document), &activity));
 
         QPainter painter(&picture);
-        PDFContentDisplayCellPainter cellPainter(&painter, patternToImage, catalog->getPage(size_t(pageIndex)), document, &fontCache, options.iccProfileCache, cms, &activity, control);
-        try
         {
-            cellPainter.paintCell(*tilingPattern, color.color);
-        }
-        catch (const PDFException& exception)
-        {
-            result.errorText = exception.getMessage();
-        }
-        catch (const PDFRendererException& exception)
-        {
-            result.errorText = exception.getError().message;
+            // The painter of the renderer saves the state of the QPainter at its construction and restores it at its
+            // destruction: it ends before the QPainter does
+            PDFContentDisplayCellPainter cellPainter(&painter, patternToImage, catalog->getPage(size_t(pageIndex)), document, &fontCache, options.iccProfileCache, cms, &activity, control);
+            try
+            {
+                cellPainter.paintCell(*tilingPattern, color.color, cellResources, cellContent);
+            }
+            catch (const PDFException& exception)
+            {
+                result.errorText = exception.getMessage();
+            }
+            catch (const PDFRendererException& exception)
+            {
+                result.errorText = exception.getError().message;
+            }
         }
         painter.end();
     }

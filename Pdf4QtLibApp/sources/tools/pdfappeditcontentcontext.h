@@ -535,8 +535,12 @@ public:
     // ------------------------------------------------------------- commands
 
     /// The model may be changed now: a page is shown, its container is loaded and not read-only,
-    /// the preview is off, no run of the tool is in progress (setRunning) and the session is not
-    /// inside of a change. The tools, the cards and the actions are disabled otherwise.
+    /// the preview is off, no run of the tool is in progress (setRunning), the session is not
+    /// inside of a change and no operation blocks the document of the tab (PDFAppDocument::
+    /// isBlockedByOperation of the document of the GUI: an operation, which blocks changes - the
+    /// write of an overwrite of an assistant, a run of a tool, the marking of search results; a save
+    /// never blocks - R32-1, R36-6; editingAllowedChanged follows its operationsChanged). The
+    /// tools, the cards and the actions are disabled otherwise.
     bool isEditingAllowed() const;
 
     /// The one rule of the lock (R7-4; QE.8, RE-16): the selected nodes, which a command of the
@@ -820,6 +824,9 @@ private:
 
     void onQueuedCommands();
     void onQueuedActions();
+
+    /// An operation of the document of the tab started or ended: isEditingAllowed reads it (R32-1)
+    void onDocumentOperationsChanged();
     void onContainerLoaded(const pdf::PDFContentContainerKey& key);
     void onContainerFailed(const pdf::PDFContentContainerKey& key, const QString& errorText);
 

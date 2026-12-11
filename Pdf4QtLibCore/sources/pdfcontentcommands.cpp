@@ -3104,7 +3104,7 @@ PDFContentCommandPointer PDFContentCommandFactory::fromJson(const QJsonObject& o
     const Creator creator = PDFContentCommandRegistry::getInstance().getCreator(typeValue.toString().toLatin1());
     if (!creator)
     {
-        PDFContentCommandJson::addError(errors, path, PDFContentJson::KEY_TYPE, tr("The operation '%1' is not known.").arg(typeValue.toString()));
+        PDFContentCommandJson::addError(errors, path, PDFContentJson::KEY_TYPE, tr("The operation “%1” is not known.").arg(PDFContentJson::quoteForMessage(typeValue.toString())));
         return nullptr;
     }
 

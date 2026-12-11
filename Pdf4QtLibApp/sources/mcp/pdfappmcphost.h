@@ -156,6 +156,17 @@ public:
 
     QThreadPool* getThreadPool() { return &m_threadPool; }
 
+    /// A run of apply of Edit Content for \p document, whose job is \p run (R32-5; PDFAppMcpContentTool::checkRun):
+    /// counted from now until the host has ended the job - onJobFinished (every end of a run in the pool: done,
+    /// failed, canceled, its client gone, its document closed), the end of a waiting heavy job of a canceled call,
+    /// the shutdown - or removeContentRun. The keys and the documents are only compared, never dereferenced. Nothing
+    /// after the shutdown.
+    void addContentRun(const void* run, const PDFAppDocument* document);
+    void removeContentRun(const void* run);
+
+    /// The runs of apply of Edit Content, which have not ended: of \p document; of every document with nullptr
+    int getContentRunCount(const PDFAppDocument* document) const;
+
     /// Waits for every job (step 6 of the quit order); the calls are canceled before. On Windows
     /// the GUI thread answers the messages sent to its windows meanwhile (the PIN dialog of a job is
     /// owned by the main window, RS6APP), no other event runs.
@@ -281,6 +292,7 @@ private:
     std::deque<std::shared_ptr<PDFAppMcpJob>> m_waitingHeavyJobs;   ///< Heavy jobs above MAXIMUM_HEAVY_JOBS (never a blocked worker)
     int m_runningHeavyJobs = 0;
     int m_runningJobs = 0;
+    std::map<const void*, const PDFAppDocument*> m_contentRuns;     ///< addContentRun: the run -> its document (compared only)
     bool m_isShutDown = false;
 };
 
