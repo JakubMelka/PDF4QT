@@ -52,6 +52,7 @@
 #include <QFontMetricsF>
 #include <QGraphicsPolygonItem>
 #include <QGuiApplication>
+#include <QInputMethod>
 #include <QInputMethodEvent>
 #include <QInputMethodQueryEvent>
 #include <QKeyEvent>
@@ -365,6 +366,11 @@ PDFAppEditContentTextEditor::PDFAppEditContentTextEditor(PDFAppEditContentContex
 
 // The menu is owned (setOwner): the retire of this object retires it, a delete without a retire deletes it later
 PDFAppEditContentTextEditor::~PDFAppEditContentTextEditor() = default;
+
+PDFAppEditContentContext* PDFAppEditContentTextEditor::getContext() const
+{
+    return m_context.data();
+}
 
 PDFAppEditContentTextEditor* PDFAppEditContentTextEditor::get(const PDFAppEditContentContext* context)
 {
@@ -703,6 +709,14 @@ void PDFAppEditContentTextEditor::announceState()
     if (!view || PDFDeferredDeletion::isRetired(view))
     {
         return;
+    }
+
+    // Contract 9, item 7: an input method and a magnifier follow the caret - the view (the focus object while typing)
+    // is asked again for the rectangle of the caret and whether it takes the input method (QInputMethod emits
+    // cursorRectangleChanged; no signal of this object)
+    if (view->hasFocus())
+    {
+        QGuiApplication::inputMethod()->update(Qt::ImEnabled | Qt::ImCursorRectangle | Qt::ImAnchorRectangle);
     }
 
     // The start of typing tells the mode and the character at the caret, its end the selection of objects again (an empty

@@ -203,11 +203,12 @@ namespace pdf
 // The command:
 //  - In: a layer of the model, the content mode, the usage (may be nullptr).
 //  - Refused with a text, the model unchanged:
-//      the layer is used in an expression: "The layer \"%1\" is used by a visibility expression of the document
+//      the layer is used in an expression: "The layer “%1” is used by a visibility expression of the document
 //        (object %2) and cannot be deleted." with the object number of the first PDFContentLayerUsage::Uses::
 //        expressionOwners;
-//      a blocked object: "The layer \"%1\" is used at a place of the document, which the editor cannot change (object
-//        %2).";
+//      a blocked object: "The layer “%1” is used at a place of the document, which the editor cannot change (object
+//        %2)."; %1 is the name of the layer quoted by PDFContentJson::quoteForMessage (control and format
+//        characters removed, at most 32 characters);
 //      the usage is not complete: "The document uses its layers at too many places to delete one safely.";
 //      the order is not complete (pdfcontentlayers.h); the layer does not exist; the model is not loaded;
 //      what replaceObject refuses (MAXIMUM_REPLACED_OBJECTS).

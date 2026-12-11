@@ -28,6 +28,7 @@
 #include "pdfapptoolgui_certificates.h"
 #include "pdfapptoolgui_compare.h"
 #include "pdfapptoolgui_compress.h"
+#include "pdfapptoolgui_content.h"
 #include "pdfapptoolgui_encryption.h"
 #include "pdfapptoolgui_extractimages.h"
 #include "pdfapptoolgui_extracttext.h"
@@ -111,6 +112,10 @@ void PDFAppBuiltinTools::registerAll()
     // unimplemented until then
     PDFAppToolGUICompare::registerCompareTools();                   // P6: review.compare
     PDFAppToolGUIMeasure::registerMeasureTools();                   // P7: review.measure
+
+    // Edit Content (zadani.md 11.2): released in stage E6 (owner 2026-12-10), registered as every other tool and
+    // no longer behind the developer mode
+    PDFAppToolGUIContent::registerContentTools(true);               // edit.content
 }
 
 }   // namespace pdf

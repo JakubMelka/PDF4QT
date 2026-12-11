@@ -28,10 +28,14 @@
 #include "pdfappmcpdocumentreader.h"
 #include "pdfappmcpjob.h"
 
+#include "pdfobject.h"
+#include "pdfoptionalcontent.h"
+
 #include <QImage>
 #include <QRectF>
 #include <QTransform>
 
+#include <map>
 #include <optional>
 #include <set>
 #include <vector>
@@ -103,6 +107,11 @@ public:
 
     /// Renders the page (a worker)
     static QImage render(const PDFDocument* document, PDFInteger pageIndex, const PDFAppMcpRenderGeometry& geometry, bool showAnnotations, const PDFOperationControl* control);
+
+    /// Renders the page with \p layerStates over the default configuration of the view (the states of a tab, plain
+    /// values copied in the GUI thread; a worker)
+    static QImage render(const PDFDocument* document, PDFInteger pageIndex, const PDFAppMcpRenderGeometry& geometry, bool showAnnotations, const PDFOperationControl* control,
+                         const std::map<PDFObjectReference, OCState>& layerStates);
 
     /// Matrix [a, b, c, d, e, f] of a transform (PDF order)
     static std::vector<double> getMatrixValues(const QTransform& transform);

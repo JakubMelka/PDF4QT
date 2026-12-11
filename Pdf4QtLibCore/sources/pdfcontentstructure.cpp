@@ -38,6 +38,7 @@
 #include "pdfcontenthash.h"
 #include "pdfcontentstructuretypes.h"
 #include "pdfdocument.h"
+#include "pdfdocumenttoolparameter.h"
 #include "pdfencoding.h"
 #include "pdfobjectutils.h"
 #include "pdfoperationcontrol.h"
@@ -4212,6 +4213,10 @@ public:
                 QString namespaceName;
                 if (isElementInOtherNamespace(model, element, &namespaceName) && !PDFContentStructureTypes::isStandardType(*properties.type))
                 {
+                    // The name of the namespace (a text of the document, a URI) in an error text: control and format
+                    // characters removed, bounded - long enough for the URI of a namespace to stay whole
+                    constexpr int MAXIMUM_QUOTED_NAMESPACE_LENGTH = 256;
+                    namespaceName = PDFDocumentToolParameterDefinition::sanitizeForMessage(namespaceName, MAXIMUM_QUOTED_NAMESPACE_LENGTH);
                     return refuse(errorText, namespaceName.isEmpty() ? PDFTranslationContext::tr("The tag is in a namespace without a name; its type can be changed to a standard type only.")
                                                                      : PDFTranslationContext::tr("The tag is in the namespace %1; its type can be changed to a standard type only.").arg(namespaceName));
                 }

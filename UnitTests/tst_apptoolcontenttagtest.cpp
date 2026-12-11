@@ -978,14 +978,20 @@ void AppToolContentTagTest::tableHeadersChoice()
     setup.selectElements({ cell });
 
     QStringList texts;
+    QStringList identifiers;
     for (const QCheckBox* box : setup.stack->findChildren<QCheckBox*>(QStringLiteral("editContentTagHeader")))
     {
         if (!PDFDeferredDeletion::isRetired(box))
         {
             texts << box->text();
+            identifiers << box->accessibleIdentifier();
         }
     }
     QCOMPARE(texts, QStringList({ QStringLiteral("Name"), QStringLiteral("Value"), QStringLiteral("Quarterly revenue of the region in thousands of…") }));
+
+    // The rows share the object name; the accessible identifier (the AutomationId of UI Automation) tells them apart
+    // (pe6_a6_objectnames.md, D2): the index of the row
+    QCOMPARE(identifiers, QStringList({ QStringLiteral("editContentTagHeader-0"), QStringLiteral("editContentTagHeader-1"), QStringLiteral("editContentTagHeader-2") }));
 }
 
 void AppToolContentTagTest::tableHeaderMissing()

@@ -664,6 +664,14 @@ void AppMcpContentTest::docsLinksAndNames()
                 }
                 continue;
             }
+            // The reference of edit (released in stage E6) also names the types and the keys of a script of
+            // edit.content, which are no names of the contract: its names are checked against the registry of
+            // the operations and the keys of their creators by UnitTestsAppMcpEditDocs (linksAndNames,
+            // operationKeysMatchCreators); its addresses and its references tool.action are checked above
+            if (uri == QStringLiteral("pdf4qt://docs/tools/edit.md"))
+            {
+                continue;
+            }
             if (camelOrSnake.match(span).hasMatch())
             {
                 ++checkedNames;

@@ -62,6 +62,7 @@ public:
     QString text;
     QString page;
     QString detail;
+    PDFInteger pageIndex = -1;  ///< A row of one changed page of Edit Content (its own Show on Page; JSON "pageIndex", only when >= 0); -1 every other row
 
     QJsonObject toJson() const;
     static PDFAppMcpChangeRow fromJson(const QJsonObject& object);

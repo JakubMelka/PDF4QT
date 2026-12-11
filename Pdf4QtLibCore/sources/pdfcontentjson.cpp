@@ -37,7 +37,10 @@
 #include "pdfcolorspaces.h"
 #include "pdfcontentcommandengine.h"
 #include "pdfcontenteditsession.h"
+#include "pdfcontentcommands_groups.h"
 #include "pdfcontenthash.h"
+#include "pdfcontentlayers.h"
+#include "pdfcontentmcp.h"
 #include "pdfcontentstructure.h"
 #include "pdfcontenttagging.h"
 #include "pdfcontenttreebuilder.h"
@@ -95,8 +98,9 @@ public:
     static constexpr double MAXIMUM_NUMBER = double(std::numeric_limits<float>::max());
 
     /// Most tiling patterns, whose streams the revision of a page hashes (each is decoded): the
-    /// patterns above it are not covered. No identifier names a node of a pattern in stage E0,
-    /// so the revision still covers everything an identifier of the page can name.
+    /// patterns above it are not covered. Stage E6: the run loads at most as many cells of a page
+    /// (PDFContentMcp::MAXIMUM_PATTERN_CELL_COUNT), so only a page with more patterns than this
+    /// can have a loaded cell, whose pattern the revision does not cover.
     static constexpr int MAXIMUM_REVISION_PATTERN_COUNT = 1000;
 
     /// A container of a revision: its key and its fingerprint (the length first, so two
@@ -202,14 +206,27 @@ public:
         return true;
     }
 
+    /// How a node of an identifier is reached from the node before it
+    enum class NodeLink
+    {
+        Form,           ///< "/": a node of the form, which the node before draws
+        FillCell,       ///< "#fill/": a node of the cell of the tiling pattern, which fills the node before (stage E6)
+        StrokeCell      ///< "#stroke/": the same for the pattern of the stroke
+    };
+
     /// The parts of an identifier of a node
     struct NodeId
     {
         PDFInteger pageNumber = 0;              ///< From 1
         std::vector<PDFContentNodeId> path;     ///< Not empty
+        std::vector<NodeLink> links;            ///< For every node of the path, how it is reached (the first one: a node of the page, NodeLink::Form)
     };
 
-    /// Reads the text of an identifier ("p3:57/12"); no value for a text of another form
+    /// The separators of the nodes of an identifier, the link they make
+    static constexpr const char* FILL_CELL_SEPARATOR = "#fill/";
+    static constexpr const char* STROKE_CELL_SEPARATOR = "#stroke/";
+
+    /// Reads the text of an identifier ("p3:57/12", "p3:57#fill/12"); no value for a text of another form
     static std::optional<NodeId> readNodeIdText(QStringView text)
     {
         if (text.size() > MAXIMUM_IDENTIFIER_LENGTH || !hasIdentifierForm(text))
@@ -227,7 +244,9 @@ public:
         NodeId result;
         result.pageNumber = PDFInteger(*pageNumber);
 
+        // Every step consumes at least two characters of a text of at most MAXIMUM_IDENTIFIER_LENGTH
         qsizetype begin = colon + 1;
+        NodeLink link = NodeLink::Form;
         while (true)
         {
             if (int(result.path.size()) >= MAXIMUM_NODE_PATH_LENGTH)
@@ -235,20 +254,45 @@ public:
                 return std::nullopt;
             }
 
-            const qsizetype separator = text.indexOf(QLatin1Char('/'), begin);
-            const qsizetype end = separator < 0 ? text.size() : separator;
+            qsizetype end = begin;
+            while (end < text.size() && text[end] != QLatin1Char('/') && text[end] != QLatin1Char('#'))
+            {
+                ++end;
+            }
+
             const std::optional<quint64> node = readDecimal(text.mid(begin, end - begin), std::numeric_limits<quint64>::max());
             if (!node || *node == 0)
             {
                 return std::nullopt;
             }
             result.path.push_back(PDFContentNodeId{ *node });
+            result.links.push_back(link);
 
-            if (separator < 0)
+            if (end >= text.size())
             {
                 break;
             }
-            begin = separator + 1;
+
+            const QStringView rest = text.mid(end);
+            if (rest.startsWith(QLatin1Char('/')))
+            {
+                link = NodeLink::Form;
+                begin = end + 1;
+            }
+            else if (rest.startsWith(QLatin1String(FILL_CELL_SEPARATOR)))
+            {
+                link = NodeLink::FillCell;
+                begin = end + qsizetype(qstrlen(FILL_CELL_SEPARATOR));
+            }
+            else if (rest.startsWith(QLatin1String(STROKE_CELL_SEPARATOR)))
+            {
+                link = NodeLink::StrokeCell;
+                begin = end + qsizetype(qstrlen(STROKE_CELL_SEPARATOR));
+            }
+            else
+            {
+                return std::nullopt;
+            }
         }
 
         return result;
@@ -358,6 +402,8 @@ public:
 /// the caller keeps valid, and reads immutable containers only.
 class PDFContentJsonLister
 {
+    friend class PDFContentJson;    // PDFContentJson::getNodeText gives getText to the run of a script
+
 public:
     explicit PDFContentJsonLister(const PDFContentEditSession* session, PDFInteger pageIndex, PDFInteger offset, int maximumObjects, qint64 maximumTextLength) :
         m_session(session),
@@ -408,13 +454,19 @@ public:
     /// \param remainingDepth Levels, which are still listed below the node
     /// \param matrix The matrix from the space of the container of the node to the space of the
     ///        page (the identity for a node of the page); no value, when it is not known
-    QJsonArray listChildren(const PDFContentContainer& container, const PDFContentNode& node, const std::vector<PDFContentNodeId>& forms, int remainingDepth, const std::optional<QTransform>& matrix)
+    /// \param cellPrefix Stage E6: empty for the window of the page; for the nodes of the cell of a
+    ///        tiling pattern the beginning of their identifiers ("p3:57#fill/") - they are listed
+    ///        apart from the window, at most PDFContentMcp::MAXIMUM_PATTERN_CELL_COUNT of a page
+    QJsonArray listChildren(const PDFContentContainer& container, const PDFContentNode& node, const std::vector<PDFContentNodeId>& forms, int remainingDepth, const std::optional<QTransform>& matrix,
+                            const QString& cellPrefix = QString())
     {
         QJsonArray objects;
         if (remainingDepth <= 0)
         {
             return objects;
         }
+
+        const bool isCell = !cellPrefix.isEmpty();
 
         // The children of a form use are the nodes of the form: their identifiers continue with
         // the use ("p3:57/12") and their space is the space of the form; the children of any
@@ -442,13 +494,43 @@ public:
 
         for (const PDFContentNodePointer& child : *children)
         {
-            if (m_emit <= 0)
+            if (!isCell && m_emit <= 0)
             {
                 break;
             }
 
             if (!child)
             {
+                continue;
+            }
+
+            if (isCell)
+            {
+                // A node of a cell: listed with the node painted with the pattern, apart from the window
+                if (m_cellObjects >= quint64(PDFContentMcp::MAXIMUM_PATTERN_CELL_COUNT))
+                {
+                    m_isCellTruncated = true;
+                    break;
+                }
+
+                childPath.back() = child->getId();
+                QJsonObject object = describe(*childContainer, *child, getIdentifier(childPath, cellPrefix), childMatrix);
+                const qint64 textLength = getTextLength(object);
+                if (textLength > m_remainingText)
+                {
+                    m_isCellTruncated = true;
+                    break;
+                }
+                m_remainingText -= textLength;
+                ++m_cellObjects;
+
+                const QJsonArray childObjects = listChildren(*childContainer, *child, childForms, remainingDepth - 1, childMatrix, cellPrefix);
+                if (!childObjects.isEmpty())
+                {
+                    object.insert(QStringLiteral("children"), childObjects);
+                }
+                addPatternCells(&object, *childContainer, *child, getIdentifier(childPath, cellPrefix), remainingDepth - 1, childMatrix);
+                objects.append(object);
                 continue;
             }
 
@@ -475,7 +557,8 @@ public:
             }
             else
             {
-                object = describe(*childContainer, *child, childPath, childMatrix);
+                const QString id = PDFContentJson::writeNodeId(m_pageIndex, childPath);
+                object = describe(*childContainer, *child, id, childMatrix);
 
                 // The texts of the document, which the object carries, against what is left of
                 // the limit of the call: the window ends before an object, which does not fit.
@@ -490,6 +573,9 @@ public:
                 m_remainingText -= qMin(textLength, m_remainingText);
                 --m_emit;
                 ++m_emitted;
+
+                // Stage E6: the nodes of the cells of the tiling patterns, which paint the object
+                addPatternCells(&object, *childContainer, *child, id, remainingDepth - 1, childMatrix);
             }
 
             if (below > 0 && m_emit > 0)
@@ -509,6 +595,70 @@ public:
 
     /// Number of the nodes, which were listed whole
     quint64 getEmittedCount() const { return m_emitted; }
+
+    /// The identifier of a node: of the page (an empty prefix), or of a node of a cell after the prefix of the cell
+    QString getIdentifier(const std::vector<PDFContentNodeId>& path, const QString& cellPrefix) const
+    {
+        if (cellPrefix.isEmpty())
+        {
+            return PDFContentJson::writeNodeId(m_pageIndex, path);
+        }
+
+        QStringList nodes;
+        for (const PDFContentNodeId& id : path)
+        {
+            nodes << QString::number(id.value);
+        }
+        return cellPrefix + nodes.join(QLatin1Char('/'));
+    }
+
+    /// Stage E6 (pdfcontentmcp.h, contract 1): the nodes of the cells of the tiling patterns, which fill or stroke a
+    /// listed path or text, as "fillPattern" / "strokePattern": { pattern, children, truncated? }. Only the cells,
+    /// which the session has loaded; a cell, which paints itself, is left out; the depth of the listing bounds the
+    /// nesting of cells in cells, MAXIMUM_PATTERN_CELL_COUNT the nodes of all cells of the page.
+    void addPatternCells(QJsonObject* object, const PDFContentContainer& container, const PDFContentNode& node, const QString& id, int remainingDepth, const std::optional<QTransform>& matrix)
+    {
+        if (remainingDepth <= 0 || (node.getKind() != PDFContentNodeKind::Path && node.getKind() != PDFContentNodeKind::TextObject))
+        {
+            return;
+        }
+
+        for (const bool isStroking : { false, true })
+        {
+            const PDFObject pattern = PDFContentPatterns::getPatternOfNode(m_session, container.getKey(), node.getId(), isStroking);
+            if (!pattern.isReference())
+            {
+                continue;
+            }
+
+            const PDFContentContainerKey cellKey = PDFContentContainerKey::createPatternCell(pattern.getReference());
+            const PDFContentContainerPointer cell = cellKey == container.getKey() ? PDFContentContainerPointer() : m_session->getContainer(cellKey);
+            if (!cell || !cell->getRoot())
+            {
+                continue;
+            }
+
+            QJsonObject patternObject;
+            const QByteArray name = container.getResources().getName(PDFContentResourceCategory::Pattern, pattern);
+            if (!name.isEmpty())
+            {
+                patternObject.insert(QStringLiteral("pattern"), QStringLiteral("/%1").arg(QString::fromLatin1(name.left(PDFContentMcp::MAXIMUM_NAME_LENGTH))));
+            }
+
+            // The pattern space: /Matrix maps it to the default space of the container, which uses the pattern
+            const std::optional<QTransform> cellMatrix = matrix ? std::optional<QTransform>(cell->getMatrix() * *matrix) : std::nullopt;
+            const bool wasTruncated = m_isCellTruncated;
+            m_isCellTruncated = false;
+            const QString prefix = id + QString::fromLatin1(isStroking ? PDFContentJsonHelper::STROKE_CELL_SEPARATOR : PDFContentJsonHelper::FILL_CELL_SEPARATOR);
+            patternObject.insert(QStringLiteral("children"), listChildren(*cell, *cell->getRoot(), std::vector<PDFContentNodeId>(), remainingDepth, cellMatrix, prefix));
+            if (m_isCellTruncated)
+            {
+                patternObject.insert(QStringLiteral("truncated"), true);
+            }
+            m_isCellTruncated = wasTruncated || m_isCellTruncated;
+            object->insert(QString::fromLatin1(isStroking ? "strokePattern" : "fillPattern"), patternObject);
+        }
+    }
 
     /// Number of the characters of the texts of the document in one object of a listing (the
     /// values of "text" and of "actualText"; its children are not counted)
@@ -712,13 +862,13 @@ private:
     /// \param matrix The matrix from the space of the container to the space of the page; no
     ///        value, when it is not known (the box of the node is listed in the space of its
     ///        form then, and the object says so)
-    QJsonObject describe(const PDFContentContainer& container, const PDFContentNode& node, const std::vector<PDFContentNodeId>& path, const std::optional<QTransform>& matrix) const
+    QJsonObject describe(const PDFContentContainer& container, const PDFContentNode& node, const QString& id, const std::optional<QTransform>& matrix) const
     {
         const PDFContentNode::Data& data = node.getData();
         const PDFContentNodeKind kind = node.getKind();
 
         QJsonObject object;
-        object.insert(QStringLiteral("id"), PDFContentJson::writeNodeId(m_pageIndex, path));
+        object.insert(QStringLiteral("id"), id);
         object.insert(QStringLiteral("kind"), PDFContentJson::writeNodeKind(kind));
 
         if (data.boundingBox.isValid())
@@ -858,6 +1008,17 @@ private:
             object.insert(QStringLiteral("tag"), tag);
         }
 
+        // Stage E6 (pdfcontentmcp.h, contract 1): the layer of the node - a group of the model by its name of a
+        // script, anything else (a membership dictionary) as "membership"; no key without a layer
+        if (const PDFContentLayersModelPointer layers = m_session->getLayers())
+        {
+            const PDFContentLayers::NodeLayer nodeLayer = PDFContentLayers::getLayerOfNode(m_session, container.getKey(), node.getId());
+            if (nodeLayer.reference.isValid())
+            {
+                object.insert(QStringLiteral("layer"), nodeLayer.isLayer ? layers->getLayerText(nodeLayer.reference) : QStringLiteral("membership"));
+            }
+        }
+
         if (container.isReadOnly() || kind == PDFContentNodeKind::Opaque)
         {
             object.insert(QStringLiteral("readOnly"), true);
@@ -884,6 +1045,8 @@ private:
     int m_emit;             ///< Nodes, which can still be listed
     qint64 m_remainingText; ///< Characters of the texts of the document, which can still be listed
     quint64 m_emitted = 0;
+    quint64 m_cellObjects = 0;      ///< Nodes of cells listed (PDFContentMcp::MAXIMUM_PATTERN_CELL_COUNT a page)
+    bool m_isCellTruncated = false; ///< The listing of the current cell was cut
     std::map<std::pair<PDFContentContainerKey, int>, quint64> m_formCounts;     ///< Number of the listed nodes of a form down to a depth
 };
 
@@ -945,8 +1108,13 @@ std::optional<PDFContentScript> PDFContentJson::readScript(const QString& text, 
             for (auto it = revisions.constBegin(); it != revisions.constEnd(); ++it)
             {
                 const QString path = QStringLiteral("%1.%2").arg(revisionsPath, PDFDocumentToolParameterDefinition::sanitizeForMessage(it.key()));
-                const std::optional<quint64> pageNumber = Helper::readDecimal(it.key(), quint64(PDFDocumentToolPageSelection::MAXIMUM_PAGE_NUMBER));
-                if (!pageNumber || *pageNumber == 0)
+
+                // Stage E6 (pdfcontentmcp.h, contract 2): the revisions of the section layers and structure of the
+                // mode list; an empty text is the revision of a document without them
+                const bool isLayers = it.key() == QLatin1String(PDFContentMcp::KEY_LAYERS);
+                const bool isStructure = it.key() == QLatin1String(PDFContentMcp::KEY_STRUCTURE);
+                const std::optional<quint64> pageNumber = (isLayers || isStructure) ? std::optional<quint64>() : Helper::readDecimal(it.key(), quint64(PDFDocumentToolPageSelection::MAXIMUM_PAGE_NUMBER));
+                if (!isLayers && !isStructure && (!pageNumber || *pageNumber == 0))
                 {
                     Helper::addError(errorList, path, tr("The key of a revision must be a page number from 1."));
                     continue;
@@ -954,7 +1122,7 @@ std::optional<PDFContentScript> PDFContentJson::readScript(const QString& text, 
 
                 // An even number of hexadecimal digits: QByteArray::fromHex skips other characters
                 const QString revisionText = it.value().toString();
-                bool isHexadecimal = it.value().isString() && !revisionText.isEmpty() && revisionText.size() % 2 == 0 &&
+                bool isHexadecimal = it.value().isString() && (!revisionText.isEmpty() || isLayers || isStructure) && revisionText.size() % 2 == 0 &&
                                      revisionText.size() <= 2 * Helper::MAXIMUM_REVISION_LENGTH;
                 for (qsizetype i = 0; isHexadecimal && i < revisionText.size(); ++i)
                 {
@@ -968,7 +1136,25 @@ std::optional<PDFContentScript> PDFContentJson::readScript(const QString& text, 
                     continue;
                 }
 
-                script.revisions[PDFInteger(*pageNumber)] = QByteArray::fromHex(revisionText.toLatin1());
+                const QByteArray revision = QByteArray::fromHex(revisionText.toLatin1());
+                if (isLayers)
+                {
+                    script.layersRevision = revision;
+                }
+                else if (isStructure)
+                {
+                    script.structureRevision = revision;
+                }
+                else
+                {
+                    script.revisions[PDFInteger(*pageNumber)] = revision;
+                }
+            }
+
+            // Stage E6 (contract 2, check 3): the user confirms a script over its pages - a script names few of them
+            if (script.revisions.size() > size_t(PDFContentMcp::MAXIMUM_SCRIPT_PAGE_COUNT))
+            {
+                Helper::addError(errorList, revisionsPath, PDFContentMcp::tr("A script names at most %1 pages.").arg(PDFContentMcp::MAXIMUM_SCRIPT_PAGE_COUNT));
             }
         }
     }
@@ -1023,6 +1209,21 @@ std::optional<PDFContentScript> PDFContentJson::readScript(const QString& text, 
                 {
                     Helper::addError(errorList, QStringLiteral("%1.%2").arg(path, typeKey), tr("The type of the operation is missing."));
                 }
+                else if (!PDFContentMcp::isScriptOperation(type.toString()))
+                {
+                    // Stage E6 (contract 2, check 4): a registered operation, which a script may not use
+                    Helper::addError(errorList, QStringLiteral("%1.%2").arg(path, typeKey), PDFContentMcp::getScriptOperationError(type.toString()));
+                }
+
+                // Stage E6 (contract 2, check 5): the length and the characters of every string of the operation
+                for (const QString& textError : PDFContentMcp::checkItemTexts(item, path))
+                {
+                    if (errorList.size() >= Helper::MAXIMUM_ERROR_COUNT)
+                    {
+                        break;
+                    }
+                    errorList.push_back(textError);
+                }
 
                 const QJsonValue name = item.value(asKey);
                 if (!name.isUndefined())
@@ -1036,7 +1237,7 @@ std::optional<PDFContentScript> PDFContentJson::readScript(const QString& text, 
                     {
                         // Decision 17: a name never looks like an identifier, so an identifier
                         // of a later operation is never taken for a name
-                        Helper::addError(errorList, namePath, tr("The name “%1” has the form of an identifier of an object; choose another name.").arg(name.toString()));
+                        Helper::addError(errorList, namePath, tr("The name “%1” has the form of an identifier of an object; choose another name.").arg(quoteForMessage(name.toString())));
                     }
                 }
 
@@ -1059,6 +1260,14 @@ QString PDFContentJson::writeScript(const PDFContentScript& script)
     for (const auto& revision : script.revisions)
     {
         revisions.insert(QString::number(revision.first), QString::fromLatin1(revision.second.toHex()));
+    }
+    if (script.layersRevision)
+    {
+        revisions.insert(QString::fromLatin1(PDFContentMcp::KEY_LAYERS), QString::fromLatin1(script.layersRevision->toHex()));
+    }
+    if (script.structureRevision)
+    {
+        revisions.insert(QString::fromLatin1(PDFContentMcp::KEY_STRUCTURE), QString::fromLatin1(script.structureRevision->toHex()));
     }
 
     QJsonArray items;
@@ -1156,13 +1365,35 @@ PDFContentNodeReference PDFContentJson::readNodeId(const QString& text, const PD
         const PDFContentNodePointer node = container->getNode(nodeId->path[i]);
         if (!node)
         {
-            error = tr("The object %1 does not exist on the page %2.").arg(text).arg(nodeId->pageNumber);
+            error = tr("The object %1 does not exist on the page %2.").arg(quoteForMessage(text)).arg(nodeId->pageNumber);
             return PDFContentNodeReference();
         }
 
         if (i + 1 == nodeId->path.size())
         {
             return PDFContentNodeReference{ key, node->getId() };
+        }
+
+        if (nodeId->links[i + 1] != Helper::NodeLink::Form)
+        {
+            // Stage E6 (pdfcontentmcp.h, contract 1): the next item of the path is a node of the cell of the tiling
+            // pattern, which paints this node
+            const bool isStroking = nodeId->links[i + 1] == Helper::NodeLink::StrokeCell;
+            const PDFObject pattern = PDFContentPatterns::getPatternOfNode(session, key, node->getId(), isStroking);
+            if (!pattern.isReference())
+            {
+                error = tr("The object %1 of the page %2 is not painted with a tiling pattern.").arg(node->getId().value).arg(nodeId->pageNumber);
+                return PDFContentNodeReference();
+            }
+
+            key = PDFContentContainerKey::createPatternCell(pattern.getReference());
+            container = session->getContainer(key);
+            if (!container)
+            {
+                error = tr("The content of the pattern of the object %1 of the page %2 is not loaded.").arg(node->getId().value).arg(nodeId->pageNumber);
+                return PDFContentNodeReference();
+            }
+            continue;
         }
 
         // The next item of the path is a node of the form, which this node draws
@@ -1492,7 +1723,7 @@ std::optional<PDFContentColorSpace> PDFContentJson::readColorSpace(const QJsonOb
     if (!space)
     {
         PDFContentCommandJson::addError(errors, path, KEY_COLOR_SPACE,
-                                        !errorText.isEmpty() ? errorText : tr("The color space '%1' is not a color space of the resources of the content.").arg(text));
+                                        !errorText.isEmpty() ? errorText : tr("The color space “%1” is not a color space of the resources of the content.").arg(quoteForMessage(text)));
         return std::nullopt;
     }
     return space;
@@ -1591,6 +1822,17 @@ QString PDFContentJson::writeNodeKind(PDFContentNodeKind kind)
     return QStringLiteral("opaque");
 }
 
+QString PDFContentJson::getNodeText(const PDFContentNode& node, bool* isTruncated)
+{
+    *isTruncated = false;
+    return PDFContentJsonLister::getText(node, isTruncated);
+}
+
+QString PDFContentJson::quoteForMessage(const QString& text)
+{
+    return PDFDocumentToolParameterDefinition::sanitizeForMessage(text);
+}
+
 QByteArray PDFContentJson::getPageRevision(const PDFContentEditSession* session, PDFInteger pageIndex)
 {
     using Helper = PDFContentJsonHelper;
@@ -1647,6 +1889,15 @@ QByteArray PDFContentJson::getPageRevision(const PDFContentEditSession* session,
                 if (!fingerprint.isEmpty())
                 {
                     Helper::hashContainer(hash, patternKey, fingerprint);
+                }
+
+                // R33-11: a loaded cell is walked as a form is - the patterns its own resources name (a cell inside of
+                // a cell, whose nodes an identifier can name) and the forms its content draws; the same visited set,
+                // the same nesting limit
+                const PDFContentContainerPointer cell = session->getContainer(patternKey);
+                if (cell && nesting < PDFContentEditSession::MAXIMUM_CONTAINER_NESTING)
+                {
+                    queue.emplace_back(cell, nesting + 1);
                 }
             }
         }
@@ -1755,6 +2006,25 @@ QJsonObject PDFContentJson::writePage(const PDFContentEditSession* session, PDFI
     if (lister.getEmittedCount() > 0 && end < total)
     {
         result.insert(QStringLiteral("nextOffset"), qint64(end));
+    }
+
+    // Stage E6 (pdfcontentmcp.h, contract 1): the fonts and the color spaces of the resources of the page, with the
+    // first window of the page only
+    if (offset == 0)
+    {
+        bool isTruncated = false;
+        result.insert(QStringLiteral("fonts"), PDFContentMcp::writeFonts(session, pageIndex, &isTruncated));
+        if (isTruncated)
+        {
+            result.insert(QStringLiteral("fontsTruncated"), true);
+        }
+
+        isTruncated = false;
+        result.insert(QStringLiteral("colorSpaces"), PDFContentMcp::writeColorSpaces(session, pageIndex, &isTruncated));
+        if (isTruncated)
+        {
+            result.insert(QStringLiteral("colorSpacesTruncated"), true);
+        }
     }
 
     // Stage E5 (pdfcontentcommands_structure.h, contract 11): the reading order of the page, when the structure of

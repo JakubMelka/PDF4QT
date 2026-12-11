@@ -75,7 +75,7 @@ public:
         return data;
     }
 
-    /// The document of the scenarios with the developer switch on: three pages [0 0 200 200], each with a path of the
+    /// The document of the scenarios: three pages [0 0 200 200], each with a path of the
     /// profile /ICB and a DeviceRGB path, the resources /ICB (ICCBased, /N 3) and /SP (a Separation of DeviceCMYK)
     static pdf::PDFAppDocumentTab* openDocument(pdftest::AppToolShellFixture& fixture)
     {

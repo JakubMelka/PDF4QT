@@ -227,6 +227,7 @@ private:
         bool isShown = false;
         bool hasDocument = false;
         bool isPreview = false;
+        PDFInteger previewPage = -1;    ///< The page of a change of the content, whose result the preview shows
     };
 
     void scheduleRefresh();
@@ -234,6 +235,10 @@ private:
     void onDialogAllowed(quint64 confirmationId);
     void onDialogDenied(quint64 confirmationId);
     void onShowOnPageRequested(quint64 confirmationId);
+
+    /// Show on Page of a changed page of a change of the content: its result on the canvas (pdfappmcpcontenttool.h,
+    /// contract 5); a preview of the request shown already only changes its page
+    void onShowContentPageRequested(quint64 confirmationId, pdf::PDFInteger pageIndex);
     void onStatusItemClicked();
     void onBannerShowRequested(quint64 confirmationId);
     void onNotificationShowChanges();
@@ -262,6 +267,9 @@ private:
     void restoreFocus(QWidget* tab);
     void onFocusWindowChanged();
     void showPreview(Entry& entry, PDFAppDocumentTab* tab);
+
+    /// The page of the entry of a change of the content in the shown preview: the view goes to it, the bar names it
+    void showContentPage(const Entry& entry, PDFAppDocumentView* view);
     void closePreview();
     void updateStatusItems(PDFAppMainWindow* window, PDFAppTab* currentTab);
     void updateBanners(PDFAppMainWindow* window, PDFAppTab* currentTab);

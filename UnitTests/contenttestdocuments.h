@@ -1208,6 +1208,116 @@ public:
     }
 
     // ---------------------------------------------------------------------------------------
+    //  Documents of the appender (PDFContentAppender, stage E6)
+    // ---------------------------------------------------------------------------------------
+
+    /// The content of every page of createAppenderDocument: a blue square [0 0 10 10]
+    static inline QByteArray appenderPageContent() { return QByteArray("0 0 1 rg 0 0 10 10 re f"); }
+
+    /// Changes one page of createAppenderDocument, when it has its contents and resources: the page
+    /// reference and the index of the page from 0
+    using AppenderPageFinisher = std::function<void(pdf::PDFDocumentBuilder*, pdf::PDFObjectReference, int)>;
+
+    /// Changes the document of createAppenderDocument, when every page is complete: the page references
+    using AppenderDocumentFinisher = std::function<void(pdf::PDFDocumentBuilder*, const std::vector<pdf::PDFObjectReference>&)>;
+
+    /// The document P(n) of the appender: \p pageCount pages [0 0 200 200] in one page tree node, each
+    /// with a content stream of its own, whose data are \p content byte for byte (no filter), and an
+    /// empty /Resources dictionary of its own. No rotation, no /UserUnit, no optional content, no
+    /// structure tree, no font. The pages are the objects of the builder in the order of the pages.
+    static inline pdf::PDFDocument createAppenderDocument(int pageCount,
+                                                          const QByteArray& content,
+                                                          const AppenderPageFinisher& finishPage,
+                                                          const AppenderDocumentFinisher& finishDocument)
+    {
+        pdf::PDFDocumentBuilder builder;
+        std::vector<pdf::PDFObjectReference> pages;
+        for (int i = 0; i < pageCount; ++i)
+        {
+            const pdf::PDFObjectReference pageReference = builder.appendPage(QRectF(0, 0, PAGE_SIZE, PAGE_SIZE));
+            pdf::PDFObject contents = addStreamObject(&builder, DictionaryEntries(), content);
+            builder.mergeTo(pageReference, createDictionaryObject({ { "Resources", createDictionaryObject({ }) }, { "Contents", std::move(contents) } }));
+            if (finishPage)
+            {
+                finishPage(&builder, pageReference, i);
+            }
+            pages.push_back(pageReference);
+        }
+
+        if (finishDocument)
+        {
+            finishDocument(&builder, pages);
+        }
+
+        return builder.build();
+    }
+
+    /// P(n) with appenderPageContent on every page
+    static inline pdf::PDFDocument createAppenderDocument(int pageCount)
+    {
+        return createAppenderDocument(pageCount, appenderPageContent(), AppenderPageFinisher(), AppenderDocumentFinisher());
+    }
+
+    /// P(n) with one layer (ISO 32000-2, 8.11.2.1 and 8.11.4): the group \p layer (/Type /OCG /Name (L)),
+    /// /OCProperties << /OCGs [L] /D << /Order [L] /ON [L] >> >> in the catalog. No page uses it.
+    static inline pdf::PDFDocument createAppenderLayerDocument(int pageCount, pdf::PDFObjectReference* layer)
+    {
+        return createAppenderDocument(pageCount, appenderPageContent(), AppenderPageFinisher(), [layer](pdf::PDFDocumentBuilder* builder, const std::vector<pdf::PDFObjectReference>&)
+        {
+            const pdf::PDFObject group = addObject(builder, createDictionaryObject({ { "Type", pdf::PDFObject::createName("OCG") }, { "Name", pdf::PDFObject::createString("L") } }));
+            *layer = group.getReference();
+            pdf::PDFObject configuration = createDictionaryObject({ { "Order", createArrayObject({ group }) }, { "ON", createArrayObject({ group }) } });
+            builder->mergeTo(builder->getCatalogReference(), createDictionaryObject({ { "OCProperties", createDictionaryObject({ { "OCGs", createArrayObject({ group }) },
+                                                                                                                             { "D", std::move(configuration) } }) } }));
+        });
+    }
+
+    /// The content of the page of createAppenderTaggedDocument: the blue square of P(n) as the content
+    /// of the element P by the MCID 0
+    static inline QByteArray appenderTaggedPageContent() { return QByteArray("/P << /MCID 0 >> BDC 0 0 1 rg 0 0 10 10 re f EMC"); }
+
+    /// A tagged document of one page (ISO 32000-2, 14.7 and 14.8), no font, no annotation. The page has
+    /// appenderTaggedPageContent and /StructParents 0; the catalog has /MarkInfo << /Marked true >> and
+    ///
+    ///   StructTreeRoot  /K [Document], /ParentTree << /Nums [0 [P]] >>, /ParentTreeNextKey 1
+    ///     Document      /S /Document, /K [P]
+    ///       P           /S /P, /Pg page, /K 0
+    ///
+    /// \p elements gets the references of Document and P (in this order), when it is given.
+    static inline pdf::PDFDocument createAppenderTaggedDocument(std::vector<pdf::PDFObjectReference>* elements)
+    {
+        return createAppenderDocument(1, appenderTaggedPageContent(), AppenderPageFinisher(), [elements](pdf::PDFDocumentBuilder* builder, const std::vector<pdf::PDFObjectReference>& pages)
+        {
+            const pdf::PDFObject page = pdf::PDFObject::createReference(pages.front());
+            const pdf::PDFObject root = pdf::PDFObject::createReference(builder->addObject(pdf::PDFObject()));
+            const pdf::PDFObject documentElement = pdf::PDFObject::createReference(builder->addObject(pdf::PDFObject()));
+            const pdf::PDFObject paragraphElement = pdf::PDFObject::createReference(builder->addObject(pdf::PDFObject()));
+
+            pdf::PDFObject parentTree = addObject(builder, createDictionaryObject({ { "Nums", createArrayObject({ pdf::PDFObject::createInteger(0), createArrayObject({ paragraphElement }) }) } }));
+            builder->setObject(root.getReference(), createDictionaryObject({ { "Type", pdf::PDFObject::createName("StructTreeRoot") },
+                                                                             { "K", createArrayObject({ documentElement }) },
+                                                                             { "ParentTree", std::move(parentTree) },
+                                                                             { "ParentTreeNextKey", pdf::PDFObject::createInteger(1) } }));
+            builder->setObject(documentElement.getReference(), createDictionaryObject({ { "Type", pdf::PDFObject::createName("StructElem") },
+                                                                                        { "S", pdf::PDFObject::createName("Document") },
+                                                                                        { "P", root },
+                                                                                        { "K", createArrayObject({ paragraphElement }) } }));
+            builder->setObject(paragraphElement.getReference(), createDictionaryObject({ { "Type", pdf::PDFObject::createName("StructElem") },
+                                                                                         { "S", pdf::PDFObject::createName("P") },
+                                                                                         { "P", documentElement },
+                                                                                         { "Pg", page },
+                                                                                         { "K", pdf::PDFObject::createInteger(0) } }));
+            builder->mergeTo(pages.front(), createDictionaryObject({ { "StructParents", pdf::PDFObject::createInteger(0) } }));
+            builder->mergeTo(builder->getCatalogReference(), createDictionaryObject({ { "MarkInfo", createDictionaryObject({ { "Marked", pdf::PDFObject::createBool(true) } }) },
+                                                                                      { "StructTreeRoot", root } }));
+            if (elements)
+            {
+                *elements = { documentElement.getReference(), paragraphElement.getReference() };
+            }
+        });
+    }
+
+    // ---------------------------------------------------------------------------------------
     //  Extended graphic states
     // ---------------------------------------------------------------------------------------
 

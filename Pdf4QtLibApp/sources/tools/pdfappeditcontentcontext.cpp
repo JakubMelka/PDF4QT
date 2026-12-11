@@ -28,7 +28,9 @@
 #include "pdfappeditcontentselection.h"
 #include "pdfappeditcontenttools.h"
 #include "pdfappeditcontentview.h"
+#include "pdfappdocument.h"
 #include "pdfapptoolhost.h"
+#include "pdfdeferreddeletion.h"
 #include "pdfapptoolparametermodel.h"
 #include "pdfdocumenttoolgui.h"
 
@@ -393,6 +395,21 @@ void PDFAppEditContentContext::setGUI(PDFDocumentToolGUI* gui)
 {
     m_gui = gui;
     m_options->setModel(gui ? gui->getModel() : nullptr);
+
+    // isEditingAllowed reads the operations of the document of the tab (a foreign sender: PDFDeferredDeletion::connect)
+    if (PDFAppDocument* document = gui ? gui->getDocument() : nullptr)
+    {
+        PDFDeferredDeletion::connect(document, &PDFAppDocument::operationsChanged, this, &PDFAppEditContentContext::onDocumentOperationsChanged);
+    }
+}
+
+void PDFAppEditContentContext::onDocumentOperationsChanged()
+{
+    // Emitted last: the parts read isEditingAllowed in their slots
+    if (!PDFDeferredDeletion::isRetired(this))
+    {
+        Q_EMIT editingAllowedChanged();
+    }
 }
 
 QWidget* PDFAppEditContentContext::getDialogParent() const
@@ -586,6 +603,16 @@ QString PDFAppEditContentContext::getPartStatusText(bool isSelectIdle) const
 bool PDFAppEditContentContext::isEditingAllowed() const
 {
     if (m_isPreviewActive || m_isRunning || PDFDeferredDeletion::isRetired(this) || m_session->isExecuting())
+    {
+        return false;
+    }
+
+    // An operation, which blocks changes of the document of the tab (the write of an assistant's overwrite, a run of a
+    // tool, the marking of search results; a save never blocks), is about to commit or keep a version: work started
+    // now could not be applied to it (R32-1, R36-6, N6 of pdfappmcpcontenttool.h); refreshed by
+    // onDocumentOperationsChanged
+    const PDFAppDocument* document = m_gui ? m_gui->getDocument() : nullptr;
+    if (document && document->isBlockedByOperation())
     {
         return false;
     }

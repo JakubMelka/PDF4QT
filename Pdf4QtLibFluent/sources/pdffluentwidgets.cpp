@@ -3360,6 +3360,26 @@ void PDFSegmentedControl::setCurrentIndex(int index)
     }
 }
 
+int PDFSegmentedControl::addSegment(const QString& text, const QString& iconName, const QString& objectName)
+{
+    const int index = addSegment(text, iconName);
+    if (QAbstractButton* button = m_group.buttons().value(index))
+    {
+        button->setObjectName(objectName);
+    }
+    return index;
+}
+
+void PDFSegmentedControl::setSegmentToolTip(int index, const QString& toolTip)
+{
+    if (QAbstractButton* button = m_group.buttons().value(index))
+    {
+        // A segment of an icon only has no text, which would name it for an assistive technology
+        button->setToolTip(toolTip);
+        button->setAccessibleName(toolTip);
+    }
+}
+
 void PDFSegmentedControl::setSegmentIconColor(int index, PDFThemeColors::Color color)
 {
     if (QAbstractButton* button = m_group.buttons().value(index))

@@ -104,6 +104,7 @@ public:
     std::shared_ptr<PDFAppEditContentDecodeLink> link;
     PDFDocumentPointer document;            ///< Held by the job (the document must outlive the work)
     PDFContentContainerPointer container;   ///< Immutable
+    PDFContentDisplaySessionCellsPointer sessionCells;  ///< Immutable: a pattern - the cells the session has changed (F1, the nested cell); nullptr = the cells of the document
     PDFCMSPointer cms;                      ///< Held by the job; nullptr = the generic one
     PDFContentEditSnapshotPointer snapshot; ///< The new objects of the session (a pattern of a moved object, R5-3); may be nullptr
     PDFContentNodeId node;
@@ -154,7 +155,7 @@ public:
             {
                 // A tiling pattern, else a shading pattern (item 2 of the fix package)
                 const bool isStroke = kind == PDFAppEditContentDecodeKind::StrokePattern;
-                cell = PDFContentDisplay::getTilingCell(document.data(), container, node, isStroke, options, this);
+                cell = PDFContentDisplay::getTilingCell(document.data(), container, node, isStroke, options, this, sessionCells);
                 if (cell.status == PDFContentDisplayTilingCell::Status::NotTilingPattern && !isOperationCanceled())
                 {
                     shading = PDFContentDisplay::getShading(document.data(), container, node, isStroke, options, this);
@@ -717,6 +718,7 @@ PDFAppEditContentScene::~PDFAppEditContentScene()
     cancelJobs();
     m_liveItems.clear();
     m_formItems.clear();
+    m_patternUsers.clear();
     m_records.clear();
     m_retiredItems.clear();
     m_gestureItems.clear();
@@ -765,7 +767,7 @@ void PDFAppEditContentScene::updateNodes(const PDFContentChange& change)
     // m_containerKey is the container of the items: the page, or (stage E4) the isolated form / pattern cell
     bool isPageChanged = false;
     bool isBackdropChanged = false;
-    bool isOtherCellChanged = false;
+    std::set<PDFObjectReference> changedCells;
     std::set<PDFContentContainerKey> forms;
     for (const PDFContentContainerKey& key : change.containers)
     {
@@ -779,7 +781,7 @@ void PDFAppEditContentScene::updateNodes(const PDFContentChange& change)
         }
         else if (key.kind == PDFContentContainerKey::Kind::PatternCell)
         {
-            isOtherCellChanged = true;
+            changedCells.insert(key.reference);
         }
         else if (key == m_pageKey)
         {
@@ -787,13 +789,8 @@ void PDFAppEditContentScene::updateNodes(const PDFContentChange& change)
         }
     }
 
-    // Stage E4: an object painted with a tiling pattern keeps no link to the cell of the pattern. A cell changed from
-    // outside of it (Undo or Redo of a step made inside): everything is built again.
-    if (isOtherCellChanged)
-    {
-        synchronize(true);
-        return;
-    }
+    // R20-12 (contract 8): a cell changed from outside of it (Undo or Redo of a step made inside, a command of another
+    // part) - only the items painted with its pattern are made again below, not every item of the page
 
     // The container of the items: one walk, only the changed nodes get new items (the unchanged nodes are shared by
     // the versions)
@@ -801,10 +798,11 @@ void PDFAppEditContentScene::updateNodes(const PDFContentChange& change)
     {
         synchronize(false);
 
-        // The cell edited now: the objects of the backdrop painted with its pattern are drawn again
+        // The cell edited now: the objects painted with its pattern (in the backdrop, in its forms) are made again -
+        // R20-12: only those, not the whole backdrop (the page did not change: its version stays the one shown)
         if (m_containerKey.kind == PDFContentContainerKey::Kind::PatternCell)
         {
-            synchronizeBackdrop(true);
+            changedCells.insert(m_containerKey.reference);
         }
     }
     else if (isBackdropChanged)
@@ -814,11 +812,277 @@ void PDFAppEditContentScene::updateNodes(const PDFContentChange& change)
         synchronize(false);
     }
 
+    if (!changedCells.empty() && !rebuildPatternUsers(changedCells))
+    {
+        // An item could not be made again at its place: everything is built again (as before R20-12)
+        synchronize(true);
+        return;
+    }
+
     // A changed form: the items of its uses are built again
     if (!forms.empty())
     {
         requestMissingForms();
     }
+}
+
+std::vector<PDFObjectReference> PDFAppEditContentScene::getItemPatterns(const PDFAppEditContentItem* item)
+{
+    std::vector<PDFObjectReference> patterns;
+    const PDFAppEditContentPathItem* pathItem = (item && item->getNodeKind() == PDFContentNodeKind::Path) ? dynamic_cast<const PDFAppEditContentPathItem*>(item) : nullptr;
+    if (!pathItem)
+    {
+        return patterns;
+    }
+
+    for (const bool isStroke : { false, true })
+    {
+        // A tiling pattern is a stream, so always an indirect object; a direct pattern is a shading pattern (no cell)
+        const PDFObjectReference pattern = pathItem->hasPattern(isStroke) ? pathItem->getPatternReference(isStroke) : PDFObjectReference();
+        if (pattern.isValid() && std::find(patterns.cbegin(), patterns.cend(), pattern) == patterns.cend())
+        {
+            patterns.push_back(pattern);
+        }
+    }
+    return patterns;
+}
+
+bool PDFAppEditContentScene::isPatternReaching(PDFObjectReference pattern, const std::set<PDFObjectReference>& cells, const PDFContentDisplaySessionCells& sessionCells) const
+{
+    if (cells.count(pattern) || pattern.generation == PDFContentEditSession::NEW_OBJECT_GENERATION)
+    {
+        // The pattern itself, or a pattern of the session (a copy of a moved object, R-5, keeps the cell of its source)
+        return true;
+    }
+
+    const PDFDocumentPointer documentPointer = PDFAppEditContentDisplayAccess::getDocument(m_context.data());
+    const PDFDocument* document = documentPointer.data();
+    if (!document)
+    {
+        return true;
+    }
+
+    // A cell without resources of its own inherits those of the content drawing it (ISO 32000-2, 7.8.3): it may draw
+    // anything - a user
+    auto it = sessionCells.find(pattern);
+    const PDFObject& object = document->getObjectByReference(pattern);
+    const PDFObject resources = it != sessionCells.cend() ? it->second.resources : (object.isStream() ? object.getStream()->getDictionary()->get("Resources") : PDFObject());
+    if (!document->getDictionaryFromObject(resources))
+    {
+        return object.isStream();
+    }
+
+    // The walk the tiles are painted with (one source): the patterns the cell reaches
+    for (const PDFObjectReference& reached : PDFContentDisplay::getReachedPatterns(document, pattern, sessionCells))
+    {
+        if (cells.count(reached))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+PDFContentDisplaySessionCellsPointer PDFAppEditContentScene::getSessionCells()
+{
+    PDFContentEditSession* session = m_context ? m_context->getSession() : nullptr;
+    const PDFDocumentPointer document = m_context ? PDFAppEditContentDisplayAccess::getDocument(m_context.data()) : PDFDocumentPointer();
+    if (!session || !document)
+    {
+        return PDFContentDisplaySessionCellsPointer();
+    }
+
+    // Each cell is looked at by the version of its container; a changed one is written once per version (R36-5)
+    bool isChanged = !m_sessionCells;
+    std::set<PDFObjectReference> present;
+    for (const PDFContentContainerKey& key : session->getContainerKeys())
+    {
+        const PDFContentContainerPointer container = key.kind == PDFContentContainerKey::Kind::PatternCell ? session->getContainer(key) : PDFContentContainerPointer();
+        if (!container)
+        {
+            continue;
+        }
+
+        present.insert(key.reference);
+        auto it = m_writtenCells.find(key.reference);
+        if (it != m_writtenCells.end() && it->second.version == container->getVersion())
+        {
+            continue;
+        }
+
+        WrittenCell written;
+        written.version = container->getVersion();
+        if (!container->isUnchanged())
+        {
+            // A cell only loaded is painted from the document (R36 "untested behavior" 3): the writer is not faithful
+            // to every content, the document is
+            written.cell = PDFContentDisplay::writeSessionCell(document.data(), *container);
+            ++m_sessionCellWriteCount;
+        }
+        isChanged = isChanged || it == m_writtenCells.end() || it->second.cell.has_value() || written.cell.has_value();
+        m_writtenCells[key.reference] = std::move(written);
+    }
+    for (auto it = m_writtenCells.begin(); it != m_writtenCells.end();)
+    {
+        if (!present.count(it->first))
+        {
+            isChanged = isChanged || it->second.cell.has_value();
+            it = m_writtenCells.erase(it);
+        }
+        else
+        {
+            ++it;
+        }
+    }
+
+    if (isChanged)
+    {
+        std::shared_ptr<PDFContentDisplaySessionCells> cells = std::make_shared<PDFContentDisplaySessionCells>();
+        for (const auto& [pattern, written] : m_writtenCells)
+        {
+            if (written.cell)
+            {
+                (*cells)[pattern] = *written.cell;
+            }
+        }
+        m_sessionCells = std::move(cells);
+    }
+    return m_sessionCells;
+}
+
+bool PDFAppEditContentScene::rebuildPatternUsers(const std::set<PDFObjectReference>& cells)
+{
+    if (!m_context || PDFDeferredDeletion::isRetired(this) || cells.empty())
+    {
+        return true;
+    }
+
+    // The users first (R36-5): per pattern of the page, by the walk of the tiles, from the map of the users - never a
+    // pass over the live items; the items made below are not in the sets taken here
+    const PDFContentDisplaySessionCellsPointer sessionCells = getSessionCells();
+    const PDFContentDisplaySessionCells noCells;
+    std::set<quint64> userSerials;
+    for (const auto& [pattern, serials] : m_patternUsers)
+    {
+        if (isPatternReaching(pattern, cells, sessionCells ? *sessionCells : noCells))
+        {
+            userSerials.insert(serials.cbegin(), serials.cend());
+        }
+    }
+    std::vector<PDFAppEditContentItem*> users;
+    for (const quint64 serial : userSerials)
+    {
+        ++m_patternUserVisitCount;
+        auto it = m_liveItems.find(serial);
+        if (it != m_liveItems.cend())
+        {
+            users.push_back(it->second);
+        }
+    }
+
+    // The place of each user, taken before any item goes
+    struct Place
+    {
+        PDFAppEditContentItem* oldItem = nullptr;
+        QGraphicsItem* parent = nullptr;
+        PDFContentContainerPointer container;
+        PDFContentNodePointer node;
+        PDFContentNodeId recordId;      ///< Not valid: no record (an item of the backdrop or of a form)
+        qreal order = 0.0;
+        PDFAppEditContentClipPathsPointer clips;
+        bool isLocked = false;
+        bool isHidden = false;
+        bool isDimmed = false;
+        bool isVisible = true;
+    };
+    std::vector<Place> places;
+    places.reserve(users.size());
+
+    for (PDFAppEditContentItem* oldItem : users)
+    {
+        // A path item has no children, so no user is below another one. Its container: the edited one (an item with a
+        // record), the page of the backdrop, or the form of its form item.
+        QGraphicsItem* parent = oldItem->parentItem();
+        PDFContentContainerPointer container;
+        Record* record = nullptr;
+        if (parent == m_contentRoot)
+        {
+            const auto it = m_records.find(oldItem->getNodeId());
+            if (it == m_records.end() || it->second.item != oldItem)
+            {
+                return false;
+            }
+            record = &it->second;
+            container = getContainer(m_containerKey);
+        }
+        else if (parent == m_backdropRoot)
+        {
+            container = getContainer(m_pageKey);
+            if (container && container->getVersion() != m_backdropVersion)
+            {
+                return false;
+            }
+        }
+        else if (const PDFAppEditContentFormItem* formItem = dynamic_cast<const PDFAppEditContentFormItem*>(parent))
+        {
+            container = getContainer(formItem->getFormKey());
+            if (container && container->getVersion() != formItem->getFormVersion())
+            {
+                return false;
+            }
+        }
+
+        // An item of a gesture in progress: the full build ends the gesture, as it always did
+        const PDFContentNodePointer node = container ? container->getNode(oldItem->getNodeId()) : PDFContentNodePointer();
+        if (!node || std::find(m_gestureItems.cbegin(), m_gestureItems.cend(), oldItem) != m_gestureItems.cend())
+        {
+            return false;
+        }
+
+        // The place of the new item: what the walks set (nothing else of the place changed)
+        Place place;
+        place.oldItem = oldItem;
+        place.parent = parent;
+        place.container = container;
+        place.node = node;
+        place.recordId = record ? oldItem->getNodeId() : PDFContentNodeId();
+        place.order = oldItem->zValue();
+        place.clips = oldItem->getClipPaths();
+        place.isLocked = oldItem->isLockedInEditor();
+        place.isHidden = oldItem->isHiddenInEditor();
+        place.isDimmed = oldItem->isDimmed();
+        place.isVisible = oldItem->isVisible();
+        places.push_back(std::move(place));
+    }
+
+    // Every old item goes first, then the new ones come: QGraphicsItem numbers the children of a parent again (a sort of
+    // all of them) at the first addition after a removal - once for the whole rebuild, not once per item
+    for (const Place& place : places)
+    {
+        retireItem(place.oldItem);
+    }
+    for (const Place& place : places)
+    {
+        PDFAppEditContentItem* newItem = createItem(*place.container, *place.node, place.parent);
+        if (place.recordId.isValid())
+        {
+            m_records[place.recordId].item = newItem;
+        }
+        if (newItem)
+        {
+            newItem->setZValue(place.order);
+            newItem->setClipPaths(place.clips);
+            newItem->setEditorState(place.isLocked, place.isHidden);
+            newItem->setDimmed(place.isDimmed);
+            newItem->setVisible(place.isVisible);
+        }
+    }
+
+    if (!users.empty())
+    {
+        m_selectionItem->updateGeometry();
+    }
+    return true;
 }
 
 PDFAppEditContentItem* PDFAppEditContentScene::findItem(const PDFContentNodeReference& node) const
@@ -1033,7 +1297,13 @@ QRectF PDFAppEditContentScene::getContentRectangle() const
 {
     // In the coordinates of the scene: the content root has the matrix of an isolated container (stage E4), the
     // backdrop is the page
-    return m_contentRoot->mapRectToScene(m_contentRoot->childrenBoundingRect()).united(m_backdropRoot->childrenBoundingRect());
+    // Contract 8: the rectangle of the backdrop is kept while its items keep their geometry (a command inside of an
+    // isolated level does not walk the items of the whole page for it)
+    if (!m_backdropBounds)
+    {
+        m_backdropBounds = m_backdropRoot->childrenBoundingRect();
+    }
+    return m_contentRoot->mapRectToScene(m_contentRoot->childrenBoundingRect()).united(*m_backdropBounds);
 }
 
 const std::optional<QPainterPath>& PDFAppEditContentScene::getContentClip() const
@@ -1071,6 +1341,11 @@ int PDFAppEditContentScene::getContentItemCount() const
 int PDFAppEditContentScene::getDecodingCount() const
 {
     return int(m_itemJobs.size() + m_pictureJobs.size());
+}
+
+PDFAppEditContentContext* PDFAppEditContentScene::getContext() const
+{
+    return m_context.data();
 }
 
 PDFContentDisplayContext PDFAppEditContentScene::getDisplayContext() const
@@ -1295,10 +1570,21 @@ void PDFAppEditContentScene::requestDecoding(PDFAppEditContentItem* item, PDFApp
         m_itemJobs.erase(it);
     }
 
+    // F1: a tiling pattern, whose cell the session has changed, is painted from that cell (its edits show before
+    // Apply), also when another pattern or form draws it inside of the cell (the nested cell); a cell only loaded is
+    // painted from the document. The users of a changed cell are built again (rebuildPatternUsers), so their new jobs
+    // take the new version.
+    PDFContentDisplaySessionCellsPointer sessionCells;
+    if (isPattern)
+    {
+        sessionCells = getSessionCells();
+    }
+
     auto job = std::make_shared<PDFAppEditContentDecodeJob>();
     job->link = m_decodeLink;
     job->document = std::move(document);
     job->container = std::move(container);
+    job->sessionCells = std::move(sessionCells);
     job->cms = m_cms;
     job->snapshot = getSnapshot();
     job->node = item->getNodeId();
@@ -1573,6 +1859,15 @@ PDFAppEditContentItem* PDFAppEditContentScene::createItem(const PDFContentContai
         addItem(item);
     }
     m_liveItems[item->getSerial()] = item;
+    for (const PDFObjectReference& pattern : getItemPatterns(item))
+    {
+        m_patternUsers[pattern].insert(item->getSerial());
+    }
+    ++m_itemBuildCount;
+    if (isInBackdrop(parentItem))
+    {
+        ++m_backdropBuildCount;
+    }
     if (parentItem != m_contentRoot && parentItem != m_backdropRoot)
     {
         ++m_formItemCount;
@@ -1598,6 +1893,14 @@ void PDFAppEditContentScene::forgetItemTree(QGraphicsItem* root)
             if (m_liveItems.erase(item->getSerial()) > 0 && item->parentItem() && item->parentItem() != m_contentRoot && item->parentItem() != m_backdropRoot && m_formItemCount > 0)
             {
                 --m_formItemCount;
+            }
+            for (const PDFObjectReference& pattern : getItemPatterns(item))
+            {
+                auto users = m_patternUsers.find(pattern);
+                if (users != m_patternUsers.end() && users->second.erase(item->getSerial()) > 0 && users->second.empty())
+                {
+                    m_patternUsers.erase(users);
+                }
             }
             m_formItems.erase(item->getSerial());
             for (int kind = int(PDFAppEditContentDecodeKind::Image); kind <= int(PDFAppEditContentDecodeKind::StrokePattern); ++kind)
@@ -1673,6 +1976,7 @@ void PDFAppEditContentScene::synchronize(bool isFullRebuild)
     m_pageKey = shownPageKey;
     if (isFullRebuild || pageKey != m_containerKey || !container)
     {
+        ++m_fullSynchronizeCount;
         clearGestureTransform();
         for (auto& record : m_records)
         {
@@ -1905,6 +2209,7 @@ void PDFAppEditContentScene::synchronizeBackdrop(bool isFullRebuild)
             retireItem(item);
         }
     }
+    m_backdropBounds.reset();
     m_backdropVersion = version;
     m_backdropEntrySerial = 0;
     if (version == 0)
@@ -2134,7 +2439,11 @@ void PDFAppEditContentScene::buildForm(PDFAppEditContentFormItem* formItem, int 
         }
     }
 
-    // The old children (another version of the form) go
+    // The old children (another version of the form) go; a form of the backdrop changes its rectangle
+    if (isInBackdrop(formItem))
+    {
+        m_backdropBounds.reset();
+    }
     const QList<QGraphicsItem*> oldChildren = formItem->childItems();
     for (QGraphicsItem* child : oldChildren)
     {
@@ -2257,6 +2566,34 @@ void PDFAppEditContentScene::updateComplexity()
     // The one policy of the complex page of the context (integration row 27: the notice of the tool GUI asks the same)
     const PDFContentContainerPointer container = getContainer(m_containerKey);
     m_isComplexPage = container && PDFAppEditContentContext::isComplexPage(PDFAppEditContentDisplayAccess::getCounts(*container));
+    if (m_isComplexPageForced)
+    {
+        m_isComplexPage = *m_isComplexPageForced;
+    }
+}
+
+void PDFAppEditContentScene::setComplexPageForced(std::optional<bool> isComplexPage)
+{
+    m_isComplexPageForced = isComplexPage;
+    updateComplexity();
+}
+
+bool PDFAppEditContentScene::isInBackdrop(const QGraphicsItem* item) const
+{
+    // Up to the root of the backdrop or of the content (bounded by the nesting of the forms)
+    int steps = 0;
+    for (const QGraphicsItem* current = item; current && steps <= PDFContentEditSession::MAXIMUM_CONTAINER_NESTING + 1; current = current->parentItem(), ++steps)
+    {
+        if (current == m_backdropRoot)
+        {
+            return true;
+        }
+        if (current == m_contentRoot)
+        {
+            return false;
+        }
+    }
+    return false;
 }
 
 void PDFAppEditContentScene::updateSceneRectangle()
@@ -2607,6 +2944,8 @@ void PDFAppEditContentScene::onSessionReplaced()
     cancelJobs();
     clearPictures();
     m_snapshot.reset();
+    m_writtenCells.clear();
+    m_sessionCells.reset();
     m_underlayPage = -1;
     connectSession();
     if (typed.isValid())

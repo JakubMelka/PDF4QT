@@ -34,6 +34,7 @@
 #include <QComboBox>
 #include <QCursor>
 #include <QEvent>
+#include <QFocusEvent>
 #include <QFocusFrame>
 #include <QFontMetricsF>
 #include <QGroupBox>
@@ -930,6 +931,22 @@ bool PDFWidgetStyleImpl::eventFilter(QObject* watched, QEvent* event)
                 return true;
             }
             break;
+
+        case QEvent::ShortcutOverride:
+        {
+            // A real key, which may become a shortcut (F6 between the regions of a tool): Qt sends this event to the
+            // focus object for every key press before it looks up the shortcuts (QWindowSystemInterface::
+            // handleShortcutEvent), and a key consumed as a shortcut never arrives as a KeyPress. The same keys as
+            // the KeyPress rule; Alt is the KeyPress rule of the mnemonics. The reason of a focus move is no proof of
+            // a key (R36-1): Qt itself moves the focus "by Tab" when a dialog opens or a focused widget is disabled or
+            // hidden, so the FocusIn event never sets the modality.
+            const int key = static_cast<const QKeyEvent*>(event)->key();
+            if (key != Qt::Key_Alt && key != Qt::Key_Shift && key != Qt::Key_Control && key != Qt::Key_Meta && key != Qt::Key_AltGr)
+            {
+                setKeyboardModality(true);
+            }
+            break;
+        }
 
         case QEvent::FocusIn:
         case QEvent::FocusOut:

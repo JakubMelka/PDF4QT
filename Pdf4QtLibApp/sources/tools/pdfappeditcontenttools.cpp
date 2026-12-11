@@ -77,6 +77,11 @@ PDFAppEditContentTool::PDFAppEditContentTool(PDFAppEditContentContext* context) 
 
 }
 
+PDFAppEditContentContext* PDFAppEditContentTool::getContext() const
+{
+    return m_context;
+}
+
 PDFAppToolCommandState PDFAppEditContentTool::getApplicationCommandState(const QString& commandId) const
 {
     // Real code of the skeleton: a tool takes no command of the application unless it says so
@@ -2114,7 +2119,14 @@ QString PDFAppEditContentSelectTool::getStatusText() const
 
             // Nothing selected with the grid or the rulers shown: the frame -grid-rulers
             const PDFAppEditContentSnapping* snapping = PDFAppEditContentSnapping::getInstance(getContext());
-            return snapping ? snapping->getGridStatusText() : QString();
+            const QString gridText = snapping ? snapping->getGridStatusText() : QString();
+            const PDFAppEditContentSelection* selection = getSelection();
+            if (gridText.isEmpty() && selection && selection->isEmpty())
+            {
+                // Nothing selected: the frame -nothing-selected
+                return tr("Click an object to select it · double-click a text to type in it · Ctrl+A selects everything on the page");
+            }
+            return gridText;
         }
 
         case Gesture::Pending:
@@ -2181,6 +2193,10 @@ QString PDFAppEditContentSelectTool::getSelectionStatusText() const
 
             case PDFContentNodeKind::Image:
                 return tr("Image selected · drag a handle to resize, the proportions are kept · Shift resizes freely · double-click crops it");
+
+            case PDFContentNodeKind::TextObject:
+                // The frame edit-content-v2 (P62c's report: the text of the frame was missing)
+                return tr("Text block selected · drag to move · double-click to type in it · Ctrl+drag copies");
 
             case PDFContentNodeKind::Group:
             {

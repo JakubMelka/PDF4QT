@@ -23,6 +23,7 @@
 #include "pdfappmcppreview.h"
 #include "pdfappmcpclientnames.h"
 #include "pdfappmcpconfirmdialog.h"
+#include "pdfappmcpcontenttool.h"
 #include "pdfappdocument.h"
 #include "pdfdeferreddeletion.h"
 
@@ -174,7 +175,31 @@ void PDFAppMcpGhostOverlay::drawPage(QPainter* painter,
     Q_UNUSED(convertor);
     Q_UNUSED(errors);
 
+    drawContentPage(painter, pageIndex, pagePointToDevicePointMatrix);
     drawGhosts(painter, pageIndex, pagePointToDevicePointMatrix);
+}
+
+void PDFAppMcpGhostOverlay::drawContentPage(QPainter* painter, PDFInteger pageIndex, const QTransform& matrix) const
+{
+    const PDFAppMcpContentPageImage* page = m_contentPreview ? m_contentPreview->findPage(pageIndex) : nullptr;
+    if (!painter || !page || page->image.isNull())
+    {
+        return;
+    }
+
+    // The pixels of the image go through the page space to the device: the image lands where the renderer drew the
+    // page (its crop box), whatever the zoom and the rotation of the view; the image is only read here
+    bool isInvertible = false;
+    const QTransform imageToPage = page->pageToImage.inverted(&isInvertible);
+    if (!isInvertible)
+    {
+        return;
+    }
+
+    PDFPainterStateGuard guard(painter);
+    painter->setRenderHint(QPainter::SmoothPixmapTransform, true);
+    painter->setWorldTransform(imageToPage * matrix, true);
+    painter->drawImage(QPointF(0.0, 0.0), page->image);
 }
 
 void PDFAppMcpGhostOverlay::drawGhosts(QPainter* painter, PDFInteger pageIndex, const QTransform& matrix) const
@@ -447,7 +472,22 @@ void PDFAppMcpPreviewBar::updateTexts()
     {
         m_allowButton->setText(tr("Allow"));
     }
+    if (m_contentPageNumber > 0)
+    {
+        // A change of the content: the number of its changed pages - every changed page the view scrolls to shows its
+        // result, so the bar names no single page (R34-11)
+        setMessage(PDFAppMcpContentTool::getPreviewBarText(m_clientName, m_contentPageCount));
+        return;
+    }
     setMessage(m_summary.isEmpty() ? tr("%1 wants to add these").arg(m_clientName) : tr("%1 wants to add these · %2").arg(m_clientName, m_summary));
+}
+
+void PDFAppMcpPreviewBar::setContentPage(PDFInteger pageNumber, int position, int count)
+{
+    m_contentPageNumber = pageNumber;
+    m_contentPagePosition = position;
+    m_contentPageCount = count;
+    updateTexts();
 }
 
 void PDFAppMcpPreviewBar::changeEvent(QEvent* event)

@@ -22,6 +22,7 @@
 
 #include "pdfappmcpchange.h"
 #include "pdfappmcpconfirmationui.h"
+#include "pdfappmcpcontenttool.h"
 #include "pdfappmcphost.h"
 #include "pdfappmcptoolset.h"
 #include "pdfappdocument.h"
@@ -142,6 +143,10 @@ QJsonObject PDFAppMcpChangeRow::toJson() const
     object.insert(QStringLiteral("text"), text);
     object.insert(QStringLiteral("page"), page);
     object.insert(QStringLiteral("detail"), detail);
+    if (pageIndex >= 0)
+    {
+        object.insert(QStringLiteral("pageIndex"), QJsonValue(qint64(pageIndex)));
+    }
     return object;
 }
 
@@ -152,7 +157,11 @@ PDFAppMcpChangeRow PDFAppMcpChangeRow::fromJson(const QJsonObject& object)
     row.iconName = object.value(QStringLiteral("icon")).toString().left(64);
     row.text = PDFMcpJson::sanitizeString(object.value(QStringLiteral("text")).toString(), PDFMcpJson::SanitizeFlag::RemoveBidi, 200);
     row.page = PDFMcpJson::sanitizeString(object.value(QStringLiteral("page")).toString(), PDFMcpJson::SanitizeFlag::RemoveBidi, 100);
-    row.detail = PDFMcpJson::sanitizeString(object.value(QStringLiteral("detail")).toString(), PDFMcpJson::SanitizeFlag::RemoveBidi, 400);
+    // The detail of a row of a changed layer may start with the whole name of the layer (R35-7; the dialog bounds the
+    // detail of a row of another change to its quote again)
+    row.detail = PDFMcpJson::sanitizeString(object.value(QStringLiteral("detail")).toString(), PDFMcpJson::SanitizeFlag::RemoveBidi, 2048);
+    const qint64 pageIndex = object.value(QStringLiteral("pageIndex")).toInteger(-1);
+    row.pageIndex = pageIndex >= 0 ? PDFInteger(pageIndex) : -1;
     return row;
 }
 
@@ -301,6 +310,19 @@ PDFAppDocument* PDFAppMcpChangeJob::prepareDocument(const PDFAppMcpToolInvocatio
     {
         host->finishWithError(call, actionId, document, getWindowLeavingText(), PDFMcpActivityStatus::DeniedBusy);
         return nullptr;
+    }
+
+    // A change of the document would make the unsaved work of the user in Edit Content impossible to apply (R32-2;
+    // the one check of every change of an assistant, PDFAppMcpContentTool::checkUnsavedWork). A save writes the
+    // document as it is: the action of the files has the permission Files and is not refused.
+    if (invocation.action && invocation.action->permission == PDFAppMcpPermissionKind::Edit)
+    {
+        const PDFAppMcpContentTool::Refusal refusal = PDFAppMcpContentTool::checkUnsavedWork(host, document);
+        if (refusal.isRefused())
+        {
+            host->finishWithError(call, actionId, document, refusal.text, refusal.status);
+            return nullptr;
+        }
     }
 
     return document;
@@ -542,6 +564,17 @@ void PDFAppMcpChangeJob::finish(PDFAppMcpHost* host)
         return;
     }
 
+    // R32-2: the user may have started to work in Edit Content during the build (asked again after the question)
+    if (m_context.permission == PDFAppMcpPermissionKind::Edit)
+    {
+        const PDFAppMcpContentTool::Refusal refusal = PDFAppMcpContentTool::checkUnsavedWork(host, document);
+        if (refusal.isRefused())
+        {
+            fail(refusal.text, refusal.status);
+            return;
+        }
+    }
+
     // The permissions are checked again (a change of the settings meanwhile); a
     // request, which needs the read approval too, is one dialog with both reasons
     const QString assistantKey = call->getRequest().client.assistantKey;
@@ -712,6 +745,17 @@ void PDFAppMcpChangeJob::proceed()
     {
         fail(getLockedText(), PDFMcpActivityStatus::DeniedLocked);
         return;
+    }
+
+    // R32-2: before the commit (the user may have started to work in Edit Content while the question waited)
+    if (m_context.permission == PDFAppMcpPermissionKind::Edit)
+    {
+        const PDFAppMcpContentTool::Refusal refusal = PDFAppMcpContentTool::checkUnsavedWork(host, document);
+        if (refusal.isRefused())
+        {
+            fail(refusal.text, refusal.status);
+            return;
+        }
     }
 
     if (document->getVersion() != getSnapshot().version && m_context.permission == PDFAppMcpPermissionKind::Edit)

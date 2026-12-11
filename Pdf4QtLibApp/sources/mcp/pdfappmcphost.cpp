@@ -510,6 +510,29 @@ void PDFAppMcpHost::startWaitingHeavyJobs()
     }
 }
 
+void PDFAppMcpHost::addContentRun(const void* run, const PDFAppDocument* document)
+{
+    if (run && !m_isShutDown)
+    {
+        m_contentRuns[run] = document;
+    }
+}
+
+void PDFAppMcpHost::removeContentRun(const void* run)
+{
+    m_contentRuns.erase(run);
+}
+
+int PDFAppMcpHost::getContentRunCount(const PDFAppDocument* document) const
+{
+    int count = 0;
+    for (const auto& item : m_contentRuns)
+    {
+        count += (!document || item.second == document) ? 1 : 0;
+    }
+    return count;
+}
+
 void PDFAppMcpHost::onJobFinished(const std::shared_ptr<PDFAppMcpJob>& job)
 {
     PDFThreadAnnotations::happensAfter(job.get());
@@ -518,6 +541,9 @@ void PDFAppMcpHost::onJobFinished(const std::shared_ptr<PDFAppMcpJob>& job)
     {
         return;
     }
+
+    // A run of Edit Content ends before its result is handled: its own finish never counts it (R32-5)
+    removeContentRun(job.get());
 
     // The place of a heavy job goes to the next waiting one (a canceled call is
     // not executed by the worker - it ends at once)
@@ -846,6 +872,9 @@ void PDFAppMcpHost::shutdown()
     }
     waitForJobs();
 
+    // No run starts after the shutdown; the runs, whose end is not delivered any more, are not counted (R32-5)
+    m_contentRuns.clear();
+
     if (m_activityLog)
     {
         m_activityLog->flush();
@@ -1093,6 +1122,7 @@ void PDFAppMcpHost::endWaitingJob(const std::shared_ptr<PDFMcpCall>& call)
             std::shared_ptr<PDFAppMcpJob> job = std::move(*it);
             m_waitingHeavyJobs.erase(it);
             m_runningJobs = qMax(0, m_runningJobs - 1);
+            removeContentRun(job.get());
             finishJob(job);
             return;
         }

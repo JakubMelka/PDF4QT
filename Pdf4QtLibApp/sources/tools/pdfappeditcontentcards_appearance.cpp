@@ -1559,6 +1559,10 @@ private:
             const bool isNamed = !swatchColor.name.isEmpty();
             swatch->setColorName(isNamed ? swatchColor.name : value);
             swatch->setToolTip(isNamed ? tr("%1 · %2", "the name of a standard color and its space and value").arg(swatchColor.name, value) : value);
+
+            // Contract 9, item 8: the swatch says its color by its accessible name (the name above - the owner, 2026-12-04)
+            // and its row (Fill, Stroke) by its description
+            swatch->setAccessibleDescription(paint->title);
             swatch->setSelected(int(i) == selected);
         }
         paint->secondSwatchLine->setVisible(colors.size() > size_t(PDFAppEditContentAppearanceHelper::SWATCH_COUNT));
@@ -2208,6 +2212,7 @@ private:
                 menu->addSeparator();
             }
             QAction* action = menu->addAction(choice.title);
+            action->setObjectName(QStringLiteral("editContent%1Pattern-%2").arg(paint->name, choice.id));
             action->setData(choice.id);
             action->setProperty(PATTERN_STROKE_PROPERTY, isStroking);
             action->setCheckable(choice.isCurrent);

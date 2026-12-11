@@ -227,6 +227,12 @@ public:
     /// apptoolpageslifetime_content_tag.cpp (the names begin with "contenttag" and "contentreadingorder")
     static void registerContentStructureScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
     static void registerContentTagScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
+
+    /// Edit Content, stage E6: P62c, the accessibility pass: apptoolpageslifetime_content_accessibility.cpp (the names
+    /// begin with "contentaccessibility"); P62b, the performance pass: apptoolpageslifetime_content_performance.cpp
+    /// (the names begin with "contentperformance")
+    static void registerContentAccessibilityScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
+    static void registerContentPerformanceScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
 };
 
 /// The steps and the inputs of the test for the scenarios of the packages: every input is sent

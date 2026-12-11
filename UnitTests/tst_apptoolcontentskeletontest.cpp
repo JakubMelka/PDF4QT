@@ -22,7 +22,7 @@
 
 // Edit Content, stage E1: the real code of the skeleton (GUI_overhaul/phase2_briefs/pe1_skeleton_notes.md) - the
 // registry of the parts, the table of the keys, the plain state of the selection, the options, the context over a
-// hand-made document, the registration behind the developer switch and the opening of the tool over the stubs.
+// hand-made document, the registration of the released tool and the opening of the tool over the stubs.
 // Expected values from the headers (pdfappeditcontent*.h) and the plan (zadani_gui.md 4.14 - 4.20, zadani.md 11.2),
 // never from a run.
 
@@ -881,13 +881,11 @@ public:
         }
     }
 
-    static bool setDeveloperMode(pdf::PDFAppContext* context, bool isOn)
+    /// Stores the value of the setting advanced.developerMode (the release rows show, that it changes nothing of the
+    /// tool); false when the storage refuses it
+    static bool storeDeveloperModeSetting(pdf::PDFAppContext* context, bool isOn)
     {
-        if (context->getSettings().setValue(pdf::PDFSettingKeys::advancedDeveloperMode(), isOn).isError())
-        {
-            return false;
-        }
-        return pdftest::AppToolShellFixture::waitFor([isOn]() { return pdf::PDFAppToolGUIContent::isContentToolRegistered() == isOn; });
+        return !context->getSettings().setValue(pdf::PDFSettingKeys::advancedDeveloperMode(), isOn).isError();
     }
 
     static bool isToolRegistered()
@@ -963,12 +961,12 @@ private Q_SLOTS:
     void contextComplexPagePolicy();
     void contextReloadDocument();
 
-    // developer switch, the tool over the stubs
-    void developerSwitch();
-    void developerSwitchFollowsStorage();
+    // the registration of the released tool, the tool over the stubs
+    void registeredWithoutDeveloperMode();
+    void registrationDoesNotFollowStorage();
     void openingEndToEnd();
     void routedApplicationCommandsEndToEnd();
-    void helpWithoutTopic();
+    void helpOpensToolTopic();
     void statesFollowTheUndoStack();
     void optionsAreStoredParameters();
 
@@ -2645,95 +2643,120 @@ void AppToolContentSkeletonTest::contextReloadDocument()
     QCOMPARE(context->getPageIndex(), pdf::PDFInteger(0));
 }
 
-void AppToolContentSkeletonTest::developerSwitch()
+void AppToolContentSkeletonTest::registeredWithoutDeveloperMode()
 {
-    // zadani.md 11.2 (Uvolnění), QE.13: the tool exists only with advanced.developerMode on. Off: as at 52deeff1 (the
-    // catalog says not implemented, the routes are Page Not Found); on: registered; a tool open when the switch goes
-    // off stays until it is closed, then its route is Page Not Found again.
+    // zadani.md 11.2 (Uvolnění), owner 2026-12-10: the tool is released in stage E6. It is registered as every other
+    // tool and advanced.developerMode has no part in it: with the switch off (the default) the tool opens, the switch
+    // on and off again changes neither the registration nor an open tool. Only a test removes the tool
+    // (registerContentTools(false)): its route is Page Not Found then, as for a tool without an implementation.
+    // The row does not depend on what the rows before it left: the tool is removed first, so only the context of the
+    // fixture (PDFAppBuiltinTools::registerAll) can register it; a scope guard registers it again for the rows after.
     using H = ContentSkeletonHelper;
+    pdf::PDFAppToolGUIContent::registerContentTools(false);
+    auto registerAtEnd = qScopeGuard([]() { pdf::PDFAppToolGUIContent::registerContentTools(true); });
+    QVERIFY(H::isToolUnregistered());
     pdftest::AppToolShellFixture fixture;
     QVERIFY(fixture.window);
     const QString toolId = QString::fromLatin1(H::TOOL_ID);
-    QVERIFY(!pdf::PDFAppToolGUIContent::isContentToolRegistered());
-    QVERIFY(H::isToolUnregistered());
-    fixture.navigate(QStringLiteral("/tools/edit.content"));
-    QVERIFY(fixture.notFoundPage());
+    QVERIFY(!fixture.context->getSettings().getBool(pdf::PDFSettingKeys::advancedDeveloperMode()));
+    QVERIFY(pdf::PDFAppToolGUIContent::isContentToolRegistered());
+    QVERIFY(H::isToolRegistered());
     pdf::PDFAppDocumentTab* tab = H::openReady(fixture);
     QVERIFY(tab);
-    QVERIFY(!fixture.openTool(tab, toolId));
-    QVERIFY(fixture.notFoundPage());
-
-    // On
-    QVERIFY(H::setDeveloperMode(fixture.context.get(), true));
-    QVERIFY(H::isToolRegistered());
     QPointer<pdf::PDFDocumentToolShell> shell = fixture.openTool(tab, toolId);
     QVERIFY(shell);
     QPointer<pdf::PDFDocumentToolGUI> gui = shell->getGUI();
     QVERIFY(qobject_cast<pdf::PDFAppToolGUIContent*>(gui.data()));
 
-    // Off while the tool is open: the registration goes, the open tool stays
-    QVERIFY(H::setDeveloperMode(fixture.context.get(), false));
+    // The switch on and off again: the registration and the open tool stay
+    for (const bool isOn : { true, false })
+    {
+        QVERIFY(!fixture.context->getSettings().setValue(pdf::PDFSettingKeys::advancedDeveloperMode(), isOn).isError());
+        pdftest::AppToolShellFixture::settle();
+        QCOMPARE(fixture.context->getSettings().getBool(pdf::PDFSettingKeys::advancedDeveloperMode()), isOn);
+        QVERIFY(pdf::PDFAppToolGUIContent::isContentToolRegistered());
+        QVERIFY(H::isToolRegistered());
+        QVERIFY(shell && gui);
+        QCOMPARE(shell->getState(), pdf::PDFDocumentToolShell::State::Editing);
+        QCOMPARE(pdftest::AppToolShellFixture::getShell(tab), shell.data());
+    }
+
+    // Closed and opened again with the switch off
+    shell->cancel();
+    QVERIFY(pdftest::AppToolShellFixture::waitFor([&shell]() { return !shell; }));
+    fixture.navigate(QStringLiteral("/home"));
+    shell = fixture.openTool(tab, toolId);
+    QVERIFY(shell);
+
+    // Removed by a test while it is open: the open tool stays, a new entry of its route finds Page Not Found
+    pdf::PDFAppToolGUIContent::registerContentTools(false);
+    auto registerAgain = qScopeGuard([]() { pdf::PDFAppToolGUIContent::registerContentTools(true); });
     QVERIFY(H::isToolUnregistered());
     pdftest::AppToolShellFixture::settle();
-    QVERIFY(shell && gui);
+    QVERIFY(shell);
     QCOMPARE(shell->getState(), pdf::PDFDocumentToolShell::State::Editing);
-    QCOMPARE(pdftest::AppToolShellFixture::getShell(tab), shell.data());
-
-    // Closed, the route of the tool is Page Not Found again
     shell->cancel();
     QVERIFY(pdftest::AppToolShellFixture::waitFor([&shell]() { return !shell; }));
     QVERIFY(!fixture.openTool(tab, toolId));
     QVERIFY(fixture.notFoundPage());
 
-    // On again: the tool opens again
-    QVERIFY(H::setDeveloperMode(fixture.context.get(), true));
+    // Registered again: the tool opens again
+    pdf::PDFAppToolGUIContent::registerContentTools(true);
+    QVERIFY(H::isToolRegistered());
     fixture.navigate(QStringLiteral("/home"));
     QVERIFY(fixture.openTool(tab, toolId));
 }
 
-void AppToolContentSkeletonTest::developerSwitchFollowsStorage()
+void AppToolContentSkeletonTest::registrationDoesNotFollowStorage()
 {
-    // PDFAppContext: open applies the stored setting, close removes the tool (pdfapptoolgui_content.h)
+    // PDFAppContext: the constructor registers the tool with the other tools (PDFAppBuiltinTools::registerAll); the
+    // opening and the closing of the storage and the stored value of advanced.developerMode change nothing
     using H = ContentSkeletonHelper;
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
     pdf::PDFDatabaseOptions options;
     options.filePath = directory.filePath(QStringLiteral("settings.db"));
+
+    // A process, in which a test removed the tool: a new context registers it again (the scope guard registers it for
+    // the rows after this one, also when an assertion ends the row before the context is made)
+    pdf::PDFAppToolGUIContent::registerContentTools(false);
+    auto registerAtEnd = qScopeGuard([]() { pdf::PDFAppToolGUIContent::registerContentTools(true); });
+    QVERIFY(H::isToolUnregistered());
     {
         pdf::PDFAppContext context(pdf::PDFAppCommandLine::parse({ QStringLiteral("PDF4QT") }, QDir::currentPath()));
+        QVERIFY(pdf::PDFAppToolGUIContent::isContentToolRegistered());
+        QVERIFY(H::isToolRegistered());
+
         context.open(options);
-        QVERIFY(context.getNotifier());
-        context.getNotifier()->setPollInterval(20);
-        QVERIFY(!pdf::PDFAppToolGUIContent::isContentToolRegistered());
-        QVERIFY(H::setDeveloperMode(&context, true));
+        QVERIFY(H::isToolRegistered());
+        QVERIFY(!context.getSettings().getBool(pdf::PDFSettingKeys::advancedDeveloperMode()));
+        QVERIFY(H::storeDeveloperModeSetting(&context, true));
         QVERIFY(H::isToolRegistered());
 
         context.close();
-        QVERIFY(!pdf::PDFAppToolGUIContent::isContentToolRegistered());
-        QVERIFY(H::isToolUnregistered());
-
-        // The stored value registers the tool at the opening
-        context.open(options);
         QVERIFY(pdf::PDFAppToolGUIContent::isContentToolRegistered());
         QVERIFY(H::isToolRegistered());
-        context.getNotifier()->setPollInterval(20);
-        QVERIFY(H::setDeveloperMode(&context, false));
-        QVERIFY(H::isToolUnregistered());
-        QVERIFY(H::setDeveloperMode(&context, true));
+
+        // The stored value (on) and its change to off
+        context.open(options);
+        QVERIFY(context.getSettings().getBool(pdf::PDFSettingKeys::advancedDeveloperMode()));
+        QVERIFY(H::isToolRegistered());
+        QVERIFY(H::storeDeveloperModeSetting(&context, false));
+        QVERIFY(H::isToolRegistered());
     }
-    QVERIFY(!pdf::PDFAppToolGUIContent::isContentToolRegistered());
-    QVERIFY(H::isToolUnregistered());
+    QVERIFY(pdf::PDFAppToolGUIContent::isContentToolRegistered());
+    QVERIFY(H::isToolRegistered());
 }
 
 void AppToolContentSkeletonTest::openingEndToEnd()
 {
-    // pe1skel.md S4, deliverable 7: with the switch on the tool opens over the stubs on a document - the three stub
+    // pe1skel.md S4, deliverable 7: the tool opens over the stubs on a document - the three stub
     // parts are shown, Apply Changes is disabled, Undo is disabled, Cancel closes it without a question and the
     // view of the document is back
     using H = ContentSkeletonHelper;
     pdftest::AppToolShellFixture fixture;
     QVERIFY(fixture.window);
-    QVERIFY(H::setDeveloperMode(fixture.context.get(), true));
+    QVERIFY(H::isToolRegistered());
     pdf::PDFAppDocumentTab* tab = H::openReady(fixture);
     QVERIFY(tab);
     QPointer<pdf::PDFDocumentToolShell> shell = fixture.openTool(tab, QString::fromLatin1(H::TOOL_ID));
@@ -2805,7 +2828,7 @@ void AppToolContentSkeletonTest::routedApplicationCommandsEndToEnd()
 
     pdftest::AppToolShellFixture fixture;
     QVERIFY(fixture.window);
-    QVERIFY(H::setDeveloperMode(fixture.context.get(), true));
+    QVERIFY(H::isToolRegistered());
     pdf::PDFAppDocumentTab* tab = H::openReady(fixture);
     QVERIFY(tab);
     QPointer<pdf::PDFDocumentToolShell> shell = fixture.openTool(tab, QString::fromLatin1(H::TOOL_ID));
@@ -2846,35 +2869,34 @@ void AppToolContentSkeletonTest::routedApplicationCommandsEndToEnd()
     QCOMPARE(recorder.log, QStringList({ "select-all" }));
 }
 
-void AppToolContentSkeletonTest::helpWithoutTopic()
+void AppToolContentSkeletonTest::helpOpensToolTopic()
 {
-    // R3-5, zadani.md 11.2 (Uvolnění): the manual has no topic of Edit Content before stage E6 - the help page, its
-    // search and the related links do not show the tool to a user with the switch off, as at 52deeff1. With the
-    // switch on, F1 in the tool does what it does for every tool without a topic: the page Tools of the manual.
+    // Stage E6, contract 10 item 3 (tst_apptoolcontenthelptest.cpp): the manual has the topic of Edit Content, and F1
+    // in the open tool shows it - not the page Tools, which a tool without a topic gets (the row helpWithoutTopic
+    // asserted that until the topic was written).
     using H = ContentSkeletonHelper;
+    const QString topicId = QStringLiteral("tool-edit-content");
     const std::shared_ptr<const pdf::PDFAppHelpCatalog> catalog = pdf::PDFAppHelpCatalog::getBuiltin();
     QVERIFY(catalog);
-    QVERIFY(!catalog->findTopic(QStringLiteral("tool-edit-content")));
-    for (const QString& categoryId : { QStringLiteral("tools"), QStringLiteral("getting-started") })
-    {
-        for (const pdf::PDFAppHelpTopic* topic : catalog->getCategoryTopics(categoryId))
-        {
-            QVERIFY2(!topic->related.contains(QStringLiteral("/tools/edit.content")), qPrintable(topic->id));
-        }
-    }
+    const pdf::PDFAppHelpTopic* topic = catalog->findTopic(QStringLiteral("tool-edit-content"));
+    QVERIFY(topic);
+    QCOMPARE(topic->categoryId, QStringLiteral("tools"));
+    const pdf::PDFDocumentToolCatalogEntry* tool = pdf::PDFDocumentToolCatalog::findTool(u"edit.content");
+    QVERIFY(tool);
+    QCOMPARE(catalog->getToolTopic(*tool), topicId);
 
     pdftest::AppToolShellFixture fixture;
     QVERIFY(fixture.window);
-    QVERIFY(H::setDeveloperMode(fixture.context.get(), true));
+    QVERIFY(H::isToolRegistered());
     pdf::PDFAppDocumentTab* tab = H::openReady(fixture);
     QVERIFY(tab);
     QVERIFY(fixture.openTool(tab, QString::fromLatin1(H::TOOL_ID)));
     pdf::PDFAppToolDocumentPage* page = qobject_cast<pdf::PDFAppToolDocumentPage*>(tab->getPage());
     QVERIFY(page);
-    QCOMPARE(page->getHelpTopic(), QStringLiteral("tools"));
+    QCOMPARE(page->getHelpTopic(), topicId);
     fixture.window->getCommandAction(pdf::PDFAppCommands::help())->trigger();
     pdftest::AppToolShellFixture::settle();
-    QCOMPARE(fixture.getShownHelpTopic(), QStringLiteral("tools"));
+    QCOMPARE(fixture.getShownHelpTopic(), topicId);
 }
 
 void AppToolContentSkeletonTest::statesFollowTheUndoStack()
@@ -2886,7 +2908,7 @@ void AppToolContentSkeletonTest::statesFollowTheUndoStack()
     using F = pdf::PDFContentCommandFactory;
     pdftest::AppToolShellFixture fixture;
     QVERIFY(fixture.window);
-    QVERIFY(H::setDeveloperMode(fixture.context.get(), true));
+    QVERIFY(H::isToolRegistered());
     pdf::PDFAppDocumentTab* tab = H::openReady(fixture);
     QVERIFY(tab);
     QPointer<pdf::PDFDocumentToolShell> shell = fixture.openTool(tab, QString::fromLatin1(H::TOOL_ID));
@@ -2935,7 +2957,7 @@ void AppToolContentSkeletonTest::optionsAreStoredParameters()
     using O = pdf::PDFAppEditContentOptions;
     pdftest::AppToolShellFixture fixture;
     QVERIFY(fixture.window);
-    QVERIFY(H::setDeveloperMode(fixture.context.get(), true));
+    QVERIFY(H::isToolRegistered());
     const pdf::PDFDocumentToolContent core;
     const pdf::PDFDocumentToolParameterDefinitions definitions = core.getParameters();
     const QString toolId = QString::fromLatin1(H::TOOL_ID);

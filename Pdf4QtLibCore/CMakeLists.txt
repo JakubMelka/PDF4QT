@@ -424,6 +424,10 @@ add_library(Pdf4QtLibCore SHARED
     sources/pdfnametreewriter.cpp
     sources/pdfcontentcommands_structure.h
     sources/pdfcontentcommands_structure.cpp
+    sources/pdfcontentmcp.h
+    sources/pdfcontentmcp.cpp
+    sources/pdfcontentappender.h
+    sources/pdfcontentappender.cpp
     sources/pdfcontentbinary.h
     sources/pdfcontenthash.h
     sources/pdfcontentfragment.h

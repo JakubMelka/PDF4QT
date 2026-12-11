@@ -10,6 +10,7 @@ High-level documentation: the modules, the main flows of data and threads, and w
 | [layering.md](layering.md) | Modules, data and threads, the new application, the MCP library |
 | [document-model.md](document-model.md) | Immutable objects and documents, modifications, writing, errors |
 | [rendering.md](rendering.md) | The content processor and its consumers, caches, the widget layer |
+| [content-editing.md](content-editing.md) | Edit Content: content tree, session and commands, writer rules, GUI, MCP, appender |
 | [ocr.md](ocr.md) | OCR core, engine, text layer, models |
 | [fluent-style.md](fluent-style.md) | Style and components of the GUI overhaul, Qt pitfalls |
 | [plugins.md](plugins.md) | Plugins of the Editor |

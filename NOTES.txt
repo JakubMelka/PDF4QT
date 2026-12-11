@@ -50,6 +50,11 @@ Section 7: Issues
    when every place drawing it gives each name it uses the same object. A
    pattern and an annotation appearance shall have /Resources (Table 74,
    7.8.3); one without them is read by the same rule
+ - 7.8.3 Edit Content writes a changed form XObject or tiling pattern, which
+   has no /Resources of its own, again without them, when it adds no name to
+   its content (pdfcontentdocumentwriter.h); a pattern written so still lacks
+   the /Resources, which Table 74 requires. Only a name added by the editor
+   gives it a dictionary (a copy of the resources it was built with)
  - 7.10.2 Only linear interpolation for sampled function is performed
 
 Section 8: Issues
@@ -101,6 +106,10 @@ Section 8: Issues
    it (read from the code on 2026-11-25; the operand stack, the current path
    of a pattern cell and the text object of a glyph procedure are separate
    since that day)
+ - 8.4.2, 14.6 Edit Content does not add a missing Q, ET or EMC, when it
+   writes a changed content stream (pdfcontentstreamwriter.h): the operations
+   the user did not touch are written as they were, so a content, whose
+   q / Q, BT / ET or marked-content sequences are not balanced, stays so
  - 8.10.2 Some form dictionary entries, in table 93, are not all being processed
  - 8.10.4 Reference XObject is not supported. Instead, proxy is displayed.
 
@@ -165,6 +174,14 @@ Section 9: Issues
    unit (a ligature, a character outside of the basic multilingual plane) has
    no character in the text layout and in the extracted text (one QChar per
    glyph); PDFFont::getToUnicodeText gives its whole text (Edit Content)
+ - 9.2.3, 9.6.4 Edit Content writes a new text, and a character which the
+   font of an edited text cannot write, in a Type 3 font made from the
+   outlines of a font of the system (pdfcontentfonts.h; a font, whose fsType
+   forbids embedding or subsetting, is skipped); its /ToUnicode keeps the text
+   searchable. Embedded TrueType subsets are planned (stage E7 of the plan of
+   Edit Content). Only a subset of the rendering modes applies to Type 3
+   fonts (9.3.6): such a text cannot be stroked or a clipping path; the
+   modes 3 and 7 hide it (it is not rendered)
  - 9.3.8 Text knockout not implemented in the QPainter renderer (the
    transparency renderer, which draws the previews, implements it)
  - 9.5 Some type of fonts not supported yet (CIDFont, some others)

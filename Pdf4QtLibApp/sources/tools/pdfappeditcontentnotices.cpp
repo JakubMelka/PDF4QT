@@ -22,8 +22,10 @@
 
 #include "pdfappeditcontentnotices.h"
 
+#include "pdfappeditcontentcontext.h"
 #include "pdfappeditcontentregistry.h"
 #include "pdfappeditcontentselection.h"
+#include "pdfappeditcontentview.h"
 #include "pdfapptoolpanelparts.h"
 
 #include "pdfaccenthue.h"
@@ -321,6 +323,10 @@ void PDFAppEditContentNotice::onCurrentChanged()
         PDFDeferredDeletion::retire(callout);
     }
 
+    // Contract 9, item 8: a notice, which appears (or gets another text), is read by the assistive technologies. The
+    // notice of Preview comes with the change of the mode, which the view announces by the text of the status bar
+    // (contract 9, item 3; one announcement per turn - the notice would replace it)
+    const bool isAnnounced = current && (current->title != m_title || current->text != m_text) && current->id != QLatin1String(PDFAppEditContentNoticeIds::PREVIEW);
     m_title = current ? current->title : QString();
     m_text = current ? current->text : QString();
     if (!current)
@@ -354,7 +360,17 @@ void PDFAppEditContentNotice::onCurrentChanged()
     {
         m_closeHolder->raise();
     }
+    setAccessibleName(m_title);
+    setAccessibleDescription(m_text);
     setVisible(true);
+
+    // The announcement goes through the view of the canvas (one event per turn, queued with the view as its context
+    // object; the title and the text of the notice as two lines)
+    PDFAppEditContentView* view = isAnnounced && context ? context->getView() : nullptr;
+    if (view && !PDFDeferredDeletion::isRetired(view))
+    {
+        view->announce(m_title.isEmpty() ? m_text : m_title + QLatin1Char('\n') + m_text);
+    }
 }
 
 void PDFAppEditContentNotice::onCloseClicked()

@@ -134,3 +134,10 @@ list(APPEND PDF4QT_LIBAPP_MCP_SOURCES
     sources/mcp/pdfappmcpsecretconfirmation.cpp
     sources/mcp/pdfappmcpsecretconfirmation.h
 )
+
+# Edit Content, stage E6, package P61b: what the bridge of the tools of the catalog asks about the tool Edit Content
+# (the checks before the run, the confirmation of a change with the changed pages)
+list(APPEND PDF4QT_LIBAPP_MCP_SOURCES
+    sources/mcp/pdfappmcpcontenttool.cpp
+    sources/mcp/pdfappmcpcontenttool.h
+)

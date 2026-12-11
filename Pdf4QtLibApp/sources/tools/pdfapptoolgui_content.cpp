@@ -26,6 +26,7 @@
 #include "pdfappdocumentstatusbar.h"
 #include "pdfappdocumenttoolbar.h"
 #include "pdfappdocumentview.h"
+#include "pdfappeditcontentaccessibility.h"
 #include "pdfappeditcontentcards.h"
 #include "pdfappeditcontentcontext.h"
 #include "pdfappeditcontentfind.h"
@@ -70,6 +71,7 @@
 #include <QPushButton>
 #include <QStackedWidget>
 #include <QToolButton>
+#include <QTreeView>
 #include <QVBoxLayout>
 
 #include <limits>
@@ -532,10 +534,11 @@ QWidget* PDFAppToolGUIContent::createToolActions(QWidget* parent)
             hasButtons = true;
             lastGroup = PDFAppEditContentMenuIds::GROUP_TOOLBAR_MODES;
 
-            PDFAppToolPanelPopup* panel = builder.addMenu(QStringLiteral("editContentView"), QStringLiteral("eye"), tr("View"), H::VIEW_PANEL_WIDTH);
+            // The name differs from the canvas (editContentView): an object name is unique in the window
+            PDFAppToolPanelPopup* panel = builder.addMenu(QStringLiteral("editContentViewMenu"), QStringLiteral("eye"), tr("View"), H::VIEW_PANEL_WIDTH);
             if (QToolButton* button = panel->getButton())
             {
-                button->setObjectName(QStringLiteral("editContentView"));
+                button->setObjectName(QStringLiteral("editContentViewMenu"));
                 button->setProperty(PDFAppToolToolbar::NARROW_FIRST_PROPERTY, true);
                 connect(button, &QAbstractButton::toggled, this, &PDFAppToolGUIContent::onViewButtonToggled);
             }
@@ -575,6 +578,9 @@ QWidget* PDFAppToolGUIContent::createToolActions(QWidget* parent)
 
     m_toolActionsWidget = widget;
     updateToolbarStates();
+
+    // Contract 9, item 6: every icon button has its accessible name (the tooltip, else the text of its action)
+    PDFAppEditContentAccessibility::applyButtonNames(widget);
     return widget;
 }
 
@@ -710,6 +716,15 @@ QWidget* PDFAppToolGUIContent::createLeftPanel(QWidget* parent)
             continue;
         }
 
+        // Contract 9, item 1: the tree of a tab is named by the title of its tab (Objects, Layers, Structure)
+        for (QTreeView* tree : panel->findChildren<QTreeView*>())
+        {
+            if (tree->accessibleName().isEmpty())
+            {
+                tree->setAccessibleName(tab->getTitle());
+            }
+        }
+
         QToolButton* button = new QToolButton(strip);
         button->setObjectName(QStringLiteral("editContentTab-") + tab->getId());
         PDFWidgetStyleProperties::set(button, PDFWidgetStyleProperties::SIDEBAR_TAB);
@@ -734,6 +749,9 @@ QWidget* PDFAppToolGUIContent::createLeftPanel(QWidget* parent)
     m_tabStack = stack;
     m_leftPanelWidget = widget;
     updateLeftTab();
+
+    // Contract 9, item 6: the icon buttons of the tabs and of their panels
+    PDFAppEditContentAccessibility::applyButtonNames(widget);
     return widget;
 }
 
@@ -903,7 +921,7 @@ void PDFAppToolGUIContent::updateLeftTab()
         return;
     }
 
-    // The tab of the option; an unknown one (a tab of a later stage stored, then the developer switch) is the first
+    // The tab of the option; an unknown one (stored by another version of the application) is the first
     const QString tabId = m_context->getOptions()->getValue(QString::fromLatin1(PDFAppEditContentOptions::LEFT_TAB)).toString();
     int index = 0;
     for (size_t i = 0; i < m_tabIds.size(); ++i)
@@ -1488,12 +1506,16 @@ void PDFAppToolGUIContent::updateStateNotices(bool isPageEntered)
     }
     m_isScannedPage = scanned.has_value();
     m_isComplexPage = false;
-    if (container)
+    const PDFContentContainerPointer editedContainer = context->getContainer();
+    if (editedContainer)
     {
         // QE.10 (edit-content-v2-complex-page): the one policy of the canvas and of this notice (objects or path
         // segments; integration row 27). The counts are kept by the core per version; the objects are counted for the
-        // text only on a complex page.
-        const PDFContentDisplayCounts counts = PDFContentDisplay::getCounts(*container);
+        // text only on a complex page. R32-3: the count is of the EDITED container, as the scene counts it
+        // (PDFAppEditContentScene::updateComplexity) - the form or the pattern cell entered, else the page: what the
+        // scene turns off inside of an entered form is told here, and a small cell entered on a complex page has no
+        // notice (its drag moves the items).
+        const PDFContentDisplayCounts counts = PDFContentDisplay::getCounts(*editedContainer);
         m_isComplexPage = PDFAppEditContentContext::isComplexPage(counts);
         if (m_isComplexPage)
         {
@@ -1501,7 +1523,7 @@ void PDFAppToolGUIContent::updateStateNotices(bool isPageEntered)
             QString text;
             if (counts.nodeCount > PDFAppEditContentScene::COMPLEX_PAGE_OBJECTS)
             {
-                const H::ObjectCounts objectCounts = H::countObjects(*container);
+                const H::ObjectCounts objectCounts = H::countObjects(*editedContainer);
                 text = tr("%1 objects. Everything can be edited as usual; moving many objects at once and snapping may respond more slowly.")
                            .arg(PDFAppLocale::formatNumber(objectCounts.original + objectCounts.added));
             }
@@ -1736,8 +1758,11 @@ void PDFAppToolGUIContent::onModelChanged(const PDFContentChange& change)
 
     // R8-3: the states of the page (a scan, a complex page) are measured again when the page got a new version (a
     // Clear Page of a scan, a paste over the limit, their Undo); the notices only, nothing here closes the tool
+    // (the complex page counts the edited container: the form or the pattern cell entered, R32-3)
     const PDFContentContainerKey pageKey = m_context->getPageKey();
-    if (std::find(change.containers.cbegin(), change.containers.cend(), pageKey) != change.containers.cend())
+    const PDFContentContainerKey editedKey = m_context->getContainerKey();
+    if (std::find(change.containers.cbegin(), change.containers.cend(), pageKey) != change.containers.cend() ||
+        std::find(change.containers.cbegin(), change.containers.cend(), editedKey) != change.containers.cend())
     {
         updateStateNotices(false);
     }

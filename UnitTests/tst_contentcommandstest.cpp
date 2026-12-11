@@ -8680,7 +8680,7 @@ void ContentCommandsTest::transformEachJson()
     QVERIFY(error(QJsonObject({ { "type", "transform_each" }, { "ids", ids }, { "matrices", QJsonArray({ QJsonArray({ 1, 0, 0, 1, 5, 7 }), QJsonArray({ 0, 0, 0, 0, 0, 0 }) }) } }))
                 .startsWith(QStringLiteral("operations.items[1].matrices[1]: ")));
     QCOMPARE(error(QJsonObject({ { "type", "transform_each" }, { "ids", ids }, { "matrices", two }, { "matrix", QJsonArray({ 1, 0, 0, 1, 0, 0 }) } })),
-             QStringLiteral("operations.items[1]: The operation has an unknown key 'matrix'."));
+             QStringLiteral("operations.items[1]: The operation has an unknown key “matrix”."));
 }
 
 void ContentCommandsTest::sessionBatchEditorState()

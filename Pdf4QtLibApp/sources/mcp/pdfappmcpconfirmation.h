@@ -39,6 +39,7 @@ namespace pdf
 {
 
 class PDFAppDocument;
+class PDFAppMcpContentPreview;
 
 /// What a confirmation asks for (the variants of plan 5.4)
 enum class PDFAppMcpConfirmationKind
@@ -103,6 +104,7 @@ public:
     qint64 activityId = 0;                  ///< Local id of the waiting activity row
     std::weak_ptr<PDFAppMcpConfirmationReceiver> receiver;
     std::shared_ptr<PDFAppMcpConfirmationReceiver> receiverHolder;  ///< Keeps a receiver alive, which nobody else holds (released at the end)
+    std::shared_ptr<const PDFAppMcpContentPreview> contentPreview;  ///< E6: the changed pages of a change of the content (pdfappmcpcontenttool.h, contract 5); released with the confirmation
 };
 
 /// The user interface of the confirmations (package C installs it into the

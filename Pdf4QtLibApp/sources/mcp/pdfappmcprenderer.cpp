@@ -62,9 +62,11 @@ PDFAppMcpRenderGeometry PDFAppMcpRenderer::getGeometry(const PDFPage* page, int 
         return geometry;
     }
 
+    // A hostile /UserUnit counts as 1 (PDFPage::getEffectiveUserUnit: Table 31 bounds it), as everywhere else the size
+    // of a page is computed - the page is drawn as the view draws it
     const QRectF cropBox = page->getCropBox();
     const QRectF rotatedCropBox = PDFPage::getRotatedBox(cropBox, page->getPageRotation());
-    const double userUnit = std::isfinite(page->getUserUnit()) && page->getUserUnit() > 0.0 ? page->getUserUnit() : 1.0;
+    const double userUnit = page->getEffectiveUserUnit();
     const double scale = qBound(1, dpi, 600) / 72.0 * userUnit;
     const double fullWidth = rotatedCropBox.width() * scale;
     const double fullHeight = rotatedCropBox.height() * scale;
@@ -107,6 +109,12 @@ PDFAppMcpRenderGeometry PDFAppMcpRenderer::getGeometry(const PDFPage* page, int 
 
 QImage PDFAppMcpRenderer::render(const PDFDocument* document, PDFInteger pageIndex, const PDFAppMcpRenderGeometry& geometry, bool showAnnotations, const PDFOperationControl* control)
 {
+    return render(document, pageIndex, geometry, showAnnotations, control, std::map<PDFObjectReference, OCState>());
+}
+
+QImage PDFAppMcpRenderer::render(const PDFDocument* document, PDFInteger pageIndex, const PDFAppMcpRenderGeometry& geometry, bool showAnnotations, const PDFOperationControl* control,
+                                 const std::map<PDFObjectReference, OCState>& layerStates)
+{
     const PDFCatalog* catalog = document ? document->getCatalog() : nullptr;
     if (!catalog || pageIndex < 0 || pageIndex >= PDFInteger(catalog->getPageCount()) || !geometry.isValid())
     {
@@ -121,6 +129,7 @@ QImage PDFAppMcpRenderer::render(const PDFDocument* document, PDFInteger pageInd
     image.fill(Qt::white);
 
     PDFAppPageRenderContext context(document);
+    context.setOptionalContentStates(layerStates);
     {
         QPainter painter(&image);
         context.draw(&painter, pageIndex, geometry.pageToImage, showAnnotations, control);

@@ -46,6 +46,7 @@
 #include "pdffont.h"
 #include "pdfpainterutils.h"
 
+#include <QAction>
 #include <QCoreApplication>
 #include <QDataStream>
 #include <QHBoxLayout>
@@ -2733,6 +2734,12 @@ PDFAppEditContentObjectsPanel::PDFAppEditContentObjectsPanel(PDFAppEditContentCo
     QHBoxLayout* filterLayout = new QHBoxLayout();
     filterLayout->setContentsMargins(6, 0, 6, 0);
     m_filterField = PDFAppPanelWidgets::createSearchField(this, tr("Filter by type or name…"), QStringLiteral("editContentObjectsFilter"));
+    // The clear button of Qt (QLineEdit::setClearButtonEnabled) is a tool button of an action without a text; the text
+    // of the action names the button for an assistive technology (QLineEdit itself finds the action by this name)
+    if (QAction* clearAction = m_filterField->findChild<QAction*>(QStringLiteral("_q_qlineeditclearaction")))
+    {
+        clearAction->setText(tr("Clear filter"));
+    }
     filterLayout->addWidget(m_filterField);
     layout->addLayout(filterLayout);
 

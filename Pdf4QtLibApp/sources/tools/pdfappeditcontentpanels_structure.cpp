@@ -745,6 +745,7 @@ void PDFAppEditContentStructureTabService::showMoreTypesMenu(const QPoint& globa
         isFirst = false;
         category = info.category;
         QAction* action = menu->addAction(PDFThemeIcons::getIcon(QStringLiteral("structure-tag")), PDFContentStructureTypes::getMenuText(info.name));
+        action->setObjectName(QStringLiteral("editContentStructureType-") + QString::fromLatin1(info.name));
         action->setData(info.name);
     }
 

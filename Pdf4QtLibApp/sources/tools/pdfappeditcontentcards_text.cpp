@@ -207,9 +207,13 @@ public:
         layout->addWidget(m_wrapNote);
         m_alignment = new PDFSegmentedControl(m_content);
         m_alignment->setObjectName(QStringLiteral("editContentTextAlignment"));
-        m_alignment->addSegment(QString(), QStringLiteral("align-left"));
-        m_alignment->addSegment(QString(), QStringLiteral("text-align-center"));
-        m_alignment->addSegment(QString(), QStringLiteral("text-align-right"));
+        // The segments are named by the buttons of the frame (tb-Align left, tb-Center, tb-Align right)
+        m_alignment->addSegment(QString(), QStringLiteral("align-left"), QStringLiteral("editContentTextAlignLeft"));
+        m_alignment->addSegment(QString(), QStringLiteral("text-align-center"), QStringLiteral("editContentTextAlignCenter"));
+        m_alignment->addSegment(QString(), QStringLiteral("text-align-right"), QStringLiteral("editContentTextAlignRight"));
+        m_alignment->setSegmentToolTip(0, tr("Align left"));
+        m_alignment->setSegmentToolTip(1, tr("Center"));
+        m_alignment->setSegmentToolTip(2, tr("Align right"));
         m_alignment->setAccessibleName(tr("Alignment"));
         m_alignmentRow = PDFAppEditContentCardTools::createFieldRow(tr("Alignment"), m_alignment, m_content, 120);
         layout->addWidget(m_alignmentRow);

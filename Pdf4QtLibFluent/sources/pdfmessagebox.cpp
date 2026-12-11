@@ -232,6 +232,8 @@ PDFMessageBox::PDFMessageBox(PDFThemeIcons::Badge badge, const QString& title, c
     QHBoxLayout* actionsLayout = new QHBoxLayout();
     actionsLayout->setContentsMargins(0, 0, 0, 0);
     actionsLayout->setSpacing(8);
+    // A fixed object name: a test or a client of UI Automation finds the check box of any message box by it
+    m_checkBox->setObjectName(QStringLiteral("messageBoxCheckBox"));
     m_checkBox->setVisible(false);
     actionsLayout->addWidget(m_checkBox);
     actionsLayout->addStretch(1);

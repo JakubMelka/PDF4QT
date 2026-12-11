@@ -26,6 +26,7 @@
 #include "pdfappglobal.h"
 #include "pdfappmcpconfirmation.h"
 
+#include "pdfglobal.h"
 #include "pdfmessagebox.h"
 
 #include <QFrame>
@@ -41,6 +42,7 @@ class QPushButton;
 namespace pdf
 {
 
+class PDFAppMcpChangeRow;
 class PDFAppMcpDocumentResolver;
 class PDFLabel;
 class PDFTag;
@@ -129,6 +131,19 @@ public:
     /// Most change rows and document rows of the body (the rest is counted)
     static constexpr int MAXIMUM_ROWS = 6;
 
+    /// Longest line of a fact and longest detail of a row of a change of the content (R35-1, R35-7): a text the image
+    /// of a page cannot show is shown whole (PDFContentMcp::MAXIMUM_HIDDEN_TEXT_LENGTH, a layer name of the layers
+    /// model) with its label
+    static constexpr int MAXIMUM_CONTENT_TEXT_LENGTH = 1024 + 2 * MAXIMUM_QUOTE_LENGTH;
+
+    /// Space between the rows of a change of the content (the layout of the box)
+    static constexpr int CONTENT_ROW_SPACING = 10;
+
+    /// The height of the box of the rows and the facts of a change of the content, which scrolls (R35-5): the height
+    /// of MAXIMUM_ROWS plain rows - a row of one line (the larger of its icon of 16 pixels and of one line of
+    /// \p fontMetricsHeight, the font of the action) - and the spaces between them
+    static int getContentRowsHeight(int fontMetricsHeight);
+
     /// \param resolver The open documents of a read approval (may be nullptr)
     explicit PDFAppMcpConfirmDialog(std::shared_ptr<PDFAppMcpConfirmation> confirmation, const PDFAppMcpDocumentResolver* resolver, QWidget* parent);
     virtual ~PDFAppMcpConfirmDialog() override;
@@ -151,7 +166,14 @@ public:
     /// Show on Page of a change of annotations (nullptr for other variants)
     PDFTextLink* getShowOnPageLink() const;
 
-    /// Show on Page has nothing to show, while a page of a tool replaces the canvas
+    /// Show on Page of each changed page of a change of the content (Edit Content, pdfappmcpcontenttool.h,
+    /// contract 5), in the order of the rows; object names "showOnPage<pageIndex>"
+    std::vector<PDFTextLink*> getContentPageLinks() const;
+
+    /// The confirmation is a change of the content (its details have "contentChange")
+    bool isContentChange() const;
+
+    /// Show on Page has nothing to show, while a page of a tool replaces the canvas (the links of the changed pages too)
     void setShowOnPageVisible(bool isVisible);
 
     /// The texts of the dialog (tests)
@@ -186,6 +208,9 @@ Q_SIGNALS:
     /// Show on Page of a change of annotations
     void showOnPageRequested(quint64 confirmationId);
 
+    /// Show on Page of the row of a changed page of a change of the content (\p pageIndex from 0)
+    void showContentPageRequested(quint64 confirmationId, pdf::PDFInteger pageIndex);
+
 protected:
     virtual bool focusNextPrevChild(bool next) override;
     virtual void changeEvent(QEvent* event) override;
@@ -197,9 +222,23 @@ private:
     void onDenyClicked();
     void onShowOnPageClicked();
 
+    /// A link of a changed page was clicked: its page index is its property "pageIndex" (the sender)
+    void onShowContentPageClicked();
+
     QWidget* createHead();
     QWidget* createInfoRow(const QString& iconName, PDFLabel** label);
+
+    /// One change row (940:134128) of \p row in \p parent: the icon, the action with the page or - a row of a changed
+    /// page of a change of the content - with its own Show on Page link, the quoted detail (at most
+    /// \p detailLength characters)
+    QWidget* createChangeRow(QWidget* parent, const PDFAppMcpChangeRow& row, int detailLength);
+
     void addChangeBody();
+
+    /// The rows of a change of the content in \p layout of the body box \p box: EVERY row (a row of a page is never
+    /// behind "and N more"), then the facts of the texts whole, in a scroll area of at most getContentRowsHeight
+    /// pixels. \p isWithAllFacts: the facts of every kind (the body of a change has no list of the facts).
+    void addContentRows(QWidget* box, QBoxLayout* layout, bool isWithAllFacts);
 
     /// Show on Page of the ghosts of the confirmation (955:143756), when it has them, at the end of
     /// \p layout of the body box \p box
@@ -219,6 +258,7 @@ private:
     QPointer<PDFLabel> m_reasonLabel;
     QPointer<PDFLabel> m_countdownLabel;
     QPointer<PDFTextLink> m_showOnPageLink;
+    std::vector<QPointer<PDFTextLink>> m_contentPageLinks;
     QPointer<QPushButton> m_allowButton;
     QPointer<QPushButton> m_denyButton;
     std::vector<QPointer<PDFLabel>> m_noteLabels;

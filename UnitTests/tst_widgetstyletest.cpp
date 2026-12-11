@@ -25,6 +25,8 @@
 #include "pdfcomponentpainter.h"
 #include "pdfcomponentpanels.h"
 #include "pdfcomponentrows.h"
+#include "pdfcomponentsections.h"
+#include "pdfdeferreddeletion.h"
 #include "pdffluentwidgets.h"
 #include "pdfmessagebox.h"
 #include "pdfstylepainter.h"
@@ -44,6 +46,7 @@
 #include "colorschemetesttheme.h"
 #endif
 
+#include <QAccessible>
 #include <QCheckBox>
 #include <QClipboard>
 #include <QContextMenuEvent>
@@ -71,6 +74,9 @@
 #include <QToolTip>
 #include <QStyleOptionHeader>
 #include <QLineEdit>
+#include <QApplication>
+#include <QPointer>
+#include <QShortcut>
 #include <QTimer>
 #include <QDir>
 #include <QProgressBar>
@@ -145,6 +151,8 @@ private slots:
     void busyAnimation();
     void mnemonics();
     void keyboardFocusFrame();
+    void focusMovedByKeyboardShowsRing();
+    void componentPartsHaveNamesAndIdentifiers();
     void themeSwitch();
     void widgets();
     void lineEditElidedWhenInactive();
@@ -1738,6 +1746,174 @@ void WidgetStyleTest::keyboardFocusFrame()
     QTRY_VERIFY(findFrame());
     QTest::mouseClick(first, Qt::LeftButton);
     QTRY_VERIFY(!findFrame());
+}
+
+void WidgetStyleTest::focusMovedByKeyboardShowsRing()
+{
+    // R36-1 (arch/fluent-style.md: the focus ring is shown only after the keyboard). A REAL key after a mouse click
+    // shows the ring: Tab, and F6 consumed as a shortcut (the key reaches no widget as a key press - Qt sends
+    // QEvent::ShortcutOverride for it), whose slot moves the focus "by Tab" as the F6 of Edit Content does. A focus Qt
+    // or the program moves "by Tab" or "by a shortcut" without a key after a mouse click shows none: a focus set by
+    // code with these reasons, a dialog opened (QDialog gives its focus widget a FocusIn of Qt::TabFocusReason), the
+    // focused button disabled and the focused field hidden (Qt moves the focus by focusNextPrevChild), a part with the
+    // focus retired by PDFDeferredDeletion (moveFocusFrom).
+    QWidget window;
+    QVBoxLayout* layout = new QVBoxLayout(&window);
+    QPushButton* first = new QPushButton(QStringLiteral("First"), &window);
+    QPushButton* second = new QPushButton(QStringLiteral("Second"), &window);
+    QCheckBox* checkBox = new QCheckBox(QStringLiteral("Check"), &window);
+    QLineEdit* field = new QLineEdit(&window);
+    QWidget* part = new QWidget(&window);
+    QVBoxLayout* partLayout = new QVBoxLayout(part);
+    QLineEdit* partField = new QLineEdit(part);
+    partLayout->addWidget(partField);
+    layout->addWidget(first);
+    layout->addWidget(second);
+    layout->addWidget(checkBox);
+    layout->addWidget(field);
+    layout->addWidget(part);
+    QShortcut* shortcut = new QShortcut(QKeySequence(Qt::Key_F6), &window);
+    QObject::connect(shortcut, &QShortcut::activated, checkBox, [checkBox]() { checkBox->setFocus(Qt::TabFocusReason); });
+    window.show();
+    window.activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(&window));
+
+    const auto findFramed = [&window]() -> QWidget*
+    {
+        for (QFocusFrame* frame : window.findChildren<QFocusFrame*>())
+        {
+            if (frame->widget())
+            {
+                return frame->widget();
+            }
+        }
+        return nullptr;
+    };
+
+    // The mouse, then a focus of the program: no ring
+    QTest::mouseClick(first, Qt::LeftButton);
+    second->setFocus(Qt::OtherFocusReason);
+    QTest::qWait(50);
+    QVERIFY(second->hasFocus());
+    QVERIFY(!findFramed());
+    QVERIFY(!pdf::PDFWidgetStyle::isFocusRingVisible(second));
+
+    // The mouse, then a focus set by code "by a shortcut", "by Tab", "by Backtab": no key was pressed - no ring
+    for (const Qt::FocusReason reason : { Qt::ShortcutFocusReason, Qt::TabFocusReason, Qt::BacktabFocusReason })
+    {
+        QTest::mouseClick(first, Qt::LeftButton);
+        QTRY_VERIFY(!findFramed());
+        second->setFocus(reason);
+        QTest::qWait(50);
+        QVERIFY(second->hasFocus());
+        QVERIFY(!pdf::PDFWidgetStyle::isFocusRingVisible(second));
+        QVERIFY(!findFramed());
+    }
+
+    // The mouse, then the Tab key: the ring
+    QTest::mouseClick(first, Qt::LeftButton);
+    QTRY_VERIFY(!findFramed());
+    QVERIFY(first->hasFocus());
+    QTest::keyClick(first, Qt::Key_Tab);
+    QTRY_COMPARE(findFramed(), static_cast<QWidget*>(second));
+    QVERIFY(pdf::PDFWidgetStyle::isFocusRingVisible(second));
+
+    // The mouse, then F6 as a shortcut (its slot moves the focus by Tab, the key is no key press): the ring
+    QTest::mouseClick(first, Qt::LeftButton);
+    QTRY_VERIFY(!findFramed());
+    QTest::keyClick(first, Qt::Key_F6);
+    QVERIFY(checkBox->hasFocus());
+    QTRY_COMPARE(findFramed(), static_cast<QWidget*>(checkBox));
+
+    // The mouse, then the focused button disabled: Qt moves the focus to the next one by Tab - no ring
+    QTest::mouseClick(first, Qt::LeftButton);
+    QTRY_VERIFY(!findFramed());
+    QVERIFY(first->hasFocus());
+    first->setEnabled(false);
+    QTest::qWait(50);
+    QVERIFY(!first->hasFocus());
+    QVERIFY(!pdf::PDFWidgetStyle::isFocusRingVisible(QApplication::focusWidget()));
+    QVERIFY(!findFramed());
+    first->setEnabled(true);
+
+    // The mouse in a field, then the field hidden: no ring
+    QTest::mouseClick(field, Qt::LeftButton);
+    QVERIFY(field->hasFocus());
+    field->hide();
+    QTest::qWait(50);
+    QVERIFY(!field->hasFocus());
+    QVERIFY(!pdf::PDFWidgetStyle::isFocusRingVisible(QApplication::focusWidget()));
+    QVERIFY(!findFramed());
+
+    // The mouse in a field of a part, then the part retired: the focus leaves it by Tab - no ring
+    QTest::mouseClick(partField, Qt::LeftButton);
+    QVERIFY(partField->hasFocus());
+    pdf::PDFDeferredDeletion::retire(part);
+    QTest::qWait(50);
+    QVERIFY(QApplication::focusWidget() != partField);
+    QVERIFY(!pdf::PDFWidgetStyle::isFocusRingVisible(QApplication::focusWidget()));
+    QVERIFY(!findFramed());
+    pdf::PDFDeferredDeletion::flush();
+
+    // The mouse, then a message box opened (its default button gets the focus by Tab of QDialog): no ring
+    QTest::mouseClick(second, Qt::LeftButton);
+    QTRY_VERIFY(!findFramed());
+    QPointer<pdf::PDFMessageBox> messageBox = new pdf::PDFMessageBox(pdf::PDFThemeIcons::Badge::Question, QStringLiteral("Title"), QStringLiteral("Text"),
+                                                                     QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &window);
+    messageBox->open();
+    QTRY_VERIFY(messageBox->isVisible());
+    QTest::qWait(50);
+    QWidget* boxFocus = messageBox->focusWidget();
+    QVERIFY(boxFocus);
+    QVERIFY(!pdf::PDFWidgetStyle::isFocusRingVisible(boxFocus));
+    for (QFocusFrame* frame : messageBox->findChildren<QFocusFrame*>())
+    {
+        QVERIFY(!frame->widget());
+    }
+    messageBox->reject();
+    delete messageBox.data();
+}
+
+void WidgetStyleTest::componentPartsHaveNamesAndIdentifiers()
+{
+    // The parts a component makes are told apart by a client of UI Automation (its AutomationId is the accessible
+    // identifier, else the path of the object names - QAccessibleBridgeUtils::accessibleId):
+    // - a segment of PDFSegmentedControl gets the object name of its caller and, when it shows an icon only, its
+    //   accessible name from its tooltip (a segment with a text is named by the text);
+    // - the segments of a named PDFPathBar get "<bar>-segment-<index>", also after the bar is renamed; an unnamed bar
+    //   gives none (two of them would give the same);
+    // - the link and the badge of a named PDFExpanderCard get "<card>-expanderLink" and "<card>-expanderBadge";
+    // - the check box of PDFMessageBox has the object name "messageBoxCheckBox".
+    QWidget window;
+    pdf::PDFSegmentedControl* segments = new pdf::PDFSegmentedControl(&window);
+    QCOMPARE(segments->addSegment(QString(), QStringLiteral("align-left"), QStringLiteral("alignLeft")), 0);
+    QCOMPARE(segments->addSegment(QStringLiteral("Right"), QString(), QStringLiteral("alignRight")), 1);
+    segments->setSegmentToolTip(0, QStringLiteral("Align left"));
+    QAbstractButton* left = segments->findChild<QAbstractButton*>(QStringLiteral("alignLeft"));
+    QAbstractButton* right = segments->findChild<QAbstractButton*>(QStringLiteral("alignRight"));
+    QVERIFY(left && right);
+    QCOMPARE(left->toolTip(), QStringLiteral("Align left"));
+    QCOMPARE(QAccessible::queryAccessibleInterface(left)->text(QAccessible::Name), QStringLiteral("Align left"));
+    QCOMPARE(QAccessible::queryAccessibleInterface(right)->text(QAccessible::Name), QStringLiteral("Right"));
+
+    pdf::PDFPathBar* bar = new pdf::PDFPathBar(QStringList({ QStringLiteral("Page 1"), QStringLiteral("Group") }), &window);
+    QCOMPARE(bar->getSegmentWidget(0)->accessibleIdentifier(), QString());
+    bar->setObjectName(QStringLiteral("selectionPath"));
+    QCOMPARE(bar->getSegmentWidget(0)->accessibleIdentifier(), QStringLiteral("selectionPath-segment-0"));
+    QCOMPARE(bar->getSegmentWidget(1)->accessibleIdentifier(), QStringLiteral("selectionPath-segment-1"));
+    bar->setSegments(QStringList({ QStringLiteral("Page 1"), QStringLiteral("Group"), QStringLiteral("Path") }));
+    QCOMPARE(bar->getSegmentWidget(2)->accessibleIdentifier(), QStringLiteral("selectionPath-segment-2"));
+    QCOMPARE(QAccessible::queryAccessibleInterface(bar->getSegmentWidget(1))->text(QAccessible::Identifier), QStringLiteral("selectionPath-segment-1"));
+
+    pdf::PDFExpanderCard* card = new pdf::PDFExpanderCard(QStringLiteral("Text"), &window);
+    QCOMPARE(card->getExpandLink()->accessibleIdentifier(), QString());
+    card->setObjectName(QStringLiteral("textSection"));
+    QCOMPARE(card->getExpandLink()->accessibleIdentifier(), QStringLiteral("textSection-expanderLink"));
+    QCOMPARE(card->getExpandLink()->objectName(), QStringLiteral("expanderLink"));
+    QCOMPARE(card->getBadge()->accessibleIdentifier(), QStringLiteral("textSection-expanderBadge"));
+
+    pdf::PDFMessageBox messageBox(pdf::PDFThemeIcons::Badge::Question, QStringLiteral("Title"), QStringLiteral("Text"), QDialogButtonBox::NoButton, nullptr);
+    QVERIFY(messageBox.findChild<QCheckBox*>(QStringLiteral("messageBoxCheckBox")));
 }
 
 void WidgetStyleTest::themeSwitch()

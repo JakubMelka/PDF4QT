@@ -927,7 +927,10 @@ protected:
             return false;
         }
         m_layerText = model->getLayerText(m_layer);
-        const QString name = PDFContentLayers::getDisplayName(*layer);
+
+        // The name of a layer of the document goes into an error text, which an assistant reads and the application
+        // shows: sanitized and bounded as every text of the document or of a script in an error of the script path
+        const QString name = PDFContentJson::quoteForMessage(PDFContentLayers::getDisplayName(*layer));
 
         // The uses: those of the dialog, when they are of the current table of replaced objects, else collected here
         PDFContentLayerUsagePointer usage = m_usage;
@@ -948,14 +951,14 @@ protected:
         {
             if (!itUses->second.expressionOwners.empty())
             {
-                *errorText = PDFContentLayerCommands::tr("The layer \"%1\" is used by a visibility expression of the document (object %2) and cannot be deleted.")
+                *errorText = PDFContentLayerCommands::tr("The layer “%1” is used by a visibility expression of the document (object %2) and cannot be deleted.")
                                  .arg(name)
                                  .arg(itUses->second.expressionOwners.front().objectNumber);
                 return false;
             }
             if (!itUses->second.blockedObjects.empty())
             {
-                *errorText = PDFContentLayerCommands::tr("The layer \"%1\" is used at a place of the document, which the editor cannot change (object %2).")
+                *errorText = PDFContentLayerCommands::tr("The layer “%1” is used at a place of the document, which the editor cannot change (object %2).")
                                  .arg(name)
                                  .arg(itUses->second.blockedObjects.begin()->objectNumber);
                 return false;

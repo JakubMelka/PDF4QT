@@ -174,18 +174,21 @@ public:
     int getRulerLeadingMargin() const { return m_rulerLeading; }
     int getRulerTopMargin() const { return m_rulerTop; }
 
-    /// The announcement of the selection for the assistive technologies (zadani_gui.md 4.23): the
-    /// kind of one selected object as the card Selection titles it ("Path"), "3 objects" for more,
-    /// "No object selected"; one announcement per change of the selection, from the event loop
-    /// (more changes in one turn are one announcement). The count is for the tests.
+    /// The announcement of the selection and of the mode for the assistive technologies (zadani_gui.md 4.23, contract 9
+    /// item 3 of pdfappeditcontentaccessibility.h): one event per turn of the event loop (more changes in one turn are
+    /// one announcement). A change of the selection announces the description of the canvas
+    /// (PDFAppEditContentAccessibility::getSelectionDescription: "Path selected. Select tool."); a change of the mode -
+    /// the active tool, the isolation of a group entered or left, Preview on or off - announces the text of the status
+    /// bar the GUI of the tool shows for it (the description, when there is no GUI or it says nothing). The count is
+    /// for the tests.
     const QString& getAnnouncementText() const { return m_announcementText; }
     int getAnnouncementCount() const { return m_announcementCount; }
 
     /// An announcement of a part of the canvas (R10-8: typing - its start, the character at the
-    /// caret, the count of the selected characters): one event per turn of the event loop, as the
-    /// announcement of the selection (more requests and a change of the selection in one turn are
-    /// one event: the last requested text, else the selection); an empty text announces the
-    /// selection.
+    /// caret, the count of the selected characters; a notice, which appears): one event per turn of
+    /// the event loop, as the announcement of the selection (more requests and a change of the
+    /// selection or of the mode in one turn are one event: the last requested text, else the mode,
+    /// else the selection); an empty text announces the selection.
     void announce(const QString& text);
 
 Q_SIGNALS:
@@ -249,6 +252,20 @@ private:
     void onSceneRectChanged(const QRectF& rectangle);
     void onSelectionChanged();
     void onAnnouncementQueued();
+    void queueAnnouncement();
+
+    /// The mode of the canvas as a key (the active tool, Preview, the levels of the isolation): a change of it is
+    /// announced (contract 9, item 3); the first key read is only remembered
+    QString getModeKey() const;
+    void checkModeChange();
+    void onActiveToolChanged(const QString& toolId);
+
+    /// The accessible description of the view follows the selection, the tool and the isolation (contract 9, item 3)
+    QString updateDescription();
+
+    /// The point of the context menu opened by the keyboard (Shift+F10, the menu key): the middle of the selection on
+    /// the screen, the middle of the view without a visible selection (viewport coordinates)
+    QPoint getKeyboardMenuPoint() const;
 
     void onPageChanged();
     void onContainerChanged();
@@ -274,9 +291,13 @@ private:
     int m_rulerLeading = 0;                         ///< Pixels of the ruler strip over the leading edge (setRulerMargins)
     int m_rulerTop = 0;                             ///< Pixels of the ruler strip over the top edge
     bool m_isAnnouncementQueued = false;
+    bool m_isSelectionAnnounced = false;            ///< The selection changed (or announce asked for it) in this turn
+    bool m_isModeAnnounced = false;                 ///< The mode changed in this turn
     QString m_requestedAnnouncement;                ///< announce (empty: the selection)
     QString m_announcementText;
     int m_announcementCount = 0;
+    QString m_modeKey;                              ///< getModeKey of the last check
+    bool m_isModeKnown = false;                     ///< m_modeKey was read once
 };
 
 /// The canvas page of the tool (PDFDocumentToolGUI::createCanvasPage): the view, the widgets of

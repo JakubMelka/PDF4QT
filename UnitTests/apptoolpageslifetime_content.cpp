@@ -140,8 +140,9 @@ pdf::PDFAppEditContentContext* ToolPagesLifetimeContentSteps::context(const Tool
 
 bool ToolPagesLifetimeContentSteps::enableTool(pdftest::AppToolShellFixture& fixture)
 {
-    return !fixture.context->getSettings().setValue(pdf::PDFSettingKeys::advancedDeveloperMode(), true).isError() &&
-           pdftest::AppToolShellFixture::waitFor([]() { return pdf::PDFAppToolGUIContent::isContentToolRegistered(); });
+    // The tool is released (stage E6): PDFAppBuiltinTools::registerAll registers it, no setting is written - the step
+    // only waits for the registration
+    return fixture.context && pdftest::AppToolShellFixture::waitFor([]() { return pdf::PDFAppToolGUIContent::isContentToolRegistered(); });
 }
 
 pdf::PDFAppDocumentTab* ToolPagesLifetimeContentSteps::openDocument(pdftest::AppToolShellFixture& fixture)

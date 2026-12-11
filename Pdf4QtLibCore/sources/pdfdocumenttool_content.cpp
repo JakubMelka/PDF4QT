@@ -33,11 +33,17 @@
 
 #include "pdfcatalog.h"
 #include "pdfcontentcommands.h"
+#include "pdfcontentcommands_groups.h"
 #include "pdfcontentcommands_layers.h"
 #include "pdfcontentcommands_structure.h"
+#include "pdfcontentcommands_text.h"
 #include "pdfcontentdocumentwriter.h"
 #include "pdfcontenteditsession.h"
 #include "pdfcontentjson.h"
+#include "pdfcontentlayers.h"
+#include "pdfcontentmcp.h"
+#include "pdfcontentnode.h"
+#include "pdfcontentstructuretypes.h"
 #include "pdfdocmdppermissions.h"
 #include "pdfdocumentbuilder.h"
 #include "pdfdocumentpageoperations.h"
@@ -45,16 +51,20 @@
 #include "pdfexception.h"
 #include "pdfform.h"
 #include "pdfoperationcontrol.h"
+#include "pdfoptionalcontent.h"
 #include "pdfpage.h"
 #include "pdfprogress.h"
 #include "pdfresourcewalk.h"
 
 #include <algorithm>
+#include <limits>
 
 #include <QFileInfo>
+#include <QFontDatabase>
 #include <QJsonArray>
 #include <QJsonObject>
 
+#include <map>
 #include <set>
 #include <utility>
 
@@ -92,6 +102,12 @@ public:
     static QString getOperations(const QVariantMap& parameters)
     {
         return parameters.value(QString::fromLatin1(Tool::PARAMETER_OPERATIONS)).toString();
+    }
+
+    /// The section of the mode list (stage E6); SECTION_PAGES by default
+    static QString getSection(const QVariantMap& parameters)
+    {
+        return parameters.value(QString::fromLatin1(Tool::PARAMETER_SECTION), QString::fromLatin1(Tool::SECTION_PAGES)).toString();
     }
 
     /// The mode apply has exactly one of the snapshot and the operations (KE.8); the reason otherwise
@@ -243,6 +259,104 @@ public:
         }
 
         return true;
+    }
+
+    /// Stage E6 (pdfcontentmcp.h, contract 1): loads the cells of the tiling patterns, which fill or stroke the paths
+    /// and texts of a loaded page, of the loaded forms it draws and of the cells loaded so (a cell in a cell), so that
+    /// the listing names their nodes and a script reaches them. Called after loadPage: no form is loaded here (the
+    /// forms of a page, and so its revision, stay what loadPage made them). One visited set for the whole walk over
+    /// the containers, the nesting of the session, at most PDFContentMcp::MAXIMUM_PATTERN_CELL_COUNT cells; a cell,
+    /// which cannot be loaded, is left out.
+    /// \returns false, when the run was canceled
+    static bool loadPatternCells(PDFContentEditSession* session, PDFInteger pageIndex, const PDFOperationControl* control)
+    {
+        const PDFContentContainerKey pageKey = session->getPageKey(pageIndex);
+        if (!pageKey.isValid() || !session->getContainer(pageKey))
+        {
+            return true;
+        }
+
+        std::set<PDFContentContainerKey> visited;
+        std::vector<std::pair<PDFContentContainerKey, int>> queue;
+        std::map<PDFObjectReference, bool> isTiling;
+        queue.emplace_back(pageKey, 0);
+        visited.insert(pageKey);
+        int cellCount = 0;
+
+        std::vector<const PDFContentNode*> stack;
+        for (size_t i = 0; i < queue.size(); ++i)
+        {
+            if (PDFOperationControl::isOperationCanceled(control))
+            {
+                return false;
+            }
+
+            // Copies: the queue grows
+            const PDFContentContainerKey key = queue[i].first;
+            const int nesting = queue[i].second;
+            const PDFContentContainerPointer container = session->getContainer(key);
+            if (!container || !container->getRoot() || nesting >= PDFContentEditSession::MAXIMUM_CONTAINER_NESTING)
+            {
+                continue;
+            }
+
+            stack.clear();
+            stack.push_back(container->getRoot().get());
+            while (!stack.empty())
+            {
+                const PDFContentNode* node = stack.back();
+                stack.pop_back();
+
+                if (node->getKind() == PDFContentNodeKind::FormUse && node->getData().xobject.isValid())
+                {
+                    // A form loadPage has loaded: its paths can use patterns too
+                    const PDFContentContainerKey formKey = PDFContentContainerKey::createForm(node->getData().xobject);
+                    if (session->getContainer(formKey) && visited.insert(formKey).second)
+                    {
+                        queue.emplace_back(formKey, nesting + 1);
+                    }
+                }
+                else if (node->getKind() == PDFContentNodeKind::Path || node->getKind() == PDFContentNodeKind::TextObject)
+                {
+                    for (const bool isStroking : { false, true })
+                    {
+                        const PDFObject pattern = PDFContentPatterns::getPatternOfNode(session, key, node->getId(), isStroking);
+                        if (!pattern.isReference() || cellCount >= PDFContentMcp::MAXIMUM_PATTERN_CELL_COUNT)
+                        {
+                            continue;
+                        }
+
+                        auto it = isTiling.find(pattern.getReference());
+                        if (it == isTiling.cend())
+                        {
+                            const std::optional<PDFContentPatternInfo> info = PDFContentPatterns::describe(session, pattern);
+                            it = isTiling.emplace(pattern.getReference(), info && info->kind != PDFContentPatternInfo::Kind::Shading).first;
+                        }
+
+                        const PDFContentContainerKey cellKey = PDFContentContainerKey::createPatternCell(pattern.getReference());
+                        if (it->second && visited.insert(cellKey).second)
+                        {
+                            QString cellError;
+                            if (session->getContainer(cellKey) || session->loadContainer(cellKey, control, &cellError))
+                            {
+                                ++cellCount;
+                                queue.emplace_back(cellKey, nesting + 1);
+                            }
+                        }
+                    }
+                }
+
+                for (const PDFContentNodePointer& child : node->getChildren())
+                {
+                    if (child)
+                    {
+                        stack.push_back(child.get());
+                    }
+                }
+            }
+        }
+
+        return !PDFOperationControl::isOperationCanceled(control);
     }
 
     /// Number of the objects of a listing, which were listed whole
@@ -479,6 +593,16 @@ public:
                 {
                     stack.push_back(children.toArray());
                 }
+
+                // Stage E6: the nodes of the cells of the patterns carry texts of the document too
+                for (const char* key : { "fillPattern", "strokePattern" })
+                {
+                    const QJsonValue cellChildren = object.value(QString::fromLatin1(key)).toObject().value(QStringLiteral("children"));
+                    if (cellChildren.isArray())
+                    {
+                        stack.push_back(cellChildren.toArray());
+                    }
+                }
             }
         }
         return count;
@@ -563,12 +687,34 @@ public:
         }
         else if (node.reference.isValid())
         {
+            // A stream (a form, a cell, an appearance stream, the group of a soft mask) or a dictionary (a Type 3 font)
             const PDFObject owner = input->getObjectByReference(node.reference);
-            originalResources = owner.isStream() ? owner.getStream()->getDictionary()->get("Resources") : PDFObject();
+            const PDFDictionary* dictionary = owner.isStream() ? owner.getStream()->getDictionary() : (owner.isDictionary() ? owner.getDictionary() : nullptr);
+            originalResources = dictionary ? dictionary->get("Resources") : PDFObject();
         }
 
         const std::set<PDFObjectReference> original = getUsedGroups(input, originalResources, goneLayers);
         result.insert(original.cbegin(), original.cend());
+
+        // R35-4: an annotation is drawn only when the layer of its own /OC is on (ISO 32000-2, 8.11.3.3, 12.5.2); the
+        // value is judged by the rule of a property list (PDFContentLayers::getUsedLayers), in both documents
+        if (node.kind == PDFResourceOwnerKind::AppearanceStream && node.annotation.isValid())
+        {
+            for (const PDFDocument* document : { written, input })
+            {
+                const PDFDictionary* annotation = document->getDictionaryFromObject(document->getObjectByReference(node.annotation));
+                const PDFObject& optionalContent = annotation ? annotation->get("OC") : PDFObject();
+                if (!optionalContent.isNull())
+                {
+                    PDFDictionaryBuilder properties;
+                    properties.addEntry(PDFInplaceOrMemoryString("OC"), optionalContent);
+                    PDFDictionaryBuilder resources;
+                    resources.addEntry(PDFInplaceOrMemoryString("Properties"), PDFObject::createDictionary(std::move(properties)));
+                    const std::set<PDFObjectReference> groups = getUsedGroups(document, PDFObject::createDictionary(std::move(resources)), goneLayers);
+                    result.insert(groups.cbegin(), groups.cend());
+                }
+            }
+        }
         return result;
     }
 
@@ -982,15 +1128,894 @@ public:
         return *added + *changed + *deleted;
     }
 
+    /// Stage E6 (pdfcontentmcp.h, contract 2): what the operations of a script did, for the data of the result
+    struct ScriptFacts
+    {
+        QJsonObject operationCounts;        ///< DATA_OPERATION_COUNTS
+        QJsonArray textsWritten;            ///< DATA_TEXTS_WRITTEN
+        qint64 textsWrittenCount = 0;       ///< DATA_TEXTS_WRITTEN_COUNT
+        qint64 textsInvisibleCount = 0;     ///< DATA_TEXTS_INVISIBLE_COUNT
+        QJsonArray fontsNotInstalled;       ///< DATA_FONTS_NOT_INSTALLED
+        QJsonArray objectsInHiddenLayers;   ///< DATA_OBJECTS_IN_HIDDEN_LAYERS
+        PDFContentLayersModelPointer layersBefore;                          ///< The layers model of the document, before the first operation
+        std::map<PDFObjectReference, OCState> drawnLayerStates;             ///< The states on screen the image of a page draws after the script (getDrawnLayerStates; R35-3)
+        std::vector<PDFObjectReference> namedLayers;                        ///< The layers the executed layer operations named, each once, in the order of its first operation
+        std::set<PDFObjectReference> reorderedLayers;                       ///< The layers an executed reorder_layer named
+        std::map<PDFObjectReference, std::set<PDFInteger>> newLayerPages;   ///< A layer the script added: the pages of the session, whose content uses it
+    };
+
+    /// A string an operation of a script wrote (pdfcontentmcp.h, contract 2, "textsWritten")
+    struct WrittenText
+    {
+        const char* kind = Tool::TEXT_KIND_TEXT;
+        PDFContentNodeReference node;       ///< Kind text: the text object; glyph_unicode: the node of the glyph; else not valid
+        QString text;
+    };
+
+    /// The types of the operations, which write a typed text (pdfcontentcommands_text.h)
+    static bool isTextOperation(const QString& type)
+    {
+        return type == QLatin1String(PDFContentCommandFactory::TYPE_ADD_TEXT) || type == QLatin1String(PDFContentCommandFactory::TYPE_SET_TEXT) ||
+               type == QLatin1String(PDFContentCommandFactory::TYPE_REPLACE_TEXT) || type == QLatin1String("replace_text_parts");
+    }
+
+    /// The types of the operations of the layers model (pdfcontentcommands_layers.h)
+    static bool isLayerOperation(const QString& type)
+    {
+        return type == QLatin1String(PDFContentCommandFactory::TYPE_ADD_LAYER) || type == QLatin1String(PDFContentCommandFactory::TYPE_RENAME_LAYER) ||
+               type == QLatin1String(PDFContentCommandFactory::TYPE_SET_LAYER_PROPERTIES) || type == QLatin1String(PDFContentCommandFactory::TYPE_REORDER_LAYER) ||
+               type == QLatin1String(PDFContentCommandFactory::TYPE_DELETE_LAYER);
+    }
+
+    /// The strings of an operation, which are no typed text of a page (contract 2, the kinds of "textsWritten"
+    /// but "text"): the names of layers, the texts of tags, free names of types, Unicode values of glyphs. An empty
+    /// value is left out (it removes a text).
+    static void addOperationStrings(const QString& type, const QJsonObject& item, const PDFContentNodeReference& node, std::vector<WrittenText>* texts)
+    {
+        const auto add = [texts, &item](const char* key, const char* kind, const PDFContentNodeReference& textNode)
+        {
+            const QString value = item.value(QString::fromLatin1(key)).toString();
+            if (!value.isEmpty())
+            {
+                texts->push_back(WrittenText{ kind, textNode, value });
+            }
+        };
+        const auto addFreeType = [texts, &item](const char* key)
+        {
+            const QString value = item.value(QString::fromLatin1(key)).toString();
+            if (!value.isEmpty() && !PDFContentStructureTypes::isStandardType(value.toUtf8()))
+            {
+                texts->push_back(WrittenText{ Tool::TEXT_KIND_TAG_TYPE, PDFContentNodeReference(), value });
+            }
+        };
+
+        if (type == QLatin1String(PDFContentCommandFactory::TYPE_ADD_LAYER) || type == QLatin1String(PDFContentCommandFactory::TYPE_RENAME_LAYER) ||
+            type == QLatin1String(PDFContentCommandFactory::TYPE_SET_LAYER_PROPERTIES))
+        {
+            add(PDFContentLayerCommands::KEY_NAME, Tool::TEXT_KIND_LAYER_NAME, PDFContentNodeReference());
+        }
+        else if (type == QLatin1String(PDFContentCommandFactory::TYPE_SET_TAG_PROPERTIES))
+        {
+            addFreeType(PDFContentStructureCommands::KEY_TAG_TYPE);
+            add(PDFContentStructureCommands::KEY_TITLE, Tool::TEXT_KIND_TAG_TITLE, PDFContentNodeReference());
+            add(PDFContentStructureCommands::KEY_ALTERNATE_TEXT, Tool::TEXT_KIND_TAG_ALT, PDFContentNodeReference());
+            add(PDFContentStructureCommands::KEY_ACTUAL_TEXT, Tool::TEXT_KIND_TAG_ACTUAL_TEXT, PDFContentNodeReference());
+            add(PDFContentStructureCommands::KEY_EXPANDED_TEXT, Tool::TEXT_KIND_TAG_EXPANDED, PDFContentNodeReference());
+            add(PDFContentStructureCommands::KEY_LANGUAGE, Tool::TEXT_KIND_TAG_LANG, PDFContentNodeReference());
+        }
+        else if (type == QLatin1String(PDFContentCommandFactory::TYPE_ADD_TAG) || type == QLatin1String(PDFContentCommandFactory::TYPE_TAG))
+        {
+            addFreeType(PDFContentStructureCommands::KEY_TAG_TYPE);
+        }
+        else if (type == QLatin1String(PDFContentCommandFactory::TYPE_MARK_ARTIFACT))
+        {
+            // ISO 32000-2, 14.8.2.2.2, Table 363: the subtypes of Pagination; another one is a free name
+            const QString subtype = item.value(QString::fromLatin1(PDFContentStructureCommands::KEY_SUBTYPE)).toString();
+            const std::vector<QByteArray> subtypes = PDFContentStructureTypes::getArtifactSubtypes("Pagination");
+            if (!subtype.isEmpty() && std::find(subtypes.cbegin(), subtypes.cend(), subtype.toUtf8()) == subtypes.cend())
+            {
+                texts->push_back(WrittenText{ Tool::TEXT_KIND_ARTIFACT_SUBTYPE, PDFContentNodeReference(), subtype });
+            }
+        }
+        else if (type == QLatin1String(PDFContentCommandFactory::TYPE_SET_GLYPH_UNICODE))
+        {
+            add(PDFContentTextCommands::KEY_UNICODE, Tool::TEXT_KIND_GLYPH_UNICODE, node);
+        }
+    }
+
+    /// The page of a container: a page itself, or the page, which draws a form; -1 when not known
+    static PDFInteger getPageOfContainer(const PDFContentEditSession& session, const PDFContentContainerKey& key)
+    {
+        if (key.kind == PDFContentContainerKey::Kind::Page)
+        {
+            return key.pageIndex;
+        }
+
+        PDFInteger pageIndex = -1;
+        std::vector<PDFContentNodeId> formPath;
+        if (!key.isValid() || !session.getFormPath(key, &pageIndex, &formPath))
+        {
+            return -1;
+        }
+        return pageIndex;
+    }
+
+    /// The text object of a node after the run: the node itself, or the text object it is inside of; not valid,
+    /// when the node does not exist any more or is in no text object. The walk up ends at the root of the container.
+    static PDFContentNodeReference getTextObject(const PDFContentEditSession& session, const PDFContentNodeReference& reference)
+    {
+        const PDFContentContainerPointer container = reference.container.isValid() ? session.getContainer(reference.container) : PDFContentContainerPointer();
+        PDFContentNodePointer node = container ? container->getNode(reference.node) : PDFContentNodePointer();
+        while (node)
+        {
+            if (node->getKind() == PDFContentNodeKind::TextObject)
+            {
+                return PDFContentNodeReference{ reference.container, node->getId() };
+            }
+            node = container->getParent(node->getId());
+        }
+        return PDFContentNodeReference();
+    }
+
+    /// An item of "textsWritten": a hidden item carries its whole text (R35-1: the caller has refused one longer than
+    /// MAXIMUM_HIDDEN_TEXT_LENGTH), a visible one its first WRITTEN_TEXT_LENGTH characters
+    /// \param hiddenLayer The name of the layer, which hides a text on screen; empty, when no layer hides it
+    static QJsonObject createWrittenText(const PDFContentEditSession& session,
+                                         const char* kind,
+                                         const PDFContentNodeReference& node,
+                                         const QString& text,
+                                         bool isInvisible,
+                                         const QString& hiddenLayer)
+    {
+        const bool isHidden = qstrcmp(kind, Tool::TEXT_KIND_TEXT) != 0 || isInvisible || !hiddenLayer.isEmpty();
+
+        QJsonObject item;
+        item.insert(QString::fromLatin1(Tool::TEXT_KEY_KIND), QString::fromLatin1(kind));
+        const PDFInteger pageIndex = getPageOfContainer(session, node.container);
+        if (pageIndex >= 0)
+        {
+            item.insert(QString::fromLatin1(Tool::TEXT_KEY_PAGE), qint64(pageIndex + 1));
+        }
+        item.insert(QString::fromLatin1(Tool::TEXT_KEY_TEXT), isHidden ? text : text.left(PDFContentMcp::WRITTEN_TEXT_LENGTH));
+        item.insert(QString::fromLatin1(Tool::TEXT_KEY_LENGTH), qint64(text.size()));
+        if (isInvisible)
+        {
+            item.insert(QString::fromLatin1(Tool::TEXT_KEY_INVISIBLE), true);
+        }
+        if (!hiddenLayer.isEmpty())
+        {
+            item.insert(QString::fromLatin1(Tool::TEXT_KEY_LAYER), hiddenLayer.left(PDFContentMcp::WRITTEN_TEXT_LENGTH));
+        }
+        return item;
+    }
+
+    /// The states on screen after a script, which the image of a page draws (R35-3; the rule of
+    /// PDFDocumentToolContent::getDrawnLayerStates). The states of the document of the run are those of the renderer
+    /// (PDFOptionalContentActivity, OCUsage::View). The states after the script come from the layers model of the
+    /// session as the document writer writes them (every layer the script set has its explicit /ON or /OFF), except
+    /// - a layer, whose initial state the script did not change, keeps its state of the document (also "unknown" of a
+    ///   /BaseState /Unchanged, which the renderer shows), and
+    /// - a layer, which /AS of the event View of the default configuration names, is set by its /ViewState, which the
+    ///   renderer applies last (ISO 32000-2, 8.11.4.4; PDFOptionalContentActivity::applyConfiguration): no command
+    ///   changes /AS of the event View or /ViewState, so its state after is its state before. A /ViewState, which no
+    ///   /AS names, has no effect on the screen (the renderer of PDF4QT reads it only through /AS).
+    /// A new layer is not in the document: its state is its state in the model (no /Usage, no /AS).
+    static std::map<PDFObjectReference, OCState> getDrawnLayerStatesOfSession(const PDFDocument* input,
+                                                                              const PDFContentLayersModel* before,
+                                                                              const PDFContentLayersModel* after,
+                                                                              const std::optional<std::map<PDFObjectReference, OCState>>& tabStates)
+    {
+        if (!input || !after)
+        {
+            return std::map<PDFObjectReference, OCState>();
+        }
+
+        const PDFOptionalContentActivity activity(input, OCUsage::View, nullptr);
+        const std::map<PDFObjectReference, OCState> statesBefore = activity.getStates();
+
+        std::set<PDFObjectReference> viewGroups;
+        const PDFOptionalContentProperties* properties = input->getCatalog()->getOptionalContentProperties();
+        if (properties && properties->isValid())
+        {
+            for (const PDFOptionalContentConfiguration::UsageApplication& application : properties->getDefaultConfiguration().getUsageApplications())
+            {
+                if (PDFOptionalContentConfiguration::getUsageFromName(application.event) == OCUsage::View)
+                {
+                    viewGroups.insert(application.optionalContentGroups.cbegin(), application.optionalContentGroups.cend());
+                }
+            }
+        }
+
+        std::map<PDFObjectReference, OCState> statesAfter;
+        for (const PDFContentLayer& layer : after->getLayers())
+        {
+            const PDFContentLayer* old = before ? before->getLayer(layer.reference) : nullptr;
+            const bool isStateKept = old && old->isOn == layer.isOn && old->isInitialStateExplicit == layer.isInitialStateExplicit;
+            auto it = statesBefore.find(layer.reference);
+            if (it != statesBefore.cend() && (isStateKept || viewGroups.count(layer.reference)))
+            {
+                statesAfter[layer.reference] = it->second;
+            }
+            else if (it != statesBefore.cend() || !old)
+            {
+                statesAfter[layer.reference] = layer.isOn ? OCState::ON : OCState::OFF;
+            }
+            // else: a group, which only /D names (not in /OCGs) - the renderer does not know it and shows its content
+        }
+
+        return Tool::getDrawnLayerStates(statesBefore, statesAfter, tabStates ? *tabStates : std::map<PDFObjectReference, OCState>());
+    }
+
+    /// The layer, which hides a node of the session from the image of a page (R35-2, R35-3: ONE decision for the texts
+    /// of "textsWritten" and for "objectsInHiddenLayers"): a layer drawn OFF (\p drawnStates), which is the /OC of the
+    /// XObject of an image or of a use of a form, or of a marked content around the node - every one up to the root of
+    /// the container (ISO 32000-2, 8.11.2.1: nested optional content is visible only when every group is on), the
+    /// nearest first -, or, for a text object, of a marked content inside of it, which holds each of its shows (14.6.1).
+    /// A membership dictionary is not judged (contract 2). The walks are bounded by the nodes of the container.
+    /// \returns the group; not valid, when no layer hides the node
+    static PDFObjectReference getHidingLayer(const PDFContentEditSession& session, const PDFContentNodeReference& reference, const std::map<PDFObjectReference, OCState>& drawnStates)
+    {
+        const auto isHidden = [&drawnStates](PDFObjectReference group)
+        {
+            auto it = group.isValid() ? drawnStates.find(group) : drawnStates.cend();
+            return it != drawnStates.cend() && it->second == OCState::OFF;
+        };
+
+        const PDFContentContainerPointer container = reference.container.isValid() ? session.getContainer(reference.container) : PDFContentContainerPointer();
+        const PDFContentNodePointer node = container ? container->getNode(reference.node) : PDFContentNodePointer();
+        if (!node || drawnStates.empty())
+        {
+            return PDFObjectReference();
+        }
+
+        const PDFContentLayers::NodeLayer nodeLayer = PDFContentLayers::getLayerOfNode(&session, reference.container, reference.node);
+        if (nodeLayer.isOfXObject && isHidden(nodeLayer.reference))
+        {
+            return nodeLayer.reference;
+        }
+
+        PDFContentNodePointer current = node;
+        for (int depth = 0; current && depth <= PDFContentContainer::MAXIMUM_DEPTH + 2; ++depth)
+        {
+            if (current->getKind() == PDFContentNodeKind::MarkedContent && isHidden(current->getData().optionalContent))
+            {
+                return current->getData().optionalContent;
+            }
+            current = container->getParent(current->getId());
+        }
+
+        // A text object, whose every show is inside of a hidden marked content within BT ... ET
+        if (node->getKind() == PDFContentNodeKind::TextObject)
+        {
+            PDFObjectReference firstLayer;
+            bool hasShow = false;
+            std::vector<std::pair<const PDFContentNode*, PDFObjectReference>> stack;
+            stack.emplace_back(node.get(), PDFObjectReference());
+            while (!stack.empty())
+            {
+                const auto [inner, outerLayer] = stack.back();
+                stack.pop_back();
+
+                PDFObjectReference currentLayer = outerLayer;
+                if (!currentLayer.isValid() && inner->getKind() == PDFContentNodeKind::MarkedContent && isHidden(inner->getData().optionalContent))
+                {
+                    currentLayer = inner->getData().optionalContent;
+                }
+                if (inner->getKind() == PDFContentNodeKind::TextShow)
+                {
+                    hasShow = true;
+                    if (!currentLayer.isValid())
+                    {
+                        return PDFObjectReference();
+                    }
+                    if (!firstLayer.isValid())
+                    {
+                        firstLayer = currentLayer;
+                    }
+                }
+                for (const PDFContentNodePointer& child : inner->getChildren())
+                {
+                    if (child)
+                    {
+                        stack.emplace_back(child.get(), currentLayer);
+                    }
+                }
+            }
+            return hasShow ? firstLayer : PDFObjectReference();
+        }
+
+        return PDFObjectReference();
+    }
+
+    /// The name of a layer of the model after the script (the name a fact shows)
+    static QString getLayerName(const PDFContentEditSession& session, PDFObjectReference group)
+    {
+        const PDFContentLayersModelPointer layers = session.getLayers();
+        const PDFContentLayer* layer = layers ? layers->getLayer(group) : nullptr;
+        if (layer)
+        {
+            return PDFContentLayers::getDisplayName(*layer);
+        }
+        PDFContentLayer unnamed;
+        unnamed.reference = group;
+        return PDFContentLayers::getDisplayName(unnamed);
+    }
+
+    /// Contract 2, check 9: an operation, which names an existing layer or an existing tag, needs the revision of the
+    /// layers / of the structure in the script (a stale name would hit another layer or tag). A new layer or tag of
+    /// the script ("layer:new1", "tag:new1") and "none" need none; "root" needs it only with an index other than -1 in
+    /// a document with a structure tree (R33-15: the place in the reading order goes stale), appending needs none.
+    /// \param hasStructureTree The document has a structure tree (its structure revision is not empty)
+    /// \returns the error with the path of the key; empty, when the operation may run
+    static QString getModelRevisionError(const QJsonObject& item, const QString& path, const PDFContentScript& script, bool hasStructureTree)
+    {
+        const auto namesExisting = [](const QJsonValue& value, const QString& prefix)
+        {
+            const QJsonArray values = value.isArray() ? value.toArray() : QJsonArray({ value });
+            for (const QJsonValueConstRef item : values)
+            {
+                const QString text = item.toString();
+                if (text.startsWith(prefix) && !text.startsWith(prefix + QStringLiteral("new")))
+                {
+                    return true;
+                }
+            }
+            return false;
+        };
+
+        if (!script.layersRevision)
+        {
+            for (const char* key : { "layer", "parent" })
+            {
+                if (namesExisting(item.value(QString::fromLatin1(key)), QStringLiteral("layer:")))
+                {
+                    return QStringLiteral("%1.%2: %3").arg(path, QString::fromLatin1(key), PDFContentMcp::tr("The script has to give the revision of the layers (the section layers of the mode list)."));
+                }
+            }
+        }
+
+        if (!script.structureRevision)
+        {
+            const QJsonValue index = item.value(QString::fromLatin1(PDFContentStructureCommands::KEY_INDEX));
+            const bool isPlaced = !index.isUndefined() && !(index.isDouble() && index.toDouble() == -1.0);
+            for (const char* key : { "tag", "tags", "parent", "headers" })
+            {
+                const QJsonValue value = item.value(QString::fromLatin1(key));
+                const bool isRootPlace = hasStructureTree && isPlaced && value.toString() == QLatin1String("root");
+                if (namesExisting(value, QStringLiteral("tag:")) || isRootPlace)
+                {
+                    return QStringLiteral("%1.%2: %3").arg(path, QString::fromLatin1(key), PDFContentMcp::tr("The script has to give the revision of the tags (the section structure of the mode list)."));
+                }
+            }
+        }
+
+        return QString();
+    }
+
+    /// A text object shows a run in the text rendering mode 3 (neither fill nor stroke) or 7 (clip only): its text is
+    /// in the document and not seen on the page (ISO 32000-2, 9.3.6, Table 104). The walk is bounded by the nodes of
+    /// the container.
+    static bool isInvisibleText(const PDFContentEditSession& session, const PDFContentNodeReference& reference)
+    {
+        const PDFContentContainerPointer container = reference.container.isValid() ? session.getContainer(reference.container) : PDFContentContainerPointer();
+        const PDFContentNodePointer node = container ? container->getNode(reference.node) : PDFContentNodePointer();
+        std::vector<const PDFContentNode*> stack;
+        if (node)
+        {
+            stack.push_back(node.get());
+        }
+
+        while (!stack.empty())
+        {
+            const PDFContentNode* current = stack.back();
+            stack.pop_back();
+
+            if (current->getKind() == PDFContentNodeKind::TextShow && current->getState())
+            {
+                const TextRenderingMode mode = current->getState()->getState().getTextRenderingMode();
+                if (mode == TextRenderingMode::Invisible || mode == TextRenderingMode::Clip)
+                {
+                    return true;
+                }
+            }
+
+            for (const PDFContentNodePointer& child : current->getChildren())
+            {
+                if (child)
+                {
+                    stack.push_back(child.get());
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// The failure of a hidden item longer than MAXIMUM_HIDDEN_TEXT_LENGTH (R35-1: a hidden item is shown whole or
+    /// the script fails); no value, when it is not longer
+    static std::optional<PDFDocumentToolResult> checkHiddenLength(const char* kind, qint64 length, bool isTruncated)
+    {
+        if (!isTruncated && length <= PDFContentMcp::MAXIMUM_HIDDEN_TEXT_LENGTH)
+        {
+            return std::nullopt;
+        }
+        return PDFDocumentToolResult::createFailed(Tool::tr("The operations write a text of the kind %1 with %Ln character(s), which the pages do not show; such a text has at most %2 characters – shorten the text.", "", int(qMin<qint64>(length, std::numeric_limits<int>::max())))
+                                                       .arg(QString::fromLatin1(kind))
+                                                       .arg(PDFContentMcp::MAXIMUM_HIDDEN_TEXT_LENGTH));
+    }
+
+    /// The facts of the texts a script wrote, AFTER the whole script (pdfcontentmcp.h, contract 2, "What the image of a
+    /// page cannot show"): "invisible" for the script as a whole, a text in a layer the image does not draw, the
+    /// hidden items first and whole.
+    /// \param touchedNodes The nodes the executed operations added or changed (PDFContentChange), each once
+    /// \returns the failure of a script, which writes more hidden items than one call may or a hidden item longer than
+    ///          MAXIMUM_HIDDEN_TEXT_LENGTH; no value otherwise
+    static std::optional<PDFDocumentToolResult> addWrittenTexts(const PDFContentEditSession& session,
+                                                                const std::vector<WrittenText>& texts,
+                                                                const std::vector<PDFContentNodeReference>& touchedNodes,
+                                                                ScriptFacts* facts)
+    {
+        // The text objects the script added or changed, each once, in the order the operations touched them, and the
+        // hidden ones among them: invisible by their mode (a walk of each subtree), or in a layer the image of the
+        // page does not draw (a walk up and of the subtree); together bounded by the nodes of the changed containers
+        std::vector<PDFContentNodeReference> textObjects;
+        std::set<PDFContentNodeReference> seenTextObjects;
+        std::set<PDFContentNodeReference> invisibleTextObjects;
+        std::map<PDFContentNodeReference, PDFObjectReference> layerHiddenTextObjects;
+        for (const PDFContentNodeReference& reference : touchedNodes)
+        {
+            const PDFContentNodeReference textObject = getTextObject(session, reference);
+            if (textObject.isValid() && seenTextObjects.insert(textObject).second)
+            {
+                textObjects.push_back(textObject);
+                if (isInvisibleText(session, textObject))
+                {
+                    invisibleTextObjects.insert(textObject);
+                }
+                const PDFObjectReference layer = getHidingLayer(session, textObject, facts->drawnLayerStates);
+                if (layer.isValid())
+                {
+                    layerHiddenTextObjects[textObject] = layer;
+                }
+            }
+        }
+        facts->textsInvisibleCount = qint64(invisibleTextObjects.size());
+
+        const auto isHiddenObject = [&](const PDFContentNodeReference& textObject)
+        {
+            return textObject.isValid() && (invisibleTextObjects.count(textObject) || layerHiddenTextObjects.count(textObject));
+        };
+        const auto getLayerOfObject = [&](const PDFContentNodeReference& textObject)
+        {
+            auto it = textObject.isValid() ? layerHiddenTextObjects.find(textObject) : layerHiddenTextObjects.cend();
+            return it != layerHiddenTextObjects.cend() ? getLayerName(session, it->second) : QString();
+        };
+
+        // First the counts and the lengths: nothing is built for a script, which is refused (a copy of many invisible
+        // objects would otherwise make their texts first)
+        std::vector<PDFContentNodeReference> itemTextObjects(texts.size());
+        std::set<PDFContentNodeReference> listedTextObjects;
+        qint64 hiddenCount = 0;
+        qint64 visibleCount = 0;
+        for (size_t i = 0; i < texts.size(); ++i)
+        {
+            const WrittenText& written = texts[i];
+            const bool isText = qstrcmp(written.kind, Tool::TEXT_KIND_TEXT) == 0;
+            itemTextObjects[i] = isText ? getTextObject(session, written.node) : PDFContentNodeReference();
+            if (itemTextObjects[i].isValid())
+            {
+                listedTextObjects.insert(itemTextObjects[i]);
+            }
+            if (!isText || isHiddenObject(itemTextObjects[i]))
+            {
+                ++hiddenCount;
+            }
+            else
+            {
+                ++visibleCount;
+            }
+        }
+        for (const PDFContentNodeReference& textObject : textObjects)
+        {
+            if (isHiddenObject(textObject) && !listedTextObjects.count(textObject))
+            {
+                ++hiddenCount;
+            }
+        }
+
+        if (hiddenCount > PDFContentMcp::MAXIMUM_WRITTEN_TEXT_COUNT)
+        {
+            return PDFDocumentToolResult::createFailed(Tool::tr("The operations write %Ln text(s), which the pages do not show; one call writes at most %1 of them – split the script.", "", int(hiddenCount))
+                                                           .arg(PDFContentMcp::MAXIMUM_WRITTEN_TEXT_COUNT));
+        }
+
+        // The texts of the hidden objects of no listed item (at most MAXIMUM_WRITTEN_TEXT_COUNT of them), and the
+        // lengths of every hidden item
+        std::vector<std::pair<PDFContentNodeReference, QString>> objectTexts;
+        for (const PDFContentNodeReference& textObject : textObjects)
+        {
+            if (isHiddenObject(textObject) && !listedTextObjects.count(textObject))
+            {
+                const PDFContentContainerPointer container = session.getContainer(textObject.container);
+                const PDFContentNodePointer node = container ? container->getNode(textObject.node) : PDFContentNodePointer();
+                bool isTruncated = false;
+                QString text = node ? PDFContentJson::getNodeText(*node, &isTruncated) : QString();
+                if (std::optional<PDFDocumentToolResult> failure = checkHiddenLength(Tool::TEXT_KIND_TEXT, text.size(), isTruncated))
+                {
+                    return failure;
+                }
+                objectTexts.emplace_back(textObject, std::move(text));
+            }
+        }
+        for (size_t i = 0; i < texts.size(); ++i)
+        {
+            const WrittenText& written = texts[i];
+            const bool isText = qstrcmp(written.kind, Tool::TEXT_KIND_TEXT) == 0;
+            if (!isText || isHiddenObject(itemTextObjects[i]))
+            {
+                if (std::optional<PDFDocumentToolResult> failure = checkHiddenLength(written.kind, written.text.size(), false))
+                {
+                    return failure;
+                }
+            }
+        }
+
+        // The hidden items in the order of the operations, then the hidden objects of no listed item, then the
+        // visible items up to the bound
+        QJsonArray visible;
+        for (size_t i = 0; i < texts.size(); ++i)
+        {
+            const WrittenText& written = texts[i];
+            const bool isText = qstrcmp(written.kind, Tool::TEXT_KIND_TEXT) == 0;
+            const PDFContentNodeReference& textObject = itemTextObjects[i];
+            if (!isText || isHiddenObject(textObject))
+            {
+                const bool isInvisible = textObject.isValid() && invisibleTextObjects.count(textObject) > 0;
+                facts->textsWritten.append(createWrittenText(session, written.kind, written.node, written.text, isInvisible, getLayerOfObject(textObject)));
+            }
+            else if (visible.size() < PDFContentMcp::MAXIMUM_WRITTEN_TEXT_COUNT)
+            {
+                visible.append(createWrittenText(session, written.kind, written.node, written.text, false, QString()));
+            }
+        }
+        for (const auto& [textObject, text] : objectTexts)
+        {
+            facts->textsWritten.append(createWrittenText(session, Tool::TEXT_KIND_TEXT, textObject, text, invisibleTextObjects.count(textObject) > 0, getLayerOfObject(textObject)));
+        }
+        for (const QJsonValueConstRef item : visible)
+        {
+            facts->textsWritten.append(item);
+        }
+        facts->textsWrittenCount = hiddenCount + visibleCount;
+        return std::nullopt;
+    }
+
+    /// The text of a print or an export state, as the section layers of a listing writes it
+    static QString getUsageStateText(PDFContentLayerUsageState state)
+    {
+        switch (state)
+        {
+            case PDFContentLayerUsageState::On:
+                return QString::fromLatin1(Tool::USAGE_STATE_ON);
+            case PDFContentLayerUsageState::Off:
+                return QString::fromLatin1(Tool::USAGE_STATE_OFF);
+            case PDFContentLayerUsageState::Unset:
+                break;
+        }
+        return QString::fromLatin1(Tool::USAGE_STATE_UNSET);
+    }
+
+    /// The layers an executed layer operation named (contract 2, "layersChanged"): the layer of "layer", or the layer
+    /// add_layer added (the one of the model after, which the model before has not)
+    static void addNamedLayers(const QString& type,
+                               const QJsonObject& item,
+                               const PDFContentLayersModelPointer& before,
+                               const PDFContentLayersModelPointer& after,
+                               ScriptFacts* facts)
+    {
+        std::vector<PDFObjectReference> layers;
+        if (type == QLatin1String(PDFContentCommandFactory::TYPE_ADD_LAYER))
+        {
+            for (const PDFContentLayer& layer : after ? after->getLayers() : std::vector<PDFContentLayer>())
+            {
+                if (!before || !before->getLayer(layer.reference))
+                {
+                    layers.push_back(layer.reference);
+                }
+            }
+        }
+        else if (before)
+        {
+            const std::optional<PDFObjectReference> layer = before->parseLayerText(item.value(QString::fromLatin1(PDFContentLayerCommands::KEY_LAYER)).toString());
+            if (layer)
+            {
+                layers.push_back(*layer);
+                if (type == QLatin1String(PDFContentCommandFactory::TYPE_REORDER_LAYER))
+                {
+                    facts->reorderedLayers.insert(*layer);
+                }
+            }
+        }
+
+        for (const PDFObjectReference& layer : layers)
+        {
+            if (std::find(facts->namedLayers.cbegin(), facts->namedLayers.cend(), layer) == facts->namedLayers.cend())
+            {
+                facts->namedLayers.push_back(layer);
+            }
+        }
+    }
+
+    /// The facts of the layers of a script after the run, which need the session (contract 2): the objects put into a
+    /// layer off for the screen, and the pages of the session, whose content uses a layer the script added
+    /// \param candidates The nodes the operations added and the nodes assign_layer moved
+    static void addLayerFacts(const PDFContentEditSession& session, const std::vector<PDFContentNodeReference>& candidates, ScriptFacts* facts)
+    {
+        const PDFContentLayersModelPointer layers = session.getLayers();
+        if (!layers)
+        {
+            return;
+        }
+
+        // A counted object is no wrapper, no state and no run of a text, and no counted object is above it (a copied
+        // group counts once)
+        const auto isObject = [](const PDFContentNode& node)
+        {
+            switch (node.getKind())
+            {
+                case PDFContentNodeKind::Group:
+                case PDFContentNodeKind::TextObject:
+                case PDFContentNodeKind::Path:
+                case PDFContentNodeKind::Image:
+                case PDFContentNodeKind::FormUse:
+                case PDFContentNodeKind::Shading:
+                    return true;
+                default:
+                    return false;
+            }
+        };
+
+        const std::set<PDFContentNodeReference> candidateSet(candidates.cbegin(), candidates.cend());
+        std::map<PDFObjectReference, PDFInteger> counts;
+        for (const PDFContentNodeReference& reference : candidateSet)
+        {
+            const PDFContentContainerPointer container = session.getContainer(reference.container);
+            const PDFContentNodePointer node = container ? container->getNode(reference.node) : PDFContentNodePointer();
+            if (!node || !isObject(*node))
+            {
+                continue;
+            }
+
+            bool hasCountedAncestor = false;
+            for (PDFContentNodePointer parent = container->getParent(reference.node); parent && !hasCountedAncestor; parent = container->getParent(parent->getId()))
+            {
+                hasCountedAncestor = isObject(*parent) && candidateSet.count(PDFContentNodeReference{ reference.container, parent->getId() }) > 0;
+            }
+            if (hasCountedAncestor)
+            {
+                continue;
+            }
+
+            // R35-3: the one decision of the texts too, by the states the preview draws
+            const PDFObjectReference hidingLayer = getHidingLayer(session, reference, facts->drawnLayerStates);
+            if (hidingLayer.isValid())
+            {
+                ++counts[hidingLayer];
+            }
+        }
+
+        for (const PDFContentLayer& layer : layers->getLayers())
+        {
+            auto it = counts.find(layer.reference);
+            if (it != counts.cend())
+            {
+                QJsonObject item;
+                item.insert(QString::fromLatin1(Tool::HIDDEN_KEY_LAYER), PDFContentLayers::getDisplayName(layer).left(PDFContentMcp::WRITTEN_TEXT_LENGTH));
+                item.insert(QString::fromLatin1(Tool::HIDDEN_KEY_COUNT), qint64(it->second));
+                facts->objectsInHiddenLayers.append(item);
+            }
+        }
+
+        // The pages of a new layer: its content can only be in the containers of the session (one count per container)
+        std::set<PDFObjectReference> newLayers;
+        for (const PDFObjectReference& reference : facts->namedLayers)
+        {
+            const PDFContentLayer* layer = layers->getLayer(reference);
+            if (layer && (!facts->layersBefore || !facts->layersBefore->getLayer(reference)))
+            {
+                newLayers.insert(reference);
+            }
+        }
+        if (newLayers.empty())
+        {
+            return;
+        }
+        for (const PDFContentContainerKey& key : session.getContainerKeys())
+        {
+            const std::map<PDFObjectReference, PDFInteger> containerCounts = PDFContentLayers::countObjects(&session, key);
+            const PDFInteger pageIndex = getPageOfContainer(session, key);
+            for (const PDFObjectReference& reference : newLayers)
+            {
+                auto it = containerCounts.find(reference);
+                if (pageIndex >= 0 && it != containerCounts.cend() && it->second > 0)
+                {
+                    facts->newLayerPages[reference].insert(pageIndex);
+                }
+            }
+        }
+    }
+
+    /// What the script did to the layers of the document (contract 2, "layersChanged", "pagesChanged")
+    struct LayerChanges
+    {
+        QJsonArray items;                   ///< DATA_LAYERS_CHANGED
+        std::set<PDFInteger> pages;         ///< The pages, whose content uses a layer, whose state the script changed or which it deleted
+        QString refusedLayer;               ///< The first such layer, whose change alone reaches more than MAXIMUM_CHANGED_PAGE_COUNT pages
+        PDFInteger refusedLayerPageCount = 0;
+        bool isIncomplete = false;          ///< The walk reached its limit
+        bool isCanceled = false;
+    };
+
+    /// The layers a script changed against the document (contract 2): one PDFResourceWalk over the pages of the result
+    /// (one visited set, its depth limit and budget), the layers of each owner in the document of the run and in the
+    /// result
+    static LayerChanges getLayerChanges(const PDFDocument* input, const PDFDocument* output, const PDFContentEditSnapshot& snapshot, const ScriptFacts& facts, const PDFOperationControl* control)
+    {
+        LayerChanges result;
+        const PDFContentLayersModelPointer& after = snapshot.layers;
+        const PDFContentLayersModelPointer& before = facts.layersBefore;
+        if (facts.namedLayers.empty() || !after || !before)
+        {
+            return result;
+        }
+
+        struct Entry
+        {
+            PDFObjectReference reference;
+            const PDFContentLayer* old = nullptr;
+            const PDFContentLayer* now = nullptr;
+            bool hasEffect = false;         ///< The state on / print / export changed, or the layer was deleted
+        };
+
+        std::vector<Entry> entries;
+        std::set<PDFObjectReference> existingLayers;
+        for (const PDFObjectReference& reference : facts.namedLayers)
+        {
+            Entry entry;
+            entry.reference = reference;
+            entry.old = before->getLayer(reference);
+            entry.now = after->isDeleted(reference) ? nullptr : after->getLayer(reference);
+            if (!entry.old && !entry.now)
+            {
+                continue;       // Added and deleted by the same script: nothing is written
+            }
+            if (entry.old && entry.now && *entry.old == *entry.now && !facts.reorderedLayers.count(reference))
+            {
+                continue;       // As it was before
+            }
+
+            entry.hasEffect = entry.old && (!entry.now || entry.old->isOn != entry.now->isOn || entry.old->printState != entry.now->printState ||
+                                            entry.old->exportState != entry.now->exportState);
+            if (entry.old)
+            {
+                existingLayers.insert(reference);
+            }
+            entries.push_back(entry);
+        }
+
+        // The pages, whose content uses an existing layer: in the document of the run or in the result (a deleted
+        // group is a neutral membership dictionary in the result, an assigned object is only in the result)
+        std::map<PDFObjectReference, std::set<PDFInteger>> pagesOfLayers;
+        if (!existingLayers.empty())
+        {
+            std::set<PDFObjectReference> goneLayers;
+            for (const auto& item : after->getDeletedLayers())
+            {
+                goneLayers.insert(item.first);
+            }
+
+            std::vector<PDFInteger> allPages;
+            const PDFInteger pageCount = PDFInteger(output->getCatalog()->getPageCount());
+            for (PDFInteger i = 0; i < pageCount; ++i)
+            {
+                allPages.push_back(i);
+            }
+
+            // R35-4: everything the image of a page draws through a layer - the content, the forms and the cells it
+            // reaches, the annotations (their /OC and the layers inside of their appearance streams), the glyph
+            // procedures of Type 3 fonts and the groups of soft masks: every owner of the one walk
+            PDFResourceWalk::Options walkOptions;
+            walkOptions.includeAnnotations = true;
+            const PDFResourceWalkResult walk = PDFResourceWalk::walk(output, allPages, walkOptions, control);
+            if (walk.isCanceled || PDFOperationControl::isOperationCanceled(control))
+            {
+                result.isCanceled = true;
+                return result;
+            }
+            result.isIncomplete = walk.isLimitReached;
+
+            for (size_t i = 0; i < walk.nodes.size(); ++i)
+            {
+                const PDFResourceWalkNode& node = walk.nodes[i];
+                std::vector<PDFObjectReference> used;
+                for (const PDFObjectReference& group : getUsedGroupsOfOwner(input, output, node, goneLayers))
+                {
+                    if (existingLayers.count(group))
+                    {
+                        used.push_back(group);
+                    }
+                }
+                if (used.empty())
+                {
+                    continue;
+                }
+
+                // A page is its own page; any other owner (a form, a cell, an appearance stream, a Type 3 font, the group
+                // of a soft mask) is asked for its pages only when it uses such a layer
+                const std::vector<PDFInteger> pages = (node.kind == PDFResourceOwnerKind::Page) ? std::vector<PDFInteger>({ node.pageIndex }) : walk.getPageIndices(i);
+                for (const PDFObjectReference& group : used)
+                {
+                    pagesOfLayers[group].insert(pages.cbegin(), pages.cend());
+                }
+            }
+        }
+
+        for (const Entry& entry : entries)
+        {
+            const std::set<PDFInteger>& pages = entry.old ? pagesOfLayers[entry.reference] : facts.newLayerPages.count(entry.reference) ? facts.newLayerPages.at(entry.reference) : std::set<PDFInteger>();
+            const PDFContentLayer& shown = entry.now ? *entry.now : *entry.old;
+
+            QJsonObject item;
+            item.insert(QString::fromLatin1(Tool::LAYER_KEY_NAME), PDFContentLayers::getDisplayName(shown).left(PDFContentLayersModel::MAXIMUM_NAME_LENGTH));
+            item.insert(QString::fromLatin1(Tool::LAYER_KEY_CHANGE), QString::fromLatin1(!entry.old ? Tool::LAYER_CHANGE_ADDED : (!entry.now ? Tool::LAYER_CHANGE_DELETED : Tool::LAYER_CHANGE_CHANGED)));
+            if (entry.now)
+            {
+                const auto addState = [&item, &entry](const char* key, const QJsonValue& from, const QJsonValue& to)
+                {
+                    if (!entry.old || from != to)
+                    {
+                        QJsonObject state;
+                        if (entry.old)
+                        {
+                            state.insert(QString::fromLatin1(Tool::STATE_KEY_FROM), from);
+                        }
+                        state.insert(QString::fromLatin1(Tool::STATE_KEY_TO), to);
+                        item.insert(QString::fromLatin1(key), state);
+                    }
+                };
+                const PDFContentLayer& old = entry.old ? *entry.old : *entry.now;
+                addState(Tool::LAYER_KEY_ON, old.isOn, entry.now->isOn);
+                addState(Tool::LAYER_KEY_PRINT, getUsageStateText(old.printState), getUsageStateText(entry.now->printState));
+                addState(Tool::LAYER_KEY_EXPORT, getUsageStateText(old.exportState), getUsageStateText(entry.now->exportState));
+            }
+            item.insert(QString::fromLatin1(Tool::LAYER_KEY_PAGES), qint64(pages.size()));
+            result.items.append(item);
+
+            if (entry.hasEffect)
+            {
+                result.pages.insert(pages.cbegin(), pages.cend());
+                if (result.refusedLayer.isEmpty() && pages.size() > size_t(PDFContentJson::MAXIMUM_CHANGED_PAGE_COUNT))
+                {
+                    result.refusedLayer = PDFContentLayers::getDisplayName(shown);
+                    result.refusedLayerPageCount = PDFInteger(pages.size());
+                }
+            }
+        }
+
+        return result;
+    }
+
     /// Replays a script in a session of its own (a local object of this function and of this
     /// thread; only its synchronous functions are used) and gives the snapshot of its work.
     /// \param withoutEffect Gets the operations, which changed nothing: [ { index, type } ]
+    /// \param facts Gets what the operations did (stage E6)
     /// \returns the result of a run, which cannot go on (Failed, Stopped); no value on success
     static std::optional<PDFDocumentToolResult> replayScript(const PDFDocumentToolContext& context,
                                                               const QString& operations,
                                                               const PDFOperationControl* control,
                                                               PDFContentEditSnapshotPointer* snapshot,
-                                                              QJsonArray* withoutEffect)
+                                                              QJsonArray* withoutEffect,
+                                                              ScriptFacts* facts)
     {
         const PDFDocumentToolInputDocument& input = context.documents.front();
         const PDFInteger pageCount = PDFInteger(input.document->getCatalog()->getPageCount());
@@ -1004,6 +2029,15 @@ public:
 
         PDFContentEditSession session(input.document, context.cms, nullptr);
 
+        // Stage E6 (pdfcontentmcp.h, contract 3): the files of the run, named by their index ("image": i)
+        std::vector<QByteArray> files;
+        files.reserve(context.images.size());
+        for (const PDFDocumentToolInputImage& image : context.images)
+        {
+            files.push_back(image.data);
+        }
+        session.setScriptFiles(std::move(files));
+
         // Stage E4: the layers model (only /OCProperties is read), so an operation can name a layer
         if (!session.loadLayers(control))
         {
@@ -1011,10 +2045,11 @@ public:
         }
 
         // Stage E5: the structure model, when the script has a structure command - its JSON form names the tags of
-        // the document ("tag:<number>"), which only the model can resolve (pdfcontentcommands_structure.h, contract 11)
+        // the document ("tag:<number>"), which only the model can resolve (pdfcontentcommands_structure.h, contract 11);
+        // stage E6: also when the script gives the revision of the structure
         for (const QJsonObject& item : script->items)
         {
-            if (PDFContentStructureCommands::isStructureCommandType(item.value(QString::fromLatin1(PDFContentJson::KEY_TYPE)).toString()))
+            if (script->structureRevision || PDFContentStructureCommands::isStructureCommandType(item.value(QString::fromLatin1(PDFContentJson::KEY_TYPE)).toString()))
             {
                 if (!session.loadStructure(control))
                 {
@@ -1063,6 +2098,13 @@ public:
             {
                 return createLoadFailure(control, path, errorText);
             }
+
+            // Stage E6: the cells of the patterns, so that an operation can name their nodes; the revision hashes the
+            // pattern streams of the document and walks the loaded cells for the cells inside of them (R33-11)
+            if (!loadPatternCells(&session, revision.first - 1, control))
+            {
+                return PDFDocumentToolResult::createStopped();
+            }
             QByteArray currentRevision = PDFContentJson::getPageRevision(&session, revision.first - 1);
 
             if (!isComparedInEmptySession && currentRevision != revision.second)
@@ -1071,6 +2113,12 @@ public:
                 if (!loadPage(&pageSession, revision.first - 1, control, &errorText))
                 {
                     return createLoadFailure(control, path, errorText);
+                }
+
+                // R33-11: the revision walks the loaded cells too - loaded as the listing loads them
+                if (!loadPatternCells(&pageSession, revision.first - 1, control))
+                {
+                    return PDFDocumentToolResult::createStopped();
                 }
                 currentRevision = PDFContentJson::getPageRevision(&pageSession, revision.first - 1);
             }
@@ -1083,6 +2131,27 @@ public:
             }
         }
 
+        // Stage E6 (pdfcontentmcp.h, contract 2, check 8): the revisions of the layers and of the structure
+        if (script->layersRevision && *script->layersRevision != PDFContentMcp::getLayersRevision(session.getLayers().get()))
+        {
+            PDFDocumentToolResult result = PDFDocumentToolResult::createFailed(Tool::tr("The layers of the document changed in the meantime."));
+            result.data.insert(QString::fromLatin1(Tool::DATA_CHANGED_SECTION), QString::fromLatin1(Tool::SECTION_LAYERS));
+            return result;
+        }
+        if (script->structureRevision && *script->structureRevision != PDFContentMcp::getStructureRevision(session.getStructure().get()))
+        {
+            PDFDocumentToolResult result = PDFDocumentToolResult::createFailed(Tool::tr("The tags of the document changed in the meantime."));
+            result.data.insert(QString::fromLatin1(Tool::DATA_CHANGED_SECTION), QString::fromLatin1(Tool::SECTION_STRUCTURE));
+            return result;
+        }
+
+        std::vector<WrittenText> writtenTexts;
+        std::map<QString, qint64> operationCounts;
+        std::vector<PDFContentNodeReference> touchedNodes;          // Added or changed by an executed operation, each once
+        std::set<PDFContentNodeReference> touchedNodeSet;
+        std::vector<PDFContentNodeReference> layerCandidates;       // Added, or moved by assign_layer
+        facts->layersBefore = session.getLayers();
+        const bool hasStructureTree = !PDFContentMcp::getStructureRevision(session.getStructure().get()).isEmpty();
         session.clearScriptNames();
         for (size_t i = 0; i < script->items.size(); ++i)
         {
@@ -1093,6 +2162,7 @@ public:
 
             const QJsonObject& item = script->items[i];
             const QString path = QStringLiteral("operations.%1[%2]").arg(QString::fromLatin1(PDFContentJson::KEY_ITEMS)).arg(i);
+            const QString type = item.value(QString::fromLatin1(PDFContentJson::KEY_TYPE)).toString();
 
             errors.clear();
             const PDFContentCommandPointer command = PDFContentCommandFactory::fromJson(item, &session, path, &errors);
@@ -1100,6 +2170,31 @@ public:
             {
                 return createScriptFailure(errors, QStringLiteral("%1: %2").arg(path, Tool::tr("The operation cannot be read.")));
             }
+
+            // Stage E6 (contract 2, check 9): an existing layer or tag is named only with the revision of its section
+            const QString revisionError = getModelRevisionError(item, path, *script, hasStructureTree);
+            if (!revisionError.isEmpty())
+            {
+                return PDFDocumentToolResult::createFailed(revisionError);
+            }
+
+            // Stage E6 (contract 3): a font family the system does not have is substituted and reported
+            const QString fontFamily = item.value(QStringLiteral("fontFamily")).toString();
+            if (!fontFamily.isEmpty() && !QFontDatabase::hasFamily(fontFamily))
+            {
+                QJsonObject font;
+                font.insert(QStringLiteral("index"), qint64(i));
+                font.insert(QStringLiteral("family"), fontFamily.left(PDFContentMcp::MAXIMUM_FAMILY_LENGTH));
+                facts->fontsNotInstalled.append(font);
+            }
+
+            // The node a text operation (or set_glyph_unicode) writes into, named before the operation runs
+            const bool isText = isTextOperation(type);
+            const bool isGlyphUnicode = type == QLatin1String(PDFContentCommandFactory::TYPE_SET_GLYPH_UNICODE);
+            const PDFContentNodeReference textNode = ((isText || isGlyphUnicode) && item.contains(QString::fromLatin1(PDFContentJson::KEY_ID)))
+                                                         ? PDFContentJson::readNodeId(item.value(QString::fromLatin1(PDFContentJson::KEY_ID)).toString(), &session, nullptr)
+                                                         : PDFContentNodeReference();
+            const PDFContentLayersModelPointer layersBeforeOperation = session.getLayers();
 
             QString errorText;
             if (!session.execute(command, &errorText))
@@ -1129,7 +2224,91 @@ public:
                 }
                 session.setScriptName(name.toString(), addedNodes.front());
             }
+
+            // Stage E6 (contract 2): the operations, which ran, by their type; the strings they wrote; the nodes they
+            // added or changed
+            ++operationCounts[type];
+            const PDFContentChange& change = command->getChange();
+            for (const std::vector<PDFContentNodeReference>* nodes : { &change.addedNodes, &change.changedNodes })
+            {
+                for (const PDFContentNodeReference& reference : *nodes)
+                {
+                    if (touchedNodeSet.insert(reference).second)
+                    {
+                        touchedNodes.push_back(reference);
+                    }
+                }
+            }
+            layerCandidates.insert(layerCandidates.end(), change.addedNodes.cbegin(), change.addedNodes.cend());
+            if (type == QLatin1String(PDFContentCommandFactory::TYPE_ASSIGN_LAYER))
+            {
+                layerCandidates.insert(layerCandidates.end(), change.changedNodes.cbegin(), change.changedNodes.cend());
+            }
+            if (isLayerOperation(type))
+            {
+                addNamedLayers(type, item, layersBeforeOperation, session.getLayers(), facts);
+            }
+
+            if (isText)
+            {
+                // The text object: the one the operation names, else the first text object it added
+                PDFContentNodeReference node = getTextObject(session, textNode);
+                for (auto it = change.addedNodes.cbegin(); !node.isValid() && it != change.addedNodes.cend(); ++it)
+                {
+                    const PDFContentContainerPointer container = session.getContainer(it->container);
+                    const PDFContentNodePointer added = container ? container->getNode(it->node) : PDFContentNodePointer();
+                    if (added && added->getKind() == PDFContentNodeKind::TextObject)
+                    {
+                        node = *it;
+                    }
+                }
+
+                const QJsonValue parts = item.value(QStringLiteral("parts"));
+                const bool isReplacement = type == QLatin1String(PDFContentCommandFactory::TYPE_REPLACE_TEXT) || parts.isArray();
+                if (isReplacement)
+                {
+                    // R34-12: a replacement lists the whole text of its text object after the operation, once; an
+                    // operation, which only removes text, writes no item
+                    bool isInserting = !item.value(QStringLiteral("text")).toString().isEmpty();
+                    for (const QJsonValueConstRef part : parts.toArray())
+                    {
+                        isInserting = isInserting || !part.toObject().value(QStringLiteral("text")).toString().isEmpty();
+                    }
+
+                    const PDFContentContainerPointer container = node.isValid() ? session.getContainer(node.container) : PDFContentContainerPointer();
+                    const PDFContentNodePointer textObject = container ? container->getNode(node.node) : PDFContentNodePointer();
+                    if (isInserting && textObject)
+                    {
+                        bool isTruncated = false;
+                        writtenTexts.push_back(WrittenText{ Tool::TEXT_KIND_TEXT, node, PDFContentJson::getNodeText(*textObject, &isTruncated) });
+                    }
+                }
+                else
+                {
+                    writtenTexts.push_back(WrittenText{ Tool::TEXT_KIND_TEXT, node, item.value(QStringLiteral("text")).toString() });
+                }
+            }
+            else
+            {
+                addOperationStrings(type, item, textNode, &writtenTexts);
+            }
         }
+
+        for (const auto& count : operationCounts)
+        {
+            facts->operationCounts.insert(count.first, count.second);
+        }
+
+        // R35-3: what the image of a page draws is judged by the states the preview draws (the tab, given as plain
+        // values; without a tab the default configuration after the run)
+        facts->drawnLayerStates = getDrawnLayerStatesOfSession(input.document.data(), facts->layersBefore.get(), session.getLayers().get(), context.rendering.layerStates);
+
+        std::optional<PDFDocumentToolResult> textFailure = addWrittenTexts(session, writtenTexts, touchedNodes, facts);
+        if (textFailure)
+        {
+            return textFailure;
+        }
+        addLayerFacts(session, layerCandidates, facts);
 
         *snapshot = session.createSnapshot();
         session.clearScriptNames();
@@ -1157,14 +2336,13 @@ PDFDocumentToolParameterDefinitions PDFDocumentToolContent::getParameters() cons
     definitions.push_back(Definition::createValue(tr, QString::fromLatin1(PARAMETER_SESSION), QT_TR_NOOP("Changes"), QT_TR_NOOP("The changes made in the editor"),
                                                   QVariant::fromValue(PDFContentEditSnapshotPointer())));
 
-    // The script of an assistant (KE.8). It stays out of MCP until the actions of the assistant
-    // and their documentation are written (stage E6, zadani_overeni.md 7.1): until then an
-    // assistant may only read (the mode list).
+    // The script of an assistant (KE.8; pdfcontentmcp.h, contract 2): every rule of a script holds for every caller
     definitions.push_back(Definition::createString(tr, QString::fromLatin1(PARAMETER_OPERATIONS), QT_TR_NOOP("Operations"),
-                                                   QT_TR_NOOP("JSON object of the operations: {\"revisions\": {\"<page>\": \"<revision of the page from the mode list>\"}, \"items\": [{\"type\": \"delete\", \"ids\": [\"p1:5\"]}]}; 1 to 500 operations, which change at most 20 pages"),
-                                                   QString()).setStructuredData(true).setMaximumLength(MAXIMUM_OPERATIONS_LENGTH).setStored(false).setMcpExcluded(true));
+                                                   QT_TR_NOOP("The script of the mode apply: a JSON object {\"revisions\": {...}, \"items\": [...]} written as text. The reference of the tool lists every operation."),
+                                                   QString()).setStructuredData(true).setMaximumLength(MAXIMUM_OPERATIONS_LENGTH).setStored(false));
 
-    // imagePaths: declared with the first operation, which places an image (stage E3)
+    // The tool has no parameter for the files of the images: their bytes come in PDFDocumentToolContext::images
+    // (pdfcontentmcp.h, contract 3)
 
     definitions.push_back(Definition::createPageSelection(tr, QString::fromLatin1(PARAMETER_PAGES), QT_TR_NOOP("Pages"), QT_TR_NOOP("Pages, whose content is listed; at most 20 pages a call")).setStored(false));
     definitions.push_back(Definition::createInteger(tr, QString::fromLatin1(PARAMETER_DEPTH), QT_TR_NOOP("Depth"), QT_TR_NOOP("How deep the objects inside of groups, texts and forms are listed"),
@@ -1173,6 +2351,18 @@ PDFDocumentToolParameterDefinitions PDFDocumentToolContent::getParameters() cons
                                                     0, 0, Definition::MAXIMUM_SAFE_INTEGER).setStored(false));
     definitions.push_back(Definition::createInteger(tr, QString::fromLatin1(PARAMETER_MAXIMUM_OBJECTS), QT_TR_NOOP("Maximum objects"), QT_TR_NOOP("Most objects listed by the call"),
                                                     PDFContentJson::DEFAULT_LIST_OBJECT_COUNT, 1, PDFContentJson::MAXIMUM_LIST_OBJECT_COUNT).setStored(false));
+
+    // Stage E6 (pdfcontentmcp.h, contract 1): the section of the mode list and the element of the section structure
+    std::vector<PDFDocumentToolParameterOption> sections;
+    sections.push_back({ QString::fromLatin1(SECTION_PAGES), QT_TR_NOOP("Pages"), QT_TR_NOOP("The objects of the pages") });
+    sections.push_back({ QString::fromLatin1(SECTION_LAYERS), QT_TR_NOOP("Layers"), QT_TR_NOOP("The layers of the document") });
+    sections.push_back({ QString::fromLatin1(SECTION_STRUCTURE), QT_TR_NOOP("Structure"), QT_TR_NOOP("The tags of the document") });
+    definitions.push_back(Definition::createEnum(tr, QString::fromLatin1(PARAMETER_SECTION), QT_TR_NOOP("Section"),
+                                                 QT_TR_NOOP("What the mode list lists: pages (the objects of the pages), layers (the layers of the document) or structure (the tags of the document)."),
+                                                 std::move(sections), QString::fromLatin1(SECTION_PAGES)).setStored(false));
+    definitions.push_back(Definition::createString(tr, QString::fromLatin1(PARAMETER_PARENT), QT_TR_NOOP("Parent tag"),
+                                                   QT_TR_NOOP("The tag whose children the section structure lists: root or the identifier of a tag (tag:12)."),
+                                                   QString()).setMaximumLength(MAXIMUM_PARENT_LENGTH).setStored(false));
 
     // The pages left out after an error of writing: no page by default
     PDFDocumentToolPageSelection noPage;
@@ -1232,6 +2422,33 @@ PDFDocumentToolParameterDefinitions PDFDocumentToolContent::getParameters() cons
     }
 
     return definitions;
+}
+
+std::map<PDFObjectReference, OCState> PDFDocumentToolContent::getDrawnLayerStates(const std::map<PDFObjectReference, OCState>& before,
+                                                                                  const std::map<PDFObjectReference, OCState>& after,
+                                                                                  const std::map<PDFObjectReference, OCState>& tabStates)
+{
+    std::map<PDFObjectReference, OCState> states;
+    for (const auto& [group, state] : after)
+    {
+        auto beforeIt = before.find(group);
+        auto tabIt = tabStates.find(group);
+        const OCState stateBefore = beforeIt != before.cend() ? beforeIt->second : OCState::Unknown;
+        states[group] = (tabIt != tabStates.cend() && beforeIt != before.cend() && stateBefore == state) ? tabIt->second : state;
+    }
+    return states;
+}
+
+std::map<PDFObjectReference, OCState> PDFDocumentToolContent::getDrawnLayerStates(const PDFDocument* input, const PDFDocument* output, const std::map<PDFObjectReference, OCState>& tabStates)
+{
+    if (!input || !output)
+    {
+        return std::map<PDFObjectReference, OCState>();
+    }
+
+    const PDFOptionalContentActivity before(input, OCUsage::View, nullptr);
+    const PDFOptionalContentActivity after(output, OCUsage::View, nullptr);
+    return getDrawnLayerStates(before.getStates(), after.getStates(), tabStates);
 }
 
 PDFDocumentToolResultKind PDFDocumentToolContent::getResultKind(const QVariantMap& parameters) const
@@ -1301,10 +2518,29 @@ std::vector<PDFDocumentToolParameterError> PDFDocumentToolContent::checkGivenPar
         {
             errors.push_back({ parameter, tr("The parameter “%1” is used only by the mode apply.").arg(parameter) });
         }
+
+        // Stage E6 (pdfcontentmcp.h, contract 1): a parameter of another section would be silently ignored too.
+        // offset and maximumObjects are the window of every section.
+        const QString section = given.value(QString::fromLatin1(PARAMETER_SECTION), QString::fromLatin1(SECTION_PAGES)).toString();
+        const bool isPages = section == QLatin1String(SECTION_PAGES);
+        const bool isStructure = section == QLatin1String(SECTION_STRUCTURE);
+        const std::pair<const char*, std::pair<bool, QString>> sectionParameters[] = {
+            { PARAMETER_PAGES, { isPages, QString::fromLatin1(SECTION_PAGES) } },
+            { PARAMETER_DEPTH, { isPages || isStructure, tr("%1 and %2").arg(QString::fromLatin1(SECTION_PAGES), QString::fromLatin1(SECTION_STRUCTURE)) } },
+            { PARAMETER_PARENT, { isStructure, QString::fromLatin1(SECTION_STRUCTURE) } }
+        };
+        for (const auto& item : sectionParameters)
+        {
+            const QString parameter = QString::fromLatin1(item.first);
+            if (!item.second.first && given.contains(parameter))
+            {
+                errors.push_back({ parameter, tr("The parameter “%1” is used only by the section %2.").arg(parameter, item.second.second) });
+            }
+        }
         return errors;
     }
 
-    for (const char* name : { PARAMETER_PAGES, PARAMETER_DEPTH, PARAMETER_OFFSET, PARAMETER_MAXIMUM_OBJECTS })
+    for (const char* name : { PARAMETER_PAGES, PARAMETER_DEPTH, PARAMETER_OFFSET, PARAMETER_MAXIMUM_OBJECTS, PARAMETER_SECTION, PARAMETER_PARENT })
     {
         const QString parameter = QString::fromLatin1(name);
         if (given.contains(parameter))
@@ -1347,7 +2583,8 @@ std::vector<PDFDocumentToolParameterError> PDFDocumentToolContent::validate(cons
     QString errorText;
     if (Helper::isList(parameters))
     {
-        if (!Helper::getListPages(document, parameters, &errorText))
+        // The pages are a parameter of the section pages only
+        if (Helper::getSection(parameters) == QLatin1String(SECTION_PAGES) && !Helper::getListPages(document, parameters, &errorText))
         {
             errors.push_back({ QString::fromLatin1(PARAMETER_PAGES), errorText });
         }
@@ -1403,6 +2640,57 @@ PDFDocumentToolResult PDFDocumentToolContent::execute(const PDFDocumentToolConte
 
     if (Helper::isList(parameters))
     {
+        // Stage E6 (pdfcontentmcp.h, contract 3): the files of a run are for the operations of a script
+        if (!context.images.empty())
+        {
+            return PDFDocumentToolResult::createFailed(tr("The mode list takes no image files."));
+        }
+
+        const PDFInteger listOffset = qMax(qint64(0), parameters.value(QString::fromLatin1(PARAMETER_OFFSET), 0).toLongLong());
+        const int listMaximum = qBound(1, parameters.value(QString::fromLatin1(PARAMETER_MAXIMUM_OBJECTS), PDFContentJson::DEFAULT_LIST_OBJECT_COUNT).toInt(), PDFContentJson::MAXIMUM_LIST_OBJECT_COUNT);
+        const QString section = Helper::getSection(parameters);
+        if (section == QLatin1String(SECTION_LAYERS))
+        {
+            // ---- list, section layers (contract 1): a session reads /OCProperties only ----
+            PDFContentEditSession session(input.document, context.cms, nullptr);
+            if (!session.loadLayers(control))
+            {
+                return PDFDocumentToolResult::createStopped();
+            }
+
+            PDFDocumentToolResult result;
+            result.data.insert(QString::fromLatin1(DATA_LAYERS), PDFContentMcp::writeLayers(&session, listOffset, listMaximum));
+            return result;
+        }
+
+        if (section == QLatin1String(SECTION_STRUCTURE))
+        {
+            // ---- list, section structure (contract 1): a subtree of the structure model, a window of it ----
+            PDFContentEditSession session(input.document, context.cms, nullptr);
+            if (!session.loadStructure(control))
+            {
+                return PDFDocumentToolResult::createStopped();
+            }
+
+            PDFContentMcp::StructureOptions options;
+            options.parent = parameters.value(QString::fromLatin1(PARAMETER_PARENT)).toString();
+            options.depth = qBound(1, parameters.value(QString::fromLatin1(PARAMETER_DEPTH), PDFContentJson::DEFAULT_LIST_DEPTH).toInt(), PDFContentJson::MAXIMUM_LIST_DEPTH);
+            options.offset = listOffset;
+            options.maximumElements = listMaximum;
+            options.maximumTextLength = PDFContentJson::MAXIMUM_LIST_TEXT_LENGTH;
+
+            QString structureError;
+            const QJsonObject structure = PDFContentMcp::writeStructure(&session, options, &structureError);
+            if (!structureError.isEmpty())
+            {
+                return PDFDocumentToolResult::createFailed(structureError);
+            }
+
+            PDFDocumentToolResult result;
+            result.data.insert(QString::fromLatin1(DATA_STRUCTURE), structure);
+            return result;
+        }
+
         // ---- list: the objects of the pages as data; nothing is changed ----
         const std::optional<std::vector<PDFInteger>> pages = Helper::getListPages(document, parameters, &errorText);
         if (!pages)
@@ -1451,8 +2739,9 @@ PDFDocumentToolResult PDFDocumentToolContent::execute(const PDFDocumentToolConte
             }
 
             // Stage E5: with the structure model, the listing names the tag of each object and the reading order of
-            // the page (pdfcontentcommands_structure.h, contract 11)
-            if (!session.loadStructure(control))
+            // the page (pdfcontentcommands_structure.h, contract 11); stage E6: the layer of each object and the
+            // nodes of the cells of the patterns (pdfcontentmcp.h, contract 1)
+            if (!session.loadStructure(control) || !session.loadLayers(control) || !Helper::loadPatternCells(&session, pageIndex, control))
             {
                 return PDFDocumentToolResult::createStopped();
             }
@@ -1494,9 +2783,10 @@ PDFDocumentToolResult PDFDocumentToolContent::execute(const PDFDocumentToolConte
 
     const bool isScript = !operations.isEmpty();
     QJsonArray operationsWithoutEffect;
+    Helper::ScriptFacts scriptFacts;
     if (isScript)
     {
-        std::optional<PDFDocumentToolResult> failure = Helper::replayScript(context, operations, control, &snapshot, &operationsWithoutEffect);
+        std::optional<PDFDocumentToolResult> failure = Helper::replayScript(context, operations, control, &snapshot, &operationsWithoutEffect, &scriptFacts);
         if (failure)
         {
             return std::move(*failure);
@@ -1550,12 +2840,6 @@ PDFDocumentToolResult PDFDocumentToolContent::execute(const PDFDocumentToolConte
         // Nothing was written - also when every change belongs to a skipped page or to a form,
         // which a skipped page uses: the result says, what was left as it is
         return Helper::createNothingToDo(operationsWithoutEffect, &writeResult);
-    }
-
-    if (isScript && writeResult.pagesChanged.size() > size_t(PDFContentJson::MAXIMUM_CHANGED_PAGE_COUNT))
-    {
-        // zadani_overeni.md 7.1: the user confirms a call of an assistant over the changed pages
-        return PDFDocumentToolResult::createFailed(tr("The operations change %Ln page(s); one call changes at most %1.", "", int(writeResult.pagesChanged.size())).arg(PDFContentJson::MAXIMUM_CHANGED_PAGE_COUNT));
     }
 
     PDFDocument output;
@@ -1625,6 +2909,56 @@ PDFDocumentToolResult PDFDocumentToolContent::execute(const PDFDocumentToolConte
         objectsRemoved += layerContent.objectsRemoved;
     }
 
+    // Fix wave of stage E6 (pdfcontentmcp.h, contract 2, "pagesChanged"): a page, whose content uses a layer, whose
+    // state the script changed or which it deleted, shows (or prints) otherwise without a written content stream
+    Helper::LayerChanges layerChanges;
+    std::vector<PDFInteger> pagesChangedByLayers;
+    if (isScript)
+    {
+        layerChanges = Helper::getLayerChanges(document, &output, *snapshot, scriptFacts, control);
+        if (layerChanges.isCanceled)
+        {
+            return PDFDocumentToolResult::createStopped();
+        }
+
+        std::set<PDFInteger> allChangedPages(changedPages.cbegin(), changedPages.cend());
+        for (const PDFInteger pageIndex : layerChanges.pages)
+        {
+            if (!skippedPages->count(pageIndex) && allChangedPages.insert(pageIndex).second)
+            {
+                pagesChangedByLayers.push_back(pageIndex);
+            }
+        }
+        changedPages.assign(allChangedPages.cbegin(), allChangedPages.cend());
+    }
+    const bool isPagesChangedIncomplete = writeResult.isPagesChangedIncomplete || layerChanges.isIncomplete;
+
+    // Stage E6 (pdfcontentmcp.h, contract 2, check 10): the user confirms a script over its changed pages, so they are
+    // counted on the FINAL list (the pages, from which the content of a deleted layer was removed, and the pages of a
+    // changed layer too), and a script, whose changed pages cannot all be found, is refused. Nothing is returned but
+    // the failure.
+    if (isScript && !layerChanges.refusedLayer.isEmpty())
+    {
+        return PDFDocumentToolResult::createFailed(tr("The change of the layer “%1” changes %Ln page(s); one call changes at most %2.", "", int(layerChanges.refusedLayerPageCount))
+                                                       .arg(PDFDocumentToolParameterDefinition::sanitizeForMessage(layerChanges.refusedLayer))
+                                                       .arg(PDFContentJson::MAXIMUM_CHANGED_PAGE_COUNT));
+    }
+    if (isScript && changedPages.size() > size_t(PDFContentJson::MAXIMUM_CHANGED_PAGE_COUNT))
+    {
+        // zadani_overeni.md 7.1: the user confirms a call of an assistant over the changed pages
+        return PDFDocumentToolResult::createFailed(tr("The operations change %Ln page(s); one call changes at most %1.", "", int(changedPages.size())).arg(PDFContentJson::MAXIMUM_CHANGED_PAGE_COUNT));
+    }
+    if (isScript && isPagesChangedIncomplete)
+    {
+        // Each cause has its text (T3 of the triage): the write did not find every page of a changed form or pattern,
+        // or the walk of the pages of a changed layer reached its limit - such a script may change no form at all
+        if (writeResult.isPagesChangedIncomplete)
+        {
+            return PDFDocumentToolResult::createFailed(tr("The operations change a form or a pattern, whose pages cannot all be found; one call must name every page it changes."));
+        }
+        return PDFDocumentToolResult::createFailed(tr("The operations change a layer, whose pages cannot all be found; the user must be shown every page a call changes."));
+    }
+
     // ISO 32000-2, 12.8.2.2, Table 257: no level of a certification allows a change of the content
     // of a page - the certification is removed and the result is only a copy (QE.3)
     const PDFDocumentToolOutputTraits traits = getOutputTraits(parameters);
@@ -1664,7 +2998,7 @@ PDFDocumentToolResult PDFDocumentToolContent::execute(const PDFDocumentToolConte
     result.data.insert(QString::fromLatin1(DATA_STRUCTURE), writeResult.isStructureChanged);
     result.data.insert(QString::fromLatin1(DATA_FONTS), qint64(writeResult.fontsAdded));
 
-    if (writeResult.isPagesChangedIncomplete)
+    if (isPagesChangedIncomplete)
     {
         result.data.insert(QString::fromLatin1(DATA_PAGES_CHANGED_INCOMPLETE), true);
     }
@@ -1673,7 +3007,7 @@ PDFDocumentToolResult PDFDocumentToolContent::execute(const PDFDocumentToolConte
     {
         const QString pages = tr("%Ln page(s): %1", "", int(changedPages.size())).arg(PDFDocumentPageOperations::formatPageNumbers(changedPages));
         result.facts.push_back({ QString::fromLatin1(FACT_PAGES_CHANGED), tr("Pages changed"),
-                                 writeResult.isPagesChangedIncomplete ? tr("%1 and possibly other pages, which use a changed form").arg(pages) : pages });
+                                 isPagesChangedIncomplete ? tr("%1 and possibly other pages, which use a changed form").arg(pages) : pages });
     }
 
     const QStringList objects = { tr("%Ln added", "objects", int(writeResult.objectsAdded)),
@@ -1763,6 +3097,36 @@ PDFDocumentToolResult PDFDocumentToolContent::execute(const PDFDocumentToolConte
     if (!operationsWithoutEffect.isEmpty())
     {
         result.data.insert(QString::fromLatin1(DATA_OPERATIONS_WITHOUT_EFFECT), operationsWithoutEffect);
+    }
+
+    // Stage E6 (pdfcontentmcp.h, contracts 2 and 3): what the operations of a script did, which a preview of the pages
+    // does not show
+    if (isScript)
+    {
+        result.data.insert(QString::fromLatin1(DATA_OPERATION_COUNTS), scriptFacts.operationCounts);
+        result.data.insert(QString::fromLatin1(DATA_TEXTS_WRITTEN), scriptFacts.textsWritten);
+        result.data.insert(QString::fromLatin1(DATA_TEXTS_WRITTEN_COUNT), scriptFacts.textsWrittenCount);
+        result.data.insert(QString::fromLatin1(DATA_TEXTS_INVISIBLE_COUNT), scriptFacts.textsInvisibleCount);
+        if (!scriptFacts.fontsNotInstalled.isEmpty())
+        {
+            result.data.insert(QString::fromLatin1(DATA_FONTS_NOT_INSTALLED), scriptFacts.fontsNotInstalled);
+        }
+
+        // Fix wave of stage E6 (contract 2): what a change of the layers does, which the image of a page cannot show
+        if (!layerChanges.items.isEmpty())
+        {
+            result.data.insert(QString::fromLatin1(DATA_LAYERS_CHANGED), layerChanges.items);
+        }
+        QJsonArray pagesByLayers;
+        for (const PDFInteger pageIndex : pagesChangedByLayers)
+        {
+            pagesByLayers.append(qint64(pageIndex + 1));
+        }
+        result.data.insert(QString::fromLatin1(DATA_PAGES_CHANGED_BY_LAYERS), pagesByLayers);
+        if (!scriptFacts.objectsInHiddenLayers.isEmpty())
+        {
+            result.data.insert(QString::fromLatin1(DATA_OBJECTS_IN_HIDDEN_LAYERS), scriptFacts.objectsInHiddenLayers);
+        }
     }
 
     addConformanceFact(&result, conformance.removed);

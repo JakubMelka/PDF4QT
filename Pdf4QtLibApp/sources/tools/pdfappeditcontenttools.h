@@ -199,7 +199,8 @@ public:
     PDFAppEditContentTool(const PDFAppEditContentTool&) = delete;
     PDFAppEditContentTool& operator=(const PDFAppEditContentTool&) = delete;
 
-    PDFAppEditContentContext* getContext() const { return m_context; }
+    /// Out of line: QPointer<T> converts to T* only with the whole type, which this header does not include (R32-9)
+    PDFAppEditContentContext* getContext() const;
 
     /// The controller of the tool (the controller of the context; valid in the constructor too)
     PDFAppEditContentToolController* getController() const { return m_controller; }

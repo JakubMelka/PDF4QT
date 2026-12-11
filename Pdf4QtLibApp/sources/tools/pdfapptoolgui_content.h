@@ -124,13 +124,11 @@ public:
     virtual ~PDFAppToolGUIContent() override;
 
     /// Registers the core tool edit.content and this GUI, or removes both
-    /// (PDFDocumentToolRegistry, PDFDocumentToolGUIRegistry with the page of the tool). Until the
-    /// tool is released (after stage E7, QE.13) it is registered only while the developer mode of
-    /// the application is on: PDFAppContext calls this with the value of the setting
-    /// advanced.developerMode when the storage opens and when the setting changes, and with false
-    /// when the storage closes. With false the catalog, the route of the tool (Page Not Found) and
-    /// MCP are as without this tool. Process wide, GUI thread; calling it again with the same value
-    /// does nothing.
+    /// (PDFDocumentToolRegistry, PDFDocumentToolGUIRegistry with the page of the tool). The tool is
+    /// released (stage E6, owner 2026-12-10): PDFAppBuiltinTools::registerAll registers it as every
+    /// other tool, the developer mode of the application has no part in it. With false the catalog,
+    /// the route of the tool (Page Not Found) and MCP are as without this tool - only tests remove
+    /// the tool. Process wide, GUI thread; calling it again with the same value does nothing.
     static void registerContentTools(bool isRegistered);
 
     /// The tool is registered (registerContentTools(true) was the last call)

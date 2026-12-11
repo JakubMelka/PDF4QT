@@ -25,6 +25,7 @@
 #include "pdfappmcparguments.h"
 #include "pdfappmcpchange.h"
 #include "pdfappmcpconfirmationui.h"
+#include "pdfappmcpcontenttool.h"
 #include "pdfappmcphost.h"
 #include "pdfappmcpjob.h"
 #include "pdfappmcpmanageaction.h"
@@ -278,6 +279,12 @@ public:
     /// change of the document
     static bool isReadingOnly(const PDFDocumentTool* tool, const QVariantMap& parameters)
     {
+        // E6 hook C2: the mode list of Edit Content reads the snapshot too (pdfappmcpcontenttool.h, contract 4, L5)
+        if (PDFAppMcpContentTool::isListing(tool, parameters))
+        {
+            return true;
+        }
+
         return isReviewTool(tool) && tool->getResultKind(parameters) != PDFDocumentToolResultKind::ChangeDocument;
     }
 
@@ -726,6 +733,12 @@ public:
     /// images, the permission Open and save files; a PDF file of the disk never - Q11 of step 2)
     static bool isReadingImages(const QString& toolId)
     {
+        // E6 hook A: the files of a script of Edit Content (pdfappmcpcontenttool.h, contract 4, A1)
+        if (PDFAppMcpContentTool::isContentTool(toolId))
+        {
+            return true;
+        }
+
         static constexpr const char* TOOLS[] = { "pages.insert", "pages.add-image", "convert.images-to-pdf" };
         for (const char* id : TOOLS)
         {
@@ -1126,12 +1139,22 @@ public:
     }
 
     /// The text of a permission set to Deny, which a value of "result" needs: the first of
-    /// \p kinds (getResultPermissions), which \p permissions deny
+    /// \p kinds (getResultPermissions), which \p permissions deny - it names the permission, which
+    /// is denied (a call, whose result needs Edit documents and reads files, with only Open and save
+    /// files denied, gets the text of the files)
     static QString getDeniedText(PDFAppMcpToolResultMode mode, PDFAppMcpPermissionKinds kinds, const PDFAppMcpPermissions& permissions)
     {
         if (kinds.testFlag(PDFAppMcpPermissionKind::Read) && !permissions.isAvailable(PDFAppMcpPermissionKind::Read))
         {
             return QStringLiteral("The user does not allow assistants to read documents (Read documents is set to Deny in PDF4QT).");
+        }
+
+        const bool isEditDenied = kinds.testFlag(PDFAppMcpPermissionKind::Edit) && !permissions.isAvailable(PDFAppMcpPermissionKind::Edit);
+        const bool isFilesDenied = kinds.testFlag(PDFAppMcpPermissionKind::Files) && !permissions.isAvailable(PDFAppMcpPermissionKind::Files);
+        if (isFilesDenied && !isEditDenied && (mode == PDFAppMcpToolResultMode::Keep || mode == PDFAppMcpToolResultMode::OpenNewTab))
+        {
+            // The result changes or opens a document, the call reads files too (imagePaths, assemblyPath)
+            return QStringLiteral("This call reads files, but the user does not allow assistants to open and save files (Open and save files is set to Deny in PDF4QT).");
         }
 
         switch (mode)
@@ -1402,6 +1425,7 @@ public:
         bool usesDocuments = false;
         bool usesSourceDocuments = false;
         bool usesImages = false;
+        bool usesOtherImages = false;   // a tool with images, which is not Edit Content (E6: the category Edit has only it)
         bool hasOtherReturnText = false;    // return_text of a tool, which is no review tool (at most 8 MiB, a review tool 1 MiB)
         QStringList resultValues;
 
@@ -1464,16 +1488,29 @@ public:
             {
                 action.permissionText = PDFAppMcpReviewToolsHelper::getPermissionText(tool.get(), toolResultValues);
             }
+
+            // E6 hook S (pdfappmcpcontenttool.h, contract 4, L1): the mode list of Edit Content reads only
+            if (PDFAppMcpContentTool::isContentTool(entry->getId()))
+            {
+                action.permissionText = PDFAppMcpContentTool::getPermissionText();
+            }
             action.usesDocument = entry->getInputKind() != PDFDocumentToolInputKind::None;
             action.usesResult = !toolResultValues.isEmpty();
             action.input = std::move(*schema);
             action.output = isReviewTool ? PDFAppMcpReviewToolsHelper::createResultSchema(tool.get()) : createResultSchema();
+
+            // E6 hook S: the result of Edit Content has no text of return_text, and is data of the document
+            if (PDFAppMcpContentTool::isContentTool(entry->getId()))
+            {
+                action.output = PDFAppMcpContentTool::createResultSchema();
+            }
             spec.actions.push_back(std::move(action));
 
             usesDocument = usesDocument || entry->getInputKind() != PDFDocumentToolInputKind::None;
             usesDocuments = usesDocuments || entry->getInputKind() == PDFDocumentToolInputKind::Multiple;
             usesSourceDocuments = usesSourceDocuments || isReadingSourceDocuments(entry->getId());
             usesImages = usesImages || isReadingImages(entry->getId());
+            usesOtherImages = usesOtherImages || (isReadingImages(entry->getId()) && !PDFAppMcpContentTool::isContentTool(entry->getId()));
             hasOtherReturnText = hasOtherReturnText || (!isReviewTool && toolResultValues.contains(QStringLiteral("return_text")));
             for (const QString& value : toolResultValues)
             {
@@ -1506,7 +1543,8 @@ public:
         }
         if (usesImages)
         {
-            spec.commonProperties.emplace_back(QStringLiteral("imagePaths"), B::array(QStringLiteral("Absolute paths of image files (PNG, JPEG, TIFF, ...; never PDF files), which a tool reads with the permission Open and save files (pages.insert, pages.add-image, convert.images-to-pdf), in the order of the pages"),
+            spec.commonProperties.emplace_back(QStringLiteral("imagePaths"), B::array(usesOtherImages ? QStringLiteral("Absolute paths of image files (PNG, JPEG, TIFF, ...; never PDF files), which a tool reads with the permission Open and save files (pages.insert, pages.add-image, convert.images-to-pdf), in the order of the pages")
+                                                                                                      : PDFAppMcpContentTool::getImagePathsText(),
                                                                                       B::string(QString(), PDFAppMcpToolSet::MAXIMUM_PATH_LENGTH), 1, MAXIMUM_IMAGE_PATHS));
         }
         if (!resultValues.isEmpty())
@@ -1634,6 +1672,7 @@ public:
     QStringList imagePaths; ///< imagePaths, checked (Q10 of step 3): read in the worker of the run
     QString assemblyPath;   ///< The assembly file of Manage Pages, which was read (plan of step 3b, 7: with Open and save files)
     QPointer<PDFAppDocument> document;
+    std::map<PDFObjectReference, OCState> layerStates;     ///< Edit Content: the states of the layers of the tab, plain values copied in the GUI thread (the preview, R32-7)
 };
 
 /// One run of a catalog tool: the run of the tool in a worker, the decision
@@ -1817,6 +1856,24 @@ public:
             m_resultExtra = PDFAppMcpReviewToolsHelper::prepareResult(&m_result);
         }
 
+        // E6 hook D1 (pdfappmcpcontenttool.h, contract 4, L6, A8, A9): the result of Edit Content is data of the
+        // document as well (the texts of a listing, the names of layers and tags), and the preview of a change is
+        // made here, in the worker, from the document of this run - what the user is shown is what is written
+        if (PDFAppMcpContentTool::isContentTool(m_request.tool.get()))
+        {
+            // The preview first: it reads the changed pages of the data, which the bound below could leave out
+            const PDFDocumentToolOutputDocument* output = PDFDocumentToolRunner::findChangedDocument(m_result);
+            m_contentPreview = PDFAppMcpContentTool::createPreview(m_request.tool.get(), parameters, m_result, output ? output->document : PDFDocumentPointer(), getCall().get(),
+                                                                   getSnapshot().document.data(), m_request.layerStates);
+
+            m_resultExtra = PDFAppMcpReviewToolsHelper::prepareResult(&m_result);
+            if (m_resultExtra.contains(QStringLiteral("dataOmitted")))
+            {
+                m_resultExtra.insert(QStringLiteral("note"), PDFAppMcpContentTool::getDataOmittedNote(PDFAppMcpReviewToolsHelper::MAXIMUM_DATA_BYTES / (1024 * 1024),
+                                                                                                      PDFAppMcpContentTool::isListing(m_request.tool.get(), parameters)));
+            }
+        }
+
         // The annotations of Measure are always confirmed with their ghosts (plan 7.1): measured here, on the
         // snapshot of the run, from the parameters of the call (plain values for the GUI thread)
         if (PDFAppMcpReviewToolsHelper::isAlwaysConfirmed(m_request.tool.get(), m_request.parameters) && m_result.isSuccess())
@@ -1871,7 +1928,9 @@ public:
                 {
                     text += QStringLiteral(" The timestamp authority failed (timestampError %1); nothing was written. Ask the user before trying again or using another authority.").arg(timestampError);
                 }
-                fail(text, PDFMcpActivityStatus::Failed);
+
+                // A failed script of Edit Content ends with the place of the reference (R33-9)
+                fail(PDFAppMcpContentTool::getFailureText(m_request.tool.get(), text), PDFMcpActivityStatus::Failed);
                 return;
             }
 
@@ -1949,6 +2008,15 @@ public:
             return;
         }
 
+        // E6 hook D4 (pdfappmcpcontenttool.h, contract 4, A9): a change of Edit Content, which cannot be shown to the
+        // user, is never asked and never written
+        const PDFAppMcpContentTool::Refusal previewRefusal = PDFAppMcpContentTool::checkPreview(m_request.tool.get(), m_request.parameters, static_cast<bool>(m_outputDocument), m_contentPreview);
+        if (previewRefusal.isRefused())
+        {
+            fail(previewRefusal.text, previewRefusal.status);
+            return;
+        }
+
         // Only one file has one path or one text (the first batch has no other tool)
         if (deliversOutput && m_result.outputs.size() > 1)
         {
@@ -1961,6 +2029,15 @@ public:
         if (!checkDocument(&refusal, &refusalStatus) || !checkOutputPath(&refusal))
         {
             fail(refusal, refusalStatus);
+            return;
+        }
+
+        // A tool, which never runs again (Edit Content, A15), on a document changed during its run: Allow could write
+        // nothing, so the user is not asked (R32-6; save_copy writes the snapshot of the run)
+        const PDFAppDocument* runDocument = m_request.document;
+        if (PDFAppMcpContentTool::isRerunRefused(m_request.tool.get()) && isChangingDocument() && runDocument && runDocument->getVersion() != getSnapshot().version)
+        {
+            fail(PDFAppMcpContentTool::getDocumentChangedText(), PDFMcpActivityStatus::Failed);
             return;
         }
 
@@ -1996,6 +2073,9 @@ public:
     virtual void confirmationFinished(quint64 confirmationId, PDFAppMcpDecision decision) override
     {
         Q_UNUSED(confirmationId);
+
+        // E6 (pdfappmcpcontenttool.h, contract 5): the images of the changed pages go with the question
+        m_contentPreview.reset();
 
         // The host holds this job (the receiver of the confirmation) during the call
         const std::shared_ptr<PDFMcpCall>& call = getCall();
@@ -2035,6 +2115,16 @@ public:
         if (!document || PDFDeferredDeletion::isRetired(document))
         {
             fail(QStringLiteral("The file was written, but the tab of the document was closed meanwhile."), PDFMcpActivityStatus::DeniedClosed);
+            return;
+        }
+
+        // R32-1: the refusals of the question hold at the commit too - the unsaved work of the user in Edit Content (every
+        // tool), a tool over the canvas (Edit Content); the file is written, the tab is left as it is
+        const PDFAppMcpContentTool::Refusal commitRefusal = PDFAppMcpContentTool::checkCommit(m_host, m_request.tool.get(), m_request.parameters, document);
+        if (commitRefusal.isRefused())
+        {
+            fail(QStringLiteral("The file was written, but the document in the tab of PDF4QT did not take the result: %1 The tab shows the previous version until the file is read again.")
+                     .arg(commitRefusal.text), commitRefusal.status);
             return;
         }
 
@@ -2126,7 +2216,9 @@ private:
         {
             members.insert(it.key(), it.value());
         }
-        return PDFAppMcpCatalogToolsHelper::createResult(m_request.actionName, m_result, m_request.document, QString(), writtenPath, members, textBlock, isReviewTool() && textBlock.isEmpty());
+        // E6 hook D2: the answer of Edit Content starts with the line of untrusted content as well
+        const bool hasDocumentContent = isReviewTool() || PDFAppMcpContentTool::isContentTool(m_request.tool.get());
+        return PDFAppMcpCatalogToolsHelper::createResult(m_request.actionName, m_result, m_request.document, QString(), writtenPath, members, textBlock, hasDocumentContent && textBlock.isEmpty());
     }
 
     void fail(const QString& text, PDFMcpActivityStatus status)
@@ -2263,6 +2355,16 @@ private:
                 return false;
             }
         }
+
+        // E6 hook C4 (pdfappmcpcontenttool.h, contract 4, A14): the user may have started to work in the open tool
+        // Edit Content while the question waited
+        const PDFAppMcpContentTool::Refusal contentRefusal = PDFAppMcpContentTool::checkDocument(m_host, m_request.tool.get(), m_request.parameters, isChangingDocument(), document, m_confirmationId);
+        if (contentRefusal.isRefused())
+        {
+            *text = contentRefusal.text;
+            *status = contentRefusal.status;
+            return false;
+        }
         return true;
     }
 
@@ -2367,6 +2469,10 @@ private:
             }
         }
 
+        // E6 hook D3 (pdfappmcpcontenttool.h, contract 5): the rows of the kinds of the operations and of the
+        // changed pages, the texts the script writes, the preview of the pages
+        PDFAppMcpContentTool::fillConfirmation(confirmation.get(), m_request.tool.get(), m_result, m_contentPreview);
+
         const QString path = m_request.mode == PDFAppMcpToolResultMode::Overwrite && m_request.document ? m_request.document->getFilePath()
                                                                                                         : (m_request.mode == PDFAppMcpToolResultMode::SaveFiles ? m_request.folder : m_request.path);
         m_confirmedFilePath = m_request.mode == PDFAppMcpToolResultMode::Overwrite ? path : QString();
@@ -2387,6 +2493,7 @@ private:
         // at once then
         host->requestConfirmation(confirmation);
         m_activityId = confirmation->activityId;
+        m_confirmationId = confirmation->id;
     }
 
     /// The rows of the question: the facts of the result and what a written file does with
@@ -2580,6 +2687,14 @@ private:
     /// 2.5, up to 3 tries), the question is not asked again
     void startRerun(PDFAppDocument* document)
     {
+        // E6 hook E (pdfappmcpcontenttool.h, contract 4, A15): Edit Content never runs again on another version -
+        // what is written is what the user saw
+        if (PDFAppMcpContentTool::isRerunRefused(m_request.tool.get()))
+        {
+            fail(PDFAppMcpContentTool::getDocumentChangedText(), PDFMcpActivityStatus::Failed);
+            return;
+        }
+
         if (m_attempt + 1 >= PDFAppMcpCatalogToolsHelper::MAXIMUM_ATTEMPTS)
         {
             fail(QStringLiteral("The document changed in the meantime. Call the tool again."), PDFMcpActivityStatus::Failed);
@@ -2809,6 +2924,8 @@ private:
     PDFDocumentToolResult m_result;
     QJsonObject m_resultExtra;                  ///< The members of the answer of a review tool (PDFAppMcpReviewToolsHelper::prepareResult)
     PDFAppMcpReviewToolsHelper::MeasureConfirmation m_measureConfirmation;  ///< The ghosts and the rows of the annotations of Measure (made by the run, read by the confirmation)
+    PDFAppMcpContentPreviewPointer m_contentPreview;    ///< E6: the changed pages of a run of Edit Content (made by the run in the worker, given to the confirmation)
+    quint64 m_confirmationId = 0;               ///< E6: the confirmation of this job (0: none was asked)
     PDFDocumentPointer m_outputDocument;
     PDFModifiedDocument::ModificationFlags m_outputFlags = PDFModifiedDocument::Reset;
     PDFDocumentToolOutputDocument m_newOutput;  ///< The output of the new document (its verified bytes of a tool, whose result is only a file)
@@ -3723,6 +3840,26 @@ public:
             }
         }
 
+        // E6 hook C1: the mode list of Edit Content takes neither a result nor images (pdfappmcpcontenttool.h,
+        // contract 4, L2 and L3). Every hook decides the mode by the raw value of the call (getResultKind reads it): the
+        // normalized map is empty when a value is invalid, and a listing must not pass for a change then (R33-4)
+        const bool hasResult = invocation.arguments.contains(QLatin1StringView("result")) || pathValue;
+        const QString contentError = PDFAppMcpContentTool::checkArguments(tool.get(), actionParameters, hasResult, invocation.arguments.contains(QLatin1StringView("imagePaths")));
+        if (!contentError.isEmpty())
+        {
+            host->finishWithError(call, toolId, nullptr, contentError, PDFMcpActivityStatus::Failed);
+            return;
+        }
+
+        // A call of Edit Content with an invalid value is refused here, with the text of its run, before its files are
+        // looked at and read (contract 4: the checks decide by valid parameters)
+        const QString parameterError = PDFAppMcpContentTool::checkParameters(tool.get(), normalizeErrors);
+        if (!parameterError.isEmpty())
+        {
+            host->finishWithError(call, toolId, nullptr, parameterError, PDFMcpActivityStatus::Failed);
+            return;
+        }
+
         const PDFDocumentToolResultKind resultKind = tool->getResultKind(actionParameters);
         const bool isWritingFiles = PDFAppMcpCatalogTools::isWritingFiles(tool.get()) && resultKind == PDFDocumentToolResultKind::Files;
         if (isWritingFiles != (mode == PDFAppMcpToolResultMode::SaveFiles))
@@ -4037,6 +4174,16 @@ public:
                 return;
             }
 
+            // E6 hook C3: the unsaved work of the user in the open tool Edit Content (every tool, which changes the
+            // document - R32-2), a tool replacing the canvas, another request of the tool, which waits
+            // (pdfappmcpcontenttool.h, contract 4, A5, A5a and A6)
+            const PDFAppMcpContentTool::Refusal contentRefusal = PDFAppMcpContentTool::checkDocument(host, tool.get(), actionParameters, isChangingDocument, document, 0);
+            if (contentRefusal.isRefused())
+            {
+                host->finishWithError(call, toolId, document, contentRefusal.text, contentRefusal.status);
+                return;
+            }
+
             // The user decides about a modal dialog first (plan 2.5, denied_dialog)
             if (isChangingDocument && QApplication::activeModalWidget())
             {
@@ -4133,7 +4280,34 @@ public:
             PDFAppMcpCatalogToolAuthorityConfirmation::start(host, call, std::move(request));
             return;
         }
-        PDFAppMcpCatalogToolJob::start(host, std::make_shared<PDFAppMcpCatalogToolJob>(call, snapshot, std::move(request), 0));
+
+        // Edit Content (R32-5): one run of apply a document, and the previews of the host within their bound; the run
+        // is counted by the host until it has ended (PDFAppMcpHost::addContentRun). The preview draws the layers, which
+        // the script does not change, as the tab shows them (R32-7): their states are copied here, in the GUI thread.
+        const bool isContentRun = PDFAppMcpContentTool::isContentTool(tool.get()) && !PDFAppMcpContentTool::isListing(tool.get(), actionParameters);
+        if (isContentRun)
+        {
+            const PDFAppMcpContentTool::Refusal runRefusal = PDFAppMcpContentTool::checkRun(host, tool.get(), actionParameters, document);
+            if (runRefusal.isRefused())
+            {
+                host->finishWithError(call, toolId, document, runRefusal.text, runRefusal.status);
+                return;
+            }
+            if (const PDFOptionalContentActivity* activity = document ? document->getOptionalContentActivity() : nullptr)
+            {
+                // R35-3: the run of the core judges "hidden on screen" by the same states (plain values of the tab,
+                // never a parameter of the assistant)
+                request.layerStates = activity->getStates();
+                request.environment.rendering.layerStates = request.layerStates;
+            }
+        }
+
+        std::shared_ptr<PDFAppMcpCatalogToolJob> job = std::make_shared<PDFAppMcpCatalogToolJob>(call, snapshot, std::move(request), 0);
+        if (isContentRun)
+        {
+            host->addContentRun(job.get(), document);
+        }
+        PDFAppMcpCatalogToolJob::start(host, job);
     }
 };
 
@@ -4329,6 +4503,13 @@ PDFAppMcpPermissionKinds PDFAppMcpCatalogTools::getResultPermissions(PDFAppMcpTo
 PDFAppMcpPermissionKind PDFAppMcpCatalogTools::getBasePermission(const PDFDocumentToolCatalogEntry& entry, const PDFAppMcpPermissions& permissions)
 {
     if (PDFAppMcpCatalogToolsHelper::usesDocument(entry.getInputKind()) && !permissions.isAvailable(PDFAppMcpPermissionKind::Read))
+    {
+        return PDFAppMcpPermissionKind::Read;
+    }
+
+    // E6 hook B (pdfappmcpcontenttool.h, contract 4, L1): the mode list of Edit Content needs only Read documents; the
+    // permission of a change is checked by the value of the result (getResultPermissions)
+    if (PDFAppMcpContentTool::isContentTool(entry.getId()))
     {
         return PDFAppMcpPermissionKind::Read;
     }
