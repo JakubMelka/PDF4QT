@@ -165,11 +165,12 @@ struct PDFContentEditSnapshot;
 //
 // ---- what a new text is ----
 //
-// The text is written by AddText: in fallback fonts of the session made of the outlines of a system font (Type 3
-// until the embedding of TrueType subsets exists - stage E7). For a Type 3 text the rendering modes 3 and 7 hide it
-// (it is not rendered); stroking (modes 1, 2, 5, 6) and clipping (4 - 7) have no effect on it (ISO 32000-2, 9.3.6,
-// the paragraph after Table 104). Two things follow for a caller, and the note for the plans of the gated tools says
-// them: (1) addText takes no text rendering mode, no horizontal scaling and no text matrix
+// The text is written by AddText: in fallback fonts of the session made of a system font - an embedded subset of the
+// TrueType font, where the face allows it, else a Type 3 font of its outlines (pdfcontentfonts.h, contract 3; a
+// face with CFF outlines, a variable font and a synthesized style stay Type 3). For a Type 3 text the rendering
+// modes 3 and 7 hide it (it is not rendered); stroking (modes 1, 2, 5, 6) and clipping (4 - 7) have no effect on it
+// (ISO 32000-2, 9.3.6, the paragraph after Table 104). Two things follow for a caller, and the note for the plans
+// of the gated tools says them: (1) addText takes no text rendering mode, no horizontal scaling and no text matrix
 // (PDFContentNewTextOptions has none; no option is added in this stage) - an OCR text layer through the appender
 // needs the mode 3 (invisible), the horizontal scaling (Tz, to fit a word into its box) and a text matrix (a rotated
 // or skewed scan) as options of AddText, and a skip or a fallback per character no font has; (2) a character no font

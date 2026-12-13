@@ -108,7 +108,7 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFContentTextProperties
     std::optional<TextRenderingMode> renderingMode; ///< Refused for a range with a glyph of a Type 3 font (ISO 32000-2, 9.3.6: it has no effect there)
     std::optional<PDFContentColorValue> fillColor;  ///< A device color (as set_appearance)
     std::optional<PDFContentColorValue> strokeColor;
-    std::optional<PDFContentFontRequest> font;      ///< A system font: the glyphs of the range are written in fallback fonts of the request (Type 3 until stage E7, QE.1)
+    std::optional<PDFContentFontRequest> font;      ///< A system font: the glyphs of the range are written in fallback fonts of the request (an embedded TrueType subset where the face allows it, else Type 3 - pdfcontentfonts.h, contract 3)
     std::optional<PDFContentTextWrapOptions> wrap;  ///< The text is laid out again by the wrap (the range does not matter)
 
     bool isEmpty() const;
@@ -117,7 +117,7 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFContentTextProperties
 /// A new text block (AddText)
 struct PDFContentNewTextOptions
 {
-    PDFContentFontRequest font;                     ///< The system font of the text (a fallback font of the session, Type 3 until stage E7)
+    PDFContentFontRequest font;                     ///< The system font of the text (a fallback font of the session: an embedded TrueType subset where the face allows it, else Type 3)
     PDFReal fontSize = 12.0;
     PDFContentColorValue fillColor;                 ///< A device color; an empty value = black of DeviceGray
     PDFContentTextWrapOptions wrap;                 ///< On for a new block (zadani_jadro.md 4.7), when its width is > 0

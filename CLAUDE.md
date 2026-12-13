@@ -19,7 +19,7 @@ A change is finished only when it builds warning-free (MSVC `/W4`) and the relev
 
 ## Modules ([arch/layering.md](arch/layering.md))
 
-- `Pdf4QtLibCore` - the PDF engine without Widgets: objects, parsing, rendering, fonts, color, security, forms, annotations, optimization, XFA, OCR core, document tools ([document-model](arch/document-model.md), [rendering](arch/rendering.md), [ocr](arch/ocr.md)).
+- `Pdf4QtLibCore` - the PDF engine without Widgets: objects, parsing, rendering, fonts, color, security, forms, annotations, optimization, XFA, OCR core, content editing, document tools ([document-model](arch/document-model.md), [rendering](arch/rendering.md), [ocr](arch/ocr.md), [content-editing](arch/content-editing.md)).
 - `Pdf4QtLibWidgets` - draw widget, asynchronous page compilers, tools, annotation / form managers.
 - `Pdf4QtLibGui` - shell of the old Editor and Viewer.
 - `Pdf4QtLibFluent` - style and components of the GUI overhaul, Qt only ([fluent-style](arch/fluent-style.md)).

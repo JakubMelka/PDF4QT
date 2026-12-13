@@ -33,6 +33,7 @@
 
 #include "pdfcontenttext.h"
 #include "pdfcontenteditsession.h"
+#include "pdfcontentfontembedding.h"
 #include "pdfcontentfonts.h"
 #include "pdfcontenttextlayout.h"
 #include "pdfexception.h"
@@ -279,6 +280,16 @@ public:
         }
 
         const FontDescriptor* descriptor = font->getFontDescriptor();
+
+        // Stage E7: an embedded subset of this editor (a fallback run of a Type 0 font: PDFContentFontEmbedding::
+        // isEmbeddedFont decided it when the run was made) is named by its /FontFamily, written as UTF-8 - read as
+        // UTF-8, when it is valid UTF-8, else as Latin-1
+        if (run.isFallback && font->getFontType() == FontType::Type0 && descriptor && !descriptor->fontFamily.isEmpty())
+        {
+            const QString family = QString::fromUtf8(descriptor->fontFamily);
+            return family.toUtf8() == descriptor->fontFamily ? family : QString::fromLatin1(descriptor->fontFamily);
+        }
+
         QByteArray name = descriptor ? descriptor->fontName : QByteArray();
         if (name.size() > 7 && name[6] == '+')
         {
@@ -665,9 +676,12 @@ size_t PDFContentTextModelBuilder::findRun(const PDFContentNode::Data& data, con
     // provider (PDFContentFontProvider::FONT_NAME_TAG). A Type 3 font of the document, which a command wrote again as a
     // new object (SetGlyphUnicode), has a provisional reference too, but not the tag. The model has no session here (it
     // is read from a container only), so the name decides, not PDFContentFontProvider::isFallbackFont.
+    // Stage E7: an embedded subset of a TrueType font of this editor is recognized by its own name - the tag of its own
+    // program (PDFContentFontEmbedding::isEmbeddedFont), also only for a new object of the session.
     const FontDescriptor* descriptor = font ? font->getFontDescriptor() : nullptr;
     const bool hasProviderName = descriptor && descriptor->fontName.startsWith(PDFContentFontProvider::FONT_NAME_TAG);
-    run.isFallback = run.isType3 && hasProviderName && fontObject.isReference() && fontObject.getReference().generation == PDFContentEditSession::NEW_OBJECT_GENERATION;
+    const bool isNewObject = fontObject.isReference() && fontObject.getReference().generation == PDFContentEditSession::NEW_OBJECT_GENERATION;
+    run.isFallback = isNewObject && ((run.isType3 && hasProviderName) || PDFContentFontEmbedding::isEmbeddedFont(font));
 
     m_model.m_runs.push_back(std::move(run));
     candidates.push_back(m_model.m_runs.size() - 1);
@@ -1469,6 +1483,18 @@ QByteArray PDFContentTextModel::encodeInRun(size_t run, char32_t codePoint) cons
     if (const PDFType3Font* type3Font = dynamic_cast<const PDFType3Font*>(font))
     {
         if (!type3Font->getContentStream(static_cast<int>(code.code)))
+        {
+            return QByteArray();
+        }
+    }
+    else if (textRun.isFallback && !textRun.textState.realizedFont && PDFContentFontEmbedding::isEmbeddedFont(font))
+    {
+        // Stage E7: an embedded subset of this editor without a realized font (a run of the commands): its program was
+        // made for exactly the CIDs of its /W (pdfcontentfonts.h, contract 3). Asked only for a font named by a new
+        // object of the session (isFallback, as the builder of the model asks): a font of the document without a
+        // realized font (its program cannot be read) is never hashed per typed character and is never typed into
+        const PDFType0Font* type0Font = dynamic_cast<const PDFType0Font*>(font);
+        if (!type0Font || !type0Font->hasExplicitGlyphAdvance(code.cid))
         {
             return QByteArray();
         }

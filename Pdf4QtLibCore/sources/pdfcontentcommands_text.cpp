@@ -60,6 +60,18 @@ public:
     /// The longest Unicode value of one glyph (SetGlyphUnicode), in UTF-16 code units
     static constexpr qsizetype MAXIMUM_UNICODE_LENGTH = PDFFont::MAXIMUM_ENCODING_TEXT_LENGTH;
 
+    /// The code of a glyph of a fallback font as a number: all of its bytes, the high-order one first (one byte of a
+    /// Type 3 font, two of an embedded font - pdfcontentfonts.h, contract 3)
+    static unsigned int getCodeNumber(const QByteArray& code)
+    {
+        unsigned int number = 0;
+        for (const char byte : code)
+        {
+            number = (number << 8) | unsigned(quint8(byte));
+        }
+        return number;
+    }
+
     /// The text with every line break as U+000A; false for a text, which is too long or has
     /// a refused character
     static bool normalizeText(const QString& text, QString* normalized, QString* errorText)
@@ -598,9 +610,13 @@ public:
             request.similarToFont = base.textState.font;
             if (base.isFallback && base.fontObject.isReference())
             {
-                // A fallback font continues in the fonts of its own request
+                // A fallback font continues in the fonts of its own request; a fallback font the provider does not know
+                // (pasted from another session) asks for a font similar to it
                 const std::optional<PDFContentFontRequest> fallbackRequest = session->getFontProvider()->getRequest(base.fontObject.getReference());
-                request = fallbackRequest ? *fallbackRequest : PDFContentFontRequest();
+                if (fallbackRequest)
+                {
+                    request = *fallbackRequest;
+                }
             }
             glyphs = session->getFontProvider()->encode(session, fallback, request);
         }
@@ -643,7 +659,7 @@ public:
                     // Step 2: a fallback font (a run of its own)
                     item.run = getFontRun(runs, *baseRun, glyph, runCache);
                     item.codeBytes = glyph.code;
-                    item.code = quint8(glyph.code.front());
+                    item.code = getCodeNumber(glyph.code);
                     item.cid = item.code;
                     item.width = glyph.width;
                     item.hasOutline = true;
@@ -2336,7 +2352,8 @@ protected:
 
         if (properties.font && end > first)
         {
-            // The glyphs of the range in fallback fonts of the system font (QE.1: Type 3 until E7)
+            // The glyphs of the range in fallback fonts of the system font (QE.1: an embedded TrueType subset, or a Type 3
+            // font where the face cannot be embedded - pdfcontentfonts.h, contract 3)
             std::u32string codePoints;
             for (size_t i = first; i < end; ++i)
             {
@@ -2373,7 +2390,7 @@ protected:
                 {
                     item.run = TextHelper::getFontRun(&changed, item.run, glyph, &cache);
                     item.codeBytes = glyph.code;
-                    item.code = quint8(glyph.code.front());
+                    item.code = TextHelper::getCodeNumber(glyph.code);
                     item.cid = item.code;
                     item.width = glyph.width;
                     item.isWordSpace = false;
@@ -2623,7 +2640,7 @@ protected:
         run.textState.fontSize = fontSize;
         run.textState.leading = 0.0;
         run.fontObject = PDFObject::createReference(firstGlyph.font);
-        run.isType3 = true;
+        run.isType3 = firstGlyph.fontPointer && firstGlyph.fontPointer->getFontType() == FontType::Type3;
         run.isFallback = true;
         run.state = TextHelper::createState(*state.resolved, [&firstGlyph, fontSize, &fillColor](PDFPageContentProcessorState& processorState)
         {

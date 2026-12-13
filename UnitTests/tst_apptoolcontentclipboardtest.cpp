@@ -355,7 +355,8 @@ public:
     }
 
     /// Why a new text cannot be made here (nullptr = it can): the platform has no system font. A new text is written in a
-    /// fallback Type 3 font made from a system font until stage E7 (QE.1), so without any font no new text can be made -
+    /// fallback font made from a system font (an embedded TrueType subset or a Type 3 font of its outlines, QE.1), so
+    /// without any font no new text can be made -
     /// the rows of a pasted or dropped plain text need the fonts of the system (QT_QPA_PLATFORM=offscreen finds none
     /// without QT_QPA_FONTDIR: run them with QT_QPA_FONTDIR=C:/Windows/Fonts)
     static const char* getAddTextGap(const Context* context)

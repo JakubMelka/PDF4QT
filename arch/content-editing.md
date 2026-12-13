@@ -1,6 +1,6 @@
 # Content editing
 
-The tool Edit Content (`edit.content`): a model of the content of the pages in `Pdf4QtLibCore` (`pdfcontent*.h`), the GUI in `Pdf4QtLibApp/sources/tools` (`pdfappeditcontent*`, `pdfapptoolgui_content.*`), the bridge to assistants in `Pdf4QtLibApp/sources/mcp`. The core needs no GUI, selection or event loop, so a tool without a canvas can use it. Released in stage E6; stage E7 adds font embedding.
+The tool Edit Content (`edit.content`): a model of the content of the pages in `Pdf4QtLibCore` (`pdfcontent*.h`), the GUI in `Pdf4QtLibApp/sources/tools` (`pdfappeditcontent*`, `pdfapptoolgui_content.*`), the bridge to assistants in `Pdf4QtLibApp/sources/mcp`. The core needs no GUI, selection or event loop, so a tool without a canvas can use it. Released in stage E6; stage E7 added embedded TrueType subsets for new text.
 
 ## 1 The model
 
@@ -33,7 +33,7 @@ The tool Edit Content (`edit.content`): a model of the content of the pages in `
 - Layers: `pdfcontentlayers.h` reads and writes `/OCProperties` as a model of the session with its own revision.
 - Structure: `pdfcontentstructure.h` (the model, the parent tree, `/IDTree`, PDF 2.0 namespaces) and `pdfcontenttagging.h` (which content is tagged, artifacts); one visited set and a depth limit per walk.
 - Colors and print: `pdfcontentcolor.h` (any color space, conversion by the color management), the ExtGState writer for overprint, intent, knockout.
-- Fonts of new text: `pdfcontentfonts.h`. A new text and a character the font of a text lacks get a Type 3 font made from the outlines of a system font (`/ToUnicode` keeps it searchable; a font forbidding embedding by fsType is skipped). Stage E7 replaces this by embedded TrueType subsets.
+- Fonts of new text: `pdfcontentfonts.h`, `pdfcontentfontembedding.h`, `pdftruetypesubsetter.h`. A new text and a character the font of a text lacks get an embedded subset of the system font (Type 0 / CIDFontType2, `Identity-H`; a code is a CID given to one code point, `/CIDToGIDMap` is a stream, `/W` the exact advances); a face without TrueType outlines, a variable font or a synthesized style stays a Type 3 font of outlines. A session keeps whole versions of a font, the document writer reduces a font to the glyphs the written content uses (not a font another new or changed object names, such as a form made of a selection, nor a pasted font the session does not know: written whole; a Type 3 font is never reduced). A font forbidding embedding by fsType is skipped.
 - Apply removes PDF/A and PDF/UA declarations (`pdfdocumenttool_content.cpp`): the edited content is not checked against them.
 
 ## 5 The script and the listing

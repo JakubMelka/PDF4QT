@@ -585,6 +585,31 @@ foreach(PDF4QT_CONTENT_CORE_TEST ContentColor ContentLayers ContentGroups Conten
     set_tests_properties(UnitTests${PDF4QT_CONTENT_CORE_TEST} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endforeach()
 
+# Edit Content, stage E7 (zadani.md 12.1, 12.2), the core - a new text in an embedded subset of a font with TrueType
+# outlines, one program and one source per package: the builder of the fonts of the tests (TrueTypeTestFonts:
+# tst_truetypetestfontstest.cpp over truetypetestfonts.h and the families of contenttestfonts.h), P71a the subset of
+# a font program (TrueTypeSubsetter: tst_truetypesubsettertest.cpp), P71b the font objects, the fonts of a session,
+# the write of the document and the clipboard (ContentFontEmbedding: tst_contentfontembeddingtest.cpp)
+foreach(PDF4QT_CONTENT_CORE_TEST TrueTypeTestFonts TrueTypeSubsetter ContentFontEmbedding)
+    string(TOLOWER "${PDF4QT_CONTENT_CORE_TEST}" PDF4QT_CONTENT_CORE_TEST_FILE)
+    add_executable(UnitTests${PDF4QT_CONTENT_CORE_TEST}
+        tst_${PDF4QT_CONTENT_CORE_TEST_FILE}test.cpp
+    )
+
+    target_link_libraries(UnitTests${PDF4QT_CONTENT_CORE_TEST} PRIVATE Pdf4QtLibCore Qt6::Core Qt6::Gui Qt6::Test)
+    pdf4qt_target_precompile_headers(UnitTests${PDF4QT_CONTENT_CORE_TEST} REUSE_FROM UnitTestsPchCore)
+
+    set_target_properties(UnitTests${PDF4QT_CONTENT_CORE_TEST} PROPERTIES
+        WIN32_EXECUTABLE OFF
+        MACOSX_BUNDLE OFF
+        QT_EXCLUDE_FROM_TRANSLATION ON
+        LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_LIB_DIR}
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+    )
+    add_test(UnitTests${PDF4QT_CONTENT_CORE_TEST}  "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTests${PDF4QT_CONTENT_CORE_TEST}")
+    set_tests_properties(UnitTests${PDF4QT_CONTENT_CORE_TEST} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endforeach()
+
 # The compositing of PDFTransparencyRenderer pixel by pixel against ISO 32000-2, clause 11: the result of a group in
 # its parent, the text group of 9.3.8, the soft masks of a soft-mask dictionary (FX30 of stage E4, R25-1, R25-2)
 add_executable(UnitTestsTransparencyRenderer
@@ -1410,8 +1435,10 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     # tst_apptoolcontenthelptest.cpp)
     # Stage E6.5: the objects of the page as accessible children of the canvas (AppToolContentAccessibleObjects:
     # tst_apptoolcontentaccessibleobjectstest.cpp)
+    # Stage E7, P71c: the card Text and the texts of the tool with the embedded fonts (AppToolContentFonts:
+    # tst_apptoolcontentfontstest.cpp)
     foreach(PDF4QT_CONTENT_APP_TEST AppToolContentColor AppToolContentLayers AppToolContentGroups AppToolContentShading AppToolContentStructure AppToolContentTag
-            AppToolContentPerformance AppToolContentAccessibility AppToolContentHelp AppToolContentAccessibleObjects)
+            AppToolContentPerformance AppToolContentAccessibility AppToolContentHelp AppToolContentAccessibleObjects AppToolContentFonts)
         string(TOLOWER "${PDF4QT_CONTENT_APP_TEST}" PDF4QT_CONTENT_APP_TEST_FILE)
         add_executable(UnitTests${PDF4QT_CONTENT_APP_TEST}
             tst_${PDF4QT_CONTENT_APP_TEST_FILE}test.cpp

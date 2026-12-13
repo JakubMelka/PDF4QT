@@ -159,6 +159,12 @@ struct PDFContentWriteResult
 ///   in the written document, when the newest one has every glyph of the older one (its
 ///   /CharProcs has every key of the older one, its /FirstChar is the same and its /LastChar not
 ///   smaller) - one font object per fallback font.
+/// - Stage E7, embedded TrueType fonts (PDFContentEditSnapshot::embeddedFonts; pdfcontentfontembedding.h,
+///   contract 4): in the step (1) PDFContentFontEmbedding::prepareWrite gives the fonts as they are
+///   written - one font per font of the session, whose program, /W, /CIDToGIDMap and /ToUnicode have
+///   the characters the text of the written containers shows and nothing else; a Font entry the editor
+///   has added, which names an older version of such a font, names that font. A font, which cannot be
+///   reduced, is written as the session has it: the step refuses nothing.
 ///
 /// Threads and ownership: static and reentrant; runs in the thread of the run of the tool. It
 /// reads the immutable snapshot and writes into the builder of the caller only.

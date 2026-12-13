@@ -2180,6 +2180,11 @@ bool PDFContentEditSession::execute(const PDFContentCommandPointer& command, QSt
         }
         impl->nextObjectNumber = nextObjectNumberBefore;
         ++impl->newObjectsRevision;
+        if (impl->fontProvider)
+        {
+            // The fonts forget the dropped versions before a number is given again (contract 3, pdfcontentfonts.h)
+            impl->fontProvider->forgetDroppedVersions(this);
+        }
 
         // A refused command leaves the model unchanged; whatever it has set nevertheless is put back
         for (auto it = impl->containerJournal.rbegin(); it != impl->containerJournal.rend(); ++it)
@@ -2569,6 +2574,16 @@ PDFContentEditSnapshotPointer PDFContentEditSession::createSnapshot()
             if (snapshot->newObjects.count(item.first) && snapshot->newObjects.count(item.second))
             {
                 snapshot->fontVersions[item.first] = item.second;
+            }
+        }
+
+        // Stage E7 (pdfcontentfontembedding.h, contract 4): the versions of the embedded fonts, which the snapshot has
+        // as new objects
+        for (const auto& item : impl->fontProvider->getEmbeddedFonts(this))
+        {
+            if (item.second && snapshot->newObjects.count(item.first))
+            {
+                snapshot->embeddedFonts.insert(item);
             }
         }
     }

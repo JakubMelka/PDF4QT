@@ -91,6 +91,29 @@ public:
 
     PDFContentTextModel model(size_t index = 0) const { return PDFContentTextCommands::getModel(m_session.get(), text(index)); }
 
+    /// Stage E7: the document of createFontsDocument, whose /F1 has the /FontFamily of the variable family of
+    /// contenttestfonts.h (registered here) - a character typed into its text, which /F1 has no code for, goes to a
+    /// Type 3 fallback font on every machine (the embedding refuses a variable font: pdfcontentfontembedding.h,
+    /// contract 2); the rows about the Type 3 fallback fonts keep their subject with it
+    static PDFDocument createType3FallbackDocument(QByteArray content)
+    {
+        if (!pdftest::ContentTestFonts::registerVariableFamily())
+        {
+            return PDFDocument();
+        }
+
+        return ContentTestDocuments::createDocument(std::move(content), [](PDFDocumentBuilder* builder)
+        {
+            PDFDictionaryBuilder resources = ContentTestDocuments::createFontResources(builder);
+            const PDFObject font = builder->getObject(resources.get("Font").getDictionary()->get("F1"));
+            const PDFObject descriptor = font.getDictionary()->get("FontDescriptor");
+            PDFDictionaryBuilder changed(*builder->getObject(descriptor).getDictionary());
+            changed.setEntry(PDFInplaceOrMemoryString("FontFamily"), PDFObject::createString(pdftest::ContentTestFonts::getVariableFamily().toUtf8()));
+            builder->setObject(descriptor.getReference(), PDFObject::createDictionary(std::move(changed)));
+            return resources;
+        });
+    }
+
     /// The document written from the snapshot of the session (the preview of the page)
     std::unique_ptr<ContentTextFixture> reread(PDFContentWriteResult* result = nullptr) const
     {
@@ -568,8 +591,9 @@ void ContentTextTest::glyphMissingInProgramGoesToFallback()
 void ContentTextTest::fallbackFontObjects()
 {
     // The Cyrillic letter Zhe is no code of /F1 (WinAnsiEncoding): a fallback font of the session
-    // (a Type 3 font, QE.1), a new state run, the first code 33, a /ToUnicode with <21> -> <0416>
-    ContentTextFixture fixture("BT /F1 10 Tf 20 30 Td (A) Tj ET");
+    // (a Type 3 font, QE.1), a new state run, the first code 33, a /ToUnicode with <21> -> <0416>. Stage E7: /F1 names
+    // the variable family, which stays Type 3 (ContentTextFixture::createType3FallbackDocument)
+    ContentTextFixture fixture(ContentTextFixture::createType3FallbackDocument("BT /F1 10 Tf 20 30 Td (A) Tj ET"));
     const QString zhe(QChar(0x0416));
     QVERIFY(fixture.execute(PDFContentTextCommands::createReplaceText(fixture.text(), 1, 0, zhe + zhe, std::nullopt)));
 
@@ -922,8 +946,11 @@ void ContentTextTest::setTextPropertiesOfRange()
 void ContentTextTest::addText()
 {
     // A new text in a fallback font at (50, 60) of the page: one text object, the text read back
+    // (stage E7: in the variable family, which stays Type 3 on every machine)
     ContentTextFixture fixture("0 0 10 10 re f");
+    QVERIFY(pdftest::ContentTestFonts::registerVariableFamily());
     PDFContentNewTextOptions options;
+    options.font.family = pdftest::ContentTestFonts::getVariableFamily();
     options.fontSize = 12.0;
     QVERIFY(fixture.execute(PDFContentTextCommands::createAddText(PDFContentNodeReference{ fixture.page(), fixture.container()->getRoot()->getId() }, -1, QPointF(50, 60), QStringLiteral("Hi\nyou"), options)));
     QCOMPARE(fixture.nodes(PDFContentNodeKind::TextObject).size(), size_t(1));
@@ -1325,7 +1352,8 @@ void ContentTextTest::displayOfFallbackGlyph()
     // procedure. "A" of /F1 (w0 0.7) at (20, 30) in 10 pt; the Cyrillic letter Zhe typed behind it is the code 33 of a
     // fallback font at x = 20 + 0.7 x 10 = 27. The glyph space of the font has 1000 units per em (/FontMatrix 0.001,
     // ISO 32000-2, 9.6.4), so the box of the glyph is the box of its procedure x 0.001 x 10, moved to (27, 30) (9.4.4).
-    ContentTextFixture fixture("BT /F1 10 Tf 20 30 Td (A) Tj ET");
+    // Stage E7: /F1 names the variable family, which stays Type 3 (ContentTextFixture::createType3FallbackDocument).
+    ContentTextFixture fixture(ContentTextFixture::createType3FallbackDocument("BT /F1 10 Tf 20 30 Td (A) Tj ET"));
     const QString zhe(QChar(0x0416));
     QVERIFY(fixture.execute(PDFContentTextCommands::createReplaceText(fixture.text(), 1, 0, zhe, std::nullopt)));
     const PDFContentTextModel model = fixture.model();
@@ -2197,7 +2225,8 @@ void ContentTextTest::documentType3FontIsNoFallback()
     QVERIFY(!model.getRangeState(0, 2).hasFallback);
 
     // A fallback font of the provider (the Cyrillic Zhe, no code of /F1) is one: its /FontName begins with the tag
-    ContentTextFixture typed("BT /F1 10 Tf 20 30 Td (A) Tj ET");
+    // (stage E7: a Type 3 one - /F1 names the variable family, ContentTextFixture::createType3FallbackDocument)
+    ContentTextFixture typed(ContentTextFixture::createType3FallbackDocument("BT /F1 10 Tf 20 30 Td (A) Tj ET"));
     QVERIFY(typed.execute(PDFContentTextCommands::createReplaceText(typed.text(), 1, 0, QString(QChar(0x0416)), std::nullopt)));
     const PDFContentTextModel typedModel = typed.model();
     const PDFContentTextRun& fallbackRun = typedModel.getRuns()[typedModel.getItems()[1].run];

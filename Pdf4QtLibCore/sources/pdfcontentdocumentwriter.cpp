@@ -45,6 +45,7 @@
 #include "pdfcontentdocumentwriter.h"
 
 #include "pdfcatalog.h"
+#include "pdfcontentfontembedding.h"
 #include "pdfcontentstructure.h"
 #include "pdfcontenttreebuilder.h"
 #include "pdfdocumentbuilder.h"
@@ -508,11 +509,56 @@ public:
         }
     }
 
+    /// Stage E7 (pdfcontentfontembedding.h, contract 4): the Font entries the editor has added, which name an older
+    /// version of an embedded font, name the newest version of that font (PDFContentEmbeddedFontWrite::versions) - it
+    /// has every character code of the older one with the same glyph, so no test of the objects is needed
+    static void mapEmbeddedFontVersions(const PDFContentEmbeddedFontWrite& fontWrite, const std::map<PDFObjectReference, PDFObject>& newObjects, std::vector<Item>& items)
+    {
+        if (fontWrite.versions.empty())
+        {
+            return;
+        }
+
+        for (Item& item : items)
+        {
+            // A copy: setObject changes the entries
+            const std::vector<PDFContentResources::Entry> entries = item.stream.resources.getEntries(PDFContentResourceCategory::Font);
+            for (const PDFContentResources::Entry& entry : entries)
+            {
+                if (entry.isOriginal || !entry.object.isReference() || !isProvisional(entry.object.getReference(), newObjects))
+                {
+                    continue;
+                }
+
+                auto it = fontWrite.versions.find(entry.object.getReference());
+                if (it != fontWrite.versions.cend() && isProvisional(it->second, newObjects))
+                {
+                    item.stream.resources.setObject(PDFContentResourceCategory::Font, entry.name, PDFObject::createReference(it->second));
+                }
+            }
+        }
+    }
+
     static PDFInteger writeNewObjects(const PDFContentEditSnapshot& snapshot, PDFDocumentBuilder* builder, std::vector<Item>& items)
     {
         mapFontVersions(snapshot, items);
 
-        if (snapshot.newObjects.empty())
+        // Stage E7 (pdfcontentfontembedding.h, contract 4): the embedded fonts as the document gets them - one font per
+        // font of the session, with the glyphs the written content uses. The new objects written below are those of
+        // the snapshot with these fonts in the place of the fonts of the session; a result, which is no such copy (it
+        // must have every new object of the snapshot), is not taken: the fonts are written as the session has them.
+        std::vector<PDFContentContainerPointer> containers;
+        containers.reserve(items.size());
+        for (const Item& item : items)
+        {
+            containers.push_back(item.container);
+        }
+        const PDFContentEmbeddedFontWrite fontWrite = PDFContentFontEmbedding::prepareWrite(snapshot, containers);
+        const bool isFontWriteTaken = fontWrite.isChanged && fontWrite.newObjects.size() == snapshot.newObjects.size();
+        const std::map<PDFObjectReference, PDFObject>& newObjects = isFontWriteTaken ? fontWrite.newObjects : snapshot.newObjects;
+        mapEmbeddedFontVersions(fontWrite, newObjects, items);
+
+        if (newObjects.empty())
         {
             // FX10: a replaced object without new objects is written as it is
             for (const auto& replaced : snapshot.replacedObjects)
@@ -530,7 +576,7 @@ public:
         // FX10: the new objects the replaced objects name are written too
         for (const auto& replaced : snapshot.replacedObjects)
         {
-            collectNewReferences(replaced.second.object, snapshot.newObjects, reached, queue);
+            collectNewReferences(replaced.second.object, newObjects, reached, queue);
         }
 
         for (const Item& item : items)
@@ -544,8 +590,8 @@ public:
                         continue;
                     }
 
-                    collectNewReferences(entry.object, snapshot.newObjects, reached, queue);
-                    if (category == PDFContentResourceCategory::Font && entry.object.isReference() && isProvisional(entry.object.getReference(), snapshot.newObjects))
+                    collectNewReferences(entry.object, newObjects, reached, queue);
+                    if (category == PDFContentResourceCategory::Font && entry.object.isReference() && isProvisional(entry.object.getReference(), newObjects))
                     {
                         fonts.insert(entry.object.getReference());
                     }
@@ -557,7 +603,7 @@ public:
         {
             // A copy: the queue grows
             const PDFObjectReference reference = queue[i];
-            collectNewReferences(snapshot.newObjects.at(reference), snapshot.newObjects, reached, queue);
+            collectNewReferences(newObjects.at(reference), newObjects, reached, queue);
         }
 
         // The real references first (in the order of the provisional ones), then the objects with
@@ -565,12 +611,12 @@ public:
         std::map<PDFObjectReference, PDFObjectReference> mapping;
         for (const PDFObjectReference reference : reached)
         {
-            mapping[reference] = builder->addObject(snapshot.newObjects.at(reference));
+            mapping[reference] = builder->addObject(newObjects.at(reference));
         }
 
         for (const auto& mapped : mapping)
         {
-            builder->setObject(mapped.second, PDFObjectUtils::replaceReferences(snapshot.newObjects.at(mapped.first), mapping));
+            builder->setObject(mapped.second, PDFObjectUtils::replaceReferences(newObjects.at(mapped.first), mapping));
         }
 
         // FX10: every replaced object at its reference, with the new objects it names mapped
@@ -1943,6 +1989,7 @@ PDFDocumentPointer PDFContentDocumentWriter::writePagePreview(const PDFDocument*
     pageSnapshot.newObjects = snapshot.newObjects;
     pageSnapshot.replacedObjects = snapshot.replacedObjects;
     pageSnapshot.fontVersions = snapshot.fontVersions;
+    pageSnapshot.embeddedFonts = snapshot.embeddedFonts;
 
     std::set<PDFObjectReference> reached;
     PDFResourceWalk::Options walkOptions;

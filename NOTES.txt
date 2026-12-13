@@ -175,13 +175,17 @@ Section 9: Issues
    no character in the text layout and in the extracted text (one QChar per
    glyph); PDFFont::getToUnicodeText gives its whole text (Edit Content)
  - 9.2.3, 9.6.4 Edit Content writes a new text, and a character which the
-   font of an edited text cannot write, in a Type 3 font made from the
-   outlines of a font of the system (pdfcontentfonts.h; a font, whose fsType
-   forbids embedding or subsetting, is skipped); its /ToUnicode keeps the text
-   searchable. Embedded TrueType subsets are planned (stage E7 of the plan of
-   Edit Content). Only a subset of the rendering modes applies to Type 3
+   font of an edited text cannot write, in an embedded subset of a font of
+   the system: a Type 0 font with a CIDFontType2 descendant (9.7.6), when the
+   face has TrueType outlines (pdfcontentfontembedding.h); a face with other
+   outlines, a variable font and a style the system only synthesizes stay a
+   Type 3 font made from the outlines (pdfcontentfonts.h). A font, whose
+   fsType forbids embedding or subsetting, is skipped; /ToUnicode keeps the
+   text searchable. Only a subset of the rendering modes applies to Type 3
    fonts (9.3.6): such a text cannot be stroked or a clipping path; the
-   modes 3 and 7 hide it (it is not rendered)
+   modes 3 and 7 hide it (it is not rendered). A subset written earlier is
+   not extended: a character typed later into such a text gets a second
+   subset of the same font with another tag (9.9.2)
  - 9.3.8 Text knockout not implemented in the QPainter renderer (the
    transparency renderer, which draws the previews, implements it)
  - 9.5 Some type of fonts not supported yet (CIDFont, some others)
