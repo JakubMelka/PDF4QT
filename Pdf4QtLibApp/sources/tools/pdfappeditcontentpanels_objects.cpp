@@ -689,13 +689,9 @@ const PDFAppEditContentObjectsModel::TextEntry& PDFAppEditContentObjectsModel::g
     {
         ++m_textComputationCount;
         entry.node = node;
-        entry.kind = node ? getKindText(*node, getDocument()) : QString();
-        entry.description = node ? getDescription(*node, getDocument()) : QString();
-        const PDFContentLayer* layer = node && layers && isLayerContent(*node) ? layers->getLayer(node->getData().optionalContent) : nullptr;
-        if (layer)
-        {
-            entry.description = PDFContentLayers::getDisplayName(*layer);
-        }
+        RowParts parts = node ? getRowParts(*node, getDocument(), layers.get()) : RowParts();
+        entry.kind = std::move(parts.kind);
+        entry.description = std::move(parts.detail);
     }
     return entry;
 }
@@ -902,6 +898,113 @@ QString PDFAppEditContentObjectsModel::getDescription(const PDFContentNode& node
     }
 }
 
+PDFAppEditContentObjectsModel::RowTexts PDFAppEditContentObjectsModel::getRowTexts(const PDFAppEditContentContext* context, const PDFContentNodeReference& node)
+{
+    // The current version of the container of the node in the session; the rows of the model read the version they
+    // show through the same parts of the rule
+    RowTexts texts;
+    const PDFContentEditSession* session = context ? context->getSession() : nullptr;
+    const PDFContentContainerPointer container = session ? session->getContainer(node.container) : PDFContentContainerPointer();
+    const PDFContentNodePointer target = container ? container->getNode(node.node) : PDFContentNodePointer();
+    if (!target)
+    {
+        return texts;
+    }
+
+    const PDFContentLayersModelPointer layers = session->getLayers();
+    const RowParts parts = getRowParts(*target, session->getDocument(), layers.get());
+    texts.name = getRowName(parts.kind, parts.detail);
+    texts.description = getRowDescription(*container, *target, session->isNodeLocked(node), session->isNodeHidden(node));
+    return texts;
+}
+
+PDFAppEditContentObjectsModel::RowParts PDFAppEditContentObjectsModel::getRowParts(const PDFContentNode& node, const PDFDocument* document, const PDFContentLayersModel* layers)
+{
+    RowParts parts;
+    parts.kind = getKindText(node, document);
+    const PDFContentLayer* layer = layers && isLayerContent(node) ? layers->getLayer(node.getData().optionalContent) : nullptr;
+    if (layer)
+    {
+        // A layer by the layers model of the session (stage E4: a rename is a command, the document keeps the old name
+        // until the write)
+        parts.detail = PDFContentLayers::getDisplayName(*layer);
+    }
+    else
+    {
+        parts.detail = getDescription(node, document);
+    }
+
+    // A text of the document in the detail has the bound of the text of a text object (that one is bounded where its
+    // glyphs are read: walkText)
+    if (node.getKind() != PDFContentNodeKind::TextObject)
+    {
+        parts.detail = getBoundedDetail(parts.detail);
+    }
+    return parts;
+}
+
+QString PDFAppEditContentObjectsModel::getBoundedDetail(const QString& detail)
+{
+    if (detail.size() <= MAXIMUM_TEXT_LENGTH)
+    {
+        return detail;
+    }
+    const qsizetype length = detail.at(MAXIMUM_TEXT_LENGTH - 1).isHighSurrogate() ? MAXIMUM_TEXT_LENGTH - 1 : MAXIMUM_TEXT_LENGTH;
+    return detail.left(length);
+}
+
+QString PDFAppEditContentObjectsModel::getRowDetail(const PDFContentNode& node, const PDFContentEditSession* session)
+{
+    if (!session)
+    {
+        return QString();
+    }
+    const PDFContentLayersModelPointer layers = session->getLayers();
+    return getRowParts(node, session->getDocument(), layers.get()).detail;
+}
+
+QString PDFAppEditContentObjectsModel::getRowName(const QString& kind, const QString& detail)
+{
+    return detail.isEmpty() ? kind : kind + QLatin1Char(' ') + detail;
+}
+
+QString PDFAppEditContentObjectsModel::getRowBadge(const PDFContentContainer& container, const PDFContentNode& node)
+{
+    if (node.getId().value >= PDFContentEditSession::FIRST_SESSION_NODE_ID)
+    {
+        return tr("New");
+    }
+
+    // The tagged sequence of one object has no row of its own: the node is the row and shows its tag
+    const PDFContentNodeId placeId = getPlaceId(container, node.getId());
+    const PDFContentNodePointer place = placeId != node.getId() ? container.getNode(placeId) : PDFContentNodePointer();
+    return place ? QString::fromLatin1(place->getData().tag) : QString();
+}
+
+QString PDFAppEditContentObjectsModel::getRowDescription(const PDFContentContainer& container, const PDFContentNode& node, bool isLocked, bool isHidden)
+{
+    QStringList parts;
+    const QString badge = getRowBadge(container, node);
+    if (!badge.isEmpty())
+    {
+        parts << badge;
+    }
+    if (node.hasClipEffect())
+    {
+        // The clipping badge of the row (R7-7)
+        parts << tr("Clipping");
+    }
+    if (isLocked)
+    {
+        parts << tr("Locked");
+    }
+    if (isHidden)
+    {
+        parts << tr("Hidden");
+    }
+    return parts.join(PDFComponentPainter::getDetailSeparator());
+}
+
 const PDFDocument* PDFAppEditContentObjectsModel::getDocument() const
 {
     const PDFContentEditSession* session = m_context ? m_context->getSession() : nullptr;
@@ -969,11 +1072,10 @@ void PDFAppEditContentObjectsModel::setIndexExpanded(const QModelIndex& index, b
 
 QString PDFAppEditContentObjectsModel::getFormRowDescription(const PDFContentNode& node) const
 {
-    // The name of a layer by the layers model of the session (a rename is a command of the session), as getTexts gives it
+    // The detail of the rule of the one source (a layer by the layers model of the session), as getTexts gives it
     const PDFContentEditSession* session = m_context ? m_context->getSession() : nullptr;
     const PDFContentLayersModelPointer layers = session ? session->getLayers() : PDFContentLayersModelPointer();
-    const PDFContentLayer* layer = layers && isLayerContent(node) ? layers->getLayer(node.getData().optionalContent) : nullptr;
-    return layer ? PDFContentLayers::getDisplayName(*layer) : getDescription(node, getDocument());
+    return getRowParts(node, getDocument(), layers.get()).detail;
 }
 
 QVariant PDFAppEditContentObjectsModel::getFormRowData(const FormRow& formRow, int role) const
@@ -1021,26 +1123,11 @@ QVariant PDFAppEditContentObjectsModel::getFormRowData(const FormRow& formRow, i
     {
         case Qt::DisplayRole:
         case Qt::AccessibleTextRole:
-        {
-            const QString kind = getKindText(*node, document);
-            const QString description = getFormRowDescription(*node);
-            return description.isEmpty() ? kind : kind + QLatin1Char(' ') + description;
-        }
+            return getRowName(getKindText(*node, document), getFormRowDescription(*node));
 
         case Qt::AccessibleDescriptionRole:
-        {
-            QStringList parts;
-            const QString badge = getFormRowData(formRow, BadgeRole).toString();
-            if (!badge.isEmpty())
-            {
-                parts << badge;
-            }
-            if (node->hasClipEffect())
-            {
-                parts << tr("Clipping");
-            }
-            return parts.join(PDFComponentPainter::getDetailSeparator());
-        }
+            // A read-only row: no lock and no hidden flag of its own
+            return getRowDescription(*formRow.container, *node, false, false);
 
         case Qt::ToolTipRole:
             return node->getKind() == PDFContentNodeKind::Opaque ? QVariant(node->getData().opaqueReason) : QVariant();
@@ -1055,18 +1142,7 @@ QVariant PDFAppEditContentObjectsModel::getFormRowData(const FormRow& formRow, i
             return getFormRowDescription(*node);
 
         case BadgeRole:
-        {
-            if (isNew)
-            {
-                return tr("New");
-            }
-            if (formRow.placeId != formRow.nodeId)
-            {
-                const PDFContentNodePointer place = formRow.container->getNode(PDFContentNodeId{ formRow.placeId });
-                return place ? QString::fromLatin1(place->getData().tag) : QString();
-            }
-            return QString();
-        }
+            return getRowBadge(*formRow.container, *node);
 
         case IsNewRole:
             return isNew;
@@ -1285,33 +1361,13 @@ QVariant PDFAppEditContentObjectsModel::data(const QModelIndex& index, int role)
         case Qt::DisplayRole:
         case Qt::AccessibleTextRole:
         {
+            // The rule of the one source (getRowTexts) over the version the rows show; the kind and the detail cached
             const TextEntry& texts = getTexts(*m_container, id);
-            return texts.description.isEmpty() ? texts.kind : texts.kind + QLatin1Char(' ') + texts.description;
+            return getRowName(texts.kind, texts.description);
         }
 
         case Qt::AccessibleDescriptionRole:
-        {
-            QStringList parts;
-            const QString badge = data(index, BadgeRole).toString();
-            if (!badge.isEmpty())
-            {
-                parts << badge;
-            }
-            if (node->hasClipEffect())
-            {
-                // The clipping badge of the row (R7-7)
-                parts << tr("Clipping");
-            }
-            if (session && session->isNodeLocked(reference))
-            {
-                parts << tr("Locked");
-            }
-            if (session && session->isNodeHidden(reference))
-            {
-                parts << tr("Hidden");
-            }
-            return parts.join(PDFComponentPainter::getDetailSeparator());
-        }
+            return getRowDescription(*m_container, *node, session && session->isNodeLocked(reference), session && session->isNodeHidden(reference));
 
         case Qt::ToolTipRole:
             return node->getKind() == PDFContentNodeKind::Opaque ? QVariant(node->getData().opaqueReason) : QVariant();
@@ -1329,19 +1385,7 @@ QVariant PDFAppEditContentObjectsModel::data(const QModelIndex& index, int role)
             return getTexts(*m_container, id).description;
 
         case BadgeRole:
-        {
-            if (isNew)
-            {
-                return tr("New");
-            }
-            const auto it = m_entries.find(id);
-            if (it != m_entries.cend() && it->second.placeId != id)
-            {
-                const PDFContentNodePointer place = m_container->getNode(PDFContentNodeId{ it->second.placeId });
-                return place ? QString::fromLatin1(place->getData().tag) : QString();
-            }
-            return QString();
-        }
+            return getRowBadge(*m_container, *node);
 
         case IsNewRole:
             return isNew;

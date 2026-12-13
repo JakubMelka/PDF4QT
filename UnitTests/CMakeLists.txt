@@ -1408,8 +1408,10 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     # tst_apptoolcontentperformancetest.cpp), P62c the accessibility pass (AppToolContentAccessibility:
     # tst_apptoolcontentaccessibilitytest.cpp), P62d the help, F1 and What's New (AppToolContentHelp:
     # tst_apptoolcontenthelptest.cpp)
+    # Stage E6.5: the objects of the page as accessible children of the canvas (AppToolContentAccessibleObjects:
+    # tst_apptoolcontentaccessibleobjectstest.cpp)
     foreach(PDF4QT_CONTENT_APP_TEST AppToolContentColor AppToolContentLayers AppToolContentGroups AppToolContentShading AppToolContentStructure AppToolContentTag
-            AppToolContentPerformance AppToolContentAccessibility AppToolContentHelp)
+            AppToolContentPerformance AppToolContentAccessibility AppToolContentHelp AppToolContentAccessibleObjects)
         string(TOLOWER "${PDF4QT_CONTENT_APP_TEST}" PDF4QT_CONTENT_APP_TEST_FILE)
         add_executable(UnitTests${PDF4QT_CONTENT_APP_TEST}
             tst_${PDF4QT_CONTENT_APP_TEST_FILE}test.cpp

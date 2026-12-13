@@ -119,14 +119,16 @@ public:
     }
 
     /// The name the tab Objects shows for a node, which has one: the name of the resource of a form, the name of the
-    /// layer or the tag of a marked content. Empty for a group (its row shows the number of its objects, no name).
-    static QString getName(const PDFContentNode& node, const PDFDocument* document)
+    /// layer or the tag of a marked content - read through the one source of the row (a layer by the layers model of
+    /// the session: a rename is a command, the document keeps the old name until the write). Empty for a group (its
+    /// row shows the number of its objects, no name).
+    static QString getName(const PDFContentNode& node, const PDFContentEditSession* session)
     {
         switch (node.getKind())
         {
             case PDFContentNodeKind::FormUse:
             case PDFContentNodeKind::MarkedContent:
-                return PDFAppEditContentObjectsModel::getDescription(node, document);
+                return PDFAppEditContentObjectsModel::getRowDetail(node, session);
 
             default:
                 break;
@@ -246,7 +248,7 @@ public:
                 return resolved;
         }
 
-        resolved.title = getName(*node, document);
+        resolved.title = getName(*node, session);
         if (resolved.title.isEmpty())
         {
             resolved.title = PDFAppEditContentObjectsModel::getKindText(*node, document);
@@ -380,7 +382,6 @@ public:
         }
 
         const Level& level = context->getIsolationPath().back();
-        const PDFDocument* document = session->getDocument();
         QString text;
         if (level.entry.isValid() && level.root.container.kind == PDFContentContainerKey::Kind::PatternCell)
         {
@@ -389,7 +390,7 @@ public:
         else if (level.entry.isValid())
         {
             const PDFContentNodePointer entry = getNode(session, level.entry);
-            const QString name = entry ? getName(*entry, document) : QString();
+            const QString name = entry ? getName(*entry, session) : QString();
             if (PDFContentTransparencyGroups::isGroup(session, level.entry.container, level.entry.node))
             {
                 text = name.isEmpty() ? tr("Inside the transparency group") : tr("Inside the transparency group “%1”").arg(name);
@@ -402,7 +403,7 @@ public:
         else
         {
             const PDFContentNodePointer root = getNode(session, level.root);
-            const QString name = root ? getName(*root, document) : QString();
+            const QString name = root ? getName(*root, session) : QString();
             if (root && root->getKind() == PDFContentNodeKind::MarkedContent)
             {
                 text = name.isEmpty() ? tr("Inside the marked content") : tr("Inside the marked content “%1”").arg(name);

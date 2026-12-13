@@ -25,6 +25,7 @@
 #include "pdfappeditcontentcards.h"
 #include "pdfappeditcontentcontext.h"
 #include "pdfappeditcontentregistry.h"
+#include "pdfappeditcontentscene.h"
 #include "pdfappeditcontentselection.h"
 #include "pdfappeditcontenttools.h"
 #include "pdfdeferreddeletion.h"
@@ -266,6 +267,27 @@ QString PDFAppEditContentAccessibility::getSelectionDescription(const PDFAppEdit
     }
 
     return sentences.join(QLatin1Char(' '));
+}
+
+QString PDFAppEditContentAccessibility::getComplexPageSentence()
+{
+    return tr("Only the selected objects are listed here; the Objects tab lists every object.");
+}
+
+QString PDFAppEditContentAccessibility::getCanvasDescription(const PDFAppEditContentContext* context)
+{
+    return getCanvasDescription(context, getSelectionDescription(context));
+}
+
+QString PDFAppEditContentAccessibility::getCanvasDescription(const PDFAppEditContentContext* context, const QString& selectionDescription)
+{
+    QString description = selectionDescription;
+    const PDFAppEditContentScene* scene = context ? context->getScene() : nullptr;
+    if (scene && scene->isComplexPage())
+    {
+        description += QLatin1Char(' ') + getComplexPageSentence();
+    }
+    return description;
 }
 
 }   // namespace pdf

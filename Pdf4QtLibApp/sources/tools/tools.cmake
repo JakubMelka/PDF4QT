@@ -397,4 +397,7 @@ list(APPEND PDF4QT_LIBAPP_TOOLS_SOURCES
     # the icon buttons, the description of the selection)
     sources/tools/pdfappeditcontentaccessibility.cpp
     sources/tools/pdfappeditcontentaccessibility.h
+    # Edit Content, stage E6.5: the objects of the page as accessible children of the canvas
+    sources/tools/pdfappeditcontentaccessibleobjects.cpp
+    sources/tools/pdfappeditcontentaccessibleobjects.h
 )

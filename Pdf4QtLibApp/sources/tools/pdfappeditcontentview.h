@@ -43,6 +43,7 @@ class QTimer;
 namespace pdf
 {
 
+class PDFAppEditContentAccessibleObjects;
 class PDFAppEditContentContext;
 class PDFAppEditContentScene;
 
@@ -191,6 +192,16 @@ public:
     /// else the selection); an empty text announces the selection.
     void announce(const QString& text);
 
+    /// Stage E6.5: the holder of the accessible objects of the canvas (the contract of
+    /// pdfappeditcontentaccessibleobjects.h: the objects of the page as accessible children of the view); a child of
+    /// the view, never nullptr between the constructor and the destructor of the view. Out of line: the holder is
+    /// only declared here.
+    PDFAppEditContentAccessibleObjects* getAccessibleObjects() const;
+
+    /// The holder asks for a turn of the announcements and of the accessible events (onAnnouncementQueued) from the
+    /// event loop; nothing for a retired view. Nobody else calls it.
+    void requestAccessibleTurn();
+
 Q_SIGNALS:
     /// The zoom or the visible part changed
     void viewChanged();
@@ -276,6 +287,7 @@ private:
 
     QPointer<PDFAppEditContentContext> m_context;
     PDFAppEditContentScene* m_scene = nullptr;      ///< A child
+    PDFAppEditContentAccessibleObjects* m_accessibleObjects = nullptr;     ///< A child (stage E6.5); deleted at the start of the destructor
     QTimer* m_previewTimer = nullptr;               ///< A child
     std::map<PDFInteger, PageView> m_pageViews;
     PDFInteger m_shownPage = -1;
@@ -292,6 +304,7 @@ private:
     int m_rulerTop = 0;                             ///< Pixels of the ruler strip over the top edge
     bool m_isAnnouncementQueued = false;
     bool m_isSelectionAnnounced = false;            ///< The selection changed (or announce asked for it) in this turn
+    bool m_isSelectionChanged = false;              ///< The selection changed in this turn (stage E6.5: its events)
     bool m_isModeAnnounced = false;                 ///< The mode changed in this turn
     QString m_requestedAnnouncement;                ///< announce (empty: the selection)
     QString m_announcementText;
