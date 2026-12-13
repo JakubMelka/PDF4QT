@@ -25,6 +25,7 @@
 #include "pdfappcommand.h"
 #include "pdfappcontext.h"
 #include "pdfappeditcontentaccessibility.h"
+#include "pdfappeditcontentaccessibleobjects.h"
 #include "pdfappeditcontentcards.h"
 #include "pdfappeditcontentcontext.h"
 #include "pdfappeditcontentregistry.h"
@@ -192,6 +193,10 @@ PDFAppEditContentView::PDFAppEditContentView(PDFAppEditContentContext* context, 
     PDFRetirable(this),
     m_context(context)
 {
+    // Stage E6.5: the factory of the accessible interface of the canvas before anything asks for the interface of this
+    // view (setAccessibleName below tells its change to an active assistive technology, which makes the interface)
+    PDFAppEditContentAccessibleObjects::installFactory();
+
     setObjectName(QStringLiteral("editContentView"));
     setFocusPolicy(Qt::StrongFocus);
     setAcceptDrops(true);
@@ -206,6 +211,9 @@ PDFAppEditContentView::PDFAppEditContentView(PDFAppEditContentContext* context, 
 
     m_scene = new PDFAppEditContentScene(context, this);
     setScene(m_scene);
+
+    // Stage E6.5: the holder of the accessible objects, after the scene (its slots run after the slots of the scene)
+    m_accessibleObjects = new PDFAppEditContentAccessibleObjects(this, context);
 
     // The scroll range is the view's own (item 5): the rectangle of the scene (a child) grown by the margins
     connect(m_scene, &QGraphicsScene::sceneRectChanged, this, &PDFAppEditContentView::onSceneRectChanged);
@@ -238,11 +246,30 @@ PDFAppEditContentView::PDFAppEditContentView(PDFAppEditContentContext* context, 
     updateDescription();
 }
 
-PDFAppEditContentView::~PDFAppEditContentView() = default;
+PDFAppEditContentView::~PDFAppEditContentView()
+{
+    // Stage E6.5: the holder goes first, while the view is whole - it deletes the accessible interfaces of the objects
+    // (the destructor of the owner; no child is being iterated here), and the interface of the canvas finds no holder
+    // from now on
+    delete std::exchange(m_accessibleObjects, nullptr);
+}
 
 PDFAppEditContentScene* PDFAppEditContentView::getContentScene() const
 {
     return m_scene;
+}
+
+PDFAppEditContentAccessibleObjects* PDFAppEditContentView::getAccessibleObjects() const
+{
+    return m_accessibleObjects;
+}
+
+void PDFAppEditContentView::requestAccessibleTurn()
+{
+    if (!PDFDeferredDeletion::isRetired(this))
+    {
+        queueAnnouncement();
+    }
 }
 
 qreal PDFAppEditContentView::getDeviceScale() const
@@ -502,6 +529,10 @@ void PDFAppEditContentView::retire()
         QWidget::mouseGrabber()->releaseMouse();
     }
     viewport()->unsetCursor();
+
+    // Stage E6.5: the accessible objects need nothing here - the canvas is not live from step 1 of the retire (every
+    // child is not valid, every request is refused), step 8 removes the queued calls of the holder (a child of the
+    // view) and the gate drops later ones; the destructor of the holder deletes the interfaces
 }
 
 void PDFAppEditContentView::loadCommandKeys()
@@ -976,6 +1007,12 @@ void PDFAppEditContentView::focusInEvent(QFocusEvent* event)
     {
         m_scene->getSelectionItem()->updateGeometry();
     }
+
+    // Stage E6.5: the turn tells the focus of the key object (only with a client; nothing is sent here)
+    if (m_accessibleObjects && m_accessibleObjects->viewFocusChanged(true))
+    {
+        requestAccessibleTurn();
+    }
 }
 
 void PDFAppEditContentView::focusOutEvent(QFocusEvent* event)
@@ -984,6 +1021,10 @@ void PDFAppEditContentView::focusOutEvent(QFocusEvent* event)
     if (m_scene)
     {
         m_scene->getSelectionItem()->updateGeometry();
+    }
+    if (m_accessibleObjects)
+    {
+        m_accessibleObjects->viewFocusChanged(false);
     }
 }
 
@@ -1237,6 +1278,7 @@ void PDFAppEditContentView::onSelectionChanged()
         return;
     }
     m_isSelectionAnnounced = true;
+    m_isSelectionChanged = true;
     queueAnnouncement();
 }
 
@@ -1312,13 +1354,16 @@ void PDFAppEditContentView::onActiveToolChanged(const QString& toolId)
 
 QString PDFAppEditContentView::updateDescription()
 {
-    const QString description = PDFAppEditContentAccessibility::getSelectionDescription(m_context.data());
+    // Stage E6.5: the property carries the sentence of a complex page too (only the selected objects are listed); the
+    // announcements do not - the description of the selection is returned for them
+    const QString selectionDescription = PDFAppEditContentAccessibility::getSelectionDescription(m_context.data());
+    const QString description = PDFAppEditContentAccessibility::getCanvasDescription(m_context.data(), selectionDescription);
     if (description != accessibleDescription())
     {
         // QWidget tells the change to the assistive technologies itself (QAccessible::DescriptionChanged)
         setAccessibleDescription(description);
     }
-    return description;
+    return selectionDescription;
 }
 
 void PDFAppEditContentView::onAnnouncementQueued()
@@ -1326,17 +1371,35 @@ void PDFAppEditContentView::onAnnouncementQueued()
     m_isAnnouncementQueued = false;
     const QString requested = std::exchange(m_requestedAnnouncement, QString());
     const bool isSelection = std::exchange(m_isSelectionAnnounced, false);
+    const bool isSelectionChanged = std::exchange(m_isSelectionChanged, false);
     const bool isMode = std::exchange(m_isModeAnnounced, false);
-    const PDFAppEditContentContext* context = m_context.data();
-    if (!context || PDFDeferredDeletion::isRetired(this))
+    if (!m_context || PDFDeferredDeletion::isRetired(this))
     {
         return;
     }
 
     // Contract 9, item 3: the description first (it is current also when nothing is announced); then one text - a
-    // requested text of a part of the canvas (announce), else the status text of a changed mode, else the description
+    // requested text of a part of the canvas (announce), else the status text of a changed mode, else the description.
+    // Stage E6.5: a handler of an event of an assistive technology (the description, an event of an accessible object,
+    // the announcement) may close the tool or delete the view - the turn ends then.
+    const QPointer<PDFAppEditContentView> guard(this);
     const QString description = updateDescription();
+    if (!guard || !m_context || PDFDeferredDeletion::isRetired(this))
+    {
+        return;
+    }
+
+    // Stage E6.5: the events of the accessible objects of this turn (the list, the selection, the names, typing, the
+    // focus), before the announcement
+    const bool isFocusSent = m_accessibleObjects->sendEvents(isSelectionChanged);
+    if (!guard || !m_context || PDFDeferredDeletion::isRetired(this))
+    {
+        return;
+    }
+
+    const PDFAppEditContentContext* context = m_context.data();
     QString text;
+    bool isAnnounced = true;
     if (!requested.isEmpty())
     {
         text = requested;
@@ -1352,24 +1415,38 @@ void PDFAppEditContentView::onAnnouncementQueued()
     }
     else if (isSelection)
     {
+        // Stage E6.5 (the owner's decision 5, no double reading): the Focus event of the child of the one selected
+        // object was sent in this turn - a screen reader reads its name; the same words are not announced again
         text = description;
+        isAnnounced = !(isFocusSent && context->getSelection()->getNodes().size() == 1);
     }
     else
     {
-        return;
+        isAnnounced = false;
     }
 
-    // One event: the announcement (the changed description is told by QWidget, a property, not a second announcement)
-    m_announcementText = text;
-    ++m_announcementCount;
+    if (isAnnounced)
+    {
+        // One event: the announcement (the changed description is told by QWidget, a property, not a second announcement)
+        m_announcementText = text;
+        ++m_announcementCount;
 
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
-    if (QAccessible::isActive())
-    {
-        QAccessibleAnnouncementEvent announcement(this, text);
-        QAccessible::updateAccessibility(&announcement);
-    }
+        if (QAccessible::isActive())
+        {
+            QAccessibleAnnouncementEvent announcement(this, text);
+            QAccessible::updateAccessibility(&announcement);
+            if (!guard || PDFDeferredDeletion::isRetired(this))
+            {
+                return;
+            }
+        }
 #endif
+    }
+
+    // Stage E6.5: the end of the turn - the interfaces of the objects, which are gone, are deleted (from the event
+    // loop; nothing of the view is touched afterwards)
+    m_accessibleObjects->deleteDeadInterfaces();
 }
 
 void PDFAppEditContentView::schedulePreview()

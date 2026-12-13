@@ -1213,6 +1213,30 @@ PDFContentNodeReference PDFAppEditContentScene::getLockingNode(const PDFContentN
 
 std::vector<PDFContentNodeReference> PDFAppEditContentScene::getSelectableLeaves() const
 {
+    return getLeaves(false);
+}
+
+std::vector<PDFContentNodeReference> PDFAppEditContentScene::getObjectLeaves() const
+{
+    return getLeaves(true);
+}
+
+bool PDFAppEditContentScene::isObjectLeaf(const PDFContentNodeReference& node) const
+{
+    // The rule of getLeaves(true) for one node: a leaf kind of the shown container inside of the edited root (the walk
+    // up by the records, bounded by the depth of the tree); a clipping path only while it is shown
+    const PDFContentContainerPointer container = node.container == m_containerKey ? getContainer(m_containerKey) : PDFContentContainerPointer();
+    const PDFContentNodePointer target = container ? container->getNode(node.node) : PDFContentNodePointer();
+    PDFContentNodeId lockingNode;
+    if (!target || !PDFAppEditContentSceneHelper::isLeafKind(target->getKind()) || !findInEditedRoot(node.node, &lockingNode))
+    {
+        return false;
+    }
+    return m_isClippingPathShown || !dynamic_cast<const PDFAppEditContentClipPathItem*>(findItem(node));
+}
+
+std::vector<PDFContentNodeReference> PDFAppEditContentScene::getLeaves(bool isLockedIncluded) const
+{
     std::vector<PDFContentNodeReference> result;
     if (!m_context)
     {
@@ -1228,7 +1252,7 @@ std::vector<PDFContentNodeReference> PDFAppEditContentScene::getSelectableLeaves
     }
 
     // A walk in the order of the content over the subtree of the edited root (a tree: each node once); a locked node
-    // ends its branch (a locked group locks its content)
+    // ends its branch (a locked group locks its content), unless the locked objects are asked for too
     const PDFContentEditSession* session = m_context->getSession();
     std::vector<const PDFContentNode*> stack;
     const std::vector<PDFContentNodePointer>& children = root->getChildren();
@@ -1243,7 +1267,7 @@ std::vector<PDFContentNodeReference> PDFAppEditContentScene::getSelectableLeaves
         const PDFContentNodeReference reference{ editedRoot.container, node->getId() };
         const PDFContentNodeKind kind = node->getKind();
         if ((kind != PDFContentNodeKind::Group && kind != PDFContentNodeKind::MarkedContent && !PDFAppEditContentSceneHelper::isLeafKind(kind)) ||
-            session->isNodeLocked(reference))
+            (!isLockedIncluded && session->isNodeLocked(reference)))
         {
             continue;
         }

@@ -257,6 +257,45 @@ public:
     static QString getKindText(const PDFContentNode& node, const PDFDocument* document);
     static QString getDescription(const PDFContentNode& node, const PDFDocument* document);
 
+    /// The two texts an assistive technology reads of a row (getRowTexts)
+    struct RowTexts
+    {
+        QString name;           ///< The text of the row (Qt::DisplayRole, Qt::AccessibleTextRole)
+        QString description;    ///< Its accessible description (Qt::AccessibleDescriptionRole)
+    };
+
+    /// THE ONE SOURCE of the name and of the description of the row of a node (stage E6.5): the rows of this model
+    /// and the accessible children of the canvas (pdfappeditcontentaccessibleobjects.h, 3.2 and 3.3) give the same
+    /// two texts for the same node, because both read them here.
+    ///
+    /// - name: the kind and the description of the node joined by one space - getKindText, then getDescription, the
+    ///   kind alone for an empty description; a layer content is described by the name of its layer in the layers
+    ///   model of the session (a rename is a command: the document keeps the old name until the write), else by
+    ///   getDescription. "Path Rectangle", "Path 3 segments", "Text “AB”" (the text of a text object up to
+    ///   MAXIMUM_TEXT_LENGTH characters read, white space collapsed, between U+201C and U+201D), "Text Paragraph · 2
+    ///   lines", "Image 2 × 2 px", "Form XObject Fm1", "Shading Sh1", "Clipping path Rectangle", "Layer content
+    ///   Marks", "Group 2 objects". Every other description taken from the document (the name of a layer, of a
+    ///   resource, a tag; 2026-12-12, fix of RX2 section 5 "Missing") is bounded the same way: its first
+    ///   MAXIMUM_TEXT_LENGTH UTF-16 code units, one less when the cut would split a surrogate pair.
+    /// - description: the words, which hold, in this order, joined by PDFComponentPainter::getDetailSeparator
+    ///   (" · "): the badge of the row - "New" for a node made in this session (its number is at least
+    ///   PDFContentEditSession::FIRST_SESSION_NODE_ID), else the tag of the tagged sequence, whose only object the node
+    ///   is ("P"; getPlaceId) -, "Clipping" (PDFContentNode::hasClipEffect), "Locked"
+    ///   (PDFContentEditSession::isNodeLocked of the node itself), "Hidden" (isNodeHidden of the node itself). Empty,
+    ///   when none holds. "New · Locked", "P", "Clipping", "Locked · Hidden".
+    ///
+    /// The node is read from the current version of its container of the session of \p context (the page, a form, a
+    /// pattern cell). Both texts are empty for no context, a container, which is not loaded, and an unknown node.
+    /// The rule is in the private parts getRowParts, getRowName, getRowBadge and getRowDescription, through which the
+    /// rows of this model read their texts too. Nothing is cached here and nothing changes. GUI thread. Cost: the node (a text object: its glyphs up to the
+    /// bound of the row; its lines once).
+    static RowTexts getRowTexts(const PDFAppEditContentContext* context, const PDFContentNodeReference& node);
+
+    /// The description part of the name of a row (the text behind the kind: "Rectangle", "Marks" - a layer by the
+    /// layers model of \p session, "Fm1", bounded as getRowTexts says) of a node of a version of a container of
+    /// \p session; empty for no session. The names of the levels of the isolation read it (2026-12-12, fix of RX2-11).
+    static QString getRowDetail(const PDFContentNode& node, const PDFContentEditSession* session);
+
     // ---- One source of truth of the kind and of the counts, which the row and the card
     //      Selection both show (R7-10)
 
@@ -331,8 +370,8 @@ private:
     struct TextEntry
     {
         PDFContentNodePointer node;
-        QString kind;
-        QString description;
+        QString kind;           ///< RowParts::kind
+        QString description;    ///< RowParts::detail
     };
 
     /// The counts of countChanges: rows removed, inserted and moved (a reset above
@@ -390,8 +429,39 @@ private:
     /// The connections to the session of the context (the constructor, sessionReplaced)
     void connectSession();
 
-    /// The kind and the description of the row node \p id of \p container (cached)
+    /// The kind and the description of the row node \p id of \p container (cached; computed by getRowParts)
     const TextEntry& getTexts(const PDFContentContainer& container, quint64 id) const;
+
+    // ---- The rule of the one source (getRowTexts) in its parts, each over one given version of a container. getRowTexts
+    //      reads the current version of the session; the rows of this model read the version they show (a row of the
+    //      edited container: m_container, its kind and detail cached by getTexts; a read-only row of a form: the version
+    //      the row holds). No other place builds these texts.
+
+    /// The kind and the detail of a row node: the detail is the name of the layer in \p layers for a layer content,
+    /// whose layer the model has (a rename is a command: the document keeps the old name until the write), else
+    /// getDescription
+    struct RowParts
+    {
+        QString kind;           ///< getKindText (KindTextRole)
+        QString detail;         ///< The description of the row (DescriptionRole)
+    };
+    static RowParts getRowParts(const PDFContentNode& node, const PDFDocument* document, const PDFContentLayersModel* layers);
+
+    /// A detail of a row taken from the document, bounded as the text of a text object: its first MAXIMUM_TEXT_LENGTH
+    /// UTF-16 code units, one less when the cut would split a surrogate pair
+    static QString getBoundedDetail(const QString& detail);
+
+    /// The name of a row: the kind and the detail joined by one space, the kind alone for an empty detail
+    static QString getRowName(const QString& kind, const QString& detail);
+
+    /// The badge of a row node of \p container: "New" for a node made in this session, else the tag of the tagged
+    /// sequence, whose only object the node is (getPlaceId), else empty (BadgeRole)
+    static QString getRowBadge(const PDFContentContainer& container, const PDFContentNode& node);
+
+    /// The accessible description of a row: the badge, "Clipping", "Locked", "Hidden" - those, which hold, in this
+    /// order, joined by PDFComponentPainter::getDetailSeparator. \p isLocked and \p isHidden are the states of the node
+    /// itself in the session (a read-only row of a form shows neither: false)
+    static QString getRowDescription(const PDFContentContainer& container, const PDFContentNode& node, bool isLocked, bool isHidden);
 
     /// Drops the texts of the nodes, which the current container does not have any more
     void pruneTextCache();

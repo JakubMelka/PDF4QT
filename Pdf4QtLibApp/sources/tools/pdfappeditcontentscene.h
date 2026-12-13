@@ -148,6 +148,17 @@ public:
     /// edited root, each node once; a locked group is not entered.
     std::vector<PDFContentNodeReference> getSelectableLeaves() const;
 
+    /// The objects of the accessible list of the canvas (the contract of pdfappeditcontentaccessibleobjects.h, 1.2):
+    /// the objects of getSelectableLeaves and, at their places in the order of the content, the locked ones - a locked
+    /// leaf and the leaves inside of a locked group (the owner, 2026-12-10: a locked object is listed, read only).
+    /// The same walk as getSelectableLeaves, which only does not stop at a lock: each node once.
+    std::vector<PDFContentNodeReference> getObjectLeaves() const;
+
+    /// \p node is one of getObjectLeaves, answered without the walk of the page (a complex page lists its selected
+    /// objects only): a leaf kind of the shown container inside of the edited root, a clipping path only while View >
+    /// Clipping paths shows it. The walk up is bounded by the depth of the tree.
+    bool isObjectLeaf(const PDFContentNodeReference& node) const;
+
     /// The node, which locks \p node: the outermost locked node on the way from the child of the
     /// edited root down to the node, the node itself included (owner 2026-11-28: a locked ancestor
     /// locks the object; the locked click shows that ancestor). Not valid, when nothing on the way
@@ -420,6 +431,9 @@ private:
     /// lockingNode gets the outermost locked node on the way up from the node to the edited root (not valid: none).
     /// Up by the parents of the records, bounded by the depth of the tree.
     bool findInEditedRoot(PDFContentNodeId node, PDFContentNodeId* lockingNode) const;
+
+    /// The one walk of getSelectableLeaves and getObjectLeaves (\p isLockedIncluded: a lock does not end a branch)
+    std::vector<PDFContentNodeReference> getLeaves(bool isLockedIncluded) const;
 
     /// Deletes the retired items (a queued slot; never called from an event of an item)
     void deleteRetiredItems();

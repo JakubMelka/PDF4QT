@@ -129,6 +129,20 @@ public:
     /// The description of the selection for the canvas (item 3): the count and the kinds of the selected objects,
     /// the edited container, the active tool
     static QString getSelectionDescription(const PDFAppEditContentContext* context);
+
+    /// Stage E6.5 (the contract of pdfappeditcontentaccessibleobjects.h, 4.2): the sentence, which ends the accessible
+    /// description of the canvas on a complex page - its accessible children are the selected objects only (the
+    /// owner's decision 4), the tree of the tab Objects has them all
+    static QString getComplexPageSentence();
+
+    /// The accessible description of the canvas: getSelectionDescription and, while the scene of the context shows a
+    /// complex page (PDFAppEditContentScene::isComplexPage), one space and getComplexPageSentence. The announcements
+    /// of the selection and of the mode stay getSelectionDescription (the sentence is not read with every change).
+    static QString getCanvasDescription(const PDFAppEditContentContext* context);
+
+    /// The same, from the description of the selection the caller has made already (\p selectionDescription is
+    /// getSelectionDescription(context)): the view makes it once per turn for the description and the announcement
+    static QString getCanvasDescription(const PDFAppEditContentContext* context, const QString& selectionDescription);
 };
 
 }   // namespace pdf
