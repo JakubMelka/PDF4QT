@@ -34,6 +34,7 @@
 #include "pdfapppaths.h"
 #include "pdfappmainwindow.h"
 #include "pdfcertificatemanager.h"
+#include "pdfexecutionpolicy.h"
 #include "pdfsettingdefinition.h"
 #include "pdfsettingdefinitions.h"
 
@@ -49,6 +50,7 @@
 #include <QLocalSocket>
 #include <QLockFile>
 #include <QProcess>
+#include <QProxyStyle>
 #include <QRandomGenerator>
 #include <QScopeGuard>
 #include <QSemaphore>
@@ -57,6 +59,7 @@
 #include <QTimeZone>
 #include <QTranslator>
 #include <QTemporaryDir>
+#include <QThreadPool>
 #include <QtTest>
 
 #include <atomic>
@@ -273,6 +276,65 @@ public:
     }
 };
 
+/// The style of the child --app-end-job: its destructor tells the job, that the destructor of QApplication
+/// has gone past its post routines (it deletes the style right after them, qapplication.cpp, before the
+/// destructor of QGuiApplication deletes the thread pool of Qt GUI)
+class AppCoreEndStyle : public QProxyStyle
+{
+public:
+    explicit AppCoreEndStyle(QSemaphore* destroyed) :
+        m_destroyed(destroyed)
+    {
+    }
+
+    virtual ~AppCoreEndStyle() override
+    {
+        m_destroyed->release();
+    }
+
+private:
+    QSemaphore* m_destroyed;
+};
+
+/// The child --app-end-job: the application ends while a job of the global thread pool, which nobody waits
+/// for (a job of a tool, of the runner, of QtConcurrent::run), still runs. The job waits for the start of the
+/// end of the application (a post routine registered after PDFExecutionPolicy::finalize, so called before it),
+/// then for the destruction of the style. \returns 0, when the job ended before the destructor of QApplication
+/// went on (the style was alive at the end of the job), 1 when the style was destroyed while the job ran, 2 when
+/// the job did not run.
+class AppCoreEndChild
+{
+public:
+    AppCoreEndChild() = delete;
+
+    static int run(int& argc, char** argv)
+    {
+        QSemaphore styleDestroyed;
+        std::atomic<int> result = 2;
+        {
+            QApplication application(argc, argv);
+            QApplication::setStyle(new AppCoreEndStyle(&styleDestroyed));
+            qAddPostRoutine(&AppCoreEndChild::onApplicationEnd);
+            const int waitTime = 2000 * AppCoreTestHelper::getTimeoutFactor();
+            pdf::PDFExecutionPolicy::startTask(QThreadPool::globalInstance(), [&styleDestroyed, &result, waitTime]()
+            {
+                s_applicationEnds.acquire();
+                result.store(styleDestroyed.tryAcquire(1, waitTime) ? 1 : 0);
+            });
+        }
+        return result.load();
+    }
+
+private:
+    static void onApplicationEnd()
+    {
+        s_applicationEnds.release();
+    }
+
+    // The count is written out: GCC 15 finds no default constructor for an inline static member here
+    static inline QSemaphore s_applicationEnds{ 0 };
+};
+
 class AppCoreTest : public QObject
 {
     Q_OBJECT
@@ -327,6 +389,7 @@ private Q_SLOTS:
     void executablePortable();
     void startupNotificationMessages();
     void activationPlatforms();
+    void applicationEndWaitsForJobs();
 
 private:
     QProcess* startChild(const QStringList& arguments);
@@ -3300,6 +3363,10 @@ void AppCoreTest::activationPlatforms()
 int main(int argc, char* argv[])
 {
     // Child processes of the tests of more processes
+    if (argc > 1 && QByteArray(argv[1]) == "--app-end-job")
+    {
+        return AppCoreEndChild::run(argc, argv);
+    }
     if (argc > 1 && QByteArray(argv[1]).startsWith("--core-"))
     {
         QCoreApplication application(argc, argv);
@@ -3440,6 +3507,22 @@ void AppCoreTest::languageDefinition()
     QCOMPARE(language->validate(QVariant(QStringLiteral("cs"))), QVariant(QStringLiteral("cs")));
     QCOMPARE(registry.getSectionDefinitions(pdf::PDFSettingDefinitions::sectionGeneral()).front()->getKey(), pdf::PDFSettingKeys::appearanceLanguage());
     QCOMPARE(registry.getSectionDefinitions(pdf::PDFSettingDefinitions::sectionGeneral())[1]->getKey(), pdf::PDFSettingKeys::colorScheme());
+}
+
+void AppCoreTest::applicationEndWaitsForJobs()
+{
+    // The end of the application waits for the jobs of the global thread pool before the destructor of QApplication
+    // goes on (PDFExecutionPolicy::finalize, a post routine): the destructor of QGuiApplication deletes the thread
+    // pool of Qt GUI, in which a running job starts the parts of a QImage conversion, and QCoreApplication waits for
+    // its global pool only after that (the crash at the exit of the lifetime row bitonal-end-0: the estimate job of
+    // Black & White converted an image there, a thread of the deleted pool read its freed pool). The job of the child
+    // waits for the destruction of the style, which the destructor of QApplication deletes right after the post
+    // routines: it must not come while the job runs.
+    const int factor = AppCoreTestHelper::getTimeoutFactor();
+    QProcess* process = startChild({ QStringLiteral("--app-end-job") });
+    QVERIFY(process->waitForFinished(60000 * factor));
+    QCOMPARE(process->exitStatus(), QProcess::NormalExit);
+    QCOMPARE(process->exitCode(), 0);
 }
 
 #include "tst_appcoretest.moc"

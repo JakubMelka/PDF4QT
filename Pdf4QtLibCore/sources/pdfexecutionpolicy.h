@@ -283,7 +283,13 @@ public:
     /// Ends processing content stream
     static void endProcessingContentStream();
 
-    /// Finalize multithreading - must be called at the end of program
+    /// Finalize multithreading - must be called at the end of program. A post routine of
+    /// the application (the start of the destructor of QApplication / QCoreApplication)
+    /// calls it: it waits for the jobs of the global thread pool of Qt (QtConcurrent::run,
+    /// startTask with QThreadPool::globalInstance - the jobs, which nobody waits for), then
+    /// for the two pools of the policy. The destructor of QGuiApplication deletes the thread
+    /// pool of Qt GUI, which a job converting or painting a QImage starts its parts in, and
+    /// QCoreApplication waits for its global pool only after that.
     static void finalize();
 
 private:

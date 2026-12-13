@@ -71,6 +71,7 @@
 #include "pdfwidgetstyle.h"
 
 #include <QCheckBox>
+#include <QDeadlineTimer>
 #include <QDir>
 #include <QFileDialog>
 #include <QLabel>
@@ -85,6 +86,7 @@
 
 #include <atomic>
 #include <functional>
+#include <vector>
 
 /// The member slot of a requester, which waits for the end of a save (PDFAppDocumentSaveRequest, A0)
 class SaveRequestReceiver : public QObject
@@ -156,6 +158,26 @@ public:
     static pdf::PDFAppDocumentFileCommandHandler* handler(pdf::PDFAppDocumentTab* tab)
     {
         return pdf::PDFAppDocumentFileCommandHandler::find(tab);
+    }
+
+    /// Waits (at most \p timeout ms) until \p results has an answer of a save request, by passes of the event loop as
+    /// the application runs them: a pass sends the posted events in their order, so the deferred deletion of a tab
+    /// retired in a slot comes after a queued call posted before it. QTRY_* and QTest::qWait send the posted deferred
+    /// deletions explicitly after a pass, ahead of the queued calls (qtestsupport_core.cpp of Qt) - the order of the
+    /// application is then not kept, whenever the pass ends after the deadline of the step (a loaded machine).
+    /// \returns false on the timeout
+    static bool waitForAnswer(const std::vector<bool>& results, int timeout)
+    {
+        QDeadlineTimer deadline(timeout);
+        while (results.empty() && !deadline.hasExpired())
+        {
+            QCoreApplication::processEvents(QEventLoop::AllEvents);
+            if (results.empty())
+            {
+                QTest::qSleep(10);
+            }
+        }
+        return !results.empty();
     }
 
     /// Changes the title of the document (one undo step)
@@ -572,7 +594,7 @@ void AppDocumentFileTest::saveModified()
     fixture.window->getCommandAction(pdf::PDFAppCommands::save())->trigger();
     QVERIFY(handler->getSaver()->isRunning() || finishedSpy.count() == 1);
     QVERIFY(!handler->isEnabled(pdf::PDFAppCommands::save()));
-    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 20000);
+    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QCOMPARE(finishedSpy.at(0).at(0).toBool(), true);
 
     // The file has the change, the document is saved and holds the bytes of the file
@@ -592,7 +614,7 @@ void AppDocumentFileTest::saveModified()
     // A second save without a change is not possible (Save is disabled), save() still works
     QVERIFY(!handler->isEnabled(pdf::PDFAppCommands::save()));
     QVERIFY(handler->save());
-    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 2, 20000);
+    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 2, 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QCOMPARE(finishedSpy.at(1).at(0).toBool(), true);
 }
 
@@ -608,7 +630,7 @@ void AppDocumentFileTest::saveRecordsRecent()
     pdf::PDFAppFileDialogs::setSaveFileHandler([target](QWidget*, const QString&) { return target; });
     QSignalSpy finishedSpy(handler, &pdf::PDFAppDocumentFileCommandHandler::saveFinished);
     QVERIFY(handler->saveAs());
-    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 20000);
+    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QVERIFY(finishedSpy.at(0).at(0).toBool());
 
     const QString canonical = QFileInfo(target).canonicalFilePath();
@@ -643,7 +665,7 @@ void AppDocumentFileTest::saveMarkOfTheWeb()
     // Save: the same file with its mark
     QVERIFY(FileTestHelper::modify(document, QStringLiteral("Saved")));
     QVERIFY(handler->save());
-    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 20000);
+    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QVERIFY(finishedSpy.at(0).at(0).toBool());
     QVERIFY(!document->isModified());
     QCOMPARE(zoneOf(file), zone);
@@ -653,7 +675,7 @@ void AppDocumentFileTest::saveMarkOfTheWeb()
     pdf::PDFAppFileDialogs::setSaveFileHandler([target](QWidget*, const QString&) { return target; });
     QVERIFY(FileTestHelper::modify(document, QStringLiteral("Saved as")));
     QVERIFY(handler->saveAs());
-    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 2, 20000);
+    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 2, 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QVERIFY(finishedSpy.at(1).at(0).toBool());
     QCOMPARE(zoneOf(target), zone);
 
@@ -677,7 +699,7 @@ void AppDocumentFileTest::saveMarkOfTheWeb()
     pdf::PDFAppDocumentFileCommandHandler* memoryHandler = FileTestHelper::handler(memoryTab);
     QSignalSpy memorySpy(memoryHandler, &pdf::PDFAppDocumentFileCommandHandler::saveFinished);
     QVERIFY(memoryHandler->saveAs());
-    QTRY_COMPARE_WITH_TIMEOUT(memorySpy.count(), 1, 20000);
+    QTRY_COMPARE_WITH_TIMEOUT(memorySpy.count(), 1, 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QVERIFY(memorySpy.at(0).at(0).toBool());
     QCOMPARE(FileTestHelper::readFile(attachmentTarget).isEmpty(), false);
     QCOMPARE(zoneOf(attachmentTarget), zone);
@@ -690,7 +712,7 @@ void AppDocumentFileTest::saveMarkOfTheWeb()
     QSignalSpy plainSpy(plainHandler, &pdf::PDFAppDocumentFileCommandHandler::saveFinished);
     QVERIFY(FileTestHelper::modify(plainTab->getDocument(), QStringLiteral("Plain")));
     QVERIFY(plainHandler->save());
-    QTRY_COMPARE_WITH_TIMEOUT(plainSpy.count(), 1, 20000);
+    QTRY_COMPARE_WITH_TIMEOUT(plainSpy.count(), 1, 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QVERIFY(plainSpy.at(0).at(0).toBool());
     QVERIFY(!QFile::exists(QDir::toNativeSeparators(plainFile) + QStringLiteral(":Zone.Identifier")));
     pdf::PDFAppFileDialogs::setSaveFileHandler(pdf::PDFAppFileDialogs::SaveFileHandler());
@@ -722,7 +744,7 @@ void AppDocumentFileTest::saveAs()
     QSignalSpy titleSpy(tab, &pdf::PDFAppTab::pageTitleChanged);
     QSignalSpy finishedSpy(handler, &pdf::PDFAppDocumentFileCommandHandler::saveFinished);
     handler->execute(pdf::PDFAppCommands::saveAs());
-    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 20000);
+    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QVERIFY(finishedSpy.at(0).at(0).toBool());
 
     QCOMPARE(proposed, QFileInfo(file).canonicalFilePath());
@@ -794,7 +816,7 @@ void AppDocumentFileTest::saveAsFileDialog()
 
     const QString target = fixture.path(QStringLiteral("Chosen by the dialog.pdf"));
     QVERIFY(pdftest::AppAsyncDialogs::answerFile(target));
-    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 20000);
+    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QVERIFY(finishedSpy.at(0).at(0).toBool());
     QCOMPARE(tab->getDocument()->getFilePath(), QFileInfo(target).canonicalFilePath());
     QCOMPARE(FileTestHelper::getTitle(target), QStringLiteral("By the dialog"));
@@ -832,7 +854,7 @@ void AppDocumentFileTest::saveRequest()
     QVERIFY(request);
     QVERIFY(results.empty());
     QVERIFY(request->isPending());
-    QTRY_COMPARE_WITH_TIMEOUT(results.size(), size_t(1), 20000);
+    QTRY_COMPARE_WITH_TIMEOUT(results.size(), size_t(1), 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QVERIFY(results.front());
     QCOMPARE(tab->getDocument()->getFilePath(), QFileInfo(target).canonicalFilePath());
     QVERIFY(!tab->getDocument()->isModified());
@@ -854,7 +876,7 @@ void AppDocumentFileTest::saveRequest()
     results.clear();
     QVERIFY(handler->requestSave(&receiver, &SaveRequestReceiver::onSaved));
     QVERIFY(results.empty());
-    QTRY_COMPARE_WITH_TIMEOUT(results.size(), size_t(1), 20000);
+    QTRY_COMPARE_WITH_TIMEOUT(results.size(), size_t(1), 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QVERIFY(results.front());
     QVERIFY(!tab->getDocument()->isModified());
 
@@ -876,7 +898,7 @@ void AppDocumentFileTest::saveRequest()
     QVERIFY(goneRequest);
     delete gone;
     QVERIFY(!goneRequest);
-    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 20000);
+    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     fixture.settle();
     QVERIFY(results.empty());
 
@@ -998,7 +1020,8 @@ void AppDocumentFileTest::saveRetiredAfterWrite()
         });
     }
 
-    // The state at the answer (from the event loop, before the deletion of the closed tab)
+    // The state at the answer (from the event loop, before the deletion of the closed tab: the retire posts the
+    // answer before the deletion, waitForAnswer keeps that order as the event loop of the application does)
     std::vector<bool> results;
     bool isTabAliveAtAnswer = false;
     bool isSavedAtAnswer = false;
@@ -1010,7 +1033,8 @@ void AppDocumentFileTest::saveRetiredAfterWrite()
         isRecordedAtAnswer = fixture.context->getRecent().getFile(QFileInfo(target).canonicalFilePath()).has_value();
     });
     QVERIFY(handler->requestSaveAs(&receiver, &SaveRequestCheckReceiver::onSaved));
-    QTRY_COMPARE_WITH_TIMEOUT(results.size(), size_t(1), 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
+    QVERIFY(FileTestHelper::waitForAnswer(results, 20000 * pdftest::AppDocumentFixture::getTimeoutFactor()));
+    QCOMPARE(results.size(), size_t(1));
     QVERIFY(isRetiredInSlot);
     QCOMPARE(isModifiedAtRetire, signal == QStringLiteral("operationFinished"));
 
@@ -1077,7 +1101,7 @@ void AppDocumentFileTest::saveReadOnlyFile()
     QCOMPARE(handler->getSaver()->getDialog(), dialog);
     QVERIFY(!handler->isEnabled(pdf::PDFAppCommands::saveAs()));
     FileTestHelper::click(dialog, QStringLiteral("saveAsButton"));
-    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 20000);
+    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QVERIFY(finishedSpy.at(0).at(0).toBool());
 
     QCOMPARE(FileTestHelper::readFile(file), original);
@@ -1140,7 +1164,7 @@ void AppDocumentFileTest::saveSignedIncremental()
     QCOMPARE(dialog->getActionButtons().at(0)->objectName(), QStringLiteral("saveCopyButton"));
     QCOMPARE(dialog->getActionButtons().at(2)->objectName(), QStringLiteral("saveButton"));
     FileTestHelper::click(dialog, QStringLiteral("saveButton"));
-    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 20000);
+    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QVERIFY(finishedSpy.at(0).at(0).toBool());
 
     // The signed revision is kept byte by byte, the update follows it
@@ -1154,7 +1178,7 @@ void AppDocumentFileTest::saveSignedIncremental()
     QVERIFY(FileTestHelper::modify(document, QStringLiteral("Second change")));
     QVERIFY(handler->save());
     QVERIFY(!FileTestHelper::findDialog(fixture, QStringLiteral("saveSignedDialog")));
-    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 2, 20000);
+    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 2, 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QVERIFY(FileTestHelper::readFile(file).startsWith(saved));
 }
 
@@ -1207,7 +1231,7 @@ void AppDocumentFileTest::saveSignedAsCopy()
     pdf::PDFMessageBox* dialog = FileTestHelper::findDialog(fixture, QStringLiteral("saveSignedDialog"));
     QVERIFY(dialog);
     FileTestHelper::click(dialog, QStringLiteral("saveCopyButton"));
-    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 20000);
+    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QVERIFY(finishedSpy.at(0).at(0).toBool());
 
     // The original is untouched, the copy keeps the signed revision
@@ -1266,7 +1290,7 @@ void AppDocumentFileTest::saveRestoredSigned()
     dialog = FileTestHelper::findDialog(fixture, QStringLiteral("saveRestoredDialog"));
     QVERIFY(dialog);
     FileTestHelper::click(dialog, QStringLiteral("saveCopyButton"));
-    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 2, 20000);
+    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 2, 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QVERIFY(finishedSpy.at(1).at(0).toBool());
     QCOMPARE(proposedPaths.size(), 1);
     QCOMPARE(QFileInfo(proposedPaths.front()).fileName(), QStringLiteral("restored-signed_copy.pdf"));
@@ -1312,7 +1336,7 @@ void AppDocumentFileTest::saveRestoredSignedOwnFile()
     // Save As… of the error: another file is the copy
     answer = fixture.path(QStringLiteral("Other copy.pdf"));
     FileTestHelper::click(error, QStringLiteral("saveAsButton"));
-    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 20000);
+    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QVERIFY(finishedSpy.at(0).at(0).toBool());
     QCOMPARE(FileTestHelper::readFile(file), original);
     QVERIFY(FileTestHelper::isWholeValidFile(FileTestHelper::readFile(answer)));
@@ -1347,7 +1371,7 @@ void AppDocumentFileTest::saveRestoredUnsigned()
     QSignalSpy finishedSpy(FileTestHelper::handler(tab), &pdf::PDFAppDocumentFileCommandHandler::saveFinished);
     QVERIFY(FileTestHelper::handler(tab)->save());
     QVERIFY(!FileTestHelper::findDialog(fixture, QStringLiteral("saveRestoredDialog")));
-    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 20000);
+    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QVERIFY(finishedSpy.at(0).at(0).toBool());
     QVERIFY(FileTestHelper::isWholeValidFile(FileTestHelper::readFile(file)));
     QCOMPARE(FileTestHelper::getTitle(file), QStringLiteral("Repaired"));
@@ -1428,7 +1452,7 @@ void AppDocumentFileTest::restoredFileBar()
     {
         refresh->checkNow();
     }
-    QTRY_VERIFY_WITH_TIMEOUT(reloadedSpy.count() >= 1, 20000);
+    QTRY_VERIFY_WITH_TIMEOUT(reloadedSpy.count() >= 1, 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QCOMPARE(tab->getDocument()->getPageCount(), pdf::PDFInteger(3));
     QCOMPARE(tab->getDocument()->getRestoration(), pdf::PDFAppDocumentRestoration::Restored);
     QVERIFY(FileTestHelper::restoredBar(tab));
@@ -1436,7 +1460,7 @@ void AppDocumentFileTest::restoredFileBar()
     // A valid file: the bar goes
     QVERIFY(FileTestHelper::replaceFile(file, FileTestHelper::readFile(pdftest::AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Valid.pdf"), 4))));
     refresh->checkNow();
-    QTRY_VERIFY_WITH_TIMEOUT(tab->getDocument()->getPageCount() == 4, 20000);
+    QTRY_VERIFY_WITH_TIMEOUT(tab->getDocument()->getPageCount() == 4, 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QCOMPARE(tab->getDocument()->getRestoration(), pdf::PDFAppDocumentRestoration::None);
     QVERIFY(!FileTestHelper::restoredBar(tab));
 
@@ -1462,10 +1486,10 @@ void AppDocumentFileTest::restoredFileBarStates()
     const QString encrypted = pdftest::AppDocumentSamples::damagedCopy(pdftest::AppDocumentSamples::userPassword(fixture.folder()), QStringLiteral("DamagedEncrypted.pdf"));
     pdf::PDFAppDocumentTab* tab = fixture.open(encrypted);
     QVERIFY(tab);
-    QTRY_COMPARE_WITH_TIMEOUT(tab->getDocument()->getState(), pdf::PDFAppDocumentState::PasswordRequired, 20000);
+    QTRY_COMPARE_WITH_TIMEOUT(tab->getDocument()->getState(), pdf::PDFAppDocumentState::PasswordRequired, 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QVERIFY(!FileTestHelper::restoredBar(tab));
     QVERIFY(tab->getLoader()->setPassword(pdftest::AppDocumentSamples::getUserPassword()));
-    QTRY_VERIFY_WITH_TIMEOUT(tab->getDocument()->isReady(), 20000);
+    QTRY_VERIFY_WITH_TIMEOUT(tab->getDocument()->isReady(), 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QCOMPARE(tab->getDocument()->getRestoration(), pdf::PDFAppDocumentRestoration::Restored);
     QVERIFY(FileTestHelper::restoredBar(tab));
 
@@ -1474,7 +1498,7 @@ void AppDocumentFileTest::restoredFileBarStates()
     const QString signedFile = pdftest::AppDocumentSamples::restoredSignedDocument(fixture.folder());
     pdf::PDFAppDocumentTab* memory = fixture.window->openDocumentFromMemory(FileTestHelper::readFile(signedFile), QStringLiteral("Attachment.pdf"), encrypted);
     QVERIFY(memory);
-    QTRY_VERIFY_WITH_TIMEOUT(memory->getDocument()->isReady(), 20000);
+    QTRY_VERIFY_WITH_TIMEOUT(memory->getDocument()->isReady(), 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QCOMPARE(memory->getDocument()->getRestoration(), pdf::PDFAppDocumentRestoration::Restored);
     QVERIFY(FileTestHelper::restoredBar(memory));
     QVERIFY(pdf::PDFAppDocumentFileWriter::isOnlyCopyWritable(memory->getDocument()->getSnapshot()));
@@ -1644,7 +1668,7 @@ void AppDocumentFileTest::saveChangedDuringWrite()
     {
         // The document stays usable: a change during the writing keeps it modified
         QVERIFY(FileTestHelper::modify(document, QStringLiteral("Second")));
-        QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 30000);
+        QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 30000 * pdftest::AppDocumentFixture::getTimeoutFactor());
         QVERIFY(finishedSpy.at(0).at(0).toBool());
         QVERIFY(document->isModified());
         QCOMPARE(document->getSavedVersion(), writtenVersion);
@@ -1652,7 +1676,7 @@ void AppDocumentFileTest::saveChangedDuringWrite()
     }
     else
     {
-        QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 30000);
+        QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 30000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     }
 }
 
@@ -1714,7 +1738,7 @@ void AppDocumentFileTest::autoRefreshReload()
         // The watcher of the platform may be slow: the check is forced
         refresh->checkNow();
     }
-    QTRY_VERIFY_WITH_TIMEOUT(reloadedSpy.count() >= 1, 20000);
+    QTRY_VERIFY_WITH_TIMEOUT(reloadedSpy.count() >= 1, 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QCOMPARE(document->getPageCount(), pdf::PDFInteger(5));
     QVERIFY(!document->isModified());
     QVERIFY(!document->getUndoStack()->canUndo());
@@ -1737,12 +1761,12 @@ void AppDocumentFileTest::autoRefreshOwnSaveIgnored()
     QVERIFY(FileTestHelper::modify(tab->getDocument(), QStringLiteral("Own")));
     QSignalSpy finishedSpy(handler, &pdf::PDFAppDocumentFileCommandHandler::saveFinished);
     QVERIFY(handler->save());
-    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 20000);
+    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
 
     QSignalSpy checkedSpy(refresh, &pdf::PDFAppAutoRefresh::checked);
     QSignalSpy reloadedSpy(refresh, &pdf::PDFAppAutoRefresh::reloaded);
     refresh->checkNow();
-    QTRY_VERIFY_WITH_TIMEOUT(checkedSpy.count() >= 1, 20000);
+    QTRY_VERIFY_WITH_TIMEOUT(checkedSpy.count() >= 1, 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QCOMPARE(checkedSpy.last().at(0).value<pdf::PDFAppAutoRefreshReader::Outcome>(), pdf::PDFAppAutoRefreshReader::Outcome::Unchanged);
     QTest::qWait(pdf::PDFAppAutoRefresh::CHECK_DELAY + 300);
     QCOMPARE(reloadedSpy.count(), 0);
@@ -1762,7 +1786,7 @@ void AppDocumentFileTest::autoRefreshUnsavedKeep()
     const QString other = pdftest::AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Theirs.pdf"), 4);
     QVERIFY(FileTestHelper::replaceFile(file, FileTestHelper::readFile(other)));
     refresh->checkNow();
-    QTRY_VERIFY_WITH_TIMEOUT(refresh->getDialog(), 20000);
+    QTRY_VERIFY_WITH_TIMEOUT(refresh->getDialog(), 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     pdf::PDFMessageBox* dialog = refresh->getDialog();
     QCOMPARE(dialog->objectName(), QStringLiteral("refreshUnsavedDialog"));
     QCOMPARE(dialog->getActionButtons().at(0)->objectName(), QStringLiteral("reloadButton"));
@@ -1775,7 +1799,7 @@ void AppDocumentFileTest::autoRefreshUnsavedKeep()
     QCOMPARE(document->getPageCount(), pdf::PDFInteger(2));
 
     refresh->checkNow();
-    QTRY_VERIFY_WITH_TIMEOUT(checkedSpy.count() >= 1, 20000);
+    QTRY_VERIFY_WITH_TIMEOUT(checkedSpy.count() >= 1, 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QTest::qWait(100);
     QVERIFY(!refresh->getDialog());
 
@@ -1783,7 +1807,7 @@ void AppDocumentFileTest::autoRefreshUnsavedKeep()
     pdf::PDFAppDocumentFileCommandHandler* handler = FileTestHelper::handler(tab);
     QSignalSpy finishedSpy(handler, &pdf::PDFAppDocumentFileCommandHandler::saveFinished);
     QVERIFY(handler->save());
-    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 20000);
+    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QCOMPARE(FileTestHelper::getPageCount(file), 2);
 }
 
@@ -1800,7 +1824,7 @@ void AppDocumentFileTest::autoRefreshUnsavedReload()
     const QString other = pdftest::AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Theirs.pdf"), 3);
     QVERIFY(FileTestHelper::replaceFile(file, FileTestHelper::readFile(other)));
     refresh->checkNow();
-    QTRY_VERIFY_WITH_TIMEOUT(refresh->getDialog(), 20000);
+    QTRY_VERIFY_WITH_TIMEOUT(refresh->getDialog(), 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
 
     QSignalSpy reloadedSpy(refresh, &pdf::PDFAppAutoRefresh::reloaded);
     FileTestHelper::click(refresh->getDialog(), QStringLiteral("reloadButton"));
@@ -1840,7 +1864,7 @@ void AppDocumentFileTest::autoRefreshSwitch()
     QCOMPARE(refresh->getWatchedPath(), QFileInfo(file).canonicalFilePath());
     QSignalSpy reloadedSpy(refresh, &pdf::PDFAppAutoRefresh::reloaded);
     refresh->checkNow();
-    QTRY_COMPARE_WITH_TIMEOUT(reloadedSpy.count(), 1, 20000);
+    QTRY_COMPARE_WITH_TIMEOUT(reloadedSpy.count(), 1, 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QCOMPARE(tab->getDocument()->getPageCount(), pdf::PDFInteger(6));
 }
 
@@ -1873,7 +1897,7 @@ void AppDocumentFileTest::autoRefreshHostileFiles()
         QVERIFY(FileTestHelper::replaceFile(file, data));
         const int count = checkedSpy.count();
         refresh->checkNow();
-        QTRY_VERIFY_WITH_TIMEOUT(checkedSpy.count() > count, 20000);
+        QTRY_VERIFY_WITH_TIMEOUT(checkedSpy.count() > count, 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
         QCOMPARE(reloadedSpy.count(), 0);
         QCOMPARE(tab->getDocument()->getPageCount(), pdf::PDFInteger(2));
     }
@@ -1884,11 +1908,11 @@ void AppDocumentFileTest::autoRefreshHostileFiles()
     refresh->checkNow();
     // A check of a notification of the previous write may still end before it
     QTRY_VERIFY_WITH_TIMEOUT(checkedSpy.count() > count &&
-                             checkedSpy.last().at(0).value<pdf::PDFAppAutoRefreshReader::Outcome>() == pdf::PDFAppAutoRefreshReader::Outcome::Missing, 20000);
+                             checkedSpy.last().at(0).value<pdf::PDFAppAutoRefreshReader::Outcome>() == pdf::PDFAppAutoRefreshReader::Outcome::Missing, 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     const QString other = pdftest::AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Back.pdf"), 4);
     QVERIFY(QFile::copy(other, file));
     refresh->checkNow();
-    QTRY_COMPARE_WITH_TIMEOUT(reloadedSpy.count(), 1, 20000);
+    QTRY_COMPARE_WITH_TIMEOUT(reloadedSpy.count(), 1, 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QCOMPARE(tab->getDocument()->getPageCount(), pdf::PDFInteger(4));
 }
 
@@ -1935,7 +1959,7 @@ void AppDocumentFileTest::autoRefreshQueuedChecks()
     QVERIFY(refresh->isChecking());
     QVERIFY(FileTestHelper::replaceFile(file, FileTestHelper::readFile(pdftest::AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Third.pdf"), 3))));
     refresh->checkNow();
-    QTRY_VERIFY_WITH_TIMEOUT(document->getPageCount() == 3 && !refresh->isChecking(), 60000);
+    QTRY_VERIFY_WITH_TIMEOUT(document->getPageCount() == 3 && !refresh->isChecking(), 60000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QVERIFY(checkedSpy.count() >= 2);
 
     // A check during an own save waits for the save (the written file is not a
@@ -1946,8 +1970,8 @@ void AppDocumentFileTest::autoRefreshQueuedChecks()
     const int checks = checkedSpy.count();
     refresh->checkNow();
     QVERIFY(!refresh->isChecking());
-    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 30000);
-    QTRY_VERIFY_WITH_TIMEOUT(checkedSpy.count() > checks, 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 30000 * pdftest::AppDocumentFixture::getTimeoutFactor());
+    QTRY_VERIFY_WITH_TIMEOUT(checkedSpy.count() > checks, 30000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QVERIFY(!refresh->getDialog());
     QVERIFY(!document->isModified());
 
@@ -1956,7 +1980,7 @@ void AppDocumentFileTest::autoRefreshQueuedChecks()
     QVERIFY(FileTestHelper::modify(document, QStringLiteral("Two")));
     QVERIFY(FileTestHelper::replaceFile(file, FileTestHelper::readFile(pdftest::AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Fourth.pdf"), 4))));
     refresh->checkNow();
-    QTRY_VERIFY_WITH_TIMEOUT(refresh->getDialog(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(refresh->getDialog(), 30000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     bool hasCount = false;
     for (const QLabel* label : refresh->getDialog()->findChildren<QLabel*>())
     {
@@ -1972,7 +1996,7 @@ void AppDocumentFileTest::autoRefreshQueuedChecks()
     document->setSaved();
     QVERIFY(FileTestHelper::replaceFile(file, FileTestHelper::readFile(pdftest::AppDocumentSamples::userPassword(fixture.folder()))));
     refresh->checkNow();
-    QTRY_VERIFY_WITH_TIMEOUT(document && document->getState() == pdf::PDFAppDocumentState::PasswordRequired, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(document && document->getState() == pdf::PDFAppDocumentState::PasswordRequired, 30000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QCOMPARE(refresh->getReloadCount() > 0, true);
 }
 
@@ -1990,7 +2014,7 @@ void AppDocumentFileTest::autoRefreshFileRecreated()
     QCOMPARE(refresh->getWatchedPath(), QFileInfo(file).canonicalFilePath());
 
     // A reader of the file (the thumbnail of Recent) blocks the deletion on Windows for a moment
-    QTRY_VERIFY_WITH_TIMEOUT(QFile::remove(file) || !QFile::exists(file), 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(QFile::remove(file) || !QFile::exists(file), 10000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QTest::qWait(pdf::PDFAppAutoRefresh::REWATCH_INTERVAL + pdf::PDFAppAutoRefresh::CHECK_DELAY);
     QCOMPARE(document->getPageCount(), pdf::PDFInteger(2));
 
@@ -1998,7 +2022,7 @@ void AppDocumentFileTest::autoRefreshFileRecreated()
     QVERIFY(written.open(QIODevice::WriteOnly));
     QCOMPARE(written.write(other), other.size());
     written.close();
-    QTRY_COMPARE_WITH_TIMEOUT(document->getPageCount(), pdf::PDFInteger(5), 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(document->getPageCount(), pdf::PDFInteger(5), 30000 * pdftest::AppDocumentFixture::getTimeoutFactor());
 }
 
 void AppDocumentFileTest::printDialogDefaults()
@@ -2120,7 +2144,7 @@ void AppDocumentFileTest::printToFile()
         QVERIFY(FileTestHelper::handler(tab)->isEnabled(pdf::PDFAppCommands::saveAs()));
         QVERIFY(!FileTestHelper::handler(tab)->isEnabled(pdf::PDFAppCommands::print()));
     }
-    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 60000);
+    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 60000 * pdftest::AppDocumentFixture::getTimeoutFactor());
 
     QVERIFY(controller->getLastResult().isCompleted);
     QCOMPARE(controller->getLastResult().printedCount, 3);
@@ -2197,7 +2221,7 @@ void AppDocumentFileTest::printPortPrompt()
     pdftest::AppDocumentFixture::settle();    // A0: the handler answers from the event loop
     QCOMPARE(requests.size(), size_t(2));
     QVERIFY(requests[1].isGuiThread);
-    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 60000);
+    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 60000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QVERIFY(controller->getLastResult().isCompleted);
     QCOMPARE(FileTestHelper::getPageCount(answer), 3);
     QVERIFY(!QFileInfo::exists(QDir(folder).absoluteFilePath(QStringLiteral("driver-default.pdf"))));
@@ -2207,7 +2231,7 @@ void AppDocumentFileTest::printPortPrompt()
     dialog = FileTestHelper::openPrintDialog(tab);
     QVERIFY(dialog);
     dialog->getPrintButton()->click();
-    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 2, 60000);
+    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 2, 60000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QCOMPARE(requests.size(), size_t(2));
     QCOMPARE(FileTestHelper::getPageCount(fixture.path(QStringLiteral("printed-1.pdf"))), 3);
 
@@ -2277,7 +2301,7 @@ void AppDocumentFileTest::printPortPromptFileDialog()
 
     const QString chosen = QDir(folder).absoluteFilePath(QStringLiteral("chosen by the dialog.pdf"));
     QVERIFY(pdftest::AppAsyncDialogs::answerFile(chosen));
-    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 60000);
+    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 60000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QVERIFY(controller->getLastResult().isCompleted);
     QCOMPARE(FileTestHelper::getPageCount(chosen), 2);
     QVERIFY(!QFileInfo::exists(QDir(folder).absoluteFilePath(QStringLiteral("driver-default.pdf"))));
@@ -2384,7 +2408,7 @@ void AppDocumentFileTest::printCopiesAndCollate()
     pdf::PDFAppPrintController* controller = FileTestHelper::handler(tab)->getPrintController();
     QSignalSpy finishedSpy(controller, &pdf::PDFAppPrintController::printFinished);
     dialog->getPrintButton()->click();
-    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 60000);
+    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 60000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QCOMPARE(FileTestHelper::getPageCount(fixture.path(QStringLiteral("printed-1.pdf"))), 4);
 }
 
@@ -2397,7 +2421,7 @@ void AppDocumentFileTest::printPreview()
     pdf::PDFAppPrintDialog* dialog = FileTestHelper::openPrintDialog(tab);
     QVERIFY(dialog);
 
-    QTRY_VERIFY_WITH_TIMEOUT(!dialog->getPreview()->getImage().isNull(), 20000);
+    QTRY_VERIFY_WITH_TIMEOUT(!dialog->getPreview()->getImage().isNull(), 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QVERIFY(!dialog->getPreviousButton()->isEnabled());
     QVERIFY(dialog->getNextButton()->isEnabled());
     QCOMPARE(dialog->getPreviewText(), QStringLiteral("Page 1 · 1 of 3"));
@@ -2418,7 +2442,7 @@ void AppDocumentFileTest::printPreview()
     dialog->getNextButton()->click();
     QCOMPARE(dialog->getPreviewIndex(), 1);
     QCOMPARE(dialog->getPreviewText(), QStringLiteral("Page 2 · 2 of 3"));
-    QTRY_VERIFY_WITH_TIMEOUT(renderedSpy.count() >= 1, 20000);
+    QTRY_VERIFY_WITH_TIMEOUT(renderedSpy.count() >= 1, 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     dialog->getNextButton()->click();
     QVERIFY(!dialog->getNextButton()->isEnabled());
     dialog->getPreviousButton()->click();
@@ -2429,7 +2453,7 @@ void AppDocumentFileTest::printPreview()
     QVERIFY(dialog->getPreview()->getPaperSize().width() > dialog->getPreview()->getPaperSize().height());
     dialog->getColorControl()->setCurrentIndex(1);
     renderedSpy.clear();
-    QTRY_VERIFY_WITH_TIMEOUT(renderedSpy.count() >= 1 && !dialog->isPreviewRendering(), 20000);
+    QTRY_VERIFY_WITH_TIMEOUT(renderedSpy.count() >= 1 && !dialog->isPreviewRendering(), 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QVERIFY(dialog->getPreview()->getImage().isGrayscale());
 
     // A smaller range moves the preview back into it
@@ -2565,7 +2589,7 @@ void AppDocumentFileTest::printStop()
 
     // Stop from the bar
     Q_EMIT tab->getView()->infoBarActionTriggered(pdf::PDFAppPrintController::getInfoBarId(), QStringLiteral("stop"));
-    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 60000);
+    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 60000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QVERIFY(controller->getLastResult().isCanceled || controller->getLastResult().isCompleted);
     QVERIFY(!controller->getErrorDialog());
     QVERIFY(!tab->getView()->findInfoBar(pdf::PDFAppPrintController::getInfoBarId()));
@@ -2576,7 +2600,7 @@ void AppDocumentFileTest::printStop()
     dialog->getPrintButton()->click();
     QVERIFY(controller->isPrinting());
     tab->getDocument()->getOperations().front()->requestCancel();
-    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 2, 60000);
+    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 2, 60000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QVERIFY(controller->getLastResult().isCanceled || controller->getLastResult().isCompleted);
 }
 
@@ -2601,7 +2625,7 @@ void AppDocumentFileTest::printErrorPrintTheRest()
     dialog->getPrintButton()->click();
 
     // 1030:25672: Printing stopped - Close / Print the Rest…
-    QTRY_VERIFY_WITH_TIMEOUT(controller->getErrorDialog(), 60000);
+    QTRY_VERIFY_WITH_TIMEOUT(controller->getErrorDialog(), 60000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     pdf::PDFMessageBox* errorDialog = controller->getErrorDialog();
     QCOMPARE(errorDialog->objectName(), QStringLiteral("printErrorDialog"));
     QVERIFY(!controller->getLastResult().isCompleted);
@@ -2620,7 +2644,7 @@ void AppDocumentFileTest::printErrorPrintTheRest()
     dialog = FileTestHelper::openPrintDialog(tab);
     QVERIFY(dialog);
     dialog->getPrintButton()->click();
-    QTRY_VERIFY_WITH_TIMEOUT(controller->getErrorDialog(), 60000);
+    QTRY_VERIFY_WITH_TIMEOUT(controller->getErrorDialog(), 60000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     FileTestHelper::click(controller->getErrorDialog(), QStringLiteral("closeButton"));
     QTRY_VERIFY(!controller->getErrorDialog());
     QVERIFY(!controller->getDialog());
@@ -2915,7 +2939,7 @@ void AppDocumentFileTest::printThemesAndDirection()
             pdf::PDFAppPrintDialog* dialog = FileTestHelper::openPrintDialog(tab);
             QVERIFY(dialog);
             QTRY_VERIFY(dialog->isVisible());
-            QTRY_VERIFY_WITH_TIMEOUT(!dialog->getPreview()->getImage().isNull(), 20000);
+            QTRY_VERIFY_WITH_TIMEOUT(!dialog->getPreview()->getImage().isNull(), 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
             fixture.settle();
             QCOMPARE(dialog->layoutDirection(), direction);
             const QImage image = dialog->grab().toImage();
@@ -2970,7 +2994,7 @@ void AppDocumentFileTest::mailSendsSavedFile()
 
     QSignalSpy finishedSpy(mail, &pdf::PDFAppSendMail::finished);
     FileTestHelper::handler(tab)->execute(pdf::PDFAppCommands::sendMail());
-    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 20000);
+    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QCOMPARE(finishedSpy.at(0).at(0).value<pdf::PDFAppMailResult>(), pdf::PDFAppMailResult::Created);
     QMutexLocker locker(&mutex);
     QCOMPARE(calls.size(), 2);
@@ -3002,7 +3026,7 @@ void AppDocumentFileTest::mailSafeAttachment()
     pdf::PDFAppSendMail* mail = FileTestHelper::handler(tab)->getSendMail();
     QSignalSpy finishedSpy(mail, &pdf::PDFAppSendMail::finished);
     mail->send();
-    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 20000);
+    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QCOMPARE(finishedSpy.at(0).at(0).value<pdf::PDFAppMailResult>(), pdf::PDFAppMailResult::Created);
 
     QString attached;
@@ -3037,7 +3061,7 @@ void AppDocumentFileTest::mailSafeAttachment()
     QVERIFY(pdf::PDFAppSendMail::getXdgAttachmentPath(fixture.path(QStringLiteral("missing'file.pdf"))).isEmpty());
     QVERIFY(QFile::remove(file));
     mail->send();
-    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 2, 20000);
+    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 2, 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QCOMPARE(finishedSpy.at(1).at(0).value<pdf::PDFAppMailResult>(), pdf::PDFAppMailResult::AttachmentFailed);
     QVERIFY(mail->getDialog());
     QCOMPARE(mail->getDialog()->objectName(), QStringLiteral("mailErrorDialog"));
@@ -3078,7 +3102,7 @@ void AppDocumentFileTest::mailSaveFirst()
     QSignalSpy finishedSpy(mail, &pdf::PDFAppSendMail::finished);
     mail->send();
     FileTestHelper::click(mail->getDialog(), QStringLiteral("saveButton"));
-    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 20000);
+    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QCOMPARE(calls.load(), 1);
     QVERIFY(!tab->getDocument()->isModified());
     QCOMPARE(FileTestHelper::getTitle(file), QStringLiteral("Mailed"));
@@ -3093,7 +3117,7 @@ void AppDocumentFileTest::mailError()
     pdf::PDFAppSendMail* mail = FileTestHelper::handler(tab)->getSendMail();
     QSignalSpy finishedSpy(mail, &pdf::PDFAppSendMail::finished);
     mail->send();
-    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 20000);
+    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QVERIFY(mail->getDialog());
     QCOMPARE(mail->getDialog()->objectName(), QStringLiteral("mailErrorDialog"));
     fixture.closeMessageBoxes();
@@ -3101,7 +3125,7 @@ void AppDocumentFileTest::mailError()
 
     pdf::PDFAppSendMail::setLauncher([](const QString&, const QString&) { return pdf::PDFAppMailResult::Failed; });
     mail->send();
-    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 2, 20000);
+    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 2, 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QVERIFY(mail->getDialog());
 }
 
@@ -3113,7 +3137,7 @@ void AppDocumentFileTest::mailReviewCases()
     pdf::PDFAppSendMail::setLauncher([&calls, &release](const QString&, const QString&)
     {
         ++calls;
-        release.tryAcquire(1, 30000);
+        release.tryAcquire(1, 30000 * pdftest::AppDocumentFixture::getTimeoutFactor());
         return pdf::PDFAppMailResult::Created;
     });
 
@@ -3129,7 +3153,7 @@ void AppDocumentFileTest::mailReviewCases()
     QVERIFY(!mail->canSend());
     mail->send();
     release.release();
-    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 30000);
+    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 30000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QCOMPARE(calls.load(), 1);
     QVERIFY(mail->canSend());
 
@@ -3140,9 +3164,9 @@ void AppDocumentFileTest::mailReviewCases()
     mail->send();
     QVERIFY(mail->getDialog());
     FileTestHelper::click(mail->getDialog(), QStringLiteral("saveButton"));
-    QTRY_VERIFY_WITH_TIMEOUT(mail->canSend() || fixture.closeMessageBoxes() > 0, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(mail->canSend() || fixture.closeMessageBoxes() > 0, 30000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     fixture.closeMessageBoxes();
-    QTRY_VERIFY_WITH_TIMEOUT(mail->canSend(), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(mail->canSend(), 30000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QTest::qWait(50);
     QCOMPARE(calls.load(), 1);
     QVERIFY(tab->getDocument()->isModified());
@@ -3250,7 +3274,7 @@ void AppDocumentFileTest::deleteTabWithDialogs()
         QVERIFY(FileTestHelper::modify(tab->getDocument(), QStringLiteral("x")));
         QVERIFY(FileTestHelper::replaceFile(file, FileTestHelper::readFile(pdftest::AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Other.pdf"), 1))));
         handler->getAutoRefresh()->checkNow();
-        QTRY_VERIFY_WITH_TIMEOUT(handler->getAutoRefresh()->getDialog(), 20000);
+        QTRY_VERIFY_WITH_TIMEOUT(handler->getAutoRefresh()->getDialog(), 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
         shown = handler->getAutoRefresh()->getDialog();
     }
     else if (dialog == QStringLiteral("print") || dialog == QStringLiteral("printPreviewRunning"))
@@ -3259,7 +3283,7 @@ void AppDocumentFileTest::deleteTabWithDialogs()
         QVERIFY(printDialog);
         if (dialog == QStringLiteral("print"))
         {
-            QTRY_VERIFY_WITH_TIMEOUT(!printDialog->isPreviewRendering(), 20000);
+            QTRY_VERIFY_WITH_TIMEOUT(!printDialog->isPreviewRendering(), 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
         }
         else
         {
@@ -3332,7 +3356,7 @@ void AppDocumentFileTest::deleteWindowWithPrintDialog()
 
     // The dialog deleted directly while the controller watches it
     dialog = FileTestHelper::openPrintDialog(tab);
-    QTRY_VERIFY_WITH_TIMEOUT(FileTestHelper::handler(tab)->isEnabled(pdf::PDFAppCommands::print()) || dialog, 60000);
+    QTRY_VERIFY_WITH_TIMEOUT(FileTestHelper::handler(tab)->isEnabled(pdf::PDFAppCommands::print()) || dialog, 60000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     if (!dialog)
     {
         dialog = FileTestHelper::openPrintDialog(tab);
@@ -3457,7 +3481,7 @@ void AppDocumentFileTest::deleteTabFromOwnSignals()
         handler->getSendMail()->send();
     }
 
-    QTRY_VERIFY_WITH_TIMEOUT(!tab, 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(!tab, 30000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     QThreadPool::globalInstance()->waitForDone(30000);
     fixture.settle();
 }
@@ -3572,7 +3596,7 @@ void AppDocumentFileTest::reviewSaveAsErrorNamesFile()
     QSignalSpy finishedSpy(handler, &pdf::PDFAppDocumentFileCommandHandler::saveFinished);
     QVERIFY(handler->saveAs());
 
-    QTRY_VERIFY_WITH_TIMEOUT(FileTestHelper::findDialog(fixture, QStringLiteral("saveErrorDialog")), 20000);
+    QTRY_VERIFY_WITH_TIMEOUT(FileTestHelper::findDialog(fixture, QStringLiteral("saveErrorDialog")), 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     pdf::PDFMessageBox* dialog = FileTestHelper::findDialog(fixture, QStringLiteral("saveErrorDialog"));
     QVERIFY(dialog);
     QString texts;
@@ -3628,7 +3652,7 @@ void AppDocumentFileTest::reviewAutoRefreshStaleCheck()
     QVERIFY(!document->isModified());
 
     release.release();
-    QTRY_VERIFY_WITH_TIMEOUT(checkedSpy.count() >= 2, 20000);
+    QTRY_VERIFY_WITH_TIMEOUT(checkedSpy.count() >= 2, 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
     pool->setMaxThreadCount(maximumThreadCount);
     QCOMPARE(checkedSpy.last().at(0).value<pdf::PDFAppAutoRefreshReader::Outcome>(), pdf::PDFAppAutoRefreshReader::Outcome::Unchanged);
     QTest::qWait(pdf::PDFAppAutoRefresh::CHECK_DELAY + 300);
@@ -3703,7 +3727,7 @@ void AppDocumentFileTest::screenshots()
         pdf::PDFAppPrintDialog* printDialog = FileTestHelper::openPrintDialog(tab);
         QVERIFY(printDialog);
         printDialog->setCopies(2);
-        QTRY_VERIFY_WITH_TIMEOUT(!printDialog->getPreview()->getImage().isNull() && !printDialog->isPreviewRendering(), 20000);
+        QTRY_VERIFY_WITH_TIMEOUT(!printDialog->getPreview()->getImage().isNull() && !printDialog->isPreviewRendering(), 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
         fixture.settle();
         save(printDialog, QStringLiteral("print"));
         printDialog->reject();
@@ -3726,7 +3750,7 @@ void AppDocumentFileTest::screenshots()
         // Refresh unsaved 955:146242
         QVERIFY(FileTestHelper::replaceFile(signedFile, FileTestHelper::readFile(pdftest::AppDocumentSamples::simple(fixture.folder(), QStringLiteral("O.pdf"), 1))));
         handler->getAutoRefresh()->checkNow();
-        QTRY_VERIFY_WITH_TIMEOUT(handler->getAutoRefresh()->getDialog(), 20000);
+        QTRY_VERIFY_WITH_TIMEOUT(handler->getAutoRefresh()->getDialog(), 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
         fixture.settle();
         save(handler->getAutoRefresh()->getDialog(), QStringLiteral("refresh-unsaved"));
         FileTestHelper::click(handler->getAutoRefresh()->getDialog(), QStringLiteral("keepButton"));
@@ -3736,7 +3760,7 @@ void AppDocumentFileTest::screenshots()
         pdf::PDFAppPrinters::setProvider([]() { return std::vector<pdf::PDFAppPrinterInfo>(); });
         printDialog = FileTestHelper::openPrintDialog(tab);
         QVERIFY(printDialog);
-        QTRY_VERIFY_WITH_TIMEOUT(!printDialog->isPreviewRendering(), 20000);
+        QTRY_VERIFY_WITH_TIMEOUT(!printDialog->isPreviewRendering(), 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
         fixture.settle();
         save(printDialog, QStringLiteral("print-no-printer"));
         fixture.window->resize(720, 480);
