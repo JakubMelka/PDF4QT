@@ -1,4 +1,5 @@
 CURRENT:
+ - Issue #443: PdfTool encrypt: documents encrypted by RC4 or AES-128 cannot be opened
  - Issue #440: Blank pages after Ghostscript compression
  - Issue #442: Complete Italian translation (it_IT) for PDF4QT 1.7
 
