@@ -68,15 +68,20 @@ protected:
 private:
     void onExpandedChanged();
 
+    /// Number of the rows below the parent, which are shown (the children of the expanded rows)
+    int getVisibleRowCount(const QModelIndex& parent) const;
+
     QPoint m_lastPressPosition;
 };
 
 /// Page of the user manual (/help/{topic}, Figma pdf4qt-help 955:152873): the
 /// breadcrumb, the topic in the Markdown view, the contents of the manual (a tree
-/// of the categories and their topics, the current topic selected) and the card
-/// Related (links of the topic and the next topic of its category). An anchor of
-/// the route (/help/{topic}#anchor) scrolls to its heading. An unknown topic is
-/// Page Not Found.
+/// of the categories and their topics; below the open topic the headings of its
+/// top-most level, each leading to /help/{topic}#anchor; the topic or the heading
+/// of the route current) and the card Related (links of the topic - a tool by its
+/// name and icon of the tool catalog - and the next topic of its category). An
+/// anchor of the route (/help/{topic}#anchor) scrolls to its heading. An unknown
+/// topic is Page Not Found.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppHelpPage : public PDFAppContentPage
 {
     Q_OBJECT
@@ -88,8 +93,12 @@ public:
     explicit PDFAppHelpPage(PDFAppContext* context, QWidget* parent = nullptr);
     virtual ~PDFAppHelpPage() override;
 
-    /// Role of the id of the topic in the model of the contents
+    /// Role of the id of the topic in the model of the contents (a topic and its headings;
+    /// empty for a category)
     static constexpr int TopicRole = Qt::UserRole + 1;
+
+    /// Role of the anchor of a heading in the model of the contents (empty for a topic)
+    static constexpr int AnchorRole = Qt::UserRole + 2;
 
     /// Replaces the catalog (tests); the route is shown again
     void setCatalog(const PDFAppHelpCatalog& catalog);

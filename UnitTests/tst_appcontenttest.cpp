@@ -371,6 +371,9 @@ private slots:
     void helpImplementedToolsHaveTopics();
     void helpPageCatalog();
     void helpPageContentsClicks();
+    void helpPageRelatedTools();
+    void helpPageContentsHeadings();
+    void helpPageContentsHeadingNavigation();
 
     void screenshots();
 
@@ -384,6 +387,18 @@ private:
     static void writeFile(const QString& path, const QByteArray& data);
     static QString findPictureResource(int minimumHeight);
     static void writeTestCatalog(const QString& folder);
+
+    /// The file of a topic of the manual from the resources of the application
+    static QString readHelpResource(const QString& topicId);
+
+    /// Values of a key of the header of a topic file ("related: /a, /b" -> "/a", "/b")
+    static QStringList readHelpHeaderValues(const QString& text, const QString& key);
+
+    /// Texts of the headings of the top-most level of the body of a topic file (outside of code fences), in their order
+    static QStringList readTopHeadings(const QString& text);
+
+    /// Row of the topic in the contents of the manual (an invalid index, if there is none)
+    static QModelIndex findTopicRow(const QAbstractItemModel* model, const QString& topicId);
 
     struct ReleaseSection
     {
@@ -458,6 +473,109 @@ QString AppContentTest::readSourceFile(const QString& relativePath)
         return QString();
     }
     return QString::fromUtf8(file.readAll());
+}
+
+QString AppContentTest::readHelpResource(const QString& topicId)
+{
+    QFile file(pdf::PDFAppHelpCatalog::getResourceDirectory() + QStringLiteral("/") + topicId + QStringLiteral(".md"));
+    if (!file.open(QFile::ReadOnly))
+    {
+        return QString();
+    }
+    return QString::fromUtf8(file.readAll());
+}
+
+QStringList AppContentTest::readHelpHeaderValues(const QString& text, const QString& key)
+{
+    // The header is the block between the first two lines "---"
+    const QStringList lines = text.split(QChar(u'\n'));
+    int separators = 0;
+    for (const QString& rawLine : lines)
+    {
+        const QString line = rawLine.trimmed();
+        if (line == QStringLiteral("---"))
+        {
+            if (++separators == 2)
+            {
+                break;
+            }
+            continue;
+        }
+        if (separators == 1 && line.startsWith(key + QStringLiteral(":")))
+        {
+            QStringList values;
+            for (const QString& value : line.mid(key.size() + 1).split(QChar(u',')))
+            {
+                values << value.trimmed();
+            }
+            return values;
+        }
+    }
+    return QStringList();
+}
+
+QStringList AppContentTest::readTopHeadings(const QString& text)
+{
+    // ATX headings "## Text" of the body (after the header), code fences skipped
+    const QStringList lines = text.split(QChar(u'\n'));
+    std::vector<std::pair<int, QString>> headings;
+    int separators = 0;
+    bool isFence = false;
+    for (const QString& rawLine : lines)
+    {
+        const QString line = rawLine.trimmed();
+        if (separators < 2)
+        {
+            separators += line == QStringLiteral("---") ? 1 : 0;
+            continue;
+        }
+        if (line.startsWith(QStringLiteral("```")))
+        {
+            isFence = !isFence;
+            continue;
+        }
+        int level = 0;
+        while (level < line.size() && line.at(level) == QChar(u'#'))
+        {
+            ++level;
+        }
+        if (!isFence && level >= 1 && level <= 6 && level < line.size() && line.at(level) == QChar(u' '))
+        {
+            headings.emplace_back(level, line.mid(level + 1).trimmed());
+        }
+    }
+
+    int topLevel = 7;
+    for (const std::pair<int, QString>& heading : headings)
+    {
+        topLevel = qMin(topLevel, heading.first);
+    }
+    QStringList result;
+    for (const std::pair<int, QString>& heading : headings)
+    {
+        if (heading.first == topLevel)
+        {
+            result << heading.second;
+        }
+    }
+    return result;
+}
+
+QModelIndex AppContentTest::findTopicRow(const QAbstractItemModel* model, const QString& topicId)
+{
+    for (int categoryRow = 0; categoryRow < model->rowCount(); ++categoryRow)
+    {
+        const QModelIndex category = model->index(categoryRow, 0);
+        for (int topicRow = 0; topicRow < model->rowCount(category); ++topicRow)
+        {
+            const QModelIndex topic = model->index(topicRow, 0, category);
+            if (topic.data(pdf::PDFAppHelpPage::TopicRole).toString() == topicId)
+            {
+                return topic;
+            }
+        }
+    }
+    return QModelIndex();
 }
 
 QString AppContentTest::validWhatsNewFile()
@@ -4323,6 +4441,277 @@ void AppContentTest::helpPageContentsClicks()
     QCoreApplication::processEvents();
     QCOMPARE(navigated.size(), 2);
     QCOMPARE(fixture.page<pdf::PDFAppHelpPage>()->getTopic().id, firstId);
+}
+
+void AppContentTest::helpPageRelatedTools()
+{
+    // A link of Related to a tool shows the name and the icon of that tool from the tool catalog (its tile
+    // of the page Tools) and "Open the tool"; the tools are named by the header of the topic file itself
+    ContentFixture fixture;
+    const QString topicId = QStringLiteral("tool-pages-crop");
+    QStringList toolIds;
+    for (const QString& target : readHelpHeaderValues(readHelpResource(topicId), QStringLiteral("related")))
+    {
+        if (target.startsWith(QStringLiteral("/tools/")))
+        {
+            toolIds << target.mid(7);
+        }
+    }
+    QCOMPARE(toolIds.size(), 2);
+
+    fixture.navigate(pdf::PDFAppHelpCatalog::getRoute(topicId));
+    pdf::PDFAppHelpPage* page = fixture.page<pdf::PDFAppHelpPage>();
+    QVERIFY(page);
+    QStringList titles;
+    for (const QString& toolId : std::as_const(toolIds))
+    {
+        const pdf::PDFDocumentToolCatalogEntry* tool = pdf::PDFDocumentToolCatalog::findTool(toolId);
+        QVERIFY2(tool, qPrintable(toolId));
+        pdf::PDFLinkRow* toolRow = nullptr;
+        for (pdf::PDFLinkRow* row : page->getRelatedRows())
+        {
+            if (pdf::PDFAppHelpPage::getRelatedTarget(row) == QStringLiteral("/tools/") + toolId)
+            {
+                toolRow = row;
+            }
+        }
+        QVERIFY2(toolRow, qPrintable(toolId));
+        QCOMPARE(toolRow->getTitle(), tool->getTitle());
+        QCOMPARE(toolRow->getIconName(), tool->getIconName());
+        QCOMPARE(toolRow->getSubtitle(), QStringLiteral("Open the tool"));
+        titles << toolRow->getTitle();
+    }
+    QVERIFY(titles.at(0) != titles.at(1));
+
+    // A catalog of the test: an unknown tool and a refused id are left out, the other pages keep their title
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    writeFile(QDir(directory.path()).filePath(QStringLiteral("getting-started.md")), QByteArrayLiteral(
+        "---\ntitle: Alpha\ncategory: settings\norder: 1\nsummary: S\n"
+        "related: /tools/pages.merge, /tools/no.such-tool, /tools/optimize.compress, /tools/BAD, /tools/collections, /settings/general\n---\nText.\n"));
+    const pdf::PDFAppHelpCatalog catalog = pdf::PDFAppHelpCatalog::load(directory.path());
+    QVERIFY2(catalog.getErrors().isEmpty(), qPrintable(catalog.getErrors().join(QStringLiteral("; "))));
+    fixture.navigate(QStringLiteral("/help/getting-started"));
+    page = fixture.page<pdf::PDFAppHelpPage>();
+    QVERIFY(page);
+    page->setCatalog(catalog);
+
+    const pdf::PDFDocumentToolCatalogEntry* merge = pdf::PDFDocumentToolCatalog::findTool(u"pages.merge");
+    const pdf::PDFDocumentToolCatalogEntry* compress = pdf::PDFDocumentToolCatalog::findTool(u"optimize.compress");
+    QVERIFY(merge && compress);
+    QStringList targets;
+    QStringList rowTitles;
+    QStringList subtitles;
+    QStringList icons;
+    for (pdf::PDFLinkRow* row : page->getRelatedRows())
+    {
+        targets << pdf::PDFAppHelpPage::getRelatedTarget(row);
+        rowTitles << row->getTitle();
+        subtitles << row->getSubtitle();
+        icons << row->getIconName();
+    }
+    QCOMPARE(targets, (QStringList{ QStringLiteral("/tools/pages.merge"), QStringLiteral("/tools/optimize.compress"), QStringLiteral("/tools/collections"), QStringLiteral("/settings/general") }));
+    QCOMPARE(rowTitles, (QStringList{ merge->getTitle(), compress->getTitle(), QStringLiteral("Tool collections"), QStringLiteral("Settings") }));
+    QCOMPARE(subtitles, (QStringList{ QStringLiteral("Open the tool"), QStringLiteral("Open the tool"), QStringLiteral("Open the page"), QStringLiteral("Open the page") }));
+    QCOMPARE(icons, (QStringList{ merge->getIconName(), compress->getIconName(), QStringLiteral("tools"), QStringLiteral("settings") }));
+}
+
+void AppContentTest::helpPageContentsHeadings()
+{
+    // The open topic has its sections below its row: the headings of the top-most level of its Markdown
+    // (read here from the topic file; "###" in Edit Content, "##" over a "###" in Notes and outline) in
+    // their order, the row expanded; the other topics have no children; the tree shows all its rows
+    ContentFixture fixture;
+    for (const QString& topicId : { QStringLiteral("tool-edit-content"), QStringLiteral("notes-and-outline") })
+    {
+        const QStringList expected = readTopHeadings(readHelpResource(topicId));
+        QVERIFY2(expected.size() >= 2, qPrintable(topicId));
+        fixture.navigate(pdf::PDFAppHelpCatalog::getRoute(topicId));
+        pdf::PDFAppHelpPage* page = fixture.page<pdf::PDFAppHelpPage>();
+        QVERIFY(page);
+        pdf::PDFAppHelpContentsView* contents = page->getContentsView();
+        QAbstractItemModel* model = contents->model();
+
+        const QModelIndex topicIndex = findTopicRow(model, topicId);
+        QVERIFY(topicIndex.isValid());
+        QVERIFY(contents->isExpanded(topicIndex));
+        QCOMPARE(contents->currentIndex(), topicIndex);
+
+        int otherChildren = 0;
+        for (int categoryRow = 0; categoryRow < model->rowCount(); ++categoryRow)
+        {
+            const QModelIndex category = model->index(categoryRow, 0);
+            for (int topicRow = 0; topicRow < model->rowCount(category); ++topicRow)
+            {
+                const QModelIndex topic = model->index(topicRow, 0, category);
+                otherChildren += topic == topicIndex ? 0 : model->rowCount(topic);
+            }
+        }
+        QCOMPARE(otherChildren, 0);
+
+        QStringList texts;
+        for (int row = 0; row < model->rowCount(topicIndex); ++row)
+        {
+            const QModelIndex heading = model->index(row, 0, topicIndex);
+            texts << heading.data(Qt::DisplayRole).toString();
+            QCOMPARE(heading.data(pdf::PDFAppHelpPage::TopicRole).toString(), topicId);
+            QVERIFY(!heading.data(pdf::PDFAppHelpPage::AnchorRole).toString().isEmpty());
+            QCOMPARE(model->rowCount(heading), 0);
+        }
+        QCOMPARE(texts, expected);
+
+        // The height of the tree counts the third level: the rows of 28 px of the categories, of the topics of the
+        // open category and of the headings fill the viewport; a collapse takes the rows of the headings away
+        const int visibleRows = model->rowCount() + model->rowCount(topicIndex.parent()) + int(expected.size());
+        QCOMPARE(contents->height(), contents->getContentHeight());
+        QCOMPARE(contents->viewport()->height(), visibleRows * 28);
+        QCOMPARE(contents->verticalScrollBar()->maximum(), 0);
+        const int expandedHeight = contents->getContentHeight();
+        contents->collapse(topicIndex);
+        QCOMPARE(expandedHeight - contents->getContentHeight(), int(expected.size()) * 28);
+        QTRY_COMPARE(contents->height(), contents->getContentHeight());
+    }
+
+    // A topic without headings has no children; the other topic with a heading is not open
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    writeFile(QDir(directory.path()).filePath(QStringLiteral("getting-started.md")), QByteArrayLiteral("---\ntitle: Plain\ncategory: settings\norder: 1\nsummary: S\n---\nText only.\n"));
+    writeFile(QDir(directory.path()).filePath(QStringLiteral("other.md")), QByteArrayLiteral("---\ntitle: Other\ncategory: settings\norder: 2\nsummary: S\n---\n## One\n\nText.\n"));
+    const pdf::PDFAppHelpCatalog catalog = pdf::PDFAppHelpCatalog::load(directory.path());
+    QVERIFY2(catalog.getErrors().isEmpty(), qPrintable(catalog.getErrors().join(QStringLiteral("; "))));
+    fixture.navigate(QStringLiteral("/help/getting-started"));
+    pdf::PDFAppHelpPage* page = fixture.page<pdf::PDFAppHelpPage>();
+    QVERIFY(page);
+    page->setCatalog(catalog);
+    pdf::PDFAppHelpContentsView* contents = page->getContentsView();
+    QAbstractItemModel* model = contents->model();
+    QCOMPARE(model->rowCount(), 1);
+    QCOMPARE(model->rowCount(model->index(0, 0)), 2);
+    QCOMPARE(model->rowCount(findTopicRow(model, QStringLiteral("getting-started"))), 0);
+    QCOMPARE(model->rowCount(findTopicRow(model, QStringLiteral("other"))), 0);
+    QCOMPARE(contents->currentIndex(), findTopicRow(model, QStringLiteral("getting-started")));
+    QTRY_COMPARE(contents->height(), contents->getContentHeight());
+    QCOMPARE(contents->viewport()->height(), 3 * 28);
+}
+
+void AppContentTest::helpPageContentsHeadingNavigation()
+{
+    // A heading row of the open topic leads to /help/{topic}#anchor as a navigation to that route (from the event
+    // loop): the new page is scrolled to the anchor and has the heading current; the row of the open topic leads
+    // to its top. The anchors come from the catalog, the texts from the topic file.
+    ContentFixture fixture;
+    fixture.window->resize(1440, 600);
+    QCoreApplication::processEvents();
+    const QString topicId = QStringLiteral("tool-edit-content");
+    const QStringList expected = readTopHeadings(readHelpResource(topicId));
+    QVERIFY(expected.size() > 5);
+    const pdf::PDFAppHelpTopic* catalogTopic = pdf::PDFAppHelpCatalog::getBuiltin()->findTopic(topicId);
+    QVERIFY(catalogTopic);
+    QString anchors[2];
+    for (const pdf::PDFAppMarkdownHeading& heading : catalogTopic->headings)
+    {
+        for (int i = 0; i < 2; ++i)
+        {
+            anchors[i] = heading.text == expected.at(4 + i) ? heading.anchor : anchors[i];
+        }
+    }
+    QVERIFY(!anchors[0].isEmpty() && !anchors[1].isEmpty() && anchors[0] != anchors[1]);
+
+    fixture.navigate(pdf::PDFAppHelpCatalog::getRoute(topicId));
+    pdf::PDFAppHelpPage* page = fixture.page<pdf::PDFAppHelpPage>();
+    QVERIFY(page);
+    QScrollArea* area = fixture.scrollArea();
+    QVERIFY(area);
+    QSignalSpy navigated(fixture.window->getNavigator(), &pdf::PDFAppNavigator::navigated);
+
+    // A click on a heading: from the event loop (the navigation deletes the page with the tree)
+    pdf::PDFAppHelpContentsView* contents = page->getContentsView();
+    QModelIndex topicIndex = findTopicRow(contents->model(), topicId);
+    const QModelIndex heading = contents->model()->index(4, 0, topicIndex);
+    QCOMPARE(heading.data(Qt::DisplayRole).toString(), expected.at(4));
+    QTest::mouseClick(contents->viewport(), Qt::LeftButton, Qt::NoModifier, contents->visualRect(heading).center());
+    QCOMPARE(fixture.page<pdf::PDFAppHelpPage>(), page);
+    QVERIFY(navigated.isEmpty());
+    QCoreApplication::processEvents();
+    QCOMPARE(navigated.size(), 1);
+    page = fixture.page<pdf::PDFAppHelpPage>();
+    QVERIFY(page);
+    QCOMPARE(page->getRoute().getSegment(1), topicId);
+    QCOMPARE(page->getRoute().getFragment(), anchors[0]);
+    QCOMPARE(fixture.currentTab()->getHistory().getCurrentEntry()->route.toString(), pdf::PDFAppHelpCatalog::getRoute(topicId, anchors[0]));
+
+    // The page is scrolled to the heading, the heading is the current row
+    // (the position of the anchor is read again after the layout of the new page)
+    pdf::PDFAppMarkdownView* view = page->getMarkdownView();
+    QTRY_VERIFY(area->verticalScrollBar()->value() > 0);
+    QTRY_COMPARE(area->verticalScrollBar()->value(), qMin(view->mapTo(area->widget(), QPoint(0, view->getAnchorPosition(anchors[0]))).y(), area->verticalScrollBar()->maximum()));
+    QVERIFY(view->getAnchorPosition(anchors[0]) > 0);
+    contents = page->getContentsView();
+    QCOMPARE(contents->currentIndex().data(pdf::PDFAppHelpPage::AnchorRole).toString(), anchors[0]);
+
+    // A click into the indentation of the open topic, beside its chevron, does nothing (as of a category)
+    topicIndex = findTopicRow(contents->model(), topicId);
+    const QRect topicRect = contents->visualRect(topicIndex);
+    QVERIFY(topicRect.left() > 4);
+    QTest::mouseClick(contents->viewport(), Qt::LeftButton, Qt::NoModifier, QPoint(1, topicRect.center().y()));
+    QCoreApplication::processEvents();
+    QCOMPARE(navigated.size(), 1);
+    QCOMPARE(fixture.page<pdf::PDFAppHelpPage>(), page);
+    QVERIFY(contents->isExpanded(topicIndex));
+
+    // The keyboard: Down to the next heading, Enter (the click above has made the topic row current)
+    contents->setFocus(Qt::TabFocusReason);
+    contents->setCurrentIndex(contents->model()->index(4, 0, topicIndex));
+    QTest::keyClick(contents, Qt::Key_Down);
+    QCOMPARE(contents->currentIndex().data(Qt::DisplayRole).toString(), expected.at(5));
+    QTest::keyClick(contents, Qt::Key_Return);
+    QCoreApplication::processEvents();
+    QCOMPARE(navigated.size(), 2);
+    page = fixture.page<pdf::PDFAppHelpPage>();
+    QVERIFY(page);
+    QCOMPARE(page->getRoute().getFragment(), anchors[1]);
+
+    // Another topic of the contents opens at its top, though the focus of the old tree moves into the new page
+    // (the scroll area follows the focus); Back returns to the heading of the history
+    contents = page->getContentsView();
+    const QModelIndex otherTopic = findTopicRow(contents->model(), QStringLiteral("tool-pages-crop"));
+    QTest::mouseClick(contents->viewport(), Qt::LeftButton, Qt::NoModifier, contents->visualRect(otherTopic).center());
+    QCoreApplication::processEvents();
+    QCOMPARE(navigated.size(), 3);
+    QCOMPARE(fixture.page<pdf::PDFAppHelpPage>()->getTopic().id, QStringLiteral("tool-pages-crop"));
+    QVERIFY(area->verticalScrollBar()->maximum() > 0);
+    QTest::qWait(50);
+    QCOMPARE(area->verticalScrollBar()->value(), 0);
+    QVERIFY(fixture.window->getNavigator()->goBack());
+    QCoreApplication::processEvents();
+    page = fixture.page<pdf::PDFAppHelpPage>();
+    QVERIFY(page);
+    QCOMPARE(page->getRoute().getFragment(), anchors[1]);
+
+    // The row of the open topic: the route of the topic, its top
+    const qsizetype navigationsBefore = navigated.size();
+    contents = page->getContentsView();
+    topicIndex = findTopicRow(contents->model(), topicId);
+    QTest::mouseClick(contents->viewport(), Qt::LeftButton, Qt::NoModifier, contents->visualRect(topicIndex).center());
+    QCoreApplication::processEvents();
+    QCOMPARE(navigated.size(), navigationsBefore + 1);
+    page = fixture.page<pdf::PDFAppHelpPage>();
+    QVERIFY(page);
+    QCOMPARE(page->getRoute().toString(), pdf::PDFAppHelpCatalog::getRoute(topicId));
+    QTest::qWait(50);
+    QCOMPARE(area->verticalScrollBar()->value(), 0);
+    QCOMPARE(page->getContentsView()->currentIndex(), findTopicRow(page->getContentsView()->model(), topicId));
+
+    // Without an anchor in the route the row scrolls to the top in place (no navigation)
+    QVERIFY(area->verticalScrollBar()->maximum() > 200);
+    area->verticalScrollBar()->setValue(200);
+    contents = page->getContentsView();
+    topicIndex = findTopicRow(contents->model(), topicId);
+    QTest::mouseClick(contents->viewport(), Qt::LeftButton, Qt::NoModifier, contents->visualRect(topicIndex).center());
+    QCoreApplication::processEvents();
+    QCOMPARE(navigated.size(), navigationsBefore + 1);
+    QCOMPARE(fixture.page<pdf::PDFAppHelpPage>(), page);
+    QCOMPARE(area->verticalScrollBar()->value(), 0);
 }
 
 void AppContentTest::screenshots()
