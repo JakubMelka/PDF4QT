@@ -87,7 +87,7 @@ Facts needed to run them:
 | `UnitTestsAppNavigation` | [tst_appnavigationtest.cpp](../UnitTests/tst_appnavigationtest.cpp) | Window shell, routes, history, tabs; `nativeWindowsFrame` only with `-platform windows`. |
 | `UnitTestsAppData` | [tst_appdatatest.cpp](../UnitTests/tst_appdatatest.cpp) | Repositories, thumbnailer, folder information, more processes. |
 | `UnitTestsAppInfoPages` | [tst_appinfopagestest.cpp](../UnitTests/tst_appinfopagestest.cpp) | Pages About, Support, Sponsor. |
-| `UnitTestsAppContent` | [tst_appcontenttest.cpp](../UnitTests/tst_appcontenttest.cpp) | Markdown, What's New against RELEASES.txt, update checker, user manual. |
+| `UnitTestsAppContent` | [tst_appcontenttest.cpp](../UnitTests/tst_appcontenttest.cpp) | Markdown, What's New against RELEASES.txt, update checker, user manual (contents with headings, tool links). |
 | `UnitTestsAppSearch` | [tst_appsearchtest.cpp](../UnitTests/tst_appsearchtest.cpp) | Global search, its page and popup. |
 | `UnitTestsAppHome` | [tst_apphometest.cpp](../UnitTests/tst_apphometest.cpp) | Pages Home, Open, Recent. |
 | `UnitTestsAppDocument` | [tst_appdocumenttest.cpp](../UnitTests/tst_appdocumenttest.cpp) | Document tab: loading, password, undo, lock, close / quit questions. |
@@ -236,7 +236,7 @@ Facts needed to run them:
 | `UnitTestsAppMcpEditCatalog` | [tst_appmcpeditcatalogtest.cpp](../UnitTests/tst_appmcpeditcatalogtest.cpp) | MCP `edit.content`: the checks of the bridge, the mode `list` with Read only, the confirmation of every change with its pages, its lifetime. |
 | `UnitTestsAppMcpEditDocs` | [tst_appmcpeditdocstest.cpp](../UnitTests/tst_appmcpeditdocstest.cpp) | MCP docs of the tool `edit` with the tool registered: every example validates and runs. |
 | `UnitTestsAppMcpLifetime` | [tst_appmcplifetimetest.cpp](../UnitTests/tst_appmcplifetimetest.cpp) | Lifetime sweep of the MCP scenarios. |
-| `UnitTestsAppPagesLifetime` | [tst_apppageslifetimetest.cpp](../UnitTests/tst_apppageslifetimetest.cpp) | Lifetime of every route of the navigator. |
+| `UnitTestsAppPagesLifetime` | [tst_apppageslifetimetest.cpp](../UnitTests/tst_apppageslifetimetest.cpp) | Lifetime of every route of the navigator (manual: a heading row left while queued). |
 | `UnitTestsAppXfa` | [tst_appxfatest.cpp](../UnitTests/tst_appxfatest.cpp) | Dynamic XFA forms shown by their layout pages. |
 | `UnitTestsAppMultiInstance` | [tst_appmultiinstancetest.cpp](../UnitTests/tst_appmultiinstancetest.cpp) | Real instances on one data folder; run with few jobs (`--jobs 4`). |
 | `UnitTestsAnnotationProperties` | [tst_annotationpropertiestest.cpp](../UnitTests/tst_annotationpropertiestest.cpp) | Annotation property editor of the core. |

@@ -28,6 +28,7 @@
 #include "pdfapproute.h"
 #include "pdfapproutetable.h"
 #include "pdfappworkspace.h"
+#include "pdfdocumenttoolcatalog.h"
 #include "pdfwhatsnew.h"
 
 #include "pdfthemefonts.h"
@@ -37,6 +38,8 @@
 #include <QStyle>
 #include <QStandardItemModel>
 #include <QVBoxLayout>
+
+#include <limits>
 
 namespace pdf
 {
@@ -48,7 +51,16 @@ public:
     PDFAppHelpPageHelper() = delete;
 
     static QString getIconName(const PDFAppRoute& route);
-    static QString getRouteTitle(const PDFAppRoute& route);
+    static QString getRouteTitle(const PDFAppRouteTable& table, const PDFAppRoute& route);
+
+    /// The tool of a route, whose subject is a tool (/tools/{toolId}, and the routes of a tool of
+    /// a document and of a tool with its own tab): its entry of the tool catalog, nullptr for an id
+    /// the catalog does not know. \p isToolRoute is false for a route of another subject.
+    static const PDFDocumentToolCatalogEntry* findTool(const PDFAppRouteTable& table, const PDFAppRoute& route, bool* isToolRoute);
+
+    /// The rows of the sections of the topic below its row of the contents: the headings of the
+    /// top-most level the topic uses (most topics "###", some "##"), in their order
+    static void appendHeadings(QStandardItem* topicItem, const PDFAppHelpTopic& topic);
 };
 
 QString PDFAppHelpPageHelper::getIconName(const PDFAppRoute& route)
@@ -85,15 +97,56 @@ QString PDFAppHelpPageHelper::getIconName(const PDFAppRoute& route)
     return QStringLiteral("link");
 }
 
-QString PDFAppHelpPageHelper::getRouteTitle(const PDFAppRoute& route)
+QString PDFAppHelpPageHelper::getRouteTitle(const PDFAppRouteTable& table, const PDFAppRoute& route)
 {
-    const PDFAppRouteTable table = PDFAppRouteTable::createDefault();
     const PDFAppRouteMatch match = table.match(route);
     if (match.entry)
     {
         return match.entry->getTitle();
     }
     return route.getPath();
+}
+
+const PDFDocumentToolCatalogEntry* PDFAppHelpPageHelper::findTool(const PDFAppRouteTable& table, const PDFAppRoute& route, bool* isToolRoute)
+{
+    // The most literal pattern wins: /tools/collections is a page, not the tool "collections"
+    const PDFAppRouteMatch match = table.match(route);
+    *isToolRoute = match.entry && match.entry->subject == PDFAppRouteSubject::Tool;
+    if (!*isToolRoute)
+    {
+        return nullptr;
+    }
+
+    // A refused id has no value of the parameter: no tool
+    return PDFDocumentToolCatalog::findTool(match.getParameter(QStringLiteral("toolId")));
+}
+
+void PDFAppHelpPageHelper::appendHeadings(QStandardItem* topicItem, const PDFAppHelpTopic& topic)
+{
+    // A heading without an anchor cannot be scrolled to: it is no row
+    int level = std::numeric_limits<int>::max();
+    for (const PDFAppMarkdownHeading& heading : topic.headings)
+    {
+        if (!heading.anchor.isEmpty())
+        {
+            level = qMin(level, heading.level);
+        }
+    }
+
+    for (const PDFAppMarkdownHeading& heading : topic.headings)
+    {
+        if (heading.level != level || heading.anchor.isEmpty())
+        {
+            continue;
+        }
+
+        // The text of the row is its accessible name; the row keeps the topic, so it is no category
+        QStandardItem* headingItem = new QStandardItem(heading.text);
+        headingItem->setEditable(false);
+        headingItem->setData(topic.id, PDFAppHelpPage::TopicRole);
+        headingItem->setData(heading.anchor, PDFAppHelpPage::AnchorRole);
+        topicItem->appendRow(headingItem);
+    }
 }
 
 PDFAppHelpContentsView::PDFAppHelpContentsView(QWidget* parent) :
@@ -104,23 +157,27 @@ PDFAppHelpContentsView::PDFAppHelpContentsView(QWidget* parent) :
     connect(this, &PDFAppHelpContentsView::collapsed, this, &PDFAppHelpContentsView::onExpandedChanged);
 }
 
-int PDFAppHelpContentsView::getContentHeight() const
+int PDFAppHelpContentsView::getVisibleRowCount(const QModelIndex& parent) const
 {
+    // The model of the page has three levels (category, topic, heading of the open topic)
     QAbstractItemModel* itemModel = model();
     int rows = 0;
-    if (itemModel)
+    const int rowCount = itemModel->rowCount(parent);
+    for (int row = 0; row < rowCount; ++row)
     {
-        for (int row = 0; row < itemModel->rowCount(); ++row)
+        const QModelIndex index = itemModel->index(row, 0, parent);
+        ++rows;
+        if (isExpanded(index))
         {
-            const QModelIndex index = itemModel->index(row, 0);
-            ++rows;
-            if (isExpanded(index))
-            {
-                rows += itemModel->rowCount(index);
-            }
+            rows += getVisibleRowCount(index);
         }
     }
+    return rows;
+}
 
+int PDFAppHelpContentsView::getContentHeight() const
+{
+    const int rows = model() ? getVisibleRowCount(QModelIndex()) : 0;
     const int rowHeight = rows > 0 ? qMax(sizeHintForRow(0), 1) : 0;
     const QMargins margins = viewportMargins();
     return rows * rowHeight + margins.top() + margins.bottom() + 2 * frameWidth();
@@ -187,9 +244,12 @@ bool PDFAppHelpPage::setRoute(const PDFAppRoute& route)
     QPointer<PDFAppHelpPage> guard(this);
     Q_EMIT titleChanged();
     const bool isAlive = !guard.isNull() && !PDFDeferredDeletion::isRetired(this);
-    if (isAlive && !route.getFragment().isEmpty())
+    if (isAlive)
     {
-        requestDeferredScroll(-1, route.getFragment());
+        // The anchor, otherwise the top: the focus of the previous page (a row of its contents)
+        // moves into this page, when that page is hidden, and the scroll area would follow it
+        // (Back restores the position of the history over this)
+        requestDeferredScroll(route.getFragment().isEmpty() ? 0 : -1, route.getFragment());
     }
     return isAlive;
 }
@@ -272,7 +332,8 @@ void PDFAppHelpPage::build()
 QWidget* PDFAppHelpPage::createContents(QWidget* parent)
 {
     // section-Contents: User manual, a card (padding 8) with the tree of the
-    // categories (collapsed, the category of the topic expanded) and their topics
+    // categories (collapsed, the category of the topic expanded) and their topics;
+    // only the open topic has its headings below it (expanded), so the tree stays short
     QWidget* section = new QWidget(parent);
     QVBoxLayout* layout = new QVBoxLayout(section);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -288,6 +349,8 @@ QWidget* PDFAppHelpPage::createContents(QWidget* parent)
     m_contentsModel = new QStandardItemModel(section);
     QModelIndex currentIndex;
     QModelIndex currentCategory;
+    QModelIndex currentTopic;
+    const QString anchor = getRoute().getFragment();
     for (const PDFAppHelpCategory& category : PDFAppHelpCatalog::getCategories())
     {
         const std::vector<const PDFAppHelpTopic*> topics = m_catalog->getCategoryTopics(category.id);
@@ -305,6 +368,11 @@ QWidget* PDFAppHelpPage::createContents(QWidget* parent)
             topicItem->setEditable(false);
             topicItem->setData(topic->id, TopicRole);
             topicItem->setToolTip(topic->summary);
+            if (topic->id == m_topic.id)
+            {
+                // The headings of the topic in the language of the user interface
+                PDFAppHelpPageHelper::appendHeadings(topicItem, m_topic);
+            }
             categoryItem->appendRow(topicItem);
         }
         m_contentsModel->appendRow(categoryItem);
@@ -316,9 +384,21 @@ QWidget* PDFAppHelpPage::createContents(QWidget* parent)
             currentCategory = categoryItem->index();
             for (int row = 0; row < categoryItem->rowCount(); ++row)
             {
-                if (categoryItem->child(row)->data(TopicRole).toString() == m_topic.id)
+                QStandardItem* topicItem = categoryItem->child(row);
+                if (topicItem->data(TopicRole).toString() != m_topic.id)
                 {
-                    currentIndex = categoryItem->child(row)->index();
+                    continue;
+                }
+
+                // The heading of the anchor of the route is current, otherwise the topic
+                currentTopic = topicItem->index();
+                currentIndex = currentTopic;
+                for (int headingRow = 0; !anchor.isEmpty() && headingRow < topicItem->rowCount(); ++headingRow)
+                {
+                    if (topicItem->child(headingRow)->data(AnchorRole).toString() == anchor)
+                    {
+                        currentIndex = topicItem->child(headingRow)->index();
+                    }
                 }
             }
         }
@@ -343,6 +423,10 @@ QWidget* PDFAppHelpPage::createContents(QWidget* parent)
     if (currentCategory.isValid())
     {
         m_contentsView->expand(currentCategory);
+    }
+    if (currentTopic.isValid() && m_contentsModel->hasChildren(currentTopic))
+    {
+        m_contentsView->expand(currentTopic);
     }
     if (currentIndex.isValid())
     {
@@ -372,6 +456,7 @@ QWidget* PDFAppHelpPage::createRelated(QWidget* parent)
 
     const PDFAppHelpTopic* next = m_catalog->getNextTopic(m_topic.id);
     const PDFAppHelpCategory* category = PDFAppHelpCatalog::findCategory(m_topic.categoryId);
+    const PDFAppRouteTable table = PDFAppRouteTable::createDefault();
     for (const QString& target : targets)
     {
         const PDFAppRoute route = PDFAppRoute::parse(target);
@@ -382,6 +467,9 @@ QWidget* PDFAppHelpPage::createRelated(QWidget* parent)
 
         QString title;
         QString subtitle;
+        QString iconName = PDFAppHelpPageHelper::getIconName(route);
+        bool isToolRoute = false;
+        const PDFDocumentToolCatalogEntry* tool = PDFAppHelpPageHelper::findTool(table, route, &isToolRoute);
         if (route.getSegment(0) == QStringLiteral("help") && route.getSegments().size() == 2)
         {
             const PDFAppHelpTopic* topic = m_catalog->findTopic(route.getSegment(1));
@@ -392,13 +480,25 @@ QWidget* PDFAppHelpPage::createRelated(QWidget* parent)
             title = topic->title;
             subtitle = (next && topic == next && category) ? tr("Next topic of %1").arg(category->getTitle()) : tr("Topic of the user manual");
         }
+        else if (isToolRoute)
+        {
+            // A tool by its name and icon of the tool catalog (as its tile of the page Tools); an
+            // unknown tool is left out as an unknown topic
+            if (!tool)
+            {
+                continue;
+            }
+            title = tool->getTitle();
+            subtitle = tr("Open the tool");
+            iconName = tool->getIconName();
+        }
         else
         {
-            title = PDFAppHelpPageHelper::getRouteTitle(route);
+            title = PDFAppHelpPageHelper::getRouteTitle(table, route);
             subtitle = tr("Open the page");
         }
 
-        PDFLinkRow* row = new PDFLinkRow(title, subtitle, PDFAppHelpPageHelper::getIconName(route), card);
+        PDFLinkRow* row = new PDFLinkRow(title, subtitle, iconName, card);
         row->setProperty("pdf4qtLink", target);
         card->getLayout()->addWidget(row);
         connect(row, &PDFLinkRow::clicked, this, &PDFAppHelpPage::onRelatedClicked);
@@ -464,9 +564,10 @@ void PDFAppHelpPage::onContentsClicked(const QModelIndex& index)
         return;
     }
 
-    // A click on the branch indicator is handled by the tree itself
+    // A click on the branch indicator of a row with children (a category, the open topic) is
+    // handled by the tree itself
     const QPoint position = m_contentsView->getLastPressPosition();
-    if (index.data(TopicRole).toString().isEmpty() && !m_contentsView->visualRect(index).contains(position))
+    if (index.model() && index.model()->hasChildren(index) && !m_contentsView->visualRect(index).contains(position))
     {
         return;
     }
@@ -493,7 +594,27 @@ void PDFAppHelpPage::onContentsActivated(const QModelIndex& index)
     {
         m_isNavigating = true;
         requestNavigation(PDFAppRoutes::help(topicId));
+        return;
     }
+
+    // A heading of the open topic: the route of its anchor, shown as a navigation to it (the
+    // new page scrolls to the anchor; the navigation may delete this page with the tree)
+    const QString anchor = index.data(AnchorRole).toString();
+    if (!anchor.isEmpty())
+    {
+        m_isNavigating = true;
+        requestNavigation(PDFAppRoute::create({ QStringLiteral("help"), topicId }, QList<PDFAppRoute::QueryItem>(), anchor));
+        return;
+    }
+
+    // The row of the open topic: its top (the route of an anchor is left for the route of the topic)
+    if (!getRoute().getFragment().isEmpty())
+    {
+        m_isNavigating = true;
+        requestNavigation(PDFAppRoutes::help(topicId));
+        return;
+    }
+    setScrollPosition(0);
 }
 
 void PDFAppHelpPage::onRelatedClicked()

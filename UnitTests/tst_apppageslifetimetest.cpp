@@ -39,8 +39,10 @@
 //  - deleteFromEverySignal: the route opened, a child focused and hovered, its
 //    filter field and the field of the global search typed into, the popup of the
 //    global search used by the pointer and Enter (a result activated), its popups
-//    opened, Back / Forward, a test translator installed (LanguageChange), the
-//    theme switched, the window resized to 720 x 480, another connection
+//    opened, on the page of the manual a heading of its contents activated and the
+//    page left before the queued reaction, Back / Forward, a test translator
+//    installed (LanguageChange), the theme switched, the window resized to
+//    720 x 480, another connection
 //    writing, a tick of the minute ticker, an update check, the tab closed - run
 //    once with a recorder of every signal of the application, then once per
 //    signal with the tab or the page closed from it by the real close of the
@@ -73,6 +75,7 @@
 #include "pdfappdocumentview.h"
 #include "pdfappfiledrop.h"
 #include "pdfapphelpcatalog.h"
+#include "pdfapphelppage.h"
 #include "pdfapplocale.h"
 #include "pdfappmainwindow.h"
 #include "pdfappminuteticker.h"
@@ -1432,6 +1435,75 @@ public:
         return true;
     }
 
+    /// The page of the manual: a heading row of its contents activated by Enter (the page reacts from the event
+    /// loop, PDFAppItemViewSignalRelay), then the tab navigated to another topic before that reaction runs - the
+    /// queued reaction meets its replaced page; another page: nothing
+    static bool activateHelpHeadingAndLeave(PagesRun& run)
+    {
+        QPointer<pdf::PDFAppHelpPage> helpPage = qobject_cast<pdf::PDFAppHelpPage*>(page(run));
+        if (!helpPage)
+        {
+            return true;
+        }
+
+        // The heading rows are the children of the open topic (the topic of the route has headings)
+        QPointer<pdf::PDFAppHelpContentsView> contents = helpPage->getContentsView();
+        const QAbstractItemModel* model = contents ? contents->model() : nullptr;
+        QPersistentModelIndex heading;
+        for (int categoryRow = 0; model && !heading.isValid() && categoryRow < model->rowCount(); ++categoryRow)
+        {
+            const QModelIndex category = model->index(categoryRow, 0);
+            for (int topicRow = 0; !heading.isValid() && topicRow < model->rowCount(category); ++topicRow)
+            {
+                const QModelIndex topic = model->index(topicRow, 0, category);
+                heading = model->rowCount(topic) > 0 ? QPersistentModelIndex(model->index(0, 0, topic)) : heading;
+            }
+        }
+        QString otherTopic;
+        for (const pdf::PDFAppHelpTopic& topic : pdf::PDFAppHelpCatalog::getBuiltin()->getTopics())
+        {
+            if (otherTopic.isEmpty() && topic.id != helpPage->getTopic().id)
+            {
+                otherTopic = topic.id;
+            }
+        }
+        const QString anchor = heading.data(pdf::PDFAppHelpPage::AnchorRole).toString();
+        if (!heading.isValid() || anchor.isEmpty() || otherTopic.isEmpty())
+        {
+            qWarning("The help page of the route has no heading row");
+            return false;
+        }
+
+        contents->setFocus(Qt::TabFocusReason);
+        if (contents && heading.isValid())
+        {
+            contents->setCurrentIndex(heading);
+        }
+        if (contents)
+        {
+            // No settle between the key and the navigation: the reaction stays queued
+            QTest::keyPress(contents.data(), Qt::Key_Return);
+        }
+        if (contents)
+        {
+            QTest::keyRelease(contents.data(), Qt::Key_Return);
+        }
+        if (run.window && run.tab && run.window->getNavigator())
+        {
+            run.window->getNavigator()->navigate(pdf::PDFAppRoutes::help(otherTopic), pdf::PDFAppNavigationMode::Push);
+        }
+        settle();
+
+        // The replaced page does not navigate any more: the route of the heading is never shown
+        const pdf::PDFAppHelpPage* shownPage = qobject_cast<const pdf::PDFAppHelpPage*>(page(run));
+        if (shownPage && shownPage->getRoute().getFragment() == anchor)
+        {
+            qWarning("The replaced help page has navigated from its queued reaction");
+            return false;
+        }
+        return bool(run.window);
+    }
+
     /// The operations of the document of the route (the text index of the search,
     /// started by a focus or a filter) end in the step, which started them: a site of
     /// a worker moved to the next step by a slow run is not reproduced
@@ -2216,6 +2288,7 @@ std::vector<PagesStep> PagesLifetimeHelper::createSweepSteps()
         }
         return true;
     });
+    steps.push_back([](PagesRun& run) { return H::activateHelpHeadingAndLeave(run); });
     steps.push_back([](PagesRun& run)
     {
         if (run.window && run.tab && run.window->getNavigator()->goBack(run.tab.data()))
