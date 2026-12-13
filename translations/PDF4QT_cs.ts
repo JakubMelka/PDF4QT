@@ -711,7 +711,6 @@
     </message>
     <message>
         <location filename="../JBIG2_Viewer/mainwindow.ui" line="88"/>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="208"/>
         <source>Ctrl+O</source>
         <translation>Ctrl+O</translation>
     </message>
@@ -722,7 +721,6 @@
     </message>
     <message>
         <location filename="../JBIG2_Viewer/mainwindow.ui" line="96"/>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="564"/>
         <source>Ctrl+W</source>
         <translation>Ctrl+W</translation>
     </message>
@@ -826,19 +824,9 @@
         <translation>&amp;Zavřít</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="220"/>
-        <source>Alt+F4</source>
-        <translation>Alt+F4</translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="229"/>
         <source>Clone &amp;Selection</source>
         <translation>&amp;Duplikovat výběr</translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="232"/>
-        <source>Ctrl+L</source>
-        <translation>Ctrl+L</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="241"/>
@@ -846,19 +834,9 @@
         <translation>&amp;Odebrat výběr</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="244"/>
-        <source>Del</source>
-        <translation>Smazat</translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="253"/>
         <source>Restore Removed &amp;Items</source>
         <translation>Obnov&amp;it odstraněné položky</translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="256"/>
-        <source>Ctrl+Shift+R</source>
-        <translation>Ctrl+Shift+R</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="265"/>
@@ -871,19 +849,9 @@
         <translation>Vložit PDF</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="271"/>
-        <source>Ctrl+I</source>
-        <translation>Ctrl+I</translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="280"/>
         <source>&amp;Insert Image</source>
         <translation>Vlož&amp;it obrázek</translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="283"/>
-        <source>Ctrl+Alt+I</source>
-        <translation>Ctrl+Alt+I</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="292"/>
@@ -891,19 +859,9 @@
         <translation>Vložit &amp;prázdnou stránku</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="295"/>
-        <source>Ctrl+Shift+I</source>
-        <translation>Ctrl+Shift+I</translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="304"/>
         <source>Cu&amp;t</source>
         <translation>Vyjmou&amp;t</translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="307"/>
-        <source>Ctrl+X</source>
-        <translation>Ctrl+X</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="316"/>
@@ -911,19 +869,9 @@
         <translation>&amp;Kopírovat</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="319"/>
-        <source>Ctrl+C</source>
-        <translation>Ctrl+C</translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="328"/>
         <source>&amp;Paste</source>
         <translation>V&amp;ložit</translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="331"/>
-        <source>Ctrl+V</source>
-        <translation>Ctrl+V</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="340"/>
@@ -931,19 +879,9 @@
         <translation>N&amp;ahradit výběr</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="343"/>
-        <source>Ctrl+Alt+R</source>
-        <translation>Ctrl+Alt+R</translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="352"/>
         <source>Select &amp;None</source>
         <translation>&amp;Zrušit výběr</translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="355"/>
-        <source>Ctrl+N</source>
-        <translation>Ctrl+N</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="364"/>
@@ -951,19 +889,9 @@
         <translation>Vybr&amp;at vše</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="367"/>
-        <source>Ctrl+A</source>
-        <translation>Ctrl+A</translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="376"/>
         <source>Select &amp;Even</source>
         <translation>Vybrat &amp;sudé</translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="379"/>
-        <source>F9</source>
-        <translation>F9</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="388"/>
@@ -971,19 +899,9 @@
         <translation>Vybrat &amp;liché</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="391"/>
-        <source>F10</source>
-        <translation>F10</translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="400"/>
         <source>Select &amp;Portrait</source>
         <translation>Vybrat na &amp;výšku</translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="403"/>
-        <source>F11</source>
-        <translation>F11</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="412"/>
@@ -991,29 +909,14 @@
         <translation>Vybrat na &amp;šířku</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="415"/>
-        <source>F12</source>
-        <translation>F12</translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="424"/>
         <source>Rotate &amp;Right</source>
         <translation>Otočit dop&amp;rava</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="427"/>
-        <source>F4</source>
-        <translation>F4</translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="436"/>
         <source>Rotate &amp;Left</source>
         <translation>Otočit do&amp;leva</translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="439"/>
-        <source>Shift+F4</source>
-        <translation>Shift+F4</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="444"/>
@@ -1031,19 +934,9 @@
         <translation>&amp;Přiblížit</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="459"/>
-        <source>Ctrl++</source>
-        <translation>Ctrl++</translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="468"/>
         <source>Zoo&amp;m Out</source>
         <translation>O&amp;ddálit</translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="471"/>
-        <source>Ctrl+-</source>
-        <translation>Ctrl+-</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="480"/>
@@ -1058,7 +951,6 @@
         <translation>O &amp;aplikaci…</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="492"/>
         <location filename="../Pdf4QtDiff/mainwindow.ui" line="120"/>
         <source>F1</source>
         <translation>F1</translation>
@@ -1069,7 +961,6 @@
         <translation>Spojit do jednoho dok&amp;umentu…</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="504"/>
         <location filename="../Pdf4QtDiff/mainwindow.ui" line="150"/>
         <source>F5</source>
         <translation>F5</translation>
@@ -1080,7 +971,6 @@
         <translation>&amp;Rozdělit na více dokumentů…</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="516"/>
         <location filename="../Pdf4QtDiff/mainwindow.ui" line="186"/>
         <source>F6</source>
         <translation>F6</translation>
@@ -1091,29 +981,14 @@
         <translation>Rozdělit na více dokumentů (&amp;seskupené)…</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="528"/>
-        <source>F7</source>
-        <translation>F7</translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="537"/>
         <source>&amp;Group</source>
         <translation>&amp;Seskupit</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="540"/>
-        <source>Ctrl+G</source>
-        <translation>Ctrl+G</translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="549"/>
         <source>U&amp;ngroup</source>
         <translation>Zrušit seskupe&amp;ní</translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="552"/>
-        <source>Ctrl+Shift+G</source>
-        <translation>Ctrl+Shift+G</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="561"/>
@@ -1161,19 +1036,9 @@
         <translation>&amp;Vrátit zpět</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="639"/>
-        <source>Ctrl+Z</source>
-        <translation>Ctrl+Z</translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="648"/>
         <source>Re&amp;do</source>
         <translation>&amp;Opakovat</translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="651"/>
-        <source>Ctrl+Y</source>
-        <translation>Ctrl+Y</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="656"/>
@@ -6011,7 +5876,7 @@
         <translation>Zašifrovat dokument (vyžaduje oprávnění vlastníka).</translation>
     </message>
     <message>
-        <location filename="../PdfTool/pdftoolencrypt.cpp" line="77"/>
+        <location filename="../PdfTool/pdftoolencrypt.cpp" line="75"/>
         <source>Authorization as owner failed. Encryption change is not permitted if authorized as user only.</source>
         <translation>Autorizace vlastníka se nezdařila. Změna šifrování není povolena s pouhým uživatelským oprávněním.</translation>
     </message>
@@ -11122,12 +10987,12 @@ li.checked::marker { content: &quot;\2612&quot;; }
         <translation>Nelze &apos;číst objekt na pozici %1.</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="353"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="389"/>
         <source>Invalid trailer dictionary.</source>
         <translation>Neplatný slovník upoutávek.</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="596"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="632"/>
         <source>Empty xref table.</source>
         <translation>Prázdná tabulka xrefů.</translation>
     </message>
@@ -14292,38 +14157,38 @@ li.checked::marker { content: &quot;\2612&quot;; }
         <translation>Neplatný počet prvků matice. Očekáváno 6, skutečných %1.</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="329"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="365"/>
         <source>Reading contents of document...</source>
         <translation>Čtení obsahu dokumentu…</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="396"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="432"/>
         <source>Authorization failed. Bad password provided.</source>
         <translation>Autorizace se nezdařila. Bylo zadáno špatné heslo.</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="425"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="461"/>
         <source>Decrypting encrypted contents of document...</source>
         <translation>Dešifrování zašifrovaného obsahu dokumentu…</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="468"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="504"/>
         <source>Object stream %1 not found.</source>
         <translation>Objektový stream %1 nebyl nalezen.</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="481"/>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="490"/>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="497"/>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="509"/>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="524"/>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="531"/>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="549"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="517"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="526"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="533"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="545"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="560"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="567"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="585"/>
         <source>Object stream %1 is invalid.</source>
         <translation>Objektový stream %1 je neplatný.</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="779"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="822"/>
         <source>Trailer dictionary is not valid.</source>
         <translation>Slovník upoutávek není platný.</translation>
     </message>

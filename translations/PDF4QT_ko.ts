@@ -711,7 +711,6 @@
     </message>
     <message>
         <location filename="../JBIG2_Viewer/mainwindow.ui" line="88"/>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="208"/>
         <source>Ctrl+O</source>
         <translation>Ctrl+O</translation>
     </message>
@@ -722,7 +721,6 @@
     </message>
     <message>
         <location filename="../JBIG2_Viewer/mainwindow.ui" line="96"/>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="564"/>
         <source>Ctrl+W</source>
         <translation>Ctrl+W</translation>
     </message>
@@ -826,19 +824,9 @@
         <translation>&amp;닫기</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="220"/>
-        <source>Alt+F4</source>
-        <translation>Alt+F4</translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="229"/>
         <source>Clone &amp;Selection</source>
         <translation>복제 &amp;선택</translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="232"/>
-        <source>Ctrl+L</source>
-        <translation>Ctrl+L</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="241"/>
@@ -846,19 +834,9 @@
         <translation>&amp;선택 항목 제거</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="244"/>
-        <source>Del</source>
-        <translation>Del</translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="253"/>
         <source>Restore Removed &amp;Items</source>
         <translation>제거된 항목 &amp;복원</translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="256"/>
-        <source>Ctrl+Shift+R</source>
-        <translation>Ctrl+Shift+R</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="265"/>
@@ -871,19 +849,9 @@
         <translation>PDF 삽입</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="271"/>
-        <source>Ctrl+I</source>
-        <translation>Ctrl+I</translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="280"/>
         <source>&amp;Insert Image</source>
         <translation>&amp;이미지 삽입</translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="283"/>
-        <source>Ctrl+Alt+I</source>
-        <translation>Ctrl+Alt+I</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="292"/>
@@ -891,19 +859,9 @@
         <translation>빈 &amp;페이지 삽입</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="295"/>
-        <source>Ctrl+Shift+I</source>
-        <translation>Ctrl+Shift+I</translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="304"/>
         <source>Cu&amp;t</source>
         <translation>&amp;잘라내기</translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="307"/>
-        <source>Ctrl+X</source>
-        <translation>Ctrl+X</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="316"/>
@@ -911,19 +869,9 @@
         <translation>&amp;복사</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="319"/>
-        <source>Ctrl+C</source>
-        <translation>Ctrl+C</translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="328"/>
         <source>&amp;Paste</source>
         <translation>&amp;붙여넣기</translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="331"/>
-        <source>Ctrl+V</source>
-        <translation>Ctrl+V</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="340"/>
@@ -931,19 +879,9 @@
         <translation>&amp;선택 항목 바꾸기</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="343"/>
-        <source>Ctrl+Alt+R</source>
-        <translation>Ctrl+Alt+R</translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="352"/>
         <source>Select &amp;None</source>
         <translation>없음 &amp;선택</translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="355"/>
-        <source>Ctrl+N</source>
-        <translation>Ctrl+N</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="364"/>
@@ -951,19 +889,9 @@
         <translation>모두 &amp;선택</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="367"/>
-        <source>Ctrl+A</source>
-        <translation>Ctrl+A</translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="376"/>
         <source>Select &amp;Even</source>
         <translation>짝수 &amp;선택</translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="379"/>
-        <source>F9</source>
-        <translation>F9</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="388"/>
@@ -971,19 +899,9 @@
         <translation>홀수 &amp;선택</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="391"/>
-        <source>F10</source>
-        <translation>F10</translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="400"/>
         <source>Select &amp;Portrait</source>
         <translation>세로 &amp;선택</translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="403"/>
-        <source>F11</source>
-        <translation>F11</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="412"/>
@@ -991,29 +909,14 @@
         <translation>가로 &amp;선택</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="415"/>
-        <source>F12</source>
-        <translation>F12</translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="424"/>
         <source>Rotate &amp;Right</source>
         <translation>오른쪽으로 &amp;회전</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="427"/>
-        <source>F4</source>
-        <translation>F4</translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="436"/>
         <source>Rotate &amp;Left</source>
         <translation>왼쪽으로 &amp;회전</translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="439"/>
-        <source>Shift+F4</source>
-        <translation>Shift+F4</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="444"/>
@@ -1031,19 +934,9 @@
         <translation>&amp;확대</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="459"/>
-        <source>Ctrl++</source>
-        <translation>Ctrl++</translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="468"/>
         <source>Zoo&amp;m Out</source>
         <translation>&amp;축소</translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="471"/>
-        <source>Ctrl+-</source>
-        <translation>Ctrl+-</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="480"/>
@@ -1058,7 +951,6 @@
         <translation>&amp;정보...</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="492"/>
         <location filename="../Pdf4QtDiff/mainwindow.ui" line="120"/>
         <source>F1</source>
         <translation>F1</translation>
@@ -1069,7 +961,6 @@
         <translation>&amp;유나이티드 문서...</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="504"/>
         <location filename="../Pdf4QtDiff/mainwindow.ui" line="150"/>
         <source>F5</source>
         <translation>F5</translation>
@@ -1080,7 +971,6 @@
         <translation>&amp;여러 문서로 분리...</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="516"/>
         <location filename="../Pdf4QtDiff/mainwindow.ui" line="186"/>
         <source>F6</source>
         <translation>F6</translation>
@@ -1091,29 +981,14 @@
         <translation>여러 문서로 분리(&amp;그룹화)...</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="528"/>
-        <source>F7</source>
-        <translation>F7</translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="537"/>
         <source>&amp;Group</source>
         <translation>&amp;그룹</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="540"/>
-        <source>Ctrl+G</source>
-        <translation>Ctrl+G</translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="549"/>
         <source>U&amp;ngroup</source>
         <translation>&amp;그룹 해제</translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="552"/>
-        <source>Ctrl+Shift+G</source>
-        <translation>Ctrl+Shift+G</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="561"/>
@@ -1161,19 +1036,9 @@
         <translation>&amp;실행 취소</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="639"/>
-        <source>Ctrl+Z</source>
-        <translation>Ctrl+Z</translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="648"/>
         <source>Re&amp;do</source>
         <translation>&amp;다시 실행</translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="651"/>
-        <source>Ctrl+Y</source>
-        <translation>Ctrl+Y</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="656"/>
@@ -6011,7 +5876,7 @@
         <translation>문서를 암호화합니다(소유자 액세스만 가능).</translation>
     </message>
     <message>
-        <location filename="../PdfTool/pdftoolencrypt.cpp" line="77"/>
+        <location filename="../PdfTool/pdftoolencrypt.cpp" line="75"/>
         <source>Authorization as owner failed. Encryption change is not permitted if authorized as user only.</source>
         <translation>소유자 권한 부여에 실패했습니다. 사용자로만 인증된 경우 암호화 변경이 허용되지 않습니다.</translation>
     </message>
@@ -11118,12 +10983,12 @@ li.checked::marker { 내용: &quot;\2612&quot;; }
         <translation>%1 위치에서 개체를 읽을 수 없습니다.</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="353"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="389"/>
         <source>Invalid trailer dictionary.</source>
         <translation>트레일러 사전이 잘못되었습니다.</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="596"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="632"/>
         <source>Empty xref table.</source>
         <translation>외부 참조 테이블이 비어 있습니다.</translation>
     </message>
@@ -14288,38 +14153,38 @@ li.checked::marker { 내용: &quot;\2612&quot;; }
         <translation>행렬 요소 수가 잘못되었습니다. 예상 6, 실제 %1.</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="329"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="365"/>
         <source>Reading contents of document...</source>
         <translation>문서 내용을 읽는 중...</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="396"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="432"/>
         <source>Authorization failed. Bad password provided.</source>
         <translation>인증에 실패했습니다. 잘못된 비밀번호가 제공되었습니다.</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="425"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="461"/>
         <source>Decrypting encrypted contents of document...</source>
         <translation>문서의 암호화된 내용을 해독하는 중...</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="468"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="504"/>
         <source>Object stream %1 not found.</source>
         <translation>개체 스트림 %1을(를) 찾을 수 없습니다.</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="481"/>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="490"/>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="497"/>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="509"/>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="524"/>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="531"/>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="549"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="517"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="526"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="533"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="545"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="560"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="567"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="585"/>
         <source>Object stream %1 is invalid.</source>
         <translation>개체 스트림 %1이 잘못되었습니다.</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="779"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="822"/>
         <source>Trailer dictionary is not valid.</source>
         <translation>예고편 사전이 유효하지 않습니다.</translation>
     </message>

@@ -711,7 +711,6 @@
     </message>
     <message>
         <location filename="../JBIG2_Viewer/mainwindow.ui" line="88"/>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="208"/>
         <source>Ctrl+O</source>
         <translation type="unfinished"></translation>
     </message>
@@ -722,7 +721,6 @@
     </message>
     <message>
         <location filename="../JBIG2_Viewer/mainwindow.ui" line="96"/>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="564"/>
         <source>Ctrl+W</source>
         <translation type="unfinished"></translation>
     </message>
@@ -826,18 +824,8 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="220"/>
-        <source>Alt+F4</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="229"/>
         <source>Clone &amp;Selection</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="232"/>
-        <source>Ctrl+L</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -846,18 +834,8 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="244"/>
-        <source>Del</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="253"/>
         <source>Restore Removed &amp;Items</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="256"/>
-        <source>Ctrl+Shift+R</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -871,18 +849,8 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="271"/>
-        <source>Ctrl+I</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="280"/>
         <source>&amp;Insert Image</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="283"/>
-        <source>Ctrl+Alt+I</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -891,18 +859,8 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="295"/>
-        <source>Ctrl+Shift+I</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="304"/>
         <source>Cu&amp;t</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="307"/>
-        <source>Ctrl+X</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -911,18 +869,8 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="319"/>
-        <source>Ctrl+C</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="328"/>
         <source>&amp;Paste</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="331"/>
-        <source>Ctrl+V</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -931,18 +879,8 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="343"/>
-        <source>Ctrl+Alt+R</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="352"/>
         <source>Select &amp;None</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="355"/>
-        <source>Ctrl+N</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -951,18 +889,8 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="367"/>
-        <source>Ctrl+A</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="376"/>
         <source>Select &amp;Even</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="379"/>
-        <source>F9</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -971,18 +899,8 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="391"/>
-        <source>F10</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="400"/>
         <source>Select &amp;Portrait</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="403"/>
-        <source>F11</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -991,28 +909,13 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="415"/>
-        <source>F12</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="424"/>
         <source>Rotate &amp;Right</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="427"/>
-        <source>F4</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="436"/>
         <source>Rotate &amp;Left</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="439"/>
-        <source>Shift+F4</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -1031,18 +934,8 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="459"/>
-        <source>Ctrl++</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="468"/>
         <source>Zoo&amp;m Out</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="471"/>
-        <source>Ctrl+-</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -1058,7 +951,6 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="492"/>
         <location filename="../Pdf4QtDiff/mainwindow.ui" line="120"/>
         <source>F1</source>
         <translation type="unfinished"></translation>
@@ -1069,7 +961,6 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="504"/>
         <location filename="../Pdf4QtDiff/mainwindow.ui" line="150"/>
         <source>F5</source>
         <translation type="unfinished"></translation>
@@ -1080,7 +971,6 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="516"/>
         <location filename="../Pdf4QtDiff/mainwindow.ui" line="186"/>
         <source>F6</source>
         <translation type="unfinished"></translation>
@@ -1091,28 +981,13 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="528"/>
-        <source>F7</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="537"/>
         <source>&amp;Group</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="540"/>
-        <source>Ctrl+G</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="549"/>
         <source>U&amp;ngroup</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="552"/>
-        <source>Ctrl+Shift+G</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -1161,18 +1036,8 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="639"/>
-        <source>Ctrl+Z</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="648"/>
         <source>Re&amp;do</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="651"/>
-        <source>Ctrl+Y</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -6011,7 +5876,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../PdfTool/pdftoolencrypt.cpp" line="77"/>
+        <location filename="../PdfTool/pdftoolencrypt.cpp" line="75"/>
         <source>Authorization as owner failed. Encryption change is not permitted if authorized as user only.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -11047,12 +10912,12 @@ li.checked::marker { content: &quot;\2612&quot;; }
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="353"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="389"/>
         <source>Invalid trailer dictionary.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="596"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="632"/>
         <source>Empty xref table.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -14217,38 +14082,38 @@ li.checked::marker { content: &quot;\2612&quot;; }
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="329"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="365"/>
         <source>Reading contents of document...</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="396"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="432"/>
         <source>Authorization failed. Bad password provided.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="425"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="461"/>
         <source>Decrypting encrypted contents of document...</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="468"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="504"/>
         <source>Object stream %1 not found.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="481"/>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="490"/>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="497"/>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="509"/>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="524"/>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="531"/>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="549"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="517"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="526"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="533"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="545"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="560"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="567"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="585"/>
         <source>Object stream %1 is invalid.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="779"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="822"/>
         <source>Trailer dictionary is not valid.</source>
         <translation type="unfinished"></translation>
     </message>

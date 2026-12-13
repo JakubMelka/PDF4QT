@@ -711,7 +711,6 @@
     </message>
     <message>
         <location filename="../JBIG2_Viewer/mainwindow.ui" line="88"/>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="208"/>
         <source>Ctrl+O</source>
         <translation></translation>
     </message>
@@ -722,7 +721,6 @@
     </message>
     <message>
         <location filename="../JBIG2_Viewer/mainwindow.ui" line="96"/>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="564"/>
         <source>Ctrl+W</source>
         <translation></translation>
     </message>
@@ -826,19 +824,9 @@
         <translation>K&amp;apat</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="220"/>
-        <source>Alt+F4</source>
-        <translation></translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="229"/>
         <source>Clone &amp;Selection</source>
         <translation>K&amp;lon Seçimi</translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="232"/>
-        <source>Ctrl+L</source>
-        <translation></translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="241"/>
@@ -846,19 +834,9 @@
         <translation>Seçi&amp;mi Kaldır</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="244"/>
-        <source>Del</source>
-        <translation>Sil</translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="253"/>
         <source>Restore Removed &amp;Items</source>
         <translation>Kaldırılan öğeler&amp;i geri yükle</translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="256"/>
-        <source>Ctrl+Shift+R</source>
-        <translation></translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="265"/>
@@ -871,19 +849,9 @@
         <translation>PDF ekle</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="271"/>
-        <source>Ctrl+I</source>
-        <translation></translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="280"/>
         <source>&amp;Insert Image</source>
         <translation>Res&amp;im ekle</translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="283"/>
-        <source>Ctrl+Alt+I</source>
-        <translation></translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="292"/>
@@ -891,19 +859,9 @@
         <translation>Boş Sayfa &amp;Ekle</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="295"/>
-        <source>Ctrl+Shift+I</source>
-        <translation></translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="304"/>
         <source>Cu&amp;t</source>
         <translation>K&amp;es</translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="307"/>
-        <source>Ctrl+X</source>
-        <translation></translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="316"/>
@@ -911,19 +869,9 @@
         <translation>&amp;Kopyala</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="319"/>
-        <source>Ctrl+C</source>
-        <translation></translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="328"/>
         <source>&amp;Paste</source>
         <translation>&amp;Yapıştır</translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="331"/>
-        <source>Ctrl+V</source>
-        <translation></translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="340"/>
@@ -931,19 +879,9 @@
         <translation>Seçimi &amp;Değiştir</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="343"/>
-        <source>Ctrl+Alt+R</source>
-        <translation></translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="352"/>
         <source>Select &amp;None</source>
         <translation>Hiçbiri&amp;ni Seçme</translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="355"/>
-        <source>Ctrl+N</source>
-        <translation></translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="364"/>
@@ -951,19 +889,9 @@
         <translation>T&amp;ümünü Seç</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="367"/>
-        <source>Ctrl+A</source>
-        <translation></translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="376"/>
         <source>Select &amp;Even</source>
         <translation>Çift Sayfaları S&amp;eç</translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="379"/>
-        <source>F9</source>
-        <translation></translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="388"/>
@@ -971,19 +899,9 @@
         <translation>Te&amp;k Sayfaları Seç</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="391"/>
-        <source>F10</source>
-        <translation></translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="400"/>
         <source>Select &amp;Portrait</source>
         <translation>&amp;Dikey Sayfaları Seç</translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="403"/>
-        <source>F11</source>
-        <translation></translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="412"/>
@@ -991,29 +909,14 @@
         <translation>&amp;Yatay Sayfaları Seç</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="415"/>
-        <source>F12</source>
-        <translation></translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="424"/>
         <source>Rotate &amp;Right</source>
         <translation>Sağa Çevi&amp;r</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="427"/>
-        <source>F4</source>
-        <translation></translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="436"/>
         <source>Rotate &amp;Left</source>
         <translation>So&amp;la Çevir</translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="439"/>
-        <source>Shift+F4</source>
-        <translation></translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="444"/>
@@ -1031,19 +934,9 @@
         <translation>&amp;Yaklaş</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="459"/>
-        <source>Ctrl++</source>
-        <translation></translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="468"/>
         <source>Zoo&amp;m Out</source>
         <translation>&amp;Uzaklaş</translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="471"/>
-        <source>Ctrl+-</source>
-        <translation></translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="480"/>
@@ -1058,7 +951,6 @@
         <translation>&amp;Hakkında...</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="492"/>
         <location filename="../Pdf4QtDiff/mainwindow.ui" line="120"/>
         <source>F1</source>
         <translation></translation>
@@ -1069,7 +961,6 @@
         <translation>&amp;Birleştirilmiş Belge...</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="504"/>
         <location filename="../Pdf4QtDiff/mainwindow.ui" line="150"/>
         <source>F5</source>
         <translation></translation>
@@ -1080,7 +971,6 @@
         <translation>&amp;Birden Çok Belgeye Ayır...</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="516"/>
         <location filename="../Pdf4QtDiff/mainwindow.ui" line="186"/>
         <source>F6</source>
         <translation></translation>
@@ -1091,29 +981,14 @@
         <translation>Birden Çok Belgeye Ayır (&amp;Guplandırılmış)...</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="528"/>
-        <source>F7</source>
-        <translation></translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="537"/>
         <source>&amp;Group</source>
         <translation>&amp;Grup</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="540"/>
-        <source>Ctrl+G</source>
-        <translation></translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="549"/>
         <source>U&amp;ngroup</source>
         <translation>Grubu &amp;Çöz</translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="552"/>
-        <source>Ctrl+Shift+G</source>
-        <translation></translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="561"/>
@@ -1161,19 +1036,9 @@
         <translation>&amp;Geri Al</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="639"/>
-        <source>Ctrl+Z</source>
-        <translation></translation>
-    </message>
-    <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="648"/>
         <source>Re&amp;do</source>
         <translation>&amp;Yinele</translation>
-    </message>
-    <message>
-        <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="651"/>
-        <source>Ctrl+Y</source>
-        <translation></translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="656"/>
@@ -6011,7 +5876,7 @@
         <translation>Belgeyi şifreleyin (yalnızca sahip erişimiyle).</translation>
     </message>
     <message>
-        <location filename="../PdfTool/pdftoolencrypt.cpp" line="77"/>
+        <location filename="../PdfTool/pdftoolencrypt.cpp" line="75"/>
         <source>Authorization as owner failed. Encryption change is not permitted if authorized as user only.</source>
         <translation>Sahip olarak yetkilendirme başarısız oldu. Yalnızca kullanıcı olarak yetkilendirilmişse, şifreleme değişikliğine izin verilmez.</translation>
     </message>
@@ -11119,12 +10984,12 @@ li.checked::marker { content: &quot;\2612&quot;; }
         <translation>%1 konumundaki nesne okunamıyor.</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="353"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="389"/>
         <source>Invalid trailer dictionary.</source>
         <translation>Geçersiz trailer sözlüğü.</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="596"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="632"/>
         <source>Empty xref table.</source>
         <translation>Boş xref tablosu.</translation>
     </message>
@@ -14289,38 +14154,38 @@ li.checked::marker { content: &quot;\2612&quot;; }
         <translation>Geçersiz matris elemanı sayısı. Beklenen 6, gerçek %1.</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="329"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="365"/>
         <source>Reading contents of document...</source>
         <translation>Dokümanın içeriği okunuyor...</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="396"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="432"/>
         <source>Authorization failed. Bad password provided.</source>
         <translation>Yetkilendirme başarısız. Yanlış şifre girildi.</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="425"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="461"/>
         <source>Decrypting encrypted contents of document...</source>
         <translation>Belgenin şifrelenmiş içeriği çözülüyor...</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="468"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="504"/>
         <source>Object stream %1 not found.</source>
         <translation>%1 nesne akışı bulunamadı.</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="481"/>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="490"/>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="497"/>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="509"/>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="524"/>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="531"/>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="549"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="517"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="526"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="533"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="545"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="560"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="567"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="585"/>
         <source>Object stream %1 is invalid.</source>
         <translation>%1 nesne akışı geçersiz.</translation>
     </message>
     <message>
-        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="779"/>
+        <location filename="../Pdf4QtLibCore/sources/pdfdocumentreader.cpp" line="822"/>
         <source>Trailer dictionary is not valid.</source>
         <translation>Trailer sözlüğü geçerli değil.</translation>
     </message>
