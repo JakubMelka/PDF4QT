@@ -239,6 +239,11 @@ PDFObject PDFDocumentReader::getObjectFromXrefTable(PDFXRefTable* xrefTable, PDF
             return getObject(context, entry.offset, reference);
         }
 
+        case PDFXRefTable::EntryType::InObjectStream:
+            // Object streams are processed separately, see functions processObjectStreams
+            // and processReferenceTableEntries.
+            return PDFObject();
+
         default:
         {
             Q_ASSERT(false);
@@ -287,19 +292,46 @@ PDFObject PDFDocumentReader::readDamagedTrailerDictionary() const
     return object;
 }
 
-PDFDocumentReader::Result PDFDocumentReader::processReferenceTableEntries(PDFXRefTable* xrefTable, const std::vector<PDFXRefTable::Entry>& occupiedEntries, PDFObjectStorage::PDFObjects& objects)
+PDFDocumentReader::Result PDFDocumentReader::processReferenceTableEntries(PDFXRefTable* xrefTable,
+                                                                          const std::vector<PDFXRefTable::Entry>& occupiedEntries,
+                                                                          PDFObjectStorage::PDFObjects& objects,
+                                                                          std::vector<PDFXRefTable::Entry>* postponedEntries)
 {
-    auto objectFetcher = [this, xrefTable](PDFParsingContext* context, PDFObjectReference reference) { return getObjectFromXrefTable(xrefTable, context, reference); };
-    auto processEntry = [this, &objectFetcher, &objects](const PDFXRefTable::Entry& entry)
+    auto processEntry = [this, xrefTable, postponedEntries, &objects](const PDFXRefTable::Entry& entry)
     {
         Q_ASSERT(entry.type == PDFXRefTable::EntryType::Occupied);
 
         if (m_result == Result::OK)
         {
+            bool isObjectFromObjectStreamMissing = false;
+            auto objectFetcher = [this, xrefTable, postponedEntries, &objects, &isObjectFromObjectStreamMissing](PDFParsingContext* context, PDFObjectReference reference)
+            {
+                if (xrefTable->getEntry(reference).type == PDFXRefTable::EntryType::InObjectStream)
+                {
+                    if (postponedEntries)
+                    {
+                        isObjectFromObjectStreamMissing = true;
+                        return PDFObject();
+                    }
+
+                    // Only objects of the occupied entries are being written now, so
+                    // objects from the object streams can be read without locking.
+                    Q_ASSERT(reference.objectNumber < static_cast<PDFInteger>(objects.size()));
+                    return objects[reference.objectNumber].object;
+                }
+
+                return getObjectFromXrefTable(xrefTable, context, reference);
+            };
+
             try
             {
                 PDFParsingContext context(objectFetcher);
                 PDFObject object = getObject(&context, entry.offset, entry.reference);
+
+                if (!postponedEntries && m_securityHandler && m_securityHandler->getMode() != EncryptionMode::None)
+                {
+                    object = m_securityHandler->decryptObject(object, entry.reference);
+                }
 
                 progressStep();
 
@@ -310,7 +342,11 @@ PDFDocumentReader::Result PDFDocumentReader::processReferenceTableEntries(PDFXRe
             {
                 QMutexLocker lock(&m_mutex);
 
-                if (m_permissive)
+                if (isObjectFromObjectStreamMissing)
+                {
+                    postponedEntries->push_back(entry);
+                }
+                else if (m_permissive)
                 {
                     m_warnings << exception.getMessage();
                 }
@@ -602,7 +638,8 @@ PDFDocument PDFDocumentReader::readFromBuffer(const QByteArray& buffer)
         std::vector<PDFXRefTable::Entry> occupiedEntries = xrefTable.getOccupiedEntries();
 
         // First, process regular objects
-        if (processReferenceTableEntries(&xrefTable, occupiedEntries, objects) != Result::OK)
+        std::vector<PDFXRefTable::Entry> postponedEntries;
+        if (processReferenceTableEntries(&xrefTable, occupiedEntries, objects, &postponedEntries) != Result::OK)
         {
             // Do not proceed further, if document loading failed
             return PDFDocument();
@@ -618,6 +655,12 @@ PDFDocument PDFDocumentReader::readFromBuffer(const QByteArray& buffer)
         // then document can't be restored (user can't be asked multiple times for password).
         shouldTryPermissiveReading = !m_securityHandler || m_securityHandler->getMode() == EncryptionMode::None;
         processObjectStreams(&xrefTable, objects);
+
+        // Finally, process streams, whose length is stored in an object stream
+        if (m_result == Result::OK && processReferenceTableEntries(&xrefTable, postponedEntries, objects, nullptr) != Result::OK)
+        {
+            return PDFDocument();
+        }
 
         PDFObjectStorage storage(std::move(objects), PDFObject(xrefTable.getTrailerDictionary()), qMove(m_securityHandler));
         return PDFDocument(std::move(storage), m_version, hash(buffer));
