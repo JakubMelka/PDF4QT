@@ -21,19 +21,23 @@
 // SOFTWARE.
 
 // Edit Content, stage E2, package P21 (the core of the text): the fallback fonts of a session
-// (zadani_jadro.md 4.7). A fallback font is a Type 3 font (ISO 32000-2, 9.6.4): /FontMatrix
-// [0.001 0 0 0.001 0 0], the glyph procedures "w 0 d0" and the outline filled by the nonzero
-// winding number rule, /Encoding with /Differences, /ToUnicode, a /FontDescriptor (required for
-// a Type 3 font in Tagged PDF, ISO 32000-2, 9.8.1). The outlines come from a system font as in
-// PDFEditorFallbackFontManager; a font, which forbids embedding (fsType), is skipped.
+// (zadani_jadro.md 4.7). A fallback font is an embedded subset of the TrueType face of a system
+// font (a Type 0 font, pdfcontentfontembedding.h, contract 2), or - for a face, which cannot be
+// embedded - a Type 3 font (ISO 32000-2, 9.6.4): /FontMatrix [0.001 0 0 0.001 0 0], the glyph
+// procedures "w 0 d0" and the outline filled by the nonzero winding number rule, /Encoding with
+// /Differences, /ToUnicode, a /FontDescriptor (required for a Type 3 font in Tagged PDF, ISO
+// 32000-2, 9.8.1). The outlines come from a system font as in PDFEditorFallbackFontManager; a font,
+// which forbids embedding (fsType), is skipped.
 
 #include "pdfcontentfonts.h"
 #include "pdfcontenteditsession.h"
+#include "pdfcontentfontembedding.h"
 #include "pdfcontentstreamtext.h"
 #include "pdfcontentstreamwriter.h"
 #include "pdfcontentundostack.h"
 #include "pdfdocumentbuilder.h"
 #include "pdfexception.h"
+#include "pdftruetypesubsetter.h"
 
 #include <QFont>
 #include <QPainterPath>
@@ -41,6 +45,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <set>
 
 namespace pdf
 {
@@ -77,6 +82,33 @@ public:
         std::vector<size_t> streamPositions;            ///< The position of the undo stack, at which each stream was made (isPending)
     };
 
+    /// Stage E7 (contract 3): a source of a request - its own system font (the index 0, the substitute) or the font
+    /// k of the cascade (the index k + 1) - as the embedding sees it
+    struct Source
+    {
+        bool isAsked = false;           ///< The embedding was decided (isSourceEmbeddable)
+        bool isEmbeddable = false;      ///< With isAsked: the source is embeddable; false is for good
+        QByteArray key;                 ///< With isEmbeddable: the key of its face, when it was decided (getFaceKey)
+    };
+
+    /// Stage E7 (contract 3, "what stays in memory"): what is known of a face by its key - refused for good, or
+    /// accepted; the face with its tables while somebody holds it (a font of the session, a snapshot, the caller)
+    struct Face
+    {
+        bool isRefused = false;
+        std::weak_ptr<const PDFContentEmbeddedFace> face;
+    };
+
+    /// Stage E7 (contract 3): one embedded font of a request - one source, at most MAXIMUM_EMBEDDED_CODES CIDs
+    struct EmbeddedFont
+    {
+        size_t source = 0;                              ///< The source of the glyphs (Source)
+        PDFContentEmbeddedFontPointer value;            ///< The face and the characters so far; a new value, when it changes
+        std::vector<PDFObjectReference> versions;       ///< In the order of their creation
+        std::vector<PDFReal> widths;                    ///< The width of each CID (index CID - 1) in /W of the newest version
+        mutable std::map<quint16, PDFContentPath> paths;    ///< The outline of a glyph of the face by its index (getGlyphPath)
+    };
+
     /// The fonts of one request
     struct Family
     {
@@ -86,17 +118,23 @@ public:
         PDFContentFontRequest request;                  ///< The request of the family
         std::vector<Font> fonts;
         std::map<char32_t, std::pair<size_t, size_t>> codes;    ///< Code point -> font index, glyph index
+        std::map<size_t, Source> sources;                       ///< Stage E7: the sources asked by the embedding, by their index
+        std::vector<EmbeddedFont> embeddedFonts;                ///< Stage E7: the embedded fonts of the request
+        std::map<char32_t, std::pair<size_t, size_t>> embeddedCodes;    ///< Stage E7: code point -> embedded font index, CID - 1
     };
 
     /// A version of a font
     struct Version
     {
         QByteArray familyKey;
-        size_t fontIndex = 0;
+        size_t fontIndex = 0;       ///< Of Family::fonts, with isEmbedded of Family::embeddedFonts
         size_t glyphCount = 0;
         PDFFontPointer font;
         PDFObject object;           ///< The font dictionary given to the session (a number given again by the session names another object)
         size_t undoPosition = 0;    ///< The position of the undo stack, at which it was made (isPending)
+        bool isEmbedded = false;    ///< Stage E7: a version of an embedded font (contract 3)
+        PDFContentEmbeddedFontReferences references;    ///< With isEmbedded: its six objects
+        PDFContentEmbeddedFontObjects objects;          ///< With isEmbedded: the six objects given to the session
     };
 
     explicit Impl(const PDFDocument* document) :
@@ -118,6 +156,88 @@ public:
     PDFObjectReference createVersion(PDFContentEditSession* session, const QByteArray& familyKey, size_t fontIndex);
 
     const std::vector<std::pair<QRawFont, bool>>& getCascade();
+
+    // ---- stage E7 (contract 3) ----
+
+    /// The first source of the family, which has the glyph of the code point (one glyph, not the glyph 0), with
+    /// that glyph: the substitute when it is permitted, then the permitted fonts of the cascade in their order - the
+    /// order of extractGlyph. No value, when none has it.
+    std::optional<std::pair<size_t, quint32>> findSource(Family& family, char32_t codePoint);
+
+    /// The raw font of a source (the index of Source); nullptr for an index, which names no font
+    const QRawFont* getSourceRawFont(const Family& family, size_t source) const;
+
+    /// The source is embeddable (contract 3, "two kinds of fallback fonts"): decided once per family and source - the
+    /// tables of its face are read for the decision and given back by \p face (nullptr: they are released, when
+    /// nobody else holds them); the answer of a face is kept by its key, its tables are not
+    bool isSourceEmbeddable(Family& family, size_t source, PDFContentEmbeddedFacePointer* face);
+
+    /// The face of an embeddable source with its tables for a font of the session: the face a font of the session
+    /// holds already, else its tables read again. nullptr, and the source is not embeddable for good from then on, when
+    /// the face read again has another key than at the decision or is refused, or when MAXIMUM_EMBEDDED_FACES faces are
+    /// in use by fonts of the session.
+    PDFContentEmbeddedFacePointer getSourceFace(Family& family, size_t source);
+
+    /// The key of the face of a raw font: its "head" and "maxp" tables
+    static QByteArray getFaceKey(const QRawFont& rawFont);
+
+    /// The system draws a glyph of the raw font of a request otherwise than its face has it (contract 2, "the
+    /// synthesized style", the geometry): the glyph of "H", else the first glyph with an outline of the glyphs 1 ... 64,
+    /// compared by PDFContentFontEmbedding::isShapeDifferent. false, when the face has no such glyph.
+    static bool isShapeSynthesized(const QRawFont& rawFont, const PDFContentEmbeddedFace& face);
+
+    /// The face of a key: the one somebody holds, else the tables of the raw font read (and the key refused for good,
+    /// when createFace refuses them)
+    PDFContentEmbeddedFacePointer readFace(const QRawFont& rawFont, const QByteArray& key);
+
+    /// The faces held by the embedded fonts of the session (distinct): the face of a font, which has a version the
+    /// session has, or which got CIDs in the running call (eraseDeadVersions lets the face of every other font go)
+    std::set<const PDFContentEmbeddedFace*> getFacesInUse() const;
+
+    /// The face of an embedded font for a new version of it: the face its value holds, else - the font had no version
+    /// left, so its value let the face go - the face of its source taken again by getSourceFace (the same key; nullptr,
+    /// when the source is not embeddable any more), given to the font as a NEW value with the same CIDs
+    PDFContentEmbeddedFacePointer getFontFace(Family& family, size_t fontIndex);
+
+    /// MAXIMUM_EMBEDDED_FACES faces are in use, and the face of the raw font is none of them (it would be one more)
+    bool isOverFaceLimit(const QRawFont& rawFont) const;
+
+    // ---- the versions of both kinds ----
+
+    /// The reference names a version of the font \p fontIndex of the family \p familyKey of the kind \p isEmbedded
+    bool isVersionOf(PDFObjectReference reference, const QByteArray& familyKey, size_t fontIndex, bool isEmbedded) const;
+
+    /// The newest version of a font, which the session keeps (isVersionAlive) and which has every character of the
+    /// font (\p glyphCount); an invalid reference, when there is none
+    PDFObjectReference getCompleteVersion(const PDFContentEditSession* session, const QByteArray& familyKey, size_t fontIndex, bool isEmbedded, size_t glyphCount) const;
+
+    /// Stores a new version: an entry, which has the same reference (a version, whose objects the session has dropped
+    /// with its refused command, and whose number it has given again), is erased first with its reference in the list
+    /// of its font - a reference is a version of one font only
+    void storeVersion(PDFObjectReference reference, Version version);
+
+    /// Erases every version, whose objects the session does not have any more: such objects never come back (an object
+    /// enters the session only by addNewObject, the number of a dropped object is given again only to another object).
+    /// A version, which is only pending by the undo position, stays (Redo takes it back).
+    void eraseDeadVersions(const PDFContentEditSession* session);
+
+    /// The versions of the font of a version (of either kind); nullptr when the family or the font is unknown
+    std::vector<PDFObjectReference>* getFontVersions(const Version& version);
+
+    /// A new version of an embedded font as six new objects of the session (all CIDs of the font so far); an invalid
+    /// reference, when createObjects gives no value or the session gives other references than the planned ones -
+    /// then nothing is left in the session
+    PDFObjectReference createEmbeddedVersion(PDFContentEditSession* session, const QByteArray& familyKey, size_t fontIndex);
+
+    /// The versions of the font of a version (of either kind); nullptr when the family or the font is unknown
+    const std::vector<PDFObjectReference>* getFontVersions(const Version& version) const;
+
+    /// The outline of a glyph of a raw font in the glyph space of a fallback font (1000 units per em at the pixel size
+    /// 1000, the y axis up): the conversion of the Type 3 glyphs and of getGlyphPath of the embedded fonts
+    static PDFContentPath getGlyphOutline(const QRawFont& font, quint32 glyphIndex);
+
+    /// The widths of the CIDs 1 ... count in /W of a descendant font (0 for a CID it does not list)
+    static std::vector<PDFReal> readWidths(const PDFObject& descendant, size_t count);
 
     /// The raw font is a font of the system: a font file is behind it. A QFont, which the platform cannot resolve
     /// to a font (a machine or a container without fonts, Qt offscreen without a font folder), gets the box engine
@@ -182,8 +302,9 @@ public:
     /// An object made at the position \p position of the undo stack may belong to an undone step: the next push of the
     /// session drops the new objects of the undone steps (PDFContentUndoStack::takeDroppedNewObjects), so a version or
     /// a stream of the running command must not name it. A step at the index k was made at the position k (a command
-    /// merged into the step k - 1 at the position k too: then it is taken as undone, which only makes one more
-    /// version); while steps are undone (canRedo), those at the position and above are undone.
+    /// merged into the step k - 1 at the position k too: then it is taken as undone, while a later step is undone,
+    /// which only makes one more version - the snapshot of a write does not ask this, getEmbeddedFonts); while steps
+    /// are undone (canRedo), those at the position and above are undone.
     static bool isPending(const PDFContentEditSession* session, size_t position)
     {
         const PDFContentUndoStack* undoStack = session ? session->getUndoStack() : nullptr;
@@ -194,7 +315,29 @@ public:
     bool isVersionAlive(const PDFContentEditSession* session, PDFObjectReference reference) const
     {
         auto it = versions.find(reference);
-        return it != versions.end() && isAlive(session, reference, it->second.object) && !isPending(session, it->second.undoPosition);
+        return it != versions.end() && isVersionObjectsAlive(session, reference) && !isPending(session, it->second.undoPosition);
+    }
+
+    /// The session has every object of a version as it was given to it - whatever the undo position says
+    bool isVersionObjectsAlive(const PDFContentEditSession* session, PDFObjectReference reference) const
+    {
+        auto it = versions.find(reference);
+        if (it == versions.end() || !isAlive(session, reference, it->second.object))
+        {
+            return false;
+        }
+
+        // Stage E7: an embedded version is six objects - the session drops them together, but each is tested
+        const Version& version = it->second;
+        if (version.isEmbedded)
+        {
+            const PDFContentEmbeddedFontReferences& references = version.references;
+            const PDFContentEmbeddedFontObjects& objects = version.objects;
+            return isAlive(session, references.descendant, objects.descendant) && isAlive(session, references.descriptor, objects.descriptor) &&
+                   isAlive(session, references.fontFile, objects.fontFile) && isAlive(session, references.cidToGidMap, objects.cidToGidMap) &&
+                   isAlive(session, references.toUnicode, objects.toUnicode);
+        }
+        return true;
     }
 
     static QByteArray getGlyphName(char32_t codePoint)
@@ -213,6 +356,10 @@ public:
     std::map<PDFObjectReference, Version> versions;
     std::vector<std::pair<QRawFont, bool>> cascade;
     bool isCascadeLoaded = false;
+
+    /// Stage E7: the faces by the key "head" + "maxp" of their raw font (getFaceKey) - the answer kept, the tables only
+    /// while somebody holds the face; at most MAXIMUM_EMBEDDED_FACES of them in use by fonts of the session
+    std::map<QByteArray, Face> faces;
 };
 
 PDFContentFontProvider::Impl::Family& PDFContentFontProvider::Impl::getFamily(const PDFContentFontRequest& request)
@@ -246,11 +393,19 @@ PDFContentFontProvider::Impl::Family& PDFContentFontProvider::Impl::getFamily(co
             }
         }
 
-        font = QFont(QString::fromLatin1(family));
+        // /FontFamily is written as UTF-8 (by createVersion and by the embedded fonts, contract 5): the bytes are read
+        // as UTF-8, when they are valid UTF-8, else as Latin-1
+        QString familyName = QString::fromUtf8(family);
+        if (familyName.toUtf8() != family)
+        {
+            familyName = QString::fromLatin1(family);
+        }
+
+        font = QFont(familyName);
         font.setWeight(QFont::Weight(qBound(1, int(descriptor->fontWeight), 1000)));
         font.setItalic(descriptor->isItalic());
         font.setStyleHint(descriptor->isFixedPitch() ? QFont::Monospace : descriptor->isSerif() ? QFont::Serif : QFont::SansSerif);
-        name = QString::fromLatin1(family);
+        name = familyName;
     }
 
     font.setPixelSize(1000);
@@ -302,8 +457,23 @@ bool PDFContentFontProvider::Impl::extractGlyph(const QRawFont& font, char32_t c
         return false;
     }
 
+    const QList<QPointF> advances = font.advancesForGlyphIndexes({ indices.front() });
+
+    glyph->codePoint = codePoint;
+    glyph->name = getGlyphName(codePoint);
+    glyph->path = getGlyphOutline(font, indices.front());
+    glyph->advance = advances.size() == 1 ? advances.front().x() : font.averageCharWidth();
+    if (!std::isfinite(glyph->advance))
+    {
+        glyph->advance = 0.0;
+    }
+    return true;
+}
+
+PDFContentPath PDFContentFontProvider::Impl::getGlyphOutline(const QRawFont& font, quint32 glyphIndex)
+{
     // Qt has the y axis down, the glyph space of PDF up
-    const QPainterPath painterPath = QTransform(1, 0, 0, -1, 0, 0).map(font.pathForGlyph(indices.front()));
+    const QPainterPath painterPath = QTransform(1, 0, 0, -1, 0, 0).map(font.pathForGlyph(glyphIndex));
     PDFContentPath path;
     bool hasSubpath = false;
     for (int i = 0; i < painterPath.elementCount(); ++i)
@@ -342,18 +512,7 @@ bool PDFContentFontProvider::Impl::extractGlyph(const QRawFont& font, char32_t c
     {
         path.close();
     }
-
-    const QList<QPointF> advances = font.advancesForGlyphIndexes({ indices.front() });
-
-    glyph->codePoint = codePoint;
-    glyph->name = getGlyphName(codePoint);
-    glyph->path = std::move(path);
-    glyph->advance = advances.size() == 1 ? advances.front().x() : font.averageCharWidth();
-    if (!std::isfinite(glyph->advance))
-    {
-        glyph->advance = 0.0;
-    }
-    return true;
+    return path;
 }
 
 std::optional<PDFContentFontProvider::Impl::Glyph> PDFContentFontProvider::Impl::extractGlyph(Family& family, char32_t codePoint)
@@ -373,6 +532,499 @@ std::optional<PDFContentFontProvider::Impl::Glyph> PDFContentFontProvider::Impl:
     }
 
     return std::nullopt;
+}
+
+std::optional<std::pair<size_t, quint32>> PDFContentFontProvider::Impl::findSource(Family& family, char32_t codePoint)
+{
+    // The test of extractGlyph: exactly one glyph for the code point alone, not the glyph 0
+    const QString text = QString::fromUcs4(&codePoint, 1);
+    if (family.isSubstitutePermitted)
+    {
+        const QList<quint32> indices = family.substitute.glyphIndexesForString(text);
+        if (indices.size() == 1 && indices.front() != 0)
+        {
+            return std::make_pair(size_t(0), indices.front());
+        }
+    }
+
+    const std::vector<std::pair<QRawFont, bool>>& fonts = getCascade();
+    for (size_t i = 0; i < fonts.size(); ++i)
+    {
+        if (!fonts[i].second)
+        {
+            continue;
+        }
+
+        const QList<quint32> indices = fonts[i].first.glyphIndexesForString(text);
+        if (indices.size() == 1 && indices.front() != 0)
+        {
+            return std::make_pair(i + 1, indices.front());
+        }
+    }
+
+    return std::nullopt;
+}
+
+const QRawFont* PDFContentFontProvider::Impl::getSourceRawFont(const Family& family, size_t source) const
+{
+    if (source == 0)
+    {
+        return &family.substitute;
+    }
+    return source - 1 < cascade.size() ? &cascade[source - 1].first : nullptr;
+}
+
+QByteArray PDFContentFontProvider::Impl::getFaceKey(const QRawFont& rawFont)
+{
+    return rawFont.fontTable("head") + rawFont.fontTable("maxp");
+}
+
+bool PDFContentFontProvider::Impl::isShapeSynthesized(const QRawFont& rawFont, const PDFContentEmbeddedFace& face)
+{
+    PDFTrueTypeGlyphMetrics metrics;
+    quint32 glyph = 0;
+    const QList<quint32> indices = rawFont.glyphIndexesForString(QStringLiteral("H"));
+    if (indices.size() == 1 && indices.front() != 0 && indices.front() <= 0xFFFF &&
+        PDFTrueTypeSubsetter::readGlyphMetrics(face.tables, quint16(indices.front()), &metrics) == PDFTrueTypeSubsetError::None && metrics.hasOutline)
+    {
+        glyph = indices.front();
+    }
+
+    // Bound: 64 glyphs read (a refused index ends the search: the face has no more glyphs)
+    for (quint16 index = 1; glyph == 0 && index <= 64; ++index)
+    {
+        const PDFTrueTypeSubsetError error = PDFTrueTypeSubsetter::readGlyphMetrics(face.tables, index, &metrics);
+        if (error != PDFTrueTypeSubsetError::None)
+        {
+            break;
+        }
+        if (metrics.hasOutline)
+        {
+            glyph = index;
+        }
+    }
+
+    if (glyph == 0)
+    {
+        return false;
+    }
+
+    const QList<QPointF> advances = rawFont.advancesForGlyphIndexes({ glyph });
+    // The tight box of the drawn outline (the extrema of its curves): the control points of a quadratic segment drawn
+    // as a cubic one lie inside the box of the points of the glyph, but not inside the box of its curve
+    const QRectF box = rawFont.pathForGlyph(glyph).boundingRect();
+    return PDFContentFontEmbedding::isShapeDifferent(metrics, face.info.unitsPerEm, rawFont.pixelSize(), advances.size() == 1 ? advances.front().x() : 0.0, box);
+}
+
+PDFContentEmbeddedFacePointer PDFContentFontProvider::Impl::readFace(const QRawFont& rawFont, const QByteArray& key)
+{
+    Face& entry = faces[key];
+    if (entry.isRefused)
+    {
+        return PDFContentEmbeddedFacePointer();
+    }
+
+    PDFContentEmbeddedFacePointer face = entry.face.lock();
+    if (face)
+    {
+        return face;
+    }
+
+    PDFTrueTypeTables tables;
+    for (const QByteArray& tag : PDFTrueTypeSubsetter::getTableTags())
+    {
+        QByteArray table = rawFont.fontTable(tag.constData());
+        if (!table.isEmpty())
+        {
+            tables[tag] = std::move(table);
+        }
+    }
+
+    face = PDFContentFontEmbedding::createFace(std::move(tables), rawFont.familyName(), nullptr);
+    if (!face)
+    {
+        entry.isRefused = true;
+        return face;
+    }
+
+    entry.face = face;
+    return face;
+}
+
+std::set<const PDFContentEmbeddedFace*> PDFContentFontProvider::Impl::getFacesInUse() const
+{
+    std::set<const PDFContentEmbeddedFace*> result;
+    for (const auto& item : families)
+    {
+        for (const EmbeddedFont& font : item.second.embeddedFonts)
+        {
+            if (font.value && font.value->face)
+            {
+                result.insert(font.value->face.get());
+            }
+        }
+    }
+    return result;
+}
+
+PDFContentEmbeddedFacePointer PDFContentFontProvider::Impl::getFontFace(Family& family, size_t fontIndex)
+{
+    EmbeddedFont& font = family.embeddedFonts[fontIndex];
+    if (font.value && font.value->face)
+    {
+        return font.value->face;
+    }
+
+    PDFContentEmbeddedFacePointer face = getSourceFace(family, font.source);
+    if (face)
+    {
+        // A new value: a snapshot, which holds the old one, keeps it as it is
+        auto value = std::make_shared<PDFContentEmbeddedFont>();
+        value->face = face;
+        if (font.value)
+        {
+            value->glyphs = font.value->glyphs;
+        }
+        font.value = std::move(value);
+    }
+    return face;
+}
+
+bool PDFContentFontProvider::Impl::isOverFaceLimit(const QRawFont& rawFont) const
+{
+    const std::set<const PDFContentEmbeddedFace*> facesInUse = getFacesInUse();
+    if (facesInUse.size() < MAXIMUM_EMBEDDED_FACES)
+    {
+        return false;
+    }
+
+    auto it = faces.find(getFaceKey(rawFont));
+    const PDFContentEmbeddedFacePointer face = it != faces.end() ? it->second.face.lock() : PDFContentEmbeddedFacePointer();
+    return !face || !facesInUse.count(face.get());
+}
+
+bool PDFContentFontProvider::Impl::isSourceEmbeddable(Family& family, size_t source, PDFContentEmbeddedFacePointer* face)
+{
+    Source& state = family.sources[source];
+    if (state.isAsked)
+    {
+        return state.isEmbeddable;
+    }
+    state.isAsked = true;
+
+    // Only a permitted system font is a source (isPermitted: a font file, fsType)
+    const QRawFont* rawFont = getSourceRawFont(family, source);
+    const bool isPermittedSource = rawFont && (source == 0 ? family.isSubstitutePermitted : cascade[source - 1].second);
+    if (!isPermittedSource)
+    {
+        return false;
+    }
+
+    // The face by the key of its raw font: its tables are read for the decision (createFace), the answer is kept by
+    // the key; the tables are kept only by the one, who holds the face
+    const QByteArray key = getFaceKey(*rawFont);
+    PDFContentEmbeddedFacePointer readFaceResult = readFace(*rawFont, key);
+
+    // The style of the own system font of the request must not be synthesized (owner's decision 3): by the flags of the
+    // face, and by the geometry - what the raw font draws of a glyph against the glyph of the face. The fonts of the
+    // cascade are asked for with the regular style.
+    if (readFaceResult && source == 0 &&
+        (PDFContentFontEmbedding::isStyleSynthesized(rawFont->weight(), rawFont->style() != QFont::StyleNormal, readFaceResult->info) ||
+         isShapeSynthesized(*rawFont, *readFaceResult)))
+    {
+        readFaceResult.reset();
+    }
+
+    state.isEmbeddable = readFaceResult != nullptr;
+    state.key = state.isEmbeddable ? key : QByteArray();
+    if (face)
+    {
+        *face = std::move(readFaceResult);
+    }
+    return state.isEmbeddable;
+}
+
+PDFContentEmbeddedFacePointer PDFContentFontProvider::Impl::getSourceFace(Family& family, size_t source)
+{
+    PDFContentEmbeddedFacePointer face;
+    if (!isSourceEmbeddable(family, source, &face))
+    {
+        return PDFContentEmbeddedFacePointer();
+    }
+
+    Source& state = family.sources[source];
+    const QRawFont* rawFont = getSourceRawFont(family, source);
+    if (!face)
+    {
+        // Decided earlier: the face a font holds, else its tables read again - the same face, or the source is not
+        // embeddable from then on (the font file has changed)
+        if (!rawFont || getFaceKey(*rawFont) != state.key)
+        {
+            state.isEmbeddable = false;
+            return PDFContentEmbeddedFacePointer();
+        }
+        face = readFace(*rawFont, state.key);
+    }
+
+    // At most MAXIMUM_EMBEDDED_FACES faces in use by the fonts of the session; a face, which would be one more at a
+    // character, stays out for the session (its characters went to Type 3 fonts - as before the fixes). isEmbeddable
+    // asks the limit without deciding it (isOverFaceLimit): a face in use is let go with the last version of its fonts.
+    const std::set<const PDFContentEmbeddedFace*> facesInUse = getFacesInUse();
+    if (!face || (!facesInUse.count(face.get()) && facesInUse.size() >= MAXIMUM_EMBEDDED_FACES))
+    {
+        state.isEmbeddable = false;
+        return PDFContentEmbeddedFacePointer();
+    }
+    return face;
+}
+
+std::vector<PDFReal> PDFContentFontProvider::Impl::readWidths(const PDFObject& descendant, size_t count)
+{
+    // The /W of createObjects: pairs of a first CID and an array of widths (contract 2)
+    std::vector<PDFReal> widths(count, 0.0);
+    const PDFObject& widthsObject = descendant.isDictionary() ? descendant.getDictionary()->get("W") : PDFObject();
+    if (!widthsObject.isArray())
+    {
+        return widths;
+    }
+
+    const PDFArray* array = widthsObject.getArray();
+    for (size_t i = 0; i + 1 < array->getCount(); i += 2)
+    {
+        const PDFObject& first = array->getItem(i);
+        const PDFObject& run = array->getItem(i + 1);
+        if (!first.isInt() || !run.isArray() || first.getInteger() < 1)
+        {
+            continue;
+        }
+
+        const PDFArray* runArray = run.getArray();
+        for (size_t j = 0; j < runArray->getCount(); ++j)
+        {
+            const PDFInteger cid = first.getInteger() + PDFInteger(j);
+            const PDFObject& width = runArray->getItem(j);
+            if (cid >= 1 && size_t(cid) <= count && (width.isInt() || width.isReal()))
+            {
+                widths[size_t(cid) - 1] = width.isInt() ? PDFReal(width.getInteger()) : width.getReal();
+            }
+        }
+    }
+    return widths;
+}
+
+PDFObjectReference PDFContentFontProvider::Impl::createEmbeddedVersion(PDFContentEditSession* session, const QByteArray& familyKey, size_t fontIndex)
+{
+    Family& family = families.at(familyKey);
+    EmbeddedFont& font = family.embeddedFonts[fontIndex];
+    if (!font.value || !font.value->face || font.value->glyphs.empty())
+    {
+        return PDFObjectReference();
+    }
+
+    // The six references: the next six object numbers of the session, the font object last
+    const PDFInteger first = session->getNextNewObjectNumber();
+    PDFContentEmbeddedFontReferences references;
+    references.fontFile = PDFObjectReference(first, PDFContentEditSession::NEW_OBJECT_GENERATION);
+    references.cidToGidMap = PDFObjectReference(first + 1, PDFContentEditSession::NEW_OBJECT_GENERATION);
+    references.toUnicode = PDFObjectReference(first + 2, PDFContentEditSession::NEW_OBJECT_GENERATION);
+    references.descriptor = PDFObjectReference(first + 3, PDFContentEditSession::NEW_OBJECT_GENERATION);
+    references.descendant = PDFObjectReference(first + 4, PDFContentEditSession::NEW_OBJECT_GENERATION);
+    references.font = PDFObjectReference(first + 5, PDFContentEditSession::NEW_OBJECT_GENERATION);
+
+    std::vector<quint16> cids;
+    cids.reserve(font.value->glyphs.size());
+    for (size_t i = 0; i < font.value->glyphs.size(); ++i)
+    {
+        cids.push_back(quint16(i + 1));
+    }
+
+    const std::optional<PDFContentEmbeddedFontObjects> objects = PDFContentFontEmbedding::createObjects(*font.value, cids, references);
+    if (!objects)
+    {
+        return PDFObjectReference();
+    }
+
+    // Added in this order; a reference the session gives otherwise than planned drops everything added
+    const std::pair<PDFObjectReference, const PDFObject*> items[] = { { references.fontFile, &objects->fontFile },
+                                                                      { references.cidToGidMap, &objects->cidToGidMap },
+                                                                      { references.toUnicode, &objects->toUnicode },
+                                                                      { references.descriptor, &objects->descriptor },
+                                                                      { references.descendant, &objects->descendant },
+                                                                      { references.font, &objects->font } };
+    std::vector<PDFObjectReference> added;
+    for (const auto& item : items)
+    {
+        const PDFObjectReference reference = session->addNewObject(*item.second);
+        added.push_back(reference);
+        if (!(reference == item.first))
+        {
+            for (const PDFObjectReference addedReference : added)
+            {
+                session->removeNewObject(addedReference);
+            }
+            return PDFObjectReference();
+        }
+    }
+
+    Version version;
+    version.familyKey = familyKey;
+    version.fontIndex = fontIndex;
+    version.glyphCount = font.value->glyphs.size();
+    version.object = objects->font;
+    version.undoPosition = getUndoPosition(session);
+    version.isEmbedded = true;
+    version.references = references;
+    version.objects = *objects;
+    try
+    {
+        const QByteArray fontId = "PDF4QT-fallback-" + QByteArray::number(references.font.objectNumber) + "-" + QByteArray::number(references.font.generation);
+        version.font = PDFFont::createFont(PDFContentFontEmbedding::createDirectFontObject(*objects), fontId, document);
+    }
+    catch (const PDFException&)
+    {
+        version.font.reset();
+    }
+
+    if (!version.font)
+    {
+        // A version, whose font cannot be read, is not stored: nothing is left in the session (the caller gives the
+        // characters to the Type 3 fonts)
+        for (const auto& item : items)
+        {
+            session->removeNewObject(item.first);
+        }
+        return PDFObjectReference();
+    }
+
+    font.widths = readWidths(objects->descendant, version.glyphCount);
+    storeVersion(references.font, std::move(version));
+    return references.font;
+}
+
+std::vector<PDFObjectReference>* PDFContentFontProvider::Impl::getFontVersions(const Version& version)
+{
+    auto familyIt = families.find(version.familyKey);
+    if (familyIt == families.end())
+    {
+        return nullptr;
+    }
+
+    Family& family = familyIt->second;
+    if (version.isEmbedded)
+    {
+        return version.fontIndex < family.embeddedFonts.size() ? &family.embeddedFonts[version.fontIndex].versions : nullptr;
+    }
+    return version.fontIndex < family.fonts.size() ? &family.fonts[version.fontIndex].versions : nullptr;
+}
+
+bool PDFContentFontProvider::Impl::isVersionOf(PDFObjectReference reference, const QByteArray& familyKey, size_t fontIndex, bool isEmbedded) const
+{
+    auto it = versions.find(reference);
+    return it != versions.end() && it->second.familyKey == familyKey && it->second.fontIndex == fontIndex && it->second.isEmbedded == isEmbedded;
+}
+
+PDFObjectReference PDFContentFontProvider::Impl::getCompleteVersion(const PDFContentEditSession* session, const QByteArray& familyKey, size_t fontIndex, bool isEmbedded, size_t glyphCount) const
+{
+    auto familyIt = families.find(familyKey);
+    if (familyIt == families.end())
+    {
+        return PDFObjectReference();
+    }
+
+    const Family& family = familyIt->second;
+    const std::vector<PDFObjectReference>* fontVersions = nullptr;
+    if (isEmbedded)
+    {
+        fontVersions = fontIndex < family.embeddedFonts.size() ? &family.embeddedFonts[fontIndex].versions : nullptr;
+    }
+    else
+    {
+        fontVersions = fontIndex < family.fonts.size() ? &family.fonts[fontIndex].versions : nullptr;
+    }
+    if (!fontVersions)
+    {
+        return PDFObjectReference();
+    }
+
+    // The newest version the session keeps; it has the characters of the font, when its glyph count is theirs (the
+    // versions of a font are made with growing glyph counts)
+    for (auto it = fontVersions->rbegin(); it != fontVersions->rend(); ++it)
+    {
+        if (isVersionOf(*it, familyKey, fontIndex, isEmbedded) && isVersionAlive(session, *it))
+        {
+            return versions.at(*it).glyphCount == glyphCount ? *it : PDFObjectReference();
+        }
+    }
+    return PDFObjectReference();
+}
+
+void PDFContentFontProvider::Impl::storeVersion(PDFObjectReference reference, Version version)
+{
+    auto it = versions.find(reference);
+    if (it != versions.end())
+    {
+        if (std::vector<PDFObjectReference>* oldList = getFontVersions(it->second))
+        {
+            oldList->erase(std::remove(oldList->begin(), oldList->end(), reference), oldList->end());
+        }
+        versions.erase(it);
+    }
+
+    if (std::vector<PDFObjectReference>* list = getFontVersions(version))
+    {
+        list->push_back(reference);
+    }
+    versions.emplace(reference, std::move(version));
+}
+
+void PDFContentFontProvider::Impl::eraseDeadVersions(const PDFContentEditSession* session)
+{
+    for (auto it = versions.begin(); it != versions.end();)
+    {
+        if (isVersionObjectsAlive(session, it->first))
+        {
+            ++it;
+            continue;
+        }
+
+        if (std::vector<PDFObjectReference>* list = getFontVersions(it->second))
+        {
+            list->erase(std::remove(list->begin(), list->end(), it->first), list->end());
+        }
+        it = versions.erase(it);
+    }
+
+    // An embedded font without any version the session has lets its face go (contract 3, "what stays in memory"): a NEW
+    // value with the same CIDs and no face - a snapshot, which holds the old value, keeps its face; the face is taken
+    // again by getFontFace, when the font gets its next version. Bound: the embedded fonts of the provider.
+    for (auto& item : families)
+    {
+        for (EmbeddedFont& font : item.second.embeddedFonts)
+        {
+            if (font.versions.empty() && font.value && font.value->face)
+            {
+                auto value = std::make_shared<PDFContentEmbeddedFont>();
+                value->glyphs = font.value->glyphs;
+                font.value = std::move(value);
+            }
+        }
+    }
+}
+
+const std::vector<PDFObjectReference>* PDFContentFontProvider::Impl::getFontVersions(const Version& version) const
+{
+    auto familyIt = families.find(version.familyKey);
+    if (familyIt == families.end())
+    {
+        return nullptr;
+    }
+
+    const Family& family = familyIt->second;
+    if (version.isEmbedded)
+    {
+        return version.fontIndex < family.embeddedFonts.size() ? &family.embeddedFonts[version.fontIndex].versions : nullptr;
+    }
+    return version.fontIndex < family.fonts.size() ? &family.fonts[version.fontIndex].versions : nullptr;
 }
 
 QByteArray PDFContentFontProvider::Impl::createToUnicode(const std::vector<Glyph>& glyphs)
@@ -556,8 +1208,7 @@ PDFObjectReference PDFContentFontProvider::Impl::createVersion(PDFContentEditSes
         version.font.reset();
     }
 
-    versions[reference] = std::move(version);
-    font.versions.push_back(reference);
+    storeVersion(reference, std::move(version));
     return reference;
 }
 
@@ -582,13 +1233,46 @@ std::vector<PDFContentFallbackGlyph> PDFContentFontProvider::encode(PDFContentEd
         return result;
     }
 
+    // The versions, whose objects the session has dropped for good, are forgotten first (their numbers may be given
+    // again to the objects of this call)
+    m_impl->eraseDeadVersions(session);
+
     const QByteArray key = request.getKey();
     Impl::Family& family = m_impl->getFamily(request);
     std::set<size_t> touched;
     std::vector<std::optional<std::pair<size_t, size_t>>> assignments(codePoints.size());
 
+    // A glyph of a Type 3 font: the next code of the newest font of the request (the fonts of both kinds of the
+    // request together are bounded by MAXIMUM_FONTS_OF_REQUEST)
+    auto addType3Glyph = [&family, &touched](Impl::Glyph&& glyph) -> std::optional<std::pair<size_t, size_t>>
+    {
+        if (family.fonts.empty() || family.fonts.back().glyphs.size() >= size_t(LAST_CODE - FIRST_CODE + 1))
+        {
+            if (family.fonts.size() + family.embeddedFonts.size() >= MAXIMUM_FONTS_OF_REQUEST)
+            {
+                return std::nullopt;
+            }
+            family.fonts.emplace_back();
+        }
+
+        const size_t fontIndex = family.fonts.size() - 1;
+        const char32_t codePoint = glyph.codePoint;
+        family.fonts[fontIndex].glyphs.push_back(std::move(glyph));
+        const std::pair<size_t, size_t> assignment(fontIndex, family.fonts[fontIndex].glyphs.size() - 1);
+        family.codes[codePoint] = assignment;
+        touched.insert(fontIndex);
+        return assignment;
+    };
+
+    // Stage E7 (contract 3): the characters of the embedded fonts (font index, CID - 1); the characters of the fonts
+    // extended by this call (the glyphs before the call are its first ones)
+    std::vector<std::optional<std::pair<size_t, size_t>>> embeddedAssignments(codePoints.size());
+    std::map<size_t, size_t> embeddedCountsBefore;
+    std::map<size_t, std::vector<PDFContentEmbeddedGlyph>> embeddedGlyphs;
+
     for (size_t i = 0; i < codePoints.size(); ++i)
     {
+        // A code point of a request is in one font for good
         const char32_t codePoint = codePoints[i];
         auto it = family.codes.find(codePoint);
         if (it != family.codes.end())
@@ -597,28 +1281,184 @@ std::vector<PDFContentFallbackGlyph> PDFContentFontProvider::encode(PDFContentEd
             continue;
         }
 
-        std::optional<Impl::Glyph> glyph = m_impl->extractGlyph(family, codePoint);
-        if (!glyph)
+        auto embeddedIt = family.embeddedCodes.find(codePoint);
+        if (embeddedIt != family.embeddedCodes.end())
         {
-            // No font has it: reported (not encoded), never an empty glyph
+            embeddedAssignments[i] = embeddedIt->second;
             continue;
         }
 
-        if (family.fonts.empty() || family.fonts.back().glyphs.size() >= size_t(LAST_CODE - FIRST_CODE + 1))
+        // The first source, which has the glyph; no source: reported (not encoded), never an empty glyph
+        const std::optional<std::pair<size_t, quint32>> source = m_impl->findSource(family, codePoint);
+        const QRawFont* rawFont = source ? m_impl->getSourceRawFont(family, source->first) : nullptr;
+        if (!rawFont)
         {
-            if (family.fonts.size() >= MAXIMUM_FONTS_OF_REQUEST)
-            {
-                continue;
-            }
-            family.fonts.emplace_back();
+            continue;
         }
 
-        const size_t fontIndex = family.fonts.size() - 1;
-        family.fonts[fontIndex].glyphs.push_back(std::move(*glyph));
-        const std::pair<size_t, size_t> assignment(fontIndex, family.fonts[fontIndex].glyphs.size() - 1);
-        family.codes[codePoint] = assignment;
-        assignments[i] = assignment;
-        touched.insert(fontIndex);
+        // The newest embedded font of the source holds the face of the source (or takes it again, when it had no
+        // version left); a source without a font asks for it
+        std::optional<size_t> fontIndex;
+        for (size_t index = family.embeddedFonts.size(); index > 0; --index)
+        {
+            if (family.embeddedFonts[index - 1].source == source->first)
+            {
+                fontIndex = index - 1;
+                break;
+            }
+        }
+
+        PDFContentEmbeddedFacePointer face;
+        if (!fontIndex)
+        {
+            face = m_impl->getSourceFace(family, source->first);
+        }
+        else if (family.sources[source->first].isEmbeddable)
+        {
+            face = m_impl->getFontFace(family, *fontIndex);
+        }
+
+        if (face)
+        {
+            // The newest embedded font of the source, or a new one when it is full
+            auto getGlyphCount = [&family, &embeddedGlyphs](size_t index)
+            {
+                auto glyphsIt = embeddedGlyphs.find(index);
+                return glyphsIt != embeddedGlyphs.end() ? glyphsIt->second.size() : family.embeddedFonts[index].value->glyphs.size();
+            };
+
+            if (!fontIndex || getGlyphCount(*fontIndex) >= size_t(MAXIMUM_EMBEDDED_CODES))
+            {
+                if (family.fonts.size() + family.embeddedFonts.size() >= MAXIMUM_FONTS_OF_REQUEST)
+                {
+                    continue;
+                }
+
+                Impl::EmbeddedFont font;
+                font.source = source->first;
+                auto value = std::make_shared<PDFContentEmbeddedFont>();
+                value->face = face;
+                font.value = std::move(value);
+                family.embeddedFonts.push_back(std::move(font));
+                fontIndex = family.embeddedFonts.size() - 1;
+            }
+
+            auto glyphsIt = embeddedGlyphs.find(*fontIndex);
+            if (glyphsIt == embeddedGlyphs.end())
+            {
+                const std::vector<PDFContentEmbeddedGlyph>& glyphs = family.embeddedFonts[*fontIndex].value->glyphs;
+                embeddedCountsBefore[*fontIndex] = glyphs.size();
+                glyphsIt = embeddedGlyphs.emplace(*fontIndex, glyphs).first;
+            }
+
+            glyphsIt->second.push_back(PDFContentEmbeddedGlyph{ codePoint, quint16(source->second) });
+            const std::pair<size_t, size_t> assignment(*fontIndex, glyphsIt->second.size() - 1);
+            family.embeddedCodes[codePoint] = assignment;
+            embeddedAssignments[i] = assignment;
+            continue;
+        }
+
+        Impl::Glyph glyph;
+        if (m_impl->extractGlyph(*rawFont, codePoint, &glyph))
+        {
+            assignments[i] = addType3Glyph(std::move(glyph));
+        }
+    }
+
+    // Stage E7: the embedded fonts get their new characters (a new value each) and one new version each; a font,
+    // whose newest version the session has dropped, gets one again. A version, which cannot be made, ends the
+    // embedding of its source for good: the characters new in this call go to the Type 3 fonts in this call, and so
+    // do the characters the font had before, when the session has no version of them any more.
+    for (auto& item : embeddedGlyphs)
+    {
+        Impl::EmbeddedFont& font = family.embeddedFonts[item.first];
+        auto value = std::make_shared<PDFContentEmbeddedFont>();
+        value->face = font.value->face;
+        value->glyphs = std::move(item.second);
+        font.value = std::move(value);
+    }
+
+    std::map<size_t, PDFObjectReference> embeddedReferences;
+    for (const auto& assignment : embeddedAssignments)
+    {
+        if (!assignment || embeddedReferences.count(assignment->first))
+        {
+            continue;
+        }
+
+        const size_t fontIndex = assignment->first;
+        Impl::EmbeddedFont& font = family.embeddedFonts[fontIndex];
+        const bool isExtended = embeddedCountsBefore.count(fontIndex) > 0;
+        PDFObjectReference reference = !isExtended ? m_impl->getCompleteVersion(session, key, fontIndex, true, font.value->glyphs.size()) : PDFObjectReference();
+        if (!reference.isValid() && m_impl->getFontFace(family, fontIndex))
+        {
+            // A font, which had no version left, has taken its face again (getFontFace); no face: taken back below
+            reference = m_impl->createEmbeddedVersion(session, key, fontIndex);
+        }
+
+        if (!reference.isValid())
+        {
+            Impl::Source& source = family.sources[font.source];
+            source.isAsked = true;
+            source.isEmbeddable = false;
+
+            if (isExtended)
+            {
+                // Only the CIDs given in this call are taken back
+                const size_t countBefore = embeddedCountsBefore[fontIndex];
+                std::vector<PDFContentEmbeddedGlyph> glyphs = font.value->glyphs;
+                for (size_t index = countBefore; index < glyphs.size(); ++index)
+                {
+                    family.embeddedCodes.erase(glyphs[index].codePoint);
+                }
+                glyphs.resize(countBefore);
+
+                auto value = std::make_shared<PDFContentEmbeddedFont>();
+                value->face = font.value->face;
+                value->glyphs = std::move(glyphs);
+                font.value = std::move(value);
+            }
+
+            // The characters the font had before keep the version they were written with, when the session keeps it;
+            // else they are taken back too
+            reference = m_impl->getCompleteVersion(session, key, fontIndex, true, font.value->glyphs.size());
+        }
+        embeddedReferences[fontIndex] = reference;
+    }
+
+    for (size_t i = 0; i < codePoints.size(); ++i)
+    {
+        if (!embeddedAssignments[i])
+        {
+            continue;
+        }
+
+        const size_t embeddedFontIndex = embeddedAssignments[i]->first;
+        const Impl::EmbeddedFont& embeddedFont = family.embeddedFonts[embeddedFontIndex];
+        if (embeddedReferences[embeddedFontIndex].isValid() && embeddedAssignments[i]->second < embeddedFont.value->glyphs.size())
+        {
+            continue;
+        }
+
+        // A character taken back: a Type 3 glyph of its source (once, also when it is in the call twice); the code
+        // point leaves the embedded fonts (its CID stays in its font, and is never given to another code point)
+        const size_t source = embeddedFont.source;
+        embeddedAssignments[i].reset();
+        family.embeddedCodes.erase(codePoints[i]);
+
+        auto it = family.codes.find(codePoints[i]);
+        if (it != family.codes.end())
+        {
+            assignments[i] = it->second;
+            continue;
+        }
+
+        const QRawFont* rawFont = m_impl->getSourceRawFont(family, source);
+        Impl::Glyph glyph;
+        if (rawFont && m_impl->extractGlyph(*rawFont, codePoints[i], &glyph))
+        {
+            assignments[i] = addType3Glyph(std::move(glyph));
+        }
     }
 
     // A font, which got glyphs, gets a new version; a font, whose newest version the session has
@@ -633,12 +1473,8 @@ std::vector<PDFContentFallbackGlyph> PDFContentFontProvider::encode(PDFContentEd
 
         const size_t fontIndex = assignment->first;
         const Impl::Font& font = family.fonts[fontIndex];
-        PDFObjectReference reference;
-        if (!touched.count(fontIndex) && !font.versions.empty() && m_impl->isVersionAlive(session, font.versions.back()))
-        {
-            reference = font.versions.back();
-        }
-        else
+        PDFObjectReference reference = !touched.count(fontIndex) ? m_impl->getCompleteVersion(session, key, fontIndex, false, font.glyphs.size()) : PDFObjectReference();
+        if (!reference.isValid())
         {
             reference = m_impl->createVersion(session, key, fontIndex);
         }
@@ -655,7 +1491,7 @@ std::vector<PDFContentFallbackGlyph> PDFContentFontProvider::encode(PDFContentEd
         const auto [fontIndex, glyphIndex] = *assignments[i];
         const PDFObjectReference reference = fontReferences[fontIndex];
         auto versionIt = m_impl->versions.find(reference);
-        if (versionIt == m_impl->versions.end() || !versionIt->second.font)
+        if (versionIt == m_impl->versions.end() || !versionIt->second.font || glyphIndex >= versionIt->second.glyphCount)
         {
             continue;
         }
@@ -668,17 +1504,45 @@ std::vector<PDFContentFallbackGlyph> PDFContentFontProvider::encode(PDFContentEd
         glyph.width = family.fonts[fontIndex].glyphs[glyphIndex].advance * 0.001;
     }
 
+    // Stage E7: the characters of the embedded fonts - the CID as two bytes, the high-order one first, and the width
+    // of /W x 0.001 (contract 2, "the widths")
+    for (size_t i = 0; i < codePoints.size(); ++i)
+    {
+        if (!embeddedAssignments[i])
+        {
+            continue;
+        }
+
+        const auto [fontIndex, glyphIndex] = *embeddedAssignments[i];
+        const PDFObjectReference reference = embeddedReferences[fontIndex];
+        auto versionIt = m_impl->versions.find(reference);
+        const Impl::EmbeddedFont& font = family.embeddedFonts[fontIndex];
+        if (versionIt == m_impl->versions.end() || !versionIt->second.font || glyphIndex >= versionIt->second.glyphCount || glyphIndex >= font.widths.size())
+        {
+            continue;
+        }
+
+        const size_t cid = glyphIndex + 1;
+        PDFContentFallbackGlyph& glyph = result[i];
+        glyph.isEncoded = true;
+        glyph.isEmbedded = true;
+        glyph.font = reference;
+        glyph.fontPointer = versionIt->second.font;
+        glyph.code = QByteArray(1, char((cid >> 8) & 0xFF)) + QByteArray(1, char(cid & 0xFF));
+        glyph.width = font.widths[glyphIndex] * 0.001;
+    }
+
     return result;
 }
 
 bool PDFContentFontProvider::hasGlyph(char32_t codePoint, const PDFContentFontRequest& request)
 {
     Impl::Family& family = m_impl->getFamily(request);
-    if (family.codes.count(codePoint))
+    if (family.codes.count(codePoint) || family.embeddedCodes.count(codePoint))
     {
         return true;
     }
-    return m_impl->extractGlyph(family, codePoint).has_value();
+    return m_impl->findSource(family, codePoint).has_value();
 }
 
 bool PDFContentFontProvider::isFallbackFont(PDFObjectReference reference) const
@@ -695,17 +1559,18 @@ PDFObjectReference PDFContentFontProvider::getLatestFont(const PDFContentEditSes
     }
 
     const Impl::Version& version = it->second;
-    auto familyIt = m_impl->families.find(version.familyKey);
-    if (familyIt == m_impl->families.end() || version.fontIndex >= familyIt->second.fonts.size())
+    const std::vector<PDFObjectReference>* fontVersions = m_impl->getFontVersions(version);
+    if (!fontVersions)
     {
         return reference;
     }
 
-    // The newest version, which still exists, has every code of the older ones
-    const std::vector<PDFObjectReference>& versions = familyIt->second.fonts[version.fontIndex].versions;
+    // The newest version, which still exists, has every code of the older ones (both kinds: a code never changes
+    // its glyph in a later version of its font) - a version of the same font only
+    const std::vector<PDFObjectReference>& versions = *fontVersions;
     for (auto versionIt = versions.rbegin(); versionIt != versions.rend(); ++versionIt)
     {
-        if (m_impl->isVersionAlive(session, *versionIt))
+        if (m_impl->isVersionOf(*versionIt, version.familyKey, version.fontIndex, version.isEmbedded) && m_impl->isVersionAlive(session, *versionIt))
         {
             auto newer = m_impl->versions.find(*versionIt);
             if (newer != m_impl->versions.end() && newer->second.glyphCount >= version.glyphCount)
@@ -727,6 +1592,32 @@ PDFFontPointer PDFContentFontProvider::getFont(PDFObjectReference reference) con
 std::optional<PDFContentPath> PDFContentFontProvider::getGlyphPath(PDFObjectReference font, unsigned int code) const
 {
     auto it = m_impl->versions.find(font);
+    if (it != m_impl->versions.end() && it->second.isEmbedded)
+    {
+        // Stage E7: the CID 1 ... the glyph count of the version - the outline of its glyph in the face of its source,
+        // converted as the Type 3 glyphs are (kept per glyph)
+        auto familyIt = m_impl->families.find(it->second.familyKey);
+        if (code < 1 || code > it->second.glyphCount || familyIt == m_impl->families.end() || it->second.fontIndex >= familyIt->second.embeddedFonts.size())
+        {
+            return std::nullopt;
+        }
+
+        const Impl::EmbeddedFont& embeddedFont = familyIt->second.embeddedFonts[it->second.fontIndex];
+        const QRawFont* rawFont = m_impl->getSourceRawFont(familyIt->second, embeddedFont.source);
+        if (!rawFont || !embeddedFont.value || code > embeddedFont.value->glyphs.size())
+        {
+            return std::nullopt;
+        }
+
+        const quint16 sourceGlyph = embeddedFont.value->glyphs[code - 1].sourceGlyph;
+        auto pathIt = embeddedFont.paths.find(sourceGlyph);
+        if (pathIt == embeddedFont.paths.end())
+        {
+            pathIt = embeddedFont.paths.emplace(sourceGlyph, Impl::getGlyphOutline(*rawFont, sourceGlyph)).first;
+        }
+        return pathIt->second;
+    }
+
     if (it == m_impl->versions.end() || code < unsigned(FIRST_CODE))
     {
         return std::nullopt;
@@ -783,7 +1674,9 @@ std::map<PDFObjectReference, PDFObjectReference> PDFContentFontProvider::getVers
     std::map<PDFObjectReference, PDFObjectReference> result;
     for (const auto& item : m_impl->versions)
     {
-        if (!m_impl->isVersionAlive(session, item.first))
+        // The Type 3 versions only (the document writer tests them by their /CharProcs); the embedded versions are
+        // given by getEmbeddedFonts
+        if (item.second.isEmbedded || !m_impl->isVersionAlive(session, item.first))
         {
             continue;
         }
@@ -793,6 +1686,88 @@ std::map<PDFObjectReference, PDFObjectReference> PDFContentFontProvider::getVers
         {
             result[item.first] = latest;
         }
+    }
+    return result;
+}
+
+// ---- additions of stage E7 (contract 3 of pdfcontentfonts.h) ----
+
+bool PDFContentFontProvider::isEmbeddable(const PDFContentFontRequest& request)
+{
+    // The own system font of the request: permitted (a font file, fsType), its face accepted, its style not
+    // synthesized - decided once per request (isSourceEmbeddable keeps the answer with the family, the tables read for
+    // it are released here, when no font of the session holds the face)
+    Impl::Family& family = m_impl->getFamily(request);
+    if (!family.isSubstitutePermitted)
+    {
+        return false;
+    }
+
+    // MAXIMUM_EMBEDDED_FACES faces in use, and the face of the request is none of them: its first character would be
+    // Type 3 - false now, without deciding the source (a face in use is let go with the last version of its fonts) and
+    // without reading its tables
+    if (m_impl->isOverFaceLimit(family.substitute))
+    {
+        return false;
+    }
+    return m_impl->isSourceEmbeddable(family, 0, nullptr);
+}
+
+void PDFContentFontProvider::forgetDroppedVersions(const PDFContentEditSession* session)
+{
+    if (session)
+    {
+        m_impl->eraseDeadVersions(session);
+    }
+}
+
+size_t PDFContentFontProvider::getFaceWithTablesCount() const
+{
+    size_t count = 0;
+    for (const auto& item : m_impl->faces)
+    {
+        count += item.second.face.expired() ? 0 : 1;
+    }
+    return count;
+}
+
+size_t PDFContentFontProvider::getVersionCount() const
+{
+    return m_impl->versions.size();
+}
+
+bool PDFContentFontProvider::isEmbeddedFont(PDFObjectReference reference) const
+{
+    auto it = m_impl->versions.find(reference);
+    return it != m_impl->versions.end() && it->second.isEmbedded;
+}
+
+std::map<PDFObjectReference, std::shared_ptr<const PDFContentEmbeddedFontVersion>> PDFContentFontProvider::getEmbeddedFonts(const PDFContentEditSession* session) const
+{
+    // Lookups only (every snapshot calls it): the current value of each font, one pointer for all of its versions.
+    // Every version, whose objects the session has, whatever the undo position says: a version made by a command, which
+    // was merged into the step before it, counts as pending while a later step is undone (isPending), but the content
+    // names it - the writer must reduce it (contract 4)
+    std::map<PDFObjectReference, std::shared_ptr<const PDFContentEmbeddedFontVersion>> result;
+    for (const auto& item : m_impl->versions)
+    {
+        const Impl::Version& version = item.second;
+        if (!version.isEmbedded || !m_impl->isVersionObjectsAlive(session, item.first))
+        {
+            continue;
+        }
+
+        auto familyIt = m_impl->families.find(version.familyKey);
+        if (familyIt == m_impl->families.end() || version.fontIndex >= familyIt->second.embeddedFonts.size())
+        {
+            continue;
+        }
+
+        auto embeddedVersion = std::make_shared<PDFContentEmbeddedFontVersion>();
+        embeddedVersion->font = familyIt->second.embeddedFonts[version.fontIndex].value;
+        embeddedVersion->glyphCount = version.glyphCount;
+        embeddedVersion->references = version.references;
+        result[item.first] = std::move(embeddedVersion);
     }
     return result;
 }

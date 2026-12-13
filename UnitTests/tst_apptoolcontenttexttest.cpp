@@ -2035,8 +2035,10 @@ void AppToolContentTextTest::selectionCardOfTyping()
 void AppToolContentTextTest::newTextCardAndDefaults()
 {
     // Item 14 (frame -text-new-box, zadani_gui.md 4.19): the card Text is shown from the start of a new text and shows what
-    // its first character gets - the size the user set last by the card (18 here, else 12), a Type 3 font (QE.1): Rendering
-    // and Add to the clipping path disabled with the note; a size set there is kept for the character
+    // its first character gets - the size the user set last by the card (18 here, else 12); in a family, whose face cannot
+    // be embedded with TrueType outlines (the variable family of the test, not a font of the machine), a Type 3 font
+    // (QE.1): Rendering and Add to the clipping path disabled with the note; a size set there is kept for the character
+    QVERIFY(pdftest::ContentTestFonts::registerVariableFamily());
     ContentTextTestFixture fixture(ContentTextTestHelper::createDocument(ContentTextTestHelper::basicContent()));
     QVERIFY(fixture.showPage(0));
     QCOMPARE(fixture.editor()->getNewTextFontSize(), 12.0);
@@ -2049,6 +2051,11 @@ void AppToolContentTextTest::newTextCardAndDefaults()
     QVERIFY(fixture.controller()->activateTool(QString::fromLatin1(pdf::PDFAppEditContentToolIds::TEXT)));
     QVERIFY(fixture.editor()->startNewText(QPointF(50.0, 40.0), std::nullopt));
     QVERIFY(fixture.context->isCardRequested(QString::fromLatin1(pdf::PDFAppEditContentCardIds::TEXT)));
+    pdf::PDFContentTextProperties family;
+    family.font = pdf::PDFContentFontRequest();
+    family.font->family = pdftest::ContentTestFonts::getVariableFamily();
+    QVERIFY(fixture.editor()->setProperties(family));
+    QCOMPARE(fixture.editor()->getNewTextFamily(), pdftest::ContentTestFonts::getVariableFamily());
     const pdf::PDFAppEditContentCardEntry* entry = fixture.registry.findCard(QString::fromLatin1(pdf::PDFAppEditContentCardIds::TEXT));
     QVERIFY(entry->isShown(fixture.context));
     QWidget host;

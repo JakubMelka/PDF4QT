@@ -518,7 +518,8 @@ void ContentAppenderTest::appenderTextOnPage()
     // "Page 1" at (100, 20), size 10: exactly one new text object behind the blue square; read again by a session of
     // the written document, the origin of its first glyph (the text matrix before it, mapped by the matrix of the
     // object, ISO 32000-2, 9.4.2) is (100, 20) of the page; the page gained a font. The row is about the system font
-    // of a new text (a fallback font of the session, Type 3 until stage E7).
+    // of a new text (a fallback font of the session: an embedded TrueType subset, or a Type 3 font where its face
+    // cannot be embedded - the row asserts neither kind).
     const PDFDocumentPointer input = Helper::pointer(Documents::createAppenderDocument(1));
     PDFContentAppender appender(input, PDFCMSPointer());
     PDFContentNewTextOptions options;

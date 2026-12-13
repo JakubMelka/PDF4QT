@@ -515,8 +515,9 @@ class PDFContentStructureModel;
 //     i, "family": "<the name as given, cut to 64 characters>" } ] (one item per operation and family). The bridge
 //     shows it to the user in the confirmation and gives it back to the assistant.
 //   - A character no font of the system has: the page cannot be written (AS TODAY: an error of the page).
-//   - New text is written in Type 3 fonts made of the outlines of the system font until the embedding of TrueType
-//     subsets exists (stage E7); the documentation says what is true today.
+//   - New text is written in an embedded subset of the TrueType font of the system, where the face allows it (TrueType
+//     outlines, no variable font, fsType, a style the system does not synthesize), else in a Type 3 font made of its
+//     outlines (pdfcontentfonts.h, contract 3); the documentation says which.
 //
 // Rows of contract 3 (UnitTestsContentMcp): scriptImageByIndex, scriptImagePathRefused, scriptImageIndexMissing,
 //   scriptImageMinusOne, scriptImagesUnused, listRefusesImages, scriptFontFamilyNotInstalled,

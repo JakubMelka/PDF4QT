@@ -34,6 +34,7 @@
 #include "pdfcomponentsections.h"
 #include "pdfcontentcommands_text.h"
 #include "pdfcontenteditsession.h"
+#include "pdfcontentfonts.h"
 #include "pdfcontenttext.h"
 #include "pdffluentwidgets.h"
 
@@ -65,6 +66,7 @@ public:
     PDFAppEditContentMixedValue<bool> isWrapped;
     PDFAppEditContentMixedValue<int> alignment;
     QString fontNote;
+    QString type3Note;          ///< The text of the note of the disabled rows Rendering and Add to the clipping path
     bool hasType3 = false;
     bool hasText = false;
     bool isChangeable = false;
@@ -184,7 +186,8 @@ public:
         m_rendering->addItem(tr("Invisible"));
         m_clip = new QCheckBox(tr("Add to the clipping path"), m_expandedRows);
         m_clip->setObjectName(QStringLiteral("editContentTextClip"));
-        m_type3Note = PDFAppEditContentCardTools::createNote(tr("This text uses a Type 3 font, whose glyphs are drawn as small pictures: Rendering and Add to the clipping path have no effect on it. Convert to Paths gives it an outline."), m_expandedRows);
+        // The text of the note follows the state (updateCard): a text, which exists, or a new text before its first character
+        m_type3Note = PDFAppEditContentCardTools::createNote(QString(), m_expandedRows);
         m_type3Note->setObjectName(QStringLiteral("editContentTextType3Note"));
         if (expandedLayout)
         {
@@ -267,7 +270,8 @@ public:
         m_content->setEnabled(values.isChangeable);
 
         // The font: the font of the characters first, then the families of the system (a new text is written in a fallback
-        // font of the family, Type 3 until stage E7). R10-12: the families are filled once, the first row follows the text.
+        // font of the family: an embedded subset of it, or a Type 3 font of its outlines, when its face cannot be embedded).
+        // R10-12: the families are filled once, the first row follows the text.
         m_font->setMixed(false);
         const QString fontName = values.fontName.getValue().value_or(QString());
         if (m_font->count() == 0 || m_isFamiliesStale)
@@ -302,9 +306,11 @@ public:
         m_clip->setTristate(values.renderingMode.isMixed());
         m_clip->setCheckState(values.renderingMode.isMixed() ? Qt::PartiallyChecked : (isClipping ? Qt::Checked : Qt::Unchecked));
 
-        // A Type 3 font: the rendering mode has no effect (ISO 32000-2, 9.3.6) - disabled with the reason
+        // A glyph in a Type 3 font: it cannot be stroked or added to the clipping path (ISO 32000-2, 9.3.6), so the command
+        // refuses every rendering mode for the range - disabled with the reason (a text, which exists, or a new text)
         m_rendering->setEnabled(!values.hasType3);
         m_clip->setEnabled(!values.hasType3);
+        m_type3Note->setText(values.type3Note);
         m_type3Note->setVisible(values.hasType3);
 
         const bool isWrapped = values.isWrapped.getValue().value_or(false) && !values.isWrapped.isMixed();
@@ -375,6 +381,7 @@ private:
     PDFAppEditContentTextCardValues readValues() const
     {
         PDFAppEditContentTextCardValues values;
+        values.type3Note = getType3Note();
         const PDFAppEditContentContext* context = getContext();
         const PDFAppEditContentTextEditor* editor = PDFAppEditContentTextEditor::get(context);
         if (!context)
@@ -384,18 +391,25 @@ private:
 
         if (editor && editor->isNewTextPending() && !editor->isTyping())
         {
-            // R10 item 14 (frame -text-new-box): a new text before its first character - the properties the character gets
+            // R10 item 14 (frame -text-new-box): a new text before its first character - the properties the character gets.
+            // Its glyphs are in an embedded subset, when the system font of its family can be embedded, else in a Type 3
+            // font (the provider keeps the answer of a request: a lookup after the first update)
+            const QString family = editor->getNewTextFamily();
+            PDFContentFontRequest request;
+            request.family = family;
+            PDFContentFontProvider* provider = context->getSession() ? context->getSession()->getFontProvider() : nullptr;
             PDFContentTextRangeState state;
             state.glyphCount = 1;
-            state.fontName = editor->getNewTextFamily();
+            state.fontName = family;
             state.fontSize = editor->getNewTextFontSize();
             state.characterSpacing = 0.0;
             state.wordSpacing = 0.0;
             state.horizontalScaling = 100.0;
             state.rise = 0.0;
             state.renderingMode = TextRenderingMode::Fill;
-            state.hasType3 = true;
+            state.hasType3 = !provider || !provider->isEmbeddable(request);
             values.add(state);
+            values.type3Note = getNewTextType3Note(family);
             addPending(&values, editor->getPendingProperties());
             const PDFContentTextProperties& pending = editor->getPendingProperties();
             values.lineSpacing.add(pending.leading.value_or(1.2 * editor->getNewTextFontSize()));
@@ -448,6 +462,23 @@ private:
         return values;
     }
 
+    /// The note of the disabled rows Rendering and Add to the clipping path for a text, which exists: true for every
+    /// reason a text is in a Type 3 font (a font of the document, a text of an earlier version, a face, which cannot be
+    /// embedded with TrueType outlines). The reasons of a new text are examples; the last two cover the others of the
+    /// fonts of a session (a face the subsetter refuses - a damaged glyph, a hinting table too large -, and the limit
+    /// of the faces in use).
+    static QString getType3Note()
+    {
+        return tr("This text, or a part of it, uses a Type 3 font, whose glyphs are drawn as small pictures: it cannot be stroked or added to the clipping path, so Rendering and Add to the clipping path are not available. A new text gets such a font, when its system font cannot be embedded with TrueType outlines (for example a font with other outlines, a variable font, a bold or italic style the family does not have, a font this tool cannot read, or too many different fonts in one session). Convert to Paths gives it an outline.");
+    }
+
+    /// The note of the disabled rows for a new text before its first character in \p family, which cannot be embedded
+    /// (the reasons are examples, as in getType3Note)
+    static QString getNewTextType3Note(const QString& family)
+    {
+        return tr("%1 cannot be embedded with TrueType outlines (for example a font with other outlines, a variable font, a font whose license forbids it, a font this tool cannot read, or too many different fonts in one session), so a text in it is written in a Type 3 font or in another font of this computer. The glyphs of a Type 3 font are drawn as small pictures: such a text cannot be stroked or added to the clipping path, so Rendering and Add to the clipping path are not available.").arg(family);
+    }
+
     /// The pending properties of the next typed character are shown as its values
     static void addPending(PDFAppEditContentTextCardValues* values, const PDFContentTextProperties& pending)
     {
@@ -471,7 +502,9 @@ private:
         values->alignment.add(int(wrap.alignment));
         const QString note = PDFAppEditContentTextCards::getFontNote(model);
         values->fontNote = values->hasText && values->fontNote != note ? QString() : note;
-        values->hasType3 = values->hasType3 || state.hasType3;
+        // hasType3 is not taken from the whole text: the card acts on the characters of the range it added (typing: the
+        // selected characters or the one in front of the caret), and SetTextProperties refuses a rendering mode only for
+        // a range with a glyph in a Type 3 font
         values->hasText = true;
     }
 
@@ -859,7 +892,8 @@ QString PDFAppEditContentTextCards::getFontNote(const PDFContentTextModel& model
 
     if (isEveryRunFallback)
     {
-        // A new text (KE.4: the text stays; stage E7 embeds a real subset)
+        // A new text (KE.4: the text stays; its fallback fonts are written as an embedded subset of the system font, or as
+        // a Type 3 font of its outlines - embedded either way)
         return tr("System font · embedded as a subset when the changes are applied.");
     }
     if (isEveryRunInvisible)

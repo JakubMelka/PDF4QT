@@ -46,6 +46,7 @@ namespace pdf
 {
 class PDFContentFontProvider;
 class PDFOperationControl;
+struct PDFContentEmbeddedFontVersion;
 
 // Edit Content, stage E0, package P03. Plan: zadani_jadro.md 4.6 (session, snapshot); zadani.md
 // 9.3, RE-15, RE-16; zadani_overeni.md 6.1 (queue of containers), 6.3 (threads and ownership).
@@ -88,6 +89,12 @@ struct PDFContentEditSnapshot
     PDFInteger tagsMoved = 0;                   ///< The elements moved by MoveTag (PDFContentStructureCommands::getMovedTags), each once; an element the session added or removed does not count
     PDFInteger tagsChanged = 0;                 ///< The elements changed by SetTagProperties (getChangedTags), each once; an element the session added or removed does not count
     PDFInteger objectsMarkedAsArtifacts = 0;    ///< The objects marked by MarkArtifact (getArtifactObjects), each once by its node
+
+    // Stage E7 (pdfcontentfontembedding.h, contract 4): the versions of the embedded TrueType fonts the session still
+    // has, by the reference of their font object (PDFContentFontProvider::getEmbeddedFonts; each is a key of newObjects) -
+    // the document writer writes one font per font of the session with the glyphs the written content uses. Empty in a
+    // snapshot made by code, which does not know the member: the fonts are then written as the session has them.
+    std::map<PDFObjectReference, std::shared_ptr<const PDFContentEmbeddedFontVersion>> embeddedFonts;
 
     bool isEmpty() const { return containers.empty() && !structure && replacedObjects.empty() && !layers; }
 };

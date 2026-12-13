@@ -1740,9 +1740,13 @@ PDFContentDisplayHelper::FallbackOutlines PDFContentDisplayHelper::getFallbackOu
 {
     FallbackOutlines result;
 
+    // A Type 3 font of the provider, or (stage E7) a Type 0 font of the provider - an embedded subset of a TrueType
+    // font, whose glyph space is 1000 units per em too (pdfcontentfonts.h, contract 3)
     const PDFContentNode::Data& data = show.getData();
-    const PDFType3Font* font = dynamic_cast<const PDFType3Font*>(data.textState.font.data());
-    if (!context.fontProvider || !font || !show.getSymbolicState())
+    const PDFFont* font = data.textState.font.data();
+    const PDFType3Font* type3Font = dynamic_cast<const PDFType3Font*>(font);
+    const bool isProviderKind = type3Font || (font && font->getFontType() == FontType::Type0);
+    if (!context.fontProvider || !isProviderKind || !show.getSymbolicState())
     {
         return result;
     }
@@ -1767,7 +1771,9 @@ PDFContentDisplayHelper::FallbackOutlines PDFContentDisplayHelper::getFallbackOu
     // glyph space of the display is the text space scaled by |Tfs| (PDFContentTextItem::outline),
     // the sign of Tfs, Th and the rise are in PDFContentDisplayGlyph::matrix
     // (PDFContentType3OutlineCollector::getGlyphToDisplay: the same mapping as of the Type 3 fonts of the document)
-    result.glyphToDisplay = PDFContentType3OutlineCollector::getGlyphToDisplay(font->getFontMatrix(), data.textState.fontSize);
+    // (an embedded font of the provider: the glyph space of getGlyphPath is mapped by [0.001 0 0 0.001 0 0])
+    const QTransform fontMatrix = type3Font ? type3Font->getFontMatrix() : QTransform(0.001, 0.0, 0.0, 0.001, 0.0, 0.0);
+    result.glyphToDisplay = PDFContentType3OutlineCollector::getGlyphToDisplay(fontMatrix, data.textState.fontSize);
     makePlain(result.glyphToDisplay);
     result.font = reference;
     return result;
@@ -1811,9 +1817,11 @@ std::shared_ptr<const PDFGlyphOutline> PDFContentDisplayHelper::getFallbackOutli
         return it->second;
     }
 
-    // A code of one byte (a Type 3 font); a glyph without a font of typing has no code at all
+    // A code of one byte (a Type 3 font) or of two bytes (an embedded font, stage E7); a glyph without a font of
+    // typing has no code at all
     std::shared_ptr<const PDFGlyphOutline> outline;
-    const std::optional<PDFContentPath> path = item.codeBytes.size() == 1 ? context.fontProvider->getGlyphPath(outlines.font, item.code) : std::nullopt;
+    const bool hasCode = item.codeBytes.size() == 1 || item.codeBytes.size() == 2;
+    const std::optional<PDFContentPath> path = hasCode ? context.fontProvider->getGlyphPath(outlines.font, item.code) : std::nullopt;
     if (path)
     {
         // A local painter path of this thread only; the outline copies its elements (plain data).

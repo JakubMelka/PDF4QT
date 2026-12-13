@@ -40,6 +40,7 @@
 #include "pdfshortcutrepository.h"
 
 #include "pdfcontenteditsession.h"
+#include "pdfcontentfonts.h"
 #include "pdfcontentundostack.h"
 #include "pdfpainterutils.h"
 #include "pdfthemefonts.h"
@@ -875,9 +876,17 @@ bool PDFAppEditContentTextEditor::replace(size_t first, size_t count, const QStr
         m_anchor = m_caret;
         m_isCaretAtLineStart = !text.isEmpty() && text.endsWith(QChar(u'\n')) && PDFAppEditContentTextEditHelper::isLineBoundary(m_model, m_caret);
 
-        if (isWithProperties && inserted > 0)
+        // Contract 6, rule 3b for the typed characters: a typed character went to a Type 3 font (the font of the place
+        // lacks it and its fallback face is not embedded, or a run of a document Type 3 font) - the command would
+        // refuse the rendering mode and the other properties with it, so the mode is left out for this command only
+        PDFContentTextProperties typedProperties = properties;
+        if (isWithProperties && inserted > 0 && m_model.getRangeState(first, inserted).hasType3)
         {
-            executeTextCommand(PDFContentTextCommands::createSetTextProperties(node, first, inserted, properties));
+            typedProperties.renderingMode = std::nullopt;
+        }
+        if (isWithProperties && inserted > 0 && !typedProperties.isEmpty())
+        {
+            executeTextCommand(PDFContentTextCommands::createSetTextProperties(node, first, inserted, typedProperties));
             if (!guard || PDFDeferredDeletion::isRetired(this) || !m_context)
             {
                 return false;
@@ -1607,6 +1616,18 @@ bool PDFAppEditContentTextEditor::setProperties(const PDFContentTextProperties& 
     {
         // R10 item 14: the card shows and changes the properties the first character of the new text gets
         PDFAppEditContentTextEditHelper::mergeProperties(&m_pendingProperties, properties, true);
+        if (m_pendingProperties.renderingMode)
+        {
+            // Contract 6, rule 3a: a family, whose face cannot be embedded, writes the text in a Type 3 font, which takes
+            // no rendering mode - the mode is forgotten, so that the disabled rows of the card show what the text gets
+            PDFContentFontRequest request;
+            request.family = getNewTextFamily();
+            PDFContentFontProvider* provider = context->getSession() ? context->getSession()->getFontProvider() : nullptr;
+            if (!provider || !provider->isEmbeddable(request))
+            {
+                m_pendingProperties.renderingMode = std::nullopt;
+            }
+        }
         notifyChanged();
         return true;
     }
@@ -2086,7 +2107,8 @@ bool PDFAppEditContentTextEditor::createNewText(const QString& text)
 
     // The font of a new text (R10 item 14): the one set by the card for this text, else the last one the user set by the
     // card in this tool, else the font of the user interface (frame -text-new-box: Inter) at 12 pt - a fallback font of the
-    // session (a Type 3 font until stage E7, QE.1: embedded either way, so the standard Helvetica gives no advantage)
+    // session: an embedded subset of the font, or a Type 3 font of its outlines (QE.1: embedded either way, so the
+    // standard Helvetica gives no advantage)
     PDFContentNewTextOptions options;
     options.font.family = getNewTextFamily();
     options.fontSize = getNewTextFontSize();
@@ -2139,10 +2161,20 @@ bool PDFAppEditContentTextEditor::createNewText(const QString& text)
     if (newText.isValid() && isWithProperties)
     {
         const PDFContentTextModel model = PDFContentTextCommands::getModel(m_context->getSession(), newText);
-        executeTextCommand(PDFContentTextCommands::createSetTextProperties(newText, 0, model.getItemCount(), remaining));
-        if (!guard || !m_context)
+        if (model.getRangeState(0, model.getItemCount()).hasType3)
         {
-            return false;
+            // Contract 6, rule 3b: a glyph of the new text is in a Type 3 font all the same (another font of the computer
+            // wrote the character, or the subsetter refused its glyph) - the command would refuse the rendering mode and
+            // the other properties with it
+            remaining.renderingMode = std::nullopt;
+        }
+        if (!remaining.isEmpty())
+        {
+            executeTextCommand(PDFContentTextCommands::createSetTextProperties(newText, 0, model.getItemCount(), remaining));
+            if (!guard || !m_context)
+            {
+                return false;
+            }
         }
     }
     if (isWithProperties)

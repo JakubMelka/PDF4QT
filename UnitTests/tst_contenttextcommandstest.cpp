@@ -40,6 +40,7 @@
 #include "pdfdocumenttextindex.h"
 
 #include "contenttestdocuments.h"
+#include "contenttestfonts.h"
 
 #include <QElapsedTimer>
 #include <QGuiApplication>
@@ -99,6 +100,16 @@ class ContentTextCommandsTestData
 {
 public:
     ContentTextCommandsTestData() = delete;
+
+    /// The options of a new text in a Type 3 fallback font on every machine (stage E7): the regular request of the
+    /// variable family of contenttestfonts.h - the embedding refuses a variable font, so its glyphs stay Type 3
+    /// (pdfcontentfontembedding.h, contract 2); the rows about the Type 3 fonts keep their subject with it
+    static PDFContentNewTextOptions type3Options()
+    {
+        PDFContentNewTextOptions options;
+        options.font.family = pdftest::ContentTestFonts::getVariableFamily();
+        return options;
+    }
 
     static void appendU16(QByteArray* data, int value)
     {
@@ -679,6 +690,9 @@ void ContentTextCommandsTest::initTestCase()
     QVERIFY(model.isEditable());
     QCOMPARE(model.getGlyphCount(), size_t(2));
     QVERIFY(model.getItems()[0].outline != nullptr);
+
+    // Stage E7: the family of the rows about the Type 3 fallback fonts (Data::type3Options)
+    QVERIFY(pdftest::ContentTestFonts::registerVariableFamily());
 }
 
 void ContentTextCommandsTest::splitKeepsMoveAndColor()
@@ -1008,7 +1022,7 @@ void ContentTextCommandsTest::fallbackGlyphsShared()
     ContentTextCommandsFixture fixture(Data::createDocument("0 0 1 1 re f"));
     const QString characters = QStringLiteral("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWX");
     QCOMPARE(characters.size(), qsizetype(50));
-    PDFContentNewTextOptions options;
+    const PDFContentNewTextOptions options = Data::type3Options();
     QVERIFY(fixture.execute(PDFContentTextCommands::createAddText(fixture.root(), -1, QPointF(10, 10), characters.left(1), options)));
     for (qsizetype i = 1; i < characters.size(); ++i)
     {
@@ -1024,7 +1038,7 @@ void ContentTextCommandsTest::sharedGlyphsSurviveUndo()
     // R9-16: "a" typed and undone, then "b" typed: the push drops the objects of the undone step - the font named by
     // the text must not share a glyph procedure of it; every /CharProcs entry of the font is an object of the session
     ContentTextCommandsFixture fixture(Data::createDocument("0 0 1 1 re f"));
-    QVERIFY(fixture.execute(PDFContentTextCommands::createAddText(fixture.root(), -1, QPointF(10, 10), QStringLiteral("x"), PDFContentNewTextOptions())));
+    QVERIFY(fixture.execute(PDFContentTextCommands::createAddText(fixture.root(), -1, QPointF(10, 10), QStringLiteral("x"), Data::type3Options())));
     QVERIFY(fixture.execute(PDFContentTextCommands::createReplaceText(fixture.text(), 1, 0, QStringLiteral("a"), std::nullopt)));
     QVERIFY(fixture.session()->undo().has_value());
     QVERIFY(fixture.execute(PDFContentTextCommands::createReplaceText(fixture.text(), 0, 0, QStringLiteral("b"), std::nullopt)));
@@ -1062,9 +1076,9 @@ void ContentTextCommandsTest::versionMapOfFallbackFonts()
     // gives the newest version (it has every code of the older one) for the older one. After the undo of the second
     // text its version belongs to an undone step (the next push drops it): the older version is written as itself.
     ContentTextCommandsFixture fixture(Data::createDocument("0 0 1 1 re f"));
-    QVERIFY(fixture.execute(PDFContentTextCommands::createAddText(fixture.root(), -1, QPointF(10, 10), QStringLiteral("a"), PDFContentNewTextOptions())));
+    QVERIFY(fixture.execute(PDFContentTextCommands::createAddText(fixture.root(), -1, QPointF(10, 10), QStringLiteral("a"), Data::type3Options())));
     const PDFObjectReference first = fixture.model(0).getRuns().front().fontObject.getReference();
-    QVERIFY(fixture.execute(PDFContentTextCommands::createAddText(fixture.root(), -1, QPointF(10, 40), QStringLiteral("b"), PDFContentNewTextOptions())));
+    QVERIFY(fixture.execute(PDFContentTextCommands::createAddText(fixture.root(), -1, QPointF(10, 40), QStringLiteral("b"), Data::type3Options())));
     const PDFObjectReference second = fixture.model(1).getRuns().front().fontObject.getReference();
     QVERIFY(first != second);
 
@@ -1078,7 +1092,7 @@ void ContentTextCommandsTest::versionMapOfFallbackFonts()
     QVERIFY(map.empty());
 
     // A third text after the undo (the push drops the second version): a new version, the first one maps to it
-    QVERIFY(fixture.execute(PDFContentTextCommands::createAddText(fixture.root(), -1, QPointF(10, 70), QStringLiteral("c"), PDFContentNewTextOptions())));
+    QVERIFY(fixture.execute(PDFContentTextCommands::createAddText(fixture.root(), -1, QPointF(10, 70), QStringLiteral("c"), Data::type3Options())));
     const PDFObjectReference third = fixture.model(1).getRuns().front().fontObject.getReference();
     QVERIFY(fixture.session()->getNewObject(second).isNull());
     QVERIFY(!fixture.session()->getNewObject(third).isNull());
@@ -1092,8 +1106,8 @@ void ContentTextCommandsTest::oneFallbackFontAfterWrite()
     // R9-16, depth of the tests (14): two texts typed at different times name one font object after the write
     // (FX10: the document writer writes the newest version of a fallback font for its older versions)
     ContentTextCommandsFixture fixture(Data::createDocument("0 0 1 1 re f"));
-    QVERIFY(fixture.execute(PDFContentTextCommands::createAddText(fixture.root(), -1, QPointF(10, 10), QStringLiteral("a"), PDFContentNewTextOptions())));
-    QVERIFY(fixture.execute(PDFContentTextCommands::createAddText(fixture.root(), -1, QPointF(10, 40), QStringLiteral("b"), PDFContentNewTextOptions())));
+    QVERIFY(fixture.execute(PDFContentTextCommands::createAddText(fixture.root(), -1, QPointF(10, 10), QStringLiteral("a"), Data::type3Options())));
+    QVERIFY(fixture.execute(PDFContentTextCommands::createAddText(fixture.root(), -1, QPointF(10, 40), QStringLiteral("b"), Data::type3Options())));
     std::unique_ptr<ContentTextCommandsFixture> reread = fixture.reread();
     QVERIFY(reread);
     QCOMPARE(reread->model(0).getRuns().front().fontObject, reread->model(1).getRuns().front().fontObject);
@@ -1143,7 +1157,7 @@ void ContentTextCommandsTest::fallbackFontNameAndSubsetting()
     // R9-18: the fallback font is a subset: its /FontName has a tag of six uppercase letters and a plus sign
     // (ISO 32000-2, 9.9.2)
     ContentTextCommandsFixture fixture(Data::createDocument("0 0 1 1 re f"));
-    QVERIFY(fixture.execute(PDFContentTextCommands::createAddText(fixture.root(), -1, QPointF(10, 10), QStringLiteral("a"), PDFContentNewTextOptions())));
+    QVERIFY(fixture.execute(PDFContentTextCommands::createAddText(fixture.root(), -1, QPointF(10, 10), QStringLiteral("a"), Data::type3Options())));
     const PDFObject font = fixture.session()->getNewObject(fixture.model().getRuns().front().fontObject.getReference());
     QVERIFY(font.isDictionary());
     const PDFObject descriptor = font.getDictionary()->get("FontDescriptor");

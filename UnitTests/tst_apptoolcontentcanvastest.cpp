@@ -55,7 +55,9 @@
 #include "pdfcatalog.h"
 #include "pdfcontentcommands_text.h"
 #include "pdfcontenteditsession.h"
+#include "pdfcontenttext.h"
 #include "pdfcontentundostack.h"
+#include "pdffont.h"
 #include "pdfdocumentbuilder.h"
 #include "pdfdocumentwriter.h"
 
@@ -70,12 +72,10 @@
 #include <QKeyEvent>
 #include <QMimeData>
 #include <QPainter>
-#include <QProcess>
 #include <QPushButton>
 #include <QScopeGuard>
 #include <QScrollBar>
 #include <QSignalSpy>
-#include <QTemporaryDir>
 #include <QVBoxLayout>
 #include <QtTest>
 
@@ -663,6 +663,7 @@ private Q_SLOTS:
     void typingItemGetsMouseInside();
 
     // stage E2, FX4 item 3: the text of the fallback fonts of the session
+    void typedFallbackGlyphDrawnByOutline_data();
     void typedFallbackGlyphDrawnByOutline();
 
     // stage E2, FX6 (FX11's report): the fill rule of a glyph outline
@@ -3802,53 +3803,57 @@ void AppToolContentCanvasTest::typingItemGetsMouseInside()
     QCOMPARE(fixture.selection()->getNodes(), std::vector<NodeReference>{ square });
 }
 
+void AppToolContentCanvasTest::typedFallbackGlyphDrawnByOutline_data()
+{
+    QTest::addColumn<QString>("family");
+    QTest::addColumn<bool>("isType3");
+    QTest::newRow("Type 3") << pdftest::ContentTestFonts::getVariableFamily() << true;
+    QTest::newRow("embedded") << pdftest::ContentTestFonts::getEmbeddableFamily() << false;
+}
+
 void AppToolContentCanvasTest::typedFallbackGlyphDrawnByOutline()
 {
     // FX4 item 3 (zadani_gui.md 4.15, zadani.md QE.1): a typed character, which the font of the text cannot write, is
-    // a glyph of a fallback font of the session (a Type 3 font made from the outlines of a system font). The canvas
-    // draws it by the outline of its glyph procedure filled in the fill color of the text - the rendering mode does not
-    // apply to a Type 3 font (ISO 32000-2, 9.3.6) - not as the light tint of its advance cell drawn for a glyph without
-    // an outline. Inside of the cell there are pixels of the fill color (the strokes) and of the paper (around them).
-    //
-    // A fallback font needs a font of the system: the platform offscreen of the test runs on Windows has none, so the
-    // row runs this program again as a child with the fonts of Windows (the other rows keep their environment)
-#ifdef Q_OS_WIN
-    if (!pdftest::ContentTestFonts::hasFontWithFile() && !qEnvironmentVariableIsSet("PDF4QT_TEST_CHILD_WITH_FONTS"))
-    {
-        QTemporaryDir resultFolder;
-        QVERIFY(resultFolder.isValid());
-        const QString resultFile = resultFolder.filePath(QStringLiteral("result.txt"));
-        const QString windowsFolder = qEnvironmentVariableIsEmpty("WINDIR") ? QStringLiteral("C:/Windows") : qEnvironmentVariable("WINDIR");
+    // a glyph of a fallback font of the session - an embedded subset of the system font (a Type 0 font), or a Type 3
+    // font made from its outlines, where its face cannot be embedded (contract 3 of pdfcontentfonts.h). The canvas
+    // draws it by the outline of its glyph filled in the fill color of the text (the rendering mode Fill), not as the
+    // light tint of its advance cell drawn for a glyph without an outline. Inside of the cell there are pixels of the
+    // fill color (the strokes) and of the paper (around them). Both kinds: the system font of the text is a family
+    // the test registers from the font of the repository (contenttestfonts.h) - the variable family stays Type 3, the
+    // embeddable one is embedded; no font of the machine is read.
+    QFETCH(QString, family);
+    QFETCH(bool, isType3);
+    QVERIFY(pdftest::ContentTestFonts::registerVariableFamily());
+    QVERIFY(pdftest::ContentTestFonts::registerEmbeddableFamily());
 
-        QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
-        environment.insert(QStringLiteral("PDF4QT_TEST_CHILD_WITH_FONTS"), QStringLiteral("1"));
-        environment.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("offscreen"));
-        environment.insert(QStringLiteral("QT_QPA_FONTDIR"), windowsFolder + QStringLiteral("/Fonts"));
-
-        QProcess child;
-        child.setProcessEnvironment(environment);
-        child.setProcessChannelMode(QProcess::MergedChannels);
-        child.start(QCoreApplication::applicationFilePath(), { QStringLiteral("typedFallbackGlyphDrawnByOutline"), QStringLiteral("-o"), resultFile + QStringLiteral(",txt") });
-        QVERIFY(child.waitForStarted(CanvasTestHelper::timeout(30000)));
-        QVERIFY(child.waitForFinished(CanvasTestHelper::timeout(120000)));
-        QFile result(resultFile);
-        const QByteArray output = child.readAll() + (result.open(QIODevice::ReadOnly) ? result.readAll() : QByteArray());
-        QVERIFY2(child.exitStatus() == QProcess::NormalExit && child.exitCode() == 0, output.constData());
-        QVERIFY2(output.contains("PASS   : AppToolContentCanvasTest::typedFallbackGlyphDrawnByOutline()"), output.constData());
-        return;
-    }
-#endif
-    if (!pdftest::ContentTestFonts::hasFontWithFile())
-    {
-        QSKIP("The platform has no font of the system: no fallback font can be made.");
-    }
-
-    // "A" of /F1 at (20, 100) in 80 pt, blue; the Cyrillic letter Zhe typed behind it (no code of WinAnsiEncoding)
+    // "A" of the Type 3 font /T of the test (a rectangle 0 0 600 700 in a cell of 700, /FontMatrix 0.001) at (20, 100)
+    // in 80 pt, blue; its descriptor names the family as /FontFamily, so a character the font lacks is asked of that
+    // family (the request similarToFont of the run). The Cyrillic letter Zhe (U+0416: Liberation Sans has it) typed
+    // behind it - the font /T has no code for it.
     using H = CanvasSceneTestHelper;
-    CanvasTestFixture fixture(H::createDocument(QByteArrayLiteral("0 0 1 rg BT /F1 80 Tf 20 100 Td (A) Tj ET\n"), [](pdf::PDFDocumentBuilder* builder)
+    CanvasTestFixture fixture(H::createDocument(QByteArrayLiteral("0 0 1 rg BT /T 80 Tf 20 100 Td (A) Tj ET\n"), [family](pdf::PDFDocumentBuilder* builder)
     {
+        const pdf::PDFObject procedure = H::D::addStreamObject(builder, H::D::DictionaryEntries(), QByteArrayLiteral("700 0 0 0 600 700 d1 0 0 600 700 re f"));
+        const pdf::PDFObject descriptor = H::D::createDictionaryObject({ { "Type", pdf::PDFObject::createName("FontDescriptor") },
+                                                                         { "FontName", pdf::PDFObject::createName("TestType3") },
+                                                                         { "FontFamily", pdf::PDFObject::createString(family.toUtf8()) },
+                                                                         { "FontWeight", pdf::PDFObject::createInteger(400) },
+                                                                         { "Flags", pdf::PDFObject::createInteger(32) },
+                                                                         { "ItalicAngle", pdf::PDFObject::createInteger(0) } });
+        const pdf::PDFObject font = H::D::createDictionaryObject({ { "Type", pdf::PDFObject::createName("Font") },
+                                                                   { "Subtype", pdf::PDFObject::createName("Type3") },
+                                                                   { "FontBBox", H::D::createIntegerArrayObject({ 0, 0, 600, 700 }) },
+                                                                   { "FontMatrix", H::D::createNumberArrayObject({ 0.001, 0, 0, 0.001, 0, 0 }) },
+                                                                   { "FirstChar", pdf::PDFObject::createInteger(65) },
+                                                                   { "LastChar", pdf::PDFObject::createInteger(65) },
+                                                                   { "Widths", H::D::createIntegerArrayObject({ 700 }) },
+                                                                   { "Encoding", H::D::createDictionaryObject({ { "Type", pdf::PDFObject::createName("Encoding") },
+                                                                                                                 { "Differences", H::D::createArrayObject({ pdf::PDFObject::createInteger(65), pdf::PDFObject::createName("A") }) } }) },
+                                                                   { "Resources", H::D::createDictionaryObject(H::D::DictionaryEntries()) },
+                                                                   { "FontDescriptor", descriptor },
+                                                                   { "CharProcs", H::D::createDictionaryObject({ { "A", procedure } }) } });
         pdf::PDFDictionaryBuilder resources;
-        resources.addEntry(pdf::PDFInplaceOrMemoryString("Font"), H::D::createDictionaryObject({ { "F1", H::D::addSimpleFontObject(builder) } }));
+        resources.addEntry(pdf::PDFInplaceOrMemoryString("Font"), H::D::createDictionaryObject({ { "T", font } }));
         return resources;
     }));
     QVERIFY(fixture.showPage(0));
@@ -3867,8 +3872,23 @@ void AppToolContentCanvasTest::typedFallbackGlyphDrawnByOutline()
 
     const pdf::PDFContentDisplayTextPointer displayText = textItem->getText();
     const pdf::PDFContentDisplayGlyph& glyph = displayText->glyphs[1];
-    QVERIFY(displayText->runs[glyph.run].isType3);
+    QCOMPARE(displayText->runs[glyph.run].isType3, isType3);
     QVERIFY2(glyph.outline, "the typed glyph has no outline: the canvas draws its cell");
+
+    // The font of the typed glyph by the model of the text: a Type 3 font, or a Type 0 font of the session
+    const pdf::PDFContentTextModel model = pdf::PDFContentTextCommands::getModel(fixture.context->getSession(), text);
+    QCOMPARE(model.getText(), QStringLiteral("A") + QChar(0x0416));
+    const pdf::PDFContentTextRun* typedRun = nullptr;
+    for (const pdf::PDFContentTextModelItem& item : model.getItems())
+    {
+        if (item.isGlyph() && item.run < model.getRuns().size())
+        {
+            typedRun = &model.getRuns()[item.run];
+        }
+    }
+    QVERIFY(typedRun && typedRun->textState.font);
+    QCOMPARE(typedRun->isType3, isType3);
+    QVERIFY(typedRun->textState.font->getFontType() == (isType3 ? pdf::FontType::Type3 : pdf::FontType::Type0));
 
     // The cell of the glyph on the page (x from 20 + 0.7 x 80 = 76), inset by a pixel against antialiasing at its edge
     const QRect cell = glyph.matrix.mapRect(glyph.cell).toAlignedRect().adjusted(1, 1, -1, -1);

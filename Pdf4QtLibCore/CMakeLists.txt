@@ -428,6 +428,10 @@ add_library(Pdf4QtLibCore SHARED
     sources/pdfcontentmcp.cpp
     sources/pdfcontentappender.h
     sources/pdfcontentappender.cpp
+    sources/pdftruetypesubsetter.h
+    sources/pdftruetypesubsetter.cpp
+    sources/pdfcontentfontembedding.h
+    sources/pdfcontentfontembedding.cpp
     sources/pdfcontentbinary.h
     sources/pdfcontenthash.h
     sources/pdfcontentfragment.h
