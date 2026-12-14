@@ -29,6 +29,7 @@
 #include <QPainterPath>
 #include <QPaintEngine>
 #include <QPainterPathStroker>
+#include <QtMath>
 
 #include <utility>
 
@@ -1892,10 +1893,28 @@ PDFBLPaintEngine::ClipMode PDFBLPaintEngine::resolveClipping(const QPainterPath&
         return ClipMode::NotVisible;
     }
 
-    QRectF clipRect = m_finalClipPathBoundingBox;
+    const QRectF& clipRect = m_finalClipPathBoundingBox;
     QRectF pathRect = path.controlPointRect();
 
-    if (!pathRect.intersects(clipRect))
+    if (isStrokeActive())
+    {
+        // The path is in the device space, but its stroke is not, so the
+        // bounding box of the path does not cover the painted area. A stroked
+        // horizontal or vertical line even has an empty bounding box. Enlarge
+        // the box by the extent of the stroke (miter joins included) mapped
+        // into the device space. A larger box only means, that the clipping is
+        // resolved exactly in more cases.
+        const qreal scaleX = qSqrt(m_currentTransform.m11() * m_currentTransform.m11() + m_currentTransform.m12() * m_currentTransform.m12());
+        const qreal scaleY = qSqrt(m_currentTransform.m21() * m_currentTransform.m21() + m_currentTransform.m22() * m_currentTransform.m22());
+        const qreal penWidth = m_currentPen.isCosmetic() ? 1.0 : m_currentPen.widthF() * qMax(scaleX, scaleY);
+        const qreal extent = qMax(penWidth, 1.0) * 0.5 * qMax(m_currentPen.miterLimit(), 1.0);
+        pathRect.adjust(-extent, -extent, extent, extent);
+    }
+
+    // QRectF::intersects returns false for an empty rectangle, so compare
+    // the edges directly, otherwise degenerate geometry would be discarded.
+    if (pathRect.left() > clipRect.right() || pathRect.right() < clipRect.left() ||
+        pathRect.top() > clipRect.bottom() || pathRect.bottom() < clipRect.top())
     {
         return ClipMode::NotVisible;
     }
