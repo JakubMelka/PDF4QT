@@ -102,6 +102,7 @@ void ScaleDialog::initialize(const DimensionScale& scale, Mode mode)
     updateResultLabel();
 
     pdf::PDFWidgetUtils::style(this);
+    adjustSize();
 }
 
 void ScaleDialog::initializeUnitComboBox(QComboBox* comboBox, const QByteArray& currentUnitId)

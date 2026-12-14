@@ -58,6 +58,7 @@ ScalePresetsDialog::ScalePresetsDialog(QWidget* parent, std::vector<DimensionSca
 
     setMinimumSize(pdf::PDFWidgetUtils::scaleDPI(this, QSize(620, 380)));
     pdf::PDFWidgetUtils::style(this);
+    adjustSize();
 }
 
 ScalePresetsDialog::~ScalePresetsDialog()
