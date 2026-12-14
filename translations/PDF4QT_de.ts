@@ -21243,17 +21243,17 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="88"/>
         <source>&amp;Horizontal Dimension</source>
-        <translation>&amp;Horizontale Dimension</translation>
+        <translation>&amp;Horizontale Bemassung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="89"/>
         <source>&amp;Vertical Dimension</source>
-        <translation>&amp;Vertikale Dimension</translation>
+        <translation>&amp;Vertikale Bemassung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="90"/>
         <source>&amp;Linear Dimension</source>
-        <translation>&amp;Lineare Dimension</translation>
+        <translation>&amp;Lineare Bemassung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="91"/>
@@ -21268,12 +21268,12 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="93"/>
         <source>&amp;Area</source>
-        <translation>&amp;Bereich</translation>
+        <translation>&amp;Fläche</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="94"/>
         <source>R&amp;ectangle Area</source>
-        <translation>&amp;Rechteckbereich</translation>
+        <translation>Rechteck&amp;fläche</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="95"/>
@@ -21293,12 +21293,12 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="138"/>
         <source>&amp;Show Dimensions</source>
-        <translation>&amp;Abmessungen anzeigen</translation>
+        <translation>Bemassungen &amp;anzeigen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="139"/>
         <source>&amp;Clear Dimensions</source>
-        <translation>&amp;Klare Dimensionen</translation>
+        <translation>Bemassungen &amp;löschen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="140"/>
@@ -21334,7 +21334,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="249"/>
         <source>&amp;Dimensions</source>
-        <translation>&amp;Abmessungen</translation>
+        <translation>&amp;Bemassung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="459"/>
