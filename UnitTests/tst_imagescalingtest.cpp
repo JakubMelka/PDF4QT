@@ -191,6 +191,7 @@ private slots:
     void testHighDpiGeometry();
     void testHighDpiImageResolution();
     void testBlend2DImageClipping();
+    void testBlend2DClippedThinLines();
 };
 
 
@@ -1316,6 +1317,104 @@ void ImageScalingTest::testBlend2DImageClipping()
                     }
                 }
             }
+        }
+    }
+}
+
+
+void ImageScalingTest::testBlend2DClippedThinLines()
+{
+    // Forms often draw their hairlines as a stroke of a horizontal or vertical
+    // line, clipped by a polygon exactly as thick as the line. The bounding box
+    // of such line has zero height (or width) in the device space, so the test,
+    // whether the path can intersect the clip region, must not discard it -
+    // QRectF::intersects returns false for an empty rectangle and the paint
+    // engine of Blend2D did not draw these lines at all. Test the scale of the
+    // screen (96 DPI) and of the print (300 DPI), both threading modes.
+    for (const qreal scale : { 96.0 / 72.0, 300.0 / 72.0 })
+    {
+        for (const bool isMultithreaded : { false, true })
+        {
+            const int width = qCeil(200.0 * scale);
+            const int height = qCeil(100.0 * scale);
+
+            QImage buffer(width, height, QImage::Format_ARGB32_Premultiplied);
+            buffer.fill(Qt::white);
+
+            {
+                pdf::PDFBLPaintDevice paintDevice(buffer, isMultithreaded);
+                QPainter painter;
+                QVERIFY(painter.begin(&paintDevice));
+                painter.setRenderHint(QPainter::Antialiasing, true);
+                painter.fillRect(QRect(0, 0, width, height), Qt::white);
+                painter.setWorldTransform(QTransform::fromScale(scale, scale));
+
+                // Clip polygons have six vertices (as written by the generator of
+                // the form), so they are not recognized as a single rectangle
+                auto drawClippedLine = [&painter](const QLineF& line)
+                {
+                    const qreal halfWidth = 0.25;
+                    const bool isHorizontal = qFuzzyCompare(line.y1(), line.y2());
+                    const QPointF normal = isHorizontal ? QPointF(0.0, halfWidth) : QPointF(halfWidth, 0.0);
+                    const QPointF direction = isHorizontal ? QPointF(halfWidth, 0.0) : QPointF(0.0, halfWidth);
+
+                    QPainterPath clipPath;
+                    clipPath.moveTo(line.p1());
+                    clipPath.lineTo(line.p1() - normal - direction);
+                    clipPath.lineTo(line.p2() - normal);
+                    clipPath.lineTo(line.p2());
+                    clipPath.lineTo(line.p2() + normal);
+                    clipPath.lineTo(line.p1() + normal + direction);
+                    clipPath.closeSubpath();
+
+                    painter.save();
+                    painter.setClipPath(clipPath, Qt::IntersectClip);
+                    painter.setPen(QPen(Qt::black, 2.0 * halfWidth, Qt::SolidLine, Qt::FlatCap, Qt::MiterJoin));
+                    painter.setBrush(Qt::NoBrush);
+
+                    QPainterPath path;
+                    path.moveTo(line.p1());
+                    path.lineTo(line.p2());
+                    painter.drawPath(path);
+                    painter.restore();
+                };
+
+                drawClippedLine(QLineF(10.0, 30.0, 190.0, 30.0));
+                drawClippedLine(QLineF(100.0, 50.0, 100.0, 90.0));
+                painter.end();
+            }
+
+            // Find the darkest row of the horizontal line and the darkest column
+            // of the vertical line, they must be painted along their lengths
+            auto getDarkness = [&buffer](int x, int y) { return 255 - qGray(buffer.pixel(x, y)); };
+
+            int horizontalDarkness = 0;
+            const int horizontalY = qRound(30.0 * scale);
+            for (int y = horizontalY - 1; y <= horizontalY; ++y)
+            {
+                int minimum = 255;
+                for (int x = qCeil(20.0 * scale); x <= qFloor(180.0 * scale); ++x)
+                {
+                    minimum = qMin(minimum, getDarkness(x, y));
+                }
+                horizontalDarkness = qMax(horizontalDarkness, minimum);
+            }
+
+            int verticalDarkness = 0;
+            const int verticalX = qRound(100.0 * scale);
+            for (int x = verticalX - 1; x <= verticalX; ++x)
+            {
+                int minimum = 255;
+                for (int y = qCeil(55.0 * scale); y <= qFloor(85.0 * scale); ++y)
+                {
+                    minimum = qMin(minimum, getDarkness(x, y));
+                }
+                verticalDarkness = qMax(verticalDarkness, minimum);
+            }
+
+            const QString message = QString("Scale %1, multithreaded %2: horizontal %3, vertical %4").arg(scale).arg(isMultithreaded).arg(horizontalDarkness).arg(verticalDarkness);
+            QVERIFY2(horizontalDarkness >= 64, qPrintable(message));
+            QVERIFY2(verticalDarkness >= 64, qPrintable(message));
         }
     }
 }
