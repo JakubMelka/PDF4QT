@@ -50,7 +50,7 @@
     <message>
         <location filename="../Pdf4QtPageMaster/assembleoutputsettingsdialog.ui" line="43"/>
         <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;In a template file name, you can use symbols &apos;#&apos; for output document number (means output document index, not input document) or &apos;@&apos; for page number of input document (if document contains more pages, it is a page number of a original document), or &apos;%&apos; for index of input document. Use more &apos;#&apos; or &apos;@&apos; or &apos;%&apos; for setting minimal number of digits (if number has less digits, the they are padded with zero).&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
-        <translation>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;In a template file name, you can use symbols &apos;#&apos; for output document number (means output document index, not input document) or &apos;@&apos; for page number of input document (if document contains more pages, it is a page number of a original document), or &apos;%&apos; for index of input document. Use more &apos;#&apos; or &apos;@&apos; or &apos;%&apos; for setting minimal number of digits (if number has less digits, the they are padded with zero).&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
+        <translation>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Im Namensmuster können Sie die Symbole &apos;#&apos; für die Nummer des Ausgabedokuments (Index des Ausgabedokuments, nicht des Eingabedokuments), &apos;@&apos; für die Seitenzahl des Eingabedokuments (enthält das Dokument mehrere Seiten, ist dies die Seitenzahl des Originaldokuments) oder &apos;%&apos; für den Index des Eingabedokuments verwenden. Mit mehreren &apos;#&apos;, &apos;@&apos; oder &apos;%&apos; legen Sie die minimale Stellenzahl fest (hat die Zahl weniger Stellen, wird sie mit Nullen aufgefüllt).&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/assembleoutputsettingsdialog.ui" line="53"/>
@@ -60,12 +60,12 @@
     <message>
         <location filename="../Pdf4QtPageMaster/assembleoutputsettingsdialog.ui" line="60"/>
         <source>Optimize images in output PDFs</source>
-        <translation type="unfinished"></translation>
+        <translation>Bilder in Ausgabe-PDFs optimieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/assembleoutputsettingsdialog.ui" line="67"/>
         <source>Image Optimization Settings...</source>
-        <translation type="unfinished"></translation>
+        <translation>Einstellungen für Bildoptimierung...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/assembleoutputsettingsdialog.ui" line="74"/>
@@ -96,12 +96,12 @@
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfsettings.cpp" line="38"/>
         <source>Use custom directory for user settings.</source>
-        <translation type="unfinished"></translation>
+        <translation>Benutzerdefiniertes Verzeichnis für Benutzereinstellungen verwenden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfsettings.cpp" line="39"/>
         <source>path</source>
-        <translation type="unfinished"></translation>
+        <translation>Pfad</translation>
     </message>
 </context>
 <context>
@@ -162,42 +162,42 @@
     <message>
         <location filename="../Pdf4QtPageMaster/croppagesdialog.ui" line="6"/>
         <source>Crop Pages</source>
-        <translation type="unfinished"></translation>
+        <translation>Seiten zuschneiden</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/croppagesdialog.ui" line="12"/>
         <source>Crop selected workspace pages. PDF pages are cropped in assembled output; images are cropped before being placed into output pages.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ausgewählte Arbeitsbereichsseiten zuschneiden. PDF-Seiten werden in der zusammengestellten Ausgabe zugeschnitten; Bilder werden vor dem Platzieren auf den Ausgabeseiten zugeschnitten.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/croppagesdialog.ui" line="24"/>
         <source>Reference page size</source>
-        <translation type="unfinished"></translation>
+        <translation>Referenzseitengrösse</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/croppagesdialog.ui" line="34"/>
         <source>Apply</source>
-        <translation type="unfinished"></translation>
+        <translation>Anwenden</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/croppagesdialog.ui" line="46"/>
         <source>Preset</source>
-        <translation type="unfinished"></translation>
+        <translation>Voreinstellung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/croppagesdialog.ui" line="52"/>
         <source>Crop margins equally</source>
-        <translation type="unfinished"></translation>
+        <translation>Ränder gleichmässig zuschneiden</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/croppagesdialog.ui" line="64"/>
         <source>Margin</source>
-        <translation type="unfinished"></translation>
+        <translation>Rand</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/croppagesdialog.ui" line="76"/>
         <source>Set crop box manually</source>
-        <translation type="unfinished"></translation>
+        <translation>Zuschneidefeld manuell festlegen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/croppagesdialog.ui" line="85"/>
@@ -222,7 +222,7 @@
     <message>
         <location filename="../Pdf4QtPageMaster/croppagesdialog.ui" line="132"/>
         <source>Resulting page size</source>
-        <translation type="unfinished"></translation>
+        <translation>Resultierende Seitengrösse</translation>
     </message>
 </context>
 <context>
@@ -238,72 +238,72 @@
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionunits.cpp" line="260"/>
         <source>%1 %2 = %3 %4</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 %2 = %3 %4</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionunits.cpp" line="358"/>
         <source>Real size (1:1)</source>
-        <translation type="unfinished"></translation>
+        <translation>Originalgrösse (1:1)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionunits.cpp" line="358"/>
         <source>The drawing is in the real size</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Zeichnung liegt in Originalgrösse vor</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionunits.cpp" line="359"/>
         <source>Metric 1:20</source>
-        <translation type="unfinished"></translation>
+        <translation>Metrisch 1:20</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionunits.cpp" line="360"/>
         <source>Metric 1:50</source>
-        <translation type="unfinished"></translation>
+        <translation>Metrisch 1:50</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionunits.cpp" line="361"/>
         <source>Metric 1:100</source>
-        <translation type="unfinished"></translation>
+        <translation>Metrisch 1:100</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionunits.cpp" line="362"/>
         <source>Metric 1:200</source>
-        <translation type="unfinished"></translation>
+        <translation>Metrisch 1:200</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionunits.cpp" line="363"/>
         <source>Metric 1:500</source>
-        <translation type="unfinished"></translation>
+        <translation>Metrisch 1:500</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionunits.cpp" line="364"/>
         <source>Metric 1:1000</source>
-        <translation type="unfinished"></translation>
+        <translation>Metrisch 1:1000</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionunits.cpp" line="365"/>
         <source>Metric 1:10000</source>
-        <translation type="unfinished"></translation>
+        <translation>Metrisch 1:10000</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionunits.cpp" line="366"/>
         <source>Architectural 1/8&quot; = 1&apos;</source>
-        <translation type="unfinished"></translation>
+        <translation>Architektur 1/8&quot; = 1&apos;</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionunits.cpp" line="367"/>
         <source>Architectural 1/4&quot; = 1&apos;</source>
-        <translation type="unfinished"></translation>
+        <translation>Architektur 1/4&quot; = 1&apos;</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionunits.cpp" line="368"/>
         <source>Engineering 1&quot; = 10&apos;</source>
-        <translation type="unfinished"></translation>
+        <translation>Technik 1&quot; = 10&apos;</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionunits.cpp" line="369"/>
         <source>Engineering 1&quot; = 100&apos;</source>
-        <translation type="unfinished"></translation>
+        <translation>Technik 1&quot; = 100&apos;</translation>
     </message>
 </context>
 <context>
@@ -515,12 +515,12 @@
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/insertpagenumbersdialog.ui" line="14"/>
         <source>Insert Page Numbers</source>
-        <translation type="unfinished"></translation>
+        <translation>Seitenzahlen einfügen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/insertpagenumbersdialog.ui" line="20"/>
         <source>Numbering</source>
-        <translation type="unfinished"></translation>
+        <translation>Nummerierung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/insertpagenumbersdialog.ui" line="26"/>
@@ -530,17 +530,17 @@
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/insertpagenumbersdialog.ui" line="36"/>
         <source>Format</source>
-        <translation type="unfinished">Format</translation>
+        <translation>Format</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/insertpagenumbersdialog.ui" line="50"/>
         <source>Start number</source>
-        <translation type="unfinished"></translation>
+        <translation>Startnummer</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/insertpagenumbersdialog.ui" line="70"/>
         <source>Preview</source>
-        <translation type="unfinished"></translation>
+        <translation>Vorschau</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/insertpagenumbersdialog.ui" line="87"/>
@@ -573,12 +573,12 @@
     <message>
         <location filename="../Pdf4QtPageMaster/itempropertiesdialog.ui" line="6"/>
         <source>Item Properties</source>
-        <translation type="unfinished"></translation>
+        <translation>Elementeigenschaften</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/itempropertiesdialog.ui" line="17"/>
         <source>Display name</source>
-        <translation type="unfinished"></translation>
+        <translation>Anzeigename</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/itempropertiesdialog.ui" line="70"/>
@@ -588,37 +588,37 @@
     <message>
         <location filename="../Pdf4QtPageMaster/itempropertiesdialog.ui" line="84"/>
         <source>Source path</source>
-        <translation type="unfinished"></translation>
+        <translation>Quellpfad</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/itempropertiesdialog.ui" line="98"/>
         <source>Original page number</source>
-        <translation type="unfinished"></translation>
+        <translation>Ursprüngliche Seitenzahl</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/itempropertiesdialog.ui" line="112"/>
         <source>Pixel dimensions</source>
-        <translation type="unfinished"></translation>
+        <translation>Pixelabmessungen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/itempropertiesdialog.ui" line="126"/>
         <source>Page size</source>
-        <translation type="unfinished"></translation>
+        <translation>Seitengrösse</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/itempropertiesdialog.ui" line="140"/>
         <source>Orientation</source>
-        <translation type="unfinished"></translation>
+        <translation>Ausrichtung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/itempropertiesdialog.ui" line="154"/>
         <source>Rotation</source>
-        <translation type="unfinished"></translation>
+        <translation>Drehung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/itempropertiesdialog.ui" line="170"/>
         <source>Group contents</source>
-        <translation type="unfinished"></translation>
+        <translation>Gruppeninhalt</translation>
     </message>
 </context>
 <context>
@@ -762,7 +762,7 @@
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="66"/>
         <source>&amp;Recent</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Zuletzt verwendet</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="83"/>
@@ -772,7 +772,7 @@
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="87"/>
         <source>&amp;Sort</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Sortieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="124"/>
@@ -821,7 +821,7 @@
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="217"/>
         <source>C&amp;lose</source>
-        <translation>&amp;Schließen</translation>
+        <translation>&amp;Schliessen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="229"/>
@@ -921,17 +921,17 @@
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="444"/>
         <source>Page &amp;Geometry...</source>
-        <translation type="unfinished"></translation>
+        <translation>Seiten&amp;geometrie...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="447"/>
         <source>Configure page size, margins and content placement for output documents.</source>
-        <translation type="unfinished"></translation>
+        <translation>Seitengrösse, Ränder und Inhaltsplatzierung für Ausgabedokumente konfigurieren.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="456"/>
         <source>&amp;Zoom In</source>
-        <translation>&amp;Vergrößern</translation>
+        <translation>&amp;Vergrössern</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="468"/>
@@ -1059,102 +1059,102 @@
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="685"/>
         <source>Open Workspace...</source>
-        <translation type="unfinished"></translation>
+        <translation>Arbeitsbereich öffnen...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="694"/>
         <source>Save Workspace...</source>
-        <translation type="unfinished"></translation>
+        <translation>Arbeitsbereich speichern...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="703"/>
         <source>Save Checkpoint...</source>
-        <translation type="unfinished"></translation>
+        <translation>Kontrollpunkt speichern...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="712"/>
         <source>Load Checkpoint...</source>
-        <translation type="unfinished"></translation>
+        <translation>Kontrollpunkt laden...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="721"/>
         <source>Clear Recent</source>
-        <translation type="unfinished"></translation>
+        <translation>Liste leeren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="730"/>
         <source>Insert PDF Pages...</source>
-        <translation type="unfinished"></translation>
+        <translation>PDF-Seiten einfügen...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="739"/>
         <source>Split...</source>
-        <translation type="unfinished"></translation>
+        <translation>Teilen...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="748"/>
         <source>Select Page Range...</source>
-        <translation type="unfinished"></translation>
+        <translation>Seitenbereich auswählen...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="757"/>
         <source>Select Visible</source>
-        <translation type="unfinished"></translation>
+        <translation>Sichtbare auswählen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="766"/>
         <source>Clear Search</source>
-        <translation type="unfinished"></translation>
+        <translation>Suche zurücksetzen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="775"/>
         <source>Sort by File Name</source>
-        <translation type="unfinished"></translation>
+        <translation>Nach Dateiname sortieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="784"/>
         <source>Sort by Source</source>
-        <translation type="unfinished"></translation>
+        <translation>Nach Quelle sortieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="793"/>
         <source>Sort by Page Number</source>
-        <translation type="unfinished"></translation>
+        <translation>Nach Seitenzahl sortieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="802"/>
         <source>Sort by Type</source>
-        <translation type="unfinished"></translation>
+        <translation>Nach Typ sortieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="811"/>
         <source>Reverse Order</source>
-        <translation type="unfinished"></translation>
+        <translation>Reihenfolge umkehren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="820"/>
         <source>Reset Rotation</source>
-        <translation type="unfinished"></translation>
+        <translation>Drehung zurücksetzen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="829"/>
         <source>Rename Item or Group...</source>
-        <translation type="unfinished"></translation>
+        <translation>Element oder Gruppe umbenennen...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="838"/>
         <source>Crop Pages...</source>
-        <translation type="unfinished"></translation>
+        <translation>Seiten zuschneiden...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="847"/>
         <source>Properties...</source>
-        <translation type="unfinished"></translation>
+        <translation>Eigenschaften...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.ui" line="859"/>
         <source>Details View</source>
-        <translation type="unfinished"></translation>
+        <translation>Detailansicht</translation>
     </message>
     <message>
         <location filename="../Pdf4QtDiff/mainwindow.ui" line="55"/>
@@ -1180,7 +1180,7 @@
     <message>
         <location filename="../Pdf4QtDiff/mainwindow.ui" line="159"/>
         <source>&amp;Close</source>
-        <translation>&amp;Schließen</translation>
+        <translation>&amp;Schliessen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtDiff/mainwindow.ui" line="162"/>
@@ -1475,7 +1475,7 @@
         <location filename="../Pdf4QtPageMaster/aboutdialog.ui" line="26"/>
         <location filename="../Pdf4QtDiff/aboutdialog.ui" line="26"/>
         <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;&lt;span style=&quot; font-weight:600;&quot;&gt;PdfForQtViewer&lt;/span&gt;&lt;/p&gt;&lt;p&gt;Copyright 2018-2026 Jakub Melka. All rights reserved.&lt;/p&gt;&lt;p&gt;THE SOFTWARE IS PROVIDED &amp;quot;AS IS&amp;quot;, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, TITLE AND NON-INFRINGEMENT. IN NO EVENT SHALL THE COPYRIGHT HOLDERS OR ANYONE DISTRIBUTING THE SOFTWARE BE LIABLE FOR ANY DAMAGES OR OTHER LIABILITY, WHETHER IN CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
-        <translation>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;&lt;span style=&quot; font-weight:600;&quot;&gt;PdfForQtViewer&lt;/span&gt;&lt;/p&gt;&lt;p&gt;Copyright 2018-2026 Jakub Melka. Alle Rechte vorbehalten.&lt;/p&gt;&lt;p&gt;DIE SOFTWARE WIRD „WIE &amp;BESEHEN“ ZUR VERFÜGUNG GESTELLT, OHNE JEGLICHE AUSDRÜCKLICHE ODER STILLSCHWEIGENDE GEWÄHRLEISTUNG, EINSCHLIESSLICH, ABER NICHT BESCHRÄNKT AUF DIE GEWÄHRLEISTUNG DER MARKTGÄNGIGKEIT, EIGNUNG FÜR EINEN BESTIMMTEN ZWECK, TITEL UND NICHTVERLETZUNG. IN KEINEM FALL SIND DIE COPYRIGHT-INHABER ODER JEMAND, DER DIE SOFTWARE VERTRIEBT, HAFTBAR FÜR SCHÄDEN ODER ANDERE HAFTUNG, SEI ES AUS VERTRAG, HANDLUNG ODER ANDERWEITIG, DIE SICH AUS, AUS ODER IM ZUSAMMENHANG MIT DER SOFTWARE ODER DER NUTZUNG ODER ANDEREN HANDELN MIT DER SOFTWARE ERGEBEN.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
+        <translation>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;&lt;span style=&quot; font-weight:600;&quot;&gt;PdfForQtViewer&lt;/span&gt;&lt;/p&gt;&lt;p&gt;Copyright 2018-2026 Jakub Melka. Alle Rechte vorbehalten.&lt;/p&gt;&lt;p&gt;DIE SOFTWARE WIRD „WIE BESEHEN“ ZUR VERFÜGUNG GESTELLT, OHNE JEGLICHE AUSDRÜCKLICHE ODER STILLSCHWEIGENDE GEWÄHRLEISTUNG, EINSCHLIESSLICH, ABER NICHT BESCHRÄNKT AUF DIE GEWÄHRLEISTUNG DER MARKTGÄNGIGKEIT, EIGNUNG FÜR EINEN BESTIMMTEN ZWECK, TITEL UND NICHTVERLETZUNG. IN KEINEM FALL SIND DIE COPYRIGHT-INHABER ODER JEMAND, DER DIE SOFTWARE VERTRIEBT, HAFTBAR FÜR SCHÄDEN ODER ANDERE HAFTUNG, SEI ES AUS VERTRAG, HANDLUNG ODER ANDERWEITIG, DIE SICH AUS, AUS ODER IM ZUSAMMENHANG MIT DER SOFTWARE ODER DER NUTZUNG ODER ANDEREN HANDELN MIT DER SOFTWARE ERGEBEN.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfaboutdialog.ui" line="74"/>
@@ -1487,7 +1487,7 @@
     <message>
         <location filename="../Pdf4QtLibGui/pdfaboutdialog.ui" line="84"/>
         <source>Double-click a library to open its license text distributed with the application, or its web page.</source>
-        <translation type="unfinished"></translation>
+        <translation>Doppelklicken Sie auf eine Bibliothek, um ihren mit der Anwendung mitgelieferten Lizenztext oder ihre Webseite zu öffnen.</translation>
     </message>
 </context>
 <context>
@@ -1530,7 +1530,7 @@
     <message>
         <location filename="../Pdf4QtLibGui/pdfadvancedfindwidget.ui" line="64"/>
         <source>Case sensitive</source>
-        <translation>Groß- und Kleinschreibung beachten</translation>
+        <translation>Gross- und Kleinschreibung beachten</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfadvancedfindwidget.ui" line="74"/>
@@ -1540,7 +1540,7 @@
     <message>
         <location filename="../Pdf4QtLibGui/pdfadvancedfindwidget.ui" line="81"/>
         <source>Use wildcards (* and ?)</source>
-        <translation type="unfinished"></translation>
+        <translation>Platzhalter verwenden (* und ?)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfadvancedfindwidget.ui" line="88"/>
@@ -1555,7 +1555,7 @@
     <message>
         <location filename="../Pdf4QtLibGui/pdfadvancedfindwidget.ui" line="104"/>
         <source>Dot matches everything (including newline characters)</source>
-        <translation>Punkt stimmt mit allem überein (einschließlich Zeilenumbrüchen)</translation>
+        <translation>Punkt stimmt mit allem überein (einschliesslich Zeilenumbrüchen)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfadvancedfindwidget.ui" line="114"/>
@@ -1596,32 +1596,32 @@
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.ui" line="36"/>
         <source>Convert:</source>
-        <translation type="unfinished"></translation>
+        <translation>Konvertieren:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.ui" line="46"/>
         <source>Conversion method:</source>
-        <translation type="unfinished"></translation>
+        <translation>Konvertierungsmethode:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.ui" line="56"/>
         <source>Threshold (0-255):</source>
-        <translation type="unfinished"></translation>
+        <translation>Schwellenwert (0-255):</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.ui" line="73"/>
         <source>Resolution (DPI):</source>
-        <translation type="unfinished"></translation>
+        <translation>Auflösung (DPI):</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.ui" line="96"/>
         <source>Image compression:</source>
-        <translation type="unfinished"></translation>
+        <translation>Bildkomprimierung:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.ui" line="106"/>
         <source>Detect Blank Pages</source>
-        <translation type="unfinished"></translation>
+        <translation>Leere Seiten erkennen</translation>
     </message>
 </context>
 <context>
@@ -1720,17 +1720,17 @@
     <message>
         <location filename="../Pdf4QtLibGui/pdfdocumentpropertiesdialog.ui" line="197"/>
         <source>XMP Metadata</source>
-        <translation type="unfinished"></translation>
+        <translation>XMP-Metadaten</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfdocumentpropertiesdialog.ui" line="203"/>
         <source>XMP Metadata (XML)</source>
-        <translation type="unfinished"></translation>
+        <translation>XMP-Metadaten (XML)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfdocumentpropertiesdialog.ui" line="221"/>
         <source>Create Default XML Metadata</source>
-        <translation type="unfinished"></translation>
+        <translation>Standard-XML-Metadaten erstellen</translation>
     </message>
 </context>
 <context>
@@ -1815,7 +1815,7 @@
     <message>
         <location filename="../Pdf4QtLibGui/pdfeditormainwindow.ui" line="212"/>
         <source>Hyperlink to this PDF</source>
-        <translation type="unfinished"></translation>
+        <translation>Hyperlink zu diesem PDF</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfeditormainwindow.ui" line="270"/>
@@ -1825,7 +1825,7 @@
     <message>
         <location filename="../Pdf4QtLibGui/pdfeditormainwindow.ui" line="279"/>
         <source>&amp;Close</source>
-        <translation>&amp;Schließen</translation>
+        <translation>&amp;Schliessen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfeditormainwindow.ui" line="288"/>
@@ -1910,12 +1910,12 @@
     <message>
         <location filename="../Pdf4QtLibGui/pdfeditormainwindow.ui" line="366"/>
         <source>&amp;Fullscreen Mode</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Vollbildmodus</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfeditormainwindow.ui" line="369"/>
         <source>Fullscreen Mode</source>
-        <translation type="unfinished"></translation>
+        <translation>Vollbildmodus</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfeditormainwindow.ui" line="378"/>
@@ -1985,7 +1985,7 @@
     <message>
         <location filename="../Pdf4QtLibGui/pdfeditormainwindow.ui" line="451"/>
         <source>&amp;Zoom In</source>
-        <translation>&amp;Vergrößern</translation>
+        <translation>&amp;Vergrössern</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfeditormainwindow.ui" line="460"/>
@@ -2135,7 +2135,7 @@
     <message>
         <location filename="../Pdf4QtLibGui/pdfeditormainwindow.ui" line="721"/>
         <source>Magnifier Tool</source>
-        <translation>Vergrößerungstool</translation>
+        <translation>Vergrösserungstool</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfeditormainwindow.ui" line="733"/>
@@ -2175,17 +2175,17 @@
     <message>
         <location filename="../Pdf4QtLibGui/pdfeditormainwindow.ui" line="786"/>
         <source>Optimizes document to reduce file size.</source>
-        <translation>Optimiert das Dokument, um die Dateigröße zu reduzieren.</translation>
+        <translation>Optimiert das Dokument, um die Dateigrösse zu reduzieren.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfeditormainwindow.ui" line="795"/>
         <source>Optimize &amp;Images...</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Bilder optimieren...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfeditormainwindow.ui" line="798"/>
         <source>Optimizes embedded images to reduce file size.</source>
-        <translation type="unfinished"></translation>
+        <translation>Optimiert eingebettete Bilder, um die Dateigrösse zu reduzieren.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfeditormainwindow.ui" line="807"/>
@@ -2270,7 +2270,7 @@
     <message>
         <location filename="../Pdf4QtLibGui/pdfeditormainwindow.ui" line="956"/>
         <source>XYZ (Inherit Zoom)</source>
-        <translation type="unfinished"></translation>
+        <translation>XYZ (Zoom beibehalten)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfeditormainwindow.ui" line="968"/>
@@ -2280,7 +2280,7 @@
     <message>
         <location filename="../Pdf4QtLibGui/pdfeditormainwindow.ui" line="980"/>
         <source>Insert Page &amp;Numbers...</source>
-        <translation type="unfinished"></translation>
+        <translation>Seiten&amp;zahlen einfügen...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfeditormainwindow.ui" line="992"/>
@@ -2315,12 +2315,12 @@
     <message>
         <location filename="../Pdf4QtLibGui/pdfeditormainwindow.ui" line="1060"/>
         <source>&amp;Delete Annotations</source>
-        <translation type="unfinished"></translation>
+        <translation>Anmerkungen &amp;löschen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfeditormainwindow.ui" line="1063"/>
         <source>Delete annotations - click on an annotation, or drag a rectangle over several annotations</source>
-        <translation type="unfinished"></translation>
+        <translation>Anmerkungen löschen – auf eine Anmerkung klicken oder ein Rechteck über mehrere Anmerkungen ziehen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfeditormainwindow.ui" line="1075"/>
@@ -2410,12 +2410,12 @@
     <message>
         <location filename="../Pdf4QtLibGui/pdfeditormainwindow.ui" line="1221"/>
         <source>Page &amp;Geometry...</source>
-        <translation type="unfinished"></translation>
+        <translation>Seiten&amp;geometrie...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfeditormainwindow.ui" line="1224"/>
         <source>Change page size, margins and content placement.</source>
-        <translation type="unfinished"></translation>
+        <translation>Seitengrösse, Ränder und Inhaltsplatzierung ändern.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfeditormainwindow.ui" line="1232"/>
@@ -2450,62 +2450,62 @@
     <message>
         <location filename="../Pdf4QtLibGui/pdfeditormainwindow.ui" line="1268"/>
         <source>Recognize &amp;Text (OCR)...</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Text erkennen (OCR)...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfeditormainwindow.ui" line="1271"/>
         <source>Recognize Text (OCR)</source>
-        <translation type="unfinished"></translation>
+        <translation>Text erkennen (OCR)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfeditormainwindow.ui" line="1274"/>
         <source>Recognize the text of scanned pages, review it and insert an invisible searchable text layer.</source>
-        <translation type="unfinished"></translation>
+        <translation>Text gescannter Seiten erkennen, prüfen und eine unsichtbare, durchsuchbare Textebene einfügen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfeditormainwindow.ui" line="1279"/>
         <source>&amp;Prepare Scanned Pages...</source>
-        <translation type="unfinished"></translation>
+        <translation>Gescannte Seiten &amp;vorbereiten...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfeditormainwindow.ui" line="1282"/>
         <source>Prepare Scanned Pages</source>
-        <translation type="unfinished"></translation>
+        <translation>Gescannte Seiten vorbereiten</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfeditormainwindow.ui" line="1285"/>
         <source>Crop the scanned pages, split the spreads of a book and straighten the skewed pages before the recognition. The images are not re-encoded.</source>
-        <translation type="unfinished"></translation>
+        <translation>Vor der Texterkennung gescannte Seiten zuschneiden, Doppelseiten eines Buchs teilen und schiefe Seiten begradigen. Die Bilder werden nicht neu codiert.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfeditormainwindow.ui" line="1290"/>
         <source>&amp;Batch Recognize Text...</source>
-        <translation type="unfinished"></translation>
+        <translation>Text im &amp;Stapel erkennen...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfeditormainwindow.ui" line="1293"/>
         <source>Batch Recognize Text</source>
-        <translation type="unfinished"></translation>
+        <translation>Text im Stapel erkennen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfeditormainwindow.ui" line="1296"/>
         <source>Recognize the text of several PDF files and write the copies with a searchable text layer and the exports.</source>
-        <translation type="unfinished"></translation>
+        <translation>Text mehrerer PDF-Dateien erkennen und die Kopien mit durchsuchbarer Textebene sowie die Exporte schreiben.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfeditormainwindow.ui" line="1301"/>
         <source>Manage OCR &amp;Languages...</source>
-        <translation type="unfinished"></translation>
+        <translation>OCR-&amp;Sprachen verwalten...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfeditormainwindow.ui" line="1304"/>
         <source>Manage OCR Languages</source>
-        <translation type="unfinished"></translation>
+        <translation>OCR-Sprachen verwalten</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfeditormainwindow.ui" line="1307"/>
         <source>Download, import or remove the language models of the text recognition.</source>
-        <translation type="unfinished"></translation>
+        <translation>Sprachmodelle der Texterkennung herunterladen, importieren oder entfernen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfeditormainwindow.ui" line="1316"/>
@@ -2633,7 +2633,7 @@
     <message>
         <location filename="../Pdf4QtLibGui/pdfencryptionsettingsdialog.ui" line="36"/>
         <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Select encryption algorithm. AES-256 is strongly recommended, because older encryption algorithm can be potentially broken. Select older algorithms (as AES-128 or RC4) only, if you need backward compatibility. Also, choose a strong password to ensure strong encryption.&lt;/p&gt;&lt;p&gt;Public key security using certificate is also supported. In that case, you must select a certificate with private key, and this certificate is then used to encrypt data. User, which wants to open document encrypted with certificate, must have a private key to the certificae.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
-        <translation>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Wählen Sie den Verschlüsselungsalgorithmus aus. AES-256 wird dringend empfohlen, da ältere Verschlüsselungsalgorithmen möglicherweise beschädigt werden können. Wählen Sie ältere Algorithmen (wie AES-128 oder RC4) nur aus, wenn Sie Abwärtskompatibilität benötigen. Wählen Sie außerdem ein sicheres Passwort, um eine starke Verschlüsselung zu gewährleisten.&lt;/p&gt;&lt;p&gt;Die Sicherheit öffentlicher Schlüssel mithilfe eines Zertifikats wird ebenfalls unterstützt. In diesem Fall müssen Sie ein Zertifikat mit privatem Schlüssel auswählen und dieses Zertifikat wird dann zur Verschlüsselung der Daten verwendet. Benutzer, die ein mit einem Zertifikat verschlüsseltes Dokument öffnen möchten, müssen über einen privaten Schlüssel für das Zertifikat verfügen.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
+        <translation>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Wählen Sie den Verschlüsselungsalgorithmus aus. AES-256 wird dringend empfohlen, da ältere Verschlüsselungsalgorithmen möglicherweise beschädigt werden können. Wählen Sie ältere Algorithmen (wie AES-128 oder RC4) nur aus, wenn Sie Abwärtskompatibilität benötigen. Wählen Sie ausserdem ein sicheres Passwort, um eine starke Verschlüsselung zu gewährleisten.&lt;/p&gt;&lt;p&gt;Die Sicherheit öffentlicher Schlüssel mithilfe eines Zertifikats wird ebenfalls unterstützt. In diesem Fall müssen Sie ein Zertifikat mit privatem Schlüssel auswählen und dieses Zertifikat wird dann zur Verschlüsselung der Daten verwendet. Benutzer, die ein mit einem Zertifikat verschlüsseltes Dokument öffnen möchten, müssen über einen privaten Schlüssel für das Zertifikat verfügen.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfencryptionsettingsdialog.ui" line="46"/>
@@ -2663,12 +2663,12 @@
     <message>
         <location filename="../Pdf4QtLibGui/pdfencryptionsettingsdialog.ui" line="108"/>
         <source>Encrypt all document contents, including document metadata</source>
-        <translation>Verschlüsseln Sie alle Dokumentinhalte, einschließlich Dokumentmetadaten</translation>
+        <translation>Verschlüsseln Sie alle Dokumentinhalte, einschliesslich Dokumentmetadaten</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfencryptionsettingsdialog.ui" line="118"/>
         <source>Encrypt all document contets except metadata</source>
-        <translation>Alle Dokumentinhalte außer Metadaten verschlüsseln</translation>
+        <translation>Alle Dokumentinhalte ausser Metadaten verschlüsseln</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfencryptionsettingsdialog.ui" line="125"/>
@@ -2726,12 +2726,12 @@
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="14"/>
         <source>Recognize Text (OCR)</source>
-        <translation type="unfinished"></translation>
+        <translation>Text erkennen (OCR)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="47"/>
         <source>&amp;Pages (checked pages will be recognized)</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Seiten (angekreuzte Seiten werden erkannt)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="60"/>
@@ -2742,17 +2742,17 @@
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="78"/>
         <source>Pages of the document. Check the pages to recognize; the state and the number of results requiring a review are displayed for every page.</source>
-        <translation type="unfinished"></translation>
+        <translation>Seiten des Dokuments. Kreuzen Sie die zu erkennenden Seiten an; für jede Seite werden der Status und die Anzahl der zu prüfenden Ergebnisse angezeigt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="87"/>
         <source>&amp;All</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Alle</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="90"/>
         <source>Check all pages</source>
-        <translation type="unfinished"></translation>
+        <translation>Alle Seiten ankreuzen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="93"/>
@@ -2762,12 +2762,12 @@
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="100"/>
         <source>&amp;None</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Keine</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="103"/>
         <source>Uncheck all pages</source>
-        <translation type="unfinished"></translation>
+        <translation>Alle Seiten abwählen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="106"/>
@@ -2777,12 +2777,12 @@
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="113"/>
         <source>In&amp;vert</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Umkehren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="116"/>
         <source>Invert the page selection</source>
-        <translation type="unfinished"></translation>
+        <translation>Seitenauswahl umkehren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="119"/>
@@ -2792,12 +2792,12 @@
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="130"/>
         <source>Helper selection</source>
-        <translation type="unfinished"></translation>
+        <translation>Hilfsauswahl</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="139"/>
         <source>Helper selections based on the page analysis. The analysis is a heuristic, check the selection manually.</source>
-        <translation type="unfinished"></translation>
+        <translation>Hilfsauswahlen auf Grundlage der Seitenanalyse. Die Analyse ist eine Heuristik, prüfen Sie die Auswahl manuell.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="146"/>
@@ -2808,12 +2808,12 @@
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="149"/>
         <source>Check the pages according to the helper selection</source>
-        <translation type="unfinished"></translation>
+        <translation>Seiten gemäss Hilfsauswahl ankreuzen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="161"/>
         <source>No page selected.</source>
-        <translation type="unfinished"></translation>
+        <translation>Keine Seite ausgewählt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="177"/>
@@ -2823,37 +2823,37 @@
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="186"/>
         <source>Displayed image: original page, working image of the recognition, or both side by side</source>
-        <translation type="unfinished"></translation>
+        <translation>Angezeigtes Bild: Originalseite, Arbeitsbild der Erkennung oder beides nebeneinander</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="193"/>
         <source>Show &amp;OCR overlay</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;OCR-Überlagerung anzeigen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="196"/>
         <source>Show or hide the overlay of the recognized words. Hiding the overlay does not change the results.</source>
-        <translation type="unfinished"></translation>
+        <translation>Überlagerung der erkannten Wörter ein- oder ausblenden. Das Ausblenden der Überlagerung ändert die Ergebnisse nicht.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="199"/>
         <source>Show OCR overlay</source>
-        <translation type="unfinished"></translation>
+        <translation>OCR-Überlagerung anzeigen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="206"/>
         <source>Show re&amp;gions</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Bereiche anzeigen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="209"/>
         <source>Show or hide the regions</source>
-        <translation type="unfinished"></translation>
+        <translation>Bereiche ein- oder ausblenden</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="212"/>
         <source>Show regions</source>
-        <translation type="unfinished"></translation>
+        <translation>Bereiche anzeigen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="219"/>
@@ -2864,18 +2864,18 @@
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="222"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="225"/>
         <source>Zoom out</source>
-        <translation type="unfinished"></translation>
+        <translation>Verkleinern</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="232"/>
         <source>+</source>
-        <translation type="unfinished"></translation>
+        <translation>+</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="235"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="238"/>
         <source>Zoom in</source>
-        <translation type="unfinished"></translation>
+        <translation>Vergrössern</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="245"/>
@@ -2886,87 +2886,87 @@
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="248"/>
         <source>Fit the page into the view</source>
-        <translation type="unfinished"></translation>
+        <translation>Seite in die Ansicht einpassen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="258"/>
         <source>100 %</source>
-        <translation type="unfinished"></translation>
+        <translation>100 %</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="282"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="288"/>
         <source>Add Region</source>
-        <translation type="unfinished"></translation>
+        <translation>Bereich hinzufügen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="285"/>
         <source>Draw a region, which will be recognized. If any such region exists, only these regions are recognized.</source>
-        <translation type="unfinished"></translation>
+        <translation>Einen Bereich zeichnen, der erkannt werden soll. Sobald ein solcher Bereich existiert, werden nur diese Bereiche erkannt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="298"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="304"/>
         <source>Add Excluded Region</source>
-        <translation type="unfinished"></translation>
+        <translation>Ausgeschlossenen Bereich hinzufügen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="301"/>
         <source>Draw a region, which will be left out from the recognition (logo, stamp, photograph).</source>
-        <translation type="unfinished"></translation>
+        <translation>Einen Bereich zeichnen, der von der Erkennung ausgenommen wird (Logo, Stempel, Foto).</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="314"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="320"/>
         <source>Add Text Line</source>
-        <translation type="unfinished"></translation>
+        <translation>Textzeile hinzufügen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="317"/>
         <source>Draw the rectangle of a missing text line and enter its text.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Rechteck einer fehlenden Textzeile zeichnen und ihren Text eingeben.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="330"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="336"/>
         <source>Regions from Blocks</source>
-        <translation type="unfinished"></translation>
+        <translation>Bereiche aus Blöcken</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="333"/>
         <source>Create editable regions from the detected text blocks of the page</source>
-        <translation type="unfinished"></translation>
+        <translation>Bearbeitbare Bereiche aus den erkannten Textblöcken der Seite erstellen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="343"/>
         <source>Region...</source>
-        <translation type="unfinished"></translation>
+        <translation>Bereich...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="346"/>
         <source>Name, order and settings of the selected region</source>
-        <translation type="unfinished"></translation>
+        <translation>Name, Reihenfolge und Einstellungen des ausgewählten Bereichs</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="349"/>
         <source>Region</source>
-        <translation type="unfinished"></translation>
+        <translation>Bereich</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="356"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="362"/>
         <source>Remove Region</source>
-        <translation type="unfinished"></translation>
+        <translation>Bereich entfernen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="359"/>
         <source>Remove the selected region</source>
-        <translation type="unfinished"></translation>
+        <translation>Ausgewählten Bereich entfernen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="384"/>
         <source>Page view</source>
-        <translation type="unfinished"></translation>
+        <translation>Seitenansicht</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="437"/>
@@ -2978,7 +2978,7 @@
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="447"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="450"/>
         <source>Current page</source>
-        <translation type="unfinished"></translation>
+        <translation>Aktuelle Seite</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="457"/>
@@ -2990,151 +2990,151 @@
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="467"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="470"/>
         <source>Pages selected in the editor</source>
-        <translation type="unfinished"></translation>
+        <translation>Im Editor ausgewählte Seiten</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="477"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="480"/>
         <source>Custom range:</source>
-        <translation type="unfinished"></translation>
+        <translation>Benutzerdefinierter Bereich:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="487"/>
         <source>Custom page range</source>
-        <translation type="unfinished"></translation>
+        <translation>Benutzerdefinierter Seitenbereich</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="490"/>
         <source>1, 3-5, 9</source>
-        <translation type="unfinished"></translation>
+        <translation>1, 3-5, 9</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="493"/>
         <source>Physical page numbers starting from 1, regardless of the page labels. Example: 1, 3-5, 9</source>
-        <translation type="unfinished"></translation>
+        <translation>Physische Seitenzahlen ab 1, unabhängig von den Seitenbezeichnungen. Beispiel: 1, 3-5, 9</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="500"/>
         <source>Enter the physical page numbers counted from 1 (page labels such as iv or A-3 are not used).</source>
-        <translation type="unfinished"></translation>
+        <translation>Geben Sie die ab 1 gezählten physischen Seitenzahlen ein (Seitenbezeichnungen wie iv oder A-3 werden nicht verwendet).</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="512"/>
         <source>Filter:</source>
-        <translation type="unfinished"></translation>
+        <translation>Filter:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="522"/>
         <source>Odd or even pages filter</source>
-        <translation type="unfinished"></translation>
+        <translation>Filter für ungerade oder gerade Seiten</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="531"/>
         <source>Odd/even filter of the physical page numbers in the selected range</source>
-        <translation type="unfinished"></translation>
+        <translation>Filter für ungerade/gerade physische Seitenzahlen im ausgewählten Bereich</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="540"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="546"/>
         <source>Apply to the Page List</source>
-        <translation type="unfinished"></translation>
+        <translation>Auf Seitenliste anwenden</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="543"/>
         <source>Check the pages of this selection in the page list</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Seiten dieser Auswahl in der Seitenliste ankreuzen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="563"/>
         <source>Different settings for the current page</source>
-        <translation type="unfinished"></translation>
+        <translation>Abweichende Einstellungen für die aktuelle Seite</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="575"/>
         <source>Languages:</source>
-        <translation type="unfinished"></translation>
+        <translation>Sprachen:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="585"/>
         <source>Languages of the page</source>
-        <translation type="unfinished"></translation>
+        <translation>Sprachen der Seite</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="588"/>
         <source>ces+eng</source>
-        <translation type="unfinished"></translation>
+        <translation>ces+eng</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="591"/>
         <source>Language codes separated by +, empty = common settings</source>
-        <translation type="unfinished"></translation>
+        <translation>Sprachcodes, durch + getrennt; leer = gemeinsame Einstellungen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="598"/>
         <source>Layout:</source>
-        <translation type="unfinished"></translation>
+        <translation>Layout:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="608"/>
         <source>Layout of the page</source>
-        <translation type="unfinished"></translation>
+        <translation>Layout der Seite</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="621"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1047"/>
         <source>Rotation:</source>
-        <translation type="unfinished"></translation>
+        <translation>Drehung:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="631"/>
         <source>Rotation of the page</source>
-        <translation type="unfinished"></translation>
+        <translation>Drehung der Seite</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="644"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="650"/>
         <source>Use Common Settings</source>
-        <translation type="unfinished"></translation>
+        <translation>Gemeinsame Einstellungen verwenden</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="647"/>
         <source>Remove the exception of the current page</source>
-        <translation type="unfinished"></translation>
+        <translation>Ausnahme der aktuellen Seite entfernen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="678"/>
         <source>Recognition</source>
-        <translation type="unfinished"></translation>
+        <translation>Erkennung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="708"/>
         <source>Engine:</source>
-        <translation type="unfinished"></translation>
+        <translation>Engine:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="718"/>
         <source>OCR engine</source>
-        <translation type="unfinished"></translation>
+        <translation>OCR-Engine</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="731"/>
         <source>Quality:</source>
-        <translation type="unfinished"></translation>
+        <translation>Qualität:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="741"/>
         <source>Model profile</source>
-        <translation type="unfinished"></translation>
+        <translation>Modellprofil</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="750"/>
         <source>Fast models are built-in. Quality models are larger and slower; they are not always better.</source>
-        <translation type="unfinished"></translation>
+        <translation>Schnelle Modelle sind integriert. Qualitätsmodelle sind grösser und langsamer; sie sind nicht immer besser.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="757"/>
         <source>Page layout:</source>
-        <translation type="unfinished"></translation>
+        <translation>Seitenlayout:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="767"/>
@@ -3144,27 +3144,27 @@
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="780"/>
         <source>Existing text:</source>
-        <translation type="unfinished"></translation>
+        <translation>Vorhandener Text:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="790"/>
         <source>Existing text policy</source>
-        <translation type="unfinished"></translation>
+        <translation>Richtlinie für vorhandenen Text</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="805"/>
         <source>&amp;Languages (checked, in this order):</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Sprachen (angekreuzt, in dieser Reihenfolge):</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="817"/>
         <source>Languages</source>
-        <translation type="unfinished"></translation>
+        <translation>Sprachen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="820"/>
         <source>Check the languages of the document. The order of the languages can affect the result.</source>
-        <translation type="unfinished"></translation>
+        <translation>Kreuzen Sie die Sprachen des Dokuments an. Die Reihenfolge der Sprachen kann das Ergebnis beeinflussen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="829"/>
@@ -3175,7 +3175,7 @@
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="832"/>
         <source>Move the language up</source>
-        <translation type="unfinished"></translation>
+        <translation>Sprache nach oben verschieben</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="842"/>
@@ -3186,28 +3186,28 @@
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="845"/>
         <source>Move the language down</source>
-        <translation type="unfinished"></translation>
+        <translation>Sprache nach unten verschieben</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="872"/>
         <source>&amp;Manage OCR Languages...</source>
-        <translation type="unfinished"></translation>
+        <translation>OCR-Sprachen &amp;verwalten...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="875"/>
         <source>Download, import and remove language models</source>
-        <translation type="unfinished"></translation>
+        <translation>Sprachmodelle herunterladen, importieren und entfernen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="878"/>
         <source>Manage OCR Languages</source>
-        <translation type="unfinished"></translation>
+        <translation>OCR-Sprachen verwalten</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="905"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="911"/>
         <source>Saved profiles</source>
-        <translation type="unfinished"></translation>
+        <translation>Gespeicherte Profile</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="924"/>
@@ -3218,7 +3218,7 @@
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="934"/>
         <source>Save...</source>
-        <translation type="unfinished"></translation>
+        <translation>Speichern...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="937"/>
@@ -3234,566 +3234,566 @@
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="962"/>
         <source>Image and regions</source>
-        <translation type="unfinished"></translation>
+        <translation>Bild und Bereiche</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="992"/>
         <source>Resolution:</source>
-        <translation type="unfinished"></translation>
+        <translation>Auflösung:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1002"/>
         <source>Resolution of the working image</source>
-        <translation type="unfinished"></translation>
+        <translation>Auflösung des Arbeitsbilds</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1015"/>
         <source>Custom resolution:</source>
-        <translation type="unfinished"></translation>
+        <translation>Benutzerdefinierte Auflösung:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1025"/>
         <source>Custom resolution</source>
-        <translation type="unfinished"></translation>
+        <translation>Benutzerdefinierte Auflösung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1040"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2095"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2309"/>
         <source> DPI</source>
-        <translation type="unfinished"></translation>
+        <translation> DPI</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1057"/>
         <source>Rotation of the working image</source>
-        <translation type="unfinished"></translation>
+        <translation>Drehung des Arbeitsbilds</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1070"/>
         <source>Binarization:</source>
-        <translation type="unfinished"></translation>
+        <translation>Binarisierung:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1080"/>
         <source>Binarization</source>
-        <translation type="unfinished"></translation>
+        <translation>Binarisierung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1105"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1111"/>
         <source>Detect the orientation automatically</source>
-        <translation type="unfinished"></translation>
+        <translation>Ausrichtung automatisch erkennen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1108"/>
         <source>Detects the page orientation before the recognition. If there is not enough text, the orientation is kept; the manual rotation above is applied in addition.</source>
-        <translation type="unfinished"></translation>
+        <translation>Erkennt die Seitenausrichtung vor der Texterkennung. Bei zu wenig Text bleibt die Ausrichtung unverändert; die manuelle Drehung oben wird zusätzlich angewendet.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1118"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1124"/>
         <source>Straighten slightly skewed pages (deskew)</source>
-        <translation type="unfinished"></translation>
+        <translation>Leicht schiefe Seiten begradigen (Entzerren)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1121"/>
         <source>Small skew is corrected in the working image only. The original page is never changed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Geringe Schräglage wird nur im Arbeitsbild korrigiert. Die Originalseite wird nie verändert.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1131"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1134"/>
         <source>Convert to grayscale</source>
-        <translation type="unfinished"></translation>
+        <translation>In Graustufen umwandeln</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1141"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1144"/>
         <source>Remove noise (mild)</source>
-        <translation type="unfinished"></translation>
+        <translation>Rauschen entfernen (leicht)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1151"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1154"/>
         <source>Invert (light text on dark background)</source>
-        <translation type="unfinished"></translation>
+        <translation>Invertieren (heller Text auf dunklem Hintergrund)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1161"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1167"/>
         <source>Detect blank pages</source>
-        <translation type="unfinished"></translation>
+        <translation>Leere Seiten erkennen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1164"/>
         <source>Pages without any ink are not recognized and get the state &quot;No text found&quot;</source>
-        <translation type="unfinished"></translation>
+        <translation>Seiten ohne jegliche Tinte werden nicht erkannt und erhalten den Status «Kein Text gefunden»</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1174"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1177"/>
         <source>Recognize the current page even if it looks blank</source>
-        <translation type="unfinished"></translation>
+        <translation>Aktuelle Seite auch erkennen, wenn sie leer aussieht</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1184"/>
         <source>Perspective correction</source>
-        <translation type="unfinished"></translation>
+        <translation>Perspektivkorrektur</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1190"/>
         <source>Correct the perspective of this page (photographed page)</source>
-        <translation type="unfinished"></translation>
+        <translation>Perspektive dieser Seite korrigieren (fotografierte Seite)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1193"/>
         <source>The four corners of the document on the photo are mapped onto a rectangle. Only the working image of the recognition is corrected; the text layer is placed onto the photo.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die vier Ecken des Dokuments auf dem Foto werden auf ein Rechteck abgebildet. Nur das Arbeitsbild der Erkennung wird korrigiert; die Textebene wird auf das Foto gelegt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1196"/>
         <source>Correct the perspective of this page</source>
-        <translation type="unfinished"></translation>
+        <translation>Perspektive dieser Seite korrigieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1203"/>
         <source>Set Corners...</source>
-        <translation type="unfinished"></translation>
+        <translation>Ecken festlegen...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1206"/>
         <source>Drag the four corners of the document in the original view; Enter confirms, Escape cancels</source>
-        <translation type="unfinished"></translation>
+        <translation>Ziehen Sie die vier Ecken des Dokuments in der Originalansicht; Eingabetaste bestätigt, Escape bricht ab</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1213"/>
         <source>Reset Corners</source>
-        <translation type="unfinished"></translation>
+        <translation>Ecken zurücksetzen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1216"/>
         <source>Place the corners onto the corners of the page</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Ecken auf die Ecken der Seite setzen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1223"/>
         <source>Use for Checked Pages</source>
-        <translation type="unfinished"></translation>
+        <translation>Für angekreuzte Seiten verwenden</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1226"/>
         <source>Use the corners for the checked pages of the same size (a camera on a stand distorts all pages the same way)</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Ecken für die angekreuzten Seiten gleicher Grösse verwenden (eine Kamera auf einem Stativ verzerrt alle Seiten gleich)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1233"/>
         <source>Show the corrected image</source>
-        <translation type="unfinished"></translation>
+        <translation>Korrigiertes Bild anzeigen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1236"/>
         <source>Show only the working image with the corrected perspective; the overlay of the words is hidden</source>
-        <translation type="unfinished"></translation>
+        <translation>Nur das Arbeitsbild mit korrigierter Perspektive anzeigen; die Überlagerung der Wörter wird ausgeblendet</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1256"/>
         <source>These operations change only the working image of the recognition, never the appearance of the PDF document. Annotations and form fields are not part of the working image.</source>
-        <translation type="unfinished"></translation>
+        <translation>Diese Vorgänge ändern nur das Arbeitsbild der Erkennung, nie das Erscheinungsbild des PDF-Dokuments. Anmerkungen und Formularfelder sind nicht Teil des Arbeitsbilds.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1875"/>
         <source>Output</source>
-        <translation type="unfinished"></translation>
+        <translation>Ausgabe</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1903"/>
         <source>Apply to PDF:</source>
-        <translation type="unfinished"></translation>
+        <translation>Auf PDF anwenden:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1913"/>
         <source>Output mode</source>
-        <translation type="unfinished"></translation>
+        <translation>Ausgabemodus</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1936"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1942"/>
         <source>Write only reviewed words</source>
-        <translation type="unfinished"></translation>
+        <translation>Nur geprüfte Wörter schreiben</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1939"/>
         <source>Only the confirmed and corrected words are written. The text layer will be incomplete.</source>
-        <translation type="unfinished"></translation>
+        <translation>Es werden nur die bestätigten und korrigierten Wörter geschrieben. Die Textebene ist unvollständig.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1949"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1955"/>
         <source>Keep data for detailed review in the document</source>
-        <translation type="unfinished"></translation>
+        <translation>Daten für detaillierte Prüfung im Dokument behalten</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1952"/>
         <source>Stores the original recognition, the scores and the review states in the PDF. Without this option, only the corrected text and its geometry are stored.</source>
-        <translation type="unfinished"></translation>
+        <translation>Speichert die ursprüngliche Erkennung, die Bewertungen und die Prüfstatus im PDF. Ohne diese Option werden nur der korrigierte Text und seine Geometrie gespeichert.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1962"/>
         <source>Remove OCR Layer from Checked Pages...</source>
-        <translation type="unfinished"></translation>
+        <translation>OCR-Ebene von angekreuzten Seiten entfernen...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1965"/>
         <source>Removes the OCR text layer created by PDF4QT including its private data. Other content is never removed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Entfernt die von PDF4QT erstellte OCR-Textebene einschliesslich ihrer privaten Daten. Anderer Inhalt wird nie entfernt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1968"/>
         <source>Remove OCR Layer from Checked Pages</source>
-        <translation type="unfinished"></translation>
+        <translation>OCR-Ebene von angekreuzten Seiten entfernen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2225"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2228"/>
         <source>Preserve lines</source>
-        <translation type="unfinished"></translation>
+        <translation>Zeilen beibehalten</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2235"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2238"/>
         <source>Join words hyphenated at the line end</source>
-        <translation type="unfinished"></translation>
+        <translation>Am Zeilenende getrennte Wörter zusammenfügen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2360"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2363"/>
         <source>Normalize the text (NFC)</source>
-        <translation type="unfinished"></translation>
+        <translation>Text normalisieren (NFC)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2247"/>
         <source>Page separator:</source>
-        <translation type="unfinished"></translation>
+        <translation>Seitentrenner:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="402"/>
         <source>Settings and review</source>
-        <translation type="unfinished"></translation>
+        <translation>Einstellungen und Prüfung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1975"/>
         <source>Compress scanned images</source>
-        <translation type="unfinished"></translation>
+        <translation>Gescannte Bilder komprimieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1981"/>
         <source>Mode:</source>
-        <translation type="unfinished"></translation>
+        <translation>Modus:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1991"/>
         <source>Compression mode</source>
-        <translation type="unfinished"></translation>
+        <translation>Komprimierungsmodus</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2014"/>
         <source>Black and white:</source>
-        <translation type="unfinished"></translation>
+        <translation>Schwarzweiss:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2024"/>
         <source>Encoding of black and white images</source>
-        <translation type="unfinished"></translation>
+        <translation>Codierung von Schwarzweissbildern</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2027"/>
         <source>JBIG2 is used only with a single generic region, so it is lossless: characters are never substituted.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 wird nur mit einem einzelnen generischen Bereich verwendet und ist daher verlustfrei: Zeichen werden nie ersetzt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2040"/>
         <source>Threshold:</source>
-        <translation type="unfinished"></translation>
+        <translation>Schwellenwert:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2050"/>
         <source>Method of the conversion to black and white</source>
-        <translation type="unfinished"></translation>
+        <translation>Methode der Umwandlung in Schwarzweiss</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2063"/>
         <source>Manual threshold</source>
-        <translation type="unfinished"></translation>
+        <translation>Manueller Schwellenwert</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2066"/>
         <source>Pixels darker than the threshold become black.</source>
-        <translation type="unfinished"></translation>
+        <translation>Pixel, die dunkler als der Schwellenwert sind, werden schwarz.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2082"/>
         <source>Downsample images above</source>
-        <translation type="unfinished"></translation>
+        <translation>Bilder herunterrechnen ab</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2085"/>
         <source>Downsample images</source>
-        <translation type="unfinished"></translation>
+        <translation>Bilder herunterrechnen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2092"/>
         <source>Resolution of the downsampling</source>
-        <translation type="unfinished"></translation>
+        <translation>Auflösung des Herunterrechnens</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2111"/>
         <source>JPEG quality:</source>
-        <translation type="unfinished"></translation>
+        <translation>JPEG-Qualität:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2121"/>
         <source>JPEG quality</source>
-        <translation type="unfinished"></translation>
+        <translation>JPEG-Qualität</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2137"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2140"/>
         <source>Compress also images shared with pages, which are not written</source>
-        <translation type="unfinished"></translation>
+        <translation>Auch Bilder komprimieren, die mit nicht geschriebenen Seiten geteilt werden</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2147"/>
         <source>Pre&amp;view...</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Vorschau...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2150"/>
         <source>Compare the original and the compressed images of the pages, adjust the threshold and exclude images</source>
-        <translation type="unfinished"></translation>
+        <translation>Originalbilder und komprimierte Bilder der Seiten vergleichen, den Schwellenwert anpassen und Bilder ausschliessen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2153"/>
         <source>Preview of the compression</source>
-        <translation type="unfinished"></translation>
+        <translation>Vorschau der Komprimierung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2181"/>
         <source>Format:</source>
-        <translation type="unfinished"></translation>
+        <translation>Format:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2191"/>
         <source>Export format</source>
-        <translation type="unfinished"></translation>
+        <translation>Exportformat</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2194"/>
         <source>Plain text, or a structured format with the geometry of the words (hOCR, ALTO, TSV) for the archives and further processing.</source>
-        <translation type="unfinished"></translation>
+        <translation>Reiner Text oder ein strukturiertes Format mit der Geometrie der Wörter (hOCR, ALTO, TSV) für Archive und die Weiterverarbeitung.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2257"/>
         <source>Page separator</source>
-        <translation type="unfinished"></translation>
+        <translation>Seitentrenner</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2290"/>
         <source>Coordinates:</source>
-        <translation type="unfinished"></translation>
+        <translation>Koordinaten:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2300"/>
         <source>Resolution of the coordinates</source>
-        <translation type="unfinished"></translation>
+        <translation>Auflösung der Koordinaten</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2303"/>
         <source>The coordinates are pixels of the visible page rendered at this resolution (origin in the top-left corner). At the same resolution they match the pages exported as images.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Koordinaten sind Pixel der sichtbaren Seite, mit dieser Auflösung gerendert (Ursprung in der oberen linken Ecke). Bei gleicher Auflösung stimmen sie mit den als Bilder exportierten Seiten überein.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2306"/>
         <source>Resolution of the recognition</source>
-        <translation type="unfinished"></translation>
+        <translation>Auflösung der Erkennung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2327"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2333"/>
         <source>Include the scores of the engine</source>
-        <translation type="unfinished"></translation>
+        <translation>Bewertungen der Engine einbeziehen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2330"/>
         <source>Scores are exported only where the engine provided them; an unknown score is omitted, never written as zero.</source>
-        <translation type="unfinished"></translation>
+        <translation>Bewertungen werden nur exportiert, wenn die Engine sie geliefert hat; eine unbekannte Bewertung wird ausgelassen und nie als null geschrieben.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2343"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2349"/>
         <source>One file per page</source>
-        <translation type="unfinished"></translation>
+        <translation>Eine Datei pro Seite</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2346"/>
         <source>Each page is written into its own file; the physical page number is appended to the selected file name.</source>
-        <translation type="unfinished"></translation>
+        <translation>Jede Seite wird in eine eigene Datei geschrieben; die physische Seitenzahl wird an den ausgewählten Dateinamen angehängt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2391"/>
         <source>Advanced</source>
-        <translation type="unfinished"></translation>
+        <translation>Erweitert</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2421"/>
         <source>Engine mode:</source>
-        <translation type="unfinished"></translation>
+        <translation>Engine-Modus:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2431"/>
         <source>Engine mode</source>
-        <translation type="unfinished"></translation>
+        <translation>Engine-Modus</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2444"/>
         <source>Review threshold:</source>
-        <translation type="unfinished"></translation>
+        <translation>Prüfschwelle:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2454"/>
         <source>Review threshold</source>
-        <translation type="unfinished"></translation>
+        <translation>Prüfschwelle</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2466"/>
         <source>Words with the score below this value require a review. It is an operational value, not a probability of an error.</source>
-        <translation type="unfinished"></translation>
+        <translation>Wörter mit einer Bewertung unter diesem Wert müssen geprüft werden. Es ist ein operativer Wert, keine Fehlerwahrscheinlichkeit.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2473"/>
         <source>Parallel workers:</source>
-        <translation type="unfinished"></translation>
+        <translation>Parallele Worker:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2483"/>
         <source>Parallel workers</source>
-        <translation type="unfinished"></translation>
+        <translation>Parallele Worker</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2502"/>
         <source>Memory for images:</source>
-        <translation type="unfinished"></translation>
+        <translation>Speicher für Bilder:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2512"/>
         <source>Memory for images</source>
-        <translation type="unfinished"></translation>
+        <translation>Speicher für Bilder</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2527"/>
         <source> MB</source>
-        <translation type="unfinished"></translation>
+        <translation> MB</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2534"/>
         <source>Page time limit:</source>
-        <translation type="unfinished"></translation>
+        <translation>Zeitlimit pro Seite:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2544"/>
         <source>Page time limit</source>
-        <translation type="unfinished"></translation>
+        <translation>Zeitlimit pro Seite</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2556"/>
         <source> s</source>
-        <translation type="unfinished"></translation>
+        <translation> s</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2559"/>
         <source>No limit</source>
-        <translation type="unfinished"></translation>
+        <translation>Kein Limit</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2566"/>
         <source>Allowed characters:</source>
-        <translation type="unfinished"></translation>
+        <translation>Erlaubte Zeichen:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2576"/>
         <source>Allowed characters</source>
-        <translation type="unfinished"></translation>
+        <translation>Erlaubte Zeichen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2579"/>
         <source>Empty = no restriction. Do not use for common documents.</source>
-        <translation type="unfinished"></translation>
+        <translation>Leer = keine Einschränkung. Nicht für gewöhnliche Dokumente verwenden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2586"/>
         <source>Forbidden characters:</source>
-        <translation type="unfinished"></translation>
+        <translation>Verbotene Zeichen:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2596"/>
         <source>Forbidden characters</source>
-        <translation type="unfinished"></translation>
+        <translation>Verbotene Zeichen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2605"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2611"/>
         <source>Review words not found in the dictionary</source>
-        <translation type="unfinished"></translation>
+        <translation>Wörter prüfen, die nicht im Wörterbuch stehen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2608"/>
         <source>Words, which were not found in the dictionary of the language model (and are not user words), require a review. The dictionary is the word list of the language model, not a spelling checker. The setting does not require a new recognition.</source>
-        <translation type="unfinished"></translation>
+        <translation>Wörter, die nicht im Wörterbuch des Sprachmodells gefunden wurden (und keine Benutzerwörter sind), müssen geprüft werden. Das Wörterbuch ist die Wortliste des Sprachmodells, keine Rechtschreibprüfung. Die Einstellung erfordert keine neue Erkennung.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2621"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2624"/>
         <source>Offer all page layouts (with the segmentation mode number)</source>
-        <translation type="unfinished"></translation>
+        <translation>Alle Seitenlayouts anbieten (mit der Nummer des Segmentierungsmodus)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2631"/>
         <source>User words (one per line):</source>
-        <translation type="unfinished"></translation>
+        <translation>Benutzerwörter (eines pro Zeile):</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2641"/>
         <source>User words</source>
-        <translation type="unfinished"></translation>
+        <translation>Benutzerwörter</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2644"/>
         <source>Hints for the engine dictionary. The words are never used as an automatic replacement of the recognized text.</source>
-        <translation type="unfinished"></translation>
+        <translation>Hinweise für das Wörterbuch der Engine. Die Wörter werden nie als automatischer Ersatz des erkannten Texts verwendet.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2651"/>
         <source>User patterns (one per line):</source>
-        <translation type="unfinished"></translation>
+        <translation>Benutzermuster (eines pro Zeile):</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2661"/>
         <source>User patterns</source>
-        <translation type="unfinished"></translation>
+        <translation>Benutzermuster</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1284"/>
         <source>Review and correct</source>
-        <translation type="unfinished"></translation>
+        <translation>Prüfen und korrigieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1292"/>
         <source>Show:</source>
-        <translation type="unfinished"></translation>
+        <translation>Anzeigen:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1302"/>
         <source>Filter of the results</source>
-        <translation type="unfinished"></translation>
+        <translation>Filter der Ergebnisse</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1315"/>
@@ -3803,32 +3803,32 @@
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1318"/>
         <source>Undo the last correction</source>
-        <translation type="unfinished"></translation>
+        <translation>Letzte Korrektur rückgängig machen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1321"/>
         <source>Undo</source>
-        <translation type="unfinished"></translation>
+        <translation>Rückgängig</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1328"/>
         <source>R&amp;edo</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Wiederholen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1331"/>
         <source>Redo the correction</source>
-        <translation type="unfinished"></translation>
+        <translation>Korrektur wiederholen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1334"/>
         <source>Redo</source>
-        <translation type="unfinished"></translation>
+        <translation>Wiederholen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1343"/>
         <source>Recognized text</source>
-        <translation type="unfinished"></translation>
+        <translation>Erkannter Text</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1356"/>
@@ -3838,7 +3838,7 @@
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1361"/>
         <source>Confidence</source>
-        <translation type="unfinished"></translation>
+        <translation>Zuverlässigkeit</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1366"/>
@@ -3853,97 +3853,97 @@
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1374"/>
         <source>Whether the recognized word was found in the dictionary of the language model. It is not a spelling checker.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ob das erkannte Wort im Wörterbuch des Sprachmodells gefunden wurde. Es ist keine Rechtschreibprüfung.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1392"/>
         <source>Selected word</source>
-        <translation type="unfinished"></translation>
+        <translation>Ausgewähltes Wort</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1400"/>
         <source>&amp;Text:</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Text:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1410"/>
         <source>Text of the word</source>
-        <translation type="unfinished"></translation>
+        <translation>Text des Worts</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1413"/>
         <source>Corrected text of the invisible text layer. The correction does not change the scanned image.</source>
-        <translation type="unfinished"></translation>
+        <translation>Korrigierter Text der unsichtbaren Textebene. Die Korrektur ändert das gescannte Bild nicht.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1420"/>
         <source>L&amp;ine:</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Zeile:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1430"/>
         <source>Text of the line</source>
-        <translation type="unfinished"></translation>
+        <translation>Text der Zeile</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1433"/>
         <source>Text of the whole line. Unchanged words keep their geometry, the geometry of the changed words is estimated.</source>
-        <translation type="unfinished"></translation>
+        <translation>Text der ganzen Zeile. Unveränderte Wörter behalten ihre Geometrie, die Geometrie geänderter Wörter wird geschätzt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1440"/>
         <source>Original:</source>
-        <translation type="unfinished"></translation>
+        <translation>Original:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1457"/>
         <source>Confidence:</source>
-        <translation type="unfinished"></translation>
+        <translation>Zuverlässigkeit:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1474"/>
         <source>State:</source>
-        <translation type="unfinished"></translation>
+        <translation>Status:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1491"/>
         <source>Language / model:</source>
-        <translation type="unfinished"></translation>
+        <translation>Sprache / Modell:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1508"/>
         <source>Region / geometry:</source>
-        <translation type="unfinished"></translation>
+        <translation>Bereich / Geometrie:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1529"/>
         <source>&amp;Confirm and Next</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Bestätigen und weiter</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1532"/>
         <source>Confirm the word and go to the next word requiring a review</source>
-        <translation type="unfinished"></translation>
+        <translation>Wort bestätigen und zum nächsten zu prüfenden Wort gehen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1535"/>
         <source>Confirm and Next</source>
-        <translation type="unfinished"></translation>
+        <translation>Bestätigen und weiter</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1542"/>
         <source>&amp;Skip</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Überspringen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1545"/>
         <source>Go to the next word requiring a review</source>
-        <translation type="unfinished"></translation>
+        <translation>Zum nächsten zu prüfenden Wort gehen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1548"/>
         <source>Skip</source>
-        <translation type="unfinished"></translation>
+        <translation>Überspringen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1555"/>
@@ -3954,151 +3954,151 @@
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1558"/>
         <source>Go to the previous word requiring a review</source>
-        <translation type="unfinished"></translation>
+        <translation>Zum vorherigen zu prüfenden Wort gehen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1568"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1574"/>
         <source>Restore Original</source>
-        <translation type="unfinished"></translation>
+        <translation>Original wiederherstellen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1571"/>
         <source>Restore the original recognition of the word</source>
-        <translation type="unfinished"></translation>
+        <translation>Ursprüngliche Erkennung des Worts wiederherstellen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1581"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1587"/>
         <source>Not Text</source>
-        <translation type="unfinished"></translation>
+        <translation>Kein Text</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1584"/>
         <source>The result is not a text (false detection); it will not be written</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Ergebnis ist kein Text (Fehlerkennung); es wird nicht geschrieben</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1594"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1600"/>
         <source>Recognize Again</source>
-        <translation type="unfinished"></translation>
+        <translation>Erneut erkennen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1597"/>
         <source>Recognize the area of the selected word or line again</source>
-        <translation type="unfinished"></translation>
+        <translation>Bereich des ausgewählten Worts oder der ausgewählten Zeile erneut erkennen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1607"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1613"/>
         <source>Merge with Next</source>
-        <translation type="unfinished"></translation>
+        <translation>Mit nächstem zusammenführen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1610"/>
         <source>Merge the word with the next word of the line</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Wort mit dem nächsten Wort der Zeile zusammenführen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1620"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1626"/>
         <source>Split at Cursor</source>
-        <translation type="unfinished"></translation>
+        <translation>Am Cursor teilen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1623"/>
         <source>Split the word at the cursor position of the text field</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Wort an der Cursorposition des Textfelds teilen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1633"/>
         <source>Insert Word After...</source>
-        <translation type="unfinished"></translation>
+        <translation>Wort danach einfügen...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1636"/>
         <source>Insert a missing word after the selected word</source>
-        <translation type="unfinished"></translation>
+        <translation>Ein fehlendes Wort nach dem ausgewählten Wort einfügen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1639"/>
         <source>Insert Word After</source>
-        <translation type="unfinished"></translation>
+        <translation>Wort danach einfügen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1646"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1652"/>
         <source>Delete Word</source>
-        <translation type="unfinished"></translation>
+        <translation>Wort löschen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1649"/>
         <source>Delete the selected word</source>
-        <translation type="unfinished"></translation>
+        <translation>Ausgewähltes Wort löschen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1659"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1665"/>
         <source>Move Up</source>
-        <translation type="unfinished"></translation>
+        <translation>Nach oben</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1662"/>
         <source>Move the selected block or line up in the reading order</source>
-        <translation type="unfinished"></translation>
+        <translation>Den ausgewählten Block oder die ausgewählte Zeile in der Lesereihenfolge nach oben verschieben</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1672"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1678"/>
         <source>Move Down</source>
-        <translation type="unfinished"></translation>
+        <translation>Nach unten</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1675"/>
         <source>Move the selected block or line down in the reading order</source>
-        <translation type="unfinished"></translation>
+        <translation>Den ausgewählten Block oder die ausgewählte Zeile in der Lesereihenfolge nach unten verschieben</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1685"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1691"/>
         <source>Edit Box</source>
-        <translation type="unfinished"></translation>
+        <translation>Rahmen bearbeiten</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1688"/>
         <source>Move or resize the box of the selected word in the page view</source>
-        <translation type="unfinished"></translation>
+        <translation>Den Rahmen des ausgewählten Worts in der Seitenansicht verschieben oder in der Grösse ändern</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1701"/>
         <source>Confirm All on Page...</source>
-        <translation type="unfinished"></translation>
+        <translation>Alle auf Seite bestätigen...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1704"/>
         <source>Confirm all words of the current page</source>
-        <translation type="unfinished"></translation>
+        <translation>Alle Wörter der aktuellen Seite bestätigen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1707"/>
         <source>Confirm All on Page</source>
-        <translation type="unfinished"></translation>
+        <translation>Alle auf Seite bestätigen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1720"/>
         <source>Find and replace</source>
-        <translation type="unfinished"></translation>
+        <translation>Suchen und ersetzen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1748"/>
         <source>Find and replace in the OCR results</source>
-        <translation type="unfinished"></translation>
+        <translation>In den OCR-Ergebnissen suchen und ersetzen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1754"/>
         <source>&amp;Find:</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Suchen:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1764"/>
@@ -4108,162 +4108,162 @@
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1771"/>
         <source>&amp;Replace:</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Ersetzen:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1781"/>
         <source>Replace with</source>
-        <translation type="unfinished"></translation>
+        <translation>Ersetzen durch</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1788"/>
         <source>Scope:</source>
-        <translation type="unfinished"></translation>
+        <translation>Bereich:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1798"/>
         <source>Scope of the search</source>
-        <translation type="unfinished"></translation>
+        <translation>Suchbereich</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1811"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1814"/>
         <source>Case sensitive</source>
-        <translation type="unfinished">Groß- und Kleinschreibung beachten</translation>
+        <translation type="unfinished">Gross- und Kleinschreibung beachten</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1821"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1824"/>
         <source>Whole words</source>
-        <translation type="unfinished"></translation>
+        <translation>Ganze Wörter</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1831"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1834"/>
         <source>Find Next</source>
-        <translation type="unfinished"></translation>
+        <translation>Weitersuchen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1841"/>
         <source>Replace All...</source>
-        <translation type="unfinished"></translation>
+        <translation>Alle ersetzen...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1844"/>
         <source>Shows the number of occurrences and a preview before the replacement. The whole replacement is a single undo step.</source>
-        <translation type="unfinished"></translation>
+        <translation>Zeigt die Anzahl der Treffer und eine Vorschau vor dem Ersetzen an. Das gesamte Ersetzen ist ein einziger Rückgängig-Schritt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="1847"/>
         <source>Replace All</source>
-        <translation type="unfinished"></translation>
+        <translation>Alle ersetzen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2495"/>
         <source>Number of the pages recognized at the same time. Every worker uses one processor thread and loads its own language models; the pages recognized at once must also fit into the memory for images.</source>
-        <translation type="unfinished"></translation>
+        <translation>Anzahl der Seiten, die gleichzeitig erkannt werden. Jeder Worker verwendet einen Prozessor-Thread und lädt seine eigenen Sprachmodelle; die gleichzeitig erkannten Seiten müssen ausserdem in den Bildspeicher passen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2679"/>
         <source>Progress</source>
-        <translation type="unfinished"></translation>
+        <translation>Fortschritt</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2716"/>
         <source>Recogni&amp;ze Checked</source>
-        <translation type="unfinished"></translation>
+        <translation>Angekreuzte e&amp;rkennen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2719"/>
         <source>Recognize the checked pages. The document is not modified.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die angekreuzten Seiten erkennen. Das Dokument wird nicht verändert.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2722"/>
         <source>Recognize Checked</source>
-        <translation type="unfinished"></translation>
+        <translation>Angekreuzte erkennen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2729"/>
         <source>Sto&amp;p</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Stopp</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2732"/>
         <source>Stop the recognition. Finished results are kept.</source>
-        <translation type="unfinished"></translation>
+        <translation>Erkennung stoppen. Fertige Ergebnisse bleiben erhalten.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2735"/>
         <source>Stop</source>
-        <translation type="unfinished"></translation>
+        <translation>Stopp</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2742"/>
         <source>Appl&amp;y to PDF...</source>
-        <translation type="unfinished"></translation>
+        <translation>Auf PDF &amp;anwenden...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2745"/>
         <source>Write the invisible text layer into the document</source>
-        <translation type="unfinished"></translation>
+        <translation>Die unsichtbare Textebene in das Dokument schreiben</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2748"/>
         <source>Apply to PDF</source>
-        <translation type="unfinished"></translation>
+        <translation>Auf PDF anwenden</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2755"/>
         <source>E&amp;xport...</source>
-        <translation type="unfinished"></translation>
+        <translation>E&amp;xportieren...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2758"/>
         <source>Export the recognized text</source>
-        <translation type="unfinished"></translation>
+        <translation>Den erkannten Text exportieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2173"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2761"/>
         <source>Export</source>
-        <translation type="unfinished"></translation>
+        <translation>Exportieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2768"/>
         <source>Open Pro&amp;ject...</source>
-        <translation type="unfinished"></translation>
+        <translation>Pro&amp;jekt öffnen...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2771"/>
         <source>Open a saved OCR project</source>
-        <translation type="unfinished"></translation>
+        <translation>Ein gespeichertes OCR-Projekt öffnen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2774"/>
         <source>Open Project</source>
-        <translation type="unfinished"></translation>
+        <translation>Projekt öffnen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2781"/>
         <source>Save Project...</source>
-        <translation type="unfinished"></translation>
+        <translation>Projekt speichern...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2784"/>
         <source>Save the OCR project (results and corrections)</source>
-        <translation type="unfinished"></translation>
+        <translation>OCR-Projekt speichern (Ergebnisse und Korrekturen)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2787"/>
         <source>Save Project</source>
-        <translation type="unfinished"></translation>
+        <translation>Projekt speichern</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2794"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.ui" line="2797"/>
         <source>Close</source>
-        <translation type="unfinished"></translation>
+        <translation>Schliessen</translation>
     </message>
 </context>
 <context>
@@ -4271,47 +4271,47 @@
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.ui" line="14"/>
         <source>Manage OCR Languages</source>
-        <translation type="unfinished"></translation>
+        <translation>OCR-Sprachen verwalten</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.ui" line="22"/>
         <source>&amp;Search:</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Suchen:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.ui" line="32"/>
         <source>Search by name or code</source>
-        <translation type="unfinished"></translation>
+        <translation>Nach Name oder Code suchen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.ui" line="35"/>
         <source>Name or code, for example Czech or ces</source>
-        <translation type="unfinished"></translation>
+        <translation>Name oder Code, zum Beispiel Tschechisch oder ces</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.ui" line="45"/>
         <source>Profile:</source>
-        <translation type="unfinished"></translation>
+        <translation>Profil:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.ui" line="55"/>
         <source>Profile filter</source>
-        <translation type="unfinished"></translation>
+        <translation>Profilfilter</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.ui" line="68"/>
         <source>State:</source>
-        <translation type="unfinished"></translation>
+        <translation>Status:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.ui" line="78"/>
         <source>State filter</source>
-        <translation type="unfinished"></translation>
+        <translation>Statusfilter</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.ui" line="93"/>
         <source>OCR language models</source>
-        <translation type="unfinished"></translation>
+        <translation>OCR-Sprachmodelle</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.ui" line="109"/>
@@ -4326,22 +4326,22 @@
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.ui" line="119"/>
         <source>Profile</source>
-        <translation type="unfinished"></translation>
+        <translation>Profil</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.ui" line="124"/>
         <source>Origin</source>
-        <translation type="unfinished"></translation>
+        <translation>Herkunft</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.ui" line="129"/>
         <source>Version</source>
-        <translation type="unfinished">Version</translation>
+        <translation>Version</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.ui" line="134"/>
         <source>Size</source>
-        <translation type="unfinished">Größe</translation>
+        <translation type="unfinished">Grösse</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.ui" line="139"/>
@@ -4351,47 +4351,47 @@
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.ui" line="159"/>
         <source>Download progress</source>
-        <translation type="unfinished"></translation>
+        <translation>Download-Fortschritt</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.ui" line="180"/>
         <source>&amp;Download</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Herunterladen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.ui" line="183"/>
         <source>Download the selected models</source>
-        <translation type="unfinished"></translation>
+        <translation>Ausgewählte Modelle herunterladen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.ui" line="186"/>
         <source>Download</source>
-        <translation type="unfinished"></translation>
+        <translation>Herunterladen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.ui" line="193"/>
         <source>&amp;Update</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Aktualisieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.ui" line="196"/>
         <source>Update the selected models</source>
-        <translation type="unfinished"></translation>
+        <translation>Ausgewählte Modelle aktualisieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.ui" line="199"/>
         <source>Update</source>
-        <translation type="unfinished"></translation>
+        <translation>Aktualisieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.ui" line="206"/>
         <source>&amp;Cancel</source>
-        <translation type="unfinished"></translation>
+        <translation>A&amp;bbrechen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.ui" line="209"/>
         <source>Cancel the download of the selected models</source>
-        <translation type="unfinished"></translation>
+        <translation>Download der ausgewählten Modelle abbrechen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.ui" line="212"/>
@@ -4401,83 +4401,83 @@
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.ui" line="219"/>
         <source>&amp;Retry</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Wiederholen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.ui" line="222"/>
         <source>Retry the failed download</source>
-        <translation type="unfinished"></translation>
+        <translation>Fehlgeschlagenen Download wiederholen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.ui" line="225"/>
         <source>Retry</source>
-        <translation type="unfinished"></translation>
+        <translation>Wiederholen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.ui" line="232"/>
         <source>&amp;Import from File...</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Aus Datei importieren...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.ui" line="235"/>
         <source>Import a model file (.traineddata) from the disk</source>
-        <translation type="unfinished"></translation>
+        <translation>Eine Modelldatei (.traineddata) vom Datenträger importieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.ui" line="238"/>
         <source>Import from File</source>
-        <translation type="unfinished"></translation>
+        <translation>Aus Datei importieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.ui" line="245"/>
         <source>Re&amp;move User Model</source>
-        <translation type="unfinished"></translation>
+        <translation>Benutzermodell &amp;entfernen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.ui" line="248"/>
         <source>Remove the downloaded or imported model. Built-in models cannot be removed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das heruntergeladene oder importierte Modell entfernen. Integrierte Modelle können nicht entfernt werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.ui" line="251"/>
         <source>Remove User Model</source>
-        <translation type="unfinished"></translation>
+        <translation>Benutzermodell entfernen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.ui" line="258"/>
         <source>&amp;Hide / Show</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Ausblenden / Einblenden</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.ui" line="261"/>
         <source>Hide or show the model in the language selection</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Modell in der Sprachauswahl aus- oder einblenden</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.ui" line="264"/>
         <source>Hide / Show</source>
-        <translation type="unfinished"></translation>
+        <translation>Ausblenden / Einblenden</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.ui" line="271"/>
         <source>&amp;Open Folder</source>
-        <translation type="unfinished"></translation>
+        <translation>Ordner &amp;öffnen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.ui" line="274"/>
         <source>Open the folder of the user models</source>
-        <translation type="unfinished"></translation>
+        <translation>Den Ordner der Benutzermodelle öffnen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.ui" line="277"/>
         <source>Open Folder</source>
-        <translation type="unfinished"></translation>
+        <translation>Ordner öffnen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.ui" line="297"/>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.ui" line="300"/>
         <source>Close</source>
-        <translation type="unfinished"></translation>
+        <translation>Schliessen</translation>
     </message>
 </context>
 <context>
@@ -4498,42 +4498,42 @@
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.ui" line="6"/>
         <source>Optimize Images</source>
-        <translation type="unfinished"></translation>
+        <translation>Bilder optimieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.ui" line="27"/>
         <source>Tip: hold Ctrl or Shift while clicking to select multiple images (Ctrl+A selects all). Global Defaults already apply to every image without an override.</source>
-        <translation type="unfinished"></translation>
+        <translation>Tipp: Strg oder Umschalt beim Klicken gedrückt halten, um mehrere Bilder auszuwählen (Strg+A wählt alle aus). Globale Standardwerte gelten bereits für jedes Bild ohne Überschreibung.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.ui" line="41"/>
         <source>Global Settings</source>
-        <translation type="unfinished"></translation>
+        <translation>Globale Einstellungen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.ui" line="47"/>
         <source>Mode</source>
-        <translation type="unfinished"></translation>
+        <translation>Modus</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.ui" line="57"/>
         <source>Color mode</source>
-        <translation type="unfinished"></translation>
+        <translation>Farbmodus</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.ui" line="67"/>
         <source>Goal</source>
-        <translation type="unfinished"></translation>
+        <translation>Ziel</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.ui" line="77"/>
         <source>Keep original if larger</source>
-        <translation type="unfinished"></translation>
+        <translation>Original behalten, wenn grösser</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.ui" line="84"/>
         <source>Preserve transparency</source>
-        <translation type="unfinished"></translation>
+        <translation>Transparenz beibehalten</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.ui" line="98"/>
@@ -4552,48 +4552,48 @@
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.ui" line="196"/>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.ui" line="278"/>
         <source>Target DPI</source>
-        <translation type="unfinished"></translation>
+        <translation>Ziel-DPI</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.ui" line="128"/>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.ui" line="210"/>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.ui" line="292"/>
         <source>Resample</source>
-        <translation type="unfinished"></translation>
+        <translation>Neu abtasten</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.ui" line="138"/>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.ui" line="220"/>
         <source>JPEG quality</source>
-        <translation type="unfinished"></translation>
+        <translation>JPEG-Qualität</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.ui" line="155"/>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.ui" line="237"/>
         <source>JPEG2000 rate</source>
-        <translation type="unfinished"></translation>
+        <translation>JPEG2000-Rate</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.ui" line="172"/>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.ui" line="254"/>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.ui" line="330"/>
         <source>PNG predictor</source>
-        <translation type="unfinished"></translation>
+        <translation>PNG-Prädiktor</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.ui" line="180"/>
         <source>Grayscale</source>
-        <translation type="unfinished"></translation>
+        <translation>Graustufen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.ui" line="262"/>
         <source>Bitonal</source>
-        <translation type="unfinished"></translation>
+        <translation>Bitonal</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.ui" line="302"/>
         <source>Threshold</source>
-        <translation type="unfinished"></translation>
+        <translation>Schwellenwert</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.ui" line="321"/>
@@ -4603,37 +4603,37 @@
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.ui" line="341"/>
         <source>Selected Images</source>
-        <translation type="unfinished"></translation>
+        <translation>Ausgewählte Bilder</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.ui" line="347"/>
         <source>Enable compression for selected images</source>
-        <translation type="unfinished"></translation>
+        <translation>Komprimierung für ausgewählte Bilder aktivieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.ui" line="354"/>
         <source>Override settings for selected images</source>
-        <translation type="unfinished"></translation>
+        <translation>Einstellungen für ausgewählte Bilder überschreiben</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.ui" line="405"/>
         <source>Preview</source>
-        <translation type="unfinished"></translation>
+        <translation>Vorschau</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.ui" line="413"/>
         <source>Before</source>
-        <translation type="unfinished"></translation>
+        <translation>Vorher</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.ui" line="449"/>
         <source>After</source>
-        <translation type="unfinished"></translation>
+        <translation>Nachher</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.ui" line="493"/>
         <source>Summary</source>
-        <translation type="unfinished"></translation>
+        <translation>Zusammenfassung</translation>
     </message>
 </context>
 <context>
@@ -4895,7 +4895,7 @@
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagecontenteditorwidget.ui" line="115"/>
         <source>Set Same Size</source>
-        <translation>Gleiche Größe festlegen</translation>
+        <translation>Gleiche Grösse festlegen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagecontenteditorwidget.ui" line="122"/>
@@ -4968,17 +4968,17 @@
     <message>
         <location filename="../Pdf4QtPageMaster/pdfpageimportdialog.ui" line="14"/>
         <source>Insert PDF Pages</source>
-        <translation type="unfinished"></translation>
+        <translation>PDF-Seiten einfügen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pdfpageimportdialog.ui" line="22"/>
         <source>Source file</source>
-        <translation type="unfinished"></translation>
+        <translation>Quelldatei</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pdfpageimportdialog.ui" line="39"/>
         <source>Document pages</source>
-        <translation type="unfinished"></translation>
+        <translation>Dokumentseiten</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pdfpageimportdialog.ui" line="53"/>
@@ -4988,17 +4988,17 @@
     <message>
         <location filename="../Pdf4QtPageMaster/pdfpageimportdialog.ui" line="63"/>
         <source>Page range</source>
-        <translation type="unfinished"></translation>
+        <translation>Seitenbereich</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pdfpageimportdialog.ui" line="73"/>
         <source>Example: 1-5, 7, 10-, odd, even</source>
-        <translation type="unfinished"></translation>
+        <translation>Beispiel: 1-5, 7, 10-, ungerade, gerade</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pdfpageimportdialog.ui" line="80"/>
         <source>Selection</source>
-        <translation type="unfinished"></translation>
+        <translation>Auswahl</translation>
     </message>
 </context>
 <context>
@@ -5291,7 +5291,7 @@
     <message>
         <location filename="../PdfTool/pdftoolabstractapplication.cpp" line="121"/>
         <source>When you redirect console to a file, then specific codec is used to transform output text to target encoding. UTF-8 encoding is used by default. For XML output, you should use only UTF-8 codec. Available codecs:</source>
-        <translation>Wenn Sie die Konsole in eine Datei umleiten, wird ein bestimmter Codec verwendet, um den Ausgabetext in die Zielkodierung umzuwandeln. Standardmäßig wird die UTF-8-Kodierung verwendet. Für die XML-Ausgabe sollten Sie ausschließlich den UTF-8-Codec verwenden. Verfügbare Codecs:</translation>
+        <translation>Wenn Sie die Konsole in eine Datei umleiten, wird ein bestimmter Codec verwendet, um den Ausgabetext in die Zielkodierung umzuwandeln. Standardmässig wird die UTF-8-Kodierung verwendet. Für die XML-Ausgabe sollten Sie ausschliesslich den UTF-8-Codec verwenden. Verfügbare Codecs:</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolabstractapplication.cpp" line="132"/>
@@ -5301,43 +5301,43 @@
     <message>
         <location filename="../PdfTool/pdftoolabstractapplication.cpp" line="443"/>
         <source>Unknown console format &apos;%1&apos;. Defaulting to text console format.</source>
-        <translation>Unbekanntes Konsolenformat „%1“. Standardmäßig wird das Textkonsolenformat verwendet.</translation>
+        <translation>Unbekanntes Konsolenformat „%1“. Standardmässig wird das Textkonsolenformat verwendet.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolabstractapplication.cpp" line="473"/>
         <source>Unknown console date/time format &apos;%1&apos;. Defaulting to short date/time format.</source>
-        <translation>Unbekanntes Datums-/Uhrzeitformat der Konsole „%1“. Standardmäßig wird das kurze Datums-/Uhrzeitformat verwendet.</translation>
+        <translation>Unbekanntes Datums-/Uhrzeitformat der Konsole „%1“. Standardmässig wird das kurze Datums-/Uhrzeitformat verwendet.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolabstractapplication.cpp" line="495"/>
         <location filename="../PdfTool/pdftoolocr.cpp" line="68"/>
         <source>Invalid value &apos;%1&apos; of the option &apos;--%2&apos;. Valid values are %3.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ungültiger Wert &apos;%1&apos; der Option &apos;--%2&apos;. Gültige Werte sind %3.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolabstractapplication.cpp" line="563"/>
         <source>The option &apos;--bitonal-invert&apos; can be used with &apos;--bitonal-fill none&apos; only.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Option &apos;--bitonal-invert&apos; kann nur mit &apos;--bitonal-fill none&apos; verwendet werden.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolabstractapplication.cpp" line="575"/>
         <source>The option &apos;--bitonal-detect-blank&apos; can be used with &apos;--bitonal-fill none&apos; only.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Option &apos;--bitonal-detect-blank&apos; kann nur mit &apos;--bitonal-fill none&apos; verwendet werden.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolabstractapplication.cpp" line="719"/>
         <source>Unknown text layout analysis algorithm &apos;%1&apos;. Defaulting to automatic algorithm selection.</source>
-        <translation>Unbekannter Textlayout-Analysealgorithmus „%1“. Standardmäßig wird die automatische Algorithmusauswahl verwendet.</translation>
+        <translation>Unbekannter Textlayout-Analysealgorithmus „%1“. Standardmässig wird die automatische Algorithmusauswahl verwendet.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolabstractapplication.cpp" line="747"/>
         <source>Unknown audio format &apos;%1&apos;. Defaulting to mp3 audio format.</source>
-        <translation>Unbekanntes Audioformat „%1“. Standardmäßig wird das MP3-Audioformat verwendet.</translation>
+        <translation>Unbekanntes Audioformat „%1“. Standardmässig wird das MP3-Audioformat verwendet.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolabstractapplication.cpp" line="770"/>
         <source>Image format &apos;%1&apos; is not supported. Defaulting to png.</source>
-        <translation>Das Bildformat „%1“ wird nicht unterstützt. Standardmäßig ist PNG.</translation>
+        <translation>Das Bildformat „%1“ wird nicht unterstützt. Standardmässig ist PNG.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolabstractapplication.cpp" line="787"/>
@@ -5377,7 +5377,7 @@
     <message>
         <location filename="../PdfTool/pdftoolabstractapplication.cpp" line="894"/>
         <source>Invalid image resolution mode &apos;%1&apos;. Defaulting to dpi.</source>
-        <translation>Ungültiger Bildauflösungsmodus „%1“. Standardmäßig auf dpi.</translation>
+        <translation>Ungültiger Bildauflösungsmodus „%1“. Standardmässig auf dpi.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolabstractapplication.cpp" line="902"/>
@@ -5387,7 +5387,7 @@
     <message>
         <location filename="../PdfTool/pdftoolabstractapplication.cpp" line="913"/>
         <source>Dpi must be in range from %1 to %2. Defaulting to %3.</source>
-        <translation>Dpi muss im Bereich von %1 bis %2 liegen. Standardmäßig ist %3.</translation>
+        <translation>Dpi muss im Bereich von %1 bis %2 liegen. Standardmässig ist %3.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolabstractapplication.cpp" line="920"/>
@@ -5402,7 +5402,7 @@
     <message>
         <location filename="../PdfTool/pdftoolabstractapplication.cpp" line="939"/>
         <source>Pixel value must be in range from %1 to %2. Defaulting to %3.</source>
-        <translation>Der Pixelwert muss im Bereich von %1 bis %2 liegen. Standardmäßig ist %3.</translation>
+        <translation>Der Pixelwert muss im Bereich von %1 bis %2 liegen. Standardmässig ist %3.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolabstractapplication.cpp" line="946"/>
@@ -5412,22 +5412,22 @@
     <message>
         <location filename="../PdfTool/pdftoolabstractapplication.cpp" line="967"/>
         <source>Unknown color management system &apos;%1&apos;. Defaulting to lcms.</source>
-        <translation>Unbekanntes Farbmanagementsystem „%1“. Standardmäßig wird lcms verwendet.</translation>
+        <translation>Unbekanntes Farbmanagementsystem „%1“. Standardmässig wird lcms verwendet.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolabstractapplication.cpp" line="986"/>
         <source>Uknown color management system accuracy &apos;%1&apos;. Defaulting to medium.</source>
-        <translation>Unbekannte Genauigkeit des Farbmanagementsystems „%1“. Standardmäßig ist „Mittel“ eingestellt.</translation>
+        <translation>Unbekannte Genauigkeit des Farbmanagementsystems „%1“. Standardmässig ist „Mittel“ eingestellt.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolabstractapplication.cpp" line="1013"/>
         <source>Unknown color adaptation method &apos;%1&apos;. Defaulting to bradford.</source>
-        <translation>Unbekannte Farbanpassungsmethode „%1“. Standardmäßig Bradford.</translation>
+        <translation>Unbekannte Farbanpassungsmethode „%1“. Standardmässig Bradford.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolabstractapplication.cpp" line="1040"/>
         <source>Uknown color management system rendering intent &apos;%1&apos;. Defaulting to auto.</source>
-        <translation>Unbekannter Farbmanagementsystem-Rendering-Intent „%1“. Standardmäßig auf „Automatisch“ eingestellt.</translation>
+        <translation>Unbekannter Farbmanagementsystem-Rendering-Intent „%1“. Standardmässig auf „Automatisch“ eingestellt.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolabstractapplication.cpp" line="1089"/>
@@ -5437,17 +5437,17 @@
     <message>
         <location filename="../PdfTool/pdftoolabstractapplication.cpp" line="1108"/>
         <source>Unknown rendering engine &apos;%1&apos;. Blend2D is used as default.</source>
-        <translation type="unfinished"></translation>
+        <translation>Unbekannte Rendering-Engine &apos;%1&apos;. Blend2D wird als Standard verwendet.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolabstractapplication.cpp" line="1113"/>
         <source>Options --render-hw-accel and --render-msaa-samples are obsolete and have no effect, use --render-engine instead.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Optionen --render-hw-accel und --render-msaa-samples sind veraltet und haben keine Wirkung, verwenden Sie stattdessen --render-engine.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolabstractapplication.cpp" line="1122"/>
         <source>Uknown rasterizer count &apos;%1&apos;. %2 rasterizers are used as default.</source>
-        <translation>Unbekannte Rasterizer-Anzahl „%1“. Standardmäßig werden %2-Rasterizer verwendet.</translation>
+        <translation>Unbekannte Rasterizer-Anzahl „%1“. Standardmässig werden %2-Rasterizer verwendet.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolabstractapplication.cpp" line="1127"/>
@@ -5457,12 +5457,12 @@
     <message>
         <location filename="../PdfTool/pdftoolabstractapplication.cpp" line="1370"/>
         <source>Unknown encryption algorithm &apos;%1&apos;. Defaulting to AES-256 encryption.</source>
-        <translation>Unbekannter Verschlüsselungsalgorithmus „%1“. Standardmäßig AES-256-Verschlüsselung.</translation>
+        <translation>Unbekannter Verschlüsselungsalgorithmus „%1“. Standardmässig AES-256-Verschlüsselung.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolabstractapplication.cpp" line="1393"/>
         <source>Unknown encryption contents mode &apos;%1&apos;. Defaulting to encrypt all contents.</source>
-        <translation>Unbekannter Verschlüsselungsinhaltsmodus „%1“. Standardmäßig werden alle Inhalte verschlüsselt.</translation>
+        <translation>Unbekannter Verschlüsselungsinhaltsmodus „%1“. Standardmässig werden alle Inhalte verschlüsselt.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolabstractapplication.cpp" line="1452"/>
@@ -5541,7 +5541,7 @@
     <message>
         <location filename="../PdfTool/pdftoolattachments.cpp" line="133"/>
         <source>Packed size [bytes]</source>
-        <translation>Gepackte Größe [Byte]</translation>
+        <translation>Gepackte Grösse [Byte]</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolattachments.cpp" line="161"/>
@@ -5935,7 +5935,7 @@
     <message>
         <location filename="../PdfTool/pdftoolfetchimages.cpp" line="209"/>
         <source>Size [bytes]</source>
-        <translation>Größe [Byte]</translation>
+        <translation>Grösse [Byte]</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolfetchimages.cpp" line="210"/>
@@ -6116,7 +6116,7 @@
     <message>
         <location filename="../PdfTool/pdftoolinfo.cpp" line="169"/>
         <source>File size</source>
-        <translation>Dateigröße</translation>
+        <translation>Dateigrösse</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolinfo.cpp" line="172"/>
@@ -6490,7 +6490,7 @@
     <message>
         <location filename="../PdfTool/pdftoolinfojavascript.cpp" line="85"/>
         <source>Code Size</source>
-        <translation>Codegröße</translation>
+        <translation>Codegrösse</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolinfojavascript.cpp" line="86"/>
@@ -6827,7 +6827,7 @@
     <message>
         <location filename="../PdfTool/pdftooloptimize.cpp" line="43"/>
         <source>Optimize document size using various algorithms.</source>
-        <translation>Optimieren Sie die Dokumentgröße mithilfe verschiedener Algorithmen.</translation>
+        <translation>Optimieren Sie die Dokumentgrösse mithilfe verschiedener Algorithmen.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftooloptimize.cpp" line="57"/>
@@ -7307,7 +7307,7 @@
     <message>
         <location filename="../PdfTool/pdftoolverifysignatures.cpp" line="241"/>
         <source>Certificate No. #%1</source>
-        <translation>Certificate No. #%1</translation>
+        <translation>Zertifikat Nr. #%1</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolverifysignatures.cpp" line="262"/>
@@ -7519,230 +7519,230 @@
     <message>
         <location filename="../PdfTool/pdftoolbitonal.cpp" line="48"/>
         <source>Bitonal Document</source>
-        <translation type="unfinished"></translation>
+        <translation>Bitonales Dokument</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolbitonal.cpp" line="51"/>
         <source>Convert a document into a bitonal (monochromatic) one.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ein Dokument in ein bitonales (einfarbiges) Dokument umwandeln.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolbitonal.cpp" line="71"/>
         <source>No output document specified.</source>
-        <translation type="unfinished"></translation>
+        <translation>Kein Ausgabedokument angegeben.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolbitonal.cpp" line="77"/>
         <source>Threshold must be in range 0 to 255.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Schwellenwert muss im Bereich 0 bis 255 liegen.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolbitonal.cpp" line="88"/>
         <source>Page range can be used only with &apos;--bitonal-source pages&apos;.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Seitenbereich kann nur mit &apos;--bitonal-source pages&apos; verwendet werden.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolbitonal.cpp" line="96"/>
         <source>The option &apos;--bitonal-detect-blank&apos; can be used only with &apos;--bitonal-source pages&apos;.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Option &apos;--bitonal-detect-blank&apos; kann nur mit &apos;--bitonal-source pages&apos; verwendet werden.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolbitonal.cpp" line="104"/>
         <source>Resolution must be zero, or in range %1 to %2 DPI.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Auflösung muss null sein oder im Bereich %1 bis %2 DPI liegen.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolbitonal.cpp" line="200"/>
         <source>Blank page detection failed. The output document has not been written.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Erkennung leerer Seiten ist fehlgeschlagen. Das Ausgabedokument wurde nicht geschrieben.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolbitonal.cpp" line="205"/>
         <source>Note: %1 of %2 pages have been detected as blank and they are replaced by a white fill.</source>
-        <translation type="unfinished"></translation>
+        <translation>Hinweis: %1 von %2 Seiten wurden als leer erkannt und durch eine weisse Füllung ersetzt.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolbitonal.cpp" line="231"/>
         <source>No page has been selected for the conversion.</source>
-        <translation type="unfinished"></translation>
+        <translation>Für die Konvertierung wurde keine Seite ausgewählt.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolbitonal.cpp" line="232"/>
         <source>Document does not contain any convertible image.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Dokument enthält kein konvertierbares Bild.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolbitonal.cpp" line="242"/>
         <source>Failed to convert the document into the bitonal format.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Dokument konnte nicht in das bitonale Format konvertiert werden.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolbitonal.cpp" line="250"/>
         <source>Warning: %1 of %2 items could not be converted and they are left unchanged.</source>
-        <translation type="unfinished"></translation>
+        <translation>Warnung: %1 von %2 Elementen konnten nicht konvertiert werden und bleiben unverändert.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolbitonal.cpp" line="261"/>
         <source>Failed to write bitonal document. %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Das bitonale Dokument konnte nicht geschrieben werden. %1</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="116"/>
         <source>Text Recognition (OCR)</source>
-        <translation type="unfinished"></translation>
+        <translation>Texterkennung (OCR)</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="119"/>
         <source>Recognize the text of scanned pages, write an invisible text layer into a copy of the document and export the text.</source>
-        <translation type="unfinished"></translation>
+        <translation>Den Text gescannter Seiten erkennen, eine unsichtbare Textebene in eine Kopie des Dokuments schreiben und den Text exportieren.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="653"/>
         <source>Cannot read the file &apos;%1&apos;. %2</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Datei &apos;%1&apos; kann nicht gelesen werden. %2</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="710"/>
         <source>No language of the text is selected. Use the option &apos;--languages&apos;, for example &apos;--languages ces+eng&apos;.</source>
-        <translation type="unfinished"></translation>
+        <translation>Es ist keine Textsprache ausgewählt. Verwenden Sie die Option &apos;--languages&apos;, zum Beispiel &apos;--languages ces+eng&apos;.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="751"/>
         <source>The directory &apos;%1&apos; of the batch does not exist.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Verzeichnis &apos;%1&apos; des Stapels existiert nicht.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="762"/>
         <source>No file of the batch &apos;%1&apos; was found.</source>
-        <translation type="unfinished"></translation>
+        <translation>Es wurde keine Datei des Stapels &apos;%1&apos; gefunden.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="786"/>
         <source>A document cannot be given together with &apos;--batch&apos;.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ein Dokument kann nicht zusammen mit &apos;--batch&apos; angegeben werden.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="790"/>
         <source>The batch needs the output directory &apos;--output-dir&apos;.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Stapel benötigt das Ausgabeverzeichnis &apos;--output-dir&apos;.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="794"/>
         <source>The options &apos;--output&apos; and &apos;--export-*&apos; cannot be used with &apos;--batch&apos;, use &apos;--output-dir&apos; and &apos;--batch-export&apos;.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Optionen &apos;--output&apos; und &apos;--export-*&apos; können nicht mit &apos;--batch&apos; verwendet werden, verwenden Sie &apos;--output-dir&apos; und &apos;--batch-export&apos;.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="798"/>
         <source>A project belongs to a single document, it cannot be used with &apos;--batch&apos;.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ein Projekt gehört zu einem einzelnen Dokument und kann nicht mit &apos;--batch&apos; verwendet werden.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="802"/>
         <source>A page range cannot be used with &apos;--batch&apos;.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ein Seitenbereich kann nicht mit &apos;--batch&apos; verwendet werden.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="806"/>
         <source>The option &apos;--export-only&apos; needs at least one export (&apos;--batch-export&apos;).</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Option &apos;--export-only&apos; benötigt mindestens einen Export (&apos;--batch-export&apos;).</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="814"/>
         <source>An empty suffix in the directory of the source files would overwrite them.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ein leeres Suffix im Verzeichnis der Quelldateien würde diese überschreiben.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="822"/>
         <source>No document specified. Give a document, or a batch by &apos;--batch&apos;.</source>
-        <translation type="unfinished"></translation>
+        <translation>Kein Dokument angegeben. Geben Sie ein Dokument oder mit &apos;--batch&apos; einen Stapel an.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="826"/>
         <source>The options &apos;--output-dir&apos; and &apos;--batch-export&apos; can be used only with &apos;--batch&apos;.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Optionen &apos;--output-dir&apos; und &apos;--batch-export&apos; können nur mit &apos;--batch&apos; verwendet werden.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="830"/>
         <source>The option &apos;--export-only&apos; does not write the document, remove the option &apos;--output&apos;.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Option &apos;--export-only&apos; schreibt das Dokument nicht, entfernen Sie die Option &apos;--output&apos;.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="834"/>
         <source>The option &apos;--export-only&apos; needs at least one export (&apos;--export-txt&apos;, &apos;--export-hocr&apos;, &apos;--export-alto&apos;, &apos;--export-tsv&apos;) or &apos;--save-project&apos;.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Option &apos;--export-only&apos; benötigt mindestens einen Export (&apos;--export-txt&apos;, &apos;--export-hocr&apos;, &apos;--export-alto&apos;, &apos;--export-tsv&apos;) oder &apos;--save-project&apos;.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="838"/>
         <source>No output document specified. Use the option &apos;--output&apos;, or &apos;--export-only&apos; to export the text only.</source>
-        <translation type="unfinished"></translation>
+        <translation>Kein Ausgabedokument angegeben. Verwenden Sie die Option &apos;--output&apos; oder &apos;--export-only&apos;, um nur den Text zu exportieren.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="842"/>
         <source>The output document must differ from the source document, the source document is never overwritten.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Ausgabedokument muss sich vom Quelldokument unterscheiden, das Quelldokument wird nie überschrieben.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="850"/>
         <source>The export &apos;%1&apos; would overwrite a document.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Export &apos;%1&apos; würde ein Dokument überschreiben.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="933"/>
         <source>[%1/%2] Page %3: %4</source>
-        <translation type="unfinished"></translation>
+        <translation>[%1/%2] Seite %3: %4</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="975"/>
         <source>The command line never downloads a language model. Install the language in the editor (Tools &gt; Manage OCR Languages), or by the command &apos;PdfTool ocr-models install &lt;language&gt; --profile &lt;profile&gt; --accept-download&apos;.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Befehlszeile lädt nie ein Sprachmodell herunter. Installieren Sie die Sprache im Editor (Werkzeuge &gt; OCR-Sprachen verwalten) oder mit dem Befehl &apos;PdfTool ocr-models install &lt;language&gt; --profile &lt;profile&gt; --accept-download&apos;.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="979"/>
         <source>Use &apos;--allow-page-errors&apos; to write the results of the other pages.</source>
-        <translation type="unfinished"></translation>
+        <translation>Verwenden Sie &apos;--allow-page-errors&apos;, um die Ergebnisse der übrigen Seiten zu schreiben.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="991"/>
         <source>Text recognition of %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Texterkennung von %1</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="997"/>
         <source>Label</source>
-        <translation type="unfinished"></translation>
+        <translation>Bezeichnung</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="999"/>
         <source>Source</source>
-        <translation type="unfinished"></translation>
+        <translation>Quelle</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1000"/>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1202"/>
         <source>Words</source>
-        <translation type="unfinished"></translation>
+        <translation>Wörter</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1001"/>
         <source>Mean confidence</source>
-        <translation type="unfinished"></translation>
+        <translation>Mittlere Zuverlässigkeit</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1002"/>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1203"/>
         <source>To review</source>
-        <translation type="unfinished"></translation>
+        <translation>Zu prüfen</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1003"/>
         <source>Not in dictionary</source>
-        <translation type="unfinished"></translation>
+        <translation>Nicht im Wörterbuch</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1004"/>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1204"/>
         <source>Time [s]</source>
-        <translation type="unfinished"></translation>
+        <translation>Zeit [s]</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1005"/>
@@ -7752,77 +7752,77 @@
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1014"/>
         <source>recognized</source>
-        <translation type="unfinished"></translation>
+        <translation>erkannt</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1017"/>
         <source>project</source>
-        <translation type="unfinished"></translation>
+        <translation>Projekt</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1020"/>
         <source>not recognized</source>
-        <translation type="unfinished"></translation>
+        <translation>nicht erkannt</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1027"/>
         <source>review and export only</source>
-        <translation type="unfinished"></translation>
+        <translation>nur prüfen und exportieren</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1031"/>
         <source>existing text masked</source>
-        <translation type="unfinished"></translation>
+        <translation>vorhandener Text maskiert</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1055"/>
         <source>Summary</source>
-        <translation type="unfinished"></translation>
+        <translation>Zusammenfassung</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1056"/>
         <source>Pages with a result: %1 of %2, failed: %3.</source>
-        <translation type="unfinished"></translation>
+        <translation>Seiten mit Ergebnis: %1 von %2, fehlgeschlagen: %3.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1057"/>
         <source>Words: %1, words to review: %2, mean confidence: %3.</source>
-        <translation type="unfinished"></translation>
+        <translation>Wörter: %1, zu prüfende Wörter: %2, mittlere Zuverlässigkeit: %3.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1059"/>
         <source>unknown</source>
-        <translation type="unfinished"></translation>
+        <translation>unbekannt</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1062"/>
         <source>Recognition time: %1 s, workers: %2.</source>
-        <translation type="unfinished"></translation>
+        <translation>Erkennungszeit: %1 s, Worker: %2.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1118"/>
         <source>The output directory &apos;%1&apos; cannot be created.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Ausgabeverzeichnis &apos;%1&apos; kann nicht erstellt werden.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1161"/>
         <source>File %1/%2: %3</source>
-        <translation type="unfinished"></translation>
+        <translation>Datei %1/%2: %3</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1168"/>
         <source>The output would overwrite the source file.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Ausgabe würde die Quelldatei überschreiben.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1174"/>
         <source>The outputs already exist.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Ausgaben sind bereits vorhanden.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1192"/>
         <source>Text recognition of the batch %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Texterkennung des Stapels %1</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1195"/>
@@ -7837,18 +7837,18 @@
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1198"/>
         <source>Status</source>
-        <translation type="unfinished"></translation>
+        <translation>Status</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1200"/>
         <source>With result</source>
-        <translation type="unfinished"></translation>
+        <translation>Mit Ergebnis</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1201"/>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1226"/>
         <source>Failed</source>
-        <translation type="unfinished"></translation>
+        <translation>Fehlgeschlagen</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1218"/>
@@ -7858,141 +7858,144 @@
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1247"/>
         <source>Files: %1, succeeded: %2, skipped: %3, failed: %4.</source>
-        <translation type="unfinished"></translation>
+        <translation>Dateien: %1, erfolgreich: %2, übersprungen: %3, fehlgeschlagen: %4.</translation>
     </message>
     <message numerus="yes">
         <location filename="../PdfTool/pdftoolocr.cpp" line="1250"/>
         <source>%n file(s) were not processed because of the error (use &apos;--continue-on-error&apos;).</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n Datei wurde wegen des Fehlers nicht verarbeitet (verwenden Sie &apos;--continue-on-error&apos;).</numerusform>
+            <numerusform>%n Dateien wurden wegen des Fehlers nicht verarbeitet (verwenden Sie &apos;--continue-on-error&apos;).</numerusform>
         </translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1273"/>
         <source>OCR Language Models</source>
-        <translation type="unfinished"></translation>
+        <translation>OCR-Sprachmodelle</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1276"/>
         <source>List, install or remove the language models of the text recognition.</source>
-        <translation type="unfinished"></translation>
+        <translation>Sprachmodelle der Texterkennung auflisten, installieren oder entfernen.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1352"/>
         <source>Invalid language &apos;%1&apos;.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ungültige Sprache &apos;%1&apos;.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1371"/>
         <source>Language models of the OCR</source>
-        <translation type="unfinished"></translation>
+        <translation>Sprachmodelle der OCR</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1373"/>
         <source>Built-in models: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Integrierte Modelle: %1</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1374"/>
         <source>Downloaded and imported models: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Heruntergeladene und importierte Modelle: %1</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1377"/>
         <source>Models</source>
-        <translation type="unfinished"></translation>
+        <translation>Modelle</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1381"/>
         <source>Profile</source>
-        <translation type="unfinished"></translation>
+        <translation>Profil</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1383"/>
         <source>Origin</source>
-        <translation type="unfinished"></translation>
+        <translation>Herkunft</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1384"/>
         <source>Size [MB]</source>
-        <translation type="unfinished"></translation>
+        <translation>Grösse [MB]</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1415"/>
         <source>No language specified.</source>
-        <translation type="unfinished"></translation>
+        <translation>Keine Sprache angegeben.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1424"/>
         <source>All models of the languages are already installed (profile %1).</source>
-        <translation type="unfinished"></translation>
+        <translation>Alle Modelle der Sprachen sind bereits installiert (Profil %1).</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1435"/>
         <source>The model &apos;%1&apos; is not in the catalog of the application.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Modell &apos;%1&apos; ist nicht im Katalog der Anwendung enthalten.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1439"/>
         <source>%1 (%2 MB, %3)</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 (%2 MB, %3)</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1444"/>
         <source>The following models would be downloaded (%1 MB):
 %2
 Use the option &apos;--accept-download&apos; to confirm the download.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die folgenden Modelle würden heruntergeladen (%1 MB):
+%2
+Verwenden Sie die Option &apos;--accept-download&apos;, um den Download zu bestätigen.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1457"/>
         <source>Installed: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Installiert: %1</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1461"/>
         <source>%1: %2</source>
-        <translation type="unfinished"></translation>
+        <translation>%1: %2</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1480"/>
         <source>Installation failed:
 %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Installation fehlgeschlagen:
+%1</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1488"/>
         <source>The models were not installed: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Modelle wurden nicht installiert: %1</translation>
     </message>
     <message numerus="yes">
         <location filename="../PdfTool/pdftoolocr.cpp" line="1492"/>
         <source>%n model(s) were installed.</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n Modell wurde installiert.</numerusform>
+            <numerusform>%n Modelle wurden installiert.</numerusform>
         </translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1511"/>
         <source>The model &apos;%1&apos; is built into the application, it cannot be removed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Modell &apos;%1&apos; ist in die Anwendung integriert und kann nicht entfernt werden.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1518"/>
         <source>The model &apos;%1&apos; was not removed. %2</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Modell &apos;%1&apos; wurde nicht entfernt. %2</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1526"/>
         <source>No installed model of the language &apos;%1&apos; in the profile %2.</source>
-        <translation type="unfinished"></translation>
+        <translation>Kein installiertes Modell der Sprache &apos;%1&apos; im Profil %2.</translation>
     </message>
     <message>
         <location filename="../PdfTool/pdftoolocr.cpp" line="1531"/>
         <source>Removed: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Entfernt: %1</translation>
     </message>
 </context>
 <context>
@@ -8055,7 +8058,7 @@ Use the option &apos;--accept-download&apos; to confirm the download.</source>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewermainwindow.ui" line="182"/>
         <source>&amp;Close</source>
-        <translation>&amp;Schließen</translation>
+        <translation>&amp;Schliessen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewermainwindow.ui" line="191"/>
@@ -8120,12 +8123,12 @@ Use the option &apos;--accept-download&apos; to confirm the download.</source>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewermainwindow.ui" line="257"/>
         <source>&amp;Fullscreen Mode</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Vollbildmodus</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewermainwindow.ui" line="260"/>
         <source>Fullscreen Mode</source>
-        <translation type="unfinished"></translation>
+        <translation>Vollbildmodus</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewermainwindow.ui" line="269"/>
@@ -8175,7 +8178,7 @@ Use the option &apos;--accept-download&apos; to confirm the download.</source>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewermainwindow.ui" line="330"/>
         <source>&amp;Zoom In</source>
-        <translation>&amp;Vergrößern</translation>
+        <translation>&amp;Vergrössern</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewermainwindow.ui" line="339"/>
@@ -8315,7 +8318,7 @@ Use the option &apos;--accept-download&apos; to confirm the download.</source>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewermainwindow.ui" line="587"/>
         <source>Magnifier Tool</source>
-        <translation>Vergrößerungstool</translation>
+        <translation>Vergrösserungstool</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewermainwindow.ui" line="596"/>
@@ -8546,15 +8549,15 @@ li.checked::marker { content: &quot;\2612&quot;; }
 &lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;This delineation between using QPainter for software rendering and Blend2D for high-performance, multi-threaded rendering allows developers to choose the most appropriate rendering pathway based on their specific performance requirements and the graphical complexity of their application.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
         <translation>&lt;!DOCTYPE HTML PUBLIC &quot;-//W3C//DTD HTML 4.0//EN&quot; &quot;http://www.w3.org/TR/REC-html40/strict.dtd&quot;&gt;
 &lt;html&gt;&lt;head&gt;&lt;meta name=&quot;qrichtext&quot; content=&quot;1&quot; /&gt;&lt;meta charset=&quot;utf-8&quot; /&gt;&lt;style type=&quot;text/css&quot;&gt;
-p, li { Leerzeichen: pre-wrap; }
+p, li { white-space: pre-wrap; }
 hr { Höhe: 1px; Randbreite: 0; }
 li.unchecked::marker { content: &quot;\2610&quot;; }
 li.checked::marker { content: &quot;\2612&quot;; }
 &lt;/style&gt;&lt;/head&gt;&lt;body style=&quot; font-family:&apos;Segoe UI&apos;; font-size:9pt; font-weight:400; font-style:normal;&quot;&gt;
 &lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;Wählen Sie eine Rendering-Methode aus, die auf die Anforderungen Ihrer Anwendung zugeschnitten ist. Software-Rendering mit QPainter ist eine vielseitige Wahl, die Kompatibilität auf allen Plattformen garantiert. Dies ist besonders nützlich in Szenarien, in denen der direkte Zugriff auf die Hardwarebeschleunigung nicht entscheidend ist. QPainter, Teil des Qt-Frameworks, zeichnet sich durch die Darstellung von 2D-Grafiken mit Unterstützung für verschiedene Malstile, Bildverarbeitung und komplexe Grafiktransformationen aus und ist damit ein hervorragendes Werkzeug für Anwendungen, die detaillierte und anspruchsvolle 2D-Grafiken erfordern, ohne auf Hardwarebeschleunigung angewiesen zu sein.&lt;/p&gt;
-&lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;Andererseits bietet die Nutzung der Blend2D-Bibliothek für Anwendungen, die ein leistungsstarkes Rendering erfordern, eine überzeugende Alternative. Blend2D ist eine leistungsstarke 2D-Vektorgrafik-Engine, die Multithreading nutzt, um den Rendering-Prozess zu beschleunigen. Es basiert nicht auf QPainter oder Hardwarebeschleunigung, sondern bietet stattdessen eine softwarebasierte Rendering-Lösung, die auf Geschwindigkeit und Qualität optimiert ist. Die fortschrittlichen Anti-Aliasing-Techniken von Blend2D sorgen für eine gestochen scharfe und klare Bildqualität und eignen sich daher für Anwendungen, bei denen Rendering-Leistung und Bildqualität von größter Bedeutung sind.&lt;/p&gt;
+&lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;Andererseits bietet die Nutzung der Blend2D-Bibliothek für Anwendungen, die ein leistungsstarkes Rendering erfordern, eine überzeugende Alternative. Blend2D ist eine leistungsstarke 2D-Vektorgrafik-Engine, die Multithreading nutzt, um den Rendering-Prozess zu beschleunigen. Es basiert nicht auf QPainter oder Hardwarebeschleunigung, sondern bietet stattdessen eine softwarebasierte Rendering-Lösung, die auf Geschwindigkeit und Qualität optimiert ist. Die fortschrittlichen Anti-Aliasing-Techniken von Blend2D sorgen für eine gestochen scharfe und klare Bildqualität und eignen sich daher für Anwendungen, bei denen Rendering-Leistung und Bildqualität von grösster Bedeutung sind.&lt;/p&gt;
 &lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;Die Funktion „Seiten vorab abrufen“ ist eine Strategie, die unabhängig von der gewählten Rendering-Methode angewendet werden kann. Durch das Vorab-Rendering von Seiten neben dem aktuell angezeigten Inhalt minimiert dieser Ansatz das Flackern und verbessert die flüssigen Übergänge beim Scrollen, wodurch das Benutzererlebnis insgesamt verbessert wird.&lt;/p&gt;
-&lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;Bei der Optimierung des Rendering-Prozesses spielt die Wahl der Multithreading-Strategie eine entscheidende Rolle. Eine Single-Thread-Strategie, bei der Rendering-Aufgaben nacheinander auf einem einzelnen CPU-Kern ausgeführt werden, könnte in Umgebungen, in denen Einfachheit und Vorhersehbarkeit von entscheidender Bedeutung sind, vorzuziehen sein. Bei anspruchsvolleren Anwendungen kann der Einsatz einer Multi-Threading-Strategie die Renderzeiten erheblich verbessern. Strategien wie Load Balanced verteilen die Arbeitslast gleichmäßig auf die CPU-Kerne, ohne sich mit der inhaltsspezifischen Verarbeitung auseinanderzusetzen, und bieten so eine gute Leistungssteigerung. Die Maximum Threads-Strategie nutzt die verfügbaren CPU-Ressourcen voll aus, indem sie den Rendering-Aufgaben so viele Threads wie möglich zuweist, um eine optimale Leistung zu erzielen und die Rendering-Zeiten zu minimieren.&lt;/p&gt;
+&lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;Bei der Optimierung des Rendering-Prozesses spielt die Wahl der Multithreading-Strategie eine entscheidende Rolle. Eine Single-Thread-Strategie, bei der Rendering-Aufgaben nacheinander auf einem einzelnen CPU-Kern ausgeführt werden, könnte in Umgebungen, in denen Einfachheit und Vorhersehbarkeit von entscheidender Bedeutung sind, vorzuziehen sein. Bei anspruchsvolleren Anwendungen kann der Einsatz einer Multi-Threading-Strategie die Renderzeiten erheblich verbessern. Strategien wie Load Balanced verteilen die Arbeitslast gleichmässig auf die CPU-Kerne, ohne sich mit der inhaltsspezifischen Verarbeitung auseinanderzusetzen, und bieten so eine gute Leistungssteigerung. Die Maximum Threads-Strategie nutzt die verfügbaren CPU-Ressourcen voll aus, indem sie den Rendering-Aufgaben so viele Threads wie möglich zuweist, um eine optimale Leistung zu erzielen und die Rendering-Zeiten zu minimieren.&lt;/p&gt;
 &lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;Diese Abgrenzung zwischen der Verwendung von QPainter für Software-Rendering und Blend2D für Hochleistungs-Multithread-Rendering ermöglicht es Entwicklern, den am besten geeigneten Rendering-Pfad basierend auf ihren spezifischen Leistungsanforderungen und der grafischen Komplexität ihrer Anwendung auszuwählen.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
     </message>
     <message>
@@ -8632,14 +8635,14 @@ li.checked::marker { content: &quot;\2612&quot;; }
 &lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;&lt;span style=&quot; font-weight:600;&quot;&gt;Color tolerance&lt;/span&gt; is the threshold at which two colors are recognized as different. The comparison is done component-wise, so if at least one color component exceeds this parameter, the colors are treated as different. &lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
         <translation>&lt;!DOCTYPE HTML PUBLIC &quot;-//W3C//DTD HTML 4.0//EN&quot; &quot;http://www.w3.org/TR/REC-html40/strict.dtd&quot;&gt;
 &lt;html&gt;&lt;head&gt;&lt;meta name=&quot;qrichtext&quot; content=&quot;1&quot; /&gt;&lt;meta charset=&quot;utf-8&quot; /&gt;&lt;style type=&quot;text/css&quot;&gt;
-p, li { Leerzeichen: pre-wrap; }
+p, li { white-space: pre-wrap; }
 hr { Höhe: 1px; Randbreite: 0; }
 li.unchecked::marker { content: &quot;\2610&quot;; }
 li.checked::marker { content: &quot;\2612&quot;; }
 &lt;/style&gt;&lt;/head&gt;&lt;body style=&quot; font-family:&apos;Segoe UI&apos;; font-size:9pt; font-weight:400; font-style:normal;&quot;&gt;
-&lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;Die Schattierung erfolgt nach Netzqualitätskriterien, einschließlich &lt;span style=&quot; font-weight:600;&quot;&gt;Farbtoleranz&lt;/span&gt; und Formtoleranz. Wenn die Farbe der Eckpunkte eines Dreiecks im Netz zu unterschiedlich ist (die festgelegte Farbtoleranz überschreitet), wird das Netz verfeinert und das Dreieck unterteilt. Einige Schattierungen werden durch Muster definiert, z. B. &lt;span style=&quot; font-style:italic;&quot;&gt;Coons-Patch-Schattierung&lt;/span&gt; oder &lt;span style=&quot; font-style:italic;&quot;&gt;Tensor-Produkt-Patch-Schattierung&lt;/span&gt;, die bei der Vernetzung ebenfalls berücksichtigt werden. &lt;/p&gt;
-&lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;Das &lt;span style=&quot; font-weight:600;&quot;&gt;Bevorzugte Netzauflösungsverhältnis&lt;/span&gt; sollte so eingestellt werden, dass das Gleichgewicht zwischen der Leistung der Netzgenerierung und der Qualität des Netzes optimiert wird. Die optimale Dreiecksgröße wird wie folgt berechnet: Die gesamte Vernetzungsfläche (normalerweise eine Seite) wird mit diesem Verhältnis multipliziert, um die Dreiecksgröße zu bestimmen. Wenn wir beispielsweise eine A4-Seite (210 mm x 297 mm) haben und das Verhältnis auf 0,01 eingestellt ist, wird die optimale Dreiecksgröße als 297 * 0,01 = ~3 mm berechnet. &lt;/p&gt;
-&lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;Das &lt;span style=&quot; font-weight:600;&quot;&gt;Minimale Netzauflösungsverhältnis&lt;/span&gt; ist ein Verhältnis, das die minimale Dreiecksgröße bestimmt. An dieser Grenze werden keine Dreiecke unterteilt, unabhängig von Farbvariation oder Formqualität. Dieses Verhältnis sollte auf einen Wert eingestellt werden, bei dem ein Benutzer kaum Muster auf dem Bildschirm erkennen kann (die Dreiecksgröße sollte beispielsweise lt; 1 mm betragen). Allerdings wirkt sich dies auch auf die Performance aus, da zu viele Dreiecke generiert werden können. &lt;/p&gt;
+&lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;Die Schattierung erfolgt nach Netzqualitätskriterien, einschliesslich &lt;span style=&quot; font-weight:600;&quot;&gt;Farbtoleranz&lt;/span&gt; und Formtoleranz. Wenn die Farbe der Eckpunkte eines Dreiecks im Netz zu unterschiedlich ist (die festgelegte Farbtoleranz überschreitet), wird das Netz verfeinert und das Dreieck unterteilt. Einige Schattierungen werden durch Muster definiert, z. B. &lt;span style=&quot; font-style:italic;&quot;&gt;Coons-Patch-Schattierung&lt;/span&gt; oder &lt;span style=&quot; font-style:italic;&quot;&gt;Tensor-Produkt-Patch-Schattierung&lt;/span&gt;, die bei der Vernetzung ebenfalls berücksichtigt werden. &lt;/p&gt;
+&lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;Das &lt;span style=&quot; font-weight:600;&quot;&gt;Bevorzugte Netzauflösungsverhältnis&lt;/span&gt; sollte so eingestellt werden, dass das Gleichgewicht zwischen der Leistung der Netzgenerierung und der Qualität des Netzes optimiert wird. Die optimale Dreiecksgrösse wird wie folgt berechnet: Die gesamte Vernetzungsfläche (normalerweise eine Seite) wird mit diesem Verhältnis multipliziert, um die Dreiecksgrösse zu bestimmen. Wenn wir beispielsweise eine A4-Seite (210 mm x 297 mm) haben und das Verhältnis auf 0,01 eingestellt ist, wird die optimale Dreiecksgrösse als 297 * 0,01 = ~3 mm berechnet. &lt;/p&gt;
+&lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;Das &lt;span style=&quot; font-weight:600;&quot;&gt;Minimale Netzauflösungsverhältnis&lt;/span&gt; ist ein Verhältnis, das die minimale Dreiecksgrösse bestimmt. An dieser Grenze werden keine Dreiecke unterteilt, unabhängig von Farbvariation oder Formqualität. Dieses Verhältnis sollte auf einen Wert eingestellt werden, bei dem ein Benutzer kaum Muster auf dem Bildschirm erkennen kann (die Dreiecksgrösse sollte beispielsweise lt; 1 mm betragen). Allerdings wirkt sich dies auch auf die Performance aus, da zu viele Dreiecke generiert werden können. &lt;/p&gt;
 &lt;p style=&quot; margin-top:12px; margin-bottom:12px; &amp;margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;&lt;span style=&quot; font-weight:600;&quot;&gt;Farbtoleranz&lt;/span&gt; ist der Schwellenwert, bei dem zwei Farben als unterschiedlich erkannt werden. Der Vergleich erfolgt komponentenweise. Wenn also mindestens eine Farbkomponente diesen Parameter überschreitet, werden die Farben als unterschiedlich behandelt. &lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
     </message>
     <message>
@@ -8650,7 +8653,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.ui" line="448"/>
         <source>Thumbnail image cache size</source>
-        <translation>Cachegröße für Miniaturbilder</translation>
+        <translation>Cachegrösse für Miniaturbilder</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.ui" line="455"/>
@@ -8666,7 +8669,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.ui" line="494"/>
         <source>Compiled page cache size</source>
-        <translation>Cache-Größe der kompilierten Seite</translation>
+        <translation>Cache-Grösse der kompilierten Seite</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.ui" line="517"/>
@@ -8687,14 +8690,14 @@ li.checked::marker { content: &quot;\2612&quot;; }
 &lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;During rendering, fonts are cached as well. There are two levels of cache for fonts: one for general fonts and one for instance-specific fonts (fonts at a specific size). The &lt;span style=&quot; font-weight:600;&quot;&gt;Cached Font Limit&lt;/span&gt; sets the maximum number of fonts that can be stored in the cache. The &lt;span style=&quot; font-weight:600;&quot;&gt;Instanced Font Cache Limit&lt;/span&gt; sets the maximum number of instance-specific fonts that can be stored. If these cache limits are exceeded, fonts are removed from the cache. However, this only happens when no operation in another thread (like compiling pages) is being performed to avoid race conditions. &lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
         <translation>&lt;!DOCTYPE HTML PUBLIC &quot;-//W3C//DTD HTML 4.0//EN&quot; &quot;http://www.w3.org/TR/REC-html40/strict.dtd&quot;&gt;
 &lt;html&gt;&lt;head&gt;&lt;meta name=&quot;qrichtext&quot; content=&quot;1&quot; /&gt;&lt;meta charset=&quot;utf-8&quot; /&gt;&lt;style type=&quot;text/css&quot;&gt;
-p, li { Leerzeichen: pre-wrap; }
+p, li { white-space: pre-wrap; }
 hr { Höhe: 1px; Randbreite: 0; }
 li.unchecked::marker { content: &quot;\2610&quot;; }
 li.checked::marker { content: &quot;\2612&quot;; }
 &lt;/style&gt;&lt;/head&gt;&lt;body style=&quot; font-family:&apos;Segoe UI&apos;; font-size:9pt; font-weight:400; font-style:normal;&quot;&gt;
-&lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;Die Rendering-Engine kompiliert zunächst die Seite, um ein schnelles Zeichnen zu ermöglichen, und speichert diese kompilierten Seiten dann in einem Cache. Diese gespeicherten Seiten werden normalerweise viel schneller gerendert als nicht zwischengespeicherte Seiten. Die &lt;span style=&quot; font-weight:600;&quot;&gt;Cachegröße für kompilierte Seiten&lt;/span&gt; legt das Speicherlimit für diese kompilierten Seiten fest, gemessen in Kilobyte. Idealerweise sollte diese Grenze mindestens doppelt so groß sein wie die Größe der größten kompilierten Seite. Wenn eine kompilierte Seite diesen Grenzwert überschreitet, wird beim Rendern ein Fehler angezeigt. Das Festlegen eines höheren Werts für diesen Grenzwert kann die Rendering-Engine beschleunigen, verbraucht jedoch mehr Arbeitsspeicher. &lt;/p&gt;
-&lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;Es gibt auch einen Cache für Miniaturbilder. Die &lt;span style=&quot; font-weight:600;&quot;&gt;Thumbnail Image Cache Size&lt;/span&gt; bestimmt den für diese Bilder zugewiesenen Speicherplatz. Dieser Wert sollte groß genug eingestellt werden, um alle Miniaturbilder auf dem Bildschirm aufzunehmen. Je größer dieser Wert ist, desto schneller werden Miniaturansichten angezeigt, allerdings wird dafür mehr Arbeitsspeicher benötigt. Bitte beachten Sie, dass Miniaturansichten zum schnellen Zeichnen als Bitmaps und nicht als vorkompilierte Seiten gespeichert werden. &lt;/p&gt;
-&lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;Während des Renderns werden auch Schriftarten zwischengespeichert. Es gibt zwei Cache-Ebenen für Schriftarten: eine für allgemeine Schriftarten und eine für instanzspezifische Schriftarten (Schriftarten in einer bestimmten Größe). Das &lt;span style=&quot; font-weight:600;&quot;&gt;Cached Font Limit&lt;/span&gt; legt die maximale Anzahl von Schriftarten fest, die im Cache gespeichert werden können. Das &lt;span style=&quot; font-weight:600;&quot;&gt;Instanced Font Cache Limit&lt;/span&gt; legt die maximale Anzahl instanzspezifischer Schriftarten fest, die gespeichert werden können. Wenn diese Cache-Grenzwerte überschritten werden, werden Schriftarten aus dem Cache entfernt. Dies geschieht jedoch nur, wenn kein Vorgang in einem anderen Thread (z. B. das Kompilieren von Seiten) ausgeführt wird, um Race Conditions zu vermeiden. &lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
+&lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;Die Rendering-Engine kompiliert zunächst die Seite, um ein schnelles Zeichnen zu ermöglichen, und speichert diese kompilierten Seiten dann in einem Cache. Diese gespeicherten Seiten werden normalerweise viel schneller gerendert als nicht zwischengespeicherte Seiten. Die &lt;span style=&quot; font-weight:600;&quot;&gt;Cachegrösse für kompilierte Seiten&lt;/span&gt; legt das Speicherlimit für diese kompilierten Seiten fest, gemessen in Kilobyte. Idealerweise sollte diese Grenze mindestens doppelt so gross sein wie die Grösse der grössten kompilierten Seite. Wenn eine kompilierte Seite diesen Grenzwert überschreitet, wird beim Rendern ein Fehler angezeigt. Das Festlegen eines höheren Werts für diesen Grenzwert kann die Rendering-Engine beschleunigen, verbraucht jedoch mehr Arbeitsspeicher. &lt;/p&gt;
+&lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;Es gibt auch einen Cache für Miniaturbilder. Die &lt;span style=&quot; font-weight:600;&quot;&gt;Thumbnail Image Cache Size&lt;/span&gt; bestimmt den für diese Bilder zugewiesenen Speicherplatz. Dieser Wert sollte gross genug eingestellt werden, um alle Miniaturbilder auf dem Bildschirm aufzunehmen. Je grösser dieser Wert ist, desto schneller werden Miniaturansichten angezeigt, allerdings wird dafür mehr Arbeitsspeicher benötigt. Bitte beachten Sie, dass Miniaturansichten zum schnellen Zeichnen als Bitmaps und nicht als vorkompilierte Seiten gespeichert werden. &lt;/p&gt;
+&lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;Während des Renderns werden auch Schriftarten zwischengespeichert. Es gibt zwei Cache-Ebenen für Schriftarten: eine für allgemeine Schriftarten und eine für instanzspezifische Schriftarten (Schriftarten in einer bestimmten Grösse). Das &lt;span style=&quot; font-weight:600;&quot;&gt;Cached Font Limit&lt;/span&gt; legt die maximale Anzahl von Schriftarten fest, die im Cache gespeichert werden können. Das &lt;span style=&quot; font-weight:600;&quot;&gt;Instanced Font Cache Limit&lt;/span&gt; legt die maximale Anzahl instanzspezifischer Schriftarten fest, die gespeichert werden können. Wenn diese Cache-Grenzwerte überschritten werden, werden Schriftarten aus dem Cache entfernt. Dies geschieht jedoch nur, wenn kein Vorgang in einem anderen Thread (z. B. das Kompilieren von Seiten) ausgeführt wird, um Race Conditions zu vermeiden. &lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.ui" line="571"/>
@@ -8729,7 +8732,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.ui" line="651"/>
         <source>White paper color transformed</source>
-        <translation>Weißes Papier in Farbe umgewandelt</translation>
+        <translation>Weisses Papier in Farbe umgewandelt</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.ui" line="665"/>
@@ -8769,7 +8772,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.ui" line="747"/>
         <source>Color adaptation method (XYZ whitepoint)</source>
-        <translation>Farbanpassungsmethode (XYZ-Weißpunkt)</translation>
+        <translation>Farbanpassungsmethode (XYZ-Weisspunkt)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.ui" line="756"/>
@@ -8785,12 +8788,12 @@ li.checked::marker { content: &quot;\2612&quot;; }
 &lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;A document may contain output intents, which can be used for transforming between color spaces. If the &lt;span style=&quot; font-weight:600;&quot;&gt;Consider Document Output Intents&lt;/span&gt; option is checked, the color management system will verify whether the document contains output intents. If such intents are present, they will be used for color transformation as device color spaces (gray/RGB/CMYK). &lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
         <translation>&lt;!DOCTYPE HTML PUBLIC &quot;-//W3C//DTD HTML 4.0//EN&quot; &quot;http://www.w3.org/TR/REC-html40/strict.dtd&quot;&gt;
 &lt;html&gt;&lt;head&gt;&lt;meta name=&quot;qrichtext&quot; content=&quot;1&quot; /&gt;&lt;meta charset=&quot;utf-8&quot; /&gt;&lt;style type=&quot;text/css&quot;&gt;
-p, li { Leerzeichen: pre-wrap; }
+p, li { white-space: pre-wrap; }
 hr { Höhe: 1px; Randbreite: 0; }
 li.unchecked::marker { content: &quot;\2610&quot;; }
 li.checked::marker { content: &quot;\2612&quot;; }
 &lt;/style&gt;&lt;/head&gt;&lt;body style=&quot; font-family:&apos;Segoe UI&apos;; font-size:9pt; font-weight:400; font-style:normal;&quot;&gt;
-&lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;Das &lt;span style=&quot; font-weight:600;&quot;&gt;Farbmanagementsystem&lt;/span&gt; regelt Eingabe- und Ausgabefarbprofile und Farbtransformationen. Dieses System ermöglicht eine genaue Farbdarstellung, wie im PDF-Dokument definiert. Für schnellere Farbtransformationen wählen Sie „Generisch“, um diese Funktionalität zu deaktivieren. Die Auswahl &lt;span style=&quot; font-weight:600;&quot;&gt;Rendering Intent&lt;/span&gt; beeinflusst die Art und Weise, wie Farben transformiert werden. Während Rendering-Absichten oft in den Inhaltsströmen des PDF-Dokuments definiert werden, haben Sie die Möglichkeit, sie zu überschreiben, indem Sie eine andere Absicht als „Auto“ auswählen. Die Einstellung &lt;span style=&quot; font-weight:600;&quot;&gt;Accuracy&lt;/span&gt; bestimmt die Präzision der Farbtransformation, wobei eine höhere Genauigkeit mehr Speicher verbraucht. Die &lt;span style=&quot; font-weight:600;&quot;&gt;Schwarzpunktkompensation&lt;/span&gt; passt schwarze Farben an, die außerhalb des Farbraums liegen. Die Einstellung &lt;span style=&quot; font-weight:600;&quot;&gt;White Paper Color Transformed&lt;/span&gt; wirkt sich auf die Farbe des darunter liegenden weißen Papiers aus. Wenn Sie diese Option aktivieren, wird reines Weiß vom RGB-Profil des Geräts in das Ausgabeprofil umgewandelt. &lt;/p&gt;
+&lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;Das &lt;span style=&quot; font-weight:600;&quot;&gt;Farbmanagementsystem&lt;/span&gt; regelt Eingabe- und Ausgabefarbprofile und Farbtransformationen. Dieses System ermöglicht eine genaue Farbdarstellung, wie im PDF-Dokument definiert. Für schnellere Farbtransformationen wählen Sie „Generisch“, um diese Funktionalität zu deaktivieren. Die Auswahl &lt;span style=&quot; font-weight:600;&quot;&gt;Rendering Intent&lt;/span&gt; beeinflusst die Art und Weise, wie Farben transformiert werden. Während Rendering-Absichten oft in den Inhaltsströmen des PDF-Dokuments definiert werden, haben Sie die Möglichkeit, sie zu überschreiben, indem Sie eine andere Absicht als „Auto“ auswählen. Die Einstellung &lt;span style=&quot; font-weight:600;&quot;&gt;Accuracy&lt;/span&gt; bestimmt die Präzision der Farbtransformation, wobei eine höhere Genauigkeit mehr Speicher verbraucht. Die &lt;span style=&quot; font-weight:600;&quot;&gt;Schwarzpunktkompensation&lt;/span&gt; passt schwarze Farben an, die ausserhalb des Farbraums liegen. Die Einstellung &lt;span style=&quot; font-weight:600;&quot;&gt;White Paper Color Transformed&lt;/span&gt; wirkt sich auf die Farbe des darunter liegenden weissen Papiers aus. Wenn Sie diese Option aktivieren, wird reines Weiss vom RGB-Profil des Geräts in das Ausgabeprofil umgewandelt. &lt;/p&gt;
 &lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;Das &lt;span style=&quot; font-weight:600;&quot;&gt;Ausgabefarbprofil&lt;/span&gt; gibt das Ausgabe-(Ziel-)Renderingprofil an. Dieses Profil sollte mit dem Farbraum übereinstimmen, den Ihr Bildschirm zur Anzeige von Farben verwendet. Darüber hinaus können Sie die Farbräume für Gerätefarbräume &lt;span style=&quot; font-weight:600;&quot;&gt;gray/RGB/CMYK&lt;/span&gt; festlegen. Diese werden verwendet, um Grau-/RGB-/CMYK-Farben in das Ausgabefarbprofil umzuwandeln. &lt;/p&gt;
 &lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;Ein Dokument kann Ausgabeabsichten enthalten, die für die Transformation zwischen Farbräumen verwendet werden können. Wenn die Option &lt;span style=&quot; font-weight:600;&quot;&gt;Dokument-Ausgabeabsichten berücksichtigen&lt;/span&gt; aktiviert ist, überprüft das Farbmanagementsystem, ob das Dokument Ausgabeabsichten enthält. Wenn solche Absichten vorhanden sind, werden sie zur Farbtransformation als Gerätefarbräume (Grau/RGB/CMYK) verwendet. &lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
     </message>
@@ -8833,14 +8836,14 @@ li.checked::marker { content: &quot;\2612&quot;; }
 &lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;&lt;span style=&quot; font-weight:700;&quot;&gt;Bitonal threshold&lt;/span&gt; is used in the bitonal rendering color mode. It distinguishes between black and white colors. However, the threshold for images is determined automatically. &lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
         <translation>&lt;!DOCTYPE HTML PUBLIC &quot;-//W3C//DTD HTML 4.0//EN&quot; &quot;http://www.w3.org/TR/REC-html40/strict.dtd&quot;&gt;
 &lt;html&gt;&lt;head&gt;&lt;meta name=&quot;qrichtext&quot; content=&quot;1&quot; /&gt;&lt;meta charset=&quot;utf-8&quot; /&gt;&lt;style type=&quot;text/css&quot;&gt;
-p, li { Leerzeichen: pre-wrap; }
+p, li { white-space: pre-wrap; }
 hr { Höhe: 1px; Randbreite: 0; }
 li.unchecked::marker { content: &quot;\2610&quot;; }
 li.checked::marker { content: &quot;\2612&quot;; }
 &lt;/style&gt;&lt;/head&gt;&lt;body style=&quot; font-family:&apos;Segoe UI&apos;; font-size:9pt; font-weight:400; font-style:normal;&quot;&gt;
-Die Farben &lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;&lt;span style=&quot; font-weight:700;&quot;&gt;Foreground&lt;/span&gt; und &lt;span style=&quot; font-weight:700;&quot;&gt;background&lt;/span&gt; beziehen sich auf einen benutzerdefinierten Farbwiedergabemodus, bei dem zwei Farben verwendet werden: Das Papier wird mit der Hintergrundfarbe gezeichnet und die Vordergrundfarbe wird für Text und Grafiken verwendet. Standardmäßig ist der Hintergrund schwarz und der Vordergrund grün, was die Augen schont. &lt;/p&gt;
+Die Farben &lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;&lt;span style=&quot; font-weight:700;&quot;&gt;Foreground&lt;/span&gt; und &lt;span style=&quot; font-weight:700;&quot;&gt;background&lt;/span&gt; beziehen sich auf einen benutzerdefinierten Farbwiedergabemodus, bei dem zwei Farben verwendet werden: Das Papier wird mit der Hintergrundfarbe gezeichnet und die Vordergrundfarbe wird für Text und Grafiken verwendet. Standardmässig ist der Hintergrund schwarz und der Vordergrund grün, was die Augen schont. &lt;/p&gt;
 &lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;&lt;span style=&quot; font-weight:700;&quot;&gt;Sigmoid-Funktionssteigungsparameter&lt;/span&gt; ist ein Parameter bei der Farbwiedergabe mit hohem Kontrast. Dieser Rendering-Modus zeigt alle Grafiken in hohem Kontrast an. Dieser Parameter beeinflusst den Kontrastgrad. Stellen Sie den Wert zwischen 1 und 5 für eine kleine Kontraständerung, zwischen 5 und 10 für eine mittlere Kontraständerung und über 10 für eine sehr hohe Kontrastwiedergabe ein. &lt;/p&gt;
-&lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;&lt;span style=&quot; font-weight:700;&quot;&gt;Bitonaler Schwellenwert&lt;/span&gt; wird im bitonalen Rendering-Farbmodus verwendet. Es wird zwischen den Farben Schwarz und Weiß unterschieden. Der Schwellenwert für Bilder wird jedoch automatisch bestimmt. &lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
+&lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;&lt;span style=&quot; font-weight:700;&quot;&gt;Bitonaler Schwellenwert&lt;/span&gt; wird im bitonalen Rendering-Farbmodus verwendet. Es wird zwischen den Farben Schwarz und Weiss unterschieden. Der Schwellenwert für Bilder wird jedoch automatisch bestimmt. &lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.ui" line="887"/>
@@ -8871,7 +8874,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
 &lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;Users should exercise caution with these settings and only confirm execution if the document is safe and comes from a reliable source. Launching external applications and following URI links can pose risks to the user&apos;s computer. &lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
         <translation>&lt;!DOCTYPE HTML PUBLIC &quot;-//W3C//DTD HTML 4.0//EN&quot; &quot;http://www.w3.org/TR/REC-html40/strict.dtd&quot;&gt;
 &lt;html&gt;&lt;head&gt;&lt;meta name=&quot;qrichtext&quot; content=&quot;1&quot; /&gt;&lt;meta charset=&quot;utf-8&quot; /&gt;&lt;style type=&quot;text/css&quot;&gt;
-p, li { Leerzeichen: pre-wrap; }
+p, li { white-space: pre-wrap; }
 hr { Höhe: 1px; Randbreite: 0; }
 li.unchecked::marker { content: &quot;\2610&quot;; }
 li.checked::marker { content: &quot;\2612&quot;; }
@@ -8883,22 +8886,22 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.ui" line="944"/>
         <source>Author Identity</source>
-        <translation type="unfinished"></translation>
+        <translation>Identität des Autors</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.ui" line="950"/>
         <source>Author of new annotations</source>
-        <translation type="unfinished"></translation>
+        <translation>Autor neuer Anmerkungen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.ui" line="960"/>
         <source>Custom author name</source>
-        <translation type="unfinished"></translation>
+        <translation>Benutzerdefinierter Autorenname</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.ui" line="970"/>
         <source>The author name is stored in the document and is visible to anyone who opens it. To protect your privacy, the name of the system user is used only when you explicitly select it.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Autorenname wird im Dokument gespeichert und ist für alle sichtbar, die es öffnen. Zum Schutz Ihrer Privatsphäre wird der Name des Systembenutzers nur verwendet, wenn Sie ihn ausdrücklich auswählen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.ui" line="999"/>
@@ -8913,17 +8916,17 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.ui" line="1042"/>
         <source>Sidebar button icon size</source>
-        <translation>Symbolgröße der Seitenleistenschaltfläche</translation>
+        <translation>Symbolgrösse der Seitenleistenschaltfläche</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.ui" line="1049"/>
         <source>Magnifier size</source>
-        <translation>Lupengröße</translation>
+        <translation>Lupengrösse</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.ui" line="1109"/>
         <source>Show sidebar when opening documents</source>
-        <translation type="unfinished"></translation>
+        <translation>Seitenleiste beim Öffnen von Dokumenten anzeigen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.ui" line="1123"/>
@@ -8933,12 +8936,12 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.ui" line="1144"/>
         <source>Smooth mouse wheel scrolling</source>
-        <translation type="unfinished"></translation>
+        <translation>Sanftes Scrollen mit dem Mausrad</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.ui" line="1390"/>
         <source>Allow editing of read-only form fields</source>
-        <translation type="unfinished"></translation>
+        <translation>Bearbeiten von schreibgeschützten Formularfeldern zulassen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.ui" line="1406"/>
@@ -8950,17 +8953,24 @@ li.unchecked::marker { content: &quot;\2610&quot;; }
 li.checked::marker { content: &quot;\2612&quot;; }
 &lt;/style&gt;&lt;/head&gt;&lt;body style=&quot; font-family:&apos;Segoe UI&apos;; font-size:9pt; font-weight:400; font-style:normal;&quot;&gt;
 &lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;You can customize the appearance of form fields using the provided settings, including the option to highlight editable fields. You can separately highlight required form fields in red, while other fields can be emphasized in blue. &lt;/p&gt;&lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;Scripts of forms are not executed. Read-only fields, whose values are calculated by a script, are therefore unlocked, so you can enter their values manually (except in signed documents). You can also allow editing of all read-only fields, for example, when a script locks or unlocks fields depending on entered values. &lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
-        <translation type="unfinished"></translation>
+        <translation>&lt;!DOCTYPE HTML PUBLIC &quot;-//W3C//DTD HTML 4.0//EN&quot; &quot;http://www.w3.org/TR/REC-html40/strict.dtd&quot;&gt;
+&lt;html&gt;&lt;head&gt;&lt;meta name=&quot;qrichtext&quot; content=&quot;1&quot; /&gt;&lt;meta charset=&quot;utf-8&quot; /&gt;&lt;style type=&quot;text/css&quot;&gt;
+p, li { white-space: pre-wrap; }
+hr { height: 1px; border-width: 0; }
+li.unchecked::marker { content: &quot;\2610&quot;; }
+li.checked::marker { content: &quot;\2612&quot;; }
+&lt;/style&gt;&lt;/head&gt;&lt;body style=&quot; font-family:&apos;Segoe UI&apos;; font-size:9pt; font-weight:400; font-style:normal;&quot;&gt;
+&lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;Sie können das Aussehen von Formularfeldern über die bereitgestellten Einstellungen anpassen, einschliesslich der Option, bearbeitbare Felder hervorzuheben. Erforderliche Formularfelder können Sie separat rot hervorheben, während andere Felder blau betont werden können. &lt;/p&gt;&lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;Skripte von Formularen werden nicht ausgeführt. Schreibgeschützte Felder, deren Werte durch ein Skript berechnet werden, sind daher entsperrt, sodass Sie ihre Werte manuell eingeben können (ausser in signierten Dokumenten). Sie können auch die Bearbeitung aller schreibgeschützten Felder zulassen, zum Beispiel wenn ein Skript Felder abhängig von eingegebenen Werten sperrt oder entsperrt. &lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.ui" line="1638"/>
         <source>Text Recognition (OCR)</source>
-        <translation type="unfinished"></translation>
+        <translation>Texterkennung (OCR)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.ui" line="1657"/>
         <source>Manage OCR Languages...</source>
-        <translation type="unfinished"></translation>
+        <translation>OCR-Sprachen verwalten...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.ui" line="1083"/>
@@ -8995,22 +9005,22 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.ui" line="244"/>
         <source>Draw text as real text (print/export)</source>
-        <translation type="unfinished"></translation>
+        <translation>Text als echten Text zeichnen (Drucken/Export)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.ui" line="251"/>
         <source>Uses substitute fonts and may look different from the embedded font. Only affects printing and exporting to devices which preserve text (such as SVG), it has no effect on the on-screen page view.</source>
-        <translation type="unfinished"></translation>
+        <translation>Verwendet Ersatzschriftarten und kann sich von der eingebetteten Schriftart unterscheiden. Wirkt sich nur auf das Drucken und den Export auf Geräte aus, die Text beibehalten (wie SVG), die Bildschirmansicht der Seite bleibt unverändert.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.ui" line="261"/>
         <source>Adjust colors of annotations</source>
-        <translation type="unfinished"></translation>
+        <translation>Farben von Anmerkungen anpassen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.ui" line="268"/>
         <source>Applies the active color adjustment (inverted colors, grayscale, high contrast, bitonal or custom colors) also to annotations, so they match the adjusted page content. It affects the screen only, printing and exporting of the document are not changed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Wendet die aktive Farbanpassung (invertierte Farben, Graustufen, hoher Kontrast, bitonal oder benutzerdefinierte Farben) auch auf Anmerkungen an, damit sie zum angepassten Seiteninhalt passen. Betrifft nur den Bildschirm, das Drucken und der Export des Dokuments bleiben unverändert.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.ui" line="280"/>
@@ -9025,7 +9035,17 @@ li.checked::marker { content: &quot;\2612&quot;; }
 &lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;&lt;span style=&quot; font-weight:600;&quot;&gt;Smooth pictures&lt;/span&gt; option enables pictures to be transformed into device space coordinates using a high-quality image transformation method. This generally results in better image quality. When disabled, a default fast transformation is used, potentially reducing image quality if the source DPI and device DPI differ. &lt;/p&gt;
 &lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;&lt;span style=&quot; font-weight:600;&quot;&gt;Ignore optional content &lt;/span&gt;ignores all optional content settings and renders everything in the content stream. &lt;span style=&quot; font-weight:600;&quot;&gt;Clip to crop box&lt;/span&gt; restricts the rendering area to the page&apos;s crop box, which is usually smaller than the whole page. Graphics outside the crop box aren&apos;t drawn, which can be useful for removing printer marks and similar elements. &lt;span style=&quot; font-weight:600;&quot;&gt;Display page compile/draw time&lt;/span&gt; can be handy for debugging, showing the time taken to compile a page (stored in the cache) and the time taken to render the compiled page contents onto the output device. &lt;/p&gt;
 &lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;Using the &lt;span style=&quot; font-weight:600;&quot;&gt;Display annotations&lt;/span&gt; setting, you can enable or disable the display of annotations. If annotations are disabled, the user will not be able to interact with them. &lt;span style=&quot; font-weight:600;&quot;&gt;Adjust colors of annotations&lt;/span&gt; controls whether the active color adjustment, such as inverted colors, is applied to annotations as well, or whether annotations keep their original colors above the adjusted page content. It affects the screen only, printing and exporting of the document are never color adjusted. &lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
-        <translation type="unfinished"></translation>
+        <translation>&lt;!DOCTYPE HTML PUBLIC &quot;-//W3C//DTD HTML 4.0//EN&quot; &quot;http://www.w3.org/TR/REC-html40/strict.dtd&quot;&gt;
+&lt;html&gt;&lt;head&gt;&lt;meta name=&quot;qrichtext&quot; content=&quot;1&quot; /&gt;&lt;meta charset=&quot;utf-8&quot; /&gt;&lt;style type=&quot;text/css&quot;&gt;
+p, li { white-space: pre-wrap; }
+hr { height: 1px; border-width: 0; }
+li.unchecked::marker { content: &quot;\2610&quot;; }
+li.checked::marker { content: &quot;\2612&quot;; }
+&lt;/style&gt;&lt;/head&gt;&lt;body style=&quot; font-family:&apos;Segoe UI&apos;; font-size:9pt; font-weight:400; font-style:normal;&quot;&gt;
+&lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;Die Rendering-Einstellungen steuern, wie die Rendering-Engine Seiteninhalte verarbeitet und wie angezeigte Grafiken aussehen. &lt;span style=&quot; font-weight:600;&quot;&gt;Kantenglättung&lt;/span&gt; glättet das Aussehen gezeichneter Formen wie Rechtecke, Vektorgrafiken und Linien, wirkt sich aber nicht auf Text aus. &lt;span style=&quot; font-weight:600;&quot;&gt;Text-Kantenglättung&lt;/span&gt; hingegen verfeinert das Aussehen von Textzeichen und lässt andere Elemente unberührt. Sowohl &lt;span style=&quot; font-weight:600;&quot;&gt;Kantenglättung &lt;/span&gt;als auch &lt;span style=&quot; font-weight:600;&quot;&gt;Text-Kantenglättung &lt;/span&gt;sind nur für den Software-Renderer relevant. Wenn Sie eine Hardware-Rendering-Engine wie OpenGL verwenden, haben diese Einstellungen keine Wirkung, da OpenGL Bilder mit MSAA-Kantenglättung rendert (falls aktiviert). &lt;/p&gt;
+&lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;&lt;span style=&quot; font-weight:600;&quot;&gt;Bilder glätten&lt;/span&gt; ermöglicht, Bilder mit einer hochwertigen Bildtransformationsmethode in Gerätekoordinaten umzurechnen. Das führt in der Regel zu einer besseren Bildqualität. Wenn die Option deaktiviert ist, wird eine schnelle Standardtransformation verwendet, die die Bildqualität verringern kann, wenn sich die Quell-DPI und die Geräte-DPI unterscheiden. &lt;/p&gt;
+&lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;&lt;span style=&quot; font-weight:600;&quot;&gt;Optionalen Inhalt ignorieren &lt;/span&gt;ignoriert alle Einstellungen für optionale Inhalte und rendert alles im Inhaltsstrom. &lt;span style=&quot; font-weight:600;&quot;&gt;Auf CropBox beschneiden&lt;/span&gt; beschränkt den Rendering-Bereich auf die CropBox der Seite, die üblicherweise kleiner als die ganze Seite ist. Grafiken ausserhalb der CropBox werden nicht gezeichnet, was zum Entfernen von Druckermarken und ähnlichen Elementen nützlich sein kann. &lt;span style=&quot; font-weight:600;&quot;&gt;Kompilier-/Zeichenzeit der Seite anzeigen&lt;/span&gt; kann beim Debuggen nützlich sein und zeigt die Zeit zum Kompilieren einer Seite (im Cache gespeichert) sowie die Zeit zum Rendern des kompilierten Seiteninhalts auf das Ausgabegerät. &lt;/p&gt;
+&lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;Mit der Einstellung &lt;span style=&quot; font-weight:600;&quot;&gt;Anmerkungen anzeigen&lt;/span&gt; können Sie die Anzeige von Anmerkungen ein- oder ausschalten. Sind Anmerkungen deaktiviert, kann der Benutzer nicht mit ihnen interagieren. &lt;span style=&quot; font-weight:600;&quot;&gt;Farben von Anmerkungen anpassen&lt;/span&gt; steuert, ob die aktive Farbanpassung, etwa invertierte Farben, auch auf Anmerkungen angewendet wird oder ob Anmerkungen ihre Originalfarben über dem angepassten Seiteninhalt behalten. Betrifft nur den Bildschirm, das Drucken und der Export des Dokuments werden nie farblich angepasst. &lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.ui" line="1151"/>
@@ -9035,7 +9055,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.ui" line="1168"/>
         <source>Horizontal mouse wheel speed</source>
-        <translation type="unfinished"></translation>
+        <translation>Horizontale Mausradgeschwindigkeit</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.ui" line="1175"/>
@@ -9046,7 +9066,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.ui" line="1182"/>
         <source>Vertical mouse wheel speed</source>
-        <translation type="unfinished"></translation>
+        <translation>Vertikale Mausradgeschwindigkeit</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.ui" line="1198"/>
@@ -9062,13 +9082,13 @@ li.checked::marker { content: &quot;\2612&quot;; }
 &lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;By specifying the &lt;span style=&quot; font-weight:600;&quot;&gt;undo/redo&lt;/span&gt; step count, you control the number of undo/redo steps available during document editing. Setting the maximum undo step count to zero disables the undo/redo function. You can also set a nonzero undo step count and a zero redo step count, which would make only undo actions available, with redo actions disabled. Changes are optimized for memory usage, so each undo/redo step shares unmodified objects with others. This means that, roughly speaking, making 10 modifications to a 50 MB document may consume around 51 MB of memory. Actual memory usage depends on the extent of the changes but is usually minimal as changes typically affect a small number of objects (for example, editing a form field or modifying an annotation). &lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
         <translation>&lt;!DOCTYPE HTML PUBLIC &quot;-//W3C//DTD HTML 4.0//EN&quot; &quot;http://www.w3.org/TR/REC-html40/strict.dtd&quot;&gt;
 &lt;html&gt;&lt;head&gt;&lt;meta name=&quot;qrichtext&quot; content=&quot;1&quot; /&gt;&lt;meta charset=&quot;utf-8&quot; /&gt;&lt;style type=&quot;text/css&quot;&gt;
-p, li { Leerzeichen: pre-wrap; }
+p, li { white-space: pre-wrap; }
 hr { Höhe: 1px; Randbreite: 0; }
 li.unchecked::marker { content: &quot;\2610&quot;; }
 li.checked::marker { content: &quot;\2612&quot;; }
 &lt;/style&gt;&lt;/head&gt;&lt;body style=&quot; font-family:&apos;Segoe UI&apos;; font-size:9pt; font-weight:400; font-style:normal;&quot;&gt;
 &lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;Die Einstellung „Maximale Anzahl aktueller Dateien“ steuert die Anzahl der zuletzt im Menü angezeigten Dateien. Wenn ein Dokument geöffnet wird, wird es oben zur Liste der zuletzt verwendeten Dateien hinzugefügt. Die Liste wird dann von unten abgeschnitten, wenn die Anzahl der zuletzt verwendeten Dateien das Maximum überschreitet. &lt;/p&gt;
-&lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;&lt;span style=&quot; font-weight:600;&quot;&gt;Einstellungen des Vergrößerungswerkzeugs&lt;/span&gt; bestimmen das Aussehen der Lupe. Das Lupenwerkzeug vergrößert den Bereich unter dem Mauszeiger. Sie können die Größe der Lupe (in &lt;span style=&quot; font-weight:600;&quot;&gt;logischen&lt;/span&gt; Pixeln) und ihre Zoomstufe angeben. &lt;/p&gt;
+&lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;&lt;span style=&quot; font-weight:600;&quot;&gt;Einstellungen des Vergrösserungswerkzeugs&lt;/span&gt; bestimmen das Aussehen der Lupe. Das Lupenwerkzeug vergrössert den Bereich unter dem Mauszeiger. Sie können die Grösse der Lupe (in &lt;span style=&quot; font-weight:600;&quot;&gt;logischen&lt;/span&gt; Pixeln) und ihre Zoomstufe angeben. &lt;/p&gt;
 &lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;Durch Angabe der Schrittanzahl &lt;span style=&quot; font-weight:600;&quot;&gt;Rückgängig/Wiederherstellen&lt;/span&gt; steuern Sie die Anzahl der Rückgängig-/Wiederherstellen-Schritte, die während der Dokumentbearbeitung verfügbar sind. Wenn Sie die maximale Anzahl der Rückgängig-Schritte auf Null setzen, wird die Rückgängig-/Wiederholen-Funktion deaktiviert. Sie können auch eine Anzahl von Rückgängig-Schritten ungleich Null und eine Anzahl von Wiederherstellungs-Schritten von Null festlegen, wodurch nur Rückgängig-Aktionen verfügbar wären und die Wiederherstellungs-Aktionen deaktiviert wären. Änderungen sind hinsichtlich der Speichernutzung optimiert, sodass bei jedem Rückgängig-/Wiederholen-Schritt unveränderte Objekte mit anderen geteilt werden. Das bedeutet grob gesagt, dass das Vornehmen von 10 Änderungen an einem 50-MB-Dokument etwa 51 MB Speicher verbrauchen kann. Die tatsächliche Speichernutzung hängt vom Umfang der Änderungen ab, ist jedoch normalerweise minimal, da sich Änderungen normalerweise auf eine kleine Anzahl von Objekten auswirken (z. B. das Bearbeiten eines Formularfelds oder das Ändern einer Anmerkung). &lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
     </message>
     <message>
@@ -9118,12 +9138,12 @@ li.checked::marker { content: &quot;\2612&quot;; }
 &lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;Configure the speech settings to enable the text-to-speech feature for reading documents. While these settings act as defaults for the text-to-speech function, some can be adjusted later on. The &apos;Pitch&apos; setting can vary from -1.0 to 1.0, with 0.0 serving as the default value. Similarly, the &apos;Rate&apos; can range from -1.0 to 1.0, with 0.0 denoting a normal speech flow. Lastly, &apos;Volume&apos; can be adjusted between 0.0 and 1.0. &lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
         <translation>&lt;!DOCTYPE HTML PUBLIC &quot;-//W3C//DTD HTML 4.0//EN&quot; &quot;http://www.w3.org/TR/REC-html40/strict.dtd&quot;&gt;
 &lt;html&gt;&lt;head&gt;&lt;meta name=&quot;qrichtext&quot; content=&quot;1&quot; /&gt;&lt;meta charset=&quot;utf-8&quot; /&gt;&lt;style type=&quot;text/css&quot;&gt;
-p, li { Leerzeichen: pre-wrap; }
+p, li { white-space: pre-wrap; }
 hr { Höhe: 1px; Randbreite: 0; }
 li.unchecked::marker { content: &quot;\2610&quot;; }
 li.checked::marker { content: &quot;\2612&quot;; }
 &lt;/style&gt;&lt;/head&gt;&lt;body style=&quot; font-family:&apos;Segoe UI&apos;; font-size:9pt; font-weight:400; font-style:normal;&quot;&gt;
-&lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;Konfigurieren Sie die Spracheinstellungen, um die Text-zu-Sprache-Funktion zum Lesen von Dokumenten zu aktivieren. Während diese Einstellungen als Standardeinstellungen für die Text-to-Speech-Funktion dienen, können einige später angepasst werden. Die „Pitch“-Einstellung kann zwischen -1,0 und 1,0 variieren, wobei 0,0 als Standardwert dient. Ebenso kann die „Rate“ zwischen -1,0 und 1,0 liegen, wobei 0,0 einen normalen Sprachfluss angibt. Schließlich kann „Lautstärke“ zwischen 0,0 und 1,0 eingestellt werden. &lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
+&lt;p style=&quot; margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;Konfigurieren Sie die Spracheinstellungen, um die Text-zu-Sprache-Funktion zum Lesen von Dokumenten zu aktivieren. Während diese Einstellungen als Standardeinstellungen für die Text-to-Speech-Funktion dienen, können einige später angepasst werden. Die „Pitch“-Einstellung kann zwischen -1,0 und 1,0 variieren, wobei 0,0 als Standardwert dient. Ebenso kann die „Rate“ zwischen -1,0 und 1,0 liegen, wobei 0,0 einen normalen Sprachfluss angibt. Schliesslich kann „Lautstärke“ zwischen 0,0 und 1,0 eingestellt werden. &lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.ui" line="1354"/>
@@ -9191,27 +9211,27 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfadvancedtools.cpp" line="479"/>
         <source>Text color</source>
-        <translation type="unfinished"></translation>
+        <translation>Textfarbe</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="54"/>
         <source> mm</source>
-        <translation type="unfinished"></translation>
+        <translation> mm</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="80"/>
         <source>0 B</source>
-        <translation type="unfinished"></translation>
+        <translation>0 B</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="85"/>
         <source>%1 KB</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 KB</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="88"/>
         <source>%1 MB</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 MB</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="191"/>
@@ -9221,111 +9241,111 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="192"/>
         <source>Flate</source>
-        <translation type="unfinished"></translation>
+        <translation>Flate</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="195"/>
         <source>JPEG</source>
-        <translation type="unfinished"></translation>
+        <translation>JPEG</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="196"/>
         <source>JPEG2000</source>
-        <translation type="unfinished"></translation>
+        <translation>JPEG2000</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="198"/>
         <source>RunLength</source>
-        <translation type="unfinished"></translation>
+        <translation>RunLength</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="201"/>
         <source>CCITT Group 4</source>
-        <translation type="unfinished"></translation>
+        <translation>CCITT Group 4</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="202"/>
         <source>JBIG2</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="212"/>
         <source>Nearest</source>
-        <translation type="unfinished"></translation>
+        <translation>Nächster Nachbar</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="213"/>
         <source>Bilinear</source>
-        <translation type="unfinished"></translation>
+        <translation>Bilinear</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="214"/>
         <source>Bicubic</source>
-        <translation type="unfinished"></translation>
+        <translation>Bikubisch</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="215"/>
         <source>Lanczos</source>
-        <translation type="unfinished"></translation>
+        <translation>Lanczos</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/ScannerPlugin/wiascannerbackend.cpp" line="45"/>
         <source>Windows Image Acquisition</source>
-        <translation type="unfinished"></translation>
+        <translation>Windows Image Acquisition</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/ScannerPlugin/wiascannerbackend.cpp" line="52"/>
         <source>System dialog</source>
-        <translation type="unfinished"></translation>
+        <translation>Systemdialog</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/ScannerPlugin/wiascannerbackend.cpp" line="62"/>
         <source>Failed to create a temporary directory for scanned images.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ein temporäres Verzeichnis für gescannte Bilder konnte nicht erstellt werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/ScannerPlugin/wiascannerbackend.cpp" line="69"/>
         <source>PowerShell was not found. It is required to start the Windows WIA scanner dialog.</source>
-        <translation type="unfinished"></translation>
+        <translation>PowerShell wurde nicht gefunden. Es wird benötigt, um den Windows-WIA-Scannerdialog zu starten.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/ScannerPlugin/wiascannerbackend.cpp" line="105"/>
         <source>Failed to run the Windows WIA scanner dialog.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Windows-WIA-Scannerdialog konnte nicht ausgeführt werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/ScannerPlugin/wiascannerbackend.cpp" line="114"/>
         <source>The Windows WIA scanner dialog failed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Windows-WIA-Scannerdialog ist fehlgeschlagen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/ScannerPlugin/wiascannerbackend.cpp" line="135"/>
         <source>No image was acquired from the Windows WIA scanner dialog.</source>
-        <translation type="unfinished"></translation>
+        <translation>Vom Windows-WIA-Scannerdialog wurde kein Bild erfasst.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="714"/>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="734"/>
         <source>Grouped</source>
-        <translation type="unfinished"></translation>
+        <translation>Gruppiert</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="714"/>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="742"/>
         <source>Ungrouped</source>
-        <translation type="unfinished"></translation>
+        <translation>Gruppierung aufgehoben</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="721"/>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="750"/>
         <source>Portrait</source>
-        <translation type="unfinished"></translation>
+        <translation>Hochformat</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="726"/>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="758"/>
         <source>Landscape</source>
-        <translation type="unfinished"></translation>
+        <translation>Querformat</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLaunchPad/launchapplication.cpp" line="66"/>
@@ -9347,22 +9367,22 @@ li.checked::marker { content: &quot;\2612&quot;; }
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/scaledialog.ui" line="30"/>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/scaledialog.cpp" line="91"/>
         <source>Scale</source>
-        <translation type="unfinished">Skala</translation>
+        <translation type="unfinished">Massstab</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/scaledialog.ui" line="36"/>
         <source>Distance on the paper</source>
-        <translation type="unfinished"></translation>
+        <translation>Strecke auf dem Papier</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/scaledialog.ui" line="59"/>
         <source>Real distance</source>
-        <translation type="unfinished"></translation>
+        <translation>Reale Strecke</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/scaledialog.ui" line="95"/>
         <source>Preset</source>
-        <translation type="unfinished"></translation>
+        <translation>Voreinstellung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/scaledialog.ui" line="101"/>
@@ -9377,22 +9397,22 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/scaledialog.cpp" line="83"/>
         <source>Calibrate Scale</source>
-        <translation type="unfinished"></translation>
+        <translation>Massstab kalibrieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/scaledialog.cpp" line="84"/>
         <source>Enter the real distance between the two points you have picked in the document. The scale of the drawing is calculated from it. If you name the scale, it is stored as a preset and you can use it for other documents.</source>
-        <translation type="unfinished"></translation>
+        <translation>Geben Sie die reale Strecke zwischen den beiden im Dokument gewählten Punkten ein. Daraus wird der Massstab der Zeichnung berechnet. Wenn Sie dem Massstab einen Namen geben, wird er als Voreinstellung gespeichert und kann für andere Dokumente verwendet werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/scaledialog.cpp" line="92"/>
         <source>Enter the distance measured on the paper and the real distance, which it represents. For example, a drawing in the scale 1:50 is defined as 1 mm = 50 mm.</source>
-        <translation type="unfinished"></translation>
+        <translation>Geben Sie die auf dem Papier gemessene Strecke und die reale Strecke ein, die sie darstellt. Eine Zeichnung im Massstab 1:50 wird zum Beispiel als 1 mm = 50 mm definiert.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/scaledialog.cpp" line="155"/>
         <source>Resulting scale: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Resultierender Massstab: %1</translation>
     </message>
 </context>
 <context>
@@ -9400,17 +9420,17 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/scalepresetsdialog.ui" line="14"/>
         <source>Manage Scale Presets</source>
-        <translation type="unfinished"></translation>
+        <translation>Massstab-Voreinstellungen verwalten</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/scalepresetsdialog.ui" line="37"/>
         <source>Add...</source>
-        <translation type="unfinished"></translation>
+        <translation>Hinzufügen...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/scalepresetsdialog.ui" line="44"/>
         <source>Edit...</source>
-        <translation type="unfinished"></translation>
+        <translation>Bearbeiten...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/scalepresetsdialog.ui" line="51"/>
@@ -9420,7 +9440,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/scalepresetsdialog.ui" line="58"/>
         <source>Restore Defaults</source>
-        <translation type="unfinished"></translation>
+        <translation>Standardwerte wiederherstellen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/scalepresetsdialog.cpp" line="46"/>
@@ -9430,7 +9450,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/scalepresetsdialog.cpp" line="46"/>
         <source>Scale</source>
-        <translation type="unfinished">Skala</translation>
+        <translation type="unfinished">Massstab</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/scalepresetsdialog.cpp" line="46"/>
@@ -9441,23 +9461,23 @@ li.checked::marker { content: &quot;\2612&quot;; }
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/scalepresetsdialog.cpp" line="123"/>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/scalepresetsdialog.cpp" line="151"/>
         <source>Scale Preset</source>
-        <translation type="unfinished"></translation>
+        <translation>Massstab-Voreinstellung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/scalepresetsdialog.cpp" line="123"/>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/scalepresetsdialog.cpp" line="151"/>
         <source>Name of the preset must be filled.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Name der Voreinstellung muss ausgefüllt werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/scalepresetsdialog.cpp" line="176"/>
         <source>Scale Presets</source>
-        <translation type="unfinished"></translation>
+        <translation>Massstab-Voreinstellungen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/scalepresetsdialog.cpp" line="176"/>
         <source>Do you want to replace the scale presets by the default ones?</source>
-        <translation type="unfinished"></translation>
+        <translation>Möchten Sie die Massstab-Voreinstellungen durch die Standardwerte ersetzen?</translation>
     </message>
 </context>
 <context>
@@ -9483,7 +9503,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/settingsdialog.ui" line="36"/>
         <source>Areas</source>
-        <translation>Bereiche</translation>
+        <translation>Flächen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/settingsdialog.ui" line="46"/>
@@ -9503,7 +9523,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/settingsdialog.ui" line="165"/>
         <source>Select...</source>
-        <translation>Wählen Sie...</translation>
+        <translation>Auswählen...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/settingsdialog.ui" line="158"/>
@@ -9513,42 +9533,42 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/settingsdialog.ui" line="14"/>
         <source>Measurement Settings</source>
-        <translation type="unfinished"></translation>
+        <translation>Messeinstellungen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/settingsdialog.ui" line="59"/>
         <source>Scale</source>
-        <translation type="unfinished">Skala</translation>
+        <translation type="unfinished">Massstab</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/settingsdialog.ui" line="65"/>
         <source>Default scale</source>
-        <translation type="unfinished"></translation>
+        <translation>Standardmassstab</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/settingsdialog.ui" line="79"/>
         <source>Change...</source>
-        <translation type="unfinished"></translation>
+        <translation>Ändern...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/settingsdialog.ui" line="86"/>
         <source>Remember the scale for each document separately</source>
-        <translation type="unfinished"></translation>
+        <translation>Massstab für jedes Dokument separat merken</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/settingsdialog.ui" line="93"/>
         <source>The default scale is used for documents, which were not calibrated yet and which do not define their own scale.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Standardmassstab wird für Dokumente verwendet, die noch nicht kalibriert wurden und keinen eigenen Massstab definieren.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/settingsdialog.ui" line="106"/>
         <source>Measurements</source>
-        <translation type="unfinished"></translation>
+        <translation>Messungen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/settingsdialog.ui" line="112"/>
         <source>Store measurements as</source>
-        <translation type="unfinished"></translation>
+        <translation>Messungen speichern als</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/settingsdialog.ui" line="172"/>
@@ -9610,12 +9630,12 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/settingsdialog.cpp" line="95"/>
         <source>Temporary measurements</source>
-        <translation type="unfinished"></translation>
+        <translation>Temporäre Messungen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/settingsdialog.cpp" line="96"/>
         <source>Annotations in the document</source>
-        <translation type="unfinished"></translation>
+        <translation>Anmerkungen im Dokument</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/settingsdialog.cpp" line="110"/>
@@ -9635,12 +9655,12 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/settingsdialog.cpp" line="193"/>
         <source>Measurements are added to the document as measurement annotations, so they are saved with it and can be read by other applications. The scale, which was used, is stored in the annotation, so changing the scale later does not affect the measurements created before. Annotations are drawn by the annotation renderer, which uses its own font, so the font below applies to the temporary measurements only. The colors are used for both.</source>
-        <translation type="unfinished"></translation>
+        <translation>Messungen werden dem Dokument als Messanmerkungen hinzugefügt, sodass sie mit diesem gespeichert werden und von anderen Anwendungen gelesen werden können. Der verwendete Massstab wird in der Anmerkung gespeichert, daher wirkt sich eine spätere Änderung des Massstabs nicht auf bereits erstellte Messungen aus. Anmerkungen werden vom Anmerkungs-Renderer gezeichnet, der eine eigene Schriftart verwendet, daher gilt die untenstehende Schriftart nur für temporäre Messungen. Die Farben gelten für beide.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/settingsdialog.cpp" line="203"/>
         <source>Measurements are drawn over the document and are lost when the document is closed. They always use the current scale and the document itself is not modified.</source>
-        <translation type="unfinished"></translation>
+        <translation>Messungen werden über das Dokument gezeichnet und gehen beim Schliessen des Dokuments verloren. Sie verwenden immer den aktuellen Massstab, und das Dokument selbst wird nicht verändert.</translation>
     </message>
 </context>
 <context>
@@ -9684,12 +9704,12 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtDiff/settingsdockwidget.ui" line="85"/>
         <source>Overlay View</source>
-        <translation type="unfinished"></translation>
+        <translation>Überlagerungsansicht</translation>
     </message>
     <message>
         <location filename="../Pdf4QtDiff/settingsdockwidget.ui" line="91"/>
         <source>Choose View Overlay to align and blend the compared pages.</source>
-        <translation type="unfinished"></translation>
+        <translation>Wählen Sie die Überlagerungsansicht, um die verglichenen Seiten auszurichten und zu überblenden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtDiff/settingsdockwidget.ui" line="118"/>
@@ -9699,7 +9719,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtDiff/settingsdockwidget.ui" line="125"/>
         <source>50% / 50%</source>
-        <translation type="unfinished"></translation>
+        <translation>50% / 50%</translation>
     </message>
     <message>
         <location filename="../Pdf4QtDiff/settingsdockwidget.ui" line="135"/>
@@ -9709,32 +9729,32 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtDiff/settingsdockwidget.ui" line="147"/>
         <source>Drag left to show the left document, or right to show the right document.</source>
-        <translation type="unfinished"></translation>
+        <translation>Nach links ziehen, um das linke Dokument anzuzeigen, oder nach rechts, um das rechte Dokument anzuzeigen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtDiff/settingsdockwidget.ui" line="150"/>
         <source>Overlay blend</source>
-        <translation type="unfinished"></translation>
+        <translation>Überlagerungs-Überblendung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtDiff/settingsdockwidget.ui" line="174"/>
         <source>&amp;Page sizes:</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Seitengrössen:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtDiff/settingsdockwidget.ui" line="184"/>
         <source>Fit enlarges the smaller page to match the larger page as closely as possible, preserving proportions and centering both pages. Manual scale uses percentages of the original page sizes.</source>
-        <translation type="unfinished"></translation>
+        <translation>Anpassen vergrössert die kleinere Seite so, dass sie der grösseren Seite möglichst nahekommt, wobei die Proportionen erhalten bleiben und beide Seiten zentriert werden. Manueller Massstab verwendet Prozentwerte der ursprünglichen Seitengrössen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtDiff/settingsdockwidget.ui" line="191"/>
         <source>&amp;Left scale:</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Linker Massstab:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtDiff/settingsdockwidget.ui" line="201"/>
         <source>Scale the left document relative to its original size. Proportions are preserved.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das linke Dokument relativ zu seiner Originalgrösse skalieren. Die Proportionen bleiben erhalten.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtDiff/settingsdockwidget.ui" line="207"/>
@@ -9745,53 +9765,53 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtDiff/settingsdockwidget.ui" line="229"/>
         <source>&amp;Right scale:</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Rechter Massstab:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtDiff/settingsdockwidget.ui" line="239"/>
         <source>Scale the right document relative to its original size. Proportions are preserved.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das rechte Dokument relativ zu seiner Originalgrösse skalieren. Die Proportionen bleiben erhalten.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtDiff/settingsdockwidget.ui" line="267"/>
         <source>&amp;Horizontal shift:</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Horizontale Verschiebung:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtDiff/settingsdockwidget.ui" line="277"/>
         <source>Move the right document horizontally. Positive values move it to the right.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das rechte Dokument horizontal verschieben. Positive Werte verschieben es nach rechts.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtDiff/settingsdockwidget.ui" line="283"/>
         <location filename="../Pdf4QtDiff/settingsdockwidget.ui" line="321"/>
         <source> mm</source>
-        <translation type="unfinished"></translation>
+        <translation> mm</translation>
     </message>
     <message>
         <location filename="../Pdf4QtDiff/settingsdockwidget.ui" line="305"/>
         <source>&amp;Vertical shift:</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Vertikale Verschiebung:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtDiff/settingsdockwidget.ui" line="315"/>
         <source>Move the right document vertically. Positive values move it down.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das rechte Dokument vertikal verschieben. Positive Werte verschieben es nach unten.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtDiff/settingsdockwidget.ui" line="345"/>
         <source>Reset Overlay</source>
-        <translation type="unfinished"></translation>
+        <translation>Überlagerung zurücksetzen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtDiff/settingsdockwidget.ui" line="348"/>
         <source>Restore original page sizes, zero shifts and an equal blend of both documents.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ursprüngliche Seitengrössen, keine Verschiebung und gleichmässige Überblendung beider Dokumente wiederherstellen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtDiff/settingsdockwidget.ui" line="355"/>
         <source>Applies to all paired pages in this view. Comparison results and exported reports use the original documents.</source>
-        <translation type="unfinished"></translation>
+        <translation>Gilt für alle zugeordneten Seiten in dieser Ansicht. Vergleichsergebnisse und exportierte Berichte verwenden die Originaldokumente.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtDiff/settingsdockwidget.ui" line="371"/>
@@ -9854,7 +9874,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtEditorPlugins/SignaturePlugin/signdialog.ui" line="73"/>
         <source>Timestamp Authority</source>
-        <translation type="unfinished"></translation>
+        <translation>Zeitstempelautorität</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/SignaturePlugin/signdialog.ui" line="90"/>
@@ -9918,27 +9938,27 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/insertpagenumbersdialog.cpp" line="48"/>
         <source>Arabic numerals (1, 2, 3, ...)</source>
-        <translation type="unfinished"></translation>
+        <translation>Arabische Ziffern (1, 2, 3, ...)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/insertpagenumbersdialog.cpp" line="49"/>
         <source>Uppercase roman numerals (I, II, III, ...)</source>
-        <translation type="unfinished"></translation>
+        <translation>Römische Ziffern in Grossbuchstaben (I, II, III, ...)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/insertpagenumbersdialog.cpp" line="50"/>
         <source>Lowercase roman numerals (i, ii, iii, ...)</source>
-        <translation type="unfinished"></translation>
+        <translation>Römische Ziffern in Kleinbuchstaben (i, ii, iii, ...)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/insertpagenumbersdialog.cpp" line="51"/>
         <source>Uppercase letters (A, B, C, ...)</source>
-        <translation type="unfinished"></translation>
+        <translation>Grossbuchstaben (A, B, C, ...)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/insertpagenumbersdialog.cpp" line="52"/>
         <source>Lowercase letters (a, b, c, ...)</source>
-        <translation type="unfinished"></translation>
+        <translation>Kleinbuchstaben (a, b, c, ...)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/insertpagenumbersdialog.cpp" line="56"/>
@@ -9948,7 +9968,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/insertpagenumbersdialog.cpp" line="57"/>
         <source>Page %1 of %2</source>
-        <translation type="unfinished"></translation>
+        <translation>Seite %1 von %2</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/insertpagenumbersdialog.cpp" line="60"/>
@@ -9958,7 +9978,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/insertpagenumbersdialog.cpp" line="61"/>
         <source>Center</source>
-        <translation type="unfinished">Center</translation>
+        <translation>Zentriert</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/insertpagenumbersdialog.cpp" line="62"/>
@@ -9968,7 +9988,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/insertpagenumbersdialog.cpp" line="65"/>
         <source>Pages to Number</source>
-        <translation type="unfinished"></translation>
+        <translation>Zu nummerierende Seiten</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/insertpagenumbersdialog.cpp" line="128"/>
@@ -9986,22 +10006,22 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfannotationgeometrydialog.cpp" line="59"/>
         <source>Geometry of Annotation</source>
-        <translation type="unfinished"></translation>
+        <translation>Geometrie der Anmerkung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfannotationgeometrydialog.cpp" line="66"/>
         <source>Points (pt)</source>
-        <translation type="unfinished"></translation>
+        <translation>Punkte (pt)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfannotationgeometrydialog.cpp" line="67"/>
         <source>Millimeters (mm)</source>
-        <translation type="unfinished"></translation>
+        <translation>Millimeter (mm)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfannotationgeometrydialog.cpp" line="68"/>
         <source>Inches (in)</source>
-        <translation type="unfinished"></translation>
+        <translation>Zoll (in)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfannotationgeometrydialog.cpp" line="69"/>
@@ -10011,12 +10031,12 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfannotationgeometrydialog.cpp" line="85"/>
         <source>Position and Size</source>
-        <translation type="unfinished"></translation>
+        <translation>Position und Grösse</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfannotationgeometrydialog.cpp" line="88"/>
         <source>Top left</source>
-        <translation type="unfinished"></translation>
+        <translation>Oben links</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfannotationgeometrydialog.cpp" line="89"/>
@@ -10026,7 +10046,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfannotationgeometrydialog.cpp" line="90"/>
         <source>Top right</source>
-        <translation type="unfinished"></translation>
+        <translation>Oben rechts</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfannotationgeometrydialog.cpp" line="91"/>
@@ -10036,7 +10056,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfannotationgeometrydialog.cpp" line="92"/>
         <source>Center</source>
-        <translation type="unfinished">Center</translation>
+        <translation>Mitte</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfannotationgeometrydialog.cpp" line="93"/>
@@ -10046,7 +10066,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfannotationgeometrydialog.cpp" line="94"/>
         <source>Bottom left</source>
-        <translation type="unfinished"></translation>
+        <translation>Unten links</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfannotationgeometrydialog.cpp" line="95"/>
@@ -10056,32 +10076,32 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfannotationgeometrydialog.cpp" line="96"/>
         <source>Bottom right</source>
-        <translation type="unfinished"></translation>
+        <translation>Unten rechts</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfannotationgeometrydialog.cpp" line="98"/>
         <source>The reference point stays at its place, when the size is changed, and the annotation is rotated around it.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Referenzpunkt bleibt bei einer Grössenänderung an seiner Stelle, und die Anmerkung wird um ihn gedreht.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfannotationgeometrydialog.cpp" line="103"/>
         <source>Keep aspect ratio</source>
-        <translation type="unfinished"></translation>
+        <translation>Seitenverhältnis beibehalten</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfannotationgeometrydialog.cpp" line="104"/>
         <source>Reference point</source>
-        <translation type="unfinished"></translation>
+        <translation>Referenzpunkt</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfannotationgeometrydialog.cpp" line="105"/>
         <source>X of the reference point</source>
-        <translation type="unfinished"></translation>
+        <translation>X des Referenzpunkts</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfannotationgeometrydialog.cpp" line="106"/>
         <source>Y of the reference point</source>
-        <translation type="unfinished"></translation>
+        <translation>Y des Referenzpunkts</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfannotationgeometrydialog.cpp" line="107"/>
@@ -10096,78 +10116,78 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfannotationgeometrydialog.cpp" line="119"/>
         <source>This annotation can only be moved, its size is fixed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Diese Anmerkung kann nur verschoben werden, ihre Grösse ist fest.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfannotationgeometrydialog.cpp" line="125"/>
         <source>Rotation</source>
-        <translation type="unfinished"></translation>
+        <translation>Drehung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfannotationgeometrydialog.cpp" line="132"/>
         <source>Rotate clockwise around the reference point by</source>
-        <translation type="unfinished"></translation>
+        <translation>Im Uhrzeigersinn um den Referenzpunkt drehen um</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfannotationgeometrydialog.cpp" line="136"/>
         <source>This annotation cannot be rotated.</source>
-        <translation type="unfinished"></translation>
+        <translation>Diese Anmerkung kann nicht gedreht werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfannotationgeometrydialog.cpp" line="140"/>
         <source>This annotation can be rotated only in steps of 90°.</source>
-        <translation type="unfinished"></translation>
+        <translation>Diese Anmerkung kann nur in 90°-Schritten gedreht werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfannotationgeometrydialog.cpp" line="145"/>
         <source>Points</source>
-        <translation type="unfinished"></translation>
+        <translation>Punkte</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfannotationgeometrydialog.cpp" line="148"/>
         <source>X</source>
-        <translation type="unfinished"></translation>
+        <translation>X</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfannotationgeometrydialog.cpp" line="148"/>
         <source>Y</source>
-        <translation type="unfinished"></translation>
+        <translation>Y</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfannotationgeometrydialog.cpp" line="164"/>
         <source>Angle of the segment, counterclockwise from the direction of the x axis.</source>
-        <translation type="unfinished"></translation>
+        <translation>Winkel des Segments, gegen den Uhrzeigersinn ab der Richtung der X-Achse.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfannotationgeometrydialog.cpp" line="165"/>
         <source>Segment</source>
-        <translation type="unfinished"></translation>
+        <translation>Segment</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfannotationgeometrydialog.cpp" line="166"/>
         <source>Length</source>
-        <translation type="unfinished"></translation>
+        <translation>Länge</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfannotationgeometrydialog.cpp" line="167"/>
         <source>Angle</source>
-        <translation type="unfinished"></translation>
+        <translation>Winkel</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfannotationgeometrydialog.cpp" line="359"/>
         <source>Points cannot be edited, because the rectangle was changed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Punkte können nicht bearbeitet werden, weil das Rechteck geändert wurde.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfannotationgeometrydialog.cpp" line="391"/>
         <location filename="../Pdf4QtLibWidgets/sources/pdfannotationgeometrydialog.cpp" line="412"/>
         <source>The rectangle cannot be edited, because the points were changed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Rechteck kann nicht bearbeitet werden, weil die Punkte geändert wurden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfannotationgeometrydialog.cpp" line="457"/>
         <source>Segment %1: length %2, angle %3°</source>
-        <translation type="unfinished"></translation>
+        <translation>Segment %1: Länge %2, Winkel %3°</translation>
     </message>
 </context>
 <context>
@@ -10175,7 +10195,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfannotationstyle.cpp" line="98"/>
         <source>Annotation Style</source>
-        <translation type="unfinished"></translation>
+        <translation>Anmerkungsstil</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfannotationstyle.cpp" line="107"/>
@@ -10185,12 +10205,12 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfannotationstyle.cpp" line="112"/>
         <source>Fill</source>
-        <translation type="unfinished"></translation>
+        <translation>Füllung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfannotationstyle.cpp" line="132"/>
         <source>Pen width</source>
-        <translation type="unfinished"></translation>
+        <translation>Stiftbreite</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfannotationstyle.cpp" line="202"/>
@@ -10200,7 +10220,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfannotationstyle.cpp" line="213"/>
         <source>Select Fill Color</source>
-        <translation type="unfinished"></translation>
+        <translation>Füllfarbe auswählen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfannotationstyle.cpp" line="264"/>
@@ -10448,7 +10468,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfadvancedtools.cpp" line="419"/>
         <source>Free text annotation</source>
-        <translation type="unfinished"></translation>
+        <translation>Freitext-Anmerkung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfadvancedtools.cpp" line="438"/>
@@ -10463,7 +10483,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfadvancedtools.cpp" line="449"/>
         <source>Center</source>
-        <translation type="unfinished">Center</translation>
+        <translation>Zentriert</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfadvancedtools.cpp" line="450"/>
@@ -10473,32 +10493,32 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfadvancedtools.cpp" line="460"/>
         <source>Automatically expand annotation to fit text</source>
-        <translation type="unfinished"></translation>
+        <translation>Anmerkung automatisch an den Text anpassen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfadvancedtools.cpp" line="463"/>
         <source>Text:</source>
-        <translation type="unfinished"></translation>
+        <translation>Text:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfadvancedtools.cpp" line="464"/>
         <source>Font:</source>
-        <translation type="unfinished"></translation>
+        <translation>Schriftart:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfadvancedtools.cpp" line="465"/>
         <source>Size:</source>
-        <translation type="unfinished"></translation>
+        <translation>Grösse:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfadvancedtools.cpp" line="466"/>
         <source>Color:</source>
-        <translation type="unfinished"></translation>
+        <translation>Farbe:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfadvancedtools.cpp" line="467"/>
         <source>Alignment:</source>
-        <translation type="unfinished"></translation>
+        <translation>Ausrichtung:</translation>
     </message>
 </context>
 <context>
@@ -10519,17 +10539,17 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfadvancedtools.cpp" line="266"/>
         <source>Select hyperlink rectangle.</source>
-        <translation type="unfinished"></translation>
+        <translation>Rechteck des Hyperlinks auswählen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfadvancedtools.cpp" line="302"/>
         <source>Select target rectangle.</source>
-        <translation type="unfinished"></translation>
+        <translation>Zielrechteck auswählen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfadvancedtools.cpp" line="308"/>
         <source>Select target page.</source>
-        <translation type="unfinished"></translation>
+        <translation>Zielseite auswählen.</translation>
     </message>
 </context>
 <context>
@@ -10547,7 +10567,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfadvancedtools.cpp" line="571"/>
         <source>Use key &apos;C&apos; to show/hide large cross. Use key &apos;O&apos; to switch on/off orthogonal mode.</source>
-        <translation>Verwenden Sie die Taste „C“, um ein großes Kreuz anzuzeigen/auszublenden. Mit der Taste „O“ schalten Sie den Orthogonalmodus ein/aus.</translation>
+        <translation>Verwenden Sie die Taste „C“, um ein grosses Kreuz anzuzeigen/auszublenden. Mit der Taste „O“ schalten Sie den Orthogonalmodus ein/aus.</translation>
     </message>
 </context>
 <context>
@@ -10555,12 +10575,12 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagecontenteditortools.cpp" line="525"/>
         <source>Images (%1)</source>
-        <translation type="unfinished"></translation>
+        <translation>Bilder (%1)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagecontenteditortools.cpp" line="526"/>
         <source>All files (*)</source>
-        <translation type="unfinished"></translation>
+        <translation>Alle Dateien (*)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagecontenteditortools.cpp" line="528"/>
@@ -10586,7 +10606,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfadvancedtools.cpp" line="2099"/>
         <source>Click on an annotation to delete it. Drag a rectangle to delete all annotations inside it.</source>
-        <translation type="unfinished"></translation>
+        <translation>Klicken Sie auf eine Anmerkung, um sie zu löschen. Ziehen Sie ein Rechteck auf, um alle darin enthaltenen Anmerkungen zu löschen.</translation>
     </message>
 </context>
 <context>
@@ -11040,12 +11060,12 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfdocumentsanitizer.cpp" line="841"/>
         <source>Page labels were removed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Seitenbezeichnungen wurden entfernt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfdocumentsanitizer.cpp" line="900"/>
         <source>Invisible text content streams sanitized: %1.</source>
-        <translation type="unfinished"></translation>
+        <translation>Bereinigte Inhaltsströme mit unsichtbarem Text: %1.</translation>
     </message>
 </context>
 <context>
@@ -11053,7 +11073,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfdocumentsigner.cpp" line="371"/>
         <source>No document to be signed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Kein zu signierendes Dokument.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfdocumentsigner.cpp" line="374"/>
@@ -11063,27 +11083,27 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfdocumentsigner.cpp" line="377"/>
         <source>Failed to write the signed document.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das signierte Dokument konnte nicht geschrieben werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfdocumentsigner.cpp" line="380"/>
         <source>Failed to find the space reserved for the digital signature in the written document.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der für die digitale Signatur reservierte Platz wurde im geschriebenen Dokument nicht gefunden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfdocumentsigner.cpp" line="383"/>
         <source>Digital signature does not fit into the space reserved for it.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die digitale Signatur passt nicht in den dafür reservierten Platz.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfdocumentsigner.cpp" line="386"/>
         <source>Digital signature of the created document could not be verified, the document was not saved.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die digitale Signatur des erstellten Dokuments konnte nicht überprüft werden, das Dokument wurde nicht gespeichert.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfdocumentsigner.cpp" line="389"/>
         <source>The document already contains digital signatures, which cannot be preserved, so the document was not signed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Dokument enthält bereits digitale Signaturen, die nicht beibehalten werden können, daher wurde das Dokument nicht signiert.</translation>
     </message>
 </context>
 <context>
@@ -11165,12 +11185,12 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfdocumentwriter.cpp" line="449"/>
         <source>Original document cannot be read, so it cannot be updated incrementally.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Originaldokument kann nicht gelesen werden und kann daher nicht inkrementell aktualisiert werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfdocumentwriter.cpp" line="456"/>
         <source>Cross-reference section of the original document was not found, so it cannot be updated incrementally.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Cross-Reference-Abschnitt des Originaldokuments wurde nicht gefunden, daher kann es nicht inkrementell aktualisiert werden.</translation>
     </message>
 </context>
 <context>
@@ -11186,7 +11206,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgettool.cpp" line="1802"/>
         <source>Image of size %1 x %2 pixels was copied to the clipboard.</source>
-        <translation>Bild mit der Größe %1 x %2 Pixel wurde in die Zwischenablage kopiert.</translation>
+        <translation>Bild mit der Grösse %1 x %2 Pixel wurde in die Zwischenablage kopiert.</translation>
     </message>
 </context>
 <context>
@@ -11200,7 +11220,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgettool.cpp" line="458"/>
         <source>Case sensitive</source>
-        <translation>Groß- und Kleinschreibung beachten</translation>
+        <translation>Gross- und Kleinschreibung beachten</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgettool.cpp" line="459"/>
@@ -11276,7 +11296,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfparser.cpp" line="348"/>
         <source>Hexadecimal number must follow character &apos;#&apos; in the name.</source>
-        <translation>Hexadecimal number must follow character &apos;#&apos; in the name.</translation>
+        <translation>Nach dem Zeichen &apos;#&apos; im Namen muss eine Hexadezimalzahl folgen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfparser.cpp" line="429"/>
@@ -11796,12 +11816,12 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfobjecteditormodel.cpp" line="613"/>
         <source>Size</source>
-        <translation type="unfinished">Größe</translation>
+        <translation type="unfinished">Grösse</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfobjecteditormodel.cpp" line="616"/>
         <source>Text color</source>
-        <translation type="unfinished"></translation>
+        <translation>Textfarbe</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfobjecteditormodel.cpp" line="618"/>
@@ -11839,7 +11859,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfobjecteditormodel.cpp" line="635"/>
         <source>Leader line length (negative for the other side)</source>
-        <translation type="unfinished"></translation>
+        <translation>Länge der Führungslinie (negativ für die andere Seite)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfobjecteditormodel.cpp" line="639"/>
@@ -11884,12 +11904,12 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfobjecteditormodel.cpp" line="664"/>
         <source>Caption offset along the line</source>
-        <translation type="unfinished"></translation>
+        <translation>Beschriftungsversatz entlang der Linie</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfobjecteditormodel.cpp" line="669"/>
         <source>Caption offset perpendicular to the line</source>
-        <translation type="unfinished"></translation>
+        <translation>Beschriftungsversatz senkrecht zur Linie</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfobjecteditormodel.cpp" line="674"/>
@@ -11971,7 +11991,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfobjecteditormodel.cpp" line="849"/>
         <source>Center</source>
-        <translation>Center</translation>
+        <translation>Mitte</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfobjecteditormodel.cpp" line="850"/>
@@ -12027,7 +12047,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfobjecteditorwidget.cpp" line="798"/>
         <source>[%1; %2] %3 × %4</source>
-        <translation type="unfinished"></translation>
+        <translation>[%1; %2] %3 × %4</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfobjecteditorwidget.cpp" line="803"/>
@@ -12038,12 +12058,12 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfobjecteditorwidget.cpp" line="816"/>
         <source>Left (X)</source>
-        <translation type="unfinished"></translation>
+        <translation>Links (X)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfobjecteditorwidget.cpp" line="816"/>
         <source>Bottom (Y)</source>
-        <translation type="unfinished"></translation>
+        <translation>Unten (Y)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfobjecteditorwidget.cpp" line="816"/>
@@ -12279,7 +12299,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagecontenteditorwidget.cpp" line="246"/>
         <source>%1 (%2)</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 (%2)</translation>
     </message>
 </context>
 <context>
@@ -12287,7 +12307,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="88"/>
         <source>Page Geometry</source>
-        <translation type="unfinished"></translation>
+        <translation>Seitengeometrie</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="94"/>
@@ -12297,7 +12317,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="96"/>
         <source>Document page count: 0</source>
-        <translation type="unfinished"></translation>
+        <translation>Seitenanzahl des Dokuments: 0</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="99"/>
@@ -12317,17 +12337,17 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="102"/>
         <source>Portrait pages</source>
-        <translation type="unfinished"></translation>
+        <translation>Seiten im Hochformat</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="103"/>
         <source>Landscape pages</source>
-        <translation type="unfinished"></translation>
+        <translation>Seiten im Querformat</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="105"/>
         <source>Page range</source>
-        <translation type="unfinished"></translation>
+        <translation>Seitenbereich</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="106"/>
@@ -12337,32 +12357,32 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="109"/>
         <source>Reference and Target Boxes</source>
-        <translation type="unfinished"></translation>
+        <translation>Referenz- und Zielrahmen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="112"/>
         <source>Media box</source>
-        <translation type="unfinished"></translation>
+        <translation>MediaBox</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="113"/>
         <source>Crop box</source>
-        <translation type="unfinished"></translation>
+        <translation>CropBox</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="114"/>
         <source>Bleed box</source>
-        <translation type="unfinished"></translation>
+        <translation>BleedBox</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="115"/>
         <source>Trim box</source>
-        <translation type="unfinished"></translation>
+        <translation>TrimBox</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="116"/>
         <source>Art box</source>
-        <translation type="unfinished"></translation>
+        <translation>ArtBox</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="118"/>
@@ -12392,22 +12412,22 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="126"/>
         <source>Reference box</source>
-        <translation type="unfinished"></translation>
+        <translation>Referenzrahmen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="128"/>
         <source>Apply to</source>
-        <translation type="unfinished"></translation>
+        <translation>Anwenden auf</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="136"/>
         <source>Size and Margins</source>
-        <translation type="unfinished"></translation>
+        <translation>Grösse und Ränder</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="139"/>
         <source>Use target page size</source>
-        <translation type="unfinished"></translation>
+        <translation>Zielseitengrösse verwenden</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="141"/>
@@ -12417,32 +12437,32 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="142"/>
         <source>A5 148 x 210</source>
-        <translation type="unfinished"></translation>
+        <translation>A5 148 x 210</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="143"/>
         <source>A4 210 x 297</source>
-        <translation type="unfinished"></translation>
+        <translation>A4 210 x 297</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="144"/>
         <source>A3 297 x 420</source>
-        <translation type="unfinished"></translation>
+        <translation>A3 297 x 420</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="145"/>
         <source>Letter 216 x 279</source>
-        <translation type="unfinished"></translation>
+        <translation>Letter 216 x 279</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="146"/>
         <source>Legal 216 x 356</source>
-        <translation type="unfinished"></translation>
+        <translation>Legal 216 x 356</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="160"/>
         <source>Preset</source>
-        <translation type="unfinished"></translation>
+        <translation>Voreinstellung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="162"/>
@@ -12457,112 +12477,112 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="166"/>
         <source>Left margin</source>
-        <translation type="unfinished"></translation>
+        <translation>Linker Rand</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="168"/>
         <source>Top margin</source>
-        <translation type="unfinished"></translation>
+        <translation>Oberer Rand</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="170"/>
         <source>Right margin</source>
-        <translation type="unfinished"></translation>
+        <translation>Rechter Rand</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="172"/>
         <source>Bottom margin</source>
-        <translation type="unfinished"></translation>
+        <translation>Unterer Rand</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="176"/>
         <source>Placement and Content</source>
-        <translation type="unfinished"></translation>
+        <translation>Platzierung und Inhalt</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="180"/>
         <source>Top left</source>
-        <translation type="unfinished"></translation>
+        <translation>Oben links</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="181"/>
         <source>Top center</source>
-        <translation type="unfinished"></translation>
+        <translation>Oben mittig</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="182"/>
         <source>Top right</source>
-        <translation type="unfinished"></translation>
+        <translation>Oben rechts</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="183"/>
         <source>Middle left</source>
-        <translation type="unfinished"></translation>
+        <translation>Mitte links</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="184"/>
         <source>Middle center</source>
-        <translation type="unfinished"></translation>
+        <translation>Mitte mittig</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="185"/>
         <source>Middle right</source>
-        <translation type="unfinished"></translation>
+        <translation>Mitte rechts</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="186"/>
         <source>Bottom left</source>
-        <translation type="unfinished"></translation>
+        <translation>Unten links</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="187"/>
         <source>Bottom center</source>
-        <translation type="unfinished"></translation>
+        <translation>Unten mittig</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="188"/>
         <source>Bottom right</source>
-        <translation type="unfinished"></translation>
+        <translation>Unten rechts</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="194"/>
         <source>Scale content</source>
-        <translation type="unfinished"></translation>
+        <translation>Inhalt skalieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="195"/>
         <source>Preserve aspect ratio</source>
-        <translation type="unfinished"></translation>
+        <translation>Seitenverhältnis beibehalten</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="196"/>
         <source>Scale comments and form fields</source>
-        <translation type="unfinished"></translation>
+        <translation>Kommentare und Formularfelder skalieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="200"/>
         <source>Anchor</source>
-        <translation type="unfinished"></translation>
+        <translation>Anker</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="202"/>
         <source>Offset X</source>
-        <translation type="unfinished"></translation>
+        <translation>Versatz X</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="204"/>
         <source>Offset Y</source>
-        <translation type="unfinished"></translation>
+        <translation>Versatz Y</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="211"/>
         <source>Tip: if content scaling is disabled, page geometry is adjusted only by page boxes (non-destructive).</source>
-        <translation type="unfinished"></translation>
+        <translation>Tipp: Wenn die Inhaltsskalierung deaktiviert ist, wird die Seitengeometrie nur über die Seitenrahmen angepasst (zerstörungsfrei).</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="229"/>
         <source>Document page count: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Seitenanzahl des Dokuments: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="328"/>
@@ -12573,12 +12593,12 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="328"/>
         <source>Select at least one target page box.</source>
-        <translation type="unfinished"></translation>
+        <translation>Wählen Sie mindestens einen Zielseitenrahmen aus.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfpagegeometrydialog.cpp" line="337"/>
         <source>Target page size must be greater than zero.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Zielseitengrösse muss grösser als null sein.</translation>
     </message>
 </context>
 <context>
@@ -12629,7 +12649,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfparser.cpp" line="974"/>
         <source>External stream files are not allowed in this context.</source>
-        <translation type="unfinished"></translation>
+        <translation>Externe Stream-Dateien sind in diesem Kontext nicht zulässig.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfparser.cpp" line="981"/>
@@ -12682,7 +12702,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdffunction.cpp" line="113"/>
         <source>Sampled function has invalid sample size.</source>
-        <translation>Die Stichprobenfunktion hat eine ungültige Stichprobengröße.</translation>
+        <translation>Die Stichprobenfunktion hat eine ungültige Stichprobengrösse.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdffunction.cpp" line="118"/>
@@ -12776,7 +12796,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgettool.cpp" line="1651"/>
         <source>Use key &apos;C&apos; to show/hide large cross.</source>
-        <translation>Verwenden Sie die Taste „C“, um ein großes Kreuz anzuzeigen/auszublenden.</translation>
+        <translation>Verwenden Sie die Taste „C“, um ein grosses Kreuz anzuzeigen/auszublenden.</translation>
     </message>
 </context>
 <context>
@@ -12822,7 +12842,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgettool.cpp" line="1771"/>
         <source>Page contents of size %1 x %2 pixels were copied to the clipboard.</source>
-        <translation>Seiteninhalte der Größe %1 x %2 Pixel wurden in die Zwischenablage kopiert.</translation>
+        <translation>Seiteninhalte der Grösse %1 x %2 Pixel wurden in die Zwischenablage kopiert.</translation>
     </message>
 </context>
 <context>
@@ -12864,94 +12884,94 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfcertificatemanager.cpp" line="361"/>
         <source>Url &apos;%1&apos; of the timestamp authority is not valid.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die URL &apos;%1&apos; der Zeitstempelautorität ist ungültig.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfcertificatemanager.cpp" line="403"/>
         <source>Timestamp authority &apos;%1&apos; cannot be contacted. %2</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Zeitstempelautorität &apos;%1&apos; kann nicht kontaktiert werden. %2</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfcertificatemanager.cpp" line="409"/>
         <source>Timestamp authority &apos;%1&apos; answered with the http status code %2.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Zeitstempelautorität &apos;%1&apos; hat mit dem HTTP-Statuscode %2 geantwortet.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfcertificatemanager.cpp" line="415"/>
         <source>Timestamp authority &apos;%1&apos; answered with an empty response.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Zeitstempelautorität &apos;%1&apos; hat mit einer leeren Antwort geantwortet.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfcertificatemanager.cpp" line="459"/>
         <source>Signature to be timestamped cannot be decoded.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die mit einem Zeitstempel zu versehende Signatur kann nicht dekodiert werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfcertificatemanager.cpp" line="468"/>
         <source>Signature to be timestamped has no signer.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die mit einem Zeitstempel zu versehende Signatur hat keinen Unterzeichner.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfcertificatemanager.cpp" line="483"/>
         <source>Timestamp cannot be added to the signature.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Zeitstempel kann der Signatur nicht hinzugefügt werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfcertificatemanager.cpp" line="490"/>
         <location filename="../Pdf4QtLibCore/sources/pdfcertificatemanager.cpp" line="500"/>
         <source>Timestamped signature cannot be encoded.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Signatur mit Zeitstempel kann nicht kodiert werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfcertificatemanager.cpp" line="517"/>
         <source>Url of the timestamp authority is not set.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die URL der Zeitstempelautorität ist nicht festgelegt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfcertificatemanager.cpp" line="526"/>
         <source>Digest of the timestamped data cannot be calculated.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Digest der mit Zeitstempel versehenen Daten kann nicht berechnet werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfcertificatemanager.cpp" line="538"/>
         <location filename="../Pdf4QtLibCore/sources/pdfcertificatemanager.cpp" line="555"/>
         <source>Timestamp request cannot be created.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Zeitstempelanfrage kann nicht erstellt werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfcertificatemanager.cpp" line="561"/>
         <source>Timestamp request cannot be encoded.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Zeitstempelanfrage kann nicht kodiert werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfcertificatemanager.cpp" line="579"/>
         <source>Answer of the timestamp authority &apos;%1&apos; is not a timestamp response.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Antwort der Zeitstempelautorität &apos;%1&apos; ist keine Zeitstempelantwort.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfcertificatemanager.cpp" line="588"/>
         <source>Timestamp authority &apos;%1&apos; rejected the timestamp request, status is %2.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Zeitstempelautorität &apos;%1&apos; hat die Zeitstempelanfrage abgelehnt, Status: %2.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfcertificatemanager.cpp" line="596"/>
         <source>Timestamp authority &apos;%1&apos; did not answer with a timestamp token.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Zeitstempelautorität &apos;%1&apos; hat nicht mit einem Zeitstempel-Token geantwortet.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfcertificatemanager.cpp" line="625"/>
         <source>Timestamp token of the authority &apos;%1&apos; does not belong to the timestamp request.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Zeitstempel-Token der Autorität &apos;%1&apos; gehört nicht zur Zeitstempelanfrage.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfcertificatemanager.cpp" line="632"/>
         <source>Timestamp token of the authority &apos;%1&apos; cannot be encoded.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Zeitstempel-Token der Autorität &apos;%1&apos; kann nicht kodiert werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfcertificatemanager.cpp" line="642"/>
         <source>Timestamp token of the authority &apos;%1&apos; does not match the timestamped data.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Zeitstempel-Token der Autorität &apos;%1&apos; stimmt nicht mit den mit Zeitstempel versehenen Daten überein.</translation>
     </message>
 </context>
 <context>
@@ -13336,12 +13356,12 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfccittfaxdecoder.cpp" line="116"/>
         <source>CCITT b2 index out of range.</source>
-        <translation>CCITT b2-Index außerhalb des gültigen Bereichs.</translation>
+        <translation>CCITT b2-Index ausserhalb des gültigen Bereichs.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfccittfaxdecoder.cpp" line="47"/>
         <source>Invalid number of columns (%1) of the CCITT image.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ungültige Spaltenanzahl (%1) des CCITT-Bildes.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfccittfaxdecoder.cpp" line="154"/>
@@ -13567,7 +13587,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="2900"/>
         <source>JBIG2 halftoning pattern index %1 out of bounds [0, %2]</source>
-        <translation>JBIG2-Rastermusterindex %1 außerhalb der Grenzen [0, %2]</translation>
+        <translation>JBIG2-Rastermusterindex %1 ausserhalb der Grenzen [0, %2]</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="2979"/>
@@ -13592,7 +13612,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="3095"/>
         <source>JBIG2 - invalid referred bitmap size [%1 x %2] instead of [%3 x %4] for generic refinement region.</source>
-        <translation>JBIG2 – ungültige referenzierte Bitmap-Größe [%1 x %2] anstelle von [%3 x %4] für den generischen Verfeinerungsbereich.</translation>
+        <translation>JBIG2 – ungültige referenzierte Bitmap-Grösse [%1 x %2] anstelle von [%3 x %4] für den generischen Verfeinerungsbereich.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="3185"/>
@@ -13653,384 +13673,384 @@ li.checked::marker { content: &quot;\2612&quot;; }
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="2628"/>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="4149"/>
         <source>JBIG2 maximum bitmap size exceeded (%1 &gt; %2).</source>
-        <translation>JBIG2 maximale Bitmap-Größe überschritten (%1 &gt; %2).</translation>
+        <translation>JBIG2 maximale Bitmap-Grösse überschritten (%1 &gt; %2).</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="38"/>
         <source>JBIG2 integer value out of range.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2-Ganzzahlwert ausserhalb des gültigen Bereichs.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="48"/>
         <source>JBIG2 invalid refinement data length %1.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 ungültige Länge der Verfeinerungsdaten %1.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="780"/>
         <source>JBIG2 invalid symbol ID bit count %1.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 ungültige Bitanzahl der Symbol-ID %1.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="928"/>
         <source>JBIG2 decoding work limit exceeded or invalid state.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2-Dekodierungsgrenze überschritten oder ungültiger Zustand.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="942"/>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.h" line="155"/>
         <source>JBIG2 invalid arithmetic state.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 ungültiger arithmetischer Zustand.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="1044"/>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="1082"/>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="1547"/>
         <source>JBIG2 invalid referred segment count.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 ungültige Anzahl referenzierter Segmente.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="1053"/>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="1065"/>
         <source>JBIG2 invalid retention padding bits.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 ungültige Retention-Füllbits.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="1090"/>
         <source>JBIG2 reference must precede its segment.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2-Referenz muss ihrem Segment vorausgehen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="1178"/>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="1219"/>
         <source>JBIG2 input size limit exceeded.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2-Eingabegrössenlimit überschritten.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="1242"/>
         <source>Unsupported JBIG2 file header flags (extended templates are not supported).</source>
-        <translation type="unfinished"></translation>
+        <translation>Nicht unterstützte JBIG2-Dateikopf-Flags (erweiterte Templates werden nicht unterstützt).</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="1251"/>
         <source>Unsupported JBIG2 file - expected one page (%1).</source>
-        <translation type="unfinished"></translation>
+        <translation>Nicht unterstützte JBIG2-Datei - eine Seite erwartet (%1).</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="1280"/>
         <source>JBIG2 segment count limit exceeded.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2-Segmentanzahllimit überschritten.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="1303"/>
         <source>JBIG2 extra data after random-access file segments.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 zusätzliche Daten nach den Segmenten der Random-Access-Datei.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="1317"/>
         <source>JBIG2 file is missing its end-of-file segment.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der JBIG2-Datei fehlt das End-of-File-Segment.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="1333"/>
         <source>JBIG2 unknown data length of the segment %1 - it is allowed for an immediate generic region only.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 unbekannte Datenlänge des Segments %1 - sie ist nur für eine unmittelbare generische Region erlaubt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="1346"/>
         <source>JBIG2 invalid segment data length.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 ungültige Segmentdatenlänge.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="1448"/>
         <source>JBIG2 duplicate segment, segment limit exceeded or data after EOF.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 doppeltes Segment, Segmentlimit überschritten oder Daten nach EOF.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="1452"/>
         <source>JBIG2 global segment is associated with a page.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ein globales JBIG2-Segment ist einer Seite zugeordnet.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="1460"/>
         <source>JBIG2 duplicate or unassociated page information; only one page is supported.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 doppelte oder nicht zugeordnete Seiteninformation; nur eine Seite wird unterstützt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="1467"/>
         <source>JBIG2 invalid page association or segment after end of page.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 ungültige Seitenzuordnung oder Segment nach Seitenende.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="1473"/>
         <source>JBIG2 invalid segment page association.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 ungültige Seitenzuordnung des Segments.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="1481"/>
         <source>JBIG2 intermediate region on a page which does not announce auxiliary buffers; the page flag is ignored.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2-Zwischenregion auf einer Seite, die keine Hilfspuffer ankündigt; das Seiten-Flag wird ignoriert.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="1486"/>
         <source>JBIG2 refinement region on a page which does not announce refinements; the page flag is ignored.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2-Verfeinerungsregion auf einer Seite, die keine Verfeinerungen ankündigt; das Seiten-Flag wird ignoriert.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="1495"/>
         <source>JBIG2 duplicate segment reference.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 doppelte Segmentreferenz.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="1502"/>
         <source>JBIG2 invalid extension reference.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 ungültige Erweiterungsreferenz.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="1511"/>
         <source>JBIG2 invalid referred segment or reference across pages.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 ungültiges referenziertes Segment oder seitenübergreifende Referenz.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="1515"/>
         <source>JBIG2 reuses a non-retained segment; kept under the decoding memory limit for compatibility.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 verwendet ein nicht beibehaltenes Segment erneut; aus Kompatibilitätsgründen unter dem Speicherlimit der Dekodierung belassen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="1538"/>
         <source>JBIG2 invalid referred segment type.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 ungültiger Typ des referenzierten Segments.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="1612"/>
         <source>JBIG2 region crosses a stripe boundary.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2-Region überschreitet eine Streifengrenze.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="1631"/>
         <source>JBIG2 region combination operator contradicts the page flags; the operator of the region is used.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2-Regionskombinationsoperator widerspricht den Seiten-Flags; der Operator der Region wird verwendet.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="1639"/>
         <source>JBIG2 unknown page height requires a final end-of-stripe segment.</source>
-        <translation type="unfinished"></translation>
+        <translation>Eine unbekannte JBIG2-Seitenhöhe erfordert ein abschliessendes End-of-Stripe-Segment.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="1691"/>
         <source>JBIG2 symbol dictionary uses the text region decoding procedure for a single symbol instance aggregation.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das JBIG2-Symbolwörterbuch verwendet für die Aggregation einer einzelnen Symbolinstanz das Dekodierverfahren der Textregion.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="1721"/>
         <source>JBIG2 maximum symbol count exceeded (%1 / %2 &gt; %3).</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 maximale Symbolanzahl überschritten (%1 / %2 &gt; %3).</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="1764"/>
         <source>JBIG2 maximum combined symbol count exceeded.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 maximale kombinierte Symbolanzahl überschritten.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="1771"/>
         <source>JBIG2 incompatible or unretained arithmetic coding context.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 inkompatibler oder nicht beibehaltener arithmetischer Kodierungskontext.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="1840"/>
         <source>JBIG2 invalid OOB capability of dictionary huffman table.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 ungültige OOB-Fähigkeit der Huffman-Tabelle des Wörterbuchs.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="1948"/>
         <source>JBIG2 invalid symbol height.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 ungültige Symbolhöhe.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="1975"/>
         <source>JBIG2 invalid symbol or collective bitmap width.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 ungültige Symbol- oder Sammelbitmap-Breite.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="2010"/>
         <source>JBIG2 invalid number of symbol instances in the aggregation (%1).</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 ungültige Anzahl von Symbolinstanzen in der Aggregation (%1).</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="2123"/>
         <source>JBIG2 empty symbol height class.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 leere Symbolhöhenklasse.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="2133"/>
         <source>JBIG2 invalid collective bitmap data length.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 ungültige Datenlänge der Sammelbitmap.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="2185"/>
         <source>JBIG2 excessive export flag runs.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 übermässig viele Export-Flag-Läufe.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="2206"/>
         <source>JBIG2 invalid exported symbol count.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 ungültige Anzahl exportierter Symbole.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="2448"/>
         <source>JBIG2 invalid text region huffman tables.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 ungültige Huffman-Tabellen der Textregion.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="2617"/>
         <source>JBIG2 invalid pattern size (%1 x %2) in the pattern dictionary.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 ungültige Mustergrösse (%1 x %2) im Musterwörterbuch.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="2687"/>
         <source>JBIG2 invalid MMR halftone flags.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 ungültige MMR-Halbton-Flags.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="2707"/>
         <source>JBIG2 invalid halftone grid dimensions.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 ungültige Halbton-Rasterabmessungen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="2941"/>
         <source>JBIG2 - malformed or unsupported generic region flags (extended templates are not supported).</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 - fehlerhafte oder nicht unterstützte Flags der generischen Region (erweiterte Templates werden nicht unterstützt).</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="2991"/>
         <source>JBIG2 invalid actual generic region row count.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 ungültige tatsächliche Zeilenanzahl der generischen Region.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="3083"/>
         <source>JBIG2 refinement reference region metadata mismatch.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 Metadaten der Verfeinerungs-Referenzregion stimmen nicht überein.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="3150"/>
         <source>JBIG2 invalid page information flags or size.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 ungültige Flags oder Grösse der Seiteninformation.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="3156"/>
         <source>JBIG2 invalid maximum stripe height.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 ungültige maximale Streifenhöhe.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="3202"/>
         <source>JBIG2 invalid end-of-stripe segment.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 ungültiges End-of-Stripe-Segment.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="3209"/>
         <source>JBIG2 invalid stripe end row.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 ungültige Streifenendzeile.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="3229"/>
         <source>JBIG2 end of file before end of page.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 Dateiende vor Seitenende.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="3234"/>
         <source>JBIG2 end-of-file segment is incorrectly associated with the decoded page.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das JBIG2-End-of-File-Segment ist der dekodierten Seite fälschlicherweise zugeordnet.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="3257"/>
         <source>JBIG2 invalid huffman table header.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 ungültiger Huffman-Tabellenkopf.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="3282"/>
         <source>JBIG2 unsupported huffman table size or code length.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 nicht unterstützte Huffman-Tabellengrösse oder Codelänge.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="3379"/>
         <source>JBIG2 truncated MMR bitmap.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 abgeschnittene MMR-Bitmap.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="3388"/>
         <source>JBIG2 missing MMR end-of-block marker.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 fehlende MMR-End-of-Block-Markierung.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="3783"/>
         <source>JBIG2 maximum symbol instance count exceeded.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 maximale Anzahl von Symbolinstanzen überschritten.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="3840"/>
         <source>JBIG2 text region has more symbol instances, than defined in its header (%1).</source>
-        <translation type="unfinished"></translation>
+        <translation>Die JBIG2-Textregion hat mehr Symbolinstanzen als in ihrem Kopf definiert (%1).</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="3852"/>
         <source>JBIG2 invalid symbol position within strip.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 ungültige Symbolposition innerhalb des Streifens.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="3871"/>
         <source>JBIG2 invalid refinement indicator.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 ungültiger Verfeinerungsindikator.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="3910"/>
         <source>JBIG2 invalid size (%1 x %2) of a refined symbol instance bitmap.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 ungültige Grösse (%1 x %2) der Bitmap einer verfeinerten Symbolinstanz.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="4052"/>
         <source>JBIG2 non-causal adaptive template pixel.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 nicht-kausaler adaptiver Template-Pixel.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="4119"/>
         <source>JBIG2 invalid data length %1 of the segment %2.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 ungültige Datenlänge %1 des Segments %2.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="4129"/>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="4446"/>
         <source>JBIG2 decoding work limit exceeded.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2-Dekodierungsgrenze überschritten.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="4139"/>
         <source>JBIG2 cumulative decoding memory limit exceeded.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 kumulatives Speicherlimit der Dekodierung überschritten.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="4162"/>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="4204"/>
         <source>JBIG2 invalid bitmap size (%1 x %2).</source>
-        <translation>JBIG2 ungültige Bitmap-Größe (%1 x %2).</translation>
+        <translation>JBIG2 ungültige Bitmap-Grösse (%1 x %2).</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="4400"/>
         <source>JBIG2 invalid huffman code length or prefix.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 ungültige Huffman-Codelänge oder ungültiges Präfix.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="4472"/>
         <source>JBIG2 invalid huffman prefix.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 ungültiges Huffman-Präfix.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="4482"/>
         <source>JBIG2 maximum referenced symbol count exceeded.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 maximale Anzahl referenzierter Symbole überschritten.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="4505"/>
         <source>JBIG2 maximum referenced pattern count exceeded.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 maximale Anzahl referenzierter Muster überschritten.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="4181"/>
@@ -14040,12 +14060,12 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="4213"/>
         <source>JBIG2 maximum bitmap pixel count exceeded (%1 x %2 &gt; %3).</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 maximale Bitmap-Pixelanzahl überschritten (%1 x %2 &gt; %3).</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="4259"/>
         <source>JBIG2 expanded bitmap height out of range.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 Höhe der erweiterten Bitmap ausserhalb des gültigen Bereichs.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="4305"/>
@@ -14060,7 +14080,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="4356"/>
         <source>JBIG2 unsupported huffman code length.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 nicht unterstützte Huffman-Codelänge.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.cpp" line="4361"/>
@@ -14292,12 +14312,12 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfpattern.cpp" line="447"/>
         <source>Invalid domain for shading. Expected size is 6, actual size is %1.</source>
-        <translation>Ungültige Domäne für Schattierung. Die erwartete Größe ist 6, die tatsächliche Größe ist %1.</translation>
+        <translation>Ungültige Domäne für Schattierung. Die erwartete Grösse ist 6, die tatsächliche Grösse ist %1.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfpattern.cpp" line="455"/>
         <source>Invalid domain for shading. Expected size is %1, actual size is %2.</source>
-        <translation>Ungültige Domäne für Schattierung. Die erwartete Größe ist %1, die tatsächliche Größe ist %2.</translation>
+        <translation>Ungültige Domäne für Schattierung. Die erwartete Grösse ist %1, die tatsächliche Grösse ist %2.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfpattern.cpp" line="485"/>
@@ -14542,7 +14562,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfsignaturehandler.cpp" line="371"/>
         <source>Timestamp of the signature could not be verified, the time of the signing is not attested by a timestamp authority.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Zeitstempel der Signatur konnte nicht überprüft werden, der Zeitpunkt der Signierung wird von keiner Zeitstempelautorität bestätigt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfsignaturehandler.cpp" line="380"/>
@@ -14611,7 +14631,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
         <location filename="../Pdf4QtLibCore/sources/pdfimage.cpp" line="1453"/>
         <location filename="../Pdf4QtLibCore/sources/pdfimage.cpp" line="1643"/>
         <source>Invalid size of image (%1x%2)</source>
-        <translation>Ungültige Bildgröße (%1x%2)</translation>
+        <translation>Ungültige Bildgrösse (%1x%2)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdftransparencyrenderer.cpp" line="1636"/>
@@ -14662,7 +14682,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
         <location filename="../Pdf4QtLibCore/sources/pdfcolorspaces.cpp" line="462"/>
         <location filename="../Pdf4QtLibCore/sources/pdfcolorspaces.cpp" line="746"/>
         <source>Invalid size of the decode array. Expected %1, actual %2.</source>
-        <translation>Ungültige Größe des Dekodierarrays. Erwarteter %1, tatsächlicher %2.</translation>
+        <translation>Ungültige Grösse des Dekodierarrays. Erwarteter %1, tatsächlicher %2.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdftransparencyrenderer.cpp" line="1820"/>
@@ -14681,7 +14701,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
         <location filename="../Pdf4QtLibCore/sources/pdfcolorspaces.cpp" line="581"/>
         <location filename="../Pdf4QtLibCore/sources/pdfcolorspaces.cpp" line="2459"/>
         <source>Invalid size of the decoded array. Expected %1, actual %2.</source>
-        <translation>Ungültige Größe des dekodierten Arrays. Erwarteter %1, tatsächlicher %2.</translation>
+        <translation>Ungültige Grösse des dekodierten Arrays. Erwarteter %1, tatsächlicher %2.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdftransparencyrenderer.cpp" line="2008"/>
@@ -14693,7 +14713,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
         <location filename="../Pdf4QtLibCore/sources/pdftransparencyrenderer.cpp" line="2013"/>
         <location filename="../Pdf4QtLibCore/sources/pdfcolorspaces.cpp" line="732"/>
         <source>Invalid size of soft mask.</source>
-        <translation>Ungültige Größe der Softmaske.</translation>
+        <translation>Ungültige Grösse der Softmaske.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdftransparencyrenderer.cpp" line="2021"/>
@@ -14799,13 +14819,13 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfutils.cpp" line="86"/>
         <source>Invalid bit reader size or component length.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ungültige Grösse des Bit-Readers oder ungültige Komponentenlänge.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfutils.cpp" line="95"/>
         <location filename="../Pdf4QtLibCore/sources/pdfutils.cpp" line="122"/>
         <source>Invalid bit count %1.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ungültige Bitanzahl %1.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfutils.cpp" line="108"/>
@@ -14821,12 +14841,12 @@ li.checked::marker { content: &quot;\2612&quot;; }
         <location filename="../Pdf4QtLibCore/sources/pdfutils.cpp" line="160"/>
         <location filename="../Pdf4QtLibCore/sources/pdfutils.cpp" line="167"/>
         <source>Can&apos;t skip %1 bytes.</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 Bytes können nicht übersprungen werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfutils.cpp" line="215"/>
         <source>Invalid substream length %1.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ungültige Substream-Länge %1.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfutils.cpp" line="220"/>
@@ -15104,12 +15124,12 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfcolorspaces.cpp" line="1361"/>
         <source>Transformation between color spaces failed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Transformation zwischen Farbräumen ist fehlgeschlagen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfcolorspaces.cpp" line="1368"/>
         <source>CMS transformation between color spaces failed. Simplified fallback conversion was used.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die CMS-Transformation zwischen Farbräumen ist fehlgeschlagen. Es wurde eine vereinfachte Ersatzkonvertierung verwendet.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfcolorspaces.cpp" line="1460"/>
@@ -15155,7 +15175,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfcolorspaces.cpp" line="2554"/>
         <source>Invalid colors for indexed color space. Color space has %1 colors, %2 color components and must have %3 size. Provided size is %4.</source>
-        <translation>Ungültige Farben für den indizierten Farbraum. Der Farbraum hat %1 Farben, %2 Farbkomponenten und muss eine Größe von %3 haben. Die angegebene Größe ist %4.</translation>
+        <translation>Ungültige Farben für den indizierten Farbraum. Der Farbraum hat %1 Farben, %2 Farbkomponenten und muss eine Grösse von %3 haben. Die angegebene Grösse ist %4.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfcolorspaces.cpp" line="2739"/>
@@ -15315,7 +15335,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfpagecontentprocessor.cpp" line="1195"/>
         <source>Tiling pattern is too complex (%1 tiles) and it was not painted.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Kachelmuster ist zu komplex (%1 Kacheln) und wurde nicht gezeichnet.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfpagecontentprocessor.cpp" line="1706"/>
@@ -15699,7 +15719,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdffunction.cpp" line="1721"/>
         <source>Invalid program - bad enclosing brackets (PostScript function).</source>
-        <translation>Ungültiges Programm – fehlerhafte umschließende Klammern (PostScript-Funktion).</translation>
+        <translation>Ungültiges Programm – fehlerhafte umschliessende Klammern (PostScript-Funktion).</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdffunction.cpp" line="1739"/>
@@ -15714,7 +15734,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdffunction.cpp" line="1873"/>
         <source>Stack contains more values, than output size (%1 remains) (PostScript function).</source>
-        <translation>Der Stapel enthält mehr Werte als die Ausgabegröße (%1 verbleibt) (PostScript-Funktion).</translation>
+        <translation>Der Stapel enthält mehr Werte als die Ausgabegrösse (%1 verbleibt) (PostScript-Funktion).</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdffont.cpp" line="895"/>
@@ -15907,7 +15927,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdffont.cpp" line="2336"/>
         <source>System font &apos;%1&apos; is too large to be loaded by FreeType.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Systemschriftart &apos;%1&apos; ist zu gross, um von FreeType geladen zu werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdffont.cpp" line="2471"/>
@@ -16047,7 +16067,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdffont.cpp" line="3485"/>
         <source>Font &apos;%1&apos; is not embedded, using substitute font for real text drawing.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Schriftart &apos;%1&apos; ist nicht eingebettet, für die Darstellung als echter Text wird eine Ersatzschriftart verwendet.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdffont.cpp" line="3637"/>
@@ -16082,102 +16102,102 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfimage.cpp" line="94"/>
         <source>Failed to normalize image for monochrome conversion.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Bild konnte für die Monochrom-Konvertierung nicht normalisiert werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfimage.cpp" line="100"/>
         <source>Failed to allocate intermediate image buffer.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Zwischenpuffer für das Bild konnte nicht zugewiesen werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfimage.cpp" line="146"/>
         <source>Cannot encode empty image.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ein leeres Bild kann nicht kodiert werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfimage.cpp" line="157"/>
         <source>Invalid target size for image encoding.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ungültige Zielgrösse für die Bildkodierung.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfimage.cpp" line="193"/>
         <source>Selected compression supports only 1-bit monochrome images; the image is converted to monochrome.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die gewählte Komprimierung unterstützt nur monochrome 1-Bit-Bilder; das Bild wird in Monochrom konvertiert.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfimage.cpp" line="209"/>
         <source>Selected compression does not support 1-bit monochrome images; grayscale encoding will be used instead.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die gewählte Komprimierung unterstützt keine monochromen 1-Bit-Bilder; stattdessen wird die Graustufenkodierung verwendet.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfimage.cpp" line="284"/>
         <source>Failed to convert image to monochrome.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Bild konnte nicht in Monochrom konvertiert werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfimage.cpp" line="290"/>
         <source>Unexpected pixel format after monochrome conversion.</source>
-        <translation type="unfinished"></translation>
+        <translation>Unerwartetes Pixelformat nach der Monochrom-Konvertierung.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfimage.cpp" line="304"/>
         <source>Unsupported image color mode.</source>
-        <translation type="unfinished"></translation>
+        <translation>Nicht unterstützter Bildfarbmodus.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfimage.cpp" line="310"/>
         <source>Image alpha channel was composited onto white background during encoding.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Alphakanal des Bildes wurde bei der Kodierung auf einen weissen Hintergrund gerechnet.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfimage.cpp" line="448"/>
         <source>JPEG encoder supports only 8-bit grayscale or RGB images.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der JPEG-Encoder unterstützt nur 8-Bit-Graustufen- oder RGB-Bilder.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfimage.cpp" line="460"/>
         <source>Error writing JPEG image: %1.</source>
-        <translation type="unfinished"></translation>
+        <translation>Fehler beim Schreiben des JPEG-Bildes: %1.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfimage.cpp" line="606"/>
         <source>JPEG 2000 encoder supports only 8-bit grayscale or RGB images.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der JPEG-2000-Encoder unterstützt nur 8-Bit-Graustufen- oder RGB-Bilder.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfimage.cpp" line="635"/>
         <source>Failed to allocate JPEG 2000 image structure.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die JPEG-2000-Bildstruktur konnte nicht zugewiesen werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfimage.cpp" line="676"/>
         <source>Failed to create JPEG 2000 encoder.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der JPEG-2000-Encoder konnte nicht erstellt werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfimage.cpp" line="687"/>
         <source>Failed to setup JPEG 2000 encoder.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der JPEG-2000-Encoder konnte nicht eingerichtet werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfimage.cpp" line="700"/>
         <source>Failed to create JPEG 2000 stream.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der JPEG-2000-Stream konnte nicht erstellt werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfimage.cpp" line="727"/>
         <source>JPEG 2000 encoder error: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>JPEG-2000-Encoder-Fehler: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfimage.cpp" line="732"/>
         <source>JPEG 2000 encoder failed to write image.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der JPEG-2000-Encoder konnte das Bild nicht schreiben.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfimage.cpp" line="740"/>
         <source>JPEG 2000 warning: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>JPEG-2000-Warnung: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfimage.cpp" line="786"/>
@@ -16257,12 +16277,12 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfimage.cpp" line="1486"/>
         <source>Image of the size %1 x %2 is too large for the JBIG2 coding; the CCITT fax coding is used instead.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ein Bild der Grösse %1 x %2 ist für die JBIG2-Kodierung zu gross; stattdessen wird die CCITT-Fax-Kodierung verwendet.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfimage.cpp" line="1539"/>
         <source>Encoded image stream is empty.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der kodierte Bildstream ist leer.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfpagecontenteditorcontentstreambuilder.cpp" line="1114"/>
@@ -16294,32 +16314,32 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfpagecontenteditorcontentstreambuilder.cpp" line="1275"/>
         <source>Invalid boolean value &apos;%1&apos;. Valid values are 0, 1, true and false.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ungültiger boolescher Wert &apos;%1&apos;. Gültige Werte sind 0, 1, true und false.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfpagecontenteditorcontentstreambuilder.cpp" line="1308"/>
         <source>Color command requires attribute gray, attributes r, g, b, or attributes c, m, y, k.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Farbbefehl erfordert das Attribut gray, die Attribute r, g, b oder die Attribute c, m, y, k.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfpagecontenteditorcontentstreambuilder.cpp" line="1348"/>
         <source>Space command requires one attribute - advance.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Space-Befehl erfordert ein Attribut - advance.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfpagecontenteditorcontentstreambuilder.cpp" line="1381"/>
         <source>Cannot encode character with cid &apos;%1&apos; using the current font.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Zeichen mit der CID &apos;%1&apos; kann mit der aktuellen Schriftart nicht kodiert werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfpagecontenteditorcontentstreambuilder.cpp" line="1390"/>
         <source>Character command requires one attribute - cid.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Character-Befehl erfordert ein Attribut - cid.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfpagecontenteditorcontentstreambuilder.cpp" line="1415"/>
         <source>Text font command requires two attributes - font and size.</source>
-        <translation>Der Textschriftbefehl erfordert zwei Attribute – Schriftart und Größe.</translation>
+        <translation>Der Textschriftbefehl erfordert zwei Attribute – Schriftart und Grösse.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfpagecontenteditorcontentstreambuilder.cpp" line="1445"/>
@@ -16344,12 +16364,12 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfpagecontenteditorcontentstreambuilder.cpp" line="1672"/>
         <source>Font &apos;%1&apos; is invalid: %2</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Schriftart &apos;%1&apos; ist ungültig: %2</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfpagecontenteditorcontentstreambuilder.cpp" line="1721"/>
         <source>Failed to create fallback font &apos;%1&apos;: %2</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Ersatzschriftart &apos;%1&apos; konnte nicht erstellt werden: %2</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="3349"/>
@@ -16424,12 +16444,12 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfcompiler.cpp" line="417"/>
         <source>Precompiled page size is too high (%1 kB). Cache size is %2 kB. Increase the cache size!</source>
-        <translation>Die vorkompilierte Seitengröße ist zu hoch (%1 kB). Die Cachegröße beträgt %2 kB. Erhöhen Sie die Cachegröße!</translation>
+        <translation>Die vorkompilierte Seitengrösse ist zu hoch (%1 kB). Die Cachegrösse beträgt %2 kB. Erhöhen Sie die Cachegrösse!</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfccittfaxencoder.cpp" line="96"/>
         <source>Invalid bitonal image for the CCITT fax encoding.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ungültiges bitonales Bild für die CCITT-Fax-Kodierung.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfpagegeometry.cpp" line="385"/>
@@ -16440,110 +16460,110 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfpagegeometry.cpp" line="501"/>
         <source>No target page box selected.</source>
-        <translation type="unfinished"></translation>
+        <translation>Kein Zielseitenrahmen ausgewählt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfpagegeometry.cpp" line="536"/>
         <source>Reference box on page %1 is invalid.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Referenzrahmen auf Seite %1 ist ungültig.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfpagegeometry.cpp" line="555"/>
         <source>Target page size for page %1 is invalid.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Zielseitengrösse für Seite %1 ist ungültig.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfpagegeometry.cpp" line="565"/>
         <source>Margins for page %1 exceed target page size.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Ränder für Seite %1 überschreiten die Zielseitengrösse.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfpagegeometry.cpp" line="585"/>
         <source>Content scale for page %1 is invalid.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Inhaltsmassstab für Seite %1 ist ungültig.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.h" line="92"/>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.h" line="104"/>
         <source>JBIG2 arithmetic state limit exceeded.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 Grenze des arithmetischen Zustands überschritten.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.h" line="119"/>
         <source>JBIG2 incompatible arithmetic context size.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 inkompatible Grösse des arithmetischen Kontexts.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.h" line="130"/>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.h" line="140"/>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2decoder.h" line="151"/>
         <source>JBIG2 arithmetic context out of range.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 arithmetischer Kontext ausserhalb des gültigen Bereichs.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2encoder.cpp" line="108"/>
         <source>Invalid JBIG2 arithmetic encoder state or bit.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ungültiger Zustand oder Bit des arithmetischen JBIG2-Encoders.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2encoder.cpp" line="116"/>
         <source>Invalid JBIG2 arithmetic probability state.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ungültiger arithmetischer JBIG2-Wahrscheinlichkeitszustand.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2encoder.cpp" line="176"/>
         <source>JBIG2 arithmetic encoder has already finished.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der arithmetische JBIG2-Encoder ist bereits beendet.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2encoder.cpp" line="275"/>
         <source>JBIG2 arithmetic output size limit exceeded.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 Grössenlimit der arithmetischen Ausgabe überschritten.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2encoder.cpp" line="366"/>
         <source>Invalid bitonal image for the JBIG2 encoding.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ungültiges bitonales Bild für die JBIG2-Kodierung.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2encoder.cpp" line="373"/>
         <source>Image of the size %1 x %2 is too large for the JBIG2 encoding, the maximum size is %3 x %3.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ein Bild der Grösse %1 x %2 ist für die JBIG2-Kodierung zu gross, die maximale Grösse beträgt %3 x %3.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2encoder.cpp" line="381"/>
         <source>Image exceeds the JBIG2 encoding resource limit.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Bild überschreitet das Ressourcenlimit der JBIG2-Kodierung.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2encoder.cpp" line="391"/>
         <source>Invalid JBIG2 generic region template %1.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ungültiges JBIG2-Template %1 der generischen Region.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2encoder.cpp" line="402"/>
         <source>Invalid JBIG2 adaptive template pixel position A%1 = (%2, %3).</source>
-        <translation type="unfinished"></translation>
+        <translation>Ungültige Position A%1 = (%2, %3) des adaptiven JBIG2-Template-Pixels.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2encoder.cpp" line="449"/>
         <source>Invalid JBIG2 arithmetic context size for the selected template.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ungültige Grösse des arithmetischen JBIG2-Kontexts für das gewählte Template.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2encoder.cpp" line="456"/>
         <source>Invalid size (%1 x %2) of the JBIG2 skip bitmap, the image size is %3 x %4.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ungültige Grösse (%1 x %2) der JBIG2-Skip-Bitmap, die Bildgrösse beträgt %3 x %4.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfjbig2encoder.cpp" line="664"/>
         <source>JBIG2 encoded stream size limit exceeded.</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 Grössenlimit des kodierten Streams überschritten.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfimageoptimizer.cpp" line="882"/>
         <source>Optimizing images...</source>
-        <translation type="unfinished"></translation>
+        <translation>Bilder werden optimiert...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfbitonaldocumentcreator.cpp" line="204"/>
@@ -16553,247 +16573,247 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfbitonaldocumentcreator.cpp" line="365"/>
         <source>Converting pages...</source>
-        <translation type="unfinished"></translation>
+        <translation>Seiten werden konvertiert...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfeditorfallbackfont.cpp" line="144"/>
         <source>Character &apos;%1&apos; (U+%2) is not available in any substitute font, an empty glyph is used.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Zeichen &apos;%1&apos; (U+%2) ist in keiner Ersatzschriftart verfügbar, es wird ein leeres Glyph verwendet.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="100"/>
         <source>OCR engine is not selected.</source>
-        <translation type="unfinished"></translation>
+        <translation>Es ist keine OCR-Engine ausgewählt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="105"/>
         <source>At least one language must be selected.</source>
-        <translation type="unfinished"></translation>
+        <translation>Es muss mindestens eine Sprache ausgewählt werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="112"/>
         <source>Invalid language identifier &apos;%1&apos;.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ungültige Sprachkennung &apos;%1&apos;.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="118"/>
         <source>Resolution must be in range %1-%2 DPI.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Auflösung muss im Bereich %1-%2 DPI liegen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="124"/>
         <source>Invalid page layout type.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ungültiger Seitenlayouttyp.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="130"/>
         <source>Invalid engine mode.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ungültiger Engine-Modus.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="135"/>
         <source>Rotation must be 0, 90, 180 or 270 degrees.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Drehung muss 0, 90, 180 oder 270 Grad betragen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="140"/>
         <source>Review threshold must be in range 0-100.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Prüfschwellenwert muss im Bereich 0-100 liegen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="147"/>
         <source>Number of workers must be in range 1-64.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Anzahl der Worker muss im Bereich 1-64 liegen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="152"/>
         <source>Memory budget must be at least 64 MiB.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Speicherbudget muss mindestens 64 MiB betragen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="157"/>
         <source>Page timeout must not be negative.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Seitenzeitlimit darf nicht negativ sein.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="190"/>
         <source>Engine parameter &apos;%1&apos; is not supported.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Engine-Parameter &apos;%1&apos; wird nicht unterstützt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="266"/>
         <source>Value of the engine parameter &apos;%1&apos; has a wrong type.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Wert des Engine-Parameters &apos;%1&apos; hat einen falschen Typ.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="273"/>
         <source>Value of the engine parameter &apos;%1&apos; must be in range %2-%3.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Wert des Engine-Parameters &apos;%1&apos; muss im Bereich %2-%3 liegen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="311"/>
         <source>Orientation and script detection only</source>
-        <translation type="unfinished"></translation>
+        <translation>Nur Ausrichtungs- und Schrifterkennung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="313"/>
         <source>Automatic with orientation detection</source>
-        <translation type="unfinished"></translation>
+        <translation>Automatisch mit Ausrichtungserkennung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="315"/>
         <source>Segmentation only (no OCR)</source>
-        <translation type="unfinished"></translation>
+        <translation>Nur Segmentierung (keine OCR)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="317"/>
         <source>Automatic</source>
-        <translation type="unfinished"></translation>
+        <translation>Automatisch</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="319"/>
         <source>Single column</source>
-        <translation type="unfinished"></translation>
+        <translation>Einzelne Spalte</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="321"/>
         <source>Single block of vertical text</source>
-        <translation type="unfinished"></translation>
+        <translation>Einzelner Block mit vertikalem Text</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="323"/>
         <source>Single block of text</source>
-        <translation type="unfinished"></translation>
+        <translation>Einzelner Textblock</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="325"/>
         <source>Single line</source>
-        <translation type="unfinished"></translation>
+        <translation>Einzelne Zeile</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="327"/>
         <source>Single word</source>
-        <translation type="unfinished"></translation>
+        <translation>Einzelnes Wort</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="329"/>
         <source>Single word in a circle</source>
-        <translation type="unfinished"></translation>
+        <translation>Einzelnes Wort in einem Kreis</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="331"/>
         <source>Single character</source>
-        <translation type="unfinished"></translation>
+        <translation>Einzelnes Zeichen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="333"/>
         <source>Sparse text</source>
-        <translation type="unfinished"></translation>
+        <translation>Verstreuter Text</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="335"/>
         <source>Sparse text with orientation detection</source>
-        <translation type="unfinished"></translation>
+        <translation>Verstreuter Text mit Ausrichtungserkennung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="337"/>
         <source>Raw line</source>
-        <translation type="unfinished"></translation>
+        <translation>Rohzeile</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="348"/>
         <source>Detects only the orientation and the script of the page, no text is recognized.</source>
-        <translation type="unfinished"></translation>
+        <translation>Erkennt nur die Ausrichtung und die Schrift der Seite, es wird kein Text erkannt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="350"/>
         <source>Automatic page segmentation with orientation and script detection performed by the engine.</source>
-        <translation type="unfinished"></translation>
+        <translation>Automatische Seitensegmentierung mit Ausrichtungs- und Schrifterkennung durch die Engine.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="352"/>
         <source>Automatic page segmentation without orientation detection and without text recognition.</source>
-        <translation type="unfinished"></translation>
+        <translation>Automatische Seitensegmentierung ohne Ausrichtungserkennung und ohne Texterkennung.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="354"/>
         <source>Fully automatic page segmentation without orientation detection. Recommended for most documents.</source>
-        <translation type="unfinished"></translation>
+        <translation>Vollautomatische Seitensegmentierung ohne Ausrichtungserkennung. Für die meisten Dokumente empfohlen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="356"/>
         <source>Single column of text of variable sizes.</source>
-        <translation type="unfinished"></translation>
+        <translation>Einzelne Textspalte mit variablen Grössen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="358"/>
         <source>Single uniform block of vertically aligned text.</source>
-        <translation type="unfinished"></translation>
+        <translation>Einzelner einheitlicher Block mit vertikal ausgerichtetem Text.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="360"/>
         <source>Single uniform block of text, for example a cropped paragraph.</source>
-        <translation type="unfinished"></translation>
+        <translation>Einzelner einheitlicher Textblock, zum Beispiel ein zugeschnittener Absatz.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="362"/>
         <source>Image contains a single text line.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Bild enthält eine einzelne Textzeile.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="364"/>
         <source>Image contains a single word.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Bild enthält ein einzelnes Wort.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="366"/>
         <source>Image contains a single word placed in a circle.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Bild enthält ein einzelnes Wort in einem Kreis.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="368"/>
         <source>Image contains a single character.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Bild enthält ein einzelnes Zeichen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="370"/>
         <source>Finds as much text as possible without a particular order (forms, posters).</source>
-        <translation type="unfinished"></translation>
+        <translation>Findet möglichst viel Text in beliebiger Reihenfolge (Formulare, Plakate).</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="372"/>
         <source>Sparse text with orientation and script detection.</source>
-        <translation type="unfinished"></translation>
+        <translation>Verstreuter Text mit Ausrichtungs- und Schrifterkennung.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="374"/>
         <source>Single text line, bypassing engine specific hacks.</source>
-        <translation type="unfinished"></translation>
+        <translation>Einzelne Textzeile, ohne engine-spezifische Workarounds.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="385"/>
         <source>Legacy engine</source>
-        <translation type="unfinished"></translation>
+        <translation>Legacy-Engine</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="387"/>
         <source>LSTM neural network</source>
-        <translation type="unfinished"></translation>
+        <translation>Neuronales LSTM-Netz</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="389"/>
         <source>Legacy engine and LSTM neural network</source>
-        <translation type="unfinished"></translation>
+        <translation>Legacy-Engine und neuronales LSTM-Netz</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="391"/>
         <source>Default of the available models</source>
-        <translation type="unfinished"></translation>
+        <translation>Standard der verfügbaren Modelle</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="438"/>
         <source>Fast</source>
-        <translation type="unfinished"></translation>
+        <translation>Schnell</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="442"/>
@@ -16803,27 +16823,27 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="739"/>
         <source>Page range is empty. Enter page numbers from 1 to %1, for example &apos;1, 3-5, 9&apos;.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Seitenbereich ist leer. Geben Sie Seitenzahlen von 1 bis %1 ein, zum Beispiel &apos;1, 3-5, 9&apos;.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="756"/>
         <source>Invalid page range &apos;%1&apos;. Enter page numbers from 1 to %2, for example &apos;1, 3-5, 9&apos;.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ungültiger Seitenbereich &apos;%1&apos;. Geben Sie Seitenzahlen von 1 bis %2 ein, zum Beispiel &apos;1, 3-5, 9&apos;.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="773"/>
         <source>Invalid page range &apos;%1&apos;. Page numbers start from 1.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ungültiger Seitenbereich &apos;%1&apos;. Die Seitenzahlen beginnen bei 1.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="782"/>
         <source>Page range &apos;%1&apos; exceeds the page count %2.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Seitenbereich &apos;%1&apos; überschreitet die Seitenanzahl %2.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="791"/>
         <source>Page range &apos;%1&apos; is descending.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Seitenbereich &apos;%1&apos; ist absteigend.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrconfiguration.cpp" line="807"/>
@@ -16833,7 +16853,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrengine.cpp" line="49"/>
         <source>Orientation detection is not supported by the engine &apos;%1&apos;.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Ausrichtungserkennung wird von der Engine &apos;%1&apos; nicht unterstützt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrengine.cpp" line="50"/>
@@ -16846,19 +16866,19 @@ li.checked::marker { content: &quot;\2612&quot;; }
         <location filename="../Pdf4QtOcrTesseract/pdftesseractocrengine.cpp" line="622"/>
         <location filename="../Pdf4QtOcrTesseract/pdftesseractocrengine.cpp" line="687"/>
         <source>Orientation detection</source>
-        <translation type="unfinished"></translation>
+        <translation>Ausrichtungserkennung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrengine.cpp" line="176"/>
         <location filename="../Pdf4QtOcrTesseract/pdftesseractocrengine.cpp" line="357"/>
         <source>Configuration belongs to a different engine.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Konfiguration gehört zu einer anderen Engine.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrengine.cpp" line="198"/>
         <location filename="../Pdf4QtOcrTesseract/pdftesseractocrengine.cpp" line="708"/>
         <source>Engine is not prepared.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Engine ist nicht vorbereitet.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrengine.cpp" line="204"/>
@@ -16866,7 +16886,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
         <location filename="../Pdf4QtOcrTesseract/pdftesseractocrengine.cpp" line="598"/>
         <location filename="../Pdf4QtOcrTesseract/pdftesseractocrengine.cpp" line="728"/>
         <source>Recognition exceeded the time limit of the page.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Erkennung hat das Zeitlimit der Seite überschritten.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrengine.cpp" line="218"/>
@@ -16874,143 +16894,143 @@ li.checked::marker { content: &quot;\2612&quot;; }
         <location filename="../Pdf4QtOcrTesseract/pdftesseractocrengine.cpp" line="589"/>
         <location filename="../Pdf4QtOcrTesseract/pdftesseractocrengine.cpp" line="793"/>
         <source>Recognition was cancelled.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Erkennung wurde abgebrochen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrpagepreparer.cpp" line="356"/>
         <source>Region(s) %1 overlap the existing text of the page. Move the regions, or recognize the page for the review only.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Region(en) %1 überlappen den vorhandenen Text der Seite. Verschieben Sie die Regionen oder erkennen Sie die Seite nur zur Prüfung.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrpagepreparer.cpp" line="372"/>
         <source>Page contains text. Define the regions to recognize.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Seite enthält Text. Definieren Sie die zu erkennenden Regionen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrpagepreparer.cpp" line="383"/>
         <source>Page contains visible text, which is not an own OCR layer.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Seite enthält sichtbaren Text, der keine eigene OCR-Ebene ist.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrpagepreparer.cpp" line="387"/>
         <source>Page contains invisible text of foreign origin, which cannot be replaced automatically.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Seite enthält unsichtbaren Text fremden Ursprungs, der nicht automatisch ersetzt werden kann.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrpagepreparer.cpp" line="397"/>
         <source>Page already has an own OCR layer. Use the mode replacing the own layer.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Seite hat bereits eine eigene OCR-Ebene. Verwenden Sie den Modus, der die eigene Ebene ersetzt.</translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibCore/sources/pdfocrpagepreparer.cpp" line="407"/>
         <source>Page contains usable visible text (%n character(s)).</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Die Seite enthält brauchbaren sichtbaren Text (%n Zeichen).</numerusform>
+            <numerusform>Die Seite enthält brauchbaren sichtbaren Text (%n Zeichen).</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibCore/sources/pdfocrpagepreparer.cpp" line="410"/>
         <source>Page contains invisible text of foreign origin (%n character(s)). Use the review-only mode or the regions.</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Die Seite enthält unsichtbaren Text fremden Ursprungs (%n Zeichen). Verwenden Sie den Modus «nur prüfen» oder die Regionen.</numerusform>
+            <numerusform>Die Seite enthält unsichtbaren Text fremden Ursprungs (%n Zeichen). Verwenden Sie den Modus «nur prüfen» oder die Regionen.</numerusform>
         </translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrpagepreparer.cpp" line="413"/>
         <source>Page contains both text and images. Decide manually or define the regions.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Seite enthält sowohl Text als auch Bilder. Entscheiden Sie manuell oder definieren Sie die Regionen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrpagepreparer.cpp" line="416"/>
         <source>Page content is ambiguous.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Seiteninhalt ist mehrdeutig.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrpagepreparer.cpp" line="422"/>
         <source>Page was not analyzed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Seite wurde nicht analysiert.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrpagepreparer.cpp" line="433"/>
         <source>Page does not exist.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Seite existiert nicht.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrpagepreparer.cpp" line="517"/>
         <source>Own OCR layer metadata do not match the current page content (page was modified by another tool).</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Metadaten der eigenen OCR-Ebene stimmen nicht mit dem aktuellen Seiteninhalt überein (die Seite wurde von einem anderen Werkzeug geändert).</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrpagepreparer.cpp" line="521"/>
         <source>The text layer of the own OCR was changed by another tool; it is treated as a foreign text.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Textebene der eigenen OCR wurde von einem anderen Werkzeug geändert; sie wird als Fremdtext behandelt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrpagepreparer.cpp" line="596"/>
         <source>Page contains only vector graphics or a small amount of text.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Seite enthält nur Vektorgrafiken oder wenig Text.</translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibCore/sources/pdfocrpagepreparer.cpp" line="603"/>
         <source>%n character(s) without unicode mapping.</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n Zeichen ohne Unicode-Zuordnung.</numerusform>
+            <numerusform>%n Zeichen ohne Unicode-Zuordnung.</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibCore/sources/pdfocrpagepreparer.cpp" line="609"/>
         <source>%n character(s) covered by an image.</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n Zeichen von einem Bild verdeckt.</numerusform>
+            <numerusform>%n Zeichen von einem Bild verdeckt.</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibCore/sources/pdfocrpagepreparer.cpp" line="614"/>
         <source>%n character(s) with zero opacity.</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n Zeichen mit Deckkraft null.</numerusform>
+            <numerusform>%n Zeichen mit Deckkraft null.</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibCore/sources/pdfocrpagepreparer.cpp" line="623"/>
         <source>%n character(s) outside of the visible area.</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n Zeichen ausserhalb des sichtbaren Bereichs.</numerusform>
+            <numerusform>%n Zeichen ausserhalb des sichtbaren Bereichs.</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibCore/sources/pdfocrpagepreparer.cpp" line="628"/>
         <source>Page contains a small amount of digital text (%n character(s)), for example a page number. Decide, whether the page is recognized with the existing text masked.</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Die Seite enthält wenig digitalen Text (%n Zeichen), zum Beispiel eine Seitenzahl. Entscheiden Sie, ob die Seite mit maskiertem vorhandenem Text erkannt werden soll.</numerusform>
+            <numerusform>Die Seite enthält wenig digitalen Text (%n Zeichen), zum Beispiel eine Seitenzahl. Entscheiden Sie, ob die Seite mit maskiertem vorhandenem Text erkannt werden soll.</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibCore/sources/pdfocrpagepreparer.cpp" line="633"/>
         <source>Page contains invisible text of foreign origin (%n character(s)).</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Die Seite enthält unsichtbaren Text fremden Ursprungs (%n Zeichen).</numerusform>
+            <numerusform>Die Seite enthält unsichtbaren Text fremden Ursprungs (%n Zeichen).</numerusform>
         </translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrpagepreparer.cpp" line="638"/>
         <source>Page contains unapplied redaction annotations. Affected areas are excluded from the recognition.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Seite enthält nicht angewendete Schwärzungsanmerkungen. Betroffene Bereiche werden von der Erkennung ausgeschlossen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrpagepreparer.cpp" line="1030"/>
         <location filename="../Pdf4QtLibCore/sources/pdfocrtextlayerwriter.cpp" line="1535"/>
         <location filename="../Pdf4QtLibCore/sources/pdfocrjobcontroller.cpp" line="659"/>
         <source>Page %1 does not exist.</source>
-        <translation type="unfinished"></translation>
+        <translation>Seite %1 existiert nicht.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrpagepreparer.cpp" line="1030"/>
@@ -17022,22 +17042,22 @@ li.checked::marker { content: &quot;\2612&quot;; }
         <location filename="../Pdf4QtLibCore/sources/pdfocrpagepreparer.cpp" line="1096"/>
         <location filename="../Pdf4QtLibCore/sources/pdfocrpagepreparer.cpp" line="1104"/>
         <source>Rasterization</source>
-        <translation type="unfinished"></translation>
+        <translation>Rasterung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrpagepreparer.cpp" line="1046"/>
         <source>Page %1 is too large to be rasterized.</source>
-        <translation type="unfinished"></translation>
+        <translation>Seite %1 ist zu gross für die Rasterung.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrpagepreparer.cpp" line="1053"/>
         <source>Page %1 has invalid size.</source>
-        <translation type="unfinished"></translation>
+        <translation>Seite %1 hat eine ungültige Grösse.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrpagepreparer.cpp" line="1060"/>
         <source>Raster of the page %1 (%2 x %3 pixels) exceeds the limit. Select a lower resolution or a smaller region.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Raster der Seite %1 (%2 x %3 Pixel) überschreitet das Limit. Wählen Sie eine niedrigere Auflösung oder einen kleineren Bereich.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrpagepreparer.cpp" line="1075"/>
@@ -17048,22 +17068,22 @@ li.checked::marker { content: &quot;\2612&quot;; }
         <location filename="../Pdf4QtLibCore/sources/pdfocrapplyprocessor.cpp" line="579"/>
         <location filename="../Pdf4QtLibCore/sources/pdfscanpreparation.cpp" line="676"/>
         <source>Operation was cancelled.</source>
-        <translation type="unfinished"></translation>
+        <translation>Vorgang wurde abgebrochen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrpagepreparer.cpp" line="1096"/>
         <source>Page %1 cannot be rendered: %2</source>
-        <translation type="unfinished"></translation>
+        <translation>Seite %1 kann nicht gerendert werden: %2</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrpagepreparer.cpp" line="1104"/>
         <source>Not enough memory for the raster of the page %1 (%2 x %3 pixels).</source>
-        <translation type="unfinished"></translation>
+        <translation>Nicht genügend Speicher für das Raster der Seite %1 (%2 x %3 Pixel).</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrpagepreparer.cpp" line="1127"/>
         <source>Not enough memory for the image of the page %1.</source>
-        <translation type="unfinished"></translation>
+        <translation>Nicht genügend Speicher für das Bild der Seite %1.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrpagepreparer.cpp" line="1170"/>
@@ -17075,197 +17095,197 @@ li.checked::marker { content: &quot;\2612&quot;; }
         <location filename="../Pdf4QtLibCore/sources/pdfocrjobcontroller.cpp" line="785"/>
         <location filename="../Pdf4QtLibCore/sources/pdfocrjobcontroller.cpp" line="790"/>
         <source>Preprocessing</source>
-        <translation type="unfinished"></translation>
+        <translation>Vorverarbeitung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrpagepreparer.cpp" line="1260"/>
         <source>The perspective correction cannot be computed for the corners of the page.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Perspektivkorrektur kann für die Seitenecken nicht berechnet werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrpagepreparer.cpp" line="1267"/>
         <source>Not enough memory for the image with the corrected perspective.</source>
-        <translation type="unfinished"></translation>
+        <translation>Nicht genügend Speicher für das Bild mit korrigierter Perspektive.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrpagepreparer.cpp" line="1327"/>
         <source>Not enough memory for the straightened image.</source>
-        <translation type="unfinished"></translation>
+        <translation>Nicht genügend Speicher für das begradigte Bild.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrpagepreparer.cpp" line="1698"/>
         <source>The corners of the perspective correction are not valid numbers.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Ecken der Perspektivkorrektur sind keine gültigen Zahlen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrpagepreparer.cpp" line="1722"/>
         <source>Two corners of the perspective correction coincide.</source>
-        <translation type="unfinished"></translation>
+        <translation>Zwei Ecken der Perspektivkorrektur fallen zusammen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrpagepreparer.cpp" line="1727"/>
         <source>The corners of the perspective correction form a too sharp angle (%1 degrees).</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Ecken der Perspektivkorrektur bilden einen zu spitzen Winkel (%1 Grad).</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrpagepreparer.cpp" line="1733"/>
         <source>The corners of the perspective correction do not form a convex quadrilateral.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Ecken der Perspektivkorrektur bilden kein konvexes Viereck.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrpagepreparer.cpp" line="1739"/>
         <source>The document outlined by the perspective correction covers less than 20 % of the page.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das durch die Perspektivkorrektur umrissene Dokument deckt weniger als 20 % der Seite ab.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrproject.cpp" line="610"/>
         <source>Page %1 has %2 regions, at most %3 regions per page are allowed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Seite %1 hat %2 Bereiche, erlaubt sind höchstens %3 Bereiche pro Seite.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrproject.cpp" line="634"/>
         <source>Page %1 has too many words (%2), at most %3 words per page are allowed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Seite %1 enthält zu viele Wörter (%2), erlaubt sind höchstens %3 Wörter pro Seite.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrproject.cpp" line="646"/>
         <source>Page %1 (%2) contains a word text of %3 characters, at most %4 characters are allowed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Seite %1 (%2) enthält ein Wort mit %3 Zeichen, erlaubt sind höchstens %4 Zeichen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrproject.cpp" line="712"/>
         <source>File is not a PDF4QT OCR project.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Datei ist kein PDF4QT-OCR-Projekt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrproject.cpp" line="722"/>
         <source>Unsupported project version %1.</source>
-        <translation type="unfinished"></translation>
+        <translation>Nicht unterstützte Projektversion %1.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrproject.cpp" line="753"/>
         <source>Project has %1 pages, at most %2 pages are allowed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Projekt hat %1 Seiten, erlaubt sind höchstens %2 Seiten.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrproject.cpp" line="783"/>
         <location filename="../Pdf4QtLibCore/sources/pdfocrproject.cpp" line="1073"/>
         <location filename="../Pdf4QtLibCore/sources/pdfocrexport.cpp" line="937"/>
         <source>Cannot open file &apos;%1&apos; for writing: %2</source>
-        <translation type="unfinished"></translation>
+        <translation>Datei &apos;%1&apos; kann nicht zum Schreiben geöffnet werden: %2</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrproject.cpp" line="794"/>
         <location filename="../Pdf4QtLibCore/sources/pdfocrproject.cpp" line="1084"/>
         <location filename="../Pdf4QtLibCore/sources/pdfocrexport.cpp" line="946"/>
         <source>Cannot write file &apos;%1&apos;: %2</source>
-        <translation type="unfinished"></translation>
+        <translation>Datei &apos;%1&apos; kann nicht geschrieben werden: %2</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrproject.cpp" line="809"/>
         <source>Cannot open file &apos;%1&apos;: %2</source>
-        <translation type="unfinished"></translation>
+        <translation>Datei &apos;%1&apos; kann nicht geöffnet werden: %2</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrproject.cpp" line="819"/>
         <source>Project file &apos;%1&apos; is too large (%2 MB), at most %3 MB are allowed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Projektdatei &apos;%1&apos; ist zu gross (%2 MB), erlaubt sind höchstens %3 MB.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrproject.cpp" line="838"/>
         <source>Project data are too large (%1 MB), at most %2 MB are allowed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Projektdaten sind zu gross (%1 MB), erlaubt sind höchstens %2 MB.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrproject.cpp" line="849"/>
         <source>Invalid project file: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Ungültige Projektdatei: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrproject.cpp" line="896"/>
         <source>not recognized</source>
-        <translation type="unfinished"></translation>
+        <translation>nicht erkannt</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrproject.cpp" line="900"/>
         <source>recognition in progress</source>
-        <translation type="unfinished"></translation>
+        <translation>Erkennung läuft</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrproject.cpp" line="903"/>
         <source>recognized</source>
-        <translation type="unfinished"></translation>
+        <translation>erkannt</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrproject.cpp" line="906"/>
         <source>no text was recognized</source>
-        <translation type="unfinished"></translation>
+        <translation>kein Text erkannt</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrproject.cpp" line="909"/>
         <source>skipped</source>
-        <translation type="unfinished"></translation>
+        <translation>übersprungen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrproject.cpp" line="909"/>
         <source>skipped, %1</source>
-        <translation type="unfinished"></translation>
+        <translation>übersprungen, %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrproject.cpp" line="912"/>
         <source>recognition failed</source>
-        <translation type="unfinished"></translation>
+        <translation>Erkennung fehlgeschlagen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrproject.cpp" line="912"/>
         <source>recognition failed, %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Erkennung fehlgeschlagen, %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrproject.cpp" line="915"/>
         <location filename="../UnitTests/tst_ocrtest.cpp" line="4979"/>
         <source>recognition was cancelled</source>
-        <translation type="unfinished"></translation>
+        <translation>Erkennung wurde abgebrochen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrproject.cpp" line="918"/>
         <source>result is stale (settings changed)</source>
-        <translation type="unfinished"></translation>
+        <translation>Ergebnis ist veraltet (Einstellungen geändert)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrproject.cpp" line="1047"/>
         <source>Region %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Bereich %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrtextlayerwriter.cpp" line="402"/>
         <source>Page %1: word &apos;%2&apos; overlaps an excluded region and was not written.</source>
-        <translation type="unfinished"></translation>
+        <translation>Seite %1: Das Wort &apos;%2&apos; überlappt einen ausgeschlossenen Bereich und wurde nicht geschrieben.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrtextlayerwriter.cpp" line="416"/>
         <source>Page %1: the vertical line &apos;%2&apos; is written along the direction of its geometry.</source>
-        <translation type="unfinished"></translation>
+        <translation>Seite %1: Die vertikale Zeile &apos;%2&apos; wird entlang der Richtung ihrer Geometrie geschrieben.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrtextlayerwriter.cpp" line="509"/>
         <source>Page %1: word &apos;%2&apos; has extreme horizontal scaling (%3 %).</source>
-        <translation type="unfinished"></translation>
+        <translation>Seite %1: Das Wort &apos;%2&apos; hat eine extreme horizontale Skalierung (%3 %).</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrtextlayerwriter.cpp" line="1089"/>
         <source>Content of the page %1 references an object, which is not a stream.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Inhalt der Seite %1 verweist auf ein Objekt, das kein Stream ist.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrtextlayerwriter.cpp" line="1105"/>
         <source>Content of the page %1 is not balanced (graphic state %2, text objects %3, marked content %4%5).</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Inhalt der Seite %1 ist nicht ausgeglichen (Grafikstatus %2, Textobjekte %3, markierter Inhalt %4%5).</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrtextlayerwriter.cpp" line="1107"/>
         <source>, lexical error</source>
-        <translation type="unfinished"></translation>
+        <translation>, lexikalischer Fehler</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrtextlayerwriter.cpp" line="1535"/>
@@ -17274,350 +17294,350 @@ li.checked::marker { content: &quot;\2612&quot;; }
         <location filename="../Pdf4QtLibCore/sources/pdfocrtextlayerwriter.cpp" line="1579"/>
         <location filename="../Pdf4QtLibCore/sources/pdfocrtextlayerwriter.cpp" line="1590"/>
         <source>Writing text layer</source>
-        <translation type="unfinished"></translation>
+        <translation>Textebene schreiben</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrtextlayerwriter.cpp" line="1549"/>
         <source>Result of the page %1 is invalid: %2</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Ergebnis der Seite %1 ist ungültig: %2</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrtextlayerwriter.cpp" line="1558"/>
         <source>Result of the page %1 was recognized for the review and the export only.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Ergebnis der Seite %1 wurde nur für die Überprüfung und den Export erkannt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrtextlayerwriter.cpp" line="1578"/>
         <source>Page %1: the word &apos;%2&apos; overlaps the existing text of the page. Change the regions, or recognize the page with the existing text masked.</source>
-        <translation type="unfinished"></translation>
+        <translation>Seite %1: Das Wort &apos;%2&apos; überlappt den vorhandenen Text der Seite. Ändern Sie die Bereiche oder erkennen Sie die Seite mit maskiertem vorhandenem Text.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrtextlayerwriter.cpp" line="1590"/>
         <source>Page %1 has invalid dictionary.</source>
-        <translation type="unfinished"></translation>
+        <translation>Seite %1 hat ein ungültiges Wörterbuch.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrtextlayerwriter.cpp" line="1625"/>
         <source>Page %1: no text to write, the existing OCR layer was removed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Seite %1: Kein Text zu schreiben, die vorhandene OCR-Ebene wurde entfernt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrtextlayerwriter.cpp" line="1631"/>
         <source>Page %1: no text to write.</source>
-        <translation type="unfinished"></translation>
+        <translation>Seite %1: Kein Text zu schreiben.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrtextlayerwriter.cpp" line="1715"/>
         <source>Page %1: the original content is not balanced (graphic state %2, text objects %3, marked content %4), it was enclosed into a balanced isolation.</source>
-        <translation type="unfinished"></translation>
+        <translation>Seite %1: Der Originalinhalt ist nicht ausgeglichen (Grafikstatus %2, Textobjekte %3, markierter Inhalt %4) und wurde in eine ausgeglichene Isolation eingeschlossen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="148"/>
         <source>Invalid model catalog.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ungültiger Modellkatalog.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="173"/>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="200"/>
         <source>Built-in</source>
-        <translation type="unfinished"></translation>
+        <translation>Integriert</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="175"/>
         <source>Installed</source>
-        <translation type="unfinished"></translation>
+        <translation>Installiert</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="177"/>
         <source>Available for download</source>
-        <translation type="unfinished"></translation>
+        <translation>Zum Herunterladen verfügbar</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="179"/>
         <source>Update available</source>
-        <translation type="unfinished"></translation>
+        <translation>Aktualisierung verfügbar</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="181"/>
         <source>Downloading</source>
-        <translation type="unfinished"></translation>
+        <translation>Wird heruntergeladen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="183"/>
         <source>Verifying</source>
-        <translation type="unfinished"></translation>
+        <translation>Wird überprüft</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="187"/>
         <source>Incompatible</source>
-        <translation type="unfinished"></translation>
+        <translation>Inkompatibel</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="198"/>
         <source>Not installed</source>
-        <translation type="unfinished"></translation>
+        <translation>Nicht installiert</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="202"/>
         <source>Downloaded</source>
-        <translation type="unfinished"></translation>
+        <translation>Heruntergeladen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="204"/>
         <source>Imported (origin not verified)</source>
-        <translation type="unfinished"></translation>
+        <translation>Importiert (Herkunft nicht überprüft)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="972"/>
         <source>not installed</source>
-        <translation type="unfinished"></translation>
+        <translation>nicht installiert</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="975"/>
         <source>built-in</source>
-        <translation type="unfinished"></translation>
+        <translation>integriert</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="978"/>
         <source>downloaded</source>
-        <translation type="unfinished"></translation>
+        <translation>heruntergeladen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="981"/>
         <source>imported</source>
-        <translation type="unfinished"></translation>
+        <translation>importiert</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="1055"/>
         <source>OCR data directory &apos;%1&apos; is locked by another instance of the application.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das OCR-Datenverzeichnis &apos;%1&apos; wird von einer anderen Instanz der Anwendung gesperrt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="1034"/>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="1056"/>
         <source>Model management</source>
-        <translation type="unfinished"></translation>
+        <translation>Modellverwaltung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="851"/>
         <source>Model was installed for the engine version %1, but the current engine version is %2. Download or import the model again.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Modell wurde für die Engine-Version %1 installiert, die aktuelle Engine-Version ist aber %2. Laden Sie das Modell erneut herunter oder importieren Sie es erneut.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="1033"/>
         <source>OCR data directory &apos;%1&apos; is not writable. Check the permissions of the directory.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das OCR-Datenverzeichnis &apos;%1&apos; ist nicht beschreibbar. Prüfen Sie die Berechtigungen des Verzeichnisses.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="1190"/>
         <source>Model resolution</source>
-        <translation type="unfinished"></translation>
+        <translation>Modellauflösung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="1197"/>
         <source>No language selected.</source>
-        <translation type="unfinished"></translation>
+        <translation>Keine Sprache ausgewählt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="1236"/>
         <source>Language model &apos;%1&apos; is not installed for the profile &apos;%2&apos;.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Sprachmodell &apos;%1&apos; ist für das Profil &apos;%2&apos; nicht installiert.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="1251"/>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="1303"/>
         <source>Two different models with the language code &apos;%1&apos; cannot be used together.</source>
-        <translation type="unfinished"></translation>
+        <translation>Zwei verschiedene Modelle mit dem Sprachcode &apos;%1&apos; können nicht gemeinsam verwendet werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="1289"/>
         <source>Language model &apos;%1&apos; requires the model &apos;%2&apos;, which is not installed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Sprachmodell &apos;%1&apos; erfordert das Modell &apos;%2&apos;, das nicht installiert ist.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="1404"/>
         <source>Not enough free space in &apos;%1&apos; to prepare the model set (%2 MB required).</source>
-        <translation type="unfinished"></translation>
+        <translation>Nicht genügend freier Speicherplatz in &apos;%1&apos;, um den Modellsatz vorzubereiten (%2 MB erforderlich).</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="1426"/>
         <source>Language model &apos;%1&apos; was changed or removed during the preparation of the recognition. Try it again.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Sprachmodell &apos;%1&apos; wurde während der Vorbereitung der Erkennung geändert oder entfernt. Versuchen Sie es erneut.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="1436"/>
         <source>The runtime set &apos;%1&apos; is incomplete and it is used by another recognition. Try it again, when the recognition finishes.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Runtime-Set &apos;%1&apos; ist unvollständig und wird von einer anderen Erkennung verwendet. Versuchen Sie es erneut, wenn die Erkennung abgeschlossen ist.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="1441"/>
         <source>Cannot remove the incomplete runtime set directory &apos;%1&apos;.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das unvollständige Runtime-Set-Verzeichnis &apos;%1&apos; kann nicht entfernt werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="1455"/>
         <source>Cannot copy model &apos;%1&apos; into the runtime set directory &apos;%2&apos;.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Modell &apos;%1&apos; kann nicht in das Laufzeit-Verzeichnis &apos;%2&apos; kopiert werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="1466"/>
         <source>Model file &apos;%1&apos; is damaged, its checksum does not match. Reinstall the application or download the model again.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Modelldatei &apos;%1&apos; ist beschädigt, ihre Prüfsumme stimmt nicht überein. Installieren Sie die Anwendung neu oder laden Sie das Modell erneut herunter.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="1495"/>
         <source>Cannot write into the runtime set directory &apos;%1&apos;.</source>
-        <translation type="unfinished"></translation>
+        <translation>Es kann nicht in das Laufzeit-Verzeichnis &apos;%1&apos; geschrieben werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="1505"/>
         <source>Cannot acquire the lease of the runtime set &apos;%1&apos;.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Lease des Runtime-Sets &apos;%1&apos; kann nicht erworben werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="1641"/>
         <source>Model &apos;%1&apos; is not in the catalog.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Modell &apos;%1&apos; ist nicht im Katalog enthalten.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="1679"/>
         <source>Invalid or insecure download URL.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ungültige oder unsichere Download-URL.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="1680"/>
         <source>Invalid or insecure download URL &apos;%1&apos;.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ungültige oder unsichere Download-URL &apos;%1&apos;.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="1688"/>
         <source>Invalid target path.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ungültiger Zielpfad.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="1689"/>
         <source>Invalid target path of the model &apos;%1&apos;.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ungültiger Zielpfad des Modells &apos;%1&apos;.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="1697"/>
         <source>Not enough free space in &apos;%1&apos; for the model &apos;%2&apos; (%3 MB required).</source>
-        <translation type="unfinished"></translation>
+        <translation>Nicht genügend freier Speicherplatz in &apos;%1&apos; für das Modell &apos;%2&apos; (%3 MB erforderlich).</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="1720"/>
         <source>Cannot create temporary file &apos;%1&apos; (%2).</source>
-        <translation type="unfinished"></translation>
+        <translation>Temporäre Datei &apos;%1&apos; kann nicht erstellt werden (%2).</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="1817"/>
         <source>Downloaded data cannot be written into &apos;%1&apos;. Check the free space on the disk.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die heruntergeladenen Daten können nicht in &apos;%1&apos; geschrieben werden. Prüfen Sie den freien Speicherplatz auf dem Datenträger.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="1824"/>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="2150"/>
         <source>Download was cancelled.</source>
-        <translation type="unfinished"></translation>
+        <translation>Download wurde abgebrochen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="1824"/>
         <source>Downloaded file is larger than declared in the catalog.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die heruntergeladene Datei ist grösser als im Katalog angegeben.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="1831"/>
         <source>Network error: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Netzwerkfehler: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="1834"/>
         <source>Network error (HTTP %1): %2</source>
-        <translation type="unfinished"></translation>
+        <translation>Netzwerkfehler (HTTP %1): %2</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="1844"/>
         <source>Server returned a HTML page instead of the model file.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Server hat eine HTML-Seite statt der Modelldatei zurückgegeben.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="1851"/>
         <source>Downloaded file has size %1 bytes, but %2 bytes were expected.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die heruntergeladene Datei hat eine Grösse von %1 Bytes, erwartet wurden aber %2 Bytes.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="1863"/>
         <source>Downloaded file is a HTML page, not a model file.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die heruntergeladene Datei ist eine HTML-Seite und keine Modelldatei.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="1908"/>
         <source>Unexpected error during the verification of the model.</source>
-        <translation type="unfinished"></translation>
+        <translation>Unerwarteter Fehler bei der Überprüfung des Modells.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="1927"/>
         <source>Checksum of the downloaded file does not match the catalog.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Prüfsumme der heruntergeladenen Datei stimmt nicht mit dem Katalog überein.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="1969"/>
         <source>Cannot write the checksum of the model &apos;%1&apos;. Check the free space and the permissions of the directory.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Prüfsumme des Modells &apos;%1&apos; kann nicht geschrieben werden. Prüfen Sie den freien Speicherplatz und die Berechtigungen des Verzeichnisses.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="1990"/>
         <source>Cannot write the installation data of the model &apos;%1&apos;. Check the free space and the permissions of the directory.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Installationsdaten des Modells &apos;%1&apos; können nicht geschrieben werden. Prüfen Sie den freien Speicherplatz und die Berechtigungen des Verzeichnisses.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="2013"/>
         <source>Model &apos;%1&apos; was installed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Modell &apos;%1&apos; wurde installiert.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="2068"/>
         <source>Cannot prepare the model for verification.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Modell kann nicht für die Überprüfung vorbereitet werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="2068"/>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="2076"/>
         <location filename="../Pdf4QtOcrTesseract/pdftesseractocrengine.cpp" line="1112"/>
         <source>Model verification</source>
-        <translation type="unfinished"></translation>
+        <translation>Modellüberprüfung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="2076"/>
         <source>Model cannot be verified: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Modell kann nicht überprüft werden: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="2117"/>
         <source>Cannot write the model into &apos;%1&apos;. Check the free space and the permissions of the directory.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Modell kann nicht in &apos;%1&apos; geschrieben werden. Prüfen Sie den freien Speicherplatz und die Berechtigungen des Verzeichnisses.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="2117"/>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="2126"/>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="2136"/>
         <source>Model installation</source>
-        <translation type="unfinished"></translation>
+        <translation>Modellinstallation</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="2126"/>
         <source>Cannot replace the existing model &apos;%1&apos;.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das vorhandene Modell &apos;%1&apos; kann nicht ersetzt werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="2136"/>
         <source>Cannot activate the model &apos;%1&apos;.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Modell &apos;%1&apos; kann nicht aktiviert werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="2227"/>
         <source>File &apos;%1&apos; does not exist.</source>
-        <translation type="unfinished"></translation>
+        <translation>Datei &apos;%1&apos; existiert nicht.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="2227"/>
@@ -17626,37 +17646,37 @@ li.checked::marker { content: &quot;\2612&quot;; }
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="2261"/>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="2280"/>
         <source>Model import</source>
-        <translation type="unfinished"></translation>
+        <translation>Modellimport</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="2232"/>
         <source>File &apos;%1&apos; is not a Tesseract model (.traineddata).</source>
-        <translation type="unfinished"></translation>
+        <translation>Datei &apos;%1&apos; ist kein Tesseract-Modell (.traineddata).</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="2238"/>
         <source>Invalid language code &apos;%1&apos;.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ungültiger Sprachcode &apos;%1&apos;.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="2261"/>
         <source>Cannot copy the model into &apos;%1&apos;.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Modell kann nicht nach &apos;%1&apos; kopiert werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="2269"/>
         <source>%1 (imported)</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 (importiert)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="2280"/>
         <source>Cannot write into &apos;%1&apos;.</source>
-        <translation type="unfinished"></translation>
+        <translation>Es kann nicht in &apos;%1&apos; geschrieben werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="2301"/>
         <source>Model &apos;%1&apos; was not found.</source>
-        <translation type="unfinished"></translation>
+        <translation>Modell &apos;%1&apos; wurde nicht gefunden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="2301"/>
@@ -17666,43 +17686,43 @@ li.checked::marker { content: &quot;\2612&quot;; }
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="2333"/>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="2340"/>
         <source>Model removal</source>
-        <translation type="unfinished"></translation>
+        <translation>Modellentfernung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="2306"/>
         <source>Built-in model &apos;%1&apos; cannot be removed. It can be hidden in the language selection.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das integrierte Modell &apos;%1&apos; kann nicht entfernt werden. Es kann in der Sprachauswahl ausgeblendet werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="2311"/>
         <source>Model &apos;%1&apos; is being downloaded.</source>
-        <translation type="unfinished"></translation>
+        <translation>Modell &apos;%1&apos; wird heruntergeladen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="2317"/>
         <source>Model &apos;%1&apos; is not a user model.</source>
-        <translation type="unfinished"></translation>
+        <translation>Modell &apos;%1&apos; ist kein Benutzermodell.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="2333"/>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="2340"/>
         <source>Cannot remove the model &apos;%1&apos;.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Modell &apos;%1&apos; kann nicht entfernt werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="2374"/>
         <source>Cannot remove the runtime set &apos;%1&apos;. A model set may be in use.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Laufzeit-Set &apos;%1&apos; kann nicht entfernt werden. Möglicherweise ist ein Modellsatz in Verwendung.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="2374"/>
         <source>Cache cleanup</source>
-        <translation type="unfinished"></translation>
+        <translation>Cache-Bereinigung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrjobcontroller.cpp" line="340"/>
         <source>OCR engine &apos;%1&apos; is not available.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die OCR-Engine &apos;%1&apos; ist nicht verfügbar.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrjobcontroller.cpp" line="134"/>
@@ -17717,50 +17737,50 @@ li.checked::marker { content: &quot;\2612&quot;; }
         <location filename="../Pdf4QtOcrTesseract/pdftesseractocrengine.cpp" line="497"/>
         <location filename="../Pdf4QtOcrTesseract/pdftesseractocrengine.cpp" line="543"/>
         <source>Initialization</source>
-        <translation type="unfinished"></translation>
+        <translation>Initialisierung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrjobcontroller.cpp" line="133"/>
         <source>Language models need approximately %1 MB of memory, but the memory budget is %2 MB. Increase the memory budget or select fewer languages.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Sprachmodelle benötigen ca. %1 MB Speicher, das Speicherbudget beträgt aber %2 MB. Erhöhen Sie das Speicherbudget oder wählen Sie weniger Sprachen aus.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrjobcontroller.cpp" line="153"/>
         <source>The language model set is not leased, it could be removed during the recognition. Prepare the recognition again.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Sprachmodell-Set ist nicht reserviert und könnte während der Erkennung entfernt werden. Bereiten Sie die Erkennung erneut vor.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrjobcontroller.cpp" line="270"/>
         <source>Page needs approximately %1 MB of memory for the rasters, but only %2 MB of the memory budget of %3 MB are available. Use a lower resolution, recognize a smaller region of the page, or increase the memory budget.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Seite benötigt für die Raster ca. %1 MB Speicher, vom Speicherbudget von %3 MB sind aber nur %2 MB verfügbar. Verwenden Sie eine niedrigere Auflösung, erkennen Sie einen kleineren Bereich der Seite oder erhöhen Sie das Speicherbudget.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrjobcontroller.cpp" line="282"/>
         <location filename="../Pdf4QtLibCore/sources/pdfocrjobcontroller.cpp" line="441"/>
         <location filename="../Pdf4QtLibCore/sources/pdfocrjobcontroller.cpp" line="609"/>
         <source>Recognition was stopped.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Erkennung wurde gestoppt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrjobcontroller.cpp" line="292"/>
         <source>Recognition of the page exceeded the time limit while waiting for the memory.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Erkennung der Seite hat beim Warten auf Speicher das Zeitlimit überschritten.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrjobcontroller.cpp" line="441"/>
         <location filename="../Pdf4QtLibCore/sources/pdfocrjobcontroller.cpp" line="643"/>
         <source>Scheduling</source>
-        <translation type="unfinished"></translation>
+        <translation>Planung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrjobcontroller.cpp" line="627"/>
         <source>Recognition of the page exceeded the time limit of %1 s.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Erkennung der Seite hat das Zeitlimit von %1 s überschritten.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrjobcontroller.cpp" line="638"/>
         <source>OCR engine is not available.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die OCR-Engine ist nicht verfügbar.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrpagepreparer.cpp" line="1127"/>
@@ -17779,22 +17799,22 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrjobcontroller.cpp" line="711"/>
         <source>Blank page detection</source>
-        <translation type="unfinished"></translation>
+        <translation>Erkennung leerer Seiten</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrjobcontroller.cpp" line="717"/>
         <source>Page appears to be blank (ink ratio %1 %). Blank page detection can be disabled.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Seite scheint leer zu sein (Tintenanteil %1 %). Die Erkennung leerer Seiten kann deaktiviert werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrjobcontroller.cpp" line="785"/>
         <source>Transformation of the page raster is not invertible.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Transformation des Seitenrasters ist nicht umkehrbar.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrjobcontroller.cpp" line="817"/>
         <source>No region to recognize.</source>
-        <translation type="unfinished"></translation>
+        <translation>Kein Bereich zu erkennen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrengine.cpp" line="204"/>
@@ -17820,188 +17840,188 @@ li.checked::marker { content: &quot;\2612&quot;; }
         <location filename="../Pdf4QtOcrTesseract/pdftesseractocrengine.cpp" line="793"/>
         <location filename="../Pdf4QtOcrTesseract/pdftesseractocrengine.cpp" line="807"/>
         <source>Recognition</source>
-        <translation type="unfinished"></translation>
+        <translation>Erkennung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrjobcontroller.cpp" line="318"/>
         <source>OCR engine failed unexpectedly.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die OCR-Engine ist unerwartet fehlgeschlagen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrjobcontroller.cpp" line="996"/>
         <source>Engine returned coordinates of a different image (%1 x %2 instead of %3 x %4).</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Engine hat Koordinaten eines anderen Bildes zurückgegeben (%1 x %2 statt %3 x %4).</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrjobcontroller.cpp" line="1005"/>
         <source>Engine returned too many blocks (%1, at most %2 are allowed).</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Engine hat zu viele Blöcke zurückgegeben (%1, erlaubt sind höchstens %2).</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrjobcontroller.cpp" line="1016"/>
         <source>Engine returned too many words (more than %1).</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Engine hat zu viele Wörter zurückgegeben (mehr als %1).</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrjobcontroller.cpp" line="1026"/>
         <source>Engine returned invalid geometry.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Engine hat eine ungültige Geometrie zurückgegeben.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrjobcontroller.cpp" line="1032"/>
         <source>Engine returned too long text.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Engine hat einen zu langen Text zurückgegeben.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrjobcontroller.cpp" line="1056"/>
         <source>No text was found on the page.</source>
-        <translation type="unfinished"></translation>
+        <translation>Auf der Seite wurde kein Text gefunden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrsession.cpp" line="518"/>
         <source>Add region</source>
-        <translation type="unfinished"></translation>
+        <translation>Bereich hinzufügen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrsession.cpp" line="545"/>
         <source>Change region</source>
-        <translation type="unfinished"></translation>
+        <translation>Bereich ändern</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrsession.cpp" line="560"/>
         <source>Remove region</source>
-        <translation type="unfinished"></translation>
+        <translation>Bereich entfernen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrsession.cpp" line="572"/>
         <source>Create regions from blocks</source>
-        <translation type="unfinished"></translation>
+        <translation>Bereiche aus Blöcken erstellen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrsession.cpp" line="624"/>
         <source>Change text</source>
-        <translation type="unfinished"></translation>
+        <translation>Text ändern</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrsession.cpp" line="648"/>
         <source>Change geometry</source>
-        <translation type="unfinished"></translation>
+        <translation>Geometrie ändern</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrsession.cpp" line="677"/>
         <source>Confirm word</source>
-        <translation type="unfinished"></translation>
+        <translation>Wort bestätigen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrsession.cpp" line="680"/>
         <source>Mark as not text</source>
-        <translation type="unfinished"></translation>
+        <translation>Als Nicht-Text markieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrsession.cpp" line="683"/>
         <source>Mark as unreviewed</source>
-        <translation type="unfinished"></translation>
+        <translation>Als ungeprüft markieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrsession.cpp" line="686"/>
         <source>Mark as modified</source>
-        <translation type="unfinished"></translation>
+        <translation>Als geändert markieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrsession.cpp" line="707"/>
         <source>Restore original recognition</source>
-        <translation type="unfinished"></translation>
+        <translation>Ursprüngliche Erkennung wiederherstellen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrsession.cpp" line="740"/>
         <source>Confirm all words</source>
-        <translation type="unfinished"></translation>
+        <translation>Alle Wörter bestätigen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrsession.cpp" line="769"/>
         <source>Merge words</source>
-        <translation type="unfinished"></translation>
+        <translation>Wörter zusammenführen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrsession.cpp" line="838"/>
         <source>Split word</source>
-        <translation type="unfinished"></translation>
+        <translation>Wort teilen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrsession.cpp" line="944"/>
         <source>Insert word</source>
-        <translation type="unfinished"></translation>
+        <translation>Wort einfügen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrsession.cpp" line="1014"/>
         <source>Insert line</source>
-        <translation type="unfinished"></translation>
+        <translation>Zeile einfügen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrsession.cpp" line="1100"/>
         <source>Remove word</source>
-        <translation type="unfinished"></translation>
+        <translation>Wort entfernen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrsession.cpp" line="1133"/>
         <source>Remove line</source>
-        <translation type="unfinished"></translation>
+        <translation>Zeile entfernen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrsession.cpp" line="1154"/>
         <source>Change line text</source>
-        <translation type="unfinished"></translation>
+        <translation>Zeilentext ändern</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrsession.cpp" line="1417"/>
         <source>Change block order</source>
-        <translation type="unfinished"></translation>
+        <translation>Blockreihenfolge ändern</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrsession.cpp" line="1447"/>
         <source>Change line order</source>
-        <translation type="unfinished"></translation>
+        <translation>Zeilenreihenfolge ändern</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrsession.cpp" line="1473"/>
         <source>Change baseline</source>
-        <translation type="unfinished"></translation>
+        <translation>Grundlinie ändern</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrsession.cpp" line="1489"/>
         <location filename="../UnitTests/tst_ocrtest.cpp" line="4647"/>
         <source>Merge lines</source>
-        <translation type="unfinished"></translation>
+        <translation>Zeilen zusammenführen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrsession.cpp" line="1542"/>
         <source>Split line</source>
-        <translation type="unfinished"></translation>
+        <translation>Zeile teilen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrsession.cpp" line="1591"/>
         <source>Move line to block</source>
-        <translation type="unfinished"></translation>
+        <translation>Zeile in Block verschieben</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrsession.cpp" line="1680"/>
         <source>Apply repeated recognition</source>
-        <translation type="unfinished"></translation>
+        <translation>Wiederholte Erkennung anwenden</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrsession.cpp" line="1766"/>
         <source>Recognize line again</source>
-        <translation type="unfinished"></translation>
+        <translation>Zeile erneut erkennen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrsession.cpp" line="1796"/>
         <source>Recognize word again</source>
-        <translation type="unfinished"></translation>
+        <translation>Wort erneut erkennen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrsession.cpp" line="2015"/>
         <source>Replace all</source>
-        <translation type="unfinished"></translation>
+        <translation>Alle ersetzen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtOcrTesseract/pdftesseractocrengine.cpp" line="357"/>
@@ -18011,590 +18031,590 @@ li.checked::marker { content: &quot;\2612&quot;; }
         <location filename="../Pdf4QtOcrTesseract/pdftesseractocrengine.cpp" line="383"/>
         <location filename="../Pdf4QtOcrTesseract/pdftesseractocrengine.cpp" line="392"/>
         <source>Configuration</source>
-        <translation type="unfinished"></translation>
+        <translation>Konfiguration</translation>
     </message>
     <message>
         <location filename="../Pdf4QtOcrTesseract/pdftesseractocrengine.cpp" line="362"/>
         <source>No language model is available.</source>
-        <translation type="unfinished"></translation>
+        <translation>Kein Sprachmodell verfügbar.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtOcrTesseract/pdftesseractocrengine.cpp" line="369"/>
         <source>Language model &apos;%1&apos; is not part of the resolved model set.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Sprachmodell &apos;%1&apos; ist nicht Teil des aufgelösten Modellsatzes.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtOcrTesseract/pdftesseractocrengine.cpp" line="383"/>
         <source>Layout &apos;segmentation only&apos; does not recognize any text.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Layout &apos;nur Segmentierung&apos; erkennt keinen Text.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtOcrTesseract/pdftesseractocrengine.cpp" line="439"/>
         <source>User words cannot be written into the working directory &apos;%1&apos;.</source>
-        <translation type="unfinished"></translation>
+        <translation>Benutzerwörter können nicht in das Arbeitsverzeichnis &apos;%1&apos; geschrieben werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtOcrTesseract/pdftesseractocrengine.cpp" line="448"/>
         <source>User words cannot be used, the path &apos;%1&apos; cannot be passed to the engine.</source>
-        <translation type="unfinished"></translation>
+        <translation>Benutzerwörter können nicht verwendet werden, der Pfad &apos;%1&apos; kann nicht an die Engine übergeben werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtOcrTesseract/pdftesseractocrengine.cpp" line="496"/>
         <source>Tesseract cannot be initialized with the languages &apos;%1&apos; from &apos;%2&apos;.</source>
-        <translation type="unfinished"></translation>
+        <translation>Tesseract kann mit den Sprachen &apos;%1&apos; aus &apos;%2&apos; nicht initialisiert werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtOcrTesseract/pdftesseractocrengine.cpp" line="542"/>
         <source>Parameters &apos;%1&apos; were not accepted by the engine.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Parameter &apos;%1&apos; wurden von der Engine nicht akzeptiert.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtOcrTesseract/pdftesseractocrengine.cpp" line="580"/>
         <source>Orientation data (osd) are not available.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ausrichtungsdaten (osd) sind nicht verfügbar.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtOcrTesseract/pdftesseractocrengine.cpp" line="622"/>
         <source>Orientation detection cannot be initialized.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Ausrichtungserkennung kann nicht initialisiert werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtOcrTesseract/pdftesseractocrengine.cpp" line="687"/>
         <source>Orientation was not detected (not enough text).</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Ausrichtung wurde nicht erkannt (nicht genügend Text).</translation>
     </message>
     <message>
         <location filename="../Pdf4QtOcrTesseract/pdftesseractocrengine.cpp" line="714"/>
         <source>Input image is empty.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Eingabebild ist leer.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtOcrTesseract/pdftesseractocrengine.cpp" line="749"/>
         <source>Cannot convert the input image.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Eingabebild kann nicht konvertiert werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtOcrTesseract/pdftesseractocrengine.cpp" line="728"/>
         <source>Recognition exceeded the time limit of %1 s.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Erkennung hat das Zeitlimit von %1 s überschritten.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtOcrTesseract/pdftesseractocrengine.cpp" line="315"/>
         <source>Preserve multiple spaces between the words in the text output.</source>
-        <translation type="unfinished"></translation>
+        <translation>Mehrfache Leerzeichen zwischen den Wörtern in der Textausgabe beibehalten.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtOcrTesseract/pdftesseractocrengine.cpp" line="316"/>
         <source>Resolution assumed by the engine, when the image does not declare it (DPI).</source>
-        <translation type="unfinished"></translation>
+        <translation>Von der Engine angenommene Auflösung, wenn das Bild keine angibt (DPI).</translation>
     </message>
     <message>
         <location filename="../Pdf4QtOcrTesseract/pdftesseractocrengine.cpp" line="317"/>
         <source>Try also the inverted image (light text on a dark background).</source>
-        <translation type="unfinished"></translation>
+        <translation>Auch das invertierte Bild versuchen (heller Text auf dunklem Hintergrund).</translation>
     </message>
     <message>
         <location filename="../Pdf4QtOcrTesseract/pdftesseractocrengine.cpp" line="318"/>
         <source>Alternative symbol choices of the LSTM recognizer (0 = none, 1 = per symbol, 2 = per timestep).</source>
-        <translation type="unfinished"></translation>
+        <translation>Alternative Symbolauswahl des LSTM-Erkenners (0 = keine, 1 = pro Symbol, 2 = pro Zeitschritt).</translation>
     </message>
     <message>
         <location filename="../Pdf4QtOcrTesseract/pdftesseractocrengine.cpp" line="319"/>
         <source>Numeric only mode of the classifier.</source>
-        <translation type="unfinished"></translation>
+        <translation>Nur-Zahlen-Modus des Klassifikators.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtOcrTesseract/pdftesseractocrengine.cpp" line="320"/>
         <source>Minimal number of characters required by the orientation and script detection.</source>
-        <translation type="unfinished"></translation>
+        <translation>Minimale Zeichenanzahl, die für die Ausrichtungs- und Schrifterkennung erforderlich ist.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtOcrTesseract/pdftesseractocrengine.cpp" line="321"/>
         <source>Load the system dictionary of the language.</source>
-        <translation type="unfinished"></translation>
+        <translation>Systemwörterbuch der Sprache laden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtOcrTesseract/pdftesseractocrengine.cpp" line="322"/>
         <source>Load the dictionary of the frequent words of the language.</source>
-        <translation type="unfinished"></translation>
+        <translation>Wörterbuch der häufigen Wörter der Sprache laden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtOcrTesseract/pdftesseractocrengine.cpp" line="323"/>
         <source>Load the punctuation patterns of the language.</source>
-        <translation type="unfinished"></translation>
+        <translation>Interpunktionsmuster der Sprache laden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtOcrTesseract/pdftesseractocrengine.cpp" line="324"/>
         <source>Load the number patterns of the language.</source>
-        <translation type="unfinished"></translation>
+        <translation>Zahlenmuster der Sprache laden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtOcrTesseract/pdftesseractocrengine.cpp" line="377"/>
         <source>Engine mode &apos;%1&apos; is not supported by the LSTM models of the profile &apos;%2&apos;.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Engine-Modus &apos;%1&apos; wird von den LSTM-Modellen des Profils &apos;%2&apos; nicht unterstützt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtOcrTesseract/pdftesseractocrengine.cpp" line="807"/>
         <source>Tesseract recognition failed (code %1).</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Tesseract-Erkennung ist fehlgeschlagen (Code %1).</translation>
     </message>
     <message>
         <location filename="../Pdf4QtOcrTesseract/pdftesseractocrengine.cpp" line="1111"/>
         <source>Model &apos;%1&apos; cannot be loaded by Tesseract %2.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Modell &apos;%1&apos; kann von Tesseract %2 nicht geladen werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrexport.cpp" line="732"/>
         <source>the page is not a part of the document</source>
-        <translation type="unfinished"></translation>
+        <translation>die Seite ist nicht Teil des Dokuments</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrexport.cpp" line="897"/>
         <source>hOCR (HTML)</source>
-        <translation type="unfinished"></translation>
+        <translation>hOCR (HTML)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrexport.cpp" line="899"/>
         <source>ALTO XML 4</source>
-        <translation type="unfinished"></translation>
+        <translation>ALTO XML 4</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrexport.cpp" line="901"/>
         <source>TSV (Tesseract compatible)</source>
-        <translation type="unfinished"></translation>
+        <translation>TSV (Tesseract-kompatibel)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrexport.cpp" line="959"/>
         <source>hOCR (*.hocr *.html)</source>
-        <translation type="unfinished"></translation>
+        <translation>hOCR (*.hocr *.html)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrexport.cpp" line="961"/>
         <source>ALTO XML (*.xml)</source>
-        <translation type="unfinished"></translation>
+        <translation>ALTO XML (*.xml)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrexport.cpp" line="963"/>
         <source>Tab separated values (*.tsv)</source>
-        <translation type="unfinished"></translation>
+        <translation>Durch Tabulatoren getrennte Werte (*.tsv)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrcompression.cpp" line="104"/>
         <source>Threshold of the conversion to black and white must be in the range 0-255.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Schwellenwert der Umwandlung in Schwarzweiss muss im Bereich 0-255 liegen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrcompression.cpp" line="108"/>
         <source>Resolution of the downsampling must be in the range 72-2400 DPI.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Auflösung der Herunterskalierung muss im Bereich 72-2400 DPI liegen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrcompression.cpp" line="112"/>
         <source>Quality of JPEG must be in the range 1-100.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die JPEG-Qualität muss im Bereich 1-100 liegen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrcompression.cpp" line="122"/>
         <source>Off</source>
-        <translation type="unfinished"></translation>
+        <translation>Aus</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrcompression.cpp" line="124"/>
         <source>Lossless</source>
-        <translation type="unfinished"></translation>
+        <translation>Verlustfrei</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrcompression.cpp" line="126"/>
         <source>Black and white text scans</source>
-        <translation type="unfinished"></translation>
+        <translation>Schwarzweisse Textscans</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrcompression.cpp" line="138"/>
         <source>The scanned images are not changed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die gescannten Bilder werden nicht verändert.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrcompression.cpp" line="140"/>
         <source>Lossless: black and white images are encoded by JBIG2 (generic region) or CCITT G4, gray and color images by Flate, only if the result is smaller. The pages look exactly the same.</source>
-        <translation type="unfinished"></translation>
+        <translation>Verlustfrei: Schwarzweissbilder werden mit JBIG2 (generische Region) oder CCITT G4, Graustufen- und Farbbilder mit Flate kodiert, nur wenn das Ergebnis kleiner ist. Die Seiten sehen exakt gleich aus.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrcompression.cpp" line="142"/>
         <source>LOSSY: gray and color scans of a text are converted to black and white and encoded by JBIG2 or CCITT G4. Pictures are compressed losslessly. Check the preview.</source>
-        <translation type="unfinished"></translation>
+        <translation>VERLUSTBEHAFTET: Graustufen- und Farbscans von Text werden in Schwarzweiss umgewandelt und mit JBIG2 oder CCITT G4 kodiert. Bilder werden verlustfrei komprimiert. Prüfen Sie die Vorschau.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrcompression.cpp" line="144"/>
         <source>Possibly LOSSY: the image optimizer chooses the encoding (JPEG for photos) and may downsample the images. Check the preview.</source>
-        <translation type="unfinished"></translation>
+        <translation>Möglicherweise VERLUSTBEHAFTET: Der Bildoptimierer wählt die Kodierung (JPEG für Fotos) und skaliert die Bilder eventuell herunter. Prüfen Sie die Vorschau.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrcompression.cpp" line="154"/>
         <source>Smallest of JBIG2, CCITT G4 and Flate</source>
-        <translation type="unfinished"></translation>
+        <translation>Kleinste von JBIG2, CCITT G4 und Flate</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrcompression.cpp" line="156"/>
         <source>JBIG2 (generic region)</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2 (generische Region)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrcompression.cpp" line="158"/>
         <source>CCITT G4</source>
-        <translation type="unfinished"></translation>
+        <translation>CCITT G4</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrcompression.cpp" line="160"/>
         <source>Flate</source>
-        <translation type="unfinished"></translation>
+        <translation>Flate</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrcompression.cpp" line="170"/>
         <source>Automatic (Otsu)</source>
-        <translation type="unfinished"></translation>
+        <translation>Automatisch (Otsu)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrcompression.cpp" line="172"/>
         <source>Adaptive</source>
-        <translation type="unfinished"></translation>
+        <translation>Adaptiv</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrcompression.cpp" line="174"/>
         <source>Manual</source>
-        <translation type="unfinished"></translation>
+        <translation>Manuell</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrcompression.cpp" line="188"/>
         <source>compressed</source>
-        <translation type="unfinished"></translation>
+        <translation>komprimiert</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrcompression.cpp" line="190"/>
         <source>kept (the new encoding is not smaller)</source>
-        <translation type="unfinished"></translation>
+        <translation>beibehalten (die neue Kodierung ist nicht kleiner)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrcompression.cpp" line="192"/>
         <source>skipped (shared with a page, which is not written)</source>
-        <translation type="unfinished"></translation>
+        <translation>übersprungen (mit einer Seite geteilt, die nicht geschrieben wird)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrcompression.cpp" line="194"/>
         <source>skipped (excluded)</source>
-        <translation type="unfinished"></translation>
+        <translation>übersprungen (ausgeschlossen)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrcompression.cpp" line="196"/>
         <source>skipped (not supported)</source>
-        <translation type="unfinished"></translation>
+        <translation>übersprungen (nicht unterstützt)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrcompression.cpp" line="198"/>
         <source>failed</source>
-        <translation type="unfinished"></translation>
+        <translation>fehlgeschlagen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrcompression.cpp" line="208"/>
         <source>black and white</source>
-        <translation type="unfinished"></translation>
+        <translation>schwarzweiss</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrcompression.cpp" line="210"/>
         <source>scan of a text</source>
-        <translation type="unfinished"></translation>
+        <translation>Textscan</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrcompression.cpp" line="212"/>
         <source>picture</source>
-        <translation type="unfinished"></translation>
+        <translation>Bild</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrcompression.cpp" line="214"/>
         <source>unknown</source>
-        <translation type="unfinished"></translation>
+        <translation>unbekannt</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrcompression.cpp" line="254"/>
         <source>%1 MB</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 MB</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrcompression.cpp" line="256"/>
         <source>%1 kB</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 kB</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrcompression.cpp" line="264"/>
         <source>%1 compressed</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 komprimiert</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrcompression.cpp" line="267"/>
         <source>%1 kept (larger)</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 beibehalten (grösser)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrcompression.cpp" line="271"/>
         <source>%1 skipped (shared)</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 übersprungen (geteilt)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrcompression.cpp" line="275"/>
         <source>%1 excluded</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 ausgeschlossen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrcompression.cpp" line="279"/>
         <source>%1 not supported</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 nicht unterstützt</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrcompression.cpp" line="283"/>
         <source>%1 failed</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 fehlgeschlagen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrcompression.cpp" line="286"/>
         <source>Images: %1.</source>
-        <translation type="unfinished"></translation>
+        <translation>Bilder: %1.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrcompression.cpp" line="289"/>
         <source>Size %1 -&gt; %2.</source>
-        <translation type="unfinished"></translation>
+        <translation>Grösse %1 -&gt; %2.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrcompression.cpp" line="293"/>
         <source>The version of the document was raised to PDF 1.4 (JBIG2).</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Version des Dokuments wurde auf PDF 1.4 (JBIG2) angehoben.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrcompression.cpp" line="391"/>
         <source>The image is drawn also on the page %1.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Bild wird auch auf Seite %1 gezeichnet.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrcompression.cpp" line="399"/>
         <source>Stencil masks are not re-encoded.</source>
-        <translation type="unfinished"></translation>
+        <translation>Schablonenmasken werden nicht neu kodiert.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrcompression.cpp" line="406"/>
         <source>Images with transparency are not re-encoded.</source>
-        <translation type="unfinished"></translation>
+        <translation>Bilder mit Transparenz werden nicht neu kodiert.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrcompression.cpp" line="413"/>
         <source>The color space of the image is not known.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Farbraum des Bildes ist nicht bekannt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrcompression.cpp" line="527"/>
         <source>The source is a lossy JPEG image, a lossless encoding would be larger.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Quelle ist ein verlustbehaftetes JPEG-Bild, eine verlustfreie Kodierung wäre grösser.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrcompression.cpp" line="532"/>
         <source>Only 8-bit DeviceGray and DeviceRGB images are re-encoded losslessly.</source>
-        <translation type="unfinished"></translation>
+        <translation>Nur 8-Bit-Bilder in DeviceGray und DeviceRGB werden verlustfrei neu kodiert.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrcompression.cpp" line="537"/>
         <source>Images with a decode array are not re-encoded losslessly.</source>
-        <translation type="unfinished"></translation>
+        <translation>Bilder mit einem Decode-Array werden nicht verlustfrei neu kodiert.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrcompression.cpp" line="583"/>
         <source>The image cannot be decoded.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Bild kann nicht dekodiert werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrapplyprocessor.cpp" line="153"/>
         <source>The permissions of the document do not allow its modification, so the text layer cannot be written into the document nor into its copy. The recognized text can be exported, if the permissions allow copying of the content.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Berechtigungen des Dokuments erlauben keine Änderung, daher kann die Textebene weder in das Dokument noch in dessen Kopie geschrieben werden. Der erkannte Text kann exportiert werden, sofern die Berechtigungen das Kopieren des Inhalts erlauben.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrapplyprocessor.cpp" line="159"/>
         <source>The document is certified and its certification does not allow any change. The text layer cannot be written into the document nor into its copy; the recognized text can only be exported.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Dokument ist zertifiziert und seine Zertifizierung erlaubt keine Änderungen. Die Textebene kann weder in das Dokument noch in dessen Kopie geschrieben werden; der erkannte Text kann nur exportiert werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrapplyprocessor.cpp" line="166"/>
         <source>The document is certified and its certification allows only filling of forms, signing and annotating. Writing the text layer would invalidate the certification, so the current document cannot be modified. Use the output mode &apos;Create a copy of the document with OCR&apos;; the certification of the copy will not be valid.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Dokument ist zertifiziert und seine Zertifizierung erlaubt nur das Ausfüllen von Formularen, Signieren und Kommentieren. Das Schreiben der Textebene würde die Zertifizierung ungültig machen, daher kann das aktuelle Dokument nicht geändert werden. Verwenden Sie den Ausgabemodus &apos;Kopie des Dokuments mit OCR erstellen&apos;; die Zertifizierung der Kopie ist nicht gültig.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrapplyprocessor.cpp" line="173"/>
         <source>The document declares the conformance with %1. The conformance of the result cannot be validated, so the text layer cannot be written into this document. Use the output mode &apos;Create a copy of the document with OCR&apos;; the copy will be an ordinary PDF without the unverified conformance declaration.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Dokument deklariert die Konformität mit %1. Die Konformität des Ergebnisses kann nicht validiert werden, daher kann die Textebene nicht in dieses Dokument geschrieben werden. Verwenden Sie den Ausgabemodus &apos;Kopie des Dokuments mit OCR erstellen&apos;; die Kopie ist ein gewöhnliches PDF ohne die ungeprüfte Konformitätserklärung.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrapplyprocessor.cpp" line="198"/>
         <source>Page %1: %2</source>
-        <translation type="unfinished"></translation>
+        <translation>Seite %1: %2</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrapplyprocessor.cpp" line="207"/>
         <source>the page is not a part of the document.</source>
-        <translation type="unfinished"></translation>
+        <translation>die Seite ist nicht Teil des Dokuments.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrapplyprocessor.cpp" line="213"/>
         <source>the page has no result.</source>
-        <translation type="unfinished"></translation>
+        <translation>die Seite hat kein Ergebnis.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrapplyprocessor.cpp" line="219"/>
         <source>recognized for review/export only.</source>
-        <translation type="unfinished"></translation>
+        <translation>nur für Überprüfung/Export erkannt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrapplyprocessor.cpp" line="226"/>
         <source>recognized by an engine, whose results can only be exported.</source>
-        <translation type="unfinished"></translation>
+        <translation>von einer Engine erkannt, deren Ergebnisse nur exportiert werden können.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrapplyprocessor.cpp" line="236"/>
         <source>no text to write.</source>
-        <translation type="unfinished"></translation>
+        <translation>kein Text zu schreiben.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrapplyprocessor.cpp" line="244"/>
         <source>the page content differs from the content, which was recognized.</source>
-        <translation type="unfinished"></translation>
+        <translation>der Seiteninhalt weicht vom erkannten Inhalt ab.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrapplyprocessor.cpp" line="250"/>
         <source>the result has invalid geometry.</source>
-        <translation type="unfinished"></translation>
+        <translation>das Ergebnis hat eine ungültige Geometrie.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrapplyprocessor.cpp" line="289"/>
         <source>The file name of the copy is empty.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Dateiname der Kopie ist leer.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrapplyprocessor.cpp" line="301"/>
         <source>The copy cannot overwrite the opened document.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Kopie darf das geöffnete Dokument nicht überschreiben.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrapplyprocessor.cpp" line="312"/>
         <source>Target: copy of the document, %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Ziel: Kopie des Dokuments, %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrapplyprocessor.cpp" line="313"/>
         <source>Target: current document (saved later by the standard Save command)</source>
-        <translation type="unfinished"></translation>
+        <translation>Ziel: aktuelles Dokument (wird später mit dem Standardbefehl Speichern gespeichert)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrapplyprocessor.cpp" line="314"/>
         <source>Pages: %1%2</source>
-        <translation type="unfinished"></translation>
+        <translation>Seiten: %1%2</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrapplyprocessor.cpp" line="314"/>
         <source> (all pages with a result, because no checked page has a result)</source>
-        <translation type="unfinished"></translation>
+        <translation> (alle Seiten mit einem Ergebnis, da keine markierte Seite ein Ergebnis hat)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrapplyprocessor.cpp" line="315"/>
         <source>Own OCR layers to be replaced: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Zu ersetzende eigene OCR-Ebenen: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrapplyprocessor.cpp" line="316"/>
         <source>Words requiring review: %1, unreviewed words: %2</source>
-        <translation type="unfinished"></translation>
+        <translation>Zu überprüfende Wörter: %1, ungeprüfte Wörter: %2</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrapplyprocessor.cpp" line="319"/>
         <source>Unreviewed words not found in the dictionary: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Ungeprüfte Wörter, die nicht im Wörterbuch gefunden wurden: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrapplyprocessor.cpp" line="323"/>
         <source>Compression of the scanned images: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Komprimierung der gescannten Bilder: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrapplyprocessor.cpp" line="333"/>
         <source>Only reviewed words will be written: the text layer will be INCOMPLETE.</source>
-        <translation type="unfinished"></translation>
+        <translation>Es werden nur überprüfte Wörter geschrieben: Die Textebene ist UNVOLLSTÄNDIG.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrapplyprocessor.cpp" line="337"/>
         <source>Uncertain words are written as well; the uncertainty is an information for the review, not a filter of the text.</source>
-        <translation type="unfinished"></translation>
+        <translation>Unsichere Wörter werden ebenfalls geschrieben; die Unsicherheit ist eine Information für die Überprüfung, kein Filter für den Text.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrapplyprocessor.cpp" line="341"/>
         <source>The document is certified. The certification of the copy is not valid, because the copy contains the added text layer.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Dokument ist zertifiziert. Die Zertifizierung der Kopie ist nicht gültig, da die Kopie die hinzugefügte Textebene enthält.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrapplyprocessor.cpp" line="346"/>
         <source>The document is signed. Writing the text layer changes the content of the document; the state of the signatures or of the certification may stop to be valid, depending on the signature type and on the way of saving. Consider creating a copy.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Dokument ist signiert. Das Schreiben der Textebene ändert den Inhalt des Dokuments; der Status der Signaturen oder der Zertifizierung kann je nach Signaturtyp und Speicherart ungültig werden. Erwägen Sie, eine Kopie zu erstellen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrapplyprocessor.cpp" line="350"/>
         <source>The document is tagged. The existing structure tree is preserved and the text layer is written as an artifact; the result is not a complete accessible (PDF/UA) document.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Dokument ist getaggt. Der vorhandene Strukturbaum bleibt erhalten und die Textebene wird als Artefakt geschrieben; das Ergebnis ist kein vollständig barrierefreies (PDF/UA) Dokument.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrapplyprocessor.cpp" line="354"/>
         <source>The copy will be an ordinary PDF: the unverified declaration of conformance (%1) is removed from its metadata.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Kopie ist ein gewöhnliches PDF: Die ungeprüfte Konformitätserklärung (%1) wird aus den Metadaten entfernt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrapplyprocessor.cpp" line="360"/>
         <source>The compression of the scanned images is LOSSY: the images of the written pages are changed (%1).</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Komprimierung der gescannten Bilder ist VERLUSTBEHAFTET: Die Bilder der geschriebenen Seiten werden verändert (%1).</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrapplyprocessor.cpp" line="362"/>
         <source>The images are compressed: an OCR project saved before does not match the changed pages anymore; save the project again after writing.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Bilder werden komprimiert: Ein zuvor gespeichertes OCR-Projekt passt nicht mehr zu den geänderten Seiten; speichern Sie das Projekt nach dem Schreiben erneut.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrapplyprocessor.cpp" line="364"/>
         <source>Correcting or deleting the text of the layer is not a redaction of the scanned image.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Korrigieren oder Löschen des Textes der Ebene ist keine Schwärzung des gescannten Bildes.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrapplyprocessor.cpp" line="376"/>
         <location filename="../Pdf4QtLibCore/sources/pdfocrapplyprocessor.cpp" line="555"/>
         <location filename="../Pdf4QtLibCore/sources/pdfscanpreparation.cpp" line="549"/>
         <source>No document.</source>
-        <translation type="unfinished"></translation>
+        <translation>Kein Dokument.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrapplyprocessor.cpp" line="398"/>
         <source>Page %1: the page content differs from the content, which was recognized.</source>
-        <translation type="unfinished"></translation>
+        <translation>Seite %1: Der Seiteninhalt weicht vom erkannten Inhalt ab.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrapplyprocessor.cpp" line="407"/>
         <location filename="../Pdf4QtLibCore/sources/pdfocrdocumentrunner.cpp" line="838"/>
         <source>There is no result, which can be written into the PDF.</source>
-        <translation type="unfinished"></translation>
+        <translation>Es gibt kein Ergebnis, das in das PDF geschrieben werden kann.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrapplyprocessor.cpp" line="460"/>
         <source>The conformance declaration could not be removed from the metadata, the copy was not written.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Konformitätserklärung konnte nicht aus den Metadaten entfernt werden, die Kopie wurde nicht geschrieben.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrapplyprocessor.cpp" line="498"/>
         <source>Validation of the text layer of the page %1 failed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Validierung der Textebene der Seite %1 ist fehlgeschlagen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrapplyprocessor.cpp" line="507"/>
         <source>The content of the page %1 is not valid after writing the text layer: %2</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Inhalt der Seite %1 ist nach dem Schreiben der Textebene ungültig: %2</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrapplyprocessor.cpp" line="542"/>
@@ -18602,242 +18622,243 @@ li.checked::marker { content: &quot;\2612&quot;; }
         <location filename="../Pdf4QtLibCore/sources/pdfocrdocumentrunner.cpp" line="118"/>
         <location filename="../Pdf4QtLibCore/sources/pdfocrmodelmanager.cpp" line="2100"/>
         <source>Unexpected error.</source>
-        <translation type="unfinished"></translation>
+        <translation>Unerwarteter Fehler.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrapplyprocessor.cpp" line="561"/>
         <source>The permissions of the document do not allow its modification.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Berechtigungen des Dokuments erlauben keine Änderung.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrapplyprocessor.cpp" line="568"/>
         <source>The document is certified; removing the text layer would invalidate the certification.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Dokument ist zertifiziert; das Entfernen der Textebene würde die Zertifizierung ungültig machen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrdocumentrunner.cpp" line="139"/>
         <source>No document to recognize.</source>
-        <translation type="unfinished"></translation>
+        <translation>Kein Dokument zu erkennen.</translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibCore/sources/pdfocrdocumentrunner.cpp" line="155"/>
         <source>Invalid page selection, the document has %n page(s).</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Ungültige Seitenauswahl, das Dokument hat %n Seite.</numerusform>
+            <numerusform>Ungültige Seitenauswahl, das Dokument hat %n Seiten.</numerusform>
         </translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrdocumentrunner.cpp" line="167"/>
         <source>OCR engine &apos;%1&apos; is not available. %2</source>
-        <translation type="unfinished"></translation>
+        <translation>Die OCR-Engine &apos;%1&apos; ist nicht verfügbar. %2</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrdocumentrunner.cpp" line="184"/>
         <source>The language models cannot be resolved, no model manager was given.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Sprachmodelle können nicht aufgelöst werden, es wurde keine Modellverwaltung angegeben.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrdocumentrunner.cpp" line="282"/>
         <source>Pages %1 of the project have a different content in the document; their results are not used and the pages are recognized again.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Seiten %1 des Projekts haben im Dokument einen anderen Inhalt; ihre Ergebnisse werden nicht verwendet und die Seiten werden erneut erkannt.</translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibCore/sources/pdfocrdocumentrunner.cpp" line="286"/>
         <source>The project contains %n page(s), which are not in the document.</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Das Projekt enthält %n Seite, die nicht im Dokument vorhanden ist.</numerusform>
+            <numerusform>Das Projekt enthält %n Seiten, die nicht im Dokument vorhanden sind.</numerusform>
         </translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrdocumentrunner.cpp" line="312"/>
         <source>The outdated result of the page in the project contains manual corrections. Open the project in the editor to recognize the page again.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das veraltete Ergebnis der Seite im Projekt enthält manuelle Korrekturen. Öffnen Sie das Projekt im Editor, um die Seite erneut zu erkennen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrdocumentrunner.cpp" line="370"/>
         <source>Page %1: overlapping regions with different settings.</source>
-        <translation type="unfinished"></translation>
+        <translation>Seite %1: überlappende Bereiche mit unterschiedlichen Einstellungen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrdocumentrunner.cpp" line="392"/>
         <source>Page requires a manual decision (existing text). %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Seite erfordert eine manuelle Entscheidung (vorhandener Text). %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrdocumentrunner.cpp" line="412"/>
         <source>Page requires a manual decision, its existing text cannot be masked. %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Seite erfordert eine manuelle Entscheidung, ihr vorhandener Text kann nicht maskiert werden. %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrdocumentrunner.cpp" line="424"/>
         <source>Resolve the overlapping regions of the project first:
 %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Lösen Sie zuerst die überlappenden Bereiche des Projekts auf:
+%1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrdocumentrunner.cpp" line="463"/>
         <source>Page %1: %2 DPI instead of %3 DPI</source>
-        <translation type="unfinished"></translation>
+        <translation>Seite %1: %2 DPI statt %3 DPI</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrdocumentrunner.cpp" line="470"/>
         <source>The page is too large for the requested resolution (%1). Select a lower resolution, or allow the reduced resolution.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Seite ist für die angeforderte Auflösung (%1) zu gross. Wählen Sie eine niedrigere Auflösung oder erlauben Sie die reduzierte Auflösung.</translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibCore/sources/pdfocrdocumentrunner.cpp" line="477"/>
         <source>The resolution of %n page(s) was reduced: %1</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Die Auflösung von %n Seite wurde reduziert: %1</numerusform>
+            <numerusform>Die Auflösung von %n Seiten wurde reduziert: %1</numerusform>
         </translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrdocumentrunner.cpp" line="507"/>
         <source>Existing text policy</source>
-        <translation type="unfinished"></translation>
+        <translation>Richtlinie für vorhandenen Text</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrdocumentrunner.cpp" line="688"/>
         <source>Recognition cannot be started.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Erkennung kann nicht gestartet werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrdocumentrunner.cpp" line="707"/>
         <source>Recognition failed in step &apos;%1&apos;: %2</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Erkennung ist im Schritt &apos;%1&apos; fehlgeschlagen: %2</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrdocumentrunner.cpp" line="782"/>
         <source>No document to write.</source>
-        <translation type="unfinished"></translation>
+        <translation>Kein Dokument zu schreiben.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrdocumentrunner.cpp" line="923"/>
         <source>The document is protected by a password.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Dokument ist passwortgeschützt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrdocumentrunner.cpp" line="924"/>
         <source>The document &apos;%1&apos; cannot be read. %2</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Dokument &apos;%1&apos; kann nicht gelesen werden. %2</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrdocumentrunner.cpp" line="950"/>
         <source>The project cannot be read. %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Projekt kann nicht gelesen werden. %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrdocumentrunner.cpp" line="968"/>
         <source>The images are compressed only when the document is written.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Bilder werden erst beim Schreiben des Dokuments komprimiert.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrdocumentrunner.cpp" line="988"/>
         <source>The document has no page to recognize.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Dokument hat keine Seite zu erkennen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrdocumentrunner.cpp" line="1005"/>
         <source>The recognition was cancelled, nothing was written.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Erkennung wurde abgebrochen, es wurde nichts geschrieben.</translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibCore/sources/pdfocrdocumentrunner.cpp" line="1012"/>
         <source>Recognition of %n page(s) failed, nothing was written.</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Die Erkennung von %n Seite ist fehlgeschlagen, es wurde nichts geschrieben.</numerusform>
+            <numerusform>Die Erkennung von %n Seiten ist fehlgeschlagen, es wurde nichts geschrieben.</numerusform>
         </translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrdocumentrunner.cpp" line="1027"/>
         <source>No page has a recognized text, nothing was written.</source>
-        <translation type="unfinished"></translation>
+        <translation>Keine Seite hat einen erkannten Text, es wurde nichts geschrieben.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrdocumentrunner.cpp" line="1065"/>
         <source>The document was not written. %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Dokument wurde nicht geschrieben. %1</translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibCore/sources/pdfocrdocumentrunner.cpp" line="1070"/>
         <source>Text layer was written on %n page(s) into &apos;%1&apos;.</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Die Textebene wurde auf %n Seite in &apos;%1&apos; geschrieben.</numerusform>
+            <numerusform>Die Textebene wurde auf %n Seiten in &apos;%1&apos; geschrieben.</numerusform>
         </translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrdocumentrunner.cpp" line="1078"/>
         <source>The PDF/A or PDF/UA declaration was removed from the copy, its conformance was not verified.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die PDF/A- oder PDF/UA-Erklärung wurde aus der Kopie entfernt, ihre Konformität wurde nicht überprüft.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrdocumentrunner.cpp" line="1082"/>
         <source>Pages, which were not written:</source>
-        <translation type="unfinished"></translation>
+        <translation>Seiten, die nicht geschrieben wurden:</translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibCore/sources/pdfocrdocumentrunner.cpp" line="1100"/>
         <source>Text of %n page(s) was exported into &apos;%1&apos;.</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Der Text von %n Seite wurde nach &apos;%1&apos; exportiert.</numerusform>
+            <numerusform>Der Text von %n Seiten wurde nach &apos;%1&apos; exportiert.</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibCore/sources/pdfocrdocumentrunner.cpp" line="1128"/>
         <source>%1 of %n page(s) was exported into &apos;%2&apos;.</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%1 von %n Seite wurde nach &apos;%2&apos; exportiert.</numerusform>
+            <numerusform>%1 von %n Seiten wurde nach &apos;%2&apos; exportiert.</numerusform>
         </translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrdocumentrunner.cpp" line="1143"/>
         <source>The project was not saved. %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Projekt wurde nicht gespeichert. %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrdocumentrunner.cpp" line="1145"/>
         <source>The project was saved into &apos;%1&apos;.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Projekt wurde in &apos;%1&apos; gespeichert.</translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibCore/sources/pdfocrdocumentrunner.cpp" line="1150"/>
         <source>Recognition of %n page(s) failed.</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Die Erkennung von %n Seite ist fehlgeschlagen.</numerusform>
+            <numerusform>Die Erkennung von %n Seiten ist fehlgeschlagen.</numerusform>
         </translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrdocumentrunner.cpp" line="1171"/>
         <source>Not recognized</source>
-        <translation type="unfinished"></translation>
+        <translation>Nicht erkannt</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrdocumentrunner.cpp" line="1173"/>
         <source>Preparing</source>
-        <translation type="unfinished"></translation>
+        <translation>Wird vorbereitet</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrdocumentrunner.cpp" line="1175"/>
         <source>Recognizing</source>
-        <translation type="unfinished"></translation>
+        <translation>Wird erkannt</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrdocumentrunner.cpp" line="1177"/>
         <source>Recognized</source>
-        <translation type="unfinished"></translation>
+        <translation>Erkannt</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrdocumentrunner.cpp" line="1179"/>
         <source>No text</source>
-        <translation type="unfinished"></translation>
+        <translation>Kein Text</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrdocumentrunner.cpp" line="1181"/>
@@ -18847,137 +18868,137 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrdocumentrunner.cpp" line="1185"/>
         <source>Cancelled</source>
-        <translation type="unfinished"></translation>
+        <translation>Abgebrochen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfocrdocumentrunner.cpp" line="1187"/>
         <source>Outdated</source>
-        <translation type="unfinished"></translation>
+        <translation>Veraltet</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfscanpreparation.cpp" line="298"/>
         <source>The page cannot be rendered for the analysis.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Seite kann für die Analyse nicht gerendert werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfscanpreparation.cpp" line="524"/>
         <source>%1 page(s) straightened</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 Seite(n) begradigt</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfscanpreparation.cpp" line="525"/>
         <source>%1 page(s) split</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 Seite(n) geteilt</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfscanpreparation.cpp" line="526"/>
         <source>%1 page(s) cropped</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 Seite(n) zugeschnitten</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfscanpreparation.cpp" line="528"/>
         <source>The document has %1 page(s).</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Dokument hat %1 Seite(n).</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfscanpreparation.cpp" line="531"/>
         <source>OCR layer removed from %1 page(s).</source>
-        <translation type="unfinished"></translation>
+        <translation>OCR-Ebene von %1 Seite(n) entfernt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfscanpreparation.cpp" line="535"/>
         <source>%1 page(s) with an OCR layer were not changed.</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 Seite(n) mit einer OCR-Ebene wurden nicht geändert.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfscanpreparation.cpp" line="563"/>
         <source>The plan refers to the page %1, which is not a part of the document.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Plan verweist auf die Seite %1, die nicht Teil des Dokuments ist.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfscanpreparation.cpp" line="570"/>
         <source>The plan changes the order of the pages; the preparation of the scan keeps the order.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Plan ändert die Reihenfolge der Seiten; die Scan-Vorbereitung behält die Reihenfolge bei.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfscanpreparation.cpp" line="577"/>
         <source>The angle of the deskew of the page %1 is out of the range +-%2 degrees.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Winkel der Begradigung der Seite %1 liegt ausserhalb des Bereichs von +-%2 Grad.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfscanpreparation.cpp" line="585"/>
         <source>Every page of the document must have at least one output page; the preparation of the scan does not delete pages.</source>
-        <translation type="unfinished"></translation>
+        <translation>Jede Seite des Dokuments muss mindestens eine Ausgabeseite haben; die Scan-Vorbereitung löscht keine Seiten.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfscanpreparation.cpp" line="620"/>
         <source>Page %1: the OCR layer cannot be removed (it was changed by another tool), the page is not changed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Seite %1: Die OCR-Ebene kann nicht entfernt werden (sie wurde von einem anderen Werkzeug geändert), die Seite wird nicht geändert.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfscanpreparation.cpp" line="630"/>
         <source>Page %1 is a part of the structure tree of a tagged document, it cannot be split.</source>
-        <translation type="unfinished"></translation>
+        <translation>Seite %1 ist Teil des Strukturbaums eines getaggten Dokuments und kann nicht geteilt werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfscanpreparation.cpp" line="652"/>
         <source>Page %1: the content has a closing operator without its opening operator, the page is not straightened.</source>
-        <translation type="unfinished"></translation>
+        <translation>Seite %1: Der Inhalt hat einen schliessenden Operator ohne zugehörigen öffnenden Operator, die Seite wird nicht begradigt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfscanpreparation.cpp" line="720"/>
         <source>The crop of the page %1 is outside of the page.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Zuschnitt der Seite %1 liegt ausserhalb der Seite.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfscanpreparation.cpp" line="929"/>
         <source>Annotations of the straightened pages are not rotated.</source>
-        <translation type="unfinished"></translation>
+        <translation>Anmerkungen der begradigten Seiten werden nicht gedreht.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfobject.cpp" line="274"/>
         <source>boolean</source>
-        <translation type="unfinished"></translation>
+        <translation>Boolean</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfobject.cpp" line="278"/>
         <source>integer</source>
-        <translation type="unfinished"></translation>
+        <translation>Ganzzahl</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfobject.cpp" line="282"/>
         <source>real number</source>
-        <translation type="unfinished"></translation>
+        <translation>Reelle Zahl</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfobject.cpp" line="287"/>
         <source>string</source>
-        <translation type="unfinished"></translation>
+        <translation>Zeichenfolge</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfobject.cpp" line="291"/>
         <source>array</source>
-        <translation type="unfinished"></translation>
+        <translation>array</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfobject.cpp" line="295"/>
         <source>dictionary</source>
-        <translation type="unfinished"></translation>
+        <translation>Dictionary</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfobject.cpp" line="299"/>
         <source>stream</source>
-        <translation type="unfinished"></translation>
+        <translation>Stream</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfobject.cpp" line="303"/>
         <source>reference</source>
-        <translation type="unfinished"></translation>
+        <translation>Referenz</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibCore/sources/pdfobject.cpp" line="311"/>
         <source>Invalid type of the object, %1 was expected.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ungültiger Objekttyp, erwartet wurde %1.</translation>
     </message>
 </context>
 <context>
@@ -18985,22 +19006,22 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="1055"/>
         <source>This annotation cannot be modified.</source>
-        <translation type="unfinished"></translation>
+        <translation>Diese Anmerkung kann nicht geändert werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="1060"/>
         <source>This annotation can only be moved, its size is fixed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Diese Anmerkung kann nur verschoben werden, ihre Grösse ist fest.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="1065"/>
         <source>This annotation can be moved and resized, it cannot be rotated.</source>
-        <translation type="unfinished"></translation>
+        <translation>Diese Anmerkung kann verschoben und in der Grösse geändert, aber nicht gedreht werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="1070"/>
         <source>This annotation can be rotated only in steps of 90°.</source>
-        <translation type="unfinished"></translation>
+        <translation>Diese Anmerkung kann nur in 90°-Schritten gedreht werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2342"/>
@@ -19018,77 +19039,77 @@ li.checked::marker { content: &quot;\2612&quot;; }
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2350"/>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2415"/>
         <source>Edit...</source>
-        <translation type="unfinished"></translation>
+        <translation>Bearbeiten...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2393"/>
         <source>Selected annotations: %1, pages: %2</source>
-        <translation type="unfinished"></translation>
+        <translation>Ausgewählte Anmerkungen: %1, Seiten: %2</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2396"/>
         <source>%1 (%2 cannot be modified and will be skipped)</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 (%2 können nicht geändert werden und werden übersprungen)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2421"/>
         <source>Geometry...</source>
-        <translation type="unfinished"></translation>
+        <translation>Geometrie...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2433"/>
         <source>Cut</source>
-        <translation type="unfinished"></translation>
+        <translation>Ausschneiden</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2438"/>
         <source>Copy</source>
-        <translation type="unfinished"></translation>
+        <translation>Kopieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2443"/>
         <source>Paste</source>
-        <translation type="unfinished"></translation>
+        <translation>Einfügen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2448"/>
         <source>Paste at Original Position</source>
-        <translation type="unfinished"></translation>
+        <translation>An Originalposition einfügen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2454"/>
         <source>Copy to Multiple Pages...</source>
-        <translation type="unfinished"></translation>
+        <translation>Auf mehrere Seiten kopieren...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2463"/>
         <source>Rotate 90° Clockwise</source>
-        <translation type="unfinished"></translation>
+        <translation>90° im Uhrzeigersinn drehen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2467"/>
         <source>Rotate 90° Counterclockwise</source>
-        <translation type="unfinished"></translation>
+        <translation>90° gegen den Uhrzeigersinn drehen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2471"/>
         <source>Rotate 180°</source>
-        <translation type="unfinished"></translation>
+        <translation>180° drehen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2475"/>
         <source>Flip Horizontal</source>
-        <translation type="unfinished"></translation>
+        <translation>Horizontal spiegeln</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2479"/>
         <source>Flip Vertical</source>
-        <translation type="unfinished"></translation>
+        <translation>Vertikal spiegeln</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2505"/>
         <source>Align</source>
-        <translation type="unfinished"></translation>
+        <translation>Ausrichten</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2506"/>
@@ -19123,67 +19144,67 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2520"/>
         <source>Distribute Horizontally</source>
-        <translation type="unfinished"></translation>
+        <translation>Horizontal verteilen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2524"/>
         <source>Distribute Vertically</source>
-        <translation type="unfinished"></translation>
+        <translation>Vertikal verteilen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2532"/>
         <source>Common Properties</source>
-        <translation type="unfinished"></translation>
+        <translation>Gemeinsame Eigenschaften</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2535"/>
         <source>Color...</source>
-        <translation type="unfinished"></translation>
+        <translation>Farbe...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2538"/>
         <source>Color of Annotations</source>
-        <translation type="unfinished"></translation>
+        <translation>Farbe der Anmerkungen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2541"/>
         <source>Opacity...</source>
-        <translation type="unfinished"></translation>
+        <translation>Deckkraft...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2545"/>
         <source>Opacity of Annotations</source>
-        <translation type="unfinished"></translation>
+        <translation>Deckkraft der Anmerkungen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2545"/>
         <source>Opacity (%)</source>
-        <translation type="unfinished"></translation>
+        <translation>Deckkraft (%)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2552"/>
         <source>Line Width...</source>
-        <translation type="unfinished"></translation>
+        <translation>Linienstärke...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2556"/>
         <source>Line Width of Annotations</source>
-        <translation type="unfinished"></translation>
+        <translation>Linienstärke der Anmerkungen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2556"/>
         <source>Line width (pt)</source>
-        <translation type="unfinished"></translation>
+        <translation>Linienstärke (pt)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2568"/>
         <source>Replace Attached File...</source>
-        <translation type="unfinished"></translation>
+        <translation>Angehängte Datei ersetzen...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2571"/>
         <source>Select File to Be Attached</source>
-        <translation type="unfinished"></translation>
+        <translation>Anzuhängende Datei auswählen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2580"/>
@@ -19193,142 +19214,142 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2580"/>
         <source>File &apos;%1&apos; cannot be read: %2</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Datei &apos;%1&apos; kann nicht gelesen werden: %2</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2599"/>
         <source>Delete This Stroke</source>
-        <translation type="unfinished"></translation>
+        <translation>Diesen Strich löschen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2599"/>
         <source>Delete This Marked Area</source>
-        <translation type="unfinished"></translation>
+        <translation>Diesen markierten Bereich löschen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2625"/>
         <source>Erase Stroke at This Place</source>
-        <translation type="unfinished"></translation>
+        <translation>Strich an dieser Stelle radieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2631"/>
         <source>Add Stroke</source>
-        <translation type="unfinished"></translation>
+        <translation>Strich hinzufügen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2632"/>
         <source>Draw the new stroke by the mouse. Escape cancels it.</source>
-        <translation type="unfinished"></translation>
+        <translation>Zeichnen Sie den neuen Strich mit der Maus. Mit Escape brechen Sie ab.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2637"/>
         <source>Add Marked Text or Area</source>
-        <translation type="unfinished"></translation>
+        <translation>Markierten Text oder Bereich hinzufügen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2638"/>
         <source>Drag the mouse over the text (or over an area without a text), which should be marked too. Escape cancels it.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ziehen Sie die Maus über den Text (oder über einen Bereich ohne Text), der ebenfalls markiert werden soll. Mit Escape brechen Sie ab.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2641"/>
         <source>Mark Another Text or Area Instead</source>
-        <translation type="unfinished"></translation>
+        <translation>Anderen Text oder Bereich markieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2642"/>
         <source>Drag the mouse over the text (or over an area without a text), which should be marked instead of the text, which is marked now. Escape cancels it.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ziehen Sie die Maus über den Text (oder über einen Bereich ohne Text), der anstelle des aktuell markierten Textes markiert werden soll. Mit Escape brechen Sie ab.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2650"/>
         <source>Remove Callout Line</source>
-        <translation type="unfinished"></translation>
+        <translation>Legendenlinie entfernen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2676"/>
         <source>Add Callout Line</source>
-        <translation type="unfinished"></translation>
+        <translation>Legendenlinie hinzufügen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2688"/>
         <source>Insert Point</source>
-        <translation type="unfinished"></translation>
+        <translation>Punkt einfügen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2694"/>
         <source>Delete Point</source>
-        <translation type="unfinished"></translation>
+        <translation>Punkt löschen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2708"/>
         <source>Select Next Annotation at This Place</source>
-        <translation type="unfinished"></translation>
+        <translation>Nächste Anmerkung an dieser Stelle auswählen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2720"/>
         <source>Select All on Displayed Pages</source>
-        <translation type="unfinished"></translation>
+        <translation>Alle auf angezeigten Seiten auswählen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="3063"/>
         <source>changes %1 of %2 selected annotations (this page only)</source>
-        <translation type="unfinished"></translation>
+        <translation>ändert %1 von %2 ausgewählten Anmerkungen (nur diese Seite)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="3420"/>
         <source>Drag to make the marked line longer or shorter. Use the context menu to delete a marked line.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ziehen Sie, um die markierte Linie zu verlängern oder zu verkürzen. Zum Löschen einer markierten Linie verwenden Sie das Kontextmenü.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="3424"/>
         <source>Drag to move the point. Hold Shift to constrain the direction to multiples of 45°, hold Ctrl to disable snapping. Alt + Left/Right selects a point for the keyboard.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ziehen Sie, um den Punkt zu verschieben. Mit gedrückter Umschalttaste wird die Richtung auf Vielfache von 45° beschränkt, mit gedrückter Strg-Taste wird das Einrasten deaktiviert. Mit Alt + Links/Rechts wählen Sie einen Punkt für die Tastatur aus.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="3427"/>
         <source>%1 Use the context menu (or Insert and Delete keys) to insert or delete points.</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 Mit dem Kontextmenü (oder den Tasten Einfg und Entf) fügen Sie Punkte ein oder löschen sie.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="3447"/>
         <source>Drag to rotate. Hold Shift to rotate in steps of 15°.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ziehen Sie, um zu drehen. Mit gedrückter Umschalttaste wird in 15°-Schritten gedreht.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="3448"/>
         <source>Drag to rotate in steps of 90°. This annotation cannot be rotated by an arbitrary angle.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ziehen Sie, um in 90°-Schritten zu drehen. Diese Anmerkung kann nicht um einen beliebigen Winkel gedreht werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="3455"/>
         <source>Drag to resize the text box, the callout line stays at its target. Hold Shift to keep the aspect ratio.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ziehen Sie, um die Grösse des Textfelds zu ändern; die Legendenlinie bleibt an ihrem Ziel. Mit gedrückter Umschalttaste bleibt das Seitenverhältnis erhalten.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="3456"/>
         <source>Drag to resize. Hold Shift to keep the aspect ratio.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ziehen Sie, um die Grösse zu ändern. Mit gedrückter Umschalttaste bleibt das Seitenverhältnis erhalten.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="3479"/>
         <source>Drag the text box to move it, the callout line stays at its target. Drag the callout line (or hold Alt) to move the whole annotation.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ziehen Sie das Textfeld, um es zu verschieben; die Legendenlinie bleibt an ihrem Ziel. Ziehen Sie die Legendenlinie (oder halten Sie Alt gedrückt), um die gesamte Anmerkung zu verschieben.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="4931"/>
         <source>Copy Annotations</source>
-        <translation type="unfinished"></translation>
+        <translation>Anmerkungen kopieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="4931"/>
         <source>Copy Annotations onto Multiple Pages</source>
-        <translation type="unfinished"></translation>
+        <translation>Anmerkungen auf mehrere Seiten kopieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="5189"/>
         <source>Write a reply...</source>
-        <translation type="unfinished"></translation>
+        <translation>Antwort schreiben...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="5193"/>
@@ -19338,7 +19359,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="5591"/>
         <source>%1 | length %2 pt, angle %3°</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 | Länge %2 pt, Winkel %3°</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibWidgets/sources/pdfwidgetannotation.cpp" line="2354"/>
@@ -19550,22 +19571,22 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtDiff/settingsdockwidget.cpp" line="58"/>
         <source>%1% / %2%</source>
-        <translation type="unfinished"></translation>
+        <translation>%1% / %2%</translation>
     </message>
     <message>
         <location filename="../Pdf4QtDiff/settingsdockwidget.cpp" line="61"/>
         <source>Original sizes</source>
-        <translation type="unfinished"></translation>
+        <translation>Originalgrössen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtDiff/settingsdockwidget.cpp" line="62"/>
         <source>Fit smaller page to larger</source>
-        <translation type="unfinished"></translation>
+        <translation>Kleinere Seite an grössere anpassen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtDiff/settingsdockwidget.cpp" line="63"/>
         <source>Manual scale</source>
-        <translation type="unfinished"></translation>
+        <translation>Manuelle Skalierung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtDiff/settingsdockwidget.cpp" line="85"/>
@@ -19593,12 +19614,12 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtPageMaster/assembleoutputsettingsdialog.cpp" line="97"/>
         <source>&lt;html&gt;&lt;body&gt;&lt;p&gt;&lt;b&gt;File template placeholders&lt;/b&gt;&lt;/p&gt;&lt;p&gt;# = output number, @ = source page, % = source document index. Repeat them to pad with zeroes, for example ###.&lt;/p&gt;&lt;p&gt;Named tokens: {source_name}, {source_base}, {source_ext}, {source_page}, {output_index}, {group_index}, {group_name}, {date}.&lt;/p&gt;&lt;p&gt;Examples: {source_base}.pdf, {group_name}.pdf, document-{output_index}.pdf, {date}-{source_base}.pdf&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
-        <translation type="unfinished"></translation>
+        <translation>&lt;html&gt;&lt;body&gt;&lt;p&gt;&lt;b&gt;Platzhalter der Dateivorlage&lt;/b&gt;&lt;/p&gt;&lt;p&gt;# = Ausgabenummer, @ = Quellseite, % = Index des Quelldokuments. Wiederholen Sie sie, um mit Nullen aufzufüllen, zum Beispiel ###.&lt;/p&gt;&lt;p&gt;Benannte Token: {source_name}, {source_base}, {source_ext}, {source_page}, {output_index}, {group_index}, {group_name}, {date}.&lt;/p&gt;&lt;p&gt;Beispiele: {source_base}.pdf, {group_name}.pdf, document-{output_index}.pdf, {date}-{source_base}.pdf&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/assembleoutputsettingsdialog.cpp" line="106"/>
         <source>Output file</source>
-        <translation type="unfinished"></translation>
+        <translation>Ausgabedatei</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/assembleoutputsettingsdialog.cpp" line="106"/>
@@ -19608,22 +19629,22 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtPageMaster/assembleoutputsettingsdialog.cpp" line="106"/>
         <source>First source</source>
-        <translation type="unfinished"></translation>
+        <translation>Erste Quelle</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/assembleoutputsettingsdialog.cpp" line="106"/>
         <source>Mode</source>
-        <translation type="unfinished"></translation>
+        <translation>Modus</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/assembleoutputsettingsdialog.cpp" line="106"/>
         <source>Status</source>
-        <translation type="unfinished"></translation>
+        <translation>Status</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/assembleoutputsettingsdialog.cpp" line="248"/>
         <source>Empty output</source>
-        <translation type="unfinished"></translation>
+        <translation>Leere Ausgabe</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/assembleoutputsettingsdialog.cpp" line="277"/>
@@ -19633,7 +19654,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtPageMaster/assembleoutputsettingsdialog.cpp" line="277"/>
         <source>The output preview contains errors. Please fix them before assembling documents.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Ausgabevorschau enthält Fehler. Bitte beheben Sie diese, bevor Sie Dokumente zusammenstellen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/assembleoutputsettingsdialog.cpp" line="294"/>
@@ -19647,22 +19668,22 @@ li.checked::marker { content: &quot;\2612&quot;; }
         <location filename="../Pdf4QtPageMaster/croppagesdialog.cpp" line="48"/>
         <location filename="../Pdf4QtPageMaster/croppagesdialog.cpp" line="123"/>
         <source>%1 x %2 mm</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 x %2 mm</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/croppagesdialog.cpp" line="49"/>
         <source>Apply to selected pages</source>
-        <translation type="unfinished"></translation>
+        <translation>Auf ausgewählte Seiten anwenden</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/croppagesdialog.cpp" line="50"/>
         <source>Apply to all pages from same source</source>
-        <translation type="unfinished"></translation>
+        <translation>Auf alle Seiten derselben Quelle anwenden</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/croppagesdialog.cpp" line="57"/>
         <source> mm</source>
-        <translation type="unfinished"></translation>
+        <translation> mm</translation>
     </message>
 </context>
 <context>
@@ -19670,12 +19691,12 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtPageMaster/imageoptimizationsettingsdialog.cpp" line="81"/>
         <source>Image Optimization Settings</source>
-        <translation type="unfinished"></translation>
+        <translation>Einstellungen der Bildoptimierung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/imageoptimizationsettingsdialog.cpp" line="85"/>
         <source>Global Settings</source>
-        <translation type="unfinished"></translation>
+        <translation>Globale Einstellungen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/imageoptimizationsettingsdialog.cpp" line="89"/>
@@ -19692,59 +19713,59 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtPageMaster/imageoptimizationsettingsdialog.cpp" line="91"/>
         <source>Mode</source>
-        <translation type="unfinished"></translation>
+        <translation>Modus</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/imageoptimizationsettingsdialog.cpp" line="95"/>
         <source>Preserve</source>
-        <translation type="unfinished"></translation>
+        <translation>Beibehalten</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/imageoptimizationsettingsdialog.cpp" line="96"/>
         <source>Color (RGB)</source>
-        <translation type="unfinished"></translation>
+        <translation>Farbe (RGB)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/imageoptimizationsettingsdialog.cpp" line="97"/>
         <location filename="../Pdf4QtPageMaster/imageoptimizationsettingsdialog.cpp" line="123"/>
         <source>Grayscale</source>
-        <translation type="unfinished"></translation>
+        <translation>Graustufen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/imageoptimizationsettingsdialog.cpp" line="98"/>
         <location filename="../Pdf4QtPageMaster/imageoptimizationsettingsdialog.cpp" line="124"/>
         <source>Bitonal</source>
-        <translation type="unfinished"></translation>
+        <translation>Bitonal</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/imageoptimizationsettingsdialog.cpp" line="99"/>
         <source>Color mode</source>
-        <translation type="unfinished"></translation>
+        <translation>Farbmodus</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/imageoptimizationsettingsdialog.cpp" line="102"/>
         <source>Prefer quality</source>
-        <translation type="unfinished"></translation>
+        <translation>Qualität bevorzugen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/imageoptimizationsettingsdialog.cpp" line="103"/>
         <source>Minimum size</source>
-        <translation type="unfinished"></translation>
+        <translation>Minimale Grösse</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/imageoptimizationsettingsdialog.cpp" line="104"/>
         <source>Goal</source>
-        <translation type="unfinished"></translation>
+        <translation>Ziel</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/imageoptimizationsettingsdialog.cpp" line="106"/>
         <source>Keep original image if re-encoded stream is larger</source>
-        <translation type="unfinished"></translation>
+        <translation>Originalbild beibehalten, wenn der neu kodierte Stream grösser ist</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/imageoptimizationsettingsdialog.cpp" line="109"/>
         <source>Preserve transparency</source>
-        <translation type="unfinished"></translation>
+        <translation>Transparenz beibehalten</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/imageoptimizationsettingsdialog.cpp" line="122"/>
@@ -19754,22 +19775,22 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtPageMaster/imageoptimizationsettingsdialog.cpp" line="152"/>
         <source>Flate</source>
-        <translation type="unfinished"></translation>
+        <translation>Flate</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/imageoptimizationsettingsdialog.cpp" line="155"/>
         <source>JPEG</source>
-        <translation type="unfinished"></translation>
+        <translation>JPEG</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/imageoptimizationsettingsdialog.cpp" line="156"/>
         <source>JPEG2000</source>
-        <translation type="unfinished"></translation>
+        <translation>JPEG2000</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/imageoptimizationsettingsdialog.cpp" line="158"/>
         <source>RunLength</source>
-        <translation type="unfinished"></translation>
+        <translation>RunLength</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/imageoptimizationsettingsdialog.cpp" line="159"/>
@@ -19779,42 +19800,42 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtPageMaster/imageoptimizationsettingsdialog.cpp" line="163"/>
         <source> dpi</source>
-        <translation type="unfinished"></translation>
+        <translation> dpi</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/imageoptimizationsettingsdialog.cpp" line="164"/>
         <source>Target DPI</source>
-        <translation type="unfinished"></translation>
+        <translation>Ziel-DPI</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/imageoptimizationsettingsdialog.cpp" line="167"/>
         <source>Nearest</source>
-        <translation type="unfinished"></translation>
+        <translation>Nächster Nachbar</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/imageoptimizationsettingsdialog.cpp" line="168"/>
         <source>Bilinear</source>
-        <translation type="unfinished"></translation>
+        <translation>Bilinear</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/imageoptimizationsettingsdialog.cpp" line="169"/>
         <source>Bicubic</source>
-        <translation type="unfinished"></translation>
+        <translation>Bikubisch</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/imageoptimizationsettingsdialog.cpp" line="170"/>
         <source>Lanczos</source>
-        <translation type="unfinished"></translation>
+        <translation>Lanczos</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/imageoptimizationsettingsdialog.cpp" line="171"/>
         <source>Resample</source>
-        <translation type="unfinished"></translation>
+        <translation>Neu abtasten</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/imageoptimizationsettingsdialog.cpp" line="177"/>
         <source>JPEG quality</source>
-        <translation type="unfinished"></translation>
+        <translation>JPEG-Qualität</translation>
     </message>
 </context>
 <context>
@@ -19822,7 +19843,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtPageMaster/itempropertiesdialog.cpp" line="67"/>
         <source>PDF Page</source>
-        <translation type="unfinished"></translation>
+        <translation>PDF-Seite</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/itempropertiesdialog.cpp" line="69"/>
@@ -19837,7 +19858,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtPageMaster/itempropertiesdialog.cpp" line="126"/>
         <source>%1 x %2 px</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 x %2 px</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/itempropertiesdialog.cpp" line="142"/>
@@ -19847,12 +19868,12 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtPageMaster/itempropertiesdialog.cpp" line="144"/>
         <source>Landscape</source>
-        <translation type="unfinished"></translation>
+        <translation>Querformat</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/itempropertiesdialog.cpp" line="144"/>
         <source>Portrait</source>
-        <translation type="unfinished"></translation>
+        <translation>Hochformat</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/itempropertiesdialog.cpp" line="152"/>
@@ -19863,28 +19884,28 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtPageMaster/itempropertiesdialog.cpp" line="154"/>
         <source>90 deg</source>
-        <translation type="unfinished"></translation>
+        <translation>90 Grad</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/itempropertiesdialog.cpp" line="156"/>
         <source>180 deg</source>
-        <translation type="unfinished"></translation>
+        <translation>180 Grad</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/itempropertiesdialog.cpp" line="158"/>
         <source>270 deg</source>
-        <translation type="unfinished"></translation>
+        <translation>270 Grad</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/itempropertiesdialog.cpp" line="242"/>
         <source>page %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Seite %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/itempropertiesdialog.cpp" line="256"/>
         <location filename="../Pdf4QtPageMaster/itempropertiesdialog.cpp" line="257"/>
         <source>Not applicable</source>
-        <translation type="unfinished"></translation>
+        <translation>Nicht zutreffend</translation>
     </message>
 </context>
 <context>
@@ -19912,7 +19933,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="1007"/>
         <source>&amp;Arrange</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Anordnen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="1010"/>
@@ -19927,12 +19948,12 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="1016"/>
         <source>&amp;Search</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Suchen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="1019"/>
         <source>Search workspace</source>
-        <translation type="unfinished"></translation>
+        <translation>Arbeitsbereich durchsuchen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="1022"/>
@@ -19942,53 +19963,53 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="1130"/>
         <source>Move items here</source>
-        <translation type="unfinished"></translation>
+        <translation>Elemente hierher verschieben</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="1149"/>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="3961"/>
         <source>Unsupported files cannot be inserted.</source>
-        <translation type="unfinished"></translation>
+        <translation>Nicht unterstützte Dateien können nicht eingefügt werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="1156"/>
         <source>Insert image here</source>
-        <translation type="unfinished"></translation>
+        <translation>Bild hier einfügen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="1157"/>
         <source>Insert %1 %2 here</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 %2 hier einfügen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="1157"/>
         <source>file</source>
-        <translation type="unfinished"></translation>
+        <translation>Datei</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="1157"/>
         <source>files</source>
-        <translation type="unfinished"></translation>
+        <translation>Dateien</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="1160"/>
         <source> (%1 unsupported skipped)</source>
-        <translation type="unfinished"></translation>
+        <translation> (%1 nicht unterstützte übersprungen)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="1161"/>
         <source>%1 unsupported file(s) will be skipped.</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 nicht unterstützte Datei(en) werden übersprungen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="1211"/>
         <source>Files inserted.</source>
-        <translation type="unfinished"></translation>
+        <translation>Dateien eingefügt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="1217"/>
         <source>No supported files were inserted.</source>
-        <translation type="unfinished"></translation>
+        <translation>Es wurden keine unterstützten Dateien eingefügt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="1249"/>
@@ -20022,7 +20043,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="1328"/>
         <source>&amp;Undo %1</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Rückgängig: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="1329"/>
@@ -20032,123 +20053,123 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="1329"/>
         <source>&amp;Redo %1</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Wiederherstellen: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="1330"/>
         <source>Undo</source>
-        <translation type="unfinished"></translation>
+        <translation>Rückgängig</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="1330"/>
         <source>Undo %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Rückgängig: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="1331"/>
         <source>Redo</source>
-        <translation type="unfinished"></translation>
+        <translation>Wiederherstellen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="1331"/>
         <source>Redo %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Wiederherstellen: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="1351"/>
         <source>Exporting...</source>
-        <translation type="unfinished"></translation>
+        <translation>Export läuft...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="1404"/>
         <source>%1 document(s) exported.</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 Dokument(e) exportiert.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="1428"/>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="1454"/>
         <source>Recent File</source>
-        <translation type="unfinished"></translation>
+        <translation>Zuletzt verwendete Datei</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="1428"/>
         <source>File &apos;%1&apos; no longer exists.</source>
-        <translation type="unfinished"></translation>
+        <translation>Datei &apos;%1&apos; existiert nicht mehr.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="1454"/>
         <source>File &apos;%1&apos; is not a supported PDF or image file.</source>
-        <translation type="unfinished"></translation>
+        <translation>Datei &apos;%1&apos; ist keine unterstützte PDF- oder Bilddatei.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="1468"/>
         <source>Recent Workspace</source>
-        <translation type="unfinished"></translation>
+        <translation>Zuletzt verwendeter Arbeitsbereich</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="1468"/>
         <source>Workspace &apos;%1&apos; no longer exists.</source>
-        <translation type="unfinished"></translation>
+        <translation>Arbeitsbereich &apos;%1&apos; existiert nicht mehr.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="1490"/>
         <source>Recent Folder</source>
-        <translation type="unfinished"></translation>
+        <translation>Zuletzt verwendeter Ordner</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="1490"/>
         <source>Folder &apos;%1&apos; no longer exists.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ordner &apos;%1&apos; existiert nicht mehr.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="1500"/>
         <source>Current folder set to &apos;%1&apos;.</source>
-        <translation type="unfinished"></translation>
+        <translation>Aktueller Ordner auf &apos;%1&apos; gesetzt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="1562"/>
         <source>Cannot open workspace file &apos;%1&apos;.</source>
-        <translation type="unfinished"></translation>
+        <translation>Arbeitsbereichsdatei &apos;%1&apos; kann nicht geöffnet werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="1570"/>
         <source>Cannot parse workspace JSON: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Arbeitsbereichs-JSON kann nicht geparst werden: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="1615"/>
         <source>Source Files</source>
-        <translation type="unfinished"></translation>
+        <translation>Quelldateien</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="1616"/>
         <source>Workspaces</source>
-        <translation type="unfinished"></translation>
+        <translation>Arbeitsbereiche</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="1617"/>
         <source>Folders</source>
-        <translation type="unfinished"></translation>
+        <translation>Ordner</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="1621"/>
         <source>No Recent Items</source>
-        <translation type="unfinished"></translation>
+        <translation>Keine zuletzt verwendeten Elemente</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="1834"/>
         <source>%1 of %2</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 von %2</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="1838"/>
         <source>%1 items</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 Elemente</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2081"/>
         <source>%1 unsupported file(s) skipped.</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 nicht unterstützte Datei(en) übersprungen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2117"/>
@@ -20167,333 +20188,334 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2413"/>
         <source>Output directory does not exist</source>
-        <translation type="unfinished"></translation>
+        <translation>Ausgabeverzeichnis existiert nicht</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2426"/>
         <source>Ready</source>
-        <translation type="unfinished"></translation>
+        <translation>Bereit</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2430"/>
         <source>Will overwrite</source>
-        <translation type="unfinished"></translation>
+        <translation>Wird überschrieben</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2430"/>
         <source>Already exists</source>
-        <translation type="unfinished"></translation>
+        <translation>Existiert bereits</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2436"/>
         <source>Duplicate name</source>
-        <translation type="unfinished"></translation>
+        <translation>Doppelter Name</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2453"/>
         <source>Export</source>
-        <translation type="unfinished"></translation>
+        <translation>Exportieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2453"/>
         <source>Another export is already running.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ein anderer Export läuft bereits.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2474"/>
         <source>Output directory does not exist.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ausgabeverzeichnis existiert nicht.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2494"/>
         <source>Output file name &apos;%1&apos; is generated more than once. Please change the file template.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Ausgabedateiname &apos;%1&apos; wird mehrfach generiert. Bitte ändern Sie die Dateivorlage.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2523"/>
         <source>Preparing export...</source>
-        <translation type="unfinished"></translation>
+        <translation>Export wird vorbereitet...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2539"/>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2709"/>
         <source>Split PDF</source>
-        <translation type="unfinished"></translation>
+        <translation>PDF teilen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2542"/>
         <source>Split the whole workspace.</source>
-        <translation type="unfinished"></translation>
+        <translation>Den gesamten Arbeitsbereich teilen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2542"/>
         <source>Split the selected workspace items.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die ausgewählten Arbeitsbereichselemente teilen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2547"/>
         <source>Every page</source>
-        <translation type="unfinished"></translation>
+        <translation>Jede Seite</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2548"/>
         <source>Every N pages</source>
-        <translation type="unfinished"></translation>
+        <translation>Alle N Seiten</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2549"/>
         <source>At selected page numbers</source>
-        <translation type="unfinished"></translation>
+        <translation>Bei ausgewählten Seitenzahlen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2550"/>
         <source>At top-level bookmarks</source>
-        <translation type="unfinished"></translation>
+        <translation>Bei Lesezeichen der obersten Ebene</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2551"/>
         <source>By approximate output file size</source>
-        <translation type="unfinished"></translation>
+        <translation>Nach ungefährer Ausgabedateigrösse</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2552"/>
         <source>Split</source>
-        <translation type="unfinished"></translation>
+        <translation>Teilen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2554"/>
         <source>Pages per document</source>
-        <translation type="unfinished"></translation>
+        <translation>Seiten pro Dokument</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2560"/>
         <source>Start new document at pages</source>
-        <translation type="unfinished"></translation>
+        <translation>Neues Dokument beginnen bei Seiten</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2562"/>
         <source>10, 20, 35</source>
-        <translation type="unfinished"></translation>
+        <translation>10, 20, 35</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2565"/>
         <source>Approximate size</source>
-        <translation type="unfinished"></translation>
+        <translation>Ungefähre Grösse</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2570"/>
         <source> MB</source>
-        <translation type="unfinished"></translation>
+        <translation> MB</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2574"/>
         <source>Approximate size split is estimated from source file sizes; actual PDF output size can vary.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Aufteilung nach ungefährer Grösse wird anhand der Quelldateigrössen geschätzt; die tatsächliche Grösse der PDF-Ausgabe kann abweichen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2671"/>
         <source>Enter one or more page numbers, for example 10, 20, 35.</source>
-        <translation type="unfinished"></translation>
+        <translation>Geben Sie eine oder mehrere Seitenzahlen ein, zum Beispiel 10, 20, 35.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2680"/>
         <source>Top-level bookmark split requires exactly one source PDF.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Aufteilung nach Lesezeichen der obersten Ebene erfordert genau eine PDF-Quelldatei.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2688"/>
         <source>No top-level bookmarks with page destinations were found.</source>
-        <translation type="unfinished"></translation>
+        <translation>Es wurden keine Lesezeichen der obersten Ebene mit Seitenzielen gefunden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2688"/>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2709"/>
         <source>No output documents would be created.</source>
-        <translation type="unfinished"></translation>
+        <translation>Es würden keine Ausgabedokumente erstellt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2692"/>
         <source>%1 output document(s) will be created before writing files.</source>
-        <translation type="unfinished"></translation>
+        <translation>Vor dem Schreiben der Dateien werden %1 Ausgabedokument(e) erstellt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2715"/>
         <source>Split documents (approximate size)</source>
-        <translation type="unfinished"></translation>
+        <translation>Dokumente teilen (ungefähre Grösse)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2715"/>
         <source>Split documents</source>
-        <translation type="unfinished"></translation>
+        <translation>Dokumente teilen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2725"/>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2903"/>
         <source>Select Page Range</source>
-        <translation type="unfinished"></translation>
+        <translation>Seitenbereich auswählen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2729"/>
         <source>Use workspace order for visible items, or original PDF page numbers for the current source document.</source>
-        <translation type="unfinished"></translation>
+        <translation>Verwenden Sie die Arbeitsplatzreihenfolge für sichtbare Elemente oder die ursprünglichen PDF-Seitenzahlen für das aktuelle Quelldokument.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2735"/>
         <source>1-3, 8, 10-12</source>
-        <translation type="unfinished"></translation>
+        <translation>1-3, 8, 10-12</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2736"/>
         <source>Range</source>
-        <translation type="unfinished"></translation>
+        <translation>Bereich</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2739"/>
         <source>Select in whole workspace (visible order)</source>
-        <translation type="unfinished"></translation>
+        <translation>Im gesamten Arbeitsplatz auswählen (sichtbare Reihenfolge)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2740"/>
         <source>Select within current source document (original page numbers)</source>
-        <translation type="unfinished"></translation>
+        <translation>Im aktuellen Quelldokument auswählen (ursprüngliche Seitenzahlen)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2741"/>
         <source>Scope</source>
-        <translation type="unfinished"></translation>
+        <translation>Geltungsbereich</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2744"/>
         <source>Replace current selection</source>
-        <translation type="unfinished"></translation>
+        <translation>Aktuelle Auswahl ersetzen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2745"/>
         <source>Add to current selection</source>
-        <translation type="unfinished"></translation>
+        <translation>Zur aktuellen Auswahl hinzufügen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2746"/>
         <source>Selection</source>
-        <translation type="unfinished"></translation>
+        <translation>Auswahl</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2797"/>
         <source>Enter a page range, for example 1-3, 8, 10-12.</source>
-        <translation type="unfinished"></translation>
+        <translation>Geben Sie einen Seitenbereich ein, zum Beispiel 1-3, 8, 10-12.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2810"/>
         <source>Select a workspace item from a PDF source first.</source>
-        <translation type="unfinished"></translation>
+        <translation>Wählen Sie zuerst ein Arbeitsplatzelement aus einer PDF-Quelle aus.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2878"/>
         <source>No visible workspace items match this page range.</source>
-        <translation type="unfinished"></translation>
+        <translation>Kein sichtbares Arbeitsplatzelement entspricht diesem Seitenbereich.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2889"/>
         <source>%1 visible workspace item(s) will be selected.</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 sichtbare(s) Arbeitsplatzelement(e) wird/werden ausgewählt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="3001"/>
         <source>Workspace references a PDF source that is not loaded.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Arbeitsplatz verweist auf eine PDF-Quelle, die nicht geladen ist.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="3011"/>
         <source>Workspace references page %1 outside the loaded PDF source &apos;%2&apos;.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Arbeitsplatz verweist auf Seite %1 ausserhalb der geladenen PDF-Quelle &apos;%2&apos;.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="3022"/>
         <source>Workspace references an image source that is not loaded.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Arbeitsplatz verweist auf eine Bildquelle, die nicht geladen ist.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="3113"/>
         <source>The selected file is not a PageMaster workspace project.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die ausgewählte Datei ist kein PageMaster-Arbeitsplatzprojekt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="3212"/>
         <source>The following workspace sources are missing:
 %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Die folgenden Arbeitsplatzquellen fehlen:
+%1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="3252"/>
         <source>Save Workspace</source>
-        <translation type="unfinished"></translation>
+        <translation>Arbeitsplatz speichern</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="3252"/>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="3283"/>
         <source>PageMaster Workspace (*.pagemaster)</source>
-        <translation type="unfinished"></translation>
+        <translation>PageMaster-Arbeitsplatz (*.pagemaster)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="3265"/>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="3273"/>
         <source>Cannot write workspace file &apos;%1&apos;.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Arbeitsplatzdatei &apos;%1&apos; kann nicht geschrieben werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="3283"/>
         <source>Open Workspace</source>
-        <translation type="unfinished"></translation>
+        <translation>Arbeitsplatz öffnen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="3293"/>
         <source>Checkpoint #%1</source>
-        <translation type="unfinished"></translation>
+        <translation>Kontrollpunkt #%1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="3295"/>
         <source>Save Checkpoint</source>
-        <translation type="unfinished"></translation>
+        <translation>Kontrollpunkt speichern</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="3295"/>
         <source>Checkpoint name</source>
-        <translation type="unfinished"></translation>
+        <translation>Name des Kontrollpunkts</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="3317"/>
         <source>Load Checkpoint</source>
-        <translation type="unfinished"></translation>
+        <translation>Kontrollpunkt laden</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="3317"/>
         <source>Checkpoint</source>
-        <translation type="unfinished"></translation>
+        <translation>Kontrollpunkt</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="3604"/>
         <source>Rename Item or Group</source>
-        <translation type="unfinished"></translation>
+        <translation>Element oder Gruppe umbenennen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="3604"/>
         <source>Display name</source>
-        <translation type="unfinished"></translation>
+        <translation>Anzeigename</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="3664"/>
         <source>United document</source>
-        <translation type="unfinished"></translation>
+        <translation>Vereinigtes Dokument</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="3667"/>
         <source>Separate documents</source>
-        <translation type="unfinished"></translation>
+        <translation>Getrennte Dokumente</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="3670"/>
         <source>Grouped documents</source>
-        <translation type="unfinished"></translation>
+        <translation>Gruppierte Dokumente</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="1400"/>
@@ -20520,24 +20542,24 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="381"/>
         <source>Assembling documents...</source>
-        <translation type="unfinished"></translation>
+        <translation>Dokumente werden zusammengestellt...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="440"/>
         <source>Writing documents...</source>
-        <translation type="unfinished"></translation>
+        <translation>Dokumente werden geschrieben...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="455"/>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2501"/>
         <source>Document with filename &apos;%1&apos; already exists.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ein Dokument mit dem Dateinamen &apos;%1&apos; existiert bereits.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2136"/>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="3823"/>
         <source>Document &apos;%1&apos; is already in the workspace.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Dokument &apos;%1&apos; befindet sich bereits im Arbeitsplatz.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/mainwindow.cpp" line="2142"/>
@@ -20596,27 +20618,27 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtPageMaster/pdfpageimportdialog.cpp" line="144"/>
         <source>Invalid page number &apos;%1&apos;.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ungültige Seitenzahl &apos;%1&apos;.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pdfpageimportdialog.cpp" line="165"/>
         <source>Invalid page range &apos;%1&apos;.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ungültiger Seitenbereich &apos;%1&apos;.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pdfpageimportdialog.cpp" line="173"/>
         <source>No pages selected.</source>
-        <translation type="unfinished"></translation>
+        <translation>Keine Seiten ausgewählt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pdfpageimportdialog.cpp" line="198"/>
         <source>%1 of %2 pages selected.</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 von %2 Seiten ausgewählt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pdfpageimportdialog.cpp" line="204"/>
         <source>No valid pages selected.</source>
-        <translation type="unfinished"></translation>
+        <translation>Keine gültigen Seiten ausgewählt.</translation>
     </message>
 </context>
 <context>
@@ -20624,17 +20646,17 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemdelegate.cpp" line="139"/>
         <source>90°</source>
-        <translation type="unfinished"></translation>
+        <translation>90°</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemdelegate.cpp" line="142"/>
         <source>180°</source>
-        <translation type="unfinished"></translation>
+        <translation>180°</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemdelegate.cpp" line="145"/>
         <source>270°</source>
-        <translation type="unfinished"></translation>
+        <translation>270°</translation>
     </message>
 </context>
 <context>
@@ -20664,7 +20686,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="49"/>
         <source>Order</source>
-        <translation type="unfinished"></translation>
+        <translation>Reihenfolge</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="51"/>
@@ -20681,41 +20703,41 @@ li.checked::marker { content: &quot;\2612&quot;; }
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="55"/>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="1305"/>
         <source>Source</source>
-        <translation type="unfinished"></translation>
+        <translation>Quelle</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="57"/>
         <source>Original Page</source>
-        <translation type="unfinished"></translation>
+        <translation>Originalseite</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="59"/>
         <source>Pages in Group</source>
-        <translation type="unfinished"></translation>
+        <translation>Seiten in Gruppe</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="61"/>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="1308"/>
         <source>Size</source>
-        <translation type="unfinished">Größe</translation>
+        <translation type="unfinished">Grösse</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="63"/>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="1309"/>
         <source>Orientation</source>
-        <translation type="unfinished"></translation>
+        <translation>Ausrichtung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="65"/>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="1310"/>
         <source>Rotation</source>
-        <translation type="unfinished"></translation>
+        <translation>Drehung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="67"/>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="1311"/>
         <source>Tags</source>
-        <translation type="unfinished"></translation>
+        <translation>Tags</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="177"/>
@@ -20725,112 +20747,112 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="177"/>
         <source>Insert PDF Pages</source>
-        <translation type="unfinished"></translation>
+        <translation>PDF-Seiten einfügen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="209"/>
         <source>Insert Image</source>
-        <translation type="unfinished"></translation>
+        <translation>Bild einfügen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="272"/>
         <source>Paste Image</source>
-        <translation type="unfinished"></translation>
+        <translation>Bild aus Zwischenablage einfügen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="287"/>
         <source>Pasted image %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Eingefügtes Bild %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="390"/>
         <source>Group</source>
-        <translation type="unfinished"></translation>
+        <translation>Gruppieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="433"/>
         <source>Ungroup</source>
-        <translation type="unfinished"></translation>
+        <translation>Gruppierung aufheben</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="479"/>
         <source>Restore Removed Items</source>
-        <translation type="unfinished"></translation>
+        <translation>Entfernte Elemente wiederherstellen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="507"/>
         <source>Clone Selection</source>
-        <translation type="unfinished"></translation>
+        <translation>Auswahl klonen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="545"/>
         <source>Remove Selection</source>
-        <translation type="unfinished"></translation>
+        <translation>Auswahl entfernen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="563"/>
         <source>Insert Empty Page</source>
-        <translation type="unfinished"></translation>
+        <translation>Leere Seite einfügen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="689"/>
         <source>Rotate Left</source>
-        <translation type="unfinished"></translation>
+        <translation>Nach links drehen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="718"/>
         <source>Rotate Right</source>
-        <translation type="unfinished"></translation>
+        <translation>Nach rechts drehen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="747"/>
         <source>Reset Rotation</source>
-        <translation type="unfinished"></translation>
+        <translation>Drehung zurücksetzen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="774"/>
         <source>Reverse Order</source>
-        <translation type="unfinished"></translation>
+        <translation>Reihenfolge umkehren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="783"/>
         <source>Sort by File Name</source>
-        <translation type="unfinished"></translation>
+        <translation>Nach Dateiname sortieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="787"/>
         <source>Sort by Source</source>
-        <translation type="unfinished"></translation>
+        <translation>Nach Quelle sortieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="791"/>
         <source>Sort by Page Number</source>
-        <translation type="unfinished"></translation>
+        <translation>Nach Seitenzahl sortieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="795"/>
         <source>Sort by Type</source>
-        <translation type="unfinished"></translation>
+        <translation>Nach Typ sortieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="799"/>
         <source>Sort Items</source>
-        <translation type="unfinished"></translation>
+        <translation>Elemente sortieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="942"/>
         <source>Rename Item</source>
-        <translation type="unfinished"></translation>
+        <translation>Element umbenennen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="978"/>
         <source>Rename Image</source>
-        <translation type="unfinished"></translation>
+        <translation>Bild umbenennen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="1073"/>
         <source>Crop Pages</source>
-        <translation type="unfinished"></translation>
+        <translation>Seiten zuschneiden</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="1303"/>
@@ -20840,7 +20862,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="1306"/>
         <source>Original page</source>
-        <translation type="unfinished"></translation>
+        <translation>Originalseite</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="1307"/>
@@ -20855,42 +20877,42 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="1336"/>
         <source>Format</source>
-        <translation type="unfinished">Format</translation>
+        <translation>Format</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="1341"/>
         <source>Group items</source>
-        <translation type="unfinished"></translation>
+        <translation>Elemente gruppieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="1413"/>
         <source>Regroup Reversed</source>
-        <translation type="unfinished"></translation>
+        <translation>Umgekehrt neu gruppieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="1488"/>
         <source>Regroup Even/Odd</source>
-        <translation type="unfinished"></translation>
+        <translation>Nach gerade/ungerade neu gruppieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="1528"/>
         <source>Regroup by Page Pairs</source>
-        <translation type="unfinished"></translation>
+        <translation>Nach Seitenpaaren neu gruppieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="1563"/>
         <source>Regroup by Outline</source>
-        <translation type="unfinished"></translation>
+        <translation>Nach Gliederung neu gruppieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="1608"/>
         <source>Regroup by Alternating Pages Reversed</source>
-        <translation type="unfinished"></translation>
+        <translation>Nach abwechselnden Seiten umgekehrt neu gruppieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="1608"/>
         <source>Regroup by Alternating Pages</source>
-        <translation type="unfinished"></translation>
+        <translation>Nach abwechselnden Seiten neu gruppieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="1890"/>
@@ -20902,12 +20924,12 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="1926"/>
         <source>blank-page</source>
-        <translation type="unfinished"></translation>
+        <translation>leere-seite</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="1980"/>
         <source>PDF Page</source>
-        <translation type="unfinished"></translation>
+        <translation>PDF-Seite</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="2027"/>
@@ -20917,12 +20939,12 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="2029"/>
         <source>Landscape</source>
-        <translation type="unfinished"></translation>
+        <translation>Querformat</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="2029"/>
         <source>Portrait</source>
-        <translation type="unfinished"></translation>
+        <translation>Hochformat</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="2037"/>
@@ -20932,17 +20954,17 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="2039"/>
         <source>90°</source>
-        <translation type="unfinished"></translation>
+        <translation>90°</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="2041"/>
         <source>180°</source>
-        <translation type="unfinished"></translation>
+        <translation>180°</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="2043"/>
         <source>270°</source>
-        <translation type="unfinished"></translation>
+        <translation>270°</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="2115"/>
@@ -20957,32 +20979,32 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="2133"/>
         <source>#BBBB00@Collection</source>
-        <translation>#BBBB00@Collection</translation>
+        <translation>#BBBB00@Sammlung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="2137"/>
         <source>#D98335@Blank</source>
-        <translation>#D98335@Blank</translation>
+        <translation>#D98335@Leer</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="2141"/>
         <source>#24A5EA@Image</source>
-        <translation>#24A5EA@Image</translation>
+        <translation>#24A5EA@Bild</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="2145"/>
         <source>#9C5BD1@Crop</source>
-        <translation type="unfinished"></translation>
+        <translation>#9C5BD1@Crop</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="2254"/>
         <source>Move Items</source>
-        <translation type="unfinished"></translation>
+        <translation>Elemente verschieben</translation>
     </message>
     <message>
         <location filename="../Pdf4QtPageMaster/pageitemmodel.cpp" line="2643"/>
         <source>Change Workspace</source>
-        <translation type="unfinished"></translation>
+        <translation>Arbeitsplatz ändern</translation>
     </message>
 </context>
 <context>
@@ -21221,22 +21243,22 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="88"/>
         <source>&amp;Horizontal Dimension</source>
-        <translation>&amp;Horizontale Dimension</translation>
+        <translation>&amp;Horizontale Bemassung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="89"/>
         <source>&amp;Vertical Dimension</source>
-        <translation>&amp;Vertikale Dimension</translation>
+        <translation>&amp;Vertikale Bemassung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="90"/>
         <source>&amp;Linear Dimension</source>
-        <translation>&amp;Lineare Dimension</translation>
+        <translation>&amp;Lineare Bemassung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="91"/>
         <source>&amp;Perimeter</source>
-        <translation>&amp;Perimeter</translation>
+        <translation>&amp;Umfang</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="92"/>
@@ -21246,12 +21268,12 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="93"/>
         <source>&amp;Area</source>
-        <translation>&amp;Bereich</translation>
+        <translation>&amp;Fläche</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="94"/>
         <source>R&amp;ectangle Area</source>
-        <translation>&amp;Rechteckbereich</translation>
+        <translation>Rechteck&amp;fläche</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="95"/>
@@ -21261,37 +21283,37 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="96"/>
         <source>Cali&amp;brate Scale</source>
-        <translation type="unfinished"></translation>
+        <translation>Massstab &amp;kalibrieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="118"/>
         <source>Pick two points of a known distance in the document to calculate the scale of the drawing</source>
-        <translation type="unfinished"></translation>
+        <translation>Zwei Punkte mit bekanntem Abstand im Dokument wählen, um den Massstab der Zeichnung zu berechnen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="138"/>
         <source>&amp;Show Dimensions</source>
-        <translation>&amp;Abmessungen anzeigen</translation>
+        <translation>Bemassungen &amp;anzeigen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="139"/>
         <source>&amp;Clear Dimensions</source>
-        <translation>&amp;Klare Dimensionen</translation>
+        <translation>Bemassungen &amp;löschen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="140"/>
         <source>Con&amp;vert to Annotations</source>
-        <translation type="unfinished"></translation>
+        <translation>In Anmerkungen &amp;umwandeln</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="141"/>
         <source>&amp;Export Measurements...</source>
-        <translation type="unfinished"></translation>
+        <translation>Messungen &amp;exportieren...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="142"/>
         <source>Sca&amp;le</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Massstab</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="143"/>
@@ -21301,18 +21323,18 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="155"/>
         <source>Store the temporary measurements in the document as measurement annotations, so they are saved with it</source>
-        <translation type="unfinished"></translation>
+        <translation>Die temporären Messungen als Messanmerkungen im Dokument speichern, sodass sie mit ihm gesichert werden</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="158"/>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="699"/>
         <source>Scale</source>
-        <translation type="unfinished">Skala</translation>
+        <translation type="unfinished">Massstab</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="249"/>
         <source>&amp;Dimensions</source>
-        <translation>&amp;Abmessungen</translation>
+        <translation>&amp;Bemassung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="459"/>
@@ -21322,22 +21344,22 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="477"/>
         <source>Length</source>
-        <translation type="unfinished"></translation>
+        <translation>Länge</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="480"/>
         <source>Perimeter</source>
-        <translation type="unfinished"></translation>
+        <translation>Umfang</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="483"/>
         <source>Area</source>
-        <translation type="unfinished"></translation>
+        <translation>Fläche</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="486"/>
         <source>Angle</source>
-        <translation type="unfinished"></translation>
+        <translation>Winkel</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="524"/>
@@ -21345,59 +21367,59 @@ li.checked::marker { content: &quot;\2612&quot;; }
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="698"/>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="804"/>
         <source>Measurement</source>
-        <translation type="unfinished"></translation>
+        <translation>Messung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="524"/>
         <source>The measurements cannot be stored in the document as annotations.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Messungen können nicht als Anmerkungen im Dokument gespeichert werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="528"/>
         <source>Some of the measurements could not be stored in the document as annotations. They are displayed as temporary measurements.</source>
-        <translation type="unfinished"></translation>
+        <translation>Einige der Messungen konnten nicht als Anmerkungen im Dokument gespeichert werden. Sie werden als temporäre Messungen angezeigt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="600"/>
         <source>Calibrate Scale</source>
-        <translation type="unfinished"></translation>
+        <translation>Massstab kalibrieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="600"/>
         <source>The picked line has a zero length, the scale cannot be calculated.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die gewählte Linie hat die Länge null, der Massstab kann nicht berechnet werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="649"/>
         <source>&amp;Custom Scale...</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Benutzerdefinierter Massstab...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="652"/>
         <source>&amp;Manage Presets...</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Voreinstellungen verwalten...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="673"/>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="677"/>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="688"/>
         <source>Export Measurements</source>
-        <translation type="unfinished"></translation>
+        <translation>Messungen exportieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="673"/>
         <source>The document does not contain any measurement.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Dokument enthält keine Messung.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="677"/>
         <source>Comma separated values (*.csv)</source>
-        <translation type="unfinished"></translation>
+        <translation>Kommagetrennte Werte (*.csv)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="688"/>
         <source>File &apos;%1&apos; cannot be opened for writing.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Datei &apos;%1&apos; kann nicht zum Schreiben geöffnet werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="696"/>
@@ -21412,22 +21434,22 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="804"/>
         <source>The measurement cannot be stored in the document as an annotation. It is displayed as a temporary measurement instead.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Messung kann nicht als Anmerkung im Dokument gespeichert werden. Sie wird stattdessen als temporäre Messung angezeigt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="1247"/>
         <source>Sca&amp;le: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Massstab: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="1249"/>
         <source>Scale of the drawing: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Massstab der Zeichnung: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="1256"/>
         <source>The scale of this document cannot be remembered, because the document cannot be identified.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Massstab dieses Dokuments kann nicht gespeichert werden, da das Dokument nicht identifiziert werden kann.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/DimensionsPlugin/dimensionsplugin.cpp" line="456"/>
@@ -21500,7 +21522,7 @@ li.checked::marker { content: &quot;\2612&quot;; }
     <message>
         <location filename="../Pdf4QtEditorPlugins/EditorPlugin/editorplugin.cpp" line="78"/>
         <source>Create &amp;Multiple Elements</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Mehrere Elemente erstellen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/EditorPlugin/editorplugin.cpp" line="79"/>
@@ -21522,7 +21544,9 @@ li.checked::marker { content: &quot;\2612&quot;; }
         <source>Create Multiple Elements
 
 The creation tool stays active after an element has been created and the size of the last created element is reused, so a single click creates the next element of the same size. Hold Shift to define a different size.</source>
-        <translation type="unfinished"></translation>
+        <translation>Mehrere Elemente erstellen
+
+Das Erstellungswerkzeug bleibt nach dem Erstellen eines Elements aktiv und die Grösse des zuletzt erstellten Elements wird wiederverwendet, sodass ein einzelner Klick das nächste Element gleicher Grösse erstellt. Halten Sie die Umschalttaste gedrückt, um eine andere Grösse festzulegen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/EditorPlugin/editorplugin.cpp" line="253"/>
@@ -21786,7 +21810,7 @@ The creation tool stays active after an element has been created and the size of
     <message>
         <location filename="../Pdf4QtEditorPlugins/ObjectInspectorPlugin/objectviewerwidget.cpp" line="117"/>
         <source>&lt;none&gt;</source>
-        <translation>&lt;none&gt;</translation>
+        <translation>&lt;keine&gt;</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/ObjectInspectorPlugin/objectviewerwidget.cpp" line="123"/>
@@ -22101,17 +22125,17 @@ The creation tool stays active after an element has been created and the size of
     <message>
         <location filename="../Pdf4QtEditorPlugins/ScannerPlugin/scandialog.cpp" line="41"/>
         <source>Scan Pages</source>
-        <translation type="unfinished"></translation>
+        <translation>Seiten scannen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/ScannerPlugin/scandialog.cpp" line="49"/>
         <source>Reload Devices</source>
-        <translation type="unfinished"></translation>
+        <translation>Geräte neu laden</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/ScannerPlugin/scandialog.cpp" line="51"/>
         <source>Scan</source>
-        <translation type="unfinished"></translation>
+        <translation>Scannen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/ScannerPlugin/scandialog.cpp" line="53"/>
@@ -22121,37 +22145,37 @@ The creation tool stays active after an element has been created and the size of
     <message>
         <location filename="../Pdf4QtEditorPlugins/ScannerPlugin/scandialog.cpp" line="54"/>
         <source>Grayscale</source>
-        <translation type="unfinished"></translation>
+        <translation>Graustufen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/ScannerPlugin/scandialog.cpp" line="55"/>
         <source>Lineart</source>
-        <translation type="unfinished"></translation>
+        <translation>Strichzeichnung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/ScannerPlugin/scandialog.cpp" line="60"/>
         <source> dpi</source>
-        <translation type="unfinished"></translation>
+        <translation> dpi</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/ScannerPlugin/scandialog.cpp" line="66"/>
         <source>Device:</source>
-        <translation type="unfinished"></translation>
+        <translation>Gerät:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/ScannerPlugin/scandialog.cpp" line="67"/>
         <source>Source:</source>
-        <translation type="unfinished"></translation>
+        <translation>Quelle:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/ScannerPlugin/scandialog.cpp" line="68"/>
         <source>Color mode:</source>
-        <translation type="unfinished"></translation>
+        <translation>Farbmodus:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/ScannerPlugin/scandialog.cpp" line="69"/>
         <source>Resolution:</source>
-        <translation type="unfinished"></translation>
+        <translation>Auflösung:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/ScannerPlugin/scandialog.cpp" line="70"/>
@@ -22161,22 +22185,22 @@ The creation tool stays active after an element has been created and the size of
     <message>
         <location filename="../Pdf4QtEditorPlugins/ScannerPlugin/scandialog.cpp" line="110"/>
         <source>No scanner backend is available for this platform.</source>
-        <translation type="unfinished"></translation>
+        <translation>Für diese Plattform ist kein Scanner-Backend verfügbar.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/ScannerPlugin/scandialog.cpp" line="122"/>
         <source>%1 (%2 %3)</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 (%2 %3)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/ScannerPlugin/scandialog.cpp" line="130"/>
         <source>No scanner devices found.</source>
-        <translation type="unfinished"></translation>
+        <translation>Keine Scannergeräte gefunden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/ScannerPlugin/scandialog.cpp" line="134"/>
         <source>%1 scanner backend ready.</source>
-        <translation type="unfinished"></translation>
+        <translation>Scanner-Backend %1 ist bereit.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/ScannerPlugin/scandialog.cpp" line="151"/>
@@ -22186,12 +22210,12 @@ The creation tool stays active after an element has been created and the size of
     <message>
         <location filename="../Pdf4QtEditorPlugins/ScannerPlugin/scandialog.cpp" line="176"/>
         <source>Scanner Error</source>
-        <translation type="unfinished"></translation>
+        <translation>Scannerfehler</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/ScannerPlugin/scandialog.cpp" line="181"/>
         <source>Scanned pages: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Gescannte Seiten: %1</translation>
     </message>
 </context>
 <context>
@@ -22199,12 +22223,12 @@ The creation tool stays active after an element has been created and the size of
     <message>
         <location filename="../Pdf4QtEditorPlugins/ScannerPlugin/scannerplugin.cpp" line="48"/>
         <source>&amp;Scan Pages...</source>
-        <translation type="unfinished"></translation>
+        <translation>Seiten &amp;scannen...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/ScannerPlugin/scannerplugin.cpp" line="61"/>
         <source>&amp;Scanner</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Scanner</translation>
     </message>
 </context>
 <context>
@@ -22212,7 +22236,7 @@ The creation tool stays active after an element has been created and the size of
     <message>
         <location filename="../Pdf4QtEditorPlugins/SignaturePlugin/signdialog.cpp" line="63"/>
         <source>Sign digitally (visible signature)</source>
-        <translation type="unfinished"></translation>
+        <translation>Digital signieren (sichtbare Signatur)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/SignaturePlugin/signdialog.cpp" line="64"/>
@@ -22227,12 +22251,12 @@ The creation tool stays active after an element has been created and the size of
     <message>
         <location filename="../Pdf4QtEditorPlugins/SignaturePlugin/signdialog.cpp" line="68"/>
         <source>Signature with timestamp</source>
-        <translation type="unfinished"></translation>
+        <translation>Signatur mit Zeitstempel</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/SignaturePlugin/signdialog.cpp" line="69"/>
         <source>Document timestamp only</source>
-        <translation type="unfinished"></translation>
+        <translation>Nur Dokumentzeitstempel</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/SignaturePlugin/signdialog.cpp" line="148"/>
@@ -22254,7 +22278,7 @@ The creation tool stays active after an element has been created and the size of
     <message>
         <location filename="../Pdf4QtEditorPlugins/SignaturePlugin/signdialog.cpp" line="167"/>
         <source>Address of the timestamp authority is not valid.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Adresse der Zeitstempelautorität ist ungültig.</translation>
     </message>
 </context>
 <context>
@@ -22359,12 +22383,12 @@ The creation tool stays active after an element has been created and the size of
     <message>
         <location filename="../Pdf4QtEditorPlugins/SignaturePlugin/signatureplugin.cpp" line="353"/>
         <source>No signature graphics were created, the signature will have no visible appearance. Continue?</source>
-        <translation type="unfinished"></translation>
+        <translation>Es wurden keine Signaturgrafiken erstellt, die Signatur hat kein sichtbares Erscheinungsbild. Fortfahren?</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/SignaturePlugin/signatureplugin.cpp" line="363"/>
         <source>Signature graphics span multiple pages. Only the first page containing graphics will be used. Continue?</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Signaturgrafiken erstrecken sich über mehrere Seiten. Nur die erste Seite mit Grafiken wird verwendet. Fortfahren?</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/SignaturePlugin/signatureplugin.cpp" line="373"/>
@@ -22376,7 +22400,7 @@ The creation tool stays active after an element has been created and the size of
     <message>
         <location filename="../Pdf4QtEditorPlugins/SignaturePlugin/signatureplugin.cpp" line="373"/>
         <source>The document has no page for a signature widget.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Dokument hat keine Seite für ein Signaturfeld.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/SignaturePlugin/signatureplugin.cpp" line="532"/>
@@ -22391,7 +22415,7 @@ The creation tool stays active after an element has been created and the size of
     <message>
         <location filename="../Pdf4QtEditorPlugins/SignaturePlugin/signatureplugin.cpp" line="543"/>
         <source>Failed to save the signed document.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das signierte Dokument konnte nicht gespeichert werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtEditorPlugins/SignaturePlugin/signatureplugin.cpp" line="713"/>
@@ -22427,27 +22451,27 @@ The creation tool stays active after an element has been created and the size of
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="1620"/>
         <source>Convert this item to the bitonal format using the selected conversion method.</source>
-        <translation type="unfinished"></translation>
+        <translation>Dieses Element mit der gewählten Umwandlungsmethode ins bitonale Format umwandeln.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="1623"/>
         <source>Convert this item to the bitonal format using the selected conversion method and then swap its black and white pixels.</source>
-        <translation type="unfinished"></translation>
+        <translation>Dieses Element mit der gewählten Umwandlungsmethode ins bitonale Format umwandeln und anschliessend die schwarzen und weissen Pixel vertauschen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="1626"/>
         <source>Leave this item unchanged.</source>
-        <translation type="unfinished"></translation>
+        <translation>Dieses Element unverändert lassen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="1629"/>
         <source>Replace this item with a black area.</source>
-        <translation type="unfinished"></translation>
+        <translation>Dieses Element durch eine schwarze Fläche ersetzen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="1632"/>
         <source>Replace this item with a white area.</source>
-        <translation type="unfinished"></translation>
+        <translation>Dieses Element durch eine weisse Fläche ersetzen.</translation>
     </message>
 </context>
 <context>
@@ -22455,7 +22479,7 @@ The creation tool stays active after an element has been created and the size of
     <message>
         <location filename="../Pdf4QtLibGui/pdfaboutdialog.cpp" line="114"/>
         <source>Tesseract language models (built-in, %1, %2 models)</source>
-        <translation type="unfinished"></translation>
+        <translation>Tesseract-Sprachmodelle (integriert, %1, %2 Modelle)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfaboutdialog.cpp" line="130"/>
@@ -22480,24 +22504,26 @@ The creation tool stays active after an element has been created and the size of
     <message>
         <location filename="../Pdf4QtLibGui/pdfaboutdialog.cpp" line="130"/>
         <source>License text</source>
-        <translation type="unfinished"></translation>
+        <translation>Lizenztext</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfaboutdialog.cpp" line="154"/>
         <source>%1
 
 Double-click the row to open the license text.</source>
-        <translation type="unfinished"></translation>
+        <translation>%1
+
+Doppelklicken Sie auf die Zeile, um den Lizenztext zu öffnen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfaboutdialog.cpp" line="159"/>
         <source>%1 (missing)</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 (fehlt)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfaboutdialog.cpp" line="160"/>
         <source>The license text %1 is not distributed with this installation.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Lizenztext %1 wird mit dieser Installation nicht mitgeliefert.</translation>
     </message>
 </context>
 <context>
@@ -22589,7 +22615,7 @@ Double-click the row to open the license text.</source>
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="218"/>
         <source>Whole pages</source>
-        <translation type="unfinished"></translation>
+        <translation>Ganze Seiten</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="227"/>
@@ -22599,42 +22625,42 @@ Double-click the row to open the license text.</source>
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="228"/>
         <source>User-defined threshold</source>
-        <translation type="unfinished"></translation>
+        <translation>Benutzerdefinierter Schwellenwert</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="229"/>
         <source>Adaptive thresholding</source>
-        <translation type="unfinished"></translation>
+        <translation>Adaptiver Schwellenwert</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="230"/>
         <source>Dithering (Floyd-Steinberg)</source>
-        <translation type="unfinished"></translation>
+        <translation>Dithering (Floyd-Steinberg)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="232"/>
         <source>Automatic (smallest result)</source>
-        <translation type="unfinished"></translation>
+        <translation>Automatisch (kleinstes Ergebnis)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="233"/>
         <source>Flate</source>
-        <translation type="unfinished"></translation>
+        <translation>Flate</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="234"/>
         <source>RunLength</source>
-        <translation type="unfinished"></translation>
+        <translation>RunLength</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="235"/>
         <source>CCITT Group 4</source>
-        <translation type="unfinished"></translation>
+        <translation>CCITT Group 4</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="236"/>
         <source>JBIG2</source>
-        <translation type="unfinished"></translation>
+        <translation>JBIG2</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="255"/>
@@ -22647,18 +22673,18 @@ Double-click the row to open the license text.</source>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="1154"/>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="1356"/>
         <source>Detect Blank Pages</source>
-        <translation type="unfinished"></translation>
+        <translation>Leere Seiten erkennen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="436"/>
         <source>Blank page detection could not examine all pages. No page modes have been changed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Erkennung leerer Seiten konnte nicht alle Seiten prüfen. Es wurden keine Seitenmodi geändert.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="470"/>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="1005"/>
         <source>Not available</source>
-        <translation type="unfinished"></translation>
+        <translation>Nicht verfügbar</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="487"/>
@@ -22669,59 +22695,59 @@ Double-click the row to open the license text.</source>
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="487"/>
         <source>The bitonal document has not been created. No item of the document could be converted.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das bitonale Dokument wurde nicht erstellt. Es konnte kein Element des Dokuments umgewandelt werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="498"/>
         <source>%1 of %2 items could not be converted and they are left unchanged. Do you want to use the partially converted document?</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 von %2 Elementen konnten nicht umgewandelt werden und bleiben unverändert. Möchten Sie das teilweise umgewandelte Dokument verwenden?</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="601"/>
         <source>Selected items (%1)</source>
-        <translation type="unfinished"></translation>
+        <translation>Ausgewählte Elemente (%1)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="601"/>
         <source>All items</source>
-        <translation type="unfinished"></translation>
+        <translation>Alle Elemente</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="609"/>
         <source>Convert using the selected method</source>
-        <translation type="unfinished"></translation>
+        <translation>Mit der gewählten Methode umwandeln</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="610"/>
         <source>Convert using the selected method, inverted</source>
-        <translation type="unfinished"></translation>
+        <translation>Mit der gewählten Methode umwandeln, invertiert</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="611"/>
         <source>Leave unchanged</source>
-        <translation type="unfinished"></translation>
+        <translation>Unverändert lassen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="612"/>
         <source>Fill with black</source>
-        <translation type="unfinished"></translation>
+        <translation>Mit Schwarz füllen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="613"/>
         <source>Fill with white</source>
-        <translation type="unfinished"></translation>
+        <translation>Mit Weiss füllen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="735"/>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="749"/>
         <source>Generating...</source>
-        <translation type="unfinished"></translation>
+        <translation>Wird generiert...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="735"/>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="1279"/>
         <source>Image %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Bild %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="749"/>
@@ -22732,57 +22758,57 @@ Double-click the row to open the license text.</source>
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="1146"/>
         <source>No blank page has been found in the document.</source>
-        <translation type="unfinished"></translation>
+        <translation>Im Dokument wurde keine leere Seite gefunden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="1150"/>
         <source>%1 of %2 pages seem to be blank. Do you want to replace them by a white fill?</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 von %2 Seiten scheinen leer zu sein. Möchten Sie sie durch eine weisse Füllung ersetzen?</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="1156"/>
         <source>Blank pages: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Leere Seiten: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="1228"/>
         <source>%1-%2</source>
-        <translation type="unfinished"></translation>
+        <translation>%1-%2</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="1236"/>
         <source>%1, ...</source>
-        <translation type="unfinished"></translation>
+        <translation>%1, ...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="1355"/>
         <source>Stop Detection (%1/%2)</source>
-        <translation type="unfinished"></translation>
+        <translation>Erkennung stoppen (%1/%2)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="1450"/>
         <source>BITONAL INVERTED</source>
-        <translation type="unfinished"></translation>
+        <translation>BITONAL INVERTIERT</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="1453"/>
         <source>UNCHANGED</source>
-        <translation type="unfinished"></translation>
+        <translation>UNVERÄNDERT</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="1456"/>
         <source>FILLED BLACK</source>
-        <translation type="unfinished"></translation>
+        <translation>SCHWARZ GEFÜLLT</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="1459"/>
         <source>FILLED WHITE</source>
-        <translation type="unfinished"></translation>
+        <translation>WEISS GEFÜLLT</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="1475"/>
         <source>%1 - PREVIEW AT %2 DPI</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 - VORSCHAU BEI %2 DPI</translation>
     </message>
 </context>
 <context>
@@ -22790,7 +22816,7 @@ Double-click the row to open the license text.</source>
     <message>
         <location filename="../Pdf4QtLibGui/pdfcreatebitonaldocumentdialog.cpp" line="148"/>
         <source>Generating...</source>
-        <translation type="unfinished"></translation>
+        <translation>Wird generiert...</translation>
     </message>
 </context>
 <context>
@@ -22924,7 +22950,7 @@ Double-click the row to open the license text.</source>
     <message>
         <location filename="../Pdf4QtLibGui/pdfdocumentpropertiesdialog.cpp" line="213"/>
         <source>Size</source>
-        <translation>Größe</translation>
+        <translation>Grösse</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfdocumentpropertiesdialog.cpp" line="214"/>
@@ -23197,7 +23223,7 @@ Double-click the row to open the license text.</source>
     <message>
         <location filename="../Pdf4QtLibGui/pdfdocumentpropertiesdialog.cpp" line="574"/>
         <source>Pick tray by page size</source>
-        <translation>Wählen Sie das Fach nach Seitengröße aus</translation>
+        <translation>Wählen Sie das Fach nach Seitengrösse aus</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfdocumentpropertiesdialog.cpp" line="582"/>
@@ -23212,12 +23238,12 @@ Double-click the row to open the license text.</source>
     <message>
         <location filename="../Pdf4QtLibGui/pdfdocumentpropertiesdialog.cpp" line="620"/>
         <source>XMP Metadata</source>
-        <translation type="unfinished"></translation>
+        <translation>XMP-Metadaten</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfdocumentpropertiesdialog.cpp" line="620"/>
         <source>XMP metadata already exist in this document.</source>
-        <translation type="unfinished"></translation>
+        <translation>In diesem Dokument sind bereits XMP-Metadaten vorhanden.</translation>
     </message>
 </context>
 <context>
@@ -23319,7 +23345,7 @@ Double-click the row to open the license text.</source>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="70"/>
         <source>Batch Recognize Text</source>
-        <translation type="unfinished"></translation>
+        <translation>Text stapelweise erkennen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="100"/>
@@ -23334,7 +23360,7 @@ Double-click the row to open the license text.</source>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="104"/>
         <source>Status</source>
-        <translation type="unfinished"></translation>
+        <translation>Status</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="104"/>
@@ -23344,28 +23370,28 @@ Double-click the row to open the license text.</source>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="104"/>
         <source>Recognized</source>
-        <translation type="unfinished"></translation>
+        <translation>Erkannt</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="104"/>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="911"/>
         <source>Failed</source>
-        <translation type="unfinished"></translation>
+        <translation>Fehlgeschlagen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="104"/>
         <source>Words</source>
-        <translation type="unfinished"></translation>
+        <translation>Wörter</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="104"/>
         <source>To Review</source>
-        <translation type="unfinished"></translation>
+        <translation>Zu prüfen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="104"/>
         <source>Time [s]</source>
-        <translation type="unfinished"></translation>
+        <translation>Zeit [s]</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="104"/>
@@ -23375,17 +23401,17 @@ Double-click the row to open the license text.</source>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="111"/>
         <source>PDF files to recognize. Files and folders can be dropped here.</source>
-        <translation type="unfinished"></translation>
+        <translation>Zu erkennende PDF-Dateien. Dateien und Ordner können hierhin gezogen werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="115"/>
         <source>Add Files...</source>
-        <translation type="unfinished"></translation>
+        <translation>Dateien hinzufügen...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="117"/>
         <source>Add Folder...</source>
-        <translation type="unfinished"></translation>
+        <translation>Ordner hinzufügen...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="119"/>
@@ -23400,167 +23426,167 @@ Double-click the row to open the license text.</source>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="134"/>
         <source>Recognition</source>
-        <translation type="unfinished"></translation>
+        <translation>Erkennung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="138"/>
         <source>Settings of the recognition: the last settings of the dialog Recognize Text, or a profile saved there (resolution, layout, preprocessing, restrictions of the characters, user words).</source>
-        <translation type="unfinished"></translation>
+        <translation>Einstellungen der Erkennung: die letzten Einstellungen des Dialogs «Text erkennen» oder ein dort gespeichertes Profil (Auflösung, Layout, Vorverarbeitung, Zeicheneinschränkungen, Benutzerwörter).</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="139"/>
         <source>Settings:</source>
-        <translation type="unfinished"></translation>
+        <translation>Einstellungen:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="144"/>
         <source>for example ces+eng</source>
-        <translation type="unfinished"></translation>
+        <translation>zum Beispiel ces+eng</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="145"/>
         <source>Languages of the text in the order of their importance, joined by &apos;+&apos;.</source>
-        <translation type="unfinished"></translation>
+        <translation>Sprachen des Textes in der Reihenfolge ihrer Wichtigkeit, verbunden durch &apos;+&apos;.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="146"/>
         <source>Manage...</source>
-        <translation type="unfinished"></translation>
+        <translation>Verwalten...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="147"/>
         <source>Download, import or remove the language models.</source>
-        <translation type="unfinished"></translation>
+        <translation>Sprachmodelle herunterladen, importieren oder entfernen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="150"/>
         <source>Languages:</source>
-        <translation type="unfinished"></translation>
+        <translation>Sprachen:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="158"/>
         <source>Models:</source>
-        <translation type="unfinished"></translation>
+        <translation>Modelle:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="162"/>
         <source>Only pages without text</source>
-        <translation type="unfinished"></translation>
+        <translation>Nur Seiten ohne Text</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="163"/>
         <source>Replace OCR created by PDF4QT</source>
-        <translation type="unfinished"></translation>
+        <translation>Von PDF4QT erstellte OCR ersetzen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="164"/>
         <source>Recognize for export only</source>
-        <translation type="unfinished"></translation>
+        <translation>Nur für den Export erkennen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="165"/>
         <source>Existing text:</source>
-        <translation type="unfinished"></translation>
+        <translation>Vorhandener Text:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="169"/>
         <source>Skip them</source>
-        <translation type="unfinished"></translation>
+        <translation>Überspringen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="170"/>
         <source>Recognize scans with a small text masked</source>
-        <translation type="unfinished"></translation>
+        <translation>Scans mit maskiertem kleinem Text erkennen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="171"/>
         <source>Recognize them for export only</source>
-        <translation type="unfinished"></translation>
+        <translation>Nur für den Export erkennen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="172"/>
         <source>Pages with both text and images, or with an ambiguous content, need a decision. The dialog Recognize Text asks for it, the batch uses this choice.</source>
-        <translation type="unfinished"></translation>
+        <translation>Seiten mit Text und Bildern oder mit mehrdeutigem Inhalt erfordern eine Entscheidung. Der Dialog «Text erkennen» fragt danach, der Stapel verwendet diese Auswahl.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="173"/>
         <source>Text and images:</source>
-        <translation type="unfinished"></translation>
+        <translation>Text und Bilder:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="175"/>
         <source>Write the results even if some pages fail</source>
-        <translation type="unfinished"></translation>
+        <translation>Ergebnisse auch schreiben, wenn einzelne Seiten fehlschlagen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="177"/>
         <source>Without it, a file with a failed page is not written at all.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ohne diese Option wird eine Datei mit einer fehlgeschlagenen Seite gar nicht geschrieben.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="179"/>
         <source>Reduce the resolution of too large pages</source>
-        <translation type="unfinished"></translation>
+        <translation>Auflösung zu grosser Seiten reduzieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="181"/>
         <source>Without it, a page too large for the resolution is an error of the page.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ohne diese Option ist eine für die Auflösung zu grosse Seite ein Fehler dieser Seite.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="190"/>
         <source>Output</source>
-        <translation type="unfinished"></translation>
+        <translation>Ausgabe</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="192"/>
         <source>Next to the original file</source>
-        <translation type="unfinished"></translation>
+        <translation>Neben der Originaldatei</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="194"/>
         <source>Into the folder:</source>
-        <translation type="unfinished"></translation>
+        <translation>In den Ordner:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="200"/>
         <source>Browse...</source>
-        <translation type="unfinished"></translation>
+        <translation>Durchsuchen...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="207"/>
         <source>Suffix of the names of the output files, the original files are never overwritten.</source>
-        <translation type="unfinished"></translation>
+        <translation>Suffix der Namen der Ausgabedateien, die Originaldateien werden nie überschrieben.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="208"/>
         <source>Suffix:</source>
-        <translation type="unfinished"></translation>
+        <translation>Suffix:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="210"/>
         <source>Write the PDF with the text layer</source>
-        <translation type="unfinished"></translation>
+        <translation>PDF mit Textebene schreiben</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="216"/>
         <source>Do not change the images</source>
-        <translation type="unfinished"></translation>
+        <translation>Bilder nicht verändern</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="217"/>
         <source>Lossless (JBIG2 generic region, CCITT G4, Flate)</source>
-        <translation type="unfinished"></translation>
+        <translation>Verlustfrei (JBIG2 Generic Region, CCITT G4, Flate)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="218"/>
         <source>Compression of the scanned images of the written pages. The lossy conversion to black and white is offered only in the dialog Recognize Text, where its result can be checked in the preview.</source>
-        <translation type="unfinished"></translation>
+        <translation>Komprimierung der gescannten Bilder der beschriebenen Seiten. Die verlustbehaftete Umwandlung in Schwarzweiss wird nur im Dialog «Text erkennen» angeboten, wo ihr Ergebnis in der Vorschau geprüft werden kann.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="219"/>
         <source>Compression:</source>
-        <translation type="unfinished"></translation>
+        <translation>Komprimierung:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="222"/>
@@ -23570,171 +23596,173 @@ Double-click the row to open the license text.</source>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="224"/>
         <source>hOCR</source>
-        <translation type="unfinished"></translation>
+        <translation>hOCR</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="226"/>
         <source>ALTO</source>
-        <translation type="unfinished"></translation>
+        <translation>ALTO</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="228"/>
         <source>TSV</source>
-        <translation type="unfinished"></translation>
+        <translation>TSV</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="235"/>
         <source>Export:</source>
-        <translation type="unfinished"></translation>
+        <translation>Export:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="237"/>
         <source>Skip the files, whose outputs already exist</source>
-        <translation type="unfinished"></translation>
+        <translation>Dateien überspringen, deren Ausgaben bereits existieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="249"/>
         <source>Start</source>
-        <translation type="unfinished"></translation>
+        <translation>Start</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="251"/>
         <source>Stop</source>
-        <translation type="unfinished"></translation>
+        <translation>Stopp</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="253"/>
         <source>Open Result</source>
-        <translation type="unfinished"></translation>
+        <translation>Ergebnis öffnen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="255"/>
         <source>Close the dialog and open the result of the selected file in the editor.</source>
-        <translation type="unfinished"></translation>
+        <translation>Den Dialog schliessen und das Ergebnis der ausgewählten Datei im Editor öffnen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="296"/>
         <source>Last settings of the dialog Recognize Text</source>
-        <translation type="unfinished"></translation>
+        <translation>Letzte Einstellungen des Dialogs «Text erkennen»</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="300"/>
         <source>Profile: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Profil: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="390"/>
         <source>Engine: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Engine: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="391"/>
         <source>%1 DPI</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 DPI</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="395"/>
         <source>deskew</source>
-        <translation type="unfinished"></translation>
+        <translation>Schräglage korrigieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="399"/>
         <source>automatic orientation</source>
-        <translation type="unfinished"></translation>
+        <translation>automatische Ausrichtung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="403"/>
         <source>noise removal</source>
-        <translation type="unfinished"></translation>
+        <translation>Rauschunterdrückung</translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="407"/>
         <source>%n user word(s)</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n Benutzerwort</numerusform>
+            <numerusform>%n Benutzerwörter</numerusform>
         </translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="497"/>
         <source>Add the files to recognize.</source>
-        <translation type="unfinished"></translation>
+        <translation>Fügen Sie die zu erkennenden Dateien hinzu.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="502"/>
         <source>Select the languages of the text.</source>
-        <translation type="unfinished"></translation>
+        <translation>Wählen Sie die Sprachen des Textes aus.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="510"/>
         <source>OCR engine &apos;%1&apos; is not available. %2</source>
-        <translation type="unfinished"></translation>
+        <translation>Die OCR-Engine &apos;%1&apos; ist nicht verfügbar. %2</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="517"/>
         <source>The language models are not installed: %1. Use the button &apos;Manage...&apos; to install them.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Sprachmodelle sind nicht installiert: %1. Verwenden Sie die Schaltfläche &apos;Verwalten...&apos;, um sie zu installieren.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="525"/>
         <source>Select the PDF with the text layer or at least one export.</source>
-        <translation type="unfinished"></translation>
+        <translation>Wählen Sie das PDF mit Textebene oder mindestens einen Export aus.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="530"/>
         <source>Select the output folder.</source>
-        <translation type="unfinished"></translation>
+        <translation>Wählen Sie den Ausgabeordner aus.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="541"/>
         <source>The output would overwrite the file &apos;%1&apos;, change the suffix.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Ausgabe würde die Datei &apos;%1&apos; überschreiben, ändern Sie das Suffix.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="592"/>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="774"/>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="950"/>
         <source>Waiting</source>
-        <translation type="unfinished"></translation>
+        <translation>Wartet</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="664"/>
         <source>Add Files</source>
-        <translation type="unfinished"></translation>
+        <translation>Dateien hinzufügen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="664"/>
         <source>Portable Document (*.pdf)</source>
-        <translation type="unfinished"></translation>
+        <translation>Portable Document (*.pdf)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="670"/>
         <source>Add Folder</source>
-        <translation type="unfinished"></translation>
+        <translation>Ordner hinzufügen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="696"/>
         <source>Output Folder</source>
-        <translation type="unfinished"></translation>
+        <translation>Ausgabeordner</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="721"/>
         <source>The batch cannot be started:
 
 %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Stapel kann nicht gestartet werden:
+
+%1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="730"/>
         <source>The output folder &apos;%1&apos; cannot be created.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Ausgabeordner &apos;%1&apos; kann nicht erstellt werden.</translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="746"/>
         <source>The outputs of %n file(s) already exist. Do you want to overwrite them?</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Die Ausgaben von %n Datei existieren bereits. Möchten Sie sie überschreiben?</numerusform>
+            <numerusform>Die Ausgaben von %n Dateien existieren bereits. Möchten Sie sie überschreiben?</numerusform>
         </translation>
     </message>
     <message>
@@ -23746,71 +23774,71 @@ Double-click the row to open the license text.</source>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="770"/>
         <source>The outputs already exist.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Ausgaben existieren bereits.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="788"/>
         <source>All files were skipped, their outputs already exist.</source>
-        <translation type="unfinished"></translation>
+        <translation>Alle Dateien wurden übersprungen, ihre Ausgaben existieren bereits.</translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="850"/>
         <source>Recognition of %n file(s) started.</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Die Erkennung von %n Datei wurde gestartet.</numerusform>
+            <numerusform>Die Erkennung von %n Dateien wurde gestartet.</numerusform>
         </translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="860"/>
         <source>Stopping...</source>
-        <translation type="unfinished"></translation>
+        <translation>Wird gestoppt...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="884"/>
         <source>Recognizing</source>
-        <translation type="unfinished"></translation>
+        <translation>Wird erkannt</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="886"/>
         <source>File %1 of %2: %3</source>
-        <translation type="unfinished"></translation>
+        <translation>Datei %1 von %2: %3</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="891"/>
         <source>Recognizing (%1/%2)</source>
-        <translation type="unfinished"></translation>
+        <translation>Wird erkannt (%1/%2)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="903"/>
         <source>Done</source>
-        <translation type="unfinished"></translation>
+        <translation>Fertig</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="911"/>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="952"/>
         <source>Stopped</source>
-        <translation type="unfinished"></translation>
+        <translation>Gestoppt</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="952"/>
         <source>The batch was stopped before the file.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Stapel wurde vor dieser Datei gestoppt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="956"/>
         <source>Finished: %1 succeeded, %2 skipped, %3 failed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Abgeschlossen: %1 erfolgreich, %2 übersprungen, %3 fehlgeschlagen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="959"/>
         <source>Stopped. </source>
-        <translation type="unfinished"></translation>
+        <translation>Gestoppt. </translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrbatchdialog.cpp" line="976"/>
         <source>The batch is running. Do you want to stop it? The file being recognized is not written.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Stapel läuft. Möchten Sie ihn stoppen? Die Datei, die gerade erkannt wird, wird nicht geschrieben.</translation>
     </message>
 </context>
 <context>
@@ -23818,27 +23846,27 @@ Double-click the row to open the license text.</source>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrcompressionpreviewdialog.cpp" line="54"/>
         <source>Comparison of the original and of the compressed image</source>
-        <translation type="unfinished"></translation>
+        <translation>Vergleich des Originalbilds und des komprimierten Bilds</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrcompressionpreviewdialog.cpp" line="112"/>
         <source>No image on this page.</source>
-        <translation type="unfinished"></translation>
+        <translation>Kein Bild auf dieser Seite.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrcompressionpreviewdialog.cpp" line="147"/>
         <source>Original</source>
-        <translation type="unfinished"></translation>
+        <translation>Original</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrcompressionpreviewdialog.cpp" line="148"/>
         <source>Not compressed</source>
-        <translation type="unfinished"></translation>
+        <translation>Nicht komprimiert</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrcompressionpreviewdialog.cpp" line="148"/>
         <source>Compressed</source>
-        <translation type="unfinished"></translation>
+        <translation>Komprimiert</translation>
     </message>
 </context>
 <context>
@@ -23846,17 +23874,17 @@ Double-click the row to open the license text.</source>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrcompressionpreviewdialog.cpp" line="249"/>
         <source>Preview of the Compression</source>
-        <translation type="unfinished"></translation>
+        <translation>Vorschau der Komprimierung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrcompressionpreviewdialog.cpp" line="259"/>
         <source>Previous page (Page Up)</source>
-        <translation type="unfinished"></translation>
+        <translation>Vorherige Seite (Bild auf)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrcompressionpreviewdialog.cpp" line="264"/>
         <source>Next page (Page Down)</source>
-        <translation type="unfinished"></translation>
+        <translation>Nächste Seite (Bild ab)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrcompressionpreviewdialog.cpp" line="268"/>
@@ -23871,7 +23899,7 @@ Double-click the row to open the license text.</source>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrcompressionpreviewdialog.cpp" line="275"/>
         <source>Image of the page</source>
-        <translation type="unfinished"></translation>
+        <translation>Bild der Seite</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrcompressionpreviewdialog.cpp" line="278"/>
@@ -23886,117 +23914,117 @@ Double-click the row to open the license text.</source>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrcompressionpreviewdialog.cpp" line="280"/>
         <source>50 %</source>
-        <translation type="unfinished"></translation>
+        <translation>50 %</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrcompressionpreviewdialog.cpp" line="281"/>
         <source>100 % (1:1)</source>
-        <translation type="unfinished"></translation>
+        <translation>100 % (1:1)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrcompressionpreviewdialog.cpp" line="282"/>
         <source>200 %</source>
-        <translation type="unfinished"></translation>
+        <translation>200 %</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrcompressionpreviewdialog.cpp" line="283"/>
         <source>400 %</source>
-        <translation type="unfinished"></translation>
+        <translation>400 %</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrcompressionpreviewdialog.cpp" line="289"/>
         <source>Image:</source>
-        <translation type="unfinished"></translation>
+        <translation>Bild:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrcompressionpreviewdialog.cpp" line="292"/>
         <source>Zoom:</source>
-        <translation type="unfinished"></translation>
+        <translation>Zoom:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrcompressionpreviewdialog.cpp" line="310"/>
         <source>Method of the conversion to black and white</source>
-        <translation type="unfinished"></translation>
+        <translation>Methode der Umwandlung in Schwarzweiss</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrcompressionpreviewdialog.cpp" line="317"/>
         <source>Manual threshold</source>
-        <translation type="unfinished"></translation>
+        <translation>Manueller Schwellenwert</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrcompressionpreviewdialog.cpp" line="319"/>
         <source>Exclude this image from the compression</source>
-        <translation type="unfinished"></translation>
+        <translation>Dieses Bild von der Komprimierung ausschliessen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrcompressionpreviewdialog.cpp" line="321"/>
         <source>Threshold:</source>
-        <translation type="unfinished"></translation>
+        <translation>Schwellenwert:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrcompressionpreviewdialog.cpp" line="333"/>
         <source>Confirm</source>
-        <translation type="unfinished"></translation>
+        <translation>Bestätigen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrcompressionpreviewdialog.cpp" line="334"/>
         <source>Confirm the compression with these settings</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Komprimierung mit diesen Einstellungen bestätigen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrcompressionpreviewdialog.cpp" line="454"/>
         <source>There is no page to preview.</source>
-        <translation type="unfinished"></translation>
+        <translation>Es gibt keine Seite für die Vorschau.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrcompressionpreviewdialog.cpp" line="461"/>
         <source>Compressing the images of the page %1...</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Bilder der Seite %1 werden komprimiert...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrcompressionpreviewdialog.cpp" line="500"/>
         <source>%1 x %2 px, %3</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 x %2 px, %3</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrcompressionpreviewdialog.cpp" line="514"/>
         <source>The page has no image, which could be compressed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Seite enthält kein Bild, das komprimiert werden könnte.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrcompressionpreviewdialog.cpp" line="515"/>
         <source>Images of the page: %1 -&gt; %2.</source>
-        <translation type="unfinished"></translation>
+        <translation>Bilder der Seite: %1 -&gt; %2.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrcompressionpreviewdialog.cpp" line="524"/>
         <source>No image on this page.</source>
-        <translation type="unfinished"></translation>
+        <translation>Kein Bild auf dieser Seite.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrcompressionpreviewdialog.cpp" line="541"/>
         <source>Class: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Klasse: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrcompressionpreviewdialog.cpp" line="542"/>
         <source>Original: %1, %2</source>
-        <translation type="unfinished"></translation>
+        <translation>Original: %1, %2</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrcompressionpreviewdialog.cpp" line="542"/>
         <source>uncompressed</source>
-        <translation type="unfinished"></translation>
+        <translation>unkomprimiert</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrcompressionpreviewdialog.cpp" line="545"/>
         <source>New: %1, %2</source>
-        <translation type="unfinished"></translation>
+        <translation>Neu: %1, %2</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrcompressionpreviewdialog.cpp" line="547"/>
         <source>Result: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Ergebnis: %1</translation>
     </message>
 </context>
 <context>
@@ -24005,103 +24033,103 @@ Double-click the row to open the license text.</source>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="289"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="350"/>
         <source>Original page</source>
-        <translation type="unfinished"></translation>
+        <translation>Originalseite</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="290"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="351"/>
         <source>Working image</source>
-        <translation type="unfinished"></translation>
+        <translation>Arbeitsbild</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="340"/>
         <source>%1 %</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 %</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="352"/>
         <source>Side by side</source>
-        <translation type="unfinished"></translation>
+        <translation>Nebeneinander</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="354"/>
         <source>Pages without text (heuristic)</source>
-        <translation type="unfinished"></translation>
+        <translation>Seiten ohne Text (heuristisch)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="355"/>
         <source>Pages with own OCR layer</source>
-        <translation type="unfinished"></translation>
+        <translation>Seiten mit eigener OCR-Ebene</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="356"/>
         <source>Pages with errors</source>
-        <translation type="unfinished"></translation>
+        <translation>Seiten mit Fehlern</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="357"/>
         <source>Pages waiting for review</source>
-        <translation type="unfinished"></translation>
+        <translation>Seiten, die auf Prüfung warten</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="359"/>
         <source>All pages of the range</source>
-        <translation type="unfinished"></translation>
+        <translation>Alle Seiten des Bereichs</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="360"/>
         <source>Odd pages only</source>
-        <translation type="unfinished"></translation>
+        <translation>Nur ungerade Seiten</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="361"/>
         <source>Even pages only</source>
-        <translation type="unfinished"></translation>
+        <translation>Nur gerade Seiten</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="368"/>
         <source>%1 %2</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 %2</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="372"/>
         <source>Fast (built-in models)</source>
-        <translation type="unfinished"></translation>
+        <translation>Schnell (integrierte Modelle)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="373"/>
         <source>Standard (larger models, download needed)</source>
-        <translation type="unfinished"></translation>
+        <translation>Standard (grössere Modelle, Download erforderlich)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="374"/>
         <source>Quality (largest models, download needed)</source>
-        <translation type="unfinished"></translation>
+        <translation>Qualität (grösste Modelle, Download erforderlich)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="376"/>
         <source>Only pages without text</source>
-        <translation type="unfinished"></translation>
+        <translation>Nur Seiten ohne Text</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="377"/>
         <source>Add text in the drawn regions</source>
-        <translation type="unfinished"></translation>
+        <translation>Text in den gezeichneten Bereichen hinzufügen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="378"/>
         <source>Replace OCR created by PDF4QT</source>
-        <translation type="unfinished"></translation>
+        <translation>Von PDF4QT erstellte OCR ersetzen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="379"/>
         <source>Recognize for review/export only</source>
-        <translation type="unfinished"></translation>
+        <translation>Nur zur Prüfung/zum Export erkennen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="383"/>
         <source>%1 DPI</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 DPI</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="385"/>
@@ -24114,72 +24142,72 @@ Double-click the row to open the license text.</source>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4341"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4343"/>
         <source>Common settings</source>
-        <translation type="unfinished"></translation>
+        <translation>Allgemeine Einstellungen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="393"/>
         <source>No rotation</source>
-        <translation type="unfinished"></translation>
+        <translation>Keine Drehung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="394"/>
         <source>90 degrees clockwise</source>
-        <translation type="unfinished"></translation>
+        <translation>90 Grad im Uhrzeigersinn</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="395"/>
         <source>180 degrees</source>
-        <translation type="unfinished"></translation>
+        <translation>180 Grad</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="396"/>
         <source>270 degrees clockwise</source>
-        <translation type="unfinished"></translation>
+        <translation>270 Grad im Uhrzeigersinn</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="399"/>
         <source>Automatic (engine)</source>
-        <translation type="unfinished"></translation>
+        <translation>Automatisch (Engine)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="400"/>
         <source>Otsu (PDF4QT)</source>
-        <translation type="unfinished"></translation>
+        <translation>Otsu (PDF4QT)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="401"/>
         <source>Adaptive Otsu (engine)</source>
-        <translation type="unfinished"></translation>
+        <translation>Adaptives Otsu (Engine)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="402"/>
         <source>Sauvola (engine)</source>
-        <translation type="unfinished"></translation>
+        <translation>Sauvola (Engine)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="404"/>
         <source>Add/update invisible text in the current document</source>
-        <translation type="unfinished"></translation>
+        <translation>Unsichtbaren Text im aktuellen Dokument hinzufügen/aktualisieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="405"/>
         <source>Create a copy of the document with OCR</source>
-        <translation type="unfinished"></translation>
+        <translation>Kopie des Dokuments mit OCR erstellen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="406"/>
         <source>Only export the recognized text</source>
-        <translation type="unfinished"></translation>
+        <translation>Nur den erkannten Text exportieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="408"/>
         <source>Readable page label</source>
-        <translation type="unfinished"></translation>
+        <translation>Lesbare Seitenbezeichnung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="409"/>
         <source>Form feed</source>
-        <translation type="unfinished"></translation>
+        <translation>Seitenvorschub</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="410"/>
@@ -24189,125 +24217,125 @@ Double-click the row to open the license text.</source>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="425"/>
         <source>Plain text (TXT)</source>
-        <translation type="unfinished"></translation>
+        <translation>Nur Text (TXT)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="436"/>
         <source>All words</source>
-        <translation type="unfinished"></translation>
+        <translation>Alle Wörter</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="437"/>
         <source>Words requiring review</source>
-        <translation type="unfinished"></translation>
+        <translation>Wörter, die geprüft werden müssen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="438"/>
         <source>Words below the confidence threshold</source>
-        <translation type="unfinished"></translation>
+        <translation>Wörter unter dem Konfidenz-Schwellenwert</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="439"/>
         <source>Words not found in the dictionary</source>
-        <translation type="unfinished"></translation>
+        <translation>Wörter, die nicht im Wörterbuch stehen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="440"/>
         <source>Words with unknown confidence</source>
-        <translation type="unfinished"></translation>
+        <translation>Wörter mit unbekannter Konfidenz</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="441"/>
         <source>Corrected words</source>
-        <translation type="unfinished"></translation>
+        <translation>Korrigierte Wörter</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="442"/>
         <source>Confirmed words</source>
-        <translation type="unfinished"></translation>
+        <translation>Bestätigte Wörter</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="443"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3649"/>
         <source>Not text</source>
-        <translation type="unfinished"></translation>
+        <translation>Kein Text</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="445"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5359"/>
         <source>Current page</source>
-        <translation type="unfinished"></translation>
+        <translation>Aktuelle Seite</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="446"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5359"/>
         <source>Checked pages</source>
-        <translation type="unfinished"></translation>
+        <translation>Markierte Seiten</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="447"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5359"/>
         <source>All results</source>
-        <translation type="unfinished"></translation>
+        <translation>Alle Ergebnisse</translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="594"/>
         <source>%n region(s) created from the detected blocks. They can be moved, resized, renamed and removed.</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n Bereich aus den erkannten Blöcken erstellt. Er kann verschoben, in der Grösse geändert, umbenannt und entfernt werden.</numerusform>
+            <numerusform>%n Bereiche aus den erkannten Blöcken erstellt. Sie können verschoben, in der Grösse geändert, umbenannt und entfernt werden.</numerusform>
         </translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="595"/>
         <source>No block without a region was found on the page.</source>
-        <translation type="unfinished"></translation>
+        <translation>Auf der Seite wurde kein Block ohne Bereich gefunden.</translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="710"/>
         <source>The corners were used for %n page(s).</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Die Ecken wurden für %n Seite verwendet.</numerusform>
+            <numerusform>Die Ecken wurden für %n Seiten verwendet.</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="713"/>
         <source>%n page(s) of a different size were skipped.</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n Seite mit abweichender Grösse wurde übersprungen.</numerusform>
+            <numerusform>%n Seiten mit abweichender Grösse wurden übersprungen.</numerusform>
         </translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="733"/>
         <source>The corners are not used: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Ecken werden nicht verwendet: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="796"/>
         <source>Place the cursor inside the text of the word, where it should be split.</source>
-        <translation type="unfinished"></translation>
+        <translation>Setzen Sie den Cursor in den Text des Worts, an der Stelle, an der es getrennt werden soll.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="1359"/>
         <source>Original</source>
-        <translation type="unfinished"></translation>
+        <translation>Original</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="1363"/>
         <source>Page cannot be displayed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Seite kann nicht angezeigt werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="1378"/>
         <source> (orientation is detected during the recognition)</source>
-        <translation type="unfinished"></translation>
+        <translation> (die Ausrichtung wird bei der Erkennung ermittelt)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="1385"/>
         <source>Working image cannot be created.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Arbeitsbild kann nicht erstellt werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="1530"/>
@@ -24316,7 +24344,11 @@ Double-click the row to open the license text.</source>
 %2
 
 Do you want to open the language manager to download them?</source>
-        <translation type="unfinished"></translation>
+        <translation>Die folgenden Sprachmodelle sind für das Profil &apos;%1&apos; nicht installiert:
+
+%2
+
+Möchten Sie die Sprachverwaltung öffnen, um sie herunterzuladen?</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="433"/>
@@ -24327,83 +24359,85 @@ Do you want to open the language manager to download them?</source>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="1625"/>
         <source>Languages are determined by the engine</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Sprachen werden von der Engine bestimmt</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="1629"/>
         <source>The selected engine does not use the language models managed by the application.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die gewählte Engine verwendet die von der Anwendung verwalteten Sprachmodelle nicht.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="1670"/>
         <source>Not installed for this profile: %1. The languages are not replaced by another model; download them in the language manager.</source>
-        <translation type="unfinished"></translation>
+        <translation>Für dieses Profil nicht installiert: %1. Die Sprachen werden nicht durch ein anderes Modell ersetzt; laden Sie sie in der Sprachverwaltung herunter.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="1674"/>
         <source>No language model is installed for this profile.</source>
-        <translation type="unfinished"></translation>
+        <translation>Für dieses Profil ist kein Sprachmodell installiert.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="1711"/>
         <source>Current page: %1 x %2 pixels (%3 MP), about %4 MB of memory.</source>
-        <translation type="unfinished"></translation>
+        <translation>Aktuelle Seite: %1 x %2 Pixel (%3 MP), etwa %4 MB Speicher.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="1714"/>
         <source>The page is too large for %1 DPI; %2 DPI would be used. Select a lower resolution or recognize smaller regions.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Seite ist für %1 DPI zu gross; es würden %2 DPI verwendet. Wählen Sie eine niedrigere Auflösung oder erkennen Sie kleinere Bereiche.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="1777"/>
         <source>Checked pages: %1 to recognize, %2 to skip, %3 to decide manually.</source>
-        <translation type="unfinished"></translation>
+        <translation>Markierte Seiten: %1 zu erkennen, %2 zu überspringen, %3 manuell zu entscheiden.</translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="1780"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2160"/>
         <source>%n page(s) are not analyzed yet.</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n Seite ist noch nicht analysiert.</numerusform>
+            <numerusform>%n Seiten sind noch nicht analysiert.</numerusform>
         </translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="1784"/>
         <source>Results of this mode are never written into the PDF.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ergebnisse dieses Modus werden nie in das PDF geschrieben.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="1810"/>
         <source>Save Profile</source>
-        <translation type="unfinished"></translation>
+        <translation>Profil speichern</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="1810"/>
         <source>Name of the profile:</source>
-        <translation type="unfinished"></translation>
+        <translation>Name des Profils:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="1851"/>
         <source>The profile &apos;%1&apos; belongs to the engine &apos;%2&apos;, which is not available.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Profil &apos;%1&apos; gehört zur Engine &apos;%2&apos;, die nicht verfügbar ist.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="1861"/>
         <source>The profile requires language models, which are not installed:
 
 %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Profil benötigt Sprachmodelle, die nicht installiert sind:
+
+%1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="1869"/>
         <source>Do you want to delete the profile &apos;%1&apos;?</source>
-        <translation type="unfinished"></translation>
+        <translation>Möchten Sie das Profil &apos;%1&apos; löschen?</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2013"/>
         <source>The working image is corrected to the rectangle of the document; deskew is not applied.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Arbeitsbild wird auf das Dokumentrechteck korrigiert; die Schräglagenkorrektur wird nicht angewendet.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2094"/>
@@ -24413,40 +24447,40 @@ Do you want to open the language manager to download them?</source>
     <message numerus="yes">
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2154"/>
         <source>%n page(s) selected.</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n Seite ausgewählt.</numerusform>
+            <numerusform>%n Seiten ausgewählt.</numerusform>
         </translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2157"/>
         <source>The selection is based on a heuristic analysis of the pages; check it and change it manually, if needed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Auswahl basiert auf einer heuristischen Analyse der Seiten; prüfen Sie sie und ändern Sie sie bei Bedarf manuell.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2171"/>
         <source>Waiting</source>
-        <translation type="unfinished"></translation>
+        <translation>Wartet</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2173"/>
         <source>Preparing</source>
-        <translation type="unfinished"></translation>
+        <translation>Wird vorbereitet</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2175"/>
         <source>Recognizing</source>
-        <translation type="unfinished"></translation>
+        <translation>Wird erkannt</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2177"/>
         <source>Done</source>
-        <translation type="unfinished"></translation>
+        <translation>Fertig</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2179"/>
         <source>No text found</source>
-        <translation type="unfinished"></translation>
+        <translation>Kein Text gefunden</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2181"/>
@@ -24461,47 +24495,47 @@ Do you want to open the language manager to download them?</source>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2185"/>
         <source>Cancelled</source>
-        <translation type="unfinished"></translation>
+        <translation>Abgebrochen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2187"/>
         <source>Outdated</source>
-        <translation type="unfinished"></translation>
+        <translation>Veraltet</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2197"/>
         <source>not analyzed</source>
-        <translation type="unfinished"></translation>
+        <translation>nicht analysiert</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2199"/>
         <source>image page without text</source>
-        <translation type="unfinished"></translation>
+        <translation>Bildseite ohne Text</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2201"/>
         <source>page with visible text</source>
-        <translation type="unfinished"></translation>
+        <translation>Seite mit sichtbarem Text</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2203"/>
         <source>page with invisible text</source>
-        <translation type="unfinished"></translation>
+        <translation>Seite mit unsichtbarem Text</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2205"/>
         <source>mixed page (text and images)</source>
-        <translation type="unfinished"></translation>
+        <translation>gemischte Seite (Text und Bilder)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2207"/>
         <source>empty page</source>
-        <translation type="unfinished"></translation>
+        <translation>leere Seite</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2209"/>
         <source>ambiguous content</source>
-        <translation type="unfinished"></translation>
+        <translation>mehrdeutiger Inhalt</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2225"/>
@@ -24511,251 +24545,259 @@ Do you want to open the language manager to download them?</source>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2228"/>
         <source> (label %1)</source>
-        <translation type="unfinished"></translation>
+        <translation> (Bezeichnung %1)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2241"/>
         <source>, own OCR layer</source>
-        <translation type="unfinished"></translation>
+        <translation>, eigene OCR-Ebene</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2243"/>
         <source>Content: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Inhalt: %1</translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2254"/>
         <source>: %n word(s)</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>: %n Wort</numerusform>
+            <numerusform>: %n Wörter</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2257"/>
         <source>, %n to review</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>, %n zu prüfen</numerusform>
+            <numerusform>, %n zu prüfen</numerusform>
         </translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2261"/>
         <source>, corrected</source>
-        <translation type="unfinished"></translation>
+        <translation>, korrigiert</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2268"/>
         <source>Error [%1] in step &apos;%2&apos;: %3</source>
-        <translation type="unfinished"></translation>
+        <translation>Fehler [%1] im Schritt &apos;%2&apos;: %3</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2282"/>
         <source>Recognized in %1 s at %2 DPI (requested %3 DPI), image %4 x %5 pixels.</source>
-        <translation type="unfinished"></translation>
+        <translation>In %1 s bei %2 DPI erkannt (angefordert %3 DPI), Bild %4 x %5 Pixel.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2285"/>
         <source>Engine: %1 %2; models: %3</source>
-        <translation type="unfinished"></translation>
+        <translation>Engine: %1 %2; Modelle: %3</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2286"/>
         <source>Pipeline: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Pipeline: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2289"/>
         <source>Detected orientation: rotation %1 degrees, confidence indicator %2/100.</source>
-        <translation type="unfinished"></translation>
+        <translation>Erkannte Ausrichtung: Drehung %1 Grad, Konfidenzindikator %2/100.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2298"/>
         <source>Perspective corrected ⬚</source>
-        <translation type="unfinished"></translation>
+        <translation>Perspektive korrigiert ⬚</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2302"/>
         <source>Different settings *</source>
-        <translation type="unfinished"></translation>
+        <translation>Abweichende Einstellungen *</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2307"/>
         <source>Review/export only</source>
-        <translation type="unfinished"></translation>
+        <translation>Nur Prüfung/Export</translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2315"/>
         <source>%n region(s)</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n Bereich</numerusform>
+            <numerusform>%n Bereiche</numerusform>
         </translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2331"/>
         <source>No page is checked.</source>
-        <translation type="unfinished"></translation>
+        <translation>Keine Seite ist markiert.</translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2342"/>
         <source>%n page(s) checked: %1. Work estimate: %2 megapixels at %3 DPI.</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n Seite markiert: %1. Geschätzter Aufwand: %2 Megapixel bei %3 DPI.</numerusform>
+            <numerusform>%n Seiten markiert: %1. Geschätzter Aufwand: %2 Megapixel bei %3 DPI.</numerusform>
         </translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2370"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2371"/>
         <source>Loading...</source>
-        <translation type="unfinished"></translation>
+        <translation>Wird geladen...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2385"/>
         <source>Content: %1.</source>
-        <translation type="unfinished"></translation>
+        <translation>Inhalt: %1.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2392"/>
         <source>Error in step &apos;%1&apos;: %2</source>
-        <translation type="unfinished"></translation>
+        <translation>Fehler im Schritt &apos;%1&apos;: %2</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2400"/>
         <source>No text was found, although the page is not empty. Try a different resolution, language or layout, or disable the blank page detection.</source>
-        <translation type="unfinished"></translation>
+        <translation>Es wurde kein Text gefunden, obwohl die Seite nicht leer ist. Versuchen Sie eine andere Auflösung, Sprache oder ein anderes Layout oder deaktivieren Sie die Erkennung leerer Seiten.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2404"/>
         <source>Recognized at %1 DPI in %2 s.</source>
-        <translation type="unfinished"></translation>
+        <translation>Bei %1 DPI in %2 s erkannt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2425"/>
         <source>The page is skewed by %1°. Straightening in OCR does not change the visible page; use Tools &gt; Prepare Scanned Pages before the recognition to straighten it permanently.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Seite ist um %1° schräg. Das Geradestellen in der OCR ändert die sichtbare Seite nicht; verwenden Sie vor der Erkennung Werkzeuge &gt; Gescannte Seiten vorbereiten, um sie dauerhaft geradezustellen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3172"/>
         <source>Stopping...</source>
-        <translation type="unfinished"></translation>
+        <translation>Wird gestoppt...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2475"/>
         <source>OCR engine is not available. %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Die OCR-Engine ist nicht verfügbar. %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2488"/>
         <source>Recognition cannot be started:
 
 %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Erkennung kann nicht gestartet werden:
+
+%1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2948"/>
         <source>%1
 
 Do you want to open the language manager?</source>
-        <translation type="unfinished"></translation>
+        <translation>%1
+
+Möchten Sie die Sprachverwaltung öffnen?</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5045"/>
         <source>The compression of the scanned images is lossy. Check its result in the preview and confirm it before the text layer is written.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Komprimierung der gescannten Bilder ist verlustbehaftet. Prüfen Sie das Ergebnis in der Vorschau und bestätigen Sie es, bevor die Textebene geschrieben wird.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5128"/>
         <source>Compressing the images and writing the text layer...</source>
-        <translation type="unfinished"></translation>
+        <translation>Bilder werden komprimiert und Textebene wird geschrieben...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2576"/>
         <source>Page %1: overlapping regions with different settings.</source>
-        <translation type="unfinished"></translation>
+        <translation>Seite %1: überlappende Bereiche mit unterschiedlichen Einstellungen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2601"/>
         <source>Recognition cannot be started. Resolve the overlapping regions first:
 
 %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Erkennung kann nicht gestartet werden. Lösen Sie zuerst die überlappenden Bereiche auf:
+
+%1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2630"/>
         <source>Pages to recognize: %1
 Pages to skip because of the existing text: %2
 Pages requiring your decision: %3</source>
-        <translation type="unfinished"></translation>
+        <translation>Zu erkennende Seiten: %1
+Wegen vorhandenem Text zu überspringende Seiten: %2
+Seiten, die Ihre Entscheidung erfordern: %3</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2622"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2635"/>
         <source>Page %1: %2</source>
-        <translation type="unfinished"></translation>
+        <translation>Seite %1: %2</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2654"/>
         <source>Skipped pages are not recognized. Use the mode &apos;Recognize for review/export only&apos; to recognize them without writing into the PDF.</source>
-        <translation type="unfinished"></translation>
+        <translation>Übersprungene Seiten werden nicht erkannt. Verwenden Sie den Modus &apos;Nur zur Prüfung/zum Export erkennen&apos;, um sie zu erkennen, ohne in das PDF zu schreiben.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2666"/>
         <source>Continue</source>
-        <translation type="unfinished"></translation>
+        <translation>Fortfahren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2667"/>
         <source>Recognize Them for Review Only</source>
-        <translation type="unfinished"></translation>
+        <translation>Nur zur Prüfung erkennen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2742"/>
         <source>Pages %1 contain manual corrections.</source>
-        <translation type="unfinished"></translation>
+        <translation>Seiten %1 enthalten manuelle Korrekturen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2743"/>
         <source>The repeated recognition does not overwrite the corrections automatically. You can keep the current results of these pages, or compare the new recognition with the current text after it finishes and decide for every page.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die wiederholte Erkennung überschreibt die Korrekturen nicht automatisch. Sie können die aktuellen Ergebnisse dieser Seiten behalten oder die neue Erkennung nach Abschluss mit dem aktuellen Text vergleichen und für jede Seite entscheiden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2744"/>
         <source>Keep Corrections (Skip Pages)</source>
-        <translation type="unfinished"></translation>
+        <translation>Korrekturen behalten (Seiten überspringen)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2745"/>
         <source>Recognize and Compare</source>
-        <translation type="unfinished"></translation>
+        <translation>Erkennen und vergleichen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2899"/>
         <source>Existing text policy</source>
-        <translation type="unfinished"></translation>
+        <translation>Richtlinie für vorhandenen Text</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3101"/>
         <source>Recognition cannot be started.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Erkennung kann nicht gestartet werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3281"/>
         <source>Finished in %1 s: %2 recognized, %3 without text, %4 errors, %5 cancelled.</source>
-        <translation type="unfinished"></translation>
+        <translation>Abgeschlossen in %1 s: %2 erkannt, %3 ohne Text, %4 Fehler, %5 abgebrochen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3285"/>
         <source>Stopped. </source>
-        <translation type="unfinished"></translation>
+        <translation>Gestoppt. </translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3289"/>
         <source>Previous results of %n page(s) were kept.</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Frühere Ergebnisse von %n Seite wurden beibehalten.</numerusform>
+            <numerusform>Frühere Ergebnisse von %n Seiten wurden beibehalten.</numerusform>
         </translation>
     </message>
     <message>
@@ -24763,31 +24805,37 @@ Pages requiring your decision: %3</source>
         <source>Recognition failed in step &apos;%1&apos;:
 
 %2</source>
-        <translation type="unfinished"></translation>
+        <translation>Erkennung im Schritt «%1» fehlgeschlagen:
+
+%2</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3326"/>
         <source>%1
 
 The results are partial. Do you want to check only the pages with errors, so they can be recognized again with the same or changed settings?</source>
-        <translation type="unfinished"></translation>
+        <translation>%1
+
+Die Ergebnisse sind unvollständig. Möchten Sie nur die Seiten mit Fehlern markieren, damit sie mit denselben oder geänderten Einstellungen erneut erkannt werden können?</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3348"/>
         <source>Page %1: repeated recognition failed, the previous result is kept.
 
 %2</source>
-        <translation type="unfinished"></translation>
+        <translation>Seite %1: Die wiederholte Erkennung ist fehlgeschlagen, das vorherige Ergebnis bleibt erhalten.
+
+%2</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3357"/>
         <source>Page %1 was recognized again. The current result contains manual corrections.</source>
-        <translation type="unfinished"></translation>
+        <translation>Seite %1 wurde erneut erkannt. Das aktuelle Ergebnis enthält manuelle Korrekturen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3358"/>
         <source>Do you want to replace the current result by the new recognition? The replacement can be undone.</source>
-        <translation type="unfinished"></translation>
+        <translation>Möchten Sie das aktuelle Ergebnis durch die neue Erkennung ersetzen? Das Ersetzen kann rückgängig gemacht werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3359"/>
@@ -24796,7 +24844,11 @@ The results are partial. Do you want to check only the pages with errors, so the
 
 NEW RECOGNITION:
 %2</source>
-        <translation type="unfinished"></translation>
+        <translation>AKTUELLER TEXT:
+%1
+
+NEUE ERKENNUNG:
+%2</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3360"/>
@@ -24806,12 +24858,12 @@ NEW RECOGNITION:
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3361"/>
         <source>Keep Current</source>
-        <translation type="unfinished"></translation>
+        <translation>Aktuelles behalten</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3422"/>
         <source>No text was found in the selected area. The previous result is kept.</source>
-        <translation type="unfinished"></translation>
+        <translation>Im gewählten Bereich wurde kein Text gefunden. Das vorherige Ergebnis bleibt erhalten.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3437"/>
@@ -24822,603 +24874,612 @@ New recognition:
 %2
 
 Do you want to replace the current text?</source>
-        <translation type="unfinished"></translation>
+        <translation>Aktueller Text:
+%1
+
+Neue Erkennung:
+%2
+
+Möchten Sie den aktuellen Text ersetzen?</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3465"/>
         <source>Select a word or a line first.</source>
-        <translation type="unfinished"></translation>
+        <translation>Wählen Sie zuerst ein Wort oder eine Zeile aus.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3469"/>
         <source>What should be recognized again?</source>
-        <translation type="unfinished"></translation>
+        <translation>Was soll erneut erkannt werden?</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3470"/>
         <source>Whole Line</source>
-        <translation type="unfinished"></translation>
+        <translation>Ganze Zeile</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3471"/>
         <source>Selected Word</source>
-        <translation type="unfinished"></translation>
+        <translation>Gewähltes Wort</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3575"/>
         <source>Block %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Block %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3578"/>
         <source> (region %1)</source>
-        <translation type="unfinished"></translation>
+        <translation> (Bereich %1)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3626"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3662"/>
         <source>n/a</source>
-        <translation type="unfinished"></translation>
+        <translation>k. A.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3632"/>
         <source> (line)</source>
-        <translation type="unfinished"></translation>
+        <translation> (Zeile)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3640"/>
         <source>To review</source>
-        <translation type="unfinished"></translation>
+        <translation>Zu prüfen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3640"/>
         <source>Unreviewed</source>
-        <translation type="unfinished"></translation>
+        <translation>Ungeprüft</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3643"/>
         <source>Confirmed</source>
-        <translation type="unfinished"></translation>
+        <translation>Bestätigt</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3646"/>
         <source>Corrected</source>
-        <translation type="unfinished"></translation>
+        <translation>Korrigiert</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3654"/>
         <source>, in excluded region</source>
-        <translation type="unfinished"></translation>
+        <translation>, in ausgeschlossenem Bereich</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3658"/>
         <source>, extreme scaling</source>
-        <translation type="unfinished"></translation>
+        <translation>, extreme Skalierung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3665"/>
         <source>yes</source>
-        <translation type="unfinished"></translation>
+        <translation>ja</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3665"/>
         <source>no</source>
-        <translation type="unfinished"></translation>
+        <translation>nein</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3669"/>
         <source>, not in dictionary</source>
-        <translation type="unfinished"></translation>
+        <translation>, nicht im Wörterbuch</translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3748"/>
         <source>%n word(s)</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n Wort</numerusform>
+            <numerusform>%n Wörter</numerusform>
         </translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3752"/>
         <source>%1 below the threshold %2 (%3 % of %4 words with a score)</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 unter dem Schwellenwert %2 (%3 % von %4 Wörtern mit Bewertung)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3754"/>
         <source>line scores</source>
-        <translation type="unfinished"></translation>
+        <translation>Zeilenbewertungen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3754"/>
         <source>word scores</source>
-        <translation type="unfinished"></translation>
+        <translation>Wortbewertungen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3755"/>
         <source>arithmetic mean of the original %1: %2/100</source>
-        <translation type="unfinished"></translation>
+        <translation>arithmetisches Mittel der Originalwerte %1: %2/100</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3757"/>
         <source>unknown confidence: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>unbekannte Zuverlässigkeit: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3758"/>
         <source>manually added: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>manuell hinzugefügt: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3761"/>
         <source>not in dictionary: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>nicht im Wörterbuch: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3763"/>
         <source>to review: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>zu prüfen: %1</translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3764"/>
         <source>%n line(s) in %1 block(s)</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n Zeile in %1 Block</numerusform>
+            <numerusform>%n Zeilen in %1 Blöcken</numerusform>
         </translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3802"/>
         <source>High scores do not prove that the transcript of the page is complete; check the areas without any detected text in the page view.</source>
-        <translation type="unfinished"></translation>
+        <translation>Hohe Bewertungen beweisen nicht, dass die Texterfassung der Seite vollständig ist. Prüfen Sie in der Seitenansicht die Bereiche ohne erkannten Text.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3819"/>
         <source>(inserted manually)</source>
-        <translation type="unfinished"></translation>
+        <translation>(manuell eingefügt)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3825"/>
         <source>Confidence is not available</source>
-        <translation type="unfinished"></translation>
+        <translation>Zuverlässigkeit nicht verfügbar</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3833"/>
         <source>Manually corrected; original confidence %1/100</source>
-        <translation type="unfinished"></translation>
+        <translation>Manuell korrigiert; ursprüngliche Zuverlässigkeit %1/100</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3837"/>
         <source>%1/100 (score of the whole line, not of the word)</source>
-        <translation type="unfinished"></translation>
+        <translation>%1/100 (Bewertung der ganzen Zeile, nicht des Worts)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3837"/>
         <source>%1/100 (engine score, not a probability of correctness)</source>
-        <translation type="unfinished"></translation>
+        <translation>%1/100 (Bewertung der Engine, keine Wahrscheinlichkeit der Richtigkeit)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3842"/>
         <source>found in the dictionary of the language model</source>
-        <translation type="unfinished"></translation>
+        <translation>im Wörterbuch des Sprachmodells gefunden</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3842"/>
         <source>not found in the dictionary of the language model</source>
-        <translation type="unfinished"></translation>
+        <translation>nicht im Wörterbuch des Sprachmodells gefunden</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3850"/>
         <source>Not reviewed</source>
-        <translation type="unfinished"></translation>
+        <translation>Nicht geprüft</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3853"/>
         <source>Confirmed by the user</source>
-        <translation type="unfinished"></translation>
+        <translation>Vom Benutzer bestätigt</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3856"/>
         <source>Corrected by the user</source>
-        <translation type="unfinished"></translation>
+        <translation>Vom Benutzer korrigiert</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3859"/>
         <source>Not text (will not be written)</source>
-        <translation type="unfinished"></translation>
+        <translation>Kein Text (wird nicht geschrieben)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3864"/>
         <source>, %1</source>
-        <translation type="unfinished"></translation>
+        <translation>, %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3868"/>
         <source>unknown language</source>
-        <translation type="unfinished"></translation>
+        <translation>unbekannte Sprache</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3871"/>
         <source>; %1 %2</source>
-        <translation type="unfinished"></translation>
+        <translation>; %1 %2</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3879"/>
         <source>geometry from the engine</source>
-        <translation type="unfinished"></translation>
+        <translation>Geometrie von der Engine</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3882"/>
         <source>estimated geometry (check the box)</source>
-        <translation type="unfinished"></translation>
+        <translation>geschätzte Geometrie (Rahmen prüfen)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3885"/>
         <source>geometry edited manually</source>
-        <translation type="unfinished"></translation>
+        <translation>Geometrie manuell bearbeitet</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3888"/>
         <source>geometry read from the document</source>
-        <translation type="unfinished"></translation>
+        <translation>Geometrie aus dem Dokument gelesen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3891"/>
         <source>geometry of digital text</source>
-        <translation type="unfinished"></translation>
+        <translation>Geometrie von digitalem Text</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3895"/>
         <source>whole page</source>
-        <translation type="unfinished"></translation>
+        <translation>ganze Seite</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3790"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3904"/>
         <source>region %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Bereich %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3909"/>
         <source>%1; %2</source>
-        <translation type="unfinished"></translation>
+        <translation>%1; %2</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4052"/>
         <source>Do you want to delete the whole line?</source>
-        <translation type="unfinished"></translation>
+        <translation>Möchten Sie die ganze Zeile löschen?</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4087"/>
         <source>No other word requires a review. Note that a complete review also includes the areas, where no text was detected.</source>
-        <translation type="unfinished"></translation>
+        <translation>Kein weiteres Wort muss geprüft werden. Beachten Sie, dass eine vollständige Prüfung auch die Bereiche umfasst, in denen kein Text erkannt wurde.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4131"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4197"/>
         <source>Text &apos;%1&apos; was not found in the OCR results.</source>
-        <translation type="unfinished"></translation>
+        <translation>Text «%1» wurde in den OCR-Ergebnissen nicht gefunden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4220"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4230"/>
         <source>Page %1: %2 -&gt; %3</source>
-        <translation type="unfinished"></translation>
+        <translation>Seite %1: %2 -&gt; %3</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4235"/>
         <source>... and %1 more</source>
-        <translation type="unfinished"></translation>
+        <translation>... und %1 weitere</translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4238"/>
         <source>%n occurrence(s) of &apos;%1&apos; will be replaced by &apos;%2&apos; on %3 page(s).</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n Vorkommen von «%1» wird auf %3 Seite(n) durch «%2» ersetzt.</numerusform>
+            <numerusform>%n Vorkommen von «%1» werden auf %3 Seite(n) durch «%2» ersetzt.</numerusform>
         </translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4240"/>
         <source>The replacement changes only the invisible text, not the scanned image. The whole replacement can be undone in a single step.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Ersetzen ändert nur den unsichtbaren Text, nicht das gescannte Bild. Der gesamte Ersetzungsvorgang kann in einem einzigen Schritt rückgängig gemacht werden.</translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4248"/>
         <source>%n occurrence(s) replaced.</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n Vorkommen ersetzt.</numerusform>
+            <numerusform>%n Vorkommen ersetzt.</numerusform>
         </translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4261"/>
         <source>Page %1 is being recognized, it can be changed after the recognition finishes.</source>
-        <translation type="unfinished"></translation>
+        <translation>Seite %1 wird gerade erkannt und kann nach Abschluss der Erkennung geändert werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4290"/>
         <source>Add Text Line</source>
-        <translation type="unfinished"></translation>
+        <translation>Textzeile hinzufügen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4290"/>
         <source>Text of the line:</source>
-        <translation type="unfinished"></translation>
+        <translation>Text der Zeile:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4329"/>
         <source>Region</source>
-        <translation type="unfinished"></translation>
+        <translation>Bereich</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4334"/>
         <source>Recognize text</source>
-        <translation type="unfinished"></translation>
+        <translation>Text erkennen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4335"/>
         <source>Leave out</source>
-        <translation type="unfinished"></translation>
+        <translation>Auslassen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4350"/>
         <source>&amp;Name:</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Name:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4351"/>
         <source>&amp;Type:</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Typ:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4352"/>
         <source>Reading &amp;order:</source>
-        <translation type="unfinished"></translation>
+        <translation>Lese&amp;reihenfolge:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4353"/>
         <source>&amp;Languages (for example ces+eng):</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Sprachen (zum Beispiel ces+eng):</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4354"/>
         <source>&amp;Page layout:</source>
-        <translation type="unfinished"></translation>
+        <translation>Seiten&amp;layout:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4429"/>
         <source>Select the word, after which the new word should be inserted. To add a text to an area without any result, use &apos;Add Text Line&apos;.</source>
-        <translation type="unfinished"></translation>
+        <translation>Wählen Sie das Wort aus, nach dem das neue Wort eingefügt werden soll. Um Text in einem Bereich ohne Ergebnis hinzuzufügen, verwenden Sie «Textzeile hinzufügen».</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4434"/>
         <source>Insert Word</source>
-        <translation type="unfinished"></translation>
+        <translation>Wort einfügen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4434"/>
         <source>Text of the missing word:</source>
-        <translation type="unfinished"></translation>
+        <translation>Text des fehlenden Worts:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4444"/>
         <source>The geometry of the inserted word is estimated. Use &apos;Edit Box&apos; to place it exactly.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Geometrie des eingefügten Worts ist geschätzt. Verwenden Sie «Rahmen bearbeiten», um es exakt zu platzieren.</translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4466"/>
         <source>Do you want to confirm %n word(s) of the page %1 as reviewed? The confidence scores are not changed.</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Möchten Sie %n Wort der Seite %1 als geprüft bestätigen? Die Zuverlässigkeitswerte werden nicht geändert.</numerusform>
+            <numerusform>Möchten Sie %n Wörter der Seite %1 als geprüft bestätigen? Die Zuverlässigkeitswerte werden nicht geändert.</numerusform>
         </translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4507"/>
         <source>Copy Text of the Page</source>
-        <translation type="unfinished"></translation>
+        <translation>Text der Seite kopieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4508"/>
         <source>Copy Text of the Selected Item</source>
-        <translation type="unfinished"></translation>
+        <translation>Text des gewählten Elements kopieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4510"/>
         <source>Recognize Again...</source>
-        <translation type="unfinished"></translation>
+        <translation>Erneut erkennen...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4512"/>
         <source>Confirm</source>
-        <translation type="unfinished"></translation>
+        <translation>Bestätigen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4513"/>
         <source>Not Text</source>
-        <translation type="unfinished"></translation>
+        <translation>Kein Text</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4514"/>
         <source>Restore Original Recognition</source>
-        <translation type="unfinished"></translation>
+        <translation>Ursprüngliche Erkennung wiederherstellen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5019"/>
         <source>The output mode is &apos;Only export the recognized text&apos;. Use the button &apos;Export...&apos;, or change the output mode on the tab &apos;Output&apos;.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Ausgabemodus ist «Erkannten Text nur exportieren». Verwenden Sie die Schaltfläche «Exportieren...» oder ändern Sie den Ausgabemodus auf der Registerkarte «Ausgabe».</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5089"/>
         <source>There is no result, which can be written into the PDF.
 
 %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Es gibt kein Ergebnis, das in die PDF-Datei geschrieben werden kann.
+
+%1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5097"/>
         <source>Create a Copy of the Document with OCR</source>
-        <translation type="unfinished"></translation>
+        <translation>Kopie des Dokuments mit OCR erstellen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5097"/>
         <source>Portable Document (*.pdf)</source>
-        <translation type="unfinished"></translation>
+        <translation>Portable Document (*.pdf)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5112"/>
         <source>Apply to PDF</source>
-        <translation type="unfinished"></translation>
+        <translation>Auf PDF anwenden</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5116"/>
         <source>Pages, which are not written:
 %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Seiten, die nicht geschrieben werden:
+%1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5118"/>
         <source>Apply</source>
-        <translation type="unfinished"></translation>
+        <translation>Anwenden</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5128"/>
         <source>Writing the text layer...</source>
-        <translation type="unfinished"></translation>
+        <translation>Textebene wird geschrieben...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2869"/>
         <source>Unexpected error.</source>
-        <translation type="unfinished"></translation>
+        <translation>Unerwarteter Fehler.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="1140"/>
         <source>Computing the fingerprints of the pages...</source>
-        <translation type="unfinished"></translation>
+        <translation>Fingerabdrücke der Seiten werden berechnet...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="1371"/>
         <source>Working image of the last recognition, %1 x %2 pixels</source>
-        <translation type="unfinished"></translation>
+        <translation>Arbeitsbild der letzten Erkennung, %1 x %2 Pixel</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="1375"/>
         <source>Preview of the current settings, %1 x %2 pixels</source>
-        <translation type="unfinished"></translation>
+        <translation>Vorschau der aktuellen Einstellungen, %1 x %2 Pixel</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2311"/>
         <source>Existing text masked: the digital text of the page was not recognized again and is kept.</source>
-        <translation type="unfinished"></translation>
+        <translation>Vorhandener Text maskiert: Der digitale Text der Seite wurde nicht erneut erkannt und bleibt erhalten.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2541"/>
         <source>Analyzing the pages...</source>
-        <translation type="unfinished"></translation>
+        <translation>Seiten werden analysiert...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2639"/>
         <source>Page %1 requires a decision: %2</source>
-        <translation type="unfinished"></translation>
+        <translation>Seite %1 erfordert eine Entscheidung: %2</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2643"/>
         <source>Pages with a region over the existing text are recognized only for the review; otherwise move the regions:</source>
-        <translation type="unfinished"></translation>
+        <translation>Seiten mit einem Bereich über dem vorhandenen Text werden nur für die Prüfung erkannt; verschieben Sie andernfalls die Bereiche:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2647"/>
         <source>Pages with a small existing text, which can be masked: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Seiten mit wenig vorhandenem Text, der maskiert werden kann: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2658"/>
         <source>Pages requiring a decision contain both text and images, their content is ambiguous, or a region covers the existing text. They can be recognized for review and export only; their results will not be written into the PDF. To add text to such pages, draw the regions outside of the existing text and use the mode &apos;Add text in the drawn regions&apos;.</source>
-        <translation type="unfinished"></translation>
+        <translation>Seiten, die eine Entscheidung erfordern, enthalten sowohl Text als auch Bilder, ihr Inhalt ist mehrdeutig, oder ein Bereich überdeckt den vorhandenen Text. Sie können nur für die Prüfung und den Export erkannt werden; ihre Ergebnisse werden nicht in die PDF-Datei geschrieben. Um solchen Seiten Text hinzuzufügen, zeichnen Sie die Bereiche ausserhalb des vorhandenen Texts und verwenden Sie den Modus «Text in den gezeichneten Bereichen hinzufügen».</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2661"/>
         <source>Scanned pages with a small existing text (for example a page number) can be recognized with the existing text masked; the text layer is written, the existing text is kept and is not recognized again.</source>
-        <translation type="unfinished"></translation>
+        <translation>Gescannte Seiten mit wenig vorhandenem Text (zum Beispiel einer Seitenzahl) können mit maskiertem vorhandenem Text erkannt werden; die Textebene wird geschrieben, der vorhandene Text bleibt erhalten und wird nicht erneut erkannt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2668"/>
         <source>Recognize with Existing Text Masked</source>
-        <translation type="unfinished"></translation>
+        <translation>Mit maskiertem vorhandenem Text erkennen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2699"/>
         <source>Page requires a manual decision (existing text). %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Seite erfordert eine manuelle Entscheidung (vorhandener Text). %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2790"/>
         <source>Page %1: %2 DPI instead of %3 DPI</source>
-        <translation type="unfinished"></translation>
+        <translation>Seite %1: %2 DPI statt %3 DPI</translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2796"/>
         <source>%n page(s) are too large for the requested resolution.</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n Seite ist für die gewünschte Auflösung zu gross.</numerusform>
+            <numerusform>%n Seiten sind für die gewünschte Auflösung zu gross.</numerusform>
         </translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2797"/>
         <source>The raster would exceed the memory limit or the maximal image size of the engine, so the resolution of these pages would be reduced. Continue with the reduced resolution, or cancel and select a lower resolution or smaller regions.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Raster würde das Speicherlimit oder die maximale Bildgrösse der Engine überschreiten, daher würde die Auflösung dieser Seiten reduziert. Fahren Sie mit der reduzierten Auflösung fort, oder brechen Sie ab und wählen Sie eine niedrigere Auflösung oder kleinere Bereiche.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2799"/>
         <source>Continue with Reduced Resolution</source>
-        <translation type="unfinished"></translation>
+        <translation>Mit reduzierter Auflösung fortfahren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2833"/>
         <source>Preparing the recognition (language models, fingerprints of the pages)...</source>
-        <translation type="unfinished"></translation>
+        <translation>Erkennung wird vorbereitet (Sprachmodelle, Fingerabdrücke der Seiten)...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="2917"/>
         <source>The recognition was not started.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Erkennung wurde nicht gestartet.</translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3172"/>
         <source>Stopping, %n page(s) are being finished...</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Wird gestoppt, %n Seite wird abgeschlossen...</numerusform>
+            <numerusform>Wird gestoppt, %n Seiten werden abgeschlossen...</numerusform>
         </translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3177"/>
         <source>%1 of %2 pages finished, %3 in progress.</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 von %2 Seiten abgeschlossen, %3 in Bearbeitung.</translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3180"/>
         <source>%n page(s) failed.</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n Seite fehlgeschlagen.</numerusform>
+            <numerusform>%n Seiten fehlgeschlagen.</numerusform>
         </translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3184"/>
         <source>Elapsed time %1.</source>
-        <translation type="unfinished"></translation>
+        <translation>Verstrichene Zeit %1.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3190"/>
         <source>Estimated remaining time %1.</source>
-        <translation type="unfinished"></translation>
+        <translation>Geschätzte Restzeit %1.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3389"/>
         <source>No text was found in the region. The previous result is kept.</source>
-        <translation type="unfinished"></translation>
+        <translation>Im Bereich wurde kein Text gefunden. Das vorherige Ergebnis bleibt erhalten.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3405"/>
@@ -25429,180 +25490,186 @@ New recognition:
 %2
 
 Do you want to replace the text of the region?</source>
-        <translation type="unfinished"></translation>
+        <translation>Aktueller Text des Bereichs:
+%1
+
+Neue Erkennung:
+%2
+
+Möchten Sie den Text des Bereichs ersetzen?</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3797"/>
         <source>Regions without recognized text: 0 of %1.</source>
-        <translation type="unfinished"></translation>
+        <translation>Bereiche ohne erkannten Text: 0 von %1.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="3798"/>
         <source>Regions without recognized text: %1 (%2).</source>
-        <translation type="unfinished"></translation>
+        <translation>Bereiche ohne erkannten Text: %1 (%2).</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4511"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4939"/>
         <source>Re-recognize Region</source>
-        <translation type="unfinished"></translation>
+        <translation>Bereich erneut erkennen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4515"/>
         <source>Add to User Words</source>
-        <translation type="unfinished"></translation>
+        <translation>Zu Benutzerwörtern hinzufügen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4517"/>
         <source>Merge with Next Line</source>
-        <translation type="unfinished"></translation>
+        <translation>Mit nächster Zeile zusammenführen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4518"/>
         <source>Split Line After Word</source>
-        <translation type="unfinished"></translation>
+        <translation>Zeile nach Wort teilen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4519"/>
         <source>Move Line to Block...</source>
-        <translation type="unfinished"></translation>
+        <translation>Zeile in Block verschieben...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4530"/>
         <source>The word is accepted by the dictionary review and it is passed to the engine as a user word in the next recognition</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Wort wird von der Wörterbuchprüfung akzeptiert und bei der nächsten Erkennung als Benutzerwort an die Engine übergeben</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4587"/>
         <source>The lines cannot be merged. Only the lines of the same block with the same text direction can be merged.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Zeilen können nicht zusammengeführt werden. Es können nur Zeilen desselben Blocks mit gleicher Textrichtung zusammengeführt werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4596"/>
         <source>The line cannot be split after the selected word.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Zeile kann nach dem gewählten Wort nicht geteilt werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4624"/>
         <source>Block %1: %2</source>
-        <translation type="unfinished"></translation>
+        <translation>Block %1: %2</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4624"/>
         <source>(empty)</source>
-        <translation type="unfinished"></translation>
+        <translation>(leer)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4630"/>
         <source>Move Line to Block</source>
-        <translation type="unfinished"></translation>
+        <translation>Zeile in Block verschieben</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4630"/>
         <source>Target block of the line &apos;%1&apos;:</source>
-        <translation type="unfinished"></translation>
+        <translation>Zielblock der Zeile «%1»:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4723"/>
         <source>The preview was confirmed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Vorschau wurde bestätigt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4723"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4860"/>
         <source>The lossy compression must be confirmed in the preview.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die verlustbehaftete Komprimierung muss in der Vorschau bestätigt werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4745"/>
         <source>Preview of the Compression</source>
-        <translation type="unfinished"></translation>
+        <translation>Vorschau der Komprimierung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4745"/>
         <source>There is no recognized page, whose images could be compressed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Es gibt keine erkannte Seite, deren Bilder komprimiert werden könnten.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4794"/>
         <source>Estimating the size...</source>
-        <translation type="unfinished"></translation>
+        <translation>Grösse wird geschätzt...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4850"/>
         <source>The pages to write have no image, which could be compressed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die zu schreibenden Seiten enthalten kein Bild, das komprimiert werden könnte.</translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4855"/>
         <source>Images of %n page(s) to write: %1 -&gt; about %2 (estimated from %3 page(s)).</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Bilder von %n zu schreibender Seite: %1 -&gt; ca. %2 (geschätzt aus %3 Seite(n)).</numerusform>
+            <numerusform>Bilder von %n zu schreibenden Seiten: %1 -&gt; ca. %2 (geschätzt aus %3 Seite(n)).</numerusform>
         </translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4936"/>
         <source>Region Properties...</source>
-        <translation type="unfinished"></translation>
+        <translation>Bereichseigenschaften...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="4937"/>
         <source>Remove Region</source>
-        <translation type="unfinished"></translation>
+        <translation>Bereich entfernen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5025"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5794"/>
         <source>The selected engine provides the text without exact geometry; its results can only be exported.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die gewählte Engine liefert den Text ohne exakte Geometrie; ihre Ergebnisse können nur exportiert werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5162"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5846"/>
         <source>The permissions of the document do not allow its modification.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Berechtigungen des Dokuments erlauben keine Änderungen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5169"/>
         <source>The document is certified; removing the text layer would invalidate the certification.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Dokument ist zertifiziert; das Entfernen der Textebene würde die Zertifizierung ungültig machen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5186"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5278"/>
         <source>No checked page contains an OCR layer created by PDF4QT.</source>
-        <translation type="unfinished"></translation>
+        <translation>Keine der markierten Seiten enthält eine von PDF4QT erstellte OCR-Ebene.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5190"/>
         <source>Do you want to remove the OCR text layer created by PDF4QT from the pages %1, including its private data? The original content and the text of other tools are not removed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Möchten Sie die von PDF4QT erstellte OCR-Textebene einschliesslich ihrer privaten Daten von den Seiten %1 entfernen? Der Originalinhalt und der Text anderer Werkzeuge werden nicht entfernt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5193"/>
         <source>The document is signed; the change of the content may invalidate the state of the signatures.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Dokument ist signiert; die Änderung des Inhalts kann den Status der Signaturen ungültig machen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5195"/>
         <source>Note: an incremental save can keep the previous revision of the document in the file. To remove sensitive content safely, use the redaction and a full save.</source>
-        <translation type="unfinished"></translation>
+        <translation>Hinweis: Beim inkrementellen Speichern kann die vorherige Revision des Dokuments in der Datei erhalten bleiben. Um sensible Inhalte sicher zu entfernen, verwenden Sie die Schwärzung und speichern Sie vollständig.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5197"/>
         <source>Remove OCR Layer</source>
-        <translation type="unfinished"></translation>
+        <translation>OCR-Ebene entfernen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5204"/>
         <source>Removing the text layer...</source>
-        <translation type="unfinished"></translation>
+        <translation>Textebene wird entfernt...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5240"/>
         <source>The text layer was not written.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Textebene wurde nicht geschrieben.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5242"/>
@@ -25611,99 +25678,107 @@ Do you want to replace the text of the region?</source>
 %1
 
 You can uncheck the failing pages and repeat the action.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Textebene wurde nicht geschrieben, das Dokument wurde nicht geändert.
+
+%1
+
+Sie können die fehlerhaften Seiten abwählen und die Aktion wiederholen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5253"/>
         <source>Pages with an identical layer (not changed): %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Seiten mit identischer Ebene (nicht geändert): %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5257"/>
         <source>Pages without text to write: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Seiten ohne zu schreibenden Text: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5261"/>
         <source>Pages without text, whose obsolete OCR layer was removed: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Seiten ohne Text, deren veraltete OCR-Ebene entfernt wurde: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5266"/>
         <source>The copy with OCR was created.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Kopie mit OCR wurde erstellt.</translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5268"/>
         <source>The copy of the document with the text layer on %n page(s) was saved to:
 %1</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Die Kopie des Dokuments mit der Textebene auf %n Seite wurde gespeichert unter:
+%1</numerusform>
+            <numerusform>Die Kopie des Dokuments mit der Textebene auf %n Seiten wurde gespeichert unter:
+%1</numerusform>
         </translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5276"/>
         <source>Nothing was removed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Es wurde nichts entfernt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5285"/>
         <source>The document already contains this text layer, nothing was changed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Dokument enthält diese Textebene bereits, es wurde nichts geändert.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5287"/>
         <source>The document already contains the identical text layer. Nothing was changed.
 
 %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Dokument enthält bereits die identische Textebene. Es wurde nichts geändert.
+
+%1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5292"/>
         <source>The text layer was removed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Textebene wurde entfernt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5292"/>
         <source>The text layer was written.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Textebene wurde geschrieben.</translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5302"/>
         <source>The OCR layer was removed from %n page(s).</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Die OCR-Ebene wurde von %n Seite entfernt.</numerusform>
+            <numerusform>Die OCR-Ebene wurde von %n Seiten entfernt.</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5303"/>
         <source>The invisible text layer with %1 words was written on %n page(s).</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Die unsichtbare Textebene mit %1 Wörtern wurde auf %n Seite geschrieben.</numerusform>
+            <numerusform>Die unsichtbare Textebene mit %1 Wörtern wurde auf %n Seiten geschrieben.</numerusform>
         </translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5308"/>
         <source>The dialog will be closed and the document of the editor will be updated in a single undo step. The file on the disk is changed by the standard Save command.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Dialog wird geschlossen und das Dokument des Editors wird in einem einzigen Rückgängig-Schritt aktualisiert. Die Datei auf dem Datenträger wird mit dem normalen Befehl «Speichern» geändert.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5311"/>
         <source>The confidence scores and the history of the corrections are kept only in the OCR project. Do you want to save the project now?</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Zuverlässigkeitswerte und der Verlauf der Korrekturen werden nur im OCR-Projekt gespeichert. Möchten Sie das Projekt jetzt speichern?</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5334"/>
         <source>The permissions of the document do not allow to copy its content, so the recognized text cannot be exported.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Berechtigungen des Dokuments erlauben es nicht, seinen Inhalt zu kopieren, daher kann der erkannte Text nicht exportiert werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5341"/>
         <source>The document is encrypted. The created file will contain the recognized text in a readable, unencrypted form. Passwords and keys are not stored. Do you want to continue?</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Dokument ist verschlüsselt. Die erstellte Datei enthält den erkannten Text in lesbarer, unverschlüsselter Form. Passwörter und Schlüssel werden nicht gespeichert. Möchten Sie fortfahren?</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5352"/>
@@ -25712,85 +25787,85 @@ You can uncheck the failing pages and repeat the action.</source>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5434"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5453"/>
         <source>Export Text</source>
-        <translation type="unfinished"></translation>
+        <translation>Text exportieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5352"/>
         <source>Export %1</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 exportieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5361"/>
         <source>Pages to export (the current corrected text in the reading order):</source>
-        <translation type="unfinished"></translation>
+        <translation>Zu exportierende Seiten (der aktuelle korrigierte Text in Lesereihenfolge):</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5419"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5476"/>
         <source>The selected pages do not contain any result to export.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die gewählten Seiten enthalten kein Ergebnis, das exportiert werden kann.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5425"/>
         <source>Text file, UTF-8 (*.txt)</source>
-        <translation type="unfinished"></translation>
+        <translation>Textdatei, UTF-8 (*.txt)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5439"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5527"/>
         <source>Exported pages: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Exportierte Seiten: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5443"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5533"/>
         <source>Pages without a result (missing in the export): %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Seiten ohne Ergebnis (fehlen im Export): %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5448"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5538"/>
         <source>Exported pages without text:</source>
-        <translation type="unfinished"></translation>
+        <translation>Exportierte Seiten ohne Text:</translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5453"/>
         <source>The text of %n page(s) (%1 words) was exported.</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Der Text von %n Seite (%1 Wörter) wurde exportiert.</numerusform>
+            <numerusform>Der Text von %n Seiten (%1 Wörter) wurde exportiert.</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5456"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5545"/>
         <source>%n page(s) have no result and are missing in the export.</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n Seite hat kein Ergebnis und fehlt im Export.</numerusform>
+            <numerusform>%n Seiten haben kein Ergebnis und fehlen im Export.</numerusform>
         </translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5528"/>
         <source>Files: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Dateien: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5529"/>
         <source>Coordinates: pixels of the visible page at %1 DPI.</source>
-        <translation type="unfinished"></translation>
+        <translation>Koordinaten: Pixel der sichtbaren Seite bei %1 DPI.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5530"/>
         <source>Coordinates: pixels of the visible page at the resolution of the recognition of each page.</source>
-        <translation type="unfinished"></translation>
+        <translation>Koordinaten: Pixel der sichtbaren Seite bei der Erkennungsauflösung der jeweiligen Seite.</translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5542"/>
         <source>%n page(s) (%1 words) were exported into %2 file(s).</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n Seite (%1 Wörter) wurde in %2 Datei(en) exportiert.</numerusform>
+            <numerusform>%n Seiten (%1 Wörter) wurden in %2 Datei(en) exportiert.</numerusform>
         </translation>
     </message>
     <message>
@@ -25798,18 +25873,18 @@ You can uncheck the failing pages and repeat the action.</source>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5565"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5591"/>
         <source>Save OCR Project</source>
-        <translation type="unfinished"></translation>
+        <translation>OCR-Projekt speichern</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5565"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5618"/>
         <source>PDF4QT OCR project (*.%1)</source>
-        <translation type="unfinished"></translation>
+        <translation>PDF4QT-OCR-Projekt (*.%1)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5597"/>
         <source>The project was saved. It contains the recognized and corrected texts including the original recognitions, not the PDF document or page images.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Projekt wurde gespeichert. Es enthält die erkannten und korrigierten Texte einschliesslich der ursprünglichen Erkennungen, nicht das PDF-Dokument oder die Seitenbilder.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5613"/>
@@ -25818,17 +25893,17 @@ You can uncheck the failing pages and repeat the action.</source>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5652"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5677"/>
         <source>Open OCR Project</source>
-        <translation type="unfinished"></translation>
+        <translation>OCR-Projekt öffnen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5613"/>
         <source>The current results and corrections are not saved and will be replaced by the project. Do you want to continue?</source>
-        <translation type="unfinished"></translation>
+        <translation>Die aktuellen Ergebnisse und Korrekturen sind nicht gespeichert und werden durch das Projekt ersetzt. Möchten Sie fortfahren?</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5652"/>
         <source>The project does not fully match the opened document.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Projekt stimmt nicht vollständig mit dem geöffneten Dokument überein.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5653"/>
@@ -25837,177 +25912,181 @@ Pages with a different content: %2
 Pages missing in the document: %3
 
 Pages with a different content can be loaded for review and export only; they cannot be written into this PDF.</source>
-        <translation type="unfinished"></translation>
+        <translation>Übereinstimmende Seiten: %1
+Seiten mit abweichendem Inhalt: %2
+Im Dokument fehlende Seiten: %3
+
+Seiten mit abweichendem Inhalt können nur für die Prüfung und den Export geladen werden; sie können nicht in diese PDF-Datei geschrieben werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5654"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5655"/>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5656"/>
         <source>none</source>
-        <translation type="unfinished"></translation>
+        <translation>keine</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5657"/>
         <source>Load Matching Pages Only</source>
-        <translation type="unfinished"></translation>
+        <translation>Nur übereinstimmende Seiten laden</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5658"/>
         <source>Load All for Review/Export</source>
-        <translation type="unfinished"></translation>
+        <translation>Alle für Prüfung/Export laden</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5677"/>
         <source>The project was created with the engine &apos;%1&apos;, which is not available. The results can be reviewed and exported; a new recognition uses the settings of the available engine.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Projekt wurde mit der Engine «%1» erstellt, die nicht verfügbar ist. Die Ergebnisse können geprüft und exportiert werden; eine neue Erkennung verwendet die Einstellungen der verfügbaren Engine.</translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5710"/>
         <source>The project was loaded: %n page(s).</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Das Projekt wurde geladen: %n Seite.</numerusform>
+            <numerusform>Das Projekt wurde geladen: %n Seiten.</numerusform>
         </translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5750"/>
         <source>1. Set up</source>
-        <translation type="unfinished"></translation>
+        <translation>1. Einrichten</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5750"/>
         <source>2. Recognize</source>
-        <translation type="unfinished"></translation>
+        <translation>2. Erkennen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5750"/>
         <source>3. Review and correct</source>
-        <translation type="unfinished"></translation>
+        <translation>3. Prüfen und korrigieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5750"/>
         <source>4. Apply to PDF / Export</source>
-        <translation type="unfinished"></translation>
+        <translation>4. Auf PDF anwenden / Exportieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5775"/>
         <source>No OCR engine is available in this build, so a new recognition cannot be started. Saved OCR projects can be opened, reviewed, exported and applied, and the language models can be managed.</source>
-        <translation type="unfinished"></translation>
+        <translation>In dieser Version ist keine OCR-Engine verfügbar, daher kann keine neue Erkennung gestartet werden. Gespeicherte OCR-Projekte können geöffnet, geprüft, exportiert und angewendet werden, und die Sprachmodelle können verwaltet werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5781"/>
         <source>Recognizing...</source>
-        <translation type="unfinished"></translation>
+        <translation>Erkennung läuft...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5781"/>
         <source>Recogni&amp;ze Checked</source>
-        <translation type="unfinished"></translation>
+        <translation>Markierte erkenn&amp;en</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5783"/>
         <source>A recognition is running. Changes of the settings apply to the next run only.</source>
-        <translation type="unfinished"></translation>
+        <translation>Eine Erkennung läuft. Änderungen der Einstellungen gelten erst für den nächsten Durchlauf.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5783"/>
         <source>Recognize the checked pages. The document is not modified.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die markierten Seiten erkennen. Das Dokument wird nicht verändert.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5786"/>
         <source>The running recognition uses the settings from its start. Changes apply to the next run.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die laufende Erkennung verwendet die Einstellungen von ihrem Start. Änderungen gelten für den nächsten Durchlauf.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5798"/>
         <source>The lossy compression of the images must be checked and confirmed in the preview first (tab Output, button Preview).</source>
-        <translation type="unfinished"></translation>
+        <translation>Die verlustbehaftete Komprimierung der Bilder muss zuerst in der Vorschau geprüft und bestätigt werden (Registerkarte «Ausgabe», Schaltfläche «Vorschau»).</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5799"/>
         <source>Write the invisible text layer into the document</source>
-        <translation type="unfinished"></translation>
+        <translation>Die unsichtbare Textebene in das Dokument schreiben</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5802"/>
         <source>Removes the OCR text layer created by PDF4QT including its private data. Other content is never removed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Entfernt die von PDF4QT erstellte OCR-Textebene einschliesslich ihrer privaten Daten. Anderer Inhalt wird nie entfernt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5810"/>
         <source>Undo: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Rückgängig: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5810"/>
         <source>Undo the last correction</source>
-        <translation type="unfinished"></translation>
+        <translation>Letzte Korrektur rückgängig machen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5811"/>
         <source>Redo: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Wiederholen: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5811"/>
         <source>Redo the correction</source>
-        <translation type="unfinished"></translation>
+        <translation>Korrektur wiederholen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5850"/>
         <source>The document declares %1: only an export or an ordinary PDF copy without the declaration is possible.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Dokument deklariert %1: Nur ein Export oder eine gewöhnliche PDF-Kopie ohne diese Deklaration ist möglich.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5854"/>
         <source>The document is certified without permitted changes: the recognized text can only be exported.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Dokument ist zertifiziert, ohne dass Änderungen erlaubt sind: Der erkannte Text kann nur exportiert werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5858"/>
         <source>The document is certified: it cannot be modified, only a copy with OCR can be created, whose certification is not valid.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Dokument ist zertifiziert: Es kann nicht geändert werden, nur eine Kopie mit OCR kann erstellt werden, deren Zertifizierung nicht gültig ist.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5862"/>
         <source>The document is signed; writing into it may invalidate the state of the signatures.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Dokument ist signiert; das Schreiben in das Dokument kann den Status der Signaturen ungültig machen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5866"/>
         <source>The document is tagged; the text layer is written as an artifact and the structure tree is preserved.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Dokument ist getaggt; die Textebene wird als Artefakt geschrieben und der Strukturbaum bleibt erhalten.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5888"/>
         <source>Stopping the recognition before closing...</source>
-        <translation type="unfinished"></translation>
+        <translation>Erkennung wird vor dem Schliessen gestoppt...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5896"/>
         <source>The OCR results and corrections are not saved.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die OCR-Ergebnisse und Korrekturen sind nicht gespeichert.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5897"/>
         <source>Do you want to save them into an OCR project, so the work can continue later?</source>
-        <translation type="unfinished"></translation>
+        <translation>Möchten Sie sie in einem OCR-Projekt speichern, damit die Arbeit später fortgesetzt werden kann?</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5898"/>
         <source>Save Project...</source>
-        <translation type="unfinished"></translation>
+        <translation>Projekt speichern...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5899"/>
         <source>Discard</source>
-        <translation type="unfinished"></translation>
+        <translation>Verwerfen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrdocumentdialog.cpp" line="5900"/>
         <source>Continue Working</source>
-        <translation type="unfinished"></translation>
+        <translation>Weiterarbeiten</translation>
     </message>
 </context>
 <context>
@@ -26015,52 +26094,52 @@ Pages with a different content can be loaded for review and export only; they ca
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.cpp" line="78"/>
         <source>All profiles</source>
-        <translation type="unfinished"></translation>
+        <translation>Alle Profile</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.cpp" line="84"/>
         <source>All states</source>
-        <translation type="unfinished"></translation>
+        <translation>Alle Status</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.cpp" line="85"/>
         <source>Installed and built-in</source>
-        <translation type="unfinished"></translation>
+        <translation>Installiert und integriert</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.cpp" line="114"/>
         <source>Built-in models are part of the application and work without an internet connection. Other models are downloaded from the official Tesseract repositories (tessdata_fast, tessdata_best) according to the catalog shipped with the application; every file is verified by its size and SHA-256 checksum. Documents and recognized text are never sent to any server. User models are stored in: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Integrierte Modelle sind Teil der Anwendung und funktionieren ohne Internetverbindung. Weitere Modelle werden gemäss dem mit der Anwendung gelieferten Katalog aus den offiziellen Tesseract-Repositories (tessdata_fast, tessdata_best) heruntergeladen; jede Datei wird anhand ihrer Grösse und ihrer SHA-256-Prüfsumme verifiziert. Dokumente und erkannter Text werden nie an einen Server gesendet. Benutzermodelle werden gespeichert in: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.cpp" line="133"/>
         <source>Manage OCR Languages</source>
-        <translation type="unfinished"></translation>
+        <translation>OCR-Sprachen verwalten</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.cpp" line="133"/>
         <source>Downloads are in progress. Do you want to cancel them and close the dialog?</source>
-        <translation type="unfinished"></translation>
+        <translation>Downloads laufen. Möchten Sie sie abbrechen und den Dialog schliessen?</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.cpp" line="149"/>
         <source>%1 MB</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 MB</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.cpp" line="184"/>
         <source>%1 (not a document language)</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 (keine Dokumentsprache)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.cpp" line="188"/>
         <source>%1 [hidden]</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 [ausgeblendet]</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.cpp" line="194"/>
         <source>%1 (%2 %)</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 (%2 %)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.cpp" line="198"/>
@@ -26070,47 +26149,47 @@ Pages with a different content can be loaded for review and export only; they ca
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.cpp" line="230"/>
         <source>Imported %1</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 importiert</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.cpp" line="248"/>
         <source>Commit %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Commit %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.cpp" line="253"/>
         <source>Commit %1 of the repository %2</source>
-        <translation type="unfinished"></translation>
+        <translation>Commit %1 des Repositorys %2</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.cpp" line="349"/>
         <source>License: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Lizenz: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.cpp" line="353"/>
         <source>File: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Datei: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.cpp" line="357"/>
         <source>The origin of the imported model is not verified by the catalog.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Herkunft des importierten Modells wird vom Katalog nicht verifiziert.</translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.cpp" line="367"/>
         <source>%n model(s) selected, %1</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n Modell ausgewählt, %1</numerusform>
+            <numerusform>%n Modelle ausgewählt, %1</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.cpp" line="398"/>
         <source>Downloading %n model(s)...</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n Modell wird heruntergeladen...</numerusform>
+            <numerusform>%n Modelle werden heruntergeladen...</numerusform>
         </translation>
     </message>
     <message>
@@ -26123,12 +26202,19 @@ Total size: %2
 Target folder: %3
 
 Do you want to continue?</source>
-        <translation type="unfinished"></translation>
+        <translation>Die folgenden Modelle werden aus dem Internet heruntergeladen:
+
+%1
+
+Gesamtgrösse: %2
+Zielordner: %3
+
+Möchten Sie fortfahren?</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.cpp" line="428"/>
         <source>Download OCR Languages</source>
-        <translation type="unfinished"></translation>
+        <translation>OCR-Sprachen herunterladen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.cpp" line="449"/>
@@ -26136,28 +26222,28 @@ Do you want to continue?</source>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.cpp" line="498"/>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.cpp" line="502"/>
         <source>Import OCR Language Model</source>
-        <translation type="unfinished"></translation>
+        <translation>OCR-Sprachmodell importieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.cpp" line="449"/>
         <source>Tesseract models (*.traineddata)</source>
-        <translation type="unfinished"></translation>
+        <translation>Tesseract-Modelle (*.traineddata)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.cpp" line="462"/>
         <source>Profile, in which the model will be offered:</source>
-        <translation type="unfinished"></translation>
+        <translation>Profil, in dem das Modell angeboten wird:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.cpp" line="502"/>
         <source>The model was imported. Its origin is not verified by the catalog; it is offered as a separate language and never replaces a built-in model.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Modell wurde importiert. Seine Herkunft wird vom Katalog nicht verifiziert; es wird als separate Sprache angeboten und ersetzt nie ein integriertes Modell.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.cpp" line="523"/>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.cpp" line="533"/>
         <source>Remove User Model</source>
-        <translation type="unfinished"></translation>
+        <translation>Benutzermodell entfernen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.cpp" line="523"/>
@@ -26166,17 +26252,21 @@ Do you want to continue?</source>
 %1
 
 If a built-in version of the language exists, it will be used again. OCR projects are not affected.</source>
-        <translation type="unfinished"></translation>
+        <translation>Möchten Sie die folgenden Benutzermodelle entfernen?
+
+%1
+
+Falls eine integrierte Version der Sprache existiert, wird sie wieder verwendet. OCR-Projekte sind nicht betroffen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.cpp" line="557"/>
         <source>%1: installed.</source>
-        <translation type="unfinished"></translation>
+        <translation>%1: installiert.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrlanguagesdialog.cpp" line="557"/>
         <source>%1: %2</source>
-        <translation type="unfinished"></translation>
+        <translation>%1: %2</translation>
     </message>
 </context>
 <context>
@@ -26184,32 +26274,32 @@ If a built-in version of the language exists, it will be used again. OCR project
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrpageview.cpp" line="589"/>
         <source>Excluded %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Ausgeschlossen %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrpageview.cpp" line="589"/>
         <source>Region %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Bereich %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrpageview.cpp" line="711"/>
         <source>Drag the corners of the document. Enter confirms, Escape cancels.</source>
-        <translation type="unfinished"></translation>
+        <translation>Ziehen Sie die Ecken des Dokuments. Eingabe bestätigt, Escape bricht ab.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrpageview.cpp" line="1011"/>
         <source>confidence not available</source>
-        <translation type="unfinished"></translation>
+        <translation>Zuverlässigkeit nicht verfügbar</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrpageview.cpp" line="1014"/>
         <source>confidence %1/100</source>
-        <translation type="unfinished"></translation>
+        <translation>Zuverlässigkeit %1/100</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfocrpageview.cpp" line="1019"/>
         <source>not found in the dictionary of the language model</source>
-        <translation type="unfinished"></translation>
+        <translation>im Wörterbuch des Sprachmodells nicht gefunden</translation>
     </message>
 </context>
 <context>
@@ -26301,32 +26391,32 @@ If a built-in version of the language exists, it will be used again. OCR project
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="181"/>
         <source>Preserve</source>
-        <translation type="unfinished"></translation>
+        <translation>Beibehalten</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="182"/>
         <source>Color (RGB)</source>
-        <translation type="unfinished"></translation>
+        <translation>Farbe (RGB)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="183"/>
         <source>Grayscale</source>
-        <translation type="unfinished"></translation>
+        <translation>Graustufen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="184"/>
         <source>Bitonal</source>
-        <translation type="unfinished"></translation>
+        <translation>Bitonal</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="186"/>
         <source>Prefer quality</source>
-        <translation type="unfinished"></translation>
+        <translation>Qualität bevorzugen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="187"/>
         <source>Minimum size</source>
-        <translation type="unfinished"></translation>
+        <translation>Minimale Grösse</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="224"/>
@@ -26336,237 +26426,237 @@ If a built-in version of the language exists, it will be used again. OCR project
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="237"/>
         <source>&lt;b&gt;Mode&lt;/b&gt;&lt;br/&gt;Auto uses image analysis to pick color mode and compression.&lt;br/&gt;Custom respects the selected color mode and profiles.</source>
-        <translation type="unfinished"></translation>
+        <translation>&lt;b&gt;Modus&lt;/b&gt;&lt;br/&gt;Auto wählt Farbmodus und Komprimierung anhand einer Bildanalyse.&lt;br/&gt;Benutzerdefiniert berücksichtigt den gewählten Farbmodus und die Profile.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="238"/>
         <source>&lt;b&gt;Color mode&lt;/b&gt;&lt;br/&gt;Choose output color space or let the optimizer decide.</source>
-        <translation type="unfinished"></translation>
+        <translation>&lt;b&gt;Farbmodus&lt;/b&gt;&lt;br/&gt;Wählen Sie den Ausgabefarbraum oder lassen Sie den Optimierer entscheiden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="239"/>
         <source>&lt;b&gt;Goal&lt;/b&gt;&lt;br/&gt;&lt;b&gt;Prefer quality&lt;/b&gt; keeps more detail.&lt;br/&gt;&lt;b&gt;Minimum size&lt;/b&gt; prefers smaller output.</source>
-        <translation type="unfinished"></translation>
+        <translation>&lt;b&gt;Ziel&lt;/b&gt;&lt;br/&gt;&lt;b&gt;Qualität bevorzugen&lt;/b&gt; behält mehr Details.&lt;br/&gt;&lt;b&gt;Minimale Grösse&lt;/b&gt; bevorzugt eine kleinere Ausgabe.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="240"/>
         <source>&lt;b&gt;Keep original if larger&lt;/b&gt;&lt;br/&gt;Leaves the original image if re-encoding does not shrink it.</source>
-        <translation type="unfinished"></translation>
+        <translation>&lt;b&gt;Original behalten, falls grösser&lt;/b&gt;&lt;br/&gt;Belässt das Originalbild, wenn die Neukodierung es nicht verkleinert.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="241"/>
         <source>&lt;b&gt;Preserve transparency&lt;/b&gt;&lt;br/&gt;Stores alpha as a soft mask when possible.</source>
-        <translation type="unfinished"></translation>
+        <translation>&lt;b&gt;Transparenz beibehalten&lt;/b&gt;&lt;br/&gt;Speichert Alpha nach Möglichkeit als weiche Maske.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="243"/>
         <source>&lt;b&gt;Algorithm&lt;/b&gt;&lt;br/&gt;Compression for color images (Auto picks based on content).</source>
-        <translation type="unfinished"></translation>
+        <translation>&lt;b&gt;Algorithmus&lt;/b&gt;&lt;br/&gt;Komprimierung für Farbbilder (Auto wählt anhand des Inhalts).</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="244"/>
         <source>&lt;b&gt;Algorithm&lt;/b&gt;&lt;br/&gt;Compression for grayscale images (Auto picks based on content).</source>
-        <translation type="unfinished"></translation>
+        <translation>&lt;b&gt;Algorithmus&lt;/b&gt;&lt;br/&gt;Komprimierung für Graustufenbilder (Auto wählt anhand des Inhalts).</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="245"/>
         <source>&lt;b&gt;Algorithm&lt;/b&gt;&lt;br/&gt;Compression for bitonal images (Auto picks JBIG2, which is lossless and usually the smallest).</source>
-        <translation type="unfinished"></translation>
+        <translation>&lt;b&gt;Algorithmus&lt;/b&gt;&lt;br/&gt;Komprimierung für bitonale Bilder (Auto wählt JBIG2, das verlustfrei und meist am kleinsten ist).</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="247"/>
         <source>&lt;b&gt;Target DPI&lt;/b&gt;&lt;br/&gt;Downsample color images to this DPI (0 keeps original).</source>
-        <translation type="unfinished"></translation>
+        <translation>&lt;b&gt;Ziel-DPI&lt;/b&gt;&lt;br/&gt;Farbbilder auf diese DPI herunterrechnen (0 behält das Original).</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="248"/>
         <source>&lt;b&gt;Target DPI&lt;/b&gt;&lt;br/&gt;Downsample grayscale images to this DPI (0 keeps original).</source>
-        <translation type="unfinished"></translation>
+        <translation>&lt;b&gt;Ziel-DPI&lt;/b&gt;&lt;br/&gt;Graustufenbilder auf diese DPI herunterrechnen (0 behält das Original).</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="249"/>
         <source>&lt;b&gt;Target DPI&lt;/b&gt;&lt;br/&gt;Downsample bitonal images to this DPI (0 keeps original).</source>
-        <translation type="unfinished"></translation>
+        <translation>&lt;b&gt;Ziel-DPI&lt;/b&gt;&lt;br/&gt;Bitonale Bilder auf diese DPI herunterrechnen (0 behält das Original).</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="251"/>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="252"/>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="253"/>
         <source>&lt;b&gt;Resample&lt;/b&gt;&lt;br/&gt;Scaling filter used when resizing images.</source>
-        <translation type="unfinished"></translation>
+        <translation>&lt;b&gt;Neuberechnung&lt;/b&gt;&lt;br/&gt;Skalierungsfilter, der beim Ändern der Bildgrösse verwendet wird.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="255"/>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="256"/>
         <source>&lt;b&gt;JPEG quality&lt;/b&gt;&lt;br/&gt;Higher values preserve detail but increase size.</source>
-        <translation type="unfinished"></translation>
+        <translation>&lt;b&gt;JPEG-Qualität&lt;/b&gt;&lt;br/&gt;Höhere Werte erhalten mehr Details, erhöhen aber die Dateigrösse.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="258"/>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="259"/>
         <source>&lt;b&gt;JPEG2000 rate&lt;/b&gt;&lt;br/&gt;0 = lossless, higher values increase compression.</source>
-        <translation type="unfinished"></translation>
+        <translation>&lt;b&gt;JPEG2000-Rate&lt;/b&gt;&lt;br/&gt;0 = verlustfrei, höhere Werte erhöhen die Komprimierung.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="261"/>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="262"/>
         <source>&lt;b&gt;PNG predictor&lt;/b&gt;&lt;br/&gt;Improves Flate compression for continuous-tone images.</source>
-        <translation type="unfinished"></translation>
+        <translation>&lt;b&gt;PNG-Prädiktor&lt;/b&gt;&lt;br/&gt;Verbessert die Flate-Komprimierung für Bilder mit kontinuierlichen Tonwerten.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="263"/>
         <source>&lt;b&gt;PNG predictor&lt;/b&gt;&lt;br/&gt;Improves Flate compression for 1-bit images.</source>
-        <translation type="unfinished"></translation>
+        <translation>&lt;b&gt;PNG-Prädiktor&lt;/b&gt;&lt;br/&gt;Verbessert die Flate-Komprimierung für 1-Bit-Bilder.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="265"/>
         <source>&lt;b&gt;Threshold&lt;/b&gt;&lt;br/&gt;Manual threshold for bitonal conversion (0-255).</source>
-        <translation type="unfinished"></translation>
+        <translation>&lt;b&gt;Schwellenwert&lt;/b&gt;&lt;br/&gt;Manueller Schwellenwert für die bitonale Umwandlung (0-255).</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="266"/>
         <source>&lt;b&gt;Auto threshold&lt;/b&gt;&lt;br/&gt;Let the optimizer pick an automatic threshold.</source>
-        <translation type="unfinished"></translation>
+        <translation>&lt;b&gt;Automatischer Schwellenwert&lt;/b&gt;&lt;br/&gt;Den Optimierer einen automatischen Schwellenwert wählen lassen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="268"/>
         <source>&lt;b&gt;Enable compression&lt;/b&gt;&lt;br/&gt;Exclude the selected images from optimization when unchecked.</source>
-        <translation type="unfinished"></translation>
+        <translation>&lt;b&gt;Komprimierung aktivieren&lt;/b&gt;&lt;br/&gt;Schliesst die gewählten Bilder von der Optimierung aus, wenn nicht angehakt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="269"/>
         <source>&lt;b&gt;Override settings&lt;/b&gt;&lt;br/&gt;Use custom settings for the selected images.</source>
-        <translation type="unfinished"></translation>
+        <translation>&lt;b&gt;Einstellungen überschreiben&lt;/b&gt;&lt;br/&gt;Benutzerdefinierte Einstellungen für die gewählten Bilder verwenden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="270"/>
         <source>&lt;b&gt;Images&lt;/b&gt;&lt;br/&gt;Hold Ctrl or Shift while clicking to select multiple images, or press Ctrl+A to select all of them. The settings editor and the check boxes below then apply to the whole selection.</source>
-        <translation type="unfinished"></translation>
+        <translation>&lt;b&gt;Bilder&lt;/b&gt;&lt;br/&gt;Halten Sie beim Klicken Strg oder Umschalt gedrückt, um mehrere Bilder auszuwählen, oder drücken Sie Strg+A, um alle auszuwählen. Der Einstellungseditor und die Kontrollkästchen darunter gelten dann für die gesamte Auswahl.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="272"/>
         <source>&lt;b&gt;Optimize&lt;/b&gt;&lt;br/&gt;Run image optimization with the current settings.</source>
-        <translation type="unfinished"></translation>
+        <translation>&lt;b&gt;Optimieren&lt;/b&gt;&lt;br/&gt;Bildoptimierung mit den aktuellen Einstellungen ausführen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="405"/>
         <source>Image %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Bild %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="406"/>
         <source>%1 x %2 px</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 x %2 px</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="414"/>
         <source>disabled</source>
-        <translation type="unfinished"></translation>
+        <translation>deaktiviert</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="419"/>
         <source>override</source>
-        <translation type="unfinished"></translation>
+        <translation>überschrieben</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="431"/>
         <source>will keep original</source>
-        <translation type="unfinished"></translation>
+        <translation>behält das Original</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="437"/>
         <source>Status: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Status: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="442"/>
         <source>Min DPI: %1 x %2</source>
-        <translation type="unfinished"></translation>
+        <translation>Min. DPI: %1 x %2</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="446"/>
         <source>ColorSpace: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>ColorSpace: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="450"/>
         <source>Filter: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Filter: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="456"/>
         <source>Size: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Grösse: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="460"/>
         <source>Size: %1 -&gt; %2</source>
-        <translation type="unfinished"></translation>
+        <translation>Grösse: %1 -&gt; %2</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="502"/>
         <source>Original images size: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Grösse der Originalbilder: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="503"/>
         <source>Estimated optimized size: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Geschätzte optimierte Grösse: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="508"/>
         <source>Compression ratio: %1%</source>
-        <translation type="unfinished"></translation>
+        <translation>Komprimierungsverhältnis: %1%</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="512"/>
         <source>Compression ratio: n/a</source>
-        <translation type="unfinished"></translation>
+        <translation>Komprimierungsverhältnis: k. A.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="580"/>
         <source>Edits on the right apply to the overrides of %1 selected images. Each override started as a copy of the global settings.</source>
-        <translation type="unfinished"></translation>
+        <translation>Änderungen rechts gelten für die Überschreibungen von %1 gewählten Bildern. Jede Überschreibung begann als Kopie der globalen Einstellungen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="585"/>
         <source>Edits on the right currently apply only to this image. The override started as a copy of the global settings.</source>
-        <translation type="unfinished"></translation>
+        <translation>Änderungen rechts gelten derzeit nur für dieses Bild. Die Überschreibung begann als Kopie der globalen Einstellungen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="591"/>
         <source>Edits on the right currently change the global settings used by images without an override.</source>
-        <translation type="unfinished"></translation>
+        <translation>Änderungen rechts ändern derzeit die globalen Einstellungen, die für Bilder ohne Überschreibung gelten.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="595"/>
         <source>%1 of the selected images use an override and are not affected.</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 der gewählten Bilder verwenden eine Überschreibung und sind nicht betroffen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="603"/>
         <source>Selected images: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Gewählte Bilder: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="604"/>
         <source>Enabled for optimization: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Für die Optimierung aktiviert: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="605"/>
         <source>Original size of selection: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Originalgrösse der Auswahl: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="610"/>
         <source>Reference: %1 %2</source>
-        <translation type="unfinished"></translation>
+        <translation>Referenz: %1 %2</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="613"/>
         <source>Transparency: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Transparenz: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="613"/>
@@ -26581,57 +26671,57 @@ If a built-in version of the language exists, it will be used again. OCR project
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="616"/>
         <source>Soft mask: Yes</source>
-        <translation type="unfinished"></translation>
+        <translation>Weiche Maske: Ja</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="621"/>
         <source>BPC: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>BPC: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="664"/>
         <source>Settings Editor - Global Defaults</source>
-        <translation type="unfinished"></translation>
+        <translation>Einstellungseditor - Globale Standardwerte</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="665"/>
         <source>These settings currently modify the global defaults used by images without an override.</source>
-        <translation type="unfinished"></translation>
+        <translation>Diese Einstellungen ändern derzeit die globalen Standardwerte, die für Bilder ohne Überschreibung gelten.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="669"/>
         <source>Settings Editor - Selected Image Overrides</source>
-        <translation type="unfinished"></translation>
+        <translation>Einstellungseditor - Überschreibungen der gewählten Bilder</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="670"/>
         <source>These settings currently modify the overrides of all selected images.</source>
-        <translation type="unfinished"></translation>
+        <translation>Diese Einstellungen ändern derzeit die Überschreibungen aller gewählten Bilder.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="674"/>
         <source>Settings Editor - Selected Image Override</source>
-        <translation type="unfinished"></translation>
+        <translation>Einstellungseditor - Überschreibung des gewählten Bilds</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="675"/>
         <source>These settings currently modify only the selected image override.</source>
-        <translation type="unfinished"></translation>
+        <translation>Diese Einstellungen ändern derzeit nur die Überschreibung des gewählten Bilds.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="1040"/>
         <source>Optimization is disabled for the selected image. The original image will be kept.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Optimierung ist für das gewählte Bild deaktiviert. Das Originalbild bleibt erhalten.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="1054"/>
         <source>Estimated size: %1 -&gt; %2</source>
-        <translation type="unfinished"></translation>
+        <translation>Geschätzte Grösse: %1 -&gt; %2</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfoptimizeimagesdialog.cpp" line="1058"/>
         <source> (will keep original)</source>
-        <translation type="unfinished"></translation>
+        <translation> (behält das Original)</translation>
     </message>
 </context>
 <context>
@@ -26717,7 +26807,7 @@ If a built-in version of the language exists, it will be used again. OCR project
     <message>
         <location filename="../Pdf4QtLibGui/pdfprogramcontroller.cpp" line="1312"/>
         <source>Changes made by the plugin &apos;%1&apos; have not been written to the document yet and they will not be saved. Do you wish to write them to the document before it is saved?</source>
-        <translation type="unfinished"></translation>
+        <translation>Änderungen des Plugins «%1» wurden noch nicht in das Dokument geschrieben und werden nicht gespeichert. Möchten Sie sie vor dem Speichern in das Dokument schreiben?</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfprogramcontroller.cpp" line="1413"/>
@@ -26770,7 +26860,7 @@ If a built-in version of the language exists, it will be used again. OCR project
     <message>
         <location filename="../Pdf4QtLibGui/pdfprogramcontroller.cpp" line="2324"/>
         <source>The form contains fields, whose values are calculated by scripts. Scripts are not executed, so these fields were unlocked and you have to fill in their values manually.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Formular enthält Felder, deren Werte durch Skripte berechnet werden. Skripte werden nicht ausgeführt, daher wurden diese Felder entsperrt, und Sie müssen ihre Werte manuell ausfüllen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfprogramcontroller.cpp" line="2338"/>
@@ -26923,12 +27013,12 @@ Seite %2: %3</translation>
     <message>
         <location filename="../Pdf4QtLibGui/pdfsanitizedocumentdialog.cpp" line="66"/>
         <source>Remove page labels</source>
-        <translation type="unfinished"></translation>
+        <translation>Seitenbezeichnungen entfernen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfsanitizedocumentdialog.cpp" line="67"/>
         <source>Remove invisible text (OCR layer)</source>
-        <translation type="unfinished"></translation>
+        <translation>Unsichtbaren Text entfernen (OCR-Ebene)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfsanitizedocumentdialog.cpp" line="69"/>
@@ -26977,7 +27067,7 @@ Seite %2: %3</translation>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="490"/>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="2193"/>
         <source>Prepare Scanned Pages</source>
-        <translation type="unfinished"></translation>
+        <translation>Gescannte Seiten vorbereiten</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="556"/>
@@ -27005,7 +27095,7 @@ Seite %2: %3</translation>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="576"/>
         <source>Filter of the pages</source>
-        <translation type="unfinished"></translation>
+        <translation>Seitenfilter</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="577"/>
@@ -27015,52 +27105,52 @@ Seite %2: %3</translation>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="578"/>
         <source>Pages with changes</source>
-        <translation type="unfinished"></translation>
+        <translation>Seiten mit Änderungen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="579"/>
         <source>Skew above...</source>
-        <translation type="unfinished"></translation>
+        <translation>Schräglage über...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="580"/>
         <source>Pages with warnings</source>
-        <translation type="unfinished"></translation>
+        <translation>Seiten mit Warnungen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="583"/>
         <source>Minimal skew of the filter</source>
-        <translation type="unfinished"></translation>
+        <translation>Minimale Schräglage des Filters</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="603"/>
         <source>Result</source>
-        <translation type="unfinished"></translation>
+        <translation>Ergebnis</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="605"/>
         <source>Show the output pages of the current page, rendered from the really prepared document</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Ausgabeseiten der aktuellen Seite anzeigen, gerendert aus dem tatsächlich vorbereiteten Dokument</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="608"/>
         <source>Table</source>
-        <translation type="unfinished"></translation>
+        <translation>Tabelle</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="610"/>
         <source>Show all pages in a table, sort them by the skew and edit them together</source>
-        <translation type="unfinished"></translation>
+        <translation>Alle Seiten in einer Tabelle anzeigen, nach Schräglage sortieren und gemeinsam bearbeiten</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="611"/>
         <source>Grid</source>
-        <translation type="unfinished"></translation>
+        <translation>Raster</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="615"/>
         <source>Spacing of the grid</source>
-        <translation type="unfinished"></translation>
+        <translation>Rasterabstand</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="618"/>
@@ -27068,12 +27158,12 @@ Seite %2: %3</translation>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="719"/>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="749"/>
         <source> mm</source>
-        <translation type="unfinished"></translation>
+        <translation> mm</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="619"/>
         <source>Keys [ and ] rotate by 0.05°, with Shift by 0.5°</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Tasten [ und ] drehen um 0,05°, mit Umschalt um 0,5°</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="635"/>
@@ -27088,19 +27178,19 @@ Seite %2: %3</translation>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="635"/>
         <source>Detected skew</source>
-        <translation type="unfinished"></translation>
+        <translation>Erkannte Schräglage</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="635"/>
         <source>Applied skew</source>
-        <translation type="unfinished"></translation>
+        <translation>Angewendete Schräglage</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="635"/>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="700"/>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="770"/>
         <source>Split</source>
-        <translation type="unfinished"></translation>
+        <translation>Teilen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="635"/>
@@ -27112,235 +27202,235 @@ Seite %2: %3</translation>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="635"/>
         <source>Warnings</source>
-        <translation type="unfinished"></translation>
+        <translation>Warnungen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="649"/>
         <source>Detection</source>
-        <translation type="unfinished"></translation>
+        <translation>Erkennung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="651"/>
         <source>&amp;Detect on Checked Pages</source>
-        <translation type="unfinished"></translation>
+        <translation>Auf markierten Seiten er&amp;kennen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="653"/>
         <source>Detect the skew, the content and the spine of the checked pages. The detected values are proposals; edited values are not overwritten.</source>
-        <translation type="unfinished"></translation>
+        <translation>Schräglage, Inhalt und Buchrücken der markierten Seiten erkennen. Die erkannten Werte sind Vorschläge; bearbeitete Werte werden nicht überschrieben.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="657"/>
         <source>&amp;Stop</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Stopp</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="667"/>
         <source>Straighten</source>
-        <translation type="unfinished"></translation>
+        <translation>Begradigen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="669"/>
         <source>Straighten the page</source>
-        <translation type="unfinished"></translation>
+        <translation>Seite begradigen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="673"/>
         <source>Skew of the page</source>
-        <translation type="unfinished"></translation>
+        <translation>Schräglage der Seite</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="678"/>
         <source>Skew of the content (positive = the lines descend to the right); the page is rotated by the opposite angle</source>
-        <translation type="unfinished"></translation>
+        <translation>Schräglage des Inhalts (positiv = die Zeilen fallen nach rechts ab); die Seite wird um den entgegengesetzten Winkel gedreht</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="682"/>
         <source>Use Detected</source>
-        <translation type="unfinished"></translation>
+        <translation>Erkannte verwenden</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="686"/>
         <source>Minimal angle of the deskew</source>
-        <translation type="unfinished"></translation>
+        <translation>Minimaler Winkel der Entzerrung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="692"/>
         <source>Smaller angles are not corrected (all pages)</source>
-        <translation type="unfinished"></translation>
+        <translation>Kleinere Winkel werden nicht korrigiert (alle Seiten)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="694"/>
         <source>Angle:</source>
-        <translation type="unfinished"></translation>
+        <translation>Winkel:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="697"/>
         <source>Ignore angles below:</source>
-        <translation type="unfinished"></translation>
+        <translation>Winkel ignorieren unter:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="704"/>
         <source>Split of the page</source>
-        <translation type="unfinished"></translation>
+        <translation>Teilung der Seite</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="706"/>
         <source>Two pages side by side</source>
-        <translation type="unfinished"></translation>
+        <translation>Zwei Seiten nebeneinander</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="707"/>
         <source>Two pages one above another</source>
-        <translation type="unfinished"></translation>
+        <translation>Zwei Seiten untereinander</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="710"/>
         <source>Position of the split line</source>
-        <translation type="unfinished"></translation>
+        <translation>Position der Teilungslinie</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="716"/>
         <source>Width of the gutter removed around the split line</source>
-        <translation type="unfinished"></translation>
+        <translation>Breite des Stegs, der um die Teilungslinie entfernt wird</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="722"/>
         <source>Order of the halves</source>
-        <translation type="unfinished"></translation>
+        <translation>Reihenfolge der Hälften</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="723"/>
         <source>Left page first</source>
-        <translation type="unfinished"></translation>
+        <translation>Linke Seite zuerst</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="724"/>
         <source>Right page first</source>
-        <translation type="unfinished"></translation>
+        <translation>Rechte Seite zuerst</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="728"/>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="756"/>
         <source>Mode:</source>
-        <translation type="unfinished"></translation>
+        <translation>Modus:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="729"/>
         <source>Position:</source>
-        <translation type="unfinished"></translation>
+        <translation>Position:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="730"/>
         <source>Gutter:</source>
-        <translation type="unfinished"></translation>
+        <translation>Steg:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="731"/>
         <source>Order:</source>
-        <translation type="unfinished"></translation>
+        <translation>Reihenfolge:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="739"/>
         <source>Crop of the page</source>
-        <translation type="unfinished"></translation>
+        <translation>Zuschnitt der Seite</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="741"/>
         <source>Automatic to content</source>
-        <translation type="unfinished"></translation>
+        <translation>Automatisch auf Inhalt</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="742"/>
         <source>Manual</source>
-        <translation type="unfinished"></translation>
+        <translation>Manuell</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="743"/>
         <source>Same size on all pages</source>
-        <translation type="unfinished"></translation>
+        <translation>Gleiche Grösse auf allen Seiten</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="746"/>
         <source>Margin around the content</source>
-        <translation type="unfinished"></translation>
+        <translation>Rand um den Inhalt</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="750"/>
         <source>Separate for odd and even pages</source>
-        <translation type="unfinished"></translation>
+        <translation>Getrennt für ungerade und gerade Seiten</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="752"/>
         <source>The same size is computed separately for the odd and the even output pages (all pages)</source>
-        <translation type="unfinished"></translation>
+        <translation>Die gleiche Grösse wird getrennt für die ungeraden und die geraden Ausgabeseiten berechnet (alle Seiten)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="757"/>
         <source>Margin:</source>
-        <translation type="unfinished"></translation>
+        <translation>Rand:</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="765"/>
         <source>Apply to Checked Pages</source>
-        <translation type="unfinished"></translation>
+        <translation>Auf markierte Seiten anwenden</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="767"/>
         <source>Copy the settings of the current page to the checked pages</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Einstellungen der aktuellen Seite auf die markierten Seiten kopieren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="769"/>
         <source>Straightening</source>
-        <translation type="unfinished"></translation>
+        <translation>Begradigung</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="774"/>
         <source>Reset Page</source>
-        <translation type="unfinished"></translation>
+        <translation>Seite zurücksetzen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="776"/>
         <source>Reset the settings of the current page to the detected proposals</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Einstellungen der aktuellen Seite auf die erkannten Vorschläge zurücksetzen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="794"/>
         <source>&amp;Apply</source>
-        <translation type="unfinished"></translation>
+        <translation>&amp;Anwenden</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="911"/>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="1722"/>
         <source>%1 x %2 mm</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 x %2 mm</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="1073"/>
         <source>The page has an OCR layer of PDF4QT.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Seite hat eine OCR-Ebene von PDF4QT.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="1077"/>
         <source>A tagged page cannot be split.</source>
-        <translation type="unfinished"></translation>
+        <translation>Eine getaggte Seite kann nicht geteilt werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="1081"/>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="1687"/>
         <source>The content of the page is not balanced, it cannot be straightened.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Inhalt der Seite ist nicht ausgewogen, sie kann nicht begradigt werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="1085"/>
         <source>Text outside of the visible area stays in the file and can be found by the search.</source>
-        <translation type="unfinished"></translation>
+        <translation>Text ausserhalb des sichtbaren Bereichs bleibt in der Datei und kann bei der Suche gefunden werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="1089"/>
         <source>Annotations are not rotated.</source>
-        <translation type="unfinished"></translation>
+        <translation>Anmerkungen werden nicht gedreht.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="1100"/>
@@ -27350,213 +27440,217 @@ Seite %2: %3</translation>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="1435"/>
         <source>The result cannot be rendered.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Ergebnis kann nicht gerendert werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="1680"/>
         <source>Detected %1°, confidence %2</source>
-        <translation type="unfinished"></translation>
+        <translation>Erkannt %1°, Zuverlässigkeit %2</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="1683"/>
         <source>The page is not a scan; it is not straightened by default.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Seite ist kein Scan; sie wird standardmässig nicht begradigt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="1696"/>
         <source>Spine side by side detected at %1 mm (confidence %2)</source>
-        <translation type="unfinished"></translation>
+        <translation>Buchrücken zwischen zwei Seiten erkannt bei %1 mm (Zuverlässigkeit %2)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="1697"/>
         <source>No spine was detected.</source>
-        <translation type="unfinished"></translation>
+        <translation>Es wurde kein Buchrücken erkannt.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="1701"/>
         <source>Detected at %1 mm (%2, confidence %3)</source>
-        <translation type="unfinished"></translation>
+        <translation>Erkannt bei %1 mm (%2, Zuverlässigkeit %3)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="1702"/>
         <source>shadow of the spine</source>
-        <translation type="unfinished"></translation>
+        <translation>Schatten des Buchrückens</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="1702"/>
         <source>white gap</source>
-        <translation type="unfinished"></translation>
+        <translation>weisse Lücke</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="1706"/>
         <source>No spine was detected, the split line is in the middle.</source>
-        <translation type="unfinished"></translation>
+        <translation>Es wurde kein Buchrücken erkannt, die Teilungslinie liegt in der Mitte.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="1711"/>
         <source>Not detected yet (button Detect on Checked Pages).</source>
-        <translation type="unfinished"></translation>
+        <translation>Noch nicht erkannt (Schaltfläche «Auf markierten Seiten erkennen»).</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="1727"/>
         <source>The automatic crop needs the detection.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der automatische Zuschnitt benötigt die Erkennung.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="1731"/>
         <source>The manual crop is used only for pages, which are not split.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der manuelle Zuschnitt wird nur für Seiten verwendet, die nicht geteilt werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="1916"/>
         <source>The document has no page.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Dokument hat keine Seite.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="1923"/>
         <source>Rendering the page...</source>
-        <translation type="unfinished"></translation>
+        <translation>Seite wird gerendert...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="1927"/>
         <source>The page cannot be rendered.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Seite kann nicht gerendert werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="1998"/>
         <source>not detected</source>
-        <translation type="unfinished"></translation>
+        <translation>nicht erkannt</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="2001"/>
         <source>scan</source>
-        <translation type="unfinished"></translation>
+        <translation>Scan</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="2001"/>
         <source>text</source>
-        <translation type="unfinished"></translation>
+        <translation>Text</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="2001"/>
         <source>other</source>
-        <translation type="unfinished"></translation>
+        <translation>andere</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="2007"/>
         <source>no</source>
-        <translation type="unfinished"></translation>
+        <translation>nein</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="2010"/>
         <source>side by side, right first</source>
-        <translation type="unfinished"></translation>
+        <translation>nebeneinander, rechts zuerst</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="2010"/>
         <source>side by side</source>
-        <translation type="unfinished"></translation>
+        <translation>nebeneinander</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="2014"/>
         <source>one above another</source>
-        <translation type="unfinished"></translation>
+        <translation>untereinander</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="2077"/>
         <source>%1 page(s) straightened, %2 split (the document will have %3 pages), %4 cropped. The content is not re-encoded.</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 Seite(n) begradigt, %2 geteilt (das Dokument hat dann %3 Seiten), %4 zugeschnitten. Der Inhalt wird nicht neu kodiert.</translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="2084"/>
         <source>%n changed page(s) have an OCR layer of PDF4QT; you will be asked what to do with them.</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>%n geänderte Seite hat eine OCR-Ebene von PDF4QT; Sie werden gefragt, was damit geschehen soll.</numerusform>
+            <numerusform>%n geänderte Seiten haben eine OCR-Ebene von PDF4QT; Sie werden gefragt, was damit geschehen soll.</numerusform>
         </translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="2088"/>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="2182"/>
         <source>The document is signed; the change of the pages invalidates the signatures.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Dokument ist signiert; die Änderung der Seiten macht die Signaturen ungültig.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="2114"/>
         <source>The following changed pages have a text layer created by the OCR of PDF4QT: %1.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die folgenden geänderten Seiten haben eine mit der OCR von PDF4QT erstellte Textebene: %1.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="2116"/>
         <source>The layer would not fit the changed page (text outside of the visible area, a duplicated layer of the split pages). Skip these pages, or remove their OCR layer and recognize them again after the preparation. Corrections saved in an OCR project are not loaded for the changed pages.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Ebene würde nicht zur geänderten Seite passen (Text ausserhalb des sichtbaren Bereichs, eine duplizierte Ebene der geteilten Seiten). Überspringen Sie diese Seiten, oder entfernen Sie ihre OCR-Ebene und erkennen Sie sie nach der Vorbereitung erneut. In einem OCR-Projekt gespeicherte Korrekturen werden für die geänderten Seiten nicht geladen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="2118"/>
         <source>Skip These Pages</source>
-        <translation type="unfinished"></translation>
+        <translation>Diese Seiten überspringen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="2119"/>
         <source>Remove OCR Layer and Continue</source>
-        <translation type="unfinished"></translation>
+        <translation>OCR-Ebene entfernen und fortfahren</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="2166"/>
         <source>Pages straightened: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Begradigte Seiten: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="2167"/>
         <source>Pages split: %1 (the document will have %2 pages)</source>
-        <translation type="unfinished"></translation>
+        <translation>Geteilte Seiten: %1 (das Dokument hat dann %2 Seiten)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="2168"/>
         <source>Pages cropped: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Zugeschnittene Seiten: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="2169"/>
         <source>The content of the pages is not re-encoded; the change is one step of the undo history.</source>
-        <translation type="unfinished"></translation>
+        <translation>Der Inhalt der Seiten wird nicht neu kodiert; die Änderung ist ein Schritt im Rückgängig-Verlauf.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="2174"/>
         <source>Annotations of the straightened pages are not rotated.</source>
-        <translation type="unfinished"></translation>
+        <translation>Anmerkungen der begradigten Seiten werden nicht gedreht.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="2178"/>
         <source>Text outside of the visible area of the cropped pages stays in the file and can be found by the search.</source>
-        <translation type="unfinished"></translation>
+        <translation>Text ausserhalb des sichtbaren Bereichs der zugeschnittenen Seiten bleibt in der Datei und kann bei der Suche gefunden werden.</translation>
     </message>
     <message numerus="yes">
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="2188"/>
         <source>The OCR layer is removed from %n page(s); recognize them again after the preparation.</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Die OCR-Ebene wird von %n Seite entfernt; erkennen Sie sie nach der Vorbereitung erneut.</numerusform>
+            <numerusform>Die OCR-Ebene wird von %n Seiten entfernt; erkennen Sie sie nach der Vorbereitung erneut.</numerusform>
         </translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="2195"/>
         <source>Apply</source>
-        <translation type="unfinished"></translation>
+        <translation>Anwenden</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="2209"/>
         <source>The pages were not prepared, the document was not changed.
 
 %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Seiten wurden nicht vorbereitet, das Dokument wurde nicht geändert.
+
+%1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="2215"/>
         <source>Nothing was changed.
 
 %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Es wurde nichts geändert.
+
+%1</translation>
     </message>
 </context>
 <context>
@@ -27564,27 +27658,27 @@ Seite %2: %3</translation>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="87"/>
         <source>Page with the plan of the preparation</source>
-        <translation type="unfinished"></translation>
+        <translation>Seite mit dem Vorbereitungsplan</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="162"/>
         <source>The result is being prepared...</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Ergebnis wird vorbereitet...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="188"/>
         <source>Output page %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Ausgabeseite %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="215"/>
         <source>Rendering the page...</source>
-        <translation type="unfinished"></translation>
+        <translation>Seite wird gerendert...</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfscanpreparationdialog.cpp" line="276"/>
         <source>%1 x %2 mm</source>
-        <translation type="unfinished"></translation>
+        <translation>%1 x %2 mm</translation>
     </message>
 </context>
 <context>
@@ -27608,7 +27702,7 @@ Seite %2: %3</translation>
     <message>
         <location filename="../Pdf4QtLibGui/pdfsidebarwidget.cpp" line="416"/>
         <source>Speech engine failed to initialize. Reported error: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Sprachausgabe konnte nicht initialisiert werden. Gemeldeter Fehler: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfsidebarwidget.cpp" line="420"/>
@@ -27817,7 +27911,7 @@ Seite %2: %3</translation>
         <location filename="../Pdf4QtLibGui/pdfsidebarwidget.cpp" line="1069"/>
         <location filename="../Pdf4QtLibGui/pdfsidebarwidget.cpp" line="1082"/>
         <source>Open Attachment</source>
-        <translation type="unfinished"></translation>
+        <translation>Anhang öffnen</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfsidebarwidget.cpp" line="970"/>
@@ -27919,27 +28013,27 @@ Seite %2: %3</translation>
     <message>
         <location filename="../Pdf4QtLibGui/pdfsidebarwidget.cpp" line="1043"/>
         <source>Opening attachments is disabled by application launch security settings.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Öffnen von Anhängen ist durch die Sicherheitseinstellungen beim Programmstart deaktiviert.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfsidebarwidget.cpp" line="1050"/>
         <source>attachment</source>
-        <translation type="unfinished"></translation>
+        <translation>Anhang</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfsidebarwidget.cpp" line="1053"/>
         <source>Would you like to open attachment &apos;%1&apos; using the associated application?</source>
-        <translation type="unfinished"></translation>
+        <translation>Möchten Sie den Anhang «%1» mit der zugehörigen Anwendung öffnen?</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfsidebarwidget.cpp" line="1069"/>
         <source>Failed to create temporary directory for attachment.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das temporäre Verzeichnis für den Anhang konnte nicht erstellt werden.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfsidebarwidget.cpp" line="1082"/>
         <source>Opening attachment &apos;%1&apos; failed.</source>
-        <translation type="unfinished"></translation>
+        <translation>Das Öffnen des Anhangs «%1» ist fehlgeschlagen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfsidebarwidget.cpp" line="1141"/>
@@ -27949,42 +28043,42 @@ Seite %2: %3</translation>
     <message>
         <location filename="../Pdf4QtLibGui/pdfsidebarwidget.cpp" line="1153"/>
         <source>New Outline Item</source>
-        <translation type="unfinished"></translation>
+        <translation>Neuer Gliederungseintrag</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfsidebarwidget.cpp" line="1163"/>
         <source>Create a new outline item pointing to the current page and start editing its title.</source>
-        <translation type="unfinished"></translation>
+        <translation>Einen neuen Gliederungseintrag erstellen, der auf die aktuelle Seite verweist, und die Bearbeitung seines Titels starten.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfsidebarwidget.cpp" line="1165"/>
         <source>Move Up</source>
-        <translation type="unfinished"></translation>
+        <translation>Nach oben</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfsidebarwidget.cpp" line="1167"/>
         <source>Move Down</source>
-        <translation type="unfinished"></translation>
+        <translation>Nach unten</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfsidebarwidget.cpp" line="1169"/>
         <source>Move Left</source>
-        <translation type="unfinished"></translation>
+        <translation>Nach links</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfsidebarwidget.cpp" line="1171"/>
         <source>Move the item one level up in the outline hierarchy.</source>
-        <translation type="unfinished"></translation>
+        <translation>Den Eintrag in der Gliederungshierarchie eine Ebene nach oben verschieben.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfsidebarwidget.cpp" line="1172"/>
         <source>Move Right</source>
-        <translation type="unfinished"></translation>
+        <translation>Nach rechts</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfsidebarwidget.cpp" line="1174"/>
         <source>Make the item a child of the preceding item.</source>
-        <translation type="unfinished"></translation>
+        <translation>Den Eintrag zum untergeordneten Element des vorhergehenden Eintrags machen.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfsidebarwidget.cpp" line="1189"/>
@@ -28052,7 +28146,7 @@ Möchten Sie diese Aktion ausführen?</translation>
     <message>
         <location filename="../Pdf4QtLibGui/pdftexttospeech.cpp" line="218"/>
         <source>Unknown error of the speech engine.</source>
-        <translation type="unfinished"></translation>
+        <translation>Unbekannter Fehler der Sprachausgabe.</translation>
     </message>
 </context>
 <context>
@@ -28083,7 +28177,7 @@ Möchten Sie diese Aktion ausführen?</translation>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.cpp" line="67"/>
         <source>%1: %2</source>
-        <translation type="unfinished"></translation>
+        <translation>%1: %2</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.cpp" line="114"/>
@@ -28153,32 +28247,32 @@ Möchten Sie diese Aktion ausführen?</translation>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.cpp" line="127"/>
         <source>OCR</source>
-        <translation type="unfinished"></translation>
+        <translation>OCR</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.cpp" line="137"/>
         <source>Engine: %1 %2 (license %3)</source>
-        <translation type="unfinished"></translation>
+        <translation>Engine: %1 %2 (Lizenz %3)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.cpp" line="142"/>
         <source>No OCR engine is available in this build.</source>
-        <translation type="unfinished"></translation>
+        <translation>In dieser Version ist keine OCR-Engine verfügbar.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.cpp" line="144"/>
         <source>Built-in language models: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Integrierte Sprachmodelle: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.cpp" line="145"/>
         <source>Downloaded and imported language models: %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Heruntergeladene und importierte Sprachmodelle: %1</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.cpp" line="146"/>
         <source>The recognition works locally. The network is used only for an explicitly requested download of language models; documents and recognized text are never sent anywhere.</source>
-        <translation type="unfinished"></translation>
+        <translation>Die Erkennung funktioniert lokal. Das Netzwerk wird nur für einen ausdrücklich angeforderten Download von Sprachmodellen verwendet; Dokumente und erkannter Text werden nie irgendwohin gesendet.</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.cpp" line="164"/>
@@ -28279,17 +28373,17 @@ Möchten Sie diese Aktion ausführen?</translation>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.cpp" line="198"/>
         <source>Anonymous (do not disclose the user name)</source>
-        <translation type="unfinished"></translation>
+        <translation>Anonym (Benutzernamen nicht preisgeben)</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.cpp" line="199"/>
         <source>System user name</source>
-        <translation type="unfinished"></translation>
+        <translation>Systembenutzername</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.cpp" line="200"/>
         <source>Custom name</source>
-        <translation type="unfinished"></translation>
+        <translation>Eigener Name</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.cpp" line="203"/>
@@ -28314,12 +28408,12 @@ Möchten Sie diese Aktion ausführen?</translation>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.cpp" line="209"/>
         <source>Large</source>
-        <translation>Groß</translation>
+        <translation>Gross</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.cpp" line="210"/>
         <source>Very Large</source>
-        <translation>Sehr groß</translation>
+        <translation>Sehr gross</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.cpp" line="215"/>
@@ -28379,7 +28473,7 @@ Möchten Sie diese Aktion ausführen?</translation>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.cpp" line="226"/>
         <source>Italian</source>
-        <translation type="unfinished"></translation>
+        <translation>Italienisch</translation>
     </message>
     <message>
         <location filename="../Pdf4QtLibGui/pdfviewersettingsdialog.cpp" line="842"/>
