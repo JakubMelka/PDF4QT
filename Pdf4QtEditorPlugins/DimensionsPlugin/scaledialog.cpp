@@ -102,7 +102,10 @@ void ScaleDialog::initialize(const DimensionScale& scale, Mode mode)
     updateResultLabel();
 
     pdf::PDFWidgetUtils::style(this);
-    adjustSize();
+
+    // adjustSize() limits the height to 2/3 of the screen, so use the full height for width
+    const QSize preferredSize = sizeHint().expandedTo(minimumSizeHint());
+    resize(preferredSize.width(), qMax(preferredSize.height(), heightForWidth(preferredSize.width())));
 }
 
 void ScaleDialog::initializeUnitComboBox(QComboBox* comboBox, const QByteArray& currentUnitId)
