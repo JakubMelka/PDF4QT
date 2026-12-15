@@ -134,6 +134,10 @@ SettingsDialog::SettingsDialog(QWidget* parent, pdfplugin::DimensionsPluginSetti
 
     setMinimumSize(pdf::PDFWidgetUtils::scaleDPI(this, QSize(640, 480)));
     pdf::PDFWidgetUtils::style(this);
+
+    // adjustSize() limits the height to 2/3 of the screen, so use the full height for width
+    const QSize preferredSize = sizeHint().expandedTo(minimumSizeHint());
+    resize(preferredSize.width(), qMax(preferredSize.height(), heightForWidth(preferredSize.width())));
 }
 
 SettingsDialog::~SettingsDialog()
