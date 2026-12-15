@@ -144,6 +144,8 @@ private slots:
     void test_icc_profile_is_shared_by_color_spaces();
     void test_icc_profile_of_another_document_version();
     void test_clip_path_curves_are_preserved();
+    void test_content_placed_after_unrestored_content_data();
+    void test_content_placed_after_unrestored_content();
 
 private:
     enum class Variant
@@ -257,6 +259,61 @@ private:
     /// Returns the number of pixels, whose color components differ by more than \p tolerance
     static int getDifferentPixelCount(const QImage& image1, const QImage& image2, int tolerance);
 };
+
+void ContentEditorTest::test_content_placed_after_unrestored_content_data()
+{
+    QTest::addColumn<QByteArray>("content");
+    QTest::addColumn<bool>("isIsolated");
+
+    QTest::newRow("restored") << QByteArray("q 1 0 0 -1 0 100 cm 0 0 5 5 re f Q") << false;
+    QTest::newRow("flipped") << QByteArray("1 0 0 -1 0 100 cm 0 0 5 5 re f") << true;
+    QTest::newRow("unclosed save") << QByteArray("q 0.5 0 0 0.5 20 20 cm 0 0 5 5 re f") << true;
+    QTest::newRow("excessive restore") << QByteArray("Q 1 0 0 -1 0 100 cm 0 0 5 5 re f") << true;
+    QTest::newRow("clipped") << QByteArray("0 0 10 10 re W n") << true;
+}
+
+void ContentEditorTest::test_content_placed_after_unrestored_content()
+{
+    QFETCH(QByteArray, content);
+    QFETCH(bool, isIsolated);
+
+    pdf::PDFDocument document = createDocumentWithText(content);
+    const QRectF mediaBox = document.getCatalog()->getPage(0)->getMediaBox();
+    const size_t originalStreamCount = 1;
+
+    auto placeRectangle = [&](const pdf::PDFDocument& original)
+    {
+        pdf::PDFDocumentBuilder builder(&original);
+        pdf::PDFPageContentStreamBuilder contentBuilder(&builder,
+                                                        pdf::PDFContentStreamBuilder::CoordinateSystem::PDF,
+                                                        pdf::PDFPageContentStreamBuilder::Mode::PlaceAfter);
+        QPainter* painter = contentBuilder.begin(original.getCatalog()->getPage(0)->getPageReference());
+        if (painter)
+        {
+            // Lower left quarter of the page
+            painter->fillRect(QRectF(mediaBox.topLeft(), mediaBox.size() * 0.5), Qt::red);
+            contentBuilder.end(painter);
+        }
+        return builder.build();
+    };
+    auto getStreamCount = [](const pdf::PDFDocument& checkedDocument)
+    {
+        const pdf::PDFObject& contents = checkedDocument.getObject(checkedDocument.getCatalog()->getPage(0)->getContents());
+        return contents.isArray() ? contents.getArray()->getCount() : size_t(1);
+    };
+
+    const pdf::PDFDocument placed = placeRectangle(document);
+    const QImage image = renderPage(&placed);
+    QVERIFY(!image.isNull());
+    QCOMPARE(image.pixelColor(image.width() * 3 / 8, image.height() * 5 / 8), QColor(Qt::red));
+    QVERIFY(image.pixelColor(image.width() * 3 / 8, image.height() * 3 / 8) != QColor(Qt::red));
+    QVERIFY(image.pixelColor(image.width() * 5 / 8, image.height() * 5 / 8) != QColor(Qt::red));
+    QCOMPARE(getStreamCount(placed), originalStreamCount + (isIsolated ? 3 : 1));
+
+    // Isolated content is not isolated again
+    const pdf::PDFDocument placedTwice = placeRectangle(placed);
+    QCOMPARE(getStreamCount(placedTwice), getStreamCount(placed) + 1);
+}
 
 QImage ContentEditorTest::createTestImage()
 {

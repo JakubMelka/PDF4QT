@@ -29,6 +29,7 @@
 #include "pdfparser.h"
 #include "pdfstreamfilters.h"
 #include "pdfannotationmanipulator.h"
+#include "pdfocrtextlayerwriter.h"
 
 #include <QBuffer>
 #include <QFontMetricsF>
@@ -1232,6 +1233,82 @@ PDFPageContentStreamBuilder::PDFPageContentStreamBuilder(PDFDocumentBuilder* bui
 
 }
 
+class PDFPageContentStreamBuilderHelper
+{
+public:
+    PDFPageContentStreamBuilderHelper() = delete;
+
+    /// Returns attribute of the page, which can be inherited from the page tree
+    static PDFObject getInheritedPageAttribute(const PDFObjectStorage* storage, const PDFDictionary* dictionary, const char* key)
+    {
+        constexpr int maxDepth = 64;
+        for (int i = 0; i < maxDepth && dictionary; ++i)
+        {
+            const PDFObject& object = dictionary->get(key);
+            if (!object.isNull())
+            {
+                return object;
+            }
+            dictionary = storage->getDictionaryFromObject(dictionary->get("Parent"));
+        }
+        return PDFObject();
+    }
+
+    /// Returns true, if the content leaves the initial graphic state untouched, so
+    /// another content can be placed after it. False is returned, when it is not certain.
+    static bool isGraphicStateRestored(const QByteArray& content)
+    {
+        try
+        {
+            int depth = 0;
+            PDFLexicalAnalyzer analyzer(content.constBegin(), content.constEnd());
+            while (true)
+            {
+                const PDFLexicalAnalyzer::Token token = analyzer.fetch();
+                if (token.type == PDFLexicalAnalyzer::TokenType::EndOfFile)
+                {
+                    return depth == 0;
+                }
+                if (token.type != PDFLexicalAnalyzer::TokenType::Command)
+                {
+                    continue;
+                }
+
+                const QByteArray command = token.data.toByteArray();
+                if (command == "q")
+                {
+                    ++depth;
+                }
+                else if (command == "Q")
+                {
+                    if (--depth < 0)
+                    {
+                        return false;
+                    }
+                }
+                else if (depth == 0)
+                {
+                    return false;
+                }
+                else if (command == "BI")
+                {
+                    // Data of the inline image are not tokens
+                    const PDFInteger endPosition = analyzer.findSubstring("EI", analyzer.pos());
+                    if (endPosition == -1)
+                    {
+                        return false;
+                    }
+                    analyzer.seek(endPosition + 2);
+                }
+            }
+        }
+        catch (const PDFException&)
+        {
+            return false;
+        }
+    }
+};
+
 QPainter* PDFPageContentStreamBuilder::begin(PDFObjectReference page)
 {
     if (m_contentStreamBuilder)
@@ -1248,7 +1325,7 @@ QPainter* PDFPageContentStreamBuilder::begin(PDFObjectReference page)
     }
 
     PDFDocumentDataLoaderDecorator loader(storage);
-    QRectF mediaBox = loader.readRectangle(pageDictionary->get("MediaBox"), QRectF());
+    QRectF mediaBox = loader.readRectangle(PDFPageContentStreamBuilderHelper::getInheritedPageAttribute(storage, pageDictionary, "MediaBox"), QRectF());
     if (!mediaBox.isValid())
     {
         return nullptr;
@@ -1332,7 +1409,12 @@ void PDFPageContentStreamBuilder::end(QPainter* painter)
                 }
             }
 
-            PDFObject oldResourcesObject = m_documentBuilder->getObject(pageDictionary->get("Resources"));
+            if (m_mode == Mode::PlaceAfter)
+            {
+                isolateContents(contentReferences);
+            }
+
+            PDFObject oldResourcesObject = m_documentBuilder->getObject(PDFPageContentStreamBuilderHelper::getInheritedPageAttribute(m_documentBuilder->getStorage(), pageDictionary, "Resources"));
             oldResourcesObject = removeDictionaryReferencesFromResources(oldResourcesObject);
             replaceResources(contentsReference, resourcesReference, oldResourcesObject);
             m_documentBuilder->mergeTo(resourcesReference, oldResourcesObject);
@@ -1401,6 +1483,44 @@ PDFObject PDFPageContentStreamBuilder::removeDictionaryReferencesFromResources(P
     }
 
     return resources;
+}
+
+void PDFPageContentStreamBuilder::isolateContents(std::vector<PDFObjectReference>& contentReferences)
+{
+    QByteArray content;
+    for (const PDFObjectReference& reference : contentReferences)
+    {
+        const PDFObject& object = m_documentBuilder->getObjectByReference(reference);
+        if (object.isStream())
+        {
+            content.append(m_documentBuilder->getDecodedStream(object.getStream()));
+            content.append('\n');
+        }
+    }
+
+    if (content.trimmed().isEmpty() || PDFPageContentStreamBuilderHelper::isGraphicStateRestored(content))
+    {
+        return;
+    }
+
+    auto addStream = [this](QByteArray data)
+    {
+        PDFDictionaryBuilder dictionary;
+        dictionary.setEntry(PDFInplaceOrMemoryString("Length"), PDFObject::createInteger(data.size()));
+        return m_documentBuilder->addObject(PDFObject::createStream(PDFStream(qMove(dictionary), qMove(data))));
+    };
+
+    // Original content often changes the coordinate system and doesn't restore it,
+    // so the new content would be flipped or misplaced. Some contents don't close
+    // all their operators, they are closed here.
+    const PDFOCRTextLayerWriter::ContentBalance balance = PDFOCRTextLayerWriter::computeContentBalance(content);
+    const QByteArray opening = QByteArray("q ").repeated(1 + qMax(0, -balance.graphicStateDepth)) + "\n";
+    const QByteArray closing = "\n" + QByteArray("ET ").repeated(balance.textObjectDepth) +
+                               QByteArray("EMC ").repeated(balance.markedContentDepth) +
+                               QByteArray("Q ").repeated(1 + qMax(0, balance.graphicStateDepth)) + "\n";
+
+    contentReferences.insert(contentReferences.begin(), addStream(opening));
+    contentReferences.push_back(addStream(closing));
 }
 
 void PDFPageContentStreamBuilder::replaceResources(PDFObjectReference contentStreamReference,
