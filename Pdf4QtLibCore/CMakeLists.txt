@@ -439,6 +439,8 @@ add_library(Pdf4QtLibCore SHARED
     sources/pdfcontentfragmenttranslator.h
     sources/pdfdocumenttool_content.h
     sources/pdfdocumenttool_content.cpp
+    sources/pdfdocumenttool_pagenumbers.h
+    sources/pdfdocumenttool_pagenumbers.cpp
     sources/pdftextlayoutgenerator.h
     sources/pdftextlayoutgenerator.cpp
     sources/pdfwidgetsnapshot.cpp

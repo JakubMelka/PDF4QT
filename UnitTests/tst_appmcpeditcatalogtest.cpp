@@ -64,6 +64,7 @@
 #include "pdfdocumentbuilder.h"
 #include "pdfdocumentreader.h"
 #include "pdfdocumenttool_content.h"
+#include "pdfdocumenttool_pagenumbers.h"
 #include "pdfdocumenttoolparameter.h"
 #include "pdfdocumenttoolregistry.h"
 #include "pdfdocumentwriter.h"
@@ -137,6 +138,13 @@ public:
     using Documents = pdftest::ContentTestDocuments;
 
     static constexpr qreal PAGE_SIZE = 200.0;
+
+    /// Removes Add Page Numbers, the other implemented tool of the category edit, from the registry (the rows of the
+    /// category without an implemented tool); true, when it was registered
+    static bool unregisterPageNumbers() { return pdf::PDFDocumentToolRegistry::unregisterTool(QString::fromLatin1(pdf::PDFDocumentToolPageNumbers::TOOL_ID)); }
+
+    /// Registers Add Page Numbers again, as the application registers it
+    static void registerPageNumbers() { pdf::PDFDocumentToolRegistry::registerTool(std::make_shared<pdf::PDFDocumentToolPageNumbers>()); }
 
     /// A Type 3 font of the fixture (no font of the system): every code 32 ... 128 a filled square 40 x 40 of the
     /// glyph space with the width 50 (FontMatrix 0.01); /ToUnicode maps 32 ... 126 to themselves, 128 to U+202E
@@ -601,13 +609,14 @@ private Q_SLOTS:
 void AppMcpEditCatalogTest::initTestCase()
 {
     // R33-13: a reference is served only for a category with an implemented tool. The static resources are made once in
-    // a process, so this is proved here, before anything reads them: without Edit Content the category edit has no
-    // implemented tool - edit.md is no resource and the index has no row of edit. The tool is registered again by the
-    // guard, before any row runs.
+    // a process, so this is proved here, before anything reads them: without Edit Content and Add Page Numbers the
+    // category edit has no implemented tool - edit.md is no resource and the index has no row of edit. The tools are
+    // registered again by the guard, before any row runs.
     pdf::PDFAppBuiltinTools::registerAll();
     pdf::PDFAppToolGUIContent::registerContentTools(false);
+    QVERIFY(AppMcpEditCatalogHelper::unregisterPageNumbers());
     {
-        auto registerAgain = qScopeGuard([]() { pdf::PDFAppToolGUIContent::registerContentTools(true); });
+        auto registerAgain = qScopeGuard([]() { pdf::PDFAppToolGUIContent::registerContentTools(true); AppMcpEditCatalogHelper::registerPageNumbers(); });
         QVERIFY(pdf::PDFAppMcpCatalogTools::getImplementedTools(pdf::PDFDocumentToolCategory::Edit).empty());
         QVERIFY(!pdf::PDFAppMcpContent::findStaticResource(QStringLiteral("pdf4qt://docs/tools/edit.md")));
         const pdf::PDFMcpResourceDefinition* index = pdf::PDFAppMcpContent::findStaticResource(QStringLiteral("pdf4qt://docs/index.md"));
@@ -616,6 +625,7 @@ void AppMcpEditCatalogTest::initTestCase()
         QVERIFY(!index->content.contains("pdf4qt://docs/tools/edit.md"));
     }
     QVERIFY(pdf::PDFAppToolGUIContent::isContentToolRegistered());
+    QVERIFY(pdf::PDFDocumentToolRegistry::isImplemented(QString::fromLatin1(pdf::PDFDocumentToolPageNumbers::TOOL_ID)));
 }
 
 void AppMcpEditCatalogTest::previewFindsItsPages()
@@ -653,11 +663,12 @@ void AppMcpEditCatalogTest::previewFindsItsPages()
 
 void AppMcpEditCatalogTest::specWithSwitch()
 {
-    // L1, A1: without the tool (only a test removes it; the tool is released, stage E6) there is no tool edit - the
-    // category has no other implemented tool; with it, the action content with its parameters for an assistant, the
-    // argument imagePaths, the results; the permission Read
+    // L1, A1: without the tool (only a test removes it; the tool is released, stage E6) and without Add Page Numbers,
+    // the other implemented tool of the category, there is no tool edit; with it, the action content with its
+    // parameters for an assistant, the argument imagePaths, the results; the permission Read
     pdf::PDFAppToolGUIContent::registerContentTools(false);
-    auto registerAgain = qScopeGuard([]() { pdf::PDFAppToolGUIContent::registerContentTools(true); });
+    QVERIFY(AppMcpEditCatalogHelper::unregisterPageNumbers());
+    auto registerAgain = qScopeGuard([]() { pdf::PDFAppToolGUIContent::registerContentTools(true); AppMcpEditCatalogHelper::registerPageNumbers(); });
     std::optional<pdf::PDFAppMcpToolSpec> spec = pdf::PDFAppMcpCatalogTools::createToolSpec(pdf::PDFDocumentToolCategory::Edit);
     QVERIFY(!spec);
 

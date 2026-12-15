@@ -6272,20 +6272,25 @@ void AppToolShellTest::shellHelpTopic()
     // F1 of the page of a tool: the topic of the tool, without it the page Tools. The tool without a topic
     // is the first tool of the tab of a document, which has none yet - an analysis first, else any kind (step 7
     // of phase 2 gave review.statistics its topic, step 7c review.measure: every analysis of a document tab has
-    // one now, the tool is one of the tools not opened yet, edit.page-numbers today). Edit Content is left out:
-    // its tool and its GUI are registered from stage E1 on (GUI_overhaul/edit_tool/zadani.md, KE.7), the test
-    // must not depend on it.
+    // one now, the tool is one of the tools not opened yet). Edit Content is left out: its tool and its GUI are
+    // registered from stage E1 on (GUI_overhaul/edit_tool/zadani.md, KE.7), the test must not depend on it. A tool
+    // with an external dependency comes last: since Add Page Numbers has its topic (2026-12-14) it is the only kind
+    // left, Recognize Text (OCR) today - the application does not check the dependency at the opening of a tool.
+    // The row depends on the help catalog of the application: PDFAppToolDocumentPage::getHelpTopic reads only
+    // PDFAppHelpCatalog::getBuiltin(), so the row cannot give the page a catalog of its own without a change of the
+    // application; when every tool of the catalog has a topic, the QVERIFY below fails and the row needs that change.
     using H = ToolShellFlowHelper;
     const std::shared_ptr<const pdf::PDFAppHelpCatalog> help = pdf::PDFAppHelpCatalog::getBuiltin();
     QVERIFY(help);
     QString withoutTopic;
-    for (const bool isAnalysisOnly : { true, false })
+    for (const auto& [isAnalysisOnly, isDependencyAllowed] : { std::pair(true, false), std::pair(false, false), std::pair(false, true) })
     {
         for (const pdf::PDFDocumentToolCatalogEntry& entry : pdf::PDFDocumentToolCatalog::getTools())
         {
             const bool isKind = !isAnalysisOnly || entry.getResultKind() == pdf::PDFDocumentToolResultKind::Analysis;
+            const bool isDependency = isDependencyAllowed || entry.getExternalDependency() == pdf::PDFDocumentToolExternalDependency::None;
             if (withoutTopic.isEmpty() && isKind && entry.getId() != QLatin1String("edit.content") && !entry.hasOwnTab() && entry.getInputKind() == pdf::PDFDocumentToolInputKind::One &&
-                entry.getExternalDependency() == pdf::PDFDocumentToolExternalDependency::None && !help->findTopic(entry.getHelpTopic()))
+                isDependency && !help->findTopic(entry.getHelpTopic()))
             {
                 withoutTopic = entry.getId();
             }
@@ -6528,8 +6533,9 @@ void AppToolShellTest::shellPageNotFoundWithoutGUI()
     // route of another document; a document page without a tool behaves as before
     using H = ToolShellFlowHelper;
     // A tool of the catalog without its implementation (Merge has its GUI since step 2 of phase 2,
-    // Split since step 3; Add Page Numbers stays closed until the owner opens it, O32)
-    const QString TOOL_WITHOUT_GUI = QStringLiteral("edit.page-numbers");
+    // Split since step 3, Add Page Numbers since 2026-12-14; Recognize Text (OCR) stays closed until the owner opens it,
+    // O32)
+    const QString TOOL_WITHOUT_GUI = QStringLiteral("convert.ocr");
     AppToolShellFixture fixture;
     pdf::PDFAppDocumentTab* tab = H::openReady(fixture);
     QVERIFY(tab);
@@ -6537,7 +6543,7 @@ void AppToolShellTest::shellPageNotFoundWithoutGUI()
     fixture.window->getNavigator()->navigate(pdf::PDFAppRoutes::documentTool(tab->getDocumentId(), TOOL_WITHOUT_GUI));
     AppToolShellFixture::settle();
     QVERIFY(fixture.notFoundPage());
-    QCOMPARE(fixture.notFoundPage()->getDescriptionText(), QString::fromUtf8("Tool “Add Page Numbers”"));
+    QCOMPARE(fixture.notFoundPage()->getDescriptionText(), QString::fromUtf8("Tool “Recognize Text (OCR)”"));
 
     // Only the implementation, only the GUI
     std::shared_ptr<TestDocumentTool> tool = std::make_shared<TestDocumentTool>(TOOL_WITHOUT_GUI);

@@ -47,6 +47,7 @@
 #include "pdfapptoolresultwriter.h"
 #include "pdfapptooltimestampauthoritypart.h"
 #include "pdfdeferreddeletion.h"
+#include "pdfdocumentpageoperations.h"
 #include "pdfdocumenttextexporter.h"
 #include "pdfdocumenttoolrunner.h"
 
@@ -57,6 +58,7 @@
 #include "pdfdocumenttool_measure.h"
 #include "pdfdocumenttool_objectinspector.h"
 #include "pdfdocumenttool_outputpreview.h"
+#include "pdfdocumenttool_pagenumbers.h"
 #include "pdfdocumenttool_report.h"
 #include "pdfdocumenttool_signature.h"
 #include "pdfdocumenttool_signbyhand.h"
@@ -1299,7 +1301,15 @@ public:
         result.addProperty(QStringLiteral("message"), B::string(QString()));
         result.addProperty(QStringLiteral("documents"), B::array(QString(), B::object(QString(), false)));
         result.addProperty(QStringLiteral("outputs"), B::array(QStringLiteral("Files of the result (their names, types and sizes)"), B::object(QString(), false)));
+        // PDFDocumentToolResult::toJson writes the pages a tool skipped or could not process completely (Add Page
+        // Numbers, Redact Content, Convert to Black & White, PDF to Images); the object is closed, so it is declared
+        result.addProperty(QStringLiteral("renderingIssues"), B::array(QStringLiteral("Pages, which the tool skipped or could not process completely, each with its reason (page, message)"), B::object(QString(), false)));
         result.addProperty(QStringLiteral("files"), B::array(QString(), B::string(QString())));
+        // toJson writes the files of a run of more files, which were not written, and those, which failed, with their
+        // reasons (save_files: an existing file kept by existingFiles skip; Extract Images: an image, which cannot be
+        // written); the object is closed, so they are declared
+        result.addProperty(QStringLiteral("notWrittenFiles"), B::array(QStringLiteral("Files of the run, which were not written (kept by existingFiles skip, failed or after a stop)"), B::string(QString())));
+        result.addProperty(QStringLiteral("failedFiles"), B::array(QStringLiteral("Files, which could not be written, each with its reason (fileName, reason)"), B::object(QString(), false)));
         result.addProperty(QStringLiteral("facts"), B::array(QString(), B::object(QString(), false)));
         result.addProperty(QStringLiteral("steps"), B::array(QString(), B::object(QString(), false)));
         result.addProperty(QStringLiteral("data"), B::object(QStringLiteral("Structured data of the tool"), false));
@@ -2199,6 +2209,12 @@ private:
         return m_request.tool && m_request.tool->getId() == QLatin1String(PDFDocumentToolSignByHand::TOOL_ID);
     }
 
+    /// The tool is Add Page Numbers: its confirmation names the numbered pages
+    bool isPageNumbers() const
+    {
+        return m_request.tool && m_request.tool->getId() == QLatin1String(PDFDocumentToolPageNumbers::TOOL_ID);
+    }
+
     /// The tool is a review tool of step 7 (PDFAppMcpReviewToolsHelper)
     bool isReviewTool() const
     {
@@ -2434,6 +2450,15 @@ private:
         }
         confirmation->permissions = permissions;
         confirmation->isAlwaysConfirmed = isAlwaysConfirmed;
+
+        // The rule of the question of a tool, which the user always confirms (isAlwaysConfirmedByMcp, the annotations of
+        // Measure), when no file is overwritten: its reason names the tool, not an overwrite (PDFAppMcpConfirmDialog::
+        // createReason)
+        const bool isToolAlwaysConfirmed = (entry && entry->isAlwaysConfirmedByMcp()) || PDFAppMcpReviewToolsHelper::isAlwaysConfirmed(m_request.tool.get(), m_request.parameters);
+        if (isToolAlwaysConfirmed && m_request.mode != PDFAppMcpToolResultMode::Overwrite && !isOverwritingFiles())
+        {
+            confirmation->details.insert(QStringLiteral("toolAlwaysConfirmed"), true);
+        }
         confirmation->call = getCall();
         confirmation->document = m_request.document;
         confirmation->actionId = getActionId();
@@ -2469,6 +2494,13 @@ private:
             }
         }
 
+        // Add Page Numbers (owner 2026-12-14, R8c-1): an assistant could write any text on every page - the rows of a
+        // change show the texts of the first and the last number and the pages (a save shows them as its first facts)
+        if (isPageNumbers() && confirmation->kind == PDFAppMcpConfirmationKind::Change)
+        {
+            confirmation->details.insert(QStringLiteral("rows"), createPageNumberRows(entry ? entry->getIconName() : QStringLiteral("sliders")));
+        }
+
         // E6 hook D3 (pdfappmcpcontenttool.h, contract 5): the rows of the kinds of the operations and of the
         // changed pages, the texts the script writes, the preview of the pages
         PDFAppMcpContentTool::fillConfirmation(confirmation.get(), m_request.tool.get(), m_result, m_contentPreview);
@@ -2500,7 +2532,26 @@ private:
     /// the signatures of the document (the rule of a copy, F7, O31)
     QJsonArray createFacts() const
     {
-        QJsonArray facts = PDFAppMcpCatalogToolsHelper::createConfirmationFacts(m_result);
+        // Add Page Numbers: the facts Pages and Format first, so the bound of the rows of the save question never drops
+        // them (R8c-3); then the other facts of the result
+        QJsonArray facts;
+        if (isPageNumbers())
+        {
+            const std::pair<QJsonObject, QJsonObject> pageNumberFacts = getPageNumberFacts();
+            facts.append(pageNumberFacts.first);
+            facts.append(pageNumberFacts.second);
+            for (const PDFDocumentToolFact& fact : m_result.facts)
+            {
+                if (fact.id != QLatin1String("format"))
+                {
+                    facts.append(QJsonObject({ { QStringLiteral("key"), fact.title }, { QStringLiteral("value"), fact.value } }));
+                }
+            }
+        }
+        else
+        {
+            facts = PDFAppMcpCatalogToolsHelper::createConfirmationFacts(m_result);
+        }
         if (!m_request.imagePaths.isEmpty())
         {
             // Q10: the files, which were read (the first one and their count)
@@ -2543,6 +2594,54 @@ private:
             facts.append(fact);
         }
         return facts;
+    }
+
+    /// Add Page Numbers (always confirmed, owner 2026-12-14): the fact Pages - the pages, which get the text, at most the
+    /// parts of formatPageNumbers - and the fact Format of the result - the texts of the first and the last number
+    /// (empty, when the result has none)
+    std::pair<QJsonObject, QJsonObject> getPageNumberFacts() const
+    {
+        std::vector<PDFInteger> pageIndices;
+        for (const QJsonValue& page : m_result.data.value(QStringLiteral("numberedPages")).toArray())
+        {
+            pageIndices.push_back(PDFInteger(page.toInteger()) - 1);
+        }
+        QJsonObject pages;
+        pages.insert(QStringLiteral("key"), QCoreApplication::translate("pdf::PDFAppMcpCatalogTools", "Pages"));
+        pages.insert(QStringLiteral("value"), QCoreApplication::translate("pdf::PDFAppMcpCatalogTools", "%n pages: %1", nullptr, int(pageIndices.size()))
+                                                  .arg(PDFDocumentPageOperations::formatPageNumbers(pageIndices)));
+
+        QJsonObject format;
+        for (const PDFDocumentToolFact& fact : m_result.facts)
+        {
+            if (fact.id == QLatin1String("format"))
+            {
+                format.insert(QStringLiteral("key"), fact.title);
+                format.insert(QStringLiteral("value"), fact.value);
+            }
+        }
+        return { pages, format };
+    }
+
+    /// The rows of a change confirmation of Add Page Numbers (R8c-1, as the rows of Sign by Hand): the user sees what
+    /// is written and where - the row Format with the texts of the first and the last number, the row Pages with the
+    /// pages; the dialog sanitizes and bounds their texts (PDFAppMcpConfirmDialog::createChangeRow)
+    QJsonArray createPageNumberRows(const QString& iconName) const
+    {
+        QJsonArray rows;
+        const std::pair<QJsonObject, QJsonObject> facts = getPageNumberFacts();
+        for (const QJsonObject& fact : { facts.second, facts.first })
+        {
+            if (!fact.isEmpty())
+            {
+                PDFAppMcpChangeRow row;
+                row.iconName = iconName;
+                row.text = fact.value(QStringLiteral("key")).toString();
+                row.detail = fact.value(QStringLiteral("value")).toString();
+                rows.append(row.toJson());
+            }
+        }
+        return rows;
     }
 
     void proceed(PDFMcpActivityStatus status)
@@ -3173,6 +3272,10 @@ public:
         }
         confirmation->details.insert(QStringLiteral("content"), QCoreApplication::translate("pdf::PDFAppMcpCatalogTools", "The result of %1").arg(title));
         confirmation->details.insert(QStringLiteral("tool"), title);
+
+        // A copy or a new tab, nothing is overwritten: the reason of the question is the rule of the tool
+        // (PDFAppMcpConfirmDialog::createReason), not the rule of an overwrite (R8c-6)
+        confirmation->details.insert(QStringLiteral("toolAlwaysConfirmed"), true);
 
         // What leaves the computer (S6.6): only a hash of the document - the authority also sees the
         // address of the computer and the time

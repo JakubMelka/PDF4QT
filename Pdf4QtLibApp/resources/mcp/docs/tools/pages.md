@@ -85,7 +85,10 @@ Combine several files into one PDF.
 | `message` | string |  |
 | `documents` | array of objects |  |
 | `outputs` | array of objects | Files of the result (their names, types and sizes) |
+| `renderingIssues` | array of objects | Pages, which the tool skipped or could not process completely, each with its reason (page, message) |
 | `files` | array of strings |  |
+| `notWrittenFiles` | array of strings | Files of the run, which were not written (kept by existingFiles skip, failed or after a stop) |
+| `failedFiles` | array of objects | Files, which could not be written, each with its reason (fileName, reason) |
 | `facts` | array of objects |  |
 | `steps` | array of objects |  |
 | `data` | object | Structured data of the tool |
@@ -145,7 +148,10 @@ Separate a document into several files.
 | `message` | string |  |
 | `documents` | array of objects |  |
 | `outputs` | array of objects | Files of the result (their names, types and sizes) |
+| `renderingIssues` | array of objects | Pages, which the tool skipped or could not process completely, each with its reason (page, message) |
 | `files` | array of strings |  |
+| `notWrittenFiles` | array of strings | Files of the run, which were not written (kept by existingFiles skip, failed or after a stop) |
+| `failedFiles` | array of objects | Files, which could not be written, each with its reason (fileName, reason) |
 | `facts` | array of objects |  |
 | `steps` | array of objects |  |
 | `data` | object | Structured data of the tool |
@@ -199,7 +205,10 @@ Save selected pages as a new PDF.
 | `message` | string |  |
 | `documents` | array of objects |  |
 | `outputs` | array of objects | Files of the result (their names, types and sizes) |
+| `renderingIssues` | array of objects | Pages, which the tool skipped or could not process completely, each with its reason (page, message) |
 | `files` | array of strings |  |
+| `notWrittenFiles` | array of strings | Files of the run, which were not written (kept by existingFiles skip, failed or after a stop) |
+| `failedFiles` | array of objects | Files, which could not be written, each with its reason (fileName, reason) |
 | `facts` | array of objects |  |
 | `steps` | array of objects |  |
 | `data` | object | Structured data of the tool |
@@ -244,7 +253,10 @@ Mix front and back sides of a scan.
 | `message` | string |  |
 | `documents` | array of objects |  |
 | `outputs` | array of objects | Files of the result (their names, types and sizes) |
+| `renderingIssues` | array of objects | Pages, which the tool skipped or could not process completely, each with its reason (page, message) |
 | `files` | array of strings |  |
+| `notWrittenFiles` | array of strings | Files of the run, which were not written (kept by existingFiles skip, failed or after a stop) |
+| `failedFiles` | array of objects | Files, which could not be written, each with its reason (fileName, reason) |
 | `facts` | array of objects |  |
 | `steps` | array of objects |  |
 | `data` | object | Structured data of the tool |
@@ -295,7 +307,10 @@ Reorder, group and arrange pages.
 | `message` | string |  |
 | `documents` | array of objects |  |
 | `outputs` | array of objects | Files of the result (their names, types and sizes) |
+| `renderingIssues` | array of objects | Pages, which the tool skipped or could not process completely, each with its reason (page, message) |
 | `files` | array of strings |  |
+| `notWrittenFiles` | array of strings | Files of the run, which were not written (kept by existingFiles skip, failed or after a stop) |
+| `failedFiles` | array of objects | Files, which could not be written, each with its reason (fileName, reason) |
 | `facts` | array of objects |  |
 | `steps` | array of objects |  |
 | `data` | object | Structured data of the tool |
@@ -349,7 +364,10 @@ Add PDF pages, images or blank pages.
 | `message` | string |  |
 | `documents` | array of objects |  |
 | `outputs` | array of objects | Files of the result (their names, types and sizes) |
+| `renderingIssues` | array of objects | Pages, which the tool skipped or could not process completely, each with its reason (page, message) |
 | `files` | array of strings |  |
+| `notWrittenFiles` | array of strings | Files of the run, which were not written (kept by existingFiles skip, failed or after a stop) |
+| `failedFiles` | array of objects | Files, which could not be written, each with its reason (fileName, reason) |
 | `facts` | array of objects |  |
 | `steps` | array of objects |  |
 | `data` | object | Structured data of the tool |
@@ -404,7 +422,10 @@ Insert a picture as a new page.
 | `message` | string |  |
 | `documents` | array of objects |  |
 | `outputs` | array of objects | Files of the result (their names, types and sizes) |
+| `renderingIssues` | array of objects | Pages, which the tool skipped or could not process completely, each with its reason (page, message) |
 | `files` | array of strings |  |
+| `notWrittenFiles` | array of strings | Files of the run, which were not written (kept by existingFiles skip, failed or after a stop) |
+| `failedFiles` | array of objects | Files, which could not be written, each with its reason (fileName, reason) |
 | `facts` | array of objects |  |
 | `steps` | array of objects |  |
 | `data` | object | Structured data of the tool |
@@ -450,7 +471,10 @@ Delete unwanted pages.
 | `message` | string |  |
 | `documents` | array of objects |  |
 | `outputs` | array of objects | Files of the result (their names, types and sizes) |
+| `renderingIssues` | array of objects | Pages, which the tool skipped or could not process completely, each with its reason (page, message) |
 | `files` | array of strings |  |
+| `notWrittenFiles` | array of strings | Files of the run, which were not written (kept by existingFiles skip, failed or after a stop) |
+| `failedFiles` | array of objects | Files, which could not be written, each with its reason (fileName, reason) |
 | `facts` | array of objects |  |
 | `steps` | array of objects |  |
 | `data` | object | Structured data of the tool |
@@ -499,7 +523,10 @@ Turn pages in 90° steps.
 | `message` | string |  |
 | `documents` | array of objects |  |
 | `outputs` | array of objects | Files of the result (their names, types and sizes) |
+| `renderingIssues` | array of objects | Pages, which the tool skipped or could not process completely, each with its reason (page, message) |
 | `files` | array of strings |  |
+| `notWrittenFiles` | array of strings | Files of the run, which were not written (kept by existingFiles skip, failed or after a stop) |
+| `failedFiles` | array of objects | Files, which could not be written, each with its reason (fileName, reason) |
 | `facts` | array of objects |  |
 | `steps` | array of objects |  |
 | `data` | object | Structured data of the tool |
@@ -553,7 +580,10 @@ Trim margins or set a crop area.
 | `message` | string |  |
 | `documents` | array of objects |  |
 | `outputs` | array of objects | Files of the result (their names, types and sizes) |
+| `renderingIssues` | array of objects | Pages, which the tool skipped or could not process completely, each with its reason (page, message) |
 | `files` | array of strings |  |
+| `notWrittenFiles` | array of strings | Files of the run, which were not written (kept by existingFiles skip, failed or after a stop) |
+| `failedFiles` | array of objects | Files, which could not be written, each with its reason (fileName, reason) |
 | `facts` | array of objects |  |
 | `steps` | array of objects |  |
 | `data` | object | Structured data of the tool |
@@ -613,7 +643,10 @@ Change paper size, margins and scale.
 | `message` | string |  |
 | `documents` | array of objects |  |
 | `outputs` | array of objects | Files of the result (their names, types and sizes) |
+| `renderingIssues` | array of objects | Pages, which the tool skipped or could not process completely, each with its reason (page, message) |
 | `files` | array of strings |  |
+| `notWrittenFiles` | array of strings | Files of the run, which were not written (kept by existingFiles skip, failed or after a stop) |
+| `failedFiles` | array of objects | Files, which could not be written, each with its reason (fileName, reason) |
 | `facts` | array of objects |  |
 | `steps` | array of objects |  |
 | `data` | object | Structured data of the tool |
@@ -664,7 +697,10 @@ Media, crop, bleed, trim and art box.
 | `message` | string |  |
 | `documents` | array of objects |  |
 | `outputs` | array of objects | Files of the result (their names, types and sizes) |
+| `renderingIssues` | array of objects | Pages, which the tool skipped or could not process completely, each with its reason (page, message) |
 | `files` | array of strings |  |
+| `notWrittenFiles` | array of strings | Files of the run, which were not written (kept by existingFiles skip, failed or after a stop) |
+| `failedFiles` | array of objects | Files, which could not be written, each with its reason (fileName, reason) |
 | `facts` | array of objects |  |
 | `steps` | array of objects |  |
 | `data` | object | Structured data of the tool |

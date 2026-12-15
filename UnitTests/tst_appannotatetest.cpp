@@ -836,6 +836,9 @@ void AppAnnotateTest::toolActivationEachTile()
     insert->getPageNumbersTile()->click();
     pdftest::AppDocumentFixture::settle();
     QVERIFY(tab->getHistory().getCurrentEntry() && tab->getHistory().getCurrentEntry()->route.toString().contains(QStringLiteral("edit.page-numbers")));
+
+    // The tool is open in the tab of the document (it has its GUI since 2026-12-14), no longer Page Not Found
+    QVERIFY(tab->getView()->isToolModeActive());
 }
 
 void AppAnnotateTest::toolBarVariants()

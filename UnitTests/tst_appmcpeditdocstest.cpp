@@ -23,6 +23,8 @@
 // Edit Content, stage E6, package P61c: the documentation of the assistant for the MCP tool "edit"
 // (resources/mcp/docs/tools/edit.md), checked against the behavior - every example validates and runs (the contract
 // 6 of pdfappmcpcontent.h; the rows of the package are named there and in GUI_overhaul/phase2_briefs/pe6_p61c.md).
+// The section of the second action, page-numbers (Add Page Numbers), is checked against its own runs by
+// UnitTestsAppMcpEditPageNumbers; the rows here keep its place in the file and its generated reference.
 //
 // The program runs with the tool Edit Content registered (as the application registers it, PDFAppBuiltinTools::
 // registerAll) from initTestCase, BEFORE the first read of the static resources: they are made once in a process.
@@ -67,6 +69,7 @@
 #include "pdfcontentstructure.h"
 #include "pdfcontenttext.h"
 #include "pdfdocumenttool_content.h"
+#include "pdfdocumenttool_pagenumbers.h"
 #include "pdfdocumenttoolcatalog.h"
 #include "pdfdocumenttoolparameter.h"
 #include "pdfmcpschema.h"
@@ -845,11 +848,13 @@ void AppMcpEditDocsTest::cleanupTestCase()
 
 void AppMcpEditDocsTest::categoryHasImplementedTool()
 {
-    // The premise of the reference of "edit" (contract 6): with the tool registered the category has exactly the
-    // tool Edit Content as its implemented tool (Page Numbers is not written)
+    // The premise of the reference of "edit" (contract 6): with the tools registered the category has exactly the
+    // tools Edit Content and Add Page Numbers as its implemented tools, in the order of the catalog (the action
+    // page-numbers is checked against its section by UnitTestsAppMcpEditPageNumbers)
     const std::vector<const pdf::PDFDocumentToolCatalogEntry*> tools = pdf::PDFAppMcpCatalogTools::getImplementedTools(pdf::PDFDocumentToolCategory::Edit);
-    QCOMPARE(tools.size(), size_t(1));
-    QCOMPARE(tools.front()->getId(), QString::fromLatin1(pdf::PDFDocumentToolContent::TOOL_ID));
+    QCOMPARE(tools.size(), size_t(2));
+    QCOMPARE(tools[0]->getId(), QString::fromLatin1(pdf::PDFDocumentToolContent::TOOL_ID));
+    QCOMPARE(tools[1]->getId(), QString::fromLatin1(pdf::PDFDocumentToolPageNumbers::TOOL_ID));
 }
 
 void AppMcpEditDocsTest::referenceIsServedWithTool()
@@ -889,7 +894,9 @@ void AppMcpEditDocsTest::generatedPartsMatch()
     QVERIFY(!text.isEmpty());
     const pdf::PDFAppMcpToolSpec spec = getSpec();
     QCOMPARE(spec.name, QStringLiteral("edit"));
-    QCOMPARE(spec.actions.size(), size_t(1));
+    QCOMPARE(spec.actions.size(), size_t(2));
+    QCOMPARE(spec.actions[0].name, QStringLiteral("content"));
+    QCOMPARE(spec.actions[1].name, QStringLiteral("page-numbers"));
     QVERIFY2(text.contains(pdf::PDFAppMcpContent::createToolSummary(spec)), "docs/tools/edit.md: the generated summary differs, update it (PDF4QT_MCP_DOCS_DUMP)");
     for (const pdf::PDFAppMcpActionSpec& action : spec.actions)
     {
@@ -912,6 +919,11 @@ void AppMcpEditDocsTest::sectionsInOrder()
                                    QStringLiteral("\n### Images and fonts\n"),
                                    QStringLiteral("\n### What the user sees\n"),
                                    QStringLiteral("\n### Examples\n"),
+                                   QStringLiteral("\n## `edit.page-numbers`\n"),
+                                   QStringLiteral("\n### Parameters of `page-numbers`\n"),
+                                   QStringLiteral("\n### Result of `page-numbers`\n"),
+                                   QStringLiteral("\n### Rules of `page-numbers`\n"),
+                                   QStringLiteral("\n### Examples of `page-numbers`\n"),
                                    QStringLiteral("\n## Errors\n") };
     qsizetype position = 0;
     for (const QString& heading : headings)
@@ -1063,9 +1075,14 @@ void AppMcpEditDocsTest::operationKeysMatchCreators()
 void AppMcpEditDocsTest::examplesValidate()
 {
     // Every call of the file validates against the input schema of edit (the rule of examplesValidate of
-    // UnitTestsAppMcpContent); at least two calls of the mode list and eight of the mode apply
+    // UnitTestsAppMcpContent); at least two calls of the mode list and eight of the mode apply. A call of the action
+    // page-numbers is one of its section (its calls run in UnitTestsAppMcpEditPageNumbers, documentExamplesRun)
     const std::vector<pdf::PDFAppMcpDocumentedCall> calls = getCalls(getReference());
     const pdf::PDFMcpSchema schema = getInputSchema();
+    const QString reference = getReference();
+    const int pageNumbersLine = int(reference.left(reference.indexOf(QStringLiteral("\n## `edit.page-numbers`\n")) + 1).count(QLatin1Char('\n'))) + 1;
+    const int errorsLine = int(reference.left(reference.indexOf(QStringLiteral("\n## Errors\n")) + 1).count(QLatin1Char('\n'))) + 1;
+    QVERIFY(pageNumbersLine > 1 && pageNumbersLine < errorsLine);
     int listCalls = 0;
     int applyCalls = 0;
     for (const pdf::PDFAppMcpDocumentedCall& call : calls)
@@ -1076,6 +1093,12 @@ void AppMcpEditDocsTest::examplesValidate()
 
         QStringList errors;
         QVERIFY2(schema.validate(call.arguments, QString(), &errors), qPrintable(context + QStringLiteral(": ") + errors.join(QStringLiteral("; "))));
+        if (call.arguments.value(QStringLiteral("action")).toString() == QStringLiteral("page-numbers"))
+        {
+            // In the section of the action, before the errors
+            QVERIFY2(call.line > pageNumbersLine && call.line < errorsLine, qPrintable(context));
+            continue;
+        }
         QCOMPARE(call.arguments.value(QStringLiteral("action")).toString(), QStringLiteral("content"));
         for (auto it = call.arguments.begin(); it != call.arguments.end(); ++it)
         {
@@ -1103,7 +1126,7 @@ void AppMcpEditDocsTest::listExamplesRun()
     for (const pdf::PDFAppMcpDocumentedCall& call : getCalls(getReference()))
     {
         const QJsonObject content = call.arguments.value(QStringLiteral("content")).toObject();
-        if (content.value(QStringLiteral("mode")).toString() != QStringLiteral("list"))
+        if (call.arguments.value(QStringLiteral("action")).toString() != QStringLiteral("content") || content.value(QStringLiteral("mode")).toString() != QStringLiteral("list"))
         {
             continue;
         }
@@ -1169,8 +1192,9 @@ void AppMcpEditDocsTest::applyExamplesRun()
     size_t index = 0;
     for (const pdf::PDFAppMcpDocumentedCall& call : getCalls(getReference()))
     {
+        // The calls of the action page-numbers run in UnitTestsAppMcpEditPageNumbers (documentExamplesRun)
         QJsonObject content = call.arguments.value(QStringLiteral("content")).toObject();
-        if (content.value(QStringLiteral("mode")).toString(QStringLiteral("apply")) != QStringLiteral("apply"))
+        if (call.arguments.value(QStringLiteral("action")).toString() != QStringLiteral("content") || content.value(QStringLiteral("mode")).toString(QStringLiteral("apply")) != QStringLiteral("apply"))
         {
             continue;
         }
@@ -1517,6 +1541,10 @@ void AppMcpEditDocsTest::linksAndNames()
     QVERIFY2(errorText.isEmpty(), qPrintable(errorText));
     for (const pdf::PDFAppMcpDocumentedCall& call : getCalls(text))
     {
+        if (call.arguments.value(QStringLiteral("action")).toString() != QStringLiteral("content"))
+        {
+            continue;
+        }
         QJsonObject content = call.arguments.value(QStringLiteral("content")).toObject();
         QString script = content.value(QStringLiteral("operations")).toString();
         for (auto it = revisions.cbegin(); it != revisions.cend(); ++it)
@@ -1571,10 +1599,16 @@ void AppMcpEditDocsTest::linksAndNames()
     };
     names.insert(otherKeys.cbegin(), otherKeys.cend());
 
+    // The names of the section of the action page-numbers (its parameters and the keys of its data) are checked
+    // against its own runs by UnitTestsAppMcpEditPageNumbers (documentNamesAreKnown)
+    const QString pageNumbersSection = QStringLiteral("\n## `edit.page-numbers`\n") + getSection(text, QStringLiteral("`edit.page-numbers`"));
+    QVERIFY(pageNumbersSection.size() > 1000 && text.contains(pageNumbersSection));
+    const QString checkedText = QString(text).remove(pageNumbersSection);
+
     static const QRegularExpression code(QStringLiteral("`([^`\\n]+)`"));
     static const QRegularExpression camelOrSnake(QStringLiteral("^[a-z][a-z0-9]*([A-Z][a-zA-Z0-9]*|(_[a-z0-9]+)+)$"));
     int checked = 0;
-    QRegularExpressionMatchIterator iterator = code.globalMatch(text);
+    QRegularExpressionMatchIterator iterator = code.globalMatch(checkedText);
     while (iterator.hasNext())
     {
         const QString span = iterator.next().captured(1).trimmed();

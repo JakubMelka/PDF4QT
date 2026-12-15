@@ -43,6 +43,7 @@
 #include "pdfapptoolgui_merge.h"
 #include "pdfapptoolgui_objectinspector.h"
 #include "pdfapptoolgui_outputpreview.h"
+#include "pdfapptoolgui_pagenumbers.h"
 #include "pdfapptoolgui_pages.h"
 #include "pdfapptoolgui_protect.h"
 #include "pdfapptoolgui_redact.h"
@@ -116,6 +117,9 @@ void PDFAppBuiltinTools::registerAll()
     // Edit Content (zadani.md 11.2): released in stage E6 (owner 2026-12-10), registered as every other tool and
     // no longer behind the developer mode
     PDFAppToolGUIContent::registerContentTools(true);               // edit.content
+
+    // Add Page Numbers (GUI_overhaul/page_numbers/plan.md): the GUI package registers its tool in its own file
+    PDFAppToolGUIPageNumbers::registerPageNumbersTools();           // edit.page-numbers
 }
 
 }   // namespace pdf

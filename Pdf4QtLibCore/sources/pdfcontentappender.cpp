@@ -29,11 +29,14 @@
 #include "pdfcontenteditsession.h"
 #include "pdfcontentlayers.h"
 #include "pdfcontentnode.h"
+#include "pdfcontenttext.h"
 #include "pdfdocumentbuilder.h"
 #include "pdfexception.h"
+#include "pdffont.h"
 #include "pdfoperationcontrol.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace pdf
 {
@@ -224,6 +227,11 @@ bool PDFContentAppender::ensurePage(PDFInteger pageIndex, QString* errorText)
 
 bool PDFContentAppender::addObject(PDFInteger pageIndex, const PDFContentAppenderPlacement& placement, const CommandFactory& createCommand, QString* errorText)
 {
+    return addObject(pageIndex, placement, createCommand, AdjustFactory(), errorText);
+}
+
+bool PDFContentAppender::addObject(PDFInteger pageIndex, const PDFContentAppenderPlacement& placement, const CommandFactory& createCommand, const AdjustFactory& adjust, QString* errorText)
+{
     QString localText;
     QString* text = errorText ? errorText : &localText;
     text->clear();
@@ -307,6 +315,27 @@ bool PDFContentAppender::addObject(PDFInteger pageIndex, const PDFContentAppende
         return false;
     }
     const PDFContentNodeReference node = addedNodes.front();
+
+    // The adjustment of the new object (the transform of a line): a part of the same unit
+    if (adjust)
+    {
+        PDFContentCommandPointer adjustCommand;
+        if (!adjust(node, &adjustCommand, text))
+        {
+            undoCall();
+            return false;
+        }
+
+        if (adjustCommand)
+        {
+            if (!m_session->execute(adjustCommand, text))
+            {
+                undoCall();
+                return false;
+            }
+            ++executedCommands;
+        }
+    }
 
     // The layer first, the tagging second: the layer wrapper stays inside of the tagged sequence (8.11.3.2)
     if (placement.layer.isValid())
@@ -425,6 +454,166 @@ bool PDFContentAppender::addText(PDFInteger pageIndex,
     return addObject(pageIndex, placement, [&](const PDFContentNodeReference& parent, PDFInteger index)
     {
         return PDFContentTextCommands::createAddText(parent, index, origin, text, options);
+    }, errorText);
+}
+
+bool PDFContentAppender::isLineRotation(int rotation)
+{
+    return rotation == 0 || rotation == 90 || rotation == 180 || rotation == 270;
+}
+
+PDFReal PDFContentAppender::getCapHeight(const PDFFont* font)
+{
+    // ISO 32000-2, 9.8.1, Table 120: the values of a font descriptor are in the glyph space of 1000 units per em
+    constexpr PDFReal GLYPH_UNIT = 0.001;
+    if (font)
+    {
+        const FontDescriptor* descriptor = font->getFontDescriptor();
+        if (descriptor && isCapHeight(descriptor->capHeight * GLYPH_UNIT))
+        {
+            return descriptor->capHeight * GLYPH_UNIT;
+        }
+        if (descriptor && isCapHeight(descriptor->ascent * GLYPH_UNIT))
+        {
+            return descriptor->ascent * GLYPH_UNIT;
+        }
+    }
+    return DEFAULT_CAP_HEIGHT;
+}
+
+bool PDFContentAppender::isCapHeight(PDFReal capHeight)
+{
+    return std::isfinite(capHeight) && capHeight > 0.0 && capHeight <= MAXIMUM_CAP_HEIGHT;
+}
+
+QTransform PDFContentAppender::getLineMatrix(const QPointF& anchor, const QPointF& lineAnchor, int rotation)
+{
+    // ISO 32000-2, 8.3.3: a rotation counterclockwise by the angle q is [cos q, sin q, -sin q, cos q, 0, 0]; the entries
+    // of the four right angles are written exactly (no cos(90) of 6.1e-17 in the content)
+    QTransform rotate;
+    switch (rotation)
+    {
+        case 90:
+            rotate = QTransform(0.0, 1.0, -1.0, 0.0, 0.0, 0.0);
+            break;
+        case 180:
+            rotate = QTransform(-1.0, 0.0, 0.0, -1.0, 0.0, 0.0);
+            break;
+        case 270:
+            rotate = QTransform(0.0, -1.0, 1.0, 0.0, 0.0, 0.0);
+            break;
+        default:
+            break;
+    }
+
+    return QTransform::fromTranslate(-lineAnchor.x(), -lineAnchor.y()) * rotate * QTransform::fromTranslate(anchor.x(), anchor.y());
+}
+
+bool PDFContentAppender::createLineTransform(const PDFContentNodeReference& node,
+                                             const QPointF& anchor,
+                                             const PDFContentAppenderLinePlacement& line,
+                                             PDFContentCommandPointer* command,
+                                             QString* errorText) const
+{
+    // Step 2 of the contract: the line as the model of the new text has it (the widths the font writes, 9.4.4)
+    const PDFContentTextModel model = PDFContentTextCommands::getModel(m_session.get(), node);
+    if (!model.isValid() || model.getItems().empty() || model.getLines().size() != 1 || model.getRuns().empty())
+    {
+        *errorText = tr("The line of text cannot be placed.");
+        return false;
+    }
+
+    const PDFContentTextModelItem& first = model.getItems().front();
+    const PDFContentTextModelItem& last = model.getItems().back();
+    const QTransform& objectToPage = model.getMatrix();
+    const QPointF start = objectToPage.map(first.textMatrix.map(QPointF(0.0, 0.0)));
+    const QPointF end = objectToPage.map(last.textMatrix.map(QPointF(last.advance, 0.0)));
+
+    QPointF lineAnchor = start;
+    switch (line.horizontalAnchor)
+    {
+        case PDFContentAppenderLinePlacement::HorizontalAnchor::Left:
+            break;
+        case PDFContentAppenderLinePlacement::HorizontalAnchor::Center:
+            lineAnchor = (start + end) * 0.5;
+            break;
+        case PDFContentAppenderLinePlacement::HorizontalAnchor::Right:
+            lineAnchor = end;
+            break;
+    }
+
+    if (line.verticalAnchor == PDFContentAppenderLinePlacement::VerticalAnchor::Middle)
+    {
+        // Half of the cap height along the y axis of the text space of the first item (the font size is not in Tm): the
+        // one of the caller, else the one of the font
+        const PDFContentTextRun& run = model.getRuns()[first.run < model.getRuns().size() ? first.run : 0];
+        const PDFReal capHeight = isCapHeight(line.capHeight) ? line.capHeight : getCapHeight(run.textState.font.data());
+        const PDFReal middle = 0.5 * capHeight * run.textState.fontSize;
+        lineAnchor += objectToPage.map(first.textMatrix.map(QPointF(0.0, middle))) - start;
+    }
+
+    for (const PDFReal value : { lineAnchor.x(), lineAnchor.y() })
+    {
+        if (!std::isfinite(value))
+        {
+            *errorText = tr("The line of text cannot be placed.");
+            return false;
+        }
+    }
+
+    // Step 3: no transform for the identity (Left, BaseLine, the rotation 0 - the origin is the anchor already)
+    const QTransform matrix = getLineMatrix(anchor, lineAnchor, line.rotation);
+    constexpr PDFReal TOLERANCE = 1e-9;
+    if (matrix.type() <= QTransform::TxTranslate && std::abs(matrix.dx()) < TOLERANCE && std::abs(matrix.dy()) < TOLERANCE)
+    {
+        command->reset();
+        return true;
+    }
+
+    *command = PDFContentCommandFactory::createTransform({ node }, matrix);
+    return true;
+}
+
+bool PDFContentAppender::addText(PDFInteger pageIndex,
+                                 const QPointF& anchor,
+                                 const QString& text,
+                                 const PDFContentNewTextOptions& options,
+                                 const PDFContentAppenderLinePlacement& line,
+                                 const PDFContentAppenderPlacement& placement,
+                                 QString* errorText)
+{
+    QString localText;
+    QString* resultText = errorText ? errorText : &localText;
+
+    // The checks of a line come before anything is loaded (the appender refuses a finished or failed call first)
+    if (!checkUsable(resultText))
+    {
+        return false;
+    }
+
+    // AddText takes U+000D and U+2028 as a line break too (pdfcontentcommands_text.h)
+    if (text.contains(QChar(u'\n')) || text.contains(QChar(u'\r')) || text.contains(QChar(0x2028)))
+    {
+        *resultText = tr("A line of text cannot contain a line break.");
+        return false;
+    }
+
+    if (!isLineRotation(line.rotation))
+    {
+        *resultText = tr("A line of text can be turned by 0, 90, 180 or 270 degrees only.");
+        return false;
+    }
+
+    // One line is never wrapped
+    PDFContentNewTextOptions lineOptions = options;
+    lineOptions.wrap = PDFContentTextWrapOptions();
+
+    return addObject(pageIndex, placement, [&](const PDFContentNodeReference& parent, PDFInteger index)
+    {
+        return PDFContentTextCommands::createAddText(parent, index, anchor, text, lineOptions);
+    }, [&](const PDFContentNodeReference& node, PDFContentCommandPointer* command, QString* adjustText)
+    {
+        return createLineTransform(node, anchor, line, command, adjustText);
     }, errorText);
 }
 

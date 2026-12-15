@@ -400,4 +400,9 @@ list(APPEND PDF4QT_LIBAPP_TOOLS_SOURCES
     # Edit Content, stage E6.5: the objects of the page as accessible children of the canvas
     sources/tools/pdfappeditcontentaccessibleobjects.cpp
     sources/tools/pdfappeditcontentaccessibleobjects.h
+    # Add Page Numbers (GUI_overhaul/page_numbers/plan.md): the GUI of the tool and the number box on the canvas
+    sources/tools/pdfapppagenumberoverlay.cpp
+    sources/tools/pdfapppagenumberoverlay.h
+    sources/tools/pdfapptoolgui_pagenumbers.cpp
+    sources/tools/pdfapptoolgui_pagenumbers.h
 )

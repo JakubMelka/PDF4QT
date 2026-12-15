@@ -83,7 +83,10 @@ Reduce the file size in one step.
 | `message` | string |  |
 | `documents` | array of objects |  |
 | `outputs` | array of objects | Files of the result (their names, types and sizes) |
+| `renderingIssues` | array of objects | Pages, which the tool skipped or could not process completely, each with its reason (page, message) |
 | `files` | array of strings |  |
+| `notWrittenFiles` | array of strings | Files of the run, which were not written (kept by existingFiles skip, failed or after a stop) |
+| `failedFiles` | array of objects | Files, which could not be written, each with its reason (fileName, reason) |
 | `facts` | array of objects |  |
 | `steps` | array of objects |  |
 | `data` | object | Structured data of the tool |
@@ -126,7 +129,10 @@ Clean up and recompress PDF objects.
 | `message` | string |  |
 | `documents` | array of objects |  |
 | `outputs` | array of objects | Files of the result (their names, types and sizes) |
+| `renderingIssues` | array of objects | Pages, which the tool skipped or could not process completely, each with its reason (page, message) |
 | `files` | array of strings |  |
+| `notWrittenFiles` | array of strings | Files of the run, which were not written (kept by existingFiles skip, failed or after a stop) |
+| `failedFiles` | array of objects | Files, which could not be written, each with its reason (fileName, reason) |
 | `facts` | array of objects |  |
 | `steps` | array of objects |  |
 | `data` | object | Structured data of the tool |
@@ -188,7 +194,10 @@ Downsample and recompress images.
 | `message` | string |  |
 | `documents` | array of objects |  |
 | `outputs` | array of objects | Files of the result (their names, types and sizes) |
+| `renderingIssues` | array of objects | Pages, which the tool skipped or could not process completely, each with its reason (page, message) |
 | `files` | array of strings |  |
+| `notWrittenFiles` | array of strings | Files of the run, which were not written (kept by existingFiles skip, failed or after a stop) |
+| `failedFiles` | array of objects | Files, which could not be written, each with its reason (fileName, reason) |
 | `facts` | array of objects |  |
 | `steps` | array of objects |  |
 | `data` | object | Structured data of the tool |
@@ -244,7 +253,10 @@ Remove color from images.
 | `message` | string |  |
 | `documents` | array of objects |  |
 | `outputs` | array of objects | Files of the result (their names, types and sizes) |
+| `renderingIssues` | array of objects | Pages, which the tool skipped or could not process completely, each with its reason (page, message) |
 | `files` | array of strings |  |
+| `notWrittenFiles` | array of strings | Files of the run, which were not written (kept by existingFiles skip, failed or after a stop) |
+| `failedFiles` | array of objects | Files, which could not be written, each with its reason (fileName, reason) |
 | `facts` | array of objects |  |
 | `steps` | array of objects |  |
 | `data` | object | Structured data of the tool |
@@ -295,7 +307,10 @@ Make scans 1-bit and much smaller.
 | `message` | string |  |
 | `documents` | array of objects |  |
 | `outputs` | array of objects | Files of the result (their names, types and sizes) |
+| `renderingIssues` | array of objects | Pages, which the tool skipped or could not process completely, each with its reason (page, message) |
 | `files` | array of strings |  |
+| `notWrittenFiles` | array of strings | Files of the run, which were not written (kept by existingFiles skip, failed or after a stop) |
+| `failedFiles` | array of objects | Files, which could not be written, each with its reason (fileName, reason) |
 | `facts` | array of objects |  |
 | `steps` | array of objects |  |
 | `data` | object | Structured data of the tool |

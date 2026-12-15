@@ -107,7 +107,10 @@ Require a password to open the PDF.
 | `message` | string |  |
 | `documents` | array of objects |  |
 | `outputs` | array of objects | Files of the result (their names, types and sizes) |
+| `renderingIssues` | array of objects | Pages, which the tool skipped or could not process completely, each with its reason (page, message) |
 | `files` | array of strings |  |
+| `notWrittenFiles` | array of strings | Files of the run, which were not written (kept by existingFiles skip, failed or after a stop) |
+| `failedFiles` | array of objects | Files, which could not be written, each with its reason (fileName, reason) |
 | `facts` | array of objects |  |
 | `steps` | array of objects |  |
 | `data` | object | Structured data of the tool |
@@ -175,7 +178,10 @@ Limit printing, copying and editing.
 | `message` | string |  |
 | `documents` | array of objects |  |
 | `outputs` | array of objects | Files of the result (their names, types and sizes) |
+| `renderingIssues` | array of objects | Pages, which the tool skipped or could not process completely, each with its reason (page, message) |
 | `files` | array of strings |  |
+| `notWrittenFiles` | array of strings | Files of the run, which were not written (kept by existingFiles skip, failed or after a stop) |
+| `failedFiles` | array of objects | Files, which could not be written, each with its reason (fileName, reason) |
 | `facts` | array of objects |  |
 | `steps` | array of objects |  |
 | `data` | object | Structured data of the tool |
@@ -250,7 +256,10 @@ Only the certificate holder can open it.
 | `message` | string |  |
 | `documents` | array of objects |  |
 | `outputs` | array of objects | Files of the result (their names, types and sizes) |
+| `renderingIssues` | array of objects | Pages, which the tool skipped or could not process completely, each with its reason (page, message) |
 | `files` | array of strings |  |
+| `notWrittenFiles` | array of strings | Files of the run, which were not written (kept by existingFiles skip, failed or after a stop) |
+| `failedFiles` | array of objects | Files, which could not be written, each with its reason (fileName, reason) |
 | `facts` | array of objects |  |
 | `steps` | array of objects |  |
 | `data` | object | Structured data of the tool |
@@ -310,7 +319,10 @@ No parameters.
 | `message` | string |  |
 | `documents` | array of objects |  |
 | `outputs` | array of objects | Files of the result (their names, types and sizes) |
+| `renderingIssues` | array of objects | Pages, which the tool skipped or could not process completely, each with its reason (page, message) |
 | `files` | array of strings |  |
+| `notWrittenFiles` | array of strings | Files of the run, which were not written (kept by existingFiles skip, failed or after a stop) |
+| `failedFiles` | array of objects | Files, which could not be written, each with its reason (fileName, reason) |
 | `facts` | array of objects |  |
 | `steps` | array of objects |  |
 | `data` | object | Structured data of the tool |
@@ -374,7 +386,10 @@ Add a digital signature.
 | `message` | string |  |
 | `documents` | array of objects |  |
 | `outputs` | array of objects | Files of the result (their names, types and sizes) |
+| `renderingIssues` | array of objects | Pages, which the tool skipped or could not process completely, each with its reason (page, message) |
 | `files` | array of strings |  |
+| `notWrittenFiles` | array of strings | Files of the run, which were not written (kept by existingFiles skip, failed or after a stop) |
+| `failedFiles` | array of objects | Files, which could not be written, each with its reason (fileName, reason) |
 | `facts` | array of objects |  |
 | `steps` | array of objects |  |
 | `data` | object | Structured data of the tool |
@@ -442,7 +457,10 @@ Prove the document existed at a time.
 | `message` | string |  |
 | `documents` | array of objects |  |
 | `outputs` | array of objects | Files of the result (their names, types and sizes) |
+| `renderingIssues` | array of objects | Pages, which the tool skipped or could not process completely, each with its reason (page, message) |
 | `files` | array of strings |  |
+| `notWrittenFiles` | array of strings | Files of the run, which were not written (kept by existingFiles skip, failed or after a stop) |
+| `failedFiles` | array of objects | Files, which could not be written, each with its reason (fileName, reason) |
 | `facts` | array of objects |  |
 | `steps` | array of objects |  |
 | `data` | object | Structured data of the tool |
@@ -503,7 +521,10 @@ Draw, type or insert a signature.
 | `message` | string |  |
 | `documents` | array of objects |  |
 | `outputs` | array of objects | Files of the result (their names, types and sizes) |
+| `renderingIssues` | array of objects | Pages, which the tool skipped or could not process completely, each with its reason (page, message) |
 | `files` | array of strings |  |
+| `notWrittenFiles` | array of strings | Files of the run, which were not written (kept by existingFiles skip, failed or after a stop) |
+| `failedFiles` | array of objects | Files, which could not be written, each with its reason (fileName, reason) |
 | `facts` | array of objects |  |
 | `steps` | array of objects |  |
 | `data` | object | Structured data of the tool |
@@ -563,7 +584,10 @@ No parameters.
 | `message` | string |  |
 | `documents` | array of objects |  |
 | `outputs` | array of objects | Files of the result (their names, types and sizes) |
+| `renderingIssues` | array of objects | Pages, which the tool skipped or could not process completely, each with its reason (page, message) |
 | `files` | array of strings |  |
+| `notWrittenFiles` | array of strings | Files of the run, which were not written (kept by existingFiles skip, failed or after a stop) |
+| `failedFiles` | array of objects | Files, which could not be written, each with its reason (fileName, reason) |
 | `facts` | array of objects |  |
 | `steps` | array of objects |  |
 | `data` | object | Structured data of the tool |
@@ -635,7 +659,10 @@ Permanently remove sensitive content.
 | `message` | string |  |
 | `documents` | array of objects |  |
 | `outputs` | array of objects | Files of the result (their names, types and sizes) |
+| `renderingIssues` | array of objects | Pages, which the tool skipped or could not process completely, each with its reason (page, message) |
 | `files` | array of strings |  |
+| `notWrittenFiles` | array of strings | Files of the run, which were not written (kept by existingFiles skip, failed or after a stop) |
+| `failedFiles` | array of objects | Files, which could not be written, each with its reason (fileName, reason) |
 | `facts` | array of objects |  |
 | `steps` | array of objects |  |
 | `data` | object | Structured data of the tool |
@@ -707,7 +734,10 @@ Strip metadata, comments and more.
 | `message` | string |  |
 | `documents` | array of objects |  |
 | `outputs` | array of objects | Files of the result (their names, types and sizes) |
+| `renderingIssues` | array of objects | Pages, which the tool skipped or could not process completely, each with its reason (page, message) |
 | `files` | array of strings |  |
+| `notWrittenFiles` | array of strings | Files of the run, which were not written (kept by existingFiles skip, failed or after a stop) |
+| `failedFiles` | array of objects | Files, which could not be written, each with its reason (fileName, reason) |
 | `facts` | array of objects |  |
 | `steps` | array of objects |  |
 | `data` | object | Structured data of the tool |
@@ -781,7 +811,10 @@ Delete links that leave the document.
 | `message` | string |  |
 | `documents` | array of objects |  |
 | `outputs` | array of objects | Files of the result (their names, types and sizes) |
+| `renderingIssues` | array of objects | Pages, which the tool skipped or could not process completely, each with its reason (page, message) |
 | `files` | array of strings |  |
+| `notWrittenFiles` | array of strings | Files of the run, which were not written (kept by existingFiles skip, failed or after a stop) |
+| `failedFiles` | array of objects | Files, which could not be written, each with its reason (fileName, reason) |
 | `facts` | array of objects |  |
 | `steps` | array of objects |  |
 | `data` | object | Structured data of the tool |

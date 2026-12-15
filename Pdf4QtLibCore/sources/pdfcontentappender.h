@@ -47,6 +47,7 @@
 namespace pdf
 {
 class PDFContentEditSession;
+class PDFFont;
 class PDFOperationControl;
 struct PDFContentEditSnapshot;
 
@@ -56,8 +57,9 @@ struct PDFContentEditSnapshot;
 // session, the commands and the document writer. It adds NOTHING to the write rules: every object is added by the
 // commands of the editor (AddText, AddPath, AddImage, AssignLayer, MarkArtifact, TagContent), so the rules R-1 to R-7
 // (the resources, the names, the residual graphics state, the delimiters at the joints, the consistency of the
-// structure) are those of the core, for every caller the same. The tools edit.page-numbers and convert.ocr are
-// closed (O32): nothing here is written for one of them, and PDFPageDrawing and PDFOCRTextLayerWriter do not change.
+// structure) are those of the core, for every caller the same. The tool convert.ocr is closed (O32): nothing here is
+// written for it, and PDFPageDrawing and PDFOCRTextLayerWriter do not change. The tool edit.page-numbers adds its
+// numbers by addText with a line (below, "a line of text by its anchor").
 //
 // =====================================================================================================================
 // CONTRACT 7 - PDFContentAppender
@@ -200,6 +202,38 @@ struct PDFContentEditSnapshot;
 //   DeleteTag and SetTagProperties (commands the facade never makes); R20-12 (the backdrop of a pattern cell: the
 //   scene of the GUI).
 //
+// ---- a line of text by its anchor (Add Page Numbers, GUI_overhaul/page_numbers/plan.md 4.1) ----
+//
+// addText with a PDFContentAppenderLinePlacement adds ONE line - a text with a line break (U+000A, U+000D, U+2028) is
+// refused with a text before anything is loaded, the wrap of the options is never used - and places it by its anchor,
+// in one unit with the layer and the tagging:
+//   1. AddText with the origin of the first glyph at the anchor point P (the page space, as addText above);
+//   2. the line read from the model of the new text (PDFContentTextCommands::getModel): its start S is the origin of
+//      the first item, its end E the origin of the last item moved by its advance (ISO 32000-2, 9.4.4 - the widths
+//      the font of the new text writes, never the font metrics of Qt), both mapped to the page space by the matrix of
+//      the model; the anchor of the line A = S (Left), (S + E) / 2 (Center) or E (Right), raised for
+//      VerticalAnchor::Middle by half of the cap height (below) along the y axis of the text space of the first item;
+//   3. ONE Transform (PDFContentCommandFactory::createTransform: the text object gets its wrap "q ... cm ... Q", R-1)
+//      by the matrix getLineMatrix(P, A, rotation) = translate(-A) x rotate(rotation) x translate(P) (QTransform order:
+//      the first factor applies first). It moves A to P and turns the line about P counterclockwise in the page space,
+//      [cos sin -sin cos 0 0] of ISO 32000-2, 8.3.3 - 90 degrees: [0 1 -1 0]. No transform, when the matrix is the
+//      identity (Left, BaseLine, the rotation 0);
+//   4. the layer, then the tagging (as every add). A refused step takes back the text and the transform with it.
+// The rotation is 0, 90, 180 or 270 degrees; another value is refused with a text, nothing is loaded.
+//
+// The middle of the line: the base line raised by half of a cap height x the font size. The cap height is the one of
+// the line placement (PDFContentAppenderLinePlacement::capHeight), when the caller gives one in (0, MAXIMUM_CAP_HEIGHT]
+// - a caller, which places many lines (Add Page Numbers), gives one value for all of them, so every line of its run
+// has the same middle; else the cap height of the font of the first glyph (getCapHeight): /CapHeight of its font
+// descriptor (ISO 32000-2, 9.8.1, Table 120 - the top of flat capital letters), when it is in (0, MAXIMUM_CAP_HEIGHT]
+// em; else /Ascent in the same range (a Type 3 fallback font has no /CapHeight, its /Ascent is the top of the box of
+// its glyphs so far - it grows with the glyphs of the font, so two lines of one font can get different middles); else
+// DEFAULT_CAP_HEIGHT. An embedded TrueType subset writes /CapHeight from sCapHeight of the "OS/2" table of its face
+// only, when the table has it (version 2 and later, pdfcontentfontembedding, rounded to 1/1000 of the em); else the
+// value of its /Ascent. The values come from fonts of the session (system fonts), never from the document.
+// Rows: appenderLineAnchors, appenderLineMiddle, appenderLineMiddleFallbacks, appenderLineRotations,
+// appenderLineBreakRefused, appenderLineRotationRefused, appenderLineRefusedTaggingTakesBack, appenderLineArtifactAndLayer.
+//
 // Threads and ownership: the appender owns its scratch session (a QObject without a parent, created and destroyed in
 // the thread of the appender) and co-owns the documents; the caller owns the appender and may destroy it at any
 // time between two calls (a batch, which was not flushed, is lost).
@@ -229,6 +263,29 @@ struct PDFContentAppenderPlacement
     QByteArray artifactSubtype;     ///< Tagging::Artifact with a type: Header, Footer, Watermark; empty: none
     QByteArray elementType;         ///< Tagging::Element: the structure type of the new element (P, Span, Figure, ...)
     bool isBelowContent = false;    ///< The content is drawn under the content of the page instead of over it
+};
+
+/// How addText with a line places its line (a plain value; the contract, "a line of text by its anchor"): the anchor
+/// of the line goes to the point given to addText, then the line turns about that point
+struct PDFContentAppenderLinePlacement
+{
+    enum class HorizontalAnchor
+    {
+        Left,       ///< The start of the base line (the origin of the first glyph)
+        Center,     ///< The middle between the start and the end of the base line
+        Right       ///< The end of the base line (the origin of the last glyph moved by its advance)
+    };
+
+    enum class VerticalAnchor
+    {
+        BaseLine,   ///< On the base line
+        Middle      ///< The middle of the line: the base line raised by half of the cap height - the placement's capHeight, when it is given, else that of its first font
+    };
+
+    HorizontalAnchor horizontalAnchor = HorizontalAnchor::Left;
+    VerticalAnchor verticalAnchor = VerticalAnchor::BaseLine;
+    int rotation = 0;   ///< The base line turned counterclockwise in the page space: 0, 90, 180 or 270 degrees (another value is refused)
+    PDFReal capHeight = 0.0;    ///< VerticalAnchor::Middle: the cap height as a part of the font size; a value outside (0, MAXIMUM_CAP_HEIGHT] = the cap height of the font (getCapHeight)
 };
 
 /// Adds content to the pages of a document for a tool without a canvas (the contract above).
@@ -307,9 +364,46 @@ public:
     /// The errors of the pages of a failed flush: the page index -> the texts
     const std::map<PDFInteger, QStringList>& getPageErrors() const { return m_pageErrors; }
 
+    // ---- a line of text by its anchor (the contract above; Add Page Numbers) ----
+
+    /// The cap height of a line, whose font has neither /CapHeight nor /Ascent (a part of the font size)
+    static constexpr PDFReal DEFAULT_CAP_HEIGHT = 0.7;
+
+    /// The largest cap height taken from a font or from a line placement (a part of the font size): a larger value
+    /// would put the line far from its anchor
+    static constexpr PDFReal MAXIMUM_CAP_HEIGHT = 2.0;
+
+    /// A new text object of ONE line placed by its anchor (the contract, "a line of text by its anchor"): the anchor of
+    /// \p line goes to \p anchor, the line turns about \p anchor by the rotation of \p line
+    /// \param pageIndex Index of the page from 0
+    /// \param anchor Points of the unrotated default user space of the page
+    /// \param text One line (the rules of a typed text: PDFContentTextModel); a line break is refused with a text
+    /// \param options The font, the size and the color (the wrap is not used: one line is never wrapped)
+    bool addText(PDFInteger pageIndex, const QPointF& anchor, const QString& text, const PDFContentNewTextOptions& options,
+                 const PDFContentAppenderLinePlacement& line, const PDFContentAppenderPlacement& placement, QString* errorText);
+
+    /// The cap height of a font as a part of the font size, for the middle of a line (the contract): /CapHeight of its
+    /// descriptor, else /Ascent, each only in (0, MAXIMUM_CAP_HEIGHT], else DEFAULT_CAP_HEIGHT (also for nullptr)
+    static PDFReal getCapHeight(const PDFFont* font);
+
+    /// The value is a cap height the appender takes: finite, in (0, MAXIMUM_CAP_HEIGHT]
+    static bool isCapHeight(PDFReal capHeight);
+
+    /// The matrix of the transform of a line (the contract, step 3): translate(-lineAnchor) x rotate(rotation) x
+    /// translate(anchor) - \p lineAnchor goes to \p anchor, the line turns counterclockwise about it. The rotation 0,
+    /// 90, 180 or 270 degrees gives exact entries (0, 1, -1); another value gives the identity.
+    static QTransform getLineMatrix(const QPointF& anchor, const QPointF& lineAnchor, int rotation);
+
+    /// The rotation is one addText with a line takes: 0, 90, 180 or 270
+    static bool isLineRotation(int rotation);
+
 private:
     /// Makes the command of one add: the parent is the root of the page, the index the place of the new content
     using CommandFactory = std::function<PDFContentCommandPointer(const PDFContentNodeReference& parent, PDFInteger index)>;
+
+    /// Makes the command, which adjusts the object one add has just added (the node of the object): true with no
+    /// command - nothing to adjust; false with the text - the add is refused and taken back
+    using AdjustFactory = std::function<bool(const PDFContentNodeReference& node, PDFContentCommandPointer* command, QString* errorText)>;
 
     /// The appender takes a call: false with the text, when it is finished or has failed (a canceled run: no text)
     bool checkUsable(QString* errorText) const;
@@ -320,6 +414,13 @@ private:
 
     /// One add: the object of \p createCommand, then its layer, then its tagging - one unit (contract 7)
     bool addObject(PDFInteger pageIndex, const PDFContentAppenderPlacement& placement, const CommandFactory& createCommand, QString* errorText);
+
+    /// addObject with the adjustment of the added object between the object and its layer (one unit: a refused layer or
+    /// tagging takes back the adjustment too); \p adjust may be empty
+    bool addObject(PDFInteger pageIndex, const PDFContentAppenderPlacement& placement, const CommandFactory& createCommand, const AdjustFactory& adjust, QString* errorText);
+
+    /// The transform of a line just added by addText with a line (the contract, steps 2 and 3)
+    bool createLineTransform(const PDFContentNodeReference& node, const QPointF& anchor, const PDFContentAppenderLinePlacement& line, PDFContentCommandPointer* command, QString* errorText) const;
 
     /// Writes a snapshot into the current document: true and the new document in m_document; false with the text and
     /// the appender failed (the errors of the pages in m_pageErrors), m_document as it was

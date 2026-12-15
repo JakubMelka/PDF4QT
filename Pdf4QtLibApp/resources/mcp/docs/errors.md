@@ -106,6 +106,7 @@ PDF4QT reports two kinds of errors:
 | `review.compare` | 2 documents (`documentIds`), 1000 differences in the data (`truncated`; the counts are complete) |
 | `review.measure` | 500 measurements per call (each on one page, the pages may differ), 200 points of a measurement, 4194304 characters of the JSON of `measurements`; 10000 measurements listed |
 | `edit.content` | 20 pages a call lists, a script names or changes; 500 operations and 4194304 characters of a script; 65536 characters of a text of an operation, 64 of a key; 20 texts of a script, which the pages do not show, each of at most 1024 characters; one change of a document running or waiting; the previews of all waiting and running changes at most as large as those of 4 changes of 20 pages |
+| `edit.page-numbers` | 256 characters of `format`; `firstNumber` 1 to 3999, the last number at most 3999 in roman numerals and 2600 in letters; 64 characters of `fontFamily`; `fontSize` 1 to 512 points |
 | Text resource of a document | 4194304 characters |
 | Waiting confirmations per tab | 16 |
 | Confirmation timeout | 2 minutes from the moment the question appears; at most 10 minutes waiting before it appears |
