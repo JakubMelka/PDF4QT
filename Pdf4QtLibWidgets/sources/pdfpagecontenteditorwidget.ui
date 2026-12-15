@@ -242,6 +242,19 @@
       </widget>
      </widget>
     </item>
+    <item>
+     <widget class="QPushButton" name="applyChangesButton">
+      <property name="toolTip">
+       <string>Writes all changes into the pages of the document and finishes the editing. Then save the document (File - Save).</string>
+      </property>
+      <property name="text">
+       <string>Apply Changes</string>
+      </property>
+      <property name="default">
+       <bool>true</bool>
+      </property>
+     </widget>
+    </item>
    </layout>
   </widget>
  </widget>

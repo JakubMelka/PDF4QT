@@ -40,9 +40,63 @@
 #include <QFileDialog>
 #include <QSettings>
 #include <QCoreApplication>
+#include <QKeyEvent>
+#include <QFocusEvent>
+#include <QLineEdit>
+#include <QStatusBar>
 
 namespace pdfplugin
 {
+
+/// Line editor placed over a line of text on the page. Enter (or a click
+/// elsewhere) accepts the edited text, Escape discards it.
+class EditorPluginInlineTextEdit : public QLineEdit
+{
+public:
+    explicit EditorPluginInlineTextEdit(QWidget* parent, std::function<void(bool)> finished) :
+        QLineEdit(parent),
+        m_finished(std::move(finished))
+    {
+
+    }
+
+protected:
+    virtual void keyPressEvent(QKeyEvent* event) override
+    {
+        switch (event->key())
+        {
+            case Qt::Key_Escape:
+                event->accept();
+                m_finished(false);
+                return;
+
+            case Qt::Key_Return:
+            case Qt::Key_Enter:
+                event->accept();
+                m_finished(true);
+                return;
+
+            default:
+                break;
+        }
+
+        QLineEdit::keyPressEvent(event);
+    }
+
+    virtual void focusOutEvent(QFocusEvent* event) override
+    {
+        QLineEdit::focusOutEvent(event);
+
+        // The context menu of the line editor does not finish the editing
+        if (event->reason() != Qt::PopupFocusReason)
+        {
+            m_finished(true);
+        }
+    }
+
+private:
+    std::function<void(bool)> m_finished;
+};
 
 EditorPlugin::EditorPlugin() :
     pdf::PDFPlugin(nullptr),
@@ -182,6 +236,8 @@ void EditorPlugin::setWidget(pdf::PDFWidget* widget)
     m_tools[DotTool] = new pdf::PDFCreatePCElementDotTool(widget->getDrawWidgetProxy(), &m_scene, createDotAction, this);
     m_tools[ImageTool] = new pdf::PDFCreatePCElementImageTool(widget->getDrawWidgetProxy(), &m_scene, createSvgImageAction, QByteArray(), true, this);
 
+    pdf::PDFCreatePCElementTool::setupQuickFillTools(qobject_cast<pdf::PDFCreatePCElementTool*>(m_tools[TextTool]), getMarkTools(), m_markSize);
+
     pdf::PDFToolManager* toolManager = widget->getToolManager();
     for (pdf::PDFWidgetTool* tool : m_tools)
     {
@@ -194,7 +250,7 @@ void EditorPlugin::setWidget(pdf::PDFWidget* widget)
     m_scene.setWidget(m_widget);
     connect(&m_scene, &pdf::PDFPageContentScene::sceneChanged, this, &EditorPlugin::onSceneChanged);
     connect(&m_scene, &pdf::PDFPageContentScene::selectionChanged, this, &EditorPlugin::onSceneSelectionChanged);
-    connect(&m_scene, &pdf::PDFPageContentScene::editElementRequest, this, &EditorPlugin::onSceneEditElement);
+    connect(&m_scene, &pdf::PDFPageContentScene::editElementAtPointRequest, this, &EditorPlugin::onSceneEditElementAtPoint);
     connect(clearAction, &QAction::triggered, &m_scene, &pdf::PDFPageContentScene::clear);
     connect(undoAction, &QAction::triggered, this, &EditorPlugin::onUndoTriggered);
     connect(redoAction, &QAction::triggered, this, &EditorPlugin::onRedoTriggered);
@@ -672,6 +728,196 @@ void EditorPlugin::onSceneEditSingleElement(pdf::PDFInteger elementId)
     onSceneEditElement({ elementId });
 }
 
+void EditorPlugin::onApplyChangesRequested()
+{
+    if (!m_scene.isActive())
+    {
+        return;
+    }
+
+    finishInlineTextEditing(true);
+
+    {
+        pdf::PDFTemporaryValueChange guard(&m_isSaving, true);
+        if (!writePageContentToDocument())
+        {
+            return;
+        }
+    }
+
+    setActive(false);
+
+    if (QStatusBar* statusBar = m_dataExchangeInterface->getMainWindow()->findChild<QStatusBar*>())
+    {
+        statusBar->showMessage(tr("Changes were applied to the document. Save the document to keep them (File - Save)."), 10000);
+    }
+}
+
+void EditorPlugin::onSceneEditElementAtPoint(const std::set<pdf::PDFInteger>& elements, pdf::PDFInteger pageIndex, QPointF pagePoint)
+{
+    if (!startInlineTextEditing(elements, pageIndex, pagePoint))
+    {
+        onSceneEditElement(elements);
+    }
+}
+
+bool EditorPlugin::startInlineTextEditing(const std::set<pdf::PDFInteger>& elements, pdf::PDFInteger pageIndex, QPointF pagePoint)
+{
+    finishInlineTextEditing(true);
+
+    const pdf::PDFWidgetSnapshot snapshot = m_widget->getDrawWidgetProxy()->getSnapshot();
+    const pdf::PDFWidgetSnapshot::SnapshotItem* pageSnapshot = snapshot.getPageSnapshot(pageIndex);
+    if (!pageSnapshot)
+    {
+        return false;
+    }
+
+    // The elements under the mouse are found by their bounding boxes, which are
+    // tight for a small text, so all the elements of the page are searched by the
+    // area of their characters. Elements are created in the order, in which they
+    // are drawn, so the element with the highest identifier is the visible one.
+    Q_UNUSED(elements);
+    const std::set<pdf::PDFInteger> elementIds = m_scene.getElementIds();
+    for (auto it = elementIds.rbegin(); it != elementIds.rend(); ++it)
+    {
+        const pdf::PDFPageContentElementEdited* editedElement = dynamic_cast<const pdf::PDFPageContentElementEdited*>(m_scene.getElementById(*it));
+        if (!editedElement || editedElement->getPageIndex() != pageIndex)
+        {
+            continue;
+        }
+
+        const pdf::PDFEditedPageContentElementText* textElement = editedElement->getElement()->asText();
+        if (!textElement || !textElement->getTransform().isInvertible())
+        {
+            continue;
+        }
+
+        const QTransform elementToPage = textElement->getTransform();
+        pdf::PDFEditedPageContentElementText::TextRun run = textElement->findTextRun(elementToPage.inverted().map(pagePoint));
+        if (!run.isValid())
+        {
+            continue;
+        }
+
+        // Only an upright horizontal text can be edited by a line editor
+        const QTransform elementToWidget = elementToPage * pageSnapshot->pageToDeviceMatrix;
+        const QTransform characterToWidget = run.matrix * elementToWidget;
+        const QPointF origin = characterToWidget.map(QPointF(0.0, 0.0));
+        const QPointF baseline = characterToWidget.map(QPointF(run.fontSize, 0.0)) - origin;
+        const QPointF up = characterToWidget.map(QPointF(0.0, run.fontSize)) - origin;
+        if (baseline.x() <= 0.0 || qAbs(baseline.y()) > 0.02 * baseline.x() || up.y() >= 0.0)
+        {
+            return false;
+        }
+
+        const QRectF rect = elementToWidget.map(run.boundingPolygon).boundingRect();
+        const pdf::PDFReal fontHeight = QLineF(QPointF(0.0, 0.0), up).length();
+
+        EditorPluginInlineTextEdit* editor = new EditorPluginInlineTextEdit(m_widget->getDrawWidget()->getWidget(), [this](bool accept) { finishInlineTextEditing(accept); });
+        QFont font = editor->font();
+        font.setPixelSize(qMax(1, qRound(fontHeight)));
+        editor->setFont(font);
+        editor->setFrame(false);
+        editor->setStyleSheet(QStringLiteral("QLineEdit { background: white; color: black; border: 1px solid #2a7ae2; padding: 0px 1px; }"));
+        editor->setText(run.text);
+
+        const int height = qMax(qRound(rect.height()), editor->fontMetrics().height() + 4);
+        const int top = qRound(rect.center().y() - height * 0.5);
+        const int left = qRound(rect.left()) - 2;
+        const int minimumWidth = qRound(rect.width()) + 4;
+        auto updateEditorGeometry = [editor, top, left, height, minimumWidth]()
+        {
+            const QFontMetrics fontMetrics = editor->fontMetrics();
+            const int textWidth = fontMetrics.horizontalAdvance(editor->text()) + 2 * fontMetrics.averageCharWidth() + 4;
+            editor->setGeometry(left, top, qMax(minimumWidth, textWidth), height);
+        };
+        updateEditorGeometry();
+        connect(editor, &QLineEdit::textChanged, editor, [updateEditorGeometry](const QString&) { updateEditorGeometry(); });
+
+        m_inlineTextEditing.editor = editor;
+        m_inlineTextEditing.elementId = *it;
+        m_inlineTextEditing.run = std::move(run);
+        m_inlineTextEditing.isFinishing = false;
+
+        editor->show();
+        editor->setFocus(Qt::MouseFocusReason);
+
+        // As in a text editor, the double click selects the word under the cursor
+        const QPoint widgetPoint = pageSnapshot->pageToDeviceMatrix.map(pagePoint).toPoint();
+        editor->setCursorPosition(editor->cursorPositionAt(widgetPoint - editor->pos()));
+        editor->cursorWordBackward(false);
+        editor->cursorWordForward(true);
+
+        return true;
+    }
+
+    return false;
+}
+
+void EditorPlugin::finishInlineTextEditing(bool accept)
+{
+    if (!m_inlineTextEditing.editor || m_inlineTextEditing.isFinishing)
+    {
+        return;
+    }
+
+    InlineTextEditing editing = m_inlineTextEditing;
+    m_inlineTextEditing = InlineTextEditing();
+
+    QLineEdit* editor = editing.editor;
+    const QString text = editor->text();
+    const bool hadFocus = editor->hasFocus();
+    editor->hide();
+    editor->deleteLater();
+
+    if (hadFocus)
+    {
+        m_widget->getDrawWidget()->getWidget()->setFocus();
+    }
+
+    if (!accept || text == editing.run.text)
+    {
+        return;
+    }
+
+    pdf::PDFPageContentElement* element = m_scene.getElementById(editing.elementId);
+    if (!element)
+    {
+        return;
+    }
+
+    std::unique_ptr<pdf::PDFPageContentElement> clonedElement(element->clone());
+    pdf::PDFPageContentElementEdited* editedElement = dynamic_cast<pdf::PDFPageContentElementEdited*>(clonedElement.get());
+    pdf::PDFEditedPageContentElementText* textElement = editedElement ? editedElement->getElement()->asText() : nullptr;
+    if (!textElement)
+    {
+        return;
+    }
+
+    textElement->setItemsAsText(textElement->replaceTextRun(editing.run, text));
+
+    if (!updateTextElement(editedElement))
+    {
+        QMessageBox::critical(m_dataExchangeInterface->getMainWindow(), tr("Error"), tr("The text cannot be changed."));
+        return;
+    }
+
+    // Text of a filled form is often clipped by the rectangle of the form field.
+    // A longer text would be cut off, so the clip path is enlarged to contain it.
+    pdf::PDFEditedPageContentElementText* updatedTextElement = editedElement->getElement()->asText();
+    const QPainterPath& clipPath = updatedTextElement->getClipPath();
+    const QRectF charactersRect = updatedTextElement->getCharactersBoundingRect();
+    if (!clipPath.isEmpty() && charactersRect.isValid() && !clipPath.contains(charactersRect))
+    {
+        QPainterPath textRectPath;
+        textRectPath.addRect(charactersRect);
+        updatedTextElement->setClipPath(clipPath.united(textRectPath));
+    }
+
+    m_scene.replaceElement(clonedElement.release());
+    updateGraphics();
+}
+
 void EditorPlugin::onPenChanged(const QPen& pen)
 {
     if (pdf::PDFCreatePCElementTool* activeTool = qobject_cast<pdf::PDFCreatePCElementTool*>(getActiveTool()))
@@ -686,6 +932,25 @@ void EditorPlugin::onBrushChanged(const QBrush& brush)
     {
         activeTool->setBrush(brush);
     }
+}
+
+std::vector<pdf::PDFCreatePCElementTool*> EditorPlugin::getMarkTools() const
+{
+    std::vector<pdf::PDFCreatePCElementTool*> markTools;
+    for (pdf::PDFWidgetTool* tool : { m_tools[AcceptMarkTool], m_tools[RejectMarkTool] })
+    {
+        if (pdf::PDFCreatePCElementTool* markTool = qobject_cast<pdf::PDFCreatePCElementTool*>(tool))
+        {
+            markTools.push_back(markTool);
+        }
+    }
+    return markTools;
+}
+
+void EditorPlugin::onMarkSizeChanged(pdf::PDFReal size)
+{
+    m_markSize = size;
+    pdf::PDFCreatePCElementTool::setMarkSize(&m_scene, getMarkTools(), m_markSize);
 }
 
 void EditorPlugin::onFontChanged(const QFont& font)
@@ -714,6 +979,11 @@ void EditorPlugin::onTextAngleChanged(pdf::PDFReal angle)
 
 void EditorPlugin::setActive(bool active)
 {
+    if (!active)
+    {
+        finishInlineTextEditing(true);
+    }
+
     if (m_scene.isActive() != active)
     {
         // Abort active tool, if we are deactivating the plugin
@@ -954,6 +1224,10 @@ void EditorPlugin::updateDockWidget()
     connect(m_editorWidget, &pdf::PDFPageContentEditorWidget::itemSelectionChangedByUser, this, &EditorPlugin::onWidgetSelectionChanged);
     connect(m_editorWidget, &pdf::PDFPageContentEditorWidget::editElementRequest, this, &EditorPlugin::onSceneEditSingleElement);
 
+    // Writing of the changes finishes the editing and deletes the toolbox, so it
+    // must not be done, while the signal of the button of the toolbox is emitted.
+    connect(m_editorWidget, &pdf::PDFPageContentEditorWidget::applyChangesRequested, this, &EditorPlugin::onApplyChangesRequested, Qt::QueuedConnection);
+
     m_editorWidget->getToolButtonForOperation(static_cast<int>(pdf::PDFPageContentElementManipulator::Operation::AlignTop))->setIcon(QIcon(":/resources/pce-align-top.svg"));
     m_editorWidget->getToolButtonForOperation(static_cast<int>(pdf::PDFPageContentElementManipulator::Operation::AlignCenterVertically))->setIcon(QIcon(":/resources/pce-align-v-center.svg"));
     m_editorWidget->getToolButtonForOperation(static_cast<int>(pdf::PDFPageContentElementManipulator::Operation::AlignBottom))->setIcon(QIcon(":/resources/pce-align-bottom.svg"));
@@ -975,6 +1249,13 @@ void EditorPlugin::updateDockWidget()
     {
         m_editorWidget->addAction(action);
     }
+
+    // The most used tools for filling of forms are always at the top of the toolbox
+    m_editorWidget->addQuickAction(m_actions[Text], tr("Text"));
+    m_editorWidget->addQuickAction(m_actions[AcceptMark], tr("Check"));
+    m_editorWidget->addQuickAction(m_actions[RejectMark], tr("X"));
+    m_editorWidget->setMarkSize(m_markSize);
+    connect(m_editorWidget, &pdf::PDFPageContentEditorWidget::markSizeChanged, this, &EditorPlugin::onMarkSizeChanged);
 
     connect(m_editorWidget, &pdf::PDFPageContentEditorWidget::penChanged, this, &EditorPlugin::onPenChanged);
     connect(m_editorWidget, &pdf::PDFPageContentEditorWidget::brushChanged, this, &EditorPlugin::onBrushChanged);
@@ -1087,6 +1368,7 @@ bool EditorPlugin::updateTextElement(pdf::PDFPageContentElementEdited* element)
             // (for example a fallback font) are not valid in the edited document.
             targetTextElement->setFontResources(pdf::PDFEditedPageContentElementText::getFontResourcesValidInDocument(sourceElementText->getFontResources(), document, m_document));
             targetTextElement->setItemsAsText(sourceElementText->getItemsAsText());
+            targetTextElement->setCharacterGeometries(sourceElementText->getCharacterGeometries());
         }
         else
         {
@@ -1099,6 +1381,9 @@ bool EditorPlugin::updateTextElement(pdf::PDFPageContentElementEdited* element)
 
 void EditorPlugin::onDrawSpaceChanged()
 {
+    // The line editor would not be placed over its text anymore
+    finishInlineTextEditing(true);
+
     const size_t elementCount = m_scene.getElementIds().size();
     pdf::PDFTemporaryValueChange guard(&m_isUndoRedoInProgress, true);
     updateEditedPages();

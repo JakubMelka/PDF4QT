@@ -62,7 +62,41 @@ public:
     virtual void setTextAngle(pdf::PDFReal angle);
 
     /// Returns true, if the tool stays active after an element has been created.
-    bool isMultipleElementCreationEnabled() const { return m_multipleElementCreationEnabled; }
+    bool isMultipleElementCreationEnabled() const { return m_multipleElementCreationEnabled || m_staysActive; }
+
+    /// Placement of an element created by a single click on the page
+    enum class ClickPlacement
+    {
+        None,       ///< Single click does not create an element (unless the size of the last element is reused)
+        Center,     ///< Element of the given size is centered at the clicked point
+        LeftCenter  ///< Left edge of the element is at the clicked point, vertically centered
+    };
+
+    /// Sets, how an element is placed by a single click. Shift + click still lets
+    /// the user define the rectangle of the element by two points.
+    /// \param placement Placement of the element
+    /// \param size Size of the element in page units
+    void setClickPlacement(ClickPlacement placement, QSizeF size);
+
+    ClickPlacement getClickPlacement() const { return m_clickPlacement; }
+    QSizeF getClickPlacementSize() const { return m_clickPlacementSize; }
+
+    /// Sets, if the tool always stays active after an element has been created,
+    /// regardless of the creation of multiple elements.
+    void setStaysActive(bool staysActive) { m_staysActive = staysActive; }
+
+    /// Sets up the tools for quick filling of forms: the text is typed right at the
+    /// clicked point and a mark of the given size is centered at each clicked point.
+    /// The mark tools stay active, so several marks can be placed in a row.
+    static void setupQuickFillTools(PDFCreatePCElementTool* textTool,
+                                    const std::vector<PDFCreatePCElementTool*>& markTools,
+                                    PDFReal markSize);
+
+    /// Sets new size of the marks: of the marks created by the tools and also
+    /// of the marks selected in the scene (they are resized around their centers).
+    static void setMarkSize(PDFPageContentScene* scene,
+                            const std::vector<PDFCreatePCElementTool*>& markTools,
+                            PDFReal markSize);
 
     /// Sets, if the tool stays active after an element has been created, so the user
     /// can create several elements of the same kind in a row. Size of the last created
@@ -96,10 +130,16 @@ protected:
     /// \param modifiers Keyboard modifiers of the mouse event, which picked the point
     QRectF getLastElementRectangle(const QPointF& point, Qt::KeyboardModifiers modifiers) const;
 
+    /// Returns rectangle of given size placed at the point by the click placement
+    QRectF getClickPlacementRectangle(const QPointF& point, QSizeF size) const;
+
     PDFPageContentScene* m_scene;
 
 private:
     bool m_multipleElementCreationEnabled;
+    bool m_staysActive = false;
+    ClickPlacement m_clickPlacement = ClickPlacement::None;
+    QSizeF m_clickPlacementSize;
     QSizeF m_lastElementSize;
 };
 
@@ -166,10 +206,20 @@ public:
     virtual const PDFPageContentElement* getElement() const override;
     virtual PDFPageContentElement* getElement() override;
 
+    // Marks already placed can be moved and resized by the mouse, while the tool is
+    // active - the mouse events on them are left to the scene.
+    virtual void mousePressEvent(QWidget* widget, QMouseEvent* event) override;
+    virtual void mouseDoubleClickEvent(QWidget* widget, QMouseEvent* event) override;
+    virtual void mouseReleaseEvent(QWidget* widget, QMouseEvent* event) override;
+    virtual void mouseMoveEvent(QWidget* widget, QMouseEvent* event) override;
+
 protected:
     virtual void setActiveImpl(bool active) override;
 
 private:
+    /// Returns true, if the mouse event belongs to the scene (manipulation of an element)
+    bool isSceneMouseEvent(QWidget* widget, QMouseEvent* event) const;
+
     void selectImage();
     void onPointPicked(pdf::PDFInteger pageIndex, QPointF pagePoint);
     void onRectanglePicked(pdf::PDFInteger pageIndex, QRectF pageRectangle);
@@ -347,6 +397,7 @@ private:
     PDFPickTool* m_pickTool;
     PDFPageContentElementTextBox* m_element;
     PDFTextEditPseudowidget* m_textEditWidget;
+    bool m_isCreatedByClick = false;
 };
 
 }   // namespace pdf

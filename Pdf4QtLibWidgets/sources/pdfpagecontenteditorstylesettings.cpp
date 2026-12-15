@@ -68,7 +68,21 @@ PDFPageContentEditorStyleSettings::PDFPageContentEditorStyleSettings(QWidget* pa
     ui->brushStyleCombo->addItem(tr("F-Diagonal"), int(Qt::FDiagPattern));
     ui->brushStyleCombo->addItem(tr("Cross"), int(Qt::CrossPattern));
 
+    // Combo boxes may be narrow, so the settings fit into a narrow toolbox
+    for (QComboBox* comboBox : findChildren<QComboBox*>())
+    {
+        comboBox->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        comboBox->setMinimumContentsLength(6);
+        comboBox->setSizePolicy(QSizePolicy::Expanding, comboBox->sizePolicy().verticalPolicy());
+    }
+
+    for (QLabel* label : findChildren<QLabel*>())
+    {
+        label->setWordWrap(true);
+    }
+
     connect(ui->fontComboBox, &QFontComboBox::currentFontChanged, this, &PDFPageContentEditorStyleSettings::onFontChanged);
+    connect(ui->fontSizeSpinBox, QOverload<int>::of(&QSpinBox::valueChanged), this, &PDFPageContentEditorStyleSettings::onFontSizeChanged);
     connect(ui->selectPenColorButton, &QToolButton::clicked, this, &PDFPageContentEditorStyleSettings::onSelectPenColorButtonClicked);
     connect(ui->selectBrushColorButton, &QToolButton::clicked, this, &PDFPageContentEditorStyleSettings::onSelectBrushColorButtonClicked);
     connect(ui->selectFontButton, &QToolButton::clicked, this, &PDFPageContentEditorStyleSettings::onSelectFontButtonClicked);
@@ -148,6 +162,8 @@ void PDFPageContentEditorStyleSettings::loadFromElement(const PDFPageContentElem
     ui->selectBrushColorButton->setEnabled(hasBrush);
 
     ui->fontComboBox->setEnabled(hasText);
+    ui->fontSizeSpinBox->setEnabled(hasText);
+    ui->fontSizeLabel->setEnabled(hasText);
     ui->fontLabel->setEnabled(hasText);
     ui->selectFontButton->setEnabled(hasText);
 
@@ -224,7 +240,11 @@ void PDFPageContentEditorStyleSettings::setFont(const QFont& font, bool forceUpd
         const bool oldBlockSignals = blockSignals(true);
 
         m_font = font;
-        ui->fontComboBox->setCurrentFont(m_font);
+        {
+            QSignalBlocker comboBlocker(ui->fontComboBox);
+            ui->fontComboBox->setCurrentFont(m_font);
+        }
+        updateFontSizeSpinBox();
 
         blockSignals(oldBlockSignals);
         Q_EMIT fontChanged(m_font);
@@ -402,10 +422,20 @@ void PDFPageContentEditorStyleSettings::onSelectFontButtonClicked()
     bool ok = false;
     QFont font = QFontDialog::getFont(&ok, m_font, this, tr("Select Font"));
 
+    // Sizes of the text elements are in page units (points), which are stored as pixel size
+    if (ok && font.pointSizeF() > 0.0)
+    {
+        font.setPixelSize(qMax(1, qRound(font.pointSizeF())));
+    }
+
     if (ok && m_font != font)
     {
         m_font = font;
-        ui->fontComboBox->setCurrentFont(m_font);
+        {
+            QSignalBlocker comboBlocker(ui->fontComboBox);
+            ui->fontComboBox->setCurrentFont(m_font);
+        }
+        updateFontSizeSpinBox();
         Q_EMIT fontChanged(m_font);
     }
 }
@@ -573,10 +603,41 @@ void PDFPageContentEditorStyleSettings::onBrushColorComboIndexChanged()
 
 void PDFPageContentEditorStyleSettings::onFontChanged(const QFont& font)
 {
-    if (m_font != font)
+    // Only the family is taken from the combo box, the size of the font is kept
+    QFont newFont = m_font;
+    newFont.setFamilies(font.families());
+
+    if (m_font != newFont)
     {
-        m_font = font;
+        m_font = newFont;
         Q_EMIT fontChanged(m_font);
+    }
+}
+
+void PDFPageContentEditorStyleSettings::onFontSizeChanged(int size)
+{
+    QFont newFont = m_font;
+    newFont.setPixelSize(qMax(1, size));
+
+    if (m_font != newFont)
+    {
+        m_font = newFont;
+        Q_EMIT fontChanged(m_font);
+    }
+}
+
+void PDFPageContentEditorStyleSettings::updateFontSizeSpinBox()
+{
+    int size = m_font.pixelSize();
+    if (size <= 0 && m_font.pointSizeF() > 0.0)
+    {
+        size = qRound(m_font.pointSizeF());
+    }
+
+    if (size > 0)
+    {
+        QSignalBlocker blocker(ui->fontSizeSpinBox);
+        ui->fontSizeSpinBox->setValue(size);
     }
 }
 

@@ -29,6 +29,7 @@
 #include "pdfpagecontenteditorprocessor.h"
 
 #include <QObject>
+#include <QLineEdit>
 #include <vector>
 
 namespace pdf
@@ -77,6 +78,21 @@ private:
     void onSceneEditElement(const std::set<pdf::PDFInteger>& elements);
     void onSceneEditSingleElement(pdf::PDFInteger elementId);
 
+    /// Writes the changes into the document and finishes the editing
+    void onApplyChangesRequested();
+
+    /// Double click on the page. A single line of text under the point is edited
+    /// directly on the page, other elements are edited by the dialog.
+    void onSceneEditElementAtPoint(const std::set<pdf::PDFInteger>& elements, pdf::PDFInteger pageIndex, QPointF pagePoint);
+
+    /// Starts editing of the line of text under the point by a line editor placed
+    /// over the text. Returns false, if there is no such text, which can be edited.
+    bool startInlineTextEditing(const std::set<pdf::PDFInteger>& elements, pdf::PDFInteger pageIndex, QPointF pagePoint);
+
+    /// Finishes the editing of the line of text
+    /// \param accept Write the edited text into the element (otherwise it is discarded)
+    void finishInlineTextEditing(bool accept);
+
     /// Performs one step of the local editor undo history.
     void onUndoTriggered();
 
@@ -86,6 +102,8 @@ private:
     void onPenChanged(const QPen& pen);
     void onBrushChanged(const QBrush& brush);
     void onFontChanged(const QFont& font);
+    void onMarkSizeChanged(pdf::PDFReal size);
+    std::vector<pdf::PDFCreatePCElementTool*> getMarkTools() const;
     void onAlignmentChanged(Qt::Alignment alignment);
     void onTextAngleChanged(pdf::PDFReal angle);
 
@@ -189,9 +207,21 @@ private:
 
     std::array<QAction*, LastAction> m_actions;
     std::array<pdf::PDFWidgetTool*, LastTool> m_tools;
+    pdf::PDFReal m_markSize = 12.0;
     pdf::PDFPageContentEditorWidget* m_editorWidget;
 
     pdf::PDFPageContentScene m_scene;
+
+    /// Line of text edited directly on the page
+    struct InlineTextEditing
+    {
+        QLineEdit* editor = nullptr;
+        pdf::PDFInteger elementId = -1;
+        pdf::PDFEditedPageContentElementText::TextRun run;
+        bool isFinishing = false;
+    };
+
+    InlineTextEditing m_inlineTextEditing;
     std::map<pdf::PDFInteger, pdf::PDFEditedPageContent> m_editedPageContent;
     bool m_sceneSelectionChangeEnabled;
     bool m_isSaving;

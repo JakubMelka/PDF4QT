@@ -150,6 +150,8 @@ void SignaturePlugin::setWidget(pdf::PDFWidget* widget)
     m_tools[DotTool] = new pdf::PDFCreatePCElementDotTool(widget->getDrawWidgetProxy(), &m_scene, createDotAction, this);
     m_tools[ImageTool] = new pdf::PDFCreatePCElementImageTool(widget->getDrawWidgetProxy(), &m_scene, createSvgImageAction, QByteArray(), true, this);
 
+    pdf::PDFCreatePCElementTool::setupQuickFillTools(qobject_cast<pdf::PDFCreatePCElementTool*>(m_tools[TextTool]), getMarkTools(), m_markSize);
+
     pdf::PDFToolManager* toolManager = widget->getToolManager();
     for (pdf::PDFWidgetTool* tool : m_tools)
     {
@@ -580,6 +582,25 @@ void SignaturePlugin::onBrushChanged(const QBrush& brush)
     }
 }
 
+std::vector<pdf::PDFCreatePCElementTool*> SignaturePlugin::getMarkTools() const
+{
+    std::vector<pdf::PDFCreatePCElementTool*> markTools;
+    for (pdf::PDFWidgetTool* tool : { m_tools[AcceptMarkTool], m_tools[RejectMarkTool] })
+    {
+        if (pdf::PDFCreatePCElementTool* markTool = qobject_cast<pdf::PDFCreatePCElementTool*>(tool))
+        {
+            markTools.push_back(markTool);
+        }
+    }
+    return markTools;
+}
+
+void SignaturePlugin::onMarkSizeChanged(pdf::PDFReal size)
+{
+    m_markSize = size;
+    pdf::PDFCreatePCElementTool::setMarkSize(&m_scene, getMarkTools(), m_markSize);
+}
+
 void SignaturePlugin::onFontChanged(const QFont& font)
 {
     if (pdf::PDFCreatePCElementTool* activeTool = qobject_cast<pdf::PDFCreatePCElementTool*>(getActiveTool()))
@@ -737,6 +758,13 @@ void SignaturePlugin::updateDockWidget()
     {
         m_editorWidget->addAction(action);
     }
+
+    // The most used tools for filling of forms are always at the top of the toolbox
+    m_editorWidget->addQuickAction(m_actions[Text], tr("Text"));
+    m_editorWidget->addQuickAction(m_actions[AcceptMark], tr("Check"));
+    m_editorWidget->addQuickAction(m_actions[RejectMark], tr("X"));
+    m_editorWidget->setMarkSize(m_markSize);
+    connect(m_editorWidget, &pdf::PDFPageContentEditorWidget::markSizeChanged, this, &SignaturePlugin::onMarkSizeChanged);
 
     connect(m_editorWidget, &pdf::PDFPageContentEditorWidget::penChanged, this, &SignaturePlugin::onPenChanged);
     connect(m_editorWidget, &pdf::PDFPageContentEditorWidget::brushChanged, this, &SignaturePlugin::onBrushChanged);

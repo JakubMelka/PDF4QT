@@ -34,6 +34,9 @@
 #include <QAction>
 #include <QPainter>
 #include <QToolButton>
+#include <QScrollArea>
+
+#include <memory>
 
 class PageContentEditorToolsTest : public QObject
 {
@@ -50,6 +53,15 @@ private slots:
     void previewIsDrawnWhilePageIsNotCompiled();
     void pageContentIsDrawnWhenPageIsCompiled();
     void toolButtonHasNoShortcutOfItsAction();
+    void markIsCenteredAtClickedPoint();
+    void shiftClickDefinesSizeOfMark();
+    void markSizeResizesSelectedMarks();
+    void textIsTypedAtClickedPoint();
+    void escapeCancelsTextPlacedByClick();
+    void arrowKeysMoveSelectedElements();
+    void quickActionButtonTriggersAction();
+    void toolButtonsFitIntoNarrowToolbox();
+    void clickOnPlacedMarkIsLeftToScene();
 };
 
 /// Widget with a single page document, on which the page content editing tools
@@ -398,6 +410,264 @@ void PageContentEditorToolsTest::toolButtonHasNoShortcutOfItsAction()
     QVERIFY(it != buttons.cend());
     QVERIFY((*it)->shortcut().isEmpty());
     QVERIFY((*it)->toolTip().contains(QString("R")));
+}
+
+/// Returns the elements of the scene in the order of their identifiers
+static std::vector<const pdf::PDFPageContentElement*> getElements(const pdf::PDFPageContentScene& scene)
+{
+    std::vector<const pdf::PDFPageContentElement*> elements;
+    for (pdf::PDFInteger id : scene.getElementIds())
+    {
+        elements.push_back(scene.getElementById(id));
+    }
+    return elements;
+}
+
+static bool isNear(QPointF a, QPointF b)
+{
+    // Picked points are rounded to the pixels of the widget
+    return qAbs(a.x() - b.x()) < 2.0 && qAbs(a.y() - b.y()) < 2.0;
+}
+
+void PageContentEditorToolsTest::markIsCenteredAtClickedPoint()
+{
+    EditorToolsFixture fixture(createSinglePageDocument());
+    QAction action;
+    pdf::PDFCreatePCElementImageTool tool(fixture.widget.getDrawWidgetProxy(), &fixture.scene, &action, QByteArray("<svg/>"), false, nullptr);
+    pdf::PDFCreatePCElementTool::setupQuickFillTools(nullptr, { &tool }, 12.0);
+    tool.setActive(true);
+
+    // Each click places a mark, the tool stays active for the next mark
+    fixture.click(&tool, QPointF(100, 100));
+    fixture.click(&tool, QPointF(250, 300));
+
+    const std::vector<const pdf::PDFPageContentElement*> elements = getElements(fixture.scene);
+    QCOMPARE(elements.size(), size_t(2));
+    const QRectF first = elements[0]->getBoundingBox();
+    const QRectF second = elements[1]->getBoundingBox();
+    QVERIFY(qFuzzyCompare(first.width(), 12.0));
+    QVERIFY(qFuzzyCompare(first.height(), 12.0));
+    QVERIFY(isNear(first.center(), QPointF(100, 100)));
+    QVERIFY(isNear(second.center(), QPointF(250, 300)));
+    QVERIFY(tool.isActive());
+}
+
+void PageContentEditorToolsTest::shiftClickDefinesSizeOfMark()
+{
+    EditorToolsFixture fixture(createSinglePageDocument());
+    QAction action;
+    pdf::PDFCreatePCElementImageTool tool(fixture.widget.getDrawWidgetProxy(), &fixture.scene, &action, QByteArray("<svg/>"), false, nullptr);
+    pdf::PDFCreatePCElementTool::setupQuickFillTools(nullptr, { &tool }, 12.0);
+    tool.setActive(true);
+
+    fixture.click(&tool, QPointF(100, 100), Qt::ShiftModifier);
+    QVERIFY(fixture.scene.isEmpty());
+    fixture.click(&tool, QPointF(150, 130));
+
+    const std::vector<const pdf::PDFPageContentElement*> elements = getElements(fixture.scene);
+    QCOMPARE(elements.size(), size_t(1));
+    const QRectF rectangle = elements[0]->getBoundingBox();
+    QVERIFY(qAbs(rectangle.width() - 50.0) < 2.0);
+    QVERIFY(qAbs(rectangle.height() - 30.0) < 2.0);
+}
+
+void PageContentEditorToolsTest::markSizeResizesSelectedMarks()
+{
+    EditorToolsFixture fixture(createSinglePageDocument());
+    QAction acceptAction;
+    QAction otherAction;
+    pdf::PDFCreatePCElementImageTool acceptTool(fixture.widget.getDrawWidgetProxy(), &fixture.scene, &acceptAction, QByteArray("<svg id='yes'/>"), false, nullptr);
+    pdf::PDFCreatePCElementImageTool otherTool(fixture.widget.getDrawWidgetProxy(), &fixture.scene, &otherAction, QByteArray("<svg id='other'/>"), false, nullptr);
+    pdf::PDFCreatePCElementTool::setupQuickFillTools(nullptr, { &acceptTool, &otherTool }, 12.0);
+
+    acceptTool.setActive(true);
+    fixture.click(&acceptTool, QPointF(100, 100));
+    acceptTool.setActive(false);
+
+    // An image, which is not a mark, is not resized
+    otherTool.setActive(true);
+    fixture.click(&otherTool, QPointF(200, 200));
+    otherTool.setActive(false);
+
+    const std::set<pdf::PDFInteger> ids = fixture.scene.getElementIds();
+    QCOMPARE(ids.size(), size_t(2));
+    fixture.scene.setSelectedElementIds(ids);
+
+    const QPointF markCenter = fixture.scene.getElementById(*ids.begin())->getBoundingBox().center();
+    pdf::PDFCreatePCElementTool::setMarkSize(&fixture.scene, { &acceptTool }, 30.0);
+
+    const QRectF resizedMark = fixture.scene.getElementById(*ids.begin())->getBoundingBox();
+    const QRectF otherImage = fixture.scene.getElementById(*ids.rbegin())->getBoundingBox();
+    QVERIFY(qFuzzyCompare(resizedMark.width(), 30.0));
+    QVERIFY(qFuzzyCompare(resizedMark.height(), 30.0));
+    QVERIFY(isNear(resizedMark.center(), markCenter));
+    QVERIFY(qFuzzyCompare(otherImage.width(), 12.0));
+
+    // New marks have the new size
+    QCOMPARE(acceptTool.getClickPlacementSize(), QSizeF(30.0, 30.0));
+}
+
+void PageContentEditorToolsTest::textIsTypedAtClickedPoint()
+{
+    EditorToolsFixture fixture(createSinglePageDocument());
+    QAction action;
+    pdf::PDFCreatePCElementTextTool tool(fixture.widget.getDrawWidgetProxy(), &fixture.scene, &action, nullptr);
+    pdf::PDFCreatePCElementTool::setupQuickFillTools(&tool, { }, 12.0);
+    tool.setActive(true);
+
+    fixture.click(&tool, QPointF(100, 200));
+
+    QKeyEvent keyX(QEvent::KeyPress, Qt::Key_X, Qt::NoModifier, QString("X"));
+    tool.keyPressEvent(&fixture.widget, &keyX);
+    QVERIFY(fixture.scene.isEmpty());
+
+    QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+    tool.keyPressEvent(&fixture.widget, &enter);
+
+    const std::vector<const pdf::PDFPageContentElement*> elements = getElements(fixture.scene);
+    QCOMPARE(elements.size(), size_t(1));
+    const pdf::PDFPageContentElementTextBox* textBox = elements[0]->asElementTextBox();
+    QVERIFY(textBox);
+    QCOMPARE(textBox->getText(), QString("X"));
+
+    // The box starts at the clicked point, is shrunk to the text and the clicked
+    // point lies in its middle line
+    const QRectF rectangle = textBox->getRectangle();
+    QVERIFY(qAbs(rectangle.left() - 100.0) < 2.0);
+    QVERIFY(rectangle.top() < 200.0 && rectangle.bottom() > 200.0);
+    QVERIFY(rectangle.width() < 30.0);
+}
+
+void PageContentEditorToolsTest::escapeCancelsTextPlacedByClick()
+{
+    EditorToolsFixture fixture(createSinglePageDocument());
+    QAction action;
+    pdf::PDFCreatePCElementTextTool tool(fixture.widget.getDrawWidgetProxy(), &fixture.scene, &action, nullptr);
+    pdf::PDFCreatePCElementTool::setupQuickFillTools(&tool, { }, 12.0);
+    tool.setMultipleElementCreationEnabled(true);
+    tool.setActive(true);
+
+    fixture.click(&tool, QPointF(100, 200));
+    QKeyEvent keyX(QEvent::KeyPress, Qt::Key_X, Qt::NoModifier, QString("X"));
+    tool.keyPressEvent(&fixture.widget, &keyX);
+    QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+    tool.keyPressEvent(&fixture.widget, &escape);
+
+    QVERIFY(fixture.scene.isEmpty());
+    QVERIFY(tool.isActive());
+}
+
+void PageContentEditorToolsTest::arrowKeysMoveSelectedElements()
+{
+    EditorToolsFixture fixture(createSinglePageDocument());
+    QAction action;
+    pdf::PDFCreatePCElementImageTool tool(fixture.widget.getDrawWidgetProxy(), &fixture.scene, &action, QByteArray("<svg/>"), false, nullptr);
+    pdf::PDFCreatePCElementTool::setupQuickFillTools(nullptr, { &tool }, 12.0);
+    tool.setActive(true);
+    fixture.click(&tool, QPointF(100, 100));
+    tool.setActive(false);
+
+    const pdf::PDFInteger id = *fixture.scene.getElementIds().begin();
+    fixture.scene.setSelectedElementIds({ id });
+    const QPointF center = fixture.scene.getElementById(id)->getBoundingBox().center();
+
+    QKeyEvent right(QEvent::KeyPress, Qt::Key_Right, Qt::NoModifier);
+    fixture.scene.keyPressEvent(&fixture.widget, &right);
+    QVERIFY(right.isAccepted());
+    QKeyEvent up(QEvent::KeyPress, Qt::Key_Up, Qt::ShiftModifier);
+    fixture.scene.keyPressEvent(&fixture.widget, &up);
+
+    const QPointF movedCenter = fixture.scene.getElementById(id)->getBoundingBox().center();
+    QVERIFY(qFuzzyCompare(movedCenter.x(), center.x() + 1.0));
+    QVERIFY(qFuzzyCompare(movedCenter.y(), center.y() + 10.0));
+    QCOMPARE(fixture.scene.getSelectedElementIds(), std::set<pdf::PDFInteger>({ id }));
+}
+
+void PageContentEditorToolsTest::quickActionButtonTriggersAction()
+{
+    pdf::PDFPageContentEditorWidget editorWidget(nullptr);
+    QAction action(QString("Create Accept Mark"));
+    action.setCheckable(true);
+    editorWidget.addAction(&action);
+    editorWidget.addQuickAction(&action, QString("Check"));
+
+    const QList<QToolButton*> buttons = editorWidget.findChildren<QToolButton*>();
+    const auto it = std::find_if(buttons.cbegin(), buttons.cend(), [](const QToolButton* button) { return button->text() == QString("Check"); });
+    QVERIFY(it != buttons.cend());
+
+    (*it)->click();
+    QVERIFY(action.isChecked());
+    QVERIFY((*it)->isChecked());
+
+    // Change of the action (deactivation of the tool) is shown by the button
+    action.setChecked(false);
+    QVERIFY(!(*it)->isChecked());
+}
+
+void PageContentEditorToolsTest::clickOnPlacedMarkIsLeftToScene()
+{
+    EditorToolsFixture fixture(createSinglePageDocument());
+    QAction action;
+    pdf::PDFCreatePCElementImageTool tool(fixture.widget.getDrawWidgetProxy(), &fixture.scene, &action, QByteArray("<svg/>"), false, nullptr);
+    pdf::PDFCreatePCElementTool::setupQuickFillTools(nullptr, { &tool }, 12.0);
+    tool.setActive(true);
+
+    fixture.click(&tool, QPointF(100, 100));
+    QCOMPARE(fixture.scene.getElementIds().size(), size_t(1));
+
+    // A press on the placed mark is not taken by the tool - the scene moves the mark
+    const QPoint position = fixture.getDevicePoint(QPointF(101, 101));
+    QMouseEvent press(QEvent::MouseButtonPress, position, position, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    press.accept();
+    tool.mousePressEvent(&fixture.widget, &press);
+    QVERIFY(!press.isAccepted());
+
+    fixture.click(&tool, QPointF(101, 101));
+    QCOMPARE(fixture.scene.getElementIds().size(), size_t(1));
+
+    // A click elsewhere places the next mark
+    fixture.click(&tool, QPointF(200, 200));
+    QCOMPARE(fixture.scene.getElementIds().size(), size_t(2));
+    QVERIFY(tool.isActive());
+}
+
+void PageContentEditorToolsTest::toolButtonsFitIntoNarrowToolbox()
+{
+    pdf::PDFPageContentEditorWidget editorWidget(nullptr);
+    std::vector<std::unique_ptr<QAction>> actions;
+    for (int i = 0; i < 12; ++i)
+    {
+        actions.push_back(std::make_unique<QAction>(QString("Tool %1").arg(i)));
+        editorWidget.addAction(actions.back().get());
+    }
+
+    // Toolbox narrower than six tool buttons - the buttons wrap to more rows
+    QScrollArea* scrollArea = editorWidget.findChild<QScrollArea*>("editorScrollArea");
+    QVERIFY(scrollArea);
+    const QList<QToolButton*> allButtons = editorWidget.findChildren<QToolButton*>();
+    const auto it = std::find_if(allButtons.cbegin(), allButtons.cend(), [](const QToolButton* button) { return button->text() == QString("Tool 0"); });
+    QVERIFY(it != allButtons.cend());
+    const int buttonWidth = (*it)->sizeHint().width();
+    QWidget* appearanceGroupBox = editorWidget.findChild<QWidget*>("appearanceGroupBox");
+    QVERIFY(appearanceGroupBox);
+    const int width = qMax(buttonWidth * 4, appearanceGroupBox->minimumSizeHint().width() + 60);
+    QVERIFY(width < buttonWidth * 6);
+
+    editorWidget.resize(width, 900);
+    editorWidget.show();
+    QCoreApplication::processEvents();
+
+    QVERIFY(scrollArea->widget()->minimumSizeHint().width() <= scrollArea->viewport()->width());
+    for (const QToolButton* button : allButtons)
+    {
+        if (!button->text().startsWith(QString("Tool ")))
+        {
+            continue;
+        }
+
+        const QRect buttonRect(button->mapTo(scrollArea->viewport(), QPoint(0, 0)), button->size());
+        QVERIFY2(buttonRect.left() >= 0 && buttonRect.right() <= scrollArea->viewport()->width(), qPrintable(button->text()));
+    }
 }
 
 QTEST_MAIN(PageContentEditorToolsTest)

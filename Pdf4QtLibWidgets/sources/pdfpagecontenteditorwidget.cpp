@@ -29,6 +29,12 @@
 
 #include <QAction>
 #include <QToolButton>
+#include <QGridLayout>
+#include <QHBoxLayout>
+#include <QVBoxLayout>
+#include <QDoubleSpinBox>
+#include <QLabel>
+#include <QEvent>
 
 namespace pdf
 {
@@ -37,6 +43,11 @@ PDFPageContentEditorWidget::PDFPageContentEditorWidget(QWidget* parent) :
     QDockWidget(parent),
     ui(new Ui::PDFPageContentEditorWidget),
     m_toolBoxColumnCount(6),
+    m_geometryColumnCount(0),
+    m_quickToolsWidget(nullptr),
+    m_quickButtonsLayout(nullptr),
+    m_markSizeWidget(nullptr),
+    m_markSizeSpinBox(nullptr),
     m_scene(nullptr),
     m_selectionChangeEnabled(true),
     m_updatesEnabled(true)
@@ -52,6 +63,60 @@ PDFPageContentEditorWidget::PDFPageContentEditorWidget(QWidget* parent) :
 
     m_settingsWidget = new PDFPageContentEditorStyleSettings(this);
     ui->appearanceLayout->addWidget(m_settingsWidget);
+
+    // Appearance (pen, brush, font) is used right after a tool is chosen, so it
+    // follows the tools and is not hidden at the bottom of the scroll area.
+    ui->verticalLayout->removeWidget(ui->appearanceGroupBox);
+    ui->verticalLayout->insertWidget(1, ui->appearanceGroupBox);
+
+    // Row of the most used tools (text, marks) is outside of the scroll area, so it
+    // is always visible at the top of the toolbox. It is shown, when a tool is added.
+    m_quickToolsWidget = new QWidget(ui->dockWidgetContents);
+    QVBoxLayout* quickToolsLayout = new QVBoxLayout(m_quickToolsWidget);
+    quickToolsLayout->setContentsMargins(0, PDFWidgetUtils::scaleDPI_y(this, 6), 0, PDFWidgetUtils::scaleDPI_y(this, 6));
+    m_quickButtonsLayout = new QHBoxLayout();
+    m_quickButtonsLayout->setContentsMargins(0, 0, 0, 0);
+    quickToolsLayout->addLayout(m_quickButtonsLayout);
+
+    m_markSizeWidget = new QWidget(m_quickToolsWidget);
+    QHBoxLayout* markSizeLayout = new QHBoxLayout(m_markSizeWidget);
+    markSizeLayout->setContentsMargins(0, 0, 0, 0);
+    markSizeLayout->addWidget(new QLabel(tr("Mark size"), m_markSizeWidget));
+    m_markSizeSpinBox = new QDoubleSpinBox(m_markSizeWidget);
+    m_markSizeSpinBox->setDecimals(0);
+    m_markSizeSpinBox->setRange(4.0, 144.0);
+    m_markSizeSpinBox->setSuffix(tr(" pt"));
+    m_markSizeSpinBox->setToolTip(tr("Size of new check and X marks, and of the selected marks"));
+    markSizeLayout->addWidget(m_markSizeSpinBox);
+    markSizeLayout->addStretch(1);
+    quickToolsLayout->addWidget(m_markSizeWidget);
+    m_markSizeWidget->setVisible(false);
+    m_quickToolsWidget->setVisible(false);
+    ui->dockWidgetContentsLayout->insertWidget(0, m_quickToolsWidget);
+    connect(m_markSizeSpinBox, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, &PDFPageContentEditorWidget::markSizeChanged);
+
+    // Buttons of the geometry tools are placed by the width of the toolbox too
+    for (int row = 0; row < ui->geometryToolsGroupBoxLayout->rowCount(); ++row)
+    {
+        for (int column = 0; column < ui->geometryToolsGroupBoxLayout->columnCount(); ++column)
+        {
+            if (QLayoutItem* item = ui->geometryToolsGroupBoxLayout->itemAtPosition(row, column))
+            {
+                if (item->widget())
+                {
+                    m_geometryButtons.push_back(item->widget());
+                }
+            }
+        }
+    }
+    m_geometryColumnCount = ui->geometryToolsGroupBoxLayout->columnCount();
+    ui->editorScrollArea->viewport()->installEventFilter(this);
+
+    // The button is outside of the scroll area, so it is always visible
+    const int margin = PDFWidgetUtils::scaleDPI_x(this, 6);
+    ui->dockWidgetContentsLayout->setContentsMargins(margin, 0, margin, margin);
+    ui->applyChangesButton->setMinimumHeight(PDFWidgetUtils::scaleDPI_y(this, 32));
+    connect(ui->applyChangesButton, &QPushButton::clicked, this, &PDFPageContentEditorWidget::applyChangesRequested);
 
     m_operationMapper.setMapping(ui->alignVertTopButton, static_cast<int>(PDFPageContentElementManipulator::Operation::AlignTop));
     m_operationMapper.setMapping(ui->alignVertMiddleButton, static_cast<int>(PDFPageContentElementManipulator::Operation::AlignCenterVertically));
@@ -106,26 +171,6 @@ PDFPageContentEditorWidget::~PDFPageContentEditorWidget()
 
 void PDFPageContentEditorWidget::addAction(QAction* action)
 {
-    // First, find position for our action
-    int row = 0;
-    int column = 0;
-
-    while (true)
-    {
-        if (!ui->toolGroupBoxLayout->itemAtPosition(row, column))
-        {
-            break;
-        }
-
-        ++column;
-
-        if (column == m_toolBoxColumnCount)
-        {
-            column = 0;
-            ++row;
-        }
-    }
-
     // Jakub Melka: the shortcut is not set on the button, it is handled by the action
     // itself - two shortcuts of the same key sequence in a single window would be
     // ambiguous and neither of them would work. The shortcut is displayed in the tool
@@ -142,7 +187,95 @@ void PDFPageContentEditorWidget::addAction(QAction* action)
     connect(button, &QToolButton::clicked, &m_actionMapper, QOverload<>::of(&QSignalMapper::map));
     connect(action, &QAction::changed, this, &PDFPageContentEditorWidget::onActionChanged);
 
-    ui->toolGroupBoxLayout->addWidget(button, row, column, Qt::AlignCenter);
+    m_toolButtons.push_back(button);
+    layoutButtonGrid(ui->toolGroupBoxLayout, m_toolButtons, m_toolBoxColumnCount);
+}
+
+void PDFPageContentEditorWidget::addQuickAction(QAction* action, const QString& text)
+{
+    QToolButton* button = new QToolButton(m_quickToolsWidget);
+    button->setIcon(action->icon());
+    button->setText(text);
+    button->setToolTip(getToolTipForAction(action));
+    button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    button->setIconSize(PDFWidgetUtils::scaleDPI(this, QSize(24, 24)));
+    button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    button->setCheckable(action->isCheckable());
+    button->setChecked(action->isChecked());
+    button->setEnabled(action->isEnabled());
+    connect(button, &QToolButton::clicked, action, [action]() { action->trigger(); });
+    connect(action, &QAction::changed, button, [button, action]()
+    {
+        button->setChecked(action->isChecked());
+        button->setEnabled(action->isEnabled());
+    });
+
+    m_quickButtonsLayout->addWidget(button);
+    m_quickToolsWidget->setVisible(true);
+}
+
+void PDFPageContentEditorWidget::setMarkSize(PDFReal size)
+{
+    QSignalBlocker blocker(m_markSizeSpinBox);
+    m_markSizeSpinBox->setValue(size);
+    m_markSizeWidget->setVisible(true);
+    m_quickToolsWidget->setVisible(true);
+}
+
+bool PDFPageContentEditorWidget::eventFilter(QObject* watched, QEvent* event)
+{
+    if (watched == ui->editorScrollArea->viewport() && event->type() == QEvent::Resize)
+    {
+        updateButtonGrids();
+    }
+
+    return QDockWidget::eventFilter(watched, event);
+}
+
+void PDFPageContentEditorWidget::updateButtonGrids()
+{
+    // Group boxes and margins take some space from the width of the scroll area
+    const int spacing = PDFWidgetUtils::scaleDPI_x(this, 6);
+    const int availableWidth = ui->editorScrollArea->viewport()->width() - PDFWidgetUtils::scaleDPI_x(this, 40);
+
+    auto getColumnCount = [availableWidth, spacing](const std::vector<QWidget*>& buttons)
+    {
+        int buttonWidth = 1;
+        for (const QWidget* button : buttons)
+        {
+            buttonWidth = qMax(buttonWidth, button->sizeHint().width());
+        }
+
+        const int columnCount = (availableWidth + spacing) / (buttonWidth + spacing);
+        return qBound(1, columnCount, qMax(1, int(buttons.size())));
+    };
+
+    const int toolBoxColumnCount = qMin(6, getColumnCount(m_toolButtons));
+    if (toolBoxColumnCount != m_toolBoxColumnCount && !m_toolButtons.empty())
+    {
+        m_toolBoxColumnCount = toolBoxColumnCount;
+        layoutButtonGrid(ui->toolGroupBoxLayout, m_toolButtons, m_toolBoxColumnCount);
+    }
+
+    const int geometryColumnCount = getColumnCount(m_geometryButtons);
+    if (geometryColumnCount != m_geometryColumnCount && !m_geometryButtons.empty())
+    {
+        m_geometryColumnCount = geometryColumnCount;
+        layoutButtonGrid(ui->geometryToolsGroupBoxLayout, m_geometryButtons, m_geometryColumnCount);
+    }
+}
+
+void PDFPageContentEditorWidget::layoutButtonGrid(QGridLayout* layout, const std::vector<QWidget*>& buttons, int columnCount)
+{
+    for (QWidget* button : buttons)
+    {
+        layout->removeWidget(button);
+    }
+
+    for (size_t i = 0; i < buttons.size(); ++i)
+    {
+        layout->addWidget(buttons[i], int(i) / columnCount, int(i) % columnCount, Qt::AlignCenter);
+    }
 }
 
 QToolButton* PDFPageContentEditorWidget::getToolButtonForOperation(int operation) const

@@ -33,6 +33,9 @@
 
 class QToolButton;
 class QListWidgetItem;
+class QGridLayout;
+class QHBoxLayout;
+class QDoubleSpinBox;
 
 namespace Ui
 {
@@ -55,6 +58,16 @@ public:
 
     /// Adds external action to the tool box
     void addAction(QAction* action);
+
+    /// Adds the action also to the row of the most used tools, which is always
+    /// visible at the top of the toolbox, as a button with a short text.
+    /// \param action Action
+    /// \param text Short text of the button
+    void addQuickAction(QAction* action, const QString& text);
+
+    /// Shows the size of the marks in the row of the most used tools
+    /// \param size Size of the marks in points
+    void setMarkSize(PDFReal size);
 
     QToolButton* getToolButtonForOperation(int operation) const;
 
@@ -87,17 +100,37 @@ signals:
     void textAngleChanged(pdf::PDFReal angle);
     void editElementRequest(pdf::PDFInteger elementId);
 
+    /// The user requested to write the changes into the document
+    void applyChangesRequested();
+
+    /// The user changed the size of the marks
+    void markSizeChanged(pdf::PDFReal size);
+
+protected:
+    virtual bool eventFilter(QObject* watched, QEvent* event) override;
+
 private:
     void onActionTriggerRequest(QObject* actionObject);
     void onActionChanged();
     void onItemSelectionChanged();
     void onItemDoubleClicked(QListWidgetItem* item);
 
+    /// Places the buttons into the grid, so they fit into the width of the toolbox
+    void updateButtonGrids();
+    static void layoutButtonGrid(QGridLayout* layout, const std::vector<QWidget*>& buttons, int columnCount);
+
     Ui::PDFPageContentEditorWidget* ui;
     PDFPageContentEditorStyleSettings* m_settingsWidget;
     QSignalMapper m_actionMapper;
     QSignalMapper m_operationMapper;
     int m_toolBoxColumnCount;
+    int m_geometryColumnCount;
+    std::vector<QWidget*> m_toolButtons;
+    std::vector<QWidget*> m_geometryButtons;
+    QWidget* m_quickToolsWidget;
+    QHBoxLayout* m_quickButtonsLayout;
+    QWidget* m_markSizeWidget;
+    QDoubleSpinBox* m_markSizeSpinBox;
     QSize m_toolButtonIconSize;
     PDFPageContentScene* m_scene;
     bool m_selectionChangeEnabled;

@@ -635,6 +635,17 @@ public:
     /// Returns document (or nullptr)
     const PDFDocument* getDocument() const;
 
+    /// Returns true, if the mouse is grabbed by the scene (an element is being
+    /// moved or resized by the mouse).
+    bool isMouseGrabbedByScene() const { return isMouseGrabbed(); }
+
+    /// Returns true, if an element created by the user (not an element of the
+    /// original page content) lies under the point of the widget. Such element
+    /// can be moved and resized by the mouse even while a creation tool is active.
+    /// \param widget Widget
+    /// \param point Point in widget coordinates
+    bool isCreatedElementUnderPoint(QWidget* widget, QPoint point);
+
     // IDrawWidgetInputInterface interface
 public:
     virtual void shortcutOverrideEvent(QWidget* widget, QKeyEvent* event) override;
@@ -679,6 +690,12 @@ signals:
 
     /// Request to edit the elements
     void editElementRequest(const std::set<PDFInteger>& elements);
+
+    /// Request to edit the elements at the point, which was double clicked
+    /// \param elements Elements under the point
+    /// \param pageIndex Index of the page
+    /// \param pagePoint Point in the page space
+    void editElementAtPointRequest(const std::set<PDFInteger>& elements, PDFInteger pageIndex, QPointF pagePoint);
 
     void sceneActiveStateChanged(bool activated);
 

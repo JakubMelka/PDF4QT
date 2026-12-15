@@ -27,6 +27,8 @@
 #include "pdfeditorfallbackfont.h"
 
 #include <QHash>
+
+#include <map>
 #include <QPaintDevice>
 
 namespace pdf
@@ -167,6 +169,13 @@ private:
     /// generated Type 3 fallback font.
     void writeTextWithFallback(QTextStream& stream, const QString& characters);
 
+    /// Returns true, if the character can be drawn by the current text font. A font
+    /// may encode a character without having its glyph - an embedded font subset
+    /// often contains only the glyphs used in the document, so a new character must
+    /// be written by the fallback font.
+    /// \param codePoint Code point of the character
+    bool isDrawableByTextFont(char32_t codePoint);
+
     void writeTextHexString(QTextStream& stream, const QByteArray& encodedText);
 
     void writeImage(QTextStream& stream, const QImage& image);
@@ -196,6 +205,15 @@ private:
     PDFPageContentProcessorState m_currentState;
     PDFFontPointer m_textFont;
     QHash<QByteArray, PDFFontPointer> m_fontOverrides;
+    /// Characters of an embedded font, which have a visible glyph
+    struct DrawableCharacters
+    {
+        bool isRealized = false;
+        PDFRealizedFontPointer realizedFont;
+        std::map<char32_t, bool> characters;
+    };
+
+    std::map<const PDFFont*, DrawableCharacters> m_drawableCharacters;
     QHash<QByteArray, PDFObject> m_fontResourceObjects; ///< Font objects of the fonts of the written text element
     QStringList m_errors;
     PDFEditorFallbackFontManager m_fallbackFontManager;

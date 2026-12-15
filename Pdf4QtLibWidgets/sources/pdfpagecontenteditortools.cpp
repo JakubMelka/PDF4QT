@@ -27,6 +27,7 @@
 #include "pdfdrawwidget.h"
 
 #include <QPen>
+#include <QFontMetricsF>
 #include <QPainter>
 #include <QMouseEvent>
 #include <QFileDialog>
@@ -74,10 +75,90 @@ void PDFCreatePCElementTool::setActiveImpl(bool active)
 
 void PDFCreatePCElementTool::finishElementCreation()
 {
-    if (!m_multipleElementCreationEnabled)
+    if (!isMultipleElementCreationEnabled())
     {
         setActive(false);
     }
+}
+
+void PDFCreatePCElementTool::setClickPlacement(ClickPlacement placement, QSizeF size)
+{
+    m_clickPlacement = placement;
+    m_clickPlacementSize = size;
+}
+
+void PDFCreatePCElementTool::setupQuickFillTools(PDFCreatePCElementTool* textTool,
+                                                 const std::vector<PDFCreatePCElementTool*>& markTools,
+                                                 PDFReal markSize)
+{
+    if (textTool)
+    {
+        textTool->setClickPlacement(ClickPlacement::LeftCenter, QSizeF());
+    }
+
+    for (PDFCreatePCElementTool* markTool : markTools)
+    {
+        markTool->setClickPlacement(ClickPlacement::Center, QSizeF(markSize, markSize));
+        markTool->setStaysActive(true);
+    }
+}
+
+void PDFCreatePCElementTool::setMarkSize(PDFPageContentScene* scene,
+                                         const std::vector<PDFCreatePCElementTool*>& markTools,
+                                         PDFReal markSize)
+{
+    std::vector<QByteArray> markContents;
+    for (PDFCreatePCElementTool* markTool : markTools)
+    {
+        markTool->setClickPlacement(ClickPlacement::Center, QSizeF(markSize, markSize));
+
+        if (const PDFPageContentImageElement* markElement = dynamic_cast<const PDFPageContentImageElement*>(markTool->getElement()))
+        {
+            markContents.push_back(markElement->getContent());
+        }
+    }
+
+    if (!scene)
+    {
+        return;
+    }
+
+    std::vector<PDFPageContentElement*> replacements;
+    for (PDFInteger id : scene->getSelectedElementIds())
+    {
+        const PDFPageContentImageElement* imageElement = dynamic_cast<const PDFPageContentImageElement*>(scene->getElementById(id));
+        if (!imageElement || std::find(markContents.cbegin(), markContents.cend(), imageElement->getContent()) == markContents.cend())
+        {
+            continue;
+        }
+
+        PDFPageContentImageElement* resizedElement = imageElement->clone();
+        const QPointF center = imageElement->getRectangle().center();
+        resizedElement->setRectangle(QRectF(center.x() - markSize * 0.5, center.y() - markSize * 0.5, markSize, markSize));
+        replacements.push_back(resizedElement);
+    }
+
+    if (!replacements.empty())
+    {
+        scene->replaceElements(std::move(replacements));
+    }
+}
+
+QRectF PDFCreatePCElementTool::getClickPlacementRectangle(const QPointF& point, QSizeF size) const
+{
+    switch (m_clickPlacement)
+    {
+        case ClickPlacement::Center:
+            return QRectF(point.x() - size.width() * 0.5, point.y() - size.height() * 0.5, size.width(), size.height());
+
+        case ClickPlacement::LeftCenter:
+            return QRectF(point.x(), point.y() - size.height() * 0.5, size.width(), size.height());
+
+        case ClickPlacement::None:
+            break;
+    }
+
+    return QRectF();
 }
 
 void PDFCreatePCElementTool::storeLastElementSize(QSizeF size)
@@ -87,6 +168,18 @@ void PDFCreatePCElementTool::storeLastElementSize(QSizeF size)
 
 QRectF PDFCreatePCElementTool::getLastElementRectangle(const QPointF& point, Qt::KeyboardModifiers modifiers) const
 {
+    if (m_clickPlacement != ClickPlacement::None)
+    {
+        // The element has its own size given by the click placement, so it is
+        // created by a single click - Shift + click defines the size manually.
+        if (isManualGeometryRequested(modifiers) || m_clickPlacementSize.isEmpty())
+        {
+            return QRectF();
+        }
+
+        return getClickPlacementRectangle(point, m_clickPlacementSize);
+    }
+
     if (!m_multipleElementCreationEnabled || m_lastElementSize.isEmpty() || isManualGeometryRequested(modifiers))
     {
         return QRectF();
@@ -495,6 +588,67 @@ void PDFCreatePCElementImageTool::setActiveImpl(bool active)
     }
 }
 
+bool PDFCreatePCElementImageTool::isSceneMouseEvent(QWidget* widget, QMouseEvent* event) const
+{
+    if (m_scene->isMouseGrabbedByScene())
+    {
+        return true;
+    }
+
+    // While the user defines a rectangle by two points, all clicks belong to the tool
+    if (!m_pickTool->getPickedPoints().empty() || event->modifiers().testFlag(Qt::ShiftModifier))
+    {
+        return false;
+    }
+
+    return m_scene->isCreatedElementUnderPoint(widget, event->pos());
+}
+
+void PDFCreatePCElementImageTool::mousePressEvent(QWidget* widget, QMouseEvent* event)
+{
+    if (isSceneMouseEvent(widget, event))
+    {
+        event->ignore();
+        return;
+    }
+
+    BaseClass::mousePressEvent(widget, event);
+}
+
+void PDFCreatePCElementImageTool::mouseDoubleClickEvent(QWidget* widget, QMouseEvent* event)
+{
+    if (isSceneMouseEvent(widget, event))
+    {
+        event->ignore();
+        return;
+    }
+
+    BaseClass::mouseDoubleClickEvent(widget, event);
+}
+
+void PDFCreatePCElementImageTool::mouseReleaseEvent(QWidget* widget, QMouseEvent* event)
+{
+    if (m_scene->isMouseGrabbedByScene())
+    {
+        event->ignore();
+        return;
+    }
+
+    BaseClass::mouseReleaseEvent(widget, event);
+}
+
+void PDFCreatePCElementImageTool::mouseMoveEvent(QWidget* widget, QMouseEvent* event)
+{
+    if (isSceneMouseEvent(widget, event))
+    {
+        // The scene updates the cursor (move / resize) over the placed elements
+        event->ignore();
+        return;
+    }
+
+    BaseClass::mouseMoveEvent(widget, event);
+}
+
 void PDFCreatePCElementImageTool::selectImage()
 {
     if (m_imageDirectory.isEmpty())
@@ -833,13 +987,15 @@ PDFCreatePCElementTextTool::PDFCreatePCElementTextTool(PDFDrawWidgetProxy* proxy
     connect(m_pickTool, &PDFPickTool::pointPicked, this, &PDFCreatePCElementTextTool::onPointPicked);
     connect(m_pickTool, &PDFPickTool::rectanglePicked, this, &PDFCreatePCElementTextTool::onRectanglePicked);
 
-    QFont font = QGuiApplication::font();
-    font.setPixelSize(16.0);
+    // A common font of the forms, so a text filled into a form looks like the form
+    QFont font(QStringLiteral("Arial"));
+    font.setPixelSize(12);
 
     m_element = new PDFPageContentElementTextBox();
     m_element->setBrush(Qt::NoBrush);
     m_element->setPen(QPen(Qt::SolidLine));
     m_element->setFont(font);
+    m_element->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
 
     m_textEditWidget = new PDFTextEditPseudowidget(PDFFormField::Multiline);
 }
@@ -892,6 +1048,7 @@ PDFPageContentElement* PDFCreatePCElementTextTool::getElement()
 
 void PDFCreatePCElementTextTool::resetTool()
 {
+    m_isCreatedByClick = false;
     m_textEditWidget->setText(QString());
     m_element->setText(QString());
     m_element->setPageIndex(-1);
@@ -925,6 +1082,18 @@ void PDFCreatePCElementTextTool::onPointPicked(PDFInteger pageIndex, QPointF pag
     {
         // The user is already defining the rectangle manually, this point is its
         // second corner - it must not be replaced by the size of the last element.
+        return;
+    }
+
+    if (getClickPlacement() != ClickPlacement::None && !isManualGeometryRequested(m_pickTool->getLastPickModifiers()))
+    {
+        // The text is typed right at the clicked point, the box is shrunk to the text
+        // when the editing is finished.
+        QFontMetricsF fontMetrics(m_element->getFont());
+        const QSizeF size(qMax(getClickPlacementSize().width(), fontMetrics.averageCharWidth() * 40.0), fontMetrics.lineSpacing() + 2.0);
+        m_pickTool->resetTool();
+        m_isCreatedByClick = true;
+        startEditing(pageIndex, getClickPlacementRectangle(pagePoint, size));
         return;
     }
 
@@ -970,6 +1139,23 @@ void PDFCreatePCElementTextTool::startEditing(PDFInteger pageIndex, QRectF pageR
 void PDFCreatePCElementTextTool::finishEditing()
 {
     m_element->setText(m_textEditWidget->getText());
+
+    if (m_isCreatedByClick && !m_element->getText().isEmpty())
+    {
+        // Shrink the box to the text, its top left corner stays at its place
+        QFontMetricsF fontMetrics(m_element->getFont());
+        const QStringList lines = m_element->getText().split(QChar('\n'));
+        PDFReal width = 0.0;
+        for (const QString& line : lines)
+        {
+            width = qMax(width, fontMetrics.horizontalAdvance(line));
+        }
+
+        const QRectF rectangle = m_element->getRectangle();
+        const PDFReal height = fontMetrics.lineSpacing() * lines.size() + 2.0;
+        m_element->setRectangle(QRectF(rectangle.left(), rectangle.bottom() - height, width + 4.0, height));
+    }
+    m_isCreatedByClick = false;
 
     if (!m_element->getText().isEmpty())
     {
@@ -1031,10 +1217,26 @@ void PDFCreatePCElementTextTool::keyPressEvent(QWidget* widget, QKeyEvent* event
 
     if (event->key() == Qt::Key_Escape)
     {
+        if (m_isCreatedByClick)
+        {
+            // Cancel the text placed by a click, the tool stays ready for the next one
+            m_textEditWidget->setText(QString());
+            finishEditing();
+            event->accept();
+        }
         return;
     }
 
-    if (!m_textEditWidget->isMultiline() && (event->key() == Qt::Key_Enter || event->key() == Qt::Key_Return))
+    const bool isEnter = event->key() == Qt::Key_Enter || event->key() == Qt::Key_Return;
+    if (isEnter && m_isCreatedByClick && !event->modifiers().testFlag(Qt::ShiftModifier))
+    {
+        // Text placed by a click is finished by Enter, Shift + Enter starts a new line
+        finishEditing();
+        event->accept();
+        return;
+    }
+
+    if (!m_textEditWidget->isMultiline() && isEnter)
     {
         // Commit the editor and create element
         finishEditing();
