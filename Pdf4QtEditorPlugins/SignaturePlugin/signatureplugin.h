@@ -67,6 +67,8 @@ private:
     void onPenChanged(const QPen& pen);
     void onBrushChanged(const QBrush& brush);
     void onFontChanged(const QFont& font);
+    void onMarkSizeChanged(pdf::PDFReal size);
+    std::vector<pdf::PDFCreatePCElementTool*> getMarkTools() const;
     void onAlignmentChanged(Qt::Alignment alignment);
     void onTextAngleChanged(pdf::PDFReal angle);
     void onSceneEditSingleElement(pdf::PDFInteger elementId);
@@ -126,6 +128,7 @@ private:
 
     std::array<QAction*, LastAction> m_actions;
     std::array<pdf::PDFWidgetTool*, LastTool> m_tools;
+    pdf::PDFReal m_markSize = 12.0;
     pdf::PDFPageContentEditorWidget* m_editorWidget;
 
     pdf::PDFPageContentScene m_scene;

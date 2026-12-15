@@ -106,6 +106,8 @@ private:
     Ui::PDFPageContentEditorStyleSettings* ui;
 
     void onFontChanged(const QFont& font);
+    void onFontSizeChanged(int size);
+    void updateFontSizeSpinBox();
     void setColorToComboBox(QComboBox* comboBox, QColor color);
     QIcon getIconForColor(QColor color) const;
 

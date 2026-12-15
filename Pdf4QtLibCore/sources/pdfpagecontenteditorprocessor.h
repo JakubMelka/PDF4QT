@@ -26,6 +26,7 @@
 #include "pdfpagecontentprocessor.h"
 
 #include <map>
+#include <QPolygonF>
 #include <memory>
 #include <functional>
 
@@ -99,6 +100,14 @@ public:
 
     virtual QRectF getBoundingBox() const = 0;
 
+    /// Returns true, if the point (in page coordinates) lies on the visible
+    /// part of the element: on its characters, on its stroke or in its fill.
+    /// The bounding box is not used for this - a large block of text covers
+    /// a lot of the page, but only its characters can be hit.
+    /// \param point Point in page coordinates
+    /// \param tolerance Tolerance in page coordinates
+    virtual bool isHit(const QPointF& point, PDFReal tolerance) const;
+
     QTransform getTransform() const;
     void setTransform(const QTransform& newTransform);
 
@@ -139,6 +148,7 @@ public:
     virtual PDFEditedPageContentElementPath* asPath() override { return this; }
     virtual const PDFEditedPageContentElementPath* asPath() const override { return this; }
     virtual QRectF getBoundingBox() const override;
+    virtual bool isHit(const QPointF& point, PDFReal tolerance) const override;
 
     QPainterPath getPath() const;
     void setPath(QPainterPath newPath);
@@ -259,6 +269,7 @@ public:
     virtual PDFEditedPageContentElementText* asText() override { return this; }
     virtual const PDFEditedPageContentElementText* asText() const override { return this; }
     virtual QRectF getBoundingBox() const override;
+    virtual bool isHit(const QPointF& point, PDFReal tolerance) const override;
 
     void addItem(Item item);
     const std::vector<Item>& getItems() const;
@@ -311,11 +322,64 @@ public:
 
     void optimize();
 
+    /// Geometry of a character shown by the text element
+    struct CharacterGeometry
+    {
+        size_t itemIndex = 0;       ///< Index of the text item, which shows the character
+        size_t sequenceIndex = 0;   ///< Index of the character in the text sequence of the item
+        QChar character;            ///< Unicode character
+        QTransform matrix;          ///< Transformation from the character space to the element space
+        PDFReal advance = 0.0;      ///< Advance of the character (character space)
+        PDFReal fontSize = 0.0;     ///< Font size (character space)
+    };
+
+    /// Run of characters lying on a single line, which can be edited as a plain
+    /// text. The run is a part of the items as text, which is replaced by the
+    /// edited text, so the rest of the text element is kept untouched.
+    struct TextRun
+    {
+        QString text;               ///< Text of the run
+        int markupStart = 0;        ///< Start of the run in the items as text
+        int markupEnd = 0;          ///< End of the run in the items as text (exclusive)
+        QPolygonF boundingPolygon;  ///< Bounding quadrilateral of the run (element space)
+        QTransform matrix;          ///< Character space to element space of the first character
+        PDFReal fontSize = 0.0;     ///< Font size (character space)
+
+        bool isValid() const { return markupEnd > markupStart; }
+    };
+
+    void addCharacterGeometry(CharacterGeometry geometry);
+    const std::vector<CharacterGeometry>& getCharacterGeometries() const;
+    void setCharacterGeometries(std::vector<CharacterGeometry> characterGeometries);
+
+    /// Finds the run of characters of a single line under the point. Returns an
+    /// invalid run, if there is no such run, or if the items as text were
+    /// modified, so they do not correspond to the text items anymore.
+    /// \param point Point in the element space
+    TextRun findTextRun(const QPointF& point) const;
+
+    /// Returns the items as text, in which the run is replaced by the text
+    /// \param run Run found by \p findTextRun
+    /// \param text New text of the run
+    QString replaceTextRun(const TextRun& run, const QString& text) const;
+
+    /// Returns the bounding rectangle of all characters (in element space),
+    /// including the characters of the Type 3 fonts, which have no text path.
+    QRectF getCharactersBoundingRect() const;
+
 private:
+    /// Creates the items as text and the ranges of the characters in it.
+    /// The key of the range is the item index and the sequence index.
+    static QString createItemsAsTextImpl(const PDFPageContentProcessorState& initialState,
+                                         const std::vector<Item>& items,
+                                         const std::function<QByteArray(const PDFFont*)>& getFontKey,
+                                         std::map<std::pair<size_t, size_t>, std::pair<int, int>>* characterRanges);
+
     std::vector<Item> m_items;
     QPainterPath m_textPath;
     QString m_itemsAsText;
     std::vector<FontResource> m_fontResources;
+    std::vector<CharacterGeometry> m_characterGeometries;
 };
 
 class PDF4QTLIBCORESHARED_EXPORT PDFEditedPageContent
@@ -390,6 +454,7 @@ protected:
     virtual void performRestoreGraphicState(ProcessOrder order) override;
     virtual void performUpdateGraphicsState(const PDFPageContentProcessorState& state) override;
     virtual void performProcessTextSequence(const TextSequence& textSequence, ProcessOrder order) override;
+    virtual void performOutputCharacter(const PDFTextCharacterInfo& info) override;
     virtual void performBeginTransparencyGroup(ProcessOrder order, const PDFTransparencyGroup& transparencyGroup) override;
     virtual void performEndTransparencyGroup(ProcessOrder order, const PDFTransparencyGroup& transparencyGroup) override;
 
@@ -442,6 +507,11 @@ private:
 
     std::unique_ptr<PDFEditedPageContentElementText> m_contentElementText;
     QPainterPath m_textPath;
+
+    /// Sequence indices of the characters of the current text item, which
+    /// are not output yet (in the reverse order, the next one is the last)
+    std::vector<size_t> m_pendingCharacterSequenceIndices;
+    size_t m_pendingCharacterItemIndex = 0; ///< Index of the text item, whose characters are output
 
     /// Fonts selected by the font operator. The font pointer is held,
     /// so the address of the font can't be reused by another font.

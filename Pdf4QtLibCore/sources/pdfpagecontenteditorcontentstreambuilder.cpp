@@ -1508,7 +1508,7 @@ void PDFPageContentEditorContentStreamBuilder::writeTextWithFallback(QTextStream
             ++i;
         }
 
-        const bool isEncodable = !m_textFont->encodeCharacter(codePoint).isEmpty();
+        const bool isEncodable = !m_textFont->encodeCharacter(codePoint).isEmpty() && isDrawableByTextFont(codePoint);
         if (runs.empty() || runs.back().isEncodable != isEncodable)
         {
             runs.push_back(CodePointRun{ std::u32string(), isEncodable });
@@ -1554,6 +1554,65 @@ void PDFPageContentEditorContentStreamBuilder::writeTextWithFallback(QTextStream
             stream << "/" << m_currentTextFontKey << " " << formatNumber(m_currentTextFontSize) << " Tf" << Qt::endl;
         }
     }
+}
+
+bool PDFPageContentEditorContentStreamBuilder::isDrawableByTextFont(char32_t codePoint)
+{
+    const PDFFont* font = m_textFont.get();
+
+    // Only the embedded fonts are checked, the system fonts substituting the fonts,
+    // which are not embedded, have the glyphs of the encoded characters.
+    if (font->getFontType() == FontType::Type3 || !font->getFontDescriptor()->isEmbedded())
+    {
+        return true;
+    }
+
+    DrawableCharacters& drawableCharacters = m_drawableCharacters[font];
+    auto it = drawableCharacters.characters.find(codePoint);
+    if (it != drawableCharacters.characters.end())
+    {
+        return it->second;
+    }
+
+    if (!drawableCharacters.isRealized)
+    {
+        drawableCharacters.isRealized = true;
+
+        try
+        {
+            drawableCharacters.realizedFont = PDFRealizedFont::createRealizedFont(m_textFont, 12.0, nullptr);
+        }
+        catch (const PDFException&)
+        {
+            // Font cannot be realized, its glyphs are unknown
+        }
+    }
+
+    bool isDrawable = true;
+    if (drawableCharacters.realizedFont)
+    {
+        // A subset of the font may encode a character, which is not used in the
+        // document, by an empty glyph (or without a glyph at all). Characters having
+        // no visible outline are drawable only if they are white space.
+        const QByteArray encodedCharacter = m_textFont->encodeCharacter(codePoint);
+        TextSequence textSequence;
+        PDFRenderErrorReporterDummy reporter;
+        drawableCharacters.realizedFont->fillTextSequence(encodedCharacter, textSequence, &reporter);
+
+        const bool isWhiteSpace = QChar::isSpace(codePoint);
+        isDrawable = !textSequence.items.empty();
+        for (const TextSequenceItem& item : textSequence.items)
+        {
+            if (!item.isCharacter() || (item.glyph->isEmpty() && !isWhiteSpace))
+            {
+                isDrawable = false;
+                break;
+            }
+        }
+    }
+
+    drawableCharacters.characters[codePoint] = isDrawable;
+    return isDrawable;
 }
 
 void PDFPageContentEditorContentStreamBuilder::writeTextHexString(QTextStream& stream, const QByteArray& encodedText)

@@ -30,6 +30,7 @@
 #include "pdfpagecontenteditorprocessor.h"
 
 #include <QBuffer>
+#include <limits>
 #include <QPainter>
 #include <QKeyEvent>
 #include <QMouseEvent>
@@ -493,6 +494,47 @@ void PDFPageContentScene::keyPressEvent(QWidget* widget, QKeyEvent* event)
             event->accept();
         }
     }
+    else if (!m_manipulator.isSelectionEmpty() && !m_manipulator.isManipulationInProgress() &&
+             (event->key() == Qt::Key_Left || event->key() == Qt::Key_Right || event->key() == Qt::Key_Up || event->key() == Qt::Key_Down) &&
+             !event->modifiers().testFlag(Qt::ControlModifier) && !event->modifiers().testFlag(Qt::AltModifier))
+    {
+        // Arrow keys move the selected elements by a point, Shift + arrow by ten points.
+        // The y axis of the page grows upwards.
+        const PDFReal step = event->modifiers().testFlag(Qt::ShiftModifier) ? 10.0 : 1.0;
+        QPointF offset;
+        switch (event->key())
+        {
+            case Qt::Key_Left:
+                offset = QPointF(-step, 0.0);
+                break;
+            case Qt::Key_Right:
+                offset = QPointF(step, 0.0);
+                break;
+            case Qt::Key_Up:
+                offset = QPointF(0.0, step);
+                break;
+            default:
+                offset = QPointF(0.0, -step);
+                break;
+        }
+
+        std::vector<PDFPageContentElement*> replacements;
+        for (PDFInteger id : getSelectedElementIds())
+        {
+            if (const PDFPageContentElement* element = getElementById(id))
+            {
+                PDFPageContentElement* movedElement = element->clone();
+                movedElement->performManipulation(PDFPageContentElement::Translate, offset);
+                replacements.push_back(movedElement);
+            }
+        }
+
+        if (!replacements.empty())
+        {
+            replaceElements(std::move(replacements));
+            event->accept();
+        }
+    }
     else if (event == QKeySequence::Cancel)
     {
         if (m_manipulator.isManipulationInProgress())
@@ -573,6 +615,7 @@ void PDFPageContentScene::mouseDoubleClickEvent(QWidget* widget, QMouseEvent* ev
     if (info.isValid())
     {
         Q_EMIT editElementRequest(info.hoveredElementIds);
+        Q_EMIT editElementAtPointRequest(info.hoveredElementIds, info.pageIndex, info.pagePos);
     }
 
     // If mouse is grabbed, then event is accepted always (because
@@ -780,7 +823,67 @@ PDFPageContentScene::MouseEventInfo PDFPageContentScene::getMouseEventInfo(QWidg
         }
     }
 
+    // A click must select a single element - the one the user points at. When the
+    // elements overlap, the selected ones are kept (so the selection can be dragged),
+    // otherwise the smallest element wins, because the larger ones can be clicked
+    // elsewhere, but the small one only here.
+    if (result.hoveredElementIds.size() > 1)
+    {
+        std::set<PDFInteger> selectedHoveredElementIds;
+        for (PDFInteger id : result.hoveredElementIds)
+        {
+            if (m_manipulator.isSelected(id))
+            {
+                selectedHoveredElementIds.insert(id);
+            }
+        }
+
+        if (!selectedHoveredElementIds.empty())
+        {
+            result.hoveredElementIds = std::move(selectedHoveredElementIds);
+        }
+        else
+        {
+            PDFInteger bestId = -1;
+            PDFReal bestArea = std::numeric_limits<PDFReal>::infinity();
+            for (PDFInteger id : result.hoveredElementIds)
+            {
+                const QRectF boundingBox = getElementById(id)->getBoundingBox();
+                const PDFReal area = qAbs(boundingBox.width() * boundingBox.height());
+
+                // Later (topmost) element wins, when the areas are the same
+                if (area <= bestArea)
+                {
+                    bestArea = area;
+                    bestId = id;
+                }
+            }
+
+            result.hoveredElementIds = { bestId };
+        }
+    }
+
     return result;
+}
+
+bool PDFPageContentScene::isCreatedElementUnderPoint(QWidget* widget, QPoint point)
+{
+    if (!isActive() || !m_widget)
+    {
+        return false;
+    }
+
+    const MouseEventInfo info = getMouseEventInfo(widget, point);
+    for (PDFInteger id : info.hoveredElementIds)
+    {
+        const PDFPageContentElement* element = getElementById(id);
+        if (element && !dynamic_cast<const PDFPageContentElementEdited*>(element))
+        {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 PDFReal PDFPageContentScene::getSnapPointDistanceThreshold() const
@@ -2802,10 +2905,9 @@ void PDFPageContentElementEdited::drawPage(QPainter* painter,
 
 uint PDFPageContentElementEdited::getManipulationMode(const QPointF& point, PDFReal snapPointDistanceThreshold) const
 {
-    Q_UNUSED(point);
-    Q_UNUSED(snapPointDistanceThreshold);
-
-    if (getBoundingBox().contains(point))
+    // Only the visible part of the element can be hit (characters, stroke, fill),
+    // not its whole bounding box - a block of text can cover a large part of the page.
+    if (m_element->isHit(point, snapPointDistanceThreshold))
     {
         return Translate;
     }

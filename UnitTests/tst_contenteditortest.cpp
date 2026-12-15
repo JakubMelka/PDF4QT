@@ -144,6 +144,10 @@ private slots:
     void test_icc_profile_is_shared_by_color_spaces();
     void test_icc_profile_of_another_document_version();
     void test_clip_path_curves_are_preserved();
+    void test_text_run_is_found_by_point();
+    void test_text_run_is_replaced();
+    void test_fallback_font_text_is_editable();
+    void test_only_visible_part_of_element_is_hit();
 
 private:
     enum class Variant
@@ -1329,6 +1333,182 @@ std::vector<QRectF> ContentEditorTest::getTextBoundingBoxes(const pdf::PDFEdited
     }
 
     return boundingBoxes;
+}
+
+void ContentEditorTest::test_text_run_is_found_by_point()
+{
+    // Forms often show the whole page in a single text object, the label and
+    // the value of a field are separated by positioning. A run is a part of a
+    // single line, the value must be found separately from the label. Words
+    // separated only by positioning (no space character) form a single run.
+    QByteArray pageContent = "BT /F1 12 Tf 20 100 Td (Amount: $) Tj /F1 12 Tf 80 0 Td (1234) Tj "
+                             "0 -30 Td (STE) Tj 26 0 Td (204) Tj "
+                             "-26 -30 Td [(Ke) 120 (rned)] TJ ET";
+
+    pdf::PDFDocument document = createDocumentWithText(pageContent);
+    pdf::PDFEditedPageContent content = processPageContent(&document);
+    QCOMPARE(content.getElementCount(), size_t(1));
+
+    const pdf::PDFEditedPageContentElementText* textElement = content.getElement(0)->asText();
+    QVERIFY(textElement);
+
+    // The element space of the text is the page space (identity CTM)
+    auto findText = [textElement](QPointF point) { return textElement->findTextRun(point).text; };
+
+    QCOMPARE(findText(QPointF(30, 104)), QString("Amount: $"));
+    QCOMPARE(findText(QPointF(110, 104)), QString("1234"));
+    QCOMPARE(findText(QPointF(105, 74)), QString("STE 204"));
+    QCOMPARE(findText(QPointF(130, 74)), QString("STE 204"));
+    QCOMPARE(findText(QPointF(110, 44)), QString("Kerned"));
+    QVERIFY(!textElement->findTextRun(QPointF(180, 180)).isValid());
+
+    const pdf::PDFEditedPageContentElementText::TextRun valueRun = textElement->findTextRun(QPointF(110, 104));
+    const QRectF valueRect = valueRun.boundingPolygon.boundingRect();
+    QVERIFY2(valueRect.left() > 99.0 && valueRect.left() < 101.0, qPrintable(QString::number(valueRect.left())));
+    QVERIFY(valueRect.right() > 120.0 && valueRect.right() < 130.0);
+    QVERIFY(valueRect.top() < 100.0 && valueRect.bottom() > 108.0);
+
+    // Modified items as text do not correspond to the geometry anymore
+    pdf::PDFEditedPageContentElementText* modifiedElement = content.getElement(0)->asText();
+    modifiedElement->setItemsAsText(modifiedElement->getItemsAsText() + " ");
+    QVERIFY(!modifiedElement->findTextRun(QPointF(110, 104)).isValid());
+}
+
+void ContentEditorTest::test_only_visible_part_of_element_is_hit()
+{
+    // A filled form: a large block of text and a small check box drawn as a filled
+    // square outline with a stroked check mark inside. The text block covers the box
+    // with its bounding box, but it must not be hit there - only its characters.
+    QByteArray pageContent = "BT /F1 12 Tf 20 300 Td (Top line of the form) Tj 0 -200 Td (Bottom line) Tj ET "
+                             "0 g 100 200 m 106 200 l 106 206 l 100 206 l h 100.5 200.5 m 100.5 205.5 l 105.5 205.5 l 105.5 200.5 l h f* "
+                             "1 w 101 203 m 102.5 201 l 105 205 l S";
+
+    pdf::PDFDocument document = createDocumentWithText(pageContent);
+    pdf::PDFEditedPageContent content = processPageContent(&document);
+    QCOMPARE(content.getElementCount(), size_t(3));
+
+    const pdf::PDFEditedPageContentElement* textElement = nullptr;
+    const pdf::PDFEditedPageContentElement* boxElement = nullptr;
+    const pdf::PDFEditedPageContentElement* checkElement = nullptr;
+    for (size_t i = 0; i < content.getElementCount(); ++i)
+    {
+        const pdf::PDFEditedPageContentElement* element = content.getElement(i);
+        if (element->asText())
+        {
+            textElement = element;
+        }
+        else if (element->asPath() && element->asPath()->getFillPath())
+        {
+            boxElement = element;
+        }
+        else if (element->asPath())
+        {
+            checkElement = element;
+        }
+    }
+    QVERIFY(textElement && boxElement && checkElement);
+
+    // The box lies inside of the bounding box of the text block
+    QVERIFY(textElement->getBoundingBox().contains(QPointF(103, 203)));
+
+    const pdf::PDFReal tolerance = 0.5;
+    QVERIFY(!textElement->isHit(QPointF(102.5, 201.2), tolerance));
+    QVERIFY(textElement->isHit(QPointF(30, 104), tolerance));
+    QVERIFY(textElement->isHit(QPointF(30, 304), tolerance));
+
+    // The check mark is hit on its stroke only
+    QVERIFY(checkElement->isHit(QPointF(102.5, 201.2), tolerance));
+    QVERIFY(!checkElement->isHit(QPointF(104.5, 201.0), tolerance));
+
+    // The outline of the box is hit on its outline, not in its empty middle
+    QVERIFY(boxElement->isHit(QPointF(100.2, 203.0), tolerance));
+    QVERIFY(!boxElement->isHit(QPointF(103.0, 203.0), 0.1));
+}
+
+void ContentEditorTest::test_fallback_font_text_is_editable()
+{
+    // Text written by the fallback font (Type 3 font, whose glyphs are content streams)
+    // must be a part of the text element - the paths of the glyphs are not separate
+    // path elements and the geometry of its characters is in the text space, so the
+    // text containing the fallback character is still a single run.
+    pdf::PDFDocument document = createDocumentWithText("BT /F1 24 Tf 20 100 Td (Hello) Tj ET");
+    pdf::PDFEditedPageContent content = processPageContent(&document);
+    QCOMPARE(content.getElementCount(), size_t(1));
+
+    pdf::PDFEditedPageContentElementText* textElement = content.getElement(0)->asText();
+    QVERIFY(textElement);
+
+    // The character omega cannot be encoded by the standard font, it is written by the fallback font
+    const QString text = QString::fromUtf16(u"H\u03A9llo");
+    textElement->setItemsAsText(textElement->getItemsAsText().replace("Hello", text));
+
+    QByteArray outputContent;
+    pdf::PDFDocumentPointer modifiedDocument = rewritePageContent(&document, content, false, &outputContent);
+    QVERIFY(modifiedDocument);
+    QVERIFY2(outputContent.contains("PDF4QT_Fb"), outputContent.constData());
+
+    pdf::PDFEditedPageContent modifiedContent = processPageContent(modifiedDocument.data());
+    QCOMPARE(modifiedContent.getElementCount(), size_t(1));
+
+    const pdf::PDFEditedPageContentElementText* modifiedElement = modifiedContent.getElement(0)->asText();
+    QVERIFY(modifiedElement);
+    QCOMPARE(modifiedElement->getCharacterGeometries().size(), size_t(5));
+
+    // Characters of the size 24 starting at (20, 100), the character of the Type 3
+    // font has the same height as the other characters (not the height in the glyph space)
+    const QRectF charactersBox = modifiedElement->getTransform().mapRect(modifiedElement->getCharactersBoundingRect());
+    QVERIFY2(qAbs(charactersBox.left() - 20.0) < 1.0 && qAbs(charactersBox.height() - 1.2 * 24.0) < 1.0,
+             qPrintable(QString("%1 %2 %3 %4").arg(charactersBox.left()).arg(charactersBox.top()).arg(charactersBox.width()).arg(charactersBox.height())));
+    for (const pdf::PDFEditedPageContentElementText::CharacterGeometry& geometry : modifiedElement->getCharacterGeometries())
+    {
+        const QRectF characterBox = modifiedElement->getTransform().mapRect(geometry.matrix.mapRect(QRectF(0.0, 0.0, 1.0, geometry.fontSize)));
+        QVERIFY2(qAbs(characterBox.height() - 24.0) < 1.0, qPrintable(QString(geometry.character)));
+    }
+
+    QCOMPARE(modifiedElement->findTextRun(QPointF(25, 108)).text, text);
+}
+
+void ContentEditorTest::test_text_run_is_replaced()
+{
+    QByteArray pageContent = "BT /F1 12 Tf 20 100 Td (Amount: $) Tj /F1 12 Tf 80 0 Td (1234) Tj "
+                             "0 -30 Td (STE) Tj 26 0 Td (204) Tj ET";
+
+    pdf::PDFDocument document = createDocumentWithText(pageContent);
+    pdf::PDFEditedPageContent content = processPageContent(&document);
+    QCOMPARE(content.getElementCount(), size_t(1));
+
+    pdf::PDFEditedPageContentElementText* textElement = content.getElement(0)->asText();
+    QVERIFY(textElement);
+
+    const QRectF labelBox = textElement->findTextRun(QPointF(30, 104)).boundingPolygon.boundingRect();
+    const QRectF addressBox = textElement->findTextRun(QPointF(105, 74)).boundingPolygon.boundingRect();
+
+    pdf::PDFEditedPageContentElementText::TextRun run = textElement->findTextRun(QPointF(110, 104));
+    QCOMPARE(run.text, QString("1234"));
+    textElement->setItemsAsText(textElement->replaceTextRun(run, "2048 & <more>"));
+
+    QByteArray outputContent;
+    pdf::PDFDocumentPointer modifiedDocument = rewritePageContent(&document, content, false, &outputContent);
+    QVERIFY2(modifiedDocument, outputContent.constData());
+
+    pdf::PDFEditedPageContent modifiedContent = processPageContent(modifiedDocument.data());
+    QCOMPARE(modifiedContent.getElementCount(), size_t(1));
+    const pdf::PDFEditedPageContentElementText* modifiedElement = modifiedContent.getElement(0)->asText();
+    QVERIFY(modifiedElement);
+
+    // New text is at the place of the old one, the other runs are kept as they were
+    const pdf::PDFEditedPageContentElementText::TextRun newRun = modifiedElement->findTextRun(QPointF(103, 104));
+    QVERIFY2(newRun.text == QString("2048 & <more>"), qPrintable(newRun.text + " | " + modifiedElement->getItemsAsText()));
+    QVERIFY(qAbs(newRun.boundingPolygon.boundingRect().left() - run.boundingPolygon.boundingRect().left()) < 0.01);
+
+    const pdf::PDFEditedPageContentElementText::TextRun labelRun = modifiedElement->findTextRun(QPointF(30, 104));
+    QCOMPARE(labelRun.text, QString("Amount: $"));
+    QVERIFY(qAbs(labelRun.boundingPolygon.boundingRect().left() - labelBox.left()) < 0.01);
+
+    const pdf::PDFEditedPageContentElementText::TextRun addressRun = modifiedElement->findTextRun(QPointF(105, 74));
+    QCOMPARE(addressRun.text, QString("STE 204"));
+    QVERIFY(qAbs(addressRun.boundingPolygon.boundingRect().left() - addressBox.left()) < 0.01);
+    QVERIFY(qAbs(addressRun.boundingPolygon.boundingRect().top() - addressBox.top()) < 0.01);
 }
 
 void ContentEditorTest::test_text_positions_are_preserved()

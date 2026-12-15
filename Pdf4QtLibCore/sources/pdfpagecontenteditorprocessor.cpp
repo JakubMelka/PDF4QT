@@ -27,6 +27,9 @@
 #include "pdfpattern.h"
 
 #include <QPainter>
+#include <QPainterPathStroker>
+#include <QtMath>
+#include <QRegularExpression>
 
 #include <algorithm>
 #include <set>
@@ -214,9 +217,20 @@ void PDFPageContentEditorProcessor::performPathPainting(const QPainterPath& path
         return;
     }
 
+    // Paths can't be painted inside of a text object, except the glyphs of the
+    // Type 3 fonts, which are content streams. They are a part of the text.
     if (text)
     {
         m_textPath.addPath(path);
+    }
+    else if (isTextProcessing() && m_contentElementText)
+    {
+        // Paths of the glyph are in the glyph space (the transformation matrix is set
+        // to the glyph space by the text drawing), the text path is in the element space.
+        const QTransform glyphToElement = getGraphicState()->getCurrentTransformationMatrix() * m_contentElementText->getTransform().inverted();
+        QPainterPath glyphPath = glyphToElement.map(path);
+        glyphPath.setFillRule(fillRule);
+        m_textPath.addPath(glyphPath);
     }
     else
     {
@@ -254,7 +268,80 @@ void PDFPageContentEditorProcessor::performProcessTextSequence(const TextSequenc
         item.textSequence = textSequence;
 
         m_contentElementText->addItem(item);
+        m_pendingCharacterItemIndex = m_contentElementText->getItems().size() - 1;
+
+        // Characters, which are output by the processor, are exactly the characters,
+        // which are written into the items as text, in the same order. Their geometry
+        // is recorded, so a run of them can be found by a point and edited.
+        m_pendingCharacterSequenceIndices.clear();
+        for (size_t i = textSequence.items.size(); i > 0; --i)
+        {
+            const TextSequenceItem& textItem = textSequence.items[i - 1];
+            if ((textItem.isCharacter() || textItem.isContentStream()) && !textItem.character.isNull())
+            {
+                m_pendingCharacterSequenceIndices.push_back(i - 1);
+            }
+        }
     }
+}
+
+void PDFPageContentEditorProcessor::performOutputCharacter(const PDFTextCharacterInfo& info)
+{
+    BaseClass::performOutputCharacter(info);
+
+    if (!m_contentElementText || m_pendingCharacterSequenceIndices.empty())
+    {
+        return;
+    }
+
+    const size_t sequenceIndex = m_pendingCharacterSequenceIndices.back();
+    m_pendingCharacterSequenceIndices.pop_back();
+
+    // Only the horizontal writing is supported. A character, whose geometry
+    // is not recorded, makes its whole text item not editable as a run. The text
+    // item is not always the last item - the glyphs of the Type 3 fonts update
+    // the graphic state, while the characters are output.
+    const std::vector<PDFEditedPageContentElementText::Item>& items = m_contentElementText->getItems();
+    const size_t itemIndex = m_pendingCharacterItemIndex;
+    if (info.isVerticalWritingSystem || itemIndex >= items.size() || !items[itemIndex].isText ||
+        sequenceIndex >= items[itemIndex].textSequence.items.size() ||
+        items[itemIndex].textSequence.items[sequenceIndex].character != info.character)
+    {
+        return;
+    }
+
+    bool isInvertible = false;
+    const QTransform elementToDevice = m_contentElementText->getTransform() * getPagePointToDevicePointMatrix();
+    const QTransform deviceToElement = elementToDevice.inverted(&isInvertible);
+    if (!isInvertible)
+    {
+        return;
+    }
+
+    PDFEditedPageContentElementText::CharacterGeometry geometry;
+    geometry.itemIndex = itemIndex;
+    geometry.sequenceIndex = sequenceIndex;
+    geometry.character = info.character;
+    geometry.matrix = info.matrix * deviceToElement;
+    geometry.advance = info.advance;
+    geometry.fontSize = info.fontSize;
+
+    // Character of the Type 3 font is placed in the glyph space (the font matrix
+    // scaled by the font size), its advance is in the glyph space too. Other
+    // characters are placed in the text space, in which the font size is used.
+    if (const PDFType3Font* type3Font = dynamic_cast<const PDFType3Font*>(getGraphicState()->getTextFont().get()))
+    {
+        const QTransform glyphToText = type3Font->getFontMatrix() * QTransform::fromScale(info.fontSize, info.fontSize);
+        if (!glyphToText.isInvertible() || qFuzzyIsNull(glyphToText.m11()))
+        {
+            return;
+        }
+
+        geometry.matrix = glyphToText.inverted() * geometry.matrix;
+        geometry.advance = info.advance * glyphToText.m11();
+    }
+
+    m_contentElementText->addCharacterGeometry(std::move(geometry));
 }
 
 bool PDFPageContentEditorProcessor::performOriginalImagePainting(const PDFImage& image, const PDFStream* stream, PDFObjectReference reference)
@@ -1116,6 +1203,41 @@ QRectF PDFEditedPageContentElementPath::getBoundingBox() const
     return boundingBox;
 }
 
+bool PDFEditedPageContentElement::isHit(const QPointF& point, PDFReal tolerance) const
+{
+    return getBoundingBox().adjusted(-tolerance, -tolerance, tolerance, tolerance).contains(point);
+}
+
+bool PDFEditedPageContentElementPath::isHit(const QPointF& point, PDFReal tolerance) const
+{
+    if (!getBoundingBox().adjusted(-tolerance, -tolerance, tolerance, tolerance).contains(point))
+    {
+        return false;
+    }
+
+    const QTransform transform = getTransform();
+    if (!transform.isInvertible())
+    {
+        return true;
+    }
+
+    // Tolerance is converted from the page coordinates into the element coordinates
+    const QPointF elementPoint = transform.inverted().map(point);
+    const PDFReal scale = qSqrt(qAbs(transform.determinant()));
+    const PDFReal elementTolerance = scale > 0.0 ? tolerance / scale : tolerance;
+
+    if (m_fillPath && m_path.contains(elementPoint))
+    {
+        return true;
+    }
+
+    // Stroked paths and also outlines of the filled paths can be hit, so thin
+    // filled shapes (lines drawn as filled rectangles) can be selected too.
+    QPainterPathStroker stroker;
+    stroker.setWidth(qMax(getState().getLineWidth(), 2.0 * elementTolerance));
+    return stroker.createStroke(m_path).contains(elementPoint);
+}
+
 QPainterPath PDFEditedPageContentElementPath::getPath() const
 {
     return m_path;
@@ -1296,6 +1418,7 @@ PDFEditedPageContentElementText* PDFEditedPageContentElementText::clone() const
     copy->setClipPath(getClipPath());
     copy->setTransparencyGroup(getTransparencyGroup());
     copy->setFontResources(getFontResources());
+    copy->setCharacterGeometries(getCharacterGeometries());
     return copy;
 }
 
@@ -1488,22 +1611,40 @@ QString PDFEditedPageContentElementText::createItemsAsText(const PDFPageContentP
                                                            const std::vector<Item>& items,
                                                            const std::function<QByteArray(const PDFFont*)>& getFontKey)
 {
+    return createItemsAsTextImpl(initialState, items, getFontKey, nullptr);
+}
+
+QString PDFEditedPageContentElementText::createItemsAsTextImpl(const PDFPageContentProcessorState& initialState,
+                                                               const std::vector<Item>& items,
+                                                               const std::function<QByteArray(const PDFFont*)>& getFontKey,
+                                                               std::map<std::pair<size_t, size_t>, std::pair<int, int>>* characterRanges)
+{
     QString text;
 
     PDFPageContentProcessorState state = initialState;
     state.setStateFlags(PDFPageContentProcessorState::StateFlags());
 
-    for (const Item& item : items)
+    for (size_t itemIndex = 0; itemIndex < items.size(); ++itemIndex)
     {
+        const Item& item = items[itemIndex];
+
         if (item.isText)
         {
-            for (const TextSequenceItem& textItem : item.textSequence.items)
+            for (size_t sequenceIndex = 0; sequenceIndex < item.textSequence.items.size(); ++sequenceIndex)
             {
+                const TextSequenceItem& textItem = item.textSequence.items[sequenceIndex];
+
                 if (textItem.isCharacter() || textItem.isContentStream())
                 {
                     if (!textItem.character.isNull())
                     {
+                        const int start = int(text.size());
                         text += QString(textItem.character).toHtmlEscaped();
+
+                        if (characterRanges)
+                        {
+                            (*characterRanges)[std::make_pair(itemIndex, sequenceIndex)] = std::make_pair(start, int(text.size()));
+                        }
                     }
                     else if (textItem.cid != 0)
                     {
@@ -1629,6 +1770,301 @@ void PDFEditedPageContentElementText::optimize()
     {
         m_items.pop_back();
     }
+}
+
+void PDFEditedPageContentElementText::addCharacterGeometry(CharacterGeometry geometry)
+{
+    m_characterGeometries.emplace_back(std::move(geometry));
+}
+
+const std::vector<PDFEditedPageContentElementText::CharacterGeometry>& PDFEditedPageContentElementText::getCharacterGeometries() const
+{
+    return m_characterGeometries;
+}
+
+void PDFEditedPageContentElementText::setCharacterGeometries(std::vector<CharacterGeometry> characterGeometries)
+{
+    m_characterGeometries = std::move(characterGeometries);
+}
+
+class PDFEditedPageContentElementTextHelper
+{
+public:
+    PDFEditedPageContentElementTextHelper() = delete;
+
+    /// Returns the area of the character (character space mapped into the element space)
+    static QPolygonF getCharacterPolygon(const PDFEditedPageContentElementText::CharacterGeometry& geometry)
+    {
+        const PDFReal fontSize = geometry.fontSize;
+        return geometry.matrix.map(QPolygonF(QRectF(0.0, -0.25 * fontSize, qMax(geometry.advance, 0.0), 1.2 * fontSize)));
+    }
+
+    /// Returns true, if the markup between two characters of a run can be removed
+    /// without changing the state of the text after the run. Text positioning is
+    /// removed (the run is written as a single text), other commands only when they
+    /// repeat the same command, which was written before.
+    /// Returns true, if the tag selects the fallback font of the same size as the
+    /// font selected by the previous tag. Characters, which the font of the text
+    /// cannot draw, are written by the fallback font automatically, so this selection
+    /// is created again, when the text is written.
+    /// Returns true, if the tag at the index selects the fallback font
+    static bool isFallbackFontSelection(const QString& itemsAsText, int index)
+    {
+        return itemsAsText.mid(index).startsWith(QLatin1String("<tf font=\"PDF4QT_Fb"));
+    }
+
+    static bool isFallbackFontSelection(const QString& itemsAsText, int previousIndex, const QString& tag)
+    {
+        static const QRegularExpression fontExpression(QStringLiteral("^<tf font=\"PDF4QT_Fb[0-9]+\" size=\"([^\"]*)\"/>$"));
+        static const QRegularExpression sizeExpression(QStringLiteral("^<tf font=\"[^\"]*\" size=\"([^\"]*)\"/>"));
+
+        const QRegularExpressionMatch fontMatch = fontExpression.match(tag);
+        const QRegularExpressionMatch previousMatch = sizeExpression.match(itemsAsText.mid(previousIndex));
+        return fontMatch.hasMatch() && previousMatch.hasMatch() && fontMatch.captured(1) == previousMatch.captured(1);
+    }
+
+    static bool isMarkupRemovable(const QString& itemsAsText, int start, int end)
+    {
+        static const QRegularExpression tagExpression(QStringLiteral("<([a-z]+)\\b[^<>]*/>"));
+
+        int position = start;
+        QRegularExpressionMatchIterator iterator = tagExpression.globalMatch(itemsAsText, start);
+        while (iterator.hasNext() && position < end)
+        {
+            QRegularExpressionMatch match = iterator.next();
+            if (match.capturedStart() != position || match.capturedEnd() > end)
+            {
+                return false;
+            }
+
+            const QString tag = match.captured(0);
+            const QString name = match.captured(1);
+
+            if (name != QLatin1String("tpos") && name != QLatin1String("space"))
+            {
+                const QString tagStart = QStringLiteral("<%1 ").arg(name);
+                int previousIndex = (start > 0) ? int(itemsAsText.lastIndexOf(tagStart, start - 1)) : -1;
+
+                // Selections of the fallback font are skipped, the font of the text is
+                // selected again after the characters written by the fallback font.
+                while (previousIndex > 0 && isFallbackFontSelection(itemsAsText, previousIndex))
+                {
+                    previousIndex = int(itemsAsText.lastIndexOf(tagStart, previousIndex - 1));
+                }
+
+                if (previousIndex < 0 || (itemsAsText.mid(previousIndex, tag.size()) != tag && !isFallbackFontSelection(itemsAsText, previousIndex, tag)))
+                {
+                    return false;
+                }
+            }
+
+            position = int(match.capturedEnd());
+        }
+
+        return position == end;
+    }
+};
+
+PDFEditedPageContentElementText::TextRun PDFEditedPageContentElementText::findTextRun(const QPointF& point) const
+{
+    TextRun run;
+
+    // The geometry and the ranges of the characters correspond to the text items.
+    // The items as text must not be modified (for example by the edit dialog),
+    // otherwise the ranges would not correspond to them.
+    std::map<std::pair<size_t, size_t>, std::pair<int, int>> characterRanges;
+    auto getFontKey = [this](const PDFFont* font) { return getFontResourceKey(font); };
+    const QString itemsAsText = createItemsAsTextImpl(getState(), m_items, getFontKey, &characterRanges);
+
+    if (itemsAsText != m_itemsAsText)
+    {
+        return run;
+    }
+
+    // Text item is usable only, if the geometry of all its characters is known
+    std::vector<size_t> expectedCharacterCount(m_items.size(), 0);
+    std::vector<size_t> actualCharacterCount(m_items.size(), 0);
+
+    for (const auto& characterRange : characterRanges)
+    {
+        ++expectedCharacterCount[characterRange.first.first];
+    }
+
+    for (const CharacterGeometry& geometry : m_characterGeometries)
+    {
+        if (geometry.itemIndex < m_items.size())
+        {
+            ++actualCharacterCount[geometry.itemIndex];
+        }
+    }
+
+    auto isUsable = [&](const CharacterGeometry& geometry)
+    {
+        return geometry.itemIndex < m_items.size() &&
+               expectedCharacterCount[geometry.itemIndex] == actualCharacterCount[geometry.itemIndex] &&
+               characterRanges.count(std::make_pair(geometry.itemIndex, geometry.sequenceIndex)) &&
+               geometry.fontSize > 0.0 &&
+               geometry.matrix.isInvertible();
+    };
+
+    auto getRange = [&](const CharacterGeometry& geometry)
+    {
+        return characterRanges.at(std::make_pair(geometry.itemIndex, geometry.sequenceIndex));
+    };
+
+    // Find the character under the point. Characters drawn later are drawn over
+    // the previous ones (for example a filled value over an underscore line), so
+    // the last character containing the point is the one, which is visible.
+    const size_t count = m_characterGeometries.size();
+    size_t hitIndex = count;
+    for (size_t i = count; i > 0; --i)
+    {
+        const CharacterGeometry& geometry = m_characterGeometries[i - 1];
+        if (isUsable(geometry) && geometry.advance > 0.0 &&
+            PDFEditedPageContentElementTextHelper::getCharacterPolygon(geometry).containsPoint(point, Qt::OddEvenFill))
+        {
+            hitIndex = i - 1;
+            break;
+        }
+    }
+
+    if (hitIndex == count)
+    {
+        return run;
+    }
+
+    // Distance of the second character from the end of the first one, in the
+    // character space of the first one. Characters must lie on the same line,
+    // must have the same size and must be near each other.
+    auto getGap = [](const CharacterGeometry& first, const CharacterGeometry& second, bool* isOnSameLine)
+    {
+        const QPointF origin = first.matrix.inverted().map(second.matrix.map(QPointF(0.0, 0.0)));
+        const QPointF direction = first.matrix.inverted().map(second.matrix.map(QPointF(1.0, 0.0))) - origin;
+        const PDFReal fontSize = first.fontSize;
+
+        *isOnSameLine = qAbs(origin.y()) < 0.05 * fontSize &&
+                        qAbs(direction.y()) < 0.02 * qAbs(direction.x()) && direction.x() > 0.0 &&
+                        qAbs(second.fontSize - fontSize) < 0.01 * fontSize;
+        return origin.x() - first.advance;
+    };
+
+    auto canJoin = [&](const CharacterGeometry& first, const CharacterGeometry& second)
+    {
+        if (!isUsable(first) || !isUsable(second))
+        {
+            return false;
+        }
+
+        bool isOnSameLine = false;
+        const PDFReal gap = getGap(first, second, &isOnSameLine);
+        if (!isOnSameLine || gap < -0.5 * first.fontSize || gap > 0.6 * first.fontSize)
+        {
+            return false;
+        }
+
+        const int markupStart = getRange(first).second;
+        const int markupEnd = getRange(second).first;
+        return markupStart <= markupEnd && PDFEditedPageContentElementTextHelper::isMarkupRemovable(itemsAsText, markupStart, markupEnd);
+    };
+
+    size_t firstIndex = hitIndex;
+    size_t lastIndex = hitIndex;
+
+    while (firstIndex > 0 && canJoin(m_characterGeometries[firstIndex - 1], m_characterGeometries[firstIndex]))
+    {
+        --firstIndex;
+    }
+
+    while (lastIndex + 1 < count && canJoin(m_characterGeometries[lastIndex], m_characterGeometries[lastIndex + 1]))
+    {
+        ++lastIndex;
+    }
+
+    const CharacterGeometry& firstGeometry = m_characterGeometries[firstIndex];
+    const QTransform elementToFirst = firstGeometry.matrix.inverted();
+    QRectF boundingRect;
+
+    for (size_t i = firstIndex; i <= lastIndex; ++i)
+    {
+        const CharacterGeometry& geometry = m_characterGeometries[i];
+
+        if (i > firstIndex)
+        {
+            // Words separated by positioning instead of a space character
+            const CharacterGeometry& previousGeometry = m_characterGeometries[i - 1];
+            bool isOnSameLine = false;
+            const PDFReal gap = getGap(previousGeometry, geometry, &isOnSameLine);
+            if (gap > 0.15 * previousGeometry.fontSize && !previousGeometry.character.isSpace() && !geometry.character.isSpace())
+            {
+                run.text += QChar(' ');
+            }
+        }
+
+        run.text += geometry.character;
+
+        const QRectF characterRect = elementToFirst.map(PDFEditedPageContentElementTextHelper::getCharacterPolygon(geometry)).boundingRect();
+        boundingRect = boundingRect.isNull() ? characterRect : boundingRect.united(characterRect);
+    }
+
+    run.markupStart = getRange(firstGeometry).first;
+    run.markupEnd = getRange(m_characterGeometries[lastIndex]).second;
+    run.boundingPolygon = firstGeometry.matrix.map(QPolygonF(boundingRect));
+    run.matrix = firstGeometry.matrix;
+    run.fontSize = firstGeometry.fontSize;
+
+    return run;
+}
+
+bool PDFEditedPageContentElementText::isHit(const QPointF& point, PDFReal tolerance) const
+{
+    if (!getBoundingBox().adjusted(-tolerance, -tolerance, tolerance, tolerance).contains(point))
+    {
+        return false;
+    }
+
+    const QTransform transform = getTransform();
+    if (m_characterGeometries.empty() || !transform.isInvertible())
+    {
+        return true;
+    }
+
+    // Only the characters of the text can be hit, not the space between the lines
+    const QPointF elementPoint = transform.inverted().map(point);
+    const PDFReal scale = qSqrt(qAbs(transform.determinant()));
+    const PDFReal elementTolerance = scale > 0.0 ? tolerance / scale : tolerance;
+
+    for (const CharacterGeometry& geometry : m_characterGeometries)
+    {
+        const QRectF characterRect = PDFEditedPageContentElementTextHelper::getCharacterPolygon(geometry).boundingRect();
+        if (characterRect.adjusted(-elementTolerance, -elementTolerance, elementTolerance, elementTolerance).contains(elementPoint))
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+QRectF PDFEditedPageContentElementText::getCharactersBoundingRect() const
+{
+    QRectF rect;
+
+    for (const CharacterGeometry& geometry : m_characterGeometries)
+    {
+        rect = rect.united(PDFEditedPageContentElementTextHelper::getCharacterPolygon(geometry).boundingRect());
+    }
+
+    return rect;
+}
+
+QString PDFEditedPageContentElementText::replaceTextRun(const TextRun& run, const QString& text) const
+{
+    if (!run.isValid() || run.markupEnd > m_itemsAsText.size())
+    {
+        return m_itemsAsText;
+    }
+
+    return m_itemsAsText.left(run.markupStart) + text.toHtmlEscaped() + m_itemsAsText.mid(run.markupEnd);
 }
 
 }   // namespace pdf
