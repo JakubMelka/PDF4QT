@@ -68,7 +68,10 @@ Turn photos and scans into a PDF.
 | `message` | string |  |
 | `documents` | array of objects |  |
 | `outputs` | array of objects | Files of the result (their names, types and sizes) |
+| `renderingIssues` | array of objects | Pages, which the tool skipped or could not process completely, each with its reason (page, message) |
 | `files` | array of strings |  |
+| `notWrittenFiles` | array of strings | Files of the run, which were not written (kept by existingFiles skip, failed or after a stop) |
+| `failedFiles` | array of objects | Files, which could not be written, each with its reason (fileName, reason) |
 | `facts` | array of objects |  |
 | `steps` | array of objects |  |
 | `data` | object | Structured data of the tool |
@@ -139,7 +142,10 @@ Start a new document with empty pages.
 | `message` | string |  |
 | `documents` | array of objects |  |
 | `outputs` | array of objects | Files of the result (their names, types and sizes) |
+| `renderingIssues` | array of objects | Pages, which the tool skipped or could not process completely, each with its reason (page, message) |
 | `files` | array of strings |  |
+| `notWrittenFiles` | array of strings | Files of the run, which were not written (kept by existingFiles skip, failed or after a stop) |
+| `failedFiles` | array of objects | Files, which could not be written, each with its reason (fileName, reason) |
 | `facts` | array of objects |  |
 | `steps` | array of objects |  |
 | `data` | object | Structured data of the tool |
@@ -189,7 +195,10 @@ Save the document text as a text file.
 | `message` | string |  |
 | `documents` | array of objects |  |
 | `outputs` | array of objects | Files of the result (their names, types and sizes) |
+| `renderingIssues` | array of objects | Pages, which the tool skipped or could not process completely, each with its reason (page, message) |
 | `files` | array of strings |  |
+| `notWrittenFiles` | array of strings | Files of the run, which were not written (kept by existingFiles skip, failed or after a stop) |
+| `failedFiles` | array of objects | Files, which could not be written, each with its reason (fileName, reason) |
 | `facts` | array of objects |  |
 | `steps` | array of objects |  |
 | `data` | object | Structured data of the tool |
@@ -241,7 +250,10 @@ Save pages as PNG, JPEG or TIFF.
 | `message` | string |  |
 | `documents` | array of objects |  |
 | `outputs` | array of objects | Files of the result (their names, types and sizes) |
+| `renderingIssues` | array of objects | Pages, which the tool skipped or could not process completely, each with its reason (page, message) |
 | `files` | array of strings |  |
+| `notWrittenFiles` | array of strings | Files of the run, which were not written (kept by existingFiles skip, failed or after a stop) |
+| `failedFiles` | array of objects | Files, which could not be written, each with its reason (fileName, reason) |
 | `facts` | array of objects |  |
 | `steps` | array of objects |  |
 | `data` | object | Structured data of the tool |
@@ -298,7 +310,10 @@ Save embedded pictures to a folder.
 | `message` | string |  |
 | `documents` | array of objects |  |
 | `outputs` | array of objects | Files of the result (their names, types and sizes) |
+| `renderingIssues` | array of objects | Pages, which the tool skipped or could not process completely, each with its reason (page, message) |
 | `files` | array of strings |  |
+| `notWrittenFiles` | array of strings | Files of the run, which were not written (kept by existingFiles skip, failed or after a stop) |
+| `failedFiles` | array of objects | Files, which could not be written, each with its reason (fileName, reason) |
 | `facts` | array of objects |  |
 | `steps` | array of objects |  |
 | `data` | object | Structured data of the tool |
@@ -353,7 +368,10 @@ Turn the document text into an audio file.
 | `message` | string |  |
 | `documents` | array of objects |  |
 | `outputs` | array of objects | Files of the result (their names, types and sizes) |
+| `renderingIssues` | array of objects | Pages, which the tool skipped or could not process completely, each with its reason (page, message) |
 | `files` | array of strings |  |
+| `notWrittenFiles` | array of strings | Files of the run, which were not written (kept by existingFiles skip, failed or after a stop) |
+| `failedFiles` | array of objects | Files, which could not be written, each with its reason (fileName, reason) |
 | `facts` | array of objects |  |
 | `steps` | array of objects |  |
 | `data` | object | Structured data of the tool |

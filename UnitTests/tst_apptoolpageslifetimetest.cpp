@@ -3707,6 +3707,7 @@ const std::vector<ToolPagesLifetimeScenario>& ToolPagesLifetimePackages::getScen
         registerContentTagScenarios(&result);
         registerContentAccessibilityScenarios(&result);
         registerContentPerformanceScenarios(&result);
+        registerPageNumbersScenarios(&result);
         return result;
     }();
     return scenarios;

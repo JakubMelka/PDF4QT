@@ -412,6 +412,13 @@ QString PDFAppMcpConfirmDialog::createReason(const PDFAppMcpConfirmation& confir
     }
     if (confirmation.isAlwaysConfirmed)
     {
+        // A tool, which the user always confirms (the catalog tools: isAlwaysConfirmedByMcp), asked without an overwrite
+        // (keep, save_copy): the rule of the tool; an overwrite keeps its rule
+        const QString tool = confirmation.details.value(QStringLiteral("tool")).toString();
+        if (confirmation.details.value(QStringLiteral("toolAlwaysConfirmed")).toBool() && confirmation.kind != PDFAppMcpConfirmationKind::Save && !tool.isEmpty())
+        {
+            return tr("%1 is always confirmed").arg(sanitize(tool, 64));
+        }
         return tr("Overwriting the original file is always confirmed");
     }
     if (confirmation.isAfterDialog)

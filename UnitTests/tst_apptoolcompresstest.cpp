@@ -3593,7 +3593,7 @@ void AppToolCompressTest::noGuiStaysNotFound()
 {
     // Chapter 8: a tool without its GUI stays Page Not Found; Compress with its GUI has its page
     AppToolShellFixture fixture(QSize(1440, 960));
-    fixture.navigate(QStringLiteral("/tools/edit.page-numbers"));
+    fixture.navigate(QStringLiteral("/tools/convert.ocr"));
     QVERIFY(fixture.notFoundPage());
     fixture.navigate(QStringLiteral("/tools/optimize.compress"));
     QVERIFY(fixture.page<PDFToolStartPage>());

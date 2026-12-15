@@ -1499,8 +1499,9 @@ void AppSearchTest::pageActivation_data()
     QTest::addColumn<QString>("key");
 
     QTest::newRow("tool") << "merge" << int(pdf::PDFAppSearchGroup::Tools) << "pages.merge";
-    // Sign with Certificate has its pages since step 6 of phase 2; Add Page Numbers has none (owner O32: not started)
-    QTest::newRow("tool without page") << "add page numbers" << int(pdf::PDFAppSearchGroup::Tools) << "edit.page-numbers";
+    // Sign with Certificate has its pages since step 6 of phase 2, Add Page Numbers since 2026-12-14; Recognize Text
+    // (OCR) has none (owner O32: not started)
+    QTest::newRow("tool without page") << "recognize text" << int(pdf::PDFAppSearchGroup::Tools) << "convert.ocr";
     QTest::newRow("setting") << "color scheme" << int(pdf::PDFAppSearchGroup::Settings) << pdf::PDFSettingKeys::colorScheme();
     QTest::newRow("ai") << "edit documents" << int(pdf::PDFAppSearchGroup::Settings) << "ai.edit-documents";
     QTest::newRow("help") << "portable" << int(pdf::PDFAppSearchGroup::Help) << "/help/portable-mode";

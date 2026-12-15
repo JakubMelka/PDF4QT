@@ -24,7 +24,7 @@ Click the star of a tool to pin it, click it again to unpin it. Pinned tools are
 
 ## Open a tool
 
-Click a tool, a pinned tile or a recent tool, or press **Enter** on it. In this version the tools themselves are not available yet: their pages come in a later version.
+Click a tool, a pinned tile or a recent tool, or press **Enter** on it.
 
 ## Context menu
 

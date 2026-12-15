@@ -32,6 +32,7 @@
 // parent tree, 14.7.5), never from a run. Contents are compared by their tokens (ContentTestDocuments::tokens).
 
 #include "contenttestdocuments.h"
+#include "contenttestfonts.h"
 
 #include "pdfcatalog.h"
 #include "pdfcms.h"
@@ -354,6 +355,137 @@ public:
         }
         return run;
     }
+
+    // ---- a line of text by its anchor (the rows appenderLine...) ----
+
+    /// The tables of the font file of the test family (the font of the repository, contenttestfonts.h)
+    static pdftest::TrueTypeTestFonts::Tables getTestFontTables()
+    {
+        pdftest::TrueTypeTestFonts::Tables tables;
+        pdftest::TrueTypeTestFonts::readFontFile(pdftest::ContentTestFonts::getRepositoryFontFile(), &tables);
+        return tables;
+    }
+
+    /// The width of \p text in the test family at \p fontSize, read here from the font file: the glyphs by the "cmap" of
+    /// the face (QRawFont), their advances from "hmtx" (OpenType 1.9.1: numberOfHMetrics at the offset 34 of "hhea", a
+    /// glyph above it has the last advance), unitsPerEm at the offset 18 of "head"
+    static PDFReal getTestFontWidth(const QString& text, PDFReal fontSize)
+    {
+        pdftest::TrueTypeTestFonts::Tables tables = getTestFontTables();
+        const int unitsPerEm = pdftest::TrueTypeTestFonts::readU16(tables["head"], 18);
+        const int metricCount = pdftest::TrueTypeTestFonts::readU16(tables["hhea"], 34);
+        const QRawFont rawFont = pdftest::ContentTestFonts::getRawFont(pdftest::ContentTestFonts::getEmbeddableFamily(), false, false);
+        PDFReal units = 0.0;
+        for (const quint32 glyph : rawFont.glyphIndexesForString(text))
+        {
+            units += pdftest::TrueTypeTestFonts::readU16(tables["hmtx"], 4 * qsizetype(std::min(int(glyph), metricCount - 1)));
+        }
+        return unitsPerEm > 0 ? units / unitsPerEm * fontSize : 0.0;
+    }
+
+    /// The cap height of the test family as a part of the font size: sCapHeight of "OS/2" (the offset 88) / unitsPerEm
+    static PDFReal getTestFontCapHeight()
+    {
+        pdftest::TrueTypeTestFonts::Tables tables = getTestFontTables();
+        const int unitsPerEm = pdftest::TrueTypeTestFonts::readU16(tables["head"], 18);
+        return unitsPerEm > 0 ? PDFReal(pdftest::TrueTypeTestFonts::readI16(tables["OS/2"], 88)) / unitsPerEm : 0.0;
+    }
+
+    /// The options of a new text in the test family
+    static PDFContentNewTextOptions testFontOptions(PDFReal fontSize)
+    {
+        PDFContentNewTextOptions options;
+        options.font.family = pdftest::ContentTestFonts::getEmbeddableFamily();
+        options.fontSize = fontSize;
+        return options;
+    }
+
+    /// The first text object of a page of a written document as a session reads it again
+    struct WrittenLine
+    {
+        bool isValid = false;
+        QString text;
+        QTransform matrix;      ///< The text space of the first item (without the font size) -> the page space: its text matrix, ISO 32000-2, 9.4.2, by the matrix of the object
+        QPointF end;            ///< The end of the line in the page space (the last item moved by its advance)
+        PDFReal fontSize = 0.0;
+    };
+
+    static WrittenLine readLine(const PDFDocumentPointer& document, PDFInteger pageIndex)
+    {
+        WrittenLine line;
+        PDFContentEditSession session(document, PDFCMSPointer(), nullptr);
+        const PDFContentContainerKey key = session.getPageKey(pageIndex);
+        QString errorText;
+        if (!session.loadContainer(key, nullptr, &errorText))
+        {
+            return line;
+        }
+        const std::vector<PDFContentNodeReference> texts = Documents::findNodeReferences(session.getContainer(key), PDFContentNodeKind::TextObject);
+        if (texts.empty())
+        {
+            return line;
+        }
+        const PDFContentTextModel model = PDFContentTextCommands::getModel(&session, texts.front());
+        if (model.getItems().empty() || model.getRuns().empty())
+        {
+            return line;
+        }
+        const PDFContentTextModelItem& first = model.getItems().front();
+        const PDFContentTextModelItem& last = model.getItems().back();
+        line.isValid = true;
+        line.text = model.getText();
+        line.matrix = first.textMatrix * model.getMatrix();
+        line.end = model.getMatrix().map(last.textMatrix.map(QPointF(last.advance, 0.0)));
+        line.fontSize = model.getRuns().front().textState.fontSize;
+        return line;
+    }
+
+    /// The point is within \p tolerance of the expected one (both coordinates)
+    static bool isNear(const QPointF& point, const QPointF& expected, PDFReal tolerance)
+    {
+        return std::abs(point.x() - expected.x()) <= tolerance && std::abs(point.y() - expected.y()) <= tolerance;
+    }
+
+    static QString describe(const QPointF& point)
+    {
+        return QStringLiteral("(%1, %2)").arg(point.x(), 0, 'f', 4).arg(point.y(), 0, 'f', 4);
+    }
+
+    /// The expected origin of a line placed by its anchor, worked out by hand from the contract: the anchor of the line
+    /// (h x the width along the base line, m above it) goes to \p anchor, then the line turns counterclockwise by
+    /// \p rotation about \p anchor (ISO 32000-2, 8.3.3): origin = anchor + R(-h W, -m)
+    static QPointF expectedOrigin(const QPointF& anchor, PDFReal h, PDFReal width, PDFReal m, int rotation)
+    {
+        const PDFReal x = -h * width;
+        const PDFReal y = -m;
+        switch (rotation)
+        {
+            case 90:
+                return anchor + QPointF(-y, x);
+            case 180:
+                return anchor + QPointF(-x, -y);
+            case 270:
+                return anchor + QPointF(y, -x);
+            default:
+                return anchor + QPointF(x, y);
+        }
+    }
+
+    /// The direction of the base line turned counterclockwise by \p rotation: (cos, sin)
+    static QPointF expectedDirection(int rotation)
+    {
+        switch (rotation)
+        {
+            case 90:
+                return QPointF(0.0, 1.0);
+            case 180:
+                return QPointF(-1.0, 0.0);
+            case 270:
+                return QPointF(0.0, -1.0);
+            default:
+                return QPointF(1.0, 0.0);
+        }
+    }
 };
 
 using Helper = ContentAppenderTestHelper;
@@ -392,6 +524,14 @@ private Q_SLOTS:
     void appenderCanceled();
     void appenderFinishedRefuses();
     void catalogPageIndexLookup();
+    void appenderLineAnchors();
+    void appenderLineMiddle();
+    void appenderLineMiddleFallbacks();
+    void appenderLineRotations();
+    void appenderLineBreakRefused();
+    void appenderLineRotationRefused();
+    void appenderLineRefusedTaggingTakesBack();
+    void appenderLineArtifactAndLayer();
 };
 
 void ContentAppenderTest::batchPageCountBounds()
@@ -1242,6 +1382,299 @@ void ContentAppenderTest::catalogPageIndexLookup()
     QVERIFY(treeRoot.isReference());
     builder.setObject(treeRoot.getReference(), Documents::createDictionaryObject({ { "Type", PDFObject::createName("Pages") }, { "Kids", std::move(kids) }, { "Count", PDFObject::createInteger(2) } }));
     QVERIFY_THROWS_EXCEPTION(PDFException, builder.build());
+}
+
+void ContentAppenderTest::appenderLineAnchors()
+{
+    // Contract 7, "a line of text by its anchor": "Page 1" in the test family at 10 pt, the anchor (100, 50), the base
+    // line, no rotation. The width W of the line is read here from the font file (the sum of the advances of "hmtx",
+    // ISO 32000-2, 9.4.4: the text matrix moves by w0 x Tfs). Left: the first glyph starts at the anchor and no transform
+    // is written; Center: the line starts W / 2 left of it; Right: W left of it - the end of the line is at the anchor.
+    QVERIFY(pdftest::ContentTestFonts::registerEmbeddableFamily());
+    const PDFReal width = Helper::getTestFontWidth(QStringLiteral("Page 1"), 10.0);
+    QVERIFY(width > 20.0);
+
+    using Anchor = PDFContentAppenderLinePlacement::HorizontalAnchor;
+    const std::pair<Anchor, PDFReal> anchors[] = { { Anchor::Left, 0.0 }, { Anchor::Center, 0.5 }, { Anchor::Right, 1.0 } };
+    for (const auto& [anchor, h] : anchors)
+    {
+        const PDFDocumentPointer input = Helper::pointer(Documents::createAppenderDocument(1));
+        PDFContentAppender appender(input, PDFCMSPointer());
+        PDFContentAppenderLinePlacement line;
+        line.horizontalAnchor = anchor;
+
+        QString errorText;
+        QVERIFY2(appender.addText(0, QPointF(100, 50), QStringLiteral("Page 1"), Helper::testFontOptions(10.0), line, PDFContentAppenderPlacement(), &errorText), qPrintable(errorText));
+        const PDFDocumentPointer result = appender.finish(&errorText);
+        QVERIFY2(result, qPrintable(errorText));
+
+        const Helper::WrittenLine written = Helper::readLine(result, 0);
+        QVERIFY(written.isValid);
+        QCOMPARE(written.text, QStringLiteral("Page 1"));
+        const QPointF origin = written.matrix.map(QPointF(0, 0));
+        QVERIFY2(Helper::isNear(origin, QPointF(100.0 - h * width, 50.0), 0.02), qPrintable(Helper::describe(origin)));
+        QVERIFY2(Helper::isNear(written.end, QPointF(100.0 + (1.0 - h) * width, 50.0), 0.02), qPrintable(Helper::describe(written.end)));
+        QVERIFY(std::abs(written.matrix.m11() - 1.0) < 1e-6 && std::abs(written.matrix.m12()) < 1e-6);
+        QCOMPARE(Helper::count(Helper::content(*result, 0), QByteArray("cm")), anchor == Anchor::Left ? 0 : 1);
+    }
+}
+
+void ContentAppenderTest::appenderLineMiddle()
+{
+    // VerticalAnchor::Middle: the base line is half of the cap height below the anchor. The cap height of the test
+    // family is sCapHeight / unitsPerEm of its "OS/2" table, read here (1409 / 2048; the embedded subset writes it as
+    // /CapHeight, ISO 32000-2, 9.8.1, Table 120). Left, 12 pt, the anchor (40, 100): the origin (40, 100 - 6 x cap).
+    QVERIFY(pdftest::ContentTestFonts::registerEmbeddableFamily());
+    const PDFReal capHeight = Helper::getTestFontCapHeight();
+    QVERIFY(capHeight > 0.5 && capHeight < 0.8);
+
+    const PDFDocumentPointer input = Helper::pointer(Documents::createAppenderDocument(1));
+    PDFContentAppender appender(input, PDFCMSPointer());
+    PDFContentAppenderLinePlacement line;
+    line.verticalAnchor = PDFContentAppenderLinePlacement::VerticalAnchor::Middle;
+
+    QString errorText;
+    QVERIFY2(appender.addText(0, QPointF(40, 100), QStringLiteral("HELLO"), Helper::testFontOptions(12.0), line, PDFContentAppenderPlacement(), &errorText), qPrintable(errorText));
+    const PDFDocumentPointer result = appender.finish(&errorText);
+    QVERIFY2(result, qPrintable(errorText));
+
+    const Helper::WrittenLine written = Helper::readLine(result, 0);
+    QVERIFY(written.isValid);
+    const QPointF origin = written.matrix.map(QPointF(0, 0));
+    QVERIFY2(Helper::isNear(origin, QPointF(40.0, 100.0 - 0.5 * capHeight * 12.0), 0.01), qPrintable(Helper::describe(origin)));
+}
+
+void ContentAppenderTest::appenderLineMiddleFallbacks()
+{
+    // The cap height of the middle (the contract, "a line of text by its anchor"; ISO 32000-2, 9.8.1, Table 120: the
+    // values of a font descriptor in 1/1000 of the em):
+    //  1. getCapHeight: /CapHeight, when in (0, 2] em; else /Ascent in the same range; else 0.7 - worked out by hand for
+    //     descriptors of Type 3 fonts built here (no font of the machine), and nullptr;
+    //  2. a Type 3 fallback font (the test family with an "fvar" table: PDF4QT Test Variable) has no /CapHeight: the base
+    //     line is half of its written /Ascent x 12 below the anchor (/Ascent read from the written font descriptor);
+    //  3. the cap height of the line placement wins, when it is in (0, 2]; 3.0 is not, the font's /CapHeight decides.
+    using Appender = PDFContentAppender;
+    QCOMPARE(Appender::getCapHeight(nullptr), 0.7);
+
+    const PDFDocumentPointer fontDocument = Helper::pointer(Documents::createAppenderDocument(1));
+    const auto createFont = [&fontDocument](const Documents::DictionaryEntries& descriptor)
+    {
+        const PDFObject font = Documents::createDictionaryObject({ { "Type", PDFObject::createName("Font") },
+                                                                   { "Subtype", PDFObject::createName("Type3") },
+                                                                   { "FontBBox", Documents::createIntegerArrayObject({ 0, 0, 1000, 1000 }) },
+                                                                   { "FontMatrix", Documents::createNumberArrayObject({ 0.001, 0.0, 0.0, 0.001, 0.0, 0.0 }) },
+                                                                   { "CharProcs", Documents::createDictionaryObject({}) },
+                                                                   { "Encoding", Documents::createDictionaryObject({ { "Differences", Documents::createArrayObject({ PDFObject::createInteger(32) }) } }) },
+                                                                   { "FirstChar", PDFObject::createInteger(32) },
+                                                                   { "LastChar", PDFObject::createInteger(32) },
+                                                                   { "Widths", Documents::createIntegerArrayObject({ 0 }) },
+                                                                   { "FontDescriptor", Documents::createDictionaryObject(descriptor) } });
+        return PDFFont::createFont(font, "F1", fontDocument.data());
+    };
+    const auto number = [](PDFInteger value) { return PDFObject::createInteger(value); };
+    QVERIFY(std::abs(Appender::getCapHeight(createFont({ { "CapHeight", number(650) }, { "Ascent", number(800) } }).data()) - 0.65) < 1e-12);
+    QVERIFY(std::abs(Appender::getCapHeight(createFont({ { "CapHeight", number(0) }, { "Ascent", number(800) } }).data()) - 0.8) < 1e-12);
+    QVERIFY(std::abs(Appender::getCapHeight(createFont({ { "CapHeight", number(5000) }, { "Ascent", number(800) } }).data()) - 0.8) < 1e-12);
+    QVERIFY(std::abs(Appender::getCapHeight(createFont({ { "CapHeight", number(5000) }, { "Ascent", number(3000) } }).data()) - 0.7) < 1e-12);
+    QVERIFY(std::abs(Appender::getCapHeight(createFont({ { "Ascent", number(-200) } }).data()) - 0.7) < 1e-12);
+
+    // 2. The Type 3 font: half of its /Ascent
+    QVERIFY(pdftest::ContentTestFonts::registerVariableFamily());
+    {
+        const PDFDocumentPointer input = Helper::pointer(Documents::createAppenderDocument(1));
+        PDFContentAppender appender(input, PDFCMSPointer());
+        PDFContentAppenderLinePlacement line;
+        line.verticalAnchor = PDFContentAppenderLinePlacement::VerticalAnchor::Middle;
+        PDFContentNewTextOptions options = Helper::testFontOptions(12.0);
+        options.font.family = pdftest::ContentTestFonts::getVariableFamily();
+        QString errorText;
+        QVERIFY2(appender.addText(0, QPointF(40, 100), QStringLiteral("HELLO"), options, line, PDFContentAppenderPlacement(), &errorText), qPrintable(errorText));
+        const PDFDocumentPointer result = appender.finish(&errorText);
+        QVERIFY2(result, qPrintable(errorText));
+
+        const PDFDictionary* resources = result->getDictionaryFromObject(result->getCatalog()->getPage(0)->getResources());
+        const PDFDictionary* fonts = resources ? result->getDictionaryFromObject(resources->get("Font")) : nullptr;
+        QVERIFY(fonts && fonts->getCount() == 1);
+        const PDFDictionary* font = result->getDictionaryFromObject(fonts->getValue(0));
+        QVERIFY(font);
+        QCOMPARE(font->get("Subtype"), PDFObject::createName("Type3"));
+        const PDFDictionary* descriptor = result->getDictionaryFromObject(font->get("FontDescriptor"));
+        QVERIFY(descriptor && !descriptor->hasKey("CapHeight"));
+        const PDFObject& ascentObject = result->getObject(descriptor->get("Ascent"));
+        QVERIFY(ascentObject.isReal() || ascentObject.isInt());
+        const PDFReal ascent = ascentObject.isReal() ? ascentObject.getReal() : PDFReal(ascentObject.getInteger());
+        QVERIFY(ascent > 500.0 && ascent < 1000.0);
+
+        const Helper::WrittenLine written = Helper::readLine(result, 0);
+        QVERIFY(written.isValid);
+        const QPointF origin = written.matrix.map(QPointF(0, 0));
+        QVERIFY2(Helper::isNear(origin, QPointF(40.0, 100.0 - 0.5 * ascent * 0.001 * 12.0), 0.01), qPrintable(Helper::describe(origin)));
+    }
+
+    // 3. The cap height of the placement: 0.5 wins; 3.0 is outside of (0, 2] - the /CapHeight of the test family
+    QVERIFY(pdftest::ContentTestFonts::registerEmbeddableFamily());
+    const std::pair<PDFReal, PDFReal> placements[] = { { 0.5, 0.5 }, { 3.0, Helper::getTestFontCapHeight() } };
+    for (const auto& [given, used] : placements)
+    {
+        const PDFDocumentPointer input = Helper::pointer(Documents::createAppenderDocument(1));
+        PDFContentAppender appender(input, PDFCMSPointer());
+        PDFContentAppenderLinePlacement line;
+        line.verticalAnchor = PDFContentAppenderLinePlacement::VerticalAnchor::Middle;
+        line.capHeight = given;
+        QString errorText;
+        QVERIFY2(appender.addText(0, QPointF(40, 100), QStringLiteral("HELLO"), Helper::testFontOptions(12.0), line, PDFContentAppenderPlacement(), &errorText), qPrintable(errorText));
+        const PDFDocumentPointer result = appender.finish(&errorText);
+        QVERIFY2(result, qPrintable(errorText));
+        const QPointF origin = Helper::readLine(result, 0).matrix.map(QPointF(0, 0));
+        QVERIFY2(Helper::isNear(origin, QPointF(40.0, 100.0 - 0.5 * used * 12.0), 0.01), qPrintable(QStringLiteral("%1: ").arg(given) + Helper::describe(origin)));
+    }
+}
+
+void ContentAppenderTest::appenderLineRotations()
+{
+    // Each rotation with the anchor Center / Middle at (100, 120), "Page 7" at 10 pt: the text matrix of the first glyph
+    // in the page space (Tm by the matrix of the object, ISO 32000-2, 9.4.2) is [cos sin -sin cos] of the rotation
+    // counterclockwise (8.3.3) and its origin anchor + R(-W / 2, -cap x 5), worked out by hand (Helper::expectedOrigin);
+    // the end of the line is the origin + R(W, 0)
+    QVERIFY(pdftest::ContentTestFonts::registerEmbeddableFamily());
+    const PDFReal width = Helper::getTestFontWidth(QStringLiteral("Page 7"), 10.0);
+    const PDFReal middle = 0.5 * Helper::getTestFontCapHeight() * 10.0;
+    const QPointF anchor(100.0, 120.0);
+
+    for (const int rotation : { 0, 90, 180, 270 })
+    {
+        const PDFDocumentPointer input = Helper::pointer(Documents::createAppenderDocument(1));
+        PDFContentAppender appender(input, PDFCMSPointer());
+        PDFContentAppenderLinePlacement line;
+        line.horizontalAnchor = PDFContentAppenderLinePlacement::HorizontalAnchor::Center;
+        line.verticalAnchor = PDFContentAppenderLinePlacement::VerticalAnchor::Middle;
+        line.rotation = rotation;
+
+        QString errorText;
+        QVERIFY2(appender.addText(0, anchor, QStringLiteral("Page 7"), Helper::testFontOptions(10.0), line, PDFContentAppenderPlacement(), &errorText), qPrintable(errorText));
+        const PDFDocumentPointer result = appender.finish(&errorText);
+        QVERIFY2(result, qPrintable(errorText));
+
+        const Helper::WrittenLine written = Helper::readLine(result, 0);
+        QVERIFY(written.isValid);
+        const QPointF direction = Helper::expectedDirection(rotation);
+        const QString message = QStringLiteral("rotation %1: [%2 %3 %4 %5 %6 %7]").arg(rotation).arg(written.matrix.m11()).arg(written.matrix.m12()).arg(written.matrix.m21())
+                                    .arg(written.matrix.m22()).arg(written.matrix.dx()).arg(written.matrix.dy());
+        QVERIFY2(std::abs(written.matrix.m11() - direction.x()) < 1e-6 && std::abs(written.matrix.m12() - direction.y()) < 1e-6 &&
+                 std::abs(written.matrix.m21() + direction.y()) < 1e-6 && std::abs(written.matrix.m22() - direction.x()) < 1e-6, qPrintable(message));
+
+        const QPointF origin = Helper::expectedOrigin(anchor, 0.5, width, middle, rotation);
+        QVERIFY2(Helper::isNear(written.matrix.map(QPointF(0, 0)), origin, 0.02), qPrintable(message + QStringLiteral(" expected ") + Helper::describe(origin)));
+        QVERIFY2(Helper::isNear(written.end, origin + direction * width, 0.02), qPrintable(message + QStringLiteral(" end ") + Helper::describe(written.end)));
+    }
+}
+
+void ContentAppenderTest::appenderLineBreakRefused()
+{
+    // One line only: U+000A, U+000D and U+2028 (AddText takes each as a line break) are refused with a text before
+    // anything is loaded; the appender goes on, and finish writes nothing
+    const PDFDocumentPointer input = Helper::pointer(Documents::createAppenderDocument(1));
+    PDFContentAppender appender(input, PDFCMSPointer());
+    for (const QString& text : { QStringLiteral("Page\n1"), QStringLiteral("Page\r1"), QString(QStringLiteral("Page")) + QChar(0x2028) + QStringLiteral("1") })
+    {
+        QString errorText;
+        QVERIFY(!appender.addText(0, QPointF(100, 50), text, PDFContentNewTextOptions(), PDFContentAppenderLinePlacement(), PDFContentAppenderPlacement(), &errorText));
+        QCOMPARE(errorText, QStringLiteral("A line of text cannot contain a line break."));
+    }
+    QCOMPARE(appender.getLoadedPageCount(), size_t(0));
+    QCOMPARE(appender.getObjectsAdded(), PDFInteger(0));
+    QVERIFY(!appender.isFailed());
+
+    QString errorText;
+    const PDFDocumentPointer result = appender.finish(&errorText);
+    QVERIFY2(result, qPrintable(errorText));
+    QCOMPARE(appender.getFlushCount(), PDFInteger(0));
+    QCOMPARE(Helper::content(*result, 0), Documents::tokens(Documents::appenderPageContent()));
+}
+
+void ContentAppenderTest::appenderLineRotationRefused()
+{
+    // A rotation other than a right angle is refused with a text, nothing is loaded; 360 is no rotation of the contract
+    const PDFDocumentPointer input = Helper::pointer(Documents::createAppenderDocument(1));
+    PDFContentAppender appender(input, PDFCMSPointer());
+    for (const int rotation : { 45, -90, 360 })
+    {
+        PDFContentAppenderLinePlacement line;
+        line.rotation = rotation;
+        QString errorText;
+        QVERIFY(!appender.addText(0, QPointF(100, 50), QStringLiteral("x"), PDFContentNewTextOptions(), line, PDFContentAppenderPlacement(), &errorText));
+        QCOMPARE(errorText, QStringLiteral("A line of text can be turned by 0, 90, 180 or 270 degrees only."));
+    }
+    QCOMPARE(appender.getLoadedPageCount(), size_t(0));
+    QVERIFY(!appender.isFailed());
+}
+
+void ContentAppenderTest::appenderLineRefusedTaggingTakesBack()
+{
+    // A line with a transform (Center, 90 degrees) and an artifact type Table 363 does not have: MarkArtifact refuses
+    // with its text, and the text, its transform and the wrap of the old content are taken back - the page is written
+    // as it was (no flush), the appender goes on
+    QVERIFY(pdftest::ContentTestFonts::registerEmbeddableFamily());
+    const PDFDocumentPointer input = Helper::pointer(Documents::createAppenderDocument(1));
+    PDFContentAppender appender(input, PDFCMSPointer());
+    PDFContentAppenderLinePlacement line;
+    line.horizontalAnchor = PDFContentAppenderLinePlacement::HorizontalAnchor::Center;
+    line.rotation = 90;
+    PDFContentAppenderPlacement placement;
+    placement.tagging = PDFContentAppenderPlacement::Tagging::Artifact;
+    placement.artifactType = "Nonsense";
+
+    QString errorText;
+    QVERIFY(!appender.addText(0, QPointF(100, 50), QStringLiteral("Page 1"), Helper::testFontOptions(10.0), line, placement, &errorText));
+    QCOMPARE(errorText, QStringLiteral("The type of the artifact is not valid."));
+    QCOMPARE(appender.getObjectsAdded(), PDFInteger(0));
+    QVERIFY(!appender.isFailed());
+
+    const PDFDocumentPointer result = appender.finish(&errorText);
+    QVERIFY2(result, qPrintable(errorText));
+    QCOMPARE(appender.getFlushCount(), PDFInteger(0));
+    QCOMPARE(Helper::content(*result, 0), Documents::tokens(Documents::appenderPageContent()));
+}
+
+void ContentAppenderTest::appenderLineArtifactAndLayer()
+{
+    // A line with a layer and the artifact Pagination / Footer, turned by 90 degrees: the tagged sequence outside, the
+    // layer wrapper inside of it (contract 7: the layer first, the tagging second; 8.11.3.2), the transform of the line
+    // inside of the layer ("q ... cm BT ... ET Q"), and the text matrix of the turned line (8.3.3)
+    QVERIFY(pdftest::ContentTestFonts::registerEmbeddableFamily());
+    PDFObjectReference layer;
+    const PDFDocumentPointer input = Helper::pointer(Documents::createAppenderLayerDocument(1, &layer));
+    PDFContentAppender appender(input, PDFCMSPointer());
+    PDFContentAppenderLinePlacement line;
+    line.horizontalAnchor = PDFContentAppenderLinePlacement::HorizontalAnchor::Right;
+    line.rotation = 90;
+    PDFContentAppenderPlacement placement;
+    placement.layer = layer;
+    placement.tagging = PDFContentAppenderPlacement::Tagging::Artifact;
+    placement.artifactType = "Pagination";
+    placement.artifactSubtype = "Footer";
+
+    QString errorText;
+    QVERIFY2(appender.addText(0, QPointF(150, 30), QStringLiteral("12"), Helper::testFontOptions(10.0), line, placement, &errorText), qPrintable(errorText));
+    const PDFDocumentPointer result = appender.finish(&errorText);
+    QVERIFY2(result, qPrintable(errorText));
+
+    const QByteArray tokens = Helper::content(*result, 0);
+    const qsizetype artifact = Helper::find(tokens, QByteArray("/Artifact << /Type /Pagination /Subtype /Footer >> BDC"));
+    const qsizetype layerStart = tokens.indexOf("/OC /", artifact);
+    const qsizetype matrix = Helper::find(tokens, QByteArray("cm"), layerStart);
+    const qsizetype begin = Helper::find(tokens, QByteArray("BT"), matrix);
+    const qsizetype end = Helper::find(tokens, QByteArray("ET"), begin);
+    const qsizetype layerEnd = Helper::find(tokens, QByteArray("EMC"), end);
+    const qsizetype artifactEnd = Helper::find(tokens, QByteArray("EMC"), layerEnd + 1);
+    QVERIFY2(artifact > 0 && layerStart > artifact && matrix > layerStart && begin > matrix && end > begin && layerEnd > end && artifactEnd > layerEnd, tokens.constData());
+
+    // Right, base line, 90 degrees: the end of the line is the anchor, the line goes up the page
+    const Helper::WrittenLine written = Helper::readLine(result, 0);
+    QVERIFY(written.isValid);
+    const PDFReal width = Helper::getTestFontWidth(QStringLiteral("12"), 10.0);
+    QVERIFY2(Helper::isNear(written.end, QPointF(150, 30), 0.02), qPrintable(Helper::describe(written.end)));
+    QVERIFY2(Helper::isNear(written.matrix.map(QPointF(0, 0)), QPointF(150, 30 - width), 0.02), qPrintable(Helper::describe(written.matrix.map(QPointF(0, 0)))));
 }
 
 int main(int argc, char** argv)

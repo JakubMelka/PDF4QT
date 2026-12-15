@@ -273,6 +273,7 @@ static constexpr const char* TOOL_PAGE_CHANGES[] =
     "pages.boxes",
     "protect.sign-by-hand",     // The drawing goes into the content of the pages (plan of step 6 of phase 2, 4.2, 10.1)
     "edit.content",             // The content of the pages is rewritten (GUI_overhaul/edit_tool/zadani.md, KE.6, QE.3)
+    "edit.page-numbers",        // A number is added to the content of the pages (GUI_overhaul/page_numbers/plan.md, decision 5: as Edit Content)
 };
 
 /// Tools, whose result is the input document with an incremental update of its exact bytes
@@ -310,6 +311,7 @@ static constexpr const char* TOOL_ALWAYS_CONFIRMED_BY_MCP[] =
     "protect.timestamp",
     "protect.sign-by-hand",
     "edit.content",             // The changes of the content of the pages by an assistant (GUI_overhaul/edit_tool/zadani.md, KE.6, QE.4)
+    "edit.page-numbers",        // An assistant could write any text of its format on every page (owner 2026-12-14)
 };
 
 /// Tools, whose secret values (a password, the choice of a certificate with its private key) only the user
@@ -781,7 +783,7 @@ const std::vector<PDFDocumentToolExtendedData>& PDFDocumentToolCatalog::getExten
         PDFDocumentToolExtendedData("convert.extract-images", Input::One, Result::Files, Dependency::None, "fetch-images", "", Preselected::File, Signature::None, uint32_t(Permission::CopyContent)),
         PDFDocumentToolExtendedData("convert.audiobook", Input::One, Result::Files, Dependency::None, "audio-book", "", Preselected::File, Signature::None, uint32_t(Permission::CopyContent)),
         PDFDocumentToolExtendedData("edit.content", Input::One, Result::ChangeDocument, Dependency::None, "", "edit.page-numbers,optimize.compress", Preselected::Keep, Signature::IncrementalSave, uint32_t(Permission::Modify)),
-        PDFDocumentToolExtendedData("edit.page-numbers", Input::One, Result::ChangeDocument, Dependency::None, "", "optimize.compress,protect.password"),
+        PDFDocumentToolExtendedData("edit.page-numbers", Input::One, Result::ChangeDocument, Dependency::None, "", "optimize.compress,protect.password", Preselected::Keep, Signature::IncrementalSave, uint32_t(Permission::Modify)),
         PDFDocumentToolExtendedData("protect.password", Input::One, Result::ChangeDocument, Dependency::None, "encrypt", "", Preselected::Copy, Signature::LostCopyOnly, everyPermission),
         PDFDocumentToolExtendedData("protect.permissions", Input::One, Result::ChangeDocument, Dependency::None, "encrypt", "", Preselected::Copy, Signature::LostCopyOnly, everyPermission),
         PDFDocumentToolExtendedData("protect.certificate-encrypt", Input::One, Result::ChangeDocument, Dependency::None, "", "", Preselected::Copy, Signature::LostCopyOnly, everyPermission),

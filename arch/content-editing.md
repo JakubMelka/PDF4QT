@@ -56,7 +56,7 @@ The action `content` of the tool `edit` is the catalog entry `edit.content`; `pd
 
 ## 8 PDFContentAppender
 
-`pdfcontentappender.h` gives a tool without a canvas text, paths and images on page `i` in page space, over or under the content, optionally in a layer and as an artifact or a new structure element. It runs the commands of the editor, so R-1 to R-7 hold; pages go in batches with a scratch session each; the input document is never changed.
+`pdfcontentappender.h` gives a tool without a canvas text, paths and images on page `i` in page space, over or under the content, optionally in a layer and as an artifact or a new structure element. It runs the commands of the editor, so R-1 to R-7 hold; pages go in batches with a scratch session each; the input document is never changed. A line of text can be placed by its anchor (start, middle or end of the base line, on it or at half the cap height above it) and turned by a right angle: AddText, the width read from the new text's model, one Transform - one unit with the layer and the tagging (Add Page Numbers, `pdfdocumenttool_pagenumbers.h`).
 
 ## 9 Tests
 

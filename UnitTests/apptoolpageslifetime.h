@@ -233,6 +233,10 @@ public:
     /// (the names begin with "contentperformance")
     static void registerContentAccessibilityScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
     static void registerContentPerformanceScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
+
+    /// Add Page Numbers (GUI_overhaul/page_numbers/plan.md): the panel of the position, the drag and the keys of the box,
+    /// a drawing in progress, the run (pagenumbers, pagenumbersdrawing): apptoolpageslifetime_pagenumbers.cpp
+    static void registerPageNumbersScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
 };
 
 /// The steps and the inputs of the test for the scenarios of the packages: every input is sent

@@ -453,6 +453,23 @@ set_target_properties(UnitTestsDocumentToolContent PROPERTIES
 add_test(UnitTestsDocumentToolContent  "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsDocumentToolContent")
 set_tests_properties(UnitTestsDocumentToolContent PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+add_executable(UnitTestsDocumentToolPageNumbers
+	tst_documenttoolpagenumberstest.cpp
+)
+
+target_link_libraries(UnitTestsDocumentToolPageNumbers PRIVATE Pdf4QtLibCore Qt6::Core Qt6::Gui Qt6::Test)
+pdf4qt_target_precompile_headers(UnitTestsDocumentToolPageNumbers REUSE_FROM UnitTestsPchCore)
+
+set_target_properties(UnitTestsDocumentToolPageNumbers PROPERTIES
+    WIN32_EXECUTABLE OFF
+    MACOSX_BUNDLE OFF
+    QT_EXCLUDE_FROM_TRANSLATION ON
+    LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_LIB_DIR}
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+)
+add_test(UnitTestsDocumentToolPageNumbers  "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsDocumentToolPageNumbers")
+set_tests_properties(UnitTestsDocumentToolPageNumbers PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
 add_executable(UnitTestsContentRoundTrip
 	tst_contentroundtriptest.cpp
 )
@@ -1455,6 +1472,22 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
         set_tests_properties(UnitTests${PDF4QT_CONTENT_APP_TEST} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     endforeach()
 
+    # Add Page Numbers, P83: the help topic of the tool, F1 and What's New (UnitTestsAppToolPageNumbersHelp:
+    # tst_apptoolpagenumbershelptest.cpp; the fixtures of the tools, as AppToolContentHelp)
+    add_executable(UnitTestsAppToolPageNumbersHelp
+        tst_apptoolpagenumbershelptest.cpp
+    )
+    target_link_libraries(UnitTestsAppToolPageNumbersHelp PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Test)
+    pdf4qt_target_precompile_headers(UnitTestsAppToolPageNumbersHelp REUSE_FROM UnitTestsAppDocumentFixture)
+    set_target_properties(UnitTestsAppToolPageNumbersHelp PROPERTIES
+        WIN32_EXECUTABLE OFF
+        MACOSX_BUNDLE OFF
+        QT_EXCLUDE_FROM_TRANSLATION ON
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+    )
+    add_test(UnitTestsAppToolPageNumbersHelp "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsAppToolPageNumbersHelp")
+    set_tests_properties(UnitTestsAppToolPageNumbersHelp PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
     # The generic lifetime test of the tools in a document tab: the scenarios of the test
     # tool, the next waves add the scenarios of their tools (step 3a of phase 2: each package
     # in its own file apptoolpageslifetime_<package>.cpp)
@@ -1496,6 +1529,7 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
         apptoolpageslifetime_content_tag.cpp
         apptoolpageslifetime_content_accessibility.cpp
         apptoolpageslifetime_content_performance.cpp
+        apptoolpageslifetime_pagenumbers.cpp
     )
     target_link_libraries(UnitTestsAppToolPagesLifetime PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture UnitTestsAppToolOwnTabFixture Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Test)
     pdf4qt_target_precompile_headers(UnitTestsAppToolPagesLifetime REUSE_FROM UnitTestsAppDocumentFixture)
@@ -1597,7 +1631,7 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     # Extract Pages, B Crop / Resize / Set Page Boxes, C Insert Pages and Add Image as Page,
     # D Images to PDF and Interleave Pages - each package writes its file. Step 3b (Manage Pages,
     # plan 8): package M3 the GUI, M4 the assembly files and the recent assemblies
-    foreach(PDF4QT_PAGES_TEST AppToolSplit AppToolPageGeometry AppToolInsert AppToolImages AppToolManage AppAssembly)
+    foreach(PDF4QT_PAGES_TEST AppToolSplit AppToolPageGeometry AppToolInsert AppToolImages AppToolManage AppAssembly AppToolPageNumbers)
         string(TOLOWER ${PDF4QT_PAGES_TEST} PDF4QT_PAGES_TEST_FILE)
         add_executable(UnitTests${PDF4QT_PAGES_TEST}
             tst_${PDF4QT_PAGES_TEST_FILE}test.cpp
@@ -1665,7 +1699,8 @@ endif()
 # Edit Content, stage E6, one program and one source per package: P61b the tool edit.content through the bridge and
 # the confirmation of its changes (UnitTestsAppMcpEditCatalog: tst_appmcpeditcatalogtest.cpp; with the fixtures of
 # the tools - it opens the tool in the tab), P61c the documentation of the assistant checked against the behavior
-# (UnitTestsAppMcpEditDocs: tst_appmcpeditdocstest.cpp)
+# (UnitTestsAppMcpEditDocs: tst_appmcpeditdocstest.cpp); Add Page Numbers, P83: the action page-numbers and its
+# section of edit.md (UnitTestsAppMcpEditPageNumbers: tst_appmcpeditpagenumberstest.cpp)
 if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     foreach(PDF4QT_MCP_TEST
             AppMcp
@@ -1675,7 +1710,8 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
             AppMcpLifetime
             AppXfa
             AppMcpEditCatalog
-            AppMcpEditDocs)
+            AppMcpEditDocs
+            AppMcpEditPageNumbers)
         string(TOLOWER "${PDF4QT_MCP_TEST}" PDF4QT_MCP_TEST_FILE)
         add_executable(UnitTests${PDF4QT_MCP_TEST}
             tst_${PDF4QT_MCP_TEST_FILE}test.cpp

@@ -469,6 +469,7 @@ void DocumentToolTest::catalogPermissions()
     // (no bit of its row, isNewDocumentOfInputs); Manage Certificates has no input document.
     // Edit Content (GUI_overhaul/edit_tool/zadani.md, KE.6): it rewrites the content of the pages - bit 4
     // "Modify the contents of the document by operations other than those controlled by bits 6, 9, and 11".
+    // Add Page Numbers (GUI_overhaul/page_numbers/plan.md, decision 5): as Edit Content - bit 4.
     const Permissions everyPermission({ Permission::PrintLowResolution, Permission::Modify, Permission::CopyContent, Permission::ModifyInteractiveItems,
                                         Permission::ModifyFormFields, Permission::Accessibility, Permission::Assemble, Permission::PrintHighResolution });
     const std::map<QString, Permissions> expected =
@@ -504,6 +505,7 @@ void DocumentToolTest::catalogPermissions()
         { QStringLiteral("protect.remove-links"), Permissions({ Permission::ModifyInteractiveItems }) },
         { QStringLiteral("convert.extract-text"), Permissions({ Permission::CopyContent }) },
         { QStringLiteral("edit.content"), Permissions({ Permission::Modify }) },
+        { QStringLiteral("edit.page-numbers"), Permissions({ Permission::Modify }) },
     };
 
     // The tools, which change the security: the four tools of the subgroup Encryption, no other one
@@ -756,11 +758,12 @@ void DocumentToolTest::catalogSignaturesAndRedaction()
 
     // The tools, whose run changes the pages of the open document (ISO 32000-2, 12.8.2.2, Table 257; owner
     // decision of 13. 11. 2026, DocumentToolInsertTest::certificationRemovedByTools): the tools of the pages
-    // with the output This document of Manage Pages, Sign by Hand and Edit Content, no other row. A closed
-    // tool (Recognize Text, Add Page Numbers) gets its row, when it is implemented.
+    // with the output This document of Manage Pages, Sign by Hand, Edit Content and Add Page Numbers (a number in
+    // the content of the pages, GUI_overhaul/page_numbers/plan.md, decision 5), no other row. A closed tool
+    // (Recognize Text) gets its row, when it is implemented.
     const QStringList pageChanges = { QStringLiteral("pages.manage"), QStringLiteral("pages.insert"), QStringLiteral("pages.add-image"), QStringLiteral("pages.remove"),
                                       QStringLiteral("pages.rotate"), QStringLiteral("pages.crop"), QStringLiteral("pages.resize"), QStringLiteral("pages.boxes"),
-                                      QStringLiteral("protect.sign-by-hand"), QStringLiteral("edit.content") };
+                                      QStringLiteral("protect.sign-by-hand"), QStringLiteral("edit.content"), QStringLiteral("edit.page-numbers") };
 
     // Tools.md 9.3 point 11: the tools, which do not change the open document and write only a new file; the
     // report PDF of Compare (plan of step 7, 4.9, R7-13: its file, Open the report in a new tab - 492:107143)
@@ -772,10 +775,11 @@ void DocumentToolTest::catalogSignaturesAndRedaction()
     // to a third party), Sign by Hand too (R6-20: a drawn signature could be a forgery); no successor
     // after Sign and Timestamp (434:9276, 435:8356), Redact keeps them (437:13887, Q6.16). Edit Content
     // (GUI_overhaul/edit_tool/zadani.md, owner answer QE.4): the changes of the content of the pages by an
-    // assistant are always confirmed by the user.
+    // assistant are always confirmed by the user. Add Page Numbers (owner 2026-12-14): an assistant could write any text
+    // of its format on every page, so the user always confirms it too.
     const QStringList security = { QStringLiteral("protect.password"), QStringLiteral("protect.permissions"), QStringLiteral("protect.certificate-encrypt"), QStringLiteral("protect.unlock") };
     const QStringList alwaysConfirmed = security + QStringList({ QStringLiteral("protect.sign"), QStringLiteral("protect.timestamp"), QStringLiteral("protect.sign-by-hand"),
-                                                                 QStringLiteral("edit.content") });
+                                                                 QStringLiteral("edit.content"), QStringLiteral("edit.page-numbers") });
     const QStringList secretsInApplication = security + QStringList({ QStringLiteral("protect.sign") });
     const QStringList withoutSuccessors = security + QStringList({ QStringLiteral("protect.sign"), QStringLiteral("protect.timestamp") });
     for (const pdf::PDFDocumentToolCatalogEntry& entry : pdf::PDFDocumentToolCatalog::getTools())

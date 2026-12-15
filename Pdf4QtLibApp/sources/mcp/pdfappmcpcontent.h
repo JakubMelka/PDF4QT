@@ -69,8 +69,10 @@ public:
 // =====================================================================================================================
 //
 // One file: resources/mcp/docs/tools/edit.md (with its line in resources/mcp.qrc), the reference of the MCP tool
-// "edit" with its one action "content" (the tool edit.content; pdfcontentmcp.h has its contract, pdfappmcpcontenttool.h
-// the contract of the bridge). No new document of docs/, no skill and no workflow in this stage.
+// "edit" with its action "content" (the tool edit.content; pdfcontentmcp.h has its contract, pdfappmcpcontenttool.h
+// the contract of the bridge). No new document of docs/, no skill and no workflow in this stage. The second action,
+// "page-numbers" (Add Page Numbers, a tool of the generic bridge), has its section "## `edit.page-numbers`" before
+// "## Errors", in the form of the sections of pages.md; UnitTestsAppMcpEditPageNumbers checks it.
 //
 // When it is served: the reference of a category is a static resource only while the category has an implemented
 // tool (PDFAppMcpContentHelper::getCatalogToolNames). Edit Content is released (stage E6) and registered by
