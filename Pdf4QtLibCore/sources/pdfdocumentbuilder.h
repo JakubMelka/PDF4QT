@@ -310,6 +310,11 @@ public:
 private:
     PDFObject removeDictionaryReferencesFromResources(PDFObject resources);
 
+    /// Encloses the contents between save and restore of the graphic state, if they
+    /// do not restore the graphic state themselves.
+    /// \param contentReferences Content streams of the page
+    void isolateContents(std::vector<PDFObjectReference>& contentReferences);
+
     void replaceResources(PDFObjectReference contentStreamReference,
                           PDFObjectReference resourcesReference,
                           PDFObject oldResources);
