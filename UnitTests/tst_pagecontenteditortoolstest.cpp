@@ -34,6 +34,8 @@
 #include <QAction>
 #include <QPainter>
 #include <QToolButton>
+#include <QPushButton>
+#include <QSignalSpy>
 #include <QScrollArea>
 
 #include <memory>
@@ -62,6 +64,7 @@ private slots:
     void quickActionButtonTriggersAction();
     void toolButtonsFitIntoNarrowToolbox();
     void clickOnPlacedMarkIsLeftToScene();
+    void applyChangesButtonIsShownOnRequest();
 };
 
 /// Widget with a single page document, on which the page content editing tools
@@ -602,6 +605,23 @@ void PageContentEditorToolsTest::quickActionButtonTriggersAction()
     // Change of the action (deactivation of the tool) is shown by the button
     action.setChecked(false);
     QVERIFY(!(*it)->isChecked());
+}
+
+void PageContentEditorToolsTest::applyChangesButtonIsShownOnRequest()
+{
+    // The toolbox is shared by more plugins, the button must not be displayed
+    // in a plugin, which does not handle it
+    pdf::PDFPageContentEditorWidget editorWidget(nullptr);
+    QPushButton* button = editorWidget.findChild<QPushButton*>("applyChangesButton");
+    QVERIFY(button);
+    QVERIFY(button->isHidden());
+
+    editorWidget.setApplyChangesButtonVisible(true);
+    QVERIFY(!button->isHidden());
+
+    QSignalSpy spy(&editorWidget, &pdf::PDFPageContentEditorWidget::applyChangesRequested);
+    button->click();
+    QCOMPARE(spy.count(), 1);
 }
 
 void PageContentEditorToolsTest::clickOnPlacedMarkIsLeftToScene()

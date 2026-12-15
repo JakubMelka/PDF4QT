@@ -116,6 +116,7 @@ PDFPageContentEditorWidget::PDFPageContentEditorWidget(QWidget* parent) :
     const int margin = PDFWidgetUtils::scaleDPI_x(this, 6);
     ui->dockWidgetContentsLayout->setContentsMargins(margin, 0, margin, margin);
     ui->applyChangesButton->setMinimumHeight(PDFWidgetUtils::scaleDPI_y(this, 32));
+    ui->applyChangesButton->setVisible(false);
     connect(ui->applyChangesButton, &QPushButton::clicked, this, &PDFPageContentEditorWidget::applyChangesRequested);
 
     m_operationMapper.setMapping(ui->alignVertTopButton, static_cast<int>(PDFPageContentElementManipulator::Operation::AlignTop));
@@ -212,6 +213,11 @@ void PDFPageContentEditorWidget::addQuickAction(QAction* action, const QString& 
 
     m_quickButtonsLayout->addWidget(button);
     m_quickToolsWidget->setVisible(true);
+}
+
+void PDFPageContentEditorWidget::setApplyChangesButtonVisible(bool visible)
+{
+    ui->applyChangesButton->setVisible(visible);
 }
 
 void PDFPageContentEditorWidget::setMarkSize(PDFReal size)

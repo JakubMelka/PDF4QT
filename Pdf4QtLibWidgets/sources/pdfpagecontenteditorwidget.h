@@ -65,6 +65,11 @@ public:
     /// \param text Short text of the button
     void addQuickAction(QAction* action, const QString& text);
 
+    /// Shows or hides the button, which writes the changes into the document. It is
+    /// hidden by default, show it only when applyChangesRequested is handled.
+    /// \param visible Is button visible?
+    void setApplyChangesButtonVisible(bool visible);
+
     /// Shows the size of the marks in the row of the most used tools
     /// \param size Size of the marks in points
     void setMarkSize(PDFReal size);

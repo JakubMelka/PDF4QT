@@ -1226,6 +1226,7 @@ void EditorPlugin::updateDockWidget()
 
     // Writing of the changes finishes the editing and deletes the toolbox, so it
     // must not be done, while the signal of the button of the toolbox is emitted.
+    m_editorWidget->setApplyChangesButtonVisible(true);
     connect(m_editorWidget, &pdf::PDFPageContentEditorWidget::applyChangesRequested, this, &EditorPlugin::onApplyChangesRequested, Qt::QueuedConnection);
 
     m_editorWidget->getToolButtonForOperation(static_cast<int>(pdf::PDFPageContentElementManipulator::Operation::AlignTop))->setIcon(QIcon(":/resources/pce-align-top.svg"));
