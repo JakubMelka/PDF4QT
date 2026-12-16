@@ -1,6 +1,4 @@
-* text=auto eol=crlf
-*.desktop text eol=lf
-
-# Binary data must not be converted by the text filter
-*.traineddata binary
-*.tar.xz binary
+# Git never converts line endings: a file keeps the line ending it has (the
+# repository stores LF). This also covers the binary data (*.traineddata,
+# *.tar.xz) and the files which must be LF (*.desktop, shell scripts).
+* -text
