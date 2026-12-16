@@ -61,6 +61,12 @@ endif()
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+if(APPLE)
+    # Parallel algorithms (std::execution) of libc++ are experimental
+    add_compile_options(-fexperimental-library)
+    add_link_options(-fexperimental-library)
+endif()
+
 include(GNUInstallDirs)
 
 find_package(Qt6 REQUIRED COMPONENTS Core LinguistTools)
