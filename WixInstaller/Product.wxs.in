@@ -241,6 +241,9 @@
       <Component Id="cmptransru" Directory="dir_translations" Guid="{994A80C7-F748-428C-A51F-4578A5698B7E}">
         <File Id="filtransru" KeyPath="yes" Source="$(var.MyInstallDir)\translations\PDF4QT_ru.qm" />
       </Component>
+      <Component Id="cmptransit" Directory="dir_translations" Guid="{4C8047CD-0F38-41A8-A347-44216B15B5D9}">
+        <File Id="filtransit" KeyPath="yes" Source="$(var.MyInstallDir)\translations\PDF4QT_it.qm" />
+      </Component>
       <Component Id="cmptranstr" Directory="dir_translations" Guid="{3C6E123C-3975-43DB-93F2-55EAF484F30E}">
         <File Id="filtranstr" KeyPath="yes" Source="$(var.MyInstallDir)\translations\PDF4QT_tr.qm" />
       </Component>

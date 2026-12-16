@@ -105,7 +105,19 @@ private:
     void checkFooter(const QByteArray& buffer);
     void checkHeader(const QByteArray& buffer);
     PDFInteger findXrefTableOffset(const QByteArray& buffer);
-    Result processReferenceTableEntries(PDFXRefTable* xrefTable, const std::vector<PDFXRefTable::Entry>& occupiedEntries, PDFObjectStorage::PDFObjects& objects);
+
+    /// Reads objects of the occupied entries of the reference table. Length of a stream can be stored in an object
+    /// stream, which is not available before the regular objects are read and decrypted. Such objects are not read
+    /// in the first pass, their entries are returned in \p postponedEntries. They are read in the second pass (after
+    /// the object streams), when \p postponedEntries is nullptr. Objects are also decrypted in the second pass.
+    /// \param xrefTable Reference table
+    /// \param occupiedEntries Entries, whose objects are read
+    /// \param objects Objects of the document
+    /// \param postponedEntries Entries, whose objects cannot be read yet (first pass), or nullptr (second pass)
+    Result processReferenceTableEntries(PDFXRefTable* xrefTable,
+                                        const std::vector<PDFXRefTable::Entry>& occupiedEntries,
+                                        PDFObjectStorage::PDFObjects& objects,
+                                        std::vector<PDFXRefTable::Entry>* postponedEntries);
     Result processSecurityHandler(const PDFObject& trailerDictionaryObject, const std::vector<PDFXRefTable::Entry>& occupiedEntries, PDFObjectStorage::PDFObjects& objects);
     void processObjectStreams(PDFXRefTable* xrefTable, PDFObjectStorage::PDFObjects& objects);
 

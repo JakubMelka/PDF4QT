@@ -1,5 +1,10 @@
 CURRENT:
 
+V: 1.7.2.0 13.12.2026
+ - Issue #443: PdfTool encrypt: documents encrypted by RC4 or AES-128 cannot be opened
+ - Issue #440: Blank pages after Ghostscript compression
+ - Issue #442: Complete Italian translation (it_IT) for PDF4QT 1.7
+
 V: 1.7.1.0 17.11.2026
  - Issue #436: Language models of the OCR cannot be downloaded: AppImage crashes, Windows reports TLS initialization failed
 

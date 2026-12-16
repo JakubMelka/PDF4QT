@@ -22,7 +22,7 @@
 
 cmake_minimum_required(VERSION 3.16)
 
-set(PDF4QT_VERSION 1.7.1.0)
+set(PDF4QT_VERSION 1.7.2.0)
 message(STATUS "Build type - CMAKE_BUILD_TYPE: ${CMAKE_BUILD_TYPE}")
 
 project(PDF4QT VERSION ${PDF4QT_VERSION} LANGUAGES CXX)
@@ -75,7 +75,7 @@ if(PDF4QT_BUILD_TESTS)
     find_package(Qt6 REQUIRED COMPONENTS Test)
 endif()
 
-qt_standard_project_setup(I18N_TRANSLATED_LANGUAGES en de cs es ko zh_CN zh_TW fr tr ru)
+qt_standard_project_setup(I18N_TRANSLATED_LANGUAGES en de cs es ko zh_CN zh_TW fr tr ru it)
 
 # PDF4QT needs the OpenSSL 3.x API: OpenSSL 4.x has removed the low-level MD5/RC4/AES/SHA
 # and RSA interfaces this code uses, and made X509_get_subject_name() return a const

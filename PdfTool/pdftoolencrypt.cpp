@@ -66,8 +66,6 @@ int PDFToolEncryptApplication::execute(const PDFToolOptions& options)
         return ErrorEncryptionSettings;
     }
 
-    pdf::PDFSecurityHandlerPointer securityHandler = pdf::PDFSecurityHandlerFactory::createSecurityHandler(settings);
-
     pdf::PDFDocument document;
     QByteArray sourceData;
     if (!readDocument(options, document, &sourceData, true))
@@ -78,6 +76,11 @@ int PDFToolEncryptApplication::execute(const PDFToolOptions& options)
         }
         return ErrorDocumentReading;
     }
+
+    // Encryption key is derived also from the document identifier (except AES-256), so the
+    // security handler must be created for the identifier of the document.
+    settings.id = document.getIdPart(0);
+    pdf::PDFSecurityHandlerPointer securityHandler = pdf::PDFSecurityHandlerFactory::createSecurityHandler(settings);
 
     pdf::PDFDocumentBuilder builder(&document);
     builder.setSecurityHandler(qMove(securityHandler));

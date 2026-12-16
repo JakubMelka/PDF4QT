@@ -205,7 +205,7 @@
     <string>Add Documents</string>
    </property>
    <property name="shortcut">
-    <string>Ctrl+O</string>
+    <string notr="true">Ctrl+O</string>
    </property>
   </action>
   <action name="actionClose">
@@ -217,7 +217,7 @@
     <string>C&amp;lose</string>
    </property>
    <property name="shortcut">
-    <string>Alt+F4</string>
+    <string notr="true">Alt+F4</string>
    </property>
   </action>
   <action name="actionCloneSelection">
@@ -229,7 +229,7 @@
     <string>Clone &amp;Selection</string>
    </property>
    <property name="shortcut">
-    <string>Ctrl+L</string>
+    <string notr="true">Ctrl+L</string>
    </property>
   </action>
   <action name="actionRemoveSelection">
@@ -241,7 +241,7 @@
     <string>Re&amp;move Selection</string>
    </property>
    <property name="shortcut">
-    <string>Del</string>
+    <string notr="true">Del</string>
    </property>
   </action>
   <action name="actionRestoreRemovedItems">
@@ -253,7 +253,7 @@
     <string>Restore Removed &amp;Items</string>
    </property>
    <property name="shortcut">
-    <string>Ctrl+Shift+R</string>
+    <string notr="true">Ctrl+Shift+R</string>
    </property>
   </action>
   <action name="actionInsert_PDF">
@@ -268,7 +268,7 @@
     <string>Insert PDF</string>
    </property>
    <property name="shortcut">
-    <string>Ctrl+I</string>
+    <string notr="true">Ctrl+I</string>
    </property>
   </action>
   <action name="actionInsert_Image">
@@ -280,7 +280,7 @@
     <string>&amp;Insert Image</string>
    </property>
    <property name="shortcut">
-    <string>Ctrl+Alt+I</string>
+    <string notr="true">Ctrl+Alt+I</string>
    </property>
   </action>
   <action name="actionInsert_Empty_Page">
@@ -292,7 +292,7 @@
     <string>Insert &amp;Empty Page</string>
    </property>
    <property name="shortcut">
-    <string>Ctrl+Shift+I</string>
+    <string notr="true">Ctrl+Shift+I</string>
    </property>
   </action>
   <action name="actionCut">
@@ -304,7 +304,7 @@
     <string>Cu&amp;t</string>
    </property>
    <property name="shortcut">
-    <string>Ctrl+X</string>
+    <string notr="true">Ctrl+X</string>
    </property>
   </action>
   <action name="actionCopy">
@@ -316,7 +316,7 @@
     <string>&amp;Copy</string>
    </property>
    <property name="shortcut">
-    <string>Ctrl+C</string>
+    <string notr="true">Ctrl+C</string>
    </property>
   </action>
   <action name="actionPaste">
@@ -328,7 +328,7 @@
     <string>&amp;Paste</string>
    </property>
    <property name="shortcut">
-    <string>Ctrl+V</string>
+    <string notr="true">Ctrl+V</string>
    </property>
   </action>
   <action name="actionReplaceSelection">
@@ -340,7 +340,7 @@
     <string>Repl&amp;ace Selection</string>
    </property>
    <property name="shortcut">
-    <string>Ctrl+Alt+R</string>
+    <string notr="true">Ctrl+Alt+R</string>
    </property>
   </action>
   <action name="actionSelect_None">
@@ -352,7 +352,7 @@
     <string>Select &amp;None</string>
    </property>
    <property name="shortcut">
-    <string>Ctrl+N</string>
+    <string notr="true">Ctrl+N</string>
    </property>
   </action>
   <action name="actionSelect_All">
@@ -364,7 +364,7 @@
     <string>Select &amp;All</string>
    </property>
    <property name="shortcut">
-    <string>Ctrl+A</string>
+    <string notr="true">Ctrl+A</string>
    </property>
   </action>
   <action name="actionSelect_Even">
@@ -376,7 +376,7 @@
     <string>Select &amp;Even</string>
    </property>
    <property name="shortcut">
-    <string>F9</string>
+    <string notr="true">F9</string>
    </property>
   </action>
   <action name="actionSelect_Odd">
@@ -388,7 +388,7 @@
     <string>Select &amp;Odd</string>
    </property>
    <property name="shortcut">
-    <string>F10</string>
+    <string notr="true">F10</string>
    </property>
   </action>
   <action name="actionSelect_Portrait">
@@ -400,7 +400,7 @@
     <string>Select &amp;Portrait</string>
    </property>
    <property name="shortcut">
-    <string>F11</string>
+    <string notr="true">F11</string>
    </property>
   </action>
   <action name="actionSelect_Landscape">
@@ -412,7 +412,7 @@
     <string>Select &amp;Landscape</string>
    </property>
    <property name="shortcut">
-    <string>F12</string>
+    <string notr="true">F12</string>
    </property>
   </action>
   <action name="actionRotate_Right">
@@ -424,7 +424,7 @@
     <string>Rotate &amp;Right</string>
    </property>
    <property name="shortcut">
-    <string>F4</string>
+    <string notr="true">F4</string>
    </property>
   </action>
   <action name="actionRotate_Left">
@@ -436,7 +436,7 @@
     <string>Rotate &amp;Left</string>
    </property>
    <property name="shortcut">
-    <string>Shift+F4</string>
+    <string notr="true">Shift+F4</string>
    </property>
   </action>
   <action name="actionPageGeometry">
@@ -456,7 +456,7 @@
     <string>&amp;Zoom In</string>
    </property>
    <property name="shortcut">
-    <string>Ctrl++</string>
+    <string notr="true">Ctrl++</string>
    </property>
   </action>
   <action name="actionZoom_Out">
@@ -468,7 +468,7 @@
     <string>Zoo&amp;m Out</string>
    </property>
    <property name="shortcut">
-    <string>Ctrl+-</string>
+    <string notr="true">Ctrl+-</string>
    </property>
   </action>
   <action name="actionGet_Source">
@@ -489,7 +489,7 @@
     <string>&amp;About...</string>
    </property>
    <property name="shortcut">
-    <string>F1</string>
+    <string notr="true">F1</string>
    </property>
   </action>
   <action name="actionUnited_Document">
@@ -501,7 +501,7 @@
     <string>&amp;United Document...</string>
    </property>
    <property name="shortcut">
-    <string>F5</string>
+    <string notr="true">F5</string>
    </property>
   </action>
   <action name="actionSeparate_to_Multiple_Documents">
@@ -513,7 +513,7 @@
     <string>&amp;Separate to Multiple Documents...</string>
    </property>
    <property name="shortcut">
-    <string>F6</string>
+    <string notr="true">F6</string>
    </property>
   </action>
   <action name="actionSeparate_to_Multiple_Documents_Grouped">
@@ -525,7 +525,7 @@
     <string>Separate to Multiple Documents (&amp;Grouped)...</string>
    </property>
    <property name="shortcut">
-    <string>F7</string>
+    <string notr="true">F7</string>
    </property>
   </action>
   <action name="actionGroup">
@@ -537,7 +537,7 @@
     <string>&amp;Group</string>
    </property>
    <property name="shortcut">
-    <string>Ctrl+G</string>
+    <string notr="true">Ctrl+G</string>
    </property>
   </action>
   <action name="actionUngroup">
@@ -549,7 +549,7 @@
     <string>U&amp;ngroup</string>
    </property>
    <property name="shortcut">
-    <string>Ctrl+Shift+G</string>
+    <string notr="true">Ctrl+Shift+G</string>
    </property>
   </action>
   <action name="actionClear">
@@ -561,7 +561,7 @@
     <string>&amp;Clear</string>
    </property>
    <property name="shortcut">
-    <string>Ctrl+W</string>
+    <string notr="true">Ctrl+W</string>
    </property>
   </action>
   <action name="actionRegroup_Even_Odd">
@@ -636,7 +636,7 @@
     <string>&amp;Undo</string>
    </property>
    <property name="shortcut">
-    <string>Ctrl+Z</string>
+    <string notr="true">Ctrl+Z</string>
    </property>
   </action>
   <action name="actionRedo">
@@ -648,7 +648,7 @@
     <string>Re&amp;do</string>
    </property>
    <property name="shortcut">
-    <string>Ctrl+Y</string>
+    <string notr="true">Ctrl+Y</string>
    </property>
   </action>
   <action name="actionPrepare_Icon_Theme">

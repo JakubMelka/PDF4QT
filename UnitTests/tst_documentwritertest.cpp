@@ -23,6 +23,7 @@
 #include "pdfdocumentbuilder.h"
 #include "pdfdocumentreader.h"
 #include "pdfdocumentwriter.h"
+#include "pdfsecurityhandler.h"
 
 #include <QtTest>
 #include <QBuffer>
@@ -35,6 +36,8 @@ class DocumentWriterTest : public QObject
 
 private slots:
     void objectStreamValidation();
+    void streamLengthInObjectStream_data();
+    void streamLengthInObjectStream();
     void incrementalUpdateOfClassicTable();
     void incrementalUpdateOfCrossReferenceStream();
     void incrementalUpdateRejectsUnreadableOriginal();
@@ -166,6 +169,121 @@ void DocumentWriterTest::objectStreamValidation()
         QCOMPARE(invalidReader.getReadingResult(), PDFDocumentReader::Result::Failed);
         QVERIFY(!invalidReader.getErrorMessage().isEmpty());
     }
+}
+
+void DocumentWriterTest::streamLengthInObjectStream_data()
+{
+    QTest::addColumn<int>("algorithm");
+
+    QTest::newRow("not encrypted") << int(PDFSecurityHandlerFactory::None);
+    QTest::newRow("RC4") << int(PDFSecurityHandlerFactory::RC4);
+    QTest::newRow("AES-128") << int(PDFSecurityHandlerFactory::AES_128);
+    QTest::newRow("AES-256") << int(PDFSecurityHandlerFactory::AES_256);
+}
+
+void DocumentWriterTest::streamLengthInObjectStream()
+{
+    // Issue #440: Ghostscript stores the lengths of the streams in the object streams
+    QFETCH(int, algorithm);
+
+    const QByteArray content("0 0 100 100 re f");
+    const QByteArray id("0123456789ABCDEF");
+    const bool isEncrypted = algorithm != PDFSecurityHandlerFactory::None;
+
+    PDFSecurityHandlerFactory::SecuritySettings settings;
+    settings.algorithm = static_cast<PDFSecurityHandlerFactory::Algorithm>(algorithm);
+    settings.userPassword = "user";
+    settings.ownerPassword = "owner";
+    settings.id = id;
+    const PDFSecurityHandlerPointer securityHandler = PDFSecurityHandlerFactory::createSecurityHandler(settings);
+    QVERIFY(securityHandler);
+
+    auto encrypt = [&](const QByteArray& data, PDFObjectReference reference)
+    {
+        if (!isEncrypted)
+        {
+            return data;
+        }
+
+        PDFDictionaryBuilder dictionary;
+        dictionary.addEntry(PDFInplaceOrMemoryString("Length"), PDFObject::createInteger(data.size()));
+        const PDFObject stream = PDFObject::createStream(PDFStream(std::move(dictionary), QByteArray(data)));
+        return QByteArray(*securityHandler->encryptObject(stream, reference).getStream()->getContent());
+    };
+
+    auto makeDocument = [&](const QByteArray& lengthObject)
+    {
+        // Object 7 is the length of the content stream 4, it is stored in the object stream 5
+        constexpr int OBJECT_COUNT = 9;
+        constexpr int XREF_OBJECT = 8;
+        constexpr int ENCRYPT_OBJECT = 6;
+        std::array<qsizetype, OBJECT_COUNT> offsets{};
+
+        QByteArray data("%PDF-1.7\n");
+        auto addObject = [&](int number, const QByteArray& body)
+        {
+            offsets[number] = data.size();
+            data += QByteArray::number(number) + " 0 obj\n" + body + "\nendobj\n";
+        };
+
+        const QByteArray objectStreamContent = encrypt("7 0 " + lengthObject, PDFObjectReference(5, 0));
+        addObject(1, "<< /Type /Catalog /Pages 2 0 R >>");
+        addObject(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+        addObject(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Contents 4 0 R >>");
+        addObject(4, "<< /Length 7 0 R >>\nstream\n" + encrypt(content, PDFObjectReference(4, 0)) + "\nendstream");
+        addObject(5, "<< /Type /ObjStm /N 1 /First 4 /Length " + QByteArray::number(objectStreamContent.size()) +
+                     " >>\nstream\n" + objectStreamContent + "\nendstream");
+        addObject(ENCRYPT_OBJECT, isEncrypted ? PDFDocumentWriter::getSerializedObject(securityHandler->createEncryptionDictionaryObject()) : QByteArray("null"));
+
+        offsets[XREF_OBJECT] = data.size();
+        QByteArray entries;
+        for (int i = 0; i < OBJECT_COUNT; ++i)
+        {
+            const bool isFree = i == 0;
+            const bool isInObjectStream = i == 7;
+            const quint32 value = isInObjectStream ? 5 : quint32(offsets[i]);
+            entries.append(char(isFree ? 0 : isInObjectStream ? 2 : 1));
+            for (int shift : { 24, 16, 8, 0 })
+            {
+                entries.append(char((value >> shift) & 0xFF));
+            }
+            entries.append(2, char(isFree ? 0xFF : 0));
+        }
+        addObject(XREF_OBJECT, "<< /Type /XRef /Size " + QByteArray::number(OBJECT_COUNT) + " /W [1 4 2] /Root 1 0 R" +
+                               " /ID [<" + id.toHex() + "> <" + id.toHex() + ">]" + (isEncrypted ? " /Encrypt 6 0 R" : "") +
+                               " /Length " + QByteArray::number(entries.size()) + " >>\nstream\n" + entries + "\nendstream");
+        data += "startxref\n" + QByteArray::number(offsets[XREF_OBJECT]) + "\n%%EOF\n";
+        return data;
+    };
+
+    auto getPassword = [](bool* ok) { *ok = true; return QString("user"); };
+    const QByteArray length = QByteArray::number(encrypt(content, PDFObjectReference(4, 0)).size());
+
+    for (bool permissive : { false, true })
+    {
+        PDFDocumentReader reader(nullptr, getPassword, permissive, false);
+        const PDFDocument document = reader.readFromBuffer(makeDocument(length));
+        QVERIFY2(reader.getReadingResult() == PDFDocumentReader::Result::OK, qPrintable(reader.getErrorMessage()));
+        QVERIFY2(reader.getWarnings().isEmpty(), qPrintable(reader.getWarnings().join('\n')));
+        QCOMPARE(document.getCatalog()->getPageCount(), size_t(1));
+
+        const PDFObject& contents = document.getObject(document.getCatalog()->getPage(0)->getContents());
+        QVERIFY(contents.isStream());
+        QCOMPARE(document.getDecodedStream(contents.getStream()), content);
+    }
+
+    // Invalid length in the object stream is an error, the rest of the document is read in the permissive mode
+    PDFDocumentReader strictReader(nullptr, getPassword, false, false);
+    strictReader.readFromBuffer(makeDocument("/NotNumber"));
+    QCOMPARE(strictReader.getReadingResult(), PDFDocumentReader::Result::Failed);
+    QVERIFY(!strictReader.getErrorMessage().isEmpty());
+
+    PDFDocumentReader permissiveReader(nullptr, getPassword, true, false);
+    const PDFDocument damagedDocument = permissiveReader.readFromBuffer(makeDocument("/NotNumber"));
+    QCOMPARE(permissiveReader.getReadingResult(), PDFDocumentReader::Result::OK);
+    QCOMPARE(permissiveReader.getWarnings().size(), 1);
+    QCOMPARE(damagedDocument.getCatalog()->getPageCount(), size_t(1));
+    QVERIFY(damagedDocument.getObjectByReference(PDFObjectReference(4, 0)).isNull());
 }
 
 void DocumentWriterTest::incrementalUpdateOfClassicTable()
