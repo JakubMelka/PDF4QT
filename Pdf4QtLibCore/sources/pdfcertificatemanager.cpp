@@ -47,6 +47,7 @@
 
 #include <openssl/bio.h>
 #include <openssl/rsa.h>
+#include "pdfopensslport.h"
 #include <openssl/rsaerr.h>
 #include <openssl/x509.h>
 #include <openssl/evp.h>
@@ -77,17 +78,10 @@ void PDFCertificateManager::createCertificate(const NewCertificateInfo& info)
 
     if (pksBuffer)
     {
-        openssl_ptr<BIGNUM> bignumber(BN_new(), &BN_free);
-        openssl_ptr<RSA> rsaKey(RSA_new(), &RSA_free);
-
-        BN_set_word(bignumber.get(), RSA_F4);
-        const int rsaResult = RSA_generate_key_ex(rsaKey.get(), info.rsaKeyLength, bignumber.get(), nullptr);
-        if (rsaResult)
+        openssl_ptr<EVP_PKEY> privateKey(pdf_generate_rsa_key(info.rsaKeyLength), &EVP_PKEY_free);
+        if (privateKey)
         {
             openssl_ptr<X509> certificate(X509_new(), &X509_free);
-            openssl_ptr<EVP_PKEY> privateKey(EVP_PKEY_new(), &EVP_PKEY_free);
-
-            EVP_PKEY_set1_RSA(privateKey.get(), rsaKey.get());
             ASN1_INTEGER* serialNumber = X509_get_serialNumber(certificate.get());
             ASN1_INTEGER_set(serialNumber, info.serialNumber);
 
@@ -96,7 +90,7 @@ void PDFCertificateManager::createCertificate(const NewCertificateInfo& info)
             X509_gmtime_adj(X509_getm_notAfter(certificate.get()), info.validityInSeconds);
 
             // Set name
-            X509_NAME* name = X509_get_subject_name(certificate.get());
+            const X509_NAME* name = X509_get_subject_name(certificate.get());
 
             auto addString = [name](const char* identifier, QString string)
             {
@@ -106,7 +100,9 @@ void PDFCertificateManager::createCertificate(const NewCertificateInfo& info)
                 }
 
                 QByteArray stringUtf8 = string.toUtf8();
-                X509_NAME_add_entry_by_txt(name, identifier, MBSTRING_UTF8, reinterpret_cast<const unsigned char*>(stringUtf8.constData()), stringUtf8.length(), -1, 0);
+                // X509_get_subject_name returns a const pointer in the OpenSSL 4.x
+                // series, X509_NAME_add_entry_by_txt modifies the name in place.
+                X509_NAME_add_entry_by_txt(const_cast<X509_NAME*>(name), identifier, MBSTRING_UTF8, reinterpret_cast<const unsigned char*>(stringUtf8.constData()), stringUtf8.length(), -1, 0);
             };
             addString("C", info.certCountryCode);
             addString("O", info.certOrganization);
@@ -329,21 +325,17 @@ bool PDFSignatureFactory::sign(const PDFCertificateEntry& certificateEntry,
 namespace certificatemanager
 {
 
-/// Fills the verification context of a RFC 3161 timestamp. The functions with
-/// the 0 in their name have clear ownership semantics, but they were introduced
-/// in OpenSSL 3.4, so the older ones are used with the older versions, which the
-/// project still supports. All objects are owned by the context in both cases.
+/// Fills the verification context of a RFC 3161 timestamp. Only the functions
+/// with the 0 in their name are used: the older TS_VERIFY_CTX_set_store,
+/// TS_VERIFY_CTS_set_certs and TS_VERIFY_CTX_set_data belong to the deprecated
+/// part of the OpenSSL headers, so OPENSSL_NO_DEPRECATED hides them in the 3.x
+/// series and OpenSSL 4.x does not declare them at all. All objects are owned
+/// by the context.
 void setTimestampVerifyContextData(TS_VERIFY_CTX* context, X509_STORE* store, STACK_OF(X509)* certificates, BIO* data)
 {
-#if OPENSSL_VERSION_NUMBER >= 0x30400000L
     TS_VERIFY_CTX_set0_store(context, store);
     TS_VERIFY_CTX_set0_certs(context, certificates);
     TS_VERIFY_CTX_set0_data(context, data);
-#else
-    TS_VERIFY_CTX_set_store(context, store);
-    TS_VERIFY_CTS_set_certs(context, certificates);
-    TS_VERIFY_CTX_set_data(context, data);
-#endif
 }
 
 /// Sends the RFC 3161 timestamp request to the timestamp authority and reads
