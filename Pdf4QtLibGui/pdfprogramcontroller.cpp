@@ -2686,9 +2686,19 @@ void PDFProgramController::leaveFullscreenMode()
 void PDFProgramController::loadPlugins()
 {
     QStringList availablePlugins;
-    QDir directory(QApplication::applicationDirPath() + "/" PDF4QT_PLUGINS_RELATIVE_PATH);
+    QString applicationDirectory = QApplication::applicationDirPath();
+    QString pluginsDirectory = applicationDirectory + "/" PDF4QT_PLUGINS_RELATIVE_PATH;
+#if defined(Q_OS_MACOS)
+    // The applications are bundles: the plugins are inside of the bundle (package) or next to it (build tree)
+    const QString bundledPluginsDirectory = applicationDirectory + "/../PlugIns/pdfplugins";
+    pluginsDirectory = QDir(bundledPluginsDirectory).exists() ? bundledPluginsDirectory : applicationDirectory + "/../../../" PDF4QT_PLUGINS_RELATIVE_PATH;
+#endif
+    QDir directory(pluginsDirectory);
 #if defined(Q_OS_WIN)
     availablePlugins = directory.entryList(QStringList("*.dll"));
+#elif defined(Q_OS_MACOS)
+    // Not the versioned copies (libXPlugin.1.2.3.dylib)
+    availablePlugins = directory.entryList(QStringList("*Plugin.dylib"));
 #elif defined(Q_OS_UNIX)
     availablePlugins = directory.entryList(QStringList("*.so"));
 #else
