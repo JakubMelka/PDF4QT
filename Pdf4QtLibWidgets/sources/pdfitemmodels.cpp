@@ -29,6 +29,7 @@
 #include <QFont>
 #include <QStyle>
 #include <QApplication>
+#include <QFileInfo>
 #include <QMimeDatabase>
 #include <QFileIconProvider>
 #include <QMimeData>
