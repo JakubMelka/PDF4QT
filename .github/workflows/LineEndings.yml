@@ -1,0 +1,36 @@
+name: Line_Endings
+
+# The repository stores LF and git does not convert line endings (.gitattributes), so a
+# file edited on Windows can bring CRLF into it. The check fails, when a text file of the
+# repository has CRLF.
+
+on:
+  pull_request:
+  push:
+    branches:
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check line endings
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Find files with CRLF
+        run: |
+          # -I skips the binary files
+          files="$(git grep -I -l -P '\r$' -- . || true)"
+          if [ -n "$files" ]; then
+            echo "$files" | while read -r file; do echo "::error file=$file::The file has CRLF line endings, the repository stores LF"; done
+            echo "Files with CRLF: $(echo "$files" | wc -l)"
+            exit 1
+          fi
+          echo "No file with CRLF"

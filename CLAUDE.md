@@ -121,7 +121,7 @@ Plugins are `SHARED` libraries deriving from `PDFPlugin` ([pdfplugin.h](Pdf4QtLi
 
 ## Conventions
 
-- **CRLF line endings** for all source and text files (`.gitattributes` enforces `eol=crlf`); `.desktop` files stay LF.
+- **Line endings** are never converted by git (`.gitattributes`: `* -text`): keep the line ending of the file you edit, new files get the native one of the platform. The repository stores LF.
 - Every file starts with the MIT license header block (`Copyright (c) 2018-2026 Jakub Melka and Contributors`).
 - No anonymous namespaces anywhere in the project. Functions are not free in a namespace: a file-local function is a static method of the class it serves or of a helper class defined in the `.cpp` (`<Class>Helper`, with a deleted constructor). Generic code goes to the generic helpers, not to a feature module: `PDFJsonHelper` ([pdfjsonhelper.h](Pdf4QtLibCore/sources/pdfjsonhelper.h)), `PDFGeometryUtils` and `PDFEnumerationNames` ([pdfutils.h](Pdf4QtLibCore/sources/pdfutils.h)), `PDFObjectUtils`, `PDFImageConversion`, `PDFFontCacheShrinkGuard` ([pdffont.h](Pdf4QtLibCore/sources/pdffont.h)); check them before writing a new utility.
 - A `QPainterPath` (and its copies) is never used by more threads at once: its functions marked as const write into its data (bounding rectangles, data of the paint engine), and before Qt 6.10 the data are shared by the copies. Data shared by the threads are held as plain immutable data - glyphs of the realized fonts as `PDFGlyphOutline` ([pdffont.h](Pdf4QtLibCore/sources/pdffont.h)), from which each `PDFPageContentProcessor` creates its own paths (`getGlyphPath`).
