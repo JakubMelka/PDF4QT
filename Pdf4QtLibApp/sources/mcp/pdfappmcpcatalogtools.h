@@ -88,8 +88,17 @@ public:
     /// Id of the tool of the catalog of an MCP tool and action ("review.statistics")
     static QString getToolId(const QString& toolName, const QString& actionName);
 
-    /// Implemented tools of the category in the order of the catalog
+    /// Implemented tools of the category in the order of the catalog, without the excluded ones
     static std::vector<const PDFDocumentToolCatalogEntry*> getImplementedTools(PDFDocumentToolCategory category);
+
+    /// THE ONE LIST of the tools, which are implemented for the user, but which no assistant sees or calls: they are
+    /// not among the implemented tools of their category (getImplementedTools), so they have no action in tools/list
+    /// and no section of the documentation, the host refuses a call of their action as an unknown action, and view /
+    /// navigate refuses a route that opens them (the page of the tool in a document, the tab of the tool). Today
+    /// convert.ocr (Recognize Text; its action for an assistant comes with stage O7 of GUI_overhaul/ocr_tool/plan.md,
+    /// which removes it from here).
+    static const QStringList& getExcludedToolIds();
+    static bool isExcluded(const QString& toolId);
 
     /// Values of "result" of a result kind
     static QStringList getResultValues(PDFDocumentToolResultKind kind);

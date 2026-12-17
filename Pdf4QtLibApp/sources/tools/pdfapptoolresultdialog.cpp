@@ -28,6 +28,7 @@
 #include "pdfappfiledrop.h"
 #include "pdfapplocale.h"
 #include "pdfappmainwindow.h"
+#include "pdfappocrengine.h"
 #include "pdfapppagelayout.h"
 #include "pdfapptoolpanelparts.h"
 #include "pdfapptoolpathrules.h"
@@ -1183,6 +1184,9 @@ void PDFAppToolResultDialog::createContinueWith(QVBoxLayout* layout, QWidget* pa
             PDFDocumentToolAvailability availability;
             availability.hasDocument = true;
             availability.isDocumentLocked = m_state.isLocked;
+
+            // A tool, which needs an OCR engine, is offered only by an installation that has one
+            availability.isTesseractAvailable = PDFAppOcrEngine::isEngineAvailable();
             toolIds = PDFDocumentToolUsage(m_context->getDatabase()).getSuggestions(m_input.tool->getId(), availability);
         }
 

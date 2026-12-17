@@ -79,6 +79,10 @@ public:
     /// The tool has unsaved work of the user (PDFDocumentToolShell::hasUnsavedWork)
     virtual bool hasUnsavedWork() const override;
 
+    /// The tool holds work, which a change of the document from outside would make unusable
+    /// (PDFDocumentToolShell::refusesOutsideChanges): an assistant's change of the document is refused
+    bool refusesOutsideChanges() const;
+
     /// The stamp of the work of the tool (PDFDocumentToolShell::getWorkStamp)
     virtual quint64 getWorkStamp() const override;
 

@@ -36,6 +36,7 @@
 #include "pdfappdocumentview.h"
 #include "pdfappleaveflow.h"
 #include "pdfappmainwindow.h"
+#include "pdfappmcpcatalogtools.h"
 #include "pdfappmcpchange.h"
 #include "pdfappnavigator.h"
 #include "pdfapproute.h"
@@ -90,6 +91,22 @@ public:
     static QString getToolQuestionRefusal()
     {
         return QStringLiteral("The user is answering a question of a tool in PDF4QT. Try again when the user has answered it.");
+    }
+
+    /// The tool a route opens: the page of a tool in a document (/document/<id>/tool/<tool>) or the tab of a tool
+    /// (/tool/<tool>/<instance>); empty for any other route
+    static QString getRoutedToolId(const PDFAppRoute& route)
+    {
+        const QStringList& segments = route.getSegments();
+        if (segments.size() >= 4 && segments[0] == QLatin1String("document") && segments[2] == QLatin1String("tool"))
+        {
+            return segments[3];
+        }
+        if (segments.size() >= 2 && segments[0] == QLatin1String("tool"))
+        {
+            return segments[1];
+        }
+        return QString();
     }
 
     /// A0 (RR3-M6): the close and the navigation of an assistant never go below a modal dialog of the application
@@ -434,6 +451,15 @@ void PDFAppMcpViewToolHelper::navigate(const PDFAppMcpToolInvocation& invocation
     {
         host->finishWithError(invocation.call, invocation.getActionId(), nullptr,
                               QStringLiteral("route: pass a route of PDF4QT, such as /help/annotations or /tools (web addresses and files are refused)."));
+        return;
+    }
+
+    // A tool, which no assistant sees (PDFAppMcpCatalogTools::getExcludedToolIds), is not opened by one either - neither
+    // the page of the tool in a document nor its own tab
+    const QString routedToolId = getRoutedToolId(route);
+    if (!routedToolId.isEmpty() && PDFAppMcpCatalogTools::isExcluded(routedToolId))
+    {
+        host->finishWithError(invocation.call, invocation.getActionId(), nullptr, QStringLiteral("route: the tool %1 is not available to an assistant.").arg(routedToolId));
         return;
     }
 

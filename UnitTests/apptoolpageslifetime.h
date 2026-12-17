@@ -237,6 +237,11 @@ public:
     /// Add Page Numbers (GUI_overhaul/page_numbers/plan.md): the panel of the position, the drag and the keys of the box,
     /// a drawing in progress, the run (pagenumbers, pagenumbersdrawing): apptoolpageslifetime_pagenumbers.cpp
     static void registerPageNumbersScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
+
+    /// Recognize Text, stage O1 (GUI_overhaul/ocr_tool/plan.md): the page of the tool behind the developer setting - a
+    /// row of the page list, the tabs of the right panel, the menu of a page row, the setting switched off and on while
+    /// the tool is open, a job of the test engine running (ocr, ocrjob): apptoolpageslifetime_ocr.cpp
+    static void registerOcrScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
 };
 
 /// The steps and the inputs of the test for the scenarios of the packages: every input is sent

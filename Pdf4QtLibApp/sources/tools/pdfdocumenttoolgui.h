@@ -576,6 +576,14 @@ public:
     /// tool until now: a reload goes on as before).
     virtual bool isDocumentReloadDeferred() const;
 
+    /// The tool holds work, which a change of the document of the tab from OUTSIDE of the tool would make
+    /// unusable (Recognize Text, stage O1: a recognition that is prepared or runs, results that are not written
+    /// yet; Edit Content: the unsaved edits of its session - its rule of before, PDFDocumentToolShell::
+    /// hasUnsavedWork). An assistant's change of the document is refused while it is true (PDFAppMcpContentTool::
+    /// checkUnsavedWork asks the open tool of the tab through the page and the shell - it names no tool). Cheap,
+    /// no side effects. Default: false (every other tool: a change makes its work stale, as before).
+    virtual bool refusesOutsideChanges() const;
+
     // ------------------------------------------------------------- analysis kept in the tool (step 7)
 
     /// The tool shows the result of its run itself and stays open (plan of step 7 of phase 2, 4.1: Ink

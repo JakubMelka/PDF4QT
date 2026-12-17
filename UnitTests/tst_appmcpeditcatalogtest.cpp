@@ -52,7 +52,9 @@
 #include "pdfappmcptoolset.h"
 #include "pdfappnavigator.h"
 #include "pdfapproute.h"
+#include "pdfappocrworkspace.h"
 #include "pdfapptoolgui_content.h"
+#include "pdfapptoolgui_ocr.h"
 #include "pdfapptooldocumentpage.h"
 #include "pdfdocumenttoolshell.h"
 #include "pdfsettingdefinitions.h"
@@ -525,6 +527,8 @@ private Q_SLOTS:
     void saveCopyAlwaysConfirmed();
     void overwriteAlwaysConfirmed();
     void applyRefusedWithUnsavedWork();
+    void ocrNotOfferedToAssistant();
+    void changeRefusedWhileOcrHoldsWork();
     void applyWithToolOpenClean();
     void saveCopyWithUnsavedWork();
     void applyRefusedWhenWorkStartsWhileWaiting();
@@ -1087,6 +1091,148 @@ void AppMcpEditCatalogTest::applyRefusedWithUnsavedWork()
     QCOMPARE(fixture.confirmations()->shown.size(), size_t(0));
     QCOMPARE(tab->getDocument()->getVersion(), version);
     QVERIFY(tab->getPage()->hasUnsavedWork());
+}
+
+void AppMcpEditCatalogTest::ocrNotOfferedToAssistant()
+{
+    // Recognize Text, stage O1 (GUI_overhaul/ocr_tool/plan.md): the tool has its page for the user, an assistant gets
+    // its action only with stage O7 - until then the ONE list PDFAppMcpCatalogTools::getExcludedToolIds keeps it out
+    using H = AppMcpEditCatalogHelper;
+    const QString toolId = QStringLiteral("convert.ocr");
+    QCOMPARE(pdf::PDFAppMcpCatalogTools::getExcludedToolIds(), QStringList({ toolId }));
+    QVERIFY(pdf::PDFAppMcpCatalogTools::isExcluded(toolId));
+    QVERIFY(!pdf::PDFAppMcpCatalogTools::isExcluded(QStringLiteral("edit.content")));
+    QVERIFY(!pdf::PDFAppMcpCatalogTools::isExcluded(QStringLiteral("convert.pdf-to-images")));
+
+    AppMcpEditCatalogFixture fixture;
+    QVERIFY(fixture.setPermissions(pdf::PDFAppMcpPermission::Allow));
+    pdf::PDFAppToolGUIOcr::registerOcrTools(true);
+    auto unregister = qScopeGuard([]() { pdf::PDFAppToolGUIOcr::registerOcrTools(false); });
+    pdftest::AppDocumentFixture::settle();
+
+    // The tool is implemented (the user can open it) ...
+    QVERIFY(pdf::PDFDocumentToolRegistry::isImplemented(toolId));
+
+    // ... and is no tool of an assistant: not among the implemented tools of its category, no action of the MCP tool
+    // of the category, whose other actions are there
+    QStringList offered;
+    for (const pdf::PDFDocumentToolCatalogEntry* entry : pdf::PDFAppMcpCatalogTools::getImplementedTools(pdf::PDFDocumentToolCategory::Convert))
+    {
+        offered << entry->getId();
+    }
+    QVERIFY(!offered.contains(toolId));
+    QVERIFY(offered.contains(QStringLiteral("convert.pdf-to-images")));
+    const std::optional<pdf::PDFAppMcpToolSpec> spec = pdf::PDFAppMcpCatalogTools::createToolSpec(pdf::PDFDocumentToolCategory::Convert);
+    QVERIFY(spec);
+    QVERIFY(!spec->findAction(u"ocr"));
+    QVERIFY(spec->findAction(u"pdf-to-images"));
+
+    // A call of the action by its name is refused before anything runs: the document stays as it is, nothing is asked
+    pdf::PDFAppDocumentTab* tab = H::openD(fixture);
+    QVERIFY(tab);
+    const quint64 version = tab->getDocument()->getVersion();
+    const std::optional<pdf::PDFMcpCallResult> answer = fixture.callTool(QStringLiteral("convert"), QJsonObject({ { QStringLiteral("action"), QStringLiteral("ocr") } }));
+    QVERIFY(answer);
+    QVERIFY(H::isError(answer));
+    QVERIFY2(H::text(answer).startsWith(QStringLiteral("Unknown action of the tool convert")), qPrintable(H::text(answer)));
+    const QStringList words = H::text(answer).split(QLatin1Char(' '));
+    QVERIFY(words.contains(QStringLiteral("pdf-to-images")) || words.contains(QStringLiteral("pdf-to-images,")));
+    QVERIFY(!words.contains(QStringLiteral("ocr")) && !words.contains(QStringLiteral("ocr,")));
+    QCOMPARE(fixture.confirmations()->shown.size(), size_t(0));
+    QCOMPARE(tab->getDocument()->getVersion(), version);
+
+    // view / navigate does not open the tool either: neither its page in the document nor its own tab; another tool's
+    // route is no refusal of this rule
+    const pdf::PDFAppPage* pageBefore = tab->getPage();
+    for (const QString& route : { pdf::PDFAppRoutes::documentTool(tab->getDocumentId(), toolId).toString(), pdf::PDFAppRoutes::toolTab(toolId, QStringLiteral("1")).toString() })
+    {
+        const std::optional<pdf::PDFMcpCallResult> navigated = fixture.callTool(QStringLiteral("view"), QJsonObject({ { QStringLiteral("action"), QStringLiteral("navigate") },
+                                                                                                                      { QStringLiteral("navigate"), QJsonObject({ { QStringLiteral("route"), route } }) } }));
+        QVERIFY(navigated);
+        QVERIFY2(H::isError(navigated), qPrintable(route));
+        QVERIFY2(H::text(navigated).contains(toolId), qPrintable(H::text(navigated)));
+        pdftest::AppDocumentFixture::settle();
+        QCOMPARE(tab->getPage(), pageBefore);
+    }
+    const QString otherRoute = pdf::PDFAppRoutes::documentTool(tab->getDocumentId(), QStringLiteral("convert.pdf-to-images")).toString();
+    const std::optional<pdf::PDFMcpCallResult> other = fixture.callTool(QStringLiteral("view"), QJsonObject({ { QStringLiteral("action"), QStringLiteral("navigate") },
+                                                                                                           { QStringLiteral("navigate"), QJsonObject({ { QStringLiteral("route"), otherRoute } }) } }));
+    QVERIFY(other);
+    QVERIFY2(!H::isError(other), qPrintable(H::text(other)));
+    pdftest::AppDocumentFixture::settle();
+}
+
+void AppMcpEditCatalogTest::changeRefusedWhileOcrHoldsWork()
+{
+    // Owner 2026-12-16: while Recognize Text recognizes, writes or holds results that are not applied, a change of its
+    // document by an assistant is refused - the hook asks the open tool (PDFDocumentToolGUI::refusesOutsideChanges),
+    // it knows no tool by its name; only the text names Edit Content for Edit Content
+    using H = AppMcpEditCatalogHelper;
+    AppMcpEditCatalogFixture fixture;
+    QVERIFY(fixture.setPermissions(pdf::PDFAppMcpPermission::Allow));
+
+    // The model folders of the open tool are folders of the test (empty: no model is read)
+    qputenv("PDF4QT_OCR_USER_DIRECTORY", fixture.path(QStringLiteral("models-user")).toUtf8());
+    qputenv("PDF4QT_OCR_DATA_DIRECTORY", fixture.path(QStringLiteral("models-built-in")).toUtf8());
+    pdf::PDFAppToolGUIOcr::registerOcrTools(true);
+    auto unregister = qScopeGuard([]()
+    {
+        pdf::PDFAppToolGUIOcr::registerOcrTools(false);
+        qunsetenv("PDF4QT_OCR_USER_DIRECTORY");
+        qunsetenv("PDF4QT_OCR_DATA_DIRECTORY");
+    });
+
+    pdf::PDFAppDocumentTab* tab = H::openD(fixture);
+    QVERIFY(tab);
+    const QJsonObject script = H::createScript(fixture);
+    fixture.window->getNavigator()->navigate(pdf::PDFAppRoutes::documentTool(tab->getDocumentId(), QStringLiteral("convert.ocr")));
+    pdftest::AppDocumentFixture::settle();
+    pdf::PDFAppToolDocumentPage* page = qobject_cast<pdf::PDFAppToolDocumentPage*>(tab->getPage());
+    pdf::PDFAppToolGUIOcr* gui = page && page->getShell() ? qobject_cast<pdf::PDFAppToolGUIOcr*>(page->getShell()->getGUI()) : nullptr;
+    QVERIFY(gui);
+    pdf::PDFOCRDocumentState* state = gui->getWorkspace()->getState();
+    const quint64 version = tab->getDocument()->getVersion();
+
+    // The open tool holds nothing yet: this check refuses nothing
+    QVERIFY(pdf::PDFAppMcpContentTool::getWorkingToolId(fixture.host(), tab->getDocument()).isEmpty());
+    QVERIFY(!pdf::PDFAppMcpContentTool::checkUnsavedWork(fixture.host(), tab->getDocument()).isRefused());
+
+    // A result that is not applied: every change (keep and overwrite) is refused before the run and before any
+    // question, with the text of a tool that is not Edit Content
+    pdf::PDFOCRPageResult result;
+    result.pageIndex = 0;
+    result.state = pdf::PDFOCRPageState::Done;
+    result.pageFingerprint = QByteArrayLiteral("fingerprint");
+    QVERIFY(state->setPageResult(state->getRevision(), result));
+    QCOMPARE(pdf::PDFAppMcpContentTool::getWorkingToolId(fixture.host(), tab->getDocument()), QStringLiteral("convert.ocr"));
+    QVERIFY(pdf::PDFAppMcpContentTool::getToolWorkText() != pdf::PDFAppMcpContentTool::getUnsavedWorkText());
+    QVERIFY(!pdf::PDFAppMcpContentTool::getToolWorkText().contains(QStringLiteral("Edit Content")));
+    QVERIFY(pdf::PDFAppMcpContentTool::getToolWorkText().startsWith(pdf::PDFAppMcpContentTool::getToolWorkReasonText()));
+
+    for (const QString& resultKind : { QStringLiteral("keep"), QStringLiteral("overwrite") })
+    {
+        const int busyBefore = H::countStatus(fixture, pdf::PDFMcpActivityStatus::DeniedBusy);
+        const std::optional<pdf::PDFMcpCallResult> answer = fixture.callTool(QStringLiteral("edit"), H::createApplyArguments(script, resultKind));
+        QVERIFY(H::isError(answer));
+        QCOMPARE(H::text(answer), pdf::PDFAppMcpContentTool::getToolWorkText());
+        QCOMPARE(H::countStatus(fixture, pdf::PDFMcpActivityStatus::DeniedBusy), busyBefore + 1);
+    }
+    QCOMPARE(fixture.confirmations()->shown.size(), size_t(0));
+    QCOMPARE(tab->getDocument()->getVersion(), version);
+
+    // The check of the commit says the reason only (the file of an overwrite is written by then: no advice to call again)
+    const pdf::PDFAppMcpContentTool::Refusal commit = pdf::PDFAppMcpContentTool::checkCommit(fixture.host(), nullptr, QVariantMap(), tab->getDocument());
+    QVERIFY(commit.isRefused());
+    QCOMPARE(commit.text, pdf::PDFAppMcpContentTool::getToolWorkReasonText());
+
+    // A recognition that runs holds the document too, without any result
+    state->markResultsApplied();
+    QVERIFY(!pdf::PDFAppMcpContentTool::checkUnsavedWork(fixture.host(), tab->getDocument()).isRefused());
+    state->setActivity(pdf::PDFOCRActivity::Recognizing);
+    QVERIFY(pdf::PDFAppMcpContentTool::checkUnsavedWork(fixture.host(), tab->getDocument()).isRefused());
+    QCOMPARE(pdf::PDFAppMcpContentTool::checkUnsavedWork(fixture.host(), tab->getDocument()).text, pdf::PDFAppMcpContentTool::getToolWorkText());
+    state->setActivity(pdf::PDFOCRActivity::None);
+    QVERIFY(!pdf::PDFAppMcpContentTool::checkUnsavedWork(fixture.host(), tab->getDocument()).isRefused());
 }
 
 void AppMcpEditCatalogTest::applyWithToolOpenClean()

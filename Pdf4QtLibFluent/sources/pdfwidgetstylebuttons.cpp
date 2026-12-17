@@ -1287,6 +1287,15 @@ QSize PDFWidgetStyleButtons::getToolButtonSize(const QStyleOptionToolButton* opt
 {
     if (isSidebarTab(widget))
     {
+        // The labeled variant (PDFSideTabRow: the tab row of the right panel of Recognize Text) is as high as
+        // a Sidebar tab and as wide as its icon and label need (paddings 10 / 12, icon 18, gap 8, label Medium
+        // 13 - the label is drawn by the text-beside-icon branch of drawToolButtonLabel). Only a button with
+        // the property of its own: every other Sidebar tab stays 32 x 32.
+        if (PDFWidgetStyleProperties::isSet(widget, PDFWidgetStyleProperties::SIDEBAR_TAB_LABEL) && option->toolButtonStyle == Qt::ToolButtonTextBesideIcon && !option->text.isEmpty())
+        {
+            const int textWidth = PDFWidgetStyleImpl::getTextWidth(option->text, PDFWidgetStyleImpl::getFont(widget, Font::BodyMedium));
+            return QSize(10 + TOOL_BUTTON_TEXT_ICON + 8 + textWidth + 12, SIDEBAR_TAB);
+        }
         return QSize(SIDEBAR_TAB, SIDEBAR_TAB);
     }
 

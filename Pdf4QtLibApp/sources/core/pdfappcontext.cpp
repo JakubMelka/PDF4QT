@@ -24,6 +24,9 @@
 
 #include "pdfappbuiltintools.h"
 #include "pdfappmcpcontroller.h"
+#include "pdfappocrengine.h"
+#include "pdfapptoolgui_ocr.h"
+#include "pdfocrruntime.h"
 #include "pdfappannotationstylestorage.h"
 #include "pdfapplocale.h"
 #include "pdfapplog.h"
@@ -74,6 +77,9 @@ PDFAppContext::PDFAppContext(const PDFAppCommandLine& commandLine, QObject* pare
     PDFSettingDefinitions::registerBuiltinDefinitions(&m_settingRegistry);
     PDFAppCommands::registerBuiltinCommands(&m_commandRegistry);
     PDFAppBuiltinTools::registerAll();
+
+    // Recognize Text (stage O1): the engine the application was built with, once per process
+    PDFAppOcrEngine::registerEngines();
 
     // R4-1: the temporary files of the results of the tools; the leftovers of a process, which
     // ended without deleting its folder, are deleted now
@@ -174,6 +180,11 @@ PDFAppMcpController* PDFAppContext::getMcpController() const
     return m_mcpController;
 }
 
+PDFOCRRuntime* PDFAppContext::getOcrRuntime() const
+{
+    return m_ocrRuntime;
+}
+
 QString PDFAppContext::getToolTemporaryFolder() const
 {
     return m_toolTemporaryFolder ? m_toolTemporaryFolder->getFolder() : QString();
@@ -251,10 +262,21 @@ void PDFAppContext::open(PDFDatabaseOptions options)
     // The MCP server (step 7): started here when mcp.startWithApp is on
     m_mcpController = new PDFAppMcpController(this, this);
     m_mcpController->initialize();
+
+    // The runtime of the recognition (stage O1): no thread, no file and no model is touched until
+    // the tool asks for them
+    m_ocrRuntime = new PDFOCRRuntime(this);
+
+    // The tools behind the developer switch (MCP follows the registry by its listener)
+    applyDeveloperTools();
 }
 
 void PDFAppContext::close()
 {
+    // The tools behind the developer switch go with the storage, whose setting registered them (an open tool keeps
+    // its shell until it closes)
+    PDFAppToolGUIOcr::registerOcrTools(false);
+
     // The MCP server first (plan of step 7, 2.6): the server stops, the pending
     // confirmations are denied, the jobs end, the host is destroyed and the row
     // of the server is released - while the database is still open
@@ -264,6 +286,17 @@ void PDFAppContext::close()
         m_mcpController = nullptr;
         controller->shutdown();
         delete controller;
+    }
+
+    // The recognition (Recognize Text, stage O1): every job is stopped and its workers are joined - the one
+    // wait of the tool, here and nowhere in a page. After the MCP server (a run of an assistant uses the
+    // runtime from stage O7) and before the database closes (the settings of the tool live there).
+    if (m_ocrRuntime)
+    {
+        PDFOCRRuntime* runtime = m_ocrRuntime;
+        m_ocrRuntime = nullptr;
+        runtime->shutdown();
+        delete runtime;
     }
 
     // The storage of the annotation styles is removed before the database closes
@@ -482,6 +515,18 @@ void PDFAppContext::onSettingChanged(const QString& topic, const QString& key)
     {
         applyRecentLimit();
     }
+    else if (topic == PDFSettingsRepository::getTopic() && key == PDFSettingKeys::advancedDeveloperMode())
+    {
+        applyDeveloperTools();
+    }
+}
+
+void PDFAppContext::applyDeveloperTools()
+{
+    // Recognize Text (plan of the OCR tool, stage O1): registered only with the developer mode on until its
+    // release in stage O7. A tool open in a tab stays open, when the setting is switched off: its shell holds
+    // its GUI; a new entry of its route finds Page Not Found.
+    PDFAppToolGUIOcr::registerOcrTools(m_database && getSettings().getBool(PDFSettingKeys::advancedDeveloperMode()));
 }
 
 void PDFAppContext::onEverythingChanged()
@@ -489,6 +534,7 @@ void PDFAppContext::onEverythingChanged()
     applyAuthorSettings();
     applyColorScheme();
     applyLanguage();
+    applyDeveloperTools();
 
     // No applyRecentLimit: a write here would make the notifier poll at once (the
     // limit is applied, when the setting changes, and at every recording)

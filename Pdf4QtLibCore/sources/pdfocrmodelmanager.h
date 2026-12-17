@@ -191,6 +191,30 @@ public:
     /// Rescans the directories and updates the model list
     void refresh();
 
+    class ScanData;
+
+    /// The refresh in two steps for a caller, whose thread must not do the file system work (the
+    /// new application: PDFOCRRuntime). createScanTask is called in the thread of the manager and
+    /// copies what the scan needs (the two directories, the catalog, whether the housekeeping is
+    /// due); the task runs in ANY thread, touches only the file system and never the manager, and
+    /// returns plain data; applyScan is called in the thread of the manager and does what refresh
+    /// does after its scan (the model list, modelsChanged). refresh() is exactly
+    /// applyScan(createScanTask()()). The rule of resolveModelSet holds for the task too: the
+    /// directories of the manager must not be changed while it runs - applyScan refuses the data
+    /// of other directories than those of now (\returns false, nothing changes). Bounds: the task
+    /// lists the model folders once (no recursion below the fixed layout of the folders).
+    /// \p withBundledCatalog: the task also reads the catalog bundled with the application (as
+    /// loadBundledCatalog, but off the thread of the manager) and scans with it; applyScan then
+    /// makes it the catalog of the manager. A caller of the default (false) has set the catalog
+    /// before.
+    using ScanTask = std::function<ScanData()>;
+    ScanTask createScanTask(bool withBundledCatalog = false);
+    bool applyScan(const ScanData& scan);
+
+    /// The catalog bundled with the application (a resource; any thread). Invalid, when the
+    /// resource cannot be read.
+    static PDFOCRCatalog readBundledCatalog();
+
     /// Returns all models
     std::vector<PDFOCRModelInfo> getModels() const;
 
@@ -224,11 +248,32 @@ public:
     /// The function can be called from a worker thread (R12): it works on a
     /// snapshot of the model list and of the catalog taken under the mutex and
     /// touches only the file system. The directories of the manager must not be
-    /// changed while it runs.
+    /// changed while it runs. For the old callers (the old dialog, PdfTool, the old
+    /// runner): a worker of the new application never calls it - the manager may
+    /// be deleted or get other directories while a canceled work still runs - it
+    /// takes createResolveTask instead.
     PDFOCRResolvedModelSet resolveModelSet(const QString& engineId,
                                            const QStringList& languages,
                                            PDFOCRModelProfile profile,
                                            PDFOCRError* error);
+
+    /// What one resolution of a model set has found (createResolveTask): plain data
+    struct ResolveData
+    {
+        PDFOCRResolvedModelSet set;     ///< Invalid, when the resolution failed (error)
+        PDFOCRError error;
+    };
+
+    /// The resolution of resolveModelSet as plain data, for work off the thread of the manager
+    /// (the preparation of a run of the new application). createResolveTask is called in the
+    /// thread of the manager and copies what the resolution needs: the user directory, the model
+    /// list and the catalog. The task runs in ANY thread, touches only the file system and those
+    /// copies - never the manager, which may be deleted or get other directories meanwhile - and
+    /// returns the resolved set (with its lease of the runtime set, LANG-07) or the error. Nothing
+    /// is applied to the manager afterwards: the set is used by the job as it is. A model removed
+    /// or replaced after the copy is reported by the task as changed (as resolveModelSet does).
+    using ResolveTask = std::function<ResolveData()>;
+    ResolveTask createResolveTask(const QString& engineId, const QStringList& languages, PDFOCRModelProfile profile) const;
 
     /// Returns model identifiers, which are missing for the languages and the profile
     QStringList getMissingModels(const QString& engineId, const QStringList& languages, PDFOCRModelProfile profile) const;
@@ -354,9 +399,11 @@ private:
         QString engineVersion;
     };
 
-    void scanBuiltIn(std::vector<InstalledFile>& files) const;
-    void scanUser(std::vector<InstalledFile>& files) const;
-    void loadState();
+    /// The scans read the file system only (createScanTask runs them in any thread)
+    static void scanBuiltIn(const QString& builtInDirectory, std::vector<InstalledFile>& files);
+    static void scanUser(const QString& userDirectory, const PDFOCRCatalog& catalog, std::vector<InstalledFile>& files);
+    static QStringList readHiddenModels(const QString& userDirectory);
+    static void performHousekeeping(const QString& userDirectory);
     void saveState() const;
     void startNextDownloads();
     void onDownloadReadyRead(Download* download);
@@ -386,6 +433,20 @@ private:
     static PDFOCRError acquireLock(const QString& userDirectory, std::unique_ptr<QLockFile>& lock);
     PDFOCRError acquireLock(std::unique_ptr<QLockFile>& lock) const { return acquireLock(m_userDirectory, lock); }
 
+    /// The resolution of resolveModelSet on copies (any thread; the file system only)
+    static PDFOCRResolvedModelSet resolveModelSet(const QString& userDirectory,
+                                                  const std::vector<PDFOCRModelInfo>& models,
+                                                  const PDFOCRCatalog& catalog,
+                                                  const QString& engineId,
+                                                  const QStringList& languages,
+                                                  PDFOCRModelProfile profile,
+                                                  PDFOCRError* error);
+    static QString getRuntimeDirectory(const QString& userDirectory, const QString& engineId);
+    static qint64 getAvailableSpace(const QString& userDirectory);
+
+    /// The language code without the import suffix ("ces@import" -> "ces")
+    static QString getLanguageCode(const QString& language);
+
     /// Returns the version of the engine registered in the registry (empty, if the engine is not registered)
     static QString getEngineVersion(const QString& engineId);
 
@@ -401,7 +462,9 @@ private:
     /// Repairs the leftovers of an interrupted installation and removes stale
     /// temporary files and runtime sets, which were not used for a long time
     /// (LANG-07, OPS-04). It is done once, when no other instance holds the lock.
-    void performHousekeeping();
+    /// \returns true, when the housekeeping is due now (decided in the thread of the manager;
+    /// the work is the static function with the directory)
+    bool isHousekeepingDue() const;
 
     /// Removes the runtime set (its models are read-only). The marker of the complete
     /// set is removed first, so a partially removed set is never taken as complete.
@@ -428,6 +491,27 @@ private:
 
     /// Worker of the verification and installation of the downloads (R12)
     QThreadPool m_verificationPool;
+};
+
+/// What one scan of the model folders has found (PDFOCRModelManager::createScanTask): plain
+/// data, copied between threads as a value. Only the manager reads it.
+class PDF4QTLIBCORESHARED_EXPORT PDFOCRModelManager::ScanData
+{
+public:
+    /// The scan has run (a default value has not)
+    bool isValid() const { return m_isValid; }
+
+private:
+    friend class PDFOCRModelManager;
+
+    bool m_isValid = false;
+    bool m_isHousekeepingDone = false;
+    bool m_hasCatalog = false;
+    PDFOCRCatalog m_catalog;
+    QString m_userDirectory;
+    QString m_builtInDirectory;
+    QStringList m_hiddenModels;
+    std::vector<InstalledFile> m_files;
 };
 
 }   // namespace pdf

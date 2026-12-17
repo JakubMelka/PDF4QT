@@ -26,6 +26,7 @@
 #include "pdfthreadannotations.h"
 #include "pdfdatabaseschema.h"
 #include "pdfdatabasestatement.h"
+#include "pdfocrrepository.h"
 #include "pdfsettingdefinition.h"
 #include "pdfsettingdefinitions.h"
 #include "pdfsettingsrepository.h"
@@ -699,6 +700,9 @@ private Q_SLOTS:
     void setValuesOneTransaction();
     void shortcutsBatch();
     void annotationStyleRepository();
+    void ocrRepository();
+    void ocrRepositoryUntrustedRows();
+    void ocrRepositorySecondInstance();
     void notifierOwnWrites();
     void notifierGap();
     void notifierOtherProcess();
@@ -907,6 +911,7 @@ void AppStorageTest::triggersOfAllTables()
         { "measure_scale_preset", nullptr, "INSERT INTO measure_scale_preset(id, position, name, paper_value, paper_unit, real_value, real_unit) VALUES (4, 0, 'p', 1, 'mm', 50, 'mm')", "UPDATE measure_scale_preset SET position = 1", "DELETE FROM measure_scale_preset", "4" },
         { "measure_scale_state", nullptr, "INSERT INTO measure_scale_state(id, presets_edited) VALUES (1, 1)", "UPDATE measure_scale_state SET presets_edited = 0", "DELETE FROM measure_scale_state", "1" },
         { "measure_document_scale", nullptr, "INSERT INTO measure_document_scale(path, document_id, paper_value, paper_unit, real_value, real_unit, last_used) VALUES ('/m.pdf', x'01', 1, 'mm', 50, 'mm', 0)", "UPDATE measure_document_scale SET last_used = 1", "DELETE FROM measure_document_scale", "/m.pdf" },
+        { "ocr_value", nullptr, "INSERT INTO ocr_value(scope, name, value) VALUES ('recognize', 'configuration', x'7b7d')", "UPDATE ocr_value SET value = x'00'", "DELETE FROM ocr_value", "recognize" },
     };
 
     // The test covers every table of the schema (a new table needs its case here)
@@ -1575,6 +1580,184 @@ void AppStorageTest::annotationStyleRepository()
     QVERIFY(!detached.getValue(QStringLiteral("Highlight")).has_value());
     QVERIFY(detached.setValue(QStringLiteral("Highlight"), value).isError());
     QVERIFY(detached.getStyleIds().isEmpty());
+}
+
+void AppStorageTest::ocrRepository()
+{
+    // The storage of Recognize Text (migration 5, table ocr_value): values of bytes by a scope and a name behind the
+    // interface of the core (PDFOCRSettingsStorage); its bounds are the constants of the interface
+    using Storage = pdf::PDFOCRSettingsStorage;
+    pdf::PDFDatabase database;
+    database.open(AppStorageTestHelper::createOptions(createPath(QStringLiteral("ocr-values"))));
+    pdf::PDFOcrRepository repository(&database);
+    const QString scope = QStringLiteral("recognize");
+    const QString other = QStringLiteral("profile");
+
+    // Nothing stored
+    QVERIFY(!repository.read(scope, QStringLiteral("configuration")).has_value());
+    QVERIFY(repository.list(scope).isEmpty());
+
+    // A round trip of bytes, also of bytes that are no text; a second write replaces
+    const QByteArray bytes = QByteArray::fromHex("00ff7b227e0a00");
+    QVERIFY(repository.write(scope, QStringLiteral("configuration"), bytes));
+    QCOMPARE(repository.read(scope, QStringLiteral("configuration")).value_or(QByteArray("?")), bytes);
+    QVERIFY(repository.write(scope, QStringLiteral("configuration"), QByteArray("{}")));
+    QCOMPARE(repository.read(scope, QStringLiteral("configuration")).value_or(QByteArray("?")), QByteArray("{}"));
+    QVERIFY(repository.write(scope, QStringLiteral("empty"), QByteArray()));
+    QVERIFY(repository.read(scope, QStringLiteral("empty")).has_value());
+    QVERIFY(repository.read(scope, QStringLiteral("empty"))->isEmpty());
+
+    // One home per value: the scope and the name are the key, the same name of another scope is another value
+    QVERIFY(repository.write(other, QStringLiteral("configuration"), QByteArray("other")));
+    QCOMPARE(repository.read(scope, QStringLiteral("configuration")).value_or(QByteArray("?")), QByteArray("{}"));
+    QCOMPARE(repository.read(other, QStringLiteral("configuration")).value_or(QByteArray("?")), QByteArray("other"));
+    QCOMPARE(AppStorageTestHelper::queryInteger(&database, "SELECT COUNT(*) FROM ocr_value"), qint64(3));
+
+    // The names of a scope, ascending
+    QVERIFY(repository.write(scope, QStringLiteral("applyOptions"), QByteArray("a")));
+    QCOMPARE(repository.list(scope), QStringList({ QStringLiteral("applyOptions"), QStringLiteral("configuration"), QStringLiteral("empty") }));
+    QCOMPARE(repository.list(other), QStringList({ QStringLiteral("configuration") }));
+
+    // Invalid names and an oversized value are refused, nothing is stored
+    const QByteArray oversized(Storage::MAXIMUM_VALUE_SIZE + 1, 'x');
+    QVERIFY(!repository.write(scope, QString(), bytes));
+    QVERIFY(!repository.write(QString(), QStringLiteral("a"), bytes));
+    QVERIFY(!repository.write(scope, QStringLiteral("line\nbreak"), bytes));
+    QVERIFY(!repository.write(scope, QString(Storage::MAXIMUM_NAME_LENGTH + 1, QLatin1Char('n')), bytes));
+    QVERIFY(!repository.write(scope, QStringLiteral("big"), oversized));
+    QVERIFY(!repository.read(scope, QStringLiteral("big")).has_value());
+    QVERIFY(!repository.read(scope, QStringLiteral("line\nbreak")).has_value());
+    QVERIFY(repository.list(QStringLiteral("tab\tscope")).isEmpty());
+    QCOMPARE(repository.list(scope).size(), 3);
+
+    // The longest name and the largest value are stored
+    const QString longestName(Storage::MAXIMUM_NAME_LENGTH, QLatin1Char('n'));
+    const QByteArray largest(Storage::MAXIMUM_VALUE_SIZE, 'y');
+    QVERIFY(repository.write(scope, longestName, largest));
+    QCOMPARE(repository.read(scope, longestName).value_or(QByteArray()).size(), qsizetype(Storage::MAXIMUM_VALUE_SIZE));
+    QVERIFY(repository.remove(scope, longestName));
+    QVERIFY(!repository.read(scope, longestName).has_value());
+
+    // Removing: the value is not there afterwards, also when it never was (and for a name that cannot exist)
+    QVERIFY(repository.remove(scope, QStringLiteral("applyOptions")));
+    QVERIFY(repository.remove(scope, QStringLiteral("applyOptions")));
+    QVERIFY(repository.remove(scope, QStringLiteral("line\nbreak")));
+    QVERIFY(!repository.read(scope, QStringLiteral("applyOptions")).has_value());
+    QCOMPARE(repository.list(scope), QStringList({ QStringLiteral("configuration"), QStringLiteral("empty") }));
+    QCOMPARE(repository.read(other, QStringLiteral("configuration")).value_or(QByteArray("?")), QByteArray("other"));
+
+    // A full scope takes no new name; a stored name can still be replaced, and another scope has its own room
+    const QString full = QStringLiteral("full");
+    for (int i = 0; i < Storage::MAXIMUM_NAMES; ++i)
+    {
+        QVERIFY(repository.write(full, QStringLiteral("name-%1").arg(i, 4, 10, QLatin1Char('0')), QByteArray("v")));
+    }
+    QCOMPARE(repository.list(full).size(), qsizetype(Storage::MAXIMUM_NAMES));
+    QVERIFY(!repository.write(full, QStringLiteral("one-more"), QByteArray("v")));
+    QVERIFY(!repository.read(full, QStringLiteral("one-more")).has_value());
+    QVERIFY(repository.write(full, QStringLiteral("name-0007"), QByteArray("replaced")));
+    QCOMPARE(repository.read(full, QStringLiteral("name-0007")).value_or(QByteArray("?")), QByteArray("replaced"));
+    QVERIFY(repository.write(scope, QStringLiteral("one-more"), QByteArray("v")));
+    QVERIFY(repository.remove(full, QStringLiteral("name-0000")));
+    QVERIFY(repository.write(full, QStringLiteral("one-more"), QByteArray("v")));
+
+    // (What the values mean and the rules of their load are the core's: UnitTestsOCRWorkspace over the storage in
+    // memory, UnitTestsAppToolOcr over this repository.)
+
+    // A closed database: reads give nothing, writes say so
+    pdf::PDFOcrRepository detached(nullptr);
+    QVERIFY(!detached.read(scope, QStringLiteral("configuration")).has_value());
+    QVERIFY(!detached.write(scope, QStringLiteral("configuration"), bytes));
+    QVERIFY(!detached.remove(scope, QStringLiteral("configuration")));
+    QVERIFY(detached.list(scope).isEmpty());
+}
+
+void AppStorageTest::ocrRepositoryUntrustedRows()
+{
+    // Rows written by another version, another program or a damaged file are untrusted: a value that is no blob or is
+    // longer than the bound reads as no value (it is not copied out of the database), a name that is not usable is not
+    // listed
+    using Storage = pdf::PDFOCRSettingsStorage;
+    pdf::PDFDatabase database;
+    database.open(AppStorageTestHelper::createOptions(createPath(QStringLiteral("ocr-untrusted"))));
+    pdf::PDFOcrRepository repository(&database);
+    const QString scope = QStringLiteral("recognize");
+
+    auto insert = [&database](const QString& rowScope, const QVariant& name, const char* valueSql)
+    {
+        const QByteArray sql = QByteArray("INSERT OR REPLACE INTO ocr_value(scope, name, value) VALUES (?1, ?2, ") + valueSql + ")";
+        pdf::PDFDatabaseStatement statement(database.getConnection(), sql.constData());
+        statement.bindText(1, rowScope);
+        statement.bindVariant(2, name);
+        return statement.execute();
+    };
+
+    QVERIFY(insert(scope, QStringLiteral("text"), "'{\"a\":1}'"));
+    QVERIFY(insert(scope, QStringLiteral("number"), "42"));
+    QVERIFY(insert(scope, QStringLiteral("real"), "1.5"));
+    QVERIFY(insert(scope, QStringLiteral("blob"), "x'7b7d'"));
+    QVERIFY(insert(scope, QStringLiteral("limit"), QByteArray("zeroblob(" + QByteArray::number(Storage::MAXIMUM_VALUE_SIZE) + ")").constData()));
+    QVERIFY(insert(scope, QStringLiteral("oversized"), QByteArray("zeroblob(" + QByteArray::number(Storage::MAXIMUM_VALUE_SIZE + 1) + ")").constData()));
+    QVERIFY(insert(scope, QStringLiteral("bad\nname"), "x'00'"));
+    QVERIFY(insert(scope, QString(Storage::MAXIMUM_NAME_LENGTH + 1, QLatin1Char('n')), "x'00'"));
+    QVERIFY(insert(scope, qint64(7), "x'00'"));
+
+    for (const char* name : { "text", "number", "real", "oversized" })
+    {
+        QVERIFY2(!repository.read(scope, QString::fromLatin1(name)).has_value(), name);
+    }
+    QCOMPARE(repository.read(scope, QStringLiteral("blob")).value_or(QByteArray("?")), QByteArray("{}"));
+    QCOMPARE(repository.read(scope, QStringLiteral("limit")).value_or(QByteArray()).size(), qsizetype(Storage::MAXIMUM_VALUE_SIZE));
+
+    // The listed names are usable names only (the damaged rows stay in the table: nothing is repaired by a read).
+    // The name bound as the integer 7 is the text "7" in the table (a column of the TEXT affinity converts a number to
+    // its text, SQLite "Datatypes", 3. Type Affinity) and so it is a usable name like any other.
+    QCOMPARE(AppStorageTestHelper::queryInteger(&database, "SELECT COUNT(*) FROM ocr_value WHERE typeof(name) = 'text'"), qint64(9));
+    QCOMPARE(repository.list(scope), QStringList({ QStringLiteral("7"), QStringLiteral("blob"), QStringLiteral("limit"), QStringLiteral("number"),
+                                                   QStringLiteral("oversized"), QStringLiteral("real"), QStringLiteral("text") }));
+    QCOMPARE(repository.read(scope, QStringLiteral("7")).value_or(QByteArray("?")), QByteArray(1, '\0'));
+    QCOMPARE(AppStorageTestHelper::queryInteger(&database, "SELECT COUNT(*) FROM ocr_value"), qint64(9));
+
+    // A damaged value is replaced by a write and removed by a remove
+    QVERIFY(repository.write(scope, QStringLiteral("text"), QByteArray("fixed")));
+    QCOMPARE(repository.read(scope, QStringLiteral("text")).value_or(QByteArray("?")), QByteArray("fixed"));
+    QVERIFY(repository.remove(scope, QStringLiteral("oversized")));
+    QVERIFY(!repository.list(scope).contains(QStringLiteral("oversized")));
+}
+
+void AppStorageTest::ocrRepositorySecondInstance()
+{
+    // Two instances of the application on one database file: each reads the database at every call, the last writer
+    // wins, and a write is told to the other instance by the change log (the topic ocr_value, the key = the scope)
+    const QString filePath = createPath(QStringLiteral("ocr-instances"));
+    pdf::PDFDatabase first;
+    first.open(AppStorageTestHelper::createOptions(filePath));
+    QCOMPARE(first.getState().mode, pdf::PDFDatabaseStorageMode::Disk);
+    pdf::PDFDatabase second;
+    second.open(AppStorageTestHelper::createOptions(filePath));
+    QCOMPARE(second.getState().mode, pdf::PDFDatabaseStorageMode::Disk);
+
+    pdf::PDFOcrRepository firstRepository(&first);
+    pdf::PDFOcrRepository secondRepository(&second);
+    pdf::PDFDatabaseNotifier notifier(&second);
+    notifier.setPollInterval(20);
+    QSignalSpy changedSpy(&notifier, &pdf::PDFDatabaseNotifier::changed);
+    QCOMPARE(pdf::PDFOcrRepository::getTopic(), QStringLiteral("ocr_value"));
+
+    const QString scope = QStringLiteral("recognize");
+    const QString name = QStringLiteral("configuration");
+    QVERIFY(firstRepository.write(scope, name, QByteArray("first")));
+    QCOMPARE(secondRepository.read(scope, name).value_or(QByteArray("?")), QByteArray("first"));
+    QTRY_VERIFY(!changedSpy.isEmpty());
+    QCOMPARE(changedSpy.last().at(0).toString(), QStringLiteral("ocr_value"));
+    QCOMPARE(changedSpy.last().at(1).toString(), scope);
+
+    QVERIFY(secondRepository.write(scope, name, QByteArray("second")));
+    QCOMPARE(firstRepository.read(scope, name).value_or(QByteArray("?")), QByteArray("second"));
+    QCOMPARE(firstRepository.list(scope), QStringList({ name }));
+
+    QVERIFY(firstRepository.remove(scope, name));
+    QVERIFY(!secondRepository.read(scope, name).has_value());
 }
 
 void AppStorageTest::notifierOwnWrites()
@@ -2970,8 +3153,8 @@ void AppStorageTest::schemaFileFresh()
     const QByteArray legacyHash = AppStorageTestHelper::fileAndLogHash(legacyPath);
 
     const QString filePath = pdf::PDFDatabaseFiles::getFilePath(directory, pdf::PDFDatabaseSchema::getCurrentVersion());
-    // Migration 4 (the scales of Measure, step 7c of phase 2) is the newest
-    QCOMPARE(QFileInfo(filePath).fileName(), QStringLiteral("pdf4qt-4.db"));
+    // Migration 5 (the storage of Recognize Text, stage O1 of the OCR plan) is the newest
+    QCOMPARE(QFileInfo(filePath).fileName(), QStringLiteral("pdf4qt-5.db"));
     {
         pdf::PDFDatabase database;
         database.open(AppStorageTestHelper::createFolderOptions(directory));
@@ -3568,6 +3751,7 @@ public:
             "INSERT INTO measure_scale_preset(position, name, paper_value, paper_unit, real_value, real_unit, description) VALUES (0, 'p%1', 1, 'mm', 50, 'mm', 'pd%1');"
             "INSERT OR REPLACE INTO measure_scale_state(id, presets_edited, default_name, default_description) VALUES (1, 1, 'd%1', 'dd%1');"
             "INSERT INTO measure_document_scale(path, document_id, paper_value, paper_unit, real_value, real_unit, last_used) VALUES ('/m%1.pdf', x'01', 1, 'mm', 50, 'mm', 1);"
+            "INSERT INTO ocr_value(scope, name, value) VALUES ('recognize', 'o%1', CAST('{\"tag\":\"%1\"}' AS BLOB));"
             "INSERT INTO thumbnail_rendering(path, file_mtime, instance, pid, started) VALUES ('/t%1', 1, 'i', 1, 1);"
             "INSERT INTO storage_maintenance(key, value) VALUES ('test.%1', 1);")
             .arg(tag, pdftest::AppTestCertificates::firstFingerprint(), QString::fromLatin1(pdftest::AppTestCertificates::first().toHex()));

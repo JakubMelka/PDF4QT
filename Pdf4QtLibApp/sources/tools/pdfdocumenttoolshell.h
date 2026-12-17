@@ -336,6 +336,11 @@ public:
     /// closes such a tool (its close is refused, never asked over the user's work).
     bool hasUnsavedWork() const;
 
+    /// The tool in the tab of a document holds work, which a change of the document from outside of the tool
+    /// would make unusable (PDFDocumentToolGUI::refusesOutsideChanges; false in an own tab and for a retired
+    /// shell). In every state of the shell: a tool may hold such work while it runs too.
+    bool refusesOutsideChanges() const;
+
     /// A number, which changes with the state of the GUI (its Primary button, its status, its own tab, a parameter):
     /// an answer about the unsaved work holds only while the number is the same (PDFAppSessionEnd)
     quint64 getWorkStamp() const { return m_workStamp; }

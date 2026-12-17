@@ -9,7 +9,7 @@ Strictly layered: each library is a shared library depending only on the ones ab
 | [Pdf4QtLibGui](../Pdf4QtLibGui/) | Shell of the old Editor and Viewer: program controller, actions, settings, sidebar, dialogs, text to speech. |
 | [Pdf4QtLibFluent](../Pdf4QtLibFluent/) | Style and components of the GUI overhaul ([fluent-style.md](fluent-style.md)). Only Qt (Core, Gui, Widgets, Svg), not Pdf4QtLibCore, so every application can link it. Not installed. |
 | [Pdf4QtLibMcp](../Pdf4QtLibMcp/) | MCP server: transport and protocol, no document logic. QtCore, QtNetwork and Pdf4QtLibCore only for `PDFOperationControl`. Not installed in phase 1. |
-| [Pdf4QtLibApp](../Pdf4QtLibApp/), [Pdf4QtApp](../Pdf4QtApp/) | The new unified application `PDF4QT` ([GUI_overhaul/newapplication.md](../GUI_overhaul/newapplication.md)). Not installed in phase 1. |
+| [Pdf4QtLibApp](../Pdf4QtLibApp/), [Pdf4QtApp](../Pdf4QtApp/) | The new unified application `PDF4QT` ([GUI_overhaul/newapplication.md](../GUI_overhaul/newapplication.md)). Not installed in phase 1. With `PDF4QT_ENABLE_OCR` Pdf4QtLibApp links Pdf4QtOcrTesseract and registers its engine ([ocr.md](ocr.md)). |
 | Applications | Editor and Viewer (thin `main.cpp` over Pdf4QtLibGui, the Viewer read-only), PageMaster, Diff, LaunchPad, PdfTool (one self-registering `pdftool*.cpp` per command). |
 | Plugins | [plugins.md](plugins.md). |
 | Dev tools | Pdf4QtFluentGallery (everything the style draws; `--theme <id> --export <dir> --scale <n>`, `--screenshot <file>`), CodeGenerator (generates the builder API, [document-model.md](document-model.md)), JBIG2_Viewer, PdfExampleGenerator. |

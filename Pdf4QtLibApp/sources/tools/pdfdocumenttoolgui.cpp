@@ -691,6 +691,11 @@ bool PDFDocumentToolGUI::isDocumentReloadDeferred() const
     return false;
 }
 
+bool PDFDocumentToolGUI::refusesOutsideChanges() const
+{
+    return false;
+}
+
 bool PDFDocumentToolGUI::isResultKeptInTool() const
 {
     return false;

@@ -43,6 +43,8 @@
 #include <QtMath>
 
 #include <set>
+#include <map>
+#include <functional>
 #include <cmath>
 #include <numbers>
 #include <array>
@@ -251,16 +253,66 @@ public:
     /// with an overlapping vertical extent and a small horizontal gap form one rectangle.
     static std::vector<QRectF> clusterTextRectangles(std::vector<QRectF> characters);
 
+    /// The state of the walk of one page fingerprint over the objects
+    struct DigestWalk
+    {
+        const PDFObjectStorage* storage = nullptr;
+        std::function<bool(const QByteArray&)> skipKey;
+        const std::set<PDFObjectReference>* neutralObjects = nullptr;
+        const PDFOperationControl* operationControl = nullptr;
+
+        /// The references on the path from the root to the object being digested
+        std::set<PDFObjectReference> path;
+
+        /// Finished digests, which do not depend on the path to them, by the reference and the
+        /// remaining depth (one map for the whole walk of the page)
+        std::map<std::pair<PDFObjectReference, int>, QByteArray> finished;
+
+        /// Descents into referenced objects so far (bounded by FINGERPRINT_DESCENT_BUDGET)
+        size_t descents = 0;
+    };
+
     /// Computes digest of the object. Dictionaries, which are empty after skipping
     /// the keys of the own layer, have the same digest as a missing dictionary, so
     /// adding/removing the own font resource does not change the fingerprint.
-    static QByteArray digestObject(const PDFObject& object,
-                                   const PDFObjectStorage* storage,
-                                   int depth,
-                                   std::set<PDFObjectReference>& visited,
-                                   const std::function<bool(const QByteArray&)>& skipKey,
-                                   const std::set<PDFObjectReference>* neutralObjects = nullptr);
+    /// A canceled operation ends the walk at the next object: every call returns an empty digest
+    /// at once, and the caller throws the fingerprint away.
+    ///
+    /// \p isPathDependent is set (never cleared), when the walk of the object met a cycle (a
+    /// reference on the path), the depth limit or the budget of the walk. Only a digest without
+    /// any of them is remembered: its walk reached every object reachable from it, none of which
+    /// was on the path, so no object on any later path above it is reachable from it (that object
+    /// would reach it, the walk would have met the cycle) and the walk on that path is the same.
+    /// A cycle back to the object itself is not enough: the object reached from another member of
+    /// its cycle at the same depth digests that member as the cycle marker.
+    static QByteArray digestObject(const PDFObject& object, int depth, DigestWalk& walk, bool& isPathDependent);
+
+    /// Adds the data to the hash in blocks of FINGERPRINT_BLOCK_SIZE bytes and asks the operation
+    /// control before each of them. \returns false, when the operation was canceled.
+    static bool addData(QCryptographicHash& hash, const QByteArray& data, const PDFOperationControl* operationControl);
+
+    /// The cancellation of a fingerprint is asked at least once per this many bytes hashed
+    static constexpr qsizetype FINGERPRINT_BLOCK_SIZE = qsizetype(1) << 20;
 };
+
+bool PDFOCRPagePreparerHelper::addData(QCryptographicHash& hash, const QByteArray& data, const PDFOperationControl* operationControl)
+{
+    if (!operationControl)
+    {
+        hash.addData(data);
+        return true;
+    }
+
+    for (qsizetype offset = 0; offset < data.size(); offset += FINGERPRINT_BLOCK_SIZE)
+    {
+        if (operationControl->isOperationCanceled())
+        {
+            return false;
+        }
+        hash.addData(QByteArrayView(data.constData() + offset, qMin(FINGERPRINT_BLOCK_SIZE, data.size() - offset)));
+    }
+    return true;
+}
 
 std::vector<QRectF> PDFOCRPagePreparerHelper::clusterTextRectangles(std::vector<QRectF> characters)
 {
@@ -676,14 +728,15 @@ QString PDFOCRPagePreparer::getPageLabel(const PDFDocument* document, PDFInteger
 
 static const QByteArray EMPTY_DICTIONARY_DIGEST = QByteArrayLiteral("EMPTY-DICTIONARY");
 
-QByteArray PDFOCRPagePreparerHelper::digestObject(const PDFObject& object,
-                                                  const PDFObjectStorage* storage,
-                                                  int depth,
-                                                  std::set<PDFObjectReference>& visited,
-                                                  const std::function<bool(const QByteArray&)>& skipKey,
-                                                  const std::set<PDFObjectReference>* neutralObjects)
+QByteArray PDFOCRPagePreparerHelper::digestObject(const PDFObject& object, int depth, DigestWalk& walk, bool& isPathDependent)
 {
-    if (object.isReference() && neutralObjects && neutralObjects->count(object.getReference()))
+    if (PDFOperationControl::isOperationCanceled(walk.operationControl))
+    {
+        // The walk ends here: the caller drops the fingerprint (computePageFingerprint)
+        return QByteArray();
+    }
+
+    if (object.isReference() && walk.neutralObjects && walk.neutralObjects->count(object.getReference()))
     {
         // The object is replaced by a placeholder, its content does not matter
         QCryptographicHash hash(QCryptographicHash::Sha256);
@@ -701,13 +754,45 @@ QByteArray PDFOCRPagePreparerHelper::digestObject(const PDFObject& object,
         // are detected (by the path from the root, so the result does not depend on
         // the order of the entries).
         const PDFObjectReference reference = object.getReference();
-        if (visited.count(reference))
+        if (walk.path.count(reference))
         {
+            isPathDependent = true;
             return QByteArrayLiteral("R");
         }
-        visited.insert(reference);
-        QByteArray digest = digestObject(storage->getObjectByReference(reference), storage, depth, visited, skipKey, neutralObjects);
-        visited.erase(reference);
+
+        // An object shared by several paths is digested once: the digest, which does not
+        // depend on the path, is the same on every path
+        const std::pair<PDFObjectReference, int> key(reference, depth);
+        auto finishedIt = walk.finished.find(key);
+        if (finishedIt != walk.finished.end())
+        {
+            return finishedIt->second;
+        }
+
+        if (walk.descents >= PDFOCRPagePreparer::FINGERPRINT_DESCENT_BUDGET)
+        {
+            // The budget of the walk is used up (only a structure, whose cycles or depth make
+            // its digests depend on the path, gets here): the rest of the references are
+            // digested by their identity, without a descent - deterministic for the same document
+            isPathDependent = true;
+            QCryptographicHash hash(QCryptographicHash::Sha256);
+            hash.addData(QByteArrayLiteral("B"));
+            hash.addData(QByteArray::number(reference.objectNumber));
+            hash.addData(QByteArray::number(reference.generation));
+            return hash.result();
+        }
+        ++walk.descents;
+
+        walk.path.insert(reference);
+        bool isObjectPathDependent = false;
+        QByteArray digest = digestObject(walk.storage->getObjectByReference(reference), depth, walk, isObjectPathDependent);
+        walk.path.erase(reference);
+
+        if (!isObjectPathDependent && !PDFOperationControl::isOperationCanceled(walk.operationControl))
+        {
+            walk.finished.emplace(key, digest);
+        }
+        isPathDependent = isPathDependent || isObjectPathDependent;
         return digest;
     }
 
@@ -716,6 +801,7 @@ QByteArray PDFOCRPagePreparerHelper::digestObject(const PDFObject& object,
         // Depth of the nesting is limited (protection against a pathological structure);
         // the object is digested in its serialized form, so different objects at the
         // limit have different digests (no common constant).
+        isPathDependent = true;
         QCryptographicHash hash(QCryptographicHash::Sha256);
         hash.addData(QByteArrayLiteral("X"));
         hash.addData(PDFDocumentWriter::getSerializedObject(object.isStream() ? PDFObject::createDictionary(PDFDictionaryBuilder(*object.getStream()->getDictionary())) : object));
@@ -733,10 +819,13 @@ QByteArray PDFOCRPagePreparerHelper::digestObject(const PDFObject& object,
         const PDFStream* stream = object.getStream();
         QCryptographicHash hash(QCryptographicHash::Sha256);
         hash.addData(QByteArrayLiteral("S"));
-        hash.addData(digestObject(PDFObject::createDictionary(PDFDictionaryBuilder(*stream->getDictionary())), storage, depth, visited, skipKey, neutralObjects));
+        hash.addData(digestObject(PDFObject::createDictionary(PDFDictionaryBuilder(*stream->getDictionary())), depth, walk, isPathDependent));
         const QByteArray* content = stream->getContent();
         hash.addData(QByteArray::number(content->size()));
-        hash.addData(*content);
+        if (!addData(hash, *content, walk.operationControl))
+        {
+            return QByteArray();
+        }
         return hash.result();
     }
 
@@ -747,12 +836,12 @@ QByteArray PDFOCRPagePreparerHelper::digestObject(const PDFObject& object,
         for (size_t i = 0; i < dictionary->getCount(); ++i)
         {
             const QByteArray key = dictionary->getKey(i).getString();
-            if (skipKey(key))
+            if (walk.skipKey(key))
             {
                 continue;
             }
 
-            const QByteArray digest = digestObject(dictionary->getValue(i), storage, depth - 1, visited, skipKey, neutralObjects);
+            const QByteArray digest = digestObject(dictionary->getValue(i), depth - 1, walk, isPathDependent);
             if (digest == EMPTY_DICTIONARY_DIGEST)
             {
                 continue;
@@ -784,7 +873,7 @@ QByteArray PDFOCRPagePreparerHelper::digestObject(const PDFObject& object,
         hash.addData(QByteArrayLiteral("A"));
         for (size_t i = 0; i < array->getCount(); ++i)
         {
-            hash.addData(digestObject(array->getItem(i), storage, depth - 1, visited, skipKey, neutralObjects));
+            hash.addData(digestObject(array->getItem(i), depth - 1, walk, isPathDependent));
         }
         return hash.result();
     }
@@ -807,8 +896,16 @@ QByteArray PDFOCRPagePreparer::computePageFingerprint(const PDFDocument* documen
 
 QByteArray PDFOCRPagePreparer::computePageFingerprint(const PDFDocument* document, PDFInteger pageIndex, const std::set<PDFObjectReference>& neutralObjects)
 {
+    return computePageFingerprint(document, pageIndex, neutralObjects, nullptr);
+}
+
+QByteArray PDFOCRPagePreparer::computePageFingerprint(const PDFDocument* document,
+                                                      PDFInteger pageIndex,
+                                                      const std::set<PDFObjectReference>& neutralObjects,
+                                                      const PDFOperationControl* operationControl)
+{
     const PDFCatalog* catalog = document->getCatalog();
-    if (pageIndex < 0 || size_t(pageIndex) >= catalog->getPageCount())
+    if (pageIndex < 0 || size_t(pageIndex) >= catalog->getPageCount() || PDFOperationControl::isOperationCanceled(operationControl))
     {
         return QByteArray();
     }
@@ -857,29 +954,42 @@ QByteArray PDFOCRPagePreparer::computePageFingerprint(const PDFDocument* documen
 
     for (const PDFStream* stream : contentStreams)
     {
+        if (PDFOperationControl::isOperationCanceled(operationControl))
+        {
+            return QByteArray();
+        }
+
         const QByteArray data = document->getDecodedStream(stream);
         hash.addData(QByteArray::number(data.size()));
-        hash.addData(data);
+        if (!PDFOCRPagePreparerHelper::addData(hash, data, operationControl))
+        {
+            return QByteArray();
+        }
     }
 
     // Resources (own font is excluded). The back references to the page tree and to
-    // the page are skipped, cycles are detected by the path from the root.
-    std::set<PDFObjectReference> visited;
-    auto skipKey = [](const QByteArray& key)
+    // the page are skipped, cycles are detected by the path from the root. One walk for
+    // the resources, the annotations and the optional content: an object shared by them is
+    // digested once (the walk and its budget are described at computePageFingerprint).
+    PDFOCRPagePreparerHelper::DigestWalk walk;
+    walk.storage = storage;
+    walk.skipKey = [](const QByteArray& key)
     {
         return key.startsWith(PDFOCRTextLayerWriter::FONT_RESOURCE_PREFIX) || key == "Parent" || key == "P";
     };
+    walk.neutralObjects = neutralObjects.empty() ? nullptr : &neutralObjects;
+    walk.operationControl = operationControl;
+    bool isPathDependent = false;
     constexpr int MaximumDepth = 64;
     hash.addData(QByteArrayLiteral("RES"));
-    const std::set<PDFObjectReference>* neutral = neutralObjects.empty() ? nullptr : &neutralObjects;
-    hash.addData(PDFOCRPagePreparerHelper::digestObject(page->getResources(), storage, MaximumDepth, visited, skipKey, neutral));
+    hash.addData(PDFOCRPagePreparerHelper::digestObject(page->getResources(), MaximumDepth, walk, isPathDependent));
 
     // Annotations: their rectangles, flags and appearances cover the page content and
     // an unapplied redaction blocks the recognition (IMAGE-03, PDF-13)
     hash.addData(QByteArrayLiteral("ANNOTS"));
     for (const PDFObjectReference& annotationReference : page->getAnnotations())
     {
-        hash.addData(PDFOCRPagePreparerHelper::digestObject(PDFObject::createReference(annotationReference), storage, MaximumDepth, visited, skipKey, neutral));
+        hash.addData(PDFOCRPagePreparerHelper::digestObject(PDFObject::createReference(annotationReference), MaximumDepth, walk, isPathDependent));
     }
 
     // Default configuration of the optional content (visibility of the layers, JOB-10)
@@ -888,14 +998,25 @@ QByteArray PDFOCRPagePreparer::computePageFingerprint(const PDFDocument* documen
     {
         if (const PDFDictionary* properties = document->getDictionaryFromObject(catalogDictionary->get("OCProperties")))
         {
-            hash.addData(PDFOCRPagePreparerHelper::digestObject(properties->get("D"), storage, MaximumDepth, visited, skipKey, neutral));
+            hash.addData(PDFOCRPagePreparerHelper::digestObject(properties->get("D"), MaximumDepth, walk, isPathDependent));
         }
+    }
+
+    // A canceled walk has hashed empty digests: the value is not a fingerprint of the page
+    if (PDFOperationControl::isOperationCanceled(operationControl))
+    {
+        return QByteArray();
     }
 
     return hash.result();
 }
 
 QByteArray PDFOCRPagePreparer::computeDocumentFingerprint(const PDFDocument* document)
+{
+    return computeDocumentFingerprint(document, nullptr);
+}
+
+QByteArray PDFOCRPagePreparer::computeDocumentFingerprint(const PDFDocument* document, const PDFOperationControl* operationControl)
 {
     QCryptographicHash hash(QCryptographicHash::Sha256);
     hash.addData(QByteArrayLiteral("PDF4QT-OCR-DOCUMENT-FINGERPRINT-1"));
@@ -904,7 +1025,12 @@ QByteArray PDFOCRPagePreparer::computeDocumentFingerprint(const PDFDocument* doc
     hash.addData(QByteArray::number(qint64(pageCount)));
     for (size_t i = 0; i < pageCount; ++i)
     {
-        hash.addData(computePageFingerprint(document, PDFInteger(i)));
+        const QByteArray pageFingerprint = computePageFingerprint(document, PDFInteger(i), std::set<PDFObjectReference>(), operationControl);
+        if (PDFOperationControl::isOperationCanceled(operationControl))
+        {
+            return QByteArray();
+        }
+        hash.addData(pageFingerprint);
     }
 
     return hash.result();

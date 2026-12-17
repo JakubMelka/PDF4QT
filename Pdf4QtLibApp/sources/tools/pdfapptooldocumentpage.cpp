@@ -246,6 +246,11 @@ bool PDFAppToolDocumentPage::hasUnsavedWork() const
     return m_shell && m_shell->hasUnsavedWork();
 }
 
+bool PDFAppToolDocumentPage::refusesOutsideChanges() const
+{
+    return m_shell && m_shell->refusesOutsideChanges();
+}
+
 quint64 PDFAppToolDocumentPage::getWorkStamp() const
 {
     return m_shell ? m_shell->getWorkStamp() : 0;

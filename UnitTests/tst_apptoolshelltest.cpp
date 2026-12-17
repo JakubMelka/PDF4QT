@@ -6533,9 +6533,9 @@ void AppToolShellTest::shellPageNotFoundWithoutGUI()
     // route of another document; a document page without a tool behaves as before
     using H = ToolShellFlowHelper;
     // A tool of the catalog without its implementation (Merge has its GUI since step 2 of phase 2,
-    // Split since step 3, Add Page Numbers since 2026-12-14; Recognize Text (OCR) stays closed until the owner opens it,
-    // O32)
-    const QString TOOL_WITHOUT_GUI = QStringLiteral("convert.ocr");
+    // Split since step 3, Add Page Numbers since 2026-12-14; Scan to PDF is not opened. Recognize Text (OCR) gets its
+    // GUI with the developer setting since stage O1 of its plan, so the row does not rest on it having none.)
+    const QString TOOL_WITHOUT_GUI = QStringLiteral("convert.scan");
     AppToolShellFixture fixture;
     pdf::PDFAppDocumentTab* tab = H::openReady(fixture);
     QVERIFY(tab);
@@ -6543,7 +6543,7 @@ void AppToolShellTest::shellPageNotFoundWithoutGUI()
     fixture.window->getNavigator()->navigate(pdf::PDFAppRoutes::documentTool(tab->getDocumentId(), TOOL_WITHOUT_GUI));
     AppToolShellFixture::settle();
     QVERIFY(fixture.notFoundPage());
-    QCOMPARE(fixture.notFoundPage()->getDescriptionText(), QString::fromUtf8("Tool “Recognize Text (OCR)”"));
+    QCOMPARE(fixture.notFoundPage()->getDescriptionText(), QString::fromUtf8("Tool “Scan to PDF”"));
 
     // Only the implementation, only the GUI
     std::shared_ptr<TestDocumentTool> tool = std::make_shared<TestDocumentTool>(TOOL_WITHOUT_GUI);

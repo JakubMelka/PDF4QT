@@ -1223,6 +1223,14 @@ bool PDFAppToolGUIContent::isDocumentReloadDeferred() const
     return hasUnsavedWork();
 }
 
+bool PDFAppToolGUIContent::refusesOutsideChanges() const
+{
+    // The rule of the assistant's check as it was before the hook asked the GUI (R32-2): the unsaved work of the tool
+    // as the shell sees it (edited with unsaved edits, or its close question open)
+    const PDFDocumentToolShell* shell = getShell();
+    return shell && shell->hasUnsavedWork();
+}
+
 // ------------------------------------------------------------------ flow
 
 QVariantMap PDFAppToolGUIContent::getRunParameters() const

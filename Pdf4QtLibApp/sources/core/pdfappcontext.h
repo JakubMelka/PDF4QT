@@ -55,6 +55,7 @@ namespace pdf
 class PDFAppAnnotationStyleStorage;
 class PDFAppMcpController;
 class PDFAppToolTemporaryFolder;
+class PDFOCRRuntime;
 class PDFSpeechSynthesizerFactory;
 
 /// Context of the running application: the storage, its notifier, the registries
@@ -137,6 +138,18 @@ public:
     /// of the system); null = the factory of Pdf4QtSpeech again, created at the next call. GUI
     /// thread; a running run keeps the factory of its context.
     void setSpeechSynthesizerFactory(std::shared_ptr<PDFSpeechSynthesizerFactory> factory);
+
+    /// The runtime of the recognition (Recognize Text, stage O1; pdfocrruntime.h): the one model
+    /// manager, the count of the running recognitions and the job controllers of all tabs. Created
+    /// by open; close stops every job and JOINS its workers (PDFOCRRuntime::shutdown) after the MCP
+    /// server and before the database closes, then destroys it. nullptr when the storage is not
+    /// open; a page holds it by QPointer.
+    PDFOCRRuntime* getOcrRuntime() const;
+
+    /// The tools behind the developer switch (advanced.developerMode; Recognize Text until its
+    /// release in stage O7): registered while the setting is on, removed when it is off or the
+    /// storage closes. An open tool keeps its shell until it closes.
+    void applyDeveloperTools();
 
     /// Applies the author of new annotations (annotations.authorMode and
     /// annotations.customAuthorName) to PDFAuthorSettings of the engine; called at
@@ -233,6 +246,7 @@ private:
     QPointer<PDFAppTranslator> m_translator;
     QPointer<PDFAppMinuteTicker> m_minuteTicker;
     QPointer<PDFAppMcpController> m_mcpController;
+    QPointer<PDFOCRRuntime> m_ocrRuntime;
     std::unique_ptr<PDFAppAnnotationStyleStorage> m_annotationStyleStorage;
     std::unique_ptr<PDFAppToolTemporaryFolder> m_toolTemporaryFolder;
     mutable std::shared_ptr<PDFSpeechSynthesizerFactory> m_speechSynthesizerFactory;

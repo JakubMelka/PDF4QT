@@ -37,9 +37,12 @@
 #include <QWaitCondition>
 
 #include <set>
+#include <map>
 #include <atomic>
 #include <memory>
 #include <deque>
+#include <vector>
+#include <utility>
 
 #include <QElapsedTimer>
 #include <QDeadlineTimer>
@@ -182,6 +185,25 @@ public:
 
     int getGeneration() const { return m_generation.load(std::memory_order_acquire); }
 
+    /// Progress of the job started last, as values (the new application polls them by a timer of
+    /// its thread instead of counting the progress signals, which are emitted in the workers).
+    /// Any thread; one lock of the controller, no foreign code. The active pages are at most as
+    /// many as the workers (64).
+    struct Progress
+    {
+        int generation = 0;                 ///< 0 = no job was started yet
+        bool isRunning = false;
+        bool isStopping = false;
+        int totalPages = 0;
+        int finishedPages = 0;              ///< Pages in any final state
+        int failedPages = 0;                ///< Of them the pages, which ended with an error
+        qint64 elapsedMilliseconds = 0;     ///< Since the start; of the whole job, when it has ended
+
+        /// Pages being processed with their percent (-1 = indeterminate), ascending by the page
+        std::vector<std::pair<PDFInteger, int>> activePages;
+    };
+    Progress getProgress() const;
+
     /// Returns page indices, which are still queued or being processed
     std::vector<PDFInteger> getPendingPages() const;
 
@@ -232,6 +254,9 @@ private:
         std::shared_ptr<PDFOCRCancelToken> cancelToken;
         std::deque<size_t> queue;
         std::set<PDFInteger> inProgress;
+
+        /// Percent of the pages in progress, which have reported one (getProgress)
+        std::map<PDFInteger, int> pagePercent;
         PDFOCRJobSummary summary;
         int finishedPages = 0;
         int activeWorkers = 0;

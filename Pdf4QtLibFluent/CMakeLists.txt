@@ -78,6 +78,8 @@ add_library(Pdf4QtLibFluent SHARED
     sources/pdflockeddocumentpicture.h
     sources/pdfreferencepointpicker.cpp
     sources/pdfreferencepointpicker.h
+    sources/pdfsidetabrow.cpp
+    sources/pdfsidetabrow.h
     sources/pdfstylepainter.cpp
     sources/pdfstylepainter.h
     sources/pdfstylepainterguard.h

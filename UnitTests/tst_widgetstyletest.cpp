@@ -217,6 +217,10 @@ private slots:
     // style, no pixel of the leak color in both themes and both cache modes
     void graphicsView();
 
+    // Recognize Text (stage O1): the Sidebar tab with a label (the tabs of PDFSideTabRow); a Sidebar
+    // tab without the property of the label stays 32 x 32
+    void sidebarTabLabel();
+
 private:
     static constexpr const char* CORE_FONTS_VARIABLE = "PDF4QT_WIDGET_STYLE_TEST_CORE_FONTS";
 
@@ -5354,6 +5358,139 @@ void WidgetStyleTest::graphicsView()
     const QImage dark = view.grab().toImage().convertToFormat(QImage::Format_ARGB32);
     QCOMPARE(countLeakPixels(dark), 0);
     QVERIFY2(isNear(dark.pixelColor(center), token(Color::BgTrack)), qPrintable(dark.pixelColor(center).name(QColor::HexArgb)));
+}
+
+void WidgetStyleTest::sidebarTabLabel()
+{
+    using Properties = pdf::PDFWidgetStyleProperties;
+
+    // Sidebar tab 190:619: 32 x 32 around an icon of 18, radius 8. With "Show label" (the property SIDEBAR_TAB_LABEL
+    // and the text beside the icon): paddings 10 / 12, the icon 18, a gap of 8, the label Medium 13; the height stays 32.
+    QWidget host;
+    auto createTab = [&host](bool hasLabelProperty, const QString& text)
+    {
+        QToolButton* button = new QToolButton(&host);
+        Properties::set(button, Properties::SIDEBAR_TAB);
+        if (hasLabelProperty)
+        {
+            Properties::set(button, Properties::SIDEBAR_TAB_LABEL);
+        }
+        button->setCheckable(true);
+        button->setAutoRaise(true);
+        button->setIcon(pdf::PDFThemeIcons::getIcon(QStringLiteral("bookmark")));
+        button->setIconSize(QSize(18, 18));
+        button->setText(text);
+        return button;
+    };
+
+    // The users of today (the sidebar of a document, the panels, Edit Content): 32 x 32 whatever their text and
+    // their button style are
+    QToolButton* plain = createTab(false, QString());
+    QCOMPARE(plain->sizeHint(), QSize(32, 32));
+    plain->setText(QStringLiteral("Bookmarks"));
+    QCOMPARE(plain->sizeHint(), QSize(32, 32));
+    plain->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    QCOMPARE(plain->sizeHint(), QSize(32, 32));
+
+    // The labeled tab: as wide as its parts need
+    const QFont labelFont = pdf::PDFThemeFonts::getFont(pdf::PDFThemeFonts::Role::BodyMedium);
+    const int reviewWidth = qCeil(QFontMetricsF(labelFont).horizontalAdvance(QStringLiteral("Review")));
+    QToolButton* labeled = createTab(true, QStringLiteral("Review"));
+    QCOMPARE(labeled->sizeHint(), QSize(32, 32));
+    labeled->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    QCOMPARE(labeled->sizeHint(), QSize(10 + 18 + 8 + reviewWidth + 12, 32));
+    labeled->setText(QString());
+    QCOMPARE(labeled->sizeHint(), QSize(32, 32));
+    labeled->setText(QStringLiteral("Review"));
+
+    // The look of the three states: selected (bg/accent-subtle, text/accent, icon/accent), default (no fill,
+    // text/secondary, icon/default), disabled (no fill, text/disabled, icon/disabled) - on the sidebar, in both schemes
+    QToolButton* selected = createTab(true, QStringLiteral("Review"));
+    selected->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    selected->setChecked(true);
+    QToolButton* disabled = createTab(true, QStringLiteral("Review"));
+    disabled->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    disabled->setEnabled(false);
+    const QSize tabSize = labeled->sizeHint();
+    int left = 0;
+    for (QToolButton* button : { selected, labeled, disabled })
+    {
+        button->setGeometry(left, 0, tabSize.width(), tabSize.height());
+        left += tabSize.width();
+    }
+    host.resize(left, tabSize.height());
+
+    // The pointer of the platform rests at the origin of the screen, no tab may be hovered
+    host.move(300, 300);
+    host.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&host));
+
+    // The pixel of the area that differs most from the background: the best covered pixel of an antialiased stroke
+    auto getInk = [](const QImage& image, const QRect& area, const QColor& background)
+    {
+        QColor ink = background;
+        int best = 0;
+        for (int y = area.top(); y <= area.bottom(); ++y)
+        {
+            for (int x = area.left(); x <= area.right(); ++x)
+            {
+                const QColor color = image.pixelColor(x, y);
+                const int distance = qAbs(color.red() - background.red()) + qAbs(color.green() - background.green()) + qAbs(color.blue() - background.blue());
+                if (distance > best)
+                {
+                    best = distance;
+                    ink = color;
+                }
+            }
+        }
+        return ink;
+    };
+
+    for (const pdf::PDFThemeColors::Scheme scheme : { pdf::PDFThemeColors::Scheme::Light, pdf::PDFThemeColors::Scheme::Dark })
+    {
+        pdf::PDFThemeManager::getInstance()->setScheme(scheme);
+        QApplication::processEvents();
+        const QColor sidebar = token(Color::BgSidebar);
+
+        struct Case
+        {
+            QToolButton* button;
+            const char* name;
+            QColor fill;
+            Color text;
+            Color icon;
+        };
+        const Case cases[] =
+        {
+            // bg/accent-subtle is translucent: the fill seen is the token over the sidebar
+            { selected, "selected", blend(token(Color::BgAccentSubtle), sidebar), Color::TextAccent, Color::IconAccent },
+            { labeled, "default", sidebar, Color::TextSecondary, Color::IconDefault },
+            { disabled, "disabled", sidebar, Color::TextDisabled, Color::IconDisabled }
+        };
+        for (const Case& tabCase : cases)
+        {
+            QImage image(tabSize, QImage::Format_ARGB32);
+            image.fill(sidebar);
+            tabCase.button->render(&image, QPoint(), QRegion(), QWidget::DrawChildren);
+            const QByteArray context = QByteArray(tabCase.name) + (scheme == pdf::PDFThemeColors::Scheme::Light ? " light" : " dark");
+            QVERIFY2(countLeakPixels(image) == 0, context.constData());
+
+            // The fill of the tab (radius 8: the middle of its left edge is inside), nothing outside of its corner
+            QVERIFY2(isNear(image.pixelColor(2, 16), tabCase.fill), qPrintable(QString::fromLatin1(context) + QLatin1Char(' ') + image.pixelColor(2, 16).name()));
+            QVERIFY2(isNear(image.pixelColor(tabSize.width() - 3, 16), tabCase.fill), qPrintable(QString::fromLatin1(context) + QLatin1Char(' ') + image.pixelColor(tabSize.width() - 3, 16).name()));
+            QVERIFY2(isNear(image.pixelColor(0, 0), sidebar), context.constData());
+
+            // The icon lies in 10 .. 28, the label from 36, nothing in the paddings and in the gap between them
+            const QColor iconInk = getInk(image, QRect(10, 7, 18, 18), tabCase.fill);
+            const QColor textInk = getInk(image, QRect(36, 4, tabSize.width() - 36 - 12, 24), tabCase.fill);
+            QVERIFY2(isNear(iconInk, token(tabCase.icon), 30), qPrintable(QString::fromLatin1(context) + QLatin1Char(' ') + iconInk.name()));
+            QVERIFY2(isNear(textInk, token(tabCase.text), 30), qPrintable(QString::fromLatin1(context) + QLatin1Char(' ') + textInk.name()));
+            QVERIFY2(isNear(getInk(image, QRect(3, 4, 6, 24), tabCase.fill), tabCase.fill), context.constData());
+            QVERIFY2(isNear(getInk(image, QRect(30, 4, 4, 24), tabCase.fill), tabCase.fill), context.constData());
+            QVERIFY2(isNear(getInk(image, QRect(tabSize.width() - 10, 4, 7, 24), tabCase.fill), tabCase.fill), context.constData());
+        }
+    }
+    pdf::PDFThemeManager::getInstance()->setScheme(pdf::PDFThemeColors::Scheme::Light);
 }
 
 QTEST_MAIN(WidgetStyleTest)

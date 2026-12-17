@@ -97,7 +97,19 @@ public:
 
     /// Computes the fingerprint of the page content (excluding the own OCR layer),
     /// so it is stable when own layer is added, replaced or removed.
+    ///
+    /// The cost of the walk over the objects is bounded. A finished digest of an object is
+    /// remembered for the whole walk of the page (by its reference and the remaining depth) when
+    /// it does not depend on the path to it, so an object shared by many paths is digested once.
+    /// A walk, which needs more than FINGERPRINT_DESCENT_BUDGET descents into referenced objects
+    /// (only a structure, whose cycles make every digest depend on its path, gets there), digests
+    /// each further reference by its object number and generation without descending into it:
+    /// the fingerprint stays deterministic for the same document and is never empty. The digest of
+    /// a page, whose walk stays below the budget, is the same as without the bound.
     static QByteArray computePageFingerprint(const PDFDocument* document, PDFInteger pageIndex);
+
+    /// The number of descents into referenced objects of one page fingerprint (see above)
+    static constexpr size_t FINGERPRINT_DESCENT_BUDGET = 1000000;
 
     /// Computes the fingerprint of the page, in which the objects are replaced by
     /// placeholders (their content does not matter). Two revisions of a page with
@@ -106,6 +118,20 @@ public:
 
     /// Computes the fingerprint of the document (from all page fingerprints)
     static QByteArray computeDocumentFingerprint(const PDFDocument* document);
+
+    /// The fingerprints with an operation control (a digest of a large document takes long): the
+    /// control is asked before every object of the walk, before every content stream, at least
+    /// once per megabyte hashed and, for the document, between the pages. A canceled computation
+    /// returns an EMPTY byte array - the value a failed fingerprint has, which never matches a
+    /// project and is refused by the writer; a caller, which canceled, drops it. Not interruptible:
+    /// the decoding of one content stream (bounded by the limits of the stream filters). The result
+    /// of a computation, which was not canceled, is the same as without the control. Any thread; the
+    /// document is only read.
+    static QByteArray computePageFingerprint(const PDFDocument* document,
+                                             PDFInteger pageIndex,
+                                             const std::set<PDFObjectReference>& neutralObjects,
+                                             const PDFOperationControl* operationControl);
+    static QByteArray computeDocumentFingerprint(const PDFDocument* document, const PDFOperationControl* operationControl);
 
     /// Returns features used for the OCR rasterization (IMAGE-02: no color effects,
     /// no annotations, clipped to the crop box).

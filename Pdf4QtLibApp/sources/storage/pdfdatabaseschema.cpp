@@ -63,6 +63,11 @@ std::vector<PDFDatabaseMigration> PDFDatabaseSchema::getMigrations()
     version4.sql = createVersion4();
     migrations.push_back(std::move(version4));
 
+    PDFDatabaseMigration version5;
+    version5.version = 5;
+    version5.sql = createVersion5();
+    migrations.push_back(std::move(version5));
+
     return migrations;
 }
 
@@ -97,7 +102,7 @@ std::vector<PDFDatabaseTableInfo> PDFDatabaseSchema::getTables()
 {
     // Every version with new tables (a migration, which adds a table, adds its version here)
     std::vector<PDFDatabaseTableInfo> result;
-    for (const int version : { 1, 2, 3, 4 })
+    for (const int version : { 1, 2, 3, 4, 5 })
     {
         std::vector<PDFDatabaseTableInfo> tables = getTables(version);
         result.insert(result.end(), std::make_move_iterator(tables.begin()), std::make_move_iterator(tables.end()));
@@ -154,6 +159,15 @@ std::vector<PDFDatabaseTableInfo> PDFDatabaseSchema::getTables(int version)
             result.push_back(std::move(info));
         }
         return result;
+    }
+
+    if (version == 5)
+    {
+        // The key of a change is the scope: an instance learns which family of values changed
+        PDFDatabaseTableInfo info;
+        info.name = QStringLiteral("ocr_value");
+        info.keyExpression = QStringLiteral("%1.scope");
+        return { info };
     }
 
     if (version != 1)
@@ -521,6 +535,34 @@ CREATE INDEX measure_document_scale_last_used ON measure_document_scale(last_use
 )SQL";
 
     for (const PDFDatabaseTableInfo& table : getTables(4))
+    {
+        sql += createTriggers(table, nullptr);
+    }
+
+    return sql;
+}
+
+QByteArray PDFDatabaseSchema::createVersion5()
+{
+    // Recognize Text (OCR), stage O1 of the plan (GUI_overhaul/ocr_tool/plan.md): the settings of
+    // the tool and of its relatives behind PDFOCRSettingsStorage (PDFOcrRepository).
+    //  - ocr_value: one value of bytes (a JSON object written by PDFOCRSettings) by a scope and a
+    //    name. The scopes of today: "recognize" (the last configuration, the export options, the
+    //    options of the apply), "profile" (one row per named profile, the name is the name of the
+    //    profile), "batch" (Batch Recognize Text, stage O6), "prepare-scans" (Prepare Scanned
+    //    Pages, stage O8). A later stage adds names and scopes, never a column or a table.
+    // Nothing of the QSettings of the old Editor is imported. The rows are untrusted (another
+    // instance, another version, a damaged file): the repository bounds what it reads (a value of
+    // at most 16 MiB, at most 1 000 names of a scope) and PDFOCRSettings validates the content.
+    QByteArray sql = R"SQL(
+CREATE TABLE ocr_value(
+    scope TEXT NOT NULL,
+    name TEXT NOT NULL,
+    value BLOB NOT NULL,
+    PRIMARY KEY (scope, name));
+)SQL";
+
+    for (const PDFDatabaseTableInfo& table : getTables(5))
     {
         sql += createTriggers(table, nullptr);
     }

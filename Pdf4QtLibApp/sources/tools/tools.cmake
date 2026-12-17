@@ -406,3 +406,30 @@ list(APPEND PDF4QT_LIBAPP_TOOLS_SOURCES
     sources/tools/pdfapptoolgui_pagenumbers.cpp
     sources/tools/pdfapptoolgui_pagenumbers.h
 )
+
+# Recognize Text (OCR), stage O1 (GUI_overhaul/ocr_tool/plan.md): the page of the tool, its workspace and
+# its parts - each part in files of its own. APPEND-ONLY: a package of a later stage adds the lines of its
+# own files at the end of this list and edits no other line (packages written in parallel are merged by the
+# coordinator)
+list(APPEND PDF4QT_LIBAPP_TOOLS_SOURCES
+    sources/tools/pdfappocrcanvas.cpp
+    sources/tools/pdfappocrcanvas.h
+    sources/tools/pdfappocrcontributions.cpp
+    sources/tools/pdfappocrcontributions.h
+    sources/tools/pdfappocrengine.cpp
+    sources/tools/pdfappocrengine.h
+    sources/tools/pdfappocrfeatures.cpp
+    sources/tools/pdfappocrfeatures.h
+    sources/tools/pdfappocrpagelist.cpp
+    sources/tools/pdfappocrpagelist.h
+    sources/tools/pdfappocrpanel.cpp
+    sources/tools/pdfappocrpanel.h
+    sources/tools/pdfappocrphase.cpp
+    sources/tools/pdfappocrphase.h
+    sources/tools/pdfappocrtoolbar.cpp
+    sources/tools/pdfappocrtoolbar.h
+    sources/tools/pdfappocrworkspace.cpp
+    sources/tools/pdfappocrworkspace.h
+    sources/tools/pdfapptoolgui_ocr.cpp
+    sources/tools/pdfapptoolgui_ocr.h
+)

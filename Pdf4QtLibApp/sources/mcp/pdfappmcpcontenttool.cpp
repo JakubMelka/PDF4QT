@@ -523,18 +523,26 @@ QString PDFAppMcpContentTool::checkParameters(const PDFDocumentTool* tool, const
 
 PDFAppMcpContentTool::Refusal PDFAppMcpContentTool::checkUnsavedWork(const PDFAppMcpHost* host, const PDFAppDocument* document)
 {
-    if (!host || !document)
+    const QString toolId = getWorkingToolId(host, document);
+    if (toolId.isEmpty())
     {
         return Refusal();
     }
 
+    return { isContentTool(toolId) ? getUnsavedWorkText() : getToolWorkText(), PDFMcpActivityStatus::DeniedBusy };
+}
+
+QString PDFAppMcpContentTool::getWorkingToolId(const PDFAppMcpHost* host, const PDFAppDocument* document)
+{
+    if (!host || !document)
+    {
+        return QString();
+    }
+
+    // The open tool answers for itself (a virtual of its GUI): no tool is known here by its name
     const PDFAppDocumentTab* tab = host->getResolver().findTab(document);
     const PDFAppToolDocumentPage* page = tab ? qobject_cast<const PDFAppToolDocumentPage*>(tab->getPage()) : nullptr;
-    if (page && isContentTool(page->getToolId()) && page->hasUnsavedWork())
-    {
-        return { getUnsavedWorkText(), PDFMcpActivityStatus::DeniedBusy };
-    }
-    return Refusal();
+    return page && page->refusesOutsideChanges() ? page->getToolId() : QString();
 }
 
 PDFAppMcpContentTool::Refusal PDFAppMcpContentTool::checkCommit(const PDFAppMcpHost* host, const PDFDocumentTool* tool, const QVariantMap& parameters, const PDFAppDocument* document)
@@ -552,7 +560,7 @@ PDFAppMcpContentTool::Refusal PDFAppMcpContentTool::checkCommit(const PDFAppMcpH
     Refusal unsavedWork = checkUnsavedWork(host, document);
     if (unsavedWork.isRefused())
     {
-        unsavedWork.text = getUnsavedWorkReasonText();
+        unsavedWork.text = isContentTool(getWorkingToolId(host, document)) ? getUnsavedWorkReasonText() : getToolWorkReasonText();
         return unsavedWork;
     }
     if (!isContentTool(tool))
@@ -872,6 +880,16 @@ QString PDFAppMcpContentTool::getUnsavedWorkText()
 QString PDFAppMcpContentTool::getUnsavedWorkReasonText()
 {
     return QStringLiteral("The user has unsaved changes in Edit Content open in this document; a change of the document would make them impossible to apply.");
+}
+
+QString PDFAppMcpContentTool::getToolWorkText()
+{
+    return getToolWorkReasonText() + QStringLiteral(" Ask the user to finish or discard it first.");
+}
+
+QString PDFAppMcpContentTool::getToolWorkReasonText()
+{
+    return QStringLiteral("The user has work in progress in a tool open in this document (a running job, or results that are not written yet); a change of the document would make it unusable.");
 }
 
 QString PDFAppMcpContentTool::getToolOpenText()

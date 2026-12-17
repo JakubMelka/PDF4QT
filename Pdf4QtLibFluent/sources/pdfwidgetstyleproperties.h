@@ -104,6 +104,11 @@ public:
     /// QToolBar: row of the icon tabs of a sidebar
     static constexpr const char* SIDEBAR_TABS = "sidebarTabs";
 
+    /// QToolButton with SIDEBAR_TAB and Qt::ToolButtonTextBesideIcon: the tab shows its label next to
+    /// the icon and is as wide as they need (the tabs of PDFSideTabRow); without it a Sidebar tab is
+    /// always 32 x 32
+    static constexpr const char* SIDEBAR_TAB_LABEL = "sidebarTabLabel";
+
     /// QTabBar: tabs of the documents (they scroll, their labels are not elided).
     /// Other widgets: the top bar of the application holding the tabs of the
     /// documents and the button of a new tab (background bg/titlebar).

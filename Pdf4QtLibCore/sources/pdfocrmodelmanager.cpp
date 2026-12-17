@@ -300,17 +300,23 @@ void PDFOCRModelManager::setBuiltInDirectory(const QString& directory)
     m_builtInDirectory = QDir(directory).absolutePath();
 }
 
-void PDFOCRModelManager::loadBundledCatalog()
+PDFOCRCatalog PDFOCRModelManager::readBundledCatalog()
 {
     QFile file(QStringLiteral(":/ocr/tesseract-catalog.json"));
     if (file.open(QFile::ReadOnly))
     {
         QString errorMessage;
-        PDFOCRCatalog catalog = PDFOCRCatalog::fromBytes(file.readAll(), &errorMessage);
-        if (catalog.isValid())
-        {
-            setCatalog(std::move(catalog));
-        }
+        return PDFOCRCatalog::fromBytes(file.readAll(), &errorMessage);
+    }
+    return PDFOCRCatalog();
+}
+
+void PDFOCRModelManager::loadBundledCatalog()
+{
+    PDFOCRCatalog catalog = readBundledCatalog();
+    if (catalog.isValid())
+    {
+        setCatalog(std::move(catalog));
     }
 }
 
@@ -335,7 +341,18 @@ QString PDFOCRModelManager::getEngineUserDirectory(const QString& engineId) cons
 
 QString PDFOCRModelManager::getRuntimeDirectory(const QString& engineId) const
 {
-    return getEngineUserDirectory(engineId) + QStringLiteral("/runtime");
+    return getRuntimeDirectory(m_userDirectory, engineId);
+}
+
+QString PDFOCRModelManager::getRuntimeDirectory(const QString& userDirectory, const QString& engineId)
+{
+    return userDirectory + QStringLiteral("/") + sanitizeIdentifier(engineId) + QStringLiteral("/runtime");
+}
+
+QString PDFOCRModelManager::getLanguageCode(const QString& language)
+{
+    const int index = language.indexOf(QChar('@'));
+    return index == -1 ? language : language.left(index);
 }
 
 QString PDFOCRModelManager::sanitizeIdentifier(const QString& identifier)
@@ -384,9 +401,9 @@ QString PDFOCRModelManager::computeSha256(const QString& filePath)
     return QString::fromLatin1(hash.result().toHex());
 }
 
-void PDFOCRModelManager::scanBuiltIn(std::vector<InstalledFile>& files) const
+void PDFOCRModelManager::scanBuiltIn(const QString& builtInDirectory, std::vector<InstalledFile>& files)
 {
-    QDir engineDirectory(m_builtInDirectory + QStringLiteral("/tesseract"));
+    QDir engineDirectory(builtInDirectory + QStringLiteral("/tesseract"));
     if (!engineDirectory.exists())
     {
         return;
@@ -451,9 +468,9 @@ void PDFOCRModelManager::scanBuiltIn(std::vector<InstalledFile>& files) const
     }
 }
 
-void PDFOCRModelManager::scanUser(std::vector<InstalledFile>& files) const
+void PDFOCRModelManager::scanUser(const QString& userDirectory, const PDFOCRCatalog& catalog, std::vector<InstalledFile>& files)
 {
-    const QString engineDirectoryPath = getEngineUserDirectory(QStringLiteral("tesseract"));
+    const QString engineDirectoryPath = userDirectory + QStringLiteral("/") + sanitizeIdentifier(QStringLiteral("tesseract"));
     QDir engineDirectory(engineDirectoryPath);
     if (!engineDirectory.exists())
     {
@@ -523,7 +540,7 @@ void PDFOCRModelManager::scanUser(std::vector<InstalledFile>& files) const
                         file.engineVersion = metadata.value(QStringLiteral("engineVersion")).toString();
                     }
 
-                    if (const PDFOCRCatalogEntry* entry = m_catalog.find(file.id))
+                    if (const PDFOCRCatalogEntry* entry = catalog.find(file.id))
                     {
                         file.verified = !file.sha256.isEmpty() && file.sha256 == entry->sha256 && file.size == entry->size;
                         file.name = entry->name;
@@ -586,19 +603,21 @@ void PDFOCRModelManager::scanUser(std::vector<InstalledFile>& files) const
     }
 }
 
-void PDFOCRModelManager::loadState()
+QStringList PDFOCRModelManager::readHiddenModels(const QString& userDirectory)
 {
-    m_hiddenModels.clear();
+    QStringList hiddenModels;
 
-    QFile file(m_userDirectory + QStringLiteral("/catalog/") + QLatin1String(STATE_FILE));
+    QFile file(userDirectory + QStringLiteral("/catalog/") + QLatin1String(STATE_FILE));
     if (file.open(QFile::ReadOnly))
     {
         const QJsonObject state = QJsonDocument::fromJson(file.readAll()).object();
         for (const QJsonValue& value : state.value(QStringLiteral("hidden")).toArray())
         {
-            m_hiddenModels << value.toString();
+            hiddenModels << value.toString();
         }
     }
+
+    return hiddenModels;
 }
 
 void PDFOCRModelManager::saveState() const
@@ -640,16 +659,15 @@ bool PDFOCRModelManager::isInsideDirectory(const QString& path, const QString& d
     return QDir::cleanPath(path).startsWith(prefix, caseSensitivity);
 }
 
-void PDFOCRModelManager::performHousekeeping()
+bool PDFOCRModelManager::isHousekeepingDue() const
 {
-    if (m_housekeepingDone || !QDir(m_userDirectory).exists() || !m_activeDownloads.empty() || !m_downloadQueue.empty())
-    {
-        return;
-    }
-    m_housekeepingDone = true;
+    return !m_housekeepingDone && m_activeDownloads.empty() && m_downloadQueue.empty();
+}
 
+void PDFOCRModelManager::performHousekeeping(const QString& userDirectory)
+{
     // Another running instance can be in the middle of an installation
-    QLockFile lock(m_userDirectory + QStringLiteral("/") + QLatin1String(LOCK_FILE));
+    QLockFile lock(userDirectory + QStringLiteral("/") + QLatin1String(LOCK_FILE));
     lock.setStaleLockTime(0);
     if (!lock.tryLock(0))
     {
@@ -664,7 +682,7 @@ void PDFOCRModelManager::performHousekeeping()
 
     // 1. Interrupted activation of a model: "<file>.old" without the file is the last
     // working version and it is returned back; other leftovers are removed.
-    const QString engineDirectory = getEngineUserDirectory(QStringLiteral("tesseract"));
+    const QString engineDirectory = userDirectory + QStringLiteral("/") + sanitizeIdentifier(QStringLiteral("tesseract"));
     for (const PDFOCRModelProfile profile : PDFOCRConfiguration::getProfiles())
     {
         QDirIterator it(engineDirectory + QStringLiteral("/") + getProfileDirectoryName(profile), QStringList() << QStringLiteral("*.old") << QStringLiteral("*.new"), QDir::Files, QDirIterator::Subdirectories);
@@ -686,7 +704,7 @@ void PDFOCRModelManager::performHousekeeping()
 
     // 2. Temporary files of the downloads and of the verification left by a crash
     constexpr qint64 ONE_DAY = 24 * 3600;
-    const QFileInfoList downloads = QDir(m_userDirectory + QStringLiteral("/downloads")).entryInfoList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot);
+    const QFileInfoList downloads = QDir(userDirectory + QStringLiteral("/downloads")).entryInfoList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot);
     for (const QFileInfo& info : downloads)
     {
         if (!isOlderThan(info, ONE_DAY))
@@ -707,7 +725,7 @@ void PDFOCRModelManager::performHousekeeping()
     // 3. Runtime sets: unfinished sets left by a crash, and the sets not used for a long time.
     // Every set is a full copy of the models, so they must not grow without a limit.
     constexpr qint64 UNUSED_SET_LIFETIME = 30 * ONE_DAY;
-    const QFileInfoList runtimeSets = QDir(getRuntimeDirectory(QStringLiteral("tesseract"))).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot);
+    const QFileInfoList runtimeSets = QDir(engineDirectory + QStringLiteral("/runtime")).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot);
     for (const QFileInfo& info : runtimeSets)
     {
         const QFileInfo completeInfo(info.absoluteFilePath() + QStringLiteral("/") + QLatin1String(RUNTIME_COMPLETE_FILE));
@@ -746,12 +764,79 @@ bool PDFOCRModelManager::removeRuntimeSet(const QString& setDirectory)
 
 void PDFOCRModelManager::refresh()
 {
-    performHousekeeping();
-    loadState();
+    applyScan(createScanTask()());
+}
 
-    std::vector<InstalledFile> installedFiles;
-    scanBuiltIn(installedFiles);
-    scanUser(installedFiles);
+PDFOCRModelManager::ScanTask PDFOCRModelManager::createScanTask(bool withBundledCatalog)
+{
+    // Copies for the task: it never touches the manager (it may run in another thread)
+    const QString userDirectory = m_userDirectory;
+    const QString builtInDirectory = m_builtInDirectory;
+    const bool isHousekeepingDue = this->isHousekeepingDue();
+    PDFOCRCatalog currentCatalog;
+    if (!withBundledCatalog)
+    {
+        QMutexLocker lock(&m_mutex);
+        currentCatalog = m_catalog;
+    }
+
+    return [userDirectory, builtInDirectory, isHousekeepingDue, currentCatalog, withBundledCatalog]()
+    {
+        ScanData scan;
+        scan.m_userDirectory = userDirectory;
+        scan.m_builtInDirectory = builtInDirectory;
+
+        PDFOCRCatalog catalog = currentCatalog;
+        if (withBundledCatalog)
+        {
+            // An invalid bundled catalog leaves the manager without one, as loadBundledCatalog does
+            catalog = readBundledCatalog();
+            if (catalog.isValid())
+            {
+                scan.m_catalog = catalog;
+                scan.m_hasCatalog = true;
+            }
+            else
+            {
+                catalog = PDFOCRCatalog();
+            }
+        }
+
+        // The housekeeping waits for the user directory, as it always did
+        if (isHousekeepingDue && QDir(userDirectory).exists())
+        {
+            performHousekeeping(userDirectory);
+            scan.m_isHousekeepingDone = true;
+        }
+
+        scan.m_hiddenModels = readHiddenModels(userDirectory);
+        scanBuiltIn(builtInDirectory, scan.m_files);
+        scanUser(userDirectory, catalog, scan.m_files);
+        scan.m_isValid = true;
+        return scan;
+    };
+}
+
+bool PDFOCRModelManager::applyScan(const ScanData& scan)
+{
+    if (!scan.isValid() || scan.m_userDirectory != m_userDirectory || scan.m_builtInDirectory != m_builtInDirectory)
+    {
+        // A scan of other directories than those of now says nothing about the models
+        return false;
+    }
+
+    if (scan.m_isHousekeepingDone)
+    {
+        m_housekeepingDone = true;
+    }
+    if (scan.m_hasCatalog)
+    {
+        QMutexLocker lock(&m_mutex);
+        m_catalog = scan.m_catalog;
+    }
+    m_hiddenModels = scan.m_hiddenModels;
+
+    const std::vector<InstalledFile>& installedFiles = scan.m_files;
 
     std::vector<PDFOCRModelInfo> models;
 
@@ -899,6 +984,7 @@ void PDFOCRModelManager::refresh()
     }
 
     Q_EMIT modelsChanged();
+    return true;
 }
 
 std::vector<PDFOCRModelInfo> PDFOCRModelManager::getModels() const
@@ -1181,6 +1267,45 @@ PDFOCRResolvedModelSet PDFOCRModelManager::resolveModelSet(const QString& engine
                                                            PDFOCRModelProfile profile,
                                                            PDFOCRError* error)
 {
+    // Snapshot of the shared data (the function can run in a worker thread, R12)
+    const std::vector<PDFOCRModelInfo> models = getModels();
+    PDFOCRCatalog catalog;
+    {
+        QMutexLocker lock(&m_mutex);
+        catalog = m_catalog;
+    }
+
+    return resolveModelSet(m_userDirectory, models, catalog, engineId, languages, profile, error);
+}
+
+PDFOCRModelManager::ResolveTask PDFOCRModelManager::createResolveTask(const QString& engineId, const QStringList& languages, PDFOCRModelProfile profile) const
+{
+    // Copies for the task: it never touches the manager (it may run in another thread, and the
+    // manager may be gone or have other directories when it runs)
+    const QString userDirectory = m_userDirectory;
+    const std::vector<PDFOCRModelInfo> models = getModels();
+    PDFOCRCatalog catalog;
+    {
+        QMutexLocker lock(&m_mutex);
+        catalog = m_catalog;
+    }
+
+    return [userDirectory, models, catalog, engineId, languages, profile]()
+    {
+        ResolveData data;
+        data.set = resolveModelSet(userDirectory, models, catalog, engineId, languages, profile, &data.error);
+        return data;
+    };
+}
+
+PDFOCRResolvedModelSet PDFOCRModelManager::resolveModelSet(const QString& userDirectory,
+                                                           const std::vector<PDFOCRModelInfo>& models,
+                                                           const PDFOCRCatalog& catalog,
+                                                           const QString& engineId,
+                                                           const QStringList& languages,
+                                                           PDFOCRModelProfile profile,
+                                                           PDFOCRError* error)
+{
     PDFOCRResolvedModelSet set;
     set.profile = profile;
 
@@ -1212,14 +1337,6 @@ PDFOCRResolvedModelSet PDFOCRModelManager::resolveModelSet(const QString& engine
 
     std::vector<Selected> selected;
 
-    // Snapshot of the shared data (the function can run in a worker thread, R12)
-    const std::vector<PDFOCRModelInfo> models = getModels();
-    PDFOCRCatalog catalog;
-    {
-        QMutexLocker lock(&m_mutex);
-        catalog = m_catalog;
-    }
-
     for (const QString& language : languages)
     {
         const PDFOCRModelInfo* found = nullptr;
@@ -1239,7 +1356,7 @@ PDFOCRResolvedModelSet PDFOCRModelManager::resolveModelSet(const QString& engine
 
         Selected item;
         item.language = language;
-        item.languageCode = getLanguageWithoutImport(language, nullptr);
+        item.languageCode = getLanguageCode(language);
         item.path = found->path;
         item.sha256 = found->installedSha256.isEmpty() ? computeSha256(found->path) : found->installedSha256;
         item.id = found->id;
@@ -1292,7 +1409,7 @@ PDFOCRResolvedModelSet PDFOCRModelManager::resolveModelSet(const QString& engine
 
             Selected item;
             item.language = dependency->language;
-            item.languageCode = getLanguageWithoutImport(dependency->language, nullptr);
+            item.languageCode = getLanguageCode(dependency->language);
             item.path = dependency->path;
             item.sha256 = dependency->installedSha256.isEmpty() ? computeSha256(dependency->path) : dependency->installedSha256;
             item.id = dependency->id;
@@ -1353,12 +1470,12 @@ PDFOCRResolvedModelSet PDFOCRModelManager::resolveModelSet(const QString& engine
     }
     const QString setHash = QString::fromLatin1(hash.result().toHex().left(24));
 
-    const QString runtimeDirectory = getRuntimeDirectory(engineId) + QStringLiteral("/") + setHash;
+    const QString runtimeDirectory = getRuntimeDirectory(userDirectory, engineId) + QStringLiteral("/") + setHash;
     const QString tessdataDirectory = runtimeDirectory + QStringLiteral("/tessdata");
 
     // Build the set under the lock (LANG-07)
     std::unique_ptr<QLockFile> lock;
-    if (PDFOCRError lockError = acquireLock(lock))
+    if (PDFOCRError lockError = acquireLock(userDirectory, lock))
     {
         if (error)
         {
@@ -1399,10 +1516,10 @@ PDFOCRResolvedModelSet PDFOCRModelManager::resolveModelSet(const QString& engine
             requiredBytes += QFileInfo(item.path).size();
         }
 
-        const qint64 availableBytes = getAvailableSpace();
+        const qint64 availableBytes = getAvailableSpace(userDirectory);
         if (availableBytes >= 0 && availableBytes < requiredBytes + (qint64(16) << 20))
         {
-            return fail(PDFOCRErrorCode::OutOfDiskSpace, PDFTranslationContext::tr("Not enough free space in '%1' to prepare the model set (%2 MB required).").arg(m_userDirectory).arg(requiredBytes / (1024 * 1024) + 1));
+            return fail(PDFOCRErrorCode::OutOfDiskSpace, PDFTranslationContext::tr("Not enough free space in '%1' to prepare the model set (%2 MB required).").arg(userDirectory).arg(requiredBytes / (1024 * 1024) + 1));
         }
 
         // The set is built in place under the lock and published by the marker file, which
@@ -1529,8 +1646,13 @@ PDFOCRResolvedModelSet PDFOCRModelManager::resolveModelSet(const QString& engine
 
 qint64 PDFOCRModelManager::getAvailableSpace() const
 {
-    QDir().mkpath(m_userDirectory);
-    QStorageInfo storage(m_userDirectory);
+    return getAvailableSpace(m_userDirectory);
+}
+
+qint64 PDFOCRModelManager::getAvailableSpace(const QString& userDirectory)
+{
+    QDir().mkpath(userDirectory);
+    QStorageInfo storage(userDirectory);
     if (!storage.isValid())
     {
         return -1;
