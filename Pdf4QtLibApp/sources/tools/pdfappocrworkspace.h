@@ -30,11 +30,17 @@
 #include "pdfdocumenttool_ocr.h"
 #include "pdfocrdocumentstate.h"
 #include "pdfocrparts.h"
+#include "pdfocrrun.h"
 #include "pdfocrrunplanner.h"
 
 #include <QMenu>
 #include <QObject>
 #include <QPointer>
+#include <QStringList>
+
+#include <map>
+#include <set>
+#include <vector>
 
 namespace pdf
 {
@@ -67,14 +73,34 @@ class PDFOCRRuntime;
 ///  - THE SETTINGS are read once from the storage of the application (PDFOcrRepository behind
 ///    PDFOCRSettings, with the load rules) into the session; again after the first list of the
 ///    models arrived, while the user has not touched them. saveSettings writes them back.
+///  - THE PAGE PASS (PDFOCRPagePass) is started by the page of the tool when the first revision is
+///    held (PDFAppToolGUIOcr) and follows the revisions of the state itself; the page list hands it
+///    its visible rows. A workspace without the page (the rows of a part) has no pass.
+///  - THE PLAN OF THE CHECKED PAGES (getRunPlan) IS KEPT AND UPDATED: a change of one page
+///    (PDFOCRDocumentState::pageChanged - the page pass delivers its batches so, a result arrives
+///    so) plans that page again and replaces it in the kept plan (its counts, its region conflict);
+///    everything else (a revision, the checked pages, the configuration, the engine, the models,
+///    many pages at once, invalidate of a part) plans all checked pages again, once, when the plan
+///    is read. So a pass over n pages costs the planner O(n), not O(n^2 / batch). A page whose
+///    languages would change the union of the plan plans all again (a plan of other languages has
+///    other errors). getPlannedPageCount counts the pages planned (the rows of the budget).
 ///  - THE FACTS OF THE FRAME (getConfirmFacts): the phase and the numbers of the confirm button
-///    and the status bar. They are computed at most once per turn of the event loop however many
-///    pages change (the plan of a run is linear in the pages): a change marks them old, one
-///    queued call emits changed(), the first reader computes them again.
-///  - THE CONFIRM BUTTON'S ACTIONS: startRecognition (plans by PDFOCRRunPlanner and starts
-///    PDFOCRRun; a refusal comes back as an outcome with its reason, never a dialog),
-///    stopRecognition, createApplyPlan (the plan of ONE run of PDFDocumentToolOcr through the
-///    shell).
+///    and the status bar, from the kept plan. They are computed at most once per turn of the event
+///    loop however many pages change: a change marks them old, one queued call emits changed(), the
+///    first reader computes them again.
+///  - THE CONFIRM BUTTON'S ACTIONS: startRecognition (plans the checked pages - or the chosen ones
+///    of startRecognition(pages) - by PDFOCRRunPlanner with the model list of the runtime, never a
+///    download, and starts PDFOCRRun; pages not analyzed yet are analyzed by the run first; a
+///    refusal comes back as an outcome with the reason of the plan, never a dialog),
+///    stopRecognition.
+///  - THE APPLY (ONE plan per run of the shell): prepareApply creates the plan of PDFDocumentToolOcr
+///    once (createApplyPlan; a removal by the kind of requestRemoval) and keeps its outcome and its
+///    kind; beginApply sets the activity Applying when the shell's run has started; dropApply
+///    forgets a plan whose run did not start; finishApply ends the activity when the shell is back
+///    in Editing: a written apply the tab took (another version of its document, the outcome
+///    filled) becomes the applied revision (PDFOCRDocumentState::setAppliedRevision with the
+///    fingerprints of the outcome), a removal the tab took a new revision (setRevision) then
+///    None, anything else (a copy, discarded, stopped, failed, nothing to do) None.
 ///  - THE MENUS of the contribution points (openMenu): one menu at a time, owned by the workspace,
 ///    opened without a nested event loop.
 ///
@@ -131,12 +157,65 @@ public:
 
     // ------------------------------------------------------------------ the frame
 
+    /// The kept plan of the checked pages (see the class), updated when it is read
+    const PDFOCRRunPlan& getRunPlan() const;
+
+    /// A copy of getRunPlan (no planning of its own)
     PDFOCRRunPlan createRunPlan() const;
+
+    /// The pages the workspace has planned since its creation (the budget of the kept plan; tests)
+    qint64 getPlannedPageCount() const { return m_plannedPageCount; }
+
     const PDFAppOcrConfirmFacts& getConfirmFacts() const;
 
+    /// Starts a recognition of the checked pages (see the class)
     PDFOCRPartOutcome startRecognition();
+
+    /// Starts a recognition of the given pages without changing the checked pages ("Recognize this
+    /// page", "Recognize Remaining N Pages"); pages outside of the document are left out
+    PDFOCRPartOutcome startRecognition(const std::set<PDFInteger>& pages);
+
     void stopRecognition();
+
+    /// The plan of an apply of the request of the session, made now (no state is kept)
     PDFOCRToolPlan createApplyPlan() const;
+
+    // ------------------------------------------------------------------ the apply (one plan per run)
+
+    /// The plan of the next run of the shell (see the class): created once, its outcome and its kind
+    /// kept. The kind is the removal while requestRemoval is pending, else the request's.
+    PDFOCRToolPlan prepareApply();
+
+    /// The pages the next plan of prepareApply leaves out (PDFOCRApplyRequest::excludedPages; frame 94,
+    /// "Uncheck Page N and Retry": the page whose write failed). prepareApply takes them for its one plan; an
+    /// empty set forgets them.
+    void setApplyExcludedPages(std::set<PDFInteger> pages);
+
+    /// The shell's run of the prepared plan has started: the activity Applying. \returns it is set
+    bool beginApply();
+
+    /// The prepared plan's run did not start (refused): the plan is forgotten
+    void dropApply();
+
+    /// The shell is back in Editing after the run of the prepared plan (see the class). \p document is
+    /// the document of the tab now with its version and how the tab renders it.
+    void finishApply(const PDFDocumentPointer& document, quint64 version, const QString& filePath, const PDFDocumentToolRenderContext& rendering, const PDFCMSPointer& cms);
+
+    /// A plan is prepared or its run runs (between prepareApply and finishApply / dropApply)
+    bool isApplyPrepared() const { return m_isApplyPrepared; }
+
+    /// The kind of the prepared plan (None without one)
+    PDFOCRToolPlan::Kind getApplyKind() const { return m_applyKind; }
+
+    /// The outcome of the prepared plan, shared with the run of the shell (nullptr without one)
+    const PDFOCRApplyOutcomePointer& getApplyOutcome() const { return m_applyOutcome; }
+
+    /// The removal of the text layer from PDF4QT is asked (the question of frame 112 answered): the
+    /// next run of the shell removes it (prepareApply); the GUI confirms the shell from the event
+    /// loop on removalRequested. Refused (false) after shutDown and while something runs.
+    bool requestRemoval();
+    bool isRemovalRequested() const { return m_isRemovalRequested; }
+    void cancelRemoval();
 
     // ------------------------------------------------------------------ the menus
 
@@ -150,9 +229,31 @@ public:
     /// polls has changed: the progress of a run)
     void invalidate();
 
+    /// The progress of the shell's run of the write has changed (the count of frame 86): the facts
+    /// are old, ONE changed() is queued - the kept plan stays
+    void notifyApplyProgress();
+
     // ------------------------------------------------------------------ the end
 
     void shutDown();
+
+    /// The facts of a version of the tab: those of the document, the two permissions by the tab
+    /// (PDFAppDocumentPermissions: an unlocked owner password allows them) - the contract of
+    /// PDFOCRDocumentFacts
+    static PDFOCRDocumentFacts createFacts(const PDFDocument* document, const QString& filePath);
+
+    /// The refusal of startRecognition(pages) without a page of the document
+    static QString getNoPageOfDocumentText();
+
+    /// THE PAGE OF A WRITE THAT IS SHOWN (frame 86: "page 31 of 43" of the status and of the card,
+    /// "Stop (31/43)"): the page being written - the finished pages + 1, bounded by \p totalPages;
+    /// 0 without a page to write. The one rule of the three texts.
+    static int getShownWritePage(int finishedPages, int totalPages);
+
+    /// The pages whose text layer from PDF4QT the plan recognizes again and replaces (frame 18: the policy
+    /// "Replace the text layer from PDF4QT", a page Recognize with the own layer by its analysis), ascending;
+    /// bounded by the pages of the plan. The one rule of the note of the card and of the status.
+    static std::vector<PDFInteger> getReplacedLayerPages(const PDFOCRRunPlan& plan, const PDFOCRDocumentState* state);
 
 Q_SIGNALS:
     /// Something the frame shows has changed (the phase, the pages, the checked pages, the engine,
@@ -161,11 +262,27 @@ Q_SIGNALS:
 
     void currentPageChanged();
 
+    /// requestRemoval was accepted: the GUI runs the shell (from the event loop)
+    void removalRequested();
+
 private:
     void onStateChanged();
+    void onFactsChanged();
+    void onPhaseChanged();
     void onStatePageChanged(qint64 pageIndex);
     void onModelsRefreshed();
     void onChangeQueued();
+    void onRunFinished(const pdf::PDFOCRRunReport& report);
+
+    /// The plan of the pages of the held revision, with the engine and the models of now
+    PDFOCRRunPlan planPages(const std::vector<PDFInteger>& pages) const;
+
+    /// Plans the changed pages again in the kept plan (see the class); \returns false = the kept
+    /// plan must be made again whole
+    bool updateRunPlanPages() const;
+
+    /// The environment and the facts of a version of the tab (nullptr environment = refused)
+    PDFOCRRevisionEnvironmentPointer createEnvironment(const PDFDocumentPointer& document, const PDFDocumentToolRenderContext& rendering, const PDFCMSPointer& cms) const;
 
     QPointer<PDFAppContext> m_context;
     QPointer<PDFOCRRuntime> m_runtime;
@@ -182,6 +299,29 @@ private:
     bool m_isChangeQueued = false;
     mutable bool m_areFactsOld = true;
     mutable PDFAppOcrConfirmFacts m_facts;
+
+    // The kept plan of the checked pages (see the class)
+    mutable PDFOCRRunPlan m_runPlan;
+    mutable PDFOCRRunPlanInput m_runPlanBase;       ///< The input of the kept plan without its pages
+    mutable std::set<PDFInteger> m_changedPlanPages;    ///< Pages changed since the plan (bounded by the pages of the document)
+    mutable std::map<PDFInteger, QStringList> m_runPlanPageLanguages;   ///< Recognized pages of the kept plan, which add languages to the common ones
+    mutable std::map<QString, int> m_runPlanLanguageCounts;             ///< Those languages with their count of pages (a set, not an order)
+    mutable bool m_isRunPlanOld = true;
+    mutable qint64 m_plannedPageCount = 0;
+    bool m_isSettingsReloadPending = false;         ///< The models came while something ran: the settings are read when the activity is None
+
+    // The end of the last run (the status text; frames 53 - 57)
+    bool m_hasLastRun = false;
+    PDFOCRRunReport m_lastRunReport;
+
+    // The apply of the shell's run
+    PDFOCRApplyOutcomePointer m_applyOutcome;
+    PDFOCRToolPlan::Kind m_applyKind = PDFOCRToolPlan::Kind::None;
+    int m_applyPageCount = 0;                       ///< The pages the prepared plan writes (the Stop count)
+    bool m_isApplyPrepared = false;
+    bool m_isRemovalRequested = false;
+    bool m_isApplyOfAllResults = false;             ///< The prepared plan writes every page with a result (frame 89)
+    std::set<PDFInteger> m_applyExcludedPages;      ///< Left out of the next plan of prepareApply (one plan)
 };
 
 }   // namespace pdf

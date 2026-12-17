@@ -803,6 +803,10 @@ private:
     void refreshDocumentCommands();
 
     bool m_hadSaveQuestion = false;                         ///< hasSaveQuestion at the last rememberSaveQuestion
+    bool m_isStopTextOwn = false;                           ///< The Stop button has the text of PDFDocumentToolGUI::getStopText (updateToolbar)
+
+    /// The GUI runs work of its own in the state Editing (PDFDocumentToolGUI::isOwnRunActive): Stop and Esc stop it
+    bool isOwnRunActive() const;
 
     QPointer<PDFAppToolToolbar> m_toolbar;
     QPointer<PDFAppToolSidePanel> m_rightPanel;

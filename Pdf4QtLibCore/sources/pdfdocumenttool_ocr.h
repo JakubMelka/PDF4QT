@@ -29,6 +29,7 @@
 #include <QMutex>
 
 #include <any>
+#include <atomic>
 #include <map>
 #include <memory>
 
@@ -40,10 +41,15 @@ namespace pdf
 /// with the plan and keeps a copy of the pointer; the run of the plan (stage O2, the apply package:
 /// PDFOCRApplyProcessor's fingerprints of the written document) fills it in the thread of the
 /// shell's run, before the run returns its result; the page reads it in the GUI thread in the slot
-/// of the shell's result, when the tab got the written document as its new version. A run that
-/// wrote nothing (refused, failed, canceled) leaves it empty; a result kept as a copy (another
-/// document) is not the revision of the tab - the page does not use it then. Thread safe (one
-/// mutex; the hand-over is a value copy).
+/// of the shell's result, when the tab got the written document as its new version. A removal of
+/// the layer fills it with the fingerprints of the pages it changed whose result matched the page
+/// in the planned revision (PDFOCRApplyWork::matchingPages), in the document without the layer
+/// (the page binds their results to them, not applied: PDFOCRDocumentState::setRemovedRevision;
+/// every other result stays what it was). A run that wrote nothing (refused, failed, canceled while the tool ran)
+/// leaves it empty; a stop that comes after the tool has returned (PDFDocumentTool::run asks the control
+/// once more) may find it filled - the result is Stopped then and the tab gets no document, so the
+/// page never reads it. A result kept as a copy (another document) is not the revision of the
+/// tab - the page does not use it then. Thread safe (one mutex; the hand-over is a value copy).
 class PDF4QTLIBCORESHARED_EXPORT PDFOCRApplyOutcome
 {
 public:
@@ -58,10 +64,30 @@ public:
     /// \returns the run has written, with the fingerprints of the written pages (any thread)
     bool getWrittenFingerprints(std::map<PDFInteger, QByteArray>* fingerprints) const;
 
+    /// THE PROGRESS OF THE WRITE (frame 86, "page 31 of 43"): the run counts every page of the
+    /// write the processor has finished (any thread); the page reads it while the shell's run
+    /// runs (the GUI thread, polled by the shell's progress)
+    void addWrittenPage();
+    int getWrittenPageCount() const;
+
+    /// The pages the count of the write reaches (the start of the count of PDFOCRApplyProcessor::
+    /// execute: the planned pages without those changed before the run); 0 before the count has
+    /// started (any thread)
+    void setPageCount(int count);
+    int getPageCount() const;
+
+    /// The page gave the plan up before its run wrote anything (its run started while the tool
+    /// was busy, finding R10a-17): the run writes nothing (any thread)
+    void abandon();
+    bool isAbandoned() const;
+
 private:
     mutable QMutex m_mutex;
     bool m_isWritten = false;
+    bool m_isAbandoned = false;
     std::map<PDFInteger, QByteArray> m_fingerprints;
+    std::atomic<int> m_writtenPageCount = 0;
+    std::atomic<int> m_pageCount = 0;
 };
 
 using PDFOCRApplyOutcomePointer = std::shared_ptr<PDFOCRApplyOutcome>;
@@ -93,9 +119,10 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRToolPlan
     /// user plans again. Nothing planned on an old revision is ever written.
     PDFOCRPlanTicket ticket;
 
-    /// The work of the kind: the value of the part that builds it (stage O2: the plan of
-    /// PDFOCRApplyProcessor with its request, or the pages of a removal - pdfocrapplyplan.h).
-    /// Plain data; the run only reads it.
+    /// The work of the kind: PDFOCRApplyWork of PDFOCRApplyPlanner::createPlan (pdfocrapplyplan.h:
+    /// the plan of PDFOCRApplyProcessor with the copies of the results, or the pages of a removal,
+    /// with the facts of the revision). Plain data; the run only reads it. A plan without it writes
+    /// nothing (NothingToDo).
     std::any work;
 };
 
@@ -108,9 +135,14 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRToolPlan
 ///     parameters. Until then no assistant sees the tool (PDFAppMcpCatalogTools keeps one named
 ///     list of the tool ids it does not offer).
 ///
-/// Stage O1 builds the frame of the tool: the registration, the permissions, the refusal of a
-/// plan of another revision. Without a plan a run is NothingToDo with a reason; with a plan of the
-/// revision it is NothingToDo with "not available yet" until stage O2 writes executePlan.
+/// Stage O1 built the frame of the tool: the registration, the permissions, the refusal of a
+/// plan of another revision. Without a plan a run is NothingToDo with a reason. Stage O2 runs the
+/// plan of the revision (executePlan): the apply over PDFOCRApplyProcessor::execute, the removal
+/// over PDFOCRApplyProcessor::removeLayers, cancel by the control of the run (Stopped, nothing of
+/// the run is used), the progress as one phase (the processor reports no steps of its own). The
+/// result carries pages and counts, never recognized text (decision D: a note of the writer, which
+/// may quote a word, is shown only with CopyContent). A certified document (P 2 or 3) gets its
+/// certification removed like every run that changes the pages, its written layers bound again.
 ///
 /// The catalog row has no permission (the recognition and the export open on a document that
 /// cannot be changed): the tool asks for Modify (ISO 32000-2, Table 22, bit 4) for a run that
@@ -155,9 +187,20 @@ public:
     virtual std::vector<PDFDocumentToolParameterError> validate(const PDFDocumentToolContext& context, const QVariantMap& parameters) const override;
     virtual PDFDocumentToolResult execute(const PDFDocumentToolContext& context, const QVariantMap& parameters, const PDFOperationControl* control, PDFProgressSink* progress) const override;
 
-    /// The reasons of a run that does nothing
+    /// The reason of a run that does nothing
     static QString getNoPlanText();
-    static QString getNotBuiltText();
+
+    /// The reason of a run whose plan the page gave up (PDFOCRApplyOutcome::abandon)
+    static QString getAbandonedPlanText();
+
+    /// The data of a failed write: the page (from 1) whose written layer failed its validation
+    /// (frame 94, "Uncheck Page 17 and Retry"); missing = no page is named
+    static constexpr const char* DATA_FAILED_PAGE = "failedPage";
+
+    /// The data of a failed write with DATA_FAILED_PAGE: what the validation of the page found
+    /// (PDFOCRApplyProcessor::Result::failedPageDetail; frame 94, the reason in the box), only with
+    /// the permission CopyContent; missing = nothing beyond the failure of the validation
+    static constexpr const char* DATA_FAILED_DETAIL = "failedDetail";
 
     /// The reason of a run whose parameter PARAMETER_MODE says another action than its plan
     static QString getModeMismatchText();
@@ -166,7 +209,7 @@ private:
     /// The parameter says another action than the plan (a run without a plan has no action)
     bool isModeMismatch(const QVariantMap& parameters) const;
 
-    /// The work of a plan of the held revision. Stage O2 (the apply package) writes it.
+    /// The work of a plan of the held revision (the class)
     PDFDocumentToolResult executePlan(const PDFDocumentToolContext& context, const PDFOperationControl* control, PDFProgressSink* progress) const;
 
     PDFOCRToolPlan m_plan;

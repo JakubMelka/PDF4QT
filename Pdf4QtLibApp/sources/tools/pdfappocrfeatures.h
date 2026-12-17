@@ -56,6 +56,7 @@ enum class PDFAppOcrFeature
     // ---- stage O3 (review)
     ReviewTab,
     FindTab,
+    OnlyReviewedWords,  ///< "Write only reviewed words" of the section Output (nothing can be reviewed before O3)
 
     // ---- stage O4 (regions, outputs, project, export, compression)
     RegionsMenu,

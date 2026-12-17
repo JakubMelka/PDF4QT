@@ -36,6 +36,7 @@ namespace pdf
 {
 class PDFDocument;
 class PDFDocumentBuilder;
+class PDFProgressSink;
 
 /// Writer of the invisible text layer (chapter 9 of the OCR specification).
 /// The text is written with standard text operators in rendering mode 3
@@ -156,6 +157,14 @@ public:
                         const PDFDocument* originalDocument,
                         const std::vector<PageRequest>& pages,
                         const Options& options);
+
+    /// The same, and \p progress (may be null) gets one step() for every request the loop has
+    /// finished, in the calling thread (no start(), no finish(): the caller owns the count)
+    static Report apply(PDFDocumentBuilder* builder,
+                        const PDFDocument* originalDocument,
+                        const std::vector<PageRequest>& pages,
+                        const Options& options,
+                        PDFProgressSink* progress);
 
     /// Removes the own OCR layer of the page including the private data (PDF-11).
     /// Returns true, if the layer was removed.

@@ -769,6 +769,31 @@ void PDFDocumentToolGUI::prepareEnvironment(PDFAppToolRunEnvironment* environmen
     Q_UNUSED(environment);
 }
 
+bool PDFDocumentToolGUI::isOwnRunActive() const
+{
+    return false;
+}
+
+void PDFDocumentToolGUI::stopOwnRun()
+{
+
+}
+
+QString PDFDocumentToolGUI::getStopText() const
+{
+    return QString();
+}
+
+bool PDFDocumentToolGUI::isStopEnabled() const
+{
+    return true;
+}
+
+bool PDFDocumentToolGUI::isKeptAfterResult() const
+{
+    return false;
+}
+
 void PDFDocumentToolGUI::onParametersChanged(const QString& name)
 {
     Q_UNUSED(name);

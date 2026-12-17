@@ -30,6 +30,7 @@
 #include "pdfimagecompressor.h"
 #include "pdfimageconversion.h"
 #include "pdfimageoptimizer.h"
+#include "pdfprogress.h"
 
 #include <QMutex>
 #include <QThread>
@@ -888,7 +889,7 @@ bool PDFOCRImageCompressor::encodeBitonal(const QImage& bitonal, PDFOCRBitonalEn
     return hasResult;
 }
 
-void PDFOCRImageCompressor::processPages(const PDFDocument* document, const std::vector<PDFInteger>& pages, ImageCompressionJob& job, qint64 memoryBudget, const PDFOperationControl* operationControl)
+void PDFOCRImageCompressor::processPages(const PDFDocument* document, const std::vector<PDFInteger>& pages, ImageCompressionJob& job, qint64 memoryBudget, const PDFOperationControl* operationControl, PDFProgressSink* progress)
 {
     // The samples of the device color spaces are decoded exactly by the generic color
     // management system, which is required by the lossless re-encoding
@@ -922,6 +923,15 @@ void PDFOCRImageCompressor::processPages(const PDFDocument* document, const std:
         else
         {
             std::for_each(pages.begin() + start, pages.begin() + end, processPage);
+        }
+
+        // The batch is done (the execution has joined): its pages are counted in this thread
+        if (progress)
+        {
+            for (size_t i = start; i < end; ++i)
+            {
+                progress->step();
+            }
         }
     }
 }
@@ -1000,6 +1010,17 @@ PDFDocument PDFOCRImageCompressor::compress(const PDFDocument* document,
                                             const PDFOperationControl* operationControl,
                                             PDFOCRCompressionReport* report)
 {
+    return compress(document, pages, settings, memoryBudget, operationControl, report, nullptr);
+}
+
+PDFDocument PDFOCRImageCompressor::compress(const PDFDocument* document,
+                                            const std::vector<PDFInteger>& pages,
+                                            const PDFOCRCompressionSettings& settings,
+                                            qint64 memoryBudget,
+                                            const PDFOperationControl* operationControl,
+                                            PDFOCRCompressionReport* report,
+                                            PDFProgressSink* progress)
+{
     if (!document)
     {
         return PDFDocument();
@@ -1012,7 +1033,7 @@ PDFDocument PDFOCRImageCompressor::compress(const PDFDocument* document,
     {
         const std::set<PDFInteger> processedPages(pages.begin(), pages.end());
         ImageCompressionJob job(document, settings, processedPages, false);
-        processPages(document, std::vector<PDFInteger>(processedPages.begin(), processedPages.end()), job, memoryBudget, operationControl);
+        processPages(document, std::vector<PDFInteger>(processedPages.begin(), processedPages.end()), job, memoryBudget, operationControl, progress);
 
         if (PDFOperationControl::isOperationCanceled(operationControl))
         {

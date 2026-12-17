@@ -242,6 +242,15 @@ public:
                                             const PDFOCRDocumentFacts& facts,
                                             const std::map<PDFInteger, QByteArray>& writtenFingerprints);
 
+    /// Takes the revision the own removal of the text layer has written: as setAppliedRevision -
+    /// every page of \p changedFingerprints (index -> its fingerprint without the layer), which has
+    /// a result, gets that fingerprint and is Matching (its content is the content it was recognized
+    /// on), the activity becomes None - but the results are NOT marked applied: their text is not
+    /// in the document any more, they can be written again
+    PDFOCRRevisionChange setRemovedRevision(PDFOCRRevisionEnvironmentPointer environment,
+                                            const PDFOCRDocumentFacts& facts,
+                                            const std::map<PDFInteger, QByteArray>& changedFingerprints);
+
     /// A parking index of the session holds a result no page of the held revision has (see the class)
     static bool isParkingIndex(PDFInteger index) { return index < -1; }
     int getParkedResultCount() const { return int(m_parked.size()); }
@@ -301,6 +310,11 @@ public:
     /// revision only: \returns false and changes nothing for another revision. Pages outside of the
     /// document are left out; an empty set ends the work. Emits pagesInWorkChanged on a change.
     bool setPagesInWork(quint64 revision, std::set<PDFInteger> pages);
+
+    /// One page of the work is finished (logarithmic, so a run of n pages costs no n^2): as
+    /// setPagesInWork with the set without the page. \returns false for another revision.
+    bool removePageInWork(quint64 revision, PDFInteger pageIndex);
+
     bool isPageInWork(PDFInteger pageIndex) const { return m_pagesInWork.count(pageIndex) > 0; }
     const std::set<PDFInteger>& getPagesInWork() const { return m_pagesInWork; }
 
@@ -398,10 +412,12 @@ private:
     /// Keeps m_resultPages true for the page; \returns the phase may have changed
     bool updateResultPage(PDFInteger pageIndex);
 
-    /// The common part of setRevision and setAppliedRevision
+    /// The common part of setRevision, setAppliedRevision and setRemovedRevision (\p isApplied: the
+    /// results are in the document)
     PDFOCRRevisionChange takeRevision(PDFOCRRevisionEnvironmentPointer environment,
                                       const PDFOCRDocumentFacts& facts,
-                                      const std::map<PDFInteger, QByteArray>* writtenFingerprints);
+                                      const std::map<PDFInteger, QByteArray>* writtenFingerprints,
+                                      bool isApplied);
 
     /// The fingerprint of the result of the session at the index (empty without a result)
     QByteArray getResultFingerprint(PDFInteger index) const;

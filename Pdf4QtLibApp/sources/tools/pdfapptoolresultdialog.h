@@ -167,6 +167,13 @@ public:
     QPointer<QWidget> scrimTarget;  ///< The covered widget: the canvas of the tool (312:7373); null = the body of the window
     QPointer<PDFAppTab> anchorTab;  ///< A new tab of the result goes after this tab (the own tab of a tool, plan of step 2 of phase 2, 4.5); null = after the tab of the input document
     bool isResultInThisTab = false; ///< PDFDocumentToolGUI::isResultInThisTab: a new document replaces the own tab - "Open in this tab" and "Save as a file" then opened in this tab (336:3572, R16)
+
+    /// A changed document, which the tool allows only as a copy (Recognize Text: a document, which declares PDF/A -
+    /// owner 2026-12-17, frame convert-ocr-apply-done-pdfa): Keep and Overwrite are not offered, as for a certified
+    /// document whose certification the run removed, and the amber warning says the reason by these texts; empty
+    /// copyOnlyText = the rules of the dialog alone
+    QString copyOnlyTitle;
+    QString copyOnlyText;
 };
 
 /// The decision of the user in the result dialog
@@ -290,6 +297,7 @@ public:
         bool isLocked = false;      ///< The document is locked
         bool isOnlyCopyWritable = false;    ///< PDFAppDocumentFileWriter::isOnlyCopyWritable: its file is damaged
         bool isCertificationRemoved = false; ///< PDFAppToolResultWriter::isCertificationRemoved of the result: only a copy written whole (Q12, R10)
+        bool isCopyOnlyByTool = false;      ///< PDFAppToolResultInput::copyOnlyText of the tool is set: only a copy
     };
 
     /// Kind of the dialog of a result

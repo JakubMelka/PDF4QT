@@ -28,11 +28,18 @@
 #include "pdfocrparts.h"
 #include "pdfocrrunplanner.h"
 
+#include <QElapsedTimer>
 #include <QObject>
 #include <QPointer>
 
+#include <atomic>
+#include <map>
+#include <memory>
+#include <set>
 #include <utility>
 #include <vector>
+
+class QTimer;
 
 namespace pdf
 {
@@ -40,6 +47,7 @@ namespace pdf
 class PDFOCRDocumentState;
 class PDFOCRRuntime;
 class PDFOCRRuntimeJob;
+class PDFOCRTaskRunner;
 
 /// The progress of a run as values (decision T6): the GUI reads it on its own timer while the
 /// phase is Preparing, Recognizing or Stopping; nothing is pushed from a worker
@@ -61,6 +69,34 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRRunReport
     PDFOCRPartOutcome outcome;      ///< Done, Canceled (stopped by the user), Failed (the reason = the critical error)
     PDFOCRJobSummary summary;
     int keptResults = 0;            ///< Previous results kept because the rerun of the page was stopped or failed
+    qint64 elapsedMilliseconds = 0; ///< From the start of the run to its end (the status "Recognition finished in 92 s")
+};
+
+/// What the last run left for the other parts, kept by the state as the revision data of the run
+/// (PDFOCRDocumentState::getRevisionData) - dropped with the revision
+struct PDF4QTLIBCORESHARED_EXPORT PDFOCRRunData
+{
+    /// The new results of the pages planned as compared (PDFOCRRunPolicy::CorrectedPages::Compare):
+    /// the result of the session is kept, the new one waits here for the comparison of stage O3
+    std::map<PDFInteger, PDFOCRPageResult> candidates;
+
+    /// The skipped pages of the last plan the run executed, with their reasons (the result card):
+    /// set by start() from the started plan, replaced by those of the final plan when the analysis
+    /// plans again
+    std::vector<PDFOCRRunPagePlan> skippedPages;
+
+    /// THE PAGES OF THE LAST RUN (the result card, "Recognize Remaining N Pages"), ascending: set by
+    /// start() to the pages of the started plan, which are recognized or still analyzed (Recognize,
+    /// NeedsAnalysis), replaced by the pages Recognize of the final plan when the analysis plans
+    /// again. A page the final plan skipped is never here (it is in skippedPages).
+    std::vector<PDFInteger> pages;
+
+    /// The pages of the last run, which the run never delivered and whose record got back its state
+    /// from before the run (an Error, a Canceled page of an earlier run: the run was stopped before
+    /// it reached them), ascending: set at the end of the run, cleared by start(). Their records are
+    /// not results of the run - the card counts no failure of them, "Recognize Remaining N Pages"
+    /// includes them (R10c-6).
+    std::vector<PDFInteger> restoredPages;
 };
 
 /// THE EXECUTION OF A PLAN (requirement W04). BUILT BY STAGE O2 (package of the run); until then
@@ -100,6 +136,43 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRRunReport
 ///
 /// Thread: the thread of the state (GUI). Bounds: the pages of the plan; the estimate of the
 /// remaining time needs REMAINING_ESTIMATE_PAGES finished pages.
+///
+/// Built (stage O2), where the text above leaves a choice:
+///   - start() takes a plan, which canStartAfterAnalysis: pages NeedsAnalysis are analyzed (and
+///     fingerprinted) by a first work of the preparation, then the plan is made again in this
+///     thread (PDFOCRRunPlanner::createInput with the runtime, the configuration of the plan) and a
+///     plan, which cannot start then, ends the run Refused with its reason; the second work
+///     resolves the models of the final plan and the fingerprints still missing. Both works
+///     capture a lease of the runtime and hold a PDFOCRFontCacheGuard. A second start while a run
+///     is prepared or runs is Refused, a start during the Applying activity too.
+///   - "sets them Pending": only the pages to recognize WITHOUT a result (a record Error,
+///     Canceled, Skipped); a page with a result keeps it and its state while it is in work (setting
+///     it Pending would end the marks of an outdated result in the state) - isPageInWork says it
+///     is in work. The saved states come back when the start failed or the page was never
+///     delivered. The skipped pages of the final plan without a result are marked Skipped (a too
+///     large page Error ImageTooLarge) with the reason of the plan (RN09).
+///   - stop() during the preparation cancels it and ends the run at once (Canceled, nothing was
+///     recognized); during the job it asks the job to stop (activity Stopping) and the run ends
+///     with the job (Canceled; the finished pages stay).
+///   - a new revision of the state (revisionChanged) abandons the run by itself, as abandon().
+///   - the job lost without its finished signal (PDFOCRRuntime::shutdown joined and deleted it)
+///     ends the run Failed, from the event loop.
+///   - at most ONE preparation work is alive, a canceled one included: a start right after a stop
+///     waits until the canceled one has returned (getLiveWorks; finding R9a-16). A work counts as
+///     alive until its captured data (the lease, the environment) die - also a work dropped by the
+///     pool before it ran; the wait is a poll of WAIT_INTERVAL ms (a computation in another
+///     thread, the runner tells nothing of a canceled work).
+///   - THE JOB IS THE PLAN THAT WAS STARTED (W03): start() keeps the effective configuration of
+///     every page of the plan (the configuration of the plan with the page exception of now) and
+///     the regions of its pages; the plan made again after the analysis and the tasks of the job
+///     use these and the configuration of the plan, never the session of a later moment.
+///   - a run is one generation: a call into the state, whose slot stopped this run and started
+///     another one, ends the frame of the old run (isRunAlive compares the generation).
+///   - the error of a page, whose analysis or fingerprint failed in the preparation, is the error
+///     of the page (PDFOCRPagePassData::errors, the page fails before the job with it).
+///   - the progress: the pages that failed before the job plus the count of the job (the workers
+///     count a page before its result reaches this thread); the remaining time from the numbers of
+///     the job only.
 class PDF4QTLIBCORESHARED_EXPORT PDFOCRRun : public QObject
 {
     Q_OBJECT
@@ -110,10 +183,17 @@ public:
 
     static constexpr int REMAINING_ESTIMATE_PAGES = 3;
 
+    /// The interval of the wait for a canceled preparation, milliseconds
+    static constexpr int WAIT_INTERVAL = 20;
+
     PDFOCRPartOutcome start(const PDFOCRRunPlan& plan);
     void stop();
     bool isRunning() const;
     PDFOCRRunProgress getProgress() const;
+
+    /// The preparation works off the thread, which have not returned yet (a canceled one
+    /// included); at most 1
+    int getLiveWorks() const;
 
     /// The owner gives the run up (a new revision of the tab, the retire of the tool): the run
     /// cancels its preparation, releases its own job and forgets it; when a run was in progress it
@@ -126,10 +206,61 @@ Q_SIGNALS:
     void finished(const pdf::PDFOCRRunReport& report);
 
 private:
+    void onRevisionChanged();
+    void onPreparationFinished(int generation);
+    void onWaitTimeout();
+    void onJobPageFinished(const pdf::PDFOCRPageResult& result);
+    void onJobFinished(const pdf::PDFOCRJobSummary& summary);
+    void onJobDestroyed(QObject* object);
+    void onJobLost();
+
+    /// Starts the work of the preparation (the analysis, or the models and the fingerprints)
+    void startPreparation();
+
+    /// The final plan is known: marks the skipped pages, starts the resolution of the models
+    void takeFinalPlan(PDFOCRRunPlan plan);
+
+    /// Builds the job of the final plan and starts it
+    void startJob(const PDFOCRResolvedModelSet& models);
+
+    /// The one end of a run: the state back, the activity None, finished(report) last
+    void finish(PDFOCRRunReport report);
+
+    /// The run is still the one that called (this alive, running, the same generation, its revision held)
+    bool isRunAlive(const QPointer<PDFOCRRun>& self, quint64 generation) const;
+
+    /// The configuration of a page of the run (the snapshot of start)
+    PDFOCRConfiguration getPageConfiguration(PDFInteger pageIndex) const;
+
     PDFOCRDocumentState* m_state = nullptr;
     QPointer<PDFOCRRuntime> m_runtime;
     QPointer<PDFOCRRuntimeJob> m_job;   ///< The job of the run in progress (the runtime owns it)
     bool m_isRunning = false;           ///< A run is prepared or its job runs (stage O2 sets it in start)
+
+    PDFOCRTaskRunner* m_preparationRunner = nullptr;    ///< A child
+    QTimer* m_waitTimer = nullptr;                      ///< A child: waits for a canceled preparation to return
+    std::shared_ptr<std::atomic<int>> m_liveWorks;      ///< Preparation works not returned yet (shared with them)
+    const QObject* m_jobObject = nullptr;               ///< The address of the job of the run (compared in onJobDestroyed only)
+    PDFOCRRunPlan m_plan;
+    std::map<PDFInteger, PDFOCRConfiguration> m_pageConfigurations;   ///< The effective configuration of each page of the started plan (bounded by its pages)
+    std::map<PDFInteger, std::vector<PDFOCRRegion>> m_pageRegions;     ///< The regions of the pages of the started plan at start() (a page without regions is absent)
+    quint64 m_revision = 0;
+    quint64 m_generation = 0;           ///< Grows with every start
+    bool m_isPreparing = false;
+    bool m_isAnalyzing = false;         ///< The preparation analyzes the pages NeedsAnalysis (the plan is made again after it)
+    bool m_isStopping = false;
+    std::map<PDFInteger, PDFOCRPageState> m_savedStates;    ///< Pages without a result set Pending, with their state before
+    std::set<PDFInteger> m_pagesInWork;
+    std::set<PDFInteger> m_previousResults;                 ///< Pages in work with a result before the run
+    std::set<PDFInteger> m_reviewOnlyPages;
+    std::set<PDFInteger> m_comparedPages;
+    int m_totalPages = 0;
+    int m_finishedPages = 0;
+    int m_failedPages = 0;
+    int m_failedBeforeJob = 0;          ///< Pages of the final plan that failed before the job (counted in the three above)
+    int m_keptResults = 0;
+    QElapsedTimer m_timer;              ///< Since the start
+    QElapsedTimer m_jobTimer;           ///< Since the start of the job
 };
 
 }   // namespace pdf

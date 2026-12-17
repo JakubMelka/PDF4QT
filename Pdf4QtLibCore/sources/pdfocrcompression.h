@@ -40,6 +40,7 @@ namespace pdf
 {
 class PDFDocument;
 class PDFOperationControl;
+class PDFProgressSink;
 
 /// Mode of the compression of the scanned images, which are written together
 /// with the text layer (phase 3 of OCR_PLAN.md)
@@ -202,6 +203,17 @@ public:
                                 const PDFOperationControl* operationControl,
                                 PDFOCRCompressionReport* report);
 
+    /// The same, and \p progress (may be null) gets one step() for every page of \p pages whose
+    /// images are processed, in the calling thread after each batch of pages (no start(), no
+    /// finish(): the caller owns the count)
+    static PDFDocument compress(const PDFDocument* document,
+                                const std::vector<PDFInteger>& pages,
+                                const PDFOCRCompressionSettings& settings,
+                                qint64 memoryBudget,
+                                const PDFOperationControl* operationControl,
+                                PDFOCRCompressionReport* report,
+                                PDFProgressSink* progress);
+
     /// Preview of the compression of one image of a page
     struct Preview
     {
@@ -242,8 +254,9 @@ private:
     static bool encodeBitonal(const QImage& bitonal, PDFOCRBitonalEncoding encoding, PDFStream* stream, QString* encodingName, bool* usesJbig2);
 
     /// Processes the images drawn on the pages by the job. The number of the pages
-    /// processed at once is bounded by the memory budget.
-    static void processPages(const PDFDocument* document, const std::vector<PDFInteger>& pages, ImageCompressionJob& job, qint64 memoryBudget, const PDFOperationControl* operationControl);
+    /// processed at once is bounded by the memory budget. \p progress (may be null)
+    /// gets one step() per page after its batch, in the calling thread.
+    static void processPages(const PDFDocument* document, const std::vector<PDFInteger>& pages, ImageCompressionJob& job, qint64 memoryBudget, const PDFOperationControl* operationControl, PDFProgressSink* progress);
 
     /// Adds the images of the resources to the usage, form XObjects are searched recursively
     static void collectXObjectImages(const PDFDocument* document,

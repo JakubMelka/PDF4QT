@@ -1428,8 +1428,25 @@ void PDFDocumentToolShell::updateToolbar()
             m_toolbar->setMode(m_isExportDialog && !m_isRunExportDialog ? PDFAppToolToolbar::Mode::Editing : PDFAppToolToolbar::Mode::Finished);
             break;
         default:
-            m_toolbar->setMode(PDFAppToolToolbar::Mode::Editing);
+            // Work of the GUI's own (Recognize Text: a recognition, owner 2026-12-16) is stopped by the Stop of the
+            // shell, as a run is
+            m_toolbar->setMode(m_state == State::Editing && m_gui->isOwnRunActive() ? PDFAppToolToolbar::Mode::Running : PDFAppToolToolbar::Mode::Editing);
             break;
+    }
+
+    // The text of the Stop button with the count of the tool ("Stop (5/45)"); a tool without its own text keeps the
+    // text of the toolbar
+    if (QPushButton* stopButton = m_toolbar->getStopButton())
+    {
+        const QString stopText = m_gui->getStopText();
+        if (!stopText.isEmpty() || m_isStopTextOwn)
+        {
+            const QString text = stopText.isEmpty() ? QCoreApplication::translate("pdf::PDFAppToolToolbar", "Stop") : stopText;
+            stopButton->setText(text);
+            stopButton->setAccessibleName(text);
+            m_isStopTextOwn = !stopText.isEmpty();
+        }
+        stopButton->setEnabled(m_gui->isStopEnabled());
     }
 
     m_toolbar->setConfirmText(m_gui->getConfirmText(), m_gui->getConfirmIconName());
@@ -1722,8 +1739,23 @@ void PDFDocumentToolShell::commitPendingValues()
     }
 }
 
+bool PDFDocumentToolShell::isOwnRunActive() const
+{
+    return m_state == State::Editing && m_gui && !PDFDeferredDeletion::isRetired(this) && m_gui->isOwnRunActive();
+}
+
 void PDFDocumentToolShell::stop()
 {
+    // The work of the GUI's own (a recognition): its Stop is the Stop of the shell (owner 2026-12-16); the last call
+    if (isOwnRunActive())
+    {
+        if (m_gui->isStopEnabled())
+        {
+            m_gui->stopOwnRun();
+        }
+        return;
+    }
+
     if (m_state != State::Running || !m_runner)
     {
         return;
@@ -2461,7 +2493,7 @@ void PDFDocumentToolShell::onEscape()
         return;
     }
 
-    if (m_state == State::Running)
+    if (m_state == State::Running || isOwnRunActive())
     {
         stop();
     }
@@ -3338,8 +3370,9 @@ void PDFDocumentToolShell::onDialogDecided(const PDFAppToolResultOutcome& outcom
 
         case PDFAppToolResultOutcome::Action::Discarded:
         {
-            // The own tab keeps the tool with its inputs and its parameters (Q9)
-            if (m_host && m_host->isOwnTab())
+            // The own tab keeps the tool with its inputs and its parameters (Q9), so does a tool, which keeps its work
+            // after the result (PDFDocumentToolGUI::isKeptAfterResult: Recognize Text)
+            if (m_host && (m_host->isOwnTab() || (m_gui && m_gui->isKeptAfterResult())))
             {
                 returnToEditing();
                 return;
@@ -3414,6 +3447,16 @@ void PDFDocumentToolShell::onDialogDecided(const PDFAppToolResultOutcome& outcom
         {
             resultDocument->setLastFinishedToolId(m_tool->getId());
         }
+    }
+
+    // A tool, which keeps its work after the result (PDFDocumentToolGUI::isKeptAfterResult: Recognize Text), stays open
+    // in the tab of a document - unless Then continue with chose the next tool; a folder to open is opened by the page
+    // only when the tool closes (none of such a tool asks for one: its result is a changed document)
+    if (m_gui && m_host && !m_host->isOwnTab() && m_gui->isKeptAfterResult() && decided.continueToolId.isEmpty())
+    {
+        m_saveAfterResultCommandId.clear();
+        returnToEditing();
+        return;
     }
 
     PDFAppToolCloseRequest request;

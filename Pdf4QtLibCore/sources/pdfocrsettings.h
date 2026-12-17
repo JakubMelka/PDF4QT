@@ -41,6 +41,8 @@ namespace pdf
 {
 
 class PDFOCRModelManager;
+struct PDFOCRApplyRequest;
+struct PDFOCRRunPolicy;
 
 // The storage the settings are kept in (PDFOCRSettingsStorage, PDFOCRMemorySettingsStorage) is
 // declared in pdfocrsettingsstorage.h: a header of Qt Core only.
@@ -175,6 +177,10 @@ public:
     static constexpr const char* NAME_CONFIGURATION = "configuration";
     static constexpr const char* NAME_EXPORT_OPTIONS = "exportOptions";
     static constexpr const char* NAME_APPLY_OPTIONS = "applyOptions";  ///< "Only reviewed words", "Keep review data" (stage O2)
+    static constexpr const char* NAME_RUN_POLICY = "runPolicy";        ///< "Pages with text and scanned images", "Reduce resolution of large pages" (stage O2)
+
+    /// "Reduce resolution of large pages" without a stored value (frame convert-ocr-section-image: on)
+    static constexpr bool DEFAULT_REDUCE_LARGE_PAGES = true;
 
     // ------------------------------------------------------------------ the last configuration
 
@@ -203,6 +209,26 @@ public:
 
     PDFOCRExportOptions loadExportOptions() const;
     bool saveExportOptions(const PDFOCRExportOptions& options);
+
+    // ------------------------------------------------------------------ decisions of a run, options of a write (O2)
+
+    /// Reads the stored decisions of a run (NAME_RUN_POLICY) into \p policy. LOAD RULE: a missing
+    /// or damaged value gives mixedPages Skip and allowReducedResolution DEFAULT_REDUCE_LARGE_PAGES;
+    /// a field of another type or out of its range gives its own default alone. correctedPages is
+    /// never stored (a choice of each run, frame convert-ocr-corrections-exist): it stays as it is.
+    void loadRunPolicy(PDFOCRRunPolicy* policy) const;
+
+    /// Stores mixedPages and allowReducedResolution of \p policy. \returns it was stored
+    bool saveRunPolicy(const PDFOCRRunPolicy& policy);
+
+    /// Reads "Only reviewed words" (NAME_APPLY_OPTIONS) into \p request; a missing or damaged value
+    /// or a value of another type gives false. Nothing else of the request is stored here: the
+    /// compression and "Keep review data" are values of the configuration (compression,
+    /// keepReviewDataInDocument) and the confirmation of a lossy compression is never stored.
+    void loadApplyOptions(PDFOCRApplyRequest* request) const;
+
+    /// Stores onlyReviewedWords of \p request. \returns it was stored
+    bool saveApplyOptions(const PDFOCRApplyRequest& request);
 
     // ------------------------------------------------------------------ objects of the parts
 

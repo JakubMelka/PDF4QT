@@ -21,8 +21,10 @@
 // SOFTWARE.
 
 #include "pdfocrsettings.h"
+#include "pdfocrapplyplan.h"
 #include "pdfocrengine.h"
 #include "pdfocrmodelmanager.h"
+#include "pdfocrrunplanner.h"
 
 #include <QJsonDocument>
 
@@ -428,6 +430,38 @@ PDFOCRExportOptions PDFOCRSettings::loadExportOptions() const
 bool PDFOCRSettings::saveExportOptions(const PDFOCRExportOptions& options)
 {
     return writeObject(SCOPE_TOOL, QString::fromLatin1(NAME_EXPORT_OPTIONS), options.toJson());
+}
+
+void PDFOCRSettings::loadRunPolicy(PDFOCRRunPolicy* policy) const
+{
+    // A missing value is an object without fields: every field gets its default
+    const QJsonObject object = readObject(SCOPE_TOOL, QString::fromLatin1(NAME_RUN_POLICY));
+    policy->mixedPages = PDFOCRRunPolicy::MixedPages(PDFOCRSettingsHelper::readBoundedInt(object, "mixedPages", int(PDFOCRRunPolicy::MixedPages::Skip),
+                                                                                          int(PDFOCRRunPolicy::MixedPages::MaskExistingText), int(PDFOCRRunPolicy::MixedPages::Skip)));
+
+    const QJsonValue reduce = object.value(QStringLiteral("reduceLargePages"));
+    policy->allowReducedResolution = reduce.isBool() ? reduce.toBool() : DEFAULT_REDUCE_LARGE_PAGES;
+}
+
+bool PDFOCRSettings::saveRunPolicy(const PDFOCRRunPolicy& policy)
+{
+    QJsonObject object;
+    object[QStringLiteral("mixedPages")] = int(policy.mixedPages);
+    object[QStringLiteral("reduceLargePages")] = policy.allowReducedResolution;
+    return writeObject(SCOPE_TOOL, QString::fromLatin1(NAME_RUN_POLICY), object);
+}
+
+void PDFOCRSettings::loadApplyOptions(PDFOCRApplyRequest* request) const
+{
+    const QJsonValue onlyReviewed = readObject(SCOPE_TOOL, QString::fromLatin1(NAME_APPLY_OPTIONS)).value(QStringLiteral("onlyReviewedWords"));
+    request->onlyReviewedWords = onlyReviewed.isBool() && onlyReviewed.toBool();
+}
+
+bool PDFOCRSettings::saveApplyOptions(const PDFOCRApplyRequest& request)
+{
+    QJsonObject object;
+    object[QStringLiteral("onlyReviewedWords")] = request.onlyReviewedWords;
+    return writeObject(SCOPE_TOOL, QString::fromLatin1(NAME_APPLY_OPTIONS), object);
 }
 
 QJsonObject PDFOCRSettings::readObject(const char* scope, const QString& name) const

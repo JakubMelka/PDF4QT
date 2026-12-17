@@ -651,6 +651,34 @@ public:
     /// Inputs of a run besides the snapshot (default: as the host fills them)
     virtual void prepareEnvironment(PDFAppToolRunEnvironment* environment) const;
 
+    // ------------------------------------------------------------- work of the GUI's own (Recognize Text)
+
+    /// The GUI runs work of its own, which is no run of the shell (Recognize Text: a recognition, owner 2026-12-16 -
+    /// its Stop is the shell's own Stop button with the count). While it is true in the state Editing the toolbar
+    /// shows what it shows during a run of the shell (PDFAppToolToolbar::Mode::Running: the Stop button, the Primary
+    /// button and Cancel hidden), Stop and Esc call stopOwnRun, Ctrl+Enter does nothing. The GUI says a change by
+    /// updateConfirmState. Cheap, no side effects. Default: false.
+    virtual bool isOwnRunActive() const;
+
+    /// Stops the work of isOwnRunActive (the Stop button of the toolbar, Esc). It returns at once and never deletes
+    /// the shell; the GUI tells the end by updateConfirmState. Default: nothing.
+    virtual void stopOwnRun();
+
+    /// The text of the Stop button of the toolbar during a run of the shell or the work of isOwnRunActive ("Stop
+    /// (5/45)", "Stopping…"); empty = the text of the toolbar ("Stop"). Default: empty.
+    virtual QString getStopText() const;
+
+    /// The Stop button of the toolbar takes a press now ("Stopping…" does not). Default: true.
+    virtual bool isStopEnabled() const;
+
+    /// The tool in the tab of a document stays open after the decision of its result dialog, whatever the user
+    /// decided (Recognize Text: its results stay in the tool after a write kept in the tab, saved as a copy or
+    /// discarded): the shell returns to Editing instead of closing the tool (no question of askClose after Discard
+    /// result). Then continue with still closes the tool and opens the chosen tool. Read only in the tab of a
+    /// document; the GUI learns the end of the decision from PDFDocumentToolShell::stateChanged (Editing). Default:
+    /// false (the tool closes after an accepted result, Discard result asks askClose).
+    virtual bool isKeptAfterResult() const;
+
     /// A parameter has changed (also by Undo and Redo)
     virtual void onParametersChanged(const QString& name);
 
