@@ -28,6 +28,7 @@
 #include "pdfcomponentcards.h"
 #include "pdfcomponentpanels.h"
 #include "pdfreferencepointpicker.h"
+#include "pdfsidetabrow.h"
 #include "pdfcomponentpainter.h"
 #include "pdfcomponentrows.h"
 #include "pdfcomponentwindow.h"
@@ -1197,6 +1198,31 @@ GalleryPages::Page GalleryPages::createPanelsPage(QWidget* parent)
     anchorDisabled->setEnabled(false);
     builder.live(QStringLiteral("Live disabled"), anchorDisabled);
     builder.note(QStringLiteral("The grid is a picture of the page: it is not mirrored for right-to-left. The arrows move the focus cell, Space or Enter chooses it, a click chooses the cell under the pointer."));
+
+    // The tab row of a side panel with labels (Recognize Text, stage O1): the right panel of the tool
+    builder.block(QStringLiteral("Side tab row (PDFSideTabRow) - Sidebar tabs with a label, disabled tabs skipped by the arrows"), QStringLiteral("1800:75852"));
+    pdf::PDFSideTabRow* sideTabs = new pdf::PDFSideTabRow(builder.page());
+    sideTabs->setAccessibleName(QStringLiteral("Panel"));
+    sideTabs->addTab(QStringLiteral("settings"), QStringLiteral("Settings"));
+    sideTabs->addTab(QStringLiteral("check"), QStringLiteral("Review"));
+    sideTabs->addTab(QStringLiteral("find-replace"), QStringLiteral("Find"));
+    builder.live(QStringLiteral("Live, three enabled tabs"), sideTabs, QStringLiteral("1800:75852"));
+    pdf::PDFSideTabRow* sideTabsSetup = new pdf::PDFSideTabRow(builder.page());
+    sideTabsSetup->addTab(QStringLiteral("settings"), QStringLiteral("Settings"));
+    sideTabsSetup->addTab(QStringLiteral("check"), QStringLiteral("Review"));
+    sideTabsSetup->addTab(QStringLiteral("find-replace"), QStringLiteral("Find"));
+    sideTabsSetup->setTabEnabled(1, false, QStringLiteral("Review – available after the recognition"));
+    sideTabsSetup->setTabEnabled(2, false, QStringLiteral("Find – available after the recognition"));
+    builder.live(QStringLiteral("Live, before the first result: Review and Find disabled with a tooltip"), sideTabsSetup);
+    pdf::PDFSideTabRow* sideTabsRightToLeft = new pdf::PDFSideTabRow(builder.page());
+    sideTabsRightToLeft->setLayoutDirection(Qt::RightToLeft);
+    sideTabsRightToLeft->addTab(QStringLiteral("settings"), QStringLiteral("Settings"));
+    sideTabsRightToLeft->addTab(QStringLiteral("check"), QStringLiteral("Review"));
+    sideTabsRightToLeft->addTab(QStringLiteral("find-replace"), QStringLiteral("Find"));
+    sideTabsRightToLeft->setTabEnabled(1, false, QStringLiteral("Review – available after the recognition"));
+    sideTabsRightToLeft->setCurrentIndex(2);
+    builder.live(QStringLiteral("Live right-to-left, the middle tab disabled"), sideTabsRightToLeft);
+    builder.note(QStringLiteral("The row is one tab stop. Left / Right move the selection to the next enabled tab and skip the disabled ones, Home / End go to the first / last enabled tab. A disabled tab shows its reason as a tooltip and says \"Unavailable\" to a screen reader."));
 
     // Property row: Editable x State (7 variants of the design)
     builder.block(QStringLiteral("Property row (PDFPropertyRow) - Editable False / True, State Default / Hover / Copied / Editing"), QStringLiteral("206:873"));

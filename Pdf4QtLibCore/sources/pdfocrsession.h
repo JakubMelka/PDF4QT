@@ -32,6 +32,7 @@
 #include <QRegularExpression>
 
 #include <map>
+#include <set>
 #include <optional>
 #include <functional>
 
@@ -125,6 +126,17 @@ public:
 
     /// Removes the result of the page (keeps regions)
     void clearPageResult(PDFInteger pageIndex);
+
+    /// Moves the records of pages to other page indices and removes records, all at once (the
+    /// pages of the document were inserted, removed or reordered: PDFOCRDocumentState follows a
+    /// result to the page with its content). A moved record keeps its result, regions, flags and
+    /// its undo / redo steps (the steps are renumbered with it); a record moved to an index of the
+    /// document gets the page label of that index. \p renumbering maps an old index to a new
+    /// one: the new indices are distinct, and a record at a new index, which does not move
+    /// itself, must be in \p removedPages (otherwise it is replaced). A removed record goes with
+    /// its undo / redo steps. Page overrides stay with their index. Not an undo step; emits
+    /// pagesChanged (and undoRedoChanged when a step was removed).
+    void renumberPages(const std::map<PDFInteger, PDFInteger>& renumbering, const std::set<PDFInteger>& removedPages);
 
     /// Sets the blank detection override of the page
     void setBlankDetectionOverridden(PDFInteger pageIndex, bool overridden);

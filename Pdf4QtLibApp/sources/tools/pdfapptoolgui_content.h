@@ -199,6 +199,7 @@ public:
     /// The automatic refresh does not reload the document while the session holds work (zadani_gui.md 4.21;
     /// R3-6): hasUnsavedWork. Real code of the skeleton (P14 keeps it as long as hasUnsavedWork is the policy).
     virtual bool isDocumentReloadDeferred() const override;
+    virtual bool refusesOutsideChanges() const override;                                                ///< The unsaved work of the session (PDFDocumentToolShell::hasUnsavedWork): the rule of the assistant's check since R32-2
 
     // ---- flow
     virtual QVariantMap getRunParameters() const override;          ///< mode apply, the snapshot of the session, the pages skipped after an error of writing

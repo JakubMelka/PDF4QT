@@ -853,6 +853,17 @@ set_target_properties(UnitTestsScanPreparation PROPERTIES
 add_test(UnitTestsScanPreparation "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsScanPreparation")
 set_tests_properties(UnitTestsScanPreparation PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+add_executable(UnitTestsOCRWorkspace tst_ocrworkspacetest.cpp)
+target_link_libraries(UnitTestsOCRWorkspace PRIVATE Pdf4QtLibCore Qt6::Core Qt6::Gui Qt6::Test)
+pdf4qt_target_precompile_headers(UnitTestsOCRWorkspace REUSE_FROM UnitTestsPchCore)
+set_target_properties(UnitTestsOCRWorkspace PROPERTIES
+    WIN32_EXECUTABLE OFF
+    MACOSX_BUNDLE OFF
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+)
+add_test(UnitTestsOCRWorkspace "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsOCRWorkspace")
+set_tests_properties(UnitTestsOCRWorkspace PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
 add_executable(UnitTestsOCR tst_ocrtest.cpp)
 target_link_libraries(UnitTestsOCR PRIVATE Pdf4QtLibCore Qt6::Core Qt6::Gui Qt6::Network Qt6::Test)
 target_compile_definitions(UnitTestsOCR PRIVATE PDF4QT_OCR_SOURCE_DATA_DIRECTORY="${PDF4QT_OCR_BUILD_DATA_DIR}")
@@ -1488,6 +1499,26 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     add_test(UnitTestsAppToolPageNumbersHelp "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsAppToolPageNumbersHelp")
     set_tests_properties(UnitTestsAppToolPageNumbersHelp PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+    # Recognize Text (OCR), stage O1 (GUI_overhaul/ocr_tool/plan.md): the skeleton of the page of the tool - its parts,
+    # the phases and the confirm button, the hidden controls, the contribution points, the arbiter of the canvas, the
+    # registration by the developer mode, the leave hooks and the lifetime with a real job (UnitTestsAppToolOcr:
+    # tst_apptoolocrtest.cpp; the fixtures of the tools). The OCR blocks of this file are APPEND-ONLY: a package of a
+    # later stage adds its own program after them (or its scenario file to the list of the lifetime program) and edits
+    # no other line (packages written in parallel are merged by the coordinator)
+    add_executable(UnitTestsAppToolOcr
+        tst_apptoolocrtest.cpp
+    )
+    target_link_libraries(UnitTestsAppToolOcr PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Test)
+    pdf4qt_target_precompile_headers(UnitTestsAppToolOcr REUSE_FROM UnitTestsAppDocumentFixture)
+    set_target_properties(UnitTestsAppToolOcr PROPERTIES
+        WIN32_EXECUTABLE OFF
+        MACOSX_BUNDLE OFF
+        QT_EXCLUDE_FROM_TRANSLATION ON
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+    )
+    add_test(UnitTestsAppToolOcr "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsAppToolOcr")
+    set_tests_properties(UnitTestsAppToolOcr PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
     # The generic lifetime test of the tools in a document tab: the scenarios of the test
     # tool, the next waves add the scenarios of their tools (step 3a of phase 2: each package
     # in its own file apptoolpageslifetime_<package>.cpp)
@@ -1530,6 +1561,7 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
         apptoolpageslifetime_content_accessibility.cpp
         apptoolpageslifetime_content_performance.cpp
         apptoolpageslifetime_pagenumbers.cpp
+        apptoolpageslifetime_ocr.cpp
     )
     target_link_libraries(UnitTestsAppToolPagesLifetime PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture UnitTestsAppToolOwnTabFixture Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Test)
     pdf4qt_target_precompile_headers(UnitTestsAppToolPagesLifetime REUSE_FROM UnitTestsAppDocumentFixture)

@@ -270,6 +270,93 @@ void PDFOCRSession::clearPageResult(PDFInteger pageIndex)
     Q_EMIT pageChanged(pageIndex);
 }
 
+void PDFOCRSession::renumberPages(const std::map<PDFInteger, PDFInteger>& renumbering, const std::set<PDFInteger>& removedPages)
+{
+    if (renumbering.empty() && removedPages.empty())
+    {
+        return;
+    }
+
+    // The removed records go with their history (bounded by the steps of the history)
+    bool isHistoryChanged = false;
+    for (const PDFInteger pageIndex : removedPages)
+    {
+        const size_t oldCount = m_undoSteps.size() + m_redoSteps.size();
+        auto containsPage = [pageIndex](const UndoStep& step)
+        {
+            auto isPage = [pageIndex](const auto& item) { return item.first == pageIndex; };
+            return std::any_of(step.before.begin(), step.before.end(), isPage) || std::any_of(step.after.begin(), step.after.end(), isPage);
+        };
+        std::erase_if(m_undoSteps, containsPage);
+        std::erase_if(m_redoSteps, containsPage);
+        isHistoryChanged = isHistoryChanged || oldCount != m_undoSteps.size() + m_redoSteps.size();
+        m_pages.erase(pageIndex);
+    }
+
+    // The moved records are taken out first, so a move to an index, which is moved away itself,
+    // finds it free
+    std::map<PDFInteger, PDFOCRPageResult> moved;
+    for (const auto& [from, to] : renumbering)
+    {
+        auto it = m_pages.find(from);
+        if (it != m_pages.end())
+        {
+            moved.insert_or_assign(to, std::move(it->second));
+            m_pages.erase(it);
+        }
+    }
+
+    std::map<PDFInteger, QString> labels;
+    for (const auto& [from, to] : renumbering)
+    {
+        Q_UNUSED(from);
+        labels[to] = (m_document && to >= 0) ? PDFOCRPagePreparer::getPageLabel(m_document, to) : QString();
+    }
+
+    for (auto& [to, page] : moved)
+    {
+        page.pageIndex = to;
+        if (to >= 0)
+        {
+            page.pageLabel = labels[to];
+        }
+        m_pages.insert_or_assign(to, std::move(page));
+    }
+
+    // The history moves with the pages
+    auto renumberSnapshot = [&renumbering, &labels](std::vector<std::pair<PDFInteger, PDFOCRPageResult>>& snapshot)
+    {
+        for (auto& item : snapshot)
+        {
+            auto it = renumbering.find(item.first);
+            if (it != renumbering.end())
+            {
+                item.first = it->second;
+                item.second.pageIndex = it->second;
+                if (it->second >= 0)
+                {
+                    item.second.pageLabel = labels[it->second];
+                }
+            }
+        }
+    };
+    for (std::vector<UndoStep>* steps : { &m_undoSteps, &m_redoSteps })
+    {
+        for (UndoStep& step : *steps)
+        {
+            renumberSnapshot(step.before);
+            renumberSnapshot(step.after);
+        }
+    }
+
+    setDirty(true);
+    Q_EMIT pagesChanged();
+    if (isHistoryChanged)
+    {
+        Q_EMIT undoRedoChanged();
+    }
+}
+
 void PDFOCRSession::setBlankDetectionOverridden(PDFInteger pageIndex, bool overridden)
 {
     PDFOCRPageResult& page = getOrCreatePage(pageIndex);

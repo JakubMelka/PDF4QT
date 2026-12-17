@@ -1835,6 +1835,15 @@ bool PDFDocumentToolShell::hasUnsavedWork() const
     return isCloseQuestionOpen() || m_gui->hasUnsavedWork();
 }
 
+bool PDFDocumentToolShell::refusesOutsideChanges() const
+{
+    if (!m_gui || PDFDeferredDeletion::isRetired(this) || (m_host && m_host->isOwnTab()))
+    {
+        return false;
+    }
+    return m_gui->refusesOutsideChanges();
+}
+
 bool PDFDocumentToolShell::isCloseQuestionOpen() const
 {
     // A question answered already is hidden until it is deleted (WA_DeleteOnClose, deleteLater)

@@ -208,6 +208,31 @@ void PDFOCRJobController::waitForFinished()
     m_threadPool.waitForDone();
 }
 
+PDFOCRJobController::Progress PDFOCRJobController::getProgress() const
+{
+    Progress progress;
+    QMutexLocker lock(&m_mutex);
+    if (!m_job)
+    {
+        return progress;
+    }
+
+    progress.generation = m_job->generation;
+    progress.isRunning = isRunning();
+    progress.isStopping = progress.isRunning && m_job->stopRequested.load(std::memory_order_acquire);
+    progress.totalPages = m_job->summary.totalPages;
+    progress.finishedPages = m_job->finishedPages;
+    progress.failedPages = m_job->summary.errorPages;
+    progress.elapsedMilliseconds = progress.isRunning ? m_job->timer.elapsed() : m_job->summary.elapsedMilliseconds;
+    progress.activePages.reserve(m_job->inProgress.size());
+    for (PDFInteger pageIndex : m_job->inProgress)
+    {
+        auto it = m_job->pagePercent.find(pageIndex);
+        progress.activePages.emplace_back(pageIndex, it != m_job->pagePercent.end() ? it->second : -1);
+    }
+    return progress;
+}
+
 std::vector<PDFInteger> PDFOCRJobController::getPendingPages() const
 {
     std::vector<PDFInteger> result;
@@ -528,6 +553,7 @@ void PDFOCRJobController::finishPage(Job& job, PDFOCRPageResult result)
     {
         QMutexLocker lock(&m_mutex);
         job.inProgress.erase(result.pageIndex);
+        job.pagePercent.erase(result.pageIndex);
         ++job.finishedPages;
         finished = job.finishedPages;
         total = job.summary.totalPages;
@@ -993,6 +1019,11 @@ PDFOCRPageResult PDFOCRJobController::processPage(Job& job, const PDFOCRPageTask
             if (percent >= 0)
             {
                 total = int((100 * currentRectangle + qBound(0, percent, 100)) / rectangleCount);
+            }
+            {
+                // The value for a reader, which polls (getProgress)
+                QMutexLocker lock(&m_mutex);
+                job.pagePercent[task.pageIndex] = total;
             }
             {
                 PDFThreadAnnotations::TransportScope transportScope; // queued, see finishPage

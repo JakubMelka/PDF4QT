@@ -48,6 +48,8 @@ set(PDF4QT_LIBAPP_STORAGE_SOURCES
     sources/storage/pdfmcprepository.h
     sources/storage/pdfmeasurescalerepository.cpp
     sources/storage/pdfmeasurescalerepository.h
+    sources/storage/pdfocrrepository.cpp
+    sources/storage/pdfocrrepository.h
     sources/storage/pdfrecentassemblyrepository.cpp
     sources/storage/pdfrecentassemblyrepository.h
     sources/storage/pdfrecentrepository.cpp
@@ -174,6 +176,13 @@ target_link_libraries(Pdf4QtLibApp PRIVATE Qt6::PrintSupport Qt6::TextToSpeech Q
 # Create Audio Book (step 4 of phase 2, Q4.3): the speech synthesis (WAV only, owner 14. 11.)
 target_link_libraries(Pdf4QtLibApp PRIVATE Pdf4QtSpeech)
 target_link_libraries(Pdf4QtLibApp PRIVATE unofficial::sqlite3::sqlite3)
+
+# Recognize Text (stage O1): the adapter of the engine is optional; without it the tool shows that the
+# installation has no OCR engine (sources/tools/pdfappocrengine.cpp is the only file that names it)
+if(PDF4QT_ENABLE_OCR)
+    target_link_libraries(Pdf4QtLibApp PRIVATE Pdf4QtOcrTesseract)
+    target_compile_definitions(Pdf4QtLibApp PRIVATE PDF4QT_OCR_TESSERACT)
+endif()
 
 if(WIN32)
     # GetUserNameW, tokens of the processes (owner of the endpoint of the running

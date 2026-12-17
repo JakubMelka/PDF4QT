@@ -37,6 +37,26 @@
 namespace pdf
 {
 
+/// Helpers of the validation of a configuration
+class PDFOCRConfigurationHelper
+{
+public:
+    PDFOCRConfigurationHelper() = delete;
+
+    /// An entry of the list is longer than the limit (one pass, bounded by the list)
+    static bool hasLongEntry(const QStringList& entries, int maximumLength)
+    {
+        for (const QString& entry : entries)
+        {
+            if (entry.size() > maximumLength)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+};
+
 // -------------------------------------------------------------------------
 // PDFOCRPreprocessing
 // -------------------------------------------------------------------------
@@ -100,16 +120,22 @@ QStringList PDFOCRConfiguration::validate() const
         errors << PDFTranslationContext::tr("OCR engine is not selected.");
     }
 
+    // The lists are untrusted input (a profile, a project, an assistant): the count bound is
+    // checked first, the entries only within it, and each list reports at most one error
     if (languages.isEmpty())
     {
         errors << PDFTranslationContext::tr("At least one language must be selected.");
     }
-
-    for (const QString& language : languages)
+    else if (languages.size() > MaximumLanguageCount)
     {
-        if (!isValidLanguageIdentifier(language))
+        errors << PDFTranslationContext::tr("At most %1 languages can be selected.").arg(MaximumLanguageCount);
+    }
+    else
+    {
+        auto invalidIt = std::find_if_not(languages.cbegin(), languages.cend(), &PDFOCRConfiguration::isValidLanguageIdentifier);
+        if (invalidIt != languages.cend())
         {
-            errors << PDFTranslationContext::tr("Invalid language identifier '%1'.").arg(language);
+            errors << PDFTranslationContext::tr("Invalid language identifier '%1'.").arg(*invalidIt);
         }
     }
 
@@ -155,6 +181,45 @@ QStringList PDFOCRConfiguration::validate() const
     if (pageTimeoutSeconds < 0)
     {
         errors << PDFTranslationContext::tr("Page timeout must not be negative.");
+    }
+
+    // Upper bounds: the configuration is read back from a profile, a project and an assistant
+    if (memoryBudget > MaximumMemoryBudget)
+    {
+        errors << PDFTranslationContext::tr("Memory budget must be at most %1 MiB.").arg(MaximumMemoryBudget >> 20);
+    }
+
+    if (pageTimeoutSeconds > MaximumPageTimeoutSeconds)
+    {
+        errors << PDFTranslationContext::tr("Page timeout must be at most %1 seconds.").arg(MaximumPageTimeoutSeconds);
+    }
+
+    if (userWords.size() > MaximumUserEntryCount)
+    {
+        errors << PDFTranslationContext::tr("At most %1 user words can be set.").arg(MaximumUserEntryCount);
+    }
+    else if (PDFOCRConfigurationHelper::hasLongEntry(userWords, MaximumUserEntryLength))
+    {
+        errors << PDFTranslationContext::tr("A user word can have at most %1 characters.").arg(MaximumUserEntryLength);
+    }
+
+    if (userPatterns.size() > MaximumUserEntryCount)
+    {
+        errors << PDFTranslationContext::tr("At most %1 user patterns can be set.").arg(MaximumUserEntryCount);
+    }
+    else if (PDFOCRConfigurationHelper::hasLongEntry(userPatterns, MaximumUserEntryLength))
+    {
+        errors << PDFTranslationContext::tr("A user pattern can have at most %1 characters.").arg(MaximumUserEntryLength);
+    }
+
+    if (characterWhitelist.size() > MaximumCharacterListLength)
+    {
+        errors << PDFTranslationContext::tr("The list of the allowed characters can have at most %1 characters.").arg(MaximumCharacterListLength);
+    }
+
+    if (characterBlacklist.size() > MaximumCharacterListLength)
+    {
+        errors << PDFTranslationContext::tr("The list of the forbidden characters can have at most %1 characters.").arg(MaximumCharacterListLength);
     }
 
     return errors;

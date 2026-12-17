@@ -4442,12 +4442,23 @@ std::vector<const PDFDocumentToolCatalogEntry*> PDFAppMcpCatalogTools::getImplem
     const QStringList implemented = PDFDocumentToolRegistry::getImplementedTools();
     for (const PDFDocumentToolCatalogEntry* entry : PDFDocumentToolCatalog::getTools(category))
     {
-        if (implemented.contains(entry->getId()))
+        if (implemented.contains(entry->getId()) && !isExcluded(entry->getId()))
         {
             tools.push_back(entry);
         }
     }
     return tools;
+}
+
+const QStringList& PDFAppMcpCatalogTools::getExcludedToolIds()
+{
+    static const QStringList toolIds = { QStringLiteral("convert.ocr") };
+    return toolIds;
+}
+
+bool PDFAppMcpCatalogTools::isExcluded(const QString& toolId)
+{
+    return getExcludedToolIds().contains(toolId);
 }
 
 QStringList PDFAppMcpCatalogTools::getResultValues(PDFDocumentToolResultKind kind)

@@ -430,11 +430,24 @@ public:
     static Refusal checkCommit(const PDFAppMcpHost* host, const PDFDocumentTool* tool, const QVariantMap& parameters, const PDFAppDocument* document);
 
     /// A5 for EVERY change of a document of a tab by an assistant (R32-2: the tools of the catalog with keep and
-    /// overwrite, PDFAppMcpChangeJob - annotations, forms, outline): the tab of \p document shows the tool Edit Content
-    /// with unsaved work of the user (PDFAppPage::hasUnsavedWork) - DeniedBusy, getUnsavedWorkText. The work of
-    /// another tool is not guarded here (its tool keeps the behavior of before: the change makes it stale). Called
-    /// before a change starts and again right before it is committed; save_copy and the reading tools never call it.
+    /// overwrite, PDFAppMcpChangeJob - annotations, forms, outline): the tab of \p document shows a tool, which says
+    /// that it holds work a change from outside would break (getWorkingToolId: Edit Content with unsaved work of the
+    /// user, Recognize Text) - DeniedBusy, getUnsavedWorkText for Edit Content, getToolWorkText for another tool. A
+    /// tool, which does not say so, is not guarded here (it keeps the behavior of before: the change makes it stale).
+    /// Called before a change starts and again right before it is committed; save_copy and the reading tools never
+    /// call it.
     static Refusal checkUnsavedWork(const PDFAppMcpHost* host, const PDFAppDocument* document);
+
+    /// The id of the tool open in the tab of \p document, which holds work a change from outside would break - the
+    /// tool itself says so (PDFAppToolDocumentPage::refusesOutsideChanges, the virtual of PDFDocumentToolGUI; Edit
+    /// Content answers its rule of R32-2, Recognize Text while it recognizes, writes or holds results, which are not
+    /// applied - owner 2026-12-16). Empty = no such tool. checkUnsavedWork refuses by it; the hook knows no tool by
+    /// its name, only the text of Edit Content is its own (getUnsavedWorkText), every other tool gets getToolWorkText.
+    static QString getWorkingToolId(const PDFAppMcpHost* host, const PDFAppDocument* document);
+
+    /// The texts of the refusal for the work of a tool other than Edit Content (before a change; at the commit)
+    static QString getToolWorkText();
+    static QString getToolWorkReasonText();
 
     /// Hook C3, right before the run starts (R32-5): another run of apply of this tool for the same document has not
     /// ended (PDFAppMcpHost::getContentRunCount) - DeniedBusy, getWaitingRequestText; the previews the host holds

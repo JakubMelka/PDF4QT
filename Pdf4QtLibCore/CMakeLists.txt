@@ -492,6 +492,49 @@ add_library(Pdf4QtLibCore SHARED
     sources/pdfocrjobcontroller.cpp
     sources/pdfocrsession.h
     sources/pdfocrsession.cpp
+    sources/pdfocrparts.h
+    sources/pdfocrparts.cpp
+    sources/pdfocrtask.h
+    sources/pdfocrtask.cpp
+    sources/pdfocrenvironment.h
+    sources/pdfocrenvironment.cpp
+    sources/pdfocrruntime.h
+    sources/pdfocrruntime.cpp
+    sources/pdfocrdocumentstate.h
+    sources/pdfocrdocumentstate.cpp
+    sources/pdfocrsettings.h
+    sources/pdfocrsettings.cpp
+    sources/pdfocrsettingsstorage.h
+    sources/pdfdocumenttool_ocr.h
+    sources/pdfdocumenttool_ocr.cpp
+    sources/pdfocrpagepass.h
+    sources/pdfocrpagepass.cpp
+    sources/pdfocrlanguages.h
+    sources/pdfocrlanguages.cpp
+    sources/pdfocrrunplanner.h
+    sources/pdfocrrunplanner.cpp
+    sources/pdfocrrun.h
+    sources/pdfocrrun.cpp
+    sources/pdfocrapplyplan.h
+    sources/pdfocrapplyplan.cpp
+    sources/pdfocrcanvasimages.h
+    sources/pdfocrcanvasimages.cpp
+    sources/pdfocrrerun.h
+    sources/pdfocrrerun.cpp
+    sources/pdfocrreviewedits.h
+    sources/pdfocrreviewedits.cpp
+    sources/pdfocrregionedits.h
+    sources/pdfocrregionedits.cpp
+    sources/pdfocrexportjob.h
+    sources/pdfocrexportjob.cpp
+    sources/pdfocrprojectjob.h
+    sources/pdfocrprojectjob.cpp
+    sources/pdfocrcompressionpreview.h
+    sources/pdfocrcompressionpreview.cpp
+    sources/pdfocrheadlessrun.h
+    sources/pdfocrheadlessrun.cpp
+    sources/pdfscanpreparationsession.h
+    sources/pdfscanpreparationsession.cpp
     fonts.qrc
     ocr.qrc
 )

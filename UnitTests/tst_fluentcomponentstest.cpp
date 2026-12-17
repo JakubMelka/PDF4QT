@@ -38,6 +38,7 @@
 #include "pdfmessagebox.h"
 #include "pdfpreviewpainter.h"
 #include "pdfreferencepointpicker.h"
+#include "pdfsidetabrow.h"
 #include "pdfstylepainter.h"
 #include "pdfthemecolors.h"
 #include "pdfthemefonts.h"
@@ -801,9 +802,19 @@ private slots:
     void mixedTextPalette();
     void pathBarFocus();
     void editContentIcons();
+    void ocrIcons();
+    void sideTabRow();
+    void sideTabRowKeyboard();
+    void sideTabRowAccessibleRoles();
+    void sideTabRowDeletedBySlot();
     void editContentDeletionOrder();
 
 private:
+    /// Each named icon of the design exists in the icon set, has the form of the design
+    /// (frame 24, stroke of 2 units, group icon/<name>) and is drawn by its strokes in the
+    /// color of the theme, in the light and in the dark scheme
+    static void checkDesignIcons(const QList<const char*>& names);
+
     /// A spin box with a prefix or a suffix of Qt in a window between two line edits (Tab
     /// order: before, the spin box, after): the mixed state holds a pass by Tab and shows only
     /// "Mixed"; \p heldText is the text of the held value, \p typedText the text of "7" entered
@@ -23480,7 +23491,7 @@ void FluentComponentsTest::editContentIcons()
 {
     // The 40 icons of Components / Icons (1617:1626 - 1617:1743) of Edit Content: each one
     // exists, is a stroke of the design (2 units of 24) and takes the color of the theme
-    static constexpr const char* names[] =
+    const QList<const char*> names =
     {
         "object-tree", "clip-path", "bezier-pen", "shape-ellipse", "shapes", "node-edit", "node-corner", "node-smooth",
         "node-add", "node-remove", "eyedropper", "path-union", "path-subtract", "path-intersect", "path-exclude", "bring-front",
@@ -23488,8 +23499,344 @@ void FluentComponentsTest::editContentIcons()
         "grid-lines", "preview-exact", "find-replace", "text-wrap", "text-to-path", "marked-content", "transparency-group", "layer-add",
         "make-unique", "annotations-underlay", "paste-in-place", "image-save", "image-crop", "group-enter", "flip-h", "flip-v"
     };
-    QCOMPARE(int(std::size(names)), 40);
+    QCOMPARE(int(names.size()), 40);
+    checkDesignIcons(names);
+}
 
+void FluentComponentsTest::ocrIcons()
+{
+    // The 18 icons of Components / Icons named by the design of Recognize Text (chapter 3.6),
+    // which the icon set did not have: 1685:1696 - 1685:1754, 1750:1693, 1771:34190,
+    // 1798:199414 - 1798:199441, 1067:1547, 1067:1552, 1074:160846. The design draws
+    // each one only by strokes in icon/default (#475569 in the light mode).
+    const QList<const char*> names =
+    {
+        "ocr-settings", "ocr-review", "regions", "region-properties", "restore-original", "select-menu",
+        "hocr", "alto", "tsv", "check-double", "region-excluded", "models-standard",
+        "installed", "threshold-auto", "threshold-adaptive", "text-block", "review", "crop-manual"
+    };
+    QCOMPARE(int(names.size()), 18);
+
+    for (const char* name : names)
+    {
+        QFile file(QStringLiteral(":/pdf4qtfluent/icons/%1.svg").arg(QString::fromLatin1(name)));
+        QVERIFY2(file.open(QIODevice::ReadOnly), name);
+        const QByteArray data = file.readAll();
+        QVERIFY2(data.contains("stroke=\"#475569\""), name);
+        QVERIFY2(!data.contains("fill=\"#"), name);
+    }
+    checkDesignIcons(names);
+}
+
+void FluentComponentsTest::sideTabRow()
+{
+    // The side tab row (Sidebar tab 190:619 with "Show label"; the row Settings · Review · Find of the frame
+    // convert-ocr): tabs with an icon and a label, one selected, a disabled one says why and gives its selection away
+    pdf::PDFSideTabRow row;
+    QSignalSpy chosenSpy(&row, &pdf::PDFSideTabRow::tabChosen);
+    QCOMPARE(row.getTabCount(), 0);
+    QCOMPARE(row.getCurrentIndex(), -1);
+
+    QCOMPARE(row.addTab(QStringLiteral("ocr-settings"), QStringLiteral("Settings")), 0);
+    QCOMPARE(row.addTab(QStringLiteral("ocr-review"), QStringLiteral("Review")), 1);
+    QCOMPARE(row.addTab(QStringLiteral("find-replace"), QStringLiteral("Find")), 2);
+    row.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&row));
+
+    // The first tab is the selected one; adding and a program's choice tell nobody
+    QCOMPARE(row.getTabCount(), 3);
+    QCOMPARE(row.getCurrentIndex(), 0);
+    QCOMPARE(row.getTabLabel(1), QStringLiteral("Review"));
+    QCOMPARE(row.getTabButton(1)->accessibleName(), QStringLiteral("Review"));
+    QVERIFY(row.getTabButton(0)->isChecked());
+    QVERIFY(!row.getTabButton(1)->isChecked());
+    QVERIFY(row.setCurrentIndex(2));
+    QCOMPARE(row.getCurrentIndex(), 2);
+    QVERIFY(row.getTabButton(2)->isChecked());
+    QVERIFY(!row.getTabButton(0)->isChecked());
+    QCOMPARE(chosenSpy.count(), 0);
+
+    // The tabs lie in their order, 4 apart, each 32 high and as wide as its label needs
+    QCOMPARE(row.getTabButton(0)->height(), 32);
+    QVERIFY(row.getTabButton(0)->width() > 32);
+    QVERIFY(row.getTabButton(0)->width() > row.getTabButton(2)->width());
+    QCOMPARE(row.getTabButton(1)->x(), row.getTabButton(0)->geometry().right() + 1 + pdf::PDFSideTabRow::GAP);
+    QCOMPARE(row.getTabButton(2)->x(), row.getTabButton(1)->geometry().right() + 1 + pdf::PDFSideTabRow::GAP);
+
+    // The user chooses a tab: told once, with its index; the selected tab again tells nothing
+    QTest::mouseClick(row.getTabButton(1), Qt::LeftButton);
+    QCOMPARE(row.getCurrentIndex(), 1);
+    QCOMPARE(chosenSpy.count(), 1);
+    QCOMPARE(chosenSpy.last().at(0).toInt(), 1);
+    QTest::mouseClick(row.getTabButton(1), Qt::LeftButton);
+    QCOMPARE(row.getCurrentIndex(), 1);
+    QVERIFY(row.getTabButton(1)->isChecked());
+    QCOMPARE(chosenSpy.count(), 1);
+
+    // A disabled tab: its reason is its tooltip and what a screen reader hears; it takes no click and no choice
+    row.setTabEnabled(2, false, QStringLiteral("Find - available after the recognition"));
+    QVERIFY(!row.isTabEnabled(2));
+    QCOMPARE(row.getTabButton(2)->toolTip(), QStringLiteral("Find - available after the recognition"));
+    QCOMPARE(row.getTabButton(2)->accessibleDescription(), QStringLiteral("Unavailable. Find - available after the recognition"));
+    QTest::mouseClick(row.getTabButton(2), Qt::LeftButton);
+    QCOMPARE(row.getCurrentIndex(), 1);
+    QVERIFY(!row.setCurrentIndex(2));
+    QCOMPARE(row.getCurrentIndex(), 1);
+    QCOMPARE(chosenSpy.count(), 1);
+
+    // The selected tab is disabled: the selection goes to the nearest enabled tab, the left one first - without a
+    // signal (nobody chose)
+    row.setTabEnabled(1, false);
+    QCOMPARE(row.getTabButton(1)->accessibleDescription(), QStringLiteral("Unavailable"));
+    QVERIFY(row.getTabButton(1)->toolTip().isEmpty());
+    QCOMPARE(row.getCurrentIndex(), 0);
+    QVERIFY(row.getTabButton(0)->isChecked());
+    QVERIFY(!row.getTabButton(1)->isChecked());
+    QCOMPARE(chosenSpy.count(), 1);
+
+    // No enabled tab on the left: the next one on the right; none at all: no selection, and no tab is checked
+    row.setTabEnabled(2, true);
+    QVERIFY(row.getTabButton(2)->toolTip().isEmpty());
+    QVERIFY(row.getTabButton(2)->accessibleDescription().isEmpty());
+    row.setTabEnabled(0, false);
+    QCOMPARE(row.getCurrentIndex(), 2);
+    row.setTabEnabled(2, false);
+    QCOMPARE(row.getCurrentIndex(), -1);
+    for (int i = 0; i < 3; ++i)
+    {
+        QVERIFY(!row.getTabButton(i)->isChecked());
+    }
+
+    // The first tab enabled again takes the selection
+    row.setTabEnabled(1, true);
+    QCOMPARE(row.getCurrentIndex(), 1);
+    QVERIFY(row.getTabButton(1)->isChecked());
+    QCOMPARE(chosenSpy.count(), 1);
+
+    // A new label (a new language) and requests out of range
+    row.setTabLabel(1, QStringLiteral("Kontrola"));
+    QCOMPARE(row.getTabLabel(1), QStringLiteral("Kontrola"));
+    QCOMPARE(row.getTabButton(1)->accessibleName(), QStringLiteral("Kontrola"));
+    QVERIFY(!row.getTabButton(3));
+    QVERIFY(!row.getTabButton(-1));
+    QVERIFY(!row.isTabEnabled(3));
+    QVERIFY(!row.setCurrentIndex(7));
+    QVERIFY(row.getTabLabel(7).isEmpty());
+    row.setTabEnabled(7, false);
+    row.setTabLabel(7, QStringLiteral("x"));
+    QCOMPARE(row.getCurrentIndex(), 1);
+
+    // No pixel of the leak color, in both schemes
+    for (const pdf::PDFThemeColors::Scheme scheme : { pdf::PDFThemeColors::Scheme::Light, pdf::PDFThemeColors::Scheme::Dark })
+    {
+        pdf::PDFThemeManager::getInstance()->setScheme(scheme);
+        const QColor leak = pdf::PDFThemeColors::getLeakColor();
+        QImage image(row.size(), QImage::Format_ARGB32);
+        image.fill(token(Color::BgSidebar));
+        for (int i = 0; i < 3; ++i)
+        {
+            // Only what the tab draws itself: the row stands on the sidebar of its user
+            row.getTabButton(i)->render(&image, row.getTabButton(i)->pos(), QRegion(), QWidget::DrawChildren);
+        }
+        for (int y = 0; y < image.height(); ++y)
+        {
+            for (int x = 0; x < image.width(); ++x)
+            {
+                QVERIFY2(!isNear(image.pixelColor(x, y), leak, 6), qPrintable(QStringLiteral("%1 x %2").arg(x).arg(y)));
+            }
+        }
+    }
+    pdf::PDFThemeManager::getInstance()->setScheme(pdf::PDFThemeColors::Scheme::Light);
+}
+
+void FluentComponentsTest::sideTabRowKeyboard()
+{
+    // One tab stop; the arrows move over the enabled tabs only (a disabled tab is skipped), Home and End reach the
+    // first and the last enabled one; a key at the end of the row stays in the row
+    QWidget window;
+    QHBoxLayout* layout = new QHBoxLayout(&window);
+    QLineEdit* before = new QLineEdit(&window);
+    pdf::PDFSideTabRow* row = new pdf::PDFSideTabRow(&window);
+    QLineEdit* after = new QLineEdit(&window);
+    layout->addWidget(before);
+    layout->addWidget(row);
+    layout->addWidget(after);
+    for (const char* label : { "One", "Two", "Three", "Four", "Five" })
+    {
+        row->addTab(QStringLiteral("settings"), QString::fromLatin1(label));
+    }
+    row->setTabEnabled(1, false, QStringLiteral("later"));
+    row->setTabEnabled(4, false);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowActive(&window));
+    QSignalSpy chosenSpy(row, &pdf::PDFSideTabRow::tabChosen);
+
+    // Tab enters the row at its selected tab and leaves it at the next widget
+    before->setFocus(Qt::TabFocusReason);
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_Tab);
+    QCOMPARE(QApplication::focusWidget(), static_cast<QWidget*>(row->getTabButton(0)));
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_Tab);
+    QCOMPARE(QApplication::focusWidget(), static_cast<QWidget*>(after));
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_Backtab);
+    QCOMPARE(QApplication::focusWidget(), static_cast<QWidget*>(row->getTabButton(0)));
+
+    // Right skips the disabled tab "Two"
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_Right);
+    QCOMPARE(row->getCurrentIndex(), 2);
+    QCOMPARE(QApplication::focusWidget(), static_cast<QWidget*>(row->getTabButton(2)));
+    QCOMPARE(chosenSpy.count(), 1);
+    QCOMPARE(chosenSpy.last().at(0).toInt(), 2);
+
+    // The last enabled tab is "Four": Right at the end stays, and the key does not leave the row
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_Right);
+    QCOMPARE(row->getCurrentIndex(), 3);
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_Right);
+    QCOMPARE(row->getCurrentIndex(), 3);
+    QCOMPARE(QApplication::focusWidget(), static_cast<QWidget*>(row->getTabButton(3)));
+    QCOMPARE(chosenSpy.count(), 2);
+
+    // Left back over the disabled one; Home and End
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_Left);
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_Left);
+    QCOMPARE(row->getCurrentIndex(), 0);
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_Left);
+    QCOMPARE(row->getCurrentIndex(), 0);
+    QCOMPARE(chosenSpy.count(), 4);
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_End);
+    QCOMPARE(row->getCurrentIndex(), 3);
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_Home);
+    QCOMPARE(row->getCurrentIndex(), 0);
+    QCOMPARE(chosenSpy.count(), 6);
+
+    // The tab stop moved with the selection: Tab from outside enters at the selected tab
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_End);
+    after->setFocus(Qt::TabFocusReason);
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_Backtab);
+    QCOMPARE(QApplication::focusWidget(), static_cast<QWidget*>(row->getTabButton(3)));
+
+    // Right to left: the arrows are mirrored (Left goes to the next tab of the reading order)
+    row->setLayoutDirection(Qt::RightToLeft);
+    QVERIFY(row->setCurrentIndex(0));
+    row->getTabButton(0)->setFocus(Qt::TabFocusReason);
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_Left);
+    QCOMPARE(row->getCurrentIndex(), 2);
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_Right);
+    QCOMPARE(row->getCurrentIndex(), 0);
+
+    // Another key is not the row's
+    const int countBefore = chosenSpy.count();
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_A);
+    QCOMPARE(chosenSpy.count(), countBefore);
+    QCOMPARE(row->getCurrentIndex(), 0);
+
+    // The focused selected tab is disabled: the selection AND the keyboard focus go to the nearest enabled tab of the
+    // row ("Two" is disabled: "One"), not to the next widget of the window
+    row->setLayoutDirection(Qt::LeftToRight);
+    QVERIFY(row->setCurrentIndex(2));
+    row->getTabButton(2)->setFocus(Qt::TabFocusReason);
+    QCOMPARE(QApplication::focusWidget(), static_cast<QWidget*>(row->getTabButton(2)));
+    row->setTabEnabled(2, false);
+    QCOMPARE(row->getCurrentIndex(), 0);
+    QCOMPARE(QApplication::focusWidget(), static_cast<QWidget*>(row->getTabButton(0)));
+    QCOMPARE(chosenSpy.count(), countBefore);
+
+    // A selected tab without the focus gives only its selection away: the focus stays where it is
+    QVERIFY(row->setCurrentIndex(3));
+    before->setFocus(Qt::TabFocusReason);
+    row->setTabEnabled(3, false);
+    QCOMPARE(row->getCurrentIndex(), 0);
+    QCOMPARE(QApplication::focusWidget(), static_cast<QWidget*>(before));
+}
+
+void FluentComponentsTest::sideTabRowAccessibleRoles()
+{
+    // A screen reader hears a list of page tabs, not toggle buttons: the row is a PageTabList, a tab a PageTab with the
+    // state Selected (not Checked); the action of an enabled tab chooses it as a click does
+    pdf::PDFSideTabRow row;
+    row.addTab(QStringLiteral("ocr-settings"), QStringLiteral("Settings"));
+    row.addTab(QStringLiteral("ocr-review"), QStringLiteral("Review"));
+    row.addTab(QStringLiteral("find-replace"), QStringLiteral("Find"));
+    row.setTabEnabled(2, false, QStringLiteral("later"));
+    row.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&row));
+    QSignalSpy chosenSpy(&row, &pdf::PDFSideTabRow::tabChosen);
+
+    QAccessibleInterface* rowAccessible = QAccessible::queryAccessibleInterface(&row);
+    QVERIFY(rowAccessible);
+    QCOMPARE(rowAccessible->role(), QAccessible::PageTabList);
+
+    QAccessibleInterface* first = QAccessible::queryAccessibleInterface(row.getTabButton(0));
+    QAccessibleInterface* second = QAccessible::queryAccessibleInterface(row.getTabButton(1));
+    QAccessibleInterface* third = QAccessible::queryAccessibleInterface(row.getTabButton(2));
+    QVERIFY(first && second && third);
+    QCOMPARE(first->role(), QAccessible::PageTab);
+    QCOMPARE(second->role(), QAccessible::PageTab);
+    QCOMPARE(first->text(QAccessible::Name), QStringLiteral("Settings"));
+    QVERIFY(first->state().selected);
+    QVERIFY(!first->state().checked);
+    QVERIFY(!first->state().checkable);
+    QVERIFY(!second->state().selected);
+    QCOMPARE(third->text(QAccessible::Description), QStringLiteral("Unavailable. later"));
+    QVERIFY(third->state().disabled);
+
+    // The action of a tab chooses it (told once); a disabled tab offers none
+    QAccessibleActionInterface* action = second->actionInterface();
+    QVERIFY(action);
+    QCOMPARE(action->actionNames(), QStringList({ QAccessibleActionInterface::pressAction() }));
+    action->doAction(QAccessibleActionInterface::pressAction());
+    QCOMPARE(row.getCurrentIndex(), 1);
+    QCOMPARE(chosenSpy.count(), 1);
+    QVERIFY(second->state().selected);
+    QVERIFY(!first->state().selected);
+    QAccessibleActionInterface* thirdAction = third->actionInterface();
+    QVERIFY(!thirdAction || !thirdAction->actionNames().contains(QAccessibleActionInterface::pressAction()));
+
+    // A tool button, which is no tab of a row, keeps the role of a button
+    QToolButton plain;
+    QAccessibleInterface* plainAccessible = QAccessible::queryAccessibleInterface(&plain);
+    QVERIFY(plainAccessible);
+    QCOMPARE(plainAccessible->role(), QAccessible::Button);
+}
+
+void FluentComponentsTest::sideTabRowDeletedBySlot()
+{
+    // tabChosen is emitted last: a slot may retire the row (the page of a tool is closed by a choice) - by a click
+    // and by a key
+    for (const bool isKey : { false, true })
+    {
+        QWidget window;
+        QHBoxLayout* layout = new QHBoxLayout(&window);
+        QPointer<pdf::PDFSideTabRow> row = new pdf::PDFSideTabRow(&window);
+        layout->addWidget(row);
+        row->addTab(QStringLiteral("settings"), QStringLiteral("One"));
+        row->addTab(QStringLiteral("settings"), QStringLiteral("Two"));
+        window.show();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+
+        int chosen = -1;
+        connect(row.data(), &pdf::PDFSideTabRow::tabChosen, &window, [&chosen, row](int index)
+        {
+            chosen = index;
+            pdf::PDFDeferredDeletion::retire(row.data());
+        });
+
+        if (isKey)
+        {
+            row->getTabButton(0)->setFocus(Qt::TabFocusReason);
+            QTest::keyClick(row->getTabButton(0), Qt::Key_Right);
+        }
+        else
+        {
+            QTest::mouseClick(row->getTabButton(1), Qt::LeftButton);
+        }
+        QCOMPARE(chosen, 1);
+        settleRetired();
+        QVERIFY(!row);
+    }
+}
+
+void FluentComponentsTest::checkDesignIcons(const QList<const char*>& names)
+{
     for (const pdf::PDFThemeColors::Scheme scheme : { pdf::PDFThemeColors::Scheme::Light, pdf::PDFThemeColors::Scheme::Dark })
     {
         pdf::PDFThemeManager::getInstance()->setScheme(scheme);
