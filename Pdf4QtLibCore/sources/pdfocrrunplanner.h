@@ -28,12 +28,19 @@
 #include "pdfocrdocumentstate.h"
 #include "pdfocrengine.h"
 #include "pdfocrparts.h"
+#include "pdfocrsettings.h"
+
+#include <QSizeF>
+#include <QStringList>
 
 #include <map>
+#include <utility>
 #include <vector>
 
 namespace pdf
 {
+
+class PDFOCRRuntime;
 
 /// The decisions the old dialog asked by questions, as inputs of a run (settings of the tool,
 /// parameters of an assistant, options of the batch)
@@ -57,8 +64,9 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRRunPolicy
     MixedPages mixedPages = MixedPages::Skip;
     CorrectedPages correctedPages = CorrectedPages::Skip;
 
-    /// "Reduce resolution of large pages" (RN10); false = a too large page is an error of the page
-    bool allowReducedResolution = false;
+    /// "Reduce resolution of large pages" (RN10); false = a too large page is an error of the page.
+    /// The one default is the one of the settings (frame 29: on)
+    bool allowReducedResolution = PDFOCRSettings::DEFAULT_REDUCE_LARGE_PAGES;
 };
 
 /// What the planning knows about one page (the caller fills it from the state and the session)
@@ -87,6 +95,21 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRRunPlanInput
     QString engineUnavailableReason;
     PDFOCREngineCapabilities capabilities;              ///< Of the engine of the configuration
     qint64 maximumRasterPixels = 0;                     ///< PDFOCRPagePreparer::DefaultMaximumPixels
+
+    /// The engine of the configuration uses the language models of the model manager (an engine
+    /// without managed models has nothing to check here)
+    bool usesManagedModels = true;
+
+    /// The model list was read (createInput with the runtime, after the first list of the runtime):
+    /// a language of the run without a usable model is refused (frame convert-ocr-missing-models;
+    /// never a download). false = not checked here, the preparation of the run resolves the models.
+    bool isModelListKnown = false;
+    QStringList usableLanguages;                        ///< Languages of the engine and the profile with a usable model
+
+    /// The document allows no change (certified without permitted changes, frames
+    /// convert-ocr-certified-no-changes*): the run is allowed, its results can only be reviewed and
+    /// exported. Not a refusal of the run.
+    bool isExportOnly = false;
 };
 
 /// The outcome of one page of a plan
@@ -119,6 +142,7 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRRunPagePlan
     bool isResolutionReduced = false;
     double requestedDpi = 0.0;
     double usedDpi = 0.0;
+    QString skipText;                   ///< The translated reason of a skip (the tooltip, the skip reason of the session)
 };
 
 /// A plan of a run: what will happen with every page, and why the run cannot start. The GUI draws
@@ -137,7 +161,16 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRRunPlan
     int skipCount = 0;
     int unanalyzedCount = 0;
 
+    QStringList missingLanguages;                       ///< Languages of the run without a usable model (an error says it too)
+    bool isExportOnly = false;                          ///< PDFOCRRunPlanInput::isExportOnly
+    QString refusal;                                    ///< Why canStart is false (the first reason, translated); empty when it is true
+
     bool canStart() const { return ticket.isValid() && errors.isEmpty() && regionConflicts.empty() && recognizeCount > 0 && unanalyzedCount == 0; }
+
+    /// The run may be started although pages are not analyzed yet: PDFOCRRun analyzes the pages
+    /// NeedsAnalysis in its preparation and plans again (frame convert-ocr-preparing, "checking the
+    /// pages"); a page then planned as skipped is skipped
+    bool canStartAfterAnalysis() const { return ticket.isValid() && errors.isEmpty() && regionConflicts.empty() && (recognizeCount > 0 || unanalyzedCount > 0); }
 };
 
 /// THE ONE PLANNING OF A RUN (requirement W03): the rules the old dialog had in startRecognition
@@ -169,8 +202,34 @@ public:
     /// Built by stage O2; until then a plan with the one error of PDFOCRPartOutcome::notBuilt
     static PDFOCRRunPlan plan(const PDFOCRRunPlanInput& input);
 
-    /// The input of a plan from the state of the document (GUI thread; one read per planned page)
+    /// The first reason why the plan cannot start now (PDFOCRRunPlan::refusal; plan() sets it): no
+    /// ticket, an error, a conflict of regions, no page, pages not analyzed, no page to recognize;
+    /// empty when canStart. For a plan whose pages were planned again one by one (the kept plan of
+    /// the page of the tool), from its fields.
+    static QString getRefusal(const PDFOCRRunPlan& plan);
+
+    /// The input of a plan from the state of the document (GUI thread; one read per planned page).
+    /// The engine of the configuration (availability, capabilities, managed models) is taken from
+    /// PDFOCREngineRegistry; the models are not checked (isModelListKnown false).
     static PDFOCRRunPlanInput createInput(const PDFOCRDocumentState* state, const std::vector<PDFInteger>& pages, const PDFOCRRunPolicy& policy);
+
+    /// As above, and the usable models of the engine and the profile from the model list of the
+    /// runtime (isModelListKnown once the runtime has read its first list). GUI thread.
+    static PDFOCRRunPlanInput createInput(const PDFOCRDocumentState* state, const std::vector<PDFInteger>& pages, const PDFOCRRunPolicy& policy, const PDFOCRRuntime* runtime);
+
+    /// The input of the plan of a started run again (PDFOCRRun after its analysis, W03): as above
+    /// with the runtime, but the common configuration, its engine and its models are those of
+    /// \p configuration, and the effective configuration of a page is the one of
+    /// \p pageConfigurations (a page without one gets \p configuration) - never the session of now.
+    /// GUI thread.
+    static PDFOCRRunPlanInput createInput(const PDFOCRDocumentState* state, const std::vector<PDFInteger>& pages, const PDFOCRRunPolicy& policy, const PDFOCRRuntime* runtime,
+                                          const PDFOCRConfiguration& configuration, const std::map<PDFInteger, PDFOCRConfiguration>& pageConfigurations);
+
+    /// The resolution, which the page of the given size gets for the requested one under the
+    /// limits (the arithmetic of PDFOCRPagePreparer::getLimitedDpi on the plain size of the page):
+    /// \p pageSize the rotated crop box in points, \p userUnit its user unit (<= 0 or not finite
+    /// = 1), \p maximumPixels and \p maximumDimension 0 = unlimited
+    static double getLimitedDpi(QSizeF pageSize, double userUnit, double dpi, qint64 maximumPixels, int maximumDimension);
 };
 
 }   // namespace pdf

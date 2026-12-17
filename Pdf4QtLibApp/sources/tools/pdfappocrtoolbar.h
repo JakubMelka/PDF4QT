@@ -49,7 +49,8 @@ class PDFDocumentToolGUI;
 /// (PDFAppOcrFeatures::apply with the feature of the button: LanguagesMenu and ViewMenu stage O2,
 /// RegionsMenu, ProjectMenu and ExportMenu stage O4); a divider is shown when its button and a
 /// button before it are. While no button is built the page gives the shell no actions at all
-/// (hasBuiltButton).
+/// (hasBuiltButton). registerPart builds LanguagesMenu (stage O2: PDFAppOcrLanguagesContribution,
+/// pdfappocrlanguagesmenu.h); ViewMenu is built by the canvas part.
 ///
 /// Who gives a button its behavior:
 ///  - the languages button, "Regions", "View": the stage that builds the feature registers a
@@ -71,7 +72,7 @@ public:
     explicit PDFAppOcrToolbarPart(PDFDocumentToolGUI* gui, PDFAppOcrWorkspace* workspace, QWidget* parent);
     virtual ~PDFAppOcrToolbarPart() override;
 
-    /// Declares the features this part builds (none in O1: every button belongs to a later stage)
+    /// Declares the features this part builds (LanguagesMenu) and registers their contributions
     static void registerPart();
 
     /// The features of the buttons, in the order of the toolbar

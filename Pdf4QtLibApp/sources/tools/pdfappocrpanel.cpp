@@ -23,12 +23,21 @@
 #include "pdfappocrpanel.h"
 #include "pdfaccenthue.h"
 #include "pdfappocrfeatures.h"
+#include "pdfappocrimagesection.h"
+#include "pdfappocroutputsection.h"
 #include "pdfappocrphase.h"
+#include "pdfappocrrecognitioncard.h"
+#include "pdfappocrresultcard.h"
+#include "pdfappocrsettingsbinder.h"
 #include "pdfappocrworkspace.h"
 #include "pdfapptoolpanelparts.h"
 #include "pdfdeferreddeletion.h"
 #include "pdffluentwidgets.h"
+#include "pdfocrapplyplan.h"
 #include "pdfocrdocumentstate.h"
+#include "pdfocrlanguages.h"
+#include "pdfocrrun.h"
+#include "pdfocrruntime.h"
 #include "pdfsidetabrow.h"
 #include "pdfthemeiconengine.h"
 #include "pdfwidgetstyleproperties.h"
@@ -39,6 +48,8 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <map>
+#include <set>
 
 namespace pdf
 {
@@ -120,12 +131,24 @@ PDFAppOcrPanelPart::PDFAppOcrPanelPart(PDFAppOcrWorkspace* workspace, QWidget* p
     // The row is a child: a plain connection
     connect(tabRow, &PDFSideTabRow::tabChosen, this, &PDFAppOcrPanelPart::onTabChosen);
 
+    // The progress of a run is computed in other threads: polled while it runs (a child)
+    m_progressTimer = new QTimer(this);
+    m_progressTimer->setObjectName(QStringLiteral("ocrProgressTimer"));
+    m_progressTimer->setInterval(PROGRESS_INTERVAL);
+    connect(m_progressTimer.data(), &QTimer::timeout, this, &PDFAppOcrPanelPart::onProgressTimeout);
+
     if (workspace)
     {
-        // The workspace is outside of the subtree of the part
+        // The workspace and its run are outside of the subtree of the part
         PDFDeferredDeletion::connect(workspace, &PDFAppOcrWorkspace::changed, this, &PDFAppOcrPanelPart::onWorkspaceChanged);
+        if (PDFOCRRun* run = workspace->getRun())
+        {
+            PDFDeferredDeletion::connect(run, &PDFOCRRun::finished, this, &PDFAppOcrPanelPart::onRunFinished);
+        }
     }
+    PDFAppOcrSettingsBinder::loadOptions(workspace);
     updateState();
+    updateCard();
 }
 
 PDFAppOcrPanelPart::~PDFAppOcrPanelPart()
@@ -137,6 +160,21 @@ void PDFAppOcrPanelPart::registerPart()
 {
     PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::PanelTabs, true);
     PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::NoEngineNotice, true);
+
+    // Stage O2: the card Recognition with the profiles, the O2 blocks of the sections Image and
+    // Output (stage O4 adds its own blocks to the same slots)
+    PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::RecognitionCard, true);
+    PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::ProfileMenu, true);
+    PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::ImageSection, true);
+    PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::OutputSection, true);
+    PDFAppOcrRecognitionCard::registerContribution();
+    PDFAppOcrImageBlock::registerContribution();
+    PDFAppOcrOutputBlock::registerContribution();
+}
+
+QString PDFAppOcrPanelPart::getAgainText(int pages, bool isRemaining)
+{
+    return isRemaining ? PDFAppOcrResultCard::getRemainingText(pages) : tr("Recognize Again (%Ln Pages)", nullptr, pages);
 }
 
 QString PDFAppOcrPanelPart::getTabText(int tab)
@@ -271,6 +309,59 @@ QWidget* PDFAppOcrPanelPart::getSection(PDFAppOcrSectionSlot slot) const
     return it != m_sectionWidgets.cend() ? it->second.data() : nullptr;
 }
 
+void PDFAppOcrPanelPart::commitPendingValues()
+{
+    if (PDFDeferredDeletion::isRetired(this))
+    {
+        return;
+    }
+
+    // The blocks are collected first (a write may rebuild a block); bounded by the blocks of the
+    // sections (one card, one image block per panel)
+    QPointer<PDFAppOcrPanelPart> self(this);
+    std::vector<QPointer<PDFAppOcrRecognitionCard>> cards;
+    std::vector<QPointer<PDFAppOcrImageBlock>> imageBlocks;
+    for (const auto& entry : m_sectionWidgets)
+    {
+        QWidget* section = entry.second.data();
+        if (!section)
+        {
+            continue;
+        }
+        for (PDFAppOcrRecognitionCard* card : section->findChildren<PDFAppOcrRecognitionCard*>())
+        {
+            cards.emplace_back(card);
+        }
+        for (PDFAppOcrImageBlock* block : section->findChildren<PDFAppOcrImageBlock*>())
+        {
+            imageBlocks.emplace_back(block);
+        }
+    }
+
+    for (const QPointer<PDFAppOcrRecognitionCard>& card : cards)
+    {
+        if (!self)
+        {
+            return;
+        }
+        if (card)
+        {
+            card->commitPendingValues();
+        }
+    }
+    for (const QPointer<PDFAppOcrImageBlock>& block : imageBlocks)
+    {
+        if (!self)
+        {
+            return;
+        }
+        if (block)
+        {
+            block->commitPendingValues();
+        }
+    }
+}
+
 void PDFAppOcrPanelPart::createSettingsPage(QWidget* page, QVBoxLayout* layout)
 {
     // a. The card slot: the notice of the missing engine is its own card
@@ -305,11 +396,30 @@ void PDFAppOcrPanelPart::createSettingsPage(QWidget* page, QVBoxLayout* layout)
     m_againSlot = againSlot;
     PDFAppOcrFeatures::apply(againSlot, PDFAppOcrFeature::Recognition);
 
+    // The full-width Secondary button and its note (navrh.md 1.5, item 3)
+    QPushButton* againButton = new QPushButton(PDFThemeIcons::getIcon(QStringLiteral("play")), QString(), againSlot);
+    againButton->setObjectName(QStringLiteral("ocrRecognizeAgain"));
+    againLayout->addWidget(againButton);
+    m_againButton = againButton;
+    PDFLabel* againNote = new PDFLabel(tr("Pages with manual corrections are not overwritten without asking."), PDFThemeFonts::Role::Small, PDFThemeColors::TextSecondary, againSlot);
+    againNote->setObjectName(QStringLiteral("ocrRecognizeAgainNote"));
+    againNote->setWordWrap(true);
+    againLayout->addWidget(againNote);
+    m_againNote = againNote;
+    connect(againButton, &QPushButton::clicked, this, &PDFAppOcrPanelPart::onAgainClicked);
+
     // c. The second level and its sections: a section exists when a stage contributed a block
     PDFSegmentedControl* sectionControl = new PDFSegmentedControl(page);
     sectionControl->setObjectName(QStringLiteral("ocrSections"));
     layout->addWidget(sectionControl);
     m_sectionControl = sectionControl;
+
+    // Under the second level while a recognition runs (frames convert-ocr-preparing, -running)
+    PDFLabel* nextRunNote = new PDFLabel(tr("Changes apply to the next run."), PDFThemeFonts::Role::Small, PDFThemeColors::TextSecondary, page);
+    nextRunNote->setObjectName(QStringLiteral("ocrNextRunNote"));
+    layout->addWidget(nextRunNote);
+    m_nextRunNote = nextRunNote;
+    PDFAppOcrFeatures::apply(nextRunNote, PDFAppOcrFeature::Recognition, false);
 
     QStackedWidget* sectionStack = new QStackedWidget(page);
     sectionStack->setObjectName(QStringLiteral("ocrSectionPages"));
@@ -345,8 +455,9 @@ void PDFAppOcrPanelPart::createSettingsPage(QWidget* page, QVBoxLayout* layout)
 
         if (blockCount == 0)
         {
-            // Nothing was built for the section: it has no segment (the widget was never shown)
-            section->hide();
+            // Nothing was built for the section: it has no segment (the widget was never shown; the
+            // one decider of rule B hides it)
+            PDFAppOcrFeatures::apply(section, getSectionFeature(slot), false);
             PDFDeferredDeletion::retire(section);
             continue;
         }
@@ -363,8 +474,10 @@ void PDFAppOcrPanelPart::createSettingsPage(QWidget* page, QVBoxLayout* layout)
         sectionControl->setCurrentIndex(0);
         sectionStack->setCurrentIndex(0);
     }
-    sectionControl->setVisible(m_sections.size() >= 2);
-    sectionStack->setVisible(!m_sections.empty());
+    // The second level is a part of the frame of the panel: shown from two sections on, the sections
+    // with one (the one decider of rule B, PDFAppOcrFeatures)
+    PDFAppOcrFeatures::apply(sectionControl, PDFAppOcrFeature::Frame, m_sections.size() >= 2);
+    PDFAppOcrFeatures::apply(sectionStack, PDFAppOcrFeature::Frame, !m_sections.empty());
     connect(sectionControl, &PDFSegmentedControl::currentIndexChanged, this, &PDFAppOcrPanelPart::onSectionChosen);
 
     layout->addStretch(1);
@@ -402,6 +515,499 @@ void PDFAppOcrPanelPart::updateState()
     {
         PDFAppOcrFeatures::apply(notice, PDFAppOcrFeature::NoEngineNotice, workspace && !workspace->isEngineAvailable() && !m_card);
     }
+
+    // While a recognition runs: the note under the second level; while the text layer is written
+    // the sections are disabled (frame convert-ocr-applying)
+    const PDFOCRPhase phase = state ? state->getPhase() : PDFOCRPhase::Setup;
+    const bool isRecognizing = phase == PDFOCRPhase::Preparing || phase == PDFOCRPhase::Recognizing || phase == PDFOCRPhase::Stopping;
+    if (m_nextRunNote)
+    {
+        PDFAppOcrFeatures::apply(m_nextRunNote, PDFAppOcrFeature::Recognition, isRecognizing && !m_sections.empty());
+    }
+    if (m_sectionStack)
+    {
+        m_sectionStack->setEnabled(phase != PDFOCRPhase::Applying);
+    }
+    updateAgain();
+}
+
+PDFAppOcrResultCard* PDFAppOcrPanelPart::getPhaseCard() const
+{
+    return qobject_cast<PDFAppOcrResultCard*>(m_card.data());
+}
+
+void PDFAppOcrPanelPart::setApplySummaryShown(bool isShown)
+{
+    if (m_isApplySummaryShown != isShown)
+    {
+        m_isApplySummaryShown = isShown;
+        updateCard();
+    }
+}
+
+PDFAppOcrCardContent PDFAppOcrPanelPart::createCardContent() const
+{
+    PDFAppOcrWorkspace* workspace = m_workspace.data();
+    PDFOCRDocumentState* state = workspace && !workspace->isShutDown() ? workspace->getState() : nullptr;
+    PDFAppOcrPanelSessionData* sessionData = PDFAppOcrSettingsBinder::getSessionData(workspace);
+    if (!state || !sessionData)
+    {
+        return PDFAppOcrCardContent();
+    }
+
+    const PDFOCRPhase phase = state->getPhase();
+    switch (phase)
+    {
+        case PDFOCRPhase::Preparing:
+        case PDFOCRPhase::Recognizing:
+        case PDFOCRPhase::Stopping:
+            return PDFAppOcrCardTexts::createProgress(phase, workspace->getRun()->getProgress());
+
+        case PDFOCRPhase::Applying:
+        {
+            if (!m_isApplySummaryShown)
+            {
+                const PDFAppOcrConfirmFacts& facts = workspace->getConfirmFacts();
+                return PDFAppOcrCardTexts::createApplying(facts.finishedPages, facts.totalPages);
+            }
+            break;
+        }
+
+        default:
+            break;
+    }
+
+    if (m_isApplySummaryShown)
+    {
+        // The card "What will be written" while the shell shows the result of a write: the
+        // forecast of the planner (linear in the pages) and the words to review of its pages
+        const PDFOCRApplyForecast forecast = PDFOCRApplyPlanner::forecast(state, state->getSessionData<PDFOCRApplyRequest>());
+        const PDFOCRConfidenceStatistics statistics = state->getSession()->getStatistics(forecast.pagesToWrite);
+        return PDFAppOcrCardTexts::createApplySummary(forecast, statistics.reviewRequiredCount);
+    }
+
+    // Frame 115: the results of a document certified without permitted changes can only be exported - the
+    // callout "Export only" says why "Apply to PDF" is disabled (the frame shows no result card)
+    if (phase == PDFOCRPhase::Result && workspace->getRunPlan().isExportOnly)
+    {
+        return PDFAppOcrCardTexts::createExportOnlyResult();
+    }
+
+    if (sessionData->lastReport)
+    {
+        const PDFOCRRunReport& report = *sessionData->lastReport;
+        if (report.outcome.status == PDFOCRPartStatus::Failed && phase == PDFOCRPhase::Setup)
+        {
+            return PDFAppOcrCardTexts::createFailure(report);
+        }
+        if (phase == PDFOCRPhase::Result)
+        {
+            return PDFAppOcrCardTexts::createResult(PDFAppOcrCardTexts::createRunFacts(state, report, sessionData->runPages, sessionData->runSkippedPages,
+                                                                                       sessionData->wasLastRunRepeated, sessionData->runRestoredPages));
+        }
+    }
+
+    // The notices of the settings; without an engine the notice of the panel speaks
+    if (!workspace->isEngineAvailable())
+    {
+        return PDFAppOcrCardContent();
+    }
+
+    // Frame 114: a document certified without permitted changes - the result can only be exported (the one
+    // rule of the planner, PDFOCRRunPlan::isExportOnly)
+    if (phase == PDFOCRPhase::Setup && workspace->getRunPlan().isExportOnly)
+    {
+        return PDFAppOcrCardTexts::createExportOnly();
+    }
+
+    const PDFOCRConfiguration& configuration = state->getSession()->getConfiguration();
+    switch (sessionData->profileNotice)
+    {
+        case PDFAppOcrPanelSessionData::ProfileNotice::OtherEngine:
+            return PDFAppOcrCardTexts::createProfileOtherEngine(sessionData->noticeProfileName);
+
+        case PDFAppOcrPanelSessionData::ProfileNotice::MissingModels:
+        case PDFAppOcrPanelSessionData::ProfileNotice::None:
+            break;
+    }
+
+    if (configuration.languages.isEmpty())
+    {
+        return phase == PDFOCRPhase::Setup ? PDFAppOcrCardTexts::createNoLanguage() : PDFAppOcrCardContent();
+    }
+
+    // The missing models of the checked languages (never a download): the names of the language
+    // list when it is there, else the codes. Bounded by the checked languages (32).
+    const PDFOCRSettingsContext context = PDFAppOcrSettingsBinder::createContext(workspace);
+    const QStringList missingModels = context.getMissingModels ? context.getMissingModels(configuration.engineId, configuration.languages, configuration.profile) : QStringList();
+    if (missingModels.isEmpty())
+    {
+        return PDFAppOcrCardContent();
+    }
+
+    std::map<QString, QString> names;
+    if (const PDFOCRRuntime* runtime = workspace->getRuntime())
+    {
+        const PDFOCRLanguageListData list = PDFOCRLanguageList::create(runtime->getModelManager(), configuration);
+        for (const PDFOCRLanguageEntry& entry : list.languages)
+        {
+            names[entry.modelId] = entry.name;
+        }
+    }
+    QStringList languages;
+    for (const QString& language : configuration.languages)
+    {
+        const QString name = names.count(language) ? names[language] : QString();
+        languages << (name.isEmpty() || name == language ? language : tr("%1 (%2)").arg(name, language));
+    }
+
+    if (sessionData->profileNotice == PDFAppOcrPanelSessionData::ProfileNotice::MissingModels)
+    {
+        return PDFAppOcrCardTexts::createProfileMissingModels(sessionData->noticeProfileName, configuration.profile, languages);
+    }
+    return PDFAppOcrCardTexts::createMissingModels(configuration.profile, languages);
+}
+
+void PDFAppOcrPanelPart::updateCard()
+{
+    if (PDFDeferredDeletion::isRetired(this))
+    {
+        return;
+    }
+
+    // A card of another part stays where it is
+    if (m_card && !getPhaseCard())
+    {
+        return;
+    }
+
+    PDFAppOcrWorkspace* workspace = m_workspace.data();
+    const PDFOCRDocumentState* state = workspace ? workspace->getState() : nullptr;
+    // Polled only while a run computes in other threads (the contract of PDFOCRRun::getProgress); the
+    // write is the shell's run with its own progress, and nothing is computed while its result waits:
+    // the card of the phase Applying follows changed() of the workspace
+    const PDFOCRPhase phase = state ? state->getPhase() : PDFOCRPhase::Setup;
+    const bool isInProgress = phase == PDFOCRPhase::Preparing || phase == PDFOCRPhase::Recognizing || phase == PDFOCRPhase::Stopping;
+    if (m_progressTimer)
+    {
+        if (isInProgress && !m_progressTimer->isActive())
+        {
+            m_progressTimer->start();
+        }
+        else if (!isInProgress)
+        {
+            m_progressTimer->stop();
+            m_lastFinishedPages = -1;
+        }
+    }
+
+    const PDFAppOcrCardContent content = createCardContent();
+    PDFAppOcrResultCard* card = getPhaseCard();
+    if (content.kind == PDFAppOcrCardContent::Kind::None)
+    {
+        if (card)
+        {
+            setCard(nullptr);
+        }
+        return;
+    }
+    if (card && card->setContent(content))
+    {
+        return;
+    }
+
+    // Another card: the old one goes from the event loop (setCard), the new one is a child of the slot
+    const PDFOCRRuntime* runtime = workspace ? workspace->getRuntime() : nullptr;
+    PDFAppOcrResultCard* newCard = new PDFAppOcrResultCard(content, runtime && runtime->hasLanguageManager(), nullptr);
+    connect(newCard, &PDFAppOcrResultCard::remainingRequested, this, &PDFAppOcrPanelPart::onCardRemaining);
+    connect(newCard, &PDFAppOcrResultCard::failedPagesRequested, this, &PDFAppOcrPanelPart::onCardFailedPages);
+    connect(newCard, &PDFAppOcrResultCard::reviewRequested, this, &PDFAppOcrPanelPart::onCardReview);
+    connect(newCard, &PDFAppOcrResultCard::manageLanguagesRequested, this, &PDFAppOcrPanelPart::onCardManageLanguages);
+    connect(newCard, &PDFAppOcrResultCard::closeRequested, this, &PDFAppOcrPanelPart::onCardClose);
+    setCard(newCard);
+}
+
+std::vector<PDFInteger> PDFAppOcrPanelPart::getRemainingPages() const
+{
+    std::vector<PDFInteger> pages;
+    PDFAppOcrPanelSessionData* sessionData = PDFAppOcrSettingsBinder::getSessionData(m_workspace.data());
+    const PDFOCRDocumentState* state = m_workspace ? m_workspace->getState() : nullptr;
+    if (!sessionData || !state || !sessionData->lastReport)
+    {
+        return pages;
+    }
+
+    const PDFOCRRunReport& report = *sessionData->lastReport;
+    if (report.outcome.status != PDFOCRPartStatus::Canceled && !report.summary.canceled)
+    {
+        return pages;
+    }
+
+    // Bounded by the pages of the run; a page of the run that the document lost is left out. A page the
+    // run never reached, whose old state (an Error of an earlier run) came back, is remaining (R10c-6).
+    const std::set<PDFInteger> restoredPages(sessionData->runRestoredPages.cbegin(), sessionData->runRestoredPages.cend());
+    for (const PDFInteger pageIndex : sessionData->runPages)
+    {
+        const PDFOCRPageResult* result = state->getSession()->getPage(pageIndex);
+        const bool hasResult = result && (result->state == PDFOCRPageState::Done || result->state == PDFOCRPageState::NoText || result->state == PDFOCRPageState::Error) &&
+                               restoredPages.count(pageIndex) == 0;
+        if (pageIndex >= 0 && pageIndex < state->getPageCount() && !hasResult)
+        {
+            pages.push_back(pageIndex);
+        }
+    }
+    return pages;
+}
+
+void PDFAppOcrPanelPart::updateAgain()
+{
+    PDFAppOcrWorkspace* workspace = m_workspace.data();
+    const PDFOCRDocumentState* state = workspace ? workspace->getState() : nullptr;
+    if (!m_againButton || !state || workspace->isShutDown())
+    {
+        return;
+    }
+
+    // Only with a result (navrh.md 1.5, item 3); the count is the plan of the checked pages, or the
+    // pages of a stopped run without a result
+    const PDFOCRPhase phase = state->getPhase();
+    const bool isShown = phase == PDFOCRPhase::Result || phase == PDFOCRPhase::Applying;
+    if (m_againSlot)
+    {
+        PDFAppOcrFeatures::apply(m_againSlot, PDFAppOcrFeature::Recognition, isShown);
+    }
+    if (!isShown)
+    {
+        return;
+    }
+
+    const std::vector<PDFInteger> remaining = getRemainingPages();
+    if (!remaining.empty())
+    {
+        m_againButton->setText(getAgainText(int(remaining.size()), true));
+        m_againButton->setEnabled(phase == PDFOCRPhase::Result);
+    }
+    else
+    {
+        const PDFOCRRunPlan& plan = workspace->getRunPlan();
+        m_againButton->setText(getAgainText(plan.recognizeCount, false));
+        m_againButton->setEnabled(phase == PDFOCRPhase::Result && plan.canStart());
+    }
+    m_againButton->setAccessibleName(m_againButton->text());
+
+    // The note when the slot has no card
+    if (m_againNote)
+    {
+        PDFAppOcrFeatures::apply(m_againNote, PDFAppOcrFeature::Recognition, !m_card);
+    }
+}
+
+void PDFAppOcrPanelPart::trackRun()
+{
+    PDFAppOcrWorkspace* workspace = m_workspace.data();
+    PDFOCRDocumentState* state = workspace ? workspace->getState() : nullptr;
+    PDFAppOcrPanelSessionData* sessionData = PDFAppOcrSettingsBinder::getSessionData(workspace);
+    if (!state || !sessionData || sessionData->isRunTracked)
+    {
+        return;
+    }
+
+    const PDFOCRPhase phase = state->getPhase();
+    if (phase != PDFOCRPhase::Preparing && phase != PDFOCRPhase::Recognizing)
+    {
+        return;
+    }
+
+    // A new run: its pages are the pages of the plan the run started (the run's own data - the panel
+    // plans nothing; W03); the result of the previous run is over
+    sessionData->isRunTracked = true;
+    sessionData->lastReport.reset();
+    sessionData->runPages.clear();
+    sessionData->runSkippedPages.clear();
+    sessionData->runRestoredPages.clear();
+    sessionData->wasLastRunRepeated = false;
+    readRunPages();
+
+    // Bounded by the pages of the run
+    for (const PDFInteger pageIndex : sessionData->runPages)
+    {
+        sessionData->wasLastRunRepeated = sessionData->wasLastRunRepeated || state->getResultPages().count(pageIndex) > 0;
+    }
+}
+
+void PDFAppOcrPanelPart::readRunPages()
+{
+    PDFAppOcrWorkspace* workspace = m_workspace.data();
+    PDFOCRDocumentState* state = workspace ? workspace->getState() : nullptr;
+    PDFAppOcrPanelSessionData* sessionData = PDFAppOcrSettingsBinder::getSessionData(workspace);
+    const PDFOCRRunData* runData = state ? state->getRevisionData<PDFOCRRunData>(state->getRevision()) : nullptr;
+    if (!sessionData || !runData || (runData->pages.empty() && runData->skippedPages.empty()))
+    {
+        // No run of the held revision (a run given up by a new revision): the pages taken at its start stay
+        return;
+    }
+
+    // The pages of the last plan the run executed (the final plan after its analysis) and the pages
+    // it skipped; bounded by the pages of the plan
+    sessionData->runPages = runData->pages;
+    sessionData->runRestoredPages = runData->restoredPages;
+    sessionData->runSkippedPages.clear();
+    for (const PDFOCRRunPagePlan& page : runData->skippedPages)
+    {
+        sessionData->runSkippedPages.push_back(page.pageIndex);
+    }
+    std::sort(sessionData->runSkippedPages.begin(), sessionData->runSkippedPages.end());
+    sessionData->runSkippedPages.erase(std::unique(sessionData->runSkippedPages.begin(), sessionData->runSkippedPages.end()), sessionData->runSkippedPages.end());
+}
+
+void PDFAppOcrPanelPart::onRunFinished(const PDFOCRRunReport& report)
+{
+    if (PDFDeferredDeletion::isRetired(this))
+    {
+        return;
+    }
+
+    if (PDFAppOcrPanelSessionData* sessionData = PDFAppOcrSettingsBinder::getSessionData(m_workspace.data()))
+    {
+        // The pages of the final plan of the run (its analysis may have planned again)
+        readRunPages();
+        sessionData->lastReport = report;
+        sessionData->isRunTracked = false;
+    }
+    updateCard();
+    updateState();
+}
+
+void PDFAppOcrPanelPart::onProgressTimeout()
+{
+    PDFAppOcrWorkspace* workspace = m_workspace.data();
+    if (PDFDeferredDeletion::isRetired(this) || !workspace || workspace->isShutDown())
+    {
+        if (m_progressTimer)
+        {
+            m_progressTimer->stop();
+        }
+        return;
+    }
+
+    updateCard();
+
+    // A finished page changes the facts of the frame (the count of Stop): one queued change
+    const PDFOCRRunProgress progress = workspace->getRun()->getProgress();
+    if (progress.finishedPages != m_lastFinishedPages)
+    {
+        m_lastFinishedPages = progress.finishedPages;
+        workspace->invalidate();
+    }
+}
+
+void PDFAppOcrPanelPart::onAgainClicked()
+{
+    PDFAppOcrWorkspace* workspace = m_workspace.data();
+    if (PDFDeferredDeletion::isRetired(this) || !workspace || workspace->isShutDown())
+    {
+        return;
+    }
+
+    if (!getRemainingPages().empty())
+    {
+        onCardRemaining();
+        return;
+    }
+
+    // The last call: the run changes the phase, every part follows
+    workspace->startRecognition();
+}
+
+void PDFAppOcrPanelPart::onCardRemaining()
+{
+    PDFAppOcrWorkspace* workspace = m_workspace.data();
+    const std::vector<PDFInteger> remaining = getRemainingPages();
+    if (PDFDeferredDeletion::isRetired(this) || !workspace || workspace->isShutDown() || remaining.empty())
+    {
+        return;
+    }
+
+    // The pages of the stopped run without a result are recognized; the checked pages stay as the
+    // user left them (the last call: the run changes the phase, every part follows)
+    workspace->startRecognition(std::set<PDFInteger>(remaining.cbegin(), remaining.cend()));
+}
+
+void PDFAppOcrPanelPart::onCardFailedPages()
+{
+    PDFAppOcrWorkspace* workspace = m_workspace.data();
+    PDFAppOcrPanelSessionData* sessionData = PDFAppOcrSettingsBinder::getSessionData(workspace);
+    if (PDFDeferredDeletion::isRetired(this) || !sessionData || workspace->isShutDown())
+    {
+        return;
+    }
+
+    // Frame convert-ocr-done-errors-selected: only the failed pages are checked, the first one is shown
+    // (a page the run never reached keeps an old Error: no failure of this run, R10c-6)
+    std::set<PDFInteger> failed;
+    const PDFOCRDocumentState* state = workspace->getState();
+    const std::set<PDFInteger> restoredPages(sessionData->runRestoredPages.cbegin(), sessionData->runRestoredPages.cend());
+    for (const PDFInteger pageIndex : sessionData->runPages)
+    {
+        const PDFOCRPageResult* result = state->getSession()->getPage(pageIndex);
+        if (result && result->state == PDFOCRPageState::Error && restoredPages.count(pageIndex) == 0)
+        {
+            failed.insert(pageIndex);
+        }
+    }
+    if (failed.empty())
+    {
+        return;
+    }
+
+    QPointer<PDFAppOcrWorkspace> guard(workspace);
+    workspace->getState()->setCheckedPages(failed);
+    if (guard && !guard->isShutDown())
+    {
+        guard->setCurrentPage(*failed.begin());
+    }
+}
+
+void PDFAppOcrPanelPart::onCardReview()
+{
+    if (!PDFDeferredDeletion::isRetired(this))
+    {
+        setCurrentTab(TabReview);
+    }
+}
+
+void PDFAppOcrPanelPart::onCardManageLanguages()
+{
+    PDFAppOcrWorkspace* workspace = m_workspace.data();
+    PDFOCRRuntime* runtime = workspace ? workspace->getRuntime() : nullptr;
+    if (PDFDeferredDeletion::isRetired(this) || !runtime)
+    {
+        return;
+    }
+
+    // The language manager of stage O5 (the button is hidden until it is built)
+    const PDFOCRConfiguration configuration = PDFAppOcrSettingsBinder::getConfiguration(workspace);
+    PDFOCRLanguageManagerRequest request;
+    request.engineId = configuration.engineId;
+    request.profile = configuration.profile;
+    request.modelIds = configuration.languages;
+    request.requester = this;
+    runtime->openLanguageManager(request);
+}
+
+void PDFAppOcrPanelPart::onCardClose()
+{
+    if (PDFDeferredDeletion::isRetired(this))
+    {
+        return;
+    }
+
+    if (PDFAppOcrPanelSessionData* sessionData = PDFAppOcrSettingsBinder::getSessionData(m_workspace.data()))
+    {
+        sessionData->lastReport.reset();
+    }
+    updateCard();
+    updateState();
 }
 
 void PDFAppOcrPanelPart::onTabChosen(int tab)
@@ -424,6 +1030,8 @@ void PDFAppOcrPanelPart::onWorkspaceChanged()
 {
     if (!PDFDeferredDeletion::isRetired(this))
     {
+        trackRun();
+        updateCard();
         updateState();
     }
 }

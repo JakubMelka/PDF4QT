@@ -35,6 +35,7 @@
 namespace pdf
 {
 class PDFOperationControl;
+class PDFProgressSink;
 
 /// Writes the OCR results into the document as one transaction (PDF-02 to PDF-15):
 /// the checks of the permissions and of the certification, the selection of the
@@ -205,6 +206,14 @@ public:
         /// session can be rebound to the new revision of the document.
         std::map<PDFInteger, QByteArray> fingerprints;
 
+        /// The page whose written layer failed its validation (the error names it); -1 = none
+        PDFInteger failedPageIndex = -1;
+
+        /// What the validation of the failed page found beyond its failure: the error of the content
+        /// of the page after the write (the parser's message); empty when the written layer could not
+        /// be read back bound to its page (the error says only that)
+        QString failedPageDetail;
+
         bool isSuccess() const { return errorMessage.isEmpty(); }
     };
 
@@ -214,6 +223,14 @@ public:
     /// every written layer is validated and a copy is written into its file. Can
     /// be executed in a worker thread. Exceptions are converted into the error.
     static Result execute(const Context& context, const Plan& plan, const PDFOperationControl* operationControl);
+
+    /// As above, with the progress of the write: \p progress (nullptr = none; called from the
+    /// thread of the call) is started with the pages of the write (the planned pages without
+    /// those changed before the run) and gets one step per page, spread over the per-page passes
+    /// of the write - the compression of the images (when it is on), the writer of the layer and
+    /// the validation: each pass counts a share of a page, so the count moves while the pages are
+    /// compressed and written and reaches the pages at the end of the validation
+    static Result execute(const Context& context, const Plan& plan, const PDFOperationControl* operationControl, PDFProgressSink* progress);
 
     /// Removes the own OCR layers of the pages (PDF-11). Removal of a layer changes
     /// the content, so a certified document or a document without the permission to

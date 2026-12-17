@@ -22,6 +22,7 @@
 
 #include "pdfappocrtoolbar.h"
 #include "pdfappdocumenttoolbar.h"
+#include "pdfappocrlanguagesmenu.h"
 #include "pdfappocrworkspace.h"
 #include "pdfapptoolpanelbuilder.h"
 #include "pdfapptooltoolbar.h"
@@ -99,7 +100,10 @@ PDFAppOcrToolbarPart::~PDFAppOcrToolbarPart()
 
 void PDFAppOcrToolbarPart::registerPart()
 {
-    // Every button of the toolbar belongs to a later stage
+    // Stage O2: the languages button with its panel (View is the canvas part's; Regions, Project and
+    // Export belong to stage O4)
+    PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::LanguagesMenu, true);
+    PDFAppOcrContributions::addToolbar(std::make_shared<PDFAppOcrLanguagesContribution>());
 }
 
 const std::vector<PDFAppOcrFeature>& PDFAppOcrToolbarPart::getButtonFeatures()

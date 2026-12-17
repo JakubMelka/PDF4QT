@@ -22,6 +22,7 @@
 
 #include "pdfappocrphase.h"
 #include "pdfapplocale.h"
+#include "pdfappocrworkspace.h"
 
 namespace pdf
 {
@@ -46,14 +47,22 @@ PDFAppOcrConfirmButton PDFAppOcrPhaseTexts::getConfirmButton(const PDFAppOcrConf
         case PDFOCRPhase::Preparing:
         case PDFOCRPhase::Recognizing:
         case PDFOCRPhase::Applying:
-            // "Stop (5/45)"
-            button.text = tr("Stop (%1/%2)").arg(PDFAppLocale::formatNumber(qMax(0, facts.finishedPages)), PDFAppLocale::formatNumber(qMax(0, facts.totalPages)));
+        {
+            // "Stop (5/45)" on the shell's own Stop button (owner 2026-12-16); the confirm button, which the shell
+            // hides, has the same text without an action. A write shows the page being written (frame 86,
+            // "Stop (31/43)": the rule of the status and of the card), a recognition its finished pages.
+            const int shown = facts.phase == PDFOCRPhase::Applying ? PDFAppOcrWorkspace::getShownWritePage(facts.finishedPages, facts.totalPages) : facts.finishedPages;
+            button.text = tr("Stop (%1/%2)").arg(PDFAppLocale::formatNumber(qMax(0, shown)), PDFAppLocale::formatNumber(qMax(0, facts.totalPages)));
             button.iconName = QStringLiteral("stop");
             button.isPrimary = false;
-            button.isEnabled = true;
+            button.isEnabled = false;
             button.isCancelShown = false;
-            button.action = Action::Stop;
+            button.action = Action::None;
+            button.isStopShown = true;
+            button.stopText = button.text;
+            button.isStopEnabled = true;
             break;
+        }
 
         case PDFOCRPhase::Stopping:
             button.text = tr("Stopping…");
@@ -62,6 +71,9 @@ PDFAppOcrConfirmButton PDFAppOcrPhaseTexts::getConfirmButton(const PDFAppOcrConf
             button.isEnabled = false;
             button.isCancelShown = false;
             button.action = Action::None;
+            button.isStopShown = true;
+            button.stopText = button.text;
+            button.isStopEnabled = false;
             break;
 
         case PDFOCRPhase::Result:
@@ -81,21 +93,172 @@ QString PDFAppOcrPhaseTexts::getStatusText(const PDFAppOcrConfirmFacts& facts)
     switch (facts.phase)
     {
         case PDFOCRPhase::Setup:
-            return facts.isEngineAvailable ? tr("The document is not modified. Results appear in Review; Apply to PDF writes the invisible text layer.")
-                                           : getNoEngineTitle();
+        {
+            if (!facts.isEngineAvailable)
+            {
+                return getNoEngineTitle();
+            }
+
+            // Why the run cannot start, or what it will do (frames 5, 46, 32), before the end of the last run
+            if (facts.hasNoLanguage)
+            {
+                return tr("Recognition cannot be started: no language is checked");
+            }
+            if (!facts.missingModelsProfileName.isEmpty() && !facts.missingLanguageNames.isEmpty())
+            {
+                // Frame 43: the profile loaded with models that are not installed
+                return tr("Profile %1 loaded · its models are not installed").arg(facts.missingModelsProfileName);
+            }
+            if (!facts.missingLanguageNames.isEmpty())
+            {
+                return tr("%1 models of %2 are not installed").arg(facts.profileName, joinNames(facts.missingLanguageNames));
+            }
+            if (!facts.otherEngineProfileName.isEmpty())
+            {
+                // Frame 44
+                return tr("Profile %1 not loaded – its OCR engine is not available").arg(facts.otherEngineProfileName);
+            }
+            if (facts.isExportOnly)
+            {
+                // Frame 114
+                return tr("Certified without permitted changes – the result can only be exported");
+            }
+            if (facts.reducedResolutionPages > 0)
+            {
+                return tr("%Ln pages are too large for %1 DPI – their resolution is reduced", nullptr, facts.reducedResolutionPages)
+                        .arg(PDFAppLocale::formatNumber(qRound64(facts.reducedRequestedDpi)));
+            }
+            if (!facts.replacedLayerPages.empty())
+            {
+                // Frame 18
+                return facts.replacedLayerPages.size() == 1
+                        ? tr("Pages that already have text: the text layer from PDF4QT on page %1 is recognized again and replaced").arg(PDFAppLocale::formatPageNumbers(facts.replacedLayerPages))
+                        : tr("Pages that already have text: the text layers from PDF4QT on pages %1 are recognized again and replaced").arg(PDFAppLocale::formatPageNumbers(facts.replacedLayerPages));
+            }
+
+            const QString pageText = getCurrentPageText(facts);
+            if (!pageText.isEmpty())
+            {
+                return pageText;
+            }
+
+            const QString lastRun = getLastRunText(facts);
+            if (!lastRun.isEmpty())
+            {
+                return lastRun;
+            }
+
+            // navrh.md 3.1; Review is named only when its tab is built
+            return facts.isReviewShown ? tr("The document is not modified. Results appear in Review; Apply to PDF writes the invisible text layer.")
+                                       : tr("The document is not modified. Apply to PDF writes the invisible text layer.");
+        }
 
         case PDFOCRPhase::Preparing:
             return tr("Preparing the recognition: language models, checking the pages…");
 
         case PDFOCRPhase::Recognizing:
+            // Frame 50 without the workers (the progress of the job has no count of its workers)
+            return tr("Recognizing %Ln pages · closing the tab stops the recognition", nullptr, qMax(0, facts.totalPages));
+
         case PDFOCRPhase::Stopping:
+            // Frame 52: the pages the job still finishes
+            if (facts.activePages.size() == 1)
+            {
+                return tr("Stopping: page %1 is being finished").arg(PDFAppLocale::formatNumber(qint64(facts.activePages.front()) + 1));
+            }
+            if (facts.activePages.size() > 1)
+            {
+                // "9 and 11" (bounded by the workers of the job)
+                QStringList numbers;
+                for (const PDFInteger pageIndex : facts.activePages)
+                {
+                    numbers << PDFAppLocale::formatNumber(qint64(pageIndex) + 1);
+                }
+                return tr("Stopping: pages %1 are being finished").arg(joinNames(numbers));
+            }
+            return tr("Stopping: the pages in work are being finished");
+
         case PDFOCRPhase::Result:
+        {
+            // Frame 115: the result can only be exported
+            if (facts.isExportOnly)
+            {
+                return tr("Certified without permitted changes – Export in the toolbar saves the recognized text");
+            }
+
+            // The current page (frames 56, 117), else the end of the run, which made the result (frames 53 - 57)
+            const QString pageText = getCurrentPageText(facts);
+            return pageText.isEmpty() ? getLastRunText(facts) : pageText;
+        }
+
         case PDFOCRPhase::Applying:
-            // The texts of these phases carry the numbers of their part (workers, pages being
-            // finished, seconds): the part that runs says them
+            // The write is the shell's run, whose status is PDFDocumentToolGUI::getRunningStatusText; while its
+            // result dialog decides, frame 89 says that every page with a result is written
+            if (facts.isApplyOfAllResults)
+            {
+                return tr("No checked page has a result – all pages with a result are written");
+            }
             break;
     }
     return QString();
+}
+
+QString PDFAppOcrPhaseTexts::getCurrentPageText(const PDFAppOcrConfirmFacts& facts)
+{
+    if (facts.currentPage < 0)
+    {
+        return QString();
+    }
+
+    const QString pageNumber = PDFAppLocale::formatNumber(qint64(facts.currentPage) + 1);
+    if (facts.isCurrentPageWithoutText)
+    {
+        // Frame 56
+        return tr("Page %1: no text found · picture only").arg(pageNumber);
+    }
+    if (facts.currentPageSkew > 0.0)
+    {
+        // Frame 117
+        return tr("Page %1: skew %2° detected by the analysis").arg(pageNumber, PDFAppLocale::getUiLocale().toString(facts.currentPageSkew, 'f', 1));
+    }
+    return QString();
+}
+
+QString PDFAppOcrPhaseTexts::getLastRunText(const PDFAppOcrConfirmFacts& facts)
+{
+    if (!facts.hasLastRun)
+    {
+        return QString();
+    }
+
+    // "92 s": whole seconds of the locale of the application
+    const QString duration = tr("%1 s").arg(PDFAppLocale::formatNumber(qMax<qint64>(0, (facts.lastRunMilliseconds + 500) / 1000)));
+    if (facts.wasLastRunStopped)
+    {
+        // Frames 53, 54
+        if (facts.lastRunKeptResults > 0)
+        {
+            return tr("Stopped after %1 · previous results of %Ln pages were kept", nullptr, facts.lastRunKeptResults).arg(duration);
+        }
+        return tr("Stopped after %1").arg(duration);
+    }
+
+    // Frames 55, 57
+    if (facts.lastRunFailedPages > 0)
+    {
+        return tr("Recognition finished in %1 · %Ln pages failed", nullptr, facts.lastRunFailedPages).arg(duration);
+    }
+    return tr("Recognition finished in %1").arg(duration);
+}
+
+QString PDFAppOcrPhaseTexts::joinNames(const QStringList& names)
+{
+    // "Czech and English", "Czech, German and English" (bounded by the languages of a run)
+    if (names.size() <= 1)
+    {
+        return names.isEmpty() ? QString() : names.front();
+    }
+    return tr("%1 and %2", "the last two names of a list").arg(names.mid(0, names.size() - 1).join(tr(", ", "the separator of the names of a list")), names.back());
 }
 
 QString PDFAppOcrPhaseTexts::getNoEngineTitle()

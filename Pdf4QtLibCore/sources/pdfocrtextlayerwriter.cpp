@@ -33,6 +33,7 @@
 #include "pdfexception.h"
 #include "pdfparser.h"
 #include "pdfobjectutils.h"
+#include "pdfprogress.h"
 
 #include <QUuid>
 #include <QRegularExpression>
@@ -1501,13 +1502,31 @@ PDFOCRTextLayerWriter::Report PDFOCRTextLayerWriter::apply(PDFDocumentBuilder* b
                                                            const std::vector<PageRequest>& pages,
                                                            const Options& options)
 {
+    return apply(builder, originalDocument, pages, options, nullptr);
+}
+
+PDFOCRTextLayerWriter::Report PDFOCRTextLayerWriter::apply(PDFDocumentBuilder* builder,
+                                                           const PDFDocument* originalDocument,
+                                                           const std::vector<PageRequest>& pages,
+                                                           const Options& options,
+                                                           PDFProgressSink* progress)
+{
     Report report;
 
     const PDFCatalog* catalog = originalDocument->getCatalog();
     PDFOCRSharedLayerObjects sharedObjects = PDFOCRTextLayerWriterHelper::findSharedLayerObjects(originalDocument);
 
+    // The step of a request is given when the next one begins (the body leaves an iteration by
+    // several continue statements) and after the loop for the last one
+    bool isFirstRequest = true;
     for (const PageRequest& request : pages)
     {
+        if (progress && !isFirstRequest)
+        {
+            progress->step();
+        }
+        isFirstRequest = false;
+
         const PDFInteger pageIndex = request.pageIndex;
         if (pageIndex < 0 || size_t(pageIndex) >= catalog->getPageCount())
         {
@@ -1791,6 +1810,11 @@ PDFOCRTextLayerWriter::Report PDFOCRTextLayerWriter::apply(PDFDocumentBuilder* b
 
         report.writtenPages.push_back(pageIndex);
         report.writtenWords += wordCount;
+    }
+
+    if (progress && !isFirstRequest)
+    {
+        progress->step();
     }
 
     return report;

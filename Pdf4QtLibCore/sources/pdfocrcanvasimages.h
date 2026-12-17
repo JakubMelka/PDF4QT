@@ -28,13 +28,19 @@
 
 #include <QImage>
 #include <QObject>
+#include <QPointer>
 #include <QSize>
 #include <QTransform>
+
+#include <atomic>
+#include <memory>
+#include <optional>
 
 namespace pdf
 {
 
 class PDFOCRDocumentState;
+class PDFOCRTaskRunner;
 
 /// What the canvas asks for
 struct PDF4QTLIBCORESHARED_EXPORT PDFOCRCanvasImageRequest
@@ -48,6 +54,8 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRCanvasImageRequest
     PDFInteger pageIndex = -1;
     Kind kind = Kind::Original;
     QSize maximumSize;          ///< Device pixels of the view; the image is never larger
+
+    bool operator==(const PDFOCRCanvasImageRequest&) const = default;
 };
 
 /// One image of the canvas with everything the canvas needs to draw over it
@@ -61,27 +69,68 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRCanvasImage
         LastRecognition         ///< A result: the orientation and the resolution of its recognition
     };
 
-    PDFOCRPartOutcome outcome;      ///< NotBuilt until stage O2; Failed = the page cannot be rendered (the reason)
+    PDFOCRPartOutcome outcome;      ///< NotBuilt before the first answer; Done = the image; Failed = the page cannot be rendered (the reason)
     quint64 revision = 0;           ///< The revision the image was computed for
     PDFOCRCanvasImageRequest request;
     Caption caption = Caption::Original;
     QImage image;
-    QTransform pageToImage;         ///< From the page space (points, the rotated crop box) to the pixels of the image
+
+    /// From the canonical page space (points of the unrotated user space of the page, the space of
+    /// the words of a result) to the pixels of the image, which shows the rotated crop box (a working
+    /// image: after the orientation and the deskew of its preprocessing)
+    QTransform pageToImage;
+
+    /// The size in pixels of the raster the image was made of: the image the engine gets or got
+    /// for Working ("Working image of the last recognition, 2,480 × 3,508 pixels"); the image itself
+    /// is that raster scaled down to the asked size. Equal to the size of the image for Original.
+    QSize fullSize;
+
+    /// CurrentSettings with the automatic orientation: the orientation is decided only by the
+    /// engine during the recognition, so the image shows the page without it
+    bool isOrientationPending = false;
+
+    /// LastRecognition: the preprocessing of the settings of now differs from the one the
+    /// recognition used, as its result records it (PDFOCRPageGeometry::pipeline: rotation, deskew,
+    /// perspective, grayscale, inversion, noise removal, Otsu binarization). The image is made with
+    /// the preprocessing of now (the orientation and the resolution of the recognition): the
+    /// caption names the settings of now. False for every other caption.
+    bool isPreprocessingChanged = false;
 };
 
-/// THE IMAGES OF THE CANVAS (requirement W13). BUILT BY STAGE O2 (package of the canvas).
+/// THE IMAGES OF THE CANVAS (requirement W13, SH04 of the inventory). BUILT BY STAGE O2 (package of
+/// the canvas).
 ///
-/// ONE image at a time and the newest request wins: request() cancels a running computation (a
-/// PDFOCRTaskRunner of the part; the superseded work reports nothing). The work renders with the
-/// environment of the held revision (PDFOCRRevisionEnvironment::createPreparer) and never touches
-/// the caches of the tab. A new revision cancels the work and drops the image; the canvas asks
-/// again.
+/// ONE image at a time and the newest request wins. A request while a work runs does not start a
+/// second work: the running work is SUPERSEDED (its control says canceled, so it ends at its next
+/// check, and it delivers nothing) and the newest request waits until it has returned; a later
+/// request replaces the waiting one. So at most ONE superseded work of this object runs while the
+/// newest waits, however fast the canvas asks (scrolling through 2 000 pages leaves no pile of
+/// canceled renders in the global pool - R9a-16). The work runs through a PDFOCRTaskRunner of this
+/// object and renders with the environment of the held revision (PDFOCRRevisionEnvironment::
+/// createPreparer, its own PDFOCRFontCacheGuard) and never touches the caches of the tab. A new
+/// revision supersedes the work, drops the waiting request and the image (getImage answers
+/// NotBuilt again); the canvas asks again.
+///
+/// What the work computes (the data of the request are taken from the state in the GUI thread at
+/// the start of the work, plain values; the work holds no pointer into the state):
+///  - Original: the page (PDFOCRPagePreparer::rasterize: the features of the rasterization, no
+///    annotations) at the resolution, at which the rotated crop box fills the asked size;
+///  - Working: the image the engine gets, as the job builds it - the raster at the resolution of
+///    the configuration of the page (PDFOCRSession::getEffectiveConfiguration) with the annotations
+///    and the unapplied redactions of the analysis of the page masked, the preprocessing of the
+///    configuration, the regions of the page masked - or, for a page with a result, at the
+///    requested resolution and with the orientation of its last recognition (caption
+///    LastRecognition); then scaled down to the asked size (fullSize keeps its size).
 ///
 /// Reports: imageReady() after getImage() has the answer of the LAST request (also a failed one).
-/// Never a wait. Thread: the thread of the state (GUI).
+/// A superseded or canceled request is never answered. Never a wait. Thread: the thread of the
+/// state (GUI). The state is held by QPointer: a state that is gone refuses every request.
 ///
-/// Bounds: one image of at most the asked size and never more than
-/// PDFOCRPagePreparer::DefaultMaximumPixels pixels; nothing is cached per page.
+/// Bounds: the image handed to the canvas has at most the asked size and never more than
+/// MaximumImagePixels pixels (64 MiB at 32 bits per pixel); the raster a work renders for the
+/// working image is bounded by PDFOCRPagePreparer::DefaultMaximumPixels (the bound of the engine).
+/// At most three images live: the one of getImage, the one of the running work and the one of a
+/// superseded work, which still runs. Nothing is cached per page.
 class PDF4QTLIBCORESHARED_EXPORT PDFOCRCanvasImages : public QObject
 {
     Q_OBJECT
@@ -90,19 +139,48 @@ public:
     explicit PDFOCRCanvasImages(PDFOCRDocumentState* state, QObject* parent);
     virtual ~PDFOCRCanvasImages() override;
 
+    /// The largest image handed to the canvas (pixels)
+    static constexpr qint64 MaximumImagePixels = qint64(16) * 1024 * 1024;
+
+    /// Takes the request (see the class). \returns Done when it is computed or waits for the
+    /// superseded work; Refused (with the reason) without a held revision, for a page outside of
+    /// the document or for an empty size - then nothing changes
     PDFOCRPartOutcome request(const PDFOCRCanvasImageRequest& request);
+
+    /// Supersedes the running work and drops the waiting request: nothing is delivered for them
     void cancel();
+
+    /// A work runs for the last request or the last request waits for a superseded work
     bool isRunning() const;
+
+    /// The request, which runs or waits and will be answered (empty without one)
+    const std::optional<PDFOCRCanvasImageRequest>& getPendingRequest() const { return m_answeredRequest; }
 
     /// The answer of the last finished request; outcome NotBuilt / an empty image before the first
     const PDFOCRCanvasImage& getImage() const { return m_image; }
+
+    /// The number of the works started since the creation (the bound of the superseded works; tests)
+    int getStartedWorkCount() const { return m_startedWorkCount; }
 
 Q_SIGNALS:
     void imageReady();
 
 private:
-    PDFOCRDocumentState* m_state = nullptr;
+    void onRevisionChanged();
+    void onWorkFinished(int generation);
+
+    /// Starts the work of the waiting request
+    void startWaitingRequest();
+
+    QPointer<PDFOCRDocumentState> m_state;
+    PDFOCRTaskRunner* m_runner = nullptr;                   ///< A child
+    std::shared_ptr<std::atomic<bool>> m_superseded;        ///< The flag of the running work; nullptr = none runs
+    std::optional<PDFOCRCanvasImageRequest> m_runningRequest;
+    quint64 m_runningRevision = 0;
+    std::optional<PDFOCRCanvasImageRequest> m_waitingRequest;
+    std::optional<PDFOCRCanvasImageRequest> m_answeredRequest;  ///< The request whose answer comes (running or waiting)
     PDFOCRCanvasImage m_image;
+    int m_startedWorkCount = 0;
 };
 
 }   // namespace pdf

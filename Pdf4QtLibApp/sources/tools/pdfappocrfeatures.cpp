@@ -62,6 +62,7 @@ public:
             { Feature::ApplyToPdf, 2, "ApplyToPdf" },
             { Feature::ReviewTab, 3, "ReviewTab" },
             { Feature::FindTab, 3, "FindTab" },
+            { Feature::OnlyReviewedWords, 3, "OnlyReviewedWords" },
             { Feature::RegionsMenu, 4, "RegionsMenu" },
             { Feature::ProjectMenu, 4, "ProjectMenu" },
             { Feature::ExportMenu, 4, "ExportMenu" },

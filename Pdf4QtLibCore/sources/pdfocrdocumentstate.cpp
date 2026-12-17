@@ -97,19 +97,27 @@ PDFOCRDocumentState::~PDFOCRDocumentState() = default;
 
 PDFOCRRevisionChange PDFOCRDocumentState::setRevision(PDFOCRRevisionEnvironmentPointer environment, const PDFOCRDocumentFacts& facts)
 {
-    return takeRevision(std::move(environment), facts, nullptr);
+    return takeRevision(std::move(environment), facts, nullptr, false);
 }
 
 PDFOCRRevisionChange PDFOCRDocumentState::setAppliedRevision(PDFOCRRevisionEnvironmentPointer environment,
                                                              const PDFOCRDocumentFacts& facts,
                                                              const std::map<PDFInteger, QByteArray>& writtenFingerprints)
 {
-    return takeRevision(std::move(environment), facts, &writtenFingerprints);
+    return takeRevision(std::move(environment), facts, &writtenFingerprints, true);
+}
+
+PDFOCRRevisionChange PDFOCRDocumentState::setRemovedRevision(PDFOCRRevisionEnvironmentPointer environment,
+                                                             const PDFOCRDocumentFacts& facts,
+                                                             const std::map<PDFInteger, QByteArray>& changedFingerprints)
+{
+    return takeRevision(std::move(environment), facts, &changedFingerprints, false);
 }
 
 PDFOCRRevisionChange PDFOCRDocumentState::takeRevision(PDFOCRRevisionEnvironmentPointer environment,
                                                        const PDFOCRDocumentFacts& facts,
-                                                       const std::map<PDFInteger, QByteArray>* writtenFingerprints)
+                                                       const std::map<PDFInteger, QByteArray>* writtenFingerprints,
+                                                       bool isApplied)
 {
     PDFOCRRevisionChange change;
     if (!environment)
@@ -216,7 +224,7 @@ PDFOCRRevisionChange PDFOCRDocumentState::takeRevision(PDFOCRRevisionEnvironment
         m_session->rebindPageFingerprints(rebound);
     }
     m_isUpdating = false;
-    m_areResultsApplied = writtenFingerprints != nullptr;
+    m_areResultsApplied = writtenFingerprints != nullptr && isApplied;
 
     for (const auto& [pageIndex, match] : m_matches)
     {
@@ -383,6 +391,10 @@ bool PDFOCRDocumentState::setPageResult(quint64 revision, PDFOCRPageResult resul
 
     const PDFOCRPhase oldPhase = getPhase();
 
+    // Only a record that can be written is a result, which is not in the document yet: an error, a
+    // canceled or skipped page after an apply leaves the applied results applied
+    const bool isWritableRecord = result.hasResult();
+
     m_isUpdating = true;
 
     // An outdated result of the page is the user's work for another content: it is parked and
@@ -414,7 +426,10 @@ bool PDFOCRDocumentState::setPageResult(quint64 revision, PDFOCRPageResult resul
     const bool isMoved = placeResults({ }, std::move(candidates));
     discardParkedResults();
     m_isUpdating = false;
-    m_areResultsApplied = false;
+    if (isWritableRecord)
+    {
+        m_areResultsApplied = false;
+    }
 
     QPointer<PDFOCRDocumentState> self(this);
     if (isMoved)
@@ -669,6 +684,20 @@ bool PDFOCRDocumentState::setPagesInWork(quint64 revision, std::set<PDFInteger> 
     if (pages != m_pagesInWork)
     {
         m_pagesInWork = std::move(pages);
+        Q_EMIT pagesInWorkChanged();
+    }
+    return true;
+}
+
+bool PDFOCRDocumentState::removePageInWork(quint64 revision, PDFInteger pageIndex)
+{
+    if (!isCurrentRevision(revision))
+    {
+        return false;
+    }
+
+    if (m_pagesInWork.erase(pageIndex) > 0)
+    {
         Q_EMIT pagesInWorkChanged();
     }
     return true;

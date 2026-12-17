@@ -3094,13 +3094,13 @@ void OCRWorkspaceTest::toolPlanOfTheRevision()
     input.document = document;
     context.documents.push_back(input);
 
-    // Stage O1: the plan of the held revision passes the check and the writing itself answers
-    // "not available yet" - a run that does nothing, never a success. (Stage O2 replaces this
-    // row by the written text layer.)
+    // The plan of the held revision passes the check (no stale refusal); a plan without the work
+    // of the planner writes nothing - a run that does nothing, never a success. (The written text
+    // layer: UnitTestsOCRApply.)
     const PDFDocumentToolResult result = PDFDocumentToolOcr(plan).execute(context, QVariantMap(), nullptr, nullptr);
     QCOMPARE(result.status, PDFDocumentToolResultStatus::NothingToDo);
-    QCOMPARE(result.message, PDFDocumentToolOcr::getNotBuiltText());
-    QVERIFY(result.message != PDFDocumentToolOcr::getNoPlanText());
+    QCOMPARE(result.message, PDFDocumentToolOcr::getNoPlanText());
+    QVERIFY(result.message != PDFOCRDocumentState::getStalePlanText());
     QVERIFY(result.documents.empty());
 }
 
@@ -3139,8 +3139,8 @@ void OCRWorkspaceTest::toolActionOfThePlan()
         const std::vector<PDFDocumentToolParameterError> errors = tool.validate(context, other);
         QVERIFY(std::any_of(errors.begin(), errors.end(), [](const PDFDocumentToolParameterError& error) { return error.parameter == QLatin1String(PDFDocumentToolOcr::PARAMETER_MODE) && error.message == PDFDocumentToolOcr::getModeMismatchText(); }));
 
-        // The matching action reaches the writing (not built in O1)
-        QCOMPARE(tool.execute(context, matching, nullptr, nullptr).message, PDFDocumentToolOcr::getNotBuiltText());
+        // The matching action reaches the writing (a plan without the planner's work writes nothing)
+        QCOMPARE(tool.execute(context, matching, nullptr, nullptr).message, PDFDocumentToolOcr::getNoPlanText());
         const std::vector<PDFDocumentToolParameterError> none = tool.validate(context, matching);
         QVERIFY(std::none_of(none.begin(), none.end(), [](const PDFDocumentToolParameterError& error) { return error.parameter == QLatin1String(PDFDocumentToolOcr::PARAMETER_MODE); }));
     }
@@ -3188,32 +3188,24 @@ void OCRWorkspaceTest::declaredPartsAnswerNotBuilt()
     std::vector<std::pair<QString, PDFOCRPartOutcome>> outcomes;
     auto add = [&outcomes](const char* stage, const PDFOCRPartOutcome& outcome) { outcomes.emplace_back(QString::fromLatin1(stage), outcome); };
 
-    PDFOCRPagePass pagePass(&state, nullptr);
-    add("O2", pagePass.start());
-    QVERIFY(!pagePass.isRunning());
-    QVERIFY(!pagePass.getPageFacts(0).isAnalyzed);
-
-    add("O2", PDFOCRLanguageList::create(runtime->getModelManager(), PDFOCRConfiguration()).outcome);
-
-    PDFOCRRunPolicy policy;
-    const PDFOCRRunPlan plan = PDFOCRRunPlanner::plan(PDFOCRRunPlanner::createInput(&state, { 0 }, policy));
+    // The page pass, the language list, the planning and the run are built (stage O2,
+    // UnitTestsOCRRun): the plan of a page, which is not analyzed yet, has its ticket and waits
+    // for the analysis
+    const PDFOCRRunPlan plan = PDFOCRRunPlanner::plan(PDFOCRRunPlanner::createInput(&state, { 0 }, PDFOCRRunPolicy()));
     QVERIFY(!plan.canStart());
-    QCOMPARE(plan.errors.size(), 1);
-    QVERIFY(plan.errors.front().contains(QStringLiteral("O2")));
+    QCOMPARE(plan.unanalyzedCount, 1);
     QVERIFY(plan.ticket.isValid());
+    QVERIFY(PDFOCRLanguageList::create(runtime->getModelManager(), PDFOCRConfiguration()).outcome.isDone());
 
-    PDFOCRRun run(&state, runtime.get(), nullptr);
-    add("O2", run.start(plan));
-    QVERIFY(!run.isRunning());
-    QCOMPARE(state.getActivity(), PDFOCRActivity::None);
-    QCOMPARE(runtime->getActiveRecognitionCount(), 0);
-
-    add("O2", PDFOCRApplyPlanner::forecast(&state, PDFOCRApplyRequest()).outcome);
+    // The apply planner is built (stage O2, UnitTestsOCRApply): a state without results has nothing to write
+    QCOMPARE(PDFOCRApplyPlanner::forecast(&state, PDFOCRApplyRequest()).outcome.status, PDFOCRPartStatus::Refused);
     QCOMPARE(PDFOCRApplyPlanner::createPlan(&state, PDFOCRApplyRequest()).kind, PDFOCRToolPlan::Kind::None);
     QVERIFY(PDFOCRApplyPlanner::getPagesToWrite(&state, PDFOCRApplyRequest()).empty());
 
+    // The images of the canvas are built (stage O2, UnitTestsAppToolOcrCanvas): a request without a page is refused
     PDFOCRCanvasImages canvasImages(&state, nullptr);
-    add("O2", canvasImages.request(PDFOCRCanvasImageRequest()));
+    QCOMPARE(canvasImages.request(PDFOCRCanvasImageRequest()).status, PDFOCRPartStatus::Refused);
+    QVERIFY(!canvasImages.isRunning());
     QVERIFY(canvasImages.getImage().image.isNull());
     QVERIFY(!canvasImages.getImage().outcome.isDone());
 
@@ -3267,7 +3259,7 @@ void OCRWorkspaceTest::declaredPartsAnswerNotBuilt()
     add("O8", scanSession.startProposals());
     add("O8", scanSession.getForecast().outcome);
 
-    QCOMPARE(outcomes.size(), size_t(28));
+    QCOMPARE(outcomes.size(), size_t(23));
     for (const auto& [stage, outcome] : outcomes)
     {
         QCOMPARE(outcome.status, PDFOCRPartStatus::NotBuilt);

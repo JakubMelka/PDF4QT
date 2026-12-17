@@ -432,4 +432,34 @@ list(APPEND PDF4QT_LIBAPP_TOOLS_SOURCES
     sources/tools/pdfappocrworkspace.h
     sources/tools/pdfapptoolgui_ocr.cpp
     sources/tools/pdfapptoolgui_ocr.h
+    # O2 package CANVAS: the View menu and the word marks
+    sources/tools/pdfappocrviewmenu.cpp
+    sources/tools/pdfappocrviewmenu.h
+    sources/tools/pdfappocrwordmarks.cpp
+    sources/tools/pdfappocrwordmarks.h
+    # O2 package LIST: the rows, the page selection and the row menu
+    sources/tools/pdfappocrpagedelegate.cpp
+    sources/tools/pdfappocrpagedelegate.h
+    sources/tools/pdfappocrpagemenu.cpp
+    sources/tools/pdfappocrpagemenu.h
+    sources/tools/pdfappocrpageselection.cpp
+    sources/tools/pdfappocrpageselection.h
+    # O2 package PANEL: the Settings tab, the profiles, the languages menu, the card of the phase
+    sources/tools/pdfappocrimagesection.cpp
+    sources/tools/pdfappocrimagesection.h
+    sources/tools/pdfappocrlanguagesmenu.cpp
+    sources/tools/pdfappocrlanguagesmenu.h
+    sources/tools/pdfappocroutputsection.cpp
+    sources/tools/pdfappocroutputsection.h
+    sources/tools/pdfappocrprofilemenu.cpp
+    sources/tools/pdfappocrprofilemenu.h
+    sources/tools/pdfappocrrecognitioncard.cpp
+    sources/tools/pdfappocrrecognitioncard.h
+    sources/tools/pdfappocrresultcard.cpp
+    sources/tools/pdfappocrresultcard.h
+    sources/tools/pdfappocrsettingsbinder.cpp
+    sources/tools/pdfappocrsettingsbinder.h
+    # O2 package SHELL: the removal of the text layer from PDF4QT
+    sources/tools/pdfappocrremovelayer.cpp
+    sources/tools/pdfappocrremovelayer.h
 )

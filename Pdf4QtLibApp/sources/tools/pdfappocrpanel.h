@@ -25,13 +25,16 @@
 
 #include "pdfappglobal.h"
 #include "pdfappocrcontributions.h"
+#include "pdfappocrresultcard.h"
 #include "pdfapptoolpanelparts.h"
 #include "pdffluentwidgets.h"
+#include "pdfocrrun.h"
 #include "pdfsidetabrow.h"
 
 #include <QPointer>
 #include <QPushButton>
 #include <QStackedWidget>
+#include <QTimer>
 #include <QVBoxLayout>
 #include <QWidget>
 
@@ -42,6 +45,7 @@ namespace pdf
 {
 
 class PDFAppOcrWorkspace;
+class PDFAppOcrResultCard;
 
 /// THE RIGHT PANEL OF RECOGNIZE TEXT (a part of the page; frame convert-ocr, sidebar-right). The
 /// widget fills the side panel of the shell (a vertical stretch), so its tab row stays pinned and
@@ -70,10 +74,28 @@ class PDFAppOcrWorkspace;
 ///        under it. A section exists when its feature is built (getSectionFeature:
 ///        RecognitionCard, ImageSection, OutputSection) AND the contributions of its slot
 ///        (PDFAppOcrContributions::getSection; each a block of a stage) gave a block; the second
-///        level is shown from two sections on.
+///        level is shown from two sections on. While a recognition runs the note "Changes apply to
+///        the next run." is under the second level (feature Recognition); while the text layer is
+///        written the sections are disabled (frame convert-ocr-applying).
 ///
-/// The panel follows PDFAppOcrWorkspace::changed (a foreign sender: PDFDeferredDeletion::connect).
-/// Signals: none.
+/// THE CARD OF THE PHASE (stage O2, frames 5, 43, 44, 46, 48 - 50, 52 - 55, 57, 86 - 90): the panel
+/// puts its own card (PDFAppOcrResultCard, content by PDFAppOcrCardTexts) into the slot by the phase
+/// of the state - the progress of a run (the progress of PDFOCRRun is POLLED by a timer of the panel
+/// only while a run is prepared, runs or stops: a computation in other threads, no signal tells
+/// it; never in Applying - the write is the shell's run, its card follows changed()), the result
+/// of the last run (its report comes by PDFOCRRun::finished), the failure of a run, the notices of
+/// the settings (a profile, no language, missing models) - and the card "What will
+/// be written" while the shell shows the result of a write (setApplySummaryShown, wired by the
+/// shell). A card of another part (O3, O4) in the slot is left as it is. The pages of a run and its
+/// skipped pages are the run's own (PDFOCRRunData::pages, skippedPages - the plan it started, then
+/// its final plan): read when its phase is first seen and again when it ends, kept in
+/// PDFAppOcrPanelSessionData; the panel plans nothing. The buttons of a card: "Recognize Remaining N
+/// Pages" recognizes the pages of the run without a result (never a page its final plan skipped)
+/// by startRecognition(pages) - the checked pages stay; the link of the failed pages checks only
+/// them; "Review N Words" shows the tab Review (stage O3).
+///
+/// The panel follows PDFAppOcrWorkspace::changed and PDFOCRRun::finished (foreign senders:
+/// PDFDeferredDeletion::connect). Signals: none.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppOcrPanelPart : public QWidget
 {
     Q_OBJECT
@@ -92,6 +114,7 @@ public:
     static constexpr int TAB_COUNT = 3;
     static constexpr int TAB_ROW_BOTTOM = 8;    ///< Under the tab row
     static constexpr int ITEM_GAP = 8;          ///< Between the items of the Settings tab
+    static constexpr int PROGRESS_INTERVAL = 250;   ///< Milliseconds between two polls of the progress
 
     explicit PDFAppOcrPanelPart(PDFAppOcrWorkspace* workspace, QWidget* parent);
     virtual ~PDFAppOcrPanelPart() override;
@@ -134,6 +157,25 @@ public:
 
     QWidget* getAgainSlot() const { return m_againSlot.data(); }
 
+    /// "Recognize Again (45 Pages)" / "Recognize Remaining 38 Pages" in the again slot, and its note
+    QPushButton* getAgainButton() const { return m_againButton.data(); }
+    PDFLabel* getAgainNote() const { return m_againNote.data(); }
+
+    /// The card of the phase this panel put into the slot (nullptr = another card or none)
+    PDFAppOcrResultCard* getPhaseCard() const;
+
+    /// The content the card of the phase shows now (a pure function of the workspace; Kind::None =
+    /// no card of the panel)
+    PDFAppOcrCardContent createCardContent() const;
+
+    /// The shell shows the result of a write: the slot shows the card "What will be written" until it
+    /// is switched off (the shell calls it when its result dialog opens and closes)
+    void setApplySummaryShown(bool isShown);
+    bool isApplySummaryShown() const { return m_isApplySummaryShown; }
+
+    /// The timer of the progress (active only in the phases Preparing, Recognizing and Stopping)
+    QTimer* getProgressTimer() const { return m_progressTimer.data(); }
+
     // ------------------------------------------------------------------ the second level
 
     PDFSegmentedControl* getSectionControl() const { return m_sectionControl.data(); }
@@ -144,13 +186,45 @@ public:
     /// The widget of a section; nullptr for a section without a block
     QWidget* getSection(PDFAppOcrSectionSlot slot) const;
 
+    /// "Changes apply to the next run." under the second level
+    PDFLabel* getNextRunNote() const { return m_nextRunNote.data(); }
+
+    /// Commits what the user has typed and not confirmed yet in the blocks of the sections (the
+    /// card Recognition with its Advanced settings, the block of the section Image:
+    /// PDFAppOcrRecognitionCard::commitPendingValues, PDFAppOcrImageBlock::commitPendingValues), as
+    /// leaving the fields would. The writes go through the binder; the caller re-checks itself
+    /// afterwards.
+    void commitPendingValues();
+
+    /// The text of the again button: "Recognize Again (45 Pages)", or for the remaining pages of a
+    /// stopped run "Recognize Remaining 38 Pages"
+    static QString getAgainText(int pages, bool isRemaining);
+
 private:
     void onTabChosen(int tab);
     void onSectionChosen(int index);
     void onWorkspaceChanged();
+    void onRunFinished(const pdf::PDFOCRRunReport& report);
+    void onProgressTimeout();
+    void onAgainClicked();
+    void onCardRemaining();
+    void onCardFailedPages();
+    void onCardReview();
+    void onCardManageLanguages();
+    void onCardClose();
 
     void createSettingsPage(QWidget* page, QVBoxLayout* layout);
     void updateState();
+    void updateCard();
+    void updateAgain();
+    void trackRun();
+
+    /// The pages of the run and its skipped pages from the run's data of the held revision
+    /// (PDFOCRRunData::pages, skippedPages) into the session data of the panel
+    void readRunPages();
+
+    /// The pages of the last run without a result (a stopped run), bounded by its pages
+    std::vector<PDFInteger> getRemainingPages() const;
 
     QPointer<PDFAppOcrWorkspace> m_workspace;
     QPointer<PDFSideTabRow> m_tabRow;
@@ -160,10 +234,16 @@ private:
     QPointer<PDFAppToolCallout> m_noEngineNotice;
     QPointer<QPushButton> m_openProjectButton;
     QPointer<QWidget> m_againSlot;
+    QPointer<QPushButton> m_againButton;
+    QPointer<PDFLabel> m_againNote;
     QPointer<PDFSegmentedControl> m_sectionControl;
+    QPointer<PDFLabel> m_nextRunNote;
     QPointer<QStackedWidget> m_sectionStack;
     std::vector<PDFAppOcrSectionSlot> m_sections;
     std::map<PDFAppOcrSectionSlot, QPointer<QWidget>> m_sectionWidgets;
+    QPointer<QTimer> m_progressTimer;   ///< A child
+    int m_lastFinishedPages = -1;       ///< The polled progress, which was told to the workspace
+    bool m_isApplySummaryShown = false;
 };
 
 }   // namespace pdf

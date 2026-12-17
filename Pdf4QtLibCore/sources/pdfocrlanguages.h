@@ -39,11 +39,12 @@ class PDFOCRModelManager;
 /// One language of the languages menu
 struct PDF4QTLIBCORESHARED_EXPORT PDFOCRLanguageEntry
 {
-    QString modelId;            ///< The identifier of the model ("ces")
-    QString name;               ///< The name of the language in its own language; never translated here
+    QString modelId;            ///< The language code of the configuration ("ces", "ces@<import>")
+    QString name;               ///< The name of the language from the model list (the catalog), the code without one; never translated here
     bool isInstalled = false;
     bool isBuiltIn = false;
     bool isSelected = false;    ///< In the configuration the list was made for
+    qint64 size = 0;            ///< The size of the model file in bytes (of the catalog for a model not installed); 0 = unknown
 };
 
 /// The languages of one engine and one profile of the models, as data of the menu button
@@ -64,7 +65,14 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRLanguageListData
 /// scan of the folders is PDFOCRRuntime::refreshModels), no network, no locale. Called in the
 /// thread of the model manager (GUI) after PDFOCRRuntime::modelsRefreshed.
 ///
-/// Bounds: linear in the models of the catalog (PDFOCRCatalog bounds their count).
+/// The list: every language of the engine and the profile, which the model list knows (usable
+/// ones and those of the catalog to download), one entry per language code; orientation data
+/// and hidden models are left out unless checked; a checked language the list does not know is
+/// an entry too (not installed). An engine, which is not registered, or one without managed
+/// models gives no list. The outcome is Done.
+///
+/// Bounds: linear in the models of the catalog (PDFOCRCatalog bounds their count) and the 32
+/// languages of a configuration; the sort is n log n.
 class PDF4QTLIBCORESHARED_EXPORT PDFOCRLanguageList
 {
 public:

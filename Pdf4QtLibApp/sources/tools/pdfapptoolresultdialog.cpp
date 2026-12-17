@@ -605,7 +605,7 @@ std::vector<PDFAppToolResultDialog::Choice> PDFAppToolResultDialog::getChoices(c
             // O31: a tool, which rewrites the file, cannot keep a signature; only a copy
             // says so honestly. Without a file nothing is signed by this rule (F5). A certified
             // document changed by a page tool is only a copy, also without a file (Q12, R10).
-            const bool isCopyOnly = state.isCertificationRemoved || PDFAppToolResultWriter::isCopyOnly(tool, state.isSigned, state.hasFile, state.isOnlyCopyWritable);
+            const bool isCopyOnly = state.isCertificationRemoved || state.isCopyOnlyByTool || PDFAppToolResultWriter::isCopyOnly(tool, state.isSigned, state.hasFile, state.isOnlyCopyWritable);
             std::vector<Choice> choices;
             if (!isCopyOnly && !state.isLocked)
             {
@@ -717,6 +717,7 @@ PDFAppToolResultDialog::PDFAppToolResultDialog(PDFAppContext* context, PDFAppDoc
     m_state.isLocked = document && document->isLocked();
     m_state.isOnlyCopyWritable = m_snapshot.isValid() && PDFAppDocumentFileWriter::isOnlyCopyWritable(m_snapshot);
     m_state.isCertificationRemoved = PDFAppToolResultWriter::isCertificationRemoved(m_outputTraits, &m_input.result);
+    m_state.isCopyOnlyByTool = !m_input.copyOnlyText.isEmpty();
 
     m_writer = new PDFAppToolResultWriter(this);
     connect(m_writer, &PDFAppToolResultWriter::finished, this, &PDFAppToolResultDialog::onWriterFinished);
@@ -923,7 +924,8 @@ void PDFAppToolResultDialog::createFacts(QVBoxLayout* layout, QWidget* parent)
     // The warning of chapter 4 below the facts (O31): no frame of the design, the
     // parts of 295:2621
     if (m_kind == ResultKind::ChangeDocument && (PDFAppToolResultWriter::isSignatureLost(m_outputTraits, m_state.isSigned, m_state.isOnlyCopyWritable, &m_input.result) ||
-                                                 PDFAppToolResultWriter::isCopyOnly(m_outputTraits, m_state.isSigned, m_state.hasFile, m_state.isOnlyCopyWritable, &m_input.result)))
+                                                 PDFAppToolResultWriter::isCopyOnly(m_outputTraits, m_state.isSigned, m_state.hasFile, m_state.isOnlyCopyWritable, &m_input.result) ||
+                                                 m_state.isCopyOnlyByTool))
     {
         PDFLabel* title = nullptr;
         PDFAppParagraph* text = nullptr;
@@ -1348,13 +1350,20 @@ void PDFAppToolResultDialog::updateTexts()
         // frame of the design (owner 2026-11-02)
         if (PDFLabel* warningTitle = m_signedWarning->findChild<PDFLabel*>(QStringLiteral("signedWarningTitle")))
         {
+            // The reason of the tool (PDFAppToolResultInput::copyOnlyTitle) comes after the certification
+            const QString toolTitle = m_input.copyOnlyTitle.isEmpty() ? tr("Only a copy can be saved") : m_input.copyOnlyTitle;
             warningTitle->setText(m_state.isCertificationRemoved ? tr("The certification is removed in the copy")
+                                  : m_state.isCopyOnlyByTool ? toolTitle
                                   : !m_state.isSigned ? tr("Only a copy can be saved")
                                                       : (m_state.hasFile ? tr("The signatures of the copy will not be valid") : tr("The signatures will stop being valid")));
         }
         if (PDFAppParagraph* warningText = m_signedWarning->findChild<PDFAppParagraph*>(QStringLiteral("signedWarningText")))
         {
-            if (m_state.isCertificationRemoved)
+            if (m_state.isCopyOnlyByTool && !m_state.isCertificationRemoved)
+            {
+                warningText->setText(m_input.copyOnlyText);
+            }
+            else if (m_state.isCertificationRemoved)
             {
                 // Q12, R10 of step 3: no level of a certification allows a change of the pages
                 // (ISO 32000-2, 12.8.2.2, Table 257), an incremental update would show it broken
@@ -1402,7 +1411,7 @@ void PDFAppToolResultDialog::updateTexts()
         }
     }
 
-    const bool isCopyOnly = PDFAppToolResultWriter::isCopyOnly(m_outputTraits, m_state.isSigned, m_state.hasFile, m_state.isOnlyCopyWritable, &m_input.result);
+    const bool isCopyOnly = m_state.isCopyOnlyByTool || PDFAppToolResultWriter::isCopyOnly(m_outputTraits, m_state.isSigned, m_state.hasFile, m_state.isOnlyCopyWritable, &m_input.result);
     const Choice preselected = getPreselectedChoice(m_outputTraits, getChoices(m_outputTraits, m_kind, m_state));
     const QString documentFileName = QFileInfo(m_snapshot.filePath).fileName();
     for (const auto& item : m_options)
