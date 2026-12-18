@@ -50,6 +50,18 @@ PDFApplicationTranslator::ELanguage PDFApplicationTranslator::getLanguage() cons
 void PDFApplicationTranslator::installTranslator()
 {
     QDir applicationDirectory(QCoreApplication::applicationDirPath());
+#if defined(Q_OS_MACOS)
+    // The applications are bundles: the translations are inside of the bundle (package) or next to it (build tree)
+    QDir resourcesDirectory(QCoreApplication::applicationDirPath() + "/../Resources");
+    if (resourcesDirectory.exists(PDF4QT_TRANSLATIONS_RELATIVE_PATH))
+    {
+        applicationDirectory = resourcesDirectory;
+    }
+    else
+    {
+        applicationDirectory.cd("../../..");
+    }
+#endif
     applicationDirectory.cd(PDF4QT_TRANSLATIONS_RELATIVE_PATH);
     QString translationPath = applicationDirectory.absolutePath();
 

@@ -21,6 +21,7 @@
 // SOFTWARE.
 
 #include "pdfeditormainwindow.h"
+#include "pdffileopeneventfilter.h"
 #include "pdfconstants.h"
 #include "pdfsecurityhandler.h"
 #include "pdfwidgetutils.h"
@@ -104,6 +105,9 @@ int main(int argc, char *argv[])
 
     pdfviewer::PDFEditorMainWindow mainWindow;
     mainWindow.show();
+
+    // A file chosen in Finder is sent as an event on macOS
+    application.installEventFilter(new pdfviewer::PDFFileOpenEventFilter(mainWindow.getProgramController(), &application));
 
     QStringList arguments = parser.positionalArguments();
     if (!arguments.isEmpty())

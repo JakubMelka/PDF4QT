@@ -242,3 +242,61 @@ jobs:
               exit 1
             fi
           fi
+
+  # macOS: the dependencies come from Homebrew, only Blend2D (and its AsmJit) is built from the sources
+  macos:
+    name: macOS
+    runs-on: macos-latest
+    timeout-minutes: 90
+
+    env:
+      # The commits of Blend2D and AsmJit, which work together (the Blend2D commit is the one of
+      # vcpkg/overlays/general/blend2d, the AsmJit commit is the one of the same day)
+      BLEND2D_COMMIT: 6dbc2cefbc996379e07104e34519a440b49b15d7
+      ASMJIT_COMMIT: 12f9ca3b320e0d7e7eb6637a6af7fedbd12b8ddc
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          path: pdf4qt
+
+      - name: Install dependencies
+        timeout-minutes: 30
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
+        run: |
+          brew install --verbose qtbase qtsvg qttools qtspeech qttranslations clipper2 little-cms2 openjpeg freetype jpeg-turbo libpng openssl@3 fontconfig pkgconf ninja
+
+      - name: Build Blend2D
+        run: |
+          # Blend2D expects AsmJit in the directory next to it
+          for repository in asmjit/asmjit blend2d/blend2d; do
+            name="$(basename "$repository")"
+            commit="$ASMJIT_COMMIT"
+            if [ "$name" = blend2d ]; then commit="$BLEND2D_COMMIT"; fi
+            git init -q "$name"
+            git -C "$name" remote add origin "https://github.com/$repository.git"
+            git -C "$name" fetch -q --depth=1 origin "$commit"
+            git -C "$name" checkout -q --detach FETCH_HEAD
+          done
+          cmake -S blend2d -B blend2d-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBLEND2D_STATIC=OFF -DCMAKE_INSTALL_PREFIX="$GITHUB_WORKSPACE/deps"
+          cmake --build blend2d-build --target install
+
+      - name: Configure
+        working-directory: pdf4qt
+        run: |
+          cmake -B build -S . -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$(brew --prefix)" -Dblend2d_DIR="$GITHUB_WORKSPACE/deps/lib/cmake/blend2d" -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)" -DPDF4QT_ENABLE_OCR=OFF
+
+      - name: Build
+        working-directory: pdf4qt
+        run: |
+          cmake --build build
+
+      - name: Test
+        working-directory: pdf4qt
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          ctest --test-dir build -j4 --timeout 300 --output-on-failure

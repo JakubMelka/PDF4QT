@@ -24,6 +24,8 @@
 
 #include "pdfsettings.h"
 
+#include <QCoreApplication>
+#include <QDir>
 #include <QMessageBox>
 #include <QProcess>
 #include <QWidget>
@@ -55,10 +57,18 @@ bool LaunchApplication::start(const QString& program, const QStringList& extraAr
     {
         internalToolPath = QString("%1/usr/bin/%2").arg(appDir, program);
     }
+#if defined(Q_OS_MACOS)
+    else
+    {
+        // The applications are sibling bundles: <dir>/<program>.app/Contents/MacOS/<program>
+        internalToolPath = QDir::cleanPath(QString("%1/../../../%2.app/Contents/MacOS/%2").arg(QCoreApplication::applicationDirPath(), program));
+    }
+#else
     else
     {
         internalToolPath = QString("./%1").arg(program);
     }
+#endif
 
     qint64 pid = 0;
     if (!QProcess::startDetached(internalToolPath, arguments, QString(), &pid))

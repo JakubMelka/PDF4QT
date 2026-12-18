@@ -1,0 +1,154 @@
+name: macOS_DMG
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # The commits of Blend2D and AsmJit, which work together (the Blend2D commit is the one of
+  # vcpkg/overlays/general/blend2d, the AsmJit commit is the one of the same day)
+  BLEND2D_COMMIT: 6dbc2cefbc996379e07104e34519a440b49b15d7
+  ASMJIT_COMMIT: 12f9ca3b320e0d7e7eb6637a6af7fedbd12b8ddc
+
+jobs:
+  build_macos:
+    runs-on: macos-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          path: pdf4qt
+
+      - name: Install dependencies
+        timeout-minutes: 30
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
+        run: |
+          brew install --verbose qtbase qtsvg qttools qtspeech qttranslations clipper2 little-cms2 openjpeg freetype jpeg-turbo libpng openssl@3 fontconfig pkgconf ninja
+
+      - name: Build Blend2D
+        run: |
+          # Blend2D expects AsmJit in the directory next to it
+          for repository in asmjit/asmjit blend2d/blend2d; do
+            name="$(basename "$repository")"
+            commit="$ASMJIT_COMMIT"
+            if [ "$name" = blend2d ]; then commit="$BLEND2D_COMMIT"; fi
+            git init -q "$name"
+            git -C "$name" remote add origin "https://github.com/$repository.git"
+            git -C "$name" fetch -q --depth=1 origin "$commit"
+            git -C "$name" checkout -q --detach FETCH_HEAD
+          done
+          cmake -S blend2d -B blend2d-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBLEND2D_STATIC=OFF -DCMAKE_INSTALL_PREFIX="$GITHUB_WORKSPACE/deps"
+          cmake --build blend2d-build --target install
+
+      - name: Configure
+        working-directory: pdf4qt
+        run: |
+          cmake -B build -S . -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$(brew --prefix)" -Dblend2d_DIR="$GITHUB_WORKSPACE/deps/lib/cmake/blend2d" -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)" -DPDF4QT_ENABLE_OCR=OFF
+
+      - name: Build
+        working-directory: pdf4qt
+        run: |
+          cmake --build build
+
+      - name: Test
+        working-directory: pdf4qt
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          ctest --test-dir build -j4 --timeout 300 --output-on-failure
+
+      - name: Read version
+        id: version
+        run: |
+          version=$(cat "pdf4qt/build/version.txt")
+          echo "Version: $version"
+          echo "dmgfilename=PDF4QT-$version-macOS-arm64.dmg" >> "$GITHUB_OUTPUT"
+
+      # Every application is a self-contained bundle: Qt, the libraries of PDF4QT and of Homebrew are in
+      # Contents/Frameworks, the plugins in Contents/PlugIns/pdfplugins (only the Editor and the Viewer load
+      # them), the translations in Contents/Resources/translations. The LaunchPad starts the other applications,
+      # which lie next to it.
+      - name: Create the application bundles
+        working-directory: pdf4qt
+        run: |
+          macdeployqt="$(brew --prefix qtbase)/bin/macdeployqt"
+          bin="$PWD/build/bin"
+          mkdir -p dist/PDF4QT
+
+          for app in Pdf4QtEditor Pdf4QtViewer Pdf4QtPageMaster Pdf4QtDiff Pdf4QtLaunchPad; do
+            bundle="$PWD/dist/PDF4QT/$app.app"
+            cp -R "$bin/$app.app" "$bundle"
+            mkdir -p "$bundle/Contents/Resources/translations"
+            cp "$bin"/translations/*.qm "$bundle/Contents/Resources/translations/"
+
+            executables=()
+            if [ "$app" = Pdf4QtEditor ] || [ "$app" = Pdf4QtViewer ]; then
+              mkdir -p "$bundle/Contents/PlugIns/pdfplugins"
+              for plugin in "$bin"/pdfplugins/lib*Plugin.dylib; do
+                target="$bundle/Contents/PlugIns/pdfplugins/$(basename "$plugin")"
+                cp -L "$plugin" "$target"
+                # The install name (@rpath/<versioned name>) would be taken for a missing dependency
+                install_name_tool -id "@loader_path/$(basename "$plugin")" "$target"
+                executables+=(-executable="$target")
+              done
+            fi
+
+            "$macdeployqt" "$bundle" -libpath="$bin" -libpath="$GITHUB_WORKSPACE/deps/lib" "${executables[@]}" -codesign=-
+
+            # The bundle is self-contained: the rpaths of the build and of Homebrew must not be searched
+            while IFS= read -r -d '' file; do
+              file -b "$file" | grep -q "Mach-O" || continue
+              otool -l "$file" | awk '/LC_RPATH/{f=1} f&&/path /{print $2; f=0}' | while read -r rpath; do
+                case "$rpath" in
+                  @loader_path/*|@executable_path/*) ;;
+                  *) install_name_tool -delete_rpath "$rpath" "$file" ;;
+                esac
+              done
+            done < <(find "$bundle" -type f -print0)
+
+            # Changing the load commands invalidates the signature: sign again (ad hoc)
+            codesign --force --deep --sign - "$bundle"
+          done
+
+      - name: Check the application bundles
+        working-directory: pdf4qt/dist/PDF4QT
+        run: |
+          # Nothing may be loaded from outside of the bundle (except of the system)
+          status=0
+          while IFS= read -r -d '' file; do
+            file -b "$file" | grep -q "Mach-O" || continue
+            id="$(otool -D "$file" | tail -n +2)"
+            while read -r dep; do
+              [ "$dep" = "$id" ] && continue
+              case "$dep" in
+                @loader_path/*|@executable_path/*|@rpath/*|/System/*|/usr/lib/*) ;;
+                *) echo "::error::$file depends on $dep"; status=1 ;;
+              esac
+            done < <(otool -L "$file" | tail -n +2 | awk '{print $1}')
+            while read -r rpath; do
+              case "$rpath" in
+                @loader_path/*|@executable_path/*) ;;
+                *) echo "::error::$file has the rpath $rpath"; status=1 ;;
+              esac
+            done < <(otool -l "$file" | awk '/LC_RPATH/{f=1} f&&/path /{print $2; f=0}')
+          done < <(find . -type f -print0)
+          exit $status
+
+      - name: Create DMG image
+        working-directory: pdf4qt
+        run: |
+          hdiutil create -volname "PDF4QT" -srcfolder dist/PDF4QT -ov -format UDZO "${{ steps.version.outputs.dmgfilename }}"
+
+      - name: Upload DMG image
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.version.outputs.dmgfilename }}
+          path: ./pdf4qt/${{ steps.version.outputs.dmgfilename }}
+          retention-days: 7
+          compression-level: 0
