@@ -29,11 +29,14 @@
 #include "pdfocrcompression.h"
 #include "pdfocrconfiguration.h"
 #include "pdfocrdocumentstate.h"
+#include "pdfocrmodel.h"
 #include "pdfocrparts.h"
 
 #include <QCoreApplication>
 #include <QStringList>
 
+#include <map>
+#include <optional>
 #include <set>
 #include <vector>
 
@@ -81,6 +84,8 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRApplyRequest
     /// writable result and every page with a result is taken (frame 94, "Uncheck Page N and Retry":
     /// the page whose write failed). Not stored; a page outside of the document is ignored.
     std::set<PDFInteger> excludedPages;
+
+    bool operator==(const PDFOCRApplyRequest&) const = default;
 };
 
 /// What a writing would do, BEFORE it is started: the GUI draws it (the confirm button, the
@@ -109,6 +114,11 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRApplyForecast
     int writtenWordCount = 0;
     int reviewWordCount = 0;
     int unreviewedWordCount = 0;
+
+    /// The recognized words (not discarded) of every page the request named that has a result of the
+    /// recognition, written or left out (an apply; R11c-5): the "of N" of "Only reviewed words" -
+    /// the pages left out because no word of them is reviewed count too, as on the result card
+    int recognizedWordCount = 0;
 
     /// Pages to write whose text layer from PDF4QT is replaced (by the analysis of the page)
     int replacedLayerCount = 0;
@@ -234,6 +244,55 @@ public:
     static QString getNothingToWriteText();
     static QString getNoReviewedWordText();
     static QString getNoLayerToRemoveText();
+};
+
+/// THE FORECAST KEPT BETWEEN THE CHANGES (stage O3, R11a-4): the same answer as
+/// PDFOCRApplyPlanner::forecast, but the decision and the word counts of a page are computed only
+/// when the page changed since the last call (invalidatePage) - a review command changes one page,
+/// so no command walks the words of all pages. The selection of the pages (the checked pages, else
+/// all records) is made from the kept decisions at every call (linear in the pages, no word). The
+/// kept data are dropped by invalidateAll, by another revision of the state and by another
+/// request. The owner (the workspace of the page) invalidates: a page whose result, analysis,
+/// fingerprint, match or in-work state changed; all pages on a change of the criteria of the review
+/// or of the records (pagesChanged). Thread: the thread of the state (GUI).
+class PDF4QTLIBCORESHARED_EXPORT PDFOCRApplyForecastCache
+{
+public:
+    explicit PDFOCRApplyForecastCache() = default;
+
+    void invalidatePage(PDFInteger pageIndex);
+    void invalidateAll();
+
+    /// The forecast of \p request over \p state (PDFOCRApplyPlanner::forecast)
+    PDFOCRApplyForecast getForecast(const PDFOCRDocumentState* state, const PDFOCRApplyRequest& request);
+
+    /// How many pages were decided and counted since the cache was made (a test counts the work of
+    /// the changes)
+    qint64 getComputedPageCount() const { return m_computedPageCount; }
+
+    /// What the forecast keeps of one page
+    struct PageForecast
+    {
+        bool isWritten = false;                 ///< No skip reason (written, or removed for a removal)
+        PDFOCRApplySkipReason reason = PDFOCRApplySkipReason::NotRecognized;
+        int wordCount = 0;
+        int writtenWordCount = 0;
+        int reviewWordCount = 0;
+        int unreviewedWordCount = 0;
+        int recognizedWordCount = 0;            ///< PDFOCRApplyForecast::recognizedWordCount of the page
+        bool replacesLayer = false;
+    };
+
+private:
+    const PageForecast& getPage(const PDFOCRDocumentState* state, const PDFOCRApplyRequest& request, PDFInteger pageIndex);
+
+    std::map<PDFInteger, PageForecast> m_pages;
+    std::set<PDFInteger> m_oldPages;
+    std::optional<PDFOCRReviewCriteria> m_criteria;    ///< Made once per getForecast, when a page is computed
+    quint64 m_revision = 0;
+    bool m_hasRequest = false;
+    PDFOCRApplyRequest m_request;
+    qint64 m_computedPageCount = 0;
 };
 
 }   // namespace pdf

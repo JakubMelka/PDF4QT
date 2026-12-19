@@ -76,6 +76,7 @@ struct PDF4QTLIBAPPSHARED_EXPORT PDFAppOcrPageRowInput
     bool isInWork = false;                          ///< PDFOCRDocumentState::isPageInWork
     bool isChecked = false;
     bool isCurrent = false;
+    int recognitionPercent = -1;                    ///< A page in work of a run: its percent at the last poll (frame 50 "Recognition 12 %"), -1 = unknown
 };
 
 /// THE TEXTS OF A PAGE ROW (frames 0, 10, 50 - 58, 117; navrh.md 1.3 item 4): the title, the detail line,

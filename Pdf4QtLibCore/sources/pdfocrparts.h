@@ -60,6 +60,11 @@ namespace pdf
 // (pdfocrprojectjob.h, O4), PDFOCRCompressionPreview (pdfocrcompressionpreview.h, O4),
 // PDFOCRHeadlessRun (pdfocrheadlessrun.h, O6), PDFScanPreparationSession
 // (pdfscanpreparationsession.h, O8).
+//
+// built in O3 before its packages: PDFOCRReviewEdits (pdfocrreviewedits.h: the guard of an edit,
+// the special edits, Undo / Redo, the permission CopyContent) and PDFOCRReviewCursor
+// (pdfocrreviewcursor.h: the current word, the order and the counts of the review, the commands of
+// a word). The packages of the review call them and never keep a rule of their own beside them.
 
 /// How a request to a part ended
 enum class PDFOCRPartStatus

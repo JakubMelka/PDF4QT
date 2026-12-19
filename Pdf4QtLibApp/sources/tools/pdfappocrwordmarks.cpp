@@ -404,4 +404,21 @@ void PDFAppOcrWordMarks::paintLegendSwatch(QPainter* painter, const QRectF& rect
     PDFAppOcrWordMarksHelper::paintWord(painter, polygon, marks, options, palette);
 }
 
+void PDFAppOcrWordMarks::paintSelectedWord(QPainter* painter, const QPolygonF& polygon)
+{
+    if (!painter || polygon.size() != 4)
+    {
+        return;
+    }
+
+    // The swatch of the legend row "Selected word" on the box of the word (a light fill: the marks of
+    // the word under it stay visible)
+    PDFPainterStateGuard guard(painter);
+    painter->setRenderHint(QPainter::Antialiasing, true);
+    const PDFAppOcrWordMarkPalette palette;
+    painter->setPen(palette.selectedPen);
+    painter->setBrush(palette.selectedBrush);
+    painter->drawPolygon(polygon);
+}
+
 }   // namespace pdf

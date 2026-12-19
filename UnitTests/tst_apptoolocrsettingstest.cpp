@@ -72,6 +72,7 @@
 #include <QPainter>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QStandardItemModel>
 #include <QTemporaryDir>
@@ -136,6 +137,12 @@ private slots:
     void cardOfARunOfChosenPages();
     void cardOfPagesTheAnalysisSkipped();
     void exportOnlyCallouts();
+
+    // The fixes after the reviews R11a / R11b (stage O3, FX11a)
+    void onlyReviewedCountBeforeTheWrite();
+
+    // The fixes after the review R11c (stage O3, FX11c)
+    void forecastKeptOverARun();
 
 private:
     static int timeout(int milliseconds = 30000);
@@ -645,7 +652,6 @@ void AppToolOcrSettingsTest::cardTextsResult()
     QCOMPARE(content.rows[3].text, QStringLiteral("3 pages skipped (4–6)"));
     QCOMPARE(content.footer, QStringLiteral("You can apply now; reviewing only improves the search."));
     QCOMPARE(content.reviewWords, 128);
-    QCOMPARE(content.remainingPages, 0);
 
     // Frame convert-ocr-done-errors: the failed pages with their lines and the link
     facts.failedPages = { 7, 9 };
@@ -669,7 +675,6 @@ void AppToolOcrSettingsTest::cardTextsResult()
     QCOMPARE(content.rows[0].text, QStringLiteral("1,221 words on 5 pages"));
     QCOMPARE(content.rows.back().text, QStringLiteral("38 pages not recognized yet"));
     QCOMPARE(content.rows.back().iconName, QStringLiteral("clock"));
-    QCOMPARE(content.remainingPages, 38);
     QVERIFY(content.footer.isEmpty());
     QCOMPARE(pdf::PDFAppOcrResultCard::getRemainingText(38), QStringLiteral("Recognize Remaining 38 Pages"));
     QCOMPARE(pdf::PDFAppOcrResultCard::getReviewText(15), QStringLiteral("Review 15 Words"));
@@ -682,7 +687,6 @@ void AppToolOcrSettingsTest::cardTextsResult()
     QCOMPARE(content.rows[0].text, QStringLiteral("5 pages recognized again"));
     QCOMPARE(content.rows[1].text, QStringLiteral("Previous results of 38 pages were kept"));
     QCOMPARE(content.rows[1].subLines, QStringList({ QStringLiteral("40 pages not recognized again yet") }));
-    QCOMPARE(content.remainingPages, 40);
 }
 
 void AppToolOcrSettingsTest::cardTextsNotices()
@@ -1679,8 +1683,11 @@ void AppToolOcrSettingsTest::cardInPhases()
     QCOMPARE(card->getTitleLabel()->text(), QStringLiteral("Stopped after 16 s"));
     QCOMPARE(card->getRows()[0]->getTitle(), QStringLiteral("5 words on 2 pages"));
     QCOMPARE(card->getRows().back()->getTitle(), QStringLiteral("1 pages not recognized yet"));
-    QVERIFY(card->getRemainingButton());
-    QCOMPARE(card->getRemainingButton()->text(), QStringLiteral("Recognize Remaining 1 Pages"));
+
+    // Owner 2026-12-18 (frame 53): the card has no button of its own, the row button under it recognizes the rest
+    QVERIFY(!card->findChild<QPushButton*>(QStringLiteral("ocrRecognizeRemaining")));
+    QCOMPARE(panel->getAgainButton()->text(), QStringLiteral("Recognize Remaining 1 Pages"));
+    QVERIFY(!panel->getAgainButton()->isHidden());
     QVERIFY(!progressCard);
 
     // The write: the progress of the shell's run, then "What will be written" while its result is shown
@@ -1749,7 +1756,7 @@ void AppToolOcrSettingsTest::cardRemainingAndFailedPages()
     const auto notRecognizedRow = std::find_if(rows.cbegin(), rows.cend(), [](const pdf::PDFTileRow* row) { return row->objectName() == QStringLiteral("ocrResultNotRecognized"); });
     QVERIFY(notRecognizedRow != rows.cend());
     QCOMPARE((*notRecognizedRow)->getTitle(), QStringLiteral("2 pages not recognized yet"));
-    QCOMPARE(card->getContent().remainingPages, 2);
+    QCOMPARE(panel->getAgainButton()->text(), QStringLiteral("Recognize Remaining 2 Pages"));
 
     // The failed page with its line and the link (frame -done-errors): only it is checked, shown
     const auto failedRow = std::find_if(rows.cbegin(), rows.cend(), [](const pdf::PDFTileRow* row) { return row->objectName() == QStringLiteral("ocrResultFailed"); });
@@ -1764,7 +1771,8 @@ void AppToolOcrSettingsTest::cardRemainingAndFailedPages()
     // startRecognition(pages) - the checked pages stay as the user left them
     AppToolShellFixture::settle();
     card = panel->getPhaseCard();
-    card->getRemainingButton()->click();
+    QVERIFY(card);
+    panel->getAgainButton()->click();
     QCOMPARE(state->getCheckedPages(), std::set<pdf::PDFInteger>({ 2 }));
     QVERIFY(workspace.getRun()->isRunning());
     const pdf::PDFOCRRunData* runData = state->getRevisionData<pdf::PDFOCRRunData>(state->getRevision());
@@ -1806,7 +1814,7 @@ void AppToolOcrSettingsTest::cardRestoredErrorIsNoFailure()
     const auto notRecognizedRow = std::find_if(rows.cbegin(), rows.cend(), [](const pdf::PDFTileRow* row) { return row->objectName() == QStringLiteral("ocrResultNotRecognized"); });
     QVERIFY(notRecognizedRow != rows.cend());
     QCOMPARE((*notRecognizedRow)->getTitle(), QStringLiteral("2 pages not recognized yet"));
-    QCOMPARE(card->getContent().remainingPages, 2);
+    QCOMPARE(panel->getAgainButton()->text(), QStringLiteral("Recognize Remaining 2 Pages"));
     const auto failedRow = std::find_if(rows.cbegin(), rows.cend(), [](const pdf::PDFTileRow* row) { return row->objectName() == QStringLiteral("ocrResultFailed"); });
     QVERIFY(failedRow != rows.cend());
     QCOMPARE((*failedRow)->getDescription(), QStringLiteral("Page 3: damaged image"));
@@ -1817,7 +1825,8 @@ void AppToolOcrSettingsTest::cardRestoredErrorIsNoFailure()
     // "Recognize Remaining 2 Pages": pages 4 and 5
     AppToolShellFixture::settle();
     card = panel->getPhaseCard();
-    card->getRemainingButton()->click();
+    QVERIFY(card);
+    panel->getAgainButton()->click();
     QVERIFY(workspace.getRun()->isRunning());
     const pdf::PDFOCRRunData* runData = state->getRevisionData<pdf::PDFOCRRunData>(state->getRevision());
     QVERIFY(runData);
@@ -2184,8 +2193,16 @@ void AppToolOcrSettingsTest::cardOfARunOfChosenPages()
     // Remaining: only page 2 can be, and only without a result
     const pdf::PDFOCRPageResult* result = state->getSession()->getPage(1);
     const bool isPageDone = result && (result->state == pdf::PDFOCRPageState::Done || result->state == pdf::PDFOCRPageState::NoText);
-    QCOMPARE(card->getContent().remainingPages, isPageDone ? 0 : 1);
-    QCOMPARE(card->getRemainingButton() != nullptr, !isPageDone);
+    // Owner 2026-12-18 (frames 53, 54): the card has no button for them - the row button under it names them
+    QVERIFY(!card->findChild<QPushButton*>(QStringLiteral("ocrRecognizeRemaining")));
+    if (!isPageDone)
+    {
+        QCOMPARE(panel->getAgainButton()->text(), pdf::PDFAppOcrPanelPart::getAgainText(1, true));
+    }
+    else
+    {
+        QVERIFY(panel->getAgainButton()->text() != pdf::PDFAppOcrPanelPart::getAgainText(1, true));
+    }
     QCOMPARE(state->getCheckedPages(), std::set<pdf::PDFInteger>({ 0, 1, 2 }));
 }
 
@@ -2239,9 +2256,7 @@ void AppToolOcrSettingsTest::cardOfPagesTheAnalysisSkipped()
         expectedRemaining += hasResult ? 0 : 1;
     }
     QVERIFY(expectedRemaining >= 1);
-    QCOMPARE(card->getContent().remainingPages, expectedRemaining);
-    QVERIFY(card->getRemainingButton());
-    QCOMPARE(card->getRemainingButton()->text(), pdf::PDFAppOcrResultCard::getRemainingText(expectedRemaining));
+    QVERIFY(!card->findChild<QPushButton*>(QStringLiteral("ocrRecognizeRemaining")));
     QCOMPARE(panel->getAgainButton()->text(), pdf::PDFAppOcrPanelPart::getAgainText(expectedRemaining, true));
 }
 
@@ -2288,6 +2303,144 @@ void AppToolOcrSettingsTest::exportOnlyCallouts()
     QCOMPARE(panel->getPhaseCard()->getContent().kind, pdf::PDFAppOcrCardContent::Kind::Callout);
     QCOMPARE(panel->getPhaseCard()->getCallout()->getTitleLabel()->text(), QStringLiteral("Export only"));
     QCOMPARE(panel->getPhaseCard()->getCallout()->getTextLabel()->text(), QStringLiteral("The document is certified without permitted changes: the recognized text can only be exported."));
+}
+
+void AppToolOcrSettingsTest::onlyReviewedCountBeforeTheWrite()
+{
+    // R11a-20: with "Write only reviewed words" on, the section Output says before the write how many words a write
+    // takes ("2 of 9 words", the words the user confirmed or corrected of the pages to write); with it off, nothing.
+    // R11c-5: "of N" are the recognized words of every page with a result - also of page 3, which has no reviewed
+    // word and is left out of the write (the result card counts its 4 words too): 3 + 2 + 4 = 9
+    AppToolShellFixture fixture;
+    const bool wasBuilt = PDFAppOcrFeatures::isBuilt(PDFAppOcrFeature::OnlyReviewedWords);
+    PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::OnlyReviewedWords, true);
+    auto restore = qScopeGuard([wasBuilt]() { PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::OnlyReviewedWords, wasBuilt); });
+    pdf::PDFAppOcrWorkspace workspace(fixture.context.get(), nullptr);
+    QVERIFY(useTestEngine(&workspace, { QStringLiteral("eng") }));
+    QVERIFY(workspace.setDocument(createDocument(3), 1, QString(), pdf::PDFDocumentToolRenderContext()));
+    pdf::PDFOCRDocumentState* state = workspace.getState();
+    for (const auto& [pageIndex, count] : { std::pair<pdf::PDFInteger, int>(0, 3), std::pair<pdf::PDFInteger, int>(1, 2), std::pair<pdf::PDFInteger, int>(2, 4) })
+    {
+        pdf::PDFOCRPageResult result;
+        result.pageIndex = pageIndex;
+        result.state = pdf::PDFOCRPageState::Done;
+        result.pageFingerprint = QByteArrayLiteral("fingerprint");
+        pdf::PDFOCRBlock block;
+        pdf::PDFOCRLine line;
+        for (int i = 0; i < count; ++i)
+        {
+            pdf::PDFOCRWord word;
+            word.id = result.allocateId();
+            word.text = QStringLiteral("word");
+            word.originalText = word.text;
+            word.quad = pdf::PDFOCRQuad::fromRect(QRectF(20 + 40 * i, 700, 30, 12));
+            line.words.push_back(word);
+        }
+        line.updateGeometryFromWords();
+        block.lines.push_back(line);
+        block.updateGeometryFromLines();
+        result.blocks.push_back(block);
+        QVERIFY(state->setPageResult(state->getRevision(), result));
+    }
+    pdf::PDFOCRSession* session = state->getSession();
+    QVERIFY(session->setWordReviewState(0, session->getPage(0)->getWords().front()->id, pdf::PDFOCRReviewState::Confirmed));
+    QVERIFY(session->setWordReviewState(1, session->getPage(1)->getWords().front()->id, pdf::PDFOCRReviewState::Confirmed));
+
+    QWidget host;
+    pdf::PDFAppOcrOutputBlock* block = new pdf::PDFAppOcrOutputBlock(&workspace, &host);
+    host.show();
+    AppToolShellFixture::settle();
+    QVERIFY(!Binder::getApplyRequest(&workspace).onlyReviewedWords);
+    QVERIFY(block->getOnlyReviewedCountLabel()->isHidden());
+
+    block->getOnlyReviewedCheckBox()->click();
+    QVERIFY(Binder::getApplyRequest(&workspace).onlyReviewedWords);
+    AppToolShellFixture::settle();
+    QVERIFY(!block->getOnlyReviewedCountLabel()->isHidden());
+    QCOMPARE(block->getOnlyReviewedCountLabel()->text(), QStringLiteral("2 of 9 words are written: the words you have confirmed or corrected."));
+
+    // One more confirmed word: the number follows (the kept forecast, its page counted again)
+    QVERIFY(session->setWordReviewState(0, session->getPage(0)->getWords().back()->id, pdf::PDFOCRReviewState::Confirmed));
+    AppToolShellFixture::settle();
+    QCOMPARE(block->getOnlyReviewedCountLabel()->text(), QStringLiteral("3 of 9 words are written: the words you have confirmed or corrected."));
+
+    // Off again: nothing is said
+    block->getOnlyReviewedCheckBox()->click();
+    AppToolShellFixture::settle();
+    QVERIFY(block->getOnlyReviewedCountLabel()->isHidden());
+}
+
+void AppToolOcrSettingsTest::forecastKeptOverARun()
+{
+    // R11c-1: with "Write only reviewed words" on, a run does not drop the kept forecast page by page. Each finished page
+    // marks the facts old as the progress of the panel does (PDFAppOcrWorkspace::invalidate) and the forecast is read
+    // as the count label reads it; the pages are decided again only when they change. THE BUDGET: a page is decided at
+    // most once more per change of its own (it enters the work, its analysis, its fingerprint, its result, it leaves
+    // the work - each a pageChanged / pagesInWorkChanged, the page pass may repeat the analysis and the fingerprint:
+    // at most 7 changes), so a run of N pages decides at most 8 N pages; a forecast dropped whole at every finished
+    // page decides all N pages per finished page (N x N)
+    constexpr int pageCount = 40;
+    AppToolShellFixture fixture;
+    const bool wasBuilt = PDFAppOcrFeatures::isBuilt(PDFAppOcrFeature::OnlyReviewedWords);
+    PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::OnlyReviewedWords, true);
+    PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::Recognition, true);
+    auto restore = qScopeGuard([this, wasBuilt]()
+    {
+        PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::OnlyReviewedWords, wasBuilt);
+        m_isGateOpen = true;
+        m_testEngine->setHandler(pdf::PDFOCRTestEngineFactory::Handler());
+    });
+    pdf::PDFAppOcrWorkspace workspace(fixture.context.get(), nullptr);
+    QVERIFY(useGatedEngine(&workspace));
+    m_isGateOpen = true;
+    QVERIFY(workspace.setDocument(createScan(pageCount, {}), 1, QString(), pdf::PDFDocumentToolRenderContext()));
+    QWidget host;
+    pdf::PDFAppOcrOutputBlock* block = new pdf::PDFAppOcrOutputBlock(&workspace, &host);
+    host.show();
+    Binder::setOnlyReviewedWords(&workspace, true);
+    QVERIFY(Binder::getApplyRequest(&workspace).onlyReviewedWords);
+    pdf::PDFOCRDocumentState* state = workspace.getState();
+    std::set<pdf::PDFInteger> pages;
+    for (int i = 0; i < pageCount; ++i)
+    {
+        pages.insert(i);
+    }
+    state->setCheckedPages(pages);
+    AppToolShellFixture::settle();
+    QVERIFY(block->getOnlyReviewedCountLabel()->isHidden());
+
+    // Every finished page: the facts old and the forecast read (synchronously, in the slot of the page)
+    connect(workspace.getRun(), &pdf::PDFOCRRun::pageFinished, &workspace, [&workspace]()
+    {
+        workspace.invalidate();
+        workspace.getApplyForecast();
+    });
+    const qint64 before = workspace.getForecastPageCount();
+    QVERIFY(workspace.startRecognition().isDone());
+    QTRY_VERIFY_WITH_TIMEOUT(!workspace.getRun()->isRunning(), timeout(120000));
+    AppToolShellFixture::settle();
+    int recognized = 0;
+    for (int i = 0; i < pageCount; ++i)
+    {
+        const pdf::PDFOCRPageResult* result = state->getSession()->getPage(i);
+        recognized += result && result->state == pdf::PDFOCRPageState::Done ? 1 : 0;
+    }
+    QCOMPARE(recognized, pageCount);
+    const qint64 decided = workspace.getForecastPageCount() - before;
+    QVERIFY2(decided <= 8 * pageCount, qPrintable(QStringLiteral("%1 pages decided for a run of %2 pages").arg(decided).arg(pageCount)));
+
+    // The label at the end: nothing reviewed of the one word of each page (the engine gives the line "recognized line"
+    // without words: one text segment, PDFOCRRawLine::words)
+    QVERIFY(!block->getOnlyReviewedCountLabel()->isHidden());
+    QCOMPARE(block->getOnlyReviewedCountLabel()->text(), QStringLiteral("0 of 40 words are written: the words you have confirmed or corrected."));
+
+    // A word confirmed: its page alone is decided again
+    const qint64 afterRun = workspace.getForecastPageCount();
+    pdf::PDFOCRSession* session = state->getSession();
+    QVERIFY(session->setWordReviewState(5, session->getPage(5)->getWords().front()->id, pdf::PDFOCRReviewState::Confirmed));
+    AppToolShellFixture::settle();
+    QCOMPARE(block->getOnlyReviewedCountLabel()->text(), QStringLiteral("1 of 40 words are written: the words you have confirmed or corrected."));
+    QCOMPARE(workspace.getForecastPageCount(), afterRun + 1);
 }
 
 QTEST_MAIN(AppToolOcrSettingsTest)

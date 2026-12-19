@@ -29,6 +29,7 @@
 #include <QImage>
 #include <QObject>
 #include <QPointer>
+#include <QRectF>
 #include <QSize>
 #include <QTransform>
 
@@ -181,6 +182,81 @@ private:
     std::optional<PDFOCRCanvasImageRequest> m_answeredRequest;  ///< The request whose answer comes (running or waiting)
     PDFOCRCanvasImage m_image;
     int m_startedWorkCount = 0;
+};
+
+/// What a snippet shows (stage O3, builds B3 and B7)
+struct PDF4QTLIBCORESHARED_EXPORT PDFOCRCanvasSnippetRequest
+{
+    quint64 key = 0;            ///< The caller's own key of the request (the word, the drawn rectangle); 0 = none
+    PDFInteger pageIndex = -1;
+    quint64 revision = 0;       ///< The revision the rectangles belong to
+    QRectF pageRect;            ///< The area of the snippet in the canonical page space
+    QRectF markRect;            ///< The area marked in it (the word) in the canonical page space; empty = no mark
+    QSize maximumSize;          ///< The largest snippet in pixels (the widget that shows it)
+
+    bool operator==(const PDFOCRCanvasSnippetRequest&) const = default;
+};
+
+/// One snippet: a part of a canvas image (an empty image = none yet, the caller shows its placeholder)
+struct PDF4QTLIBCORESHARED_EXPORT PDFOCRCanvasSnippet
+{
+    PDFOCRCanvasSnippetRequest request;     ///< The request it answers
+    QImage image;
+    QRectF markRect;                        ///< The mark in the pixels of the image (empty = none)
+};
+
+/// THE SNIPPETS OF THE CANVAS IMAGES (stage O3, builds B3 and B7): the image of the current word in its line in
+/// the card of the tab Review (frames convert-ocr-review 59, -review-word 63, -review-corrected 64) and of the drawn
+/// rectangle in the dialog Add text line (frame convert-ocr-text-line 73). A snippet is CUT from an image the canvas
+/// has already (PDFOCRCanvasImages::getImage of the shown page) - nothing is rendered for it, nothing per word of the
+/// document.
+///
+/// ONE request at a time: request() replaces the pending one (a superseded request is never answered) and drops the
+/// snippet of another key (the caller shows its placeholder). The caller offers the images it sees (offer: the image
+/// of now at the request, then every PDFOCRCanvasImages::imageReady); the image of the page and of the revision of
+/// the pending request answers it - a late image of another page or of another revision is ignored and the request
+/// keeps waiting. snippetReady() is emitted (last) after getSnippet() has the answer.
+///
+/// Bounds: a snippet has at most the asked size and never more than MaximumSnippetPixels pixels; the cut is bounded by
+/// the image of the canvas (PDFOCRCanvasImages::MaximumImagePixels). Nothing is kept per page. GUI thread.
+class PDF4QTLIBCORESHARED_EXPORT PDFOCRCanvasSnippets : public QObject
+{
+    Q_OBJECT
+
+public:
+    explicit PDFOCRCanvasSnippets(QObject* parent);
+    virtual ~PDFOCRCanvasSnippets() override;
+
+    /// The largest snippet (pixels)
+    static constexpr qint64 MaximumSnippetPixels = qint64(512) * 512;
+
+    /// Takes the request (see the class). \returns Done; Refused (nothing changes) for a request without a page, with
+    /// an empty area or an empty size. The same request again changes nothing (an answer stays).
+    PDFOCRPartOutcome request(const PDFOCRCanvasSnippetRequest& request);
+
+    /// Drops the pending request and the snippet
+    void cancel();
+
+    /// An image the caller sees: it answers the pending request when it is a done image of its page and revision
+    /// (\returns it answered; the signal is the last call)
+    bool offer(const PDFOCRCanvasImage& image);
+
+    const std::optional<PDFOCRCanvasSnippetRequest>& getPendingRequest() const { return m_pendingRequest; }
+    const PDFOCRCanvasSnippet& getSnippet() const { return m_snippet; }
+
+    /// The requests answered since the creation (tests)
+    int getAnsweredCount() const { return m_answeredCount; }
+
+    /// The snippet of the request cut from the image (an empty image when the image does not show the area)
+    static PDFOCRCanvasSnippet cut(const PDFOCRCanvasImage& image, const PDFOCRCanvasSnippetRequest& request);
+
+Q_SIGNALS:
+    void snippetReady();
+
+private:
+    std::optional<PDFOCRCanvasSnippetRequest> m_pendingRequest;
+    PDFOCRCanvasSnippet m_snippet;
+    int m_answeredCount = 0;
 };
 
 }   // namespace pdf

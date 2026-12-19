@@ -176,6 +176,7 @@ public:
     QWidget* canvasPage = nullptr;              ///< Replaces the PDFWidget in the canvas area (a grid, a form); null = the PDFWidget stays
     QWidget* rightPanel = nullptr;              ///< Right panel next to the splitter (sidebar-right 291:1177), no handle before it
     PDFAppToolUndoTarget* undoTarget = nullptr; ///< What Undo and Redo act on during the mode; null = they are disabled
+    int rightPanelStartWidth = 0;               ///< The width the right panel starts with (PDFDocumentToolGUI::getRightPanelStartWidth); below TOOL_RIGHT_PANEL_WIDTH (0) = that width
 };
 
 /// View of a document (step 3 plan 1.1, package B): the toolbar (52 px), the

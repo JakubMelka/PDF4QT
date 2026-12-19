@@ -471,6 +471,113 @@ void PDFOCRCanvasImages::onRevisionChanged()
     m_image = PDFOCRCanvasImage();
 }
 
+// -------------------------------------------------------------------------
+// PDFOCRCanvasSnippets
+// -------------------------------------------------------------------------
+
+PDFOCRCanvasSnippets::PDFOCRCanvasSnippets(QObject* parent) :
+    QObject(parent)
+{
+
+}
+
+PDFOCRCanvasSnippets::~PDFOCRCanvasSnippets()
+{
+
+}
+
+PDFOCRPartOutcome PDFOCRCanvasSnippets::request(const PDFOCRCanvasSnippetRequest& request)
+{
+    if (request.pageIndex < 0 || request.pageRect.isEmpty() || request.maximumSize.isEmpty())
+    {
+        return PDFOCRPartOutcome::refused(tr("The image has no size."));
+    }
+
+    // The same request: the answer (or the waiting) stays
+    if ((m_pendingRequest && *m_pendingRequest == request) || (!m_pendingRequest && m_snippet.request == request && !m_snippet.image.isNull()))
+    {
+        return PDFOCRPartOutcome::done();
+    }
+
+    // The newest request wins; the snippet of another key goes (the caller shows its placeholder)
+    m_pendingRequest = request;
+    if (m_snippet.request.key != request.key || m_snippet.request.pageIndex != request.pageIndex || m_snippet.request.revision != request.revision)
+    {
+        m_snippet = PDFOCRCanvasSnippet();
+    }
+    return PDFOCRPartOutcome::done();
+}
+
+void PDFOCRCanvasSnippets::cancel()
+{
+    m_pendingRequest.reset();
+    m_snippet = PDFOCRCanvasSnippet();
+}
+
+bool PDFOCRCanvasSnippets::offer(const PDFOCRCanvasImage& image)
+{
+    // Only a done image of the page and of the revision of the newest request answers it
+    if (!m_pendingRequest || !image.outcome.isDone() || image.image.isNull() || image.request.pageIndex != m_pendingRequest->pageIndex ||
+        image.revision != m_pendingRequest->revision)
+    {
+        return false;
+    }
+
+    PDFOCRCanvasSnippet snippet = cut(image, *m_pendingRequest);
+    if (snippet.image.isNull())
+    {
+        return false;
+    }
+
+    m_snippet = std::move(snippet);
+    m_pendingRequest.reset();
+    ++m_answeredCount;
+
+    // The last call
+    Q_EMIT snippetReady();
+    return true;
+}
+
+PDFOCRCanvasSnippet PDFOCRCanvasSnippets::cut(const PDFOCRCanvasImage& image, const PDFOCRCanvasSnippetRequest& request)
+{
+    PDFOCRCanvasSnippet snippet;
+    snippet.request = request;
+    if (image.image.isNull() || request.pageRect.isEmpty() || request.maximumSize.isEmpty() || !image.pageToImage.isInvertible())
+    {
+        return snippet;
+    }
+
+    // The area in the pixels of the image (the bounding box of its image: a rotated page too), inside of the image
+    const QRect area = image.pageToImage.mapRect(request.pageRect).toAlignedRect().intersected(image.image.rect());
+    if (area.isEmpty())
+    {
+        return snippet;
+    }
+
+    // The size: at most the asked size and MaximumSnippetPixels, the shape of the area kept; never enlarged
+    double factor = qMin(1.0, qMin(double(request.maximumSize.width()) / double(area.width()), double(request.maximumSize.height()) / double(area.height())));
+    const double pixels = double(area.width()) * double(area.height()) * factor * factor;
+    if (pixels > double(MaximumSnippetPixels))
+    {
+        factor *= std::sqrt(double(MaximumSnippetPixels) / pixels);
+    }
+    const int width = qBound(1, int(std::floor(double(area.width()) * factor)), request.maximumSize.width());
+    const int height = qBound(1, int(std::floor(double(area.height()) * factor)), request.maximumSize.height());
+
+    const QImage part = image.image.copy(area);
+    snippet.image = (width == area.width() && height == area.height()) ? part : part.scaled(width, height, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+
+    // The mark: its area in the image, moved to the snippet and scaled with it
+    if (!request.markRect.isEmpty())
+    {
+        const QRectF mark = image.pageToImage.mapRect(request.markRect).translated(-QPointF(area.topLeft()));
+        const double scaleX = double(width) / double(area.width());
+        const double scaleY = double(height) / double(area.height());
+        snippet.markRect = QRectF(mark.x() * scaleX, mark.y() * scaleY, mark.width() * scaleX, mark.height() * scaleY).intersected(QRectF(snippet.image.rect()));
+    }
+    return snippet;
+}
+
 }   // namespace pdf
 
 #include "moc_pdfocrcanvasimages.cpp"

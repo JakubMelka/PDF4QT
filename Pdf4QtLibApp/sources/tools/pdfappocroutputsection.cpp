@@ -21,6 +21,7 @@
 // SOFTWARE.
 
 #include "pdfappocroutputsection.h"
+#include "pdfapplocale.h"
 #include "pdfappocrfeatures.h"
 #include "pdfappocrsettingsbinder.h"
 #include "pdfappocrworkspace.h"
@@ -98,6 +99,13 @@ PDFAppOcrOutputBlock::PDFAppOcrOutputBlock(PDFAppOcrWorkspace* workspace, QWidge
                                                    tr("Words you have not confirmed or corrected are left out of the text layer."), applyCard, &onlyReviewed);
     m_onlyReviewed = onlyReviewed;
     applyCard->getBodyLayout()->addWidget(m_onlyReviewedField);
+
+    // R11a-20: with the option on, how many words a write takes - before the write (the kept
+    // forecast of the workspace; nothing walks the document for it)
+    m_onlyReviewedCount = new PDFLabel(QString(), PDFThemeFonts::Role::Small, PDFThemeColors::TextSecondary, m_onlyReviewedField);
+    m_onlyReviewedCount->setObjectName(QStringLiteral("ocrOnlyReviewedCount"));
+    m_onlyReviewedCount->setWordWrap(true);
+    m_onlyReviewedField->layout()->addWidget(m_onlyReviewedCount);
 
     // The review is stage O3: without it no word can be confirmed and the option would refuse every
     // write (owner 2026-12-17: hidden until then, the rule of the hidden controls)
@@ -217,6 +225,24 @@ QString PDFAppOcrOutputBlock::getModeText(PDFOCRCompressionMode mode)
     return QString();
 }
 
+QString PDFAppOcrOutputBlock::getOnlyReviewedCountText(const PDFAppOcrWorkspace* workspace, bool isOnlyReviewed)
+{
+    // Only with the option on and recognized words (the counts of the kept forecast). "Of N" are the
+    // recognized words of all pages the request names, also of those left out because no word of
+    // them is reviewed - the number of the result card (R11c-5)
+    if (!isOnlyReviewed || !workspace || workspace->isShutDown() || !workspace->getState()->hasResults())
+    {
+        return QString();
+    }
+
+    const PDFOCRApplyForecast& forecast = workspace->getApplyForecast();
+    if (forecast.recognizedWordCount <= 0)
+    {
+        return QString();
+    }
+    return tr("%1 of %Ln words are written: the words you have confirmed or corrected.", "", forecast.recognizedWordCount).arg(PDFAppLocale::formatNumber(forecast.writtenWordCount));
+}
+
 void PDFAppOcrOutputBlock::writeConfiguration(const PDFOCRConfiguration& configuration)
 {
     QPointer<PDFAppOcrOutputBlock> guard(this);
@@ -296,9 +322,15 @@ void PDFAppOcrOutputBlock::updateFromConfiguration()
     const PDFOCRCompressionSettings compression = PDFAppOcrSettingsBinder::getWriteCompression(configuration);
     const bool isLossless = compression.mode == PDFOCRCompressionMode::Lossless;
 
+    const bool isOnlyReviewed = PDFAppOcrSettingsBinder::getApplyRequest(workspace).onlyReviewedWords;
     if (m_onlyReviewed)
     {
-        m_onlyReviewed->setChecked(PDFAppOcrSettingsBinder::getApplyRequest(workspace).onlyReviewedWords);
+        m_onlyReviewed->setChecked(isOnlyReviewed);
+    }
+    if (m_onlyReviewedCount)
+    {
+        m_onlyReviewedCount->setText(getOnlyReviewedCountText(workspace, isOnlyReviewed));
+        m_onlyReviewedCount->setVisible(!m_onlyReviewedCount->text().isEmpty());
     }
     if (m_keepReviewData)
     {

@@ -27,16 +27,20 @@
 #include "pdfappocroutputsection.h"
 #include "pdfappocrphase.h"
 #include "pdfappocrrecognitioncard.h"
+#include "pdfappocrrerun.h"
 #include "pdfappocrresultcard.h"
 #include "pdfappocrsettingsbinder.h"
 #include "pdfappocrworkspace.h"
+#include "pdfappleaveflow.h"
 #include "pdfapptoolpanelparts.h"
 #include "pdfdeferreddeletion.h"
 #include "pdffluentwidgets.h"
 #include "pdfocrapplyplan.h"
 #include "pdfocrdocumentstate.h"
 #include "pdfocrlanguages.h"
+#include "pdfocrreviewcursor.h"
 #include "pdfocrrun.h"
+#include "pdfocrrunplanner.h"
 #include "pdfocrruntime.h"
 #include "pdfsidetabrow.h"
 #include "pdfthemeiconengine.h"
@@ -48,6 +52,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <limits>
 #include <map>
 #include <set>
 
@@ -492,8 +497,10 @@ void PDFAppOcrPanelPart::updateState()
     // Review and Find: hidden while their stage is not built (the rule of PDFAppOcrFeatures);
     // once built, disabled before the first result with the reason (the design). A row of one
     // tab is no row: hidden.
+    bool isFindTabChanged = false;
     if (PDFSideTabRow* tabRow = m_tabRow.data())
     {
+        const bool wasFindTabEnabled = tabRow->isTabEnabled(TabFind);
         int shownTabs = 1;
         for (const auto& [tab, feature] : { std::make_pair(int(TabReview), PDFAppOcrFeature::ReviewTab), std::make_pair(int(TabFind), PDFAppOcrFeature::FindTab) })
         {
@@ -502,6 +509,7 @@ void PDFAppOcrPanelPart::updateState()
             shownTabs += isBuilt ? 1 : 0;
         }
         PDFAppOcrFeatures::apply(tabRow, PDFAppOcrFeature::PanelTabs, shownTabs >= 2);
+        isFindTabChanged = tabRow->isTabEnabled(TabFind) != wasFindTabEnabled;
 
         // A tab that was disabled under the selection gave the selection away
         if (m_tabStack && tabRow->getCurrentIndex() >= 0)
@@ -518,7 +526,7 @@ void PDFAppOcrPanelPart::updateState()
 
     // While a recognition runs: the note under the second level; while the text layer is written
     // the sections are disabled (frame convert-ocr-applying)
-    const PDFOCRPhase phase = state ? state->getPhase() : PDFOCRPhase::Setup;
+    const PDFOCRPhase phase = getShownPhase();
     const bool isRecognizing = phase == PDFOCRPhase::Preparing || phase == PDFOCRPhase::Recognizing || phase == PDFOCRPhase::Stopping;
     if (m_nextRunNote)
     {
@@ -529,6 +537,30 @@ void PDFAppOcrPanelPart::updateState()
         m_sectionStack->setEnabled(phase != PDFOCRPhase::Applying);
     }
     updateAgain();
+
+    // The last call: the GUI reads the commands of the window from the event loop
+    if (isFindTabChanged)
+    {
+        Q_EMIT findTabEnabledChanged();
+    }
+}
+
+PDFOCRPhase PDFAppOcrPanelPart::getShownPhase() const
+{
+    const PDFAppOcrWorkspace* workspace = m_workspace.data();
+    const PDFOCRDocumentState* state = workspace ? workspace->getState() : nullptr;
+    if (!state)
+    {
+        return PDFOCRPhase::Setup;
+    }
+
+    // The rerun of a word or a line of the review sets the activity Recognizing without a run of pages: the Settings
+    // tab shows the results as before (the rerun has its own card in the review slot)
+    if (workspace->isRerunActive())
+    {
+        return state->hasResults() ? PDFOCRPhase::Result : PDFOCRPhase::Setup;
+    }
+    return state->getPhase();
 }
 
 PDFAppOcrResultCard* PDFAppOcrPanelPart::getPhaseCard() const
@@ -555,7 +587,7 @@ PDFAppOcrCardContent PDFAppOcrPanelPart::createCardContent() const
         return PDFAppOcrCardContent();
     }
 
-    const PDFOCRPhase phase = state->getPhase();
+    const PDFOCRPhase phase = getShownPhase();
     switch (phase)
     {
         case PDFOCRPhase::Preparing:
@@ -582,8 +614,7 @@ PDFAppOcrCardContent PDFAppOcrPanelPart::createCardContent() const
         // The card "What will be written" while the shell shows the result of a write: the
         // forecast of the planner (linear in the pages) and the words to review of its pages
         const PDFOCRApplyForecast forecast = PDFOCRApplyPlanner::forecast(state, state->getSessionData<PDFOCRApplyRequest>());
-        const PDFOCRConfidenceStatistics statistics = state->getSession()->getStatistics(forecast.pagesToWrite);
-        return PDFAppOcrCardTexts::createApplySummary(forecast, statistics.reviewRequiredCount);
+        return PDFAppOcrCardTexts::createApplySummary(forecast, getToReviewCount(forecast.pagesToWrite));
     }
 
     // Frame 115: the results of a document certified without permitted changes can only be exported - the
@@ -602,8 +633,13 @@ PDFAppOcrCardContent PDFAppOcrPanelPart::createCardContent() const
         }
         if (phase == PDFOCRPhase::Result)
         {
-            return PDFAppOcrCardTexts::createResult(PDFAppOcrCardTexts::createRunFacts(state, report, sessionData->runPages, sessionData->runSkippedPages,
-                                                                                       sessionData->wasLastRunRepeated, sessionData->runRestoredPages));
+            // "128 words to review" and "Review 128 Words" are the one number of the cursor of the review (the tab, the
+            // chip): its counts are cached per page, nothing is walked here
+            PDFAppOcrRunFacts facts = PDFAppOcrCardTexts::createRunFacts(state, report, sessionData->runPages, sessionData->runSkippedPages,
+                                                                         sessionData->wasLastRunRepeated, sessionData->runRestoredPages);
+            const PDFOCRReviewCursor* cursor = workspace->getReviewCursor();
+            facts.reviewWordCount = cursor ? int(qBound(qint64(0), cursor->getCounts().toReview, qint64(std::numeric_limits<int>::max()))) : 0;
+            return PDFAppOcrCardTexts::createResult(facts);
         }
     }
 
@@ -682,11 +718,11 @@ void PDFAppOcrPanelPart::updateCard()
     }
 
     PDFAppOcrWorkspace* workspace = m_workspace.data();
-    const PDFOCRDocumentState* state = workspace ? workspace->getState() : nullptr;
     // Polled only while a run computes in other threads (the contract of PDFOCRRun::getProgress); the
     // write is the shell's run with its own progress, and nothing is computed while its result waits:
-    // the card of the phase Applying follows changed() of the workspace
-    const PDFOCRPhase phase = state ? state->getPhase() : PDFOCRPhase::Setup;
+    // the card of the phase Applying follows changed() of the workspace. A rerun of the review has its
+    // own card in the review slot.
+    const PDFOCRPhase phase = getShownPhase();
     const bool isInProgress = phase == PDFOCRPhase::Preparing || phase == PDFOCRPhase::Recognizing || phase == PDFOCRPhase::Stopping;
     if (m_progressTimer)
     {
@@ -719,7 +755,6 @@ void PDFAppOcrPanelPart::updateCard()
     // Another card: the old one goes from the event loop (setCard), the new one is a child of the slot
     const PDFOCRRuntime* runtime = workspace ? workspace->getRuntime() : nullptr;
     PDFAppOcrResultCard* newCard = new PDFAppOcrResultCard(content, runtime && runtime->hasLanguageManager(), nullptr);
-    connect(newCard, &PDFAppOcrResultCard::remainingRequested, this, &PDFAppOcrPanelPart::onCardRemaining);
     connect(newCard, &PDFAppOcrResultCard::failedPagesRequested, this, &PDFAppOcrPanelPart::onCardFailedPages);
     connect(newCard, &PDFAppOcrResultCard::reviewRequested, this, &PDFAppOcrPanelPart::onCardReview);
     connect(newCard, &PDFAppOcrResultCard::manageLanguagesRequested, this, &PDFAppOcrPanelPart::onCardManageLanguages);
@@ -770,7 +805,8 @@ void PDFAppOcrPanelPart::updateAgain()
 
     // Only with a result (navrh.md 1.5, item 3); the count is the plan of the checked pages, or the
     // pages of a stopped run without a result
-    const PDFOCRPhase phase = state->getPhase();
+    // (a rerun of the review keeps the button, disabled while it runs)
+    const PDFOCRPhase phase = getShownPhase();
     const bool isShown = phase == PDFOCRPhase::Result || phase == PDFOCRPhase::Applying;
     if (m_againSlot)
     {
@@ -781,17 +817,18 @@ void PDFAppOcrPanelPart::updateAgain()
         return;
     }
 
+    const bool isIdle = phase == PDFOCRPhase::Result && state->getActivity() == PDFOCRActivity::None;
     const std::vector<PDFInteger> remaining = getRemainingPages();
     if (!remaining.empty())
     {
         m_againButton->setText(getAgainText(int(remaining.size()), true));
-        m_againButton->setEnabled(phase == PDFOCRPhase::Result);
+        m_againButton->setEnabled(isIdle);
     }
     else
     {
         const PDFOCRRunPlan& plan = workspace->getRunPlan();
         m_againButton->setText(getAgainText(plan.recognizeCount, false));
-        m_againButton->setEnabled(phase == PDFOCRPhase::Result && plan.canStart());
+        m_againButton->setEnabled(isIdle && plan.canStart());
     }
     m_againButton->setAccessibleName(m_againButton->text());
 
@@ -812,7 +849,8 @@ void PDFAppOcrPanelPart::trackRun()
         return;
     }
 
-    const PDFOCRPhase phase = state->getPhase();
+    // (a rerun of the review is no run of pages: the result of the last run stays)
+    const PDFOCRPhase phase = getShownPhase();
     if (phase != PDFOCRPhase::Preparing && phase != PDFOCRPhase::Recognizing)
     {
         return;
@@ -899,6 +937,10 @@ void PDFAppOcrPanelPart::onProgressTimeout()
         m_lastFinishedPages = progress.finishedPages;
         workspace->invalidate();
     }
+
+    // The workers and the percent of the pages in work (frame 50): the workspace tells the rows and the status (the
+    // last call)
+    workspace->notifyRunProgress(progress);
 }
 
 void PDFAppOcrPanelPart::onAgainClicked()
@@ -911,7 +953,25 @@ void PDFAppOcrPanelPart::onAgainClicked()
 
     if (!getRemainingPages().empty())
     {
-        onCardRemaining();
+        startRemainingPages();
+        return;
+    }
+
+    // Frame 47: pages of the plan skipped for their manual corrections ask first, at every such start (the choice is
+    // not remembered); one question at a time
+    const std::vector<PDFInteger> correctedPages = PDFAppOcrCorrectionsDialog::getCorrectedPages(workspace->getRunPlan());
+    if (!correctedPages.empty())
+    {
+        if (!m_correctionsDialog)
+        {
+            PDFAppOcrCorrectionsDialog* dialog = new PDFAppOcrCorrectionsDialog(correctedPages, window());
+            PDFDeferredDeletion::setOwner(dialog, this);
+            m_correctionsDialog = dialog;
+            if (PDFAppDialogAnswer* answer = PDFAppDialogAnswer::show(dialog, this, &PDFAppOcrPanelPart::onCorrectionsAnswered))
+            {
+                answer->setDeleteDialog(true);
+            }
+        }
         return;
     }
 
@@ -919,7 +979,46 @@ void PDFAppOcrPanelPart::onAgainClicked()
     workspace->startRecognition();
 }
 
-void PDFAppOcrPanelPart::onCardRemaining()
+void PDFAppOcrPanelPart::onCorrectionsAnswered(int code)
+{
+    m_correctionsDialog = nullptr;
+    PDFAppOcrWorkspace* workspace = m_workspace.data();
+    if (PDFDeferredDeletion::isRetired(this) || !workspace || workspace->isShutDown())
+    {
+        return;
+    }
+
+    // Skip keeps the corrected pages as they are, Compare recognizes them too and keeps the new text as a candidate
+    // (the comparison follows the run, PDFAppToolGUIOcr), Cancel starts nothing. The last call.
+    switch (code)
+    {
+        case PDFAppOcrCorrectionsDialog::Skip:
+            workspace->startRecognition();
+            break;
+
+        case PDFAppOcrCorrectionsDialog::Compare:
+            workspace->startRecognition(PDFOCRRunPolicy::CorrectedPages::Compare);
+            break;
+
+        default:
+            break;
+    }
+}
+
+int PDFAppOcrPanelPart::getToReviewCount(const std::vector<PDFInteger>& pages) const
+{
+    // The words to review of the pages by the rule of the cursor (its counts are cached per page; bounded by the pages)
+    const PDFAppOcrWorkspace* workspace = m_workspace.data();
+    const PDFOCRReviewCursor* cursor = workspace && !workspace->isShutDown() ? workspace->getReviewCursor() : nullptr;
+    qint64 count = 0;
+    for (const PDFInteger pageIndex : pages)
+    {
+        count += cursor ? cursor->getPageCounts(pageIndex).toReview : 0;
+    }
+    return int(qBound(qint64(0), count, qint64(std::numeric_limits<int>::max())));
+}
+
+void PDFAppOcrPanelPart::startRemainingPages()
 {
     PDFAppOcrWorkspace* workspace = m_workspace.data();
     const std::vector<PDFInteger> remaining = getRemainingPages();
@@ -970,9 +1069,19 @@ void PDFAppOcrPanelPart::onCardFailedPages()
 
 void PDFAppOcrPanelPart::onCardReview()
 {
-    if (!PDFDeferredDeletion::isRetired(this))
+    PDFAppOcrWorkspace* workspace = m_workspace.data();
+    if (PDFDeferredDeletion::isRetired(this) || !workspace || workspace->isShutDown() || !setCurrentTab(TabReview))
     {
-        setCurrentTab(TabReview);
+        return;
+    }
+
+    // "Review 128 Words": the first word to review from the page the canvas shows (frame 59). The cursor holds it, the
+    // tree and the canvas follow it by themselves (the last call: its slots run)
+    PDFOCRReviewCursor* cursor = workspace->getReviewCursor();
+    const PDFOCRReviewWord word = cursor ? cursor->findWordToReview(PDFOCRReviewWord{ workspace->getCurrentPage(), 0 }, true) : PDFOCRReviewWord();
+    if (word.isValid())
+    {
+        cursor->setCurrentWord(word.pageIndex, word.wordId);
     }
 }
 

@@ -77,8 +77,13 @@ public:
     /// The text under the mode (frames 33, 34)
     static QString getModeText(PDFOCRCompressionMode mode);
 
+    /// "1 200 of 3 400 words are written: …" with the option on and words to write, else empty
+    /// (R11a-20; the kept forecast of the workspace)
+    static QString getOnlyReviewedCountText(const PDFAppOcrWorkspace* workspace, bool isOnlyReviewed);
+
     QWidget* getOnlyReviewedField() const { return m_onlyReviewedField; }
     QCheckBox* getOnlyReviewedCheckBox() const { return m_onlyReviewed; }
+    PDFLabel* getOnlyReviewedCountLabel() const { return m_onlyReviewedCount; }
     QCheckBox* getKeepReviewDataCheckBox() const { return m_keepReviewData; }
     PDFAppOcrChoiceBox* getModeBox() const { return m_mode; }
     PDFLabel* getModeLabel() const { return m_modeText; }
@@ -101,6 +106,7 @@ private:
     QPointer<PDFAppOcrWorkspace> m_workspace;
     QPointer<QWidget> m_onlyReviewedField;
     QPointer<QCheckBox> m_onlyReviewed;
+    QPointer<PDFLabel> m_onlyReviewedCount;
     QPointer<QCheckBox> m_keepReviewData;
     QPointer<PDFAppOcrChoiceBox> m_mode;
     QPointer<PDFLabel> m_modeText;

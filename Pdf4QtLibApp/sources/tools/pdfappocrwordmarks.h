@@ -26,6 +26,7 @@
 #include "pdfappglobal.h"
 #include "pdfocrmodel.h"
 
+#include <QPolygonF>
 #include <QRectF>
 #include <QTransform>
 
@@ -96,6 +97,11 @@ public:
 
     /// Paints the swatch of a row of the legend into the rectangle (30 x 16 of the frame)
     static void paintLegendSwatch(QPainter* painter, const QRectF& rect, PDFAppOcrLegendItem item);
+
+    /// Paints the mark "Selected word" (the accent box with its light fill, the swatch of the
+    /// legend) of the current word of the review, whose quad is \p polygon in the device
+    /// (bottom-left, bottom-right, top-right, top-left). The state of the painter is restored.
+    static void paintSelectedWord(QPainter* painter, const QPolygonF& polygon);
 
     /// Diameter of the "!" badge of a word, which must be reviewed (device pixels)
     static constexpr qreal BADGE_SIZE = 10.0;

@@ -34,6 +34,8 @@
 #include <QPointer>
 #include <QStringList>
 
+class QKeyEvent;
+class QSpinBox;
 class QToolButton;
 
 namespace pdf
@@ -41,7 +43,9 @@ namespace pdf
 
 class PDFMessageBox;
 class PDFAppOcrPageSelection;
+class PDFAppOcrUndoTarget;
 class PDFAppOcrWorkspace;
+class PDFAppToolUndoTarget;
 
 /// THE PAGE OF RECOGNIZE TEXT (convert.ocr) in the shell of the tools: the frame convert-ocr. The
 /// GUI is thin - it creates the workspace (PDFAppOcrWorkspace, what the parts share) and the
@@ -103,7 +107,12 @@ class PDFAppOcrWorkspace;
 ///
 /// THE STATUS BAR: the hint of an active mode of the canvas first, then the hint of the open View
 /// panel (PDFAppOcrViewMenu::getStatusHint), then the text of the page selection
-/// (PDFAppOcrPageSelection::getStatusText), then the text of the phase. The zoom item is the
+/// (PDFAppOcrPageSelection::getStatusText), then the texts of the review (getReviewStatusText:
+/// the popup at a word - frame 65, the tab Find - "Ctrl+F · " and the text of the part (83), the
+/// rerun while it runs or its card is shown (79), the tab Review - review complete (82), the field
+/// Text focused (60), a corrected current word with its Undo (64), a current word (63), the tab
+/// (59)), then the text of the phase. A run of pages, a write and its stop say the text of the
+/// phase before the texts of the review (frames 50, 51). The zoom item is the
 /// canvas's (getOwnTabZoomText); the zoom commands of the application go to the canvas while it is
 /// shown (getDocumentCommandState, handleDocumentCommand).
 ///
@@ -117,6 +126,30 @@ class PDFAppOcrWorkspace;
 /// items are the tool's ("Page 3 of 48"). While a mode of the canvas is active, the message of
 /// the status bar is its hint with its Esc (PDFAppOcrCanvasMode::getHint); its start and its end
 /// (PDFAppOcrCanvasArbiter::activeModeChanged) update the status bar.
+///
+/// THE REVIEW (stage O3): the parts of the wave are registered by the list of registerParts (the
+/// rerun, the tab Review, the words on the canvas, the tab Find) and the features ReviewTab, FindTab
+/// and OnlyReviewedWords are built by registerPart. The GUI connects them:
+///   - Undo and Redo act on the history of the session (getOwnUndoTarget: PDFAppOcrUndoTarget over
+///     PDFOCRReviewEdits::undo / redo, a refusal shown);
+///   - "More in Panel" of the popup at a word shows the tab Review (the cursor holds the word);
+///     Find of the application (Ctrl+F) shows the tab Find with its field focused;
+///   - after a run with the policy Compare the corrected pages are compared one by one
+///     (PDFAppOcrRerunPart::startCompare, from the event loop); a running rerun of the review is
+///     the work of the tool too - its Stop is the Stop of the tool (PDFAppOcrWorkspace::stopRecognition);
+///   - the callout of frame 110 ("Text layer from PDF4QT loaded") in the review slot while results
+///     read back from the own text layer are there.
+///
+/// THE PAGE COMMANDS (owner's try-out T1): First / Last / Next / Previous page and Go to page act on
+/// the current page of the tool while its canvas is shown (getDocumentCommandState: a command at its
+/// end is Disabled). Their keys (Home, End, PgDown, PgUp by the shortcuts of the application) are
+/// actions of the canvas view with the context Qt::WidgetShortcut - a key typed into a text field
+/// (the word field of the popup, Find, a spin box) stays the field's. Go to page asks the number
+/// by a dialog of the tool (no frame; the Go to panel of the document is hidden while the tool is
+/// open).
+///
+/// THE RIGHT PANEL starts RIGHT_PANEL_START_WIDTH wide (owner's try-out T3; its minimum stays the
+/// shell's).
 ///
 /// retire(): the workspace is shut down (its jobs go back to the runtime at once, nothing
 /// waits, nothing is emitted).
@@ -156,6 +189,44 @@ public:
     static QString getConformanceTitle(const QStringList& declarations);
     static QString getConformanceText();
     static QString getConformanceStatusText(const QStringList& declarations);
+
+    /// The width the right panel of this tool starts with (owner's try-out T3: 320 × 1.3)
+    static constexpr int RIGHT_PANEL_START_WIDTH = 416;
+
+    /// The status texts of the review (frames 59, 60, 63, 64, 65, 82, 83; see the class)
+    static QString getReviewTabStatusText();
+    static QString getReviewKeyboardStatusText();
+    static QString getWordSelectedStatusText(const QString& wordText, const QString& confidenceText);
+    static QString getCorrectedStatusText(const QString& originalText);
+    static QString getPopupStatusText();
+    static QString getReviewFinishedStatusText(qint64 reviewedWords);
+    static QString getFindStatusText(const QString& partText);
+
+    /// The callout of frame 110
+    static QString getLoadedLayerTitle();
+    static QString getLoadedLayerText(int pages);
+
+    /// The question of Go to page (no frame)
+    static QString getGoToPageTitle();
+    static QString getGoToPageText(PDFInteger pageCount);
+
+    /// The commands of the application of the pages, which the tool takes (T1)
+    static QStringList getPageCommands();
+
+    /// The undo target of the tool (nullptr before the shell asked for it)
+    PDFAppToolUndoTarget* getUndoTarget() const;
+
+    /// The callout of frame 110 in the review slot (nullptr = not shown)
+    QWidget* getLoadedLayerCallout() const;
+
+    /// The question of Go to page while it is open
+    PDFMessageBox* getGoToPageQuestion() const { return m_goToPageQuestion.data(); }
+
+    /// The page commands answered now: the target page of the command (-1 = none or the same page)
+    PDFInteger getPageCommandTarget(const QString& commandId) const;
+
+    /// Opens the question of Go to page (raised when open); nullptr when the canvas is not shown
+    PDFMessageBox* openGoToPage();
 
     PDFAppOcrWorkspace* getWorkspace() const { return m_workspace; }
     PDFAppOcrToolbarPart* getToolbarPart() const { return m_toolbarPart.data(); }
@@ -203,9 +274,15 @@ public:
     virtual void onDocumentChanged() override;
     virtual std::vector<PDFSecurityHandler::Permission> getRunPermissions() const override;
     virtual void onRunNotAccepted(const PDFDocumentToolResult& result) override;
+    virtual PDFAppToolUndoTarget* getOwnUndoTarget() override;
+    virtual int getRightPanelStartWidth() const override;
 
     /// The dialog of a write that failed on a page (frame 94; nullptr without one)
     PDFMessageBox* getApplyErrorDialog() const { return m_applyErrorDialog.data(); }
+
+    /// The filter of the parts with the page keys (installPageKeys): a page key whose ShortcutOverride reaches the part
+    /// while a control that uses the key has the focus (isPageKeyControl) is accepted for that control (R11c-12)
+    virtual bool eventFilter(QObject* watched, QEvent* event) override;
 
 protected:
     virtual void retire() override;
@@ -233,9 +310,49 @@ private:
     void onApplyErrorRetry();
     void onApplyRetryQueued();
     void onRunProgress(int percentage, const QString& stepText);
+    void onRunFinished();
+    void onCompareQueued();
+    void onPanelRequested();
+    void onFocusChanged();
+    void onFocusQueued();
+    void onDocumentCommandsQueued();
+    void onPageKeyTriggered();
+    void onGoToPageConfirmed();
 
     /// The shell is back in Editing after a run of the write: the workspace ends the apply with the document of now
     void finishApply();
+
+    /// The status text of the review (see the class); empty = none
+    QString getReviewStatusText() const;
+
+    /// The field Text of the tab Review has the keyboard focus
+    bool isReviewTextFocused() const;
+
+    /// Connects the parts of the wave of a new panel or canvas (each part once)
+    void connectReviewSources();
+
+    /// The callout of frame 110 follows the results read from the own text layer
+    void updateLoadedLayerCallout();
+
+    /// THE PAGE KEYS ANYWHERE IN THE TOOL (B2): the key actions of the page commands on a part of the tool (the canvas,
+    /// the page list, the right panel, the toolbar; once per part), with the context Qt::WidgetWithChildrenShortcut.
+    /// A key pressed while a control that uses it has the focus (isPageKeyControl) is handed to that control.
+    void installPageKeys(QWidget* part);
+
+    /// The focused widget \p focus (or one of its parents inside of \p part) uses the keys of the pages itself: a text
+    /// field, a spin box, a list or a tree, a combo box, a slider
+    static bool isPageKeyControl(const QWidget* focus, const QWidget* part);
+
+    /// \p event is a key of a page action of \p part (installPageKeys); bounded by its actions
+    static bool isPageKey(const QWidget* part, const QKeyEvent* event);
+
+    /// The text a key of a shortcut types (the hand-over of onPageKeyTriggered): a printable key without Ctrl, Alt and
+    /// Meta, in its case by Shift; empty for any other key
+    static QString getKeyText(QKeyCombination combination);
+
+    /// The application's commands are read again from the event loop (once per turn): a page change of the tool
+    /// (R11b-7), the tab Find enabled or disabled by the panel (R11c-3)
+    void queueDocumentCommands();
 
     /// The selection of the page list, the View button of the toolbar (nullptr = none)
     PDFAppOcrPageSelection* getPageSelection() const;
@@ -260,6 +377,19 @@ private:
     QPointer<PDFAppOcrPanelPart> m_panelPart;
     QPointer<PDFAppOcrCanvasPart> m_canvasPart;
     QPointer<PDFAppDocumentView> m_view;            ///< The view of the tab, whose current page is followed (no canvas of the tool)
+
+    // The review (stage O3)
+    QPointer<PDFAppOcrUndoTarget> m_undoTarget;     ///< A child (getOwnUndoTarget)
+    QPointer<QObject> m_connectedWords;             ///< The parts of the wave connected (each once)
+    QPointer<QObject> m_connectedFind;
+    QPointer<QObject> m_connectedRerun;
+    QPointer<QWidget> m_loadedLayerCallout;         ///< Frame 110, a child of the review slot of the panel
+    QPointer<PDFMessageBox> m_goToPageQuestion;     ///< Owned by the GUI (setOwner), parented to the window
+    QPointer<QSpinBox> m_goToPageField;
+    bool m_isCompareQueued = false;                 ///< onCompareQueued is posted
+    bool m_isReviewTextFocused = false;             ///< The last focus the status was told
+    bool m_isFocusQueued = false;                   ///< onFocusQueued is posted (R11b-2: never told inside focusChanged)
+    bool m_isDocumentCommandsQueued = false;        ///< onDocumentCommandsQueued is posted
 };
 
 }   // namespace pdf

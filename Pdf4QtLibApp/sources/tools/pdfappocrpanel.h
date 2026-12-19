@@ -31,6 +31,7 @@
 #include "pdfocrrun.h"
 #include "pdfsidetabrow.h"
 
+#include <QDialog>
 #include <QPointer>
 #include <QPushButton>
 #include <QStackedWidget>
@@ -89,10 +90,23 @@ class PDFAppOcrResultCard;
 /// shell). A card of another part (O3, O4) in the slot is left as it is. The pages of a run and its
 /// skipped pages are the run's own (PDFOCRRunData::pages, skippedPages - the plan it started, then
 /// its final plan): read when its phase is first seen and again when it ends, kept in
-/// PDFAppOcrPanelSessionData; the panel plans nothing. The buttons of a card: "Recognize Remaining N
-/// Pages" recognizes the pages of the run without a result (never a page its final plan skipped)
-/// by startRecognition(pages) - the checked pages stay; the link of the failed pages checks only
-/// them; "Review N Words" shows the tab Review (stage O3).
+/// PDFAppOcrPanelSessionData; the panel plans nothing. The row button under the card (the again
+/// slot) reads "Recognize Remaining N Pages" after a stopped run and recognizes the pages of the run
+/// without a result (never a page its final plan skipped) by startRecognition(pages) - the checked
+/// pages stay (owner 2026-12-18: the card has no such button); else "Recognize Again (N Pages)",
+/// which asks frame 47 first when the plan skips pages for their manual corrections
+/// (PDFAppOcrCorrectionsDialog, at every such start). The link of the failed pages checks only
+/// them; "Review N Words" shows the tab Review and makes the first word to review from the current
+/// page the word of the cursor (stage O3).
+///
+/// THE NUMBERS "TO REVIEW" (stage O3) are the counts of the cursor of the review
+/// (PDFOCRReviewCursor: not reviewed yet and requiring a review): the row and the button of the
+/// result card (getCounts, all pages of the review - one number with the tab and the chip), the
+/// words not reviewed yet of "What will be written" (getPageCounts of the pages to write).
+///
+/// A RERUN OF THE REVIEW (PDFAppOcrWorkspace::isRerunActive) is no run of pages: the tab Settings
+/// shows the phase of the results while it runs (getShownPhase) - no progress card, no new run
+/// tracked, the again button disabled.
 ///
 /// The panel follows PDFAppOcrWorkspace::changed and PDFOCRRun::finished (foreign senders:
 /// PDFDeferredDeletion::connect). Signals: none.
@@ -176,6 +190,13 @@ public:
     /// The timer of the progress (active only in the phases Preparing, Recognizing and Stopping)
     QTimer* getProgressTimer() const { return m_progressTimer.data(); }
 
+    /// The question of frame 47 while it is open (owned by the panel)
+    QDialog* getCorrectionsDialog() const { return m_correctionsDialog.data(); }
+
+    /// The phase the tab Settings shows: the phase of the state, except while a rerun of the review
+    /// runs - then the phase of its results (Result, or Setup without one)
+    PDFOCRPhase getShownPhase() const;
+
     // ------------------------------------------------------------------ the second level
 
     PDFSegmentedControl* getSectionControl() const { return m_sectionControl.data(); }
@@ -200,6 +221,11 @@ public:
     /// stopped run "Recognize Remaining 38 Pages"
     static QString getAgainText(int pages, bool isRemaining);
 
+Q_SIGNALS:
+    /// The tab Find became enabled or disabled (emitted last, in the slot of the workspace's changed): the GUI reads
+    /// the commands of the window again (Find of the application follows the tab; R11c-3)
+    void findTabEnabledChanged();
+
 private:
     void onTabChosen(int tab);
     void onSectionChosen(int index);
@@ -207,11 +233,17 @@ private:
     void onRunFinished(const pdf::PDFOCRRunReport& report);
     void onProgressTimeout();
     void onAgainClicked();
-    void onCardRemaining();
     void onCardFailedPages();
     void onCardReview();
     void onCardManageLanguages();
     void onCardClose();
+    void onCorrectionsAnswered(int code);
+
+    /// Recognize Again of a stopped run: the pages of the run without a result (no slot: onAgainClicked calls it)
+    void startRemainingPages();
+
+    /// The words to review of the pages by the rule of the cursor (0 without one)
+    int getToReviewCount(const std::vector<PDFInteger>& pages) const;
 
     void createSettingsPage(QWidget* page, QVBoxLayout* layout);
     void updateState();
@@ -242,6 +274,7 @@ private:
     std::vector<PDFAppOcrSectionSlot> m_sections;
     std::map<PDFAppOcrSectionSlot, QPointer<QWidget>> m_sectionWidgets;
     QPointer<QTimer> m_progressTimer;   ///< A child
+    QPointer<QDialog> m_correctionsDialog;  ///< Frame 47, parented to the window, owned by the panel (setOwner)
     int m_lastFinishedPages = -1;       ///< The polled progress, which was told to the workspace
     bool m_isApplySummaryShown = false;
 };

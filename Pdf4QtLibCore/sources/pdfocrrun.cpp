@@ -116,6 +116,20 @@ public:
         std::sort(data.pages.begin(), data.pages.end());
     }
 
+    /// The pages of the plan the run recognizes (or analyzes to recognize): in work from start()
+    static std::set<PDFInteger> getWorkPages(const PDFOCRRunPlan& plan)
+    {
+        std::set<PDFInteger> pages;
+        for (const PDFOCRRunPagePlan& page : plan.pages)
+        {
+            if (page.outcome != PDFOCRRunPagePlan::Outcome::Skip)
+            {
+                pages.insert(page.pageIndex);
+            }
+        }
+        return pages;
+    }
+
     /// The work of a preparation (any thread). Bounded by the pages it got; each page asks the
     /// control first, the fingerprints use the cancelable overload.
     static PDFOCRRunPreparation prepare(const PDFOCRRevisionEnvironment* environment,
@@ -342,15 +356,29 @@ PDFOCRPartOutcome PDFOCRRun::start(const PDFOCRRunPlan& plan)
     m_timer.start();
     m_jobTimer.invalidate();
 
+    // The pages the run will recognize: a candidate of an earlier run for one of them is outdated by
+    // this run (R11a-17), and they are in work from the first moment of Preparing - an edit is
+    // refused with the reason "in work", the run never replaces a correction made meanwhile (R11a-5)
+    m_pagesInWork = PDFOCRRunHelper::getWorkPages(m_plan);
+
     // The pages of the run for the other parts (the result card), before any signal of the state
     if (PDFOCRRunData* data = m_state->getRevisionData<PDFOCRRunData>(m_revision))
     {
         PDFOCRRunHelper::setRunPages(*data, m_plan);
         data->restoredPages.clear();
+        for (const PDFInteger pageIndex : m_pagesInWork)
+        {
+            data->candidates.erase(pageIndex);
+        }
     }
 
     const quint64 generation = m_generation;
     QPointer<PDFOCRRun> self(this);
+    m_state->setPagesInWork(m_revision, m_pagesInWork);
+    if (!isRunAlive(self, generation))
+    {
+        return PDFOCRPartOutcome::done();
+    }
     m_state->setActivity(PDFOCRActivity::Preparing);
     if (!m_isAnalyzing && isRunAlive(self, generation))
     {
@@ -428,6 +456,7 @@ PDFOCRRunProgress PDFOCRRun::getProgress() const
         jobFinishedPages = qMax(jobFinishedPages, jobProgress.finishedPages);
         jobFailedPages = qMax(jobFailedPages, jobProgress.failedPages);
         progress.activePages = jobProgress.activePages;
+        progress.workerCount = jobProgress.workerCount;
     }
     progress.finishedPages = m_failedBeforeJob + jobFinishedPages;
     progress.failedPages = m_failedBeforeJob + jobFailedPages;
@@ -684,6 +713,14 @@ void PDFOCRRun::takeFinalPlan(PDFOCRRunPlan plan)
         PDFOCRRunHelper::setRunPages(*data, m_plan);
     }
 
+    // A page the final plan drops is released (R11a-5)
+    m_pagesInWork = PDFOCRRunHelper::getWorkPages(m_plan);
+    m_state->setPagesInWork(revision, m_pagesInWork);
+    if (!isRunAlive(self, generation))
+    {
+        return;
+    }
+
     const PDFOCRRevisionEnvironmentPointer environment = m_state->getEnvironment();
     for (const PDFOCRRunPagePlan& page : skippedPages)
     {
@@ -751,7 +788,9 @@ void PDFOCRRun::startJob(const PDFOCRResolvedModelSet& models)
     description.configuration = m_plan.configuration;
     description.models = models;
 
+    // The pages of the job are the pages in work from here on (a page that cannot run leaves them below)
     std::vector<PDFOCRPageResult> failedPages;
+    m_pagesInWork.clear();
     for (const PDFOCRRunPagePlan& page : m_plan.pages)
     {
         if (page.outcome != PDFOCRRunPagePlan::Outcome::Recognize)
@@ -1022,7 +1061,10 @@ void PDFOCRRun::finish(PDFOCRRunReport report)
     report.elapsedMilliseconds = m_timer.isValid() ? m_timer.elapsed() : 0;
     const quint64 revision = m_revision;
     const std::map<PDFInteger, PDFOCRPageState> savedStates = std::move(m_savedStates);
-    const bool hadPagesInWork = !m_pagesInWork.empty();
+
+    // The pages are published from start() (R11a-5): every way out releases what the state holds
+    // (no other activity can publish pages while the run runs; the call emits only on a change)
+    const bool hadPagesInWork = !m_pagesInWork.empty() || (m_state && !m_state->getPagesInWork().empty());
     m_isRunning = false;
     m_isPreparing = false;
     m_isAnalyzing = false;

@@ -197,6 +197,19 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRLeaveBlock
 /// do not refuse: a change from outside cannot lose them. The page answers hasUnsavedWork and
 /// isDocumentReloadDeferred with it and an assistant's change of the document is refused by it.
 ///
+/// THE REVIEW AND THE APPLIED RESULTS (stage O3): EVERY change of the record of a page of the held
+/// revision makes the results unapplied again (hasUnappliedResults) - a command of the review
+/// (PDFOCRReviewCursor::execute), a special edit, Replace All, and also an Undo or a Redo of the
+/// session. An Undo back to the content, which was written, does NOT make them applied again: the
+/// state compares no contents, the page is planned and written again. An Undo or a Redo never
+/// changes the binding of a record to its page: the record keeps the fingerprint of the content of
+/// now (after an apply: of the written content; PDFOCRSession::applyStep keeps it), so the page stays
+/// a page to write and matches the next revision. What changes no record changes nothing here:
+/// a move of the cursor of the review, Skip, the filter, a refused command, a confirmation of a
+/// confirmed word, a user word added to the configuration. While the text layer is written
+/// (Applying) no page can be edited and no step undone (PDFOCRReviewEdits), so the results the
+/// apply marks applied are the results it wrote.
+///
 /// Budget: per page of the document the state keeps at most one analysis (rectangles of the text,
 /// the annotations and the redactions: bounded by PDFOCRPagePreparer), one fingerprint of 32
 /// bytes and one flag; the results live in the session (bounded by pdfocrmodel.h: 200 000 words

@@ -32,6 +32,7 @@
 #include "pdffluentwidgets.h"
 #include "pdfocrdocumentstate.h"
 #include "pdfocrpagepass.h"
+#include "pdfocrreviewcursor.h"
 
 #include <QItemSelectionModel>
 #include <QScrollBar>
@@ -92,8 +93,8 @@ PDFAppOcrPageListModel::PDFAppOcrPageListModel(PDFAppOcrWorkspace* workspace, QO
     {
         // The state, the page pass and the workspace are outside of the subtree of the model
         PDFDeferredDeletion::connect(state, &PDFOCRDocumentState::revisionChanged, this, &PDFAppOcrPageListModel::onRevisionChanged);
-        PDFDeferredDeletion::connect(state, &PDFOCRDocumentState::pageChanged, this, &PDFAppOcrPageListModel::onPageChanged);
-        PDFDeferredDeletion::connect(state, &PDFOCRDocumentState::pagesChanged, this, &PDFAppOcrPageListModel::onPagesChanged);
+        PDFDeferredDeletion::connect(state, &PDFOCRDocumentState::pageChanged, this, &PDFAppOcrPageListModel::onStatePageChanged);
+        PDFDeferredDeletion::connect(state, &PDFOCRDocumentState::pagesChanged, this, &PDFAppOcrPageListModel::onStatePagesChanged);
         PDFDeferredDeletion::connect(state, &PDFOCRDocumentState::checkedPagesChanged, this, &PDFAppOcrPageListModel::onPagesChanged);
         PDFDeferredDeletion::connect(state, &PDFOCRDocumentState::pagesInWorkChanged, this, &PDFAppOcrPageListModel::onPagesChanged);
         PDFDeferredDeletion::connect(state, &PDFOCRDocumentState::phaseChanged, this, &PDFAppOcrPageListModel::onPagesChanged);
@@ -104,6 +105,14 @@ PDFAppOcrPageListModel::PDFAppOcrPageListModel(PDFAppOcrWorkspace* workspace, QO
         }
         PDFDeferredDeletion::connect(workspace, &PDFAppOcrWorkspace::changed, this, &PDFAppOcrPageListModel::onWorkspaceChanged);
         PDFDeferredDeletion::connect(workspace, &PDFAppOcrWorkspace::currentPageChanged, this, &PDFAppOcrPageListModel::onCurrentPageChanged);
+
+        // Stage O3: the percent of the pages in work (frame 50) and the words to review of the rows (the counts of the
+        // cursor: a change of the criteria of the review counts every page again, queued once per turn)
+        PDFDeferredDeletion::connect(workspace, &PDFAppOcrWorkspace::runProgressChanged, this, &PDFAppOcrPageListModel::onRunProgressChanged);
+        if (PDFOCRReviewCursor* cursor = workspace->getReviewCursor())
+        {
+            PDFDeferredDeletion::connect(cursor, &PDFOCRReviewCursor::reviewChanged, this, &PDFAppOcrPageListModel::onPagesChanged);
+        }
 
         m_pageCount = state->getPageCount();
         m_currentPage = workspace->getCurrentPage();
@@ -255,10 +264,17 @@ PDFAppOcrPageRow PDFAppOcrPageListModel::getRow(PDFInteger pageIndex) const
         return row;
     }
 
-    // One page: its facts, its result and its forecast (constant in the page count)
+    // One page: its facts, its result and its forecast (constant in the page count). Its words to review are the
+    // count of the cursor of the review (not reviewed yet AND requiring a review - a corrected word is decided; the
+    // counts are cached per page), never the facts of the pass
     PDFAppOcrPageRowInput input;
-    input.facts = pagePass->getPageFacts(pageIndex);
+    input.facts = pagePass->getPageFacts(pageIndex, false);
     input.facts.pageIndex = pageIndex;
+    if (const PDFOCRReviewCursor* cursor = workspace->getReviewCursor(); cursor && !workspace->isShutDown())
+    {
+        input.facts.reviewWordCount = int(qBound(qint64(0), cursor->getPageCounts(pageIndex).toReview, qint64(std::numeric_limits<int>::max())));
+    }
+    input.recognitionPercent = workspace->getPageRecognitionPercent(pageIndex);
     input.result = state->getSession()->getPage(pageIndex);
     if (const PDFOCRRunPagePlan* forecast = getForecast(pageIndex))
     {
@@ -407,26 +423,50 @@ void PDFAppOcrPageListModel::updateFacts()
         skipped.erase(std::unique(skipped.begin(), skipped.end()), skipped.end());
     }
 
-    // The results: done and attention (bounded by the result pages, which are pages of the revision); the
-    // failed pages and the pages to review by the rules of the helper selections of the page pass (PG08)
-    std::set<PDFInteger> attention(skipped.cbegin(), skipped.cend());
-    int done = 0;
-    for (const PDFInteger pageIndex : state->getResultPages())
+    // The results: done and attention, kept between the updates - only the result pages the state
+    // changed since the last update are read (R11a-4: a review command changes one page), and of a
+    // page only its state and its match, never its words; the failed pages and the pages to review
+    // by the rules of the helper selections of the page pass (PG08)
+    std::vector<PDFInteger> readPages;
+    if (m_areAllResultsOld)
     {
-        PDFOCRPageFacts facts = pagePass->getPageFacts(pageIndex);
-        if (const PDFOCRPageResult* result = state->getSession()->getPage(pageIndex))
+        m_donePages.clear();
+        m_resultAttentionPages.clear();
+        readPages.assign(state->getResultPages().cbegin(), state->getResultPages().cend());
+    }
+    else
+    {
+        readPages.assign(m_oldResultPages.cbegin(), m_oldResultPages.cend());
+    }
+    m_areAllResultsOld = false;
+    m_oldResultPages.clear();
+    for (const PDFInteger pageIndex : readPages)
+    {
+        ++m_factsPageReadCount;
+        m_donePages.erase(pageIndex);
+        m_resultAttentionPages.erase(pageIndex);
+        const PDFOCRPageResult* result = state->getSession()->getPage(pageIndex);
+        if (!result || state->getResultPages().count(pageIndex) == 0)
         {
-            facts.state = result->state;
+            continue;
         }
+
+        PDFOCRPageFacts facts;
+        facts.pageIndex = pageIndex;
+        facts.state = result->state;
+        facts.match = state->getResultMatch(pageIndex);
         if (facts.state == PDFOCRPageState::Done || facts.state == PDFOCRPageState::NoText)
         {
-            ++done;
+            m_donePages.insert(pageIndex);
         }
         if (PDFAppOcrPageListHelper::needsAttention(facts))
         {
-            attention.insert(pageIndex);
+            m_resultAttentionPages.insert(pageIndex);
         }
     }
+    std::set<PDFInteger> attention(skipped.cbegin(), skipped.cend());
+    attention.insert(m_resultAttentionPages.cbegin(), m_resultAttentionPages.cend());
+    const int done = int(m_donePages.size());
     for (const PDFInteger pageIndex : pagePass->select(PDFOCRPagePass::Selection::WithErrors))
     {
         if (pageIndex >= 0 && pageIndex < m_pageCount)
@@ -434,8 +474,10 @@ void PDFAppOcrPageListModel::updateFacts()
             attention.insert(pageIndex);
         }
     }
+    // The pages with a word to review by the rule of the cursor of the review (its ordered set of pages, cached)
     std::vector<PDFInteger> toReview;
-    for (const PDFInteger pageIndex : pagePass->select(PDFOCRPagePass::Selection::ToReview))
+    const PDFOCRReviewCursor* cursor = workspace->getReviewCursor();
+    for (const PDFInteger pageIndex : cursor ? cursor->getPages(PDFOCRReviewFilter::ToReview) : std::vector<PDFInteger>())
     {
         if (pageIndex >= 0 && pageIndex < m_pageCount)
         {
@@ -536,6 +578,8 @@ void PDFAppOcrPageListModel::onRevisionChanged()
     }
     m_counts = Counts();
     m_visiblePages.clear();
+    m_areAllResultsOld = true;
+    m_oldResultPages.clear();
     m_isFiltered = m_listFilter != PDFAppOcrPageSelectionData::ListFilter::All;
     m_rows.clear();
     m_rowCount = m_isFiltered ? 0 : PDFAppOcrPageListHelper::toRowCount(m_pageCount);
@@ -558,6 +602,24 @@ void PDFAppOcrPageListModel::onPagesChanged()
     emitAllChanged();
 }
 
+void PDFAppOcrPageListModel::onStatePageChanged(qint64 pageIndex)
+{
+    // The facts of the page are read again at the next update
+    if (!m_areAllResultsOld && pageIndex >= 0)
+    {
+        m_oldResultPages.insert(PDFInteger(pageIndex));
+    }
+    onPageChanged(pageIndex);
+}
+
+void PDFAppOcrPageListModel::onStatePagesChanged()
+{
+    // The results moved between the pages: every result page is read again at the next update
+    m_areAllResultsOld = true;
+    m_oldResultPages.clear();
+    onPagesChanged();
+}
+
 void PDFAppOcrPageListModel::onCurrentPageChanged()
 {
     // The title of the current page has the accent color: its old and its new row
@@ -576,6 +638,26 @@ void PDFAppOcrPageListModel::onWorkspaceChanged()
 {
     // At most once per turn of the event loop (the workspace queues its changed())
     updateFacts();
+}
+
+void PDFAppOcrPageListModel::onRunProgressChanged()
+{
+    // The rows of the pages in work show their percent (bounded by the pages in work: one per worker)
+    const PDFOCRDocumentState* state = m_workspace && !m_workspace->isShutDown() ? m_workspace->getState() : nullptr;
+    if (!state)
+    {
+        return;
+    }
+
+    QPointer<PDFAppOcrPageListModel> self(this);
+    for (const PDFInteger pageIndex : state->getPagesInWork())
+    {
+        if (!self)
+        {
+            return;
+        }
+        onPageChanged(pageIndex);
+    }
 }
 
 // -------------------------------------------------------------------------

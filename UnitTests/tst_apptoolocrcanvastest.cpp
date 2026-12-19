@@ -171,8 +171,17 @@ private Q_SLOTS:
     void deletionOrder_data();
     void deletionOrder();
 
+    // The snippets of the canvas images (stage O3, B3 / B7)
+    void snippetAnswersItsRequest();
+    void snippetNewestRequestWins();
+    void snippetIgnoresLateImages();
+    void snippetIsBounded();
+
 private:
     static int timeout(int milliseconds = 30000);
+
+    /// A done image of the page 200 x 100 points at \p scale pixels per point (the y axis of the page up) of the revision
+    static pdf::PDFOCRCanvasImage createSnippetSource(PDFInteger pageIndex, quint64 revision, qreal scale);
 
     /// Pages of 200 x 100 points; page 0 has the black rectangle (50, 25) - (150, 75), every other page the black
     /// left half (0, 0) - (100, 100)
@@ -1669,6 +1678,155 @@ void AppToolOcrCanvasTest::deletionOrder()
     QVERIFY(!canvas);
     QVERIFY(!panel);
     QVERIFY(!workspace);
+}
+
+// -------------------------------------------------------------------------
+// The snippets of the canvas images (stage O3, B3 / B7)
+// -------------------------------------------------------------------------
+
+PDFOCRCanvasImage AppToolOcrCanvasTest::createSnippetSource(PDFInteger pageIndex, quint64 revision, qreal scale)
+{
+    // The page 200 x 100 points at scale pixels per point: x' = s x, y' = 100 s - s y (the y axis of the page up)
+    PDFOCRCanvasImage image;
+    image.outcome = pdf::PDFOCRPartOutcome::done();
+    image.revision = revision;
+    image.request.pageIndex = pageIndex;
+    image.image = QImage(qRound(200.0 * scale), qRound(100.0 * scale), QImage::Format_RGB32);
+    image.image.fill(Qt::white);
+    image.pageToImage = QTransform(scale, 0.0, 0.0, -scale, 0.0, 100.0 * scale);
+    image.fullSize = image.image.size();
+    return image;
+}
+
+void AppToolOcrCanvasTest::snippetAnswersItsRequest()
+{
+    // The area (20, 60) 40 x 10 points of an image at 2 pixels per point is the image rectangle x 40 .. 120, y 200 - 140
+    // = 60 .. 80: a snippet of 80 x 20 pixels (the asked 100 x 50 is larger: never enlarged); the mark (30, 62) 20 x 6
+    // is x 60 .. 100, y 64 .. 76 of the image, (20, 4) 40 x 12 of the snippet - black there in the source, so in the
+    // snippet too
+    PDFOCRCanvasImage source = createSnippetSource(0, 5, 2.0);
+    {
+        QPainter painter(&source.image);
+        painter.fillRect(QRect(60, 64, 40, 12), Qt::black);
+    }
+    pdf::PDFOCRCanvasSnippets snippets(nullptr);
+    QSignalSpy ready(&snippets, &pdf::PDFOCRCanvasSnippets::snippetReady);
+    pdf::PDFOCRCanvasSnippetRequest request;
+    request.key = 1;
+    request.pageIndex = 0;
+    request.revision = 5;
+    request.pageRect = QRectF(20, 60, 40, 10);
+    request.markRect = QRectF(30, 62, 20, 6);
+    request.maximumSize = QSize(100, 50);
+
+    pdf::PDFOCRCanvasSnippetRequest empty = request;
+    empty.pageRect = QRectF();
+    QCOMPARE(snippets.request(empty).status, pdf::PDFOCRPartStatus::Refused);
+    QVERIFY(!snippets.getPendingRequest());
+
+    QVERIFY(snippets.request(request).isDone());
+    QVERIFY(snippets.getPendingRequest());
+    QVERIFY(snippets.getSnippet().image.isNull());
+    QVERIFY(snippets.offer(source));
+    QCOMPARE(ready.count(), 1);
+    QCOMPARE(snippets.getAnsweredCount(), 1);
+    QVERIFY(!snippets.getPendingRequest());
+    const pdf::PDFOCRCanvasSnippet& snippet = snippets.getSnippet();
+    QCOMPARE(snippet.request.key, quint64(1));
+    QCOMPARE(snippet.image.size(), QSize(80, 20));
+    QCOMPARE(snippet.markRect, QRectF(20, 4, 40, 12));
+    QCOMPARE(qGray(snippet.image.pixel(40, 10)), 0);
+    QCOMPARE(qGray(snippet.image.pixel(5, 2)), 255);
+
+    // The same request again: the answer stays, nothing waits
+    QVERIFY(snippets.request(request).isDone());
+    QVERIFY(!snippets.getPendingRequest());
+    QCOMPARE(snippets.getSnippet().image.size(), QSize(80, 20));
+
+    // Another word (key): the snippet goes until its own answer (the placeholder)
+    request.key = 2;
+    QVERIFY(snippets.request(request).isDone());
+    QVERIFY(snippets.getSnippet().image.isNull());
+}
+
+void AppToolOcrCanvasTest::snippetNewestRequestWins()
+{
+    // A request of page 1 supersedes the waiting one of page 0: an image of page 0 answers nothing, the image of page 1
+    // answers the newest (once); the superseded request is never answered
+    pdf::PDFOCRCanvasSnippets snippets(nullptr);
+    QSignalSpy ready(&snippets, &pdf::PDFOCRCanvasSnippets::snippetReady);
+    pdf::PDFOCRCanvasSnippetRequest first;
+    first.key = 1;
+    first.pageIndex = 0;
+    first.revision = 5;
+    first.pageRect = QRectF(20, 60, 40, 10);
+    first.maximumSize = QSize(100, 50);
+    pdf::PDFOCRCanvasSnippetRequest second = first;
+    second.key = 2;
+    second.pageIndex = 1;
+
+    QVERIFY(snippets.request(first).isDone());
+    QVERIFY(snippets.request(second).isDone());
+    QVERIFY(!snippets.offer(createSnippetSource(0, 5, 2.0)));
+    QCOMPARE(ready.count(), 0);
+    QVERIFY(snippets.offer(createSnippetSource(1, 5, 2.0)));
+    QCOMPARE(ready.count(), 1);
+    QCOMPARE(snippets.getSnippet().request.key, quint64(2));
+    QVERIFY(!snippets.offer(createSnippetSource(0, 5, 2.0)));
+    QCOMPARE(snippets.getAnsweredCount(), 1);
+}
+
+void AppToolOcrCanvasTest::snippetIgnoresLateImages()
+{
+    // An image of another revision or a failed image does not answer: the request keeps waiting with no snippet; the
+    // done image of its revision answers it
+    pdf::PDFOCRCanvasSnippets snippets(nullptr);
+    pdf::PDFOCRCanvasSnippetRequest request;
+    request.key = 3;
+    request.pageIndex = 0;
+    request.revision = 6;
+    request.pageRect = QRectF(20, 60, 40, 10);
+    request.maximumSize = QSize(100, 50);
+    QVERIFY(snippets.request(request).isDone());
+
+    QVERIFY(!snippets.offer(createSnippetSource(0, 5, 2.0)));
+    PDFOCRCanvasImage failed = createSnippetSource(0, 6, 2.0);
+    failed.outcome = pdf::PDFOCRPartOutcome::failed(QStringLiteral("failed"));
+    QVERIFY(!snippets.offer(failed));
+    QVERIFY(snippets.getPendingRequest());
+    QVERIFY(snippets.getSnippet().image.isNull());
+    QVERIFY(snippets.offer(createSnippetSource(0, 6, 2.0)));
+    QCOMPARE(snippets.getSnippet().image.size(), QSize(80, 20));
+
+    // cancel drops the request and the snippet
+    snippets.cancel();
+    QVERIFY(!snippets.getPendingRequest());
+    QVERIFY(snippets.getSnippet().image.isNull());
+}
+
+void AppToolOcrCanvasTest::snippetIsBounded()
+{
+    // The asked size: the whole page of 400 x 200 pixels asked in 100 x 100 is 100 x 50. MaximumSnippetPixels: the whole
+    // page at 10 pixels per point (2 000 x 1 000) asked in 4 000 x 4 000 is scaled to at most 262 144 pixels, the shape
+    // 2 : 1 kept
+    pdf::PDFOCRCanvasSnippetRequest request;
+    request.key = 1;
+    request.pageIndex = 0;
+    request.revision = 5;
+    request.pageRect = QRectF(0, 0, 200, 100);
+    request.maximumSize = QSize(100, 100);
+    QCOMPARE(pdf::PDFOCRCanvasSnippets::cut(createSnippetSource(0, 5, 2.0), request).image.size(), QSize(100, 50));
+
+    request.maximumSize = QSize(4000, 4000);
+    const QImage image = pdf::PDFOCRCanvasSnippets::cut(createSnippetSource(0, 5, 10.0), request).image;
+    const qint64 pixels = qint64(image.width()) * image.height();
+    QVERIFY2(pixels <= pdf::PDFOCRCanvasSnippets::MaximumSnippetPixels, qPrintable(QString::number(pixels)));
+    QVERIFY(pixels > pdf::PDFOCRCanvasSnippets::MaximumSnippetPixels * 99 / 100);
+    QVERIFY(qAbs(image.width() - 2 * image.height()) <= 2);
+
+    // An area outside of the image gives no snippet
+    request.pageRect = QRectF(300, 0, 50, 50);
+    QVERIFY(pdf::PDFOCRCanvasSnippets::cut(createSnippetSource(0, 5, 2.0), request).image.isNull());
 }
 
 QTEST_MAIN(AppToolOcrCanvasTest)

@@ -212,6 +212,11 @@ public:
     /// The page as data (W15)
     PDFOCRPageFacts getPageFacts(PDFInteger pageIndex) const;
 
+    /// The page as data; without \p isReviewCounted reviewWordCount stays 0 and no criteria of
+    /// the review are made (stage O3: a caller takes the words to review from the counts of
+    /// PDFOCRReviewCursor, R11a-4)
+    PDFOCRPageFacts getPageFacts(PDFInteger pageIndex, bool isReviewCounted) const;
+
     /// The helper selections of Check Pages (W16, PG08): the heuristic rules live here
     enum class Selection
     {

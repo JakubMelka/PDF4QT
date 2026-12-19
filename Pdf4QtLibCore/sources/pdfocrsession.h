@@ -192,7 +192,12 @@ public:
     {
         Keep,           ///< Keep the existing result, discard the candidate
         Replace,        ///< Replace the whole page result by the candidate
-        ReplaceRegion   ///< Replace only the blocks of the region
+        ReplaceRegion,  ///< Replace only the blocks of the region
+
+        /// Replace the whole page result by the candidate; the page is review-only when it or the
+        /// candidate is (never the other way). The flag is part of this one undo step: its Undo
+        /// restores the record and the flag together (stage O3, the rerun of a corrected page).
+        ReplaceAndMarkReviewOnly
     };
 
     /// Applies the candidate result of a repeated recognition. Existing manual
@@ -208,6 +213,11 @@ public:
 
     /// Returns true, if the page has manual corrections
     bool hasManualCorrections(PDFInteger pageIndex) const;
+
+    /// Returns the text, which restoreOriginalText would give the word back (the
+    /// historical text of the word, or the texts of its predecessors in the raw
+    /// recognition). Empty, if the word does not exist or has no original recognition.
+    QString getOriginalText(PDFInteger pageIndex, int wordId) const;
 
     // Find and replace (EDIT-05) ------------------------------------------
 
@@ -280,9 +290,33 @@ public:
     bool canRedo() const { return !m_redoSteps.empty(); }
     QString getUndoText() const;
     QString getRedoText() const;
+
+    /// Returns the indices of the records, which the step of the undo / redo would
+    /// restore, ascending (empty without a step). A caller, which guards the pages
+    /// by a rule of its own, asks it before undo / redo.
+    std::vector<PDFInteger> getUndoPages() const;
+    std::vector<PDFInteger> getRedoPages() const;
+
     void undo();
     void redo();
     void clearHistory();
+
+    /// THE MEMORY OF THE HISTORY (stage O3): a step holds a copy of each of its pages before and
+    /// after the edit; besides MaximumUndoSteps the undo steps are bounded by the estimated size of
+    /// their copies (getEstimatedSize): above the budget the oldest steps are dropped, the newest
+    /// step always stays (it undoes). The default budget is DefaultUndoByteBudget; a test sets a
+    /// small one. A budget below 1 is taken as 1 (the bound cannot be turned off).
+    static constexpr qint64 DefaultUndoByteBudget = qint64(256) * 1024 * 1024;
+    void setUndoByteBudget(qint64 bytes);
+    qint64 getUndoByteBudget() const { return m_undoByteBudget; }
+
+    /// The estimated size of the copies the undo steps hold now
+    qint64 getUndoByteSize() const;
+
+    /// The estimated size of a copy of the record in bytes (its words with their texts and
+    /// predecessors, lines, blocks, regions - the editable blocks and the raw recognition); linear
+    /// in the words of the record
+    static qint64 getEstimatedSize(const PDFOCRPageResult& page);
 
     /// Removes the undo/redo steps, which contain a snapshot of the page. It is
     /// used when the page gets a new content outside of the editing history
@@ -319,15 +353,28 @@ private:
         QString text;
         std::vector<std::pair<PDFInteger, PDFOCRPageResult>> before;
         std::vector<std::pair<PDFInteger, PDFOCRPageResult>> after;
+
+        /// The pages whose review-only flag the step itself changed: its undo / redo restores the
+        /// flag of the snapshot (every other step keeps the flag of the record)
+        std::vector<PDFInteger> reviewOnlyPages;
+
+        /// The estimated size of the copies of the step (getEstimatedSize)
+        qint64 byteSize = 0;
     };
+
+    /// Drops the oldest undo steps above the byte budget (the newest stays)
+    void trimUndoSteps();
 
     /// Returns true, if no page of the step is being processed
     bool isStepApplicable(const UndoStep& step) const;
 
+    /// Returns the indices of the records of the step, ascending
+    static std::vector<PDFInteger> getStepPages(const UndoStep& step);
+
     /// Helper for the undo steps: snapshots the pages, runs the edit and
     /// records the step, if the edit returned true.
     bool edit(const std::vector<PDFInteger>& pages, const QString& text, const std::function<bool()>& operation);
-    void applyStep(const std::vector<std::pair<PDFInteger, PDFOCRPageResult>>& snapshot);
+    void applyStep(const std::vector<std::pair<PDFInteger, PDFOCRPageResult>>& snapshot, const std::vector<PDFInteger>& reviewOnlyPages);
     void updateWordFlags(PDFOCRWord& word) const;
     PDFOCRPageResult* getEditablePage(PDFInteger pageIndex);
 
@@ -351,6 +398,7 @@ private:
     std::vector<UndoStep> m_undoSteps;
     std::vector<UndoStep> m_redoSteps;
     bool m_dirty = false;
+    qint64 m_undoByteBudget = DefaultUndoByteBudget;
     static constexpr size_t MaximumUndoSteps = 200;
 };
 

@@ -88,7 +88,6 @@ struct PDF4QTLIBAPPSHARED_EXPORT PDFAppOcrCardContent
     QString iconName;           ///< Callout
     std::vector<PDFAppOcrResultRow> rows;       ///< Result
     QString footer;             ///< Result: "You can apply now; reviewing only improves the search."
-    int remainingPages = 0;     ///< "Recognize Remaining N Pages" (0 = no button)
     int reviewWords = 0;        ///< "Review N Words" (0 = no button; feature ReviewTab)
     bool hasManageButton = false;   ///< "Manage OCR Languages…" (feature LanguageManager)
     bool hasCloseButton = false;    ///< "Close" of a failed run
@@ -102,7 +101,7 @@ struct PDF4QTLIBAPPSHARED_EXPORT PDFAppOcrRunFacts
 {
     PDFOCRRunReport report;
     int wordCount = 0;
-    int reviewWordCount = 0;
+    int reviewWordCount = 0;                    ///< The words to review of the pages of the review (the cursor's rule; PDFAppOcrPanelPart fills it)
     int recognizedPages = 0;                    ///< Pages of the run with a result (Done or NoText)
     std::vector<PDFInteger> noTextPages;
     std::vector<PDFInteger> skippedPages;       ///< Pages the plan of the run skipped
@@ -181,11 +180,13 @@ public:
 /// the panel); the panel replaces the card for another id.
 ///
 /// "Review N Words" is hidden by the feature ReviewTab (stage O3), "Manage OCR Languages…" by the
-/// feature LanguageManager (stage O5) and while the runtime has no language manager.
+/// feature LanguageManager (stage O5) and while the runtime has no language manager. The pages a
+/// stopped run did not recognize have no button in the card (owner 2026-12-18, frames 53, 54): the
+/// row button under it recognizes them ("Recognize Remaining N Pages", getRemainingText).
 ///
 /// Signals (each emitted last, from a click of a child; the receiver may replace the card - it is
-/// retired from the event loop by setCard): remainingRequested, failedPagesRequested,
-/// reviewRequested, manageLanguagesRequested, closeRequested.
+/// retired from the event loop by setCard): failedPagesRequested, reviewRequested,
+/// manageLanguagesRequested, closeRequested.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppOcrResultCard : public QWidget
 {
     Q_OBJECT
@@ -209,17 +210,15 @@ public:
     PDFLabel* getTitleLabel() const { return m_title; }
     PDFLabel* getFooterLabel() const { return m_footer; }
     std::vector<PDFTileRow*> getRows() const;
-    QPushButton* getRemainingButton() const { return m_remainingButton; }
     QPushButton* getReviewButton() const { return m_reviewButton; }
     QPushButton* getManageButton() const { return m_manageButton; }
     QPushButton* getCloseButton() const { return m_closeButton; }
 
-    /// The text of the buttons of the frames
+    /// The text of the buttons of the frames (getRemainingText: the row button under the card)
     static QString getRemainingText(int pages);
     static QString getReviewText(int words);
 
 Q_SIGNALS:
-    void remainingRequested();
     void failedPagesRequested();
     void reviewRequested();
     void manageLanguagesRequested();
@@ -232,7 +231,6 @@ private:
     void updateTexts();
     QPushButton* addButton(QLayout* layout, const QString& objectName, const QString& iconName, QWidget* parent);
 
-    void onRemainingClicked();
     void onLinkClicked();
     void onReviewClicked();
     void onManageClicked();
@@ -245,7 +243,6 @@ private:
     QPointer<PDFLabel> m_title;
     QPointer<PDFLabel> m_footer;
     std::vector<QPointer<PDFTileRow>> m_rows;
-    QPointer<QPushButton> m_remainingButton;
     QPointer<QPushButton> m_reviewButton;
     QPointer<QPushButton> m_manageButton;
     QPointer<QPushButton> m_closeButton;

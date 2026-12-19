@@ -224,6 +224,7 @@ PDFOCRJobController::Progress PDFOCRJobController::getProgress() const
     progress.finishedPages = m_job->finishedPages;
     progress.failedPages = m_job->summary.errorPages;
     progress.elapsedMilliseconds = progress.isRunning ? m_job->timer.elapsed() : m_job->summary.elapsedMilliseconds;
+    progress.workerCount = m_job->summary.workerCount;
     progress.activePages.reserve(m_job->inProgress.size());
     for (PDFInteger pageIndex : m_job->inProgress)
     {

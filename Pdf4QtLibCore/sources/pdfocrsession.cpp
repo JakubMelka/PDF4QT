@@ -409,8 +409,9 @@ bool PDFOCRSession::edit(const std::vector<PDFInteger>& pages, const QString& te
         return false;
     }
 
-    for (PDFInteger pageIndex : pages)
+    for (size_t i = 0; i < pages.size(); ++i)
     {
+        const PDFInteger pageIndex = pages[i];
         PDFOCRPageResult& page = getOrCreatePage(pageIndex);
         page.isModified = true;
 
@@ -418,6 +419,21 @@ bool PDFOCRSession::edit(const std::vector<PDFInteger>& pages, const QString& te
         // conflicts with the masks, so the flags are recomputed after every step (REGION-05)
         PDFOCRPagePreparer::updateExcludedRegionFlags(page);
         step.after.emplace_back(pageIndex, page);
+
+        // A flag the step changed itself is undone with it
+        if (step.before[i].second.reviewOnly != page.reviewOnly)
+        {
+            step.reviewOnlyPages.push_back(pageIndex);
+        }
+    }
+
+    for (const auto& item : step.before)
+    {
+        step.byteSize += getEstimatedSize(item.second);
+    }
+    for (const auto& item : step.after)
+    {
+        step.byteSize += getEstimatedSize(item.second);
     }
 
     m_undoSteps.push_back(std::move(step));
@@ -426,6 +442,7 @@ bool PDFOCRSession::edit(const std::vector<PDFInteger>& pages, const QString& te
         m_undoSteps.erase(m_undoSteps.begin());
     }
     m_redoSteps.clear();
+    trimUndoSteps();
 
     setDirty(true);
     for (PDFInteger pageIndex : pages)
@@ -436,19 +453,28 @@ bool PDFOCRSession::edit(const std::vector<PDFInteger>& pages, const QString& te
     return true;
 }
 
-void PDFOCRSession::applyStep(const std::vector<std::pair<PDFInteger, PDFOCRPageResult>>& snapshot)
+void PDFOCRSession::applyStep(const std::vector<std::pair<PDFInteger, PDFOCRPageResult>>& snapshot, const std::vector<PDFInteger>& reviewOnlyPages)
 {
     for (const auto& item : snapshot)
     {
-        // Properties, which are not part of the editing history, are kept
+        // Properties, which are not part of the editing history, are kept: the fingerprint binds
+        // the record to the content of the page (an apply rebinds it), it is no part of an edit
         std::optional<bool> blankDetectionOverridden;
         std::optional<bool> reviewOnly;
+        std::optional<QByteArray> pageFingerprint;
         bool isStale = false;
         auto it = m_pages.find(item.first);
         if (it != m_pages.end())
         {
             blankDetectionOverridden = it->second.blankDetectionOverridden;
-            reviewOnly = it->second.reviewOnly;
+            if (std::find(reviewOnlyPages.cbegin(), reviewOnlyPages.cend(), item.first) == reviewOnlyPages.cend())
+            {
+                reviewOnly = it->second.reviewOnly;
+            }
+            if (!it->second.pageFingerprint.isEmpty())
+            {
+                pageFingerprint = it->second.pageFingerprint;
+            }
             isStale = it->second.state == PDFOCRPageState::Stale;
         }
 
@@ -462,6 +488,10 @@ void PDFOCRSession::applyStep(const std::vector<std::pair<PDFInteger, PDFOCRPage
         if (reviewOnly)
         {
             page.reviewOnly = *reviewOnly;
+        }
+        if (pageFingerprint)
+        {
+            page.pageFingerprint = *pageFingerprint;
         }
         if (isStale && page.hasResult())
         {
@@ -485,6 +515,35 @@ QString PDFOCRSession::getUndoText() const
 QString PDFOCRSession::getRedoText() const
 {
     return canRedo() ? m_redoSteps.back().text : QString();
+}
+
+std::vector<PDFInteger> PDFOCRSession::getStepPages(const UndoStep& step)
+{
+    // A step holds the same pages before and after; both are read, so a step is never
+    // judged by a part of its records
+    std::vector<PDFInteger> pages;
+    pages.reserve(step.before.size() + step.after.size());
+    for (const auto& item : step.before)
+    {
+        pages.push_back(item.first);
+    }
+    for (const auto& item : step.after)
+    {
+        pages.push_back(item.first);
+    }
+    std::sort(pages.begin(), pages.end());
+    pages.erase(std::unique(pages.begin(), pages.end()), pages.end());
+    return pages;
+}
+
+std::vector<PDFInteger> PDFOCRSession::getUndoPages() const
+{
+    return canUndo() ? getStepPages(m_undoSteps.back()) : std::vector<PDFInteger>();
+}
+
+std::vector<PDFInteger> PDFOCRSession::getRedoPages() const
+{
+    return canRedo() ? getStepPages(m_redoSteps.back()) : std::vector<PDFInteger>();
 }
 
 bool PDFOCRSession::isStepApplicable(const UndoStep& step) const
@@ -530,7 +589,8 @@ void PDFOCRSession::undo()
     m_redoSteps.push_back(std::move(m_undoSteps.back()));
     m_undoSteps.pop_back();
     const auto snapshot = m_redoSteps.back().before;
-    applyStep(snapshot);
+    const auto reviewOnlyPages = m_redoSteps.back().reviewOnlyPages;
+    applyStep(snapshot, reviewOnlyPages);
 }
 
 void PDFOCRSession::redo()
@@ -543,7 +603,8 @@ void PDFOCRSession::redo()
     m_undoSteps.push_back(std::move(m_redoSteps.back()));
     m_redoSteps.pop_back();
     const auto snapshot = m_undoSteps.back().after;
-    applyStep(snapshot);
+    const auto reviewOnlyPages = m_undoSteps.back().reviewOnlyPages;
+    applyStep(snapshot, reviewOnlyPages);
 }
 
 void PDFOCRSession::clearHistory()
@@ -551,6 +612,70 @@ void PDFOCRSession::clearHistory()
     m_undoSteps.clear();
     m_redoSteps.clear();
     Q_EMIT undoRedoChanged();
+}
+
+void PDFOCRSession::setUndoByteBudget(qint64 bytes)
+{
+    m_undoByteBudget = qMax(bytes, qint64(1));
+    if (!m_undoSteps.empty())
+    {
+        const size_t oldCount = m_undoSteps.size();
+        trimUndoSteps();
+        if (oldCount != m_undoSteps.size())
+        {
+            Q_EMIT undoRedoChanged();
+        }
+    }
+}
+
+qint64 PDFOCRSession::getUndoByteSize() const
+{
+    qint64 size = 0;
+    for (const UndoStep& step : m_undoSteps)
+    {
+        size += step.byteSize;
+    }
+    return size;
+}
+
+void PDFOCRSession::trimUndoSteps()
+{
+    // Bounded by MaximumUndoSteps; the newest step always stays
+    qint64 size = getUndoByteSize();
+    size_t dropCount = 0;
+    while (dropCount + 1 < m_undoSteps.size() && size > m_undoByteBudget)
+    {
+        size -= m_undoSteps[dropCount].byteSize;
+        ++dropCount;
+    }
+    if (dropCount > 0)
+    {
+        m_undoSteps.erase(m_undoSteps.begin(), std::next(m_undoSteps.begin(), std::ptrdiff_t(dropCount)));
+    }
+}
+
+qint64 PDFOCRSession::getEstimatedSize(const PDFOCRPageResult& page)
+{
+    // The characters of a QString count two bytes; a shared string is counted as a copy (an upper estimate)
+    qint64 size = qint64(sizeof(PDFOCRPageResult)) + qint64(page.regions.size()) * qint64(sizeof(PDFOCRRegion));
+    for (const std::vector<PDFOCRBlock>* blocks : { &page.blocks, &page.originalBlocks })
+    {
+        for (const PDFOCRBlock& block : *blocks)
+        {
+            size += qint64(sizeof(PDFOCRBlock));
+            for (const PDFOCRLine& line : block.lines)
+            {
+                size += qint64(sizeof(PDFOCRLine));
+                for (const PDFOCRWord& word : line.words)
+                {
+                    size += qint64(sizeof(PDFOCRWord));
+                    size += 2 * qint64(word.text.size() + word.originalText.size() + word.language.size());
+                    size += qint64(word.predecessorIds.size()) * qint64(sizeof(int));
+                }
+            }
+        }
+    }
+    return size;
 }
 
 void PDFOCRSession::setDirty(bool dirty)
@@ -1757,6 +1882,19 @@ bool PDFOCRSession::hasManualCorrections(PDFInteger pageIndex) const
     return false;
 }
 
+QString PDFOCRSession::getOriginalText(PDFInteger pageIndex, int wordId) const
+{
+    const PDFOCRPageResult* page = getPage(pageIndex);
+    const PDFOCRWord* word = page ? page->findWord(wordId) : nullptr;
+    if (!word)
+    {
+        return QString();
+    }
+
+    const QString originalText = getRestorableText(*page, *word);
+    return originalText.trimmed().isEmpty() ? QString() : originalText;
+}
+
 bool PDFOCRSession::applyCandidate(PDFInteger pageIndex, const PDFOCRPageResult& candidate, CandidateMode mode, int regionId)
 {
     if (mode == CandidateMode::Keep)
@@ -1774,12 +1912,12 @@ bool PDFOCRSession::applyCandidate(PDFInteger pageIndex, const PDFOCRPageResult&
 
         PDFOCRPageResult& page = *editablePage;
 
-        if (mode == CandidateMode::Replace)
+        if (mode == CandidateMode::Replace || mode == CandidateMode::ReplaceAndMarkReviewOnly)
         {
             PDFOCRPageResult result = candidate;
             result.regions = page.regions;
             result.blankDetectionOverridden = page.blankDetectionOverridden;
-            result.reviewOnly = page.reviewOnly;
+            result.reviewOnly = page.reviewOnly || (mode == CandidateMode::ReplaceAndMarkReviewOnly && candidate.reviewOnly);
             result.nextId = qMax(result.nextId, page.nextId);
             result.assignIdentifiers();
             for (PDFOCRWord* word : result.getWords())
@@ -2125,8 +2263,15 @@ int PDFOCRSession::replaceAll(const std::vector<PDFInteger>& pages, const QStrin
                                 continue;
                             }
 
+                            // Counted by the matcher of find (non-overlapping), as replace() replaces
                             QString newText = word.text;
-                            const int replaced = int(newText.count(expression));
+                            int replaced = 0;
+                            QRegularExpressionMatchIterator matchIterator = expression.globalMatch(newText);
+                            while (matchIterator.hasNext())
+                            {
+                                matchIterator.next();
+                                ++replaced;
+                            }
                             if (replaced == 0)
                             {
                                 continue;

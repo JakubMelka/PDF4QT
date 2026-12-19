@@ -22,7 +22,11 @@
 
 #include "pdfappocrcontributions.h"
 
+#include <QBoxLayout>
+#include <QChildEvent>
+#include <QCoreApplication>
 #include <QMenu>
+#include <QWidget>
 
 #include <algorithm>
 #include <map>
@@ -71,6 +75,42 @@ public:
         return toolbars;
     }
 
+    using MoreItems = std::map<PDFAppOcrMoreGroup, std::vector<std::shared_ptr<const PDFAppOcrMenuContribution>>>;
+
+    static MoreItems& getMoreItems()
+    {
+        static MoreItems items;
+        return items;
+    }
+
+    /// The groups of "More" under their captions; \returns the number of the actions added
+    static int populateMoreGroups(QMenu* menu, PDFAppOcrWorkspace* workspace, const PDFAppOcrMenuTarget& target)
+    {
+        // Bounded by the registered items (the items of the frame)
+        int total = 0;
+        for (const PDFAppOcrMoreGroup group : { PDFAppOcrMoreGroup::Word, PDFAppOcrMoreGroup::Line, PDFAppOcrMoreGroup::Copy, PDFAppOcrMoreGroup::Page })
+        {
+            QAction* caption = menu->addSection(PDFAppOcrContributions::getMoreGroupText(group, target));
+            int added = 0;
+            for (const std::shared_ptr<const PDFAppOcrMenuContribution>& item : PDFAppOcrContributions::getMoreItems(group))
+            {
+                added += item->populate(menu, workspace, target);
+            }
+
+            if (added > 0)
+            {
+                total += added;
+            }
+            else
+            {
+                // A group without an item for the target has no caption
+                menu->removeAction(caption);
+                delete caption;
+            }
+        }
+        return total;
+    }
+
     static bool isMenuBefore(const std::shared_ptr<const PDFAppOcrMenuContribution>& left, const std::shared_ptr<const PDFAppOcrMenuContribution>& right)
     {
         return left->getOrder() < right->getOrder();
@@ -79,6 +119,34 @@ public:
     static bool isSectionBefore(const std::shared_ptr<const PDFAppOcrSectionContribution>& left, const std::shared_ptr<const PDFAppOcrSectionContribution>& right)
     {
         return left->getOrder() < right->getOrder();
+    }
+};
+
+/// The slot of the review page (PDFAppOcrContributions::getReviewSlot): shown while it has a card
+/// (a child widget), so an empty slot takes no room of the page
+class PDFAppOcrContributionsReviewSlot : public QWidget
+{
+public:
+    explicit PDFAppOcrContributionsReviewSlot(QWidget* parent) :
+        QWidget(parent)
+    {
+        setObjectName(QLatin1String(PDFAppOcrContributions::REVIEW_SLOT_NAME));
+        QVBoxLayout* layout = new QVBoxLayout(this);
+        layout->setContentsMargins(0, 0, 0, 0);
+        layout->setSpacing(0);
+        setVisible(false);
+    }
+
+protected:
+    virtual void childEvent(QChildEvent* event) override
+    {
+        QWidget::childEvent(event);
+
+        // A card came or went (the layout is no widget: only the widgets are counted)
+        if (event->added() || event->removed())
+        {
+            setVisible(!findChildren<QWidget*>(Qt::FindDirectChildrenOnly).isEmpty());
+        }
     }
 };
 
@@ -136,6 +204,64 @@ void PDFAppOcrContributions::addMenu(PDFAppOcrMenuPoint point, std::shared_ptr<c
     {
         PDFAppOcrContributionsHelper::getMenus()[point].push_back(std::move(contribution));
     }
+}
+
+void PDFAppOcrContributions::addMoreItem(PDFAppOcrMoreGroup group, std::shared_ptr<const PDFAppOcrMenuContribution> contribution)
+{
+    if (contribution)
+    {
+        PDFAppOcrContributionsHelper::getMoreItems()[group].push_back(std::move(contribution));
+    }
+}
+
+std::vector<std::shared_ptr<const PDFAppOcrMenuContribution>> PDFAppOcrContributions::getMoreItems(PDFAppOcrMoreGroup group)
+{
+    std::vector<std::shared_ptr<const PDFAppOcrMenuContribution>> result = PDFAppOcrContributionsHelper::getMoreItems()[group];
+    std::stable_sort(result.begin(), result.end(), &PDFAppOcrContributionsHelper::isMenuBefore);
+    return result;
+}
+
+QString PDFAppOcrContributions::getMoreGroupText(PDFAppOcrMoreGroup group, const PDFAppOcrMenuTarget& target)
+{
+    switch (group)
+    {
+        case PDFAppOcrMoreGroup::Word:
+            return QCoreApplication::translate("pdf::PDFAppOcrContributions", "WORD");
+
+        case PDFAppOcrMoreGroup::Line:
+            return QCoreApplication::translate("pdf::PDFAppOcrContributions", "LINE");
+
+        case PDFAppOcrMoreGroup::Copy:
+            return QCoreApplication::translate("pdf::PDFAppOcrContributions", "COPY");
+
+        case PDFAppOcrMoreGroup::Page:
+            // Frame convert-ocr-review-more (a word) and -review-context (a line)
+            return target.wordId > 0 ? QCoreApplication::translate("pdf::PDFAppOcrContributions", "DICTIONARY AND PAGE")
+                                     : QCoreApplication::translate("pdf::PDFAppOcrContributions", "PAGE");
+    }
+
+    return QString();
+}
+
+QWidget* PDFAppOcrContributions::getReviewSlot(QWidget* reviewPage)
+{
+    if (!reviewPage)
+    {
+        return nullptr;
+    }
+
+    if (QWidget* slot = reviewPage->findChild<QWidget*>(QLatin1String(REVIEW_SLOT_NAME), Qt::FindDirectChildrenOnly))
+    {
+        return slot;
+    }
+
+    // The first item of the page, whoever asks first
+    QWidget* slot = new PDFAppOcrContributionsReviewSlot(reviewPage);
+    if (QBoxLayout* layout = qobject_cast<QBoxLayout*>(reviewPage->layout()))
+    {
+        layout->insertWidget(0, slot);
+    }
+    return slot;
 }
 
 void PDFAppOcrContributions::addSection(PDFAppOcrSectionSlot slot, std::shared_ptr<const PDFAppOcrSectionContribution> contribution)
@@ -212,12 +338,19 @@ int PDFAppOcrContributions::populate(QMenu* menu, PDFAppOcrMenuPoint point, PDFA
         menu->removeAction(pendingSeparator);
         delete pendingSeparator;
     }
+
+    // "More" has its captioned groups of single items (addMoreItem) after the plain groups
+    if (point == PDFAppOcrMenuPoint::More)
+    {
+        total += PDFAppOcrContributionsHelper::populateMoreGroups(menu, workspace, target);
+    }
     return total;
 }
 
 void PDFAppOcrContributions::clear()
 {
     PDFAppOcrContributionsHelper::getMenus().clear();
+    PDFAppOcrContributionsHelper::getMoreItems().clear();
     PDFAppOcrContributionsHelper::getSections().clear();
     PDFAppOcrContributionsHelper::getToolbars().clear();
     PDFAppOcrContributionsHelper::getTools().clear();

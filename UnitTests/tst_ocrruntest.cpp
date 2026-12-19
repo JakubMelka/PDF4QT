@@ -30,6 +30,7 @@
 #include "pdfdocumentbuilder.h"
 #include "pdfdocumentreader.h"
 #include "pdfdocumentwriter.h"
+#include "pdfocrapplyplan.h"
 #include "pdfocrcanvasimages.h"
 #include "pdfocrconfiguration.h"
 #include "pdfocrdocumentstate.h"
@@ -40,6 +41,8 @@
 #include "pdfocrpagepass.h"
 #include "pdfocrpagepreparer.h"
 #include "pdfocrparts.h"
+#include "pdfocrrerun.h"
+#include "pdfocrreviewedits.h"
 #include "pdfocrrun.h"
 #include "pdfocrrunplanner.h"
 #include "pdfocrruntime.h"
@@ -49,6 +52,7 @@
 #include <QtTest>
 #include <QBuffer>
 #include <QFile>
+#include <QMutex>
 #include <QPainter>
 #include <QScopeGuard>
 #include <QSignalSpy>
@@ -147,7 +151,54 @@ private slots:
     // A large document
     void twoThousandPages();
 
+    // Stage O3, package RERUN: the worker count of the progress and the rerun of a word, a line and a
+    // corrected page
+    void runProgressWorkerCount();
+    void rerunWordReplacesTheWord();
+    void rerunLineKeepCurrent();
+    void rerunNothingFound();
+    void rerunRefusals();
+    void rerunMissingModel();
+    void rerunStop();
+    void rerunCancelEmitsOnlyTheState();
+    void rerunNewRevision();
+    void rerunTextChangedBeforeTheChoice();
+    void rerunComparePages();
+    void rerunCompareFunction();
+    void rerunCompareBounds();
+
+    // The fixes after the reviews R11a / R11b (stage O3, FX11a)
+    void rerunPageReplaceUndoesTheFlag();
+    void runPagesInWorkFromTheStart();
+    void rerunAreaOfTheBox();
+    void rerunLostReviewsOfAPage();
+    void rerunRuntimeShutDown();
+    void rerunLineAboveTheBound();
+    void runDropsOlderCandidates();
+    void rerunComparePageWithoutStart();
+
+    // The fixes after the review R11c (stage O3, FX11c)
+    void finalPlanReleasesSkippedPages();
+
 private:
+    /// One page of \p count pages has a result of one line of \p texts (words 25 wide, 30 apart, in
+    /// the page of createDocument)
+    static PDFOCRPageResult createLineResult(PDFInteger pageIndex, const QStringList& texts);
+
+    /// The id of the first word of the text on the page (0 = none)
+    static int findWordId(const PDFOCRDocumentState& state, PDFInteger pageIndex, const QString& text);
+
+    /// The texts of the words of the page in the reading order
+    static QStringList getWordTexts(const PDFOCRDocumentState& state, PDFInteger pageIndex);
+
+    /// The handler of the test engine for the rerun rows: the layout SingleWord answers \p wordText,
+    /// SingleLine \p lineText (an empty text: no word), anything else "recognized line"; the
+    /// configurations the engine saw are recorded. Waits like setHandler (m_allowed).
+    void setRerunHandler(const QString& wordText, const QString& lineText);
+
+    /// The configurations the engine saw since setRerunHandler
+    std::vector<PDFOCRConfiguration> getSeenConfigurations();
+
     /// The time limit of a wait, scaled by PDF4QT_TEST_TIMEOUT_FACTOR
     static int timeout(int milliseconds = 30000);
 
@@ -213,6 +264,8 @@ private:
     std::atomic<int> m_entered = { 0 };
     std::atomic<int> m_left = { 0 };
     std::atomic<int> m_allowed = { 1000000 };
+    QMutex m_seenMutex;
+    std::vector<PDFOCRConfiguration> m_seenConfigurations;
 };
 
 int OCRRunTest::timeout(int milliseconds)
@@ -2969,6 +3022,1164 @@ void OCRRunTest::runRegionsOfTheStart()
         QVERIFY(finishedSpy.front().front().value<PDFOCRRunReport>().outcome.isDone());
         QCOMPARE(state.getSession()->getPage(0)->state, PDFOCRPageState::Done);
     }
+}
+
+// -------------------------------------------------------------------------
+// Stage O3, package RERUN
+// -------------------------------------------------------------------------
+
+PDFOCRPageResult OCRRunTest::createLineResult(PDFInteger pageIndex, const QStringList& texts)
+{
+    PDFOCRPageResult result;
+    result.pageIndex = pageIndex;
+    result.state = PDFOCRPageState::Done;
+    result.generation = 1;
+    result.provenance.engineId = QStringLiteral("test");
+
+    PDFOCRBlock block;
+    block.id = result.allocateId();
+    PDFOCRLine line;
+    line.id = result.allocateId();
+    qreal x = 5.0;
+    for (const QString& text : texts)
+    {
+        PDFOCRWord word;
+        word.id = result.allocateId();
+        word.text = text;
+        word.originalText = text;
+        word.quad = PDFOCRQuad::fromRect(QRectF(x, 40.0, 25.0, 15.0));
+        word.confidence = PDFOCRConfidence::fromRaw(60.0, 0.0, 100.0, PDFOCRConfidenceLevel::Word);
+        line.words.push_back(std::move(word));
+        x += 30.0;
+    }
+    line.updateGeometryFromWords();
+    block.lines.push_back(std::move(line));
+    block.updateGeometryFromLines();
+    result.blocks.push_back(std::move(block));
+    return result;
+}
+
+int OCRRunTest::findWordId(const PDFOCRDocumentState& state, PDFInteger pageIndex, const QString& text)
+{
+    const PDFOCRPageResult* page = state.getSession()->getPage(pageIndex);
+    if (page)
+    {
+        for (const PDFOCRWord* word : page->getWords())
+        {
+            if (word->text == text)
+            {
+                return word->id;
+            }
+        }
+    }
+    return 0;
+}
+
+QStringList OCRRunTest::getWordTexts(const PDFOCRDocumentState& state, PDFInteger pageIndex)
+{
+    QStringList texts;
+    if (const PDFOCRPageResult* page = state.getSession()->getPage(pageIndex))
+    {
+        for (const PDFOCRWord* word : page->getWords())
+        {
+            texts << word->text;
+        }
+    }
+    return texts;
+}
+
+void OCRRunTest::setRerunHandler(const QString& wordText, const QString& lineText)
+{
+    {
+        QMutexLocker lock(&m_seenMutex);
+        m_seenConfigurations.clear();
+    }
+
+    m_testEngine->setHandler([this, wordText, lineText](const PDFOCRRecognitionInput& input, const PDFOperationControl* control)
+    {
+        const int number = m_entered.fetch_add(1);
+        {
+            QMutexLocker lock(&m_seenMutex);
+            m_seenConfigurations.push_back(input.configuration);
+        }
+
+        // Bounded: allowed, stopped, or the limit of the test
+        QElapsedTimer timer;
+        timer.start();
+        while (number >= m_allowed.load() && !PDFOperationControl::isOperationCanceled(control) && timer.elapsed() < timeout())
+        {
+            QThread::msleep(2);
+        }
+
+        PDFOCRRecognitionOutput output;
+        output.imageSize = input.image.size();
+        if (PDFOperationControl::isOperationCanceled(control))
+        {
+            output.canceled = true;
+            ++m_left;
+            return output;
+        }
+
+        QString text = QStringLiteral("recognized line");
+        if (input.configuration.layout == PDFOCRLayout::SingleWord)
+        {
+            text = wordText;
+        }
+        else if (input.configuration.layout == PDFOCRLayout::SingleLine)
+        {
+            text = lineText;
+        }
+
+        const QStringList words = text.split(QChar(' '), Qt::SkipEmptyParts);
+        if (!words.isEmpty())
+        {
+            // The words side by side in the recognized rectangle (engine space)
+            const QRectF area = input.region.isValid() ? QRectF(input.region) : QRectF(QPointF(0, 0), QSizeF(input.image.size()));
+            const qreal width = area.width() / words.size();
+            PDFOCRRawBlock block;
+            block.rect = area;
+            PDFOCRRawLine line;
+            line.rect = area;
+            line.text = text;
+            for (int i = 0; i < words.size(); ++i)
+            {
+                PDFOCRRawWord word;
+                word.text = words[i];
+                word.rect = QRectF(area.left() + i * width, area.top(), qMax<qreal>(1.0, width - 1.0), area.height());
+                word.rawConfidence = 90.0;
+                line.words.push_back(word);
+            }
+            block.lines.push_back(line);
+            output.blocks.push_back(block);
+        }
+        ++m_left;
+        return output;
+    });
+}
+
+std::vector<PDFOCRConfiguration> OCRRunTest::getSeenConfigurations()
+{
+    QMutexLocker lock(&m_seenMutex);
+    return m_seenConfigurations;
+}
+
+void OCRRunTest::runProgressWorkerCount()
+{
+    // Frame 50 ("with 2 workers"): the workers the job really uses reach the progress of the job and
+    // of the run while it runs. JOB-09: no more workers than pages - three configured, two pages.
+    std::unique_ptr<PDFOCRRuntime> runtime = createRuntime(QStringLiteral("run-workers"));
+    PDFOCRDocumentState state(nullptr);
+    setDocument(state, createDocument(2), 3);
+    QVERIFY(runPass(state));
+
+    m_allowed = 0;
+    PDFOCRRun run(&state, runtime.get(), nullptr);
+    QSignalSpy finishedSpy(&run, &PDFOCRRun::finished);
+
+    // Nothing runs: no worker
+    QCOMPARE(run.getProgress().workerCount, 0);
+
+    QVERIFY(run.start(createPlan(state, runtime.get())).isDone());
+    QTRY_COMPARE_WITH_TIMEOUT(m_entered.load(), 2, timeout());
+    QCOMPARE(run.getProgress().workerCount, 2);
+    QCOMPARE(run.getProgress().activePages.size(), size_t(2));
+
+    m_allowed = 1000000;
+    QVERIFY(finishedSpy.wait(timeout()));
+    QCOMPARE(finishedSpy.front().front().value<PDFOCRRunReport>().summary.workerCount, 2);
+
+    // One worker for one page, the progress of the job itself
+    PDFOCRDocumentState single(nullptr);
+    setDocument(single, createDocument(1), 3);
+    QVERIFY(runPass(single));
+    m_entered = 0;
+    m_allowed = 0;
+    PDFOCRRun singleRun(&single, runtime.get(), nullptr);
+    QSignalSpy singleSpy(&singleRun, &PDFOCRRun::finished);
+    QVERIFY(singleRun.start(createPlan(single, runtime.get())).isDone());
+    QTRY_COMPARE_WITH_TIMEOUT(m_entered.load(), 1, timeout());
+    QCOMPARE(singleRun.getProgress().workerCount, 1);
+    m_allowed = 1000000;
+    QVERIFY(singleSpy.wait(timeout()));
+}
+
+void OCRRunTest::rerunWordReplacesTheWord()
+{
+    // Frames 77 / 78: the area of the word recognized again in one job of one worker with the layout
+    // of one word; the candidate is shown with the current text; Replace is ONE undo step and the new
+    // word names the old one as its predecessor (the cursor of the review follows by it)
+    std::unique_ptr<PDFOCRRuntime> runtime = createRuntime(QStringLiteral("rerun-word"));
+    PDFOCRDocumentState state(nullptr);
+    setDocument(state, createDocument(1), 4);
+    QVERIFY(state.setPageResult(state.getRevision(), createLineResult(0, { QStringLiteral("summarizes"), QStringLiteral("how"), QStringLiteral("the"),
+                                                                           QStringLiteral("market"), QStringLiteral("deve1oped"), QStringLiteral("during") })));
+    const int target = findWordId(state, 0, QStringLiteral("deve1oped"));
+    QVERIFY(target > 0);
+    setRerunHandler(QStringLiteral("developed"), QStringLiteral("unused"));
+
+    // The session detects the orientation and blank pages: the rerun of one word does neither
+    PDFOCRConfiguration configuration = state.getSession()->getConfiguration();
+    configuration.preprocessing.autoOrientation = true;
+    configuration.detectBlankPages = true;
+    state.getSession()->setConfiguration(configuration);
+
+    PDFOCRRerun rerun(&state, runtime.get(), nullptr);
+    QSignalSpy readySpy(&rerun, &PDFOCRRerun::candidateReady);
+    OCRRunActivityLog log;
+    QObject context;
+    logActivities(state, log, &context);
+
+    QVERIFY(rerun.start(PDFOCRRerunTarget{ PDFOCRRerunTarget::Kind::Word, 0, target }).isDone());
+
+    // While it runs: the activity Recognizing (no Preparing), the page in work, its edits refused
+    // with the reason, a second rerun refused
+    QVERIFY(rerun.isRunning());
+    QCOMPARE(state.getActivity(), PDFOCRActivity::Recognizing);
+    QVERIFY(state.isPageInWork(0));
+    QCOMPARE(PDFOCRReviewEdits(&state).getPageEditRefusal(0), PDFOCRPageEditRefusal::InWork);
+    QCOMPARE(rerun.start(PDFOCRRerunTarget{ PDFOCRRerunTarget::Kind::Word, 0, target }).status, PDFOCRPartStatus::Refused);
+    QVERIFY(!rerun.hasCandidate());
+
+    QVERIFY(readySpy.wait(timeout()));
+    QCOMPARE(readySpy.count(), 1);
+    QVERIFY(!rerun.isRunning());
+    QCOMPARE(state.getActivity(), PDFOCRActivity::None);
+    QVERIFY(state.getPagesInWork().empty());
+    QCOMPARE(log.activities, std::vector<PDFOCRActivity>({ PDFOCRActivity::Recognizing, PDFOCRActivity::None }));
+    QTRY_COMPARE_WITH_TIMEOUT(runtime->getJobCount(), 0, timeout());
+
+    // The engine saw one recognition of one word, without the orientation and the blank page detection
+    const std::vector<PDFOCRConfiguration> seen = getSeenConfigurations();
+    QCOMPARE(seen.size(), size_t(1));
+    QCOMPARE(seen.front().layout, PDFOCRLayout::SingleWord);
+    QVERIFY(!seen.front().preprocessing.autoOrientation);
+    QVERIFY(!seen.front().detectBlankPages);
+    QCOMPARE(seen.front().workerCount, 1);
+
+    // The candidate: the word and its line, one changed word
+    QVERIFY(rerun.hasCandidate());
+    const PDFOCRRerunCandidate candidate = rerun.getCandidate();
+    QVERIFY(candidate.outcome.isDone());
+    QCOMPARE(candidate.result, PDFOCRRerunCandidate::Result::Found);
+    QCOMPARE(candidate.revision, state.getRevision());
+    QCOMPARE(candidate.currentText, QStringLiteral("deve1oped"));
+    QCOMPARE(candidate.newText, QStringLiteral("developed"));
+    QCOMPARE(candidate.blockNumber, 1);
+    QCOMPARE(candidate.lineNumber, 1);
+    QCOMPARE(candidate.comparison.changedWords, 1);
+    QCOMPARE(candidate.comparison.lostCorrections, 0);
+    QCOMPARE(candidate.comparison.lines.size(), size_t(1));
+    const PDFOCRRerunLineDifference& line = candidate.comparison.lines.front();
+    QCOMPARE(line.current.size(), size_t(6));
+    QCOMPARE(line.recognized.size(), size_t(6));
+    QVERIFY(line.current[4].isChanged);
+    QVERIFY(line.recognized[4].isChanged);
+    QCOMPARE(line.recognized[4].text, QStringLiteral("developed"));
+    QVERIFY(!line.current[3].isChanged);
+
+    // The session was not changed by the rerun
+    PDFOCRSession* session = state.getSession();
+    QVERIFY(!session->canUndo());
+    QCOMPARE(findWordId(state, 0, QStringLiteral("deve1oped")), target);
+
+    // Replace: one undo step, the predecessor named
+    QVERIFY(rerun.applyCandidate(true).isDone());
+    QVERIFY(!rerun.hasCandidate());
+    QCOMPARE(getWordTexts(state, 0), QStringList({ QStringLiteral("summarizes"), QStringLiteral("how"), QStringLiteral("the"), QStringLiteral("market"),
+                                                   QStringLiteral("developed"), QStringLiteral("during") }));
+    const PDFOCRWord* replaced = session->getPage(0)->findWord(findWordId(state, 0, QStringLiteral("developed")));
+    QVERIFY(replaced);
+    QCOMPARE(replaced->predecessorIds, std::vector<int>({ target }));
+    QVERIFY(session->canUndo());
+    QCOMPARE(session->getUndoPages(), std::vector<PDFInteger>({ 0 }));
+    session->undo();
+    QVERIFY(!session->canUndo());
+    QCOMPARE(findWordId(state, 0, QStringLiteral("deve1oped")), target);
+
+    // The candidate was used: nothing waits any more
+    QCOMPARE(rerun.applyCandidate(true).status, PDFOCRPartStatus::Refused);
+    QCOMPARE(rerun.applyCandidate(true).reason, PDFOCRRerun::getNoCandidateText());
+}
+
+void OCRRunTest::rerunLineKeepCurrent()
+{
+    // A line recognized again (the layout of one line) and the user keeps the current text: nothing
+    // changes, no undo step; the next rerun of the line replaces it
+    std::unique_ptr<PDFOCRRuntime> runtime = createRuntime(QStringLiteral("rerun-line"));
+    PDFOCRDocumentState state(nullptr);
+    setDocument(state, createDocument(1));
+    QVERIFY(runPass(state));
+    QVERIFY(state.setPageResult(state.getRevision(), createLineResult(0, { QStringLiteral("the"), QStringLiteral("rnarket"), QStringLiteral("grew") })));
+    PDFOCRSession* session = state.getSession();
+    const int lineId = session->getPage(0)->blocks.front().lines.front().id;
+    const std::vector<int> oldIds = { findWordId(state, 0, QStringLiteral("the")), findWordId(state, 0, QStringLiteral("rnarket")), findWordId(state, 0, QStringLiteral("grew")) };
+    setRerunHandler(QStringLiteral("unused"), QStringLiteral("the market grew fast"));
+
+    PDFOCRRerun rerun(&state, runtime.get(), nullptr);
+    QSignalSpy readySpy(&rerun, &PDFOCRRerun::candidateReady);
+    QVERIFY(rerun.start(PDFOCRRerunTarget{ PDFOCRRerunTarget::Kind::Line, 0, lineId }).isDone());
+    QVERIFY(readySpy.wait(timeout()));
+    QCOMPARE(getSeenConfigurations().front().layout, PDFOCRLayout::SingleLine);
+
+    PDFOCRRerunCandidate candidate = rerun.getCandidate();
+    QCOMPARE(candidate.result, PDFOCRRerunCandidate::Result::Found);
+    QCOMPARE(candidate.currentText, QStringLiteral("the rnarket grew"));
+    QCOMPARE(candidate.newText, QStringLiteral("the market grew fast"));
+
+    // "rnarket" -> "market" and "fast" added: two changed words
+    QCOMPARE(candidate.comparison.changedWords, 2);
+    QCOMPARE(candidate.comparison.lines.size(), size_t(1));
+    QCOMPARE(candidate.comparison.lines.front().recognized.back().text, QStringLiteral("fast"));
+    QVERIFY(candidate.comparison.lines.front().recognized.back().isChanged);
+
+    QVERIFY(rerun.applyCandidate(false).isDone());
+    QVERIFY(!rerun.hasCandidate());
+    QVERIFY(!session->canUndo());
+    QCOMPARE(getWordTexts(state, 0), QStringList({ QStringLiteral("the"), QStringLiteral("rnarket"), QStringLiteral("grew") }));
+
+    // Again, Replace: the words of the line, each naming the old words of the line
+    readySpy.clear();
+    QVERIFY(rerun.start(PDFOCRRerunTarget{ PDFOCRRerunTarget::Kind::Line, 0, lineId }).isDone());
+    QVERIFY(readySpy.wait(timeout()));
+    QVERIFY(rerun.applyCandidate(true).isDone());
+    QCOMPARE(getWordTexts(state, 0), QStringList({ QStringLiteral("the"), QStringLiteral("market"), QStringLiteral("grew"), QStringLiteral("fast") }));
+    for (const PDFOCRWord* word : session->getPage(0)->getWords())
+    {
+        QCOMPARE(word->predecessorIds, oldIds);
+    }
+    QCOMPARE(session->getUndoText(), PDFTranslationContext::tr("Recognize line again"));
+}
+
+void OCRRunTest::rerunNothingFound()
+{
+    // Frame 79: the engine finds nothing in the area - nothing to choose, the previous text is kept
+    std::unique_ptr<PDFOCRRuntime> runtime = createRuntime(QStringLiteral("rerun-nothing"));
+    PDFOCRDocumentState state(nullptr);
+    setDocument(state, createDocument(1));
+    QVERIFY(state.setPageResult(state.getRevision(), createLineResult(0, { QStringLiteral("deve1oped") })));
+    const int target = findWordId(state, 0, QStringLiteral("deve1oped"));
+    setRerunHandler(QString(), QString());
+
+    PDFOCRRerun rerun(&state, runtime.get(), nullptr);
+    QSignalSpy readySpy(&rerun, &PDFOCRRerun::candidateReady);
+    QVERIFY(rerun.start(PDFOCRRerunTarget{ PDFOCRRerunTarget::Kind::Word, 0, target }).isDone());
+    QVERIFY(readySpy.wait(timeout()));
+
+    const PDFOCRRerunCandidate candidate = rerun.getCandidate();
+    QVERIFY(candidate.outcome.isDone());
+    QCOMPARE(candidate.result, PDFOCRRerunCandidate::Result::NothingFound);
+    QCOMPARE(candidate.currentText, QStringLiteral("deve1oped"));
+    QVERIFY(!rerun.hasCandidate());
+    QCOMPARE(rerun.applyCandidate(true).status, PDFOCRPartStatus::Refused);
+    QCOMPARE(getWordTexts(state, 0), QStringList({ QStringLiteral("deve1oped") }));
+    QVERIFY(!state.getSession()->canUndo());
+    QCOMPARE(state.getActivity(), PDFOCRActivity::None);
+}
+
+void OCRRunTest::rerunRefusals()
+{
+    std::unique_ptr<PDFOCRRuntime> runtime = createRuntime(QStringLiteral("rerun-refusals"));
+    PDFOCRDocumentState state(nullptr);
+    setDocument(state, createDocument(2));
+    QVERIFY(state.setPageResult(state.getRevision(), createLineResult(0, { QStringLiteral("word") })));
+    const int target = findWordId(state, 0, QStringLiteral("word"));
+    PDFOCRRerun rerun(&state, runtime.get(), nullptr);
+    QSignalSpy readySpy(&rerun, &PDFOCRRerun::candidateReady);
+
+    // No target, a page without a result (the reason of the guard), a word that is not there
+    QCOMPARE(rerun.start(PDFOCRRerunTarget()).status, PDFOCRPartStatus::Refused);
+    const PDFOCRPartOutcome noResult = rerun.start(PDFOCRRerunTarget{ PDFOCRRerunTarget::Kind::Word, 1, target });
+    QCOMPARE(noResult.status, PDFOCRPartStatus::Refused);
+    QCOMPARE(noResult.reason, PDFOCRReviewEdits(&state).getPageEditGuard(1).reason);
+    QCOMPARE(rerun.start(PDFOCRRerunTarget{ PDFOCRRerunTarget::Kind::Word, 0, target + 1000 }).status, PDFOCRPartStatus::Refused);
+    QCOMPARE(rerun.start(PDFOCRRerunTarget{ PDFOCRRerunTarget::Kind::Line, 0, target + 1000 }).status, PDFOCRPartStatus::Refused);
+
+    // A region is stage O4
+    const PDFOCRPartOutcome region = rerun.start(PDFOCRRerunTarget{ PDFOCRRerunTarget::Kind::Region, 0, 1 });
+    QCOMPARE(region.status, PDFOCRPartStatus::NotBuilt);
+    QVERIFY(region.reason.contains(QStringLiteral("O4")));
+
+    // A corrected page without a candidate of a run
+    QCOMPARE(rerun.start(PDFOCRRerunTarget{ PDFOCRRerunTarget::Kind::Page, 0, 0 }).reason, PDFOCRRerun::getNoPageCandidateText(0));
+
+    // The page in the job of a run: the reason of the guard
+    QVERIFY(state.setPagesInWork(state.getRevision(), { 0 }));
+    QCOMPARE(rerun.start(PDFOCRRerunTarget{ PDFOCRRerunTarget::Kind::Word, 0, target }).reason, PDFOCRReviewEdits::getRefusalText(PDFOCRPageEditRefusal::InWork, 0));
+    QVERIFY(state.setPagesInWork(state.getRevision(), {}));
+
+    // Another activity than None (a run prepares): the transition is not taken
+    QVERIFY(state.setActivity(PDFOCRActivity::Preparing));
+    QCOMPARE(rerun.start(PDFOCRRerunTarget{ PDFOCRRerunTarget::Kind::Word, 0, target }).reason, PDFOCRRerun::getBusyText());
+    QCOMPARE(state.getActivity(), PDFOCRActivity::Preparing);
+    QVERIFY(state.setActivity(PDFOCRActivity::None));
+
+    // Nothing started, nothing reported, no candidate
+    QCoreApplication::processEvents();
+    QCOMPARE(readySpy.count(), 0);
+    QVERIFY(!rerun.isRunning());
+    QVERIFY(!rerun.hasCandidate());
+    QCOMPARE(rerun.getCandidate().outcome.reason, PDFOCRRerun::getNoCandidateText());
+    QCOMPARE(runtime->getJobCount(), 0);
+    QVERIFY(state.getPagesInWork().empty());
+
+    // The runtime gone: refused
+    runtime->shutdown();
+    QCOMPARE(rerun.start(PDFOCRRerunTarget{ PDFOCRRerunTarget::Kind::Word, 0, target }).status, PDFOCRPartStatus::Refused);
+}
+
+void OCRRunTest::rerunMissingModel()
+{
+    // The models of the session's configuration are resolved, never downloaded: a missing model ends
+    // the rerun Failed with its reason, nothing is recognized
+    std::shared_ptr<OCRRunManagedEngineFactory> managed = std::make_shared<OCRRunManagedEngineFactory>();
+    PDFOCREngineRegistry::getInstance()->registerFactory(managed);
+    auto unregister = qScopeGuard([]() { PDFOCREngineRegistry::getInstance()->unregisterFactory(QStringLiteral("tesseract")); });
+
+    std::unique_ptr<PDFOCRRuntime> runtime = createRuntime(QStringLiteral("rerun-missing"));
+    PDFOCRDocumentState state(nullptr);
+    PDFOCRConfiguration configuration = createConfiguration();
+    configuration.engineId = QStringLiteral("tesseract");
+    configuration.languages = { QStringLiteral("ces") };
+    state.getSession()->setConfiguration(configuration);
+    state.setRevision(createEnvironment(createDocument(1)), PDFOCRDocumentFacts());
+    QVERIFY(state.setPageResult(state.getRevision(), createLineResult(0, { QStringLiteral("word") })));
+
+    PDFOCRRerun rerun(&state, runtime.get(), nullptr);
+    QSignalSpy readySpy(&rerun, &PDFOCRRerun::candidateReady);
+    QVERIFY(rerun.start(PDFOCRRerunTarget{ PDFOCRRerunTarget::Kind::Word, 0, findWordId(state, 0, QStringLiteral("word")) }).isDone());
+    QVERIFY(runtime->getActiveRecognitionCount() >= 1);
+    QVERIFY(readySpy.wait(timeout()));
+
+    const PDFOCRRerunCandidate candidate = rerun.getCandidate();
+    QCOMPARE(candidate.result, PDFOCRRerunCandidate::Result::Failed);
+    QCOMPARE(candidate.outcome.status, PDFOCRPartStatus::Failed);
+
+    // The reason is the one of the resolution of the models (the same resolution, done here again)
+    const PDFOCRModelManager::ResolveData resolved = runtime->getModelManager()->createResolveTask(configuration.engineId, configuration.languages, configuration.profile)();
+    QCOMPARE(resolved.error.code, PDFOCRErrorCode::MissingModel);
+    QCOMPARE(candidate.outcome.reason, resolved.error.message);
+    QCOMPARE(m_entered.load(), 0);
+    QCOMPARE(runtime->getJobCount(), 0);
+    QCOMPARE(state.getActivity(), PDFOCRActivity::None);
+    QVERIFY(state.getPagesInWork().empty());
+    QTRY_COMPARE_WITH_TIMEOUT(runtime->getActiveRecognitionCount(), 0, timeout());
+}
+
+void OCRRunTest::rerunStop()
+{
+    // Stop while the engine works: the activity Stopping, then the end Canceled, once; the text stays
+    std::unique_ptr<PDFOCRRuntime> runtime = createRuntime(QStringLiteral("rerun-stop"));
+    PDFOCRDocumentState state(nullptr);
+    setDocument(state, createDocument(1));
+    QVERIFY(runPass(state));
+    QVERIFY(state.setPageResult(state.getRevision(), createLineResult(0, { QStringLiteral("deve1oped") })));
+    setRerunHandler(QStringLiteral("developed"), QString());
+    m_allowed = 0;
+
+    PDFOCRRerun rerun(&state, runtime.get(), nullptr);
+    QSignalSpy readySpy(&rerun, &PDFOCRRerun::candidateReady);
+    OCRRunActivityLog log;
+    QObject context;
+    logActivities(state, log, &context);
+    QVERIFY(rerun.start(PDFOCRRerunTarget{ PDFOCRRerunTarget::Kind::Word, 0, findWordId(state, 0, QStringLiteral("deve1oped")) }).isDone());
+    QTRY_COMPARE_WITH_TIMEOUT(m_entered.load(), 1, timeout());
+
+    rerun.stop();
+    QCOMPARE(state.getActivity(), PDFOCRActivity::Stopping);
+    QVERIFY(rerun.isRunning());
+    QVERIFY(readySpy.wait(timeout()));
+    QCOMPARE(readySpy.count(), 1);
+
+    const PDFOCRRerunCandidate candidate = rerun.getCandidate();
+    QCOMPARE(candidate.outcome.status, PDFOCRPartStatus::Canceled);
+    QCOMPARE(candidate.result, PDFOCRRerunCandidate::Result::Failed);
+    QCOMPARE(log.activities, std::vector<PDFOCRActivity>({ PDFOCRActivity::Recognizing, PDFOCRActivity::Stopping, PDFOCRActivity::None }));
+    QCOMPARE(getWordTexts(state, 0), QStringList({ QStringLiteral("deve1oped") }));
+    QVERIFY(state.getPagesInWork().empty());
+
+    // Stopped before its job started (the work of the preparation runs): it ends at once
+    readySpy.clear();
+    PDFOCRDocumentState fresh(nullptr);
+    setDocument(fresh, createDocument(1));
+    QVERIFY(fresh.setPageResult(fresh.getRevision(), createLineResult(0, { QStringLiteral("word") })));
+    PDFOCRRerun freshRerun(&fresh, runtime.get(), nullptr);
+    QSignalSpy freshSpy(&freshRerun, &PDFOCRRerun::candidateReady);
+    QVERIFY(freshRerun.start(PDFOCRRerunTarget{ PDFOCRRerunTarget::Kind::Word, 0, findWordId(fresh, 0, QStringLiteral("word")) }).isDone());
+    freshRerun.stop();
+    QCOMPARE(freshSpy.count(), 1);
+    QCOMPARE(freshRerun.getCandidate().outcome.status, PDFOCRPartStatus::Canceled);
+    QCOMPARE(fresh.getActivity(), PDFOCRActivity::None);
+    QVERIFY(fresh.getPagesInWork().empty());
+}
+
+void OCRRunTest::rerunCancelEmitsOnlyTheState()
+{
+    // The retire of the tool (PDFAppOcrWorkspace::shutDown): cancel() releases the job, gives the
+    // state back and waits for nothing - the engine is still inside the page. It emits no signal of
+    // the rerun; the state's signals of the end ARE emitted, synchronously (R11a-19: the contract)
+    std::unique_ptr<PDFOCRRuntime> runtime = createRuntime(QStringLiteral("rerun-cancel"));
+    PDFOCRDocumentState state(nullptr);
+    setDocument(state, createDocument(1));
+    QVERIFY(runPass(state));
+    QVERIFY(state.setPageResult(state.getRevision(), createLineResult(0, { QStringLiteral("deve1oped") })));
+    setRerunHandler(QStringLiteral("developed"), QString());
+    m_allowed = 0;
+
+    std::unique_ptr<PDFOCRRerun> rerun = std::make_unique<PDFOCRRerun>(&state, runtime.get(), nullptr);
+    QSignalSpy readySpy(rerun.get(), &PDFOCRRerun::candidateReady);
+    QVERIFY(rerun->start(PDFOCRRerunTarget{ PDFOCRRerunTarget::Kind::Word, 0, findWordId(state, 0, QStringLiteral("deve1oped")) }).isDone());
+    QTRY_COMPARE_WITH_TIMEOUT(m_entered.load(), 1, timeout());
+
+    QSignalSpy inWorkSpy(&state, &PDFOCRDocumentState::pagesInWorkChanged);
+    QSignalSpy phaseSpy(&state, &PDFOCRDocumentState::phaseChanged);
+    rerun->cancel();
+    QVERIFY(!rerun->isRunning());
+    QCOMPARE(state.getActivity(), PDFOCRActivity::None);
+    QVERIFY(state.getPagesInWork().empty());
+    QCOMPARE(readySpy.count(), 0);
+    QCOMPARE(inWorkSpy.count(), 1);
+    QCOMPARE(phaseSpy.count(), 1);
+
+    // The job ends by itself (it was asked to stop) and is deleted by the runtime; nothing reaches the rerun
+    QTRY_COMPARE_WITH_TIMEOUT(runtime->getJobCount(), 0, timeout());
+    QCOMPARE(readySpy.count(), 0);
+    QVERIFY(!rerun->hasCandidate());
+
+    // Deleted before the state, as the workspace does
+    rerun.reset();
+    QCOMPARE(getWordTexts(state, 0), QStringList({ QStringLiteral("deve1oped") }));
+}
+
+void OCRRunTest::rerunNewRevision()
+{
+    // A new revision while the rerun runs: the rerun ends Canceled with the reason, once; its job is
+    // released; nothing lands in the new revision
+    std::unique_ptr<PDFOCRRuntime> runtime = createRuntime(QStringLiteral("rerun-revision"));
+    const PDFDocumentPointer document = createDocument(1);
+    PDFOCRDocumentState state(nullptr);
+    setDocument(state, document);
+    QVERIFY(runPass(state));
+    QVERIFY(state.setPageResult(state.getRevision(), createLineResult(0, { QStringLiteral("deve1oped") })));
+    setRerunHandler(QStringLiteral("developed"), QString());
+    m_allowed = 0;
+
+    PDFOCRRerun rerun(&state, runtime.get(), nullptr);
+    QSignalSpy readySpy(&rerun, &PDFOCRRerun::candidateReady);
+    QVERIFY(rerun.start(PDFOCRRerunTarget{ PDFOCRRerunTarget::Kind::Word, 0, findWordId(state, 0, QStringLiteral("deve1oped")) }).isDone());
+    QTRY_COMPARE_WITH_TIMEOUT(m_entered.load(), 1, timeout());
+
+    state.setRevision(createEnvironment(document), PDFOCRDocumentFacts());
+    QCOMPARE(readySpy.count(), 1);
+    QVERIFY(!rerun.isRunning());
+    QCOMPARE(rerun.getCandidate().outcome.status, PDFOCRPartStatus::Canceled);
+    QCOMPARE(rerun.getCandidate().outcome.reason, PDFOCRRerun::getRevisionChangedText());
+    QVERIFY(!rerun.hasCandidate());
+    QCOMPARE(state.getActivity(), PDFOCRActivity::None);
+
+    m_allowed = 1000000;
+    QTRY_COMPARE_WITH_TIMEOUT(runtime->getJobCount(), 0, timeout());
+    QCOMPARE(readySpy.count(), 1);
+    QVERIFY(!state.getRevisionData<PDFOCRRerunData>(state.getRevision())->hasCandidate);
+}
+
+void OCRRunTest::rerunTextChangedBeforeTheChoice()
+{
+    // The user changes the word after the comparison was made (the rerun has ended, the page can be
+    // edited): Replace refuses with the reason, the current text stays, the candidate is gone
+    std::unique_ptr<PDFOCRRuntime> runtime = createRuntime(QStringLiteral("rerun-changed"));
+    PDFOCRDocumentState state(nullptr);
+    setDocument(state, createDocument(1));
+    QVERIFY(state.setPageResult(state.getRevision(), createLineResult(0, { QStringLiteral("deve1oped") })));
+    const int target = findWordId(state, 0, QStringLiteral("deve1oped"));
+    setRerunHandler(QStringLiteral("developed"), QString());
+
+    PDFOCRRerun rerun(&state, runtime.get(), nullptr);
+    QSignalSpy readySpy(&rerun, &PDFOCRRerun::candidateReady);
+    QVERIFY(rerun.start(PDFOCRRerunTarget{ PDFOCRRerunTarget::Kind::Word, 0, target }).isDone());
+    QVERIFY(readySpy.wait(timeout()));
+    QVERIFY(rerun.hasCandidate());
+
+    QVERIFY(state.getSession()->setWordText(0, target, QStringLiteral("devel0ped")));
+    const PDFOCRPartOutcome outcome = rerun.applyCandidate(true);
+    QCOMPARE(outcome.status, PDFOCRPartStatus::Refused);
+    QCOMPARE(outcome.reason, PDFOCRRerun::getTextChangedText());
+    QCOMPARE(getWordTexts(state, 0), QStringList({ QStringLiteral("devel0ped") }));
+    QVERIFY(!rerun.hasCandidate());
+
+    // A page that cannot be edited at the choice (a run publishes it in work): the reason of the guard
+    readySpy.clear();
+    QVERIFY(rerun.start(PDFOCRRerunTarget{ PDFOCRRerunTarget::Kind::Word, 0, target }).isDone());
+    QVERIFY(readySpy.wait(timeout()));
+    QVERIFY(state.setPagesInWork(state.getRevision(), { 0 }));
+    const PDFOCRPartOutcome inWork = rerun.applyCandidate(true);
+    QCOMPARE(inWork.reason, PDFOCRReviewEdits::getRefusalText(PDFOCRPageEditRefusal::InWork, 0));
+    QCOMPARE(getWordTexts(state, 0), QStringList({ QStringLiteral("devel0ped") }));
+}
+
+void OCRRunTest::rerunComparePages()
+{
+    // Frames 47 / 80: the run with the policy Compare left a new result of each corrected page; the
+    // pages are compared one after another (the caller starts the next one), each decided by the
+    // user: Replace is one undo step, Keep Current drops the new result
+    std::unique_ptr<PDFOCRRuntime> runtime = createRuntime(QStringLiteral("rerun-compare"));
+    PDFOCRDocumentState state(nullptr);
+    setDocument(state, createDocument(3));
+    QVERIFY(runPass(state));
+    for (PDFInteger pageIndex = 0; pageIndex < 3; ++pageIndex)
+    {
+        PDFOCRPageResult result = createLineResult(pageIndex, { QStringLiteral("summarizes"), QStringLiteral("the"), QStringLiteral("market"), QStringLiteral("deve1oped") });
+        result.pageFingerprint = state.getPageFingerprint(pageIndex);
+        QVERIFY(state.setPageResult(state.getRevision(), std::move(result)));
+    }
+
+    // A correction by hand on page 0 (its word "market" was "rnarket")
+    PDFOCRSession* session = state.getSession();
+    QVERIFY(session->setWordText(0, findWordId(state, 0, QStringLiteral("market")), QStringLiteral("market2")));
+    session->clearHistory();
+
+    // The candidates of the run (as PDFOCRRun keeps them for the compared pages)
+    PDFOCRRunData* runData = state.getRevisionData<PDFOCRRunData>(state.getRevision());
+    QVERIFY(runData);
+    runData->candidates[0] = createLineResult(0, { QStringLiteral("summarizes"), QStringLiteral("the"), QStringLiteral("rnarket"), QStringLiteral("developed") });
+    runData->candidates[2] = createLineResult(2, { QStringLiteral("summarizes"), QStringLiteral("the"), QStringLiteral("market"), QStringLiteral("developed") });
+    runData->candidates[0].pageFingerprint = state.getPageFingerprint(0);
+    runData->candidates[2].pageFingerprint = state.getPageFingerprint(2);
+
+    PDFOCRRerun rerun(&state, runtime.get(), nullptr);
+    QSignalSpy readySpy(&rerun, &PDFOCRRerun::candidateReady);
+    QCOMPARE(rerun.getComparePages(), std::vector<PDFInteger>({ 0, 2 }));
+
+    // Page 1 has no candidate
+    QCOMPARE(rerun.start(PDFOCRRerunTarget{ PDFOCRRerunTarget::Kind::Page, 1, 0 }).status, PDFOCRPartStatus::Refused);
+
+    // Page 0: delivered from the event loop, never inside start(); no job, no activity
+    QVERIFY(rerun.start(PDFOCRRerunTarget{ PDFOCRRerunTarget::Kind::Page, 0, 0 }).isDone());
+    QCOMPARE(readySpy.count(), 0);
+    QCOMPARE(state.getActivity(), PDFOCRActivity::None);
+    QVERIFY(!state.isPageInWork(0));
+    QVERIFY(readySpy.wait(timeout()));
+    QCOMPARE(runtime->getJobCount(), 0);
+
+    PDFOCRRerunCandidate candidate = rerun.getCandidate();
+    QCOMPARE(candidate.result, PDFOCRRerunCandidate::Result::Found);
+    QCOMPARE(candidate.target.kind, PDFOCRRerunTarget::Kind::Page);
+    QCOMPARE(candidate.currentText, QStringLiteral("summarizes the market2 deve1oped"));
+    QCOMPARE(candidate.newText, QStringLiteral("summarizes the rnarket developed"));
+    QCOMPARE(candidate.comparison.changedWords, 2);
+    QCOMPARE(candidate.comparison.lostCorrections, 1);
+    QCOMPARE(candidate.comparison.lines.size(), size_t(1));
+    QCOMPARE(candidate.comparison.lines.front().blockNumber, 1);
+    QCOMPARE(candidate.comparison.lines.front().lineNumber, 1);
+    QVERIFY(candidate.comparison.lines.front().current[2].isCorrected);
+    QVERIFY(!candidate.comparison.lines.front().current[3].isCorrected);
+
+    // Replace: one undo step, the next page
+    QVERIFY(rerun.applyCandidate(true).isDone());
+    QCOMPARE(getWordTexts(state, 0), QStringList({ QStringLiteral("summarizes"), QStringLiteral("the"), QStringLiteral("rnarket"), QStringLiteral("developed") }));
+    QCOMPARE(session->getUndoPages(), std::vector<PDFInteger>({ 0 }));
+    QCOMPARE(rerun.getComparePages(), std::vector<PDFInteger>({ 2 }));
+
+    // Page 2: Keep Current - its candidate is dropped, its text stays
+    readySpy.clear();
+    QVERIFY(rerun.start(PDFOCRRerunTarget{ PDFOCRRerunTarget::Kind::Page, 2, 0 }).isDone());
+    QVERIFY(readySpy.wait(timeout()));
+    QCOMPARE(rerun.getCandidate().comparison.changedWords, 1);
+    QCOMPARE(rerun.getCandidate().comparison.lostCorrections, 0);
+    QVERIFY(rerun.applyCandidate(false).isDone());
+    QCOMPARE(getWordTexts(state, 2), QStringList({ QStringLiteral("summarizes"), QStringLiteral("the"), QStringLiteral("market"), QStringLiteral("deve1oped") }));
+    QVERIFY(rerun.getComparePages().empty());
+
+    // A page candidate without text: nothing to choose, dropped, the current text kept
+    runData = state.getRevisionData<PDFOCRRunData>(state.getRevision());
+    PDFOCRPageResult empty;
+    empty.pageIndex = 1;
+    empty.state = PDFOCRPageState::NoText;
+    runData->candidates[1] = empty;
+    readySpy.clear();
+    QVERIFY(rerun.start(PDFOCRRerunTarget{ PDFOCRRerunTarget::Kind::Page, 1, 0 }).isDone());
+    QVERIFY(readySpy.wait(timeout()));
+    QCOMPARE(rerun.getCandidate().result, PDFOCRRerunCandidate::Result::NothingFound);
+    QVERIFY(rerun.getComparePages().empty());
+    QCOMPARE(getWordTexts(state, 1).size(), qsizetype(4));
+}
+
+void OCRRunTest::rerunCompareFunction()
+{
+    // Frame 80: "Block 3, line 1" market (corrected by hand) -> rnarket, deve1oped -> developed;
+    // "Block 4, line 2" Nordic -> Nordlc: 3 words, 1 manual correction would be lost
+    const std::vector<PDFOCRRerunCompareWord> current = {
+        { QStringLiteral("summarizes"), 3, 1, false }, { QStringLiteral("how"), 3, 1, false }, { QStringLiteral("the"), 3, 1, false },
+        { QStringLiteral("market"), 3, 1, true }, { QStringLiteral("deve1oped"), 3, 1, false }, { QStringLiteral("during"), 3, 1, false },
+        { QStringLiteral("the"), 3, 1, false }, { QStringLiteral("year"), 3, 1, false },
+        { QStringLiteral("contracts"), 4, 1, false }, { QStringLiteral("in"), 4, 2, false }, { QStringLiteral("the"), 4, 2, false },
+        { QStringLiteral("Nordic"), 4, 2, false }, { QStringLiteral("countries"), 4, 2, false } };
+    const std::vector<QString> recognized = { QStringLiteral("summarizes"), QStringLiteral("how"), QStringLiteral("the"), QStringLiteral("rnarket"),
+                                              QStringLiteral("developed"), QStringLiteral("during"), QStringLiteral("the"), QStringLiteral("year"),
+                                              QStringLiteral("contracts"), QStringLiteral("in"), QStringLiteral("the"), QStringLiteral("Nordlc"),
+                                              QStringLiteral("countries") };
+    const PDFOCRRerunComparison comparison = PDFOCRRerun::compare(current, recognized);
+    QCOMPARE(comparison.changedWords, 3);
+    QCOMPARE(comparison.lostCorrections, 1);
+    QCOMPARE(comparison.omittedLines, 0);
+    QCOMPARE(comparison.lines.size(), size_t(2));
+
+    const PDFOCRRerunLineDifference& first = comparison.lines[0];
+    QCOMPARE(first.blockNumber, 3);
+    QCOMPARE(first.lineNumber, 1);
+    QCOMPARE(first.current.size(), size_t(8));
+    QCOMPARE(first.recognized.size(), size_t(8));
+    QCOMPARE(first.current[3], (PDFOCRRerunToken{ QStringLiteral("market"), true, true }));
+    QCOMPARE(first.current[4], (PDFOCRRerunToken{ QStringLiteral("deve1oped"), true, false }));
+    QCOMPARE(first.recognized[3], (PDFOCRRerunToken{ QStringLiteral("rnarket"), true, false }));
+    QCOMPARE(first.recognized[4], (PDFOCRRerunToken{ QStringLiteral("developed"), true, false }));
+    QCOMPARE(first.recognized[5], (PDFOCRRerunToken{ QStringLiteral("during"), false, false }));
+
+    const PDFOCRRerunLineDifference& second = comparison.lines[1];
+    QCOMPARE(second.blockNumber, 4);
+    QCOMPARE(second.lineNumber, 2);
+    QCOMPARE(second.current.size(), size_t(4));
+    QCOMPARE(second.recognized[2], (PDFOCRRerunToken{ QStringLiteral("Nordlc"), true, false }));
+
+    // The unchanged line "Block 4, line 1" is not listed; equal texts have no difference at all
+    QVERIFY(PDFOCRRerun::compare(current, { QStringLiteral("summarizes") }).changedWords > 0);
+    std::vector<QString> same;
+    for (const PDFOCRRerunCompareWord& word : current)
+    {
+        same.push_back(word.text);
+    }
+    const PDFOCRRerunComparison equal = PDFOCRRerun::compare(current, same);
+    QCOMPARE(equal.changedWords, 0);
+    QVERIFY(equal.lines.empty());
+
+    // A word missing and a word added: each a changed word, at the line of its place
+    const PDFOCRRerunComparison inserted = PDFOCRRerun::compare({ { QStringLiteral("a"), 1, 1, false }, { QStringLiteral("c"), 1, 1, false } },
+                                                                { QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c") });
+    QCOMPARE(inserted.changedWords, 1);
+    QCOMPARE(inserted.lines.size(), size_t(1));
+    QCOMPARE(inserted.lines.front().recognized[1], (PDFOCRRerunToken{ QStringLiteral("b"), true, false }));
+    const PDFOCRRerunComparison removed = PDFOCRRerun::compare({ { QStringLiteral("a"), 1, 1, false }, { QStringLiteral("b"), 1, 1, true }, { QStringLiteral("c"), 1, 1, false } },
+                                                               { QStringLiteral("a"), QStringLiteral("c") });
+    QCOMPARE(removed.changedWords, 1);
+    QCOMPARE(removed.lostCorrections, 1);
+
+    // Nothing current (a page that had no word): one line without a number
+    const PDFOCRRerunComparison fromNothing = PDFOCRRerun::compare({}, { QStringLiteral("new"), QStringLiteral("text") });
+    QCOMPARE(fromNothing.changedWords, 2);
+    QCOMPARE(fromNothing.lines.size(), size_t(1));
+    QCOMPARE(fromNothing.lines.front().blockNumber, 0);
+}
+
+void OCRRunTest::rerunCompareBounds()
+{
+    // A gap without an anchor (only repeated words) is compared word by word up to MaximumGapCells
+    // cells: "p q p q ..." against "q p q p ..." of 100 words (10 000 cells) differs by its first
+    // and its last word; of 300 words (90 000 cells) the gap counts as changed as a whole
+    auto alternating = [](int count, bool startsWithP)
+    {
+        std::vector<PDFOCRRerunCompareWord> current;
+        std::vector<QString> recognized;
+        for (int i = 0; i < count; ++i)
+        {
+            const bool isP = (i % 2 == 0) == startsWithP;
+            current.push_back(PDFOCRRerunCompareWord{ isP ? QStringLiteral("p") : QStringLiteral("q"), 1, 1 + i / 20, false });
+            recognized.push_back(isP ? QStringLiteral("q") : QStringLiteral("p"));
+        }
+        return std::make_pair(current, recognized);
+    };
+
+    const auto small = alternating(100, true);
+    QVERIFY(qint64(100) * 100 <= PDFOCRRerun::MaximumGapCells);
+    QCOMPARE(PDFOCRRerun::compare(small.first, small.second).changedWords, 2);
+
+    const auto large = alternating(300, true);
+    QVERIFY(qint64(300) * 300 > PDFOCRRerun::MaximumGapCells);
+    const PDFOCRRerunComparison whole = PDFOCRRerun::compare(large.first, large.second);
+    QCOMPARE(whole.changedWords, 300);
+    QCOMPARE(whole.lines.size(), size_t(15));
+
+    // A page of 200 000 words with one changed word: the anchors find it (nothing quadratic), and no
+    // more than MaximumLines lines are listed
+    std::vector<PDFOCRRerunCompareWord> current;
+    std::vector<QString> recognized;
+    current.reserve(200000);
+    recognized.reserve(200000);
+    for (int i = 0; i < 200000; ++i)
+    {
+        const QString text = QStringLiteral("w%1").arg(i);
+        current.push_back(PDFOCRRerunCompareWord{ text, 1 + i / 1000, 1 + (i % 1000) / 10, false });
+        recognized.push_back(i == 123456 ? QStringLiteral("changed") : text);
+    }
+    const PDFOCRRerunComparison one = PDFOCRRerun::compare(current, recognized);
+    QCOMPARE(one.changedWords, 1);
+    QCOMPARE(one.lines.size(), size_t(1));
+    QCOMPARE(one.lines.front().blockNumber, 1 + 123456 / 1000);
+
+    // Every line changed: the list stops at MaximumLines, the rest is counted
+    std::vector<QString> allChanged;
+    for (int i = 0; i < 5000; ++i)
+    {
+        allChanged.push_back(i % 10 == 0 ? QStringLiteral("x%1").arg(i) : current[size_t(i)].text);
+    }
+    std::vector<PDFOCRRerunCompareWord> firstWords(current.begin(), current.begin() + 5000);
+    const PDFOCRRerunComparison many = PDFOCRRerun::compare(firstWords, allChanged);
+    QCOMPARE(many.changedWords, 500);
+    QCOMPARE(int(many.lines.size()), PDFOCRRerunComparison::MaximumLines);
+    QCOMPARE(many.omittedLines, 500 - PDFOCRRerunComparison::MaximumLines);
+}
+
+// -------------------------------------------------------------------------
+// The fixes after the reviews R11a / R11b (stage O3, FX11a)
+// -------------------------------------------------------------------------
+
+void OCRRunTest::rerunPageReplaceUndoesTheFlag()
+{
+    // R11a-2: one user action, one undo step - a page Replace by a candidate recognized as review-only makes the page
+    // review-only INSIDE its step; its Undo gives the old result back AND its flag (the page is written again)
+    std::unique_ptr<PDFOCRRuntime> runtime = createRuntime(QStringLiteral("rerun-flag"));
+    PDFOCRDocumentState state(nullptr);
+    setDocument(state, createDocument(1));
+    QVERIFY(runPass(state));
+    PDFOCRPageResult result = createLineResult(0, { QStringLiteral("the"), QStringLiteral("market") });
+    result.pageFingerprint = state.getPageFingerprint(0);
+    QVERIFY(state.setPageResult(state.getRevision(), std::move(result)));
+    PDFOCRSession* session = state.getSession();
+    QVERIFY(!session->getPage(0)->reviewOnly);
+
+    PDFOCRRunData* runData = state.getRevisionData<PDFOCRRunData>(state.getRevision());
+    runData->candidates[0] = createLineResult(0, { QStringLiteral("the"), QStringLiteral("rnarket") });
+    runData->candidates[0].pageFingerprint = state.getPageFingerprint(0);
+    runData->candidates[0].reviewOnly = true;
+
+    PDFOCRRerun rerun(&state, runtime.get(), nullptr);
+    QSignalSpy readySpy(&rerun, &PDFOCRRerun::candidateReady);
+    QVERIFY(rerun.start(PDFOCRRerunTarget{ PDFOCRRerunTarget::Kind::Page, 0, 0 }).isDone());
+    QVERIFY(readySpy.wait(timeout()));
+    QVERIFY(rerun.applyCandidate(true).isDone());
+    QVERIFY(session->getPage(0)->reviewOnly);
+    QCOMPARE(getWordTexts(state, 0), QStringList({ QStringLiteral("the"), QStringLiteral("rnarket") }));
+
+    const PDFOCRApplyRequest request;
+    QVERIFY(PDFOCRApplyPlanner::getPagesToWrite(&state, request).empty());
+
+    // ONE step: its Undo restores the record and the flag together
+    QCOMPARE(session->getUndoPages(), std::vector<PDFInteger>({ 0 }));
+    session->undo();
+    QVERIFY(!session->canUndo());
+    QCOMPARE(getWordTexts(state, 0), QStringList({ QStringLiteral("the"), QStringLiteral("market") }));
+    QVERIFY(!session->getPage(0)->reviewOnly);
+    QCOMPARE(PDFOCRApplyPlanner::getPagesToWrite(&state, request), std::vector<PDFInteger>({ 0 }));
+
+    // ... and the Redo both again
+    session->redo();
+    QVERIFY(session->getPage(0)->reviewOnly);
+
+    // Every other step keeps the flag of the record (O2: the flag is no part of an edit)
+    session->setPageReviewOnly(0, false);
+    QVERIFY(session->setWordText(0, findWordId(state, 0, QStringLiteral("rnarket")), QStringLiteral("market")));
+    session->undo();
+    QVERIFY(!session->getPage(0)->reviewOnly);
+}
+
+void OCRRunTest::runPagesInWorkFromTheStart()
+{
+    // R11a-5: a page the run will recognize is in work from the first moment of Preparing - an edit of it is refused
+    // with the reason "in work" (the run never replaces a correction made meanwhile) - and is released on every way out
+    std::unique_ptr<PDFOCRRuntime> runtime = createRuntime(QStringLiteral("run-in-work"));
+    const PDFDocumentPointer document = createDocument(2);
+    PDFOCRDocumentState state(nullptr);
+    setDocument(state, document);
+    QVERIFY(runPass(state));
+    QVERIFY(state.setPageResult(state.getRevision(), createResult(0, state.getPageFingerprint(0), QStringLiteral("previous"))));
+    const PDFOCRReviewEdits edits(&state);
+    QVERIFY(edits.getPageEditGuard(0).isDone());
+
+    PDFOCRRun run(&state, runtime.get(), nullptr);
+    QSignalSpy finishedSpy(&run, &PDFOCRRun::finished);
+    QVERIFY(run.start(createPlan(state, runtime.get())).isDone());
+    QCOMPARE(state.getActivity(), PDFOCRActivity::Preparing);
+    QCOMPARE(state.getPagesInWork(), std::set<PDFInteger>({ 0, 1 }));
+    QCOMPARE(edits.getPageEditRefusal(0), PDFOCRPageEditRefusal::InWork);
+    QCOMPARE(edits.getPageEditGuard(0).reason, PDFOCRReviewEdits::getRefusalText(PDFOCRPageEditRefusal::InWork, 0));
+
+    // Way out 1: a stop during Preparing
+    run.stop();
+    QCOMPARE(finishedSpy.count(), 1);
+    QVERIFY(state.getPagesInWork().empty());
+    QVERIFY(edits.getPageEditGuard(0).isDone());
+
+    // Way out 2: the normal end of the run
+    QTRY_COMPARE_WITH_TIMEOUT(run.getLiveWorks(), 0, timeout());
+    QVERIFY(run.start(createPlan(state, runtime.get())).isDone());
+    QVERIFY(state.isPageInWork(0));
+    QVERIFY(finishedSpy.wait(timeout()));
+    QVERIFY(finishedSpy.back().front().value<PDFOCRRunReport>().outcome.isDone());
+    QVERIFY(state.getPagesInWork().empty());
+
+    // Way out 3: a new revision abandons the run while it prepares
+    QTRY_COMPARE_WITH_TIMEOUT(run.getLiveWorks(), 0, timeout());
+    QVERIFY(run.start(createPlan(state, runtime.get())).isDone());
+    QVERIFY(state.isPageInWork(1));
+    state.setRevision(createEnvironment(document), PDFOCRDocumentFacts());
+    QVERIFY(!run.isRunning());
+    QVERIFY(state.getPagesInWork().empty());
+
+    // Way out 4: the plan after the analysis drops the page (its own layer is skipped) - released
+    const PDFDocumentPointer layered = addOwnLayer(*createDocument(1), 0, QStringLiteral("layer"));
+    QVERIFY(layered);
+    PDFOCRDocumentState other(nullptr);
+    setDocument(other, layered);
+    PDFOCRRun otherRun(&other, runtime.get(), nullptr);
+    QSignalSpy otherSpy(&otherRun, &PDFOCRRun::finished);
+    QVERIFY(otherRun.start(createPlan(other, runtime.get())).isDone());
+    QVERIFY(other.isPageInWork(0));
+    QVERIFY(otherSpy.wait(timeout()));
+    QCOMPARE(otherSpy.front().front().value<PDFOCRRunReport>().outcome.status, PDFOCRPartStatus::Refused);
+    QVERIFY(other.getPagesInWork().empty());
+}
+
+void OCRRunTest::finalPlanReleasesSkippedPages()
+{
+    // R11c-6: the final plan of the run (after its analysis) releases at once the page it drops, before the job starts
+    // (the models and the missing fingerprints are made off the thread between them). Page 1 has its own text layer
+    // (skipped by the analysis), page 2 is recognized behind the closed gate: when the run writes the record of the
+    // skipped page - in the final plan, before the job - page 1 is no page in work any more, page 2 still is
+    std::unique_ptr<PDFOCRRuntime> runtime = createRuntime(QStringLiteral("final-plan-release"));
+    const PDFDocumentPointer layered = addOwnLayer(*createDocument(2), 0, QStringLiteral("layer"));
+    QVERIFY(layered);
+    PDFOCRDocumentState state(nullptr);
+    setDocument(state, layered);
+    m_allowed = 0;
+    bool hasSkipRecord = false;
+    bool isSkippedInWork = true;
+    bool isOtherInWork = false;
+    connect(&state, &PDFOCRDocumentState::pageChanged, &state, [&state, &hasSkipRecord, &isSkippedInWork, &isOtherInWork](qint64 pageIndex)
+    {
+        const PDFOCRPageResult* result = state.getSession()->getPage(0);
+        if (pageIndex == 0 && !hasSkipRecord && result && result->state == PDFOCRPageState::Skipped)
+        {
+            hasSkipRecord = true;
+            isSkippedInWork = state.isPageInWork(0);
+            isOtherInWork = state.isPageInWork(1);
+        }
+    });
+
+    PDFOCRRun run(&state, runtime.get(), nullptr);
+    QSignalSpy finishedSpy(&run, &PDFOCRRun::finished);
+    QVERIFY(run.start(createPlan(state, runtime.get())).isDone());
+    QCOMPARE(state.getPagesInWork(), std::set<PDFInteger>({ 0, 1 }));
+    QTRY_COMPARE_WITH_TIMEOUT(m_entered.load(), 1, timeout());
+    QVERIFY(hasSkipRecord);
+    QVERIFY(!isSkippedInWork);
+    QVERIFY(isOtherInWork);
+    QCOMPARE(state.getPagesInWork(), std::set<PDFInteger>({ 1 }));
+
+    m_allowed = 1000000;
+    QVERIFY(finishedSpy.wait(timeout()));
+    QVERIFY(finishedSpy.front().front().value<PDFOCRRunReport>().outcome.isDone());
+    QVERIFY(state.getPagesInWork().empty());
+}
+
+void OCRRunTest::rerunAreaOfTheBox()
+{
+    // R11a-6: the margin is a quarter of the height of the box perpendicular to its baseline, grown along the box and
+    // its normal, then clipped by the media box; a box of zero size is refused with a reason of its own
+    // A horizontal word 40 x 12: 3 on each side
+    QCOMPARE(PDFOCRRerun::getArea(PDFOCRQuad::fromRect(QRectF(10, 20, 40, 12))), QRectF(7, 17, 46, 18));
+
+    // A line running upward on a page turned by 90 degrees (the canonical space): 400 long, 12 high - the margin is
+    // 3, not a quarter of the length of the line
+    PDFOCRQuad vertical;
+    vertical.points = { QPointF(100, 10), QPointF(100, 410), QPointF(88, 410), QPointF(88, 10) };
+    QCOMPARE(vertical.height(), 12.0);
+    QCOMPARE(PDFOCRRerun::getArea(vertical), QRectF(85, 7, 18, 406));
+
+    // The area the job gets: the word (5, 40, 25 x 15) of the page 200 x 100 grown by 3.75, inside of the page
+    std::unique_ptr<PDFOCRRuntime> runtime = createRuntime(QStringLiteral("rerun-area"));
+    PDFOCRDocumentState state(nullptr);
+    setDocument(state, createDocument(1));
+    QVERIFY(runPass(state));
+    PDFOCRPageResult result = createLineResult(0, { QStringLiteral("deve1oped"), QStringLiteral("flat") });
+    result.blocks.front().lines.front().words.back().quad = PDFOCRQuad::fromRect(QRectF(60, 40, 0, 15));
+    QVERIFY(state.setPageResult(state.getRevision(), std::move(result)));
+    setRerunHandler(QStringLiteral("developed"), QString());
+    PDFOCRRerun rerun(&state, runtime.get(), nullptr);
+    QSignalSpy readySpy(&rerun, &PDFOCRRerun::candidateReady);
+
+    // The box of zero size: refused, nothing starts
+    const PDFOCRPartOutcome flat = rerun.start(PDFOCRRerunTarget{ PDFOCRRerunTarget::Kind::Word, 0, findWordId(state, 0, QStringLiteral("flat")) });
+    QCOMPARE(flat.status, PDFOCRPartStatus::Refused);
+    QCOMPARE(flat.reason, PDFOCRRerun::getNoBoxText());
+    QVERIFY(!rerun.isRunning());
+
+    QVERIFY(rerun.start(PDFOCRRerunTarget{ PDFOCRRerunTarget::Kind::Word, 0, findWordId(state, 0, QStringLiteral("deve1oped")) }).isDone());
+    QCOMPARE(rerun.getRunningArea(), QRectF(1.25, 36.25, 32.5, 22.5));
+    QVERIFY(readySpy.wait(timeout()));
+}
+
+void OCRRunTest::rerunLostReviewsOfAPage()
+{
+    // R11a-7: the comparison of a page counts every decided word the replacement does not keep - the confirmations,
+    // the Not text marks and the box corrections of matched words ("reviewed words would be reviewed again"); the
+    // review state of a matched word is not carried into the replacement
+    std::unique_ptr<PDFOCRRuntime> runtime = createRuntime(QStringLiteral("rerun-reviews"));
+    PDFOCRDocumentState state(nullptr);
+    setDocument(state, createDocument(1));
+    QVERIFY(runPass(state));
+    const QStringList texts = { QStringLiteral("summarizes"), QStringLiteral("the"), QStringLiteral("market"), QStringLiteral("deve1oped") };
+    PDFOCRPageResult result = createLineResult(0, texts);
+    result.pageFingerprint = state.getPageFingerprint(0);
+    QVERIFY(state.setPageResult(state.getRevision(), std::move(result)));
+    PDFOCRSession* session = state.getSession();
+    QVERIFY(session->setWordReviewState(0, findWordId(state, 0, QStringLiteral("summarizes")), PDFOCRReviewState::Confirmed));
+    QVERIFY(session->setWordReviewState(0, findWordId(state, 0, QStringLiteral("deve1oped")), PDFOCRReviewState::Confirmed));
+    QVERIFY(session->setWordReviewState(0, findWordId(state, 0, QStringLiteral("the")), PDFOCRReviewState::Discarded));
+    QVERIFY(session->setWordQuad(0, findWordId(state, 0, QStringLiteral("market")), PDFOCRQuad::fromRect(QRectF(66, 40, 26, 15))));
+
+    PDFOCRRunData* runData = state.getRevisionData<PDFOCRRunData>(state.getRevision());
+    runData->candidates[0] = createLineResult(0, texts);
+    runData->candidates[0].pageFingerprint = state.getPageFingerprint(0);
+
+    PDFOCRRerun rerun(&state, runtime.get(), nullptr);
+    QSignalSpy readySpy(&rerun, &PDFOCRRerun::candidateReady);
+    QVERIFY(rerun.start(PDFOCRRerunTarget{ PDFOCRRerunTarget::Kind::Page, 0, 0 }).isDone());
+    QVERIFY(readySpy.wait(timeout()));
+    const PDFOCRRerunComparison comparison = rerun.getCandidate().comparison;
+
+    // "the" (Not text) is no word of the current text: one word more in the new one
+    QCOMPARE(comparison.changedWords, 1);
+    QCOMPARE(comparison.lostCorrections, 0);
+    QCOMPARE(comparison.lostReviews, 4);
+    QVERIFY(!PDFOCRRerun::isSameText(comparison));
+
+    // A word or a line counts no lost review (its replacement keeps the other words)
+    const PDFOCRRerunComparison line = PDFOCRRerun::compare({ { QStringLiteral("a"), 1, 1, false, false } }, { QStringLiteral("a") });
+    QCOMPARE(line.lostReviews, 0);
+    QVERIFY(PDFOCRRerun::isSameText(line));
+}
+
+void OCRRunTest::rerunRuntimeShutDown()
+{
+    // R11a-8: the runtime shut down while a rerun runs: the slot of the job's destroyed only forgets it - nothing is
+    // emitted inside the destructor of the job; the rerun ends from the event loop, Canceled with the reason
+    std::unique_ptr<PDFOCRRuntime> runtime = createRuntime(QStringLiteral("rerun-shutdown"));
+    PDFOCRDocumentState state(nullptr);
+    setDocument(state, createDocument(1));
+    QVERIFY(runPass(state));
+    QVERIFY(state.setPageResult(state.getRevision(), createLineResult(0, { QStringLiteral("deve1oped") })));
+    setRerunHandler(QStringLiteral("developed"), QString());
+    m_allowed = 0;
+
+    PDFOCRRerun rerun(&state, runtime.get(), nullptr);
+    QSignalSpy readySpy(&rerun, &PDFOCRRerun::candidateReady);
+    QVERIFY(rerun.start(PDFOCRRerunTarget{ PDFOCRRerunTarget::Kind::Word, 0, findWordId(state, 0, QStringLiteral("deve1oped")) }).isDone());
+    QTRY_COMPARE_WITH_TIMEOUT(m_entered.load(), 1, timeout());
+
+    QSignalSpy phaseSpy(&state, &PDFOCRDocumentState::phaseChanged);
+    runtime->shutdown();
+    QCOMPARE(readySpy.count(), 0);
+    QCOMPARE(phaseSpy.count(), 0);
+
+    QTRY_COMPARE_WITH_TIMEOUT(readySpy.count(), 1, timeout());
+    QVERIFY(!rerun.isRunning());
+    QCOMPARE(rerun.getCandidate().outcome.status, PDFOCRPartStatus::Canceled);
+    QCOMPARE(rerun.getCandidate().outcome.reason, PDFOCRRuntime::getRefusalText(PDFOCRRuntimeRefusal::ShutDown));
+    QCOMPARE(state.getActivity(), PDFOCRActivity::None);
+    QVERIFY(state.getPagesInWork().empty());
+    QCOMPARE(getWordTexts(state, 0), QStringList({ QStringLiteral("deve1oped") }));
+}
+
+void OCRRunTest::rerunLineAboveTheBound()
+{
+    // R11a-11: the rerun of a line above PDFOCRReviewEdits::MaximumAlignedLineWords words is refused with the reason
+    // (every new word would name every old word); the words of the line stay
+    std::unique_ptr<PDFOCRRuntime> runtime = createRuntime(QStringLiteral("rerun-long-line"));
+    PDFOCRDocumentState state(nullptr);
+    setDocument(state, createDocument(1));
+    QStringList texts;
+    for (qsizetype i = 0; i <= PDFOCRReviewEdits::MaximumAlignedLineWords; ++i)
+    {
+        texts << QStringLiteral("w");
+    }
+    QVERIFY(state.setPageResult(state.getRevision(), createLineResult(0, texts)));
+    const int lineId = state.getSession()->getPage(0)->blocks.front().lines.front().id;
+
+    PDFOCRRerun rerun(&state, runtime.get(), nullptr);
+    const PDFOCRPartOutcome outcome = rerun.start(PDFOCRRerunTarget{ PDFOCRRerunTarget::Kind::Line, 0, lineId });
+    QCOMPARE(outcome.status, PDFOCRPartStatus::Refused);
+    QCOMPARE(outcome.reason, PDFOCRReviewEdits::getLineTooLongText());
+    QVERIFY(!rerun.isRunning());
+    QCOMPARE(runtime->getJobCount(), 0);
+
+    // A word of the long line is recognized again alone
+    setRerunHandler(QStringLiteral("v"), QString());
+    QVERIFY(rerun.start(PDFOCRRerunTarget{ PDFOCRRerunTarget::Kind::Word, 0, findWordId(state, 0, QStringLiteral("w")) }).isDone());
+    QSignalSpy readySpy(&rerun, &PDFOCRRerun::candidateReady);
+    QVERIFY(readySpy.wait(timeout()));
+}
+
+void OCRRunTest::runDropsOlderCandidates()
+{
+    // R11a-17: a new run drops the candidates of an earlier run for the pages it recognizes - an older recognition is
+    // never offered as "the new recognition" over a newer result
+    std::unique_ptr<PDFOCRRuntime> runtime = createRuntime(QStringLiteral("run-candidates"));
+    PDFOCRDocumentState state(nullptr);
+    setDocument(state, createDocument(2));
+    QVERIFY(runPass(state));
+    QVERIFY(state.setPageResult(state.getRevision(), createResult(0, state.getPageFingerprint(0), QStringLiteral("previous"))));
+    PDFOCRRunData* runData = state.getRevisionData<PDFOCRRunData>(state.getRevision());
+    runData->candidates[0] = createLineResult(0, { QStringLiteral("older") });
+    PDFOCRRerun rerun(&state, runtime.get(), nullptr);
+    QCOMPARE(rerun.getComparePages(), std::vector<PDFInteger>({ 0 }));
+
+    PDFOCRRun run(&state, runtime.get(), nullptr);
+    QSignalSpy finishedSpy(&run, &PDFOCRRun::finished);
+    QVERIFY(run.start(createPlan(state, runtime.get())).isDone());
+    QVERIFY(rerun.getComparePages().empty());
+    QVERIFY(finishedSpy.wait(timeout()));
+    QCOMPARE(state.getSession()->getPage(0)->getText().trimmed(), QStringLiteral("recognized line"));
+    QVERIFY(rerun.getComparePages().empty());
+}
+
+void OCRRunTest::rerunComparePageWithoutStart()
+{
+    // B1: the comparison of a page as start({Page}) delivers it, now and without a start; the same text (no changed
+    // word, no lost review work) is told by isSameText; the dropped candidate is gone, nothing replaced
+    std::unique_ptr<PDFOCRRuntime> runtime = createRuntime(QStringLiteral("rerun-same"));
+    PDFOCRDocumentState state(nullptr);
+    setDocument(state, createDocument(3));
+    QVERIFY(runPass(state));
+    for (PDFInteger pageIndex = 0; pageIndex < 2; ++pageIndex)
+    {
+        PDFOCRPageResult result = createLineResult(pageIndex, { QStringLiteral("the"), QStringLiteral("market") });
+        result.pageFingerprint = state.getPageFingerprint(pageIndex);
+        QVERIFY(state.setPageResult(state.getRevision(), std::move(result)));
+    }
+    PDFOCRRunData* runData = state.getRevisionData<PDFOCRRunData>(state.getRevision());
+    runData->candidates[0] = createLineResult(0, { QStringLiteral("the"), QStringLiteral("market") });
+    runData->candidates[1] = createLineResult(1, { QStringLiteral("the"), QStringLiteral("rnarket") });
+
+    PDFOCRRerun rerun(&state, runtime.get(), nullptr);
+    const PDFOCRRerunCandidate same = rerun.comparePage(0);
+    QCOMPARE(same.result, PDFOCRRerunCandidate::Result::Found);
+    QVERIFY(PDFOCRRerun::isSameText(same.comparison));
+    const PDFOCRRerunCandidate other = rerun.comparePage(1);
+    QCOMPARE(other.comparison.changedWords, 1);
+    QVERIFY(!PDFOCRRerun::isSameText(other.comparison));
+    QCOMPARE(rerun.comparePage(2).outcome.reason, PDFOCRRerun::getNoPageCandidateText(2));
+
+    // A confirmed word makes a page with the same text no same text (its review would be lost)
+    QVERIFY(state.getSession()->setWordReviewState(0, findWordId(state, 0, QStringLiteral("the")), PDFOCRReviewState::Confirmed));
+    QCOMPARE(rerun.comparePage(0).comparison.lostReviews, 1);
+    QVERIFY(!PDFOCRRerun::isSameText(rerun.comparePage(0).comparison));
+
+    // Dropped: nothing replaced, no step of its own
+    const std::vector<PDFInteger> undoPages = state.getSession()->getUndoPages();
+    const QString undoText = state.getSession()->getUndoText();
+    rerun.dropPageCandidate(0);
+    QCOMPARE(rerun.getComparePages(), std::vector<PDFInteger>({ 1 }));
+    QCOMPARE(getWordTexts(state, 0), QStringList({ QStringLiteral("the"), QStringLiteral("market") }));
+    QCOMPARE(state.getSession()->getUndoText(), undoText);
+    QCOMPARE(state.getSession()->getUndoPages(), undoPages);
 }
 
 QTEST_MAIN(OCRRunTest)

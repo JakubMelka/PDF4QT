@@ -53,6 +53,11 @@ PDFAppOcrConfirmButton PDFAppOcrPhaseTexts::getConfirmButton(const PDFAppOcrConf
             // "Stop (31/43)": the rule of the status and of the card), a recognition its finished pages.
             const int shown = facts.phase == PDFOCRPhase::Applying ? PDFAppOcrWorkspace::getShownWritePage(facts.finishedPages, facts.totalPages) : facts.finishedPages;
             button.text = tr("Stop (%1/%2)").arg(PDFAppLocale::formatNumber(qMax(0, shown)), PDFAppLocale::formatNumber(qMax(0, facts.totalPages)));
+            if (facts.isRerunning && facts.phase != PDFOCRPhase::Applying)
+            {
+                // The rerun of a word or a line has no pages to count (no frame: the Stop of the shell without a count)
+                button.text = tr("Stop");
+            }
             button.iconName = QStringLiteral("stop");
             button.isPrimary = false;
             button.isEnabled = false;
@@ -157,10 +162,28 @@ QString PDFAppOcrPhaseTexts::getStatusText(const PDFAppOcrConfirmFacts& facts)
             return tr("Preparing the recognition: language models, checking the pages…");
 
         case PDFOCRPhase::Recognizing:
-            // Frame 50 without the workers (the progress of the job has no count of its workers)
+            if (facts.isRerunning)
+            {
+                // The rerun of a word or a line (no frame; its own text comes from its part while it runs)
+                return tr("Recognizing the selected area again · Stop keeps the current text");
+            }
+            if (facts.workerCount > 0)
+            {
+                // Frame 50: "Recognizing 45 pages with 2 workers · closing the tab stops the recognition"
+                return tr("Recognizing %1 with %2 · closing the tab stops the recognition")
+                        .arg(tr("%Ln pages", nullptr, qMax(0, facts.totalPages)), tr("%Ln workers", nullptr, facts.workerCount));
+            }
+
+            // The job has not started yet (no worker count)
             return tr("Recognizing %Ln pages · closing the tab stops the recognition", nullptr, qMax(0, facts.totalPages));
 
         case PDFOCRPhase::Stopping:
+            if (facts.isRerunning)
+            {
+                // No frame: the rerun of a word or a line stops
+                return tr("Stopping the recognition of the selected area – the current text is kept");
+            }
+
             // Frame 52: the pages the job still finishes
             if (facts.activePages.size() == 1)
             {

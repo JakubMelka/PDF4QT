@@ -35,13 +35,14 @@
 #include "pdffluentwidgets.h"
 #include "pdfocrdocumentstate.h"
 #include "pdfocrpagepass.h"
+#include "pdfocrreviewcursor.h"
+#include "pdfapppagelayout.h"
 #include "pdfthemeiconengine.h"
 #include "pdfthememanager.h"
 #include "pdfwidgetstyleproperties.h"
 
 #include <QButtonGroup>
 #include <QCheckBox>
-#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
@@ -273,6 +274,11 @@ PDFAppOcrPageSelection::PDFAppOcrPageSelection(PDFAppOcrWorkspace* workspace, PD
     modes->addSegment(tr("Current"), QString(), QStringLiteral("ocrPagesCurrent"));
     modes->addSegment(tr("Selected"), QString(), QStringLiteral("ocrPagesSelected"));
     modes->addSegment(tr("Range"), QString(), QStringLiteral("ocrPagesRange"));
+
+    // The control takes the width of the panel and divides it equally, eliding a text that does not fit (the rule of
+    // the Fluent component for a control of a given width): its natural width (the widest segment four times) is
+    // wider than the panel at its default and minimum width, which cut the segment Range (owner's try-out T4)
+    modes->setSizePolicy(QSizePolicy::Ignored, modes->sizePolicy().verticalPolicy());
     layout->addWidget(modes);
     m_modes = modes;
 
@@ -292,24 +298,28 @@ PDFAppOcrPageSelection::PDFAppOcrPageSelection(PDFAppOcrWorkspace* workspace, PD
     layout->addWidget(rangeError);
     m_rangeError = rangeError;
 
-    // "Only": Even pages, Odd pages, Portrait, Landscape in two columns
+    // "Only": Even pages, Odd pages, Portrait, Landscape in two columns; one column when the panel is narrower than two
+    // whole check boxes (owner's try-out T4: a check box has no shorter form of its text, it is never cut)
     PDFLabel* only = new PDFLabel(tr("Only"), PDFThemeFonts::Role::Small, PDFThemeColors::TextSecondary, this);
     layout->addWidget(only);
-    QGridLayout* filterLayout = new QGridLayout();
-    filterLayout->setContentsMargins(0, 0, 0, 0);
-    filterLayout->setHorizontalSpacing(12);
-    filterLayout->setVerticalSpacing(6);
     const QString filterTexts[4] = { tr("Even pages"), tr("Odd pages"), tr("Portrait"), tr("Landscape") };
     const char* filterNames[4] = { "ocrPagesEven", "ocrPagesOdd", "ocrPagesPortrait", "ocrPagesLandscape" };
+    int filterWidth = 0;
     for (int i = 0; i < 4; ++i)
     {
         QCheckBox* box = new QCheckBox(filterTexts[i], this);
         box->setObjectName(QString::fromLatin1(filterNames[i]));
-        filterLayout->addWidget(box, i / 2, i % 2);
+        filterWidth = qMax(filterWidth, box->sizeHint().width());
         m_filters[i] = box;
         connect(box, &QCheckBox::toggled, this, &PDFAppOcrPageSelection::onFilterToggled);
     }
-    layout->addLayout(filterLayout);
+    PDFAppGrid* filterGrid = new PDFAppGrid(filterWidth, 2, 12, 6, this);
+    filterGrid->setObjectName(QStringLiteral("ocrPagesFilters"));
+    for (QCheckBox* box : m_filters)
+    {
+        filterGrid->addWidget(box);
+    }
+    layout->addWidget(filterGrid);
 
     // The status line: "48 checked · 45 done"
     QHBoxLayout* statusLayout = new QHBoxLayout();
@@ -338,10 +348,11 @@ PDFAppOcrPageSelection::PDFAppOcrPageSelection(PDFAppOcrWorkspace* workspace, PD
     m_checkPagesButton = checkPages;
     connect(checkPages, &QToolButton::clicked, this, &PDFAppOcrPageSelection::onCheckPagesClicked);
 
-    // The filter chips with their counts (item 3)
-    QHBoxLayout* chipLayout = new QHBoxLayout();
-    chipLayout->setContentsMargins(0, 0, 0, 0);
-    chipLayout->setSpacing(6);
+    // The filter chips with their counts (item 3). They wrap to the next row when the panel is narrower than the row of
+    // the chips (owner's try-out T4: a chip is never cut - a chip has no shorter form of its text and count)
+    QWidget* chipRow = new QWidget(this);
+    chipRow->setObjectName(QStringLiteral("ocrChipRow"));
+    PDFAppFlowLayout* chipLayout = new PDFAppFlowLayout(chipRow, 6, 6);
     QButtonGroup* chipGroup = new QButtonGroup(this);
     chipGroup->setExclusive(true);
     m_chipGroup = chipGroup;
@@ -349,7 +360,7 @@ PDFAppOcrPageSelection::PDFAppOcrPageSelection(PDFAppOcrWorkspace* workspace, PD
     const char* chipNames[4] = { "ocrChipAll", "ocrChipSkipped", "ocrChipAttention", "ocrChipToReview" };
     for (int i = 0; i < 4; ++i)
     {
-        QPushButton* chip = new QPushButton(chipTexts[i], this);
+        QPushButton* chip = new QPushButton(chipTexts[i], chipRow);
         chip->setObjectName(QString::fromLatin1(chipNames[i]));
         chip->setProperty(PDFWidgetStyleProperties::CHIP, true);
         chip->setProperty(PDFWidgetStyleProperties::CHIP_COUNT, 0);
@@ -361,8 +372,7 @@ PDFAppOcrPageSelection::PDFAppOcrPageSelection(PDFAppOcrWorkspace* workspace, PD
         chipLayout->addWidget(chip);
         m_chips[i] = chip;
     }
-    chipLayout->addStretch(1);
-    layout->addLayout(chipLayout);
+    layout->addWidget(chipRow);
     connect(chipGroup, &QButtonGroup::buttonClicked, this, &PDFAppOcrPageSelection::onChipClicked);
 
     connect(modes, &PDFSegmentedControl::currentIndexChanged, this, &PDFAppOcrPageSelection::onModeChanged);
@@ -591,7 +601,13 @@ void PDFAppOcrPageSelection::applyChoice(Choice choice)
             {
                 return;
             }
-            pages = pagePass->select(PDFOCRPagePass::Selection::ToReview);
+
+            // The rule of the cursor of the review (stage O3): a page with a word not reviewed yet that requires a review
+            if (const PDFOCRReviewCursor* cursor = workspace->getReviewCursor())
+            {
+                const std::vector<PDFInteger> reviewPages = cursor->getPages(PDFOCRReviewFilter::ToReview);
+                pages.insert(reviewPages.cbegin(), reviewPages.cend());
+            }
             break;
     }
 

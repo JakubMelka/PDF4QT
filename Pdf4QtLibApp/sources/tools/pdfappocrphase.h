@@ -74,6 +74,13 @@ struct PDF4QTLIBAPPSHARED_EXPORT PDFAppOcrConfirmFacts
     // Stopping: the pages the job still finishes (frame 52)
     std::vector<PDFInteger> activePages;
 
+    // Recognizing (frame 50): the workers the job really uses (PDFOCRRunProgress::workerCount; 0 = no job yet)
+    int workerCount = 0;
+
+    // Recognizing, Stopping (stage O3): the activity is the rerun of a word or a line of the review, not a run of pages
+    // (PDFOCRRerun::isRunning while no PDFOCRRun runs) - no count of pages, Stop stops the rerun
+    bool isRerunning = false;
+
     // The last run of the held revision (frames 53 - 55, 57): shown in Setup and Result until a new run, a
     // write or a new revision
     bool hasLastRun = false;

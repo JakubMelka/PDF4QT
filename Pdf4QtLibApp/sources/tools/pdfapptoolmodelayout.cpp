@@ -259,7 +259,7 @@ void PDFAppToolModeLayout::installParts(const PDFAppToolModeParts& parts)
         // never narrower (no collapse), at most so wide that the canvas keeps MINIMUM_CANVAS_WIDTH (applySplitterSizes,
         // onSplitterMoved). A part given back by hide only (still in the splitter) is moved to its place.
         watchPart(m_rightPanel, parts.rightPanel);
-        m_rightPanelWidth = RIGHT_PANEL_WIDTH;
+        m_rightPanelWidth = getRightPanelStartWidth(parts);
         parts.rightPanel->setMinimumWidth(RIGHT_PANEL_WIDTH);
         parts.rightPanel->setMaximumWidth(QWIDGETSIZE_MAX);
         m_splitter->insertWidget(m_splitter->indexOf(m_canvasArea) + 1, parts.rightPanel);
@@ -366,6 +366,12 @@ QWidget* PDFAppToolModeLayout::getLeftWidget() const
 QWidget* PDFAppToolModeLayout::getCanvasWidget() const
 {
     return m_canvasPage.widget ? m_canvasPage.widget.data() : m_baseCanvas.data();
+}
+
+int PDFAppToolModeLayout::getRightPanelStartWidth(const PDFAppToolModeParts& parts)
+{
+    // The width the tool declares, never below the minimum of the right panel (the default of a tool is the minimum)
+    return qMax(RIGHT_PANEL_WIDTH, parts.rightPanelStartWidth);
 }
 
 PDFAppToolModeLayout::SplitterSizes PDFAppToolModeLayout::getSplitterSizes(int splitterWidth, int handleWidth, int leftWidth, int rightWidth)
