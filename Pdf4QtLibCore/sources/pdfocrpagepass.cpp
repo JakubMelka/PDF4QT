@@ -362,6 +362,11 @@ QImage PDFOCRPagePass::getThumbnail(PDFInteger pageIndex) const
 
 PDFOCRPageFacts PDFOCRPagePass::getPageFacts(PDFInteger pageIndex) const
 {
+    return getPageFacts(pageIndex, true);
+}
+
+PDFOCRPageFacts PDFOCRPagePass::getPageFacts(PDFInteger pageIndex, bool isReviewCounted) const
+{
     // One page: constant in the page count (the records of the page, its words for the counts)
     PDFOCRPageFacts facts;
     facts.pageIndex = pageIndex;
@@ -407,7 +412,7 @@ PDFOCRPageFacts PDFOCRPagePass::getPageFacts(PDFInteger pageIndex) const
         if (result->hasResult() || result->state == PDFOCRPageState::Stale)
         {
             facts.wordCount = result->getWordCount();
-            facts.reviewWordCount = int(session->getReviewWords(pageIndex).size());
+            facts.reviewWordCount = isReviewCounted ? int(session->getReviewWords(pageIndex).size()) : 0;
             facts.isCorrected = session->hasManualCorrections(pageIndex);
 
             // Inclusive regions of a recognized page without a word (EDIT-11): bounded by the

@@ -21,26 +21,33 @@
 // SOFTWARE.
 
 #include "pdfappocrcanvas.h"
+#include "pdfappocraccessiblewords.h"
 #include "pdfapplocale.h"
 #include "pdfappocrfeatures.h"
 #include "pdfappocrpagedelegate.h"
 #include "pdfappocrwordmarks.h"
+#include "pdfappocrwords.h"
 #include "pdfappocrworkspace.h"
 #include "pdfdocument.h"
 #include "pdfocrdocumentstate.h"
 #include "pdfocrenvironment.h"
 #include "pdfocrpagepass.h"
 #include "pdfocrpagepreparer.h"
+#include "pdfocrreviewcursor.h"
+#include "pdfocrreviewedits.h"
 #include "pdfocrsession.h"
 #include "pdfpage.h"
 #include "pdfpainterutils.h"
 #include "pdfstylepainter.h"
 #include "pdfthemecolors.h"
 #include "pdfthemefonts.h"
+#include "pdftooltip.h"
 
 #include <QContextMenuEvent>
 #include <QFontMetricsF>
+#include <QHelpEvent>
 #include <QKeyEvent>
+#include <QMouseEvent>
 #include <QPaintEvent>
 #include <QPainter>
 #include <QScrollArea>
@@ -50,6 +57,7 @@
 #include <QWheelEvent>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <iterator>
 
@@ -58,9 +66,129 @@ namespace pdf
 
 PDFAppOcrCanvasHitProvider::~PDFAppOcrCanvasHitProvider() = default;
 
+PDFAppOcrCanvasHit PDFAppOcrCanvasHitProvider::hitTestNear(PDFInteger pageIndex, const QPointF& pagePoint, qreal tolerance) const
+{
+    Q_UNUSED(tolerance);
+    return hitTest(pageIndex, pagePoint);
+}
+
+void PDFAppOcrCanvasHitProvider::pointerPressed(const PDFAppOcrCanvasHit& hit)
+{
+    Q_UNUSED(hit);
+}
+
+bool PDFAppOcrCanvasHitProvider::pressObject(const PDFAppOcrCanvasHit& hit, const PDFAppOcrCanvasPointer& pointer)
+{
+    Q_UNUSED(hit);
+    Q_UNUSED(pointer);
+    return false;
+}
+
+void PDFAppOcrCanvasHitProvider::moveObject(const PDFAppOcrCanvasPointer& pointer)
+{
+    Q_UNUSED(pointer);
+}
+
+void PDFAppOcrCanvasHitProvider::releaseObject(const PDFAppOcrCanvasPointer& pointer)
+{
+    Q_UNUSED(pointer);
+}
+
+void PDFAppOcrCanvasHitProvider::cancelPointer()
+{
+
+}
+
+bool PDFAppOcrCanvasHitProvider::keyPress(QKeyEvent* event)
+{
+    Q_UNUSED(event);
+    return false;
+}
+
+bool PDFAppOcrCanvasHitProvider::isKeyWanted(const QKeyEvent* event) const
+{
+    Q_UNUSED(event);
+    return false;
+}
+
 PDFAppOcrCanvasMode::~PDFAppOcrCanvasMode() = default;
 
+QString PDFAppOcrCanvasMode::getHelpText() const
+{
+    return QString();
+}
+
+bool PDFAppOcrCanvasMode::mousePress(const PDFAppOcrCanvasPointer& pointer)
+{
+    Q_UNUSED(pointer);
+    return false;
+}
+
+bool PDFAppOcrCanvasMode::mouseMove(const PDFAppOcrCanvasPointer& pointer)
+{
+    Q_UNUSED(pointer);
+    return false;
+}
+
+bool PDFAppOcrCanvasMode::mouseRelease(const PDFAppOcrCanvasPointer& pointer)
+{
+    Q_UNUSED(pointer);
+    return false;
+}
+
+void PDFAppOcrCanvasMode::cancelPointer()
+{
+
+}
+
+bool PDFAppOcrCanvasMode::keyPress(QKeyEvent* event)
+{
+    Q_UNUSED(event);
+    return false;
+}
+
+bool PDFAppOcrCanvasMode::isKeyWanted(const QKeyEvent* event) const
+{
+    Q_UNUSED(event);
+    return false;
+}
+
+void PDFAppOcrCanvasMode::paint(QPainter* painter, PDFInteger pageIndex, const QTransform& pageToView) const
+{
+    Q_UNUSED(painter);
+    Q_UNUSED(pageIndex);
+    Q_UNUSED(pageToView);
+}
+
+Qt::CursorShape PDFAppOcrCanvasMode::getCursorShape() const
+{
+    return Qt::ArrowCursor;
+}
+
 PDFAppOcrAccessibleSource::~PDFAppOcrAccessibleSource() = default;
+
+/// The fixed rules of the arbiter
+class PDFAppOcrCanvasArbiterHelper
+{
+public:
+    PDFAppOcrCanvasArbiterHelper() = delete;
+
+    /// THE hit order of the canvas: a handle, then a word, then a region (then the page)
+    static std::array<PDFAppOcrHitKind, 3> getHitOrder() { return { PDFAppOcrHitKind::Handle, PDFAppOcrHitKind::Word, PDFAppOcrHitKind::Region }; }
+
+    /// The provider is still registered (bounded by the kinds)
+    static bool contains(const std::map<PDFAppOcrHitKind, PDFAppOcrCanvasHitProvider*>& providers, const PDFAppOcrCanvasHitProvider* provider)
+    {
+        for (const auto& [kind, registered] : providers)
+        {
+            if (registered == provider)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+};
 
 // -------------------------------------------------------------------------
 // PDFAppOcrCanvasArbiter
@@ -77,6 +205,8 @@ PDFAppOcrCanvasArbiter::~PDFAppOcrCanvasArbiter()
     // The modes and the providers may be gone already: nothing of them is called (the rule of the
     // two sides; they find the arbiter gone by their QPointer)
     m_activeMode = nullptr;
+    m_grabMode = nullptr;
+    m_grabProvider = nullptr;
     m_hitProviders.clear();
 }
 
@@ -86,6 +216,9 @@ bool PDFAppOcrCanvasArbiter::setActiveMode(PDFAppOcrCanvasMode* mode)
     {
         return true;
     }
+
+    // A drag in progress belongs to the old state of the canvas: it ends without its release
+    cancelPointer();
 
     // One active mode: the old one ends before the new one starts
     if (PDFAppOcrCanvasMode* oldMode = m_activeMode)
@@ -106,6 +239,11 @@ bool PDFAppOcrCanvasArbiter::setActiveMode(PDFAppOcrCanvasMode* mode)
 
 void PDFAppOcrCanvasArbiter::removeMode(PDFAppOcrCanvasMode* mode)
 {
+    if (mode && m_grabMode == mode)
+    {
+        m_grabMode = nullptr;
+    }
+
     if (mode && m_activeMode == mode)
     {
         m_activeMode = nullptr;
@@ -120,6 +258,13 @@ void PDFAppOcrCanvasArbiter::setHitProvider(PDFAppOcrHitKind kind, PDFAppOcrCanv
         return;
     }
 
+    // A replaced provider, which holds the grab, loses it (it is not asked any more)
+    auto it = m_hitProviders.find(kind);
+    if (it != m_hitProviders.end() && it->second == m_grabProvider && it->second != provider)
+    {
+        m_grabProvider = nullptr;
+    }
+
     if (provider)
     {
         m_hitProviders[kind] = provider;
@@ -132,6 +277,11 @@ void PDFAppOcrCanvasArbiter::setHitProvider(PDFAppOcrHitKind kind, PDFAppOcrCanv
 
 void PDFAppOcrCanvasArbiter::removeHitProvider(PDFAppOcrCanvasHitProvider* provider)
 {
+    if (provider && m_grabProvider == provider)
+    {
+        m_grabProvider = nullptr;
+    }
+
     // Bounded by the kinds
     for (auto it = m_hitProviders.begin(); it != m_hitProviders.end();)
     {
@@ -139,10 +289,21 @@ void PDFAppOcrCanvasArbiter::removeHitProvider(PDFAppOcrCanvasHitProvider* provi
     }
 }
 
+PDFAppOcrCanvasHitProvider* PDFAppOcrCanvasArbiter::getHitProvider(PDFAppOcrHitKind kind) const
+{
+    auto it = m_hitProviders.find(kind);
+    return it != m_hitProviders.cend() ? it->second : nullptr;
+}
+
 PDFAppOcrCanvasHit PDFAppOcrCanvasArbiter::hitTest(PDFInteger pageIndex, const QPointF& pagePoint) const
 {
+    return hitTestNear(pageIndex, pagePoint, 0.0);
+}
+
+PDFAppOcrCanvasHit PDFAppOcrCanvasArbiter::hitTestNear(PDFInteger pageIndex, const QPointF& pagePoint, qreal tolerance) const
+{
     // THE order of the canvas: a handle, then a word, then a region, then the page
-    for (const PDFAppOcrHitKind kind : { PDFAppOcrHitKind::Handle, PDFAppOcrHitKind::Word, PDFAppOcrHitKind::Region })
+    for (const PDFAppOcrHitKind kind : PDFAppOcrCanvasArbiterHelper::getHitOrder())
     {
         auto it = m_hitProviders.find(kind);
         if (it == m_hitProviders.end())
@@ -150,7 +311,7 @@ PDFAppOcrCanvasHit PDFAppOcrCanvasArbiter::hitTest(PDFInteger pageIndex, const Q
             continue;
         }
 
-        const PDFAppOcrCanvasHit hit = it->second->hitTest(pageIndex, pagePoint);
+        const PDFAppOcrCanvasHit hit = it->second->hitTestNear(pageIndex, pagePoint, tolerance);
         if (hit.kind == kind)
         {
             return hit;
@@ -160,6 +321,188 @@ PDFAppOcrCanvasHit PDFAppOcrCanvasArbiter::hitTest(PDFInteger pageIndex, const Q
     PDFAppOcrCanvasHit page;
     page.pageIndex = pageIndex;
     return page;
+}
+
+bool PDFAppOcrCanvasArbiter::mousePress(const PDFAppOcrCanvasPointer& pointer)
+{
+    // A press without the release of the last one (another button, a lost release): that drag is over
+    cancelPointer();
+
+    QPointer<PDFAppOcrCanvasArbiter> self(this);
+    PDFAppOcrCanvasHit hit;
+    hit.pageIndex = pointer.pageIndex;
+    if (pointer.pageIndex >= 0)
+    {
+        hit = hitTestNear(pointer.pageIndex, pointer.pagePoint, pointer.tolerance);
+    }
+
+    // Every provider hears of the press (a copy: a provider may go meanwhile; bounded by the kinds)
+    std::vector<PDFAppOcrCanvasHitProvider*> providers;
+    for (const auto& [kind, provider] : m_hitProviders)
+    {
+        providers.push_back(provider);
+    }
+    for (PDFAppOcrCanvasHitProvider* provider : providers)
+    {
+        if (!self)
+        {
+            return true;
+        }
+        if (PDFAppOcrCanvasArbiterHelper::contains(m_hitProviders, provider))
+        {
+            provider->pointerPressed(hit);
+        }
+    }
+    if (!self)
+    {
+        return true;
+    }
+
+    // The active mode first; the grab only while the mode is still the active one after its press
+    if (PDFAppOcrCanvasMode* mode = m_activeMode)
+    {
+        const bool isTaken = mode->mousePress(pointer);
+        if (!self)
+        {
+            return true;
+        }
+        if (isTaken)
+        {
+            m_grabMode = m_activeMode == mode ? mode : nullptr;
+            return true;
+        }
+    }
+
+    // Then the provider of the kind of the hit (still registered after its press)
+    PDFAppOcrCanvasHitProvider* provider = hit.kind != PDFAppOcrHitKind::None ? getHitProvider(hit.kind) : nullptr;
+    if (!provider)
+    {
+        return false;
+    }
+
+    const bool isTaken = provider->pressObject(hit, pointer);
+    if (!self)
+    {
+        return true;
+    }
+    if (isTaken)
+    {
+        m_grabProvider = PDFAppOcrCanvasArbiterHelper::contains(m_hitProviders, provider) ? provider : nullptr;
+    }
+    return isTaken;
+}
+
+bool PDFAppOcrCanvasArbiter::mouseMove(const PDFAppOcrCanvasPointer& pointer)
+{
+    // A drag goes on only with the left button held (its release went elsewhere - a menu, another window): the drag
+    // is over, nothing follows the pointer without a button (R11b-10)
+    if (hasPointerGrab() && !pointer.buttons.testFlag(Qt::LeftButton))
+    {
+        QPointer<PDFAppOcrCanvasArbiter> self(this);
+        cancelPointer();
+        if (!self)
+        {
+            return true;
+        }
+    }
+
+    if (PDFAppOcrCanvasMode* mode = m_grabMode)
+    {
+        mode->mouseMove(pointer);
+        return true;
+    }
+    if (PDFAppOcrCanvasHitProvider* provider = m_grabProvider)
+    {
+        provider->moveObject(pointer);
+        return true;
+    }
+
+    // No hover of the objects: only the active mode sees a move without a drag
+    return m_activeMode && m_activeMode->mouseMove(pointer);
+}
+
+bool PDFAppOcrCanvasArbiter::mouseRelease(const PDFAppOcrCanvasPointer& pointer)
+{
+    // The grab ends before the release runs (the release may start or end a mode)
+    if (PDFAppOcrCanvasMode* mode = m_grabMode)
+    {
+        m_grabMode = nullptr;
+        mode->mouseRelease(pointer);
+        return true;
+    }
+    if (PDFAppOcrCanvasHitProvider* provider = m_grabProvider)
+    {
+        m_grabProvider = nullptr;
+        provider->releaseObject(pointer);
+        return true;
+    }
+    return false;
+}
+
+bool PDFAppOcrCanvasArbiter::keyPress(QKeyEvent* event)
+{
+    if (!event)
+    {
+        return false;
+    }
+
+    QPointer<PDFAppOcrCanvasArbiter> self(this);
+    if (m_activeMode && m_activeMode->keyPress(event))
+    {
+        return true;
+    }
+
+    // Then the providers in the hit order
+    for (const PDFAppOcrHitKind kind : PDFAppOcrCanvasArbiterHelper::getHitOrder())
+    {
+        if (!self)
+        {
+            return true;
+        }
+        PDFAppOcrCanvasHitProvider* provider = getHitProvider(kind);
+        if (provider && provider->keyPress(event))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool PDFAppOcrCanvasArbiter::isKeyWanted(const QKeyEvent* event) const
+{
+    if (!event)
+    {
+        return false;
+    }
+
+    if (m_activeMode && m_activeMode->isKeyWanted(event))
+    {
+        return true;
+    }
+    for (const PDFAppOcrHitKind kind : PDFAppOcrCanvasArbiterHelper::getHitOrder())
+    {
+        const PDFAppOcrCanvasHitProvider* provider = getHitProvider(kind);
+        if (provider && provider->isKeyWanted(event))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+void PDFAppOcrCanvasArbiter::cancelPointer()
+{
+    // The holder of the grab is told once; the grab is free before the call
+    if (PDFAppOcrCanvasMode* mode = m_grabMode)
+    {
+        m_grabMode = nullptr;
+        mode->cancelPointer();
+    }
+    if (PDFAppOcrCanvasHitProvider* provider = m_grabProvider)
+    {
+        m_grabProvider = nullptr;
+        provider->cancelPointer();
+    }
 }
 
 bool PDFAppOcrCanvasArbiter::handleEscape()
@@ -228,6 +571,88 @@ PDFAppOcrCanvasView::PDFAppOcrCanvasView(PDFAppOcrCanvasPart* part, QWidget* par
 PDFAppOcrCanvasView::~PDFAppOcrCanvasView()
 {
 
+}
+
+bool PDFAppOcrCanvasView::event(QEvent* event)
+{
+    // A key the arbiter wants (the popup at the word, a mode) comes here before a shortcut of the window takes it
+    if (event->type() == QEvent::ShortcutOverride)
+    {
+        PDFAppOcrCanvasPart* part = m_part.data();
+        if (part && part->isViewKeyWanted(static_cast<QKeyEvent*>(event)))
+        {
+            event->accept();
+            return true;
+        }
+    }
+
+    // Frame 63: the tooltip of the word under the pointer (none elsewhere: a shown one is hidden)
+    if (event->type() == QEvent::ToolTip)
+    {
+        const QHelpEvent* helpEvent = static_cast<const QHelpEvent*>(event);
+        const PDFAppOcrCanvasPart* part = m_part.data();
+        const PDFAppOcrCanvasPart::WordToolTip toolTip = part ? part->getWordToolTip(helpEvent->pos()) : PDFAppOcrCanvasPart::WordToolTip();
+        if (toolTip.title.isEmpty())
+        {
+            PDFToolTip::hideText();
+            event->ignore();
+        }
+        else
+        {
+            PDFToolTip::showText(helpEvent->globalPos(), toolTip.title, QString(), toolTip.description, this);
+        }
+        return true;
+    }
+    return BaseClass::event(event);
+}
+
+void PDFAppOcrCanvasView::mousePressEvent(QMouseEvent* event)
+{
+    // The press may open the popup at a word, which takes the focus: the view takes it first
+    setFocus(Qt::MouseFocusReason);
+    if (!forwardMouse(event))
+    {
+        BaseClass::mousePressEvent(event);
+    }
+}
+
+void PDFAppOcrCanvasView::mouseMoveEvent(QMouseEvent* event)
+{
+    if (!forwardMouse(event))
+    {
+        BaseClass::mouseMoveEvent(event);
+    }
+}
+
+void PDFAppOcrCanvasView::mouseReleaseEvent(QMouseEvent* event)
+{
+    if (!forwardMouse(event))
+    {
+        BaseClass::mouseReleaseEvent(event);
+    }
+}
+
+void PDFAppOcrCanvasView::mouseDoubleClickEvent(QMouseEvent* event)
+{
+    // A double click is a press (the second click of it hits as the first one did)
+    if (!forwardMouse(event))
+    {
+        BaseClass::mouseDoubleClickEvent(event);
+    }
+}
+
+bool PDFAppOcrCanvasView::forwardMouse(QMouseEvent* event)
+{
+    PDFAppOcrCanvasPart* part = m_part.data();
+    if (!part)
+    {
+        return false;
+    }
+
+    // The arbiter runs foreign code (a mode, a provider): nothing of the view after it without a check
+    QPointer<PDFAppOcrCanvasView> self(this);
+    part->handleViewMouse(event);
+    return !self || event->isAccepted();
 }
 
 void PDFAppOcrCanvasView::paintEvent(QPaintEvent* event)
@@ -345,6 +770,9 @@ public:
 
     static QFont getInfoFont() { return PDFThemeFonts::getFont(QFont::Normal, 12); }
     static constexpr qreal INFO_PADDING = 10.0;
+
+    /// The center of the help chip of a mode above the bottom of the visible area
+    static constexpr qreal HELP_CHIP_BOTTOM = 28.0;
 };
 
 PDFAppOcrCanvasPart::PDFAppOcrCanvasPart(PDFAppOcrWorkspace* workspace, QWidget* parent) :
@@ -365,7 +793,12 @@ PDFAppOcrCanvasPart::PDFAppOcrCanvasPart(PDFAppOcrWorkspace* workspace, QWidget*
     scrollArea->setProperty("overlayScrollBars", true);
     scrollArea->setWidgetResizable(false);
     scrollArea->viewport()->setAutoFillBackground(false);
+
+    // The words for a screen reader (stage O3 B6): the factory of the interface of the view before the view exists,
+    // the holder of the interfaces of the words a child of the view (none outlives it)
+    PDFAppOcrAccessibleWords::installFactory();
     PDFAppOcrCanvasView* view = new PDFAppOcrCanvasView(this, scrollArea);
+    m_accessibleWords = new PDFAppOcrAccessibleWords(this, view);
     scrollArea->setWidget(view);
     scrollArea->viewport()->installEventFilter(this);
     layout->addWidget(scrollArea);
@@ -404,6 +837,23 @@ PDFAppOcrCanvasPart::PDFAppOcrCanvasPart(PDFAppOcrWorkspace* workspace, QWidget*
         // The facts of the pass (the skew of a page: the info bar of frame 117) - outside of the subtree too
         PDFDeferredDeletion::connect(pagePass, &PDFOCRPagePass::pageReady, this, &PDFAppOcrCanvasPart::onStatePageChanged);
     }
+    if (workspace)
+    {
+        // The review (stage O3): the current word of the cursor and the active mode of the arbiter
+        m_cursor = workspace->getReviewCursor();
+        if (PDFOCRReviewCursor* cursor = m_cursor.data())
+        {
+            PDFDeferredDeletion::connect(cursor, &PDFOCRReviewCursor::currentWordChanged, this, &PDFAppOcrCanvasPart::onCurrentWordChanged);
+        }
+        if (PDFAppOcrCanvasArbiter* arbiter = workspace->getArbiter())
+        {
+            PDFDeferredDeletion::connect(arbiter, &PDFAppOcrCanvasArbiter::activeModeChanged, this, &PDFAppOcrCanvasPart::onActiveModeChanged);
+        }
+    }
+
+    // The help chip of a mode lies at the bottom of the visible area: a scroll draws it again
+    connect(scrollArea->horizontalScrollBar(), &QScrollBar::valueChanged, this, &PDFAppOcrCanvasPart::onScrolled);
+    connect(scrollArea->verticalScrollBar(), &QScrollBar::valueChanged, this, &PDFAppOcrCanvasPart::onScrolled);
 
     updateLayout();
     updateAccessibility();
@@ -412,6 +862,29 @@ PDFAppOcrCanvasPart::PDFAppOcrCanvasPart(PDFAppOcrWorkspace* workspace, QWidget*
 PDFAppOcrCanvasPart::~PDFAppOcrCanvasPart()
 {
 
+}
+
+PDFAppOcrAccessibleWords* PDFAppOcrCanvasPart::getAccessibleWords() const
+{
+    return m_accessibleWords.data();
+}
+
+int PDFAppOcrCanvasPart::getWordId(int index) const
+{
+    const PDFOCRPageResult* result = getShownResult();
+    const std::vector<WordPlace>& places = getWordPlaces();
+    if (!result || index < 0 || index >= int(places.size()))
+    {
+        return 0;
+    }
+
+    const WordPlace& place = places[size_t(index)];
+    if (size_t(place.block) >= result->blocks.size() || size_t(place.line) >= result->blocks[place.block].lines.size() ||
+        size_t(place.word) >= result->blocks[place.block].lines[place.line].words.size())
+    {
+        return 0;
+    }
+    return result->blocks[place.block].lines[place.line].words[place.word].id;
 }
 
 void PDFAppOcrCanvasPart::registerPart()
@@ -893,6 +1366,7 @@ void PDFAppOcrCanvasPart::paintView(QPainter* painter, const QRect& rect)
 {
     PDFStylePainter::fill(painter, QRectF(rect), PDFStylePainter::Radii(0), PDFThemeColors::BgTrack);
     m_markedWordCount = 0;
+    m_isCurrentWordMarked = false;
 
     const PDFOCRDocumentState* state = m_state.data();
     const PDFInteger page = getShownPage();
@@ -902,11 +1376,9 @@ void PDFAppOcrCanvasPart::paintView(QPainter* painter, const QRect& rect)
     }
 
     // The result of the page with its marks, when it belongs to this content of the page
-    const PDFOCRPageResult* result = state->getSession()->getPage(page);
-    if (result && (!result->hasResult() || state->getResultMatch(page) != PDFOCRDocumentState::ResultMatch::Matching))
-    {
-        result = nullptr;
-    }
+    const PDFOCRPageResult* result = getShownResult();
+    const PDFAppOcrCanvasArbiter* arbiter = getArbiter();
+    const PDFAppOcrCanvasMode* activeMode = arbiter ? arbiter->getActiveMode() : nullptr;
     const PDFOCRReviewCriteria criteria = result ? state->getSession()->getReviewCriteria() : PDFOCRReviewCriteria();
     const PDFAppOcrWordMarkOptions markOptions = m_options ? m_options->getWordMarkOptions() : PDFAppOcrWordMarkOptions();
     const Qt::LayoutDirection direction = layoutDirection();
@@ -933,12 +1405,20 @@ void PDFAppOcrCanvasPart::paintView(QPainter* painter, const QRect& rect)
         }
         PDFStylePainter::strokeInside(painter, pane.rect, PDFStylePainter::Radii(0), PDFThemeColors::BorderDefault);
 
-        if (result)
+        const std::optional<QTransform> pageToView = getPageToView(pane.kind);
+        if (result && pageToView)
         {
-            if (const std::optional<QTransform> pageToView = getPageToView(pane.kind))
-            {
-                m_markedWordCount += PDFAppOcrWordMarks::paint(painter, *result, *pageToView, criteria, markOptions, QRectF(rect));
-            }
+            m_markedWordCount += PDFAppOcrWordMarks::paint(painter, *result, *pageToView, criteria, markOptions, QRectF(rect));
+
+            // The current word of the review over its marks (stage O3)
+            paintCurrentWord(painter, *result, *pageToView);
+        }
+
+        // The active mode over the page (the box with its handles, the rubber band)
+        if (activeMode && pageToView)
+        {
+            PDFPainterStateGuard modeGuard(painter);
+            activeMode->paint(painter, page, *pageToView);
         }
 
         // The caption chip of the page (feature ViewMenu, built with the canvas)
@@ -972,6 +1452,46 @@ void PDFAppOcrCanvasPart::paintView(QPainter* painter, const QRect& rect)
         PDFStylePainter::text(painter, m_infoRect.adjusted(padding, padding, -padding, -padding), flags, getInfoText(),
                               PDFAppOcrCanvasHelper::getInfoFont(), PDFStylePainter::color(PDFThemeColors::TextPrimary));
     }
+
+    // The help chip of the active mode (frames convert-ocr-review-edit-box, -text-line-drawing)
+    paintHelpChip(painter);
+}
+
+void PDFAppOcrCanvasPart::paintCurrentWord(QPainter* painter, const PDFOCRPageResult& result, const QTransform& pageToView)
+{
+    const PDFOCRReviewCursor* cursor = getReviewCursor();
+    const PDFOCRReviewWord current = cursor ? cursor->getCurrentWord() : PDFOCRReviewWord();
+    if (!current.isValid() || current.pageIndex != result.pageIndex)
+    {
+        return;
+    }
+
+    // Read from the cursor at the paint: one search in the words of the page
+    const PDFOCRWord* word = result.findWord(current.wordId);
+    if (!word || !word->quad.isValid())
+    {
+        return;
+    }
+
+    PDFAppOcrWordMarks::paintSelectedWord(painter, pageToView.map(word->quad.toPolygon()));
+    m_isCurrentWordMarked = true;
+}
+
+void PDFAppOcrCanvasPart::paintHelpChip(QPainter* painter)
+{
+    const PDFAppOcrCanvasArbiter* arbiter = getArbiter();
+    const PDFAppOcrCanvasMode* mode = arbiter ? arbiter->getActiveMode() : nullptr;
+    const QString text = mode ? mode->getHelpText() : QString();
+    if (text.isEmpty())
+    {
+        return;
+    }
+
+    // At the bottom of the visible part of the view, centered (the dark chip of the frames)
+    const QRect visible = getVisibleViewRect();
+    const QPointF anchor(visible.center().x(), visible.bottom() - PDFAppOcrCanvasHelper::HELP_CHIP_BOTTOM);
+    PDFPainterStateGuard guard(painter);
+    PDFAppOcrCanvasHelper::paintChip(painter, anchor, true, text, true, layoutDirection());
 }
 
 void PDFAppOcrCanvasPart::handleViewWheel(QWheelEvent* event)
@@ -997,6 +1517,18 @@ void PDFAppOcrCanvasPart::handleViewWheel(QWheelEvent* event)
 
 void PDFAppOcrCanvasPart::handleViewKey(QKeyEvent* event)
 {
+    // The arbiter first (the active mode, then the providers: the popup at the word)
+    if (PDFAppOcrCanvasArbiter* arbiter = getArbiter())
+    {
+        QPointer<PDFAppOcrCanvasPart> self(this);
+        const bool isTaken = arbiter->keyPress(event);
+        if (isTaken || !self)
+        {
+            event->accept();
+            return;
+        }
+    }
+
     // Frame convert-ocr-menus-view: "+" and "−" zoom, "0" fits the page; the shortcuts with a
     // modifier belong to the application
     const Qt::KeyboardModifiers modifiers = event->modifiers() & ~(Qt::KeypadModifier | Qt::ShiftModifier);
@@ -1030,6 +1562,238 @@ void PDFAppOcrCanvasPart::handleViewKey(QKeyEvent* event)
     event->ignore();
 }
 
+bool PDFAppOcrCanvasPart::isViewKeyWanted(const QKeyEvent* event) const
+{
+    const PDFAppOcrCanvasArbiter* arbiter = getArbiter();
+    return arbiter && arbiter->isKeyWanted(event);
+}
+
+void PDFAppOcrCanvasPart::handleViewMouse(QMouseEvent* event)
+{
+    PDFAppOcrCanvasArbiter* arbiter = getArbiter();
+    if (!arbiter || PDFDeferredDeletion::isRetired(this))
+    {
+        event->ignore();
+        return;
+    }
+
+    // The left button only (the right one opens the context menu, the wheel is the view's)
+    const QPointF viewPoint = event->position();
+    bool isTaken = false;
+    switch (event->type())
+    {
+        case QEvent::MouseButtonPress:
+        case QEvent::MouseButtonDblClick:
+        {
+            if (event->button() != Qt::LeftButton)
+            {
+                // Another button during a drag (the right one opens the context menu, which takes the release): the
+                // drag ends here, before the menu (R11b-10)
+                if (arbiter->hasPointerGrab())
+                {
+                    QPointer<PDFAppOcrCanvasPart> self(this);
+                    cancelPointer();
+                    if (!self)
+                    {
+                        return;
+                    }
+                }
+                event->ignore();
+                return;
+            }
+
+            // The pane of the press maps the whole drag
+            PDFAppOcrCanvasPointer pointer = createPointer(viewPoint);
+            m_dragPane.reset();
+            for (const Pane& pane : m_panes)
+            {
+                if (pane.rect.contains(viewPoint))
+                {
+                    m_dragPane = pane.kind;
+                    break;
+                }
+            }
+            pointer.button = event->button();
+            pointer.buttons = event->buttons();
+            pointer.modifiers = event->modifiers();
+            isTaken = arbiter->mousePress(pointer);
+            break;
+        }
+
+        case QEvent::MouseMove:
+        {
+            PDFAppOcrCanvasPointer pointer = m_dragPane ? createPointer(viewPoint, *m_dragPane) : createPointer(viewPoint);
+            pointer.buttons = event->buttons();
+            pointer.modifiers = event->modifiers();
+            isTaken = arbiter->mouseMove(pointer);
+            break;
+        }
+
+        case QEvent::MouseButtonRelease:
+        {
+            if (event->button() != Qt::LeftButton)
+            {
+                event->ignore();
+                return;
+            }
+
+            PDFAppOcrCanvasPointer pointer = m_dragPane ? createPointer(viewPoint, *m_dragPane) : createPointer(viewPoint);
+            m_dragPane.reset();
+            pointer.button = event->button();
+            pointer.buttons = event->buttons();
+            pointer.modifiers = event->modifiers();
+            isTaken = arbiter->mouseRelease(pointer);
+            break;
+        }
+
+        default:
+            break;
+    }
+
+    // The event lives on the stack of the caller; the part may be gone after the arbiter
+    event->setAccepted(isTaken);
+}
+
+PDFAppOcrCanvasPointer PDFAppOcrCanvasPart::createPointer(const QPointF& viewPoint) const
+{
+    for (const Pane& pane : m_panes)
+    {
+        if (pane.rect.contains(viewPoint))
+        {
+            return createPointer(viewPoint, pane.kind);
+        }
+    }
+
+    PDFAppOcrCanvasPointer pointer;
+    pointer.viewPoint = viewPoint;
+    return pointer;
+}
+
+PDFAppOcrCanvasPointer PDFAppOcrCanvasPart::createPointer(const QPointF& viewPoint, ImageKind paneKind) const
+{
+    PDFAppOcrCanvasPointer pointer;
+    pointer.viewPoint = viewPoint;
+
+    const PDFInteger page = getShownPage();
+    const std::optional<QTransform> pageToView = page >= 0 ? getPageToView(paneKind) : std::nullopt;
+    if (!pageToView || !pageToView->isInvertible())
+    {
+        return pointer;
+    }
+
+    // The tolerance of the pointer: its pixels as a length of the page space
+    const qreal scale = PDFAppOcrCanvasHelper::getTransformScale(*pageToView);
+    pointer.pageIndex = page;
+    pointer.pageToView = *pageToView;
+    pointer.pagePoint = pageToView->inverted().map(viewPoint);
+    pointer.tolerance = scale > 0.0 && std::isfinite(scale) ? HIT_TOLERANCE / scale : 0.0;
+    return pointer;
+}
+
+std::optional<QTransform> PDFAppOcrCanvasPart::getLeadingPageToView() const
+{
+    for (const Pane& pane : m_panes)
+    {
+        if (std::optional<QTransform> pageToView = getPageToView(pane.kind))
+        {
+            return pageToView;
+        }
+    }
+    return std::nullopt;
+}
+
+QRect PDFAppOcrCanvasPart::getVisibleViewRect() const
+{
+    const QScrollArea* scrollArea = m_scrollArea.data();
+    const PDFAppOcrCanvasView* view = m_view.data();
+    if (!scrollArea || !view)
+    {
+        return QRect();
+    }
+
+    // The view lies at minus the scroll position in the viewport
+    const QRect visible(QPoint(scrollArea->horizontalScrollBar()->value(), scrollArea->verticalScrollBar()->value()), scrollArea->viewport()->size());
+    return visible.intersected(view->rect());
+}
+
+void PDFAppOcrCanvasPart::ensureVisible(const QRectF& viewRect)
+{
+    QScrollArea* scrollArea = m_scrollArea.data();
+    if (!scrollArea || viewRect.isEmpty() || PDFDeferredDeletion::isRetired(this))
+    {
+        return;
+    }
+
+    // The rectangle with a margin, as much of it as fits into the viewport (centered when larger)
+    const QSize viewport = scrollArea->viewport()->size();
+    constexpr int VISIBLE_MARGIN = 48;
+    const int xMargin = qBound(0, PDFAppOcrCanvasHelper::toPixels(viewRect.width() * 0.5) + VISIBLE_MARGIN, qMax(0, viewport.width() / 2 - 1));
+    const int yMargin = qBound(0, PDFAppOcrCanvasHelper::toPixels(viewRect.height() * 0.5) + VISIBLE_MARGIN, qMax(0, viewport.height() / 2 - 1));
+    const QPoint center = viewRect.center().toPoint();
+    scrollArea->ensureVisible(center.x(), center.y(), xMargin, yMargin);
+}
+
+const PDFOCRPageResult* PDFAppOcrCanvasPart::getShownResult() const
+{
+    const PDFOCRDocumentState* state = m_state.data();
+    const PDFInteger page = getShownPage();
+    if (!state || page < 0)
+    {
+        return nullptr;
+    }
+
+    const PDFOCRPageResult* result = state->getSession()->getPage(page);
+    if (!result || !result->hasResult() || state->getResultMatch(page) != PDFOCRDocumentState::ResultMatch::Matching)
+    {
+        return nullptr;
+    }
+    return result;
+}
+
+PDFOCRReviewCursor* PDFAppOcrCanvasPart::getReviewCursor() const
+{
+    return m_workspace && !m_workspace->isShutDown() ? m_cursor.data() : nullptr;
+}
+
+QRectF PDFAppOcrCanvasPart::getCurrentWordRect() const
+{
+    const PDFOCRReviewCursor* cursor = getReviewCursor();
+    const PDFOCRPageResult* result = getShownResult();
+    const PDFOCRReviewWord current = cursor ? cursor->getCurrentWord() : PDFOCRReviewWord();
+    if (!result || !current.isValid() || current.pageIndex != result->pageIndex)
+    {
+        return QRectF();
+    }
+
+    const PDFOCRWord* word = result->findWord(current.wordId);
+    const std::optional<QTransform> pageToView = getLeadingPageToView();
+    if (!word || !word->quad.isValid() || !pageToView)
+    {
+        return QRectF();
+    }
+    return pageToView->map(word->quad.toPolygon()).boundingRect();
+}
+
+PDFAppOcrWorkspace* PDFAppOcrCanvasPart::getWorkspace() const
+{
+    return m_workspace.data();
+}
+
+PDFAppOcrCanvasArbiter* PDFAppOcrCanvasPart::getArbiter() const
+{
+    PDFAppOcrWorkspace* workspace = m_workspace.data();
+    return workspace && !workspace->isShutDown() ? workspace->getArbiter() : nullptr;
+}
+
+void PDFAppOcrCanvasPart::cancelPointer()
+{
+    m_dragPane.reset();
+    if (PDFAppOcrCanvasArbiter* arbiter = getArbiter(); arbiter && arbiter->hasPointerGrab())
+    {
+        arbiter->cancelPointer();
+    }
+}
+
 void PDFAppOcrCanvasPart::openContextMenu(const QPoint& viewPosition, const QPoint& globalPosition)
 {
     PDFAppOcrWorkspace* workspace = m_workspace.data();
@@ -1038,17 +1802,14 @@ void PDFAppOcrCanvasPart::openContextMenu(const QPoint& viewPosition, const QPoi
         return;
     }
 
-    // The hit test of the arbiter at the point of the page under the pointer; elsewhere the page
+    // The hit test of the arbiter at the point of the page under the pointer (with its tolerance);
+    // elsewhere the page
     PDFAppOcrCanvasHit hit;
     hit.pageIndex = workspace->getCurrentPage();
-    for (const Pane& pane : m_panes)
+    const PDFAppOcrCanvasPointer pointer = createPointer(QPointF(viewPosition));
+    if (pointer.pageIndex >= 0 && hit.pageIndex >= 0)
     {
-        const std::optional<QTransform> pageToView = pane.rect.contains(viewPosition) ? getPageToView(pane.kind) : std::nullopt;
-        if (pageToView && pageToView->isInvertible() && hit.pageIndex >= 0)
-        {
-            hit = workspace->getArbiter()->hitTest(hit.pageIndex, pageToView->inverted().map(QPointF(viewPosition)));
-            break;
-        }
+        hit = workspace->getArbiter()->hitTestNear(hit.pageIndex, pointer.pagePoint, pointer.tolerance);
     }
 
     // The last call: the menu belongs to the workspace, nothing waits for it
@@ -1057,25 +1818,172 @@ void PDFAppOcrCanvasPart::openContextMenu(const QPoint& viewPosition, const QPoi
 
 int PDFAppOcrCanvasPart::getObjectCount(PDFInteger pageIndex) const
 {
-    return pageIndex >= 0 && pageIndex == getShownPage() ? 1 : 0;
+    if (pageIndex < 0 || pageIndex != getShownPage())
+    {
+        return 0;
+    }
+
+    // The page, then its words (bounded by MAXIMUM_OBJECTS in all)
+    return 1 + int(getWordPlaces().size());
 }
 
 PDFAppOcrAccessibleObject PDFAppOcrCanvasPart::getObject(PDFInteger pageIndex, int index) const
 {
     PDFAppOcrAccessibleObject object;
-    if (index != 0 || getObjectCount(pageIndex) == 0)
+    const int count = getObjectCount(pageIndex);
+    if (index < 0 || index >= count)
     {
         return object;
     }
 
-    // The page itself with its view (the words are the objects of stage O3)
-    const PDFPage* page = m_state->getEnvironment()->getDocument()->getCatalog()->getPage(size_t(pageIndex));
-    object.kind = PDFAppOcrHitKind::None;
-    object.id = int(pageIndex);
-    object.name = tr("Page %1").arg(PDFAppLocale::formatNumber(pageIndex + 1));
-    object.description = getViewDescription();
-    object.pageRect = page ? page->getCropBox() : QRectF();
+    if (index == 0)
+    {
+        // The page itself with its view
+        const PDFPage* page = m_state->getEnvironment()->getDocument()->getCatalog()->getPage(size_t(pageIndex));
+        object.kind = PDFAppOcrHitKind::None;
+        object.id = int(pageIndex);
+        object.name = tr("Page %1").arg(PDFAppLocale::formatNumber(pageIndex + 1));
+        object.description = getViewDescription();
+        object.pageRect = page ? page->getCropBox() : QRectF();
+        return object;
+    }
+
+    // A word of the shown page (stage O3): its text, its state in words, its box
+    const PDFOCRPageResult* result = getShownResult();
+    const std::vector<WordPlace>& places = getWordPlaces();
+    const WordPlace& place = places[size_t(index - 1)];
+    if (!result || size_t(place.block) >= result->blocks.size() || size_t(place.line) >= result->blocks[place.block].lines.size() ||
+        size_t(place.word) >= result->blocks[place.block].lines[place.line].words.size())
+    {
+        return object;
+    }
+
+    const PDFOCRWord& word = result->blocks[place.block].lines[place.line].words[place.word];
+    const PDFOCRReviewCursor* cursor = getReviewCursor();
+    const PDFOCRReviewCriteria criteria = cursor ? cursor->getCriteria() : m_state->getSession()->getReviewCriteria();
+    object.kind = PDFAppOcrHitKind::Word;
+    object.id = word.id;
+    object.name = word.text;
+    object.description = getWordDescription(word, criteria);
+    object.pageRect = word.quad.isValid() ? word.quad.boundingRect() : QRectF();
+    object.isSelected = cursor && cursor->getCurrentWord() == PDFOCRReviewWord{ pageIndex, word.id };
+    object.isEditable = PDFOCRReviewEdits(m_state.data()).getPageEditGuard(pageIndex).isDone();
     return object;
+}
+
+QString PDFAppOcrCanvasPart::getWordDescription(const PDFOCRWord& word, const PDFOCRReviewCriteria& criteria)
+{
+    switch (word.reviewState)
+    {
+        case PDFOCRReviewState::Modified:
+            return tr("corrected");
+
+        case PDFOCRReviewState::Confirmed:
+            return tr("confirmed");
+
+        case PDFOCRReviewState::Discarded:
+            return tr("not text");
+
+        case PDFOCRReviewState::Unreviewed:
+            break;
+    }
+
+    // A word not reviewed yet: its score and whether it is to review ("61 of 100, to review")
+    const QString score = word.confidence.isAvailable() ? tr("%1 of 100").arg(PDFAppLocale::formatNumber(qRound(*word.confidence.normalized)))
+                                                        : tr("confidence not available");
+    return PDFOCRReviewCursor::isToReview(word, criteria) ? tr("%1, to review").arg(score) : tr("%1, not reviewed").arg(score);
+}
+
+PDFAppOcrCanvasPart::WordToolTip PDFAppOcrCanvasPart::getWordToolTip(const QPoint& viewPosition) const
+{
+    WordToolTip toolTip;
+    PDFAppOcrWorkspace* workspace = m_workspace.data();
+    const PDFAppOcrCanvasArbiter* arbiter = getArbiter();
+    if (!workspace || !arbiter || !m_state || PDFDeferredDeletion::isRetired(this) || arbiter->getActiveMode() || arbiter->hasPointerGrab())
+    {
+        return toolTip;
+    }
+
+    // The word a click at the point would choose (the hit order of the arbiter: a handle wins over the word)
+    const PDFAppOcrCanvasPointer pointer = createPointer(QPointF(viewPosition));
+    if (pointer.pageIndex < 0 || m_state->isPageInWork(pointer.pageIndex))
+    {
+        return toolTip;
+    }
+    const PDFAppOcrCanvasHit hit = arbiter->hitTestNear(pointer.pageIndex, pointer.pagePoint, pointer.tolerance);
+    const PDFOCRPageResult* result = hit.kind == PDFAppOcrHitKind::Word ? getShownResult() : nullptr;
+    const PDFOCRWord* word = result && result->pageIndex == hit.pageIndex ? result->findWord(hit.id) : nullptr;
+    if (!word)
+    {
+        return toolTip;
+    }
+
+    toolTip.title = getToolTipWordText(word->text);
+    toolTip.description = PDFAppOcrWordTexts::getConfidenceText(*word);
+    return toolTip;
+}
+
+QString PDFAppOcrCanvasPart::getToolTipWordText(const QString& text)
+{
+    if (text.size() <= TOOLTIP_WORD_LENGTH)
+    {
+        return text;
+    }
+
+    // The cut leaves the room of "…"; it never ends inside of a surrogate pair
+    qsizetype length = TOOLTIP_WORD_LENGTH - 1;
+    if (text.at(length - 1).isHighSurrogate())
+    {
+        --length;
+    }
+    return text.left(length) + QChar(0x2026);
+}
+
+const std::vector<PDFAppOcrCanvasPart::WordPlace>& PDFAppOcrCanvasPart::getWordPlaces() const
+{
+    if (!m_areWordPlacesOld)
+    {
+        return m_wordPlaces;
+    }
+
+    // One walk over the words of the shown page, at most MAXIMUM_OBJECTS - 1 of them (the page is the first object)
+    m_areWordPlacesOld = false;
+    m_wordPlaces.clear();
+    const PDFOCRPageResult* result = getShownResult();
+    if (!result)
+    {
+        return m_wordPlaces;
+    }
+
+    for (size_t block = 0; block < result->blocks.size(); ++block)
+    {
+        const std::vector<PDFOCRLine>& lines = result->blocks[block].lines;
+        for (size_t line = 0; line < lines.size(); ++line)
+        {
+            for (size_t word = 0; word < lines[line].words.size(); ++word)
+            {
+                if (int(m_wordPlaces.size()) >= MAXIMUM_OBJECTS - 1)
+                {
+                    return m_wordPlaces;
+                }
+                m_wordPlaces.push_back(WordPlace{ int(block), int(line), int(word) });
+            }
+        }
+    }
+    return m_wordPlaces;
+}
+
+void PDFAppOcrCanvasPart::forgetWordPlaces()
+{
+    m_areWordPlacesOld = true;
+    m_wordPlaces.clear();
+    ++m_wordPlacesVersion;
+
+    // The screen reader hears of the new list from the event loop (one event, not one per word)
+    if (PDFAppOcrAccessibleWords* words = m_accessibleWords.data())
+    {
+        words->listChanged();
+    }
 }
 
 QString PDFAppOcrCanvasPart::getViewDescription() const
@@ -1104,7 +2012,18 @@ void PDFAppOcrCanvasPart::updateAccessibility()
     const PDFOCRDocumentState* state = m_state.data();
     const PDFInteger page = getShownPage();
     const QString name = page >= 0 && state ? tr("Page %1 of %2").arg(PDFAppLocale::formatNumber(page + 1), PDFAppLocale::formatNumber(state->getPageCount())) : tr("Page");
-    const QString description = page >= 0 ? getViewDescription() : QString();
+    QString description = page >= 0 ? getViewDescription() : QString();
+
+    // The words of a page are listed up to the bound: the description says the list is cut
+    if (page >= 0 && int(getWordPlaces().size()) >= MAXIMUM_OBJECTS - 1)
+    {
+        const PDFOCRPageResult* result = getShownResult();
+        const int wordCount = result ? int(result->getWords().size()) : 0;
+        if (wordCount > MAXIMUM_OBJECTS - 1)
+        {
+            description = tr("%1. Only the first %Ln words of the page are listed.", nullptr, MAXIMUM_OBJECTS - 1).arg(description);
+        }
+    }
     if (name != m_accessibleName)
     {
         m_accessibleName = name;
@@ -1132,7 +2051,9 @@ void PDFAppOcrCanvasPart::onCurrentPageChanged()
         return;
     }
 
-    // Another page: from its top
+    // Another page: a drag of the old one ends, from its top
+    cancelPointer();
+    forgetWordPlaces();
     const qreal oldZoom = m_zoom;
     updateLayout();
     if (m_scrollArea)
@@ -1155,7 +2076,10 @@ void PDFAppOcrCanvasPart::onRevisionChanged()
         return;
     }
 
-    // The images of the old revision are gone (PDFOCRCanvasImages dropped them): asked again
+    // The images of the old revision are gone (PDFOCRCanvasImages dropped them): asked again; a drag
+    // on the old revision ends
+    cancelPointer();
+    forgetWordPlaces();
     const qreal oldZoom = m_zoom;
     updateLayout();
     requestImages(true);
@@ -1176,6 +2100,7 @@ void PDFAppOcrCanvasPart::onStatePageChanged(qint64 pageIndex)
 
 void PDFAppOcrCanvasPart::onStatePagesChanged()
 {
+    forgetWordPlaces();
     if (PDFDeferredDeletion::isRetired(this) || getShownPage() < 0)
     {
         return;
@@ -1277,6 +2202,59 @@ void PDFAppOcrCanvasPart::onImageReady()
     }
 }
 
+void PDFAppOcrCanvasPart::onCurrentWordChanged()
+{
+    if (PDFDeferredDeletion::isRetired(this))
+    {
+        return;
+    }
+
+    // The mark of the current word is read from the cursor at the paint; the word on the shown
+    // page comes into view (the workspace has switched the page already)
+    if (m_view)
+    {
+        m_view->update();
+    }
+    ensureVisible(getCurrentWordRect());
+    updateAccessibility();
+    if (PDFAppOcrAccessibleWords* words = m_accessibleWords.data())
+    {
+        words->currentWordChanged();
+    }
+}
+
+void PDFAppOcrCanvasPart::onActiveModeChanged()
+{
+    if (PDFDeferredDeletion::isRetired(this) || !m_view)
+    {
+        return;
+    }
+
+    // The shape of the pointer of the mode, its drawing and its help chip
+    const PDFAppOcrCanvasArbiter* arbiter = getArbiter();
+    const PDFAppOcrCanvasMode* mode = arbiter ? arbiter->getActiveMode() : nullptr;
+    if (mode)
+    {
+        m_view->setCursor(mode->getCursorShape());
+    }
+    else
+    {
+        m_view->unsetCursor();
+    }
+    m_view->update();
+}
+
+void PDFAppOcrCanvasPart::onScrolled()
+{
+    // The help chip of a mode stays at the bottom of the visible area
+    const PDFAppOcrCanvasArbiter* arbiter = getArbiter();
+    const PDFAppOcrCanvasMode* mode = arbiter ? arbiter->getActiveMode() : nullptr;
+    if (mode && m_view && !mode->getHelpText().isEmpty() && !PDFDeferredDeletion::isRetired(this))
+    {
+        m_view->update();
+    }
+}
+
 void PDFAppOcrCanvasPart::contextMenuEvent(QContextMenuEvent* event)
 {
     event->accept();
@@ -1320,11 +2298,13 @@ void PDFAppOcrCanvasPart::changeEvent(QEvent* event)
 
 void PDFAppOcrCanvasPart::retire()
 {
-    // Nothing is computed for a part, which goes; nothing is emitted
+    // Nothing is computed for a part, which goes; nothing is emitted; a drag of the arbiter on this
+    // canvas ends without its release (nothing half done is written)
     for (const auto& [kind, images] : m_images)
     {
         images->cancel();
     }
+    cancelPointer();
 }
 
 }   // namespace pdf

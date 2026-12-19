@@ -148,6 +148,11 @@ public:
     /// bound of the list of 2 000 pages: one viewport reads the rows it shows, not the document
     quint64 getRowReadCount() const { return m_rowReadCount; }
 
+    /// How many result pages updateFacts read since the model was made (R11a-4: only the pages
+    /// changed since the last update are read; their words never - the words to review are the
+    /// counts of the cursor)
+    quint64 getFactsPageReadCount() const { return m_factsPageReadCount; }
+
 Q_SIGNALS:
     /// The counts or the pages of the chips have changed
     void countsChanged();
@@ -159,8 +164,11 @@ private:
     void onRevisionChanged();
     void onPageChanged(qint64 pageIndex);
     void onPagesChanged();
+    void onStatePageChanged(qint64 pageIndex);
+    void onStatePagesChanged();
     void onCurrentPageChanged();
     void onWorkspaceChanged();
+    void onRunProgressChanged();
 
     /// The rows of the filter (identity under All)
     std::vector<PDFInteger> computeRows() const;
@@ -184,6 +192,14 @@ private:
     QSize m_thumbnailSize;
     PDFInteger m_currentPage = -1;
     mutable quint64 m_rowReadCount = 0;
+
+    /// The facts of the result pages the chips need, kept between the updates: a page is read
+    /// again only when the state says it changed (bounded by the result pages)
+    std::set<PDFInteger> m_donePages;
+    std::set<PDFInteger> m_resultAttentionPages;
+    std::set<PDFInteger> m_oldResultPages;
+    bool m_areAllResultsOld = true;
+    quint64 m_factsPageReadCount = 0;
 };
 
 /// THE LEFT PANEL OF RECOGNIZE TEXT (a part of the page; frame convert-ocr, sidebar-left).

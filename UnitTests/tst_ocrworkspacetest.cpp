@@ -3209,17 +3209,42 @@ void OCRWorkspaceTest::declaredPartsAnswerNotBuilt()
     QVERIFY(canvasImages.getImage().image.isNull());
     QVERIFY(!canvasImages.getImage().outcome.isDone());
 
+    // The rerun is built (stage O3, UnitTestsOCRRun): no target and no candidate are refused with a
+    // reason; the target Region belongs to stage O4
     PDFOCRRerun rerun(&state, runtime.get(), nullptr);
-    add("O3", rerun.start(PDFOCRRerunTarget()));
-    add("O3", rerun.applyCandidate(true));
-    add("O3", rerun.getCandidate().outcome);
+    for (const PDFOCRPartOutcome& outcome : { rerun.start(PDFOCRRerunTarget()), rerun.applyCandidate(true), rerun.getCandidate().outcome })
+    {
+        QCOMPARE(outcome.status, PDFOCRPartStatus::Refused);
+        QVERIFY(!outcome.reason.isEmpty());
+    }
+    add("O4", rerun.start(PDFOCRRerunTarget{ PDFOCRRerunTarget::Kind::Region, 0, 1 }));
     QVERIFY(!rerun.hasCandidate());
+    QVERIFY(!rerun.isRunning());
 
+    // The edits of the review are built (stage O3, UnitTestsOCRReview): a page without a result
+    // cannot be edited, facts without the permission to copy let no word out of the tool - each
+    // refused with its reason
     PDFOCRReviewEdits reviewEdits(&state);
-    add("O3", reviewEdits.getPageEditGuard(0));
-    add("O3", reviewEdits.addUserWord(QStringLiteral("word")));
-    add("O3", reviewEdits.addTextLine(0, QStringLiteral("line"), PDFOCRQuad(), nullptr));
+    const PDFOCRPartOutcome noResult = reviewEdits.getPageEditGuard(0);
+    QCOMPARE(noResult.status, PDFOCRPartStatus::Refused);
+    QCOMPARE(noResult.reason, PDFOCRReviewEdits::getRefusalText(PDFOCRPageEditRefusal::NoResult, 0));
+    const PDFOCRPartOutcome noCopy = reviewEdits.addUserWord(QStringLiteral("word"));
+    QCOMPARE(noCopy.status, PDFOCRPartStatus::Refused);
+    QCOMPARE(noCopy.reason, PDFOCRReviewEdits::getCopyNotPermittedText());
     QVERIFY(state.getSession()->getConfiguration().userWords.isEmpty());
+
+    // R11a-18: a text line without a rectangle is no line - asserted on a page WITH a result (on page 0 above, which
+    // has no result and no fingerprint, it would be refused for the unknown fingerprint before the rectangle)
+    PDFOCRDocumentState lineState(nullptr);
+    lineState.setRevision(createEnvironment(document), PDFOCRDocumentFacts());
+    PDFOCRPageResult noText;
+    noText.pageIndex = 0;
+    noText.state = PDFOCRPageState::NoText;
+    QVERIFY(lineState.setPageResult(lineState.getRevision(), noText));
+    const PDFOCRPartOutcome noRectangle = PDFOCRReviewEdits(&lineState).addTextLine(0, QStringLiteral("line"), PDFOCRQuad(), nullptr);
+    QCOMPARE(noRectangle.status, PDFOCRPartStatus::Refused);
+    QCOMPARE(noRectangle.reason, PDFOCRReviewEdits::getInvalidLineText());
+    QVERIFY(!lineState.getSession()->canUndo());
 
     PDFOCRRegionEdits regionEdits(&state);
     add("O4", regionEdits.getRegionEditGuard(0));
@@ -3259,7 +3284,7 @@ void OCRWorkspaceTest::declaredPartsAnswerNotBuilt()
     add("O8", scanSession.startProposals());
     add("O8", scanSession.getForecast().outcome);
 
-    QCOMPARE(outcomes.size(), size_t(23));
+    QCOMPARE(outcomes.size(), size_t(18));
     for (const auto& [stage, outcome] : outcomes)
     {
         QCOMPARE(outcome.status, PDFOCRPartStatus::NotBuilt);

@@ -198,6 +198,7 @@ public:
         int finishedPages = 0;              ///< Pages in any final state
         int failedPages = 0;                ///< Of them the pages, which ended with an error
         qint64 elapsedMilliseconds = 0;     ///< Since the start; of the whole job, when it has ended
+        int workerCount = 0;                ///< Workers actually used by the job (PDFOCRJobSummary::workerCount, set at its start)
 
         /// Pages being processed with their percent (-1 = indeterminate), ascending by the page
         std::vector<std::pair<PDFInteger, int>> activePages;

@@ -1766,6 +1766,7 @@ bool PDFAppDocumentView::enterToolMode(const PDFAppToolModeParts& parts)
     const QPointer<QWidget> canvasPagePart = parts.canvasPage;
     const QPointer<QWidget> rightPanelPart = parts.rightPanel;
     const QPointer<PDFAppToolUndoTarget> undoTargetPart = parts.undoTarget;
+    const int rightPanelStartWidth = parts.rightPanelStartWidth;
 
     m_wasFullScreen = m_isFullScreen;
     if (m_isFullScreen)
@@ -1831,6 +1832,7 @@ bool PDFAppDocumentView::enterToolMode(const PDFAppToolModeParts& parts)
     livingParts.canvasPage = (canvasPagePart && !PDFDeferredDeletion::isRetired(canvasPagePart.data())) ? canvasPagePart.data() : nullptr;
     livingParts.rightPanel = (rightPanelPart && !PDFDeferredDeletion::isRetired(rightPanelPart.data())) ? rightPanelPart.data() : nullptr;
     livingParts.undoTarget = (undoTargetPart && !PDFDeferredDeletion::isRetired(undoTargetPart.data())) ? undoTargetPart.data() : nullptr;
+    livingParts.rightPanelStartWidth = rightPanelStartWidth;
 
     m_isToolModeActive = true;
     m_toolMessage.clear();

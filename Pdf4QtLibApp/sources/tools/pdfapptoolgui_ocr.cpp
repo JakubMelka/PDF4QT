@@ -29,13 +29,20 @@
 #include "pdfappocrcanvas.h"
 #include "pdfappocrcontributions.h"
 #include "pdfappocrfeatures.h"
+#include "pdfappocrfind.h"
+#include "pdfappocrpagedelegate.h"
 #include "pdfappocrpagelist.h"
 #include "pdfappocrpageselection.h"
 #include "pdfappocrpanel.h"
 #include "pdfappocrphase.h"
 #include "pdfappocrremovelayer.h"
+#include "pdfappocrrerun.h"
+#include "pdfappocrreviewfield.h"
+#include "pdfappocrreviewpart.h"
 #include "pdfappocrtoolbar.h"
+#include "pdfappocrundo.h"
 #include "pdfappocrviewmenu.h"
+#include "pdfappocrwords.h"
 #include "pdfappocrworkspace.h"
 #include "pdfapptoolhost.h"
 #include "pdfdeferreddeletion.h"
@@ -46,15 +53,44 @@
 #include "pdfdocumenttoolshell.h"
 #include "pdfocrapplyplan.h"
 #include "pdfocrdocumentstate.h"
+#include "pdfocrpagepass.h"
+#include "pdfocrrerun.h"
+#include "pdfocrreviewcursor.h"
+#include "pdfocrreviewedits.h"
+#include "pdfocrrun.h"
 
+#include "pdfaccenthue.h"
+#include "pdfappcontext.h"
+#include "pdfapptoolpanelparts.h"
 #include "pdffluentwidgets.h"
 #include "pdfmessagebox.h"
+#include "pdfocrpagepass.h"
+#include "pdfocrsession.h"
+#include "pdfsidetabrow.h"
 #include "pdfthemeiconengine.h"
 
+#include <QAbstractItemView>
+#include <QAbstractSlider>
+#include <QAbstractSpinBox>
+#include <QAction>
+#include <QApplication>
+#include <QComboBox>
 #include <QJsonArray>
+#include <QKeyEvent>
+#include <QKeySequence>
+#include <QLineEdit>
+#include <QPlainTextEdit>
 #include <QPushButton>
+#include <QSpinBox>
+#include <QTextEdit>
 #include <QToolButton>
 #include <QVBoxLayout>
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <set>
+#include <vector>
 
 namespace pdf
 {
@@ -94,6 +130,10 @@ public:
         PDFAppOcrPageListPart::registerPart();
         PDFAppOcrPanelPart::registerPart();
         PDFAppOcrCanvasPart::registerPart();
+        PDFAppOcrRerunPart::registerPart();
+        PDFAppOcrReviewPart::registerPart();
+        PDFAppOcrCanvasWords::registerPart();
+        PDFAppOcrFindPart::registerPart();
         PDFAppToolGUIOcr::registerPart();
     }
 };
@@ -157,6 +197,12 @@ void PDFAppToolGUIOcr::registerPart()
     PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::Recognition, true);
     PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::ApplyToPdf, true);
     PDFAppOcrRemoveLayerSection::registerContribution();
+
+    // Stage O3: the tabs Review and Find (their parts are registered by the list above) and "Write only reviewed
+    // words" of the section Output (a word can be reviewed now)
+    PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::ReviewTab, true);
+    PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::FindTab, true);
+    PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::OnlyReviewedWords, true);
 }
 
 QString PDFAppToolGUIOcr::getRecognitionLeaveTitle()
@@ -210,6 +256,26 @@ bool PDFAppToolGUIOcr::ensureWorkspace()
     connect(m_workspace, &PDFAppOcrWorkspace::currentPageChanged, this, &PDFAppToolGUIOcr::onCurrentPageChanged);
     connect(m_workspace, &PDFAppOcrWorkspace::removalRequested, this, &PDFAppToolGUIOcr::onRemovalRequested);
     connect(m_workspace->getArbiter(), &PDFAppOcrCanvasArbiter::activeModeChanged, this, &PDFAppToolGUIOcr::onWorkspaceChanged);
+
+    // The review (stage O3), children of the workspace: the end of a run (the comparison of its corrected pages), the
+    // word and the counts of the cursor (the status texts), the rerun part (its status and the end of a comparison)
+    connect(m_workspace->getRun(), &PDFOCRRun::finished, this, &PDFAppToolGUIOcr::onRunFinished);
+    connect(m_workspace->getReviewCursor(), &PDFOCRReviewCursor::currentWordChanged, this, &PDFAppToolGUIOcr::onStatusChanged);
+    connect(m_workspace->getReviewCursor(), &PDFOCRReviewCursor::reviewChanged, this, &PDFAppToolGUIOcr::onWorkspaceChanged);
+    if (PDFAppOcrRerunPart* rerunPart = PDFAppOcrRerunPart::get(m_workspace))
+    {
+        m_connectedRerun = rerunPart;
+        connect(rerunPart, &PDFAppOcrRerunPart::statusTextChanged, this, &PDFAppToolGUIOcr::onStatusChanged);
+        connect(rerunPart, &PDFAppOcrRerunPart::compareFinished, this, &PDFAppToolGUIOcr::onWorkspaceChanged);
+    }
+    if (m_undoTarget)
+    {
+        m_undoTarget->setWorkspace(m_workspace);
+    }
+
+    // The field Text of the tab Review says its keys in the status while it has the focus (frame 60): the focus of the
+    // application is a foreign sender
+    PDFDeferredDeletion::connect(qApp, &QApplication::focusChanged, this, &PDFAppToolGUIOcr::onFocusChanged);
 
     // The state of the shell (the parent, outside of the subtree of the GUI): the end of a run of the write and the
     // result dialog of a write
@@ -268,6 +334,7 @@ QWidget* PDFAppToolGUIOcr::createToolActions(QWidget* parent)
     PDFAppOcrToolbarPart* part = new PDFAppOcrToolbarPart(this, m_workspace, parent);
     m_toolbarPart = part;
     connectStatusSources();
+    installPageKeys(part);
     return part;
 }
 
@@ -281,6 +348,7 @@ QWidget* PDFAppToolGUIOcr::createLeftPanel(QWidget* parent)
     PDFAppOcrPageListPart* part = new PDFAppOcrPageListPart(m_workspace, parent);
     m_pageListPart = part;
     connectStatusSources();
+    installPageKeys(part);
     return part;
 }
 
@@ -293,11 +361,18 @@ QWidget* PDFAppToolGUIOcr::createRightPanel(QWidget* parent)
 
     PDFAppOcrPanelPart* part = new PDFAppOcrPanelPart(m_workspace, parent);
     m_panelPart = part;
+    installPageKeys(part);
+
+    // Find of the application follows the tab Find (R11c-3): the panel says when it enabled or disabled the tab - after
+    // the slots of the same change, which read the commands before the tab followed (the panel is a foreign sender)
+    PDFDeferredDeletion::connect(part, &PDFAppOcrPanelPart::findTabEnabledChanged, this, &PDFAppToolGUIOcr::queueDocumentCommands);
 
     // The panel built again (a change of the language): the contributions fill its new pages
     if (m_isToolAttached)
     {
         PDFAppOcrContributions::attachPanel(createToolParts());
+        connectReviewSources();
+        updateLoadedLayerCallout();
     }
     return part;
 }
@@ -327,6 +402,11 @@ void PDFAppToolGUIOcr::attachTool()
     }
     m_isToolAttached = true;
     PDFAppOcrContributions::attachTool(createToolParts());
+
+    // The parts of the wave are there now (the words of the canvas, the tab Find): their signals and frame 110 (the
+    // page keys are installed on each part when it is made)
+    connectReviewSources();
+    updateLoadedLayerCallout();
 }
 
 QWidget* PDFAppToolGUIOcr::createCanvasPage(QWidget* parent)
@@ -341,6 +421,7 @@ QWidget* PDFAppToolGUIOcr::createCanvasPage(QWidget* parent)
         PDFAppOcrCanvasPart* part = new PDFAppOcrCanvasPart(m_workspace, parent);
         m_canvasPart = part;
         connectStatusSources();
+        installPageKeys(part);
         attachTool();
         return part;
     }
@@ -406,6 +487,13 @@ QString PDFAppToolGUIOcr::getStatusText() const
         {
             return selection->getStatusText();
         }
+
+        // The review (stage O3): the popup, Find, the rerun, the tab Review
+        const QString reviewText = getReviewStatusText();
+        if (!reviewText.isEmpty())
+        {
+            return reviewText;
+        }
     }
 
     const QString text = m_workspace ? PDFAppOcrPhaseTexts::getStatusText(m_workspace->getConfirmFacts()) : QString();
@@ -454,6 +542,25 @@ PDFAppToolCommandState PDFAppToolGUIOcr::getDocumentCommandState(const QString& 
         return PDFAppToolCommandState::NotHandled;
     }
 
+    // The pages (T1): a command at its end is disabled; Go to page needs another page to go to
+    if (getPageCommands().contains(commandId))
+    {
+        return getPageCommandTarget(commandId) >= 0 ? PDFAppToolCommandState::Enabled : PDFAppToolCommandState::Disabled;
+    }
+    if (commandId == PDFAppCommands::goToPage())
+    {
+        return m_workspace->getState()->getPageCount() > 1 ? PDFAppToolCommandState::Enabled : PDFAppToolCommandState::Disabled;
+    }
+
+    // Find of the application (Ctrl+F) shows the tab Find; disabled while the tab is (before the first result)
+    if (commandId == PDFAppCommands::find())
+    {
+        const PDFAppOcrPanelPart* panel = m_panelPart.data();
+        const bool isFindShown = panel && !PDFDeferredDeletion::isRetired(panel) && PDFAppOcrFeatures::isBuilt(PDFAppOcrFeature::FindTab) &&
+                                 panel->getTabRow() && panel->getTabRow()->isTabEnabled(PDFAppOcrPanelPart::TabFind);
+        return isFindShown ? PDFAppToolCommandState::Enabled : PDFAppToolCommandState::Disabled;
+    }
+
     // Enabled until the bound itself (the canvas clamps a step to it; its bounds may be lower for a
     // huge page: read from the canvas)
     constexpr qreal epsilon = 1e-9;
@@ -482,6 +589,36 @@ bool PDFAppToolGUIOcr::handleDocumentCommand(const QString& commandId)
     if (getDocumentCommandState(commandId) != PDFAppToolCommandState::Enabled || !canvas)
     {
         return false;
+    }
+
+    // The pages (T1): the current page of the tool - the page list and the canvas follow it (the last call)
+    if (getPageCommands().contains(commandId))
+    {
+        m_workspace->setCurrentPage(getPageCommandTarget(commandId));
+        return true;
+    }
+    if (commandId == PDFAppCommands::goToPage())
+    {
+        openGoToPage();
+        return true;
+    }
+
+    // Ctrl+F: the tab Find with its field focused; the status says the shortcut and the text of Find (frame 83)
+    if (commandId == PDFAppCommands::find())
+    {
+        PDFAppOcrPanelPart* panel = m_panelPart.data();
+        if (panel && panel->setCurrentTab(PDFAppOcrPanelPart::TabFind))
+        {
+            if (PDFAppOcrFindPart* findPart = PDFAppOcrFindContribution::getPart(panel->getTabPage(PDFAppOcrPanelPart::TabFind)))
+            {
+                findPart->focusFindField();
+            }
+        }
+        if (!PDFDeferredDeletion::isRetired(this))
+        {
+            updateStatusText();
+        }
+        return true;
     }
 
     // The canvas zooms itself; its zoomChanged updates the status bar (the last call)
@@ -1121,6 +1258,12 @@ void PDFAppToolGUIOcr::onWorkspaceChanged()
         PDFDeferredDeletion::retire(dialog);
     }
 
+    // Frame 110 follows the results read back from the own text layer (widgets of the review slot only)
+    updateLoadedLayerCallout();
+
+    // Find of the application follows the tab Find by the panel's findTabEnabledChanged (R11c-3): this slot runs before
+    // the panel enables its tabs, a read here would see the tab of before
+
     // The shell reads the hooks again (its slots run: guarded)
     QPointer<PDFAppToolGUIOcr> guard(this);
     updateConfirmState();
@@ -1136,6 +1279,9 @@ void PDFAppToolGUIOcr::onCurrentPageChanged()
     {
         return;
     }
+
+    // R11b-7: the application's commands of the pages (menu, toolbar, global search) are enabled by the page of the tool
+    queueDocumentCommands();
 
     const PDFInteger pageIndex = m_workspace->getCurrentPage();
     if (hasOwnStatusItems())
@@ -1184,6 +1330,662 @@ void PDFAppToolGUIOcr::onViewPageChanged(pdf::PDFInteger pageIndex)
     {
         m_workspace->setCurrentPage(displayedPage);
     }
+}
+
+// ------------------------------------------------------------------ the review (stage O3)
+
+PDFAppToolUndoTarget* PDFAppToolGUIOcr::getOwnUndoTarget()
+{
+    // The shell asks once in enter(), before the parts (and the workspace) exist: the target reads the workspace when
+    // it is there (ensureWorkspace hands it over)
+    if (!m_undoTarget && !PDFDeferredDeletion::isRetired(this))
+    {
+        m_undoTarget = new PDFAppOcrUndoTarget(this);
+        if (m_workspace)
+        {
+            m_undoTarget->setWorkspace(m_workspace);
+        }
+    }
+    return m_undoTarget.data();
+}
+
+PDFAppToolUndoTarget* PDFAppToolGUIOcr::getUndoTarget() const
+{
+    return m_undoTarget.data();
+}
+
+int PDFAppToolGUIOcr::getRightPanelStartWidth() const
+{
+    return RIGHT_PANEL_START_WIDTH;
+}
+
+QWidget* PDFAppToolGUIOcr::getLoadedLayerCallout() const
+{
+    return m_loadedLayerCallout.data();
+}
+
+QString PDFAppToolGUIOcr::getReviewTabStatusText()
+{
+    // Frame 59
+    return tr("Review: Enter confirms and moves to the next word to review");
+}
+
+QString PDFAppToolGUIOcr::getReviewKeyboardStatusText()
+{
+    // Frame 60
+    return tr("Enter Confirm and Next · Shift+Enter Previous · Ctrl+Right Skip · Ctrl+Delete Not Text · F2 Text · Alt+M More · Esc back to the tree");
+}
+
+QString PDFAppToolGUIOcr::getWordSelectedStatusText(const QString& wordText, const QString& confidenceText)
+{
+    // Frame 63: "Word “deve1oped” selected · 61/100 · Enter confirms and moves to the next word to review"
+    return tr("Word “%1” selected · %2 · Enter confirms and moves to the next word to review").arg(wordText.left(PDFAppOcrPageTexts::MAXIMUM_TEXT_LENGTH), confidenceText);
+}
+
+QString PDFAppToolGUIOcr::getCorrectedStatusText(const QString& originalText)
+{
+    // Frame 64: "Undo: Correct word “deve1oped”"
+    return tr("Undo: Correct word “%1”").arg(originalText.left(PDFAppOcrPageTexts::MAXIMUM_TEXT_LENGTH));
+}
+
+QString PDFAppToolGUIOcr::getPopupStatusText()
+{
+    // Frames 65 - 68
+    return tr("Enter Confirm and Next · Shift+Enter Previous · Ctrl+Right Skip · Ctrl+Delete Not Text · Esc Close");
+}
+
+QString PDFAppToolGUIOcr::getReviewFinishedStatusText(qint64 reviewedWords)
+{
+    // Frame 82: "Review finished: 128 words reviewed"
+    return tr("Review finished: %Ln words reviewed", nullptr, int(qBound(qint64(0), reviewedWords, qint64(std::numeric_limits<int>::max()))));
+}
+
+QString PDFAppToolGUIOcr::getFindStatusText(const QString& partText)
+{
+    // Frame 83: "Ctrl+F · Found “deve1oped” on page 3"
+    return tr("Ctrl+F · %1").arg(partText);
+}
+
+QString PDFAppToolGUIOcr::getLoadedLayerTitle()
+{
+    // Frame 110
+    return tr("Text layer from PDF4QT loaded");
+}
+
+QString PDFAppToolGUIOcr::getLoadedLayerText(int pages)
+{
+    // Frame 110
+    return tr("The text layer of %Ln pages was read from the document, so the text can be corrected without a new recognition. Without saved review data the confidence is unknown and every word is to review; Confirm all on page… confirms a page at once.", nullptr, pages);
+}
+
+QString PDFAppToolGUIOcr::getGoToPageTitle()
+{
+    return tr("Go to page");
+}
+
+QString PDFAppToolGUIOcr::getGoToPageText(PDFInteger pageCount)
+{
+    // No frame: the Go to panel of the document is hidden while the tool is open
+    return tr("Pages 1 to %1. The page is shown on the canvas of the tool.").arg(PDFAppLocale::formatNumber(pageCount));
+}
+
+QStringList PDFAppToolGUIOcr::getPageCommands()
+{
+    using C = PDFAppCommands;
+    return { C::firstPage(), C::previousPage(), C::nextPage(), C::lastPage() };
+}
+
+PDFInteger PDFAppToolGUIOcr::getPageCommandTarget(const QString& commandId) const
+{
+    using C = PDFAppCommands;
+    if (!m_workspace || m_workspace->isShutDown())
+    {
+        return -1;
+    }
+
+    const PDFInteger current = m_workspace->getCurrentPage();
+    const PDFInteger count = m_workspace->getState()->getPageCount();
+    if (current < 0 || count <= 0)
+    {
+        return -1;
+    }
+
+    PDFInteger target = -1;
+    if (commandId == C::firstPage())
+    {
+        target = 0;
+    }
+    else if (commandId == C::lastPage())
+    {
+        target = count - 1;
+    }
+    else if (commandId == C::nextPage())
+    {
+        target = current + 1;
+    }
+    else if (commandId == C::previousPage())
+    {
+        target = current - 1;
+    }
+
+    // A command at its end has no target: it is disabled, never silently ignored
+    return target >= 0 && target < count && target != current ? target : -1;
+}
+
+PDFMessageBox* PDFAppToolGUIOcr::openGoToPage()
+{
+    if (!m_workspace || m_workspace->isShutDown() || PDFDeferredDeletion::isRetired(this) || m_workspace->getState()->getPageCount() < 2)
+    {
+        return nullptr;
+    }
+    if (m_goToPageQuestion)
+    {
+        m_goToPageQuestion->raise();
+        return m_goToPageQuestion.data();
+    }
+
+    const PDFInteger pageCount = m_workspace->getState()->getPageCount();
+    const PDFAppToolHost* host = getHost();
+    QWidget* parent = host ? host->getKeyWidget() : nullptr;
+    PDFMessageBox* dialog = new PDFMessageBox(PDFThemeIcons::Badge::Question, getGoToPageTitle(), getGoToPageText(pageCount), QDialogButtonBox::NoButton, parent);
+    PDFDeferredDeletion::setOwner(dialog, this);
+    dialog->setObjectName(QStringLiteral("ocrGoToPage"));
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+
+    PDFSpinBox* field = new PDFSpinBox(dialog);
+    field->setObjectName(QStringLiteral("ocrGoToPageField"));
+    field->setRange(1, int(qMin(pageCount, PDFInteger(std::numeric_limits<int>::max()))));
+    field->setValue(int(qMax(PDFInteger(0), m_workspace->getCurrentPage()) + 1));
+    field->setAccessibleName(tr("Page number"));
+    dialog->addContent(field);
+
+    QPushButton* cancel = dialog->addActionButton(tr("Cancel"), PDFMessageBox::ActionPosition::Trailing, false);
+    cancel->setObjectName(QStringLiteral("ocrGoToPageCancel"));
+    connect(cancel, &QPushButton::clicked, dialog, &QDialog::reject);
+    QPushButton* go = dialog->addActionButton(tr("Go to Page"), PDFMessageBox::ActionPosition::Trailing, true);
+    go->setObjectName(QStringLiteral("ocrGoToPageConfirm"));
+    connect(go, &QPushButton::clicked, this, &PDFAppToolGUIOcr::onGoToPageConfirmed);
+    m_goToPageQuestion = dialog;
+    m_goToPageField = field;
+
+    PDFAppMainWindow::prepareDialog(dialog, parent);
+    dialog->open();
+    if (m_goToPageField)
+    {
+        m_goToPageField->selectAll();
+        m_goToPageField->setFocus();
+    }
+    return m_goToPageQuestion.data();
+}
+
+void PDFAppToolGUIOcr::onGoToPageConfirmed()
+{
+    // The number typed and not confirmed by Enter counts (interpretText)
+    PDFInteger pageIndex = -1;
+    if (QSpinBox* field = m_goToPageField.data())
+    {
+        field->interpretText();
+        pageIndex = PDFInteger(field->value()) - 1;
+    }
+    if (PDFMessageBox* dialog = m_goToPageQuestion.data())
+    {
+        m_goToPageQuestion = nullptr;
+        dialog->accept();
+    }
+
+    // The last call: the page list and the canvas follow the current page
+    if (!PDFDeferredDeletion::isRetired(this) && m_workspace && !m_workspace->isShutDown() && pageIndex >= 0)
+    {
+        m_workspace->setCurrentPage(pageIndex);
+    }
+}
+
+void PDFAppToolGUIOcr::installPageKeys(QWidget* part)
+{
+    // B2: the keys of the pages (T1) act anywhere in the tool, not only on the canvas. CONSTRUCTION: shortcuts with the
+    // part of the tool as their context (Qt::WidgetWithChildrenShortcut on the canvas, the page list, the right panel
+    // and the toolbar) - not the routing of the window's commands: their actions have no shortcut in the scope of the
+    // canvas (a key of the window would also act outside of the tool), and a shortcut of a part dies with the part (a
+    // panel built again gets its own). A popup, a menu or a dialog is another window: the keys are theirs. A control
+    // that uses the keys itself keeps them: the filter of the part (eventFilter) accepts the ShortcutOverride of a page
+    // key for it, so the control gets the key event of the keyboard itself - with its text (R11c-12: a shortcut of the
+    // user on a printable key reaches the keyboard search of a tree or a list); onPageKeyTriggered hands the key over
+    // only when the shortcut matched by a variant of the keys the filter does not compare. The shortcuts are those of
+    // the application (the user's own shortcuts first). Once per part.
+    const PDFAppContext* context = getContext();
+    const PDFAppCommandRegistry* registry = context ? context->getCommandRegistry() : nullptr;
+    if (!part || !registry || PDFDeferredDeletion::isRetired(this) || part->property("ocrPageKeys").toBool())
+    {
+        return;
+    }
+    part->setProperty("ocrPageKeys", true);
+
+    // The ShortcutOverride of a key, which the focused control does not take itself, goes up its parents to the part
+    // (QApplication::notify propagates key events to the window); the part is a foreign object
+    PDFDeferredDeletion::installEventFilter(part, this);
+
+    PDFAppCommandRegistry::UserShortcuts userShortcuts;
+    if (context->getDatabase())
+    {
+        PDFDatabaseError error;
+        userShortcuts = context->getShortcuts().getShortcuts(&error);
+        if (error.isError())
+        {
+            userShortcuts.clear();
+        }
+    }
+
+    // Bounded by the four commands and their shortcuts; ONE shortcut per action (the key is known when it is handed to a
+    // control); the actions are children of the part (closed with it)
+    for (const QString& commandId : getPageCommands())
+    {
+        for (const QKeySequence& sequence : registry->getShortcuts(commandId, userShortcuts))
+        {
+            if (sequence.isEmpty())
+            {
+                continue;
+            }
+            QAction* action = new QAction(part);
+            action->setObjectName(QStringLiteral("ocrPageKey:") + commandId);
+            action->setData(commandId);
+            action->setShortcut(sequence);
+            action->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+            part->addAction(action);
+            PDFDeferredDeletion::connect(action, &QAction::triggered, this, &PDFAppToolGUIOcr::onPageKeyTriggered);
+        }
+    }
+}
+
+bool PDFAppToolGUIOcr::isPageKeyControl(const QWidget* focus, const QWidget* part)
+{
+    // Bounded by the parents of the focus inside of the part
+    for (const QWidget* widget = focus; widget && widget != part; widget = widget->parentWidget())
+    {
+        if (qobject_cast<const QLineEdit*>(widget) || qobject_cast<const QAbstractSpinBox*>(widget) || qobject_cast<const QAbstractItemView*>(widget) ||
+            qobject_cast<const QComboBox*>(widget) || qobject_cast<const QTextEdit*>(widget) || qobject_cast<const QPlainTextEdit*>(widget) ||
+            qobject_cast<const QAbstractSlider*>(widget))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool PDFAppToolGUIOcr::isPageKey(const QWidget* part, const QKeyEvent* event)
+{
+    // As QShortcutMap compares (the keypad modifier ignored when the key does not match with it)
+    const QKeySequence key(event->keyCombination());
+    const QKeySequence keyWithoutKeypad(QKeyCombination(event->modifiers() & ~Qt::KeypadModifier, Qt::Key(event->key())));
+    for (const QAction* action : part->actions())
+    {
+        const QKeySequence& shortcut = action->shortcut();
+        if (!shortcut.isEmpty() && action->objectName().startsWith(QLatin1String("ocrPageKey:")) &&
+            (shortcut.matches(key) == QKeySequence::ExactMatch || shortcut.matches(keyWithoutKeypad) == QKeySequence::ExactMatch))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+QString PDFAppToolGUIOcr::getKeyText(QKeyCombination combination)
+{
+    const Qt::KeyboardModifiers modifiers = combination.keyboardModifiers();
+    const int key = int(combination.key());
+    if ((modifiers & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) || key < Qt::Key_Space || key >= Qt::Key_Escape)
+    {
+        return QString();
+    }
+
+    // The keys of the letters are the capitals (Qt::Key): the case of the text is the case of Shift
+    const char32_t code = char32_t(key);
+    const QString text = QString::fromUcs4(&code, 1);
+    return modifiers.testFlag(Qt::ShiftModifier) ? text.toUpper() : text.toLower();
+}
+
+bool PDFAppToolGUIOcr::eventFilter(QObject* watched, QEvent* event)
+{
+    // R11c-12: the ShortcutOverride of a page key, which the focused control did not take, reaches the part; when the
+    // control uses the key (a list, a tree, a spin box, ...), the override is accepted - the shortcut does not act and
+    // the control gets the key event of the keyboard itself, with its text (the keyboard search of a list). Bounded by
+    // the parents of the focus and the actions of the part.
+    if (event->type() == QEvent::ShortcutOverride && !PDFDeferredDeletion::isRetired(this))
+    {
+        const QWidget* part = qobject_cast<const QWidget*>(watched);
+        QKeyEvent* keyEvent = static_cast<QKeyEvent*>(event);
+        const QWidget* focus = QApplication::focusWidget();
+        if (part && focus && part->isAncestorOf(focus) && isPageKey(part, keyEvent) && isPageKeyControl(focus, part))
+        {
+            keyEvent->accept();
+            return true;
+        }
+    }
+    return BaseClass::eventFilter(watched, event);
+}
+
+void PDFAppToolGUIOcr::onPageKeyTriggered()
+{
+    // The sender names its command (an action of a part of the tool); the shell decides as for the command of the
+    // application (Editing only). The last call.
+    QAction* action = qobject_cast<QAction*>(sender());
+    PDFDocumentToolShell* shell = getShell();
+    if (!action || !shell || PDFDeferredDeletion::isRetired(this))
+    {
+        return;
+    }
+
+    // A control that uses the key itself keeps it - normally the filter of the part has given it the key already
+    // (eventFilter); here only a shortcut matched by a variant of the keys (QKeyMapper) the filter does not compare: the
+    // key of the shortcut is handed to it with the text it types (no key is stolen from a field). The action is
+    // disabled while the key is delivered - a key event sent by the application is matched against the shortcuts
+    // again, the enabled action would take it once more.
+    QWidget* focus = QApplication::focusWidget();
+    if (focus && isPageKeyControl(focus, qobject_cast<const QWidget*>(action->parent())) && !action->shortcut().isEmpty())
+    {
+        const QKeyCombination combination = action->shortcut()[0];
+        QKeyEvent press(QEvent::KeyPress, int(combination.key()), combination.keyboardModifiers(), getKeyText(combination));
+        QPointer<QAction> guard(action);
+        action->setEnabled(false);
+        QCoreApplication::sendEvent(focus, &press);
+        if (guard)
+        {
+            guard->setEnabled(true);
+        }
+        return;
+    }
+    shell->handleDocumentCommand(action->data().toString());
+}
+
+void PDFAppToolGUIOcr::queueDocumentCommands()
+{
+    if (m_isDocumentCommandsQueued || PDFDeferredDeletion::isRetired(this))
+    {
+        return;
+    }
+    m_isDocumentCommandsQueued = true;
+    QMetaObject::invokeMethod(this, &PDFAppToolGUIOcr::onDocumentCommandsQueued, Qt::QueuedConnection);
+}
+
+void PDFAppToolGUIOcr::onDocumentCommandsQueued()
+{
+    // From the event loop: the panel has enabled its tabs by then. The window reads the states again (the last call).
+    m_isDocumentCommandsQueued = false;
+    if (PDFDeferredDeletion::isRetired(this) || !m_workspace || m_workspace->isShutDown())
+    {
+        return;
+    }
+    updateDocumentCommands();
+}
+
+void PDFAppToolGUIOcr::onRunFinished()
+{
+    // The corrected pages of a run with the policy Compare are compared after it (frame 80): from the event loop - the
+    // other receivers of the end of the run still run, and the comparison opens a dialog
+    if (PDFDeferredDeletion::isRetired(this) || m_isCompareQueued || !m_workspace || m_workspace->isShutDown())
+    {
+        return;
+    }
+    m_isCompareQueued = true;
+    QMetaObject::invokeMethod(this, &PDFAppToolGUIOcr::onCompareQueued, Qt::QueuedConnection);
+}
+
+void PDFAppToolGUIOcr::onCompareQueued()
+{
+    m_isCompareQueued = false;
+    if (PDFDeferredDeletion::isRetired(this) || !m_workspace || m_workspace->isShutDown() || m_workspace->getRerun()->getComparePages().empty())
+    {
+        return;
+    }
+
+    // The last call: the part opens the dialog of the first page
+    if (PDFAppOcrRerunPart* part = PDFAppOcrRerunPart::get(m_workspace))
+    {
+        part->startCompare();
+    }
+}
+
+void PDFAppToolGUIOcr::onPanelRequested()
+{
+    // "More in Panel" of the popup at a word: the tab Review (the cursor holds the word, the tree follows it)
+    PDFAppOcrPanelPart* panel = m_panelPart.data();
+    if (PDFDeferredDeletion::isRetired(this) || !panel || PDFDeferredDeletion::isRetired(panel))
+    {
+        return;
+    }
+    panel->setCurrentTab(PDFAppOcrPanelPart::TabReview);
+    updateStatusText();
+}
+
+bool PDFAppToolGUIOcr::isReviewTextFocused() const
+{
+    // From the focused widget (alive) upward, never down from the panel: the focus also changes while the panel is
+    // being destroyed by its owner (its children deleted, its stack of tabs already without a layout), when only
+    // the pointers of the parents may be compared (Windows ASan, stage O3)
+    const PDFAppOcrPanelPart* panel = m_panelPart.data();
+    QWidget* focus = QApplication::focusWidget();
+    if (!panel || !focus || PDFDeferredDeletion::isRetired(panel) || !qobject_cast<PDFAppOcrReviewField*>(focus))
+    {
+        return false;
+    }
+
+    for (QWidget* widget = focus->parentWidget(); widget; widget = widget->parentWidget())
+    {
+        if (widget == panel)
+        {
+            // The review part was not found between the field and the panel
+            return false;
+        }
+
+        const PDFAppOcrReviewPart* part = qobject_cast<const PDFAppOcrReviewPart*>(widget);
+        if (part)
+        {
+            return part->getTextField() == focus && panel->isAncestorOf(part);
+        }
+    }
+    return false;
+}
+
+void PDFAppToolGUIOcr::onFocusChanged()
+{
+    // R11b-2: NOTHING is read or told inside QApplication::focusChanged - it is also emitted while a widget of the
+    // panel is being destroyed (its parents half destroyed, the QPointer of the panel not cleared yet). One queued
+    // check, read from the event loop after the destruction.
+    if (m_isFocusQueued || PDFDeferredDeletion::isRetired(this))
+    {
+        return;
+    }
+    m_isFocusQueued = true;
+    QMetaObject::invokeMethod(this, &PDFAppToolGUIOcr::onFocusQueued, Qt::QueuedConnection);
+}
+
+void PDFAppToolGUIOcr::onFocusQueued()
+{
+    // Frame 60 while the field Text has the focus: the status is told only when that changes
+    m_isFocusQueued = false;
+    const bool isFocused = !PDFDeferredDeletion::isRetired(this) && isReviewTextFocused();
+    if (isFocused != m_isReviewTextFocused)
+    {
+        m_isReviewTextFocused = isFocused;
+        if (!PDFDeferredDeletion::isRetired(this))
+        {
+            updateStatusText();
+        }
+    }
+}
+
+void PDFAppToolGUIOcr::connectReviewSources()
+{
+    if (!m_workspace || m_workspace->isShutDown() || PDFDeferredDeletion::isRetired(this))
+    {
+        return;
+    }
+
+    // The parts of the wave are outside of the subtree of the GUI (the canvas and the panel belong to the shell): each
+    // part connected once, a part built again is a new sender
+    if (PDFAppOcrCanvasWords* words = PDFAppOcrCanvasWords::get(m_workspace); words && m_connectedWords.data() != words)
+    {
+        m_connectedWords = words;
+        PDFDeferredDeletion::connect(words, &PDFAppOcrCanvasWords::panelRequested, this, &PDFAppToolGUIOcr::onPanelRequested);
+        PDFDeferredDeletion::connect(words, &PDFAppOcrCanvasWords::popupChanged, this, &PDFAppToolGUIOcr::onStatusChanged);
+    }
+
+    PDFAppOcrPanelPart* panel = m_panelPart.data();
+    if (!panel || PDFDeferredDeletion::isRetired(panel))
+    {
+        return;
+    }
+    if (PDFAppOcrFindPart* findPart = PDFAppOcrFindContribution::getPart(panel->getTabPage(PDFAppOcrPanelPart::TabFind)); findPart && m_connectedFind.data() != findPart)
+    {
+        m_connectedFind = findPart;
+        PDFDeferredDeletion::connect(findPart, &PDFAppOcrFindPart::statusChanged, this, &PDFAppToolGUIOcr::onStatusChanged);
+    }
+    if (PDFSideTabRow* tabRow = panel->getTabRow())
+    {
+        // The tab decides the texts of the review (a row of a new panel is a new sender: Qt::UniqueConnection keeps one)
+        PDFDeferredDeletion::connect(tabRow, &PDFSideTabRow::tabChosen, this, &PDFAppToolGUIOcr::onStatusChanged, Qt::UniqueConnection);
+    }
+}
+
+void PDFAppToolGUIOcr::updateLoadedLayerCallout()
+{
+    PDFAppOcrPanelPart* panel = m_panelPart.data();
+    if (PDFDeferredDeletion::isRetired(this) || !m_workspace || m_workspace->isShutDown() || !panel || PDFDeferredDeletion::isRetired(panel) ||
+        !PDFAppOcrFeatures::isBuilt(PDFAppOcrFeature::ReviewTab))
+    {
+        return;
+    }
+
+    // Frame 110: the pages whose result was read back from the own text layer and is still their result (bounded by
+    // the pages of the pass)
+    PDFOCRDocumentState* state = m_workspace->getState();
+    const PDFOCRPagePassData* passData = state->getRevisionData<PDFOCRPagePassData>(state->getRevision());
+    int pages = 0;
+    if (passData)
+    {
+        const std::set<PDFInteger>& resultPages = state->getResultPages();
+        for (const PDFInteger pageIndex : passData->loadedLayers)
+        {
+            pages += resultPages.count(pageIndex) > 0 ? 1 : 0;
+        }
+    }
+
+    // One callout in the review slot of the panel of now (a panel built again has a new slot)
+    QWidget* slot = PDFAppOcrContributions::getReviewSlot(panel->getTabPage(PDFAppOcrPanelPart::TabReview));
+    PDFAppToolCallout* callout = qobject_cast<PDFAppToolCallout*>(m_loadedLayerCallout.data());
+    if (callout && callout->parentWidget() != slot)
+    {
+        m_loadedLayerCallout = nullptr;
+        PDFDeferredDeletion::retire(callout);
+        callout = nullptr;
+    }
+    if (pages == 0)
+    {
+        if (callout)
+        {
+            m_loadedLayerCallout = nullptr;
+            PDFDeferredDeletion::retire(callout);
+        }
+        return;
+    }
+    if (!slot)
+    {
+        return;
+    }
+    if (!callout)
+    {
+        callout = new PDFAppToolCallout(PDFAccentHue::Blue, QStringLiteral("info"), getLoadedLayerTitle(), getLoadedLayerText(pages), slot);
+        callout->setObjectName(QStringLiteral("ocrLoadedLayerCallout"));
+        if (slot->layout())
+        {
+            slot->layout()->addWidget(callout);
+        }
+        m_loadedLayerCallout = callout;
+    }
+    callout->setTexts(getLoadedLayerTitle(), getLoadedLayerText(pages));
+    callout->setAccessibleName(getLoadedLayerTitle());
+    callout->setAccessibleDescription(getLoadedLayerText(pages));
+    callout->show();
+    slot->show();
+}
+
+QString PDFAppToolGUIOcr::getReviewStatusText() const
+{
+    PDFAppOcrWorkspace* workspace = m_workspace;
+    if (!workspace || workspace->isShutDown())
+    {
+        return QString();
+    }
+
+    // A run of pages and a write say the text of their phase (frames 50, 51, 86)
+    const PDFOCRPhase phase = workspace->getState()->getPhase();
+    const bool isRunning = phase == PDFOCRPhase::Preparing || phase == PDFOCRPhase::Recognizing || phase == PDFOCRPhase::Stopping;
+    if ((isRunning && !workspace->isRerunActive()) || phase == PDFOCRPhase::Applying)
+    {
+        return QString();
+    }
+
+    // The popup at a word (frames 65 - 68)
+    if (const PDFAppOcrCanvasWords* words = qobject_cast<const PDFAppOcrCanvasWords*>(m_connectedWords.data()); words && words->isPopupOpen())
+    {
+        return getPopupStatusText();
+    }
+
+    // The rerun of a word or a line while it runs or its card is shown (frame 79)
+    if (const PDFAppOcrRerunPart* rerunPart = qobject_cast<const PDFAppOcrRerunPart*>(m_connectedRerun.data());
+        rerunPart && !rerunPart->getStatusText().isEmpty() && (workspace->getRerun()->isRunning() || rerunPart->getCard()))
+    {
+        return rerunPart->getStatusText();
+    }
+
+    const PDFAppOcrPanelPart* panel = m_panelPart.data();
+    const int tab = panel && !PDFDeferredDeletion::isRetired(panel) ? panel->getCurrentTab() : -1;
+
+    // The tab Find (frame 83): its last search
+    if (tab == PDFAppOcrPanelPart::TabFind)
+    {
+        const PDFAppOcrFindPart* findPart = PDFAppOcrFindContribution::getPart(panel->getTabPage(PDFAppOcrPanelPart::TabFind));
+        const QString text = findPart ? findPart->getStatusText() : QString();
+        return text.isEmpty() ? QString() : getFindStatusText(text);
+    }
+
+    if (tab != PDFAppOcrPanelPart::TabReview)
+    {
+        return QString();
+    }
+
+    // The tab Review: the end of the review (82), the keys of the field Text (60), a corrected word with its Undo (64),
+    // a word (63), the tab (59)
+    const PDFOCRReviewCursor* cursor = workspace->getReviewCursor();
+    if (cursor->isReviewComplete())
+    {
+        return getReviewFinishedStatusText(cursor->getCounts().getReviewedCount());
+    }
+    if (isReviewTextFocused())
+    {
+        return getReviewKeyboardStatusText();
+    }
+    if (cursor->hasCurrentWord())
+    {
+        const PDFOCRReviewWord& current = cursor->getCurrentWord();
+        const PDFOCRSession* session = workspace->getState()->getSession();
+        const PDFOCRPageResult* result = session->getPage(current.pageIndex);
+        const PDFOCRWord* word = result ? result->findWord(current.wordId) : nullptr;
+        if (word)
+        {
+            // The step Undo takes back is on the page of the corrected word
+            const std::vector<PDFInteger> undoPages = session->canUndo() ? session->getUndoPages() : std::vector<PDFInteger>();
+            if (word->reviewState == PDFOCRReviewState::Modified && word->isTextModified() &&
+                std::find(undoPages.cbegin(), undoPages.cend(), current.pageIndex) != undoPages.cend())
+            {
+                return getCorrectedStatusText(word->originalText);
+            }
+
+            const QString confidence = word->confidence.isAvailable() ? tr("%1/100").arg(PDFAppLocale::formatNumber(qint64(std::lround(*word->confidence.normalized))))
+                                                                      : tr("unknown confidence");
+            return getWordSelectedStatusText(word->text, confidence);
+        }
+    }
+    return getReviewTabStatusText();
 }
 
 }   // namespace pdf

@@ -259,7 +259,9 @@ PDFAppOcrCardContent PDFAppOcrCardTexts::createResult(const PDFAppOcrRunFacts& f
     {
         content.footer = tr("You can apply now; reviewing only improves the search.");
     }
-    content.remainingPages = isStopped ? notRecognized : 0;
+
+    // Owner 2026-12-18 (frames 53, 54): the pages not recognized yet are recognized by the row button under the card
+    // ("Recognize Remaining N Pages", PDFAppOcrPanelPart::getAgainButton), the card has no button of its own for them
     content.reviewWords = facts.reviewWordCount;
     return content;
 }
@@ -442,10 +444,11 @@ PDFAppOcrRunFacts PDFAppOcrCardTexts::createRunFacts(const PDFOCRDocumentState* 
         }
     }
 
-    // The words of the pages recognized by the run (linear in their words)
+    // The words of the pages recognized by the run (linear in their words). The words to review are not counted
+    // here: they are the count of the cursor of the review over all its pages (one number with the tab and the
+    // chip; PDFOCRReviewCursor::getCounts), which the panel puts into the facts
     const PDFOCRConfidenceStatistics statistics = session->getStatistics(resultPages);
     facts.wordCount = statistics.wordCount;
-    facts.reviewWordCount = statistics.reviewRequiredCount;
     return facts;
 }
 
@@ -500,8 +503,7 @@ QString PDFAppOcrResultCard::getReviewText(int words)
 bool PDFAppOcrResultCard::setContent(const PDFAppOcrCardContent& content)
 {
     if (content.kind != m_content.kind || content.id != m_content.id || content.rows.size() != m_content.rows.size() ||
-        (content.remainingPages > 0) != (m_content.remainingPages > 0) || (content.reviewWords > 0) != (m_content.reviewWords > 0) ||
-        content.footer.isEmpty() != m_content.footer.isEmpty())
+        (content.reviewWords > 0) != (m_content.reviewWords > 0) || content.footer.isEmpty() != m_content.footer.isEmpty())
     {
         return false;
     }
@@ -596,11 +598,6 @@ void PDFAppOcrResultCard::createResult()
     m_footer->setWordWrap(true);
     cardLayout->addWidget(m_footer);
 
-    if (m_content.remainingPages > 0)
-    {
-        m_remainingButton = addButton(cardLayout, QStringLiteral("ocrRecognizeRemaining"), QStringLiteral("play"), card);
-        connect(m_remainingButton.data(), &QPushButton::clicked, this, &PDFAppOcrResultCard::onRemainingClicked);
-    }
     if (m_content.reviewWords > 0)
     {
         // "Review N Words" opens the tab Review of stage O3: hidden until it is built
@@ -636,11 +633,6 @@ void PDFAppOcrResultCard::updateTexts()
         m_footer->setText(m_content.footer);
         m_footer->setVisible(!m_content.footer.isEmpty());
     }
-    if (m_remainingButton)
-    {
-        m_remainingButton->setText(getRemainingText(m_content.remainingPages));
-        m_remainingButton->setAccessibleName(m_remainingButton->text());
-    }
     if (m_reviewButton)
     {
         m_reviewButton->setText(getReviewText(m_content.reviewWords));
@@ -654,11 +646,6 @@ void PDFAppOcrResultCard::updateTexts()
     {
         m_closeButton->setText(tr("Close"));
     }
-}
-
-void PDFAppOcrResultCard::onRemainingClicked()
-{
-    Q_EMIT remainingRequested();
 }
 
 void PDFAppOcrResultCard::onLinkClicked()

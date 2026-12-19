@@ -462,4 +462,36 @@ list(APPEND PDF4QT_LIBAPP_TOOLS_SOURCES
     # O2 package SHELL: the removal of the text layer from PDF4QT
     sources/tools/pdfappocrremovelayer.cpp
     sources/tools/pdfappocrremovelayer.h
+    # O3 package FIND: the tab Find
+    sources/tools/pdfappocrfind.cpp
+    sources/tools/pdfappocrfind.h
+    # O3 package RERUN: Recognize again, the comparisons of frames 47, 77 - 80
+    sources/tools/pdfappocrrerun.cpp
+    sources/tools/pdfappocrrerun.h
+    # O3 package TREE: the tab Review
+    sources/tools/pdfappocrreviewcommands.cpp
+    sources/tools/pdfappocrreviewcommands.h
+    sources/tools/pdfappocrreviewdelegate.cpp
+    sources/tools/pdfappocrreviewdelegate.h
+    sources/tools/pdfappocrreviewdialogs.cpp
+    sources/tools/pdfappocrreviewdialogs.h
+    sources/tools/pdfappocrreviewfield.cpp
+    sources/tools/pdfappocrreviewfield.h
+    sources/tools/pdfappocrreviewmodel.cpp
+    sources/tools/pdfappocrreviewmodel.h
+    sources/tools/pdfappocrreviewpart.cpp
+    sources/tools/pdfappocrreviewpart.h
+    # O3 package WORDS: the words on the canvas (the popup at the word, the modes)
+    sources/tools/pdfappocrwords.cpp
+    sources/tools/pdfappocrwords.h
+    sources/tools/pdfappocrwordsmodes.cpp
+    sources/tools/pdfappocrwordsmodes.h
+    # O3 package WIRE: Undo and Redo of the tool
+    sources/tools/pdfappocrundo.cpp
+    sources/tools/pdfappocrundo.h
+    # O3 fixes FX11b: the image of a word (B3, B7) and the accessible words of the canvas (B6)
+    sources/tools/pdfappocrsnippet.cpp
+    sources/tools/pdfappocrsnippet.h
+    sources/tools/pdfappocraccessiblewords.cpp
+    sources/tools/pdfappocraccessiblewords.h
 )

@@ -703,6 +703,7 @@ bool PDFDocumentToolShell::enter()
     parts.canvasPage = m_canvasPage;
     parts.rightPanel = m_rightPanel;
     parts.undoTarget = getUndoTarget();
+    parts.rightPanelStartWidth = m_gui->getRightPanelStartWidth();
 
     m_host->saveViewState();
 

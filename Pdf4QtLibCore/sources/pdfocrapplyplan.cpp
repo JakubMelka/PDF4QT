@@ -25,11 +25,13 @@
 #include "pdfocrengine.h"
 #include "pdfocrheadlessrun.h"
 #include "pdfocrmodel.h"
+#include "pdfocrreviewcursor.h"
 #include "pdfocrsession.h"
 
 #include "pdfdbgheap.h"
 
 #include <algorithm>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -52,8 +54,20 @@ public:
         int requestedPageCount = 0;
     };
 
+    /// The decision of a page for a selection (decide, or the kept one of PDFOCRApplyForecastCache)
+    using Decider = std::function<std::optional<PDFOCRApplySkipReason>(PDFInteger)>;
+
     /// The selection of a request by the rule of the class PDFOCRApplyPlanner
     static Selection select(const PDFOCRDocumentState* state, const PDFOCRApplyRequest& request);
+    static Selection select(const PDFOCRDocumentState* state, const PDFOCRApplyRequest& request, const Decider& decider);
+
+    /// The decision and the counts of one page of a forecast (its words once)
+    static PDFOCRApplyForecastCache::PageForecast computePage(const PDFOCRDocumentState* state, const PDFOCRApplyRequest& request,
+                                                              const PDFOCRReviewCriteria& criteria, PDFInteger pageIndex);
+
+    /// The forecast of a selection; the counts of the pages to write by \p getPage
+    static PDFOCRApplyForecast createForecast(const PDFOCRDocumentState* state, const PDFOCRApplyRequest& request, Selection selection,
+                                              const std::function<const PDFOCRApplyForecastCache::PageForecast&(PDFInteger)>& getPage);
 
     /// The decision of one page: nullopt = the page is written (removed for a removal)
     static std::optional<PDFOCRApplySkipReason> decide(const PDFOCRDocumentState* state, const PDFOCRApplyRequest& request, PDFInteger pageIndex);
@@ -71,7 +85,7 @@ public:
     static bool isExportOnlyEngine(const QString& engineId);
 
     /// Takes the pages \p candidates by their decisions; \returns a page is written
-    static bool collect(const PDFOCRDocumentState* state, const PDFOCRApplyRequest& request, const std::vector<PDFInteger>& candidates, Selection* selection);
+    static bool collect(const Decider& decider, const std::vector<PDFInteger>& candidates, Selection* selection);
 };
 
 bool PDFOCRApplyPlannerHelper::hasWordToWrite(const PDFOCRPageResult& result, bool onlyReviewed)
@@ -209,7 +223,7 @@ std::optional<PDFOCRApplySkipReason> PDFOCRApplyPlannerHelper::decide(const PDFO
     return request.kind == PDFOCRToolPlan::Kind::RemoveLayer ? decideRemoval(state, pageIndex) : decideApply(state, request, pageIndex);
 }
 
-bool PDFOCRApplyPlannerHelper::collect(const PDFOCRDocumentState* state, const PDFOCRApplyRequest& request, const std::vector<PDFInteger>& candidates, Selection* selection)
+bool PDFOCRApplyPlannerHelper::collect(const Decider& decider, const std::vector<PDFInteger>& candidates, Selection* selection)
 {
     selection->pages.clear();
     selection->skipped.clear();
@@ -218,7 +232,7 @@ bool PDFOCRApplyPlannerHelper::collect(const PDFOCRDocumentState* state, const P
     // Bounded by the candidates (pages of the held revision)
     for (const PDFInteger pageIndex : candidates)
     {
-        const std::optional<PDFOCRApplySkipReason> reason = decide(state, request, pageIndex);
+        const std::optional<PDFOCRApplySkipReason> reason = decider(pageIndex);
         if (reason)
         {
             selection->skipped.push_back({ pageIndex, *reason });
@@ -233,6 +247,11 @@ bool PDFOCRApplyPlannerHelper::collect(const PDFOCRDocumentState* state, const P
 }
 
 PDFOCRApplyPlannerHelper::Selection PDFOCRApplyPlannerHelper::select(const PDFOCRDocumentState* state, const PDFOCRApplyRequest& request)
+{
+    return select(state, request, [state, &request](PDFInteger pageIndex) { return decide(state, request, pageIndex); });
+}
+
+PDFOCRApplyPlannerHelper::Selection PDFOCRApplyPlannerHelper::select(const PDFOCRDocumentState* state, const PDFOCRApplyRequest& request, const Decider& decider)
 {
     Selection selection;
     if (!state || !state->getEnvironment() || request.kind == PDFOCRToolPlan::Kind::None)
@@ -251,7 +270,7 @@ PDFOCRApplyPlannerHelper::Selection PDFOCRApplyPlannerHelper::select(const PDFOC
         }
     }
 
-    if (collect(state, request, checked, &selection) || request.kind == PDFOCRToolPlan::Kind::RemoveLayer)
+    if (collect(decider, checked, &selection) || request.kind == PDFOCRToolPlan::Kind::RemoveLayer)
     {
         return selection;
     }
@@ -269,7 +288,7 @@ PDFOCRApplyPlannerHelper::Selection PDFOCRApplyPlannerHelper::select(const PDFOC
     }
 
     Selection allResults;
-    if (collect(state, request, records, &allResults))
+    if (collect(decider, records, &allResults))
     {
         allResults.usedAllResults = true;
         return allResults;
@@ -283,17 +302,130 @@ std::vector<PDFInteger> PDFOCRApplyPlanner::getPagesToWrite(const PDFOCRDocument
     return PDFOCRApplyPlannerHelper::select(state, request).pages;
 }
 
+PDFOCRApplyForecastCache::PageForecast PDFOCRApplyPlannerHelper::computePage(const PDFOCRDocumentState* state, const PDFOCRApplyRequest& request,
+                                                                             const PDFOCRReviewCriteria& criteria, PDFInteger pageIndex)
+{
+    PDFOCRApplyForecastCache::PageForecast page;
+    const std::optional<PDFOCRApplySkipReason> reason = decide(state, request, pageIndex);
+    page.isWritten = !reason.has_value();
+    page.reason = reason.value_or(PDFOCRApplySkipReason::NotRecognized);
+    const PDFOCRPageResult* result = state->getSession()->getPage(pageIndex);
+    const bool isRecognized = result && (result->state == PDFOCRPageState::Done || result->state == PDFOCRPageState::NoText);
+    if (request.kind != PDFOCRToolPlan::Kind::Apply || !isRecognized)
+    {
+        return page;
+    }
+
+    // The recognized words of the page, written or not (R11c-5: the number of the result card,
+    // which counts the same statistics), bounded by its words
+    const PDFOCRConfidenceStatistics statistics = PDFOCRConfidenceStatistics::compute(*result, criteria);
+    page.recognizedWordCount = statistics.wordCount;
+    if (!page.isWritten)
+    {
+        return page;
+    }
+
+    // The counts of the words of a page to write (bounded by its words). "To review" is the rule of
+    // the cursor of the review (R11a-3): not reviewed yet AND requiring a review - the number the
+    // tab Review and the card say
+    page.wordCount = statistics.wordCount;
+    page.writtenWordCount = request.onlyReviewedWords ? statistics.confirmedCount + statistics.modifiedCount : statistics.wordCount;
+    page.unreviewedWordCount = statistics.unreviewedCount;
+    for (const PDFOCRWord* word : result->getWords())
+    {
+        if (PDFOCRReviewCursor::isToReview(*word, criteria))
+        {
+            ++page.reviewWordCount;
+        }
+    }
+
+    const PDFOCRPageAnalysis* analysis = state->getPageAnalysis(pageIndex);
+    page.replacesLayer = analysis && analysis->hasOwnOCRLayer;
+    return page;
+}
+
 PDFOCRApplyForecast PDFOCRApplyPlanner::forecast(const PDFOCRDocumentState* state, const PDFOCRApplyRequest& request)
 {
+    // The same answer as the kept forecast, with nothing kept
+    PDFOCRApplyForecastCache cache;
+    return cache.getForecast(state, request);
+}
+
+void PDFOCRApplyForecastCache::invalidatePage(PDFInteger pageIndex)
+{
+    if (m_pages.count(pageIndex))
+    {
+        m_oldPages.insert(pageIndex);
+    }
+}
+
+void PDFOCRApplyForecastCache::invalidateAll()
+{
+    m_pages.clear();
+    m_oldPages.clear();
+}
+
+const PDFOCRApplyForecastCache::PageForecast& PDFOCRApplyForecastCache::getPage(const PDFOCRDocumentState* state, const PDFOCRApplyRequest& request, PDFInteger pageIndex)
+{
+    auto it = m_pages.find(pageIndex);
+    if (it != m_pages.end() && m_oldPages.count(pageIndex) == 0)
+    {
+        return it->second;
+    }
+
+    // Computed once per change of the page
+    ++m_computedPageCount;
+    m_oldPages.erase(pageIndex);
+    if (!m_criteria)
+    {
+        m_criteria = state->getSession()->getReviewCriteria();
+    }
+    PageForecast& page = m_pages[pageIndex];
+    page = PDFOCRApplyPlannerHelper::computePage(state, request, *m_criteria, pageIndex);
+    return page;
+}
+
+PDFOCRApplyForecast PDFOCRApplyForecastCache::getForecast(const PDFOCRDocumentState* state, const PDFOCRApplyRequest& request)
+{
+    if (!state || !state->getEnvironment())
+    {
+        return PDFOCRApplyPlannerHelper::createForecast(state, request, PDFOCRApplyPlannerHelper::Selection(), nullptr);
+    }
+
+    // Another revision or another request: nothing kept holds
+    if (!m_hasRequest || !(m_request == request) || m_revision != state->getRevision())
+    {
+        invalidateAll();
+        m_hasRequest = true;
+        m_request = request;
+        m_revision = state->getRevision();
+    }
+
+    // The criteria of now (a change of the configuration invalidates all pages: the owner)
+    m_criteria.reset();
+
+    auto decider = [this, state, &request](PDFInteger pageIndex) -> std::optional<PDFOCRApplySkipReason>
+    {
+        const PageForecast& page = getPage(state, request, pageIndex);
+        return page.isWritten ? std::nullopt : std::optional<PDFOCRApplySkipReason>(page.reason);
+    };
+    auto pageGetter = [this, state, &request](PDFInteger pageIndex) -> const PageForecast& { return getPage(state, request, pageIndex); };
+    return PDFOCRApplyPlannerHelper::createForecast(state, request, PDFOCRApplyPlannerHelper::select(state, request, decider), pageGetter);
+}
+
+PDFOCRApplyForecast PDFOCRApplyPlannerHelper::createForecast(const PDFOCRDocumentState* state, const PDFOCRApplyRequest& request, Selection selection,
+                                                            const std::function<const PDFOCRApplyForecastCache::PageForecast&(PDFInteger)>& getPage)
+{
+    using Planner = PDFOCRApplyPlanner;
+
     PDFOCRApplyForecast forecast;
     if (!state || !state->getEnvironment())
     {
-        forecast.gates << getNoDocumentText();
+        forecast.gates << Planner::getNoDocumentText();
         forecast.outcome = PDFOCRPartOutcome::refused(forecast.gates.front());
         return forecast;
     }
 
-    PDFOCRApplyPlannerHelper::Selection selection = PDFOCRApplyPlannerHelper::select(state, request);
     forecast.pagesToWrite = std::move(selection.pages);
     forecast.skipped = std::move(selection.skipped);
     forecast.usedAllResults = selection.usedAllResults;
@@ -303,25 +435,28 @@ PDFOCRApplyForecast PDFOCRApplyPlanner::forecast(const PDFOCRDocumentState* stat
         forecast.skippedPages.push_back(skipped.pageIndex);
     }
 
-    // The counts of the words of the pages to write (bounded by their words)
+    // The counts of the words of the pages to write (kept per page; bounded by the pages)
     const bool isApply = request.kind == PDFOCRToolPlan::Kind::Apply;
     if (isApply)
     {
-        const PDFOCRReviewCriteria criteria = state->getSession()->getReviewCriteria();
         for (const PDFInteger pageIndex : forecast.pagesToWrite)
         {
-            const PDFOCRPageResult* result = state->getSession()->getPage(pageIndex);
-            const PDFOCRConfidenceStatistics statistics = PDFOCRConfidenceStatistics::compute(*result, criteria);
-            forecast.wordCount += statistics.wordCount;
-            forecast.writtenWordCount += request.onlyReviewedWords ? statistics.confirmedCount + statistics.modifiedCount : statistics.wordCount;
-            forecast.reviewWordCount += statistics.reviewRequiredCount;
-            forecast.unreviewedWordCount += statistics.unreviewedCount;
-
-            const PDFOCRPageAnalysis* analysis = state->getPageAnalysis(pageIndex);
-            if (analysis && analysis->hasOwnOCRLayer)
+            const PDFOCRApplyForecastCache::PageForecast& page = getPage(pageIndex);
+            forecast.wordCount += page.wordCount;
+            forecast.writtenWordCount += page.writtenWordCount;
+            forecast.reviewWordCount += page.reviewWordCount;
+            forecast.unreviewedWordCount += page.unreviewedWordCount;
+            if (page.replacesLayer)
             {
                 ++forecast.replacedLayerCount;
             }
+            forecast.recognizedWordCount += page.recognizedWordCount;
+        }
+
+        // The recognized words of the pages left out (R11c-5), bounded by the pages the request named
+        for (const PDFOCRApplySkippedPage& skipped : forecast.skipped)
+        {
+            forecast.recognizedWordCount += getPage(skipped.pageIndex).recognizedWordCount;
         }
     }
 
@@ -330,7 +465,7 @@ PDFOCRApplyForecast PDFOCRApplyPlanner::forecast(const PDFOCRDocumentState* stat
     using Certification = PDFOCRApplyProcessor::CertificationPermissions;
     if (request.kind == PDFOCRToolPlan::Kind::None)
     {
-        forecast.gates << getNothingToWriteText();
+        forecast.gates << Planner::getNothingToWriteText();
     }
 
     // ISO 32000-2, Table 22, bit 4 (owner 2026-11-08): a fact, no gate - the run of the shell asks
@@ -340,23 +475,23 @@ PDFOCRApplyForecast PDFOCRApplyPlanner::forecast(const PDFOCRDocumentState* stat
     if (isApply && facts.certificationPermissions == Certification::NoChanges)
     {
         // ISO 32000-2, 12.8.2.2, Table 257, /P 1: no change, neither in the document nor in a copy
-        forecast.gates << getCertifiedNoChangesText();
+        forecast.gates << Planner::getCertifiedNoChangesText();
     }
     if (request.kind == PDFOCRToolPlan::Kind::RemoveLayer && facts.certificationPermissions != Certification::NotCertified)
     {
         // The removal changes the content of the certified pages (PDFOCRApplyProcessor::removeLayers)
-        forecast.gates << getCertifiedRemovalText();
+        forecast.gates << Planner::getCertifiedRemovalText();
     }
     if (forecast.pagesToWrite.empty() && request.kind != PDFOCRToolPlan::Kind::None)
     {
         if (request.kind == PDFOCRToolPlan::Kind::RemoveLayer)
         {
-            forecast.gates << getNoLayerToRemoveText();
+            forecast.gates << Planner::getNoLayerToRemoveText();
         }
         else
         {
             const bool isNoReviewedWord = std::any_of(forecast.skipped.cbegin(), forecast.skipped.cend(), [](const PDFOCRApplySkippedPage& skipped) { return skipped.reason == PDFOCRApplySkipReason::NoReviewedWord; });
-            forecast.gates << (isNoReviewedWord ? getNoReviewedWordText() : getNothingToWriteText());
+            forecast.gates << (isNoReviewedWord ? Planner::getNoReviewedWordText() : Planner::getNothingToWriteText());
         }
     }
 

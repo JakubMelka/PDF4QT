@@ -523,6 +523,8 @@ add_library(Pdf4QtLibCore SHARED
     sources/pdfocrrerun.cpp
     sources/pdfocrreviewedits.h
     sources/pdfocrreviewedits.cpp
+    sources/pdfocrreviewcursor.h
+    sources/pdfocrreviewcursor.cpp
     sources/pdfocrregionedits.h
     sources/pdfocrregionedits.cpp
     sources/pdfocrexportjob.h

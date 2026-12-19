@@ -27,6 +27,7 @@
 #include "pdfapppage.h"
 #include "pdfapptooldragsource.h"
 #include "pdfapptoolhost.h"
+#include "pdfapptoolmodelayout.h"
 #include "pdfapptoolinputlist.h"
 #include "pdfapptoolparametermodel.h"
 #include "pdfapptooltoolbar.h"
@@ -662,6 +663,11 @@ bool PDFDocumentToolGUI::commitDocumentChange(const PDFModifiedDocument& modifie
 PDFAppToolUndoTarget* PDFDocumentToolGUI::getOwnUndoTarget()
 {
     return nullptr;
+}
+
+int PDFDocumentToolGUI::getRightPanelStartWidth() const
+{
+    return PDFAppToolModeLayout::RIGHT_PANEL_WIDTH;
 }
 
 PDFAppToolCommandState PDFDocumentToolGUI::getDocumentCommandState(const QString& commandId) const

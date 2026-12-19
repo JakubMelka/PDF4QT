@@ -60,6 +60,7 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRRunProgress
     int failedPages = 0;
     qint64 elapsedMilliseconds = 0;
     qint64 remainingMilliseconds = -1;  ///< -1 = unknown (fewer than REMAINING_ESTIMATE_PAGES pages are finished)
+    int workerCount = 0;                ///< Workers actually used by the job (frame 50); 0 = no job yet (the preparation)
     std::vector<std::pair<PDFInteger, int>> activePages;    ///< The pages in work with their percent
 };
 

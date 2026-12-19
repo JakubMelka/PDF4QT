@@ -278,6 +278,11 @@ PDFAppOcrPageRow PDFAppOcrPageTexts::createRow(const PDFAppOcrPageRowInput& inpu
         {
             row.detail = Helper::appendDetail(row.detail, tr("Finishing the recognition"));
         }
+        else if (input.recognitionPercent >= 0)
+        {
+            // Frame 50: "Picture only · Recognition 12 %"
+            row.detail = Helper::appendDetail(row.detail, tr("Recognition %1 %").arg(PDFAppLocale::formatNumber(qBound(0, input.recognitionPercent, 100))));
+        }
     }
     else if (hasOwnResult && (facts.match == PDFOCRDocumentState::ResultMatch::Changed || facts.state == PDFOCRPageState::Stale))
     {

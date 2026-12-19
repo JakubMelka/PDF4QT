@@ -29,6 +29,7 @@
 #include "pdfdeferreddeletion.h"
 #include "pdfglobal.h"
 #include "pdfocrcanvasimages.h"
+#include "pdfocrmodel.h"
 
 #include <QObject>
 #include <QPointF>
@@ -41,14 +42,19 @@
 #include <optional>
 #include <vector>
 
+class QKeyEvent;
+class QMouseEvent;
+class QPainter;
 class QScrollArea;
 
 namespace pdf
 {
 
+class PDFAppOcrAccessibleWords;
 class PDFAppOcrWorkspace;
 class PDFLabel;
 class PDFOCRDocumentState;
+class PDFOCRReviewCursor;
 
 /// What lies under a point of the page
 enum class PDFAppOcrHitKind
@@ -69,6 +75,23 @@ struct PDF4QTLIBAPPSHARED_EXPORT PDFAppOcrCanvasHit
     bool operator==(const PDFAppOcrCanvasHit&) const = default;
 };
 
+/// THE POINTER ON THE CANVAS (stage O3): an event of the mouse in the coordinates of the shown
+/// page, made by the canvas (PDFAppOcrCanvasPart::createPointer) - the ONE home of the geometry:
+/// the point of the view mapped by the transform of its pane (the original page or the working
+/// image of Side by side; the rotation, the crop box and the bounded user unit as the canvas draws
+/// them). While a drag runs, the pane of its press maps the point (the pointer may leave the pane).
+struct PDF4QTLIBAPPSHARED_EXPORT PDFAppOcrCanvasPointer
+{
+    PDFInteger pageIndex = -1;          ///< The shown page; -1 = the point lies on no pane (the track around)
+    QPointF pagePoint;                  ///< In the canonical page space
+    QPointF viewPoint;                  ///< In the coordinates of the view (PDFAppOcrCanvasView)
+    QTransform pageToView;              ///< Of the pane (identity without a page)
+    qreal tolerance = 0.0;              ///< PDFAppOcrCanvasPart::HIT_TOLERANCE pixels as a length of the page space
+    Qt::MouseButton button = Qt::NoButton;
+    Qt::MouseButtons buttons = Qt::NoButton;
+    Qt::KeyboardModifiers modifiers = Qt::NoModifier;
+};
+
 /// Answers the hit test of ONE kind (the review answers words, the regions answer regions, each
 /// mode with handles answers its handles). Owned by its part (a tool contribution creates it per
 /// open tool). THE RULE OF THE TWO SIDES (the same for a mode): the provider holds the arbiter by
@@ -76,6 +99,11 @@ struct PDF4QTLIBAPPSHARED_EXPORT PDFAppOcrCanvasHit
 /// arbiter is still there; the arbiter never calls a provider or a mode from its destructor. So
 /// either may go first - at the synchronous end of the application, or in a retire whose deletion
 /// order follows the posted deletions.
+///
+/// THE POINTER (stage O3): a press the active mode does not take goes to the provider of the kind
+/// of its hit (pressObject); the provider that takes it gets the moves and the release of that drag
+/// (the grab of the arbiter). Before that, every provider hears of the press, whatever it hit
+/// (pointerPressed: a provider closes what it has open). The defaults take nothing.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppOcrCanvasHitProvider
 {
 public:
@@ -88,12 +116,41 @@ public:
     /// The object of the provider's kind at the point of the page (points of the page space);
     /// kind None = nothing of it there. Bounded by the objects of one page.
     virtual PDFAppOcrCanvasHit hitTest(PDFInteger pageIndex, const QPointF& pagePoint) const = 0;
+
+    /// The same with a tolerance (a length of the page space: the pixels of the pointer); the
+    /// default ignores it
+    virtual PDFAppOcrCanvasHit hitTestNear(PDFInteger pageIndex, const QPointF& pagePoint, qreal tolerance) const;
+
+    /// A press of the canvas, whatever it hit (also nothing, also one a mode takes)
+    virtual void pointerPressed(const PDFAppOcrCanvasHit& hit);
+
+    /// A press on an object of the provider's kind. \returns it is taken (the grab)
+    virtual bool pressObject(const PDFAppOcrCanvasHit& hit, const PDFAppOcrCanvasPointer& pointer);
+
+    /// The moves and the release of the drag the provider took
+    virtual void moveObject(const PDFAppOcrCanvasPointer& pointer);
+    virtual void releaseObject(const PDFAppOcrCanvasPointer& pointer);
+
+    /// The drag the provider took ends without its release (the canvas goes, another page)
+    virtual void cancelPointer();
+
+    /// A key of the canvas, which no mode took. \returns it is taken
+    virtual bool keyPress(QKeyEvent* event);
+
+    /// The key goes to the canvas before a shortcut of the window takes it (Escape, Enter)
+    virtual bool isKeyWanted(const QKeyEvent* event) const;
 };
 
 /// A mode of the canvas: drawing a region, moving a word box, the perspective corners, the text
 /// line (stages O3, O4). At most ONE mode is active; the arbiter owns that rule. A mode holds the
 /// arbiter by QPointer and calls removeMode in its destructor only while the arbiter is still
 /// there (the rule of the two sides of PDFAppOcrCanvasHitProvider).
+///
+/// THE POINTER AND THE KEYS (stage O3) reach the active mode FIRST: a press it takes gives it the
+/// moves and the release of that drag; a press it does not take goes on to the hit order. A key it
+/// takes ends there (its Escape: PDFAppOcrCanvasArbiter::handleEscape ends the mode). The mode
+/// draws itself over the shown page (paint) and gives the help chip of its frame (getHelpText).
+/// None of them may start another mode or delete the canvas; the defaults take nothing.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppOcrCanvasMode
 {
 public:
@@ -112,6 +169,27 @@ public:
     /// it drops what it had in progress. Neither may start another mode.
     virtual void activate() = 0;
     virtual void deactivate() = 0;
+
+    /// The help chip on the canvas ("Drag the box or its corners. Enter confirms, Esc cancels."); empty = none
+    virtual QString getHelpText() const;
+
+    /// The pointer of the canvas (see the class). \returns the event is taken
+    virtual bool mousePress(const PDFAppOcrCanvasPointer& pointer);
+    virtual bool mouseMove(const PDFAppOcrCanvasPointer& pointer);
+    virtual bool mouseRelease(const PDFAppOcrCanvasPointer& pointer);
+
+    /// The drag in progress ends without its release (the canvas goes, another page): it is dropped
+    virtual void cancelPointer();
+
+    /// A key of the canvas (Enter, the arrows; Escape ends the mode by the arbiter). \returns it is taken
+    virtual bool keyPress(QKeyEvent* event);
+    virtual bool isKeyWanted(const QKeyEvent* event) const;
+
+    /// Draws the mode over the shown page (\p pageToView of the pane); the caller restores the painter
+    virtual void paint(QPainter* painter, PDFInteger pageIndex, const QTransform& pageToView) const;
+
+    /// The shape of the pointer over the canvas while the mode is active
+    virtual Qt::CursorShape getCursorShape() const;
 };
 
 /// THE ARBITER OF THE CANVAS: one object per open tool that decides who gets the pointer and the
@@ -128,6 +206,15 @@ public:
 ///  - THE CONTEXT MENU: getMenuPoint says which contribution point a hit opens (a region its own
 ///    menu, a word "More", the page the menu of its page row) and createMenuTarget fills the
 ///    target; the canvas builds the menu by PDFAppOcrContributions::populate.
+///  - THE POINTER AND THE KEYS (stage O3): the canvas gives every press, move, release, double
+///    click (a press) and key here. The active mode gets them first. A press it does not take is
+///    heard by every provider (pointerPressed) and goes to the provider of the kind of its hit in
+///    the hit order (pressObject, with the tolerance of the pointer); who takes a press holds THE
+///    GRAB: the moves and the release of that drag go to it alone, and cancelPointer (the canvas
+///    goes, another page, a new revision, a mode starts or ends) tells it the drag is over. A
+///    move without a grab goes to the active mode only (no hover of the objects). A key the mode
+///    does not take goes to the providers in the hit order. The wheel never comes here: the scroll
+///    and the zoom of the view (stage O2) stay the view's.
 ///
 /// Signals: activeModeChanged, emitted last (the GUI of the tool updates the status bar from it:
 /// the Esc hint of the mode). GUI thread; a child of the workspace, deleted by the workspace's
@@ -153,10 +240,29 @@ public:
     void setHitProvider(PDFAppOcrHitKind kind, PDFAppOcrCanvasHitProvider* provider);
     void removeHitProvider(PDFAppOcrCanvasHitProvider* provider);
 
+    /// The provider of the kind (nullptr = none)
+    PDFAppOcrCanvasHitProvider* getHitProvider(PDFAppOcrHitKind kind) const;
+
     PDFAppOcrCanvasHit hitTest(PDFInteger pageIndex, const QPointF& pagePoint) const;
+
+    /// The hit order with a tolerance (a length of the page space)
+    PDFAppOcrCanvasHit hitTestNear(PDFInteger pageIndex, const QPointF& pagePoint, qreal tolerance) const;
 
     bool handleEscape();
     QString getEscapeHint() const;
+
+    /// The pointer and the keys of the canvas (see the class). \returns the event is taken
+    bool mousePress(const PDFAppOcrCanvasPointer& pointer);
+    bool mouseMove(const PDFAppOcrCanvasPointer& pointer);
+    bool mouseRelease(const PDFAppOcrCanvasPointer& pointer);
+    bool keyPress(QKeyEvent* event);
+    bool isKeyWanted(const QKeyEvent* event) const;
+
+    /// The drag in progress ends without its release: the holder of the grab is told (cancelPointer)
+    void cancelPointer();
+
+    /// A press was taken and its release has not come yet
+    bool hasPointerGrab() const { return m_grabMode || m_grabProvider; }
 
     static PDFAppOcrMenuPoint getMenuPoint(const PDFAppOcrCanvasHit& hit);
     static PDFAppOcrMenuTarget createMenuTarget(const PDFAppOcrCanvasHit& hit);
@@ -167,6 +273,8 @@ Q_SIGNALS:
 private:
     PDFAppOcrCanvasMode* m_activeMode = nullptr;
     std::map<PDFAppOcrHitKind, PDFAppOcrCanvasHitProvider*> m_hitProviders;
+    PDFAppOcrCanvasMode* m_grabMode = nullptr;              ///< The mode, which took the press of the drag
+    PDFAppOcrCanvasHitProvider* m_grabProvider = nullptr;   ///< The provider, which took it
 };
 
 /// THE ACCESSIBLE OBJECTS OF THE CANVAS - the contract for the stages O3 (words) and O4 (regions),
@@ -187,8 +295,9 @@ private:
 ///    the regions tells the screen reader that the children have changed (one event, not one per
 ///    word).
 ///
-/// The source below is what a stage implements; the interface of the canvas that reads it is built
-/// with the first source (stage O3).
+/// The source below is what a stage implements. Stage O3: the canvas part is the one source - the
+/// page with its view (index 0), then the words of the shown page in the reading order (its result
+/// when it matches the held revision), at most MAXIMUM_OBJECTS objects in all.
 struct PDF4QTLIBAPPSHARED_EXPORT PDFAppOcrAccessibleObject
 {
     PDFAppOcrHitKind kind = PDFAppOcrHitKind::None;     ///< Word or Region; None = the page itself with its view (the source of the canvas, O2)
@@ -221,7 +330,7 @@ class PDFAppOcrCanvasPart;
 
 /// The content of the scroll area of the canvas: the page (or the two pages of Side by side) at the
 /// zoom with its margins, the track around them. It only forwards its events to its part (the
-/// paint, the wheel, the keys, the context menu); a child of the scroll area of the part.
+/// paint, the wheel, the mouse, the keys, the context menu); a child of the scroll area of the part.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppOcrCanvasView : public QWidget
 {
     Q_OBJECT
@@ -234,12 +343,20 @@ public:
     virtual ~PDFAppOcrCanvasView() override;
 
 protected:
+    virtual bool event(QEvent* event) override;
     virtual void paintEvent(QPaintEvent* event) override;
     virtual void wheelEvent(QWheelEvent* event) override;
     virtual void keyPressEvent(QKeyEvent* event) override;
+    virtual void mousePressEvent(QMouseEvent* event) override;
+    virtual void mouseMoveEvent(QMouseEvent* event) override;
+    virtual void mouseReleaseEvent(QMouseEvent* event) override;
+    virtual void mouseDoubleClickEvent(QMouseEvent* event) override;
     virtual void contextMenuEvent(QContextMenuEvent* event) override;
 
 private:
+    /// The event to the part (the arbiter). \returns it is taken, or the view is gone
+    bool forwardMouse(QMouseEvent* event);
+
     QPointer<PDFAppOcrCanvasPart> m_part;
 };
 
@@ -267,15 +384,28 @@ private:
 ///  - THE CONTEXT MENU: the point under the pointer goes through the hit test of the arbiter (O3 /
 ///    O4 add their providers); the page is the menu of its page row (PDFAppOcrMenuPoint::PageRow),
 ///    opened by the workspace without a nested event loop.
-///  - ACCESSIBILITY: the part is the PDFAppOcrAccessibleSource of the page (one object of kind None:
-///    the page and its view); its name says which page ("Page 3 of 48") and its description which
-///    view is shown ("Original page", the caption of the working image, "Rendering…").
+///  - ACCESSIBILITY: the part is the PDFAppOcrAccessibleSource of the page (the object of kind None:
+///    the page and its view, then the words of stage O3); its name says which page ("Page 3 of 48")
+///    and its description which view is shown ("Original page", the caption of the working image,
+///    "Rendering…").
+///  - THE POINTER AND THE KEYS (stage O3): a press, move, release and double click (a press) of the
+///    left button and every key go to the arbiter of the workspace (PDFAppOcrCanvasArbiter: the
+///    active mode first, then the hit order) as a PDFAppOcrCanvasPointer of the pane under the
+///    point (createPointer; while a drag runs, of the pane of its press). What the arbiter does not
+///    take stays the view's: the wheel scrolls (Ctrl zooms at the pointer), "+" / "−" / "0" zoom, the
+///    right button opens the context menu. A drag that starts on a word is no click: the word is
+///    chosen only when the release comes within the drag distance of the press (the words part).
+///    A page change, a new revision and the retire end the drag (cancelPointer) - nothing half done.
+///  - THE CURRENT WORD of the review cursor (PDFOCRReviewCursor::getCurrentWord, while it is on the
+///    shown page) gets the mark "Selected word" over its marks, drawn from the cursor at the paint;
+///    the slot of currentWordChanged repaints and scrolls it into view. The active mode draws over
+///    the page (PDFAppOcrCanvasMode::paint) and its help chip at the bottom of the visible area.
 ///
 /// Ownership: a part created by PDFAppToolGUIOcr::createCanvasPage, owned by the shell, closed with
-/// it. The workspace, the state and the options are held by QPointer and connected by
+/// it. The workspace, the state, the cursor and the options are held by QPointer and connected by
 /// PDFDeferredDeletion::connect (outside of its subtree): the part may outlive each of them and
-/// each may outlive the part. The hook retire() cancels the images. Signals: zoomChanged, emitted
-/// last. GUI thread.
+/// each may outlive the part. The hook retire() cancels the images and the drag of the arbiter.
+/// Signals: zoomChanged, emitted last. GUI thread.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppOcrCanvasPart : public QWidget, public PDFAppOcrAccessibleSource, public PDFRetirable
 {
     Q_OBJECT
@@ -352,13 +482,78 @@ public:
 
     PDFAppOcrCanvasView* getCanvasView() const { return m_view.data(); }
     QScrollArea* getScrollArea() const { return m_scrollArea.data(); }
+    PDFAppOcrWorkspace* getWorkspace() const;
 
     /// The words with a mark in the last paint (tests)
     int getMarkedWordCount() const { return m_markedWordCount; }
 
-    // PDFAppOcrAccessibleSource: the page with its view
+    // ------------------------------------------------------------------ the pointer (stage O3)
+
+    /// Pixels of the screen around the pointer, which still hit a word or a handle
+    static constexpr qreal HIT_TOLERANCE = 4.0;
+
+    /// The pointer at the point of the view (see the class): the pane under the point, else
+    /// pageIndex -1. \p paneKind forces the pane (a drag keeps the pane of its press).
+    PDFAppOcrCanvasPointer createPointer(const QPointF& viewPoint) const;
+    PDFAppOcrCanvasPointer createPointer(const QPointF& viewPoint, ImageKind paneKind) const;
+
+    /// The transform of the first shown pane that has one (the leading side; nullopt = none)
+    std::optional<QTransform> getLeadingPageToView() const;
+
+    /// The part of the view inside of the viewport (coordinates of the view)
+    QRect getVisibleViewRect() const;
+
+    /// Scrolls the view so the rectangle of the view is inside of the viewport (as much as fits)
+    void ensureVisible(const QRectF& viewRect);
+
+    /// The result of the shown page when it matches the held revision (the one the marks and the
+    /// words come from); nullptr = none
+    const PDFOCRPageResult* getShownResult() const;
+
+    /// The review cursor of the workspace (nullptr without one)
+    PDFOCRReviewCursor* getReviewCursor() const;
+
+    /// The box of the current word of the cursor on the leading pane in the view (empty = the word
+    /// is not on the shown page); the mark "Selected word" (tests)
+    QRectF getCurrentWordRect() const;
+
+    /// The current word got its mark in the last paint (tests)
+    bool isCurrentWordMarked() const { return m_isCurrentWordMarked; }
+
+    // PDFAppOcrAccessibleSource: the page with its view, then the words of the shown page
     virtual int getObjectCount(PDFInteger pageIndex) const override;
     virtual PDFAppOcrAccessibleObject getObject(PDFInteger pageIndex, int index) const override;
+
+    /// The id of the word of the index of the words of the shown page (the object index + 1 of the source; 0 out of
+    /// range) and the version of that list (raised whenever the list is forgotten: a page, a result, a revision)
+    int getWordId(int index) const;
+    quint64 getWordPlacesVersion() const { return m_wordPlacesVersion; }
+
+    /// The words of the shown page for a screen reader (stage O3 B6; a child of the view)
+    PDFAppOcrAccessibleWords* getAccessibleWords() const;
+
+    /// The description of a word for a screen reader ("61 of 100, to review", "corrected",
+    /// "confirmed", "not text")
+    static QString getWordDescription(const PDFOCRWord& word, const PDFOCRReviewCriteria& criteria);
+
+    /// Characters of the text of a word in its tooltip at most (a longer text is cut, "…" at its end)
+    static constexpr int TOOLTIP_WORD_LENGTH = 64;
+
+    /// THE TOOLTIP OF A WORD (frame 63, R11c-4): the word under the point of the view by the hit test of the arbiter
+    /// (as a click finds it, with HIT_TOLERANCE) - the title is its text (at most TOOLTIP_WORD_LENGTH characters), the
+    /// description the confidence line of the popup at the word (PDFAppOcrWordTexts::getConfidenceText, the one
+    /// wording). None (two empty texts) outside of a word, while a mode owns the pointer (an active mode or a grab of
+    /// the arbiter) and on a page in work. One hit test per call (bounded by the words of the shown page); a tooltip
+    /// shows the text, it copies nothing - no gate of CopyContent. The view shows it on QEvent::ToolTip.
+    struct WordToolTip
+    {
+        QString title;
+        QString description;
+    };
+    WordToolTip getWordToolTip(const QPoint& viewPosition) const;
+
+    /// The text of a word cut for its tooltip (see TOOLTIP_WORD_LENGTH; a surrogate pair is never split)
+    static QString getToolTipWordText(const QString& text);
 
 Q_SIGNALS:
     void zoomChanged();
@@ -386,12 +581,36 @@ private:
     void onConfigurationChanged();
     void onOptionsChanged();
     void onImageReady();
+    void onCurrentWordChanged();
+    void onActiveModeChanged();
+    void onScrolled();
 
     // Events of the view
     void paintView(QPainter* painter, const QRect& rect);
+    void paintCurrentWord(QPainter* painter, const PDFOCRPageResult& result, const QTransform& pageToView);
+    void paintHelpChip(QPainter* painter);
     void handleViewWheel(QWheelEvent* event);
     void handleViewKey(QKeyEvent* event);
+    bool isViewKeyWanted(const QKeyEvent* event) const;
+    void handleViewMouse(QMouseEvent* event);
     void openContextMenu(const QPoint& viewPosition, const QPoint& globalPosition);
+
+    /// The arbiter of the workspace while the part and the workspace live (nullptr otherwise)
+    PDFAppOcrCanvasArbiter* getArbiter() const;
+
+    /// The drag of the arbiter ends (a page change, a new revision, the retire)
+    void cancelPointer();
+
+    /// The places of the words of the shown page in the reading order (the accessible objects),
+    /// made when they are read and forgotten when the page or its result changes
+    struct WordPlace
+    {
+        int block = 0;
+        int line = 0;
+        int word = 0;
+    };
+    const std::vector<WordPlace>& getWordPlaces() const;
+    void forgetWordPlaces();
 
     /// The size of the page of the kind in points (the rotated crop box, or the working image)
     QSizeF getPagePointSize(ImageKind kind) const;
@@ -426,8 +645,15 @@ private:
     bool m_isFitPage = true;
     QRectF m_infoRect;                              ///< The info bar in the view (empty = none)
     int m_markedWordCount = 0;
+    bool m_isCurrentWordMarked = false;
     QString m_accessibleName;
     QString m_accessibleDescription;
+    QPointer<PDFOCRReviewCursor> m_cursor;
+    std::optional<ImageKind> m_dragPane;            ///< The pane of the press of a drag of the arbiter
+    mutable std::vector<WordPlace> m_wordPlaces;
+    mutable bool m_areWordPlacesOld = true;
+    quint64 m_wordPlacesVersion = 1;
+    QPointer<PDFAppOcrAccessibleWords> m_accessibleWords;  ///< A child of the view (stage O3 B6)
 };
 
 }   // namespace pdf

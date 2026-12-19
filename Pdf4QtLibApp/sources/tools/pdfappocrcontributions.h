@@ -62,6 +62,16 @@ enum class PDFAppOcrSectionSlot
     Output          ///< Compression (O4), "Only reviewed words" and "Keep review data" (O2 / O3)
 };
 
+/// The groups of the menu "More" (frames convert-ocr-review-more and -review-context), in their
+/// order. Each has a caption (PDFAppOcrContributions::getMoreGroupText).
+enum class PDFAppOcrMoreGroup
+{
+    Word,   ///< "WORD": the items of a word (only on a word)
+    Line,   ///< "LINE"
+    Copy,   ///< "COPY"
+    Page    ///< "DICTIONARY AND PAGE" on a word, "PAGE" on a line
+};
+
 /// What a menu was opened on
 struct PDF4QTLIBAPPSHARED_EXPORT PDFAppOcrMenuTarget
 {
@@ -196,6 +206,43 @@ public:
     PDFAppOcrContributions() = delete;
 
     static void addMenu(PDFAppOcrMenuPoint point, std::shared_ptr<const PDFAppOcrMenuContribution> contribution);
+
+    /// THE ITEMS OF "MORE" (stage O3). The menu of the frame has four captioned groups, and the
+    /// items of one group come from several packages (the panel of the review, the canvas, the
+    /// rerun), so a package registers each of its items (or a run of neighboring items of its
+    /// own) by itself: \p group is its group and PDFAppOcrMenuContribution::getOrder its place
+    /// INSIDE of the group, ascending - no separator divides the items of a group. populate() of
+    /// PDFAppOcrMenuPoint::More builds the plain contributions of the point first (addMenu, none
+    /// today) and then the groups in their order, each under its caption (QMenu::addSection); a
+    /// group none of whose items applies to the target has no caption.
+    ///
+    /// The places of the frame (convert-ocr-review-more): WORD - 10 Edit box, 20 Recognize again…,
+    /// 30 Merge with next, 40 Split at cursor, 50 Insert word after…, 60 Restore original, 70
+    /// Delete word. LINE - 10 Add text line…, 20 Merge with next line, 30 Split line after word,
+    /// 40 Move line to block…, 50 Move up, 60 Move down, 70 Recognize the region again (stage O4).
+    /// COPY - 10 Copy text of the item, 20 Copy text of the page. PAGE - 10 Add to user words, 20
+    /// Confirm all on page….
+    static void addMoreItem(PDFAppOcrMoreGroup group, std::shared_ptr<const PDFAppOcrMenuContribution> contribution);
+
+    /// The items of the group, ascending by their order (equal orders in the order of their registration)
+    static std::vector<std::shared_ptr<const PDFAppOcrMenuContribution>> getMoreItems(PDFAppOcrMoreGroup group);
+
+    /// The caption of a group of "More" for the target: "WORD", "LINE", "COPY", and "DICTIONARY AND
+    /// PAGE" on a word or "PAGE" on anything else
+    static QString getMoreGroupText(PDFAppOcrMoreGroup group, const PDFAppOcrMenuTarget& target);
+
+    /// THE SLOT OF THE REVIEW PAGE (stage O3): the place above the content of the tab Review for
+    /// ONE card or callout at a time of whichever package has something to say (frames
+    /// convert-ocr-running-review, -review-nothing-found, -review-complete, -reopened). The first
+    /// call creates it as the first item of the vertical layout of \p reviewPage
+    /// (PDFAppOcrToolParts::reviewPage; object name REVIEW_SLOT_NAME, an empty widget with a
+    /// vertical layout without margins, hidden while it is empty), every later call returns the same
+    /// one - so the packages need no order of their attach. A package puts its card into the
+    /// layout of the slot and closes its own card by PDFDeferredDeletion; it never touches the card
+    /// of another package. nullptr without a page.
+    static QWidget* getReviewSlot(QWidget* reviewPage);
+    static constexpr const char* REVIEW_SLOT_NAME = "ocrReviewSlot";
+
     static void addSection(PDFAppOcrSectionSlot slot, std::shared_ptr<const PDFAppOcrSectionContribution> contribution);
     static void addToolbar(std::shared_ptr<const PDFAppOcrToolbarContribution> contribution);
     static void addTool(std::shared_ptr<const PDFAppOcrToolContribution> contribution);

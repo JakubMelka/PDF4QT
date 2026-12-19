@@ -40,7 +40,24 @@
 #include "pdfappocrcontributions.h"
 #include "pdfappocrengine.h"
 #include "pdfappocrfeatures.h"
+#include "pdfappocrfind.h"
+#include "pdfappocrpagedelegate.h"
 #include "pdfappocrpagelist.h"
+#include "pdfappocrrerun.h"
+#include "pdfappocrreviewfield.h"
+#include "pdfappocrreviewpart.h"
+#include "pdfappocrundo.h"
+#include "pdfappocrwords.h"
+#include "pdfapptoolmodelayout.h"
+#include "pdfapptoolundotarget.h"
+#include "pdfappviewstate.h"
+#include "pdfcomponentrows.h"
+#include "pdfocrpagepass.h"
+#include "pdfocrrerun.h"
+#include "pdfocrreviewcursor.h"
+#include "pdfocrreviewedits.h"
+#include "pdfocrsession.h"
+#include "pdfwidgetstyle.h"
 #include "pdfappcommand.h"
 #include "pdfappocrpageselection.h"
 #include "pdfappocrpanel.h"
@@ -89,16 +106,26 @@
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
+#include <QClipboard>
+#include <QComboBox>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QPainter>
 #include <QLabel>
 #include <QLayout>
 #include <QLineEdit>
+#include <QListView>
+#include <QListWidget>
 #include <QMenu>
+#include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QSignalSpy>
+#include <QSlider>
+#include <QSpinBox>
+#include <QTextEdit>
 #include <QTemporaryDir>
+#include <QVBoxLayout>
 #include <QThread>
 #include <QToolButton>
 #include <QTranslator>
@@ -477,10 +504,42 @@ private slots:
     void statusTextsOfTheFacts();
     void removalOnRestrictedDocument();
 
+    // Stage O3 (WIRE): the wave connected, the owner's try-out list
+    void reviewWiring();
+    void toReviewNumbersOfTheCursor();
+    void undoRedoOfTheSession();
+    void leaveAfterACorrection();
+    void rerunIsTheWorkOfTheTool();
+    void correctedPagesCompared();
+    void moreInPanelAndFind();
+    void reviewStatusTexts();
+    void pageProgressOfFrame50();
+    void loadedLayerCallout();
+    void pageCommands();
+    void rightPanelStartWidth();
+    void leftPanelNotClipped();
+
+    // The fixes after the reviews R11a / R11b (stage O3, FX11a)
+    void focusAtTheEndOfTheWindow();
+    void windowPageCommandsFollowThePage();
+    void pageKeysAnywhereInTheTool();
+    void statusBarTextNotSelectable();
+    void outdatedStepUndoneByTheTool();
+
+    // The fixes after the review R11c (stage O3, FX11c)
+    void findCommandWithTheFirstResult();
+    void treeCopyRefusedSaysWhy();
+    void printablePageKeyKeepsItsText();
+
 private:
+    /// The words of the results of the test engine on the pages: each line "recognized line" of the handler has two
+    /// words without a score of the engine - every one of them is to review (PDFOCRReview::requiresReview: no score)
+    static int countWords(const pdf::PDFOCRDocumentState* state);
+
     /// A scan of one page written into the folder, encrypted with the owner password "owner" and opened by its empty user
-    /// password, which does not allow changes (ISO 32000-2, Table 22, bit 4)
-    static QString writeRestrictedScan(const QString& folder);
+    /// password, which does not allow changes (ISO 32000-2, Table 22, bit 4) - or, by \p denied, another permission
+    /// (CopyContent: bit 5)
+    static QString writeRestrictedScan(const QString& folder, pdf::PDFSecurityHandler::Permission denied = pdf::PDFSecurityHandler::Permission::Modify);
 
     /// A scan of \p pageCount pages written into the folder, whose page \p brokenPage has a literal string, which never
     /// ends, after its content (ISO 32000-2, 7.3.4.2): the validation of a text layer written on it fails (frame 94)
@@ -885,11 +944,14 @@ void AppToolOcrTest::statusTexts()
     facts.phase = PDFOCRPhase::Preparing;
     QCOMPARE(pdf::PDFAppOcrPhaseTexts::getStatusText(facts), QString::fromUtf8("Preparing the recognition: language models, checking the pages\xE2\x80\xA6"));
 
-    // Frames 50 and 52 with the numbers the facts have (the pages of the job, not the workers nor the pages being
-    // finished)
+    // Frames 50 and 52 with the numbers the facts have (the pages of the job; before the job has its workers the text
+    // has none, then frame 50 names them; not the pages being finished)
     facts.phase = PDFOCRPhase::Recognizing;
     facts.totalPages = 45;
     QCOMPARE(pdf::PDFAppOcrPhaseTexts::getStatusText(facts), QStringLiteral("Recognizing 45 pages · closing the tab stops the recognition"));
+    facts.workerCount = 2;
+    QCOMPARE(pdf::PDFAppOcrPhaseTexts::getStatusText(facts), QStringLiteral("Recognizing 45 pages with 2 workers · closing the tab stops the recognition"));
+    facts.workerCount = 0;
     facts.phase = PDFOCRPhase::Stopping;
     QCOMPARE(pdf::PDFAppOcrPhaseTexts::getStatusText(facts), QStringLiteral("Stopping: the pages in work are being finished"));
 
@@ -1516,22 +1578,14 @@ void AppToolOcrTest::pageFrame()
     QVERIFY(!pageList->getSelectionSlot()->isHidden());
     QVERIFY(!pageList->getFooterSlot()->isHidden());
 
-    // Right panel: the pinned tabs Settings · Review · Find. Review and Find are hidden while their stage (O3) is not
-    // built, and a row of one tab is no row (owner 2026-12-16: a control whose stage is not built is hidden)
+    // Right panel: the pinned tabs Settings · Review · Find. Stage O3 builds Review and Find (the registration of the
+    // tool): the two of the review are shown disabled with the tooltip of frame 1 before the first result
     Panel* panel = gui->getPanelPart();
     QVERIFY(panel);
     pdf::PDFSideTabRow* tabs = panel->getTabRow();
-    QVERIFY(tabs->isHidden());
-    QVERIFY(tabs->getTabButton(Panel::TabReview)->isHidden());
-    QVERIFY(tabs->getTabButton(Panel::TabFind)->isHidden());
-    QVERIFY(!tabs->getTabButton(Panel::TabSettings)->isHidden());
-    QVERIFY(!tabs->isTabEnabled(Panel::TabReview));
-    QCOMPARE(panel->getCurrentTab(), int(Panel::TabSettings));
-
-    // Built (stage O3), the two of the review are shown disabled with the tooltip of frame 1 before the first result
-    PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::ReviewTab, true);
-    PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::FindTab, true);
-    workspace->invalidate();
+    QVERIFY(PDFAppOcrFeatures::isBuilt(PDFAppOcrFeature::ReviewTab));
+    QVERIFY(PDFAppOcrFeatures::isBuilt(PDFAppOcrFeature::FindTab));
+    QVERIFY(PDFAppOcrFeatures::isBuilt(PDFAppOcrFeature::OnlyReviewedWords));
     QTRY_VERIFY_WITH_TIMEOUT(tabs->isVisible(), timeout());
     QVERIFY(tabs->getTabButton(Panel::TabReview)->isVisible());
     QVERIFY(tabs->getTabButton(Panel::TabFind)->isVisible());
@@ -1550,9 +1604,10 @@ void AppToolOcrTest::pageFrame()
     QCOMPARE(panel->getCurrentTab(), int(Panel::TabSettings));
     QVERIFY(!panel->setCurrentTab(Panel::TabReview));
     QCOMPARE(panel->getCurrentTab(), int(Panel::TabSettings));
+    // The pages are filled by the parts of stage O3 (the tab Review, the tab Find)
     QVERIFY(panel->getTabPage(Panel::TabReview));
-    QVERIFY(panel->getTabPage(Panel::TabReview)->layout()->isEmpty());
-    QVERIFY(panel->getTabPage(Panel::TabFind)->layout()->isEmpty());
+    QVERIFY(!panel->getTabPage(Panel::TabReview)->layout()->isEmpty());
+    QVERIFY(!panel->getTabPage(Panel::TabFind)->layout()->isEmpty());
 
     // A result enables them; without it they are disabled again
     QVERIFY(workspace->getState()->setPageResult(workspace->getState()->getRevision(), createResult(0)));
@@ -1561,10 +1616,18 @@ void AppToolOcrTest::pageFrame()
     QVERIFY(tabs->getTabButton(Panel::TabReview)->toolTip().isEmpty());
     workspace->getState()->getSession()->clearPageResult(0);
     QTRY_VERIFY_WITH_TIMEOUT(!tabs->isTabEnabled(Panel::TabReview), timeout());
+    // The rule of a control whose stage is not built (owner 2026-12-16): hidden, and a row of one tab is no row
     PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::ReviewTab, false);
     PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::FindTab, false);
     workspace->invalidate();
     QTRY_VERIFY_WITH_TIMEOUT(tabs->isHidden(), timeout());
+    QVERIFY(tabs->getTabButton(Panel::TabReview)->isHidden());
+    QVERIFY(tabs->getTabButton(Panel::TabFind)->isHidden());
+    QVERIFY(!tabs->getTabButton(Panel::TabSettings)->isHidden());
+    PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::ReviewTab, true);
+    PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::FindTab, true);
+    workspace->invalidate();
+    QTRY_VERIFY_WITH_TIMEOUT(tabs->isVisible(), timeout());
 
     // An engine is there: no notice; in the card slot at most a notice of the settings of the panel (stage O2: the
     // models of the engine are not in the folders of the test); the second level of the three O2 sections
@@ -1588,8 +1651,8 @@ void AppToolOcrTest::pageFrame()
     QVERIFY(shell->getToolbar()->getCancelButton()->isVisible());
     QCOMPARE(workspace->getState()->getPhase(), PDFOCRPhase::Setup);
 
-    // The status bar (R10b-13: the tab Review is not built in stage O2, the text does not name it)
-    QCOMPARE(gui->getStatusText(), QStringLiteral("The document is not modified. Apply to PDF writes the invisible text layer."));
+    // The status bar (frame 0: the tab Review is built since stage O3, the text names it)
+    QCOMPARE(gui->getStatusText(), QStringLiteral("The document is not modified. Results appear in Review; Apply to PDF writes the invisible text layer."));
 
     // The canvas of the tool (stage O2, UnitTestsAppToolOcrCanvas) shows the page in the place of the document of the
     // view of the tab (the view itself stays: its status bar is the status bar of the tool), with the status items of
@@ -1664,7 +1727,7 @@ void AppToolOcrTest::pageWithoutEngine()
     registry->registerFactory(m_testEngine);
     workspace->updateEngine();
     QTRY_VERIFY_WITH_TIMEOUT(!notice->isVisible(), timeout());
-    QCOMPARE(gui->getStatusText(), QStringLiteral("The document is not modified. Apply to PDF writes the invisible text layer."));
+    QCOMPARE(gui->getStatusText(), QStringLiteral("The document is not modified. Results appear in Review; Apply to PDF writes the invisible text layer."));
 }
 
 void AppToolOcrTest::pageListFollowsView()
@@ -1910,8 +1973,9 @@ void AppToolOcrTest::contributionsSurviveDeveloperSwitch()
     QVERIFY(gui);
 
     QCOMPARE(pdf::PDFAppOcrContributions::getGeneration(), generation);
+    // The two items of O2, the one of the test and "Add text line…" of the words of the canvas (stage O3, order 210)
     const std::vector<std::shared_ptr<const pdf::PDFAppOcrMenuContribution>> menus = pdf::PDFAppOcrContributions::getMenu(pdf::PDFAppOcrMenuPoint::PageRow);
-    QCOMPARE(menus.size(), size_t(3));
+    QCOMPARE(menus.size(), size_t(4));
     QCOMPARE(menus.at(1).get(), menu.get());
     QVERIFY(PDFAppOcrFeatures::isBuilt(PDFAppOcrFeature::ProjectMenu));
     QVERIFY(PDFAppOcrFeatures::isBuilt(PDFAppOcrFeature::PageList));
@@ -2611,10 +2675,16 @@ void AppToolOcrTest::stopIsTheShellsButton()
     useTestEngine(workspace);
     pdf::PDFAppToolToolbar* toolbar = shell->getToolbar();
 
+    // R11b-18: two workers - the text of frame 50 is asserted with a plural count, not with "1 workers" (the English
+    // numerus comes from the translation later)
+    pdf::PDFOCRConfiguration configuration = workspace->getState()->getSession()->getConfiguration();
+    configuration.workerCount = 2;
+    workspace->getState()->getSession()->setConfiguration(configuration);
+
     QSignalSpy finishedSpy(workspace->getRun(), &pdf::PDFOCRRun::finished);
     setHandler(true, true);
     QVERIFY(clickConfirm(shell));
-    QTRY_COMPARE_WITH_TIMEOUT(m_entered.load(), 1, timeout());
+    QTRY_COMPARE_WITH_TIMEOUT(m_entered.load(), 2, timeout());
     QCOMPARE(workspace->getState()->getPhase(), PDFOCRPhase::Recognizing);
     QCOMPARE(shell->getState(), PDFDocumentToolShell::State::Editing);
 
@@ -2626,7 +2696,9 @@ void AppToolOcrTest::stopIsTheShellsButton()
     QVERIFY(!toolbar->getConfirmButton()->isVisible());
     QVERIFY(!toolbar->getCancelButton()->isVisible());
     QCOMPARE(toolbar->getMode(), pdf::PDFAppToolToolbar::Mode::Running);
-    QCOMPARE(gui->getStatusText(), QStringLiteral("Recognizing 3 pages · closing the tab stops the recognition"));
+
+    // Frame 50: the workers the job really uses (two in the configuration of the row)
+    QTRY_COMPARE_WITH_TIMEOUT(gui->getStatusText(), QStringLiteral("Recognizing 3 pages with 2 workers · closing the tab stops the recognition"), timeout());
 
     // Stop: the run is asked to stop (Stopping… disabled), the page in the engine notices it, the run ends Canceled
     QTest::mouseClick(toolbar->getStopButton(), Qt::LeftButton);
@@ -2641,7 +2713,7 @@ void AppToolOcrTest::stopIsTheShellsButton()
     QVERIFY(toolbar->getCancelButton()->isVisible());
     QVERIFY(!toolbar->getStopButton()->isVisible());
     QVERIFY(!gui->isOwnRunActive());
-    QCOMPARE(m_entered.load(), 1);
+    QCOMPARE(m_entered.load(), 2);
 
     // K7, frame 53: the status says when the run stopped ("Stopped after 16 s")
     QVERIFY2(gui->getStatusText().startsWith(QStringLiteral("Stopped after ")) && gui->getStatusText().endsWith(QStringLiteral(" s")), qPrintable(gui->getStatusText()));
@@ -4246,7 +4318,7 @@ void AppToolOcrTest::statusTextsOfTheFacts()
     QVERIFY(!workspace->isApplyPrepared());
 }
 
-QString AppToolOcrTest::writeRestrictedScan(const QString& folder)
+QString AppToolOcrTest::writeRestrictedScan(const QString& folder, pdf::PDFSecurityHandler::Permission denied)
 {
     const QString source = writeScan(folder, QStringLiteral("Source.pdf"), 1);
     pdf::PDFDocumentReader reader(nullptr, [](bool* ok) { *ok = false; return QString(); }, false, false);
@@ -4254,7 +4326,7 @@ QString AppToolOcrTest::writeRestrictedScan(const QString& folder)
     pdf::PDFSecurityHandlerFactory::SecuritySettings settings;
     settings.algorithm = pdf::PDFSecurityHandlerFactory::AES_256;
     settings.ownerPassword = QStringLiteral("owner");
-    settings.permissions = 0xFFFFFFFCu & ~uint32_t(pdf::PDFSecurityHandler::Permission::Modify);
+    settings.permissions = 0xFFFFFFFCu & ~uint32_t(denied);
     pdf::PDFSecurityHandlerPointer handler = pdf::PDFSecurityHandlerFactory::createSecurityHandler(settings);
     bool isFirst = true;
     handler->authenticate([&isFirst](bool* ok) { *ok = isFirst; isFirst = false; return QString(); }, false);
@@ -4303,6 +4375,1157 @@ void AppToolOcrTest::removalOnRestrictedDocument()
     QVERIFY(!workspace->isRemovalRequested());
     QVERIFY(tab->getDocument()->getVersion() >= version);
     QVERIFY(!pdf::PDFOCRTextLayerWriter::readLayerInfo(tab->getDocument()->getDocument().data(), 0).isPresent);
+}
+
+// -------------------------------------------------------------------------
+// Stage O3 (WIRE): the review connected (GUI_overhaul/phase2_briefs/ocr_o3_wire.md)
+// -------------------------------------------------------------------------
+
+int AppToolOcrTest::countWords(const pdf::PDFOCRDocumentState* state)
+{
+    int words = 0;
+    for (const pdf::PDFInteger pageIndex : state->getResultPages())
+    {
+        const pdf::PDFOCRPageResult* result = state->getSession()->getPage(pageIndex);
+        words += result ? int(result->getWords().size()) : 0;
+    }
+    return words;
+}
+
+void AppToolOcrTest::reviewWiring()
+{
+    // A1, A2: the four parts of the wave are registered by the one list of the tool, the tabs Review and Find are built
+    // (disabled with the reason before the first result, frame 1); "Review N Words" of the result card shows the tab
+    // Review with the first word to review of the current page as the word of the cursor
+    AppToolShellFixture fixture;
+    PDFDocumentToolShell* shell = nullptr;
+    pdf::PDFAppToolGUIOcr* gui = openOcr(fixture, 3, nullptr, &shell);
+    QVERIFY(gui);
+    pdf::PDFAppOcrWorkspace* workspace = gui->getWorkspace();
+    pdf::PDFAppOcrPanelPart* panel = gui->getPanelPart();
+    QVERIFY(!panel->getTabRow()->isTabEnabled(pdf::PDFAppOcrPanelPart::TabReview));
+    QCOMPARE(panel->getTabRow()->getTabButton(pdf::PDFAppOcrPanelPart::TabFind)->toolTip(), QString::fromUtf8("Find \xE2\x80\x93 available after the recognition"));
+
+    // The parts: the review and the find page are filled, the canvas has its words, the workspace its rerun
+    QVERIFY(panel->getTabPage(pdf::PDFAppOcrPanelPart::TabReview)->findChild<pdf::PDFAppOcrReviewPart*>(QLatin1String(pdf::PDFAppOcrReviewPart::PART_NAME)));
+    QVERIFY(pdf::PDFAppOcrFindContribution::getPart(panel->getTabPage(pdf::PDFAppOcrPanelPart::TabFind)));
+    QVERIFY(pdf::PDFAppOcrCanvasWords::get(workspace));
+    QVERIFY(workspace->findChild<pdf::PDFAppOcrRerunPart*>(QLatin1String(pdf::PDFAppOcrRerunPart::OBJECT_NAME)));
+
+    useTestEngine(workspace);
+    QVERIFY(recognize(shell, workspace));
+    QTRY_VERIFY_WITH_TIMEOUT(panel->getTabRow()->isTabEnabled(pdf::PDFAppOcrPanelPart::TabReview), timeout());
+    QVERIFY(panel->getTabRow()->isTabEnabled(pdf::PDFAppOcrPanelPart::TabFind));
+
+    // The card: "Review 3 Words" - the word of each of the three pages (the line of the handler is one word), none has a
+    // score
+    pdf::PDFOCRReviewCursor* cursor = workspace->getReviewCursor();
+    QCOMPARE(countWords(workspace->getState()), 3);
+    QTRY_VERIFY_WITH_TIMEOUT(panel->getPhaseCard() && panel->getPhaseCard()->getReviewButton(), timeout());
+    QPushButton* reviewButton = panel->getPhaseCard()->getReviewButton();
+    QCOMPARE(reviewButton->text(), QStringLiteral("Review 3 Words"));
+    QVERIFY(reviewButton->isVisible());
+
+    // From the page the canvas shows (page 2): its first word to review
+    workspace->setCurrentPage(1);
+    QVERIFY(!cursor->hasCurrentWord());
+    QTest::mouseClick(reviewButton, Qt::LeftButton);
+    AppToolShellFixture::settle();
+    QCOMPARE(panel->getCurrentTab(), int(pdf::PDFAppOcrPanelPart::TabReview));
+    QVERIFY(cursor->hasCurrentWord());
+    QCOMPARE(cursor->getCurrentWord().pageIndex, pdf::PDFInteger(1));
+    const pdf::PDFOCRPageResult* result = workspace->getState()->getSession()->getPage(1);
+    QCOMPARE(cursor->getCurrentWord().wordId, result->getWords().front()->id);
+    QCOMPARE(workspace->getCurrentPage(), pdf::PDFInteger(1));
+}
+
+void AppToolOcrTest::toReviewNumbersOfTheCursor()
+{
+    // A3: a word "to review" is not reviewed yet AND requires a review - a corrected word is decided (frame 59: "196
+    // words · 11 to review · 1 corrected"). The result card, its button, the rows and the chip of the page list and
+    // "What will be written" count by that rule.
+    AppToolShellFixture fixture;
+    PDFDocumentToolShell* shell = nullptr;
+    pdf::PDFAppToolGUIOcr* gui = openOcr(fixture, 3, nullptr, &shell);
+    QVERIFY(gui);
+    pdf::PDFAppOcrWorkspace* workspace = gui->getWorkspace();
+    useTestEngine(workspace);
+    QVERIFY(recognize(shell, workspace));
+    pdf::PDFAppOcrPanelPart* panel = gui->getPanelPart();
+    pdf::PDFOCRReviewCursor* cursor = workspace->getReviewCursor();
+    QTRY_VERIFY_WITH_TIMEOUT(panel->getPhaseCard() && panel->getPhaseCard()->getReviewButton(), timeout());
+
+    // The word of page 1 corrected (one undo step): 2 words to review, the corrected one is not
+    const pdf::PDFOCRSession* session = workspace->getState()->getSession();
+    const int firstId = session->getPage(0)->getWords().front()->id;
+    QVERIFY(cursor->setCurrentWord(0, firstId));
+    QVERIFY(cursor->execute(pdf::PDFOCRReviewCommand::ConfirmAndNext, QStringLiteral("corrected")).outcome.isDone());
+    QCOMPARE(session->getPage(0)->findWord(firstId)->reviewState, pdf::PDFOCRReviewState::Modified);
+    QTRY_COMPARE_WITH_TIMEOUT(panel->getPhaseCard()->getReviewButton()->text(), QStringLiteral("Review 2 Words"), timeout());
+    pdf::PDFTileRow* reviewRow = nullptr;
+    for (pdf::PDFTileRow* row : panel->getPhaseCard()->getRows())
+    {
+        reviewRow = row->objectName() == QStringLiteral("ocrResultReview") ? row : reviewRow;
+    }
+    QVERIFY(reviewRow);
+    QCOMPARE(reviewRow->getTitle(), QStringLiteral("2 words to review"));
+
+    // The row of page 1: "1 words · corrected" (no word to review left on it); the chip: pages 2 and 3
+    pdf::PDFAppOcrPageListPart* pageList = gui->getPageListPart();
+    using Filter = pdf::PDFAppOcrPageSelectionData::ListFilter;
+    QTRY_COMPARE_WITH_TIMEOUT(pageList->getModel()->getChipPages(Filter::ToReview), std::vector<pdf::PDFInteger>({ 1, 2 }), timeout());
+    const pdf::PDFAppOcrPageRow row = pageList->getModel()->data(pageList->getModel()->index(0, 0), pdf::PDFAppOcrPageListModel::RowRole).value<pdf::PDFAppOcrPageRow>();
+    QCOMPARE(row.detail, QStringLiteral("1 words · corrected"));
+    const pdf::PDFAppOcrPageRow otherRow = pageList->getModel()->data(pageList->getModel()->index(1, 0), pdf::PDFAppOcrPageListModel::RowRole).value<pdf::PDFAppOcrPageRow>();
+    QCOMPARE(otherRow.detail, QStringLiteral("1 words · 1 to review"));
+
+    // The word of page 2 confirmed: the chip and Check Pages > Pages with words to review leave it out too
+    QVERIFY(cursor->setCurrentWord(1, session->getPage(1)->getWords().front()->id));
+    QVERIFY(cursor->execute(pdf::PDFOCRReviewCommand::ConfirmAndNext, QString()).outcome.isDone());
+    QTRY_COMPARE_WITH_TIMEOUT(pageList->getModel()->getChipPages(Filter::ToReview), std::vector<pdf::PDFInteger>({ 2 }), timeout());
+    pageList->getSelection()->applyChoice(pdf::PDFAppOcrPageSelection::Choice::ToReview);
+    AppToolShellFixture::settle();
+    QCOMPARE(workspace->getState()->getCheckedPages(), std::set<pdf::PDFInteger>({ 2 }));
+
+    // "What will be written" of the pages to write (page 3, the checked one): 1 word not reviewed yet
+    QTRY_COMPARE_WITH_TIMEOUT(panel->getPhaseCard()->getReviewButton()->text(), QStringLiteral("Review 1 Words"), timeout());
+    panel->setApplySummaryShown(true);
+    AppToolShellFixture::settle();
+    bool hasNotReviewedRow = false;
+    for (pdf::PDFTileRow* summaryRow : panel->getPhaseCard()->getRows())
+    {
+        if (summaryRow->objectName() == QStringLiteral("ocrApplyNotReviewed"))
+        {
+            hasNotReviewedRow = true;
+            QCOMPARE(summaryRow->getTitle(), QStringLiteral("1 words not reviewed yet"));
+        }
+    }
+    QVERIFY(hasNotReviewedRow);
+    panel->setApplySummaryShown(false);
+}
+
+void AppToolOcrTest::undoRedoOfTheSession()
+{
+    // A4: Undo and Redo of the application act on the history of the session (the own undo target of the tool), the
+    // enabled state is the guard of PDFOCRReviewEdits; a refused press shows its reason
+    AppToolShellFixture fixture;
+    PDFDocumentToolShell* shell = nullptr;
+    pdf::PDFAppToolGUIOcr* gui = openOcr(fixture, 2, nullptr, &shell);
+    QVERIFY(gui);
+    pdf::PDFAppOcrWorkspace* workspace = gui->getWorkspace();
+    pdf::PDFAppToolUndoTarget* target = shell->getUndoTarget();
+    QVERIFY(target);
+    QCOMPARE(target, gui->getUndoTarget());
+    QVERIFY(!target->canUndo());
+    QVERIFY(!target->canRedo());
+
+    useTestEngine(workspace);
+    QVERIFY(recognize(shell, workspace));
+    pdf::PDFOCRSession* session = workspace->getState()->getSession();
+    const int wordId = session->getPage(0)->getWords().front()->id;
+    const QString original = session->getPage(0)->findWord(wordId)->text;
+    QVERIFY(workspace->getReviewCursor()->setCurrentWord(0, wordId));
+    QSignalSpy stateSpy(target, &pdf::PDFAppToolUndoTarget::undoStateChanged);
+    QVERIFY(workspace->getReviewCursor()->execute(pdf::PDFOCRReviewCommand::ConfirmAndNext, QStringLiteral("corrected")).outcome.isDone());
+    QTRY_VERIFY_WITH_TIMEOUT(target->canUndo(), timeout());
+    QVERIFY(!stateSpy.isEmpty());
+    QCOMPARE(target->getUndoText(), session->getUndoText());
+
+    // Undo: the recognized text again; Redo: the correction again
+    target->undo();
+    AppToolShellFixture::settle();
+    QCOMPARE(session->getPage(0)->findWord(wordId)->text, original);
+    QVERIFY(target->canRedo());
+    target->redo();
+    AppToolShellFixture::settle();
+    QCOMPARE(session->getPage(0)->findWord(wordId)->text, QStringLiteral("corrected"));
+
+    // The page of the step in work: disabled, and a press is refused with the reason of the guard (shown)
+    pdf::PDFOCRDocumentState* state = workspace->getState();
+    QVERIFY(state->setPagesInWork(state->getRevision(), { 0 }));
+    QVERIFY(!target->canUndo());
+    const QString reason = pdf::PDFOCRReviewEdits(state).getUndoGuard().reason;
+    QVERIFY(!reason.isEmpty());
+    target->undo();
+    QCOMPARE(static_cast<pdf::PDFAppOcrUndoTarget*>(target)->getLastRefusal(), reason);
+    QCOMPARE(session->getPage(0)->findWord(wordId)->text, QStringLiteral("corrected"));
+    QVERIFY(state->removePageInWork(state->getRevision(), 0));
+    QVERIFY(target->canUndo());
+}
+
+void AppToolOcrTest::leaveAfterACorrection()
+{
+    // A5: the results written into the document (Keep in this tab) are applied; a correction after it makes them
+    // unapplied again, and leaving the tab asks again (frame 111)
+    AppToolShellFixture fixture;
+    pdf::PDFAppDocumentTab* tab = nullptr;
+    PDFDocumentToolShell* shell = nullptr;
+    QPointer<pdf::PDFAppToolGUIOcr> gui = openOcr(fixture, 1, &tab, &shell);
+    QVERIFY(gui);
+    pdf::PDFAppOcrWorkspace* workspace = gui->getWorkspace();
+    useTestEngine(workspace);
+    QVERIFY(recognize(shell, workspace));
+    pdf::PDFAppToolResultDialog* dialog = applyAndWait(shell);
+    QVERIFY(dialog);
+    QTest::mouseClick(dialog->getConfirmButton(), Qt::LeftButton);
+    QTRY_VERIFY_WITH_TIMEOUT(shell->getState() == PDFDocumentToolShell::State::Editing && workspace->getState()->getActivity() == pdf::PDFOCRActivity::None, timeout());
+    QVERIFY(!workspace->getState()->hasUnappliedResults());
+    QVERIFY(!gui->refusesOutsideChanges());
+
+    const int wordId = workspace->getState()->getSession()->getPage(0)->getWords().front()->id;
+    QVERIFY(workspace->getReviewCursor()->setCurrentWord(0, wordId));
+    QVERIFY(workspace->getReviewCursor()->execute(pdf::PDFOCRReviewCommand::ConfirmAndNext, QStringLiteral("corrected")).outcome.isDone());
+    QVERIFY(workspace->getState()->hasUnappliedResults());
+    QVERIFY(gui->hasUnsavedWork());
+    QCOMPARE(gui->getCloseQuestion().title, QStringLiteral("The OCR results and corrections are not saved"));
+
+    QPointer<pdf::PDFAppDocumentTab> tabGuard(tab);
+    QCOMPARE(fixture.window->requestCloseTab(tab), pdf::PDFAppLeaveResult::Pending);
+    QTRY_VERIFY_WITH_TIMEOUT(gui->getGenericCloseQuestion() && gui->getGenericCloseQuestion()->isVisible(), timeout());
+    QTest::mouseClick(gui->getGenericCloseQuestion()->findChild<QPushButton*>(QStringLiteral("toolCloseKeep")), Qt::LeftButton);
+    AppToolShellFixture::settle();
+    QVERIFY(tabGuard);
+    QVERIFY(gui);
+}
+
+void AppToolOcrTest::rerunIsTheWorkOfTheTool()
+{
+    // A8: a rerun of a word sets the activity Recognizing without a run of pages: the Stop of the tool without a count
+    // stops it, the status is the text of the rerun, the tab Settings keeps the card of the results
+    AppToolShellFixture fixture;
+    PDFDocumentToolShell* shell = nullptr;
+    pdf::PDFAppToolGUIOcr* gui = openOcr(fixture, 2, nullptr, &shell);
+    QVERIFY(gui);
+    pdf::PDFAppOcrWorkspace* workspace = gui->getWorkspace();
+    useTestEngine(workspace);
+    QVERIFY(recognize(shell, workspace));
+    pdf::PDFAppOcrPanelPart* panel = gui->getPanelPart();
+    QTRY_VERIFY_WITH_TIMEOUT(panel->getPhaseCard() && panel->getPhaseCard()->getContent().id == QStringLiteral("result"), timeout());
+
+    setHandler(true, true);
+    m_entered = 0;
+    const int wordId = workspace->getState()->getSession()->getPage(0)->getWords().front()->id;
+    pdf::PDFAppOcrRerunPart* rerunPart = pdf::PDFAppOcrRerunPart::get(workspace);
+    QVERIFY(rerunPart->startRerun(pdf::PDFOCRRerunTarget{ pdf::PDFOCRRerunTarget::Kind::Word, 0, wordId }).isDone());
+    QTRY_COMPARE_WITH_TIMEOUT(m_entered.load(), 1, timeout());
+    QVERIFY(workspace->getRerun()->isRunning());
+    QVERIFY(!workspace->getRun()->isRunning());
+    QVERIFY(workspace->isRerunActive());
+    QVERIFY(gui->isOwnRunActive());
+    QCOMPARE(gui->getStopText(), QStringLiteral("Stop"));
+    QVERIFY(gui->isStopEnabled());
+    QCOMPARE(gui->getStatusText(), QStringLiteral("Page 1: recognizing the selected area again"));
+    AppToolShellFixture::settle();
+    QCOMPARE(panel->getShownPhase(), PDFOCRPhase::Result);
+    QCOMPARE(panel->getPhaseCard()->getContent().id, QStringLiteral("result"));
+    QVERIFY(!panel->getAgainButton()->isEnabled());
+
+    // The Stop of the tool stops the rerun (not the run): Stopping at once, the page in the engine notices it
+    gui->stopOwnRun();
+    QCOMPARE(workspace->getState()->getActivity(), pdf::PDFOCRActivity::Stopping);
+    QCOMPARE(gui->getStopText(), QString::fromUtf8("Stopping\xE2\x80\xA6"));
+    QTRY_VERIFY_WITH_TIMEOUT(!workspace->getRerun()->isRunning(), timeout());
+    QTRY_COMPARE_WITH_TIMEOUT(workspace->getState()->getActivity(), pdf::PDFOCRActivity::None, timeout());
+    m_isGateOpen = true;
+    QVERIFY(!gui->isOwnRunActive());
+}
+
+void AppToolOcrTest::correctedPagesCompared()
+{
+    // A8, frames 47 and 80: Recognize Again with a corrected page asks; Cancel starts nothing, Recognize and Compare runs
+    // with the policy Compare and the page is compared after the run (the dialog of the rerun part)
+    AppToolShellFixture fixture;
+    PDFDocumentToolShell* shell = nullptr;
+    pdf::PDFAppToolGUIOcr* gui = openOcr(fixture, 2, nullptr, &shell);
+    QVERIFY(gui);
+    pdf::PDFAppOcrWorkspace* workspace = gui->getWorkspace();
+    useTestEngine(workspace);
+    QVERIFY(recognize(shell, workspace));
+    const int wordId = workspace->getState()->getSession()->getPage(0)->getWords().front()->id;
+    QVERIFY(workspace->getReviewCursor()->setCurrentWord(0, wordId));
+    QVERIFY(workspace->getReviewCursor()->execute(pdf::PDFOCRReviewCommand::ConfirmAndNext, QStringLiteral("corrected")).outcome.isDone());
+    AppToolShellFixture::settle();
+
+    pdf::PDFAppOcrPanelPart* panel = gui->getPanelPart();
+    QTRY_VERIFY_WITH_TIMEOUT(panel->getAgainButton()->isEnabled(), timeout());
+    QTest::mouseClick(panel->getAgainButton(), Qt::LeftButton);
+    pdf::PDFAppOcrCorrectionsDialog* question = qobject_cast<pdf::PDFAppOcrCorrectionsDialog*>(panel->getCorrectionsDialog());
+    QVERIFY(question);
+    QCOMPARE(pdf::PDFAppOcrCorrectionsDialog::getCorrectedPages(workspace->getRunPlan()), std::vector<pdf::PDFInteger>({ 0 }));
+    QTest::mouseClick(question->getCancelButton(), Qt::LeftButton);
+    AppToolShellFixture::settle();
+    QVERIFY(!panel->getCorrectionsDialog());
+    QVERIFY(!workspace->getRun()->isRunning());
+    QCOMPARE(workspace->getState()->getPhase(), PDFOCRPhase::Result);
+
+    // Recognize and Compare: the run, then the comparison of page 1 (frame 80, "Page 1 of 1")
+    QTest::mouseClick(panel->getAgainButton(), Qt::LeftButton);
+    question = qobject_cast<pdf::PDFAppOcrCorrectionsDialog*>(panel->getCorrectionsDialog());
+    QVERIFY(question);
+    QSignalSpy finishedSpy(workspace->getRun(), &pdf::PDFOCRRun::finished);
+    QTest::mouseClick(question->getCompareButton(), Qt::LeftButton);
+    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, timeout());
+    pdf::PDFAppOcrRerunPart* rerunPart = pdf::PDFAppOcrRerunPart::get(workspace);
+    QTRY_VERIFY_WITH_TIMEOUT(qobject_cast<pdf::PDFAppOcrRerunCompareDialog*>(rerunPart->getDialog()), timeout());
+    QVERIFY(rerunPart->isComparing());
+    QCOMPARE(rerunPart->getCompareTotal(), 1);
+
+    // Keep Current: the correction stays, the comparison ends
+    QSignalSpy compareSpy(rerunPart, &pdf::PDFAppOcrRerunPart::compareFinished);
+    QTest::mouseClick(qobject_cast<pdf::PDFAppOcrRerunCompareDialog*>(rerunPart->getDialog())->getKeepButton(), Qt::LeftButton);
+    QTRY_COMPARE_WITH_TIMEOUT(compareSpy.count(), 1, timeout());
+    QCOMPARE(workspace->getState()->getSession()->getPage(0)->findWord(wordId)->text, QStringLiteral("corrected"));
+}
+
+void AppToolOcrTest::moreInPanelAndFind()
+{
+    // A8 "More in Panel" of the popup at a word shows the tab Review; A9 Find of the application (Ctrl+F) shows the tab
+    // Find with its field focused - disabled before the first result (the tab is) - and the status says the shortcut
+    AppToolShellFixture fixture;
+    PDFDocumentToolShell* shell = nullptr;
+    pdf::PDFAppToolGUIOcr* gui = openOcr(fixture, 2, nullptr, &shell);
+    QVERIFY(gui);
+    pdf::PDFAppOcrWorkspace* workspace = gui->getWorkspace();
+    QCOMPARE(gui->getDocumentCommandState(pdf::PDFAppCommands::find()), pdf::PDFAppToolCommandState::Disabled);
+    useTestEngine(workspace);
+    QVERIFY(recognize(shell, workspace));
+    pdf::PDFAppOcrPanelPart* panel = gui->getPanelPart();
+    QTRY_COMPARE_WITH_TIMEOUT(gui->getDocumentCommandState(pdf::PDFAppCommands::find()), pdf::PDFAppToolCommandState::Enabled, timeout());
+
+    // More in Panel
+    const int wordId = workspace->getState()->getSession()->getPage(0)->getWords().front()->id;
+    QVERIFY(workspace->getReviewCursor()->setCurrentWord(0, wordId));
+    AppToolShellFixture::settle();
+    pdf::PDFAppOcrCanvasWords* words = pdf::PDFAppOcrCanvasWords::get(workspace);
+    QVERIFY(words->openPopup());
+    QCOMPARE(panel->getCurrentTab(), int(pdf::PDFAppOcrPanelPart::TabSettings));
+    words->requestPanel();
+    AppToolShellFixture::settle();
+    QCOMPARE(panel->getCurrentTab(), int(pdf::PDFAppOcrPanelPart::TabReview));
+    QCOMPARE(workspace->getReviewCursor()->getCurrentWord().wordId, wordId);
+
+    // Ctrl+F
+    QVERIFY(shell->handleDocumentCommand(pdf::PDFAppCommands::find()));
+    AppToolShellFixture::settle();
+    QCOMPARE(panel->getCurrentTab(), int(pdf::PDFAppOcrPanelPart::TabFind));
+    pdf::PDFAppOcrFindPart* findPart = pdf::PDFAppOcrFindContribution::getPart(panel->getTabPage(pdf::PDFAppOcrPanelPart::TabFind));
+    QVERIFY(findPart->getFindField()->hasFocus());
+
+    // Frame 83: the status of Find after the shortcut (FIND: "Found “…” on page 1"), told on statusChanged of the part
+    QSignalSpy statusSpy(gui, &pdf::PDFDocumentToolGUI::statusTextChanged);
+    QTest::keyClicks(findPart->getFindField(), QStringLiteral("line"));
+    statusSpy.clear();
+    QVERIFY(findPart->findNext());
+    AppToolShellFixture::settle();
+    QVERIFY(!statusSpy.isEmpty());
+    QCOMPARE(gui->getStatusText(), QStringLiteral("Ctrl+F · ") + findPart->getStatusText());
+    QVERIFY(findPart->getStatusText().startsWith(QString::fromUtf8("Found \xE2\x80\x9Cline\xE2\x80\x9D")));
+}
+
+void AppToolOcrTest::reviewStatusTexts()
+{
+    // The status texts of the review (frames 59, 60, 63, 64, 65, 82)
+    QCOMPARE(pdf::PDFAppToolGUIOcr::getReviewTabStatusText(), QStringLiteral("Review: Enter confirms and moves to the next word to review"));
+    QCOMPARE(pdf::PDFAppToolGUIOcr::getReviewKeyboardStatusText(),
+             QStringLiteral("Enter Confirm and Next · Shift+Enter Previous · Ctrl+Right Skip · Ctrl+Delete Not Text · F2 Text · Alt+M More · Esc back to the tree"));
+    QCOMPARE(pdf::PDFAppToolGUIOcr::getWordSelectedStatusText(QStringLiteral("deve1oped"), QStringLiteral("61/100")),
+             QString::fromUtf8("Word \xE2\x80\x9C" "deve1oped\xE2\x80\x9D selected · 61/100 · Enter confirms and moves to the next word to review"));
+    QCOMPARE(pdf::PDFAppToolGUIOcr::getCorrectedStatusText(QStringLiteral("deve1oped")), QString::fromUtf8("Undo: Correct word \xE2\x80\x9C" "deve1oped\xE2\x80\x9D"));
+    QCOMPARE(pdf::PDFAppToolGUIOcr::getPopupStatusText(), QStringLiteral("Enter Confirm and Next · Shift+Enter Previous · Ctrl+Right Skip · Ctrl+Delete Not Text · Esc Close"));
+    QCOMPARE(pdf::PDFAppToolGUIOcr::getReviewFinishedStatusText(128), QStringLiteral("Review finished: 128 words reviewed"));
+
+    AppToolShellFixture fixture;
+    PDFDocumentToolShell* shell = nullptr;
+    pdf::PDFAppToolGUIOcr* gui = openOcr(fixture, 2, nullptr, &shell);
+    QVERIFY(gui);
+    pdf::PDFAppOcrWorkspace* workspace = gui->getWorkspace();
+    useTestEngine(workspace);
+    QVERIFY(recognize(shell, workspace));
+    pdf::PDFAppOcrPanelPart* panel = gui->getPanelPart();
+    QVERIFY(panel->setCurrentTab(pdf::PDFAppOcrPanelPart::TabReview));
+    pdf::PDFOCRReviewCursor* cursor = workspace->getReviewCursor();
+    cursor->clearCurrentWord();
+    AppToolShellFixture::settle();
+    QCOMPARE(gui->getStatusText(), pdf::PDFAppToolGUIOcr::getReviewTabStatusText());
+
+    // A word: its text and its confidence (no score: "unknown confidence")
+    const std::vector<const pdf::PDFOCRWord*> pageWords = workspace->getState()->getSession()->getPage(0)->getWords();
+    const QString firstText = pageWords.front()->text;
+    QVERIFY(cursor->setCurrentWord(0, pageWords.front()->id));
+    AppToolShellFixture::settle();
+    QCOMPARE(gui->getStatusText(), pdf::PDFAppToolGUIOcr::getWordSelectedStatusText(firstText, QStringLiteral("unknown confidence")));
+
+    // The field Text focused (frame 60)
+    pdf::PDFAppOcrReviewPart* part = panel->getTabPage(pdf::PDFAppOcrPanelPart::TabReview)->findChild<pdf::PDFAppOcrReviewPart*>(QLatin1String(pdf::PDFAppOcrReviewPart::PART_NAME));
+    fixture.window->activateWindow();
+    part->focusTextField();
+    QTRY_COMPARE_WITH_TIMEOUT(gui->getStatusText(), pdf::PDFAppToolGUIOcr::getReviewKeyboardStatusText(), timeout());
+    gui->getCanvasPart()->getCanvasView()->setFocus();
+    QTRY_COMPARE_WITH_TIMEOUT(gui->getStatusText(), pdf::PDFAppToolGUIOcr::getWordSelectedStatusText(firstText, QStringLiteral("unknown confidence")), timeout());
+
+    // The popup at the word (frame 65)
+    pdf::PDFAppOcrCanvasWords* words = pdf::PDFAppOcrCanvasWords::get(workspace);
+    QVERIFY(words->openPopup());
+    QTRY_COMPARE_WITH_TIMEOUT(gui->getStatusText(), pdf::PDFAppToolGUIOcr::getPopupStatusText(), timeout());
+    words->closePopup();
+    AppToolShellFixture::settle();
+
+    // A corrected word, whose step Undo takes back (frame 64)
+    QVERIFY(cursor->execute(pdf::PDFOCRReviewCommand::ConfirmAndNext, QStringLiteral("corrected")).outcome.isDone());
+    QVERIFY(cursor->setCurrentWord(0, pageWords.front()->id));
+    AppToolShellFixture::settle();
+    QCOMPARE(gui->getStatusText(), pdf::PDFAppToolGUIOcr::getCorrectedStatusText(firstText));
+
+    // The last word (page 2) confirmed: the review is complete, two words decided (frame 82)
+    QVERIFY(cursor->setCurrentWord(1, workspace->getState()->getSession()->getPage(1)->getWords().front()->id));
+    QVERIFY(cursor->execute(pdf::PDFOCRReviewCommand::ConfirmAndNext, QString()).outcome.isDone());
+    AppToolShellFixture::settle();
+    QVERIFY(cursor->isReviewComplete());
+    QCOMPARE(gui->getStatusText(), pdf::PDFAppToolGUIOcr::getReviewFinishedStatusText(2));
+}
+
+void AppToolOcrTest::pageProgressOfFrame50()
+{
+    // A7, frame 50: the row of a page in work says its percent ("Picture only · Recognition 12 %"); the workspace tells
+    // a new poll once (the rows of the pages in work are drawn again), the status names the workers
+    pdf::PDFAppOcrPageRowInput input;
+    input.facts.pageIndex = 8;
+    input.facts.isAnalyzed = true;
+    input.facts.contentClass = pdf::PDFOCRPageContentClass::Image;
+    input.activity = pdf::PDFOCRActivity::Recognizing;
+    input.isInWork = true;
+    input.hasResults = true;
+    const QString classText = pdf::PDFAppOcrPageTexts::getClassText(input.facts);
+    input.recognitionPercent = 12;
+    const QString expected = classText.isEmpty() ? QStringLiteral("Recognition 12 %") : classText + QStringLiteral(" · Recognition 12 %");
+    QCOMPARE(pdf::PDFAppOcrPageTexts::createRow(input).detail, expected);
+    input.recognitionPercent = -1;
+    QCOMPARE(pdf::PDFAppOcrPageTexts::createRow(input).detail, classText);
+    input.activity = pdf::PDFOCRActivity::Stopping;
+    input.recognitionPercent = 12;
+    QVERIFY(!pdf::PDFAppOcrPageTexts::createRow(input).detail.contains(QStringLiteral("Recognition")));
+
+    AppToolShellFixture fixture;
+    pdf::PDFAppToolGUIOcr* gui = openOcr(fixture, 3);
+    QVERIFY(gui);
+    pdf::PDFAppOcrWorkspace* workspace = gui->getWorkspace();
+    QSignalSpy progressSpy(workspace, &pdf::PDFAppOcrWorkspace::runProgressChanged);
+    pdf::PDFOCRRunProgress progress;
+    progress.workerCount = 3;
+    progress.activePages = { { 1, 61 } };
+    workspace->notifyRunProgress(progress);
+    QCOMPARE(progressSpy.count(), 1);
+    QCOMPARE(workspace->getPageRecognitionPercent(1), 61);
+    QCOMPARE(workspace->getPageRecognitionPercent(0), -1);
+    workspace->notifyRunProgress(progress);
+    QCOMPARE(progressSpy.count(), 1);
+    progress.activePages = { { 1, 62 } };
+    workspace->notifyRunProgress(progress);
+    QCOMPARE(progressSpy.count(), 2);
+
+    // The row of the page in work in the list
+    pdf::PDFOCRDocumentState* state = workspace->getState();
+    QVERIFY(state->setPagesInWork(state->getRevision(), { 1 }));
+    pdf::PDFAppOcrPageListPart* pageList = gui->getPageListPart();
+    const pdf::PDFAppOcrPageRow row = pageList->getModel()->data(pageList->getModel()->index(1, 0), pdf::PDFAppOcrPageListModel::RowRole).value<pdf::PDFAppOcrPageRow>();
+    QVERIFY(row.detail.endsWith(QStringLiteral("Recognition 62 %")));
+    QVERIFY(state->removePageInWork(state->getRevision(), 1));
+}
+
+void AppToolOcrTest::loadedLayerCallout()
+{
+    // A6, frame 110: results read back from the text layer from PDF4QT - the blue callout in the review slot, with the
+    // count of those pages; it goes with them
+    AppToolShellFixture fixture;
+    pdf::PDFAppToolGUIOcr* gui = openOcr(fixture, 3);
+    QVERIFY(gui);
+    pdf::PDFAppOcrWorkspace* workspace = gui->getWorkspace();
+    pdf::PDFOCRDocumentState* state = workspace->getState();
+    QVERIFY(!gui->getLoadedLayerCallout());
+
+    for (const pdf::PDFInteger pageIndex : { pdf::PDFInteger(0), pdf::PDFInteger(2) })
+    {
+        QVERIFY(state->setPageResult(state->getRevision(), createResult(pageIndex)));
+    }
+    pdf::PDFOCRPagePassData* passData = state->getRevisionData<pdf::PDFOCRPagePassData>(state->getRevision());
+    QVERIFY(passData);
+    passData->loadedLayers = { 0, 2 };
+    workspace->invalidate();
+    QTRY_VERIFY_WITH_TIMEOUT(gui->getLoadedLayerCallout(), timeout());
+    pdf::PDFAppToolCallout* callout = qobject_cast<pdf::PDFAppToolCallout*>(gui->getLoadedLayerCallout());
+    QVERIFY(callout);
+    QCOMPARE(callout->getTitleLabel()->text(), QStringLiteral("Text layer from PDF4QT loaded"));
+    QCOMPARE(callout->getTextLabel()->text(),
+             QString::fromUtf8("The text layer of 2 pages was read from the document, so the text can be corrected without a new recognition. Without saved review data the confidence is unknown and every word is to review; Confirm all on page\xE2\x80\xA6 confirms a page at once."));
+    QCOMPARE(callout->parentWidget()->objectName(), QLatin1String(pdf::PDFAppOcrContributions::REVIEW_SLOT_NAME));
+
+    // The loaded results go: the callout goes
+    state->getSession()->clearPageResult(0);
+    state->getSession()->clearPageResult(2);
+    workspace->invalidate();
+    QTRY_VERIFY_WITH_TIMEOUT(!gui->getLoadedLayerCallout(), timeout());
+}
+
+void AppToolOcrTest::pageCommands()
+{
+    // T1: First / Previous / Next / Last page and Go to page act on the current page of the tool; a command at its end
+    // is disabled; the keys are the canvas's (a key typed into a field stays the field's)
+    AppToolShellFixture fixture;
+    PDFDocumentToolShell* shell = nullptr;
+    pdf::PDFAppToolGUIOcr* gui = openOcr(fixture, 3, nullptr, &shell);
+    QVERIFY(gui);
+    pdf::PDFAppOcrWorkspace* workspace = gui->getWorkspace();
+    using C = pdf::PDFAppCommands;
+    using State = pdf::PDFAppToolCommandState;
+    workspace->setCurrentPage(0);
+    QCOMPARE(gui->getDocumentCommandState(C::firstPage()), State::Disabled);
+    QCOMPARE(gui->getDocumentCommandState(C::previousPage()), State::Disabled);
+    QCOMPARE(gui->getDocumentCommandState(C::nextPage()), State::Enabled);
+    QCOMPARE(gui->getDocumentCommandState(C::lastPage()), State::Enabled);
+    QCOMPARE(gui->getDocumentCommandState(C::goToPage()), State::Enabled);
+
+    QVERIFY(shell->handleDocumentCommand(C::nextPage()));
+    QCOMPARE(workspace->getCurrentPage(), pdf::PDFInteger(1));
+    QVERIFY(shell->handleDocumentCommand(C::lastPage()));
+    QCOMPARE(workspace->getCurrentPage(), pdf::PDFInteger(2));
+    QCOMPARE(gui->getDocumentCommandState(C::nextPage()), State::Disabled);
+    QCOMPARE(gui->getDocumentCommandState(C::lastPage()), State::Disabled);
+    QVERIFY(!shell->handleDocumentCommand(C::nextPage()));
+    QCOMPARE(workspace->getCurrentPage(), pdf::PDFInteger(2));
+    QVERIFY(shell->handleDocumentCommand(C::previousPage()));
+    QCOMPARE(workspace->getCurrentPage(), pdf::PDFInteger(1));
+    QVERIFY(shell->handleDocumentCommand(C::firstPage()));
+    QCOMPARE(workspace->getCurrentPage(), pdf::PDFInteger(0));
+    AppToolShellFixture::settle();
+    QCOMPARE(gui->getPageListPart()->getView()->currentIndex().row(), 0);
+
+    // Go to page: the question of the number (no frame), page 3
+    pdf::PDFMessageBox* question = gui->openGoToPage();
+    QVERIFY(question);
+    QSpinBox* field = question->findChild<QSpinBox*>(QStringLiteral("ocrGoToPageField"));
+    QCOMPARE(field->maximum(), 3);
+    field->setValue(3);
+    QTest::mouseClick(question->findChild<QPushButton*>(QStringLiteral("ocrGoToPageConfirm")), Qt::LeftButton);
+    AppToolShellFixture::settle();
+    QCOMPARE(workspace->getCurrentPage(), pdf::PDFInteger(2));
+    QVERIFY(!gui->getGoToPageQuestion());
+
+    // The keys of the canvas: Home and PgUp on the canvas view (the shortcuts of the application)
+    fixture.window->activateWindow();
+    QWidget* view = gui->getCanvasPart()->getCanvasView();
+    view->setFocus();
+    QTRY_VERIFY_WITH_TIMEOUT(view->hasFocus(), timeout());
+    QTest::keyClick(view, Qt::Key_PageUp);
+    QCOMPARE(workspace->getCurrentPage(), pdf::PDFInteger(1));
+    QTest::keyClick(view, Qt::Key_Home);
+    QCOMPARE(workspace->getCurrentPage(), pdf::PDFInteger(0));
+
+    // A key typed into a text field of the tool stays the field's: PgDown in the field Find moves no page
+    pdf::PDFAppOcrFindPart* findPart = pdf::PDFAppOcrFindContribution::getPart(gui->getPanelPart()->getTabPage(pdf::PDFAppOcrPanelPart::TabFind));
+    gui->getPanelPart()->getTabRow()->setTabEnabled(pdf::PDFAppOcrPanelPart::TabFind, true);
+    QVERIFY(gui->getPanelPart()->setCurrentTab(pdf::PDFAppOcrPanelPart::TabFind));
+    findPart->getFindField()->setFocus();
+    QTRY_VERIFY_WITH_TIMEOUT(findPart->getFindField()->hasFocus(), timeout());
+    QTest::keyClick(findPart->getFindField(), Qt::Key_PageDown);
+    QCOMPARE(workspace->getCurrentPage(), pdf::PDFInteger(0));
+}
+
+void AppToolOcrTest::rightPanelStartWidth()
+{
+    // T3: the right panel of Recognize Text starts 416 px wide (320 × 1.3), its minimum stays 320; another tool starts
+    // with 320; a window too narrow for 416 gets what the rule of the splitter allows
+    using Layout = pdf::PDFAppToolModeLayout;
+    pdf::PDFAppToolModeParts parts;
+    QCOMPARE(Layout::getRightPanelStartWidth(parts), 320);
+    parts.rightPanelStartWidth = pdf::PDFAppToolGUIOcr::RIGHT_PANEL_START_WIDTH;
+    QCOMPARE(Layout::getRightPanelStartWidth(parts), 416);
+    parts.rightPanelStartWidth = 100;
+    QCOMPARE(Layout::getRightPanelStartWidth(parts), 320);
+
+    // The splitter of 900 px with the left panel of 300: the left takes at most (900 - 320 - 6) / 2 = 287, the right
+    // panel leaves the canvas 200 px: 900 - 287 - 6 - 6 - 200 = 401
+    const Layout::SplitterSizes sizes = Layout::getSplitterSizes(900, 6, 300, 416);
+    QCOMPARE(sizes.left, 287);
+    QCOMPARE(sizes.right, 401);
+    QCOMPARE(sizes.canvas, 200);
+
+    AppToolShellFixture fixture;
+    pdf::PDFAppDocumentTab* tab = nullptr;
+    PDFDocumentToolShell* shell = nullptr;
+    pdf::PDFAppToolGUIOcr* gui = openOcr(fixture, 1, &tab, &shell);
+    QVERIFY(gui);
+    Layout* layout = tab->findChild<Layout*>();
+    QVERIFY(layout);
+    QCOMPARE(layout->getRightPanelWidth(), 416);
+    QTRY_COMPARE_WITH_TIMEOUT(layout->getRightPanelPart()->width(), 416, timeout());
+    QCOMPARE(layout->getRightPanelPart()->minimumWidth(), 320);
+
+    // Another tool in another tab: 320
+    pdf::PDFAppDocumentTab* otherTab = fixture.open(writeScan(fixture.folder(), QStringLiteral("Other.pdf"), 1));
+    QVERIFY(otherTab && AppToolShellFixture::waitFor([otherTab]() { return otherTab->getDocument() && otherTab->getDocument()->isReady(); }));
+    QVERIFY(fixture.openTool(otherTab, QStringLiteral("pages.rotate")));
+    AppToolShellFixture::settle();
+    Layout* otherLayout = otherTab->findChild<Layout*>();
+    QVERIFY(otherLayout);
+    QCOMPARE(otherLayout->getRightPanelWidth(), 320);
+}
+
+void AppToolOcrTest::leftPanelNotClipped()
+{
+    // T4: at the default width of the left panel (300) and at its minimum (200) no control of the page selection is cut:
+    // the segments share the width of the panel (eliding a text at the minimum, the rule of the Fluent component), the
+    // check boxes Only fall into one column, the chips wrap to the next row. Measured with the style of the application.
+    const QString oldStyle = QApplication::style()->name();
+    QApplication::setStyle(new pdf::PDFWidgetStyle());
+
+    // The style of the process is put back on every way out of the row (R11c-10: a failed assertion returns at once),
+    // after the widgets of the row are gone
+    const auto restoreStyle = qScopeGuard([oldStyle]() { QApplication::setStyle(oldStyle); });
+
+    AppToolShellFixture fixture;
+    PDFDocumentToolShell* shell = nullptr;
+    pdf::PDFAppToolGUIOcr* gui = openOcr(fixture, 3, nullptr, &shell);
+    QVERIFY(gui);
+    pdf::PDFAppOcrWorkspace* workspace = gui->getWorkspace();
+    useTestEngine(workspace);
+    QVERIFY(recognize(shell, workspace));
+
+    QWidget host;
+    QVBoxLayout* hostLayout = new QVBoxLayout(&host);
+    hostLayout->setContentsMargins(0, 0, 0, 0);
+    pdf::PDFAppOcrPageListPart* part = new pdf::PDFAppOcrPageListPart(workspace, &host);
+    hostLayout->addWidget(part);
+    host.show();
+    using Filter = pdf::PDFAppOcrPageSelectionData::ListFilter;
+    for (const int width : { pdf::PDFAppToolModeLayout::DEFAULT_LEFT_WIDTH, int(pdf::PDFAppViewState::MINIMUM_SIDEBAR_WIDTH) })
+    {
+        host.resize(width, 900);
+        AppToolShellFixture::settle();
+        pdf::PDFAppOcrPageSelection* selection = part->getSelection();
+        const QRect selectionRect = selection->contentsRect();
+
+        // The panel does not demand more than the width given to it (the sidebar of the application cuts what does not
+        // fit): the part keeps the width of the panel, the selection is not wider than the panel
+        QVERIFY2(part->minimumSizeHint().width() <= width, qPrintable(QStringLiteral("width %1, minimum %2").arg(width).arg(part->minimumSizeHint().width())));
+        QCOMPARE(host.width(), width);
+        QVERIFY(selection->mapTo(&host, QPoint(selection->width(), 0)).x() <= width);
+
+        // The segments of Pages: the control inside of the panel, every segment inside of the control
+        pdf::PDFSegmentedControl* modes = selection->findChild<pdf::PDFSegmentedControl*>(QStringLiteral("ocrPagesMode"));
+        QVERIFY(modes);
+        QVERIFY2(selectionRect.contains(modes->geometry()), qPrintable(QStringLiteral("width %1").arg(width)));
+        for (QAbstractButton* segment : modes->findChildren<QAbstractButton*>())
+        {
+            QVERIFY(modes->rect().contains(segment->geometry()));
+        }
+
+        // The filters Only: whole check boxes inside of the panel (two columns at the default width, one at the minimum)
+        for (const char* name : { "ocrPagesEven", "ocrPagesOdd", "ocrPagesPortrait", "ocrPagesLandscape" })
+        {
+            QCheckBox* box = selection->findChild<QCheckBox*>(QString::fromLatin1(name));
+            QVERIFY(box);
+            QVERIFY2(box->width() >= box->sizeHint().width(), qPrintable(QStringLiteral("width %1, %2").arg(width).arg(QString::fromLatin1(name))));
+            const QRect boxRect(box->mapTo(selection, QPoint(0, 0)), box->size());
+            QVERIFY2(selectionRect.contains(boxRect), qPrintable(QStringLiteral("width %1, %2").arg(width).arg(QString::fromLatin1(name))));
+        }
+
+        // The chips shown after the result: whole (not narrower than they need) and inside of the panel
+        int shownChips = 0;
+        for (const Filter filter : { Filter::All, Filter::Skipped, Filter::Attention, Filter::ToReview })
+        {
+            QPushButton* chip = selection->getChip(filter);
+            if (!chip || !chip->isVisible())
+            {
+                continue;
+            }
+            ++shownChips;
+            QVERIFY(chip->width() >= chip->sizeHint().width());
+            const QRect chipRect(chip->mapTo(selection, QPoint(0, 0)), chip->size());
+            QVERIFY2(selectionRect.contains(chipRect), qPrintable(QStringLiteral("width %1, chip %2").arg(width).arg(chip->objectName())));
+        }
+        QVERIFY(shownChips >= 2);
+    }
+
+    host.hide();
+}
+
+// -------------------------------------------------------------------------
+// The fixes after the reviews R11a / R11b (stage O3, FX11a)
+// -------------------------------------------------------------------------
+
+void AppToolOcrTest::focusAtTheEndOfTheWindow()
+{
+    // R11b-2: the field Text of the tab Review has the focus and the window is deleted synchronously (the end of the
+    // application): QApplication::focusChanged comes while the panel is half destroyed - nothing of the tool reads
+    // the panel or tells the status inside it (the check is queued; run under Windows ASan)
+    AppToolShellFixture fixture;
+    PDFDocumentToolShell* shell = nullptr;
+    QPointer<pdf::PDFAppToolGUIOcr> gui = openOcr(fixture, 2, nullptr, &shell);
+    QVERIFY(gui);
+    pdf::PDFAppOcrWorkspace* workspace = gui->getWorkspace();
+    useTestEngine(workspace);
+    QVERIFY(recognize(shell, workspace));
+    pdf::PDFAppOcrPanelPart* panel = gui->getPanelPart();
+    QVERIFY(panel->setCurrentTab(pdf::PDFAppOcrPanelPart::TabReview));
+    pdf::PDFAppOcrReviewPart* part = panel->getTabPage(pdf::PDFAppOcrPanelPart::TabReview)->findChild<pdf::PDFAppOcrReviewPart*>(QLatin1String(pdf::PDFAppOcrReviewPart::PART_NAME));
+    QVERIFY(part);
+    QVERIFY(workspace->getReviewCursor()->setCurrentWord(0, workspace->getState()->getSession()->getPage(0)->getWords().front()->id));
+    AppToolShellFixture::settle();
+    fixture.window->activateWindow();
+    QSignalSpy firstSpy(gui.data(), &pdf::PDFDocumentToolGUI::statusTextChanged);
+    part->focusTextField();
+    QTRY_COMPARE_WITH_TIMEOUT(gui->getStatusText(), pdf::PDFAppToolGUIOcr::getReviewKeyboardStatusText(), timeout());
+
+    // The focus of the field is told from the event loop (one queued check)
+    QCOMPARE(firstSpy.count(), 0);
+    QTRY_COMPARE_WITH_TIMEOUT(firstSpy.count(), 1, timeout());
+
+    // A change of the focus is told from the event loop, never inside focusChanged
+    QSignalSpy statusSpy(gui.data(), &pdf::PDFDocumentToolGUI::statusTextChanged);
+    gui->getCanvasPart()->getCanvasView()->setFocus();
+    QCOMPARE(statusSpy.count(), 0);
+    QTRY_VERIFY_WITH_TIMEOUT(gui->getStatusText() != pdf::PDFAppToolGUIOcr::getReviewKeyboardStatusText(), timeout());
+    QTRY_VERIFY_WITH_TIMEOUT(statusSpy.count() > 0, timeout());
+    part->focusTextField();
+    QTRY_COMPARE_WITH_TIMEOUT(gui->getStatusText(), pdf::PDFAppToolGUIOcr::getReviewKeyboardStatusText(), timeout());
+
+    // The window deleted at once: the GUI goes with it, no status was told on the way (the focus of the field was
+    // told before: the end flips it)
+    AppToolShellFixture::settle();
+    QVERIFY(statusSpy.count() >= 2);
+    statusSpy.clear();
+    AppDocumentFixture::deleteNow(fixture.window.data());
+    QVERIFY(!gui);
+    QCOMPARE(statusSpy.count(), 0);
+}
+
+void AppToolOcrTest::windowPageCommandsFollowThePage()
+{
+    // R11b-7: the window's commands of the pages (menu, toolbar, global search) follow the current page of the tool and
+    // Find follows the tab Find - they are read again when the page changes and when the tab becomes enabled
+    AppToolShellFixture fixture;
+    PDFDocumentToolShell* shell = nullptr;
+    pdf::PDFAppToolGUIOcr* gui = openOcr(fixture, 5, nullptr, &shell);
+    QVERIFY(gui);
+    pdf::PDFAppOcrWorkspace* workspace = gui->getWorkspace();
+    using C = pdf::PDFAppCommands;
+    QAction* previous = fixture.window->getCommandAction(C::previousPage());
+    QAction* next = fixture.window->getCommandAction(C::nextPage());
+    QAction* find = fixture.window->getCommandAction(C::find());
+    QVERIFY(previous && next && find);
+
+    workspace->setCurrentPage(0);
+    AppToolShellFixture::settle();
+    QVERIFY(!previous->isEnabled());
+    QVERIFY(next->isEnabled());
+
+    // The page list chooses page 5 (the last one): Previous enabled, Next disabled
+    workspace->setCurrentPage(4);
+    AppToolShellFixture::settle();
+    QVERIFY(previous->isEnabled());
+    QVERIFY(!next->isEnabled());
+    workspace->setCurrentPage(2);
+    AppToolShellFixture::settle();
+    QVERIFY(previous->isEnabled());
+    QVERIFY(next->isEnabled());
+
+    // Find of the application: disabled before the first result, enabled with the tab Find
+    QVERIFY(!find->isEnabled());
+    useTestEngine(workspace);
+    QVERIFY(recognize(shell, workspace));
+    AppToolShellFixture::settle();
+    QVERIFY(gui->getPanelPart()->getTabRow()->isTabEnabled(pdf::PDFAppOcrPanelPart::TabFind));
+    QVERIFY(find->isEnabled());
+}
+
+void AppToolOcrTest::pageKeysAnywhereInTheTool()
+{
+    // B2 (owner 2026-12-18): the keys of the pages work anywhere in the tool - with the focus on a button of the panel,
+    // a check box, a tab - and a control that uses the key keeps it (a text field, a spin box, a list, a tree)
+    AppToolShellFixture fixture;
+    PDFDocumentToolShell* shell = nullptr;
+    pdf::PDFAppToolGUIOcr* gui = openOcr(fixture, 4, nullptr, &shell);
+    QVERIFY(gui);
+    pdf::PDFAppOcrWorkspace* workspace = gui->getWorkspace();
+    useTestEngine(workspace);
+    QVERIFY(recognize(shell, workspace));
+    fixture.window->activateWindow();
+    pdf::PDFAppOcrPanelPart* panel = gui->getPanelPart();
+    QVERIFY(panel->setCurrentTab(pdf::PDFAppOcrPanelPart::TabSettings));
+    AppToolShellFixture::settle();
+
+    auto pressOn = [&](QWidget* widget, Qt::Key key) -> pdf::PDFInteger
+    {
+        widget->setFocus(Qt::TabFocusReason);
+        if (!AppToolShellFixture::waitFor([widget]() { return widget->hasFocus(); }))
+        {
+            return -100;
+        }
+        QTest::keyClick(widget, key);
+        return workspace->getCurrentPage();
+    };
+
+    // A tab of the panel
+    workspace->setCurrentPage(0);
+    QCOMPARE(pressOn(panel->getTabRow()->getTabButton(pdf::PDFAppOcrPanelPart::TabSettings), Qt::Key_PageDown), pdf::PDFInteger(1));
+    QCOMPARE(pressOn(panel->getTabRow()->getTabButton(pdf::PDFAppOcrPanelPart::TabSettings), Qt::Key_End), pdf::PDFInteger(3));
+
+    // A button of the panel and a check box (of the panel or of the selection of the pages)
+    QAbstractButton* button = nullptr;
+    QCheckBox* checkBox = nullptr;
+    QList<QAbstractButton*> candidates = panel->findChildren<QAbstractButton*>();
+    candidates << gui->getPageListPart()->findChildren<QAbstractButton*>();
+    for (QAbstractButton* candidate : candidates)
+    {
+        if (!candidate->isVisible() || !candidate->isEnabled() || candidate->focusPolicy() == Qt::NoFocus)
+        {
+            continue;
+        }
+        if (QCheckBox* box = qobject_cast<QCheckBox*>(candidate); box && !checkBox)
+        {
+            checkBox = box;
+        }
+        else if (qobject_cast<QPushButton*>(candidate) && !button)
+        {
+            button = candidate;
+        }
+    }
+    QVERIFY(button);
+    QVERIFY(checkBox);
+    QCOMPARE(pressOn(button, Qt::Key_Home), pdf::PDFInteger(0));
+    QCOMPARE(pressOn(checkBox, Qt::Key_PageDown), pdf::PDFInteger(1));
+    QCOMPARE(pressOn(checkBox, Qt::Key_PageUp), pdf::PDFInteger(0));
+
+    // The canvas keeps them
+    QCOMPARE(pressOn(gui->getCanvasPart()->getCanvasView(), Qt::Key_End), pdf::PDFInteger(3));
+
+    // R11c-7: every kind of control isPageKeyControl names keeps the key. The Settings tab after a result shows none of
+    // them at once (the spin boxes are in collapsed cards): they are made in the panel for the row (a child of the part,
+    // as a control of a section is) - a spin box, a combo box, a slider, a text edit, a plain text edit, a list - so no
+    // half of the row can disappear. Each starts on page 2; the tool would go to page 1 (Home, PageUp), 3 (PageDown) or
+    // 4 (End).
+    {
+        QWidget* holder = new QWidget(panel);
+        auto removeHolder = qScopeGuard([holder]() { delete holder; });
+        QVBoxLayout* holderLayout = new QVBoxLayout(holder);
+        QSpinBox* spinBox = new QSpinBox(holder);
+        spinBox->setRange(0, 100);
+        spinBox->setValue(50);
+        QComboBox* comboBox = new QComboBox(holder);
+        comboBox->addItems({ QStringLiteral("one"), QStringLiteral("two"), QStringLiteral("three") });
+        QSlider* slider = new QSlider(Qt::Horizontal, holder);
+        slider->setRange(0, 100);
+        slider->setValue(50);
+        slider->setFocusPolicy(Qt::StrongFocus);
+        QTextEdit* textEdit = new QTextEdit(holder);
+        textEdit->setPlainText(QStringLiteral("first line\nsecond line"));
+        QPlainTextEdit* plainTextEdit = new QPlainTextEdit(holder);
+        plainTextEdit->setPlainText(QStringLiteral("first line\nsecond line"));
+        QListWidget* list = new QListWidget(holder);
+        list->addItems({ QStringLiteral("alpha"), QStringLiteral("beta"), QStringLiteral("gamma") });
+        list->setCurrentRow(0);
+        for (QWidget* control : std::initializer_list<QWidget*>{ spinBox, comboBox, slider, textEdit, plainTextEdit, list })
+        {
+            holderLayout->addWidget(control);
+        }
+        holder->resize(300, 600);
+        holder->show();
+        holder->raise();
+
+        workspace->setCurrentPage(1);
+        QCOMPARE(pressOn(spinBox, Qt::Key_Home), pdf::PDFInteger(1));
+        QCOMPARE(pressOn(spinBox, Qt::Key_PageUp), pdf::PDFInteger(1));
+        QCOMPARE(spinBox->value(), 60);
+        QCOMPARE(pressOn(comboBox, Qt::Key_End), pdf::PDFInteger(1));
+        QCOMPARE(comboBox->currentIndex(), 2);
+        QCOMPARE(pressOn(slider, Qt::Key_End), pdf::PDFInteger(1));
+        QCOMPARE(slider->value(), 100);
+        QCOMPARE(pressOn(textEdit, Qt::Key_PageDown), pdf::PDFInteger(1));
+        QVERIFY(textEdit->textCursor().position() > 0);
+        QCOMPARE(pressOn(plainTextEdit, Qt::Key_PageDown), pdf::PDFInteger(1));
+        QVERIFY(plainTextEdit->textCursor().position() > 0);
+        QCOMPARE(pressOn(list, Qt::Key_End), pdf::PDFInteger(1));
+        QCOMPARE(list->currentRow(), 2);
+    }
+
+    // The page list (an item view outside of the panel): End moves its current row to the last page - the page follows
+    // by the rule of the list (from the event loop)
+    QListView* pageList = gui->getPageListPart()->getView();
+    QVERIFY(pageList);
+    workspace->setCurrentPage(1);
+    AppToolShellFixture::settle();
+    pressOn(pageList, Qt::Key_End);
+    QCOMPARE(pageList->currentIndex().row(), 3);
+    AppToolShellFixture::settle();
+    QCOMPARE(workspace->getCurrentPage(), pdf::PDFInteger(3));
+
+    // The fields Text and Find and the tree of the tab Review: the keys are theirs
+    QVERIFY(panel->setCurrentTab(pdf::PDFAppOcrPanelPart::TabReview));
+    AppToolShellFixture::settle();
+    workspace->setCurrentPage(1);
+    pdf::PDFAppOcrReviewPart* part = panel->getTabPage(pdf::PDFAppOcrPanelPart::TabReview)->findChild<pdf::PDFAppOcrReviewPart*>(QLatin1String(pdf::PDFAppOcrReviewPart::PART_NAME));
+    QVERIFY(part);
+    QVERIFY(workspace->getReviewCursor()->setCurrentWord(0, workspace->getState()->getSession()->getPage(0)->getWords().front()->id));
+    AppToolShellFixture::settle();
+    const pdf::PDFInteger pageOfTheWord = workspace->getCurrentPage();
+    pdf::PDFAppOcrReviewField* textField = part->getTextField();
+    textField->setText(QStringLiteral("typed text"));
+    textField->setCursorPosition(4);
+    QCOMPARE(pressOn(textField, Qt::Key_Home), pageOfTheWord);
+    QCOMPARE(textField->cursorPosition(), 0);
+    QCOMPARE(pressOn(textField, Qt::Key_End), pageOfTheWord);
+    QCOMPARE(textField->cursorPosition(), int(QStringLiteral("typed text").size()));
+    QCOMPARE(pressOn(textField, Qt::Key_PageDown), pageOfTheWord);
+    textField->setText(QString());
+
+    QVERIFY(panel->setCurrentTab(pdf::PDFAppOcrPanelPart::TabFind));
+    pdf::PDFAppOcrFindPart* findPart = pdf::PDFAppOcrFindContribution::getPart(panel->getTabPage(pdf::PDFAppOcrPanelPart::TabFind));
+    QVERIFY(findPart);
+    findPart->getFindField()->setText(QStringLiteral("find"));
+    QCOMPARE(pressOn(findPart->getFindField(), Qt::Key_Home), pageOfTheWord);
+    QCOMPARE(findPart->getFindField()->cursorPosition(), 0);
+
+    // The tree moves its own current row with End (the key reached the tree, not the tool)
+    QVERIFY(panel->setCurrentTab(pdf::PDFAppOcrPanelPart::TabReview));
+    AppToolShellFixture::settle();
+    pdf::PDFTreeView* tree = part->getTree();
+    tree->setFocus(Qt::TabFocusReason);
+    QTRY_VERIFY_WITH_TIMEOUT(tree->hasFocus(), timeout());
+    const QModelIndex before = tree->currentIndex();
+    QTest::keyClick(tree, Qt::Key_End);
+    QVERIFY(tree->currentIndex().isValid());
+    QVERIFY(tree->currentIndex() != before);
+
+    // R11c-7: the field of the popup at the word (a child of the canvas) keeps PageDown; the popup stays open
+    QVERIFY(workspace->getReviewCursor()->setCurrentWord(0, workspace->getState()->getSession()->getPage(0)->getWords().front()->id));
+    AppToolShellFixture::settle();
+    pdf::PDFAppOcrCanvasWords* words = pdf::PDFAppOcrCanvasWords::get(workspace);
+    QVERIFY(words && words->openPopup());
+    AppToolShellFixture::settle();
+    const pdf::PDFInteger popupPage = workspace->getCurrentPage();
+    QCOMPARE(pressOn(words->getPopup()->getField(), Qt::Key_PageDown), popupPage);
+    QVERIFY(words->isPopupOpen());
+}
+
+void AppToolOcrTest::statusBarTextNotSelectable()
+{
+    // K3: the status text of the tool names the current word ("Word “…” selected"); the status bar of the application
+    // shows it in a label that lets no text be selected or copied (plain text, no text interaction) - so the text needs
+    // no CopyContent rule of its own there (pdfappdocumentstatusbar.cpp, the label statusMessage)
+    AppToolShellFixture fixture;
+    PDFDocumentToolShell* shell = nullptr;
+    pdf::PDFAppToolGUIOcr* gui = openOcr(fixture, 1, nullptr, &shell);
+    QVERIFY(gui);
+    pdf::PDFAppOcrWorkspace* workspace = gui->getWorkspace();
+    useTestEngine(workspace);
+    QVERIFY(recognize(shell, workspace));
+    QVERIFY(gui->getPanelPart()->setCurrentTab(pdf::PDFAppOcrPanelPart::TabReview));
+    const pdf::PDFOCRWord* word = workspace->getState()->getSession()->getPage(0)->getWords().front();
+    QVERIFY(workspace->getReviewCursor()->setCurrentWord(0, word->id));
+    AppToolShellFixture::settle();
+    QVERIFY2(gui->getStatusText().contains(word->text), qPrintable(gui->getStatusText()));
+
+    bool isShown = false;
+    for (const QLabel* label : fixture.window->findChildren<QLabel*>(QStringLiteral("statusMessage")))
+    {
+        if (label->text() == gui->getStatusText())
+        {
+            isShown = true;
+            QCOMPARE(label->textFormat(), Qt::PlainText);
+            QVERIFY(!(label->textInteractionFlags() & (Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard | Qt::TextEditable)));
+            QVERIFY(label->focusPolicy() == Qt::NoFocus);
+        }
+    }
+    QVERIFY2(isShown, qPrintable(gui->getStatusText()));
+    QVERIFY(gui->getStatusText().contains(word->text));
+}
+
+void AppToolOcrTest::outdatedStepUndoneByTheTool()
+{
+    // K4: the outdated step through the tool's Undo command: the newest step belongs to a page whose content changed - it
+    // is dropped, the refusal is shown, nothing else is applied; the next Undo applies the step under it
+    AppToolShellFixture fixture;
+    pdf::PDFAppDocumentTab* tab = nullptr;
+    PDFDocumentToolShell* shell = nullptr;
+    pdf::PDFAppToolGUIOcr* gui = openOcr(fixture, 2, &tab, &shell);
+    QVERIFY(gui);
+    pdf::PDFAppOcrWorkspace* workspace = gui->getWorkspace();
+    useTestEngine(workspace);
+    QVERIFY(recognize(shell, workspace));
+    pdf::PDFOCRDocumentState* state = workspace->getState();
+    pdf::PDFOCRSession* session = state->getSession();
+    pdf::PDFAppToolUndoTarget* target = shell->getUndoTarget();
+    const int wordOfPage1 = session->getPage(1)->getWords().front()->id;
+    const int wordOfPage0 = session->getPage(0)->getWords().front()->id;
+    const QString originalOfPage1 = session->getPage(1)->findWord(wordOfPage1)->text;
+    QVERIFY(session->setWordText(1, wordOfPage1, QStringLiteral("first")));
+    QVERIFY(session->setWordText(0, wordOfPage0, QStringLiteral("second")));
+
+    // A new revision: page 1 keeps its content, page 0 has another one (Changed)
+    const QByteArray fingerprint1 = state->getPageFingerprint(1);
+    QVERIFY(workspace->setDocument(tab->getDocument()->getDocument(), tab->getDocument()->getVersion() + 100, QString(), pdf::PDFDocumentToolRenderContext()));
+    workspace->getPagePass()->cancel();
+    QVERIFY(state->setPageFingerprint(state->getRevision(), 1, fingerprint1));
+    QVERIFY(state->setPageFingerprint(state->getRevision(), 0, QByteArrayLiteral("another content")));
+    QCOMPARE(state->getResultMatch(0), pdf::PDFOCRDocumentState::ResultMatch::Changed);
+    QCOMPARE(state->getResultMatch(1), pdf::PDFOCRDocumentState::ResultMatch::Matching);
+    AppToolShellFixture::settle();
+
+    // The command stays enabled for the outdated step; its press drops it and shows why - page 1 is untouched
+    QVERIFY(target->canUndo());
+    target->undo();
+    AppToolShellFixture::settle();
+    QCOMPARE(static_cast<pdf::PDFAppOcrUndoTarget*>(target)->getLastRefusal(), pdf::PDFOCRReviewEdits::getOutdatedStepText());
+    QCOMPARE(session->getPage(1)->findWord(wordOfPage1)->text, QStringLiteral("first"));
+    QCOMPARE(session->getUndoPages(), std::vector<pdf::PDFInteger>({ 1 }));
+
+    // The next Undo applies the step under it
+    QVERIFY(target->canUndo());
+    target->undo();
+    AppToolShellFixture::settle();
+    QCOMPARE(session->getPage(1)->findWord(wordOfPage1)->text, originalOfPage1);
+}
+
+// -------------------------------------------------------------------------
+// The fixes after the review R11c (stage O3, FX11c)
+// -------------------------------------------------------------------------
+
+void AppToolOcrTest::findCommandWithTheFirstResult()
+{
+    // R11c-3: Find of the application follows the tab Find with no read of its own in the GUI - the first result arrives
+    // and nothing else changes in the workspace: after one turn of the event loop the window's Find is enabled (the
+    // panel enables the tab, the undo target makes the window read its commands again in the same queued change)
+    AppToolShellFixture fixture;
+    PDFDocumentToolShell* shell = nullptr;
+    pdf::PDFAppToolGUIOcr* gui = openOcr(fixture, 2, nullptr, &shell);
+    QVERIFY(gui);
+    pdf::PDFAppOcrWorkspace* workspace = gui->getWorkspace();
+    pdf::PDFOCRDocumentState* state = workspace->getState();
+    QAction* find = fixture.window->getCommandAction(pdf::PDFAppCommands::find());
+    QVERIFY(find);
+    QVERIFY(AppToolShellFixture::waitFor([workspace, state]() { return state->getPageFingerprints().size() == 2 && !workspace->getPagePass()->isRunning(); }));
+    AppToolShellFixture::settle();
+    QVERIFY(!find->isEnabled());
+
+    pdf::PDFOCRPageResult result = createResult(0);
+    result.pageFingerprint = state->getPageFingerprint(0);
+    result.provenance.engineId = QLatin1String(pdf::PDFOCRTestEngineFactory::IDENTIFIER);
+    pdf::PDFOCRBlock block;
+    block.id = result.allocateId();
+    pdf::PDFOCRLine line;
+    line.id = result.allocateId();
+    pdf::PDFOCRWord word;
+    word.id = result.allocateId();
+    word.text = QStringLiteral("Hello");
+    word.originalText = word.text;
+    word.quad = pdf::PDFOCRQuad::fromRect(QRectF(20, 40, 60, 20));
+    line.words.push_back(word);
+    line.updateGeometryFromWords();
+    block.lines.push_back(line);
+    block.updateGeometryFromLines();
+    result.blocks.push_back(block);
+    QVERIFY(state->setPageResult(state->getRevision(), result));
+
+    // The change of the workspace is queued (one turn: the panel enables the tab), the read of the window too (the next
+    // turn) - nothing else happens
+    QVERIFY(!find->isEnabled());
+    QCoreApplication::processEvents();
+    QVERIFY(gui->getPanelPart()->getTabRow()->isTabEnabled(pdf::PDFAppOcrPanelPart::TabFind));
+    QCoreApplication::processEvents();
+    QVERIFY(find->isEnabled());
+}
+
+void AppToolOcrTest::treeCopyRefusedSaysWhy()
+{
+    // R11c-11 (R11b-1, decision D): a document without the permission CopyContent (ISO 32000-2, Table 22, bit 5) in the
+    // tool: Ctrl+C on the tree of the tab Review copies nothing and the status bar says why
+    AppToolShellFixture fixture;
+    QVERIFY(setDeveloperMode(fixture, true));
+    const QString filePath = writeRestrictedScan(fixture.folder(), pdf::PDFSecurityHandler::Permission::CopyContent);
+    QVERIFY(!filePath.isEmpty());
+    pdf::PDFAppDocumentTab* tab = nullptr;
+    PDFDocumentToolShell* shell = nullptr;
+    QPointer<pdf::PDFAppToolGUIOcr> gui = openOcrOn(fixture, filePath, &tab, &shell);
+    QVERIFY(gui);
+    pdf::PDFAppOcrWorkspace* workspace = gui->getWorkspace();
+    pdf::PDFOCRDocumentState* state = workspace->getState();
+    QVERIFY(!state->getFacts().canCopyContent);
+    useTestEngine(workspace);
+    QVERIFY(recognize(shell, workspace));
+    fixture.window->activateWindow();
+    pdf::PDFAppOcrPanelPart* panel = gui->getPanelPart();
+    QVERIFY(panel->setCurrentTab(pdf::PDFAppOcrPanelPart::TabReview));
+    QVERIFY(workspace->getReviewCursor()->setCurrentWord(0, state->getSession()->getPage(0)->getWords().front()->id));
+    AppToolShellFixture::settle();
+    pdf::PDFAppOcrReviewPart* part = panel->getTabPage(pdf::PDFAppOcrPanelPart::TabReview)->findChild<pdf::PDFAppOcrReviewPart*>(QLatin1String(pdf::PDFAppOcrReviewPart::PART_NAME));
+    QVERIFY(part);
+    pdf::PDFTreeView* tree = part->getTree();
+    tree->setFocus(Qt::TabFocusReason);
+    QTRY_VERIFY_WITH_TIMEOUT(tree->hasFocus(), timeout());
+
+    QGuiApplication::clipboard()->setText(QStringLiteral("sentinel"));
+    QTest::keyClick(tree, Qt::Key_C, Qt::ControlModifier);
+    QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("sentinel"));
+    QCOMPARE(tab->getView()->getStatusBar()->getMessage(), pdf::PDFOCRReviewEdits::getCopyNotPermittedText());
+}
+
+void AppToolOcrTest::printablePageKeyKeepsItsText()
+{
+    // R11c-12: the shortcut settings accept a printable key without a modifier (PDFAppShortcutsModel::getRefusalReason
+    // refuses only Esc, Tab, Enter alone, a lone modifier, Alt+F4). Next page on "G": with the focus in a list of the
+    // tool, the list gets the key event of the keyboard itself - with its text, so its keyboard search goes to "gamma" -
+    // and the action of the page key does not act
+    AppToolShellFixture fixture;
+    QVERIFY(fixture.context->getDatabase());
+    QVERIFY(!fixture.context->getShortcuts().setShortcut(pdf::PDFAppCommands::nextPage(), QStringLiteral("G")).isError());
+    PDFDocumentToolShell* shell = nullptr;
+    pdf::PDFAppToolGUIOcr* gui = openOcr(fixture, 3, nullptr, &shell);
+    QVERIFY(gui);
+    pdf::PDFAppOcrWorkspace* workspace = gui->getWorkspace();
+    fixture.window->activateWindow();
+    pdf::PDFAppOcrPanelPart* panel = gui->getPanelPart();
+    QAction* nextAction = panel->findChild<QAction*>(QStringLiteral("ocrPageKey:") + pdf::PDFAppCommands::nextPage());
+    QVERIFY(nextAction);
+    QCOMPARE(nextAction->shortcut(), QKeySequence(Qt::Key_G));
+    QSignalSpy triggeredSpy(nextAction, &QAction::triggered);
+
+    // A list in the panel (a control of a section would be one)
+    QListWidget* list = new QListWidget(panel);
+    auto removeList = qScopeGuard([list]() { delete list; });
+    list->addItems({ QStringLiteral("alpha"), QStringLiteral("beta"), QStringLiteral("gamma") });
+    list->setCurrentRow(0);
+    list->resize(200, 120);
+    list->show();
+    list->raise();
+    workspace->setCurrentPage(0);
+    list->setFocus(Qt::TabFocusReason);
+    QTRY_VERIFY_WITH_TIMEOUT(list->hasFocus(), timeout());
+    QTest::keyClick(list, Qt::Key_G);
+    QCOMPARE(list->currentRow(), 2);
+    QCOMPARE(workspace->getCurrentPage(), pdf::PDFInteger(0));
+    QCOMPARE(triggeredSpy.count(), 0);
+
+    // On the canvas the key is the page key
+    QWidget* view = gui->getCanvasPart()->getCanvasView();
+    view->setFocus(Qt::TabFocusReason);
+    QTRY_VERIFY_WITH_TIMEOUT(view->hasFocus(), timeout());
+    QTest::keyClick(view, Qt::Key_G);
+    QCOMPARE(workspace->getCurrentPage(), pdf::PDFInteger(1));
+
+    // A shortcut that acts while such a control has the focus (a variant of the keys the filter does not compare) hands
+    // the key over with the text it types: a list of its own (no search typed before)
+    QListWidget* otherList = new QListWidget(panel);
+    auto removeOtherList = qScopeGuard([otherList]() { delete otherList; });
+    otherList->addItems({ QStringLiteral("alpha"), QStringLiteral("beta"), QStringLiteral("gamma") });
+    otherList->setCurrentRow(0);
+    otherList->resize(200, 120);
+    otherList->show();
+    otherList->raise();
+    otherList->setFocus(Qt::TabFocusReason);
+    QTRY_VERIFY_WITH_TIMEOUT(otherList->hasFocus(), timeout());
+    nextAction->trigger();
+    QCOMPARE(otherList->currentRow(), 2);
+    QCOMPARE(workspace->getCurrentPage(), pdf::PDFInteger(1));
 }
 
 QTEST_MAIN(AppToolOcrTest)

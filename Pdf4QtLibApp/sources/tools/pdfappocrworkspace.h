@@ -28,6 +28,7 @@
 #include "pdfappocrphase.h"
 #include "pdfdocumenttool.h"
 #include "pdfdocumenttool_ocr.h"
+#include "pdfocrapplyplan.h"
 #include "pdfocrdocumentstate.h"
 #include "pdfocrparts.h"
 #include "pdfocrrun.h"
@@ -40,6 +41,7 @@
 
 #include <map>
 #include <set>
+#include <utility>
 #include <vector>
 
 namespace pdf
@@ -48,6 +50,8 @@ namespace pdf
 class PDFAppContext;
 class PDFAppOcrCanvasArbiter;
 class PDFOCRPagePass;
+class PDFOCRRerun;
+class PDFOCRReviewCursor;
 class PDFOCRRun;
 class PDFOCRRuntime;
 
@@ -127,6 +131,15 @@ public:
     PDFOCRPagePass* getPagePass() const { return m_pagePass; }
     PDFAppOcrCanvasArbiter* getArbiter() const { return m_arbiter; }
 
+    /// THE REVIEW (stage O3), children deleted before the state like the run. The cursor of the
+    /// review (pdfocrreviewcursor.h) is the ONE object the Review panel, the popup at the word and
+    /// Find share: none of them owns it, none of them calls another. When its current word goes to
+    /// another page, that page becomes the current page of the workspace (the canvas shows the word
+    /// of the cursor); a change of the current page alone leaves the cursor where it is. The rerun
+    /// (pdfocrrerun.h) is the one rerun of the open tool; shutDown cancels it.
+    PDFOCRReviewCursor* getReviewCursor() const { return m_reviewCursor; }
+    PDFOCRRerun* getRerun() const { return m_rerun; }
+
     bool isShutDown() const { return m_isShutDown; }
 
     // ------------------------------------------------------------------ the engine
@@ -166,6 +179,14 @@ public:
     /// The pages the workspace has planned since its creation (the budget of the kept plan; tests)
     qint64 getPlannedPageCount() const { return m_plannedPageCount; }
 
+    /// The forecast of the apply of the request of the session (PDFOCRApplyPlanner::forecast),
+    /// kept between the changes (stage O3, R11a-4): only the pages changed since the last call are
+    /// decided and counted again. The reference is valid until the next call.
+    const PDFOCRApplyForecast& getApplyForecast() const;
+
+    /// The pages the kept forecast has decided and counted since the creation (the budget; tests)
+    qint64 getForecastPageCount() const { return m_forecastCache.getComputedPageCount(); }
+
     const PDFAppOcrConfirmFacts& getConfirmFacts() const;
 
     /// Starts a recognition of the checked pages (see the class)
@@ -175,7 +196,27 @@ public:
     /// page", "Recognize Remaining N Pages"); pages outside of the document are left out
     PDFOCRPartOutcome startRecognition(const std::set<PDFInteger>& pages);
 
+    /// Starts a recognition of the checked pages with the pages of manual corrections treated by
+    /// \p correctedPages for this run only (frame 47: the answer "Recognize and Compare" of
+    /// PDFAppOcrCorrectionsDialog; the policy of the session is not changed)
+    PDFOCRPartOutcome startRecognition(PDFOCRRunPolicy::CorrectedPages correctedPages);
+
+    /// Stops what the activity Recognizing / Preparing belongs to: the run, or the rerun of a word or
+    /// a line of the review when no run runs (isRerunActive)
     void stopRecognition();
+
+    /// The activity of the state belongs to the rerun of the review (PDFOCRRerun::isRunning while
+    /// no PDFOCRRun runs): the facts have no pages to count, the Stop stops the rerun
+    bool isRerunActive() const;
+
+    /// The progress of the run as the panel polls it (frame 50): when the workers or the percent of
+    /// a page in work differ from the last poll, the facts are old (ONE queued changed(), the kept
+    /// plan stays) and runProgressChanged is emitted (last). Bounded by the pages in work.
+    void notifyRunProgress(const PDFOCRRunProgress& progress);
+
+    /// The percent of the page in work at the last poll (-1 = the page is not in work or its percent
+    /// is not known)
+    int getPageRecognitionPercent(PDFInteger pageIndex) const;
 
     /// The plan of an apply of the request of the session, made now (no state is kept)
     PDFOCRToolPlan createApplyPlan() const;
@@ -225,8 +266,9 @@ public:
     QMenu* getMenu() const { return m_menu.data(); }
     void closeMenu();
 
-    /// Marks the facts of the frame old and queues ONE changed() (a part calls it when a value it
-    /// polls has changed: the progress of a run)
+    /// Marks the facts of the frame and the kept plan old and queues ONE changed() (a part calls it
+    /// when a value it polls has changed: the progress of a run, a policy). The kept forecast of the
+    /// apply stays: the changes of its pages, records, revision and configuration drop it themselves
     void invalidate();
 
     /// The progress of the shell's run of the write has changed (the count of frame 86): the facts
@@ -265,14 +307,21 @@ Q_SIGNALS:
     /// requestRemoval was accepted: the GUI runs the shell (from the event loop)
     void removalRequested();
 
+    /// The workers or the percent of a page in work changed (notifyRunProgress): the rows of the
+    /// pages in work are drawn again
+    void runProgressChanged();
+
 private:
     void onStateChanged();
+    void onCheckedPagesChanged();
     void onFactsChanged();
     void onPhaseChanged();
     void onStatePageChanged(qint64 pageIndex);
+    void onPagesInWorkChanged();
     void onModelsRefreshed();
     void onChangeQueued();
     void onRunFinished(const pdf::PDFOCRRunReport& report);
+    void onReviewWordChanged();
 
     /// The plan of the pages of the held revision, with the engine and the models of now
     PDFOCRRunPlan planPages(const std::vector<PDFInteger>& pages) const;
@@ -290,6 +339,8 @@ private:
     PDFOCRPagePass* m_pagePass = nullptr;           ///< A child
     PDFOCRRun* m_run = nullptr;                     ///< A child
     PDFAppOcrCanvasArbiter* m_arbiter = nullptr;    ///< A child
+    PDFOCRReviewCursor* m_reviewCursor = nullptr;   ///< A child
+    PDFOCRRerun* m_rerun = nullptr;                 ///< A child
     QPointer<QMenu> m_menu;                         ///< Owned by the workspace (PDFDeferredDeletion::setOwner)
     quint64 m_documentVersion = 0;
     PDFInteger m_currentPage = -1;
@@ -308,11 +359,18 @@ private:
     mutable std::map<QString, int> m_runPlanLanguageCounts;             ///< Those languages with their count of pages (a set, not an order)
     mutable bool m_isRunPlanOld = true;
     mutable qint64 m_plannedPageCount = 0;
+    mutable PDFOCRApplyForecastCache m_forecastCache;       ///< The kept forecast of the apply (getApplyForecast)
+    mutable PDFOCRApplyForecast m_applyForecast;
+    std::set<PDFInteger> m_forecastPagesInWork;             ///< The pages in work the kept forecast has seen
     bool m_isSettingsReloadPending = false;         ///< The models came while something ran: the settings are read when the activity is None
 
     // The end of the last run (the status text; frames 53 - 57)
     bool m_hasLastRun = false;
     PDFOCRRunReport m_lastRunReport;
+
+    // The progress at the last poll (frame 50): the pages in work with their percent (bounded by the workers)
+    std::vector<std::pair<PDFInteger, int>> m_progressActivePages;
+    int m_progressWorkerCount = 0;
 
     // The apply of the shell's run
     PDFOCRApplyOutcomePointer m_applyOutcome;

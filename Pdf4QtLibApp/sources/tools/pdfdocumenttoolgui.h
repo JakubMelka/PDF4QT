@@ -540,6 +540,11 @@ public:
     /// view hold it by QPointer and the view gives it up when the mode ends. Default: nullptr (the parameter model).
     virtual PDFAppToolUndoTarget* getOwnUndoTarget();
 
+    /// The width the right panel of the tool starts with when the mode is entered (the layout of the mode,
+    /// PDFAppToolModeLayout); its minimum stays PDFAppToolModeLayout::RIGHT_PANEL_WIDTH and the user's drag works
+    /// as before. Read once by the shell in enter(). Default: PDFAppToolModeLayout::RIGHT_PANEL_WIDTH.
+    virtual int getRightPanelStartWidth() const;
+
     /// The state of a command of the document for this tool (PDFAppToolCommandState; zadani_gui.md 4.20, way 2).
     /// Asked by PDFAppDocumentTab::isCommandEnabled / executeCommand through the page and the shell while the tool
     /// is edited (during a run and a decision the commands of the tool are Disabled by the shell). Undo and Redo

@@ -151,8 +151,14 @@ public:
     void setLeftPanelWidth(int width) { m_leftPanelWidth = width; }
 
     /// Width of the right panel of the tool (the user may drag its handle; the layout follows the
-    /// drag itself): RIGHT_PANEL_WIDTH at every installParts, as the width of the left panel
+    /// drag itself): the start width of the parts at every installParts (getRightPanelStartWidth), as
+    /// the width of the left panel
     int getRightPanelWidth() const { return m_rightPanelWidth; }
+
+    /// The width a right panel of the parts starts with: PDFAppToolModeParts::rightPanelStartWidth (the
+    /// tool declares it, PDFDocumentToolGUI::getRightPanelStartWidth), at least RIGHT_PANEL_WIDTH - its
+    /// minimum stays RIGHT_PANEL_WIDTH
+    static int getRightPanelStartWidth(const PDFAppToolModeParts& parts);
 
     /// Gives the left widget its width (\p baseLeftWidth for the base widget, the width of
     /// the left panel otherwise): at most a half of what a right panel of RIGHT_PANEL_WIDTH

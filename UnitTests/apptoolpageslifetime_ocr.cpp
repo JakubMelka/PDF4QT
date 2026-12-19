@@ -31,23 +31,37 @@
 #include "apptoolpageslifetime.h"
 
 #include "appdocumentfixture.h"
+#include "pdfappcommand.h"
 #include "pdfappcontext.h"
 #include "pdfappocrcanvas.h"
 #include "pdfappocrcontributions.h"
 #include "pdfappocrfeatures.h"
+#include "pdfappocrfind.h"
 #include "pdfappocrpagedelegate.h"
 #include "pdfappocrpagelist.h"
 #include "pdfappocrpageselection.h"
 #include "pdfappocrpanel.h"
 #include "pdfappocrprofilemenu.h"
 #include "pdfappocrremovelayer.h"
+#include "pdfappocrrerun.h"
+#include "pdfappocrresultcard.h"
+#include "pdfappocrreviewcommands.h"
+#include "pdfappocrreviewfield.h"
+#include "pdfappocrreviewpart.h"
 #include "pdfappocrtoolbar.h"
 #include "pdfappocrviewmenu.h"
+#include "pdfappocrwords.h"
 #include "pdfappocrworkspace.h"
+#include "pdfapptoolundotarget.h"
+#include "pdfmessagebox.h"
+#include "pdfocrrerun.h"
+#include "pdfocrreviewcursor.h"
+#include "pdfocrsession.h"
 #include "pdfapptoolgui_ocr.h"
 #include "pdfapptoolpanelpopup.h"
 #include "pdfapptoolresultdialog.h"
 #include "pdfapptooltoolbar.h"
+#include "pdfdeferreddeletion.h"
 #include "pdfdocumenttoolshell.h"
 #include "pdfsettingdefinitions.h"
 #include "pdfsidetabrow.h"
@@ -63,6 +77,7 @@
 #include "pdffluentwidgets.h"
 
 #include <QAbstractButton>
+#include <QAccessible>
 #include <QDialog>
 #include <QDir>
 #include <QElapsedTimer>
@@ -71,6 +86,7 @@
 #include <QPushButton>
 #include <QThread>
 #include <QToolButton>
+#include <QTranslator>
 #include <QtTest>
 
 #include <algorithm>
@@ -88,6 +104,23 @@ public:
         Q_UNUSED(workspace);
         menu->addAction(QStringLiteral("Lifetime item of page %1").arg(target.pageIndex + 1));
         return 1;
+    }
+};
+
+/// A translator that is not empty and translates nothing: its installation is a change of the language (the shell builds
+/// the right panel again), the texts stay English
+class OcrLifetimeTranslator : public QTranslator
+{
+public:
+    virtual bool isEmpty() const override { return false; }
+
+    virtual QString translate(const char* context, const char* sourceText, const char* disambiguation, int n) const override
+    {
+        Q_UNUSED(context);
+        Q_UNUSED(sourceText);
+        Q_UNUSED(disambiguation);
+        Q_UNUSED(n);
+        return QString();
     }
 };
 
@@ -371,6 +404,7 @@ public:
             {
                 QThread::msleep(2);
             }
+            // Two blocks (R11b-8): Move line to block… has a target, so its dialog opens in the scenario
             pdf::PDFOCRRecognitionOutput output;
             output.imageSize = input.image.size();
             pdf::PDFOCRRawBlock block;
@@ -380,6 +414,13 @@ public:
             line.text = QStringLiteral("lifetime line");
             block.lines.push_back(line);
             output.blocks.push_back(block);
+            pdf::PDFOCRRawBlock secondBlock;
+            secondBlock.rect = QRectF(0, 40, 100, 20);
+            pdf::PDFOCRRawLine secondLine;
+            secondLine.rect = QRectF(0, 40, 100, 20);
+            secondLine.text = QStringLiteral("second block");
+            secondBlock.lines.push_back(secondLine);
+            output.blocks.push_back(secondBlock);
             return output;
         });
         pdf::PDFOCREngineRegistry::getInstance()->registerFactory(engine);
@@ -737,6 +778,674 @@ public:
         }
         return true;
     }
+
+    // ------------------------------------------------------------------ stage O3: the review
+
+    static pdf::PDFAppOcrWorkspace* workspace(const ToolPagesLifetimeRun& run)
+    {
+        GUI* current = gui(run);
+        pdf::PDFAppOcrWorkspace* result = current ? current->getWorkspace() : nullptr;
+        return result && !result->isShutDown() ? result : nullptr;
+    }
+
+    /// The current word of the cursor; the first word to review becomes it when there is none
+    static pdf::PDFOCRReviewWord currentWord(const ToolPagesLifetimeRun& run)
+    {
+        pdf::PDFAppOcrWorkspace* current = workspace(run);
+        pdf::PDFOCRReviewCursor* cursor = current ? current->getReviewCursor() : nullptr;
+        if (!cursor)
+        {
+            return pdf::PDFOCRReviewWord();
+        }
+        if (!cursor->hasCurrentWord())
+        {
+            const pdf::PDFOCRReviewWord word = cursor->findWordToReview(pdf::PDFOCRReviewWord{ 0, 0 }, true);
+            if (word.isValid())
+            {
+                cursor->setCurrentWord(word.pageIndex, word.wordId);
+                Steps::settle();
+            }
+        }
+        current = workspace(run);
+        cursor = current ? current->getReviewCursor() : nullptr;
+        return cursor ? cursor->getCurrentWord() : pdf::PDFOCRReviewWord();
+    }
+
+    static pdf::PDFAppOcrReviewPart* reviewPart(const ToolPagesLifetimeRun& run)
+    {
+        GUI* current = gui(run);
+        QWidget* page = current && current->getPanelPart() ? current->getPanelPart()->getTabPage(pdf::PDFAppOcrPanelPart::TabReview) : nullptr;
+        return page ? page->findChild<pdf::PDFAppOcrReviewPart*>(QLatin1String(pdf::PDFAppOcrReviewPart::PART_NAME)) : nullptr;
+    }
+
+    static pdf::PDFAppOcrCanvasWords* words(const ToolPagesLifetimeRun& run)
+    {
+        return pdf::PDFAppOcrCanvasWords::get(workspace(run));
+    }
+
+    /// The line of the current word (0 = none)
+    static int currentLine(const ToolPagesLifetimeRun& run, const pdf::PDFOCRReviewWord& word)
+    {
+        pdf::PDFAppOcrWorkspace* current = workspace(run);
+        const pdf::PDFOCRPageResult* result = current ? current->getState()->getSession()->getPage(word.pageIndex) : nullptr;
+        for (const pdf::PDFOCRBlock& block : result ? result->blocks : std::vector<pdf::PDFOCRBlock>())
+        {
+            for (const pdf::PDFOCRLine& line : block.lines)
+            {
+                for (const pdf::PDFOCRWord& lineWord : line.words)
+                {
+                    if (lineWord.id == word.wordId)
+                    {
+                        return line.id;
+                    }
+                }
+            }
+        }
+        return 0;
+    }
+
+    /// "Review N Words" of the result card (WIRE): the tab Review and the first word to review
+    static bool reviewWords(ToolPagesLifetimeRun& run)
+    {
+        GUI* current = gui(run);
+        pdf::PDFAppOcrResultCard* card = current && current->getPanelPart() ? current->getPanelPart()->getPhaseCard() : nullptr;
+        if (card && card->getReviewButton() && card->getReviewButton()->isVisible())
+        {
+            Steps::click(card->getReviewButton());
+        }
+        else if (current && current->getPanelPart())
+        {
+            current->getPanelPart()->setCurrentTab(pdf::PDFAppOcrPanelPart::TabReview);
+            Steps::settle();
+        }
+        return true;
+    }
+
+    /// The field Line emptied and Enter: the question of frame 76 open, then Escape (TREE)
+    static bool deleteLineQuestion(ToolPagesLifetimeRun& run)
+    {
+        currentWord(run);
+        pdf::PDFAppOcrReviewPart* part = reviewPart(run);
+        if (!part || !part->getLineField())
+        {
+            return true;
+        }
+        part->getLineField()->clear();
+        part->commitLine();
+        Steps::settle();
+
+        part = reviewPart(run);
+        if (QDialog* question = part ? part->getDeleteLineQuestion() : nullptr)
+        {
+            Steps::key(question, Qt::Key_Escape);
+        }
+        return true;
+    }
+
+    /// Confirm all on page… and Move line to block… of the commands of the workspace (frames 81, 75), each closed by
+    /// Escape (TREE). The discovery run fails when a dialog did not open (R11b-8: the state was not reached).
+    static bool reviewCommandDialogs(ToolPagesLifetimeRun& run)
+    {
+        using Command = pdf::PDFAppOcrReviewCommands::Command;
+        int openedDialogs = 0;
+        for (const Command command : { Command::ConfirmAllOnPage, Command::MoveLineToBlock })
+        {
+            const pdf::PDFOCRReviewWord word = currentWord(run);
+            pdf::PDFAppOcrWorkspace* current = workspace(run);
+            pdf::PDFAppOcrReviewCommands* commands = current ? pdf::PDFAppOcrReviewCommands::get(current) : nullptr;
+            pdf::PDFAppOcrReviewPart* part = reviewPart(run);
+            if (!commands || !word.isValid())
+            {
+                return false;
+            }
+            commands->run(command, pdf::PDFAppOcrMenuTarget{ word.pageIndex, word.wordId, currentLine(run, word) }, part);
+            Steps::settle();
+
+            current = workspace(run);
+            commands = current ? pdf::PDFAppOcrReviewCommands::get(current) : nullptr;
+            if (QDialog* dialog = commands ? commands->getDialog() : nullptr)
+            {
+                ++openedDialogs;
+                Steps::key(dialog, Qt::Key_Escape);
+            }
+        }
+        return openedDialogs == 2;
+    }
+
+    /// More of the tab Review (Alt+M) opened, then closed by Escape: the menu of the part (TREE)
+    static bool reviewMore(ToolPagesLifetimeRun& run)
+    {
+        currentWord(run);
+        pdf::PDFAppOcrReviewPart* part = reviewPart(run);
+        QPointer<QMenu> menu = part ? part->openMore() : nullptr;
+        Steps::settle();
+        if (menu)
+        {
+            Steps::key(menu.data(), Qt::Key_Escape);
+        }
+        return true;
+    }
+
+    /// The commands of the tool (WIRE): Undo and Redo of the session, Ctrl+F, the next page, Go to page with its
+    /// question closed by Escape
+    static bool toolCommands(ToolPagesLifetimeRun& run)
+    {
+        GUI* current = gui(run);
+        if (pdf::PDFAppToolUndoTarget* target = current ? current->getUndoTarget() : nullptr)
+        {
+            QPointer<pdf::PDFAppToolUndoTarget> guard(target);
+            target->undo();
+            Steps::settle();
+            if (guard)
+            {
+                guard->redo();
+                Steps::settle();
+            }
+        }
+
+        for (const QString& commandId : { pdf::PDFAppCommands::find(), pdf::PDFAppCommands::nextPage(), pdf::PDFAppCommands::goToPage() })
+        {
+            pdf::PDFDocumentToolShell* toolShell = Steps::shell(run);
+            if (!toolShell)
+            {
+                return true;
+            }
+            toolShell->handleDocumentCommand(commandId);
+            Steps::settle();
+        }
+
+        current = gui(run);
+        if (pdf::PDFMessageBox* question = current ? current->getGoToPageQuestion() : nullptr)
+        {
+            Steps::key(question, Qt::Key_Escape);
+        }
+        return true;
+    }
+
+    /// The popup at the current word and its "More in Panel", which closes the popup inside of its own click (WORDS)
+    static bool popupMoreInPanel(ToolPagesLifetimeRun& run)
+    {
+        currentWord(run);
+        pdf::PDFAppOcrCanvasWords* part = words(run);
+        if (!part || !part->openPopup())
+        {
+            return true;
+        }
+        Steps::settle();
+        part = words(run);
+        pdf::PDFAppOcrWordPopup* popup = part ? part->getPopup() : nullptr;
+        if (popup && popup->getMoreInPanelLink())
+        {
+            Steps::click(popup->getMoreInPanelLink());
+        }
+        return true;
+    }
+
+    /// The popup again and its Confirm, which moves or closes it inside of its own click (WORDS)
+    static bool popupConfirm(ToolPagesLifetimeRun& run)
+    {
+        currentWord(run);
+        pdf::PDFAppOcrCanvasWords* part = words(run);
+        if (!part || !part->openPopup())
+        {
+            return true;
+        }
+        Steps::settle();
+        part = words(run);
+        pdf::PDFAppOcrWordPopup* popup = part ? part->getPopup() : nullptr;
+        if (popup && popup->getConfirmButton())
+        {
+            Steps::click(popup->getConfirmButton());
+        }
+        part = words(run);
+        if (part)
+        {
+            part->closePopup();
+            Steps::settle();
+        }
+        return true;
+    }
+
+    /// Edit box of the current word: a drag of the box started and not released, then Escape (WORDS)
+    static bool editBoxDrag(ToolPagesLifetimeRun& run)
+    {
+        const pdf::PDFOCRReviewWord word = currentWord(run);
+        pdf::PDFAppOcrCanvasWords* part = words(run);
+        if (!part || !word.isValid() || !part->startEditBox(word.pageIndex, word.wordId).isDone())
+        {
+            return true;
+        }
+        Steps::settle();
+
+        GUI* current = gui(run);
+        pdf::PDFAppOcrCanvasPart* canvas = current ? current->getCanvasPart() : nullptr;
+        QPointer<QWidget> view = canvas ? canvas->getCanvasView() : nullptr;
+        if (!view)
+        {
+            return true;
+        }
+        const QPoint point = canvas->getCurrentWordRect().center().toPoint();
+        QTest::mousePress(view.data(), Qt::LeftButton, Qt::NoModifier, point);
+        if (view)
+        {
+            QTest::mouseMove(view.data(), point + QPoint(12, 6));
+        }
+        Steps::settle();
+        if (view)
+        {
+            Steps::key(view.data(), Qt::Key_Escape);
+        }
+        if (view)
+        {
+            QTest::mouseRelease(view.data(), Qt::LeftButton, Qt::NoModifier, point + QPoint(12, 6));
+            Steps::settle();
+        }
+        return true;
+    }
+
+    /// The dialogs of Insert word after… and of Add text line… (a drawn rectangle), each closed by Escape (WORDS)
+    static bool wordDialogs(ToolPagesLifetimeRun& run)
+    {
+        const pdf::PDFOCRReviewWord word = currentWord(run);
+        pdf::PDFAppOcrCanvasWords* part = words(run);
+        if (!part || !word.isValid())
+        {
+            return true;
+        }
+        part->startInsertWord(word.pageIndex, word.wordId);
+        Steps::settle();
+        part = words(run);
+        if (QDialog* dialog = part ? part->getDialog() : nullptr)
+        {
+            Steps::key(dialog, Qt::Key_Escape);
+        }
+
+        part = words(run);
+        if (!part)
+        {
+            return true;
+        }
+        part->requestTextLine(word.pageIndex, pdf::PDFOCRQuad::fromRect(QRectF(10, 10, 190, 20)));
+        Steps::settle();
+        part = words(run);
+        if (QDialog* dialog = part ? part->getDialog() : nullptr)
+        {
+            Steps::key(dialog, Qt::Key_Escape);
+        }
+        return true;
+    }
+
+    /// More of the canvas with an item triggered, whose start is queued (the tool may close before it), then the mode
+    /// ended by Escape (WORDS)
+    static bool moreItemQueued(ToolPagesLifetimeRun& run)
+    {
+        const pdf::PDFOCRReviewWord word = currentWord(run);
+        pdf::PDFAppOcrWorkspace* current = workspace(run);
+        GUI* toolGui = gui(run);
+        QWidget* view = toolGui && toolGui->getCanvasPart() ? toolGui->getCanvasPart()->getCanvasView() : nullptr;
+        if (!current || !view || !word.isValid())
+        {
+            return true;
+        }
+        QMenu* menu = current->openMenu(pdf::PDFAppOcrMenuPoint::More, pdf::PDFAppOcrMenuTarget{ word.pageIndex, word.wordId, currentLine(run, word) },
+                                        view->mapToGlobal(QPoint(10, 10)), view);
+        QAction* first = nullptr;
+        for (QAction* action : menu ? menu->actions() : QList<QAction*>())
+        {
+            if (!first && action->isEnabled() && !action->isSeparator())
+            {
+                first = action;
+            }
+        }
+        if (first)
+        {
+            first->trigger();
+        }
+        Steps::settle();
+
+        current = workspace(run);
+        if (current)
+        {
+            current->closeMenu();
+            current->getArbiter()->handleEscape();
+            Steps::settle();
+        }
+        return true;
+    }
+
+    /// The part of the tab Find of the tool open now (nullptr when the tool is gone)
+    static pdf::PDFAppOcrFindPart* findPart(const ToolPagesLifetimeRun& run)
+    {
+        GUI* current = gui(run);
+        pdf::PDFAppOcrPanelPart* panel = current ? current->getPanelPart() : nullptr;
+        return panel ? pdf::PDFAppOcrFindContribution::getPart(panel->getTabPage(pdf::PDFAppOcrPanelPart::TabFind)) : nullptr;
+    }
+
+    /// The scope "All results" chosen the user's way (the keys of the list Scope), then Enter in the field Find (Find
+    /// Next by its key, no turn of the event loop): \returns the counter has its pass queued then (the three pages of the
+    /// review are counted from the event loop)
+    static bool queueSearchPass(ToolPagesLifetimeRun& run)
+    {
+        for (int i = 0; i < 3; ++i)
+        {
+            pdf::PDFAppOcrFindPart* part = findPart(run);
+            pdf::PDFAppOcrFindScopeBox* box = part ? part->getScopeBox() : nullptr;
+            if (!box || box->getValue(-1) == int(pdf::PDFAppOcrFindScope::AllResults))
+            {
+                break;
+            }
+            box->setFocus();
+            QTest::keyClick(box, Qt::Key_Down);
+        }
+        pdf::PDFAppOcrFindPart* part = findPart(run);
+        if (!part || part->getScopeBox()->getValue(-1) != int(pdf::PDFAppOcrFindScope::AllResults))
+        {
+            return false;
+        }
+        QTest::keyClick(part->getFindField(), Qt::Key_Return);
+        part = findPart(run);
+        return part && part->getCounter()->isRunning();
+    }
+
+    /// Find and Replace All by their keys and buttons (the input of the user, which the gate of a closed tool drops):
+    /// the scope All results with its search pass queued, the confirmation open, then Escape (FIND). The discovery run
+    /// fails when the pass or the confirmation was not there (R11b-8).
+    static bool findReplaceAll(ToolPagesLifetimeRun& run)
+    {
+        GUI* current = gui(run);
+        pdf::PDFAppOcrPanelPart* panel = current ? current->getPanelPart() : nullptr;
+        if (!panel || !panel->setCurrentTab(pdf::PDFAppOcrPanelPart::TabFind))
+        {
+            return false;
+        }
+        Steps::settle();
+
+        if (pdf::PDFAppOcrFindPart* part = findPart(run))
+        {
+            QTest::keyClicks(part->getFindField(), QStringLiteral("line"));
+        }
+        if (pdf::PDFAppOcrFindPart* part = findPart(run))
+        {
+            QTest::keyClicks(part->getReplaceField(), QStringLiteral("lane"));
+        }
+        const bool wasPassQueued = queueSearchPass(run);
+        Steps::settle();
+        if (pdf::PDFAppOcrFindPart* part = findPart(run))
+        {
+            Steps::click(part->getFindNextButton());
+        }
+        if (pdf::PDFAppOcrFindPart* part = findPart(run))
+        {
+            Steps::click(part->getReplaceAllButton());
+        }
+
+        pdf::PDFAppOcrFindPart* part = findPart(run);
+        QDialog* dialog = part ? part->getReplaceDialog() : nullptr;
+        const bool wasDialogOpen = dialog != nullptr;
+        if (dialog)
+        {
+            Steps::key(dialog, Qt::Key_Escape);
+        }
+        return wasPassQueued && wasDialogOpen;
+    }
+
+    /// A change of the language: the shell builds the right panel again (attachPanel of every contribution).
+    /// \returns the panel was built again - the old panel is gone (or retired) and the GUI has a new one (R11c-9: a
+    /// step whose state was not reached fails the discovery run)
+    static bool switchLanguage(const ToolPagesLifetimeRun& run)
+    {
+        GUI* before = gui(run);
+        QPointer<pdf::PDFAppOcrPanelPart> oldPanel = before ? before->getPanelPart() : nullptr;
+        const bool hadPanel = oldPanel != nullptr;
+
+        OcrLifetimeTranslator translator;
+        QCoreApplication::installTranslator(&translator);
+        Steps::settle();
+        QCoreApplication::removeTranslator(&translator);
+        Steps::settle();
+
+        GUI* after = gui(run);
+        const pdf::PDFAppOcrPanelPart* newPanel = after ? after->getPanelPart() : nullptr;
+        const bool isOldGone = !oldPanel || pdf::PDFDeferredDeletion::isRetired(oldPanel.data());
+        return hadPanel && isOldGone && newPanel && newPanel != oldPanel.data() && !pdf::PDFDeferredDeletion::isRetired(newPanel);
+    }
+
+    /// K2: the panel built again while the More menu of the tab Review is open; the discovery run fails without it
+    static bool rebuildWithReviewMenu(ToolPagesLifetimeRun& run)
+    {
+        currentWord(run);
+        pdf::PDFAppOcrReviewPart* part = reviewPart(run);
+        QPointer<QMenu> menu = part ? part->openMore() : nullptr;
+        const bool wasOpen = menu != nullptr;
+        const bool isRebuilt = switchLanguage(run);
+        if (menu)
+        {
+            Steps::key(menu.data(), Qt::Key_Escape);
+        }
+        return wasOpen && isRebuilt;
+    }
+
+    /// K2: the panel built again while the popup at the word is open (the popup is a child of the canvas)
+    static bool rebuildWithPopup(ToolPagesLifetimeRun& run)
+    {
+        currentWord(run);
+        pdf::PDFAppOcrCanvasWords* part = words(run);
+        const bool wasOpen = part && part->openPopup();
+        const bool isRebuilt = switchLanguage(run);
+        part = words(run);
+        if (part)
+        {
+            part->closePopup();
+            Steps::settle();
+        }
+        return wasOpen && isRebuilt;
+    }
+
+    /// K2: the panel built again with a search pass queued, then with the confirmation of Replace All open
+    static bool rebuildWithFind(ToolPagesLifetimeRun& run)
+    {
+        GUI* current = gui(run);
+        pdf::PDFAppOcrPanelPart* panel = current ? current->getPanelPart() : nullptr;
+        if (!panel || !panel->setCurrentTab(pdf::PDFAppOcrPanelPart::TabFind))
+        {
+            return false;
+        }
+        Steps::settle();
+        if (pdf::PDFAppOcrFindPart* part = findPart(run))
+        {
+            QTest::keyClicks(part->getFindField(), QStringLiteral("line"));
+        }
+        const bool wasPassQueued = queueSearchPass(run);
+        const bool isFirstRebuilt = switchLanguage(run);
+
+        current = gui(run);
+        panel = current ? current->getPanelPart() : nullptr;
+        if (!panel || !panel->setCurrentTab(pdf::PDFAppOcrPanelPart::TabFind))
+        {
+            return false;
+        }
+        Steps::settle();
+        // The fields of the panel built again may keep the texts of the search: typed over
+        if (pdf::PDFAppOcrFindPart* part = findPart(run))
+        {
+            part->getFindField()->selectAll();
+            QTest::keyClicks(part->getFindField(), QStringLiteral("lifetime"));
+        }
+        if (pdf::PDFAppOcrFindPart* part = findPart(run))
+        {
+            part->getReplaceField()->selectAll();
+            QTest::keyClicks(part->getReplaceField(), QStringLiteral("x"));
+        }
+        if (pdf::PDFAppOcrFindPart* part = findPart(run))
+        {
+            Steps::click(part->getReplaceAllButton());
+        }
+        pdf::PDFAppOcrFindPart* part = findPart(run);
+        const bool wasDialogOpen = part && part->getReplaceDialog();
+        const bool isSecondRebuilt = switchLanguage(run);
+        part = findPart(run);
+        if (QDialog* dialog = part ? part->getReplaceDialog() : nullptr)
+        {
+            Steps::key(dialog, Qt::Key_Escape);
+        }
+        return wasPassQueued && wasDialogOpen && isFirstRebuilt && isSecondRebuilt;
+    }
+
+    /// K2: the panel built again while a rerun of a word runs (its running card in the review slot), then the
+    /// comparison kept
+    static bool rebuildDuringRerun(ToolPagesLifetimeRun& run)
+    {
+        const pdf::PDFOCRReviewWord word = currentWord(run);
+        pdf::PDFAppOcrWorkspace* current = workspace(run);
+        pdf::PDFAppOcrRerunPart* part = current ? pdf::PDFAppOcrRerunPart::get(current) : nullptr;
+        if (!part || !word.isValid())
+        {
+            return false;
+        }
+        pdf::PDFAppOcrRerunWhatDialog* question = qobject_cast<pdf::PDFAppOcrRerunWhatDialog*>(part->askRerun(word.pageIndex, word.wordId));
+        Steps::settle();
+        if (!question || !question->getWordButton())
+        {
+            return false;
+        }
+        gate() = false;
+        Steps::click(question->getWordButton());
+        current = workspace(run);
+        QPointer<pdf::PDFOCRRerun> rerun = current ? current->getRerun() : nullptr;
+        const bool wasRunning = rerun && rerun->isRunning();
+        const bool isRebuilt = switchLanguage(run);
+        gate() = true;
+        Steps::wait(run, [rerun]() { return !rerun || !rerun->isRunning(); });
+        current = workspace(run);
+        part = current ? pdf::PDFAppOcrRerunPart::get(current) : nullptr;
+        if (pdf::PDFAppOcrRerunCompareDialog* dialog = qobject_cast<pdf::PDFAppOcrRerunCompareDialog*>(part ? part->getDialog() : nullptr))
+        {
+            Steps::click(dialog->getKeepButton());
+        }
+        return wasRunning && isRebuilt;
+    }
+
+    /// B6: a client of the canvas reads every word of the shown page (name, rectangle, state) and keeps their Ids; the
+    /// next page and a turn: the old Ids give nothing or a valid interface, never a dangling one (ASan finds it)
+    static bool accessibleWords(ToolPagesLifetimeRun& run)
+    {
+        GUI* current = gui(run);
+        pdf::PDFAppOcrCanvasPart* canvas = current ? current->getCanvasPart() : nullptr;
+        QAccessibleInterface* canvasInterface = canvas ? QAccessible::queryAccessibleInterface(canvas->getCanvasView()) : nullptr;
+        if (!canvasInterface)
+        {
+            return false;
+        }
+        std::vector<QAccessible::Id> ids;
+        const int count = qMin(canvasInterface->childCount(), 8);
+        for (int i = 0; i < count; ++i)
+        {
+            QAccessibleInterface* child = canvasInterface->child(i);
+            if (child && child->role() == QAccessible::StaticText)
+            {
+                child->text(QAccessible::Name);
+                child->rect();
+                child->state();
+                ids.push_back(QAccessible::uniqueId(child));
+            }
+        }
+        const bool hadWords = !ids.empty();
+        if (pdf::PDFDocumentToolShell* toolShell = Steps::shell(run))
+        {
+            toolShell->handleDocumentCommand(pdf::PDFAppCommands::nextPage());
+        }
+        Steps::settle();
+        for (const QAccessible::Id id : ids)
+        {
+            if (QAccessibleInterface* child = QAccessible::accessibleInterface(id))
+            {
+                child->isValid();
+                child->text(QAccessible::Name);
+            }
+        }
+        return hadWords;
+    }
+
+    /// Recognize again… (frame 77) of the current word: Selected Word, the running card, the comparison (frame 78)
+    /// kept (RERUN)
+    static bool rerunWord(ToolPagesLifetimeRun& run)
+    {
+        const pdf::PDFOCRReviewWord word = currentWord(run);
+        pdf::PDFAppOcrWorkspace* current = workspace(run);
+        pdf::PDFAppOcrRerunPart* part = current ? pdf::PDFAppOcrRerunPart::get(current) : nullptr;
+        if (!part || !word.isValid())
+        {
+            return true;
+        }
+        pdf::PDFAppOcrRerunWhatDialog* question = qobject_cast<pdf::PDFAppOcrRerunWhatDialog*>(part->askRerun(word.pageIndex, word.wordId));
+        Steps::settle();
+        if (question && question->getWordButton())
+        {
+            gate() = true;
+            Steps::click(question->getWordButton());
+        }
+
+        // The rerun ends (its job of the test engine), its comparison asks
+        current = workspace(run);
+        QPointer<pdf::PDFOCRRerun> rerun = current ? current->getRerun() : nullptr;
+        Steps::wait(run, [rerun]() { return !rerun || !rerun->isRunning(); });
+        current = workspace(run);
+        part = current ? pdf::PDFAppOcrRerunPart::get(current) : nullptr;
+        if (pdf::PDFAppOcrRerunCompareDialog* dialog = qobject_cast<pdf::PDFAppOcrRerunCompareDialog*>(part ? part->getDialog() : nullptr))
+        {
+            Steps::click(dialog->getKeepButton());
+        }
+        return true;
+    }
+
+    /// A corrected word, Recognize Again with frame 47 answered Recognize and Compare, the run, the comparison of the
+    /// pages (frame 80) one after another, each kept (WIRE, RERUN)
+    static bool compareCorrectedPages(ToolPagesLifetimeRun& run)
+    {
+        currentWord(run);
+        pdf::PDFAppOcrWorkspace* current = workspace(run);
+        if (!current)
+        {
+            return true;
+        }
+        current->getReviewCursor()->execute(pdf::PDFOCRReviewCommand::ConfirmAndNext, QStringLiteral("corrected"));
+        Steps::settle();
+
+        GUI* toolGui = gui(run);
+        pdf::PDFAppOcrPanelPart* panel = toolGui ? toolGui->getPanelPart() : nullptr;
+        if (!panel || !panel->getAgainButton() || !panel->getAgainButton()->isEnabled())
+        {
+            return true;
+        }
+        gate() = true;
+        Steps::click(panel->getAgainButton());
+        toolGui = gui(run);
+        panel = toolGui ? toolGui->getPanelPart() : nullptr;
+        pdf::PDFAppOcrCorrectionsDialog* question = panel ? qobject_cast<pdf::PDFAppOcrCorrectionsDialog*>(panel->getCorrectionsDialog()) : nullptr;
+        if (!question)
+        {
+            return true;
+        }
+        Steps::click(question->getCompareButton());
+
+        // The run with the policy Compare, then the comparisons (bounded by the pages of the document)
+        current = workspace(run);
+        QPointer<pdf::PDFAppOcrWorkspace> guard(current);
+        Steps::wait(run, [guard]() { return !guard || guard->isShutDown() || (!guard->getRun()->isRunning() && guard->getState()->getActivity() == pdf::PDFOCRActivity::None); });
+        for (int page = 0; page < 3; ++page)
+        {
+            current = workspace(run);
+            QPointer<pdf::PDFAppOcrRerunPart> part = current ? pdf::PDFAppOcrRerunPart::get(current) : nullptr;
+            Steps::wait(run, [part]() { return !part || part->getDialog() || !part->isComparing(); });
+            pdf::PDFAppOcrRerunCompareDialog* dialog = part ? qobject_cast<pdf::PDFAppOcrRerunCompareDialog*>(part->getDialog()) : nullptr;
+            if (!dialog)
+            {
+                return true;
+            }
+            Steps::click(dialog->getKeepButton());
+        }
+        return true;
+    }
 };
 
 void ToolPagesLifetimePackages::registerOcrScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios)
@@ -809,4 +1518,84 @@ void ToolPagesLifetimePackages::registerOcrScenarios(std::vector<ToolPagesLifeti
         steps->push_back(&H::askRemoval);
     };
     scenarios->push_back(parts);
+
+    // Stage O3, the tab Review (TREE) and the commands of the tool (WIRE) on a result: Review N Words, the question of
+    // an emptied line, Confirm all on page… and Move line to block…, More of the tab, Undo / Redo, Ctrl+F, the next
+    // page and Go to page
+    ToolPagesLifetimeScenario review;
+    review.name = QStringLiteral("ocrreview");
+    review.toolId = QString::fromLatin1(pdf::PDFDocumentToolOcr::TOOL_ID);
+    review.openDocument = &H::openScan;
+    review.addSteps = [](std::vector<ToolPagesLifetimeStep>* steps)
+    {
+        steps->push_back(&H::openRunTool);
+        steps->push_back(&H::waitForPass);
+        steps->push_back(&H::recognizeAll);
+        steps->push_back(&H::reviewWords);
+        steps->push_back(&H::deleteLineQuestion);
+        steps->push_back(&H::reviewCommandDialogs);
+        steps->push_back(&H::reviewMore);
+        steps->push_back(&H::toolCommands);
+    };
+    scenarios->push_back(review);
+
+    // Stage O3, the words on the canvas (WORDS): the popup with More in Panel and Confirm (each closing it inside of its
+    // own click), a drag of Edit box, the dialogs of Insert word after… and Add text line…, an item of More whose start
+    // is queued
+    ToolPagesLifetimeScenario words;
+    words.name = QStringLiteral("ocrwords");
+    words.toolId = QString::fromLatin1(pdf::PDFDocumentToolOcr::TOOL_ID);
+    words.openDocument = &H::openScan;
+    words.addSteps = [](std::vector<ToolPagesLifetimeStep>* steps)
+    {
+        steps->push_back(&H::openRunTool);
+        steps->push_back(&H::waitForPass);
+        steps->push_back(&H::recognizeAll);
+        steps->push_back(&H::reviewWords);
+        steps->push_back(&H::popupMoreInPanel);
+        steps->push_back(&H::popupConfirm);
+        steps->push_back(&H::editBoxDrag);
+        steps->push_back(&H::wordDialogs);
+        steps->push_back(&H::moreItemQueued);
+        steps->push_back(&H::accessibleWords);
+    };
+    scenarios->push_back(words);
+
+    // Stage O3, the fixes (K2): the right panel built again (a change of the language) while the More menu of the tab
+    // Review is open, while the popup at the word is open, with a search pass queued and with the confirmation of
+    // Replace All open, and while a rerun of a word runs
+    ToolPagesLifetimeScenario rebuild;
+    rebuild.name = QStringLiteral("ocrrebuild");
+    rebuild.toolId = QString::fromLatin1(pdf::PDFDocumentToolOcr::TOOL_ID);
+    rebuild.openDocument = &H::openScan;
+    rebuild.addSteps = [](std::vector<ToolPagesLifetimeStep>* steps)
+    {
+        steps->push_back(&H::openRunTool);
+        steps->push_back(&H::waitForPass);
+        steps->push_back(&H::recognizeAll);
+        steps->push_back(&H::reviewWords);
+        steps->push_back(&H::rebuildWithReviewMenu);
+        steps->push_back(&H::rebuildWithPopup);
+        steps->push_back(&H::rebuildWithFind);
+        steps->push_back(&H::rebuildDuringRerun);
+    };
+    scenarios->push_back(rebuild);
+
+    // Stage O3, Find and the rerun (FIND, RERUN, WIRE): Replace All with its confirmation and a queued search pass,
+    // Recognize again… of a word with its running card and comparison, the comparison of the corrected pages after a
+    // run with the policy Compare (frames 47, 80)
+    ToolPagesLifetimeScenario findRerun;
+    findRerun.name = QStringLiteral("ocrfindrerun");
+    findRerun.toolId = QString::fromLatin1(pdf::PDFDocumentToolOcr::TOOL_ID);
+    findRerun.openDocument = &H::openScan;
+    findRerun.addSteps = [](std::vector<ToolPagesLifetimeStep>* steps)
+    {
+        steps->push_back(&H::openRunTool);
+        steps->push_back(&H::waitForPass);
+        steps->push_back(&H::recognizeAll);
+        steps->push_back(&H::findReplaceAll);
+        steps->push_back(&H::rerunWord);
+        steps->push_back(&H::compareCorrectedPages);
+    };
+    scenarios->push_back(findRerun);
 }

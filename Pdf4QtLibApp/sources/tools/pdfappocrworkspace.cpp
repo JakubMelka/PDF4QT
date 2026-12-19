@@ -33,6 +33,8 @@
 #include "pdfocrapplyplan.h"
 #include "pdfocrpagepass.h"
 #include "pdfocrrepository.h"
+#include "pdfocrrerun.h"
+#include "pdfocrreviewcursor.h"
 #include "pdfocrrun.h"
 #include "pdfocrruntime.h"
 #include "pdfocrsettings.h"
@@ -149,15 +151,21 @@ PDFAppOcrWorkspace::PDFAppOcrWorkspace(PDFAppContext* context, QObject* parent) 
     m_pagePass = new PDFOCRPagePass(m_state, this);
     m_run = new PDFOCRRun(m_state, m_runtime.data(), this);
     m_arbiter = new PDFAppOcrCanvasArbiter(this);
+    m_reviewCursor = new PDFOCRReviewCursor(m_state, this);
+    m_rerun = new PDFOCRRerun(m_state, m_runtime.data(), this);
+
+    // The page of the current word of the review is the page the canvas shows
+    connect(m_reviewCursor, &PDFOCRReviewCursor::currentWordChanged, this, &PDFAppOcrWorkspace::onReviewWordChanged);
 
     // The state, its session and the run are children: plain connections. A change of one page plans
     // that page again in the kept plan; the others plan the checked pages again (see the class).
     connect(m_state, &PDFOCRDocumentState::revisionChanged, this, &PDFAppOcrWorkspace::onStateChanged);
     connect(m_state, &PDFOCRDocumentState::pagesChanged, this, &PDFAppOcrWorkspace::onStateChanged);
-    connect(m_state, &PDFOCRDocumentState::checkedPagesChanged, this, &PDFAppOcrWorkspace::onStateChanged);
+    connect(m_state, &PDFOCRDocumentState::checkedPagesChanged, this, &PDFAppOcrWorkspace::onCheckedPagesChanged);
     connect(m_state->getSession(), &PDFOCRSession::configurationChanged, this, &PDFAppOcrWorkspace::onStateChanged);
     connect(m_state, &PDFOCRDocumentState::phaseChanged, this, &PDFAppOcrWorkspace::onPhaseChanged);
     connect(m_state, &PDFOCRDocumentState::pageChanged, this, &PDFAppOcrWorkspace::onStatePageChanged);
+    connect(m_state, &PDFOCRDocumentState::pagesInWorkChanged, this, &PDFAppOcrWorkspace::onPagesInWorkChanged);
     connect(m_run, &PDFOCRRun::pageFinished, this, &PDFAppOcrWorkspace::onFactsChanged);
     connect(m_run, &PDFOCRRun::finished, this, &PDFAppOcrWorkspace::onRunFinished);
 
@@ -184,6 +192,10 @@ PDFAppOcrWorkspace::~PDFAppOcrWorkspace()
     // The order of the end (see the class): the parts, which work on the state, go before it -
     // at the synchronous end of the application no retire hook runs and Qt would delete the
     // children in the order of their creation, the state first
+    delete m_rerun;
+    m_rerun = nullptr;
+    delete m_reviewCursor;
+    m_reviewCursor = nullptr;
     delete m_run;
     m_run = nullptr;
     delete m_pagePass;
@@ -207,7 +219,9 @@ void PDFAppOcrWorkspace::updateEngine()
     const bool isEngineAvailable = PDFAppOcrEngine::isEngineAvailable();
     if (m_isEngineAvailable != isEngineAvailable)
     {
+        // The engines of the registry decide a page too (an export-only engine): rare, all again
         m_isEngineAvailable = isEngineAvailable;
+        m_forecastCache.invalidateAll();
         invalidate();
     }
 }
@@ -599,9 +613,18 @@ const PDFAppOcrConfirmFacts& PDFAppOcrWorkspace::getConfirmFacts() const
         case PDFOCRPhase::Stopping:
         {
             // Polled values: never cached
+            isCached = false;
+            if (isRerunActive())
+            {
+                // The rerun of a word or a line of the review: no pages of a run to count
+                facts.isRerunning = true;
+                break;
+            }
+
             const PDFOCRRunProgress progress = m_run->getProgress();
             facts.finishedPages = progress.finishedPages;
             facts.totalPages = progress.totalPages;
+            facts.workerCount = progress.workerCount;
             if (facts.phase == PDFOCRPhase::Stopping)
             {
                 // Frame 52: the pages the job still finishes (bounded by its workers)
@@ -617,7 +640,8 @@ const PDFAppOcrConfirmFacts& PDFAppOcrWorkspace::getConfirmFacts() const
 
         case PDFOCRPhase::Result:
         {
-            const PDFOCRApplyForecast forecast = PDFOCRApplyPlanner::forecast(m_state, m_state->getSessionData<PDFOCRApplyRequest>());
+            // The kept forecast (R11a-4): a review command counts its page again, not the document
+            const PDFOCRApplyForecast& forecast = getApplyForecast();
             facts.canApply = forecast.outcome.isDone() && !forecast.pagesToWrite.empty();
 
             // Frame 115 (R10c-13)
@@ -640,7 +664,7 @@ const PDFAppOcrConfirmFacts& PDFAppOcrWorkspace::getConfirmFacts() const
     // row and the info bar of the canvas say them
     if ((facts.phase == PDFOCRPhase::Setup || facts.phase == PDFOCRPhase::Result) && m_currentPage >= 0 && m_currentPage < m_state->getPageCount())
     {
-        const PDFOCRPageFacts pageFacts = m_pagePass->getPageFacts(m_currentPage);
+        const PDFOCRPageFacts pageFacts = m_pagePass->getPageFacts(m_currentPage, false);
         facts.currentPage = m_currentPage;
         facts.isCurrentPageWithoutText = pageFacts.isEmptyResultOfNonEmptyPage;
         if (pageFacts.skewAngle.has_value() && std::isfinite(*pageFacts.skewAngle) && std::abs(*pageFacts.skewAngle) >= PDFAppOcrPageTexts::MINIMUM_SKEW_DEGREES)
@@ -719,12 +743,87 @@ PDFOCRPartOutcome PDFAppOcrWorkspace::startRecognition(const std::set<PDFInteger
     return m_run->start(plan);
 }
 
+PDFOCRPartOutcome PDFAppOcrWorkspace::startRecognition(PDFOCRRunPolicy::CorrectedPages correctedPages)
+{
+    if (m_isShutDown)
+    {
+        return PDFOCRPartOutcome{ PDFOCRPartStatus::Canceled, QString() };
+    }
+
+    if (!m_isEngineAvailable)
+    {
+        return PDFOCRPartOutcome::refused(PDFAppOcrPhaseTexts::getNoEngineTitle());
+    }
+
+    // The checked pages planned now with the policy of this run (the policy of the session stays); the run keeps
+    // the policy of its plan for its analysis. Bounded by the checked pages.
+    const std::set<PDFInteger>& checkedPages = m_state->getCheckedPages();
+    const std::vector<PDFInteger> pages(checkedPages.cbegin(), checkedPages.cend());
+    PDFOCRRunPolicy policy = m_state->getSessionData<PDFOCRRunPolicy>();
+    policy.correctedPages = correctedPages;
+    PDFOCRRunPlanInput input = PDFOCRRunPlanner::createInput(m_state, pages, policy, m_runtime.data());
+    input.isEngineAvailable = input.isEngineAvailable && m_isEngineAvailable;
+    m_plannedPageCount += qint64(input.pages.size());
+    const PDFOCRRunPlan plan = PDFOCRRunPlanner::plan(input);
+    if (!plan.canStartAfterAnalysis())
+    {
+        return PDFOCRPartOutcome::refused(plan.refusal);
+    }
+
+    // The last call
+    return m_run->start(plan);
+}
+
 void PDFAppOcrWorkspace::stopRecognition()
 {
-    if (!m_isShutDown)
+    if (m_isShutDown)
     {
-        m_run->stop();
+        return;
     }
+
+    // A rerun of the review sets the activity Recognizing while no run runs (stage O3): its Stop is the same Stop of
+    // the tool (the last call: the slots of the state run)
+    if (isRerunActive())
+    {
+        m_rerun->stop();
+        return;
+    }
+    m_run->stop();
+}
+
+bool PDFAppOcrWorkspace::isRerunActive() const
+{
+    return !m_isShutDown && m_rerun && m_rerun->isRunning() && !m_run->isRunning();
+}
+
+void PDFAppOcrWorkspace::notifyRunProgress(const PDFOCRRunProgress& progress)
+{
+    if (m_isShutDown || (progress.activePages == m_progressActivePages && progress.workerCount == m_progressWorkerCount))
+    {
+        return;
+    }
+
+    // The status (the workers) and the rows of the pages in work (their percent): the facts are old, the kept plan
+    // stays. Bounded by the pages in work (one per worker).
+    m_progressActivePages = progress.activePages;
+    m_progressWorkerCount = progress.workerCount;
+    onFactsChanged();
+
+    // The last call
+    Q_EMIT runProgressChanged();
+}
+
+int PDFAppOcrWorkspace::getPageRecognitionPercent(PDFInteger pageIndex) const
+{
+    // Bounded by the pages in work
+    for (const auto& [page, percent] : m_progressActivePages)
+    {
+        if (page == pageIndex)
+        {
+            return percent >= 0 ? qBound(0, percent, 100) : -1;
+        }
+    }
+    return -1;
 }
 
 PDFOCRToolPlan PDFAppOcrWorkspace::createApplyPlan() const
@@ -959,8 +1058,41 @@ void PDFAppOcrWorkspace::closeMenu()
 void PDFAppOcrWorkspace::invalidate()
 {
     // A part says that something it reads has changed (a policy, the progress): the plan of the
-    // checked pages is made again when it is read
+    // checked pages is made again when it is read. The kept forecast of the apply stays (R11c-1):
+    // what it is made of tells it by itself - a page by the state's pageChanged and
+    // pagesInWorkChanged (onStatePageChanged, onPagesInWorkChanged), the records, the revision and
+    // the configuration (the criteria of the review) by onStateChanged, the request and the
+    // revision by the cache's own comparison
     m_isRunPlanOld = true;
+    onFactsChanged();
+}
+
+const PDFOCRApplyForecast& PDFAppOcrWorkspace::getApplyForecast() const
+{
+    // The kept forecast: only the pages changed since the last call are counted again (R11a-4)
+    m_applyForecast = m_forecastCache.getForecast(m_state, m_state->getSessionData<PDFOCRApplyRequest>());
+    return m_applyForecast;
+}
+
+void PDFAppOcrWorkspace::onPagesInWorkChanged()
+{
+    // The pages that entered or left the work are decided again (bounded by the pages in work)
+    const std::set<PDFInteger>& pagesInWork = m_state->getPagesInWork();
+    for (const PDFInteger pageIndex : m_forecastPagesInWork)
+    {
+        if (!pagesInWork.count(pageIndex))
+        {
+            m_forecastCache.invalidatePage(pageIndex);
+        }
+    }
+    for (const PDFInteger pageIndex : pagesInWork)
+    {
+        if (!m_forecastPagesInWork.count(pageIndex))
+        {
+            m_forecastCache.invalidatePage(pageIndex);
+        }
+    }
+    m_forecastPagesInWork = pagesInWork;
     onFactsChanged();
 }
 
@@ -995,7 +1127,18 @@ void PDFAppOcrWorkspace::shutDown()
         runtime->releaseJobsOf(this);
     }
     m_pagePass->cancel();
+    m_rerun->cancel();
     closeMenu();
+}
+
+void PDFAppOcrWorkspace::onReviewWordChanged()
+{
+    // The canvas shows the word of the cursor of the review (the sender is the cursor: it lives).
+    // The last call: setCurrentPage emits currentPageChanged, and does nothing after the shutDown.
+    if (m_reviewCursor->hasCurrentWord())
+    {
+        setCurrentPage(m_reviewCursor->getCurrentWord().pageIndex);
+    }
 }
 
 PDFOCRDocumentFacts PDFAppOcrWorkspace::createFacts(const PDFDocument* document, const QString& filePath)
@@ -1038,6 +1181,16 @@ std::vector<PDFInteger> PDFAppOcrWorkspace::getReplacedLayerPages(const PDFOCRRu
 
 void PDFAppOcrWorkspace::onStateChanged()
 {
+    // Another revision, other records (a project, Remove Layer, a replacement in all pages) or another
+    // configuration (the criteria of the review): nothing of the kept forecast holds
+    m_forecastCache.invalidateAll();
+    invalidate();
+}
+
+void PDFAppOcrWorkspace::onCheckedPagesChanged()
+{
+    // The kept forecast decides a page without its check: the selection is made from the kept
+    // decisions at every read
     invalidate();
 }
 
@@ -1052,6 +1205,13 @@ void PDFAppOcrWorkspace::onPhaseChanged()
         {
             loadSettings();
         }
+    }
+
+    // The progress of the last run is over (a page of the next run starts without a percent)
+    if (m_state->getActivity() == PDFOCRActivity::None)
+    {
+        m_progressActivePages.clear();
+        m_progressWorkerCount = 0;
     }
     onFactsChanged();
 }
@@ -1083,6 +1243,7 @@ void PDFAppOcrWorkspace::onStatePageChanged(qint64 pageIndex)
     if (pageIndex >= 0 && pageIndex < m_state->getPageCount())
     {
         m_changedPlanPages.insert(PDFInteger(pageIndex));
+        m_forecastCache.invalidatePage(PDFInteger(pageIndex));
     }
     onFactsChanged();
 }
