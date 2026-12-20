@@ -95,10 +95,15 @@ PDFAppOcrWordMarkPalette::PDFAppOcrWordMarkPalette()
     selectedPen.setCosmetic(true);
     selectedBrush = QBrush(accentFill);
 
-    regionPen = QPen(blue, 1.5);
-    regionPen.setCosmetic(true);
-    excludedRegionPen = QPen(PDFStylePainter::color(PDFThemeColors::AccentRedIcon), 1.5, Qt::DashLine);
-    excludedRegionPen.setCosmetic(true);
+    regionPen = PDFAppOcrWordMarks::getRegionPen(false);
+    excludedRegionPen = PDFAppOcrWordMarks::getRegionPen(true);
+}
+
+QPen PDFAppOcrWordMarks::getRegionPen(bool isExcluded)
+{
+    QPen pen = isExcluded ? QPen(PDFStylePainter::color(PDFThemeColors::AccentRedIcon), 1.5, Qt::DashLine) : QPen(PDFStylePainter::color(PDFThemeColors::AccentBlueIcon), 1.5);
+    pen.setCosmetic(true);
+    return pen;
 }
 
 class PDFAppOcrWordMarksHelper

@@ -3210,14 +3210,16 @@ void OCRWorkspaceTest::declaredPartsAnswerNotBuilt()
     QVERIFY(!canvasImages.getImage().outcome.isDone());
 
     // The rerun is built (stage O3, UnitTestsOCRRun): no target and no candidate are refused with a
-    // reason; the target Region belongs to stage O4
+    // reason; the target Region is built in stage O4 - on a page without a result it is refused by the guard of an edit
     PDFOCRRerun rerun(&state, runtime.get(), nullptr);
     for (const PDFOCRPartOutcome& outcome : { rerun.start(PDFOCRRerunTarget()), rerun.applyCandidate(true), rerun.getCandidate().outcome })
     {
         QCOMPARE(outcome.status, PDFOCRPartStatus::Refused);
         QVERIFY(!outcome.reason.isEmpty());
     }
-    add("O4", rerun.start(PDFOCRRerunTarget{ PDFOCRRerunTarget::Kind::Region, 0, 1 }));
+    const PDFOCRPartOutcome regionRerun = rerun.start(PDFOCRRerunTarget{ PDFOCRRerunTarget::Kind::Region, 0, 1 });
+    QCOMPARE(regionRerun.status, PDFOCRPartStatus::Refused);
+    QCOMPARE(regionRerun.reason, PDFOCRReviewEdits::getRefusalText(PDFOCRPageEditRefusal::NoResult, 0));
     QVERIFY(!rerun.hasCandidate());
     QVERIFY(!rerun.isRunning());
 
@@ -3246,33 +3248,44 @@ void OCRWorkspaceTest::declaredPartsAnswerNotBuilt()
     QCOMPARE(noRectangle.reason, PDFOCRReviewEdits::getInvalidLineText());
     QVERIFY(!lineState.getSession()->canUndo());
 
+    // The edits of the regions are built (stage O4, K11; their rows are UnitTestsOCRRegions): they answer, not
+    // "not built" - and what is asked here changes nothing
     PDFOCRRegionEdits regionEdits(&state);
-    add("O4", regionEdits.getRegionEditGuard(0));
-    add("O4", regionEdits.setPageExceptionOn(0, true));
-    add("O4", regionEdits.validatePerspective(0, PDFOCRQuad()));
-    add("O4", regionEdits.copyPerspective(0, nullptr));
+    QVERIFY(regionEdits.getRegionEditGuard(0).isDone());
+    QCOMPARE(regionEdits.validatePerspective(0, PDFOCRQuad()).status, PDFOCRPartStatus::Refused);
+    QCOMPARE(regionEdits.copyPerspective(0, nullptr).status, PDFOCRPartStatus::Refused);
     QVERIFY(!regionEdits.isPageExceptionOn(0));
 
+    // The export job is built (stage O4, package EXPORT; its rows are UnitTestsOCRExport): without the permission
+    // CopyContent it exports nothing
     PDFOCRExportJob exportJob(&state, nullptr);
-    add("O4", exportJob.start(PDFOCRExportRequest()));
+    QCOMPARE(exportJob.start(PDFOCRExportRequest()).reason, PDFOCRReviewEdits::getCopyNotPermittedText());
     QVERIFY(!exportJob.isRunning());
 
+    // The project job is built (stage O4, package PROJECT; its rows are UnitTestsOCRProject): facts without the
+    // permission CopyContent save no project, a load without an opened project is refused
     PDFOCRProjectJob projectJob(&state, nullptr);
-    add("O4", projectJob.save(m_temporaryDirectory.filePath(QStringLiteral("project.pdf4qt-ocr"))));
-    add("O4", projectJob.open(m_temporaryDirectory.filePath(QStringLiteral("project.pdf4qt-ocr"))));
-    add("O4", projectJob.load(PDFOCRProjectLoadChoice::MatchingPagesOnly));
-    add("O4", projectJob.getMatch().outcome);
+    QCOMPARE(projectJob.save(m_temporaryDirectory.filePath(QStringLiteral("project.pdf4qt-ocr"))).reason, PDFOCRReviewEdits::getCopyNotPermittedText());
+    QCOMPARE(projectJob.load(PDFOCRProjectLoadChoice::MatchingPagesOnly).status, PDFOCRPartStatus::Refused);
+    QVERIFY(!projectJob.hasMatch());
+    QVERIFY(!projectJob.isRunning());
     QVERIFY(!QFileInfo::exists(m_temporaryDirectory.filePath(QStringLiteral("project.pdf4qt-ocr"))));
 
+    // The compression preview is built (stage O4, package OUTPUT; its rows are UnitTestsOCRCompression): a state
+    // without a result has no page to write - no estimate, no preview of page 1 and no confirmation; nothing was asked
     PDFOCRCompressionPreview compressionPreview(&state, nullptr);
     PDFOCRCompressionSettings lossy;
     lossy.mode = PDFOCRCompressionMode::BitonalTextScans;
-    add("O4", compressionPreview.requestEstimate(lossy));
-    add("O4", compressionPreview.requestPreview(lossy, 0));
-    add("O4", compressionPreview.confirm(lossy));
-    add("O4", compressionPreview.getEstimate().outcome);
-
-    // Nothing lossy counts as confirmed while the part is not built
+    const PDFOCRPartOutcome estimate = compressionPreview.requestEstimate(lossy);
+    QCOMPARE(estimate.status, PDFOCRPartStatus::Refused);
+    QCOMPARE(estimate.reason, PDFOCRApplyPlanner::getNothingToWriteText());
+    const PDFOCRPartOutcome pagePreview = compressionPreview.requestPreview(lossy, 0);
+    QCOMPARE(pagePreview.status, PDFOCRPartStatus::Refused);
+    QVERIFY(!pagePreview.reason.isEmpty());
+    const PDFOCRPartOutcome confirmation = compressionPreview.confirm(lossy);
+    QCOMPARE(confirmation.status, PDFOCRPartStatus::Refused);
+    QCOMPARE(confirmation.reason, PDFOCRApplyPlanner::getNothingToWriteText());
+    QCOMPARE(compressionPreview.getEstimate().revision, quint64(0));
     QVERIFY(!compressionPreview.isConfirmed(lossy));
 
     PDFOCRHeadlessRun headlessRun(runtime.get(), nullptr);
@@ -3284,7 +3297,7 @@ void OCRWorkspaceTest::declaredPartsAnswerNotBuilt()
     add("O8", scanSession.startProposals());
     add("O8", scanSession.getForecast().outcome);
 
-    QCOMPARE(outcomes.size(), size_t(18));
+    QCOMPARE(outcomes.size(), size_t(4));
     for (const auto& [stage, outcome] : outcomes)
     {
         QCOMPARE(outcome.status, PDFOCRPartStatus::NotBuilt);

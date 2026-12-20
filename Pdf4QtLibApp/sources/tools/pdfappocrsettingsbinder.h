@@ -31,6 +31,7 @@
 #include "pdfocrsettings.h"
 
 #include <QByteArray>
+#include <QCoreApplication>
 #include <QString>
 #include <QStringList>
 
@@ -79,14 +80,22 @@ struct PDF4QTLIBAPPSHARED_EXPORT PDFAppOcrPanelSessionData
 ///    PDFOCRSettings::saveRunPolicy) and "Only reviewed words" of a write (PDFOCRApplyRequest,
 ///    session data; PDFOCRSettings::saveApplyOptions);
 ///  - the compression of a write and "Keep review data" live ONLY in the configuration: the planner
-///    reads them there (PDFOCRApplyPlanner::getWriteCompression - only a mode
-///    PDFOCRHeadlessRun::isCompressionModeAllowed accepts is written, stage O2: Off and Lossless,
-///    any other one writes Off).
+///    reads them there (stage O4: Off and Lossless are written as they are, a lossy mode only when
+///    the confirmation of the preview covers the write - PDFOCRApplyPlanner::getConfirmedWriteCompression;
+///    the forecast refuses any other write with getCompressionNotConfirmedText). A change of a value
+///    of the compression ends the confirmation by itself (the rule of the planner compares the
+///    settings): the binder does nothing for it.
+///  - THE EXCLUDED IMAGES of the compression (PDFOCRCompressionSettings::excludedImages, set only by
+///    the preview of the compression) are references into the document of the held revision: every
+///    new revision empties them (attachRevisionRule, the one place of the rule) and says how many
+///    by a transient message of the host.
 /// After a change the facts of the frame are marked old (PDFAppOcrWorkspace::invalidate).
 ///
 /// GUI thread; every function accepts a null or shut down workspace (nothing changes).
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppOcrSettingsBinder
 {
+    Q_DECLARE_TR_FUNCTIONS(pdf::PDFAppOcrSettingsBinder)
+
 public:
     PDFAppOcrSettingsBinder() = delete;
 
@@ -113,9 +122,33 @@ public:
     static PDFOCRApplyRequest getApplyRequest(PDFAppOcrWorkspace* workspace);
     static bool setOnlyReviewedWords(PDFAppOcrWorkspace* workspace, bool onlyReviewedWords);
 
-    /// The compression of a write a configuration gives: its own when the mode is allowed, else Off
-    /// (the one rule of the planner, PDFOCRApplyPlanner::getWriteCompression)
+    /// The compression a write WITHOUT a confirmation of the preview takes from a configuration: its
+    /// own when the mode is Off or Lossless, else Off (PDFOCRApplyPlanner::getWriteCompression, the
+    /// rule of the headless run). The section Output shows the mode of the configuration itself.
     static PDFOCRCompressionSettings getWriteCompression(const PDFOCRConfiguration& configuration);
+
+    /// Takes \p compression as the compression of the configuration (setConfiguration). \returns
+    /// false with the first error in \p error (may be nullptr) when it was refused
+    static bool setCompression(PDFAppOcrWorkspace* workspace, const PDFOCRCompressionSettings& compression, QString* error);
+
+    /// THE RULE OF THE EXCLUDED IMAGES (see the class): from this call on, every new revision of the
+    /// state of \p workspace empties PDFOCRCompressionSettings::excludedImages of the configuration
+    /// (a configuration without excluded images is not written again). One object of the rule per
+    /// workspace, a child of it; a second call does nothing. The preview of the compression and the
+    /// section Output call it; the tool may call it when it creates the workspace.
+    static void attachRevisionRule(PDFAppOcrWorkspace* workspace);
+
+    /// The rule is attached to \p workspace (tests)
+    static bool hasRevisionRule(const PDFAppOcrWorkspace* workspace);
+
+    /// Empties the excluded images of the configuration now. \returns they were not empty
+    static bool clearExcludedImages(PDFAppOcrWorkspace* workspace);
+
+    /// The transient message of the rule when a new revision emptied \p count excluded images
+    static QString getExcludedImagesDroppedText(int count);
+
+    /// The last such message of the rule of \p workspace (empty: none yet; tests)
+    static QString getLastRevisionRuleMessage(const PDFAppOcrWorkspace* workspace);
 
     /// The context of the load rules of the application (the language of the user interface, the
     /// engines, the model manager of the runtime)

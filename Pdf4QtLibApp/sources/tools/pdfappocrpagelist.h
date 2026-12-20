@@ -185,7 +185,8 @@ private:
     bool m_isFiltered = false;
     std::vector<PDFInteger> m_rows;                         ///< The pages of the rows under a filter, ascending
     PDFAppOcrPageSelectionData::ListFilter m_listFilter = PDFAppOcrPageSelectionData::ListFilter::All;
-    std::map<PDFInteger, PDFOCRRunPagePlan> m_forecast;     ///< Pages the plan skips or reduces (at most the pages)
+    std::map<PDFInteger, PDFOCRRunPagePlan> m_forecast;     ///< Pages the plan skips, reduces or recognizes for export only (at most the pages)
+    std::set<PDFInteger> m_conflictPages;                   ///< Pages the plan names with overlapping regions (stage O4, frame 45)
     std::vector<PDFInteger> m_chipPages[4];                 ///< The pages of the chips by ListFilter (All empty)
     Counts m_counts;
     std::vector<PDFInteger> m_visiblePages;

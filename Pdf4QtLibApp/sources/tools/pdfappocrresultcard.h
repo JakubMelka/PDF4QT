@@ -33,6 +33,7 @@
 #include "pdfocrdocumentstate.h"
 #include "pdfocrrun.h"
 
+#include <QAbstractButton>
 #include <QCoreApplication>
 #include <QPointer>
 #include <QPushButton>
@@ -91,6 +92,13 @@ struct PDF4QTLIBAPPSHARED_EXPORT PDFAppOcrCardContent
     int reviewWords = 0;        ///< "Review N Words" (0 = no button; feature ReviewTab)
     bool hasManageButton = false;   ///< "Manage OCR Languages…" (feature LanguageManager)
     bool hasCloseButton = false;    ///< "Close" of a failed run
+
+    /// Callout (stage O4): the control of the callout - "Preview…" of frame 35 (a button with its icon), "Show on the
+    /// page" of frame 45 (a link: isActionLink); empty = none. Its click is PDFAppOcrResultCard::actionRequested.
+    QString actionText;
+    QString actionIconName;
+    bool isActionLink = false;
+    QString actionToolTip;          ///< The reason of a disabled control (empty = enabled)
 
     bool operator==(const PDFAppOcrCardContent&) const = default;
 };
@@ -158,6 +166,14 @@ public:
     /// The card "What will be written" of the apply frames (87 - 90) from the forecast of the write
     static PDFAppOcrCardContent createApplySummary(const PDFOCRApplyForecast& forecast, int notReviewedWords);
 
+    /// Frame 35 (stage O4): the lossy compression waits for its confirmation - the callout with "Preview…";
+    /// \p previewRefusal is the reason "Preview…" cannot be opened now (empty = it can)
+    static PDFAppOcrCardContent createCompressionNotConfirmed(const QString& previewRefusal);
+
+    /// Frame 45 (stage O4): the regions of the page overlap and have different own settings - the callout with the
+    /// link "Show on the page"
+    static PDFAppOcrCardContent createRegionConflict(PDFInteger pageIndex, const QString& firstName, const QString& secondName);
+
     /// The name of the models of a profile in a text ("Quality")
     static QString getModelsName(PDFOCRModelProfile profile);
 
@@ -214,6 +230,9 @@ public:
     QPushButton* getManageButton() const { return m_manageButton; }
     QPushButton* getCloseButton() const { return m_closeButton; }
 
+    /// The control of a callout (PDFAppOcrCardContent::actionText; a QPushButton or a PDFTextLink; nullptr = none)
+    QAbstractButton* getActionButton() const { return m_actionButton; }
+
     /// The text of the buttons of the frames (getRemainingText: the row button under the card)
     static QString getRemainingText(int pages);
     static QString getReviewText(int words);
@@ -224,7 +243,11 @@ Q_SIGNALS:
     void manageLanguagesRequested();
     void closeRequested();
 
+    /// The control of a callout was clicked (stage O4: "Preview…", "Show on the page")
+    void actionRequested();
+
 private:
+    void onActionClicked();
     void createProgress();
     void createCallout(bool hasLanguageManager);
     void createResult();
@@ -246,6 +269,7 @@ private:
     QPointer<QPushButton> m_reviewButton;
     QPointer<QPushButton> m_manageButton;
     QPointer<QPushButton> m_closeButton;
+    QPointer<QAbstractButton> m_actionButton;
 };
 
 }   // namespace pdf

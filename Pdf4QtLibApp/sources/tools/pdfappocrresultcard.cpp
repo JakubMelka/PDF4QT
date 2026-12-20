@@ -23,8 +23,10 @@
 #include "pdfappocrresultcard.h"
 #include "pdfapplocale.h"
 #include "pdfappocrfeatures.h"
+#include "pdfappocroutputsection.h"
 #include "pdfappocrworkspace.h"
 #include "pdfapptoolpanelparts.h"
+#include "pdfcomponentbuttons.h"
 #include "pdfcomponentrows.h"
 #include "pdffluentwidgets.h"
 #include "pdfthemeiconengine.h"
@@ -387,6 +389,35 @@ PDFAppOcrCardContent PDFAppOcrCardTexts::createApplySummary(const PDFOCRApplyFor
     return content;
 }
 
+PDFAppOcrCardContent PDFAppOcrCardTexts::createCompressionNotConfirmed(const QString& previewRefusal)
+{
+    // Frame 35: amber, the title of OUTPUT's block, no body, the button "Preview…" (eye)
+    PDFAppOcrCardContent content;
+    content.kind = PDFAppOcrCardContent::Kind::Callout;
+    content.id = QStringLiteral("compressionNotConfirmed");
+    content.iconName = QStringLiteral("alert-triangle");
+    content.title = PDFAppOcrOutputBlock::getNotConfirmedTitle();
+    content.actionText = tr("Preview…");
+    content.actionIconName = QStringLiteral("eye");
+    content.actionToolTip = previewRefusal;
+    return content;
+}
+
+PDFAppOcrCardContent PDFAppOcrCardTexts::createRegionConflict(PDFInteger pageIndex, const QString& firstName, const QString& secondName)
+{
+    // Frame 45: amber, the page and the pair; the rule of the planner is "different own settings" (languages, layout,
+    // rotation), so the text names the settings, not only the languages of the frame
+    PDFAppOcrCardContent content;
+    content.kind = PDFAppOcrCardContent::Kind::Callout;
+    content.id = QStringLiteral("regionConflict");
+    content.iconName = QStringLiteral("alert-triangle");
+    content.title = tr("Page %1: overlapping regions").arg(PDFAppLocale::formatNumber(qint64(pageIndex) + 1));
+    content.text = tr("Regions “%1” and “%2” overlap and have different settings. Move or resize one of them, or give both the same settings.").arg(firstName, secondName);
+    content.actionText = tr("Show on the page");
+    content.isActionLink = true;
+    return content;
+}
+
 PDFAppOcrRunFacts PDFAppOcrCardTexts::createRunFacts(const PDFOCRDocumentState* state, const PDFOCRRunReport& report, const std::vector<PDFInteger>& runPages,
                                                      const std::vector<PDFInteger>& skippedPages, bool isRepeated)
 {
@@ -566,6 +597,22 @@ void PDFAppOcrResultCard::createCallout(bool hasLanguageManager)
         m_closeButton = addButton(callout->getBodyLayout(), QStringLiteral("ocrCalloutClose"), QString(), callout);
         connect(m_closeButton.data(), &QPushButton::clicked, this, &PDFAppOcrResultCard::onCloseClicked);
     }
+    if (!m_content.actionText.isEmpty())
+    {
+        // Stage O4: "Preview…" (35) is a button of the callout, "Show on the page" (45) a link
+        if (m_content.isActionLink)
+        {
+            PDFTextLink* link = new PDFTextLink(m_content.actionText, callout);
+            link->setObjectName(QStringLiteral("ocrCalloutAction"));
+            callout->getBodyLayout()->addWidget(link, 0, Qt::AlignLeading);
+            m_actionButton = link;
+        }
+        else
+        {
+            m_actionButton = addButton(callout->getBodyLayout(), QStringLiteral("ocrCalloutAction"), m_content.actionIconName, callout);
+        }
+        connect(m_actionButton.data(), &QAbstractButton::clicked, this, &PDFAppOcrResultCard::onActionClicked);
+    }
 }
 
 void PDFAppOcrResultCard::createResult()
@@ -646,6 +693,20 @@ void PDFAppOcrResultCard::updateTexts()
     {
         m_closeButton->setText(tr("Close"));
     }
+    if (m_actionButton)
+    {
+        // A refused control says why (no control is grayed silently)
+        m_actionButton->setText(m_content.actionText);
+        m_actionButton->setAccessibleName(m_content.actionText);
+        m_actionButton->setEnabled(m_content.actionToolTip.isEmpty());
+        m_actionButton->setToolTip(m_content.actionToolTip);
+        m_actionButton->setAccessibleDescription(m_content.actionToolTip);
+    }
+}
+
+void PDFAppOcrResultCard::onActionClicked()
+{
+    Q_EMIT actionRequested();
 }
 
 void PDFAppOcrResultCard::onLinkClicked()

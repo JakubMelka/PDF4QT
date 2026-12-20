@@ -35,6 +35,7 @@
 #include <QPointer>
 #include <QPushButton>
 #include <QString>
+#include <QStringList>
 #include <QToolButton>
 #include <QWidget>
 
@@ -61,8 +62,19 @@ class PDFAppToolCallout;
 class PDFLabel;
 class PDFTreeView;
 
+/// The regions to recognize of a page result that got no block (stage O4, frame 62): plain data of one page
+struct PDF4QTLIBAPPSHARED_EXPORT PDFAppOcrRegionsWithoutText
+{
+    int regions = 0;            ///< The regions to recognize of the page
+    int withoutText = 0;        ///< Those of them no block names (PDFOCRBlock::regionId)
+    QStringList names;          ///< Their names in the order of the regions (at most MAXIMUM_NAMES, bounded each)
+
+    static constexpr int MAXIMUM_NAMES = 3;
+};
+
 /// THE TAB REVIEW OF THE RIGHT PANEL (stage O3, package TREE; frames convert-ocr-review 59, -review-keyboard 60,
-/// -review-filter 61, -review-regions 62 without the regions, -review-word 63, -review-corrected 64,
+/// -review-filter 61, -review-regions 62 (its regions: stage O4 - the row of the regions without text under
+/// the numbers of the page, their names in Statistics, getRegionStatusText), -review-word 63, -review-corrected 64,
 /// -review-more 69 and -review-context 74 on the panel side, -review-delete-line 76, -review-complete 82). A part
 /// of the page of the tab (PDFAppOcrToolParts::reviewPage), made again with the panel (attachPanel). It owns no
 /// word: everything goes through the shared cursor of the review (PDFAppOcrWorkspace::getReviewCursor).
@@ -226,6 +238,21 @@ public:
     static QString getRegionsWithoutTextText(qint64 regionsWithoutText, qint64 regions);
     static QString getStatisticsHint();
 
+    /// Stage O4 (frame 62): the regions without text of a page (linear in its regions and blocks), the row of
+    /// Statistics with the names ("1 of 2 (Stamp)"), the warning row under the numbers ("Regions without text: 1 of 2
+    /// (Stamp)", empty without such a region) and the status ("Page 8: the region “Stamp” has no recognized text")
+    static PDFAppOcrRegionsWithoutText getRegionsWithoutText(const PDFOCRPageResult& result);
+    static QString getRegionsWithoutTextText(const PDFAppOcrRegionsWithoutText& regions);
+    static QString getRegionWarningText(const PDFAppOcrRegionsWithoutText& regions);
+    static QString getRegionStatusText(PDFInteger pageIndex, const PDFAppOcrRegionsWithoutText& regions);
+
+    /// The status of the tab Review for the page the canvas shows (frame 62); empty without a region without text
+    QString getRegionStatusText() const;
+
+    /// The warning row of frame 62 (hidden without a region without text)
+    QWidget* getRegionWarning() const { return m_regionWarning.data(); }
+    PDFLabel* getRegionWarningLabel() const;
+
     /// The reason of a line the field Line cannot edit (longer than PDFOCRValidator::MaximumTextLength)
     static QString getLineTooLongToEditText();
 
@@ -305,6 +332,8 @@ private:
     QPointer<PDFTreeView> m_tree;
     QPointer<PDFLabel> m_emptyLabel;
     QPointer<PDFLabel> m_stats;
+    QPointer<QWidget> m_regionWarning;                  ///< Frame 62 (stage O4)
+    QPointer<PDFLabel> m_regionWarningText;
     QPointer<PDFAppOcrReviewField> m_textField;
     QPointer<PDFAppOcrReviewField> m_lineField;
     QPointer<PDFLabel> m_info;

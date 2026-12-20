@@ -531,6 +531,8 @@ add_library(Pdf4QtLibCore SHARED
     sources/pdfocrexportjob.cpp
     sources/pdfocrprojectjob.h
     sources/pdfocrprojectjob.cpp
+    sources/pdfocrprojectrules.h
+    sources/pdfocrprojectrules.cpp
     sources/pdfocrcompressionpreview.h
     sources/pdfocrcompressionpreview.cpp
     sources/pdfocrheadlessrun.h

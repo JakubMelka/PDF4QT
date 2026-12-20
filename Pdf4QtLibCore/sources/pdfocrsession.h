@@ -134,7 +134,9 @@ public:
     /// document gets the page label of that index. \p renumbering maps an old index to a new
     /// one: the new indices are distinct, and a record at a new index, which does not move
     /// itself, must be in \p removedPages (otherwise it is replaced). A removed record goes with
-    /// its undo / redo steps. Page overrides stay with their index. Not an undo step; emits
+    /// its undo / redo steps. The page override of a moved record moves with it (also to a negative
+    /// parking index, J-1), the override of a removed record at a negative index goes with it; an
+    /// override of an index without a record stays at its index. Not an undo step; emits
     /// pagesChanged (and undoRedoChanged when a step was removed).
     void renumberPages(const std::map<PDFInteger, PDFInteger>& renumbering, const std::set<PDFInteger>& removedPages);
 
@@ -192,7 +194,7 @@ public:
     {
         Keep,           ///< Keep the existing result, discard the candidate
         Replace,        ///< Replace the whole page result by the candidate
-        ReplaceRegion,  ///< Replace only the blocks of the region
+        ReplaceRegion,  ///< Replace only the words of the region (isWordOfRegion)
 
         /// Replace the whole page result by the candidate; the page is review-only when it or the
         /// candidate is (never the other way). The flag is part of this one undo step: its Undo
@@ -202,7 +204,20 @@ public:
 
     /// Applies the candidate result of a repeated recognition. Existing manual
     /// corrections are never overwritten silently: the mode is chosen by the user.
+    /// ReplaceRegion (R12a-4): the words of the region by isWordOfRegion are removed (a line
+    /// or a block left without words is removed, a block of the whole page keeps its other
+    /// words), the blocks of the candidate that name the region come at the place of the
+    /// first block that had such a word. R12c-1: that block is split there - its words before
+    /// the first word of the region stay in it before the new blocks, its other words follow
+    /// the new blocks in a block of their own (a line cut by the region goes on in a new line of
+    /// that block), so the reading order of the page is kept; the kept words keep their
+    /// identifiers and their marks of the review.
     bool applyCandidate(PDFInteger pageIndex, const PDFOCRPageResult& candidate, CandidateMode mode, int regionId);
+
+    /// THE ONE RULE of the words of a region (R12a-4, the rerun of a region and its apply): a word
+    /// of a block that names the region, or of a block of the whole page (regionId -1) whose box
+    /// center lies in the rectangle of the region (QRectF::contains: a center on the edge is inside)
+    static bool isWordOfRegion(const PDFOCRBlock& block, const PDFOCRWord& word, const PDFOCRRegion& region);
 
     /// Replaces the words of the line by the words of a repeated recognition
     /// of the line area (REGION-03). Single undo step.

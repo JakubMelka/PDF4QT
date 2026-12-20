@@ -88,6 +88,19 @@ struct PDF4QTLIBAPPSHARED_EXPORT PDFAppOcrConfirmFacts
     qint64 lastRunMilliseconds = 0;
     int lastRunFailedPages = 0;
     int lastRunKeptResults = 0;
+
+    // Setup (stage O4): the first page of the plan whose regions overlap (frame 45; -1 = none) with the names of the
+    // first pair, and the policy "Recognize only the drawn regions" (frame 19)
+    PDFInteger regionConflictPage = -1;
+    QString regionConflictFirst;
+    QString regionConflictSecond;
+    bool isDrawnRegionsPolicy = false;
+
+    // Result (stage O4): the lossy compression waits for its confirmation (frame 35), the pages it is confirmed for
+    // (frame 39; 0 = none or not lossy), the permissions do not allow copying the recognized text (frame 103)
+    bool isCompressionNotConfirmed = false;
+    int confirmedCompressionPages = 0;
+    bool isCopyRefused = false;
 };
 
 /// The confirm button and the Stop button of a phase
@@ -155,6 +168,12 @@ public:
     /// The texts of an installation without an engine (frame convert-ocr-no-engine)
     static QString getNoEngineTitle();
     static QString getNoEngineText();
+
+    /// Frame 45: "Page 3: the regions “Text block” and “Paragraph” overlap"
+    static QString getRegionConflictStatusText(PDFInteger pageIndex, const QString& firstName, const QString& secondName);
+
+    /// Frame 19: the status of the policy "Recognize only the drawn regions"
+    static QString getDrawnRegionsStatusText();
 };
 
 }   // namespace pdf

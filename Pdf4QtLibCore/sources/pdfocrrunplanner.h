@@ -140,6 +140,7 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRRunPagePlan
     bool isTextMasked = false;          ///< The existing text is added to the masked rectangles
     bool isCompared = false;            ///< A corrected page: its result becomes a candidate
     bool isResolutionReduced = false;
+    bool isRegionOverText = false;      ///< "Recognize only the drawn regions" (frame convert-ocr-drawn-regions): a region lies over the existing text, so the page is recognized for review and export only
     double requestedDpi = 0.0;
     double usedDpi = 0.0;
     QString skipText;                   ///< The translated reason of a skip (the tooltip, the skip reason of the session)
@@ -186,7 +187,10 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRRunPlan
 /// copies are made one again there.
 ///
 /// Rules (inventory 5.3): the policy of the existing text per page with the region collisions
-/// (PDFOCRPagePreparer::evaluateExistingTextPolicy); the pages that need a decision by the given
+/// (PDFOCRPagePreparer::evaluateExistingTextPolicy) - under "Recognize only the drawn regions"
+/// (PDFOCRExistingTextPolicy::AddInRegions, frame convert-ocr-drawn-regions) a page with an
+/// inclusive region over its existing text is recognized for review and export only, whatever the
+/// policy of the mixed pages says (isRegionOverText); the pages that need a decision by the given
 /// policy (maskable = mixed content, no usable visible text, text rectangles, no region over the
 /// text); review-only inheritance; corrected pages by the given policy; too large pages by the
 /// given consent (PDFOCRPagePreparer::getLimitedDpi with the limits of the engine); overlapping

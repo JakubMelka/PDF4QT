@@ -424,6 +424,7 @@ PDFAppOcrWordPopup::PDFAppOcrWordPopup(PDFAppOcrCanvasWords* words, QWidget* vie
     stateLayout->setContentsMargins(0, 0, 0, 0);
     stateLayout->setSpacing(6);
     m_stateCaption = new PDFLabel(QString(), PDFThemeFonts::Role::Small, PDFThemeColors::TextMuted, this);
+    m_stateCaption->setTextFormat(Qt::PlainText);
     m_stateLabel = new PDFLabel(QString(), PDFThemeFonts::Role::Small, PDFThemeColors::TextPrimary, this);
     m_stateLabel->setObjectName(QStringLiteral("ocrWordPopupState"));
     m_stateLabel->setTextFormat(Qt::PlainText);
@@ -1590,7 +1591,9 @@ PDFOCRPartOutcome PDFAppOcrCanvasWords::startInsertWord(PDFInteger pageIndex, in
     // One dialog at a time; parented to the window, it belongs to this part (its end closes it unanswered)
     if (QDialog* oldDialog = m_dialog.data())
     {
+        // Its late Rejected answers nobody (C-5)
         m_dialog = nullptr;
+        m_answer = nullptr;
         PDFDeferredDeletion::retire(oldDialog);
     }
     PDFAppOcrInsertWordDialog* dialog = new PDFAppOcrInsertWordDialog(word->text, lineNumber, blockNumber, canvas->window());
@@ -1602,6 +1605,7 @@ PDFOCRPartOutcome PDFAppOcrCanvasWords::startInsertWord(PDFInteger pageIndex, in
     if (PDFAppDialogAnswer* answer = PDFAppDialogAnswer::show(dialog, this, &PDFAppOcrCanvasWords::onInsertWordAnswered))
     {
         answer->setDeleteDialog(true);
+        m_answer = answer;
     }
     return PDFOCRPartOutcome::done();
 }
@@ -1656,7 +1660,9 @@ void PDFAppOcrCanvasWords::requestTextLine(PDFInteger pageIndex, const PDFOCRQua
     // The text of the line (frame convert-ocr-text-line); the rectangle stays drawn under the dialog
     if (QDialog* oldDialog = m_dialog.data())
     {
+        // Its late Rejected answers nobody (C-5)
         m_dialog = nullptr;
+        m_answer = nullptr;
         PDFDeferredDeletion::retire(oldDialog);
     }
     PDFAppOcrTextLineDialog* dialog = new PDFAppOcrTextLineDialog(pageIndex, canvas->window());
@@ -1686,6 +1692,7 @@ void PDFAppOcrCanvasWords::requestTextLine(PDFInteger pageIndex, const PDFOCRQua
     if (PDFAppDialogAnswer* answer = PDFAppDialogAnswer::show(dialog, this, &PDFAppOcrCanvasWords::onTextLineAnswered))
     {
         answer->setDeleteDialog(true);
+        m_answer = answer;
     }
 }
 
@@ -2058,6 +2065,13 @@ void PDFAppOcrCanvasWords::onCommandQueued()
 
 void PDFAppOcrCanvasWords::onInsertWordAnswered(int code)
 {
+    // Only the answer of the open dialog counts: a replaced one answers Rejected later, from the event loop (C-5)
+    if (!sender() || sender() != m_answer.data())
+    {
+        return;
+    }
+    m_answer = nullptr;
+
     const PDFAppOcrInsertWordDialog* dialog = qobject_cast<const PDFAppOcrInsertWordDialog*>(m_dialog.data());
     const QString text = dialog ? dialog->getText() : QString();
     const PDFInteger pageIndex = m_dialogPage;
@@ -2103,6 +2117,13 @@ void PDFAppOcrCanvasWords::onInsertWordAnswered(int code)
 
 void PDFAppOcrCanvasWords::onTextLineAnswered(int code)
 {
+    // Only the answer of the open dialog counts: a replaced one answers Rejected later, from the event loop (C-5)
+    if (!sender() || sender() != m_answer.data())
+    {
+        return;
+    }
+    m_answer = nullptr;
+
     const PDFAppOcrTextLineDialog* dialog = qobject_cast<const PDFAppOcrTextLineDialog*>(m_dialog.data());
     const QString text = dialog ? dialog->getText() : QString();
     const PDFInteger pageIndex = m_dialogPage;

@@ -494,4 +494,29 @@ list(APPEND PDF4QT_LIBAPP_TOOLS_SOURCES
     sources/tools/pdfappocrsnippet.h
     sources/tools/pdfappocraccessiblewords.cpp
     sources/tools/pdfappocraccessiblewords.h
+    # O4 package PAGESET: the settings of one page and the perspective
+    sources/tools/pdfappocrpagesettings.cpp
+    sources/tools/pdfappocrpagesettings.h
+    sources/tools/pdfappocrperspective.cpp
+    sources/tools/pdfappocrperspective.h
+    # O4 package REGIONS: the regions on the canvas, their modes, dialog and panel
+    sources/tools/pdfappocrregions.cpp
+    sources/tools/pdfappocrregions.h
+    sources/tools/pdfappocrregionmodes.cpp
+    sources/tools/pdfappocrregionmodes.h
+    sources/tools/pdfappocrregiondialog.cpp
+    sources/tools/pdfappocrregiondialog.h
+    sources/tools/pdfappocrregionpanel.cpp
+    sources/tools/pdfappocrregionpanel.h
+    # O4 package OUTPUT: the dialog of the preview of the compression
+    sources/tools/pdfappocrcompressionpreview.cpp
+    sources/tools/pdfappocrcompressionpreview.h
+    # O4 package EXPORT: the menu Export, its dialogs and the toolbar button
+    sources/tools/pdfappocrexport.cpp
+    sources/tools/pdfappocrexport.h
+    sources/tools/pdfappocrexportdialog.cpp
+    sources/tools/pdfappocrexportdialog.h
+    # O4 package PROJECT: the items of the menu Project, the questions, the save of the leave
+    sources/tools/pdfappocrproject.cpp
+    sources/tools/pdfappocrproject.h
 )

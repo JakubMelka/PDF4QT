@@ -876,6 +876,126 @@ set_target_properties(UnitTestsOCRApply PROPERTIES
 add_test(UnitTestsOCRApply "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsOCRApply")
 set_tests_properties(UnitTestsOCRApply PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+# Recognize Text, stage O4: the contracts of the core - the edits of the regions, of the page exceptions and of the
+# perspective, the rule of the unsaved work, the work of a project file in the state, the confirmation of a lossy
+# compression, the names of the project and export files (K11)
+add_executable(UnitTestsOCRRegions tst_ocrregionstest.cpp)
+target_link_libraries(UnitTestsOCRRegions PRIVATE Pdf4QtLibCore Qt6::Core Qt6::Gui Qt6::Test)
+pdf4qt_target_precompile_headers(UnitTestsOCRRegions REUSE_FROM UnitTestsPchCore)
+set_target_properties(UnitTestsOCRRegions PROPERTIES
+    WIN32_EXECUTABLE OFF
+    MACOSX_BUNDLE OFF
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+)
+add_test(UnitTestsOCRRegions "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsOCRRegions")
+set_tests_properties(UnitTestsOCRRegions PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+# Recognize Text, stage O4: the export job of the core - the gate CopyContent, the facts of the scopes, the four
+# formats with what the job neutralizes, the files of an export, a write error, a cancel (package EXPORT)
+add_executable(UnitTestsOCRExport tst_ocrexporttest.cpp)
+target_link_libraries(UnitTestsOCRExport PRIVATE Pdf4QtLibCore Qt6::Core Qt6::Gui Qt6::Test)
+pdf4qt_target_precompile_headers(UnitTestsOCRExport REUSE_FROM UnitTestsPchCore)
+set_target_properties(UnitTestsOCRExport PROPERTIES
+    WIN32_EXECUTABLE OFF
+    MACOSX_BUNDLE OFF
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+)
+add_test(UnitTestsOCRExport "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsOCRExport")
+set_tests_properties(UnitTestsOCRExport PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+# Recognize Text, stage O4: the export in the page of the tool - the menu point Export, the toolbar button, the dialog
+# with its facts, options and fields, the question of an existing file, Cancel, the done dialog, the deletion order
+# (package EXPORT)
+if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
+    add_executable(UnitTestsAppToolOcrExport tst_apptoolocrexporttest.cpp)
+    target_link_libraries(UnitTestsAppToolOcrExport PRIVATE UnitTestsAppDocumentFixture Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Test)
+    pdf4qt_target_precompile_headers(UnitTestsAppToolOcrExport REUSE_FROM UnitTestsAppDocumentFixture)
+    set_target_properties(UnitTestsAppToolOcrExport PROPERTIES
+        WIN32_EXECUTABLE OFF
+        MACOSX_BUNDLE OFF
+        QT_EXCLUDE_FROM_TRANSLATION ON
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+    )
+    add_test(UnitTestsAppToolOcrExport "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsAppToolOcrExport")
+    set_tests_properties(UnitTestsAppToolOcrExport PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endif()
+
+# Recognize Text, stage O4: the project job of the core - the save with the rule of the unsaved work and the gate
+# CopyContent, every bound of an opened file (hostile files of the test), the match and the load (package PROJECT)
+add_executable(UnitTestsOCRProject tst_ocrprojecttest.cpp)
+target_link_libraries(UnitTestsOCRProject PRIVATE Pdf4QtLibCore Qt6::Core Qt6::Gui Qt6::Test)
+pdf4qt_target_precompile_headers(UnitTestsOCRProject REUSE_FROM UnitTestsPchCore)
+set_target_properties(UnitTestsOCRProject PROPERTIES
+    WIN32_EXECUTABLE OFF
+    MACOSX_BUNDLE OFF
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+)
+add_test(UnitTestsOCRProject "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsOCRProject")
+set_tests_properties(UnitTestsOCRProject PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+# Recognize Text, stage O4: the project of the application - the items of the menu Project, the save and the open with
+# their questions (frames 106, 107, 109), the save of the leave (frame 111), deletion order (package PROJECT)
+if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
+    add_executable(UnitTestsAppToolOcrProject tst_apptoolocrprojecttest.cpp)
+    target_link_libraries(UnitTestsAppToolOcrProject PRIVATE UnitTestsAppDocumentFixture Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Test)
+    pdf4qt_target_precompile_headers(UnitTestsAppToolOcrProject REUSE_FROM UnitTestsAppDocumentFixture)
+    set_target_properties(UnitTestsAppToolOcrProject PROPERTIES
+        WIN32_EXECUTABLE OFF
+        MACOSX_BUNDLE OFF
+        QT_EXCLUDE_FROM_TRANSLATION ON
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+    )
+    add_test(UnitTestsAppToolOcrProject "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsAppToolOcrProject")
+    set_tests_properties(UnitTestsAppToolOcrProject PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endif()
+
+# Recognize Text, stage O4: the regions on the canvas - the drawing, the hit provider, the selection, the modes of
+# drawing, moving and resizing, the overlaps, the dialog of a region, the panel of the button Regions, the menu of a
+# region, the accessible regions, deletion order (package REGIONS)
+if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
+    add_executable(UnitTestsAppToolOcrRegions tst_apptoolocrregionstest.cpp)
+    target_link_libraries(UnitTestsAppToolOcrRegions PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Test)
+    pdf4qt_target_precompile_headers(UnitTestsAppToolOcrRegions REUSE_FROM UnitTestsAppDocumentFixture)
+    set_target_properties(UnitTestsAppToolOcrRegions PROPERTIES
+        WIN32_EXECUTABLE OFF
+        MACOSX_BUNDLE OFF
+        QT_EXCLUDE_FROM_TRANSLATION ON
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+    )
+    add_test(UnitTestsAppToolOcrRegions "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsAppToolOcrRegions")
+    set_tests_properties(UnitTestsAppToolOcrRegions PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endif()
+
+# Recognize Text, stage O4: the lossy compression - the gate of the apply, the estimate, the preview of one image
+# with its bounds, the confirmation (package OUTPUT)
+add_executable(UnitTestsOCRCompression tst_ocrcompressiontest.cpp)
+target_link_libraries(UnitTestsOCRCompression PRIVATE Pdf4QtLibCore Qt6::Core Qt6::Gui Qt6::Test)
+pdf4qt_target_precompile_headers(UnitTestsOCRCompression REUSE_FROM UnitTestsPchCore)
+set_target_properties(UnitTestsOCRCompression PROPERTIES
+    WIN32_EXECUTABLE OFF
+    MACOSX_BUNDLE OFF
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+)
+add_test(UnitTestsOCRCompression "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsOCRCompression")
+set_tests_properties(UnitTestsOCRCompression PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+# Recognize Text, stage O4: the settings of one page and the perspective - the items of the page row menu, the dialog
+# "Page N settings" with its lists, the section "Perspective correction", the mode of the corners with the loupe,
+# "Show the corrected image", the texts of the page rows, deletion order (package PAGESET)
+if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
+    add_executable(UnitTestsAppToolOcrPageSettings tst_apptoolocrpagesettingstest.cpp)
+    target_link_libraries(UnitTestsAppToolOcrPageSettings PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Test)
+    pdf4qt_target_precompile_headers(UnitTestsAppToolOcrPageSettings REUSE_FROM UnitTestsAppDocumentFixture)
+    set_target_properties(UnitTestsAppToolOcrPageSettings PROPERTIES
+        WIN32_EXECUTABLE OFF
+        MACOSX_BUNDLE OFF
+        QT_EXCLUDE_FROM_TRANSLATION ON
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+    )
+    add_test(UnitTestsAppToolOcrPageSettings "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsAppToolOcrPageSettings")
+    set_tests_properties(UnitTestsAppToolOcrPageSettings PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endif()
+
 # Recognize Text, stage O2: the page pass, the planning of a run, the run, the language list (package RUN)
 add_executable(UnitTestsOCRRun tst_ocrruntest.cpp)
 target_link_libraries(UnitTestsOCRRun PRIVATE Pdf4QtLibCore Qt6::Core Qt6::Gui Qt6::Test)

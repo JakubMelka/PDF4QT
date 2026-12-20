@@ -242,6 +242,12 @@ public:
     /// the document of the tab now with its version and how the tab renders it.
     void finishApply(const PDFDocumentPointer& document, quint64 version, const QString& filePath, const PDFDocumentToolRenderContext& rendering, const PDFCMSPointer& cms);
 
+    /// The result dialog of the write saved it as a copy (stage O4; the coordinator's decision: a written copy counts
+    /// as written): every written page of a whole apply (not "only reviewed words") is marked written
+    /// (PDFOCRDocumentState::markPageWritten), so no question asks for it on a leave. The decision may come before or
+    /// after finishApply (the order of the slots of the dialog); a copy of another revision marks nothing.
+    void noteCopySaved();
+
     /// A plan is prepared or its run runs (between prepareApply and finishApply / dropApply)
     bool isApplyPrepared() const { return m_isApplyPrepared; }
 
@@ -380,6 +386,15 @@ private:
     bool m_isRemovalRequested = false;
     bool m_isApplyOfAllResults = false;             ///< The prepared plan writes every page with a result (frame 89)
     std::set<PDFInteger> m_applyExcludedPages;      ///< Left out of the next plan of prepareApply (one plan)
+    bool m_isApplyWhole = true;                     ///< The prepared plan writes the whole text (not "only reviewed words")
+
+    // A write kept as a copy (noteCopySaved)
+    bool m_isCopySavedPending = false;              ///< The copy was decided before finishApply
+    quint64 m_copyRevision = 0;                     ///< The revision of the last write not taken by the tab (0 = none)
+    std::vector<PDFInteger> m_copyPages;            ///< Its written pages of a whole apply (bounded by the pages of the write)
+
+    /// Marks the pages of the last write kept as a copy written (see noteCopySaved)
+    void markCopyWritten();
 };
 
 }   // namespace pdf

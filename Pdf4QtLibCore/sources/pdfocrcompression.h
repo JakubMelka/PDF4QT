@@ -93,7 +93,16 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRCompressionSettings
     /// document of the current session, so they are not stored in the JSON.
     std::vector<PDFObjectReference> excludedImages;
 
+    /// R12c-3: a lossy mode keeps what the preview of the tool Recognize Text cannot show
+    /// (PDFOCRImageCompressor::MaximumLossyPixels, MaximumLossyPageImages). Not stored in the JSON:
+    /// set only by the callers of that tool (its write, its preview, its estimate); the old Editor,
+    /// PdfTool and the batch leave it off and compress as before.
+    bool keepsUnpreviewableImages = false;
+
     bool isEnabled() const { return mode != PDFOCRCompressionMode::Off; }
+
+    /// The rule of the images the preview cannot show applies (a lossy mode with keepsUnpreviewableImages)
+    bool isKeepingUnpreviewableImages() const { return isLossy() && keepsUnpreviewableImages; }
 
     /// Returns true, if the result may differ from the original pixels
     bool isLossy() const { return mode == PDFOCRCompressionMode::BitonalTextScans || mode == PDFOCRCompressionMode::Custom; }
@@ -188,6 +197,32 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRCompressionReport
 class PDF4QTLIBCORESHARED_EXPORT PDFOCRImageCompressor
 {
 public:
+    /// THE IMAGES A LOSSY MODE NEVER COMPRESSES (C-1, R12a-7): what the preview of the tool cannot
+    /// show is never written lossy. In a lossy mode of the settings of that tool
+    /// (PDFOCRCompressionSettings::isKeepingUnpreviewableImages) an image is
+    /// kept as it is (Action::SkippedUnsupported with the reason) when
+    ///  - its size is above MaximumLossyPixels: the size its dictionary declares (checked before the
+    ///    image is decoded) or the size the decoder gives (checked after the decoding), or
+    ///  - it is not among the first MaximumLossyPageImages image XObjects of any page of the
+    ///    compression (each counted once, in the order the page draws them - the list of the preview).
+    /// Off and Lossless are not changed. R12c-3: the rule holds only for settings with
+    /// keepsUnpreviewableImages - the callers of the tool Recognize Text (its write, its preview, its
+    /// estimate) set it; the old Editor, PdfTool and the batch do not (their lossy modes compress
+    /// such an image as before stage O4).
+    static constexpr qint64 MaximumLossyPixels = 80000000;
+    static constexpr int MaximumLossyPageImages = 1000;
+
+    /// The images of \p pages a lossy mode keeps as they are by the rule above, known WITHOUT decoding
+    /// any image (the declared size, the lists of the pages); an image whose decoded size alone is
+    /// above the bound is found only by its decoding. One walk of the content of every page of
+    /// \p pages (the pages in parallel by PDFExecutionPolicy); any thread; an empty set when canceled.
+    static std::set<PDFObjectReference> getImagesKeptByLossyModes(const PDFDocument* document,
+                                                                  const std::vector<PDFInteger>& pages,
+                                                                  const PDFOperationControl* operationControl);
+
+    /// The reason a lossy mode keeps an image as it is by the rule above (the text of the report)
+    static QString getKeptByLossyModesText();
+
     /// Compresses the images drawn on the pages. Returns the document with the
     /// replaced image streams; if nothing is compressed, a copy of the document.
     /// \param document Source document (not modified)

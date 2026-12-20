@@ -326,14 +326,14 @@ PDFOCRPartOutcome PDFOCRRun::start(const PDFOCRRunPlan& plan)
         {
             const std::optional<PDFOCRPageOverride> pageOverride = session->getPageOverride(page.pageIndex);
             m_pageConfigurations[page.pageIndex] = PDFOCRConfigurationResolver::resolve(plan.configuration, pageOverride ? &*pageOverride : nullptr, nullptr);
+        }
 
-            // The regions of the page are the ones of the start too (R10c-14): a region drawn while the
-            // run prepares never reaches the job (its languages were not resolved for it)
-            const PDFOCRPageResult* record = session->getPage(page.pageIndex);
-            if (record && !record->regions.empty())
-            {
-                m_pageRegions[page.pageIndex] = record->regions;
-            }
+        // The regions of every page of the plan are the ones of the start too (R10c-14): a region drawn while the
+        // run prepares reaches neither the plan after the analysis nor the job (its languages were not resolved for it)
+        const PDFOCRPageResult* record = session->getPage(page.pageIndex);
+        if (record && !record->regions.empty())
+        {
+            m_pageRegions[page.pageIndex] = record->regions;
         }
     }
 
@@ -649,7 +649,18 @@ void PDFOCRRun::onPreparationFinished(int workGeneration)
             pages.push_back(page.pageIndex);
         }
 
-        const PDFOCRRunPlanInput input = PDFOCRRunPlanner::createInput(m_state, pages, m_plan.policy, m_runtime.data(), m_plan.configuration, m_pageConfigurations);
+        PDFOCRRunPlanInput input = PDFOCRRunPlanner::createInput(m_state, pages, m_plan.policy, m_runtime.data(), m_plan.configuration, m_pageConfigurations);
+
+        // The regions of each page are the ones the run was planned with (R10c-14), not the ones of the session now: a
+        // region drawn by a direct call of the session while the run prepared would else decide the plan (a region beside
+        // the text of a page "Recognize only the drawn regions"), while the job recognizes the page without it.
+        // Bounded by the pages of the plan.
+        for (PDFOCRRunPageInput& pageInput : input.pages)
+        {
+            auto regionsIt = m_pageRegions.find(pageInput.pageIndex);
+            pageInput.regions = regionsIt != m_pageRegions.cend() ? regionsIt->second : std::vector<PDFOCRRegion>();
+        }
+
         PDFOCRRunPlan plan = PDFOCRRunPlanner::plan(input);
         if (!plan.canStart())
         {

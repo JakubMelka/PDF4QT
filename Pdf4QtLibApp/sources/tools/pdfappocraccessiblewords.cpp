@@ -22,6 +22,7 @@
 
 #include "pdfappocraccessiblewords.h"
 #include "pdfappocrcanvas.h"
+#include "pdfappocrregions.h"
 #include "pdfappocrworkspace.h"
 #include "pdfdeferreddeletion.h"
 #include "pdfocrdocumentstate.h"
@@ -40,15 +41,17 @@ namespace pdf
 
 #if QT_CONFIG(accessibility)
 
-/// The accessible interface of one word (see the holder): it holds the holder by QPointer and its identity only
-class PDFAppOcrAccessibleWord : public QAccessibleInterface
+/// The accessible interface of one word or one region (see the holder): it holds the holder by QPointer and its identity
+/// only. A region has the action Press, which selects it (R12b-5; from the event loop)
+class PDFAppOcrAccessibleWord : public QAccessibleInterface, public QAccessibleActionInterface
 {
 public:
-    explicit PDFAppOcrAccessibleWord(PDFAppOcrAccessibleWords* holder, PDFInteger pageIndex, quint64 revision, int wordId) :
+    explicit PDFAppOcrAccessibleWord(PDFAppOcrAccessibleWords* holder, PDFInteger pageIndex, quint64 revision, int id, bool isRegion) :
         m_holder(holder),
         m_pageIndex(pageIndex),
         m_revision(revision),
-        m_wordId(wordId)
+        m_id(id),
+        m_isRegion(isRegion)
     {
 
     }
@@ -110,9 +113,9 @@ public:
         switch (type)
         {
             case QAccessible::Name:
-                return m_holder->getWordObject(index).name;
+                return getObject(index).name;
             case QAccessible::Description:
-                return m_holder->getWordObject(index).description;
+                return getObject(index).description;
             default:
                 break;
         }
@@ -128,12 +131,12 @@ public:
     virtual QRect rect() const override
     {
         const int index = getIndex();
-        return index >= 0 ? getScreenRect(m_holder->getWordObject(index)) : QRect();
+        return index >= 0 ? getScreenRect(getObject(index)) : QRect();
     }
 
     virtual QAccessible::Role role() const override
     {
-        return QAccessible::StaticText;
+        return m_isRegion ? QAccessible::Grouping : QAccessible::StaticText;
     }
 
     virtual QAccessible::State state() const override
@@ -146,30 +149,77 @@ public:
             return state;
         }
 
-        const PDFAppOcrAccessibleObject object = m_holder->getWordObject(index);
+        const PDFAppOcrAccessibleObject object = getObject(index);
         const PDFAppOcrCanvasView* view = m_holder->getView();
         const QRect screenRect = getScreenRect(object);
         state.focusable = true;
         state.selectable = true;
         state.selected = object.isSelected;
         state.focused = object.isSelected && view->hasFocus();
-        state.editable = object.isEditable;
+        state.editable = !m_isRegion && object.isEditable;
         state.readOnly = !object.isEditable;
         state.invisible = !view->isVisible();
         state.offscreen = !view->isVisible() || screenRect.isEmpty() || !screenRect.intersects(getVisibleScreenRect(view));
         return state;
     }
 
-    PDFAppOcrAccessibleWords* getHolder() const { return m_holder.data(); }
+    virtual void* interface_cast(QAccessible::InterfaceType type) override
+    {
+        if (type == QAccessible::ActionInterface && m_isRegion)
+        {
+            return static_cast<QAccessibleActionInterface*>(this);
+        }
+        return nullptr;
+    }
 
-    /// The index of the word in the list of now (-1 = the interface is not valid)
+    virtual QStringList actionNames() const override
+    {
+        return m_isRegion && getIndex() >= 0 ? QStringList(pressAction()) : QStringList();
+    }
+
+    virtual QString localizedActionDescription(const QString& actionName) const override
+    {
+        return actionName == pressAction() ? QCoreApplication::translate("pdf::PDFAppOcrAccessibleWords", "Selects the region") : QString();
+    }
+
+    virtual void doAction(const QString& actionName) override
+    {
+        // The selection is queued by the regions part (a screen reader may call at any time)
+        PDFAppOcrCanvasPart* part = m_holder ? m_holder->getPart() : nullptr;
+        PDFAppOcrCanvasRegions* regions = part ? PDFAppOcrCanvasRegions::get(part->getWorkspace()) : nullptr;
+        if (m_isRegion && actionName == pressAction() && getIndex() >= 0 && regions)
+        {
+            regions->requestSelection(m_pageIndex, m_id);
+        }
+    }
+
+    virtual QStringList keyBindingsForAction(const QString& actionName) const override
+    {
+        Q_UNUSED(actionName);
+        return QStringList();
+    }
+
+    PDFAppOcrAccessibleWords* getHolder() const { return m_holder.data(); }
+    bool isRegion() const { return m_isRegion; }
+
+    /// The index of the object in the list of now (-1 = the interface is not valid)
     int getIndex() const
     {
         const PDFAppOcrAccessibleWords* holder = m_holder.data();
-        return holder && holder->isLive() ? holder->getWordIndex(m_pageIndex, m_revision, m_wordId) : -1;
+        if (!holder || !holder->isLive())
+        {
+            return -1;
+        }
+        return m_isRegion ? holder->getRegionIndex(m_pageIndex, m_revision, m_id) : holder->getWordIndex(m_pageIndex, m_revision, m_id);
     }
 
-    /// The box of the word on the screen: the page space mapped by the leading pane of the canvas, each edge rounded,
+    /// The object of the source of the index
+    PDFAppOcrAccessibleObject getObject(int index) const
+    {
+        return m_isRegion ? m_holder->getRegionObject(index) : m_holder->getWordObject(index);
+    }
+
+    /// The box of the object on the screen: the page space mapped by the leading pane of the canvas, each edge rounded,
     /// at least one pixel wide and high, moved by the position of the view on the screen
     QRect getScreenRect(const PDFAppOcrAccessibleObject& object) const
     {
@@ -201,10 +251,11 @@ private:
     QPointer<PDFAppOcrAccessibleWords> m_holder;
     PDFInteger m_pageIndex = -1;
     quint64 m_revision = 0;
-    int m_wordId = 0;
+    int m_id = 0;
+    bool m_isRegion = false;
 };
 
-/// The accessible interface of the view of the canvas: Qt's interface of the widget with the words first
+/// The accessible interface of the view of the canvas: Qt's interface of the widget with the regions and the words first
 class PDFAppOcrAccessibleCanvas : public QAccessibleWidgetV2
 {
 public:
@@ -217,36 +268,48 @@ public:
     virtual int childCount() const override
     {
         const PDFAppOcrAccessibleWords* holder = getHolder();
-        return (holder ? holder->getWordCount() : 0) + QAccessibleWidgetV2::childCount();
+        return (holder ? holder->getRegionCount() + holder->getWordCount() : 0) + QAccessibleWidgetV2::childCount();
     }
 
     virtual QAccessibleInterface* child(int index) const override
     {
         PDFAppOcrAccessibleWords* holder = getHolder();
+        const int regionCount = holder ? holder->getRegionCount() : 0;
         const int wordCount = holder ? holder->getWordCount() : 0;
-        if (index >= 0 && index < wordCount)
+        if (index >= 0 && index < regionCount)
         {
-            return holder->getChild(index);
+            return holder->getRegionChild(index);
         }
-        return index >= wordCount ? QAccessibleWidgetV2::child(index - wordCount) : nullptr;
+        if (index >= regionCount && index < regionCount + wordCount)
+        {
+            return holder->getChild(index - regionCount);
+        }
+        return index >= regionCount + wordCount ? QAccessibleWidgetV2::child(index - regionCount - wordCount) : nullptr;
     }
 
     virtual int indexOfChild(const QAccessibleInterface* child) const override
     {
         PDFAppOcrAccessibleWords* holder = getHolder();
+        const int regionCount = holder ? holder->getRegionCount() : 0;
         const int wordCount = holder ? holder->getWordCount() : 0;
-        if (const PDFAppOcrAccessibleWord* word = dynamic_cast<const PDFAppOcrAccessibleWord*>(child))
+        if (const PDFAppOcrAccessibleWord* item = dynamic_cast<const PDFAppOcrAccessibleWord*>(child))
         {
-            return holder && word->getHolder() == holder ? word->getIndex() : -1;
+            if (!holder || item->getHolder() != holder)
+            {
+                return -1;
+            }
+            const int index = item->getIndex();
+            return index < 0 ? -1 : (item->isRegion() ? index : regionCount + index);
         }
 
         const int widgetIndex = child ? QAccessibleWidgetV2::indexOfChild(child) : -1;
-        return widgetIndex >= 0 ? wordCount + widgetIndex : -1;
+        return widgetIndex >= 0 ? regionCount + wordCount + widgetIndex : -1;
     }
 
     virtual QAccessibleInterface* childAt(int x, int y) const override
     {
-        // A child widget (the popup) on top; then the word under the point (the first in the reading order)
+        // A child widget (the popup) on top; then the word under the point (the first in the reading order), then the
+        // smallest region
         if (QAccessibleInterface* widgetChild = QAccessibleWidgetV2::childAt(x, y))
         {
             return widgetChild;
@@ -262,22 +325,43 @@ public:
         }
 
         const QPointF pagePoint = pageToView->inverted().map(QPointF(view->mapFromGlobal(QPoint(x, y))));
-        const int count = holder->getWordCount();
-        for (int index = 0; index < count; ++index)
+        const int wordCount = holder->getWordCount();
+        for (int index = 0; index < wordCount; ++index)
         {
             if (holder->getWordObject(index).pageRect.contains(pagePoint))
             {
                 return holder->getChild(index);
             }
         }
-        return nullptr;
+
+        int bestIndex = -1;
+        qreal bestArea = 0.0;
+        const int regionCount = holder->getRegionCount();
+        for (int index = 0; index < regionCount; ++index)
+        {
+            const QRectF rect = holder->getRegionObject(index).pageRect;
+            const qreal area = rect.width() * rect.height();
+            if (rect.contains(pagePoint) && (bestIndex < 0 || area < bestArea))
+            {
+                bestIndex = index;
+                bestArea = area;
+            }
+        }
+        return bestIndex >= 0 ? holder->getRegionChild(bestIndex) : nullptr;
     }
 
     virtual QAccessibleInterface* focusChild() const override
     {
+        // The selected region, else the current word of the review, while the view has the focus
         PDFAppOcrAccessibleWords* holder = getHolder();
         const PDFAppOcrCanvasView* view = holder ? holder->getView() : nullptr;
-        const int index = view && view->hasFocus() ? holder->getCurrentWordIndex() : -1;
+        const bool hasFocus = view && view->hasFocus();
+        const int regionIndex = hasFocus ? holder->getSelectedRegionIndex() : -1;
+        if (regionIndex >= 0)
+        {
+            return holder->getRegionChild(regionIndex);
+        }
+        const int index = hasFocus ? holder->getCurrentWordIndex() : -1;
         return index >= 0 ? holder->getChild(index) : QAccessibleWidgetV2::focusChild();
     }
 
@@ -295,7 +379,7 @@ public:
     }
 
 private:
-    /// The holder of the view while the canvas is live; nullptr otherwise (no word is a child then)
+    /// The holder of the view while the canvas is live; nullptr otherwise (no object is a child then)
     PDFAppOcrAccessibleWords* getHolder() const
     {
         PDFAppOcrAccessibleWords* holder = PDFAppOcrAccessibleWords::get(object());
@@ -336,7 +420,7 @@ PDFAppOcrAccessibleWords::PDFAppOcrAccessibleWords(PDFAppOcrCanvasPart* part, PD
 
 PDFAppOcrAccessibleWords::~PDFAppOcrAccessibleWords()
 {
-    // The canvas is not live from the first statement; then every interface of a word goes (none outlives the canvas)
+    // The canvas is not live from the first statement; then every interface of an object goes (none outlives the canvas)
     m_isDestroying = true;
     deleteDeadInterfaces(true);
 }
@@ -372,22 +456,35 @@ quint64 PDFAppOcrAccessibleWords::getRevision() const
     return state ? state->getRevision() : 0;
 }
 
+int PDFAppOcrAccessibleWords::getRegionCount() const
+{
+    // The objects 1 .. n of the source (stage O4), bounded by MAXIMUM_OBJECTS
+    const PDFInteger pageIndex = getPageIndex();
+    return pageIndex >= 0 ? m_part->getRegionObjectCount() : 0;
+}
+
 int PDFAppOcrAccessibleWords::getWordCount() const
 {
-    // The objects of the source but the page itself (the object 0), bounded by MAXIMUM_OBJECTS
+    // The objects of the source but the page itself (the object 0) and the regions, bounded by MAXIMUM_OBJECTS
     const PDFInteger pageIndex = getPageIndex();
-    return pageIndex >= 0 ? qMax(0, m_part->getObjectCount(pageIndex) - 1) : 0;
+    return pageIndex >= 0 ? qMax(0, m_part->getObjectCount(pageIndex) - 1 - m_part->getRegionObjectCount()) : 0;
 }
 
 PDFAppOcrAccessibleObject PDFAppOcrAccessibleWords::getWordObject(int index) const
 {
     const PDFInteger pageIndex = getPageIndex();
-    return pageIndex >= 0 && index >= 0 ? m_part->getObject(pageIndex, index + 1) : PDFAppOcrAccessibleObject();
+    return pageIndex >= 0 && index >= 0 ? m_part->getObject(pageIndex, index + 1 + m_part->getRegionObjectCount()) : PDFAppOcrAccessibleObject();
+}
+
+PDFAppOcrAccessibleObject PDFAppOcrAccessibleWords::getRegionObject(int index) const
+{
+    const PDFInteger pageIndex = getPageIndex();
+    return pageIndex >= 0 && index >= 0 && index < m_part->getRegionObjectCount() ? m_part->getObject(pageIndex, index + 1) : PDFAppOcrAccessibleObject();
 }
 
 void PDFAppOcrAccessibleWords::updateIndex() const
 {
-    // Once per list: the ids of the words of the shown page (bounded by the source)
+    // Once per list: the ids of the regions and of the words of the shown page (bounded by the source)
     const PDFInteger pageIndex = getPageIndex();
     const quint64 revision = getRevision();
     const quint64 version = pageIndex >= 0 ? m_part->getWordPlacesVersion() : 0;
@@ -397,10 +494,16 @@ void PDFAppOcrAccessibleWords::updateIndex() const
     }
 
     m_indexOfWord.clear();
+    m_indexOfRegion.clear();
     const int count = getWordCount();
     for (int index = 0; index < count; ++index)
     {
         m_indexOfWord.emplace(m_part->getWordId(index), index);
+    }
+    const int regionCount = getRegionCount();
+    for (int index = 0; index < regionCount; ++index)
+    {
+        m_indexOfRegion.emplace(m_part->getRegionId(index), index);
     }
     m_indexPage = pageIndex;
     m_indexRevision = revision;
@@ -420,6 +523,18 @@ int PDFAppOcrAccessibleWords::getWordIndex(PDFInteger pageIndex, quint64 revisio
     return it != m_indexOfWord.cend() ? it->second : -1;
 }
 
+int PDFAppOcrAccessibleWords::getRegionIndex(PDFInteger pageIndex, quint64 revision, int regionId) const
+{
+    if (!isLive() || pageIndex < 0 || pageIndex != getPageIndex() || revision != getRevision())
+    {
+        return -1;
+    }
+
+    updateIndex();
+    const auto it = m_indexOfRegion.find(regionId);
+    return it != m_indexOfRegion.cend() ? it->second : -1;
+}
+
 int PDFAppOcrAccessibleWords::getCurrentWordIndex() const
 {
     const PDFOCRReviewCursor* cursor = isLive() ? m_part->getReviewCursor() : nullptr;
@@ -427,15 +542,15 @@ int PDFAppOcrAccessibleWords::getCurrentWordIndex() const
     return current.isValid() ? getWordIndex(current.pageIndex, getRevision(), current.wordId) : -1;
 }
 
-QAccessibleInterface* PDFAppOcrAccessibleWords::getChild(int index)
+int PDFAppOcrAccessibleWords::getSelectedRegionIndex() const
+{
+    const int regionId = isLive() ? m_part->getSelectedRegionId() : 0;
+    return regionId > 0 ? getRegionIndex(getPageIndex(), getRevision(), regionId) : -1;
+}
+
+QAccessibleInterface* PDFAppOcrAccessibleWords::getInterface(const Identity& identity)
 {
 #if QT_CONFIG(accessibility)
-    if (!isLive() || index < 0 || index >= getWordCount())
-    {
-        return nullptr;
-    }
-
-    const Identity identity{ getPageIndex(), getRevision(), m_part->getWordId(index) };
     const auto it = m_records.find(identity);
     if (it != m_records.cend())
     {
@@ -446,14 +561,32 @@ QAccessibleInterface* PDFAppOcrAccessibleWords::getChild(int index)
     }
 
     // Created at the first question and registered: the cache of Qt owns it from now on
-    QAccessibleInterface* accessible = new PDFAppOcrAccessibleWord(this, identity.pageIndex, identity.revision, identity.wordId);
+    QAccessibleInterface* accessible = new PDFAppOcrAccessibleWord(this, identity.pageIndex, identity.revision, identity.wordId, identity.isRegion);
     m_records[identity] = QAccessible::registerAccessibleInterface(accessible);
     ++m_createdInterfaceCount;
     return accessible;
 #else
-    Q_UNUSED(index);
+    Q_UNUSED(identity);
     return nullptr;
 #endif
+}
+
+QAccessibleInterface* PDFAppOcrAccessibleWords::getChild(int index)
+{
+    if (!isLive() || index < 0 || index >= getWordCount())
+    {
+        return nullptr;
+    }
+    return getInterface(Identity{ getPageIndex(), getRevision(), m_part->getWordId(index), false });
+}
+
+QAccessibleInterface* PDFAppOcrAccessibleWords::getRegionChild(int index)
+{
+    if (!isLive() || index < 0 || index >= getRegionCount())
+    {
+        return nullptr;
+    }
+    return getInterface(Identity{ getPageIndex(), getRevision(), m_part->getRegionId(index), true });
 }
 
 void PDFAppOcrAccessibleWords::listChanged()
@@ -466,6 +599,12 @@ void PDFAppOcrAccessibleWords::listChanged()
 void PDFAppOcrAccessibleWords::currentWordChanged()
 {
     m_isCurrentWordChanged = true;
+    queueTurn();
+}
+
+void PDFAppOcrAccessibleWords::regionSelectionChanged()
+{
+    m_isRegionSelectionChanged = true;
     queueTurn();
 }
 
@@ -486,15 +625,18 @@ void PDFAppOcrAccessibleWords::onTurn()
     m_isTurnQueued = false;
     const bool isListChanged = m_isListChanged;
     const bool isCurrentWordChanged = m_isCurrentWordChanged;
+    const bool isRegionSelectionChanged = m_isRegionSelectionChanged;
     m_isListChanged = false;
     m_isCurrentWordChanged = false;
+    m_isRegionSelectionChanged = false;
     if (!isLive())
     {
         return;
     }
 
 #if QT_CONFIG(accessibility)
-    // The events only while a client listens: ONE reorder of the list, ONE focus of the current word
+    // The events only while a client listens: ONE reorder of the list, ONE focus of the selected region or of the
+    // current word
     QPointer<PDFAppOcrAccessibleWords> self(this);
     if (QAccessible::isActive())
     {
@@ -505,15 +647,23 @@ void PDFAppOcrAccessibleWords::onTurn()
             QAccessible::updateAccessibility(&event);
         }
 
-        const int currentIndex = self && isLive() && m_view->hasFocus() ? getCurrentWordIndex() : -1;
-        if (isCurrentWordChanged && currentIndex >= 0)
+        const bool hasFocus = self && isLive() && m_view->hasFocus();
+        const int regionIndex = hasFocus ? getSelectedRegionIndex() : -1;
+        const int currentIndex = hasFocus ? getCurrentWordIndex() : -1;
+        QAccessibleInterface* child = nullptr;
+        if (isRegionSelectionChanged && regionIndex >= 0)
         {
-            if (QAccessibleInterface* child = getChild(currentIndex))
-            {
-                QAccessibleEvent event(child, QAccessible::Focus);
-                ++m_focusEventCount;
-                QAccessible::updateAccessibility(&event);
-            }
+            child = getRegionChild(regionIndex);
+        }
+        else if (isCurrentWordChanged && currentIndex >= 0 && regionIndex < 0)
+        {
+            child = getChild(currentIndex);
+        }
+        if (child)
+        {
+            QAccessibleEvent event(child, QAccessible::Focus);
+            ++m_focusEventCount;
+            QAccessible::updateAccessibility(&event);
         }
     }
 
@@ -525,6 +675,7 @@ void PDFAppOcrAccessibleWords::onTurn()
 #else
     Q_UNUSED(isListChanged);
     Q_UNUSED(isCurrentWordChanged);
+    Q_UNUSED(isRegionSelectionChanged);
 #endif
 }
 
@@ -535,7 +686,10 @@ void PDFAppOcrAccessibleWords::deleteDeadInterfaces(bool isAll)
     std::vector<unsigned int> dead;
     for (auto it = m_records.begin(); it != m_records.end();)
     {
-        if (isAll || getWordIndex(it->first.pageIndex, it->first.revision, it->first.wordId) < 0)
+        const Identity& identity = it->first;
+        const int index = isAll ? -1 : (identity.isRegion ? getRegionIndex(identity.pageIndex, identity.revision, identity.wordId)
+                                                          : getWordIndex(identity.pageIndex, identity.revision, identity.wordId));
+        if (index < 0)
         {
             dead.push_back(it->second);
             it = m_records.erase(it);

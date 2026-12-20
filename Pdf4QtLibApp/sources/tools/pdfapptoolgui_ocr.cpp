@@ -28,8 +28,12 @@
 #include "pdfappmainwindow.h"
 #include "pdfappocrcanvas.h"
 #include "pdfappocrcontributions.h"
+#include "pdfappocrexport.h"
 #include "pdfappocrfeatures.h"
 #include "pdfappocrfind.h"
+#include "pdfappocrpagesettings.h"
+#include "pdfappocrproject.h"
+#include "pdfappocrregions.h"
 #include "pdfappocrpagedelegate.h"
 #include "pdfappocrpagelist.h"
 #include "pdfappocrpageselection.h"
@@ -45,6 +49,7 @@
 #include "pdfappocrwords.h"
 #include "pdfappocrworkspace.h"
 #include "pdfapptoolhost.h"
+#include "pdfapptoolresultdialog.h"
 #include "pdfdeferreddeletion.h"
 #include "pdfdocumenttool_ocr.h"
 #include "pdfdocumenttoolguiregistry.h"
@@ -56,6 +61,7 @@
 #include "pdfocrpagepass.h"
 #include "pdfocrrerun.h"
 #include "pdfocrreviewcursor.h"
+#include "pdfocrregionedits.h"
 #include "pdfocrreviewedits.h"
 #include "pdfocrrun.h"
 
@@ -135,6 +141,15 @@ public:
         PDFAppOcrCanvasWords::registerPart();
         PDFAppOcrFindPart::registerPart();
         PDFAppToolGUIOcr::registerPart();
+
+        // Stage O4 (regions and outputs): the regions of the canvas, the page settings with the perspective, the
+        // export, the project; the block of OUTPUT is the section Output of the panel (no entry of its own)
+        PDFAppOcrCanvasRegions::registerPart();
+        PDFAppOcrPageSettingsPart::registerPart();
+        PDFAppOcrExportPart::registerPart();
+        PDFAppOcrProjectPart::registerPart();
+        PDFAppOcrRemoveLayerCommand::registerPart();
+        PDFAppToolGUIOcr::registerStageO4();
     }
 };
 
@@ -205,6 +220,14 @@ void PDFAppToolGUIOcr::registerPart()
     PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::OnlyReviewedWords, true);
 }
 
+void PDFAppToolGUIOcr::registerStageO4()
+{
+    // Stage O4: the buttons Regions, Project and Export of the toolbar (their parts are registered by the list above)
+    PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::RegionsMenu, true);
+    PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::ProjectMenu, true);
+    PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::ExportMenu, true);
+}
+
 QString PDFAppToolGUIOcr::getRecognitionLeaveTitle()
 {
     return tr("Stop the recognition?");
@@ -272,6 +295,9 @@ bool PDFAppToolGUIOcr::ensureWorkspace()
     {
         m_undoTarget->setWorkspace(m_workspace);
     }
+
+    // Stage O4: the project part (its status, the save of the leave)
+    connectStageO4Sources();
 
     // The field Text of the tab Review says its keys in the status while it has the focus (frame 60): the focus of the
     // application is a foreign sender
@@ -372,6 +398,7 @@ QWidget* PDFAppToolGUIOcr::createRightPanel(QWidget* parent)
     {
         PDFAppOcrContributions::attachPanel(createToolParts());
         connectReviewSources();
+        connectStageO4Sources();
         updateLoadedLayerCallout();
     }
     return part;
@@ -406,6 +433,7 @@ void PDFAppToolGUIOcr::attachTool()
     // The parts of the wave are there now (the words of the canvas, the tab Find): their signals and frame 110 (the
     // page keys are installed on each part when it is made)
     connectReviewSources();
+    connectStageO4Sources();
     updateLoadedLayerCallout();
 }
 
@@ -493,6 +521,32 @@ QString PDFAppToolGUIOcr::getStatusText() const
         if (!reviewText.isEmpty())
         {
             return reviewText;
+        }
+
+        // Stage O4: the project (104, 108) - while no run or write says its text (a selected region, 24 / 25, is the
+        // hint of its mode above)
+        if (const PDFOCRPhase phase = m_workspace->getState()->getPhase(); phase == PDFOCRPhase::Setup || phase == PDFOCRPhase::Result)
+        {
+            const QString stageText = getStageO4StatusText();
+            if (!stageText.isEmpty())
+            {
+                return stageText;
+            }
+
+            // R12b-17, frame 11: the current page has its own settings ("Page 10: own settings German + English,
+            // rotation 90°") - one page read, below every source above
+            const PDFInteger currentPage = m_workspace->getCurrentPage();
+            const PDFOCRRegionEdits edits(m_workspace->getState());
+            if (currentPage >= 0 && edits.isPageExceptionOn(currentPage))
+            {
+                const PDFOCRPageSettings settings = edits.getPageSettings(currentPage);
+                const QStringList names = settings.languages ? PDFAppOcrPageSettingsTexts::getLanguageNames(m_workspace, *settings.languages) : QStringList();
+                const QString pageText = PDFAppOcrPageSettingsTexts::getStatusText(currentPage, names, settings);
+                if (!pageText.isEmpty())
+                {
+                    return pageText;
+                }
+            }
         }
     }
 
@@ -737,9 +791,10 @@ bool PDFAppToolGUIOcr::hasOwnStatusItems() const
 
 bool PDFAppToolGUIOcr::hasUnsavedWork() const
 {
-    // What leaving would lose (results in no project file, a running job) and what a change from
-    // outside would break (results, which are not applied)
-    return m_workspace && !m_workspace->isShutDown() && (m_workspace->getState()->getLeaveBlock().isAny() || m_workspace->getState()->refusesOutsideChanges());
+    // What leaving would lose (stage O4, owner 2026-12-19): work neither in a project file nor whole in the document
+    // (THE rule, PDFOCRDocumentState::hasUnsavedWork), a running recognition, a write. Results that are only not
+    // applied are no loss (a loaded project is saved): they refuse a change from outside, not the leave.
+    return m_workspace && !m_workspace->isShutDown() && m_workspace->getState()->getLeaveBlock().isAny();
 }
 
 PDFAppToolCloseQuestion PDFAppToolGUIOcr::getCloseQuestion() const
@@ -772,11 +827,169 @@ PDFAppToolCloseQuestion PDFAppToolGUIOcr::getCloseQuestion() const
     question.discardText = tr("Discard");
     if (PDFAppOcrFeatures::isBuilt(PDFAppOcrFeature::ProjectMenu))
     {
-        // The choice of stage O4 (it overrides applyCloseQuestionAction with the save of the project)
-        question.actionText = tr("Save Project…");
-        question.actionIconName = QStringLiteral("save");
+        // The choice of stage O4 (applyCloseQuestionAction starts the save of the project) only when the one gate of
+        // a save allows it; otherwise the question says why it is not offered (no item is grayed silently)
+        const PDFOCRPartOutcome guard = PDFAppOcrProjectPart::getLeaveSaveGuard(m_workspace);
+        if (guard.isDone())
+        {
+            question.actionText = tr("Save Project…");
+            question.actionIconName = QStringLiteral("save");
+        }
+        else if (!guard.reason.isEmpty())
+        {
+            question.text = getLeaveSaveRefusedText(guard.reason);
+        }
     }
     return question;
+}
+
+QString PDFAppToolGUIOcr::getLeaveSaveRefusedText(const QString& reason)
+{
+    // No frame: frame 111 without its choice "Save Project…"
+    return tr("The project keeps the settings, results and corrections, not the PDF, but it cannot be saved now: %1").arg(reason);
+}
+
+QString PDFAppToolGUIOcr::getLeaveSaveCanceledText()
+{
+    return tr("The OCR project was not saved; Recognize Text stays open with its results.");
+}
+
+QString PDFAppToolGUIOcr::getChangedWhileSavingText()
+{
+    return tr("The project was saved, but the results were changed while it was saved; Recognize Text stays open so the change is not lost.");
+}
+
+bool PDFAppToolGUIOcr::applyCloseQuestionAction()
+{
+    // "Save Project…" of frame 111: the save of PROJECT with its "saving" dialog (askIncompleteClose returns it, the
+    // shell waits for it); the tool stays until the project is written (onLeaveSaveFinished). A refusal is said.
+    connectStageO4Sources();
+    PDFAppOcrProjectPart* part = qobject_cast<PDFAppOcrProjectPart*>(m_connectedProject.data());
+    if (!part || PDFDeferredDeletion::isRetired(this))
+    {
+        return false;
+    }
+
+    const PDFAppToolHost* host = getHost();
+    QPointer<PDFAppToolGUIOcr> guard(this);
+    const PDFOCRPartOutcome outcome = part->startLeaveSave(host ? host->getKeyWidget() : nullptr);
+    if (guard && !PDFDeferredDeletion::isRetired(this) && !outcome.isDone() && !outcome.reason.isEmpty())
+    {
+        if (PDFAppToolHost* currentHost = getHost())
+        {
+            currentHost->showTransientMessage(outcome.reason);
+        }
+    }
+    return false;
+}
+
+QDialog* PDFAppToolGUIOcr::askIncompleteClose()
+{
+    // The "saving" dialog of the save of the leave: the shell waits for it (accepted = saved, the GUI closes the tool
+    // by onLeaveSaveFinished; rejected = the tool stays)
+    PDFAppOcrProjectPart* part = qobject_cast<PDFAppOcrProjectPart*>(m_connectedProject.data());
+    return part && !PDFDeferredDeletion::isRetired(this) ? part->getLeaveSaveDialog() : nullptr;
+}
+
+void PDFAppToolGUIOcr::onLeaveSaveFinished(pdf::PDFAppOcrProjectPart::LeaveSaveResult result)
+{
+    PDFDocumentToolShell* shell = PDFDeferredDeletion::isRetired(this) ? nullptr : getShell();
+    if (!shell || !m_workspace || m_workspace->isShutDown())
+    {
+        return;
+    }
+
+    switch (result)
+    {
+        case PDFAppOcrProjectPart::LeaveSaveResult::Saved:
+        {
+            // A change made while the file was written is not in it (PDFOCRDocumentState::endWorkSave): the tool stays
+            if (m_workspace->getState()->hasUnsavedWork())
+            {
+                if (PDFAppToolHost* host = getHost())
+                {
+                    host->showTransientMessage(getChangedWhileSavingText());
+                }
+                return;
+            }
+
+            // The last call: the leave goes on, the tool closes
+            shell->closeAfterQuestion();
+            return;
+        }
+
+        case PDFAppOcrProjectPart::LeaveSaveResult::Canceled:
+            // The tool stays and says why (a failure is shown by the part with its reason)
+            if (PDFAppToolHost* host = getHost())
+            {
+                host->showTransientMessage(getLeaveSaveCanceledText());
+            }
+            return;
+
+        case PDFAppOcrProjectPart::LeaveSaveResult::Failed:
+            return;
+    }
+}
+
+void PDFAppToolGUIOcr::onProjectStatusChanged()
+{
+    // Frames 104, 108: the status of the project part is shown while the phase it was said in lasts (a run, a write,
+    // a new revision say their own texts then). The last call.
+    const PDFAppOcrProjectPart* part = qobject_cast<const PDFAppOcrProjectPart*>(m_connectedProject.data());
+    if (PDFDeferredDeletion::isRetired(this) || !part || !m_workspace || m_workspace->isShutDown())
+    {
+        return;
+    }
+    m_projectStatusText = part->getStatusText();
+    m_projectStatusPhase = m_workspace->getState()->getPhase();
+    m_projectStatusRevision = m_workspace->getState()->getRevision();
+    updateStatusText();
+}
+
+void PDFAppToolGUIOcr::connectStageO4Sources()
+{
+    if (!m_workspace || m_workspace->isShutDown() || PDFDeferredDeletion::isRetired(this))
+    {
+        return;
+    }
+
+    // The project part (a child of the workspace, made by its first caller): the leave and its status (each once).
+    // A child of the workspace (a child of this GUI), deleted before the GUI: the rule of the foreign sender holds.
+    if (PDFAppOcrFeatures::isBuilt(PDFAppOcrFeature::ProjectMenu))
+    {
+        if (PDFAppOcrProjectPart* part = PDFAppOcrProjectPart::get(m_workspace); part && m_connectedProject.data() != part)
+        {
+            m_connectedProject = part;
+            PDFDeferredDeletion::connect(part, &PDFAppOcrProjectPart::leaveSaveFinished, this, &PDFAppToolGUIOcr::onLeaveSaveFinished);
+            PDFDeferredDeletion::connect(part, &PDFAppOcrProjectPart::statusTextChanged, this, &PDFAppToolGUIOcr::onProjectStatusChanged);
+        }
+    }
+
+    // The regions of the canvas (a part of a tool contribution): their selection says its status (frames 24, 25)
+    if (PDFAppOcrCanvasRegions* regions = PDFAppOcrCanvasRegions::get(m_workspace); regions && m_connectedRegions.data() != regions)
+    {
+        m_connectedRegions = regions;
+        PDFDeferredDeletion::connect(regions, &PDFAppOcrCanvasRegions::selectedRegionChanged, this, &PDFAppToolGUIOcr::onStatusChanged);
+    }
+}
+
+QString PDFAppToolGUIOcr::getStageO4StatusText() const
+{
+    PDFAppOcrWorkspace* workspace = m_workspace;
+    if (!workspace || workspace->isShutDown())
+    {
+        return QString();
+    }
+    const PDFOCRDocumentState* state = workspace->getState();
+
+    // A selected region (frames 24, 25) is said by its mode (the hint of the active mode, PDFAppOcrRegionSelectMode);
+    // the selection changed within the mode tells the status by selectedRegionChanged (connectStageO4Sources).
+    // The project (frames 104, 108), while the phase it was said in lasts:
+    if (!m_projectStatusText.isEmpty() && m_projectStatusPhase == state->getPhase() && m_projectStatusRevision == state->getRevision())
+    {
+        return m_projectStatusText;
+    }
+    return QString();
 }
 
 bool PDFAppToolGUIOcr::isDocumentReloadDeferred() const
@@ -1165,10 +1378,33 @@ void PDFAppToolGUIOcr::onShellStateChanged(pdf::PDFDocumentToolShell::State stat
                                     m_workspace->getApplyKind() == PDFOCRToolPlan::Kind::Apply);
     }
 
+    // The result dialog of a write: its decision tells a copy that was saved (stage O4, a written copy counts as
+    // written). The dialog is the shell's (a foreign sender), connected once per dialog.
+    if (state == PDFDocumentToolShell::State::Deciding && m_workspace->isApplyPrepared() && m_workspace->getApplyKind() == PDFOCRToolPlan::Kind::Apply)
+    {
+        if (PDFDocumentToolShell* shell = getShell())
+        {
+            if (PDFAppToolResultDialog* dialog = shell->getResultDialog(); dialog && m_connectedResultDialog.data() != dialog)
+            {
+                m_connectedResultDialog = dialog;
+                PDFDeferredDeletion::connect(dialog, &PDFAppToolResultDialog::decided, this, &PDFAppToolGUIOcr::onResultDecided);
+            }
+        }
+    }
+
     // The end of the run of a write (kept, saved as a copy, discarded, stopped, failed, nothing to do): the last call
     if (state == PDFDocumentToolShell::State::Editing)
     {
         finishApply();
+    }
+}
+
+void PDFAppToolGUIOcr::onResultDecided(const pdf::PDFAppToolResultOutcome& outcome)
+{
+    // Before or after finishApply (the order of the slots of the dialog): the workspace takes both. The last call.
+    if (outcome.action == PDFAppToolResultOutcome::Action::CopySaved && !PDFDeferredDeletion::isRetired(this) && m_workspace && !m_workspace->isShutDown())
+    {
+        m_workspace->noteCopySaved();
     }
 }
 
@@ -1983,6 +2219,19 @@ QString PDFAppToolGUIOcr::getReviewStatusText() const
             const QString confidence = word->confidence.isAvailable() ? tr("%1/100").arg(PDFAppLocale::formatNumber(qint64(std::lround(*word->confidence.normalized))))
                                                                       : tr("unknown confidence");
             return getWordSelectedStatusText(word->text, confidence);
+        }
+    }
+
+    // Stage O4, frame 62: a region of the page without text (the review part reads one page)
+    if (const QWidget* reviewPage = panel->getTabPage(PDFAppOcrPanelPart::TabReview))
+    {
+        if (const PDFAppOcrReviewPart* reviewPart = reviewPage->findChild<PDFAppOcrReviewPart*>())
+        {
+            const QString regionText = reviewPart->getRegionStatusText();
+            if (!regionText.isEmpty())
+            {
+                return regionText;
+            }
         }
     }
     return getReviewTabStatusText();

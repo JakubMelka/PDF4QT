@@ -26,8 +26,10 @@
 #include "pdfappglobal.h"
 
 #include <QAbstractButton>
+#include <QCheckBox>
 #include <QMenu>
 #include <QPointer>
+#include <QPushButton>
 #include <QScrollArea>
 #include <QVBoxLayout>
 #include <QWidget>
@@ -36,8 +38,6 @@
 #include <vector>
 
 class QButtonGroup;
-class QCheckBox;
-class QPushButton;
 class QToolButton;
 
 namespace pdf

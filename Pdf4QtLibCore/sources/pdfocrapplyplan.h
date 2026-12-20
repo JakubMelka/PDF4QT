@@ -163,6 +163,30 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRApplyWork
     std::vector<PDFInteger> matchingPages;
 };
 
+/// THE CONFIRMATION OF A LOSSY COMPRESSION (stage O4; frames convert-ocr-compression, -preview and
+/// -confirmed): what the user confirmed in the preview by "Confirm for N Pages" - the settings of
+/// the compression of that moment (with the images excluded in the preview) and the pages that
+/// were to be written. A VALUE in the revision data of the state
+/// (PDFOCRDocumentState::getRevisionData<PDFOCRCompressionConfirmation>), written only by
+/// PDFOCRApplyPlanner::confirmCompression and read only by PDFOCRApplyPlanner::isCompressionConfirmed.
+///
+/// It COVERS a write when its settings are EQUAL to the settings of the write (every value,
+/// the excluded images in their order too) and EVERY page to write was among the confirmed pages
+/// (fewer pages are covered: the user saw more than is written; a page that was not among them
+/// is not). What loses it: any change of a value of the compression or of the excluded images, a
+/// page to write that was not confirmed (a page checked or recognized after the confirmation),
+/// and every new revision (the state drops its revision data: the images are other objects). What
+/// does NOT lose it: a correction of a word, a review mark, the checked pages getting fewer - the
+/// images of the pages are the same.
+struct PDF4QTLIBCORESHARED_EXPORT PDFOCRCompressionConfirmation
+{
+    bool isConfirmed = false;
+    PDFOCRCompressionSettings settings;
+    std::set<PDFInteger> pages;
+
+    bool covers(const PDFOCRCompressionSettings& writeSettings, const std::vector<PDFInteger>& pagesToWrite) const;
+};
+
 /// THE PLAN OF AN APPLY AND OF A REMOVAL OF THE TEXT LAYER (requirement W06). BUILT BY STAGE O2
 /// (package of the apply), which also writes PDFDocumentToolOcr::executePlan.
 ///
@@ -231,6 +255,55 @@ public:
     /// THE ONE HOME of the compression of a write: the compression of \p configuration when
     /// PDFOCRHeadlessRun::isCompressionModeAllowed accepts its mode, otherwise Off (decision E)
     static PDFOCRCompressionSettings getWriteCompression(const PDFOCRConfiguration& configuration);
+
+    // THE GATE OF A LOSSY COMPRESSION (stage O4; see PDFOCRCompressionConfirmation). K11 built
+    // the value and the rule; THE PACKAGE OF THE OUTPUT switches the write over to them, in two
+    // places of pdfocrapplyplan.cpp and nowhere else: the forecast gets the gate
+    // getCompressionNotConfirmedText when !isCompressionConfirmed(state, compression of the
+    // configuration, its pagesToWrite) - after the gates of the certification, before "nothing to
+    // write" - and createPlan takes getConfirmedWriteCompression(state, pages to write) in place
+    // of getWriteCompression(configuration). PDFOCRHeadlessRun::isCompressionModeAllowed stays
+    // what it is (the headless run has no preview: no lossy mode there).
+
+    /// "Confirm for N Pages": stores the confirmation of \p settings for the pages \p request
+    /// writes now (getPagesToWrite) in the revision data of the state. Refused - nothing is stored -
+    /// without a revision, for settings that are not lossy or not valid
+    /// (PDFOCRCompressionSettings::validate), and when no page would be written. \p pageCount (may
+    /// be nullptr) gets the count of the confirmed pages.
+    static PDFOCRPartOutcome confirmCompression(PDFOCRDocumentState* state,
+                                                const PDFOCRApplyRequest& request,
+                                                const PDFOCRCompressionSettings& settings,
+                                                int* pageCount);
+
+    /// The confirmation is forgotten (the mode switched away from a lossy one may keep it: it
+    /// covers nothing then; this is for an explicit "confirm again")
+    static void clearCompressionConfirmation(PDFOCRDocumentState* state);
+
+    /// A write of \p pagesToWrite with \p settings needs no (further) confirmation: the settings
+    /// are not lossy, or the kept confirmation covers them. Linear in the pages to write
+    /// (logarithmic each).
+    static bool isCompressionConfirmed(const PDFOCRDocumentState* state,
+                                       const PDFOCRCompressionSettings& settings,
+                                       const std::vector<PDFInteger>& pagesToWrite);
+
+    /// The count of the confirmed pages when the kept confirmation covers that write, else 0 (the
+    /// row "Confirmed in the preview for N pages")
+    static int getConfirmedPageCount(const PDFOCRDocumentState* state,
+                                     const PDFOCRCompressionSettings& settings,
+                                     const std::vector<PDFInteger>& pagesToWrite);
+
+    /// The compression a write of \p pagesToWrite uses: the compression of the configuration of
+    /// the session when it is Off or lossless, or lossy and confirmed for these pages; otherwise
+    /// Off (the gate of the forecast has refused that write before)
+    static PDFOCRCompressionSettings getConfirmedWriteCompression(const PDFOCRDocumentState* state,
+                                                                  const std::vector<PDFInteger>& pagesToWrite);
+
+    /// "Apply to PDF: the lossy compression must be checked and confirmed in the preview first"
+    /// is the status of the page (its prefix is the page's); this is the sentence of the gate
+    static QString getCompressionNotConfirmedText();
+
+    /// The refusal of confirmCompression for settings that are not lossy
+    static QString getCompressionNotLossyText();
 
     /// The text of a reason ("existing text"), lower case, to follow the page numbers
     static QString getSkipReasonText(PDFOCRApplySkipReason reason);

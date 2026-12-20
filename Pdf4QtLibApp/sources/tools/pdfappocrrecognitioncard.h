@@ -47,11 +47,25 @@ class PDFAppOcrWorkspace;
 /// One item of a list of the Settings tab: the value it writes and its row of the panel
 struct PDF4QTLIBAPPSHARED_EXPORT PDFAppOcrChoice
 {
+    /// The kind of a row of the list (C-8): a choice, a caption of a group ("43 PAGES TO WRITE") or a divider of
+    /// the frames - the two last have no value, cannot be chosen and are skipped by the arrow keys, by typing and by
+    /// setValue (the values of the choices find their rows as before)
+    enum class Kind
+    {
+        Item,
+        Caption,
+        Divider
+    };
+
     int value = 0;
     QString title;
     QString description;
     QString iconName;
     QString tileText;       ///< A text of the tile instead of the icon ("1" of the engine mode)
+    Kind kind = Kind::Item;
+
+    static PDFAppOcrChoice createCaption(const QString& text);
+    static PDFAppOcrChoice createDivider();
 };
 
 /// A list of the Settings tab (frames convert-ocr-menus-*): a select whose list has the tile rows of
@@ -81,6 +95,12 @@ public:
 
     /// The index of the item of the value, -1 = none
     int findValue(int value) const;
+
+    /// The number of the choices (captions and dividers left out)
+    int getChoiceCount() const;
+
+    /// The row is a caption or a divider (no value)
+    bool isDecorationRow(int index) const;
 
     /// The item of the value is a switch, not a choice ("Show all layouts"): its check mark is
     /// \p isChecked, whatever item is current

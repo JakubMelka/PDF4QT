@@ -31,6 +31,7 @@
 
 #include "pdfappcontext.h"
 #include "pdfapplocale.h"
+#include "pdfappocrcompressionpreview.h"
 #include "pdfappocrcontributions.h"
 #include "pdfappocrfeatures.h"
 #include "pdfappocrimagesection.h"
@@ -77,6 +78,7 @@
 #include <QStandardItemModel>
 #include <QTemporaryDir>
 #include <QThread>
+#include <QThreadPool>
 #include <QToolButton>
 #include <QtTest>
 
@@ -144,6 +146,25 @@ private slots:
     // The fixes after the review R11c (stage O3, FX11c)
     void forecastKeptOverARun();
 
+    // The lossy compression and its preview (stage O4, package OUTPUT)
+    void outputBlockCompression();
+    void outputBlockOpensThePreview();
+    void excludedImagesEmptiedPerRevision();
+    void previewDialog();
+    void previewDialogConfirms();
+    void previewDialogClosedByANewRevision();
+    void comparisonHalves();
+    void previewDeletionOrder();
+
+    // The fix wave of stage O4 (FX12b)
+    void choiceBoxCaptionAndDivider();
+    void previewFactsOfADocumentFilter();
+    void previewTellsKeptImages();
+    void previewCancelKeepsTheConfirmation();
+    void previewConfirmWaitsForThePreview();
+    void previewDialogDeletionOrder_data();
+    void previewDialogDeletionOrder();
+
 private:
     static int timeout(int milliseconds = 30000);
 
@@ -156,6 +177,15 @@ private:
     /// A result of a page of the held revision with \p wordCount words
     static bool addResult(pdf::PDFAppOcrWorkspace* workspace, pdf::PDFInteger pageIndex, pdf::PDFOCRPageState state, int wordCount);
 
+    /// A result a write takes: two words with their boxes on the page (the validation of the writer)
+    static bool addWritableResult(pdf::PDFAppOcrWorkspace* workspace, pdf::PDFInteger pageIndex);
+
+    /// A workspace of a scan of \p pageCount pages, each with a result a write takes, all checked
+    static bool setUpWritablePages(pdf::PDFAppOcrWorkspace* workspace, int pageCount);
+
+    /// The lossy compression of the text scans in the configuration of the workspace
+    static bool setTextScanCompression(pdf::PDFAppOcrWorkspace* workspace);
+
     /// A plan of hand-written pages
     static pdf::PDFOCRRunPagePlan pagePlan(pdf::PDFInteger pageIndex, pdf::PDFOCRRunPagePlan::Outcome outcome, pdf::PDFOCRRunPagePlan::SkipReason reason);
 
@@ -165,6 +195,13 @@ private:
     /// A scan built in memory: each page a gray image with a dark bar; the pages of \p textPages
     /// carry a line of visible text (Helvetica) instead
     static pdf::PDFDocumentPointer createScan(int pageCount, const std::set<int>& textPages);
+
+    /// A document of one page 300 x 400 with one image XObject over the page: DeviceGray, 8 bits, the declared size
+    /// \p width x \p height, the samples \p samples, the filter \p filterName (empty = none)
+    static pdf::PDFDocumentPointer createImagePage(int width, int height, const QByteArray& filterName, const QByteArray& samples);
+
+    /// The workspace on \p document with a result a write takes on each page, all checked
+    static bool setUpWritableDocument(pdf::PDFAppOcrWorkspace* workspace, const pdf::PDFDocumentPointer& document);
 
     /// A run of one worker without blank page detection over the test engine, whose handler waits
     /// in each page until the gate opens (it does not notice a stop)
@@ -259,6 +296,183 @@ bool AppToolOcrSettingsTest::addResult(pdf::PDFAppOcrWorkspace* workspace, pdf::
         result.blocks.push_back(block);
     }
     return workspace->getState()->setPageResult(workspace->getState()->getRevision(), result);
+}
+
+bool AppToolOcrSettingsTest::addWritableResult(pdf::PDFAppOcrWorkspace* workspace, pdf::PDFInteger pageIndex)
+{
+    pdf::PDFOCRPageResult result;
+    result.pageIndex = pageIndex;
+    result.state = pdf::PDFOCRPageState::Done;
+    result.pageFingerprint = QByteArrayLiteral("fingerprint");
+    result.generation = 1;
+    pdf::PDFOCRBlock block;
+    block.id = result.allocateId();
+    pdf::PDFOCRLine line;
+    line.id = result.allocateId();
+    for (int i = 0; i < 2; ++i)
+    {
+        pdf::PDFOCRWord word;
+        word.id = result.allocateId();
+        word.text = QStringLiteral("word%1").arg(i);
+        word.originalText = word.text;
+        word.quad = pdf::PDFOCRQuad::fromRect(QRectF(20 + 60 * i, 40, 40, 12));
+        word.confidence = pdf::PDFOCRConfidence::fromRaw(95.0, 0.0, 100.0, pdf::PDFOCRConfidenceLevel::Word);
+        line.words.push_back(std::move(word));
+    }
+    line.updateGeometryFromWords();
+    block.lines.push_back(std::move(line));
+    block.updateGeometryFromLines();
+    result.blocks.push_back(std::move(block));
+    return workspace->getState()->setPageResult(workspace->getState()->getRevision(), result);
+}
+
+bool AppToolOcrSettingsTest::setUpWritablePages(pdf::PDFAppOcrWorkspace* workspace, int pageCount)
+{
+    if (!useTestEngine(workspace, { QStringLiteral("eng") }) || !workspace->setDocument(createScan(pageCount, {}), 1, QString(), pdf::PDFDocumentToolRenderContext()))
+    {
+        return false;
+    }
+
+    std::set<pdf::PDFInteger> pages;
+    for (pdf::PDFInteger pageIndex = 0; pageIndex < pageCount; ++pageIndex)
+    {
+        if (!addWritableResult(workspace, pageIndex))
+        {
+            return false;
+        }
+        pages.insert(pageIndex);
+    }
+    workspace->getState()->setCheckedPages(pages);
+    return int(workspace->getApplyForecast().pagesToWrite.size()) == pageCount;
+}
+
+pdf::PDFDocumentPointer AppToolOcrSettingsTest::createImagePage(int width, int height, const QByteArray& filterName, const QByteArray& samples)
+{
+    pdf::PDFDocumentBuilder builder;
+    const pdf::PDFObjectReference page = builder.appendPage(QRectF(0, 0, 300, 400));
+
+    pdf::PDFDictionaryBuilder imageDictionary;
+    imageDictionary.addEntry(pdf::PDFInplaceOrMemoryString("Type"), pdf::PDFObject::createName("XObject"));
+    imageDictionary.addEntry(pdf::PDFInplaceOrMemoryString("Subtype"), pdf::PDFObject::createName("Image"));
+    imageDictionary.addEntry(pdf::PDFInplaceOrMemoryString("Width"), pdf::PDFObject::createInteger(width));
+    imageDictionary.addEntry(pdf::PDFInplaceOrMemoryString("Height"), pdf::PDFObject::createInteger(height));
+    imageDictionary.addEntry(pdf::PDFInplaceOrMemoryString("ColorSpace"), pdf::PDFObject::createName("DeviceGray"));
+    imageDictionary.addEntry(pdf::PDFInplaceOrMemoryString("BitsPerComponent"), pdf::PDFObject::createInteger(8));
+    if (!filterName.isEmpty())
+    {
+        imageDictionary.addEntry(pdf::PDFInplaceOrMemoryString("Filter"), pdf::PDFObject::createName(filterName));
+    }
+    imageDictionary.addEntry(pdf::PDFInplaceOrMemoryString(pdf::PDF_STREAM_DICT_LENGTH), pdf::PDFObject::createInteger(samples.size()));
+    QByteArray imageData = samples;
+    const pdf::PDFObjectReference image = builder.addObject(pdf::PDFObject::createStream(pdf::PDFStream(std::move(imageDictionary), std::move(imageData))));
+
+    QByteArray content("q 300 0 0 400 0 0 cm /Im1 Do Q\n");
+    pdf::PDFDictionaryBuilder contentDictionary;
+    contentDictionary.addEntry(pdf::PDFInplaceOrMemoryString(pdf::PDF_STREAM_DICT_LENGTH), pdf::PDFObject::createInteger(content.size()));
+    const pdf::PDFObjectReference contentReference = builder.addObject(pdf::PDFObject::createStream(pdf::PDFStream(std::move(contentDictionary), std::move(content))));
+
+    pdf::PDFDictionaryBuilder xobjects;
+    xobjects.addEntry(pdf::PDFInplaceOrMemoryString("Im1"), pdf::PDFObject::createReference(image));
+    pdf::PDFDictionaryBuilder resources;
+    resources.addEntry(pdf::PDFInplaceOrMemoryString("XObject"), pdf::PDFObject::createDictionary(std::move(xobjects)));
+    pdf::PDFDictionaryBuilder pageUpdate;
+    pageUpdate.addEntry(pdf::PDFInplaceOrMemoryString("Resources"), pdf::PDFObject::createDictionary(std::move(resources)));
+    pageUpdate.addEntry(pdf::PDFInplaceOrMemoryString("Contents"), pdf::PDFObject::createReference(contentReference));
+    builder.mergeTo(page, pdf::PDFObject::createDictionary(std::move(pageUpdate)));
+    return pdf::PDFDocumentPointer(new pdf::PDFDocument(builder.build()));
+}
+
+bool AppToolOcrSettingsTest::setUpWritableDocument(pdf::PDFAppOcrWorkspace* workspace, const pdf::PDFDocumentPointer& document)
+{
+    if (!document || !useTestEngine(workspace, { QStringLiteral("eng") }) || !workspace->setDocument(document, 1, QString(), pdf::PDFDocumentToolRenderContext()))
+    {
+        return false;
+    }
+
+    std::set<pdf::PDFInteger> pages;
+    for (pdf::PDFInteger pageIndex = 0; pageIndex < pdf::PDFInteger(document->getCatalog()->getPageCount()); ++pageIndex)
+    {
+        if (!addWritableResult(workspace, pageIndex))
+        {
+            return false;
+        }
+        pages.insert(pageIndex);
+    }
+    workspace->getState()->setCheckedPages(pages);
+    return workspace->getApplyForecast().pagesToWrite.size() == pages.size();
+}
+
+void AppToolOcrSettingsTest::previewFactsOfADocumentFilter()
+{
+    // R12b-1: an image whose filter name is "<b>x</b>" (an unknown filter: the samples are read as they are): the facts
+    // line names it as plain text - never bold rich text; the core keeps only letters and digits of an unknown name
+    AppToolShellFixture fixture;
+    PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::OutputSection, true);
+    QByteArray samples(150 * 200, '\xF0');
+    for (int y = 30; y < 50; ++y)
+    {
+        for (int x = 20; x < 120; ++x)
+        {
+            samples[y * 150 + x] = char(20);
+        }
+    }
+    pdf::PDFAppOcrWorkspace workspace(fixture.context.get(), nullptr);
+    QVERIFY(setUpWritableDocument(&workspace, createImagePage(150, 200, QByteArrayLiteral("<b>x</b>"), samples)));
+    QVERIFY(setTextScanCompression(&workspace));
+    QWidget host;
+    pdf::PDFAppOcrOutputBlock* block = new pdf::PDFAppOcrOutputBlock(&workspace, &host);
+    host.show();
+    block->requestPreview();
+    QPointer<pdf::PDFAppOcrCompressionPreviewDialog> dialog = block->getPreviewDialog();
+    QVERIFY(dialog);
+    QTRY_VERIFY_WITH_TIMEOUT(dialog->getPendingRequest() == 0, timeout());
+    QVERIFY2(dialog->getShownPreview().outcome.isDone(), qPrintable(dialog->getShownPreview().outcome.reason));
+    QCOMPARE(dialog->getShownPreview().originalEncoding, QStringLiteral("bxb"));
+    QCOMPARE(dialog->getFactsLabel()->textFormat(), Qt::PlainText);
+    QVERIFY(dialog->getFactsLabel()->text().contains(QStringLiteral(", bxb · New: ")));
+    QVERIFY(!dialog->getFactsLabel()->text().contains(QLatin1Char('<')));
+    dialog->reject();
+    AppToolShellFixture::settle();
+}
+
+void AppToolOcrSettingsTest::previewTellsKeptImages()
+{
+    // C-1: an image above the bound of the preview (90 megapixels declared) is kept as it is by a lossy write - the
+    // facts line and the hint say so, in plain text
+    AppToolShellFixture fixture;
+    PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::OutputSection, true);
+    pdf::PDFAppOcrWorkspace workspace(fixture.context.get(), nullptr);
+    QVERIFY(setUpWritableDocument(&workspace, createImagePage(10000, 9000, QByteArray(), QByteArray(64, '\xFF'))));
+    QVERIFY(setTextScanCompression(&workspace));
+    QWidget host;
+    pdf::PDFAppOcrOutputBlock* block = new pdf::PDFAppOcrOutputBlock(&workspace, &host);
+    host.show();
+    block->requestPreview();
+    QPointer<pdf::PDFAppOcrCompressionPreviewDialog> dialog = block->getPreviewDialog();
+    QVERIFY(dialog);
+    QTRY_VERIFY_WITH_TIMEOUT(dialog->getPendingRequest() == 0, timeout());
+    const pdf::PDFOCRCompressionImagePreview& shown = dialog->getShownPreview();
+    QVERIFY(shown.isKept);
+    QVERIFY(!shown.outcome.isDone());
+    QVERIFY(!dialog->getFactsLabel()->isHidden());
+    QCOMPARE(dialog->getFactsLabel()->text(), shown.outcome.reason);
+    QVERIFY(dialog->getFactsLabel()->text().contains(QStringLiteral("keeps it as it is")));
+    QCOMPARE(shown.keptImages, 1);
+    QVERIFY(dialog->getHintLabel()->text().startsWith(pdf::PDFAppOcrCompressionPreviewDialog::getKeptImagesText(1)));
+    QVERIFY(dialog->getHintLabel()->text().startsWith(QStringLiteral("1 images of this page stay as they are: ")) ||
+            dialog->getHintLabel()->text().startsWith(QStringLiteral("1 image of this page stay as they are: ")));
+
+    // "Confirm for 1 Pages" stays the count of the pages the confirmation covers
+    QCOMPARE(dialog->getConfirmButton()->text(), pdf::PDFAppOcrCompressionPreviewDialog::getConfirmText(1));
+    dialog->reject();
+    AppToolShellFixture::settle();
+}
+
+bool AppToolOcrSettingsTest::setTextScanCompression(pdf::PDFAppOcrWorkspace* workspace)
+{
+    pdf::PDFOCRCompressionSettings compression = Binder::getConfiguration(workspace).compression;
+    compression.mode = pdf::PDFOCRCompressionMode::BitonalTextScans;
+    return Binder::setCompression(workspace, compression, nullptr);
 }
 
 pdf::PDFOCRRunPagePlan AppToolOcrSettingsTest::pagePlan(pdf::PDFInteger pageIndex, pdf::PDFOCRRunPagePlan::Outcome outcome, pdf::PDFOCRRunPagePlan::SkipReason reason)
@@ -405,28 +619,35 @@ void AppToolOcrSettingsTest::choiceTables()
     QCOMPARE(models[2].value, int(pdf::PDFOCRModelProfile::Best));
     QCOMPARE(models[2].title, QStringLiteral("Quality"));
 
-    // Frames convert-ocr-menus-layout (five + the switch) and -menus-layout-all (twelve + the switch)
+    // Frames convert-ocr-menus-layout (five, a divider, the switch) and -menus-layout-all (twelve, a divider, the
+    // switch) - C-8: the divider of the frames is a row without a value
+    using ChoiceKind = pdf::PDFAppOcrChoice::Kind;
     const std::vector<pdf::PDFAppOcrChoice> basic = Card::getLayoutChoices(false);
-    QCOMPARE(basic.size(), size_t(6));
-    const std::vector<int> basicValues = { 3, 4, 6, 7, 11, Card::SHOW_ALL_LAYOUTS };
+    QCOMPARE(basic.size(), size_t(7));
+    const std::vector<int> basicValues = { 3, 4, 6, 7, 11, -1, Card::SHOW_ALL_LAYOUTS };
     for (size_t i = 0; i < basic.size(); ++i)
     {
-        QCOMPARE(basic[i].value, basicValues[i]);
+        QCOMPARE(basic[i].kind, i == 5 ? ChoiceKind::Divider : ChoiceKind::Item);
+        if (basic[i].kind == ChoiceKind::Item)
+        {
+            QCOMPARE(basic[i].value, basicValues[i]);
+        }
     }
     QCOMPARE(basic[0].description, QStringLiteral("Finds columns and blocks itself"));
     QCOMPARE(basic[4].description, QStringLiteral("As much text as possible, no order (forms, posters)"));
-    QCOMPARE(basic[5].description, QStringLiteral("All 12 layouts with their number"));
+    QCOMPARE(basic[6].description, QStringLiteral("All 12 layouts with their number"));
     const std::vector<pdf::PDFAppOcrChoice> all = Card::getLayoutChoices(true);
-    QCOMPARE(all.size(), size_t(13));
+    QCOMPARE(all.size(), size_t(14));
     QCOMPARE(all[0].description, QStringLiteral("3 · Finds columns and blocks itself"));
     QCOMPARE(all[5].title, QStringLiteral("Automatic with orientation detection"));
     QCOMPARE(all[5].description, QStringLiteral("1 · Also detects the orientation and the script"));
     QCOMPARE(all[11].description, QStringLiteral("13 · One text line without engine adjustments"));
-    QCOMPARE(all[12].description, QStringLiteral("Turn off to offer only the five layouts above"));
+    QCOMPARE(all[12].kind, ChoiceKind::Divider);
+    QCOMPARE(all[13].description, QStringLiteral("Turn off to offer only the five layouts above"));
     for (const pdf::PDFAppOcrChoice& choice : all)
     {
         // OrientationOnly (0) and SegmentationOnly (2) recognize no text
-        QVERIFY(choice.value != 0 && choice.value != 2);
+        QVERIFY(choice.kind != ChoiceKind::Item || (choice.value != 0 && choice.value != 2));
     }
 
     // Frame convert-ocr-menus-existing-text: the drawn regions only with the regions of stage O4
@@ -459,26 +680,42 @@ void AppToolOcrSettingsTest::choiceTables()
     QCOMPARE(Image::getRotationChoices()[3].value, 270);
     QCOMPARE(Image::getBinarizationChoices()[1].title, QStringLiteral("Otsu (PDF4QT)"));
 
-    // Owner E: the modes the one rule allows - Off and Lossless, never a lossy one
+    // Frame convert-ocr-menus-output (stage O4): the four modes - a lossy one is written only after the
+    // confirmation of the preview (the gate of the planner, UnitTestsOCRCompression)
     const std::vector<pdf::PDFAppOcrChoice> compression = Output::getModeChoices();
-    QCOMPARE(compression.size(), size_t(2));
+    QCOMPARE(compression.size(), size_t(4));
     QCOMPARE(compression[0].value, int(pdf::PDFOCRCompressionMode::Off));
     QCOMPARE(compression[1].value, int(pdf::PDFOCRCompressionMode::Lossless));
-    for (const pdf::PDFAppOcrChoice& choice : compression)
-    {
-        QVERIFY(pdf::PDFOCRHeadlessRun::isCompressionModeAllowed(pdf::PDFOCRCompressionMode(choice.value)));
-    }
+    QCOMPARE(compression[2].value, int(pdf::PDFOCRCompressionMode::BitonalTextScans));
+    QCOMPARE(compression[2].title, QStringLiteral("Black and white text scans"));
+    QCOMPARE(compression[2].description, QStringLiteral("Lossy – gray and color scans become black and white · opens the preview"));
+    QCOMPARE(compression[3].value, int(pdf::PDFOCRCompressionMode::Custom));
+    QCOMPARE(compression[3].description, QStringLiteral("Possibly lossy – image optimizer settings (JPEG, downsampling)"));
     QCOMPARE(Output::getEncodingChoices()[1].tileText, QStringLiteral("JB2"));
+
+    // Frame convert-ocr-compression-menus (Threshold)
+    const std::vector<pdf::PDFAppOcrChoice> threshold = Output::getThresholdChoices();
+    QCOMPARE(threshold.size(), size_t(3));
+    QCOMPARE(threshold[0].title, QStringLiteral("Automatic (Otsu)"));
+    QCOMPARE(threshold[1].iconName, QStringLiteral("threshold-adaptive"));
+    QCOMPARE(threshold[2].value, int(pdf::PDFOCRThresholdMethod::Manual));
+    QCOMPARE(threshold[2].description, QStringLiteral("The value in the field next to the list, 0 – 255"));
 
     // Every icon of the lists exists in the icons of the design
     std::vector<pdf::PDFAppOcrChoice> every = all;
     for (const std::vector<pdf::PDFAppOcrChoice>& list : { models, Card::getExistingTextChoices(true), mixed, resolutions, Image::getRotationChoices(),
-                                                           Image::getBinarizationChoices(), compression, Output::getEncodingChoices() })
+                                                           Image::getBinarizationChoices(), compression, Output::getEncodingChoices(), threshold,
+                                                           pdf::PDFAppOcrCompressionPreviewDialog::getZoomChoices() })
     {
         every.insert(every.end(), list.cbegin(), list.cend());
     }
     for (const pdf::PDFAppOcrChoice& choice : every)
     {
+        // A divider of the frames (C-8) has neither an icon nor a tile
+        if (choice.kind != pdf::PDFAppOcrChoice::Kind::Item)
+        {
+            continue;
+        }
         QVERIFY2(choice.iconName.isEmpty() ? !choice.tileText.isEmpty() : pdf::PDFThemeIcons::hasIcon(choice.iconName), qPrintable(choice.title));
     }
 }
@@ -525,6 +762,78 @@ void AppToolOcrSettingsTest::noteText()
     const QString text = Card::getNoteText(many, many.skipCount, 0, {});
     QCOMPARE(text.count(QStringLiteral("visible text")), Card::NOTE_PAGES);
     QVERIFY(text.contains(QStringLiteral(", …)")));
+
+    // R12b-15, frame 19 (only the drawn regions): the page whose region lies over the existing text
+    pdf::PDFOCRRunPlan regions;
+    regions.recognizeCount = 46;
+    regions.skipCount = 2;
+    Plan overText = pagePlan(3, Plan::Outcome::Recognize, Plan::SkipReason::None);
+    overText.isRegionOverText = true;
+    regions.pages.push_back(overText);
+    regions.pages.push_back(pagePlan(4, Plan::Outcome::Skip, Plan::SkipReason::MixedContent));
+    regions.pages.push_back(pagePlan(5, Plan::Outcome::Skip, Plan::SkipReason::OwnLayer));
+    QCOMPARE(Card::getNoteText(regions, 48, 0, {}),
+             QStringLiteral("48 checked pages: 46 to recognize, 2 to skip (5: text and scanned images, 6: text layer from PDF4QT). Page 4: its region covers the existing text, so it is recognized for export only."));
+
+    // Two such pages: one sentence (no frame)
+    Plan secondOverText = pagePlan(9, Plan::Outcome::Recognize, Plan::SkipReason::None);
+    secondOverText.isRegionOverText = true;
+    regions.pages.push_back(secondOverText);
+    QVERIFY(Card::getNoteText(regions, 48, 0, {}).endsWith(QStringLiteral(" Pages 4, 10: their regions cover the existing text, so they are recognized for export only.")));
+}
+
+void AppToolOcrSettingsTest::choiceBoxCaptionAndDivider()
+{
+    // C-8: a caption and a divider have no value - never chosen by the arrow keys, by typing, by setValue or by an
+    // activation; the values of the choices find their rows as before
+    QWidget host;
+    pdf::PDFAppOcrChoiceBox* box = new pdf::PDFAppOcrChoiceBox(QStringLiteral("box"), 200, &host);
+    box->setChoices({ pdf::PDFAppOcrChoice::createCaption(QStringLiteral("GROUP")),
+                      pdf::PDFAppOcrChoice{ 10, QStringLiteral("Alpha"), QString(), QString(), QString() },
+                      pdf::PDFAppOcrChoice::createDivider(),
+                      pdf::PDFAppOcrChoice{ 20, QStringLiteral("Beta"), QString(), QString(), QString() } });
+    host.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&host));
+    QCOMPARE(box->count(), 4);
+    QCOMPARE(box->getChoiceCount(), 2);
+    QVERIFY(box->isDecorationRow(0));
+    QVERIFY(box->isDecorationRow(2));
+    QVERIFY(!box->isDecorationRow(1));
+    QCOMPARE(box->findValue(10), 1);
+    QCOMPARE(box->findValue(20), 3);
+    QCOMPARE(box->findValue(0), -1);
+    QVERIFY(!(box->model()->flags(box->model()->index(0, 0)) & Qt::ItemIsEnabled));
+    QVERIFY(!(box->model()->flags(box->model()->index(2, 0)) & Qt::ItemIsEnabled));
+
+    QVERIFY(box->setValue(10));
+    QSignalSpy spy(box, &pdf::PDFAppOcrChoiceBox::valueChosen);
+    box->setFocus();
+
+    // The arrows skip the rows without a value: Up stays on Alpha, Down goes to Beta over the divider
+    QTest::keyClick(box, Qt::Key_Up);
+    QCOMPARE(box->getValue(-1), 10);
+    QTest::keyClick(box, Qt::Key_Down);
+    QCOMPARE(box->getValue(-1), 20);
+    QCOMPARE(box->currentIndex(), 3);
+    QTest::keyClick(box, Qt::Key_Up);
+    QCOMPARE(box->getValue(-1), 10);
+
+    // Typing the caption chooses nothing
+    QTest::keyClicks(box, QStringLiteral("G"));
+    QCOMPARE(box->getValue(-1), 10);
+
+    // An activation of a row without a value emits nothing
+    const int before = int(spy.count());
+    Q_EMIT box->activated(0);
+    Q_EMIT box->activated(2);
+    QCOMPARE(int(spy.count()), before);
+    for (const QList<QVariant>& arguments : spy)
+    {
+        QVERIFY(arguments.front().toInt() == 10 || arguments.front().toInt() == 20);
+    }
+
+    // The check mark is never on a row without a value
+    QVERIFY(!box->itemData(0, Qt::CheckStateRole).isValid() || box->itemData(0, Qt::CheckStateRole).toInt() == Qt::Unchecked);
 }
 
 void AppToolOcrSettingsTest::languagesButtonText()
@@ -899,16 +1208,18 @@ void AppToolOcrSettingsTest::binderValidatesAndStores()
         QCOMPARE(Binder::getConfiguration(&second).reviewThreshold, 55.0);
     }
 
-    // A write takes the compression from the configuration (its ONE home, read by the planner): an allowed mode as it
-    // is, a lossy one is Off (decision E)
+    // A write takes the compression from the configuration (its ONE home, read by the planner): Lossless as it is; a
+    // lossy mode is stored as it is (stage O4) and written only with the confirmation of the preview - without one
+    // the write would take Off (the forecast refuses it before)
     configuration.compression.mode = pdf::PDFOCRCompressionMode::Lossless;
     configuration.keepReviewDataInDocument = true;
     QVERIFY(Binder::setConfiguration(&workspace, configuration, &error));
-    QCOMPARE(pdf::PDFOCRApplyPlanner::getWriteCompression(Binder::getConfiguration(&workspace)).mode, pdf::PDFOCRCompressionMode::Lossless);
+    QCOMPARE(pdf::PDFOCRApplyPlanner::getConfirmedWriteCompression(workspace.getState(), { }).mode, pdf::PDFOCRCompressionMode::Lossless);
     QVERIFY(Binder::getConfiguration(&workspace).keepReviewDataInDocument);
     configuration.compression.mode = pdf::PDFOCRCompressionMode::BitonalTextScans;
     QVERIFY(Binder::setConfiguration(&workspace, configuration, &error));
-    QCOMPARE(pdf::PDFOCRApplyPlanner::getWriteCompression(Binder::getConfiguration(&workspace)).mode, pdf::PDFOCRCompressionMode::Off);
+    QCOMPARE(Binder::getConfiguration(&workspace).compression.mode, pdf::PDFOCRCompressionMode::BitonalTextScans);
+    QCOMPARE(pdf::PDFOCRApplyPlanner::getConfirmedWriteCompression(workspace.getState(), { }).mode, pdf::PDFOCRCompressionMode::Off);
 
     // The decisions of a run and the options of a write are stored, and loaded once per state
     pdf::PDFOCRRunPolicy policy;
@@ -1121,14 +1432,16 @@ void AppToolOcrSettingsTest::recognitionCardLayoutsSwitch()
     pdf::PDFAppOcrChoiceBox* layout = card->getLayoutBox();
 
     // Five layouts and the switch; the switch is no value, the list is filled again from the event loop
-    QCOMPARE(layout->count(), 6);
+    // (C-8: the divider before the switch is a row without a value - the choices are counted)
+    QCOMPARE(layout->getChoiceCount(), 6);
+    QCOMPARE(layout->count(), 7);
     QVERIFY(!card->isAllLayoutsShown());
     Q_EMIT layout->activated(layout->findValue(pdf::PDFAppOcrRecognitionCard::SHOW_ALL_LAYOUTS));
     QCOMPARE(Binder::getConfiguration(&workspace).layout, pdf::PDFOCRLayout::Automatic);
-    QCOMPARE(layout->count(), 6);
+    QCOMPARE(layout->getChoiceCount(), 6);
     QCoreApplication::processEvents();
     QVERIFY(card->isAllLayoutsShown());
-    QCOMPARE(layout->count(), 13);
+    QCOMPARE(layout->getChoiceCount(), 13);
     QCOMPARE(layout->getValue(-1), int(pdf::PDFOCRLayout::Automatic));
     QCOMPARE(layout->itemData(layout->findValue(pdf::PDFAppOcrRecognitionCard::SHOW_ALL_LAYOUTS), Qt::CheckStateRole).toInt(), int(Qt::Checked));
     layout->hidePopup();
@@ -1139,7 +1452,7 @@ void AppToolOcrSettingsTest::recognitionCardLayoutsSwitch()
     Q_EMIT layout->activated(layout->findValue(pdf::PDFAppOcrRecognitionCard::SHOW_ALL_LAYOUTS));
     QCoreApplication::processEvents();
     QVERIFY(card->isAllLayoutsShown());
-    QCOMPARE(layout->count(), 13);
+    QCOMPARE(layout->getChoiceCount(), 13);
 
     // A stored layout of the twelve shows the twelve (the old dialog, ST03)
     QWidget otherHost;
@@ -1152,7 +1465,7 @@ void AppToolOcrSettingsTest::recognitionCardLayoutsSwitch()
     Q_EMIT layout->activated(layout->findValue(pdf::PDFAppOcrRecognitionCard::SHOW_ALL_LAYOUTS));
     QCoreApplication::processEvents();
     QVERIFY(!card->isAllLayoutsShown());
-    QCOMPARE(layout->count(), 6);
+    QCOMPARE(layout->getChoiceCount(), 6);
     QCOMPARE(layout->getValue(-1), int(pdf::PDFOCRLayout::SingleLine));
     layout->hidePopup();
     AppToolShellFixture::settle();
@@ -1228,6 +1541,8 @@ void AppToolOcrSettingsTest::imageBlockWritesValues()
 
 void AppToolOcrSettingsTest::outputBlockModes()
 {
+    using Output = pdf::PDFAppOcrOutputBlock;
+
     AppToolShellFixture fixture;
     PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::OutputSection, true);
     pdf::PDFAppOcrWorkspace workspace(fixture.context.get(), nullptr);
@@ -1239,11 +1554,14 @@ void AppToolOcrSettingsTest::outputBlockModes()
     // Frame convert-ocr-section-output: Off, its text, no encoding; "Write only reviewed words" is
     // the review's (stage O3, owner 2026-12-17): hidden, the request of a write has it off and a
     // click of the hidden box writes nothing
-    QCOMPARE(block->getModeBox()->count(), 2);
+    QCOMPARE(block->getModeBox()->count(), 4);
     QCOMPARE(block->getModeBox()->getValue(-1), int(pdf::PDFOCRCompressionMode::Off));
     QCOMPARE(block->getModeLabel()->text(), QStringLiteral("The scanned images are not changed."));
     QVERIFY(block->getEncodingField()->isHidden());
     QVERIFY(block->getSharedImagesCheckBox()->isHidden());
+    QVERIFY(block->getLossyTag()->isHidden());
+    QVERIFY(block->getPreviewButton()->isHidden());
+    QVERIFY(block->getEstimateLabel()->isHidden());
     QVERIFY(block->getOnlyReviewedField()->isHidden());
     QVERIFY(!Binder::getApplyRequest(&workspace).onlyReviewedWords);
     QVERIFY(!workspace.getState()->getSessionData<pdf::PDFOCRApplyRequest>().onlyReviewedWords);
@@ -1270,13 +1588,22 @@ void AppToolOcrSettingsTest::outputBlockModes()
     block->getKeepReviewDataCheckBox()->click();
     QVERIFY(Binder::getConfiguration(&workspace).keepReviewDataInDocument);
 
-    // A lossy mode of a stored configuration is shown and written as Off
+    // Stage O4: a lossy mode of a stored configuration is shown as it is, with the tag "Lossy" (it is written only
+    // with the confirmation of the preview: UnitTestsOCRCompression); before a result "Preview…" says why it waits
     pdf::PDFOCRConfiguration lossy = Binder::getConfiguration(&workspace);
     lossy.compression.mode = pdf::PDFOCRCompressionMode::Custom;
     QVERIFY(Binder::setConfiguration(&workspace, lossy, nullptr));
-    QCOMPARE(block->getModeBox()->getValue(-1), int(pdf::PDFOCRCompressionMode::Off));
-    QCOMPARE(pdf::PDFOCRApplyPlanner::getWriteCompression(Binder::getConfiguration(&workspace)).mode, pdf::PDFOCRCompressionMode::Off);
-    QVERIFY(block->getEncodingField()->isHidden());
+    QCOMPARE(block->getModeBox()->getValue(-1), int(pdf::PDFOCRCompressionMode::Custom));
+    QVERIFY(!block->getLossyTag()->isHidden());
+    QVERIFY(!block->getEncodingField()->isHidden());
+    QVERIFY(!block->getCustomField()->isHidden());
+    QVERIFY(block->getThresholdField()->isHidden());
+    QVERIFY(!block->getPreviewButton()->isHidden());
+    QVERIFY(!block->getPreviewButton()->isEnabled());
+    QCOMPARE(block->getPreviewButton()->toolTip(), Output::getPreviewAfterRecognitionText());
+    QCOMPARE(block->getPreviewButton()->accessibleDescription(), Output::getPreviewAfterRecognitionText());
+    QCOMPARE(block->getEstimateLabel()->text(), QStringLiteral("The size is estimated and the preview opens after the recognition."));
+    QVERIFY(block->getConfirmedRow()->isHidden());
 
     // With the review of stage O3 the option is shown and writes the request
     PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::OnlyReviewedWords, true);
@@ -1308,7 +1635,8 @@ void AppToolOcrSettingsTest::sectionsByRuleB()
     QVERIFY(PDFAppOcrFeatures::isBuilt(PDFAppOcrFeature::OutputSection));
     QVERIFY(PDFAppOcrFeatures::isBuilt(PDFAppOcrFeature::LanguagesMenu));
     QCOMPARE(pdf::PDFAppOcrContributions::getSection(Slot::Recognition).size(), size_t(1));
-    QCOMPARE(pdf::PDFAppOcrContributions::getSection(Slot::Image).size(), size_t(1));
+    // The block of Image and its footer note, its own last block since stage O4 (after "Perspective correction")
+    QCOMPARE(pdf::PDFAppOcrContributions::getSection(Slot::Image).size(), size_t(2));
     QCOMPARE(pdf::PDFAppOcrContributions::getSection(Slot::Output).size(), size_t(1));
     {
         QWidget host;
@@ -2441,6 +2769,696 @@ void AppToolOcrSettingsTest::forecastKeptOverARun()
     AppToolShellFixture::settle();
     QCOMPARE(block->getOnlyReviewedCountLabel()->text(), QStringLiteral("1 of 40 words are written: the words you have confirmed or corrected."));
     QCOMPARE(workspace.getForecastPageCount(), afterRun + 1);
+}
+
+// -------------------------------------------------------------------------
+// The lossy compression and its preview (stage O4, package OUTPUT)
+// -------------------------------------------------------------------------
+
+void AppToolOcrSettingsTest::outputBlockCompression()
+{
+    // Frames convert-ocr-compression, -compression-menus and -compression-confirmed: the controls of the
+    // black and white text scans and of Custom, the estimate, the row of the confirmation - every value
+    // through the binder, the confirmation read from the rule of the planner (nothing kept by the block)
+    using Output = pdf::PDFAppOcrOutputBlock;
+    AppToolShellFixture fixture;
+    PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::OutputSection, true);
+    pdf::PDFAppOcrWorkspace workspace(fixture.context.get(), nullptr);
+    QVERIFY(setUpWritablePages(&workspace, 3));
+    QWidget host;
+    Output* block = new Output(&workspace, &host);
+    host.show();
+    QVERIFY(setTextScanCompression(&workspace));
+    AppToolShellFixture::settle();
+
+    QCOMPARE(block->getModeBox()->getValue(-1), int(pdf::PDFOCRCompressionMode::BitonalTextScans));
+    QCOMPARE(block->getModeLabel()->text(), QStringLiteral("Gray and color text scans become black and white (JBIG2 or CCITT G4); pictures stay lossless."));
+    QVERIFY(!block->getLossyTag()->isHidden());
+    QCOMPARE(block->getLossyTag()->text(), QStringLiteral("Lossy"));
+    QVERIFY(!block->getEncodingField()->isHidden());
+    QVERIFY(!block->getSharedImagesCheckBox()->isHidden());
+    QVERIFY(block->getCustomField()->isHidden());
+    QVERIFY(!block->getThresholdField()->isHidden());
+    QCOMPARE(block->getThresholdBox()->getValue(-1), int(pdf::PDFOCRThresholdMethod::Automatic));
+    QVERIFY(!block->getThresholdSpin()->isEnabled());
+    QCOMPARE(block->getThresholdSpin()->toolTip(), Output::getManualThresholdOnlyText());
+    QCOMPARE(block->getThresholdSpin()->accessibleDescription(), Output::getManualThresholdOnlyText());
+    QVERIFY(block->getPreviewButton()->isEnabled());
+    QVERIFY(block->getConfirmedRow()->isHidden());
+
+    // The estimate of the three pages to write (the sizes by PDFAppLocale)
+    QTRY_VERIFY_WITH_TIMEOUT(block->getEstimateLabel()->text().startsWith(QStringLiteral("Images of 3 pages to write: ")), timeout());
+    const pdf::PDFOCRCompressionEstimate estimate = block->getCompressionPreview()->getEstimate();
+    QVERIFY(estimate.outcome.isDone());
+    QCOMPARE(block->getEstimateLabel()->text(), QStringLiteral("Images of 3 pages to write: %1 → about %2 (estimated from 3 pages).")
+             .arg(pdf::PDFAppLocale::formatDataSize(estimate.bytesBefore, 1, QLocale::DataSizeTraditionalFormat),
+                  pdf::PDFAppLocale::formatDataSize(estimate.bytesAfter, 1, QLocale::DataSizeTraditionalFormat)));
+    QVERIFY(estimate.bytesAfter < estimate.bytesBefore);
+
+    // Manual: the value is enabled and written (an arrow is the user's entry)
+    Q_EMIT block->getThresholdBox()->activated(block->getThresholdBox()->findValue(int(pdf::PDFOCRThresholdMethod::Manual)));
+    QCOMPARE(Binder::getConfiguration(&workspace).compression.thresholdMethod, pdf::PDFOCRThresholdMethod::Manual);
+    QVERIFY(block->getThresholdSpin()->isEnabled());
+    QVERIFY(block->getThresholdSpin()->toolTip().isEmpty());
+    QCOMPARE(block->getThresholdSpin()->minimum(), 0);
+    QCOMPARE(block->getThresholdSpin()->maximum(), 255);
+    QTest::keyClick(block->getThresholdSpin(), Qt::Key_Up);
+    QCOMPARE(Binder::getConfiguration(&workspace).compression.manualThreshold, 129);
+
+    // Frame 39: the confirmation of these settings for these pages - the row says so, the apply passes
+    pdf::PDFOCRDocumentState* state = workspace.getState();
+    QVERIFY(pdf::PDFOCRApplyPlanner::confirmCompression(state, Binder::getApplyRequest(&workspace), Binder::getConfiguration(&workspace).compression, nullptr).isDone());
+    workspace.invalidate();
+    AppToolShellFixture::settle();
+    QVERIFY(!block->getConfirmedRow()->isHidden());
+    QCOMPARE(block->getConfirmedLabel()->text(), QStringLiteral("Confirmed in the preview for 3 pages"));
+    QVERIFY(workspace.getApplyForecast().outcome.isDone());
+
+    // The texts the tool shows (frames 35 and 39; the callout and the status are the tool's)
+    QCOMPARE(Output::getNotConfirmedTitle(), QStringLiteral("Lossy compression is not confirmed"));
+    QCOMPARE(Output::getNotConfirmedStatusText(), QStringLiteral("Apply to PDF: the lossy compression must be checked and confirmed in the preview first"));
+    QCOMPARE(Output::getConfirmedStatusText(43), QStringLiteral("Lossy compression confirmed in the preview for 43 pages"));
+
+    // A value changed: the rule of the planner ends the confirmation (nothing done for it by hand)
+    QTest::keyClick(block->getThresholdSpin(), Qt::Key_Up);
+    QCOMPARE(Binder::getConfiguration(&workspace).compression.manualThreshold, 130);
+    AppToolShellFixture::settle();
+    QVERIFY(block->getConfirmedRow()->isHidden());
+    QCOMPARE(workspace.getApplyForecast().outcome.reason, pdf::PDFOCRApplyPlanner::getCompressionNotConfirmedText());
+
+    // Custom (drawn in no frame): "Downsample above" + DPI and "JPEG quality" with the bounds of validate
+    pdf::PDFOCRCompressionSettings custom = Binder::getConfiguration(&workspace).compression;
+    custom.mode = pdf::PDFOCRCompressionMode::Custom;
+    QVERIFY(Binder::setCompression(&workspace, custom, nullptr));
+    QVERIFY(!block->getCustomField()->isHidden());
+    QVERIFY(block->getThresholdField()->isHidden());
+    QCOMPARE(block->getDownsampleSpin()->minimum(), 72);
+    QCOMPARE(block->getDownsampleSpin()->maximum(), 2400);
+    QCOMPARE(block->getJpegQualitySpin()->minimum(), 1);
+    QCOMPARE(block->getJpegQualitySpin()->maximum(), 100);
+    QVERIFY(!block->getDownsampleSpin()->isEnabled());
+    QCOMPARE(block->getDownsampleSpin()->toolTip(), Output::getDownsampleOffText());
+    block->getDownsampleCheckBox()->click();
+    QVERIFY(Binder::getConfiguration(&workspace).compression.downsample);
+    QVERIFY(block->getDownsampleSpin()->isEnabled());
+    QTest::keyClick(block->getDownsampleSpin(), Qt::Key_Up);
+    QCOMPARE(Binder::getConfiguration(&workspace).compression.downsampleDpi, 300 + Output::DPI_STEP);
+    QTest::keyClick(block->getJpegQualitySpin(), Qt::Key_Up);
+    QCOMPARE(Binder::getConfiguration(&workspace).compression.jpegQuality, 85 + Output::QUALITY_STEP);
+    QCOMPARE(block->getModeLabel()->text(), Output::getModeText(pdf::PDFOCRCompressionMode::Custom));
+}
+
+void AppToolOcrSettingsTest::outputBlockOpensThePreview()
+{
+    // Frame convert-ocr-menus-output: a lossy mode chosen "opens the preview" - from the event loop, when a page can
+    // be written; before the result it opens nothing
+    AppToolShellFixture fixture;
+    PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::OutputSection, true);
+    {
+        pdf::PDFAppOcrWorkspace workspace(fixture.context.get(), nullptr);
+        QVERIFY(useTestEngine(&workspace, { QStringLiteral("eng") }));
+        QWidget host;
+        pdf::PDFAppOcrOutputBlock* block = new pdf::PDFAppOcrOutputBlock(&workspace, &host);
+        host.show();
+        Q_EMIT block->getModeBox()->activated(block->getModeBox()->findValue(int(pdf::PDFOCRCompressionMode::BitonalTextScans)));
+        AppToolShellFixture::settle();
+        QVERIFY(!block->getPreviewDialog());
+    }
+
+    pdf::PDFAppOcrWorkspace workspace(fixture.context.get(), nullptr);
+    QVERIFY(setUpWritablePages(&workspace, 2));
+    QWidget host;
+    pdf::PDFAppOcrOutputBlock* block = new pdf::PDFAppOcrOutputBlock(&workspace, &host);
+    host.show();
+    Q_EMIT block->getModeBox()->activated(block->getModeBox()->findValue(int(pdf::PDFOCRCompressionMode::Custom)));
+    QCOMPARE(Binder::getConfiguration(&workspace).compression.mode, pdf::PDFOCRCompressionMode::Custom);
+    QVERIFY(!block->getPreviewDialog());
+    QCoreApplication::processEvents();
+    QPointer<pdf::PDFAppOcrCompressionPreviewDialog> dialog = block->getPreviewDialog();
+    QVERIFY(dialog);
+    QVERIFY(dialog->isVisible());
+    dialog->reject();
+    AppToolShellFixture::settle();
+    QVERIFY(!block->getPreviewDialog());
+    QVERIFY(!dialog);
+}
+
+void AppToolOcrSettingsTest::excludedImagesEmptiedPerRevision()
+{
+    // The excluded images are references into one revision: the rule of the binder empties them at every new one -
+    // only where it is attached (a workspace without it keeps them: the rule is what empties them)
+    AppToolShellFixture fixture;
+    pdf::PDFAppOcrWorkspace workspace(fixture.context.get(), nullptr);
+    QVERIFY(useTestEngine(&workspace, { QStringLiteral("eng") }));
+    QVERIFY(workspace.setDocument(createScan(2, {}), 1, QString(), pdf::PDFDocumentToolRenderContext()));
+    QVERIFY(!Binder::hasRevisionRule(&workspace));
+    Binder::attachRevisionRule(&workspace);
+    Binder::attachRevisionRule(&workspace);
+    QVERIFY(Binder::hasRevisionRule(&workspace));
+    QCOMPARE(workspace.findChildren<QObject*>(QStringLiteral("ocrExcludedImagesRule"), Qt::FindDirectChildrenOnly).size(), qsizetype(1));
+    QVERIFY(!Binder::clearExcludedImages(&workspace));
+
+    pdf::PDFOCRCompressionSettings compression = Binder::getConfiguration(&workspace).compression;
+    compression.mode = pdf::PDFOCRCompressionMode::BitonalTextScans;
+    compression.excludedImages = { pdf::PDFObjectReference(5, 0), pdf::PDFObjectReference(9, 0) };
+    QVERIFY(Binder::setCompression(&workspace, compression, nullptr));
+    QCOMPARE(Binder::getConfiguration(&workspace).compression.excludedImages.size(), size_t(2));
+
+    // R12b-10: the state is a foreign sender of the rule (a deferred-deletion connection)
+    QObject* rule = workspace.findChild<QObject*>(QStringLiteral("ocrExcludedImagesRule"), Qt::FindDirectChildrenOnly);
+    QCOMPARE(pdf::PDFDeferredDeletion::getConnectionCount(rule), 1);
+    QVERIFY(Binder::getLastRevisionRuleMessage(&workspace).isEmpty());
+
+    QVERIFY(workspace.setDocument(createScan(2, {}), 2, QString(), pdf::PDFDocumentToolRenderContext()));
+    QVERIFY(Binder::getConfiguration(&workspace).compression.excludedImages.empty());
+    QCOMPARE(Binder::getConfiguration(&workspace).compression.mode, pdf::PDFOCRCompressionMode::BitonalTextScans);
+
+    // R12b-10: the user is told that "Exclude this image" was undone, with the count
+    QCOMPARE(Binder::getLastRevisionRuleMessage(&workspace), QStringLiteral("The document has changed: 2 images excluded in the preview of the compression are no longer excluded."));
+
+    pdf::PDFAppOcrWorkspace other(fixture.context.get(), nullptr);
+    QVERIFY(useTestEngine(&other, { QStringLiteral("eng") }));
+    QVERIFY(other.setDocument(createScan(2, {}), 1, QString(), pdf::PDFDocumentToolRenderContext()));
+    QVERIFY(Binder::setCompression(&other, compression, nullptr));
+    QVERIFY(other.setDocument(createScan(2, {}), 2, QString(), pdf::PDFDocumentToolRenderContext()));
+    QCOMPARE(Binder::getConfiguration(&other).compression.excludedImages.size(), size_t(2));
+}
+
+void AppToolOcrSettingsTest::previewDialog()
+{
+    // Frames convert-ocr-compression-preview and -preview-menus: the pages to write, the image of the page, its facts
+    // and both images; the page by Page Down; Zoom; the threshold and "Exclude this image" change the own settings of
+    // the dialog and ask a new preview; Cancel confirms nothing and writes nothing
+    using Dialog = pdf::PDFAppOcrCompressionPreviewDialog;
+    AppToolShellFixture fixture;
+    PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::OutputSection, true);
+    pdf::PDFAppOcrWorkspace workspace(fixture.context.get(), nullptr);
+    QVERIFY(setUpWritablePages(&workspace, 3));
+    QVERIFY(setTextScanCompression(&workspace));
+    QWidget host;
+    pdf::PDFAppOcrOutputBlock* block = new pdf::PDFAppOcrOutputBlock(&workspace, &host);
+    host.show();
+    block->requestPreview();
+    QPointer<Dialog> dialog = block->getPreviewDialog();
+    QVERIFY(dialog);
+    QVERIFY(dialog->isVisible());
+    QCOMPARE(dialog->getPages(), std::vector<pdf::PDFInteger>({ 0, 1, 2 }));
+    QCOMPARE(dialog->getCurrentPage(), pdf::PDFInteger(0));
+    // Frame 38: the caption "3 PAGES TO WRITE" (C-8: no value, never chosen) above the three pages
+    QCOMPARE(dialog->getPageBox()->count(), 4);
+    QCOMPARE(dialog->getPageBox()->getChoiceCount(), 3);
+    QVERIFY(dialog->getPageBox()->isDecorationRow(0));
+    QCOMPARE(dialog->getPageBox()->itemText(0), QStringLiteral("3 PAGES TO WRITE"));
+    QCOMPARE(dialog->getPageBox()->itemText(2), QStringLiteral("Page 2"));
+    QCOMPARE(dialog->getPageBox()->getValue(-1), 0);
+    QCOMPARE(dialog->getPageBox()->accessibleDescription(), QStringLiteral("3 pages to write"));
+    QCOMPARE(dialog->getConfirmButton()->text(), QStringLiteral("Confirm for 3 Pages"));
+    QVERIFY(!dialog->getConfirmButton()->isEnabled());
+    QCOMPARE(dialog->getConfirmButton()->toolTip(), Dialog::getPreviewComputedText());
+    QCOMPARE(dialog->getComparison()->getZoom(), 100);
+
+    // The answer of image 1 of page 1 (a gray scan of a text, 150 x 200 pixels)
+    QTRY_VERIFY_WITH_TIMEOUT(dialog->getPendingRequest() == 0, timeout());
+    QVERIFY(dialog->getConfirmButton()->isEnabled());
+    const pdf::PDFOCRCompressionImagePreview shown = dialog->getShownPreview();
+    QVERIFY2(shown.outcome.isDone(), qPrintable(shown.outcome.reason));
+    QCOMPARE(Dialog::getSubtitle(0, &shown), QStringLiteral("Page 1 · image 1 of 1 · 150 × 200 px, text scan"));
+    QVERIFY(dialog->getFactsLabel()->text().startsWith(QStringLiteral("Kind: text scan · Original: ")));
+    QVERIFY(dialog->getFactsLabel()->text().endsWith(QStringLiteral(" · Result: compressed")));
+    QVERIFY(dialog->getHintLabel()->text().startsWith(QStringLiteral("Images of the page: ")));
+    QVERIFY(dialog->getHintLabel()->text().endsWith(QStringLiteral("Page Up and Page Down change the page.")));
+    QVERIFY(dialog->getComparison()->hasImages());
+    QVERIFY(dialog->getComparison()->getMessage().isEmpty());
+    QCOMPARE(dialog->getImageBox()->count(), 1);
+    QCOMPARE(dialog->getImageBox()->itemText(0), QStringLiteral("150 × 200 px"));
+    QVERIFY(!dialog->getThresholdField()->isHidden());
+    QVERIFY(!dialog->getPreviousButton()->isEnabled());
+    QCOMPARE(dialog->getPreviousButton()->toolTip(), QStringLiteral("This is the first page to write."));
+    QVERIFY(dialog->getNextButton()->isEnabled());
+
+    // Page Down: the next page to write, while its preview is computed the dialog says so over the last images
+    QTest::keyClick(dialog->getComparison(), Qt::Key_PageDown);
+    QCOMPARE(dialog->getCurrentPage(), pdf::PDFInteger(1));
+    QVERIFY(dialog->getPendingRequest() != 0);
+    QCOMPARE(dialog->getComparison()->getMessage(), Dialog::getComputingText());
+    QVERIFY(dialog->getComparison()->hasImages());
+    QTRY_VERIFY_WITH_TIMEOUT(dialog->getPendingRequest() == 0, timeout());
+    QCOMPARE(dialog->getShownPreview().pageIndex, pdf::PDFInteger(1));
+    dialog->stepPage(1);
+    QCOMPARE(dialog->getCurrentPage(), pdf::PDFInteger(2));
+    QVERIFY(!dialog->getNextButton()->isEnabled());
+    QCOMPARE(dialog->getNextButton()->toolTip(), QStringLiteral("This is the last page to write."));
+    QTRY_VERIFY_WITH_TIMEOUT(dialog->getPendingRequest() == 0, timeout());
+
+    // Zoom: Fit from the list
+    Q_EMIT dialog->getZoomBox()->activated(dialog->getZoomBox()->findValue(pdf::PDFAppOcrCompressionComparison::ZOOM_FIT));
+    QCOMPARE(dialog->getComparison()->getZoom(), int(pdf::PDFAppOcrCompressionComparison::ZOOM_FIT));
+
+    // The threshold of the dialog is its own copy (R12b-4: written only by the confirmation); a new preview is asked
+    const pdf::PDFOCRThresholdMethod configuredThreshold = Binder::getConfiguration(&workspace).compression.thresholdMethod;
+    QVERIFY(configuredThreshold != pdf::PDFOCRThresholdMethod::Adaptive);
+    Q_EMIT dialog->getThresholdBox()->activated(dialog->getThresholdBox()->findValue(int(pdf::PDFOCRThresholdMethod::Adaptive)));
+    QCOMPARE(Binder::getConfiguration(&workspace).compression.thresholdMethod, configuredThreshold);
+    QCOMPARE(dialog->getSettings().thresholdMethod, pdf::PDFOCRThresholdMethod::Adaptive);
+    QVERIFY(dialog->getPendingRequest() != 0);
+    QTRY_VERIFY_WITH_TIMEOUT(dialog->getPendingRequest() == 0, timeout());
+
+    // Exclude this image: the copy of the dialog, the new preview keeps the image as it is
+    const pdf::PDFObjectReference image = dialog->getShownPreview().image;
+    QVERIFY(image.isValid());
+    QVERIFY(dialog->getExcludeCheckBox()->isEnabled());
+    dialog->getExcludeCheckBox()->click();
+    QVERIFY(Binder::getConfiguration(&workspace).compression.excludedImages.empty());
+    QCOMPARE(dialog->getSettings().excludedImages, std::vector<pdf::PDFObjectReference>({ image }));
+    QTRY_VERIFY_WITH_TIMEOUT(dialog->getPendingRequest() == 0, timeout());
+    QVERIFY(dialog->getShownPreview().isExcluded);
+    QVERIFY(!dialog->getShownPreview().isCompressed);
+    QVERIFY(dialog->getExcludeCheckBox()->isChecked());
+    QVERIFY(dialog->getFactsLabel()->text().endsWith(QStringLiteral(" · Result: excluded, kept as it is")));
+
+    // R12b-1: the facts (the filter of the document) and the hint (reasons of the core) are never rich text
+    QCOMPARE(dialog->getFactsLabel()->textFormat(), Qt::PlainText);
+    QCOMPARE(dialog->getHintLabel()->textFormat(), Qt::PlainText);
+
+    // Cancel: nothing is confirmed, nothing of the dialog is written
+    dialog->getCancelButton()->click();
+    AppToolShellFixture::settle();
+    QVERIFY(!dialog);
+    QVERIFY(!block->getPreviewDialog());
+    QCOMPARE(workspace.getApplyForecast().outcome.reason, pdf::PDFOCRApplyPlanner::getCompressionNotConfirmedText());
+    QCOMPARE(Binder::getConfiguration(&workspace).compression.thresholdMethod, configuredThreshold);
+    QVERIFY(Binder::getConfiguration(&workspace).compression.excludedImages.empty());
+}
+
+void AppToolOcrSettingsTest::previewCancelKeepsTheConfirmation()
+{
+    // R12b-4: a confirmed compression, the preview opened again to look, another threshold and an excluded image
+    // tried, Cancel - the configuration and the confirmation are those of before; the confirmation then writes
+    // exactly what the dialog showed
+    AppToolShellFixture fixture;
+    PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::OutputSection, true);
+    pdf::PDFAppOcrWorkspace workspace(fixture.context.get(), nullptr);
+    QVERIFY(setUpWritablePages(&workspace, 2));
+    QVERIFY(setTextScanCompression(&workspace));
+    QWidget host;
+    pdf::PDFAppOcrOutputBlock* block = new pdf::PDFAppOcrOutputBlock(&workspace, &host);
+    host.show();
+
+    block->requestPreview();
+    QPointer<pdf::PDFAppOcrCompressionPreviewDialog> dialog = block->getPreviewDialog();
+    QVERIFY(dialog);
+    QTRY_VERIFY_WITH_TIMEOUT(dialog->getPendingRequest() == 0, timeout());
+    dialog->getConfirmButton()->click();
+    AppToolShellFixture::settle();
+    QVERIFY(!dialog);
+    const pdf::PDFOCRCompressionSettings confirmed = Binder::getConfiguration(&workspace).compression;
+    QVERIFY(pdf::PDFOCRApplyPlanner::isCompressionConfirmed(workspace.getState(), confirmed, { 0, 1 }));
+
+    block->requestPreview();
+    dialog = block->getPreviewDialog();
+    QVERIFY(dialog);
+    QTRY_VERIFY_WITH_TIMEOUT(dialog->getPendingRequest() == 0, timeout());
+    Q_EMIT dialog->getThresholdBox()->activated(dialog->getThresholdBox()->findValue(int(pdf::PDFOCRThresholdMethod::Adaptive)));
+    QTRY_VERIFY_WITH_TIMEOUT(dialog->getPendingRequest() == 0, timeout());
+    dialog->getExcludeCheckBox()->click();
+    QTRY_VERIFY_WITH_TIMEOUT(dialog->getPendingRequest() == 0, timeout());
+    QVERIFY(Binder::getConfiguration(&workspace).compression == confirmed);
+    QVERIFY(pdf::PDFOCRApplyPlanner::isCompressionConfirmed(workspace.getState(), confirmed, { 0, 1 }));
+
+    dialog->getCancelButton()->click();
+    AppToolShellFixture::settle();
+    QVERIFY(!dialog);
+    QVERIFY(Binder::getConfiguration(&workspace).compression == confirmed);
+    QVERIFY(pdf::PDFOCRApplyPlanner::isCompressionConfirmed(workspace.getState(), Binder::getConfiguration(&workspace).compression, { 0, 1 }));
+    QVERIFY(workspace.getApplyForecast().outcome.isDone());
+    QCOMPARE(block->getConfirmedLabel()->text(), QStringLiteral("Confirmed in the preview for 2 pages"));
+
+    // The same changes confirmed: the configuration takes the settings the dialog showed
+    block->requestPreview();
+    dialog = block->getPreviewDialog();
+    QVERIFY(dialog);
+    QTRY_VERIFY_WITH_TIMEOUT(dialog->getPendingRequest() == 0, timeout());
+    Q_EMIT dialog->getThresholdBox()->activated(dialog->getThresholdBox()->findValue(int(pdf::PDFOCRThresholdMethod::Adaptive)));
+    QTRY_VERIFY_WITH_TIMEOUT(dialog->getPendingRequest() == 0, timeout());
+    dialog->getConfirmButton()->click();
+    AppToolShellFixture::settle();
+    QVERIFY(!dialog);
+    QCOMPARE(Binder::getConfiguration(&workspace).compression.thresholdMethod, pdf::PDFOCRThresholdMethod::Adaptive);
+    QVERIFY(pdf::PDFOCRApplyPlanner::isCompressionConfirmed(workspace.getState(), Binder::getConfiguration(&workspace).compression, { 0, 1 }));
+}
+
+void AppToolOcrSettingsTest::previewConfirmWaitsForThePreview()
+{
+    // R12b-3: Enter in the threshold value enters the value only - the dialog stays open, nothing is confirmed;
+    // "Confirm for N Pages" is disabled with its reason while the preview of the new value is computed and enabled
+    // when it is shown; the confirmation then holds the entered value
+    using Dialog = pdf::PDFAppOcrCompressionPreviewDialog;
+    AppToolShellFixture fixture;
+    PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::OutputSection, true);
+    pdf::PDFAppOcrWorkspace workspace(fixture.context.get(), nullptr);
+    QVERIFY(setUpWritablePages(&workspace, 2));
+    pdf::PDFOCRCompressionSettings compression = Binder::getConfiguration(&workspace).compression;
+    compression.mode = pdf::PDFOCRCompressionMode::BitonalTextScans;
+    compression.thresholdMethod = pdf::PDFOCRThresholdMethod::Manual;
+    compression.manualThreshold = 128;
+    QVERIFY(Binder::setCompression(&workspace, compression, nullptr));
+    QWidget host;
+    pdf::PDFAppOcrOutputBlock* block = new pdf::PDFAppOcrOutputBlock(&workspace, &host);
+    host.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&host));
+
+    block->requestPreview();
+    QPointer<Dialog> dialog = block->getPreviewDialog();
+    QVERIFY(dialog);
+    QVERIFY(QTest::qWaitForWindowExposed(dialog.data()));
+
+    // While the first preview is computed the button waits for it
+    QVERIFY(dialog->getPendingRequest() != 0);
+    QVERIFY(!dialog->getConfirmButton()->isEnabled());
+    QCOMPARE(dialog->getConfirmButton()->accessibleDescription(), Dialog::getPreviewComputedText());
+    QCOMPARE(dialog->getConfirmButton()->statusTip(), Dialog::getPreviewComputedText());
+    QTRY_VERIFY_WITH_TIMEOUT(dialog->getPendingRequest() == 0, timeout());
+    QVERIFY(dialog->getConfirmButton()->isEnabled());
+    QVERIFY(dialog->getConfirmButton()->statusTip().isEmpty());
+
+    // 200 typed and Enter: the value of the dialog, a new preview - no confirmation, the dialog open
+    pdf::PDFSpinBox* spin = dialog->getThresholdSpin();
+    QVERIFY(spin->isEnabled());
+    spin->setFocus();
+    QVERIFY(spin->hasFocus());
+    spin->selectAll();
+    QTest::keyClicks(spin, QStringLiteral("200"));
+    QTest::keyClick(spin, Qt::Key_Return);
+    QVERIFY(dialog);
+    QVERIFY(dialog->isVisible());
+    QCOMPARE(dialog->getSettings().manualThreshold, 200);
+    QCOMPARE(Binder::getConfiguration(&workspace).compression.manualThreshold, 128);
+    QCOMPARE(pdf::PDFOCRApplyPlanner::getConfirmedPageCount(workspace.getState(), Binder::getConfiguration(&workspace).compression, { 0, 1 }), 0);
+    QVERIFY(dialog->getPendingRequest() != 0);
+    QVERIFY(!dialog->getConfirmButton()->isEnabled());
+    QCOMPARE(dialog->getConfirmButton()->accessibleDescription(), Dialog::getPreviewComputedText());
+
+    // A second Enter on the same value (no new preview) does not confirm either
+    QTRY_VERIFY_WITH_TIMEOUT(dialog->getPendingRequest() == 0, timeout());
+    QVERIFY(dialog->getConfirmButton()->isEnabled());
+    QTest::keyClick(spin, Qt::Key_Return);
+    QVERIFY(dialog);
+    QVERIFY(dialog->isVisible());
+    QCOMPARE(pdf::PDFOCRApplyPlanner::getConfirmedPageCount(workspace.getState(), Binder::getConfiguration(&workspace).compression, { 0, 1 }), 0);
+
+    // Enter elsewhere is the default button: the confirmation of the shown value 200
+    dialog->getComparison()->setFocus();
+    QTest::keyClick(dialog->getComparison(), Qt::Key_Return);
+    AppToolShellFixture::settle();
+    QVERIFY(!dialog);
+    QCOMPARE(Binder::getConfiguration(&workspace).compression.manualThreshold, 200);
+    QVERIFY(pdf::PDFOCRApplyPlanner::isCompressionConfirmed(workspace.getState(), Binder::getConfiguration(&workspace).compression, { 0, 1 }));
+}
+
+void AppToolOcrSettingsTest::previewDialogConfirms()
+{
+    // "Confirm for 3 Pages": the settings into the configuration, then the confirmation of exactly them - the dialog
+    // is accepted, its signal and the block's come, the apply passes and the block shows the row of frame 39
+    AppToolShellFixture fixture;
+    PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::OutputSection, true);
+    pdf::PDFAppOcrWorkspace workspace(fixture.context.get(), nullptr);
+    QVERIFY(setUpWritablePages(&workspace, 3));
+    QVERIFY(setTextScanCompression(&workspace));
+    QWidget host;
+    pdf::PDFAppOcrOutputBlock* block = new pdf::PDFAppOcrOutputBlock(&workspace, &host);
+    host.show();
+    QCOMPARE(workspace.getApplyForecast().outcome.reason, pdf::PDFOCRApplyPlanner::getCompressionNotConfirmedText());
+
+    block->requestPreview();
+    QPointer<pdf::PDFAppOcrCompressionPreviewDialog> dialog = block->getPreviewDialog();
+    QVERIFY(dialog);
+    QSignalSpy dialogSpy(dialog.data(), &pdf::PDFAppOcrCompressionPreviewDialog::confirmationChanged);
+    QSignalSpy blockSpy(block, &pdf::PDFAppOcrOutputBlock::confirmationChanged);
+    QTRY_VERIFY_WITH_TIMEOUT(dialog->getPendingRequest() == 0, timeout());
+    dialog->getConfirmButton()->click();
+    QCOMPARE(dialogSpy.count(), 1);
+    QCOMPARE(blockSpy.count(), 1);
+    QCOMPARE(dialog->result(), int(QDialog::Accepted));
+    QVERIFY(workspace.getApplyForecast().outcome.isDone());
+    QVERIFY(pdf::PDFOCRApplyPlanner::isCompressionConfirmed(workspace.getState(), Binder::getConfiguration(&workspace).compression, { 0, 1, 2 }));
+    AppToolShellFixture::settle();
+    QVERIFY(!dialog);
+    QCOMPARE(block->getConfirmedLabel()->text(), QStringLiteral("Confirmed in the preview for 3 pages"));
+    QVERIFY(!block->getConfirmedRow()->isHidden());
+
+    // Lossless needs no confirmation: the button says why it is disabled
+    pdf::PDFOCRCompressionSettings lossless = Binder::getConfiguration(&workspace).compression;
+    lossless.mode = pdf::PDFOCRCompressionMode::Lossless;
+    QVERIFY(Binder::setCompression(&workspace, lossless, nullptr));
+    block->requestPreview();
+    dialog = block->getPreviewDialog();
+    QVERIFY(dialog);
+    QVERIFY(!dialog->getConfirmButton()->isEnabled());
+    QCOMPARE(dialog->getConfirmButton()->toolTip(), pdf::PDFOCRApplyPlanner::getCompressionNotLossyText());
+    QVERIFY(dialog->getThresholdField()->isHidden());
+    dialog->reject();
+    AppToolShellFixture::settle();
+    QVERIFY(!dialog);
+}
+
+void AppToolOcrSettingsTest::previewDialogClosedByANewRevision()
+{
+    // A new revision of the tab closes the dialog without a confirmation (its images are other objects)
+    AppToolShellFixture fixture;
+    PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::OutputSection, true);
+    pdf::PDFAppOcrWorkspace workspace(fixture.context.get(), nullptr);
+    QVERIFY(setUpWritablePages(&workspace, 2));
+    QVERIFY(setTextScanCompression(&workspace));
+    QWidget host;
+    pdf::PDFAppOcrOutputBlock* block = new pdf::PDFAppOcrOutputBlock(&workspace, &host);
+    host.show();
+    block->requestPreview();
+    QPointer<pdf::PDFAppOcrCompressionPreviewDialog> dialog = block->getPreviewDialog();
+    QVERIFY(dialog);
+    QSignalSpy spy(dialog.data(), &pdf::PDFAppOcrCompressionPreviewDialog::confirmationChanged);
+
+    QVERIFY(block->getLastMessage().isEmpty());
+    QVERIFY(workspace.setDocument(createScan(2, {}), 2, QString(), pdf::PDFDocumentToolRenderContext()));
+    QVERIFY(!dialog || !dialog->isVisible());
+    QVERIFY(!block->getPreviewDialog());
+    AppToolShellFixture::settle();
+    QVERIFY(!dialog);
+    QCOMPARE(spy.count(), 0);
+
+    // R12b-9: the dialog did not vanish without a word
+    QCOMPARE(block->getLastMessage(), QStringLiteral("The preview of the compression was closed without a confirmation: The document has changed."));
+    QCOMPARE(pdf::PDFOCRApplyPlanner::getConfirmedPageCount(workspace.getState(), Binder::getConfiguration(&workspace).compression, { 0, 1 }), 0);
+}
+
+void AppToolOcrSettingsTest::comparisonHalves()
+{
+    // The two halves are the same rectangle of the same zoom: left of the divider the original, right of it the
+    // compressed image; the divider by the keyboard (reachable by Tab), by the left button; the pan by the right
+    // button; the wheel steps the zoom of the list
+    using Comparison = pdf::PDFAppOcrCompressionComparison;
+    QWidget window;
+    Comparison* comparison = new Comparison(&window);
+    comparison->setGeometry(0, 0, 400, 200);
+    window.resize(400, 200);
+    window.show();
+    QVERIFY(comparison->focusPolicy() & Qt::TabFocus);
+
+    QImage before(40, 20, QImage::Format_RGB32);
+    before.fill(QColor(128, 128, 128));
+    QImage after(40, 20, QImage::Format_RGB32);
+    after.fill(Qt::black);
+    comparison->setImages(before, after, 1);
+    comparison->setZoom(Comparison::ZOOM_FIT);
+    QCOMPARE(comparison->getImageRect(), QRectF(0, 0, 400, 200));
+    QCOMPARE(comparison->getDividerPosition(), 0.5);
+
+    QImage grabbed = comparison->grab().toImage();
+    QCOMPARE(qGray(grabbed.pixel(100, 150)), 128);
+    QCOMPARE(qGray(grabbed.pixel(300, 150)), 0);
+
+    // Keyboard: Right by a step, Home to the leading edge - the original is gone
+    QTest::keyClick(comparison, Qt::Key_Right);
+    QCOMPARE(comparison->getDividerPosition(), 0.5 + Comparison::DIVIDER_STEP);
+    QVERIFY(comparison->accessibleDescription().contains(QStringLiteral("55 %")));
+    QTest::keyClick(comparison, Qt::Key_Home);
+    QCOMPARE(comparison->getDividerPosition(), 0.0);
+    grabbed = comparison->grab().toImage();
+    QCOMPARE(qGray(grabbed.pixel(100, 150)), 0);
+
+    // The left button moves the divider to the pointer, a drag follows it
+    QTest::mousePress(comparison, Qt::LeftButton, Qt::NoModifier, QPoint(300, 100));
+    QVERIFY(comparison->isDraggingDivider());
+    QCOMPARE(comparison->getDividerPosition(), 0.75);
+    QTest::mouseMove(comparison, QPoint(200, 100));
+    QCOMPARE(comparison->getDividerPosition(), 0.5);
+    QTest::mouseRelease(comparison, Qt::LeftButton, Qt::NoModifier, QPoint(200, 100));
+    QVERIFY(!comparison->isDraggingDivider());
+    grabbed = comparison->grab().toImage();
+    QCOMPARE(qGray(grabbed.pixel(150, 150)), 128);
+    QCOMPARE(qGray(grabbed.pixel(250, 150)), 0);
+
+    // The wheel steps the zoom: from Fit (1 000 %) down to 400 %
+    QSignalSpy zoomSpy(comparison, &Comparison::zoomStepped);
+    QWheelEvent wheel(QPointF(200, 100), comparison->mapToGlobal(QPointF(200, 100)), QPoint(), QPoint(0, -120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+    QCoreApplication::sendEvent(comparison, &wheel);
+    QCOMPARE(zoomSpy.count(), 1);
+    QCOMPARE(zoomSpy.front().front().toInt(), 400);
+    QCOMPARE(comparison->getZoom(), 400);
+    QCOMPARE(comparison->getImageRect().size(), QSizeF(160, 80));
+
+    // The right button pans both images together
+    QTest::mousePress(comparison, Qt::RightButton, Qt::NoModifier, QPoint(200, 100));
+    QVERIFY(comparison->isPanning());
+    QTest::mouseMove(comparison, QPoint(230, 110));
+    QTest::mouseRelease(comparison, Qt::RightButton, Qt::NoModifier, QPoint(230, 110));
+    QCOMPARE(comparison->getPan(), QPointF(30, 10));
+    QCOMPARE(comparison->getImageRect().topLeft(), QPointF(150, 70));
+
+    // Without images the message is drawn instead (the reason of an image above the bound)
+    comparison->clearImages();
+    comparison->setMessage(QStringLiteral("The image has 9000 × 9000 pixels"), false);
+    QVERIFY(!comparison->hasImages());
+    QVERIFY(comparison->getImageRect().isEmpty());
+}
+
+void AppToolOcrSettingsTest::previewDeletionOrder()
+{
+    // The owner of the dialog retired while a preview is computed, with a list of the dialog open, in the middle of a
+    // drag of the divider: the dialog goes with it, nothing is confirmed, a late answer reaches nobody
+    AppToolShellFixture fixture;
+    PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::OutputSection, true);
+    pdf::PDFAppOcrWorkspace workspace(fixture.context.get(), nullptr);
+    QVERIFY(setUpWritablePages(&workspace, 2));
+    QVERIFY(setTextScanCompression(&workspace));
+
+    for (int scenario = 0; scenario < 3; ++scenario)
+    {
+        QWidget window;
+        QPointer<QWidget> host = new QWidget(&window);
+        pdf::PDFAppOcrOutputBlock* block = new pdf::PDFAppOcrOutputBlock(&workspace, host);
+        window.show();
+        block->requestPreview();
+        QPointer<pdf::PDFAppOcrCompressionPreviewDialog> dialog = block->getPreviewDialog();
+        QVERIFY(dialog);
+
+        if (scenario == 0)
+        {
+            QVERIFY(dialog->getPendingRequest() != 0);
+        }
+        else
+        {
+            QTRY_VERIFY_WITH_TIMEOUT(dialog->getPendingRequest() == 0, timeout());
+        }
+        if (scenario == 1)
+        {
+            dialog->getPageBox()->showPopup();
+        }
+        if (scenario == 2)
+        {
+            QTest::mousePress(dialog->getComparison(), Qt::LeftButton, Qt::NoModifier, QPoint(10, 10));
+            QTest::mouseMove(dialog->getComparison(), QPoint(40, 10));
+            QVERIFY(dialog->getComparison()->isDraggingDivider());
+        }
+
+        pdf::PDFDeferredDeletion::retire(host.data());
+        AppToolShellFixture::settle();
+        QVERIFY(!host);
+        QVERIFY(!dialog);
+        QCOMPARE(pdf::PDFOCRApplyPlanner::getConfirmedPageCount(workspace.getState(), Binder::getConfiguration(&workspace).compression, { 0, 1 }), 0);
+    }
+}
+
+void AppToolOcrSettingsTest::previewDialogDeletionOrder_data()
+{
+    QTest::addColumn<bool>("isDialogFirst");
+    QTest::newRow("dialog retired, then the workspace deleted") << true;
+    QTest::newRow("workspace deleted, then the dialog retired") << false;
+}
+
+void AppToolOcrSettingsTest::previewDialogDeletionOrder()
+{
+    // B-2, R12c-13: a preview being computed (its work off the thread - every thread of the pool held, so the result
+    // cannot come before the deletion), the dialog retired and the workspace deleted - in each order; then the pool is
+    // released and waited for, and the late result reaches nobody (plain processEvents: QTest::qWait and QTRY_* flush
+    // the deferred deletions themselves). Nothing is confirmed. The feature switched here is put back.
+    QFETCH(bool, isDialogFirst);
+    AppToolShellFixture fixture;
+    const bool wasBuilt = PDFAppOcrFeatures::isBuilt(PDFAppOcrFeature::OutputSection);
+    auto putBack = qScopeGuard([wasBuilt]() { PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::OutputSection, wasBuilt); });
+    PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::OutputSection, true);
+    QPointer<pdf::PDFAppOcrWorkspace> workspace = new pdf::PDFAppOcrWorkspace(fixture.context.get(), nullptr);
+    QVERIFY(setUpWritablePages(workspace.data(), 2));
+    QVERIFY(setTextScanCompression(workspace.data()));
+    QWidget window;
+    pdf::PDFAppOcrOutputBlock* block = new pdf::PDFAppOcrOutputBlock(workspace.data(), &window);
+    window.show();
+
+    std::atomic<bool> release = false;
+    std::atomic<int> held = 0;
+    const int threads = QThreadPool::globalInstance()->maxThreadCount();
+    auto releasePool = qScopeGuard([&release]() { release = true; QThreadPool::globalInstance()->waitForDone(); });
+    for (int i = 0; i < threads; ++i)
+    {
+        QThreadPool::globalInstance()->start([&release, &held]() { ++held; while (!release) { QThread::msleep(1); } });
+    }
+    QVERIFY(QTest::qWaitFor([&held, threads]() { return held == threads; }, timeout()));
+
+    block->requestPreview();
+    QPointer<pdf::PDFAppOcrCompressionPreviewDialog> dialog = block->getPreviewDialog();
+    QVERIFY(dialog);
+    QPointer<pdf::PDFOCRCompressionPreview> preview = dialog->getPreview();
+    QVERIFY(dialog->getPendingRequest() != 0);
+    QVERIFY(!dialog->getConfirmButton()->isEnabled());
+    QCOMPARE(pdf::PDFOCRApplyPlanner::getConfirmedPageCount(workspace->getState(), Binder::getConfiguration(workspace.data()).compression, { 0, 1 }), 0);
+
+    const auto flushDeletions = []()
+    {
+        for (int i = 0; i < 5; ++i)
+        {
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            QCoreApplication::processEvents();
+        }
+    };
+
+    if (isDialogFirst)
+    {
+        // The dialog retired while its preview is pending: it and its preview are gone, nothing is confirmed
+        pdf::PDFDeferredDeletion::retire(dialog.data());
+        flushDeletions();
+        QVERIFY(!dialog);
+        QVERIFY(!preview);
+        QVERIFY(!block->getPreviewDialog());
+        QCOMPARE(pdf::PDFOCRApplyPlanner::getConfirmedPageCount(workspace->getState(), Binder::getConfiguration(workspace.data()).compression, { 0, 1 }), 0);
+        delete workspace.data();
+        flushDeletions();
+        QVERIFY(!workspace);
+    }
+    else
+    {
+        // The workspace deleted while the preview is pending: the dialog stays with its button disabled (the pending
+        // preview), a click confirms nothing; then it is retired
+        delete workspace.data();
+        QVERIFY(!workspace);
+        flushDeletions();
+        QVERIFY(dialog);
+        QVERIFY(!dialog->getConfirmButton()->isEnabled());
+        dialog->getConfirmButton()->click();
+        QVERIFY(dialog);
+        pdf::PDFDeferredDeletion::retire(dialog.data());
+        flushDeletions();
+        QVERIFY(!dialog);
+        QVERIFY(!preview);
+    }
+
+    // The late result: the work runs now and ends; it reaches nobody
+    release = true;
+    QThreadPool::globalInstance()->waitForDone();
+    flushDeletions();
+    QVERIFY(!dialog);
+    QVERIFY(!block->getPreviewDialog());
+
+    // The block outlives both; its end deletes nothing twice
+    AppToolShellFixture::settle();
 }
 
 QTEST_MAIN(AppToolOcrSettingsTest)

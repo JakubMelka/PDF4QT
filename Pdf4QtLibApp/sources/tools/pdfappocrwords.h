@@ -463,6 +463,7 @@ private:
     QPointer<PDFOCRReviewCursor> m_cursor;
     QPointer<PDFAppOcrWordPopup> m_popup;           ///< A child of the view
     QPointer<QDialog> m_dialog;                     ///< Parented to the window, owned by this part
+    QPointer<QObject> m_answer;                     ///< The answer of the open dialog (a replaced one answers nobody)
 
     // The click on a word
     PDFAppOcrCanvasHit m_pressHit;

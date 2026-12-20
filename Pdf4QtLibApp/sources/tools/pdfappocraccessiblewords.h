@@ -48,11 +48,12 @@ struct PDFAppOcrAccessibleObject;
 /// pdfappocrcanvas.h). Written for this tool after the model of the canvas of Edit Content (stage E6.5), much smaller:
 ///
 ///  - THE CANVAS: the view of the canvas (PDFAppOcrCanvasView) has an accessible interface of its own (the factory
-///    of this file, installFactory), Qt's interface of the widget whose children are first the words of the shown
-///    page - the objects 1 .. n of the source of the canvas part (PDFAppOcrCanvasPart::getObject; the object 0 is the
-///    page itself, the canvas) in the reading order, at most PDFAppOcrAccessibleSource::MAXIMUM_OBJECTS - 1 of them -
-///    then the child widgets Qt lists (the popup at the word while it is open). childAt finds the word under a point
-///    of the screen; focusChild is the current word of the review cursor while the view has the focus.
+///    of this file, installFactory), Qt's interface of the widget whose children are first the regions (stage O4) and
+///    the words of the shown page - the objects 1 .. n of the source of the canvas part (PDFAppOcrCanvasPart::
+///    getObject; the object 0 is the page itself, the canvas) in the reading order, at most PDFAppOcrAccessibleSource::
+///    MAXIMUM_OBJECTS - 1 of them - then the child widgets Qt lists (the popup at the word while it is open). childAt
+///    finds the word under a point of the screen, else the smallest region; focusChild is the selected region, else
+///    the current word of the review cursor, while the view has the focus.
 ///  - A WORD: role StaticText; the name is its text - ALSO without the permission CopyContent: ISO 32000-2 Table 22,
 ///    bit 5 says that for the limited purpose of providing the content to assistive technology a reader should
 ///    behave as if the bit was set, and bit 10 (extraction for accessibility) is not used any more (a reader ignores
@@ -113,6 +114,24 @@ public:
     /// The index of the current word of the cursor in the list (-1 = none)
     int getCurrentWordIndex() const;
 
+    // ------------------------------------------------------------------ the regions (stage O4)
+
+    /// THE REGIONS OF THE SHOWN PAGE (the objects 1 .. getRegionObjectCount() of the source, before the words): the
+    /// first children of the canvas. A region: role Grouping, the name of the region, the description of its type and
+    /// own settings, its rectangle, Selected (the selected region of the regions part) and Focused (selected and the
+    /// view has the focus) - the selected region is the focused child of the canvas. Identity: the page, the revision
+    /// and the region id; a change of the region keeps it, the region gone ends it.
+    int getRegionCount() const;
+    int getRegionIndex(PDFInteger pageIndex, quint64 revision, int regionId) const;
+    PDFAppOcrAccessibleObject getRegionObject(int index) const;
+    QAccessibleInterface* getRegionChild(int index);
+
+    /// The index of the selected region in the list (-1 = none)
+    int getSelectedRegionIndex() const;
+
+    /// The selected region changed: a turn is queued (ONE Focus event of its child while the view has the focus)
+    void regionSelectionChanged();
+
     PDFAppOcrCanvasPart* getPart() const { return m_part.data(); }
     PDFAppOcrCanvasView* getView() const { return m_view.data(); }
 
@@ -140,7 +159,8 @@ private:
     {
         PDFInteger pageIndex = -1;
         quint64 revision = 0;
-        int wordId = 0;
+        int wordId = 0;             ///< The word, or the region of a region
+        bool isRegion = false;
 
         auto operator<=>(const Identity&) const = default;
     };
@@ -148,16 +168,21 @@ private:
     void queueTurn();
     void onTurn();
 
-    /// The table word id -> index of the list of now (made again when the list changed)
+    /// The tables word id -> index and region id -> index of the lists of now (made again when the lists changed)
     void updateIndex() const;
 
     /// The interfaces of identities that are not valid any more are deleted (all when \p isAll)
     void deleteDeadInterfaces(bool isAll);
 
+    /// The interface of an identity (created at the first question and registered)
+    QAccessibleInterface* getInterface(const Identity& identity);
+
     QPointer<PDFAppOcrCanvasPart> m_part;
     QPointer<PDFAppOcrCanvasView> m_view;
-    std::map<Identity, unsigned int> m_records;                 ///< Identity -> QAccessible::Id (bounded by the asked words)
+    std::map<Identity, unsigned int> m_records;                 ///< Identity -> QAccessible::Id (bounded by the asked objects)
     mutable std::unordered_map<int, int> m_indexOfWord;         ///< Word id -> index (bounded by the list)
+    mutable std::unordered_map<int, int> m_indexOfRegion;       ///< Region id -> index (bounded by the list)
+    bool m_isRegionSelectionChanged = false;
     mutable PDFInteger m_indexPage = -1;
     mutable quint64 m_indexRevision = 0;
     mutable quint64 m_indexVersion = 0;

@@ -24,7 +24,10 @@
 #include "pdfappcontext.h"
 #include "pdfapplocale.h"
 #include "pdfappocrfeatures.h"
+#include "pdfappocrpagemenu.h"
 #include "pdfappocrworkspace.h"
+#include "pdfapptoolhost.h"
+#include "pdfdeferreddeletion.h"
 #include "pdfocrapplyplan.h"
 #include "pdfocrdocumentstate.h"
 #include "pdfocrrepository.h"
@@ -32,6 +35,8 @@
 
 #include <QJsonDocument>
 #include <QPointer>
+
+#include <limits>
 
 namespace pdf
 {
@@ -54,6 +59,26 @@ public:
     {
         return workspace && !workspace->isShutDown() && workspace->getState();
     }
+
+    /// The object name of the rule of the excluded images (a direct child of the workspace)
+    static constexpr const char* REVISION_RULE_NAME = "ocrExcludedImagesRule";
+};
+
+/// The rule of the excluded images of one workspace (PDFAppOcrSettingsBinder::attachRevisionRule):
+/// a child of the workspace, connected to the new revisions of its state
+class PDFAppOcrSettingsBinderRevisionRule : public QObject
+{
+public:
+    explicit PDFAppOcrSettingsBinderRevisionRule(PDFAppOcrWorkspace* workspace);
+
+    void onRevisionChanged();
+
+    /// The text of the last emptied exclusions (tests)
+    const QString& getLastMessage() const { return m_lastMessage; }
+
+private:
+    QPointer<PDFAppOcrWorkspace> m_workspace;
+    QString m_lastMessage;
 };
 
 PDFOCRConfiguration PDFAppOcrSettingsBinder::getConfiguration(const PDFAppOcrWorkspace* workspace)
@@ -191,8 +216,94 @@ bool PDFAppOcrSettingsBinder::setOnlyReviewedWords(PDFAppOcrWorkspace* workspace
 
 PDFOCRCompressionSettings PDFAppOcrSettingsBinder::getWriteCompression(const PDFOCRConfiguration& configuration)
 {
-    // The one rule of the modes of stage O2 (owner E: only Off and Lossless are written) is the planner's
+    // The rule of a write without a confirmation (owner E: only Off and Lossless) is the planner's
     return PDFOCRApplyPlanner::getWriteCompression(configuration);
+}
+
+bool PDFAppOcrSettingsBinder::setCompression(PDFAppOcrWorkspace* workspace, const PDFOCRCompressionSettings& compression, QString* error)
+{
+    if (!PDFAppOcrSettingsBinderHelper::isUsable(workspace))
+    {
+        return false;
+    }
+
+    PDFOCRConfiguration configuration = getConfiguration(workspace);
+    configuration.compression = compression;
+    return setConfiguration(workspace, configuration, error);
+}
+
+void PDFAppOcrSettingsBinder::attachRevisionRule(PDFAppOcrWorkspace* workspace)
+{
+    if (!PDFAppOcrSettingsBinderHelper::isUsable(workspace) || hasRevisionRule(workspace))
+    {
+        return;
+    }
+
+    // A child of the workspace: it lives as long as the state it listens to (also a child)
+    PDFAppOcrSettingsBinderRevisionRule* rule = new PDFAppOcrSettingsBinderRevisionRule(workspace);
+    rule->setObjectName(QLatin1String(PDFAppOcrSettingsBinderHelper::REVISION_RULE_NAME));
+
+    // The state is a sibling of the rule: a foreign sender
+    PDFDeferredDeletion::connect(workspace->getState(), &PDFOCRDocumentState::revisionChanged, rule, &PDFAppOcrSettingsBinderRevisionRule::onRevisionChanged);
+}
+
+QString PDFAppOcrSettingsBinder::getExcludedImagesDroppedText(int count)
+{
+    return tr("The document has changed: %Ln images excluded in the preview of the compression are no longer excluded.", "", count);
+}
+
+bool PDFAppOcrSettingsBinder::hasRevisionRule(const PDFAppOcrWorkspace* workspace)
+{
+    return workspace && workspace->findChild<QObject*>(QLatin1String(PDFAppOcrSettingsBinderHelper::REVISION_RULE_NAME), Qt::FindDirectChildrenOnly) != nullptr;
+}
+
+bool PDFAppOcrSettingsBinder::clearExcludedImages(PDFAppOcrWorkspace* workspace)
+{
+    if (!PDFAppOcrSettingsBinderHelper::isUsable(workspace) || getConfiguration(workspace).compression.excludedImages.empty())
+    {
+        return false;
+    }
+
+    PDFOCRCompressionSettings compression = getConfiguration(workspace).compression;
+    compression.excludedImages.clear();
+    return setCompression(workspace, compression, nullptr);
+}
+
+PDFAppOcrSettingsBinderRevisionRule::PDFAppOcrSettingsBinderRevisionRule(PDFAppOcrWorkspace* workspace) :
+    QObject(workspace),
+    m_workspace(workspace)
+{
+
+}
+
+void PDFAppOcrSettingsBinderRevisionRule::onRevisionChanged()
+{
+    // The images of the old revision are other objects now (the state has dropped the
+    // confirmation with its revision data); the workspace is the parent, it is alive
+    if (!m_workspace || m_workspace->isShutDown() || PDFDeferredDeletion::isRetired(this))
+    {
+        return;
+    }
+
+    const int count = int(qMin<size_t>(PDFAppOcrSettingsBinder::getConfiguration(m_workspace.data()).compression.excludedImages.size(), size_t(std::numeric_limits<int>::max())));
+    QPointer<PDFAppOcrSettingsBinderRevisionRule> guard(this);
+    if (PDFAppOcrSettingsBinder::clearExcludedImages(m_workspace.data()) && guard && m_workspace)
+    {
+        // The user's "Exclude this image" was undone: the last call tells it
+        m_lastMessage = PDFAppOcrSettingsBinder::getExcludedImagesDroppedText(count);
+        if (PDFAppToolHost* host = PDFAppOcrPageCommands::getHost(m_workspace.data()))
+        {
+            host->showTransientMessage(m_lastMessage);
+        }
+    }
+}
+
+QString PDFAppOcrSettingsBinder::getLastRevisionRuleMessage(const PDFAppOcrWorkspace* workspace)
+{
+    // The rule is the one direct child of this name (a class of this file)
+    QObject* object = workspace ? workspace->findChild<QObject*>(QLatin1String(PDFAppOcrSettingsBinderHelper::REVISION_RULE_NAME), Qt::FindDirectChildrenOnly) : nullptr;
+    const PDFAppOcrSettingsBinderRevisionRule* rule = dynamic_cast<const PDFAppOcrSettingsBinderRevisionRule*>(object);
+    return rule ? rule->getLastMessage() : QString();
 }
 
 PDFOCRSettingsContext PDFAppOcrSettingsBinder::createContext(const PDFAppOcrWorkspace* workspace)

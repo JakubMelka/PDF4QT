@@ -482,6 +482,14 @@ PDFOCRApplyForecast PDFOCRApplyPlannerHelper::createForecast(const PDFOCRDocumen
         // The removal changes the content of the certified pages (PDFOCRApplyProcessor::removeLayers)
         forecast.gates << Planner::getCertifiedRemovalText();
     }
+    if (isApply && !forecast.pagesToWrite.empty() &&
+        !Planner::isCompressionConfirmed(state, state->getSession()->getConfiguration().compression, forecast.pagesToWrite))
+    {
+        // THE GATE OF A LOSSY COMPRESSION (stage O4): no pixel of the document changes without the
+        // confirmation of the preview that covers these settings and these pages. Without a page
+        // to write the reason is "nothing to write" (no preview could confirm anything)
+        forecast.gates << Planner::getCompressionNotConfirmedText();
+    }
     if (forecast.pagesToWrite.empty() && request.kind != PDFOCRToolPlan::Kind::None)
     {
         if (request.kind == PDFOCRToolPlan::Kind::RemoveLayer)
@@ -512,7 +520,10 @@ PDFOCRToolPlan PDFOCRApplyPlanner::createPlan(const PDFOCRDocumentState* state, 
 
     PDFOCRApplyWork work;
     work.facts = state->getFacts();
-    work.compression = getWriteCompression(configuration);
+
+    // Off and lossless as they are, a lossy mode only when the confirmation covers these pages (the
+    // gate of the forecast has refused any other write before)
+    work.compression = getConfirmedWriteCompression(state, forecast.pagesToWrite);
     work.keepReviewData = configuration.keepReviewDataInDocument;
     work.onlyReviewedWords = request.onlyReviewedWords;
 
@@ -531,6 +542,10 @@ PDFOCRToolPlan PDFOCRApplyPlanner::createPlan(const PDFOCRDocumentState* state, 
         processorRequest.writerOptions.keepReviewData = work.keepReviewData;
         processorRequest.writerOptions.onlyReviewed = request.onlyReviewedWords;
         processorRequest.compression = work.compression;
+
+        // R12c-3: a lossy write of this tool keeps what its preview cannot show (the other callers of
+        // the compressor - the old Editor, PdfTool, the batch - do not set it)
+        processorRequest.compression.keepsUnpreviewableImages = true;
         processorRequest.memoryBudget = configuration.memoryBudget;
         processorRequest.usedAllResults = forecast.usedAllResults;
 
@@ -582,6 +597,122 @@ PDFOCRCompressionSettings PDFOCRApplyPlanner::getWriteCompression(const PDFOCRCo
 {
     // Owner decision E: only Off and Lossless are written in stage O2 (a lossy mode is Off)
     return PDFOCRHeadlessRun::isCompressionModeAllowed(configuration.compression.mode) ? configuration.compression : PDFOCRCompressionSettings();
+}
+
+bool PDFOCRCompressionConfirmation::covers(const PDFOCRCompressionSettings& writeSettings, const std::vector<PDFInteger>& pagesToWrite) const
+{
+    if (!isConfirmed || !(settings == writeSettings))
+    {
+        return false;
+    }
+
+    for (const PDFInteger pageIndex : pagesToWrite)
+    {
+        if (pages.count(pageIndex) == 0)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+PDFOCRPartOutcome PDFOCRApplyPlanner::confirmCompression(PDFOCRDocumentState* state,
+                                                         const PDFOCRApplyRequest& request,
+                                                         const PDFOCRCompressionSettings& settings,
+                                                         int* pageCount)
+{
+    if (pageCount)
+    {
+        *pageCount = 0;
+    }
+
+    PDFOCRCompressionConfirmation* confirmation = state ? state->getRevisionData<PDFOCRCompressionConfirmation>(state->getRevision()) : nullptr;
+    if (!confirmation)
+    {
+        return PDFOCRPartOutcome::refused(getNoDocumentText());
+    }
+
+    const QStringList errors = settings.validate();
+    if (!errors.isEmpty())
+    {
+        return PDFOCRPartOutcome::refused(errors.front());
+    }
+
+    if (!settings.isLossy())
+    {
+        return PDFOCRPartOutcome::refused(getCompressionNotLossyText());
+    }
+
+    const std::vector<PDFInteger> pages = getPagesToWrite(state, request);
+    if (pages.empty())
+    {
+        return PDFOCRPartOutcome::refused(getNothingToWriteText());
+    }
+
+    confirmation->isConfirmed = true;
+    confirmation->settings = settings;
+    confirmation->pages = std::set<PDFInteger>(pages.cbegin(), pages.cend());
+    if (pageCount)
+    {
+        *pageCount = int(pages.size());
+    }
+    return PDFOCRPartOutcome::done();
+}
+
+void PDFOCRApplyPlanner::clearCompressionConfirmation(PDFOCRDocumentState* state)
+{
+    if (PDFOCRCompressionConfirmation* confirmation = state ? state->getRevisionData<PDFOCRCompressionConfirmation>(state->getRevision()) : nullptr)
+    {
+        *confirmation = PDFOCRCompressionConfirmation();
+    }
+}
+
+bool PDFOCRApplyPlanner::isCompressionConfirmed(const PDFOCRDocumentState* state,
+                                                const PDFOCRCompressionSettings& settings,
+                                                const std::vector<PDFInteger>& pagesToWrite)
+{
+    if (!settings.isLossy())
+    {
+        return true;
+    }
+
+    const PDFOCRCompressionConfirmation* confirmation = state ? state->findRevisionData<PDFOCRCompressionConfirmation>() : nullptr;
+    return confirmation && confirmation->covers(settings, pagesToWrite);
+}
+
+int PDFOCRApplyPlanner::getConfirmedPageCount(const PDFOCRDocumentState* state,
+                                              const PDFOCRCompressionSettings& settings,
+                                              const std::vector<PDFInteger>& pagesToWrite)
+{
+    const PDFOCRCompressionConfirmation* confirmation = state ? state->findRevisionData<PDFOCRCompressionConfirmation>() : nullptr;
+    return confirmation && confirmation->covers(settings, pagesToWrite) ? int(confirmation->pages.size()) : 0;
+}
+
+PDFOCRCompressionSettings PDFOCRApplyPlanner::getConfirmedWriteCompression(const PDFOCRDocumentState* state,
+                                                                           const std::vector<PDFInteger>& pagesToWrite)
+{
+    if (!state)
+    {
+        return PDFOCRCompressionSettings();
+    }
+
+    const PDFOCRCompressionSettings& settings = state->getSession()->getConfiguration().compression;
+    if (!settings.isLossy())
+    {
+        return settings;
+    }
+
+    return isCompressionConfirmed(state, settings, pagesToWrite) ? settings : PDFOCRCompressionSettings();
+}
+
+QString PDFOCRApplyPlanner::getCompressionNotConfirmedText()
+{
+    return tr("The lossy compression must be checked and confirmed in the preview first.");
+}
+
+QString PDFOCRApplyPlanner::getCompressionNotLossyText()
+{
+    return tr("This compression changes no pixel of the images, so it needs no confirmation.");
 }
 
 QString PDFOCRApplyPlanner::getSkipReasonText(PDFOCRApplySkipReason reason)

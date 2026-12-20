@@ -32,9 +32,11 @@
 #include "pdfdeferreddeletion.h"
 #include "pdfocrapplyplan.h"
 #include "pdfocrpagepass.h"
+#include "pdfocrregionedits.h"
 #include "pdfocrrepository.h"
 #include "pdfocrrerun.h"
 #include "pdfocrreviewcursor.h"
+#include "pdfocrreviewedits.h"
 #include "pdfocrrun.h"
 #include "pdfocrruntime.h"
 #include "pdfocrsettings.h"
@@ -605,6 +607,31 @@ const PDFAppOcrConfirmFacts& PDFAppOcrWorkspace::getConfirmFacts() const
                     break;
             }
             facts.isExportOnly = plan.isExportOnly;
+
+            // Stage O4: the first page the plan names with overlapping regions (frame 45; the pair of ONE page, never a
+            // walk over the pages) and the policy of the drawn regions (frame 19)
+            if (!plan.regionConflicts.empty())
+            {
+                const PDFInteger conflictPage = plan.regionConflicts.front().first;
+                const PDFOCRRegionEdits edits(m_state);
+                const std::vector<PDFOCRRegionOverlap> overlaps = edits.getRegionOverlaps(conflictPage);
+                facts.regionConflictPage = conflictPage;
+                if (!overlaps.empty())
+                {
+                    for (const PDFOCRRegion& region : edits.getRegions(conflictPage))
+                    {
+                        if (region.id == overlaps.front().firstRegionId)
+                        {
+                            facts.regionConflictFirst = region.name;
+                        }
+                        if (region.id == overlaps.front().secondRegionId)
+                        {
+                            facts.regionConflictSecond = region.name;
+                        }
+                    }
+                }
+            }
+            facts.isDrawnRegionsPolicy = plan.configuration.existingTextPolicy == PDFOCRExistingTextPolicy::AddInRegions;
             break;
         }
 
@@ -646,6 +673,14 @@ const PDFAppOcrConfirmFacts& PDFAppOcrWorkspace::getConfirmFacts() const
 
             // Frame 115 (R10c-13)
             facts.isExportOnly = getRunPlan().isExportOnly;
+
+            // Stage O4: the gate of the lossy compression (frame 35) or its confirmation (39) - the planner's rule over
+            // the pages of the kept forecast; the permission to copy the recognized text (103, the one gate)
+            const PDFOCRCompressionSettings& compression = m_state->getSession()->getConfiguration().compression;
+            facts.isCompressionNotConfirmed = forecast.gates.contains(PDFOCRApplyPlanner::getCompressionNotConfirmedText());
+            facts.confirmedCompressionPages = !facts.isCompressionNotConfirmed && compression.isLossy()
+                                                      ? PDFOCRApplyPlanner::getConfirmedPageCount(m_state, compression, forecast.pagesToWrite) : 0;
+            facts.isCopyRefused = !PDFOCRReviewEdits(m_state).getCopyTextGuard().isDone();
             break;
         }
 
@@ -860,6 +895,10 @@ PDFOCRToolPlan PDFAppOcrWorkspace::prepareApply()
     m_applyOutcome = plan.outcome;
     m_applyKind = plan.kind;
     m_isApplyPrepared = true;
+    m_isApplyWhole = !request.onlyReviewedWords;
+    m_isCopySavedPending = false;
+    m_copyRevision = 0;
+    m_copyPages.clear();
     m_applyPageCount = 0;
     m_isApplyOfAllResults = false;
     if (const PDFOCRApplyWork* work = std::any_cast<PDFOCRApplyWork>(&plan.work))
@@ -919,6 +958,10 @@ void PDFAppOcrWorkspace::finishApply(const PDFDocumentPointer& document, quint64
 
     const PDFOCRApplyOutcomePointer outcome = std::move(m_applyOutcome);
     const PDFOCRToolPlan::Kind kind = m_applyKind;
+    const bool isWhole = m_isApplyWhole;
+    const bool isCopySaved = m_isCopySavedPending;
+    m_isCopySavedPending = false;
+    m_isApplyWhole = true;
     m_applyOutcome.reset();
     m_applyKind = PDFOCRToolPlan::Kind::None;
     m_applyPageCount = 0;
@@ -960,7 +1003,8 @@ void PDFAppOcrWorkspace::finishApply(const PDFDocumentPointer& document, quint64
             }
             else
             {
-                m_state->setAppliedRevision(std::move(environment), createFacts(document.data(), filePath), writtenFingerprints);
+                // Stage O4: an apply of the reviewed words only is applied, not safe (the unsaved work)
+                m_state->setAppliedRevision(std::move(environment), createFacts(document.data(), filePath), writtenFingerprints, isWhole);
             }
             if (self && !m_isShutDown && oldCurrentPage != m_currentPage)
             {
@@ -981,10 +1025,71 @@ void PDFAppOcrWorkspace::finishApply(const PDFDocumentPointer& document, quint64
         }
     }
 
-    // A copy, discarded, stopped, failed, nothing to do: the results stay as they were. The last call.
+    // A copy, discarded, stopped, failed, nothing to do: the results stay as they were. A written apply of the whole
+    // text not taken by the tab may be a copy (noteCopySaved, before or after this): its pages are kept with the
+    // revision (bounded by the pages of the write)
+    if (!isNewVersion && kind == PDFOCRToolPlan::Kind::Apply && isWhole && outcome && !outcome->isAbandoned() && outcome->getWrittenFingerprints(&writtenFingerprints))
+    {
+        m_copyRevision = m_state->getRevision();
+        m_copyPages.clear();
+        for (const auto& item : writtenFingerprints)
+        {
+            m_copyPages.push_back(item.first);
+        }
+    }
+
+    // The last call (the slots of the parts run): the activity ends, a copy decided before is marked
     if (m_state->getActivity() == PDFOCRActivity::Applying)
     {
         m_state->setActivity(PDFOCRActivity::None);
+        if (!self || m_isShutDown)
+        {
+            return;
+        }
+    }
+    if (isCopySaved)
+    {
+        markCopyWritten();
+    }
+}
+
+void PDFAppOcrWorkspace::noteCopySaved()
+{
+    if (m_isShutDown)
+    {
+        return;
+    }
+
+    // Before finishApply: it marks the pages itself; after it: the pages it kept
+    if (m_isApplyPrepared)
+    {
+        m_isCopySavedPending = true;
+        return;
+    }
+    markCopyWritten();
+}
+
+void PDFAppOcrWorkspace::markCopyWritten()
+{
+    const quint64 revision = m_copyRevision;
+    const std::vector<PDFInteger> pages = std::move(m_copyPages);
+    m_copyRevision = 0;
+    m_copyPages.clear();
+    if (m_isShutDown || revision == 0 || revision != m_state->getRevision())
+    {
+        return;
+    }
+
+    // Each page whose result still matches its page of the held revision (the state checks; bounded by the pages of
+    // the write). markPageWritten emits nothing: the facts are told once
+    bool isChanged = false;
+    for (const PDFInteger pageIndex : pages)
+    {
+        isChanged = m_state->markPageWritten(pageIndex) || isChanged;
+    }
+    if (isChanged)
+    {
+        invalidate();
     }
 }
 

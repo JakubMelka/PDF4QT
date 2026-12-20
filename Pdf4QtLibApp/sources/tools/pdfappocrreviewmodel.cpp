@@ -25,6 +25,7 @@
 #include "pdfappocrworkspace.h"
 #include "pdfdeferreddeletion.h"
 #include "pdfocrdocumentstate.h"
+#include "pdfocrregionedits.h"
 #include "pdfocrsession.h"
 #include "pdfthemecolors.h"
 
@@ -1274,13 +1275,29 @@ QVariant PDFAppOcrReviewModel::getCaptionData(const LoadedPage* page, int row, i
             {
                 return QString();
             }
-            return getBlockText(caption.block + 1, result->blocks[size_t(caption.block)].type);
+            // Stage O4 (frame 62): the lines of a block of a region are grouped under the name of the region - the
+            // region of the record (bounded by the regions of one page; nothing is kept per word)
+            const PDFOCRBlock& block = result->blocks[size_t(caption.block)];
+            const PDFOCRRegion* region = block.regionId >= 0 ? result->findRegion(block.regionId) : nullptr;
+            return getBlockText(caption.block + 1, block.type, region ? region->name : QString());
         }
 
         default:
             break;
     }
     return QVariant();
+}
+
+QString PDFAppOcrReviewModel::getBlockText(int blockNumber, PDFOCRBlockType type, const QString& regionName)
+{
+    // Frame 62: "Block 3 (Text block)" names the region of the block; a block without a region (or of a region
+    // without a name) names its type. The name is untrusted text of a project: bounded.
+    const QString name = regionName.trimmed().left(PDFOCRRegionEdits::MaximumRegionNameLength);
+    if (name.isEmpty())
+    {
+        return getBlockText(blockNumber, type);
+    }
+    return PDFAppOcrReviewModelHelper::tr("Block %1 (%2)").arg(PDFAppLocale::formatNumber(blockNumber), name);
 }
 
 QString PDFAppOcrReviewModel::getBlockText(int blockNumber, PDFOCRBlockType type)

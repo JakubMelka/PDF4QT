@@ -61,6 +61,10 @@ struct PDF4QTLIBAPPSHARED_EXPORT PDFAppOcrPageRow
     bool isCurrent = false;         ///< The page the canvas shows: the title in the accent color
     QString toolTip;               ///< Rich text (frame 10)
     QString accessibleText;         ///< The page, its state and whether it is checked
+
+    /// Stage O4: the tags of the page at the end of the detail line (frames 11, 31: "German + English · 90°",
+    /// "Perspective corrected"); empty = none
+    QStringList tags;
 };
 
 /// What the texts of a row are made of: the facts of the page (PDFOCRPagePass::getPageFacts), its
@@ -77,6 +81,13 @@ struct PDF4QTLIBAPPSHARED_EXPORT PDFAppOcrPageRowInput
     bool isChecked = false;
     bool isCurrent = false;
     int recognitionPercent = -1;                    ///< A page in work of a run: its percent at the last poll (frame 50 "Recognition 12 %"), -1 = unknown
+
+    // Stage O4 (the page list fills them for a shown row only)
+    QString exceptionTag;                           ///< The tag of the own settings of the page (PDFAppOcrPageSettingsTexts::getTagText); empty = none
+    bool isPerspectiveCorrected = false;            ///< The page has the corners of a perspective (PDFOCRRegionEdits::getPerspective)
+    int recognizedRegions = 0;                      ///< The regions to recognize of the page (frames 23, 45, 62)
+    int excludedRegions = 0;                        ///< Its excluded regions
+    bool hasRegionConflict = false;                 ///< The plan names the page with overlapping regions (frame 45)
 };
 
 /// THE TEXTS OF A PAGE ROW (frames 0, 10, 50 - 58, 117; navrh.md 1.3 item 4): the title, the detail line,
@@ -118,6 +129,21 @@ public:
     /// The text of the state pill: "Waiting", "Recognizing", "Done", "No text", "Skipped", "Error",
     /// "Not recognized", "Outdated"
     static QString getStateText(PDFOCRPageState state);
+
+    /// Stage O4, frames 23 / 45 / 62: "2 regions · 1 excluded · rest of the page left out" (the rest of the page is
+    /// left out when a region to recognize is there); empty without a region
+    static QString getRegionsText(int recognizedRegions, int excludedRegions);
+
+    /// Frame 45: the pill "Overlapping regions"
+    static QString getOverlappingRegionsText();
+
+    /// Frame 19: "Region over the text · export only"; frame 108: "review/export only"
+    static QString getRegionOverTextText();
+    static QString getReviewOnlyText();
+
+    /// Frame 19: the note of a page whose region covers its existing text ("Page 4: its region covers the existing
+    /// text, so it is recognized for export only.")
+    static QString getRegionOverTextNote(PDFInteger pageIndex);
 };
 
 /// A row of the page list (frame convert-ocr, sidebar-left item 4): the check box, the thumbnail

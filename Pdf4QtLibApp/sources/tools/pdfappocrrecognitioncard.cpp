@@ -23,12 +23,14 @@
 #include "pdfappocrrecognitioncard.h"
 #include "pdfapplocale.h"
 #include "pdfappocrfeatures.h"
+#include "pdfappocrpagedelegate.h"
 #include "pdfappocrprofilemenu.h"
 #include "pdfappocrsettingsbinder.h"
 #include "pdfappocrworkspace.h"
 #include "pdfapptoolpanelbuilder.h"
 #include "pdfapptoolpanelparts.h"
 #include "pdfcomponentdelegates.h"
+#include "pdfcomponentpainter.h"
 #include "pdfdeferreddeletion.h"
 #include "pdfocrdocumentstate.h"
 #include "pdfocrengine.h"
@@ -37,6 +39,7 @@
 #include <QAbstractItemView>
 #include <QCheckBox>
 #include <QEvent>
+#include <QStandardItemModel>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -159,9 +162,24 @@ void PDFAppOcrChoiceBox::setChoices(const std::vector<PDFAppOcrChoice>& choices)
     const int value = getValue(std::numeric_limits<int>::min());
     const QSignalBlocker blocker(this);
     clear();
+    QStandardItemModel* itemModel = qobject_cast<QStandardItemModel*>(model());
     for (const PDFAppOcrChoice& choice : choices)
     {
         const int index = count();
+        if (choice.kind != PDFAppOcrChoice::Kind::Item)
+        {
+            // A caption or a divider (C-8): no value, not enabled, so neither chosen, nor reached by the arrow keys,
+            // by typing or by setValue; drawn as a caption row of the design (a divider as an empty one)
+            addItem(choice.kind == PDFAppOcrChoice::Kind::Caption ? choice.title : QString());
+            setItemData(index, int(PDFComponentPainter::TileRowKind::Caption), PDFComponentRoles::TileRowKindRole);
+            setItemData(index, choice.kind == PDFAppOcrChoice::Kind::Caption ? QStringLiteral("caption") : QStringLiteral("separator"), Qt::AccessibleDescriptionRole);
+            if (QStandardItem* item = itemModel ? itemModel->item(index) : nullptr)
+            {
+                item->setFlags(Qt::NoItemFlags);
+            }
+            continue;
+        }
+
         addItem(choice.title, choice.value);
         if (!choice.description.isEmpty())
         {
@@ -204,6 +222,36 @@ int PDFAppOcrChoiceBox::findValue(int value) const
     return findData(value);
 }
 
+int PDFAppOcrChoiceBox::getChoiceCount() const
+{
+    int choices = 0;
+    for (int i = 0; i < count(); ++i)
+    {
+        choices += isDecorationRow(i) ? 0 : 1;
+    }
+    return choices;
+}
+
+bool PDFAppOcrChoiceBox::isDecorationRow(int index) const
+{
+    return index >= 0 && index < count() && !itemData(index).isValid();
+}
+
+PDFAppOcrChoice PDFAppOcrChoice::createCaption(const QString& text)
+{
+    PDFAppOcrChoice choice;
+    choice.title = text;
+    choice.kind = Kind::Caption;
+    return choice;
+}
+
+PDFAppOcrChoice PDFAppOcrChoice::createDivider()
+{
+    PDFAppOcrChoice choice;
+    choice.kind = Kind::Divider;
+    return choice;
+}
+
 void PDFAppOcrChoiceBox::setToggle(int value, bool isChecked)
 {
     for (std::pair<int, bool>& toggle : m_toggles)
@@ -234,6 +282,11 @@ void PDFAppOcrChoiceBox::updateChecks()
     // Bounded by the items of the list (at most 13 layouts)
     for (int i = 0; i < count(); ++i)
     {
+        if (isDecorationRow(i))
+        {
+            continue;
+        }
+
         bool isChecked = i == currentIndex();
         const int value = itemData(i).toInt();
         for (const std::pair<int, bool>& toggle : m_toggles)
@@ -291,11 +344,13 @@ PDFAppOcrRecognitionCard::PDFAppOcrRecognitionCard(PDFAppOcrWorkspace* workspace
 
     m_note = new PDFLabel(QString(), PDFThemeFonts::Role::Small, PDFThemeColors::TextSecondary, card);
     m_note->setObjectName(QStringLiteral("ocrRecognitionNote"));
+    m_note->setTextFormat(Qt::PlainText);
     m_note->setWordWrap(true);
     cardLayout->addWidget(m_note);
 
     m_error = new PDFLabel(QString(), PDFThemeFonts::Role::Small, PDFThemeColors::TextDanger, card);
     m_error->setObjectName(QStringLiteral("ocrRecognitionError"));
+    m_error->setTextFormat(Qt::PlainText);
     m_error->setWordWrap(true);
     m_error->hide();
     cardLayout->addWidget(m_error);
@@ -364,6 +419,7 @@ void PDFAppOcrRecognitionCard::createAdvanced(QWidget* parent)
     engineLayout->addWidget(new PDFLabel(tr("Engine"), PDFThemeFonts::Role::Body, PDFThemeColors::TextPrimary, engineCard));
     m_engine = new PDFLabel(QString(), PDFThemeFonts::Role::Body, PDFThemeColors::TextPrimary, engineCard);
     m_engine->setObjectName(QStringLiteral("ocrEngineName"));
+    m_engine->setTextFormat(Qt::PlainText);
     m_engine->setDataText(true);
     engineLayout->addWidget(m_engine);
     m_engineHint = new PDFLabel(tr("The only OCR engine of this installation"), PDFThemeFonts::Role::Small, PDFThemeColors::TextSecondary, engineCard);
@@ -483,6 +539,8 @@ std::vector<PDFAppOcrChoice> PDFAppOcrRecognitionCard::getLayoutChoices(bool isA
         Helper::addLayout(&choices, isAll, PDFOCRLayout::SparseTextWithOrientation, tr("Sparse text with orientation detection"), tr("Sparse text, also detects the orientation"), "grid");
         Helper::addLayout(&choices, isAll, PDFOCRLayout::RawLine, tr("Raw line"), tr("One text line without engine adjustments"), "text-lines");
     }
+    // Frames 15, 16: a divider before the switch (C-8)
+    choices.push_back(PDFAppOcrChoice::createDivider());
     choices.push_back(PDFAppOcrChoice{ SHOW_ALL_LAYOUTS, tr("Show all layouts"), isAll ? tr("Turn off to offer only the five layouts above") : tr("All 12 layouts with their number"), QStringLiteral("list"), QString() });
     return choices;
 }
@@ -592,7 +650,34 @@ QString PDFAppOcrRecognitionCard::getNoteText(const PDFOCRRunPlan& plan, int che
         const QString pages = replacedPages.size() == 1 ? tr("page %1") : tr("pages %1");
         text = tr("%1 · %2 (%3)").arg(text, tr("%Ln text layers from PDF4QT will be replaced", nullptr, replacedLayers), pages.arg(PDFAppLocale::formatPageNumbers(replacedPages)));
     }
-    return text + QStringLiteral(".");
+    text += QStringLiteral(".");
+
+    // Frame 19 ("Recognize only the drawn regions"): "Page 4: its region covers the existing text, so it is
+    // recognized for export only." - more such pages in one sentence (no frame), at most NOTE_PAGES named
+    std::vector<PDFInteger> regionOverTextPages;
+    bool isRegionNoteCut = false;
+    for (const PDFOCRRunPagePlan& page : plan.pages)
+    {
+        if (page.isRegionOverText)
+        {
+            if (int(regionOverTextPages.size()) >= NOTE_PAGES)
+            {
+                isRegionNoteCut = true;
+                break;
+            }
+            regionOverTextPages.push_back(page.pageIndex);
+        }
+    }
+    if (regionOverTextPages.size() == 1 && !isRegionNoteCut)
+    {
+        text += QLatin1Char(' ') + PDFAppOcrPageTexts::getRegionOverTextNote(regionOverTextPages.front());
+    }
+    else if (!regionOverTextPages.empty())
+    {
+        const QString pages = PDFAppLocale::formatPageNumbers(regionOverTextPages) + (isRegionNoteCut ? QStringLiteral(", …") : QString());
+        text += QLatin1Char(' ') + tr("Pages %1: their regions cover the existing text, so they are recognized for export only.").arg(pages);
+    }
+    return text;
 }
 
 void PDFAppOcrRecognitionCard::commitPendingValues()

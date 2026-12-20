@@ -65,6 +65,15 @@ namespace pdf
 // the special edits, Undo / Redo, the permission CopyContent) and PDFOCRReviewCursor
 // (pdfocrreviewcursor.h: the current word, the order and the counts of the review, the commands of
 // a word). The packages of the review call them and never keep a rule of their own beside them.
+//
+// built in O4 (regions and outputs): PDFOCRRegionEdits (pdfocrregionedits.h: the one way of the
+// regions, the page exceptions and the perspective, their guards and bounds; built before the
+// packages), the rule of unsaved work in PDFOCRDocumentState (hasUnsavedWork, beginWorkSave /
+// endWorkSave, setProjectResults, markPageWritten), the confirmation of a lossy compression
+// (PDFOCRCompressionConfirmation and the functions of PDFOCRApplyPlanner), PDFOCRCompressionPreview,
+// PDFOCRExportJob, PDFOCRProjectJob with PDFOCRProjectRules (pdfocrprojectrules.h: the one gate of a
+// save and the bounds of a project file), and the target Region of PDFOCRRerun. Each GUI part owns
+// its job as a child; a job cancels itself on a new revision and in its destructor.
 
 /// How a request to a part ended
 enum class PDFOCRPartStatus

@@ -26,8 +26,12 @@
 #include "pdfappocrimagesection.h"
 #include "pdfappocroutputsection.h"
 #include "pdfappocrphase.h"
+#include "pdfappocrproject.h"
 #include "pdfappocrrecognitioncard.h"
+#include "pdfappocrregions.h"
 #include "pdfappocrrerun.h"
+#include "pdfappocrviewmenu.h"
+#include "pdfocrregionedits.h"
 #include "pdfappocrresultcard.h"
 #include "pdfappocrsettingsbinder.h"
 #include "pdfappocrworkspace.h"
@@ -390,6 +394,7 @@ void PDFAppOcrPanelPart::createSettingsPage(QWidget* page, QVBoxLayout* layout)
     notice->getBodyLayout()->addWidget(openProject, 0, Qt::AlignLeading);
     m_openProjectButton = openProject;
     PDFAppOcrFeatures::apply(openProject, PDFAppOcrFeature::ProjectMenu);
+    connect(openProject, &QPushButton::clicked, this, &PDFAppOcrPanelPart::onOpenProjectClicked);
 
     // b. "Recognize Again (45 Pages)" (stage O2)
     QWidget* againSlot = new QWidget(page);
@@ -624,6 +629,13 @@ PDFAppOcrCardContent PDFAppOcrPanelPart::createCardContent() const
         return PDFAppOcrCardTexts::createExportOnlyResult();
     }
 
+    // Frame 35 (stage O4): the lossy compression waits for its confirmation in the preview - the gate of the kept
+    // forecast (the planner's rule); "Preview…" opens the preview of the Output block
+    if (phase == PDFOCRPhase::Result && workspace->getConfirmFacts().isCompressionNotConfirmed)
+    {
+        return PDFAppOcrCardTexts::createCompressionNotConfirmed(PDFAppOcrOutputBlock::getPreviewRefusal(workspace));
+    }
+
     if (sessionData->lastReport)
     {
         const PDFOCRRunReport& report = *sessionData->lastReport;
@@ -647,6 +659,17 @@ PDFAppOcrCardContent PDFAppOcrPanelPart::createCardContent() const
     if (!workspace->isEngineAvailable())
     {
         return PDFAppOcrCardContent();
+    }
+
+    // Frame 45 (stage O4): the first page of the plan with overlapping regions stops the run (the facts name the pair
+    // of that ONE page)
+    if (phase == PDFOCRPhase::Setup)
+    {
+        const PDFAppOcrConfirmFacts& facts = workspace->getConfirmFacts();
+        if (facts.regionConflictPage >= 0)
+        {
+            return PDFAppOcrCardTexts::createRegionConflict(facts.regionConflictPage, facts.regionConflictFirst, facts.regionConflictSecond);
+        }
     }
 
     // Frame 114: a document certified without permitted changes - the result can only be exported (the one
@@ -759,6 +782,7 @@ void PDFAppOcrPanelPart::updateCard()
     connect(newCard, &PDFAppOcrResultCard::reviewRequested, this, &PDFAppOcrPanelPart::onCardReview);
     connect(newCard, &PDFAppOcrResultCard::manageLanguagesRequested, this, &PDFAppOcrPanelPart::onCardManageLanguages);
     connect(newCard, &PDFAppOcrResultCard::closeRequested, this, &PDFAppOcrPanelPart::onCardClose);
+    connect(newCard, &PDFAppOcrResultCard::actionRequested, this, &PDFAppOcrPanelPart::onCardAction);
     setCard(newCard);
 }
 
@@ -1117,6 +1141,91 @@ void PDFAppOcrPanelPart::onCardClose()
     }
     updateCard();
     updateState();
+}
+
+void PDFAppOcrPanelPart::onCardAction()
+{
+    // The click is on the stack of the card (which the work may replace): from the event loop, what the card says
+    const PDFAppOcrResultCard* card = qobject_cast<const PDFAppOcrResultCard*>(sender());
+    if (PDFDeferredDeletion::isRetired(this) || !card || m_isCardActionQueued)
+    {
+        return;
+    }
+    m_cardActionId = card->getContent().id;
+    m_isCardActionQueued = true;
+    QMetaObject::invokeMethod(this, &PDFAppOcrPanelPart::onCardActionQueued, Qt::QueuedConnection);
+}
+
+void PDFAppOcrPanelPart::onCardActionQueued()
+{
+    m_isCardActionQueued = false;
+    const QString id = std::move(m_cardActionId);
+    m_cardActionId.clear();
+    PDFAppOcrWorkspace* workspace = m_workspace.data();
+    if (PDFDeferredDeletion::isRetired(this) || !workspace || workspace->isShutDown())
+    {
+        return;
+    }
+
+    if (id == QLatin1String("compressionNotConfirmed"))
+    {
+        // Frame 35: the preview of the block of the section Output (one dialog, owned by the block); the last call
+        if (QWidget* section = getSection(PDFAppOcrSectionSlot::Output))
+        {
+            if (PDFAppOcrOutputBlock* block = section->findChild<PDFAppOcrOutputBlock*>())
+            {
+                block->requestPreview();
+            }
+        }
+        return;
+    }
+
+    if (id == QLatin1String("regionConflict"))
+    {
+        // Frame 45: the page of the conflict with its first region selected (the facts of now: the conflict may be gone)
+        const PDFAppOcrConfirmFacts& facts = workspace->getConfirmFacts();
+        const PDFInteger pageIndex = facts.regionConflictPage;
+        if (pageIndex < 0)
+        {
+            return;
+        }
+        const std::vector<PDFOCRRegionOverlap> overlaps = PDFOCRRegionEdits(workspace->getState()).getRegionOverlaps(pageIndex);
+        const int regionId = overlaps.empty() ? 0 : overlaps.front().firstRegionId;
+
+        // The slots of the parts run: the panel is checked after each call
+        QPointer<PDFAppOcrPanelPart> self(this);
+        workspace->setCurrentPage(pageIndex);
+        if (!self || workspace->isShutDown())
+        {
+            return;
+        }
+        if (PDFAppOcrViewOptions* options = PDFAppOcrViewOptions::get(workspace); options && !options->isShowRegions())
+        {
+            options->setShowRegions(true);
+            if (!self || workspace->isShutDown())
+            {
+                return;
+            }
+        }
+        if (PDFAppOcrCanvasRegions* regions = PDFAppOcrCanvasRegions::get(workspace); regions && regionId > 0)
+        {
+            regions->selectRegion(pageIndex, regionId);
+        }
+    }
+}
+
+void PDFAppOcrPanelPart::onOpenProjectClicked()
+{
+    // Frame 116: PROJECT's open entry (its flow starts from the event loop itself; a refusal is shown by the part)
+    PDFAppOcrWorkspace* workspace = m_workspace.data();
+    if (PDFDeferredDeletion::isRetired(this) || !workspace || workspace->isShutDown())
+    {
+        return;
+    }
+    if (PDFAppOcrProjectPart* part = PDFAppOcrProjectPart::get(workspace))
+    {
+        part->askOpen();
+    }
 }
 
 void PDFAppOcrPanelPart::onTabChosen(int tab)

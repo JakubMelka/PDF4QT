@@ -27,6 +27,7 @@
 #include "pdfappocrcanvas.h"
 #include "pdfappocrpagelist.h"
 #include "pdfappocrpanel.h"
+#include "pdfappocrproject.h"
 #include "pdfappocrtoolbar.h"
 #include "pdfdocumenttoolgui.h"
 #include "pdfdocumenttoolshell.h"
@@ -96,14 +97,25 @@ class PDFAppToolUndoTarget;
 /// offered, the amber warning says why). While the shell's result dialog of a write is open, the
 /// panel shows "What will be written" (PDFAppOcrPanelPart::setApplySummaryShown).
 ///
-/// LEAVING (decided by the owner 2026-12-16; the one rule is PDFOCRDocumentState): while a
-/// recognition is prepared or runs, while the text layer is written, and while results are not
-/// applied, hasUnsavedWork and isDocumentReloadDeferred are true and refusesOutsideChanges
-/// refuses a change by an assistant. The close question is the frame convert-ocr-close-unsaved;
-/// its choice "Save Project…" belongs to the feature ProjectMenu (stage O4 adds the button and
-/// applyCloseQuestionAction). A recognition without a result yet asks its own question (no frame:
-/// what stops, what is lost): Keep Recognizing keeps the tool and the run, Stop and Leave stops it
-/// and leaves. Saving the document loses nothing of the tool: no save question.
+/// LEAVING (decided by the owner 2026-12-16 / 2026-12-19; the one rule is PDFOCRDocumentState): while
+/// a recognition is prepared or runs, while the text layer is written, and while work is unsaved
+/// (PDFOCRDocumentState::hasUnsavedWork: neither in a project file nor whole in the document),
+/// hasUnsavedWork is true; while results are not applied isDocumentReloadDeferred is true and
+/// refusesOutsideChanges refuses a change by an assistant. The close question is the frame
+/// convert-ocr-close-unsaved; its choice "Save Project…" (feature ProjectMenu, stage O4) is offered
+/// only when PDFAppOcrProjectPart::getLeaveSaveGuard allows it (otherwise the text says why):
+/// applyCloseQuestionAction starts the save of the leave of PROJECT and returns false, askIncompleteClose
+/// returns its "saving" dialog (the shell waits for it), leaveSaveFinished(Saved) closes the tool by
+/// closeAfterQuestion - unless the work was changed while the file was written; Canceled / Failed keep the
+/// tool and say why. A recognition without a result yet asks its own question (no frame: what stops, what
+/// is lost): Keep Recognizing keeps the tool and the run, Stop and Leave stops it and leaves. Saving the
+/// document loses nothing of the tool: no save question.
+///
+/// STAGE O4 (the wave REGIONS, PAGESET, OUTPUT, EXPORT, PROJECT): registerParts registers the parts,
+/// registerStageO4 builds the buttons Regions, Project and Export. A write kept as a copy is written work:
+/// the GUI tells the workspace the CopySaved decision of the result dialog (PDFAppOcrWorkspace::noteCopySaved).
+/// The status bar adds the status of a selected region and of the project (frames 24, 104, 108) and the
+/// status of the regions without text of the tab Review (frame 62).
 ///
 /// THE STATUS BAR: the hint of an active mode of the canvas first, then the hint of the open View
 /// panel (PDFAppOcrViewMenu::getStatusHint), then the text of the page selection
@@ -172,6 +184,9 @@ public:
     /// The features of the page this class builds in stage O2 (Recognition, ApplyToPdf) and the
     /// block of the removal of the text layer (the one list of the parts calls it)
     static void registerPart();
+
+    /// The features of stage O4 (the buttons Regions, Project and Export; the one list of the parts calls it)
+    static void registerStageO4();
 
     /// The texts of the question of a leave while a recognition runs without a result (no frame)
     static QString getRecognitionLeaveTitle();
@@ -250,6 +265,14 @@ public:
 
     virtual bool hasUnsavedWork() const override;
     virtual PDFAppToolCloseQuestion getCloseQuestion() const override;
+    virtual bool applyCloseQuestionAction() override;
+    virtual QDialog* askIncompleteClose() override;
+
+    /// The texts of the leave of frame 111 without a frame: the reason "Save Project…" is not offered, a save of the
+    /// leave that was canceled, a change made while the project was saved
+    static QString getLeaveSaveRefusedText(const QString& reason);
+    static QString getLeaveSaveCanceledText();
+    static QString getChangedWhileSavingText();
     virtual bool isDocumentReloadDeferred() const override;
     virtual bool refusesOutsideChanges() const override;
 
@@ -318,6 +341,9 @@ private:
     void onDocumentCommandsQueued();
     void onPageKeyTriggered();
     void onGoToPageConfirmed();
+    void onLeaveSaveFinished(pdf::PDFAppOcrProjectPart::LeaveSaveResult result);
+    void onProjectStatusChanged();
+    void onResultDecided(const pdf::PDFAppToolResultOutcome& outcome);
 
     /// The shell is back in Editing after a run of the write: the workspace ends the apply with the document of now
     void finishApply();
@@ -333,6 +359,13 @@ private:
 
     /// The callout of frame 110 follows the results read from the own text layer
     void updateLoadedLayerCallout();
+
+    /// Connects the parts of stage O4 (the project part, the regions of the canvas; each once)
+    void connectStageO4Sources();
+
+    /// The status of the project (stage O4) while its phase lasts; empty = none (a selected region is the hint of its
+    /// mode)
+    QString getStageO4StatusText() const;
 
     /// THE PAGE KEYS ANYWHERE IN THE TOOL (B2): the key actions of the page commands on a part of the tool (the canvas,
     /// the page list, the right panel, the toolbar; once per part), with the context Qt::WidgetWithChildrenShortcut.
@@ -390,6 +423,14 @@ private:
     bool m_isReviewTextFocused = false;             ///< The last focus the status was told
     bool m_isFocusQueued = false;                   ///< onFocusQueued is posted (R11b-2: never told inside focusChanged)
     bool m_isDocumentCommandsQueued = false;        ///< onDocumentCommandsQueued is posted
+
+    // Stage O4
+    QPointer<QObject> m_connectedProject;           ///< The project part connected (once)
+    QPointer<QObject> m_connectedRegions;           ///< The regions of the canvas connected (once)
+    QPointer<QObject> m_connectedResultDialog;      ///< The result dialog of a write connected (once per dialog)
+    QString m_projectStatusText;                    ///< The last status of the project part (frames 104, 108)
+    PDFOCRPhase m_projectStatusPhase = PDFOCRPhase::Setup;  ///< The phase it was said in
+    quint64 m_projectStatusRevision = 0;            ///< The revision it was said in
 };
 
 }   // namespace pdf

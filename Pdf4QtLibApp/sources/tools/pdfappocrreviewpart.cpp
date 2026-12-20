@@ -41,6 +41,7 @@
 #include "pdfdeferreddeletion.h"
 #include "pdffluentwidgets.h"
 #include "pdfocrdocumentstate.h"
+#include "pdfocrregionedits.h"
 #include "pdfocrreviewedits.h"
 #include "pdfocrsession.h"
 #include "pdfthemeiconengine.h"
@@ -52,8 +53,10 @@
 #include <QLocale>
 #include <QMenu>
 #include <QStringList>
+#include <QToolButton>
 
 #include <cmath>
+#include <set>
 #include <initializer_list>
 #include <limits>
 #include <memory>
@@ -80,8 +83,10 @@ public:
     {
         const int row = layout->rowCount();
         PDFLabel* keyLabel = new PDFLabel(key, PDFThemeFonts::Role::Small, PDFThemeColors::TextSecondary, parent);
+        // The value shows a word, a language code, region names of a project: never rich text
         PDFLabel* value = new PDFLabel(QString(), PDFThemeFonts::Role::Small, PDFThemeColors::TextPrimary, parent);
         value->setObjectName(objectName);
+        value->setTextFormat(Qt::PlainText);
         value->setWordWrap(true);
         value->setAccessibleName(key);
         layout->addWidget(keyLabel, row, 0, Qt::AlignTop);
@@ -116,6 +121,7 @@ PDFAppOcrReviewPart::PDFAppOcrReviewPart(PDFAppOcrWorkspace* workspace, QWidget*
     // Frame 59: the title of the tab (12, muted)
     m_title = new PDFLabel(QString(), PDFThemeFonts::Role::Small, PDFThemeColors::TextSecondary, this);
     m_title->setObjectName(QStringLiteral("ocrReviewTitle"));
+    m_title->setTextFormat(Qt::PlainText);
     layout->addWidget(m_title);
 
     // "Show" with the list of the filters (frame 61)
@@ -157,6 +163,7 @@ PDFAppOcrReviewPart::PDFAppOcrReviewPart(PDFAppOcrWorkspace* workspace, QWidget*
     // The text of an empty tree (frame 82) inside of the viewport
     m_emptyLabel = new PDFLabel(QString(), PDFThemeFonts::Role::Body, PDFThemeColors::TextSecondary, tree->viewport());
     m_emptyLabel->setObjectName(QStringLiteral("ocrReviewEmpty"));
+    m_emptyLabel->setTextFormat(Qt::PlainText);
     m_emptyLabel->setWordWrap(true);
     m_emptyLabel->setAttribute(Qt::WA_TransparentForMouseEvents);
     QVBoxLayout* viewportLayout = new QVBoxLayout(tree->viewport());
@@ -167,8 +174,29 @@ PDFAppOcrReviewPart::PDFAppOcrReviewPart(PDFAppOcrWorkspace* workspace, QWidget*
     // The numbers of the current page (frame 59)
     m_stats = new PDFLabel(QString(), PDFThemeFonts::Role::Small, PDFThemeColors::TextSecondary, this);
     m_stats->setObjectName(QStringLiteral("ocrReviewStats"));
+    m_stats->setTextFormat(Qt::PlainText);
     m_stats->setWordWrap(true);
     layout->addWidget(m_stats);
+
+    // Stage O4, frame 62: the warning row of the regions of the page without text (amber, alert-triangle)
+    m_regionWarning = new QWidget(this);
+    m_regionWarning->setObjectName(QStringLiteral("ocrReviewRegionWarning"));
+    QHBoxLayout* warningLayout = new QHBoxLayout(m_regionWarning);
+    warningLayout->setContentsMargins(0, 0, 0, 0);
+    warningLayout->setSpacing(6);
+    QToolButton* warningIcon = new QToolButton(m_regionWarning);
+    warningIcon->setIcon(PDFThemeIcons::getIcon(QStringLiteral("alert-triangle")));
+    warningIcon->setAutoRaise(true);
+    warningIcon->setFocusPolicy(Qt::NoFocus);
+    warningIcon->setAttribute(Qt::WA_TransparentForMouseEvents);
+    warningLayout->addWidget(warningIcon, 0, Qt::AlignTop);
+    m_regionWarningText = new PDFLabel(QString(), PDFThemeFonts::Role::Small, PDFThemeColors::AccentAmberIcon, m_regionWarning);
+    m_regionWarningText->setObjectName(QStringLiteral("ocrReviewRegionWarningText"));
+    m_regionWarningText->setTextFormat(Qt::PlainText);
+    m_regionWarningText->setWordWrap(true);
+    warningLayout->addWidget(m_regionWarningText, 1);
+    layout->addWidget(m_regionWarning);
+    m_regionWarning->hide();
 
     // "Statistics" of the page, collapsed (frames 59, 74)
     createStatistics();
@@ -181,6 +209,10 @@ PDFAppOcrReviewPart::PDFAppOcrReviewPart(PDFAppOcrWorkspace* workspace, QWidget*
     layout->addWidget(card);
     createWordCard(card);
     createButtons();
+
+    // The page of the tab can be higher than its content: the rest of the height stays under the content (the
+    // rows keep their places, as in the tab Find)
+    layout->addStretch(1);
 
     // The view and its children: plain connections; the choice of a row from the event loop
     PDFAppItemViewSignalRelay* relay = new PDFAppItemViewSignalRelay(tree, this);
@@ -391,13 +423,8 @@ void PDFAppOcrReviewPart::updateStatistics()
     qint64 scoreCount = 0;
     qint64 manualCount = 0;
     qint64 lineCount = 0;
-    std::set<int> regionsWithText;
     for (const PDFOCRBlock& block : result->blocks)
     {
-        if (block.regionId >= 0)
-        {
-            regionsWithText.insert(block.regionId);
-        }
         lineCount += qint64(block.lines.size());
         for (const PDFOCRLine& line : block.lines)
         {
@@ -415,21 +442,12 @@ void PDFAppOcrReviewPart::updateStatistics()
             }
         }
     }
-    qint64 regionCount = 0;
-    qint64 regionsWithoutText = 0;
-    for (const PDFOCRRegion& region : result->regions)
-    {
-        if (region.type == PDFOCRRegionType::Recognize)
-        {
-            ++regionCount;
-            regionsWithoutText += regionsWithText.count(region.id) > 0 ? 0 : 1;
-        }
-    }
-
     m_statisticsMean->setText(getMeanConfidenceText(scoreCount > 0 ? std::optional<double>(scoreSum / double(scoreCount)) : std::nullopt));
     m_statisticsAdded->setText(getAddedByHandText(manualCount));
     m_statisticsLines->setText(getLinesAndBlocksText(lineCount, qint64(result->blocks.size())));
-    m_statisticsRegions->setText(getRegionsWithoutTextText(regionsWithoutText, regionCount));
+
+    // Stage O4: the regions without text with their names (frame 62)
+    m_statisticsRegions->setText(getRegionsWithoutTextText(getRegionsWithoutText(*result)));
 }
 
 void PDFAppOcrReviewPart::updateSnippet()
@@ -546,11 +564,13 @@ void PDFAppOcrReviewPart::createWordCard(QWidget* card)
 
     m_info = new PDFLabel(QString(), PDFThemeFonts::Role::Small, PDFThemeColors::TextSecondary, card);
     m_info->setObjectName(QStringLiteral("ocrReviewInfo"));
+    m_info->setTextFormat(Qt::PlainText);
     m_info->setWordWrap(true);
     cardLayout->addWidget(m_info);
 
     m_notice = new PDFLabel(QString(), PDFThemeFonts::Role::Small, PDFThemeColors::TextDanger, card);
     m_notice->setObjectName(QStringLiteral("ocrReviewNotice"));
+    m_notice->setTextFormat(Qt::PlainText);
     m_notice->setWordWrap(true);
     m_notice->hide();
     cardLayout->addWidget(m_notice);
@@ -1076,8 +1096,104 @@ void PDFAppOcrReviewPart::updateTexts()
     const bool isReviewPage = cursor->isReviewPage(pageIndex);
     m_stats->setText(isReviewPage ? getStatsText(cursor->getPageCounts(pageIndex), cursor->getCriteria().threshold) : QString());
     m_stats->setVisible(isReviewPage);
+
+    // Frame 62: the regions of the page without text (one page: its regions and blocks)
+    const PDFOCRPageResult* result = m_workspace->getState()->getSession()->getPage(pageIndex);
+    const QString warning = result && result->hasResult() ? getRegionWarningText(getRegionsWithoutText(*result)) : QString();
+    m_regionWarningText->setText(warning);
+    m_regionWarning->setAccessibleName(warning);
+    m_regionWarning->setVisible(!warning.isEmpty());
     updateEmptyText();
     updateStatistics();
+}
+
+PDFLabel* PDFAppOcrReviewPart::getRegionWarningLabel() const
+{
+    return m_regionWarningText.data();
+}
+
+PDFAppOcrRegionsWithoutText PDFAppOcrReviewPart::getRegionsWithoutText(const PDFOCRPageResult& result)
+{
+    // Bounded by the blocks and the regions of one page
+    std::set<int> regionsWithText;
+    for (const PDFOCRBlock& block : result.blocks)
+    {
+        if (block.regionId >= 0)
+        {
+            regionsWithText.insert(block.regionId);
+        }
+    }
+
+    PDFAppOcrRegionsWithoutText regions;
+    for (const PDFOCRRegion& region : result.regions)
+    {
+        if (region.type != PDFOCRRegionType::Recognize)
+        {
+            continue;
+        }
+        ++regions.regions;
+        if (regionsWithText.count(region.id) == 0)
+        {
+            ++regions.withoutText;
+            if (regions.names.size() < PDFAppOcrRegionsWithoutText::MAXIMUM_NAMES)
+            {
+                // The name is untrusted text of a project: bounded
+                const QString name = region.name.trimmed().left(PDFOCRRegionEdits::MaximumRegionNameLength);
+                regions.names << (name.isEmpty() ? tr("Region %1").arg(PDFAppLocale::formatNumber(qint64(regions.regions))) : name);
+            }
+        }
+    }
+    return regions;
+}
+
+QString PDFAppOcrReviewPart::getRegionsWithoutTextText(const PDFAppOcrRegionsWithoutText& regions)
+{
+    // Frame 62: "1 of 2 (Stamp)"
+    const QString count = getRegionsWithoutTextText(regions.withoutText, regions.regions);
+    if (regions.withoutText <= 0 || regions.names.isEmpty())
+    {
+        return count;
+    }
+    QString names = regions.names.join(QStringLiteral(", "));
+    if (regions.withoutText > regions.names.size())
+    {
+        names += QStringLiteral(", …");
+    }
+    return tr("%1 (%2)").arg(count, names);
+}
+
+QString PDFAppOcrReviewPart::getRegionWarningText(const PDFAppOcrRegionsWithoutText& regions)
+{
+    // Frame 62: "Regions without text: 1 of 2 (Stamp)"
+    return regions.withoutText > 0 ? tr("Regions without text: %1").arg(getRegionsWithoutTextText(regions)) : QString();
+}
+
+QString PDFAppOcrReviewPart::getRegionStatusText(PDFInteger pageIndex, const PDFAppOcrRegionsWithoutText& regions)
+{
+    if (regions.withoutText <= 0 || regions.names.isEmpty())
+    {
+        return QString();
+    }
+
+    // Frame 62: "Page 8: the region “Stamp” has no recognized text"; more regions (no frame) are named as a list
+    const QString page = PDFAppLocale::formatNumber(qint64(pageIndex) + 1);
+    if (regions.withoutText == 1)
+    {
+        return tr("Page %1: the region “%2” has no recognized text").arg(page, regions.names.front());
+    }
+    return tr("Page %1: %Ln regions have no recognized text", nullptr, regions.withoutText).arg(page);
+}
+
+QString PDFAppOcrReviewPart::getRegionStatusText() const
+{
+    const PDFAppOcrWorkspace* workspace = m_workspace.data();
+    if (!workspace || workspace->isShutDown() || PDFDeferredDeletion::isRetired(this))
+    {
+        return QString();
+    }
+    const PDFInteger pageIndex = workspace->getCurrentPage();
+    const PDFOCRPageResult* result = workspace->getState()->getSession()->getPage(pageIndex);
+    return result && result->hasResult() ? getRegionStatusText(pageIndex, getRegionsWithoutText(*result)) : QString();
 }
 
 void PDFAppOcrReviewPart::updateEmptyText()

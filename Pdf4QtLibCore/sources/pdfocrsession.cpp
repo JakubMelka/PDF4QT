@@ -30,6 +30,7 @@
 #include <QRegularExpression>
 
 #include <algorithm>
+#include <limits>
 
 namespace pdf
 {
@@ -291,11 +292,22 @@ void PDFOCRSession::renumberPages(const std::map<PDFInteger, PDFInteger>& renumb
         std::erase_if(m_redoSteps, containsPage);
         isHistoryChanged = isHistoryChanged || oldCount != m_undoSteps.size() + m_redoSteps.size();
         m_pages.erase(pageIndex);
+
+        // J-1: the exception of a removed record of no page (a parking index) goes with it
+        if (pageIndex < 0)
+        {
+            m_pageOverrides.erase(pageIndex);
+        }
     }
 
     // The moved records are taken out first, so a move to an index, which is moved away itself,
-    // finds it free
+    // finds it free. R12a-5, J-1: the page exception of a moved record (languages, layout, rotation,
+    // perspective) moves with it, also to a parking index (a page the document does not have) - it is
+    // the work of the record and comes back with it (a caller that keeps the page as well,
+    // PDFOCRDocumentState::setPageResult, puts it back on the page). An exception of a page without a
+    // record stays at its index.
     std::map<PDFInteger, PDFOCRPageResult> moved;
+    std::map<PDFInteger, PDFOCRPageOverride> movedOverrides;
     for (const auto& [from, to] : renumbering)
     {
         auto it = m_pages.find(from);
@@ -303,7 +315,18 @@ void PDFOCRSession::renumberPages(const std::map<PDFInteger, PDFInteger>& renumb
         {
             moved.insert_or_assign(to, std::move(it->second));
             m_pages.erase(it);
+
+            auto overrideIt = m_pageOverrides.find(from);
+            if (overrideIt != m_pageOverrides.end())
+            {
+                movedOverrides.insert_or_assign(to, std::move(overrideIt->second));
+                m_pageOverrides.erase(overrideIt);
+            }
         }
+    }
+    for (auto& [to, pageOverride] : movedOverrides)
+    {
+        m_pageOverrides.insert_or_assign(to, std::move(pageOverride));
     }
 
     std::map<PDFInteger, QString> labels;
@@ -1895,6 +1918,113 @@ QString PDFOCRSession::getOriginalText(PDFInteger pageIndex, int wordId) const
     return originalText.trimmed().isEmpty() ? QString() : originalText;
 }
 
+/// The split of a block of the whole page at a region (R12c-1, ReplaceRegion of applyCandidate)
+class PDFOCRSessionRegionHelper
+{
+public:
+    PDFOCRSessionRegionHelper() = delete;
+
+    /// When \p block has a word of \p region (PDFOCRSession::isWordOfRegion): its words before the
+    /// first such word stay in \p block, appended to \p keptBlocks, \p insertPosition is the index
+    /// after it (where the new blocks of the region go); its other words that are not of the region
+    /// follow in a block with a new identifier (a line cut by the region goes on in a line with a
+    /// new identifier), appended after it. An empty part is not appended. The words keep their
+    /// identifiers and marks; a changed line or block takes the geometry of what it keeps.
+    /// \returns false (nothing done) without a word of the region. Linear in the words of the block.
+    static bool splitBlockAtRegion(PDFOCRBlock& block, const PDFOCRRegion& region, std::vector<PDFOCRBlock>* keptBlocks, size_t* insertPosition)
+    {
+        bool hasRegionWord = false;
+        for (const PDFOCRLine& line : block.lines)
+        {
+            hasRegionWord = hasRegionWord || std::any_of(line.words.cbegin(), line.words.cend(), [&block, &region](const PDFOCRWord& word) { return PDFOCRSession::isWordOfRegion(block, word, region); });
+        }
+        if (!hasRegionWord)
+        {
+            return false;
+        }
+
+        PDFOCRBlock before = block;
+        before.lines.clear();
+        PDFOCRBlock after = block;
+        after.lines.clear();
+        after.id = 0;
+        bool isAfterRegion = false;
+        for (PDFOCRLine& line : block.lines)
+        {
+            PDFOCRLine beforeLine = line;
+            beforeLine.words.clear();
+            PDFOCRLine afterLine = line;
+            afterLine.words.clear();
+            for (PDFOCRWord& word : line.words)
+            {
+                if (PDFOCRSession::isWordOfRegion(block, word, region))
+                {
+                    isAfterRegion = true;
+                }
+                else if (isAfterRegion)
+                {
+                    afterLine.words.push_back(std::move(word));
+                }
+                else
+                {
+                    beforeLine.words.push_back(std::move(word));
+                }
+            }
+
+            const size_t keptWords = beforeLine.words.size() + afterLine.words.size();
+            const bool isLineChanged = keptWords != line.words.size() || (!beforeLine.words.empty() && !afterLine.words.empty());
+            if (!beforeLine.words.empty())
+            {
+                if (isLineChanged)
+                {
+                    beforeLine.updateGeometryFromWords();
+                }
+                before.lines.push_back(std::move(beforeLine));
+            }
+            if (!afterLine.words.empty())
+            {
+                // The rest of a line cut by the region is a line of its own
+                if (!before.lines.empty() && before.lines.back().id == afterLine.id)
+                {
+                    afterLine.id = 0;
+                }
+                if (isLineChanged)
+                {
+                    afterLine.updateGeometryFromWords();
+                }
+                after.lines.push_back(std::move(afterLine));
+            }
+        }
+
+        // The identifier of the block stays with its first part
+        if (before.lines.empty())
+        {
+            after.id = block.id;
+        }
+        else
+        {
+            before.updateGeometryFromLines();
+            keptBlocks->push_back(std::move(before));
+        }
+        *insertPosition = keptBlocks->size();
+        if (!after.lines.empty())
+        {
+            after.updateGeometryFromLines();
+            keptBlocks->push_back(std::move(after));
+        }
+        return true;
+    }
+};
+
+bool PDFOCRSession::isWordOfRegion(const PDFOCRBlock& block, const PDFOCRWord& word, const PDFOCRRegion& region)
+{
+    if (block.regionId == region.id)
+    {
+        return true;
+    }
+    return block.regionId == -1 && region.rect.normalized().contains(word.quad.boundingRect().center());
+}
+
 bool PDFOCRSession::applyCandidate(PDFInteger pageIndex, const PDFOCRPageResult& candidate, CandidateMode mode, int regionId)
 {
     if (mode == CandidateMode::Keep)
@@ -1934,13 +2064,66 @@ bool PDFOCRSession::applyCandidate(PDFInteger pageIndex, const PDFOCRPageResult&
             return true;
         }
 
-        // ReplaceRegion: blocks of the region are replaced by the candidate blocks of
-        // the region at the position of the first replaced block, so the reading
-        // order of the page is kept (EDIT-09)
+        // ReplaceRegion: the words of the region (isWordOfRegion, R12a-4) are replaced by the
+        // candidate blocks of the region. R12c-1: the first block that had such a word is split at
+        // the region - what lies before its first replaced word stays in it (before the new
+        // blocks), what lies after that word goes into a block after them (a line cut by the
+        // region continues in a new line of that block) - so the words keep the reading order of
+        // the page (EDIT-09); the kept words keep their identifiers and marks. A later block only
+        // loses the words of the region. Bounded by the words of the page.
         auto isRegionBlock = [regionId](const PDFOCRBlock& block) { return block.regionId == regionId; };
-        const auto firstIt = std::find_if(page.blocks.begin(), page.blocks.end(), isRegionBlock);
-        size_t insertPosition = size_t(std::distance(page.blocks.begin(), firstIt));
-        std::erase_if(page.blocks, isRegionBlock);
+        const PDFOCRRegion* region = page.findRegion(regionId);
+        if (!region)
+        {
+            return false;
+        }
+        const PDFOCRRegion regionOfPage = *region;
+        std::vector<PDFOCRBlock> keptBlocks;
+        keptBlocks.reserve(page.blocks.size());
+        size_t insertPosition = std::numeric_limits<size_t>::max();
+        for (PDFOCRBlock& block : page.blocks)
+        {
+            if (isRegionBlock(block))
+            {
+                insertPosition = qMin(insertPosition, keptBlocks.size());
+                continue;
+            }
+
+            // R12c-1: the first block with a word of the region is split at its first such word
+            if (insertPosition == std::numeric_limits<size_t>::max() && PDFOCRSessionRegionHelper::splitBlockAtRegion(block, regionOfPage, &keptBlocks, &insertPosition))
+            {
+                continue;
+            }
+
+            // A block of the whole page loses the words of the region; a line or the block left without
+            // words goes (its other words stay, the geometry follows them)
+            bool hasRegionWord = false;
+            for (PDFOCRLine& line : block.lines)
+            {
+                const size_t wordCount = line.words.size();
+                std::erase_if(line.words, [&block, &regionOfPage](const PDFOCRWord& word) { return isWordOfRegion(block, word, regionOfPage); });
+                if (line.words.size() != wordCount)
+                {
+                    hasRegionWord = true;
+                    if (!line.words.empty())
+                    {
+                        line.updateGeometryFromWords();
+                    }
+                }
+            }
+            if (hasRegionWord)
+            {
+                insertPosition = qMin(insertPosition, keptBlocks.size());
+                std::erase_if(block.lines, [](const PDFOCRLine& line) { return line.words.empty(); });
+                if (block.lines.empty())
+                {
+                    continue;
+                }
+                block.updateGeometryFromLines();
+            }
+            keptBlocks.push_back(std::move(block));
+        }
+        page.blocks = std::move(keptBlocks);
         insertPosition = qMin(insertPosition, page.blocks.size());
 
         std::vector<PDFOCRBlock> newBlocks;
@@ -2451,11 +2634,12 @@ PDFOCRProject PDFOCRSession::createProject(const std::vector<PDFInteger>& select
     for (const auto& item : m_pages)
     {
         // Pages with a result, and also the pages with a recorded outcome (skipped,
-        // canceled, failed) with their reasons are part of the project (EXPORT-02, EXPORT-03)
+        // canceled, failed) with their reasons are part of the project (EXPORT-02, EXPORT-03);
+        // so are the regions and the switch "recognize this page even if blank" (R12a-13)
         const PDFOCRPageState state = item.second.state;
         const bool hasOutcome = state == PDFOCRPageState::Stale || state == PDFOCRPageState::Error ||
                                 state == PDFOCRPageState::Skipped || state == PDFOCRPageState::Canceled;
-        if (item.second.hasResult() || hasOutcome || !item.second.regions.empty())
+        if (item.second.hasResult() || hasOutcome || !item.second.regions.empty() || item.second.blankDetectionOverridden)
         {
             PDFOCRPageResult result = item.second;
             if (result.state == PDFOCRPageState::Preparing || result.state == PDFOCRPageState::Recognizing)

@@ -34,6 +34,8 @@
 namespace pdf
 {
 
+class PDFOperationControl;
+
 /// Identity of the input document (EXPORT-04)
 struct PDF4QTLIBCORESHARED_EXPORT PDFOCRDocumentIdentity
 {
@@ -64,6 +66,12 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRProject
     static constexpr int FORMAT_VERSION = 1;
     static constexpr const char* FORMAT_IDENTIFIER = "pdf4qt-ocr-project";
     static constexpr const char* FILE_EXTENSION = "pdf4qt-ocr";
+
+    /// The extension the tool Recognize Text of the new application SAVES (owner 2026-12-19: no
+    /// product name in it). It opens both this one and FILE_EXTENSION of the old Editor; the
+    /// format inside is the same - a project is recognized by FORMAT_IDENTIFIER, never by the
+    /// name of its file.
+    static constexpr const char* TOOL_FILE_EXTENSION = "ocrproj";
 
     PDFOCRDocumentIdentity document;
     PDFOCRConfiguration configuration;
@@ -154,6 +162,11 @@ public:
 
     /// Saves project to file. Returns false on error.
     static bool save(const PDFOCRProject& project, const QString& fileName, QString* errorMessage);
+
+    /// The same, canceled by \p operationControl (may be null) until right before the file is
+    /// committed (R12a-10): a canceled save leaves the file that was there and no other file, and
+    /// returns false with an empty \p errorMessage
+    static bool save(const PDFOCRProject& project, const QString& fileName, const PDFOperationControl* operationControl, QString* errorMessage);
 
     /// Loads project from file. Returns false on error. A file larger than
     /// PDFOCRValidator::MaximumProjectFileSize is refused before it is read (OPS-05).

@@ -23,6 +23,7 @@
 #include "pdfappocrpagedelegate.h"
 #include "pdfapplocale.h"
 #include "pdfappocrpagelist.h"
+#include "pdfappocrperspective.h"
 #include "pdfcomponentpainter.h"
 #include "pdfocrmodel.h"
 #include "pdfpainterutils.h"
@@ -371,6 +372,40 @@ PDFAppOcrPageRow PDFAppOcrPageTexts::createRow(const PDFAppOcrPageRowInput& inpu
         row.detail = Helper::appendDetail(row.detail, getSkewText(facts));
     }
 
+    // Stage O4: the regions first (frames 23, 45, 62: "2 regions · rest of the page left out · 96 words"), a region
+    // over the existing text (frame 19), a result for review and export only (frame 108), the pill of overlapping
+    // regions (frame 45, before the run: the pill of the page is the reason the run cannot start), the tags of the
+    // own settings and of the perspective (frames 11, 31)
+    if (!row.isError)
+    {
+        const QString regionsText = getRegionsText(input.recognizedRegions, input.excludedRegions);
+        if (!regionsText.isEmpty())
+        {
+            row.detail = row.detail.isEmpty() ? regionsText : tr("%1 · %2").arg(regionsText, row.detail);
+        }
+        if (input.forecast.has_value() && input.forecast->isRegionOverText)
+        {
+            row.detail = Helper::appendDetail(row.detail, getRegionOverTextText());
+        }
+        else if (input.result && input.result->reviewOnly && hasOwnResult && facts.match != PDFOCRDocumentState::ResultMatch::Changed)
+        {
+            row.detail = Helper::appendDetail(row.detail, getReviewOnlyText());
+        }
+    }
+    if (input.hasRegionConflict && !input.isInWork && !hasOwnResult)
+    {
+        Helper::setState(row, PDFOCRPageState::Pending, "alert-triangle", PDFAccentHue::Amber);
+        row.stateText = getOverlappingRegionsText();
+    }
+    if (!input.exceptionTag.isEmpty())
+    {
+        row.tags << Helper::bounded(input.exceptionTag);
+    }
+    if (input.isPerspectiveCorrected)
+    {
+        row.tags << PDFAppOcrPerspectiveTexts::getTagText();
+    }
+
     // The tooltip (frame 10): the page, the report of its recognition, its content and its words
     QStringList lines;
     const QString label = Helper::bounded(facts.pageLabel);
@@ -488,9 +523,52 @@ PDFAppOcrPageRow PDFAppOcrPageTexts::createRow(const PDFAppOcrPageRowInput& inpu
     {
         accessible << row.detail;
     }
+    accessible << row.tags;
     row.accessibleText = accessible.join(QStringLiteral(", "));
+    if (!row.tags.isEmpty())
+    {
+        row.toolTip += QStringLiteral("<br/>") + row.tags.join(QStringLiteral(" · ")).toHtmlEscaped();
+    }
 
     return row;
+}
+
+QString PDFAppOcrPageTexts::getRegionsText(int recognizedRegions, int excludedRegions)
+{
+    QStringList parts;
+    if (recognizedRegions > 0)
+    {
+        parts << tr("%Ln regions", nullptr, recognizedRegions);
+    }
+    if (excludedRegions > 0)
+    {
+        parts << tr("%Ln excluded", nullptr, excludedRegions);
+    }
+    if (recognizedRegions > 0)
+    {
+        parts << tr("rest of the page left out");
+    }
+    return parts.join(QStringLiteral(" · "));
+}
+
+QString PDFAppOcrPageTexts::getOverlappingRegionsText()
+{
+    return tr("Overlapping regions");
+}
+
+QString PDFAppOcrPageTexts::getRegionOverTextText()
+{
+    return tr("Region over the text · export only");
+}
+
+QString PDFAppOcrPageTexts::getReviewOnlyText()
+{
+    return tr("review/export only");
+}
+
+QString PDFAppOcrPageTexts::getRegionOverTextNote(PDFInteger pageIndex)
+{
+    return tr("Page %1: its region covers the existing text, so it is recognized for export only.").arg(PDFAppLocale::formatNumber(qint64(pageIndex) + 1));
 }
 
 // -------------------------------------------------------------------------
@@ -647,9 +725,34 @@ void PDFAppOcrPageDelegate::paintItem(QPainter* painter, const QStyleOptionViewI
     PDFComponentPainter::drawElidedText(painter, state, state.visualRect(rect, QRectF(titleLine.left(), titleLine.top(), titleWidth, titleLine.height())),
                                         row.title, titleFont, state.isEnabled() ? titleColor : Color::TextDisabled);
 
+    // Stage O4: the tags of the page (frames 11, 31) at the end of the detail line, blue, each at most a third of the
+    // width (bounded by the tags of the row: two); the detail takes the rest
+    qreal detailWidth = textWidth;
+    if (!row.tags.isEmpty())
+    {
+        qreal tagRight = textLeft + textWidth;
+        const qreal detailTop = titleLine.bottom() + 2.0;
+        for (auto it = row.tags.crbegin(); it != row.tags.crend(); ++it)
+        {
+            PDFComponentPainter::StatusBadge tag;
+            tag.text = *it;
+            tag.hue = PDFAccentHue::Blue;
+            const QSize tagSize = PDFComponentPainter::getStatusBadgeSize(tag);
+            const qreal tagWidth = qMin<qreal>(tagSize.width(), textWidth / 3.0);
+            if (tagRight - tagWidth < textLeft)
+            {
+                break;
+            }
+            const QRectF tagRect(tagRight - tagWidth, detailTop + (Helper::DETAIL_HEIGHT - tagSize.height()) / 2.0, tagWidth, tagSize.height());
+            PDFComponentPainter::paintStatusBadge(painter, state.visualRect(rect, tagRect), tag, state);
+            tagRight = tagRect.left() - Helper::PILL_GAP;
+        }
+        detailWidth = qMax<qreal>(0.0, tagRight - textLeft);
+    }
+
     if (!row.detail.isEmpty())
     {
-        const QRectF detailLine(textLeft, titleLine.bottom() + 2.0, textWidth, Helper::DETAIL_HEIGHT);
+        const QRectF detailLine(textLeft, titleLine.bottom() + 2.0, detailWidth, Helper::DETAIL_HEIGHT);
         const Color detailColor = row.isError ? Color::TextDanger : Color::TextSecondary;
         PDFComponentPainter::drawElidedText(painter, state, state.visualRect(rect, detailLine), row.detail, PDFThemeFonts::getFont(PDFThemeFonts::Role::CaptionRegular),
                                             state.isEnabled() ? detailColor : Color::TextDisabled);

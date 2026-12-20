@@ -97,27 +97,36 @@ PDFOCRDocumentState::~PDFOCRDocumentState() = default;
 
 PDFOCRRevisionChange PDFOCRDocumentState::setRevision(PDFOCRRevisionEnvironmentPointer environment, const PDFOCRDocumentFacts& facts)
 {
-    return takeRevision(std::move(environment), facts, nullptr, false);
+    return takeRevision(std::move(environment), facts, nullptr, false, false);
 }
 
 PDFOCRRevisionChange PDFOCRDocumentState::setAppliedRevision(PDFOCRRevisionEnvironmentPointer environment,
                                                              const PDFOCRDocumentFacts& facts,
                                                              const std::map<PDFInteger, QByteArray>& writtenFingerprints)
 {
-    return takeRevision(std::move(environment), facts, &writtenFingerprints, true);
+    return takeRevision(std::move(environment), facts, &writtenFingerprints, true, true);
+}
+
+PDFOCRRevisionChange PDFOCRDocumentState::setAppliedRevision(PDFOCRRevisionEnvironmentPointer environment,
+                                                             const PDFOCRDocumentFacts& facts,
+                                                             const std::map<PDFInteger, QByteArray>& writtenFingerprints,
+                                                             bool isTextWrittenWhole)
+{
+    return takeRevision(std::move(environment), facts, &writtenFingerprints, true, isTextWrittenWhole);
 }
 
 PDFOCRRevisionChange PDFOCRDocumentState::setRemovedRevision(PDFOCRRevisionEnvironmentPointer environment,
                                                              const PDFOCRDocumentFacts& facts,
                                                              const std::map<PDFInteger, QByteArray>& changedFingerprints)
 {
-    return takeRevision(std::move(environment), facts, &changedFingerprints, false);
+    return takeRevision(std::move(environment), facts, &changedFingerprints, false, false);
 }
 
 PDFOCRRevisionChange PDFOCRDocumentState::takeRevision(PDFOCRRevisionEnvironmentPointer environment,
                                                        const PDFOCRDocumentFacts& facts,
                                                        const std::map<PDFInteger, QByteArray>* writtenFingerprints,
-                                                       bool isApplied)
+                                                       bool isApplied,
+                                                       bool isTextWrittenWhole)
 {
     PDFOCRRevisionChange change;
     if (!environment)
@@ -184,6 +193,7 @@ PDFOCRRevisionChange PDFOCRDocumentState::takeRevision(PDFOCRRevisionEnvironment
         for (const auto& [from, to] : parking)
         {
             m_parked.insert(to);
+            moveRecordSafety(from, to);
             auto markIt = m_markedResults.find(from);
             if (markIt != m_markedResults.end())
             {
@@ -222,9 +232,28 @@ PDFOCRRevisionChange PDFOCRDocumentState::takeRevision(PDFOCRRevisionEnvironment
             change.appliedPages.push_back(pageIndex);
         }
         m_session->rebindPageFingerprints(rebound);
+
+        // The unsaved work: the whole text of the written pages is in the document now, or (the
+        // reviewed words only, the removal of the layer) it is not any more. R12a-9: the record names
+        // the content of the written page now, which no saved project holds - it is saved no more
+        // (a whole apply makes it safe again: written)
+        for (const PDFInteger pageIndex : change.appliedPages)
+        {
+            m_savedRecords.erase(pageIndex);
+            if (isApplied && isTextWrittenWhole)
+            {
+                m_writtenRecords.insert(pageIndex);
+            }
+            else
+            {
+                m_writtenRecords.erase(pageIndex);
+            }
+        }
     }
     m_isUpdating = false;
     m_areResultsApplied = writtenFingerprints != nullptr && isApplied;
+    m_lastResultPage = -1;
+    rebuildUnsavedRecords();
 
     for (const auto& [pageIndex, match] : m_matches)
     {
@@ -353,6 +382,7 @@ bool PDFOCRDocumentState::setPageFingerprint(quint64 revision, PDFInteger pageIn
     }
     m_isUpdating = false;
     updateResultPage(pageIndex);
+    updateUnsavedRecord(pageIndex);
 
     QPointer<PDFOCRDocumentState> self(this);
     if (isMoved)
@@ -404,8 +434,18 @@ bool PDFOCRDocumentState::setPageResult(quint64 revision, PDFOCRPageResult resul
     {
         const PDFInteger parkingIndex = takeParkingIndex();
         removeCandidate(pageIndex);
+
+        // R12a-5: the new result is of the content the page has now, recognized with the page exception of the
+        // page - the exception stays with the page (renumberPages drops it with the parked record otherwise)
+        const std::optional<PDFOCRPageOverride> pageOverride = m_session->getPageOverride(pageIndex);
         m_session->renumberPages({ { pageIndex, parkingIndex } }, { });
+        if (pageOverride)
+        {
+            m_session->setPageOverride(pageIndex, *pageOverride);
+        }
         m_parked.insert(parkingIndex);
+        moveRecordSafety(pageIndex, parkingIndex);
+        updateUnsavedRecord(parkingIndex);
         auto markIt = m_markedResults.find(pageIndex);
         if (markIt != m_markedResults.end())
         {
@@ -423,6 +463,11 @@ bool PDFOCRDocumentState::setPageResult(quint64 revision, PDFOCRPageResult resul
     m_markedResults.erase(pageIndex);
     removeCandidate(pageIndex);
     updateResultPage(pageIndex);
+
+    // The unsaved work: a new record, in no file and not in the document
+    setRecordChanged(pageIndex);
+    updateUnsavedRecord(pageIndex);
+    m_lastResultPage = pageIndex;
     const bool isMoved = placeResults({ }, std::move(candidates));
     discardParkedResults();
     m_isUpdating = false;
@@ -623,6 +668,16 @@ bool PDFOCRDocumentState::placeResults(std::vector<PDFInteger> targets, std::vec
         m_matches.erase(target);
         m_resultPages.insert(target);
         unmarkResult(target);
+
+        // The unsaved work follows the records: the displaced one first, then the moved one
+        if (isTargetOccupied)
+        {
+            moveRecordSafety(target, displaced);
+            updateUnsavedRecord(displaced);
+        }
+        moveRecordSafety(source, target);
+        updateUnsavedRecord(source);
+        updateUnsavedRecord(target);
     }
 
     return isMoved;
@@ -662,6 +717,7 @@ int PDFOCRDocumentState::discardParkedResults()
         m_parked.erase(oldest);
         removeCandidate(oldest);
         m_markedResults.erase(oldest);
+        forgetRecordSafety(oldest);
         removed.insert(oldest);
     }
 
@@ -803,13 +859,276 @@ PDFOCRPhase PDFOCRDocumentState::getPhase() const
 void PDFOCRDocumentState::markResultsApplied()
 {
     m_areResultsApplied = true;
+
+    // The unsaved work: the result taken last is the one read from the document
+    if (m_lastResultPage >= 0)
+    {
+        markPageWritten(m_lastResultPage);
+    }
+}
+
+// -------------------------------------------------------------------------
+// The unsaved work
+// -------------------------------------------------------------------------
+
+bool PDFOCRDocumentState::isRecordUnsaved(PDFInteger index) const
+{
+    if (!PDFOCRDocumentStateHelper::isResult(m_session->getPage(index)) || m_savedRecords.count(index) > 0)
+    {
+        return false;
+    }
+
+    // Whole in the held document: written, and still the result of the content of its page
+    const bool isInDocument = index >= 0 && index < m_pageCount && m_writtenRecords.count(index) > 0 && getResultMatch(index) == ResultMatch::Matching;
+    return !isInDocument;
+}
+
+void PDFOCRDocumentState::updateUnsavedRecord(PDFInteger index)
+{
+    if (isRecordUnsaved(index))
+    {
+        m_unsavedRecords.insert(index);
+    }
+    else
+    {
+        m_unsavedRecords.erase(index);
+    }
+}
+
+void PDFOCRDocumentState::setRecordChanged(PDFInteger index)
+{
+    ++m_recordChangeCount;
+    m_savedRecords.erase(index);
+    m_writtenRecords.erase(index);
+    if (m_workSaveToken != 0)
+    {
+        m_changedDuringSave.insert(index);
+    }
+}
+
+void PDFOCRDocumentState::moveRecordSafety(PDFInteger from, PDFInteger to)
+{
+    for (std::set<PDFInteger>* records : { &m_savedRecords, &m_writtenRecords, &m_changedDuringSave })
+    {
+        if (records->erase(from) > 0)
+        {
+            records->insert(to);
+        }
+        else
+        {
+            records->erase(to);
+        }
+    }
+    m_unsavedRecords.erase(from);
+}
+
+void PDFOCRDocumentState::forgetRecordSafety(PDFInteger index)
+{
+    m_savedRecords.erase(index);
+    m_writtenRecords.erase(index);
+    m_changedDuringSave.erase(index);
+    m_unsavedRecords.erase(index);
+}
+
+void PDFOCRDocumentState::rebuildUnsavedRecords()
+{
+    m_unsavedRecords.clear();
+    for (const std::set<PDFInteger>* records : { &m_resultPages, &m_parked })
+    {
+        for (const PDFInteger index : *records)
+        {
+            if (isRecordUnsaved(index))
+            {
+                m_unsavedRecords.insert(index);
+            }
+        }
+    }
+}
+
+quint64 PDFOCRDocumentState::beginWorkSave()
+{
+    m_changedDuringSave.clear();
+    m_workSaveToken = m_nextWorkSaveToken++;
+    return m_workSaveToken;
+}
+
+bool PDFOCRDocumentState::endWorkSave(quint64 token, bool isSaved)
+{
+    if (token == 0 || token != m_workSaveToken)
+    {
+        return false;
+    }
+
+    m_workSaveToken = 0;
+    if (isSaved)
+    {
+        // What the file holds: every result of the session that has not changed since the save started
+        for (const std::set<PDFInteger>* records : { &m_resultPages, &m_parked })
+        {
+            for (const PDFInteger index : *records)
+            {
+                if (m_changedDuringSave.count(index) == 0)
+                {
+                    m_savedRecords.insert(index);
+                }
+            }
+        }
+        rebuildUnsavedRecords();
+    }
+    m_changedDuringSave.clear();
+    return true;
+}
+
+bool PDFOCRDocumentState::markPageWritten(PDFInteger pageIndex)
+{
+    if (m_resultPages.count(pageIndex) == 0 || getResultMatch(pageIndex) != ResultMatch::Matching)
+    {
+        return false;
+    }
+
+    m_writtenRecords.insert(pageIndex);
+    updateUnsavedRecord(pageIndex);
+    return true;
+}
+
+PDFOCRRevisionChange PDFOCRDocumentState::setProjectResults(const PDFOCRProject& project, const std::vector<PDFInteger>& pages)
+{
+    PDFOCRRevisionChange change;
+    if (!m_environment || m_activity != PDFOCRActivity::None)
+    {
+        return change;
+    }
+
+    const PDFOCRPhase oldPhase = getPhase();
+    change.revision = m_revision;
+
+    // The records to load: of the project, never a parking index
+    std::vector<PDFInteger> loadedPages;
+    loadedPages.reserve(pages.size());
+    for (const PDFInteger pageIndex : pages)
+    {
+        if (pageIndex >= 0 && project.pages.count(pageIndex) > 0)
+        {
+            loadedPages.push_back(pageIndex);
+        }
+    }
+
+    // The state knows nothing of the old work before the session replaces its records (the
+    // session reports the replacement to everybody: nobody finds a page of the state without its
+    // record), and answers at the end
+    m_isUpdating = true;
+    m_resultPages.clear();
+    m_matches.clear();
+    m_markedResults.clear();
+    m_candidates.clear();
+    m_candidateFingerprints.clear();
+    m_parked.clear();
+    m_savedRecords.clear();
+    m_writtenRecords.clear();
+    m_unsavedRecords.clear();
+    m_changedDuringSave.clear();
+    m_workSaveToken = 0;
+    m_lastResultPage = -1;
+    m_session->loadProject(project, loadedPages);
+
+    // By the rules of a new revision: a result waits for the fingerprint of its page, a result
+    // without a page is parked; a record without a result and without a page is dropped
+    std::map<PDFInteger, PDFInteger> parking;
+    std::set<PDFInteger> removed;
+    for (const PDFInteger pageIndex : m_session->getPages())
+    {
+        const bool isResult = PDFOCRDocumentStateHelper::isResult(m_session->getPage(pageIndex));
+        if (pageIndex < 0 || (pageIndex >= m_pageCount && !isResult))
+        {
+            removed.insert(pageIndex);
+        }
+        else if (pageIndex >= m_pageCount)
+        {
+            parking[pageIndex] = takeParkingIndex();
+            change.droppedPages.push_back(pageIndex);
+        }
+        else if (isResult)
+        {
+            m_matches[pageIndex] = ResultMatch::Pending;
+            m_resultPages.insert(pageIndex);
+        }
+    }
+
+    std::vector<PDFInteger> candidates;
+    if (!parking.empty() || !removed.empty())
+    {
+        m_session->renumberPages(parking, removed);
+        for (const auto& [from, to] : parking)
+        {
+            Q_UNUSED(from);
+            m_parked.insert(to);
+            addCandidate(to);
+            candidates.push_back(to);
+        }
+    }
+    change.discardedResults = discardParkedResults();
+
+    // The loaded work is in its file
+    m_savedRecords.insert(m_resultPages.cbegin(), m_resultPages.cend());
+    m_savedRecords.insert(m_parked.cbegin(), m_parked.cend());
+
+    // A parked result may be the content of a page, which has no result
+    const bool isMoved = placeResults({ }, std::move(candidates));
+    if (isMoved)
+    {
+        discardParkedResults();
+    }
+    m_isUpdating = false;
+    m_areResultsApplied = false;
+    rebuildUnsavedRecords();
+
+    for (const auto& [pageIndex, match] : m_matches)
+    {
+        if (match == ResultMatch::Pending)
+        {
+            change.pendingPages.push_back(pageIndex);
+        }
+    }
+
+    QPointer<PDFOCRDocumentState> self(this);
+    Q_EMIT pagesChanged();
+    if (self && getPhase() != oldPhase)
+    {
+        Q_EMIT phaseChanged();
+    }
+
+    // The fingerprints the page pass has delivered already decide at once (each call reports as a
+    // delivery of the pass; a slot may have brought a new revision)
+    const std::vector<PDFInteger> pendingPages = change.pendingPages;
+    change.pendingPages.clear();
+    for (const PDFInteger pageIndex : pendingPages)
+    {
+        if (!self || !isCurrentRevision(change.revision))
+        {
+            break;
+        }
+
+        auto it = m_fingerprints.find(pageIndex);
+        if (it == m_fingerprints.end() || getResultMatch(pageIndex) != ResultMatch::Pending)
+        {
+            if (getResultMatch(pageIndex) == ResultMatch::Pending)
+            {
+                change.pendingPages.push_back(pageIndex);
+            }
+            continue;
+        }
+
+        const QByteArray fingerprint = it->second;
+        setPageFingerprint(change.revision, pageIndex, fingerprint);
+    }
+    return change;
 }
 
 PDFOCRLeaveBlock PDFOCRDocumentState::getLeaveBlock() const
 {
-    // A parked result is unsaved work too: leaving loses it
+    // The one rule of the unsaved work (see the class); a parked result is work too: leaving loses it
     PDFOCRLeaveBlock block;
-    block.hasUnsavedResults = (hasResults() || !m_parked.empty()) && m_session->isDirty();
+    block.hasUnsavedResults = hasUnsavedWork();
     block.isRecognizing = m_activity == PDFOCRActivity::Preparing || m_activity == PDFOCRActivity::Recognizing || m_activity == PDFOCRActivity::Stopping;
     block.isApplying = m_activity == PDFOCRActivity::Applying;
     return block;
@@ -854,12 +1173,16 @@ void PDFOCRDocumentState::onSessionPageChanged(qint64 pageIndex)
         if (m_parked.count(PDFInteger(pageIndex)) > 0)
         {
             addCandidate(PDFInteger(pageIndex));
+            setRecordChanged(PDFInteger(pageIndex));
+            updateUnsavedRecord(PDFInteger(pageIndex));
         }
         return;
     }
 
     m_areResultsApplied = false;
     const bool isPhaseChanged = updateResultPage(PDFInteger(pageIndex)) && m_activity == PDFOCRActivity::None;
+    setRecordChanged(PDFInteger(pageIndex));
+    updateUnsavedRecord(PDFInteger(pageIndex));
     if (getResultMatch(PDFInteger(pageIndex)) == ResultMatch::Changed)
     {
         addCandidate(PDFInteger(pageIndex));
@@ -917,6 +1240,14 @@ void PDFOCRDocumentState::onSessionPagesChanged()
 
     m_areResultsApplied = false;
     const bool isPhaseChanged = wasEmpty != m_resultPages.empty() && m_activity == PDFOCRActivity::None;
+
+    // The unsaved work: every record may have changed; a running save knows nothing of it
+    m_savedRecords.clear();
+    m_writtenRecords.clear();
+    m_changedDuringSave.clear();
+    m_workSaveToken = 0;
+    m_lastResultPage = -1;
+    rebuildUnsavedRecords();
 
     QPointer<PDFOCRDocumentState> self(this);
     Q_EMIT pagesChanged();
