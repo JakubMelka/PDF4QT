@@ -32,6 +32,14 @@
 #include <QBuffer>
 #include <QTemporaryDir>
 
+#include <openssl/asn1.h>
+#include <openssl/evp.h>
+#include <openssl/pkcs12.h>
+#include <openssl/x509.h>
+
+#include <array>
+#include <memory>
+
 using namespace pdf;
 
 namespace signaturebuildertest
@@ -87,6 +95,8 @@ private slots:
     void preservesAcroForm();
     void widgetStructure_data();
     void widgetStructure();
+    void rsaSha1Verification_data();
+    void rsaSha1Verification();
 
 private:
     static bool createTestCertificate(const QTemporaryDir& directory, PDFCertificateEntry& certificate, QString& password);
@@ -612,6 +622,164 @@ void SignatureBuilderTest::widgetStructure()
     {
         QVERIFY(widget->get("AP").isNull());
     }
+}
+
+void SignatureBuilderTest::rsaSha1Verification_data()
+{
+    QTest::addColumn<int>("digestNID");
+
+    QTest::newRow("SHA-1") << int(NID_sha1);
+    QTest::newRow("SHA-256") << int(NID_sha256);
+}
+
+void SignatureBuilderTest::rsaSha1Verification()
+{
+    // The subfilter adbe.x509.rsa_sha1: the contents is an octet string with the RSA signature
+    // of the DigestInfo structure, the certificate is in the signature dictionary.
+    QFETCH(int, digestNID);
+
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    PDFCertificateEntry certificate;
+    QString password;
+    QVERIFY(createTestCertificate(directory, certificate, password));
+
+    std::unique_ptr<BIO, void(*)(BIO*)> bio(BIO_new_mem_buf(certificate.pkcs12.constData(), int(certificate.pkcs12.size())), &BIO_free_all);
+    std::unique_ptr<PKCS12, void(*)(PKCS12*)> pkcs12(d2i_PKCS12_bio(bio.get(), nullptr), &PKCS12_free);
+    QVERIFY(pkcs12);
+
+    EVP_PKEY* keyPointer = nullptr;
+    X509* certificatePointer = nullptr;
+    QVERIFY(PKCS12_parse(pkcs12.get(), password.toUtf8().constData(), &keyPointer, &certificatePointer, nullptr) == 1);
+    std::unique_ptr<EVP_PKEY, void(*)(EVP_PKEY*)> key(keyPointer, &EVP_PKEY_free);
+    std::unique_ptr<X509, void(*)(X509*)> x509(certificatePointer, &X509_free);
+
+    unsigned char* der = nullptr;
+    const int derSize = i2d_X509(x509.get(), &der);
+    QVERIFY(derSize > 0);
+    const QByteArray certificateData(reinterpret_cast<const char*>(der), derSize);
+    OPENSSL_free(der);
+
+    constexpr int reservedBytes = 512;
+    const QByteArray objects[] =
+    {
+        "1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R] /SigFlags 3 >> >>\nendobj\n",
+        "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
+        "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [5 0 R] >>\nendobj\n",
+        "5 0 obj\n<< /Type /Annot /Subtype /Widget /FT /Sig /T (Sig1) /Rect [0 0 0 0] /V 4 0 R /P 3 0 R >>\nendobj\n"
+    };
+
+    // Creates the document, the contents is a hexadecimal string with the reserved size
+    auto assemble = [&](const QByteArray& contents, int first, int secondOffset, int second, int* rangeStart, int* rangeEnd)
+    {
+        QByteArray data = "%PDF-1.7\n";
+        std::array<int, 6> offsets = { };
+        const size_t objectNumbers[] = { 1, 2, 3, 5 };
+        for (int i = 0; i < 4; ++i)
+        {
+            offsets[objectNumbers[i]] = int(data.size());
+            data += objects[i];
+        }
+
+        // The numbers have a constant width, so the size of the document does not depend on them
+        offsets[4] = int(data.size());
+        data += QByteArray("4 0 obj\n<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.x509.rsa_sha1 /ByteRange [0 ")
+                + QByteArray::number(first).rightJustified(10, '0') + ' ' + QByteArray::number(secondOffset).rightJustified(10, '0')
+                + ' ' + QByteArray::number(second).rightJustified(10, '0') + "] /Cert <" + certificateData.toHex() + "> /Contents ";
+
+        // The signed data exclude the contents including the angle brackets
+        *rangeStart = int(data.size());
+        data += '<' + contents.leftJustified(2 * reservedBytes, '0') + '>';
+        *rangeEnd = int(data.size());
+        data += "\n>>\nendobj\n";
+
+        const int xrefOffset = int(data.size());
+        data += "xref\n0 6\n0000000000 65535 f \n";
+        for (size_t i = 1; i < 6; ++i)
+        {
+            data += QByteArray::number(offsets[i]).rightJustified(10, '0') + " 00000 n \n";
+        }
+        data += "trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n" + QByteArray::number(xrefOffset) + "\n%%EOF\n";
+        return data;
+    };
+
+    auto createDocument = [&](const QByteArray& contents, int* signedRangeStart, int* signedRangeEnd)
+    {
+        int start = 0;
+        int end = 0;
+        const int totalSize = int(assemble(contents, 0, 0, 0, &start, &end).size());
+        *signedRangeStart = start;
+        *signedRangeEnd = end;
+        return assemble(contents, start, end, totalSize - end, &start, &end);
+    };
+
+    auto signData = [&](const QByteArray& data)
+    {
+        std::unique_ptr<EVP_MD_CTX, void(*)(EVP_MD_CTX*)> context(EVP_MD_CTX_new(), &EVP_MD_CTX_free);
+        size_t size = 0;
+        QByteArray signature;
+        if (context &&
+            EVP_DigestSignInit(context.get(), nullptr, EVP_get_digestbynid(digestNID), nullptr, key.get()) == 1 &&
+            EVP_DigestSign(context.get(), nullptr, &size, reinterpret_cast<const unsigned char*>(data.constData()), size_t(data.size())) == 1)
+        {
+            signature.resize(int(size));
+            if (EVP_DigestSign(context.get(), reinterpret_cast<unsigned char*>(signature.data()), &size, reinterpret_cast<const unsigned char*>(data.constData()), size_t(data.size())) != 1)
+            {
+                signature.clear();
+            }
+            signature.resize(int(size));
+        }
+        return signature;
+    };
+
+    auto wrapToOctetString = [](const QByteArray& signature)
+    {
+        std::unique_ptr<ASN1_OCTET_STRING, void(*)(ASN1_OCTET_STRING*)> octetString(ASN1_OCTET_STRING_new(), &ASN1_OCTET_STRING_free);
+        ASN1_OCTET_STRING_set(octetString.get(), reinterpret_cast<const unsigned char*>(signature.constData()), int(signature.size()));
+        unsigned char* buffer = nullptr;
+        const int size = i2d_ASN1_OCTET_STRING(octetString.get(), &buffer);
+        const QByteArray result(reinterpret_cast<const char*>(buffer), size);
+        OPENSSL_free(buffer);
+        return result;
+    };
+
+    // The signed bytes do not depend on the contents
+    int rangeStart = 0;
+    int rangeEnd = 0;
+    const QByteArray unsignedDocument = createDocument(QByteArray(), &rangeStart, &rangeEnd);
+    QByteArray signedBytes = unsignedDocument.left(rangeStart) + unsignedDocument.mid(rangeEnd);
+    const QByteArray signature = signData(signedBytes);
+    QVERIFY(!signature.isEmpty());
+
+    const QByteArray signedDocument = createDocument(wrapToOctetString(signature).toHex(), &rangeStart, &rangeEnd);
+    QCOMPARE(signedDocument.size(), unsignedDocument.size());
+
+    // The signature is valid
+    auto results = verifySignedDocument(signedDocument);
+    QCOMPARE(results.size(), size_t(1));
+    QVERIFY2(results.front().isSignatureValid(), qPrintable(results.front().getErrors().join('\n')));
+
+    // A changed byte of the signed data is a digest failure
+    QByteArray changedDocument = signedDocument;
+    const int mediaBoxPosition = int(changedDocument.indexOf("[0 0 200 200]"));
+    QVERIFY(mediaBoxPosition > 0 && mediaBoxPosition < rangeStart);
+    changedDocument[mediaBoxPosition + 7] = '3';
+    results = verifySignedDocument(changedDocument);
+    QCOMPARE(results.size(), size_t(1));
+    QVERIFY(!results.front().isSignatureValid());
+    QVERIFY2(results.front().getErrors().join('\n').contains("different hash function digest"), qPrintable(results.front().getErrors().join('\n')));
+
+    // A signature of other data (the digest differs, but the structure is valid) is a digest failure
+    const QByteArray otherSignature = signData(signedBytes + "other");
+    results = verifySignedDocument(createDocument(wrapToOctetString(otherSignature).toHex(), &rangeStart, &rangeEnd));
+    QCOMPARE(results.size(), size_t(1));
+    QVERIFY(!results.front().isSignatureValid());
+    QVERIFY2(results.front().getErrors().join('\n').contains("different hash function digest"), qPrintable(results.front().getErrors().join('\n')));
+
+    // Random bytes are not a signature
+    results = verifySignedDocument(createDocument(wrapToOctetString(QByteArray(signature.size(), char(0x5A))).toHex(), &rangeStart, &rangeEnd));
+    QCOMPARE(results.size(), size_t(1));
+    QVERIFY(!results.front().isSignatureValid());
 }
 
 QTEST_MAIN(SignatureBuilderTest)

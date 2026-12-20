@@ -185,22 +185,22 @@ X509* TestTimestampAuthority::createCertificate(const char* commonName, long ser
     X509_set_version(certificate, 2);
     ASN1_INTEGER_set(X509_get_serialNumber(certificate), serialNumber);
 
-    if (isExpired)
-    {
-        X509_gmtime_adj(X509_getm_notBefore(certificate), -2 * 365 * 24 * 3600);
-        X509_gmtime_adj(X509_getm_notAfter(certificate), -24 * 3600);
-    }
-    else
-    {
-        X509_gmtime_adj(X509_getm_notBefore(certificate), -3600);
-        X509_gmtime_adj(X509_getm_notAfter(certificate), 365 * 24 * 3600);
-    }
+    const long notBeforeOffset = isExpired ? -2 * 365 * 24 * 3600 : -3600;
+    const long notAfterOffset = isExpired ? -24 * 3600 : 365 * 24 * 3600;
+    ASN1_TIME* notBefore = X509_gmtime_adj(nullptr, notBeforeOffset);
+    ASN1_TIME* notAfter = X509_gmtime_adj(nullptr, notAfterOffset);
+    X509_set1_notBefore(certificate, notBefore);
+    X509_set1_notAfter(certificate, notAfter);
+    ASN1_STRING_free(notBefore);
+    ASN1_STRING_free(notAfter);
 
     X509_set_pubkey(certificate, m_key);
 
-    X509_NAME* name = X509_get_subject_name(certificate);
+    X509_NAME* name = X509_NAME_new();
     X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_ASC, reinterpret_cast<const unsigned char*>(commonName), -1, -1, 0);
+    X509_set_subject_name(certificate, name);
     X509_set_issuer_name(certificate, name);
+    X509_NAME_free(name);
 
     X509V3_CTX context;
     X509V3_set_ctx_nodb(&context);
@@ -724,7 +724,7 @@ QByteArray TimestampTest::getSignatureTimestampToken(const QByteArray& signature
         if (index >= 0)
         {
             X509_ATTRIBUTE* attribute = CMS_unsigned_get_attr(signerInfo, index);
-            ASN1_TYPE* value = attribute ? X509_ATTRIBUTE_get0_type(attribute, 0) : nullptr;
+            const ASN1_TYPE* value = attribute ? X509_ATTRIBUTE_get0_type(attribute, 0) : nullptr;
             if (value && value->type == V_ASN1_SEQUENCE)
             {
                 result = QByteArray(reinterpret_cast<const char*>(ASN1_STRING_get0_data(value->value.sequence)),

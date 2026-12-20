@@ -27,6 +27,7 @@
 #include "pdfutils.h"
 #include "pdfdocumentbuilder.h"
 #include "pdfcertificatemanager.h"
+#include "pdfcryptographicprimitives.h"
 
 #include <QRandomGenerator>
 #include <QtMath>
@@ -34,20 +35,6 @@
 
 #include "pdfdbgheap.h"
 
-#if defined(PDF4QT_COMPILER_MINGW) || defined(PDF4QT_COMPILER_GCC)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
-#endif
-
-#if defined(PDF4QT_COMPILER_MSVC)
-#pragma warning(push)
-#pragma warning(disable: 4996)
-#endif
-
-#include <openssl/rc4.h>
-#include <openssl/md5.h>
-#include <openssl/aes.h>
-#include <openssl/sha.h>
 #include <openssl/pkcs7.h>
 #include <openssl/pkcs12.h>
 #include <openssl/evp.h>
@@ -58,6 +45,8 @@ namespace pdf
 {
 
 static bool s_noDrmMode = false;
+
+static constexpr int PDFMD5DigestSize = 16;
 
 template<typename T>
 using openssl_ptr = std::unique_ptr<T, void(*)(T*)>;
@@ -73,6 +62,22 @@ static constexpr std::array<uint8_t, 32> PDFPasswordPadding = {
     0x64, 0x00, 0x4E, 0x56, 0xFF, 0xFA, 0x01, 0x08,
     0x2E, 0x2E, 0x00, 0xB6, 0xD0, 0x68, 0x3E, 0x80,
     0x2F, 0x0C, 0xA9, 0xFE, 0x64, 0x53, 0x69, 0x7A
+};
+
+class PDFSecurityHandlerHelper
+{
+public:
+    PDFSecurityHandlerHelper() = delete;
+
+    static QByteArray toByteArray(const uint8_t* data, size_t size)
+    {
+        return QByteArray(reinterpret_cast<const char*>(data), static_cast<int>(size));
+    }
+
+    static QByteArray toByteArray(const std::vector<uint8_t>& data)
+    {
+        return toByteArray(data.data(), data.size());
+    }
 };
 
 class PDFDecryptOrEncryptObjectVisitor : public PDFAbstractVisitor
@@ -840,11 +845,10 @@ std::vector<uint8_t> PDFStandardOrPublicSecurityHandler::createV2_ObjectEncrypti
     uint32_t objectNumber = qToLittleEndian(static_cast<uint32_t>(reference.objectNumber));
     uint32_t generation = qToLittleEndian(static_cast<uint32_t>(reference.generation));
     inputKeyData.insert(inputKeyData.cend(), { uint8_t(objectNumber & 0xFF), uint8_t((objectNumber >> 8) & 0xFF), uint8_t((objectNumber >> 16) & 0xFF), uint8_t(generation & 0xFF), uint8_t((generation >> 8) & 0xFF) });
-    std::vector<uint8_t> objectEncryptionKey(MD5_DIGEST_LENGTH, uint8_t(0));
-    MD5(inputKeyData.data(), inputKeyData.size(), objectEncryptionKey.data());
+    std::vector<uint8_t> objectEncryptionKey = convertByteArrayToVector(PDFCryptographicPrimitives::digest(PDFCryptographicPrimitives::Algorithm::MD5, PDFSecurityHandlerHelper::toByteArray(inputKeyData)));
 
     // Use up to (n + 5) bytes, maximally 16, from the digest as object encryption key
-    size_t objectEncryptionKeySize = qMin(filter.keyLength + 5, MD5_DIGEST_LENGTH);
+    size_t objectEncryptionKeySize = size_t(qMin(filter.keyLength + 5, PDFMD5DigestSize));
     objectEncryptionKey.resize(objectEncryptionKeySize);
 
     return objectEncryptionKey;
@@ -856,8 +860,7 @@ std::vector<uint8_t> PDFStandardOrPublicSecurityHandler::createAESV2_ObjectEncry
     uint32_t objectNumber = qToLittleEndian(static_cast<uint32_t>(reference.objectNumber));
     uint32_t generation = qToLittleEndian(static_cast<uint32_t>(reference.generation));
     inputKeyData.insert(inputKeyData.cend(), { uint8_t(objectNumber & 0xFF), uint8_t((objectNumber >> 8) & 0xFF), uint8_t((objectNumber >> 16) & 0xFF), uint8_t(generation & 0xFF), uint8_t((generation >> 8) & 0xFF), 0x73, 0x41, 0x6C, 0x54 });
-    std::vector<uint8_t> objectEncryptionKey(MD5_DIGEST_LENGTH, uint8_t(0));
-    MD5(inputKeyData.data(), inputKeyData.size(), objectEncryptionKey.data());
+    std::vector<uint8_t> objectEncryptionKey = convertByteArrayToVector(PDFCryptographicPrimitives::digest(PDFCryptographicPrimitives::Algorithm::MD5, PDFSecurityHandlerHelper::toByteArray(inputKeyData)));
 
     return objectEncryptionKey;
 }
@@ -878,19 +881,19 @@ QByteArray PDFStandardOrPublicSecurityHandler::decryptUsingFilter(const QByteArr
     {
         AES_data result;
 
-        result.initializationVector = data.left(AES_BLOCK_SIZE);
+        result.initializationVector = data.left(PDFCryptographicPrimitives::AES_BLOCK_BYTES);
 
         // This is an error. But to handle it, we resize the vector
         // with arbitrary data.
-        if (result.initializationVector.size() < AES_BLOCK_SIZE)
+        if (result.initializationVector.size() < PDFCryptographicPrimitives::AES_BLOCK_BYTES)
         {
-            result.initializationVector.resize(AES_BLOCK_SIZE);
+            result.initializationVector.resize(PDFCryptographicPrimitives::AES_BLOCK_BYTES);
         }
 
-        result.paddedData = data.mid(AES_BLOCK_SIZE);
+        result.paddedData = data.mid(PDFCryptographicPrimitives::AES_BLOCK_BYTES);
 
-        // Remove errorneous data - we must have a data of multiple of AES_BLOCK_SIZE
-        const int remainder = result.paddedData.size() % AES_BLOCK_SIZE;
+        // Remove errorneous data - we must have a data of multiple of the AES block size
+        const int remainder = result.paddedData.size() % PDFCryptographicPrimitives::AES_BLOCK_BYTES;
         if (remainder != 0)
         {
             result.paddedData = result.paddedData.left(result.paddedData.size() - remainder);
@@ -906,10 +909,10 @@ QByteArray PDFStandardOrPublicSecurityHandler::decryptUsingFilter(const QByteArr
             return data;
         }
 
-        // If padding doesnt fit from 1 to AES_BLOCK_SIZE, then it is
+        // If padding doesnt fit from 1 to the AES block size, then it is
         // an error, but just clamp the value.
         const int padding = data.back();
-        const int clampedPadding = qBound(1, padding, AES_BLOCK_SIZE);
+        const int clampedPadding = qBound(1, padding, PDFCryptographicPrimitives::AES_BLOCK_BYTES);
 
         return data.left(data.size() - clampedPadding);
     };
@@ -927,11 +930,7 @@ QByteArray PDFStandardOrPublicSecurityHandler::decryptUsingFilter(const QByteArr
         case CryptFilterType::V2:         // Use file encryption key for RC4 algorithm
         {
             std::vector<uint8_t> objectEncryptionKey = createV2_ObjectEncryptionKey(reference, filter);
-            decryptedData.resize(data.size());
-
-            RC4_KEY key = { };
-            RC4_set_key(&key, static_cast<int>(objectEncryptionKey.size()), objectEncryptionKey.data());
-            RC4(&key, data.size(), convertByteArrayToUcharPtr(data), convertByteArrayToUcharPtr(decryptedData));
+            decryptedData = PDFCryptographicPrimitives::rc4(PDFSecurityHandlerHelper::toByteArray(objectEncryptionKey), data);
 
             break;
         }
@@ -942,15 +941,12 @@ QByteArray PDFStandardOrPublicSecurityHandler::decryptUsingFilter(const QByteArr
 
             // For AES algorithm, always use 16 bytes key (128 bit encryption mode)
 
-            AES_KEY key = { };
-            AES_set_decrypt_key(objectEncryptionKey.data(), static_cast<int>(objectEncryptionKey.size()) * 8, &key);
+            const QByteArray aesKey = PDFSecurityHandlerHelper::toByteArray(objectEncryptionKey);
 
             AES_data aes_data = prepareAES_data(data);
             if (!aes_data.paddedData.isEmpty())
             {
-                decryptedData.resize(aes_data.paddedData.size());
-                AES_cbc_encrypt(convertByteArrayToUcharPtr(aes_data.paddedData), convertByteArrayToUcharPtr(decryptedData), aes_data.paddedData.length(), &key, convertByteArrayToUcharPtr(aes_data.initializationVector), AES_DECRYPT);
-                decryptedData = removeAES_padding(decryptedData);
+                decryptedData = removeAES_padding(PDFCryptographicPrimitives::aesCbc(false, aesKey, aes_data.initializationVector, aes_data.paddedData));
             }
 
             break;
@@ -959,15 +955,12 @@ QByteArray PDFStandardOrPublicSecurityHandler::decryptUsingFilter(const QByteArr
         case CryptFilterType::AESV3:      // Use file encryption key for AES 256 bit algorithm
         {
             Q_ASSERT(m_authorizationData.fileEncryptionKey.size() == 32);
-            AES_KEY key = { };
-            AES_set_decrypt_key(convertByteArrayToUcharPtr(m_authorizationData.fileEncryptionKey), static_cast<int>(m_authorizationData.fileEncryptionKey.size()) * 8, &key);
+            const QByteArray aesKey = m_authorizationData.fileEncryptionKey;
 
             AES_data aes_data = prepareAES_data(data);
             if (!aes_data.paddedData.isEmpty())
             {
-                decryptedData.resize(aes_data.paddedData.size());
-                AES_cbc_encrypt(convertByteArrayToUcharPtr(aes_data.paddedData), convertByteArrayToUcharPtr(decryptedData), aes_data.paddedData.length(), &key, convertByteArrayToUcharPtr(aes_data.initializationVector), AES_DECRYPT);
-                decryptedData = removeAES_padding(decryptedData);
+                decryptedData = removeAES_padding(PDFCryptographicPrimitives::aesCbc(false, aesKey, aes_data.initializationVector, aes_data.paddedData));
             }
 
             break;
@@ -1001,8 +994,8 @@ QByteArray PDFStandardOrPublicSecurityHandler::encryptUsingFilter(const QByteArr
 
         QRandomGenerator randomNumberGenerator = QRandomGenerator::securelySeeded();
 
-        result.initializationVector.resize(AES_BLOCK_SIZE);
-        for (int i = 0; i < AES_BLOCK_SIZE; ++i)
+        result.initializationVector.resize(PDFCryptographicPrimitives::AES_BLOCK_BYTES);
+        for (int i = 0; i < PDFCryptographicPrimitives::AES_BLOCK_BYTES; ++i)
         {
             result.initializationVector[i] = uint8_t(randomNumberGenerator.generate());
         }
@@ -1011,7 +1004,7 @@ QByteArray PDFStandardOrPublicSecurityHandler::encryptUsingFilter(const QByteArr
 
         // Add padding remainder according to the specification
         int size = data.size();
-        const int paddingRemainder = AES_BLOCK_SIZE - (size % AES_BLOCK_SIZE);
+        const int paddingRemainder = PDFCryptographicPrimitives::AES_BLOCK_BYTES - (size % PDFCryptographicPrimitives::AES_BLOCK_BYTES);
 
         result.initializationVector.reserve(result.initializationVector.size() + paddingRemainder);
         for (int i = 0; i < paddingRemainder; ++i)
@@ -1036,11 +1029,7 @@ QByteArray PDFStandardOrPublicSecurityHandler::encryptUsingFilter(const QByteArr
         {
             // This algorithm is same as the encrypt algorithm, because RC4 cipher is symmetrical
             std::vector<uint8_t> objectEncryptionKey = createV2_ObjectEncryptionKey(reference, filter);
-            encryptedData.resize(data.size());
-
-            RC4_KEY key = { };
-            RC4_set_key(&key, static_cast<int>(objectEncryptionKey.size()), objectEncryptionKey.data());
-            RC4(&key, data.size(), convertByteArrayToUcharPtr(data), convertByteArrayToUcharPtr(encryptedData));
+            encryptedData = PDFCryptographicPrimitives::rc4(PDFSecurityHandlerHelper::toByteArray(objectEncryptionKey), data);
 
             break;
         }
@@ -1051,16 +1040,12 @@ QByteArray PDFStandardOrPublicSecurityHandler::encryptUsingFilter(const QByteArr
 
             // For AES algorithm, always use 16 bytes key (128 bit encryption mode)
 
-            AES_KEY key = { };
-            AES_set_encrypt_key(objectEncryptionKey.data(), static_cast<int>(objectEncryptionKey.size()) * 8, &key);
+            const QByteArray aesKey = PDFSecurityHandlerHelper::toByteArray(objectEncryptionKey);
 
             AES_data aes_data = prepareAES_data(data);
             if (!aes_data.paddedData.isEmpty())
             {
-                QByteArray initializationVectorCopy = aes_data.initializationVector;
-                encryptedData.resize(aes_data.paddedData.size());
-                AES_cbc_encrypt(convertByteArrayToUcharPtr(aes_data.paddedData), convertByteArrayToUcharPtr(encryptedData), aes_data.paddedData.length(), &key, convertByteArrayToUcharPtr(aes_data.initializationVector), AES_ENCRYPT);
-                encryptedData.prepend(initializationVectorCopy);
+                encryptedData = aes_data.initializationVector + PDFCryptographicPrimitives::aesCbc(true, aesKey, aes_data.initializationVector, aes_data.paddedData);
             }
 
             break;
@@ -1069,16 +1054,12 @@ QByteArray PDFStandardOrPublicSecurityHandler::encryptUsingFilter(const QByteArr
         case CryptFilterType::AESV3:      // Use file encryption key for AES 256 bit algorithm
         {
             Q_ASSERT(m_authorizationData.fileEncryptionKey.size() == 32);
-            AES_KEY key = { };
-            AES_set_encrypt_key(convertByteArrayToUcharPtr(m_authorizationData.fileEncryptionKey), static_cast<int>(m_authorizationData.fileEncryptionKey.size()) * 8, &key);
+            const QByteArray aesKey = m_authorizationData.fileEncryptionKey;
 
             AES_data aes_data = prepareAES_data(data);
             if (!aes_data.paddedData.isEmpty())
             {
-                QByteArray initializationVectorCopy = aes_data.initializationVector;
-                encryptedData.resize(aes_data.paddedData.size());
-                AES_cbc_encrypt(convertByteArrayToUcharPtr(aes_data.paddedData), convertByteArrayToUcharPtr(encryptedData), aes_data.paddedData.length(), &key, convertByteArrayToUcharPtr(aes_data.initializationVector), AES_ENCRYPT);
-                encryptedData.prepend(initializationVectorCopy);
+                encryptedData = aes_data.initializationVector + PDFCryptographicPrimitives::aesCbc(true, aesKey, aes_data.initializationVector, aes_data.paddedData);
             }
 
             break;
@@ -1344,9 +1325,7 @@ PDFSecurityHandler::AuthorizationResult PDFStandardSecurityHandler::authenticate
 
                 auto createHash_r5 = [](const QByteArray& inputData)
                 {
-                    QByteArray result(SHA256_DIGEST_LENGTH, char(0));
-                    SHA256(convertByteArrayToUcharPtr(inputData), inputData.size(), convertByteArrayToUcharPtr(result));
-                    return result;
+                    return PDFCryptographicPrimitives::digest(PDFCryptographicPrimitives::Algorithm::SHA256, inputData);
                 };
 
                 auto createHash_r56 = [this, &createHash_r5](const QByteArray& input, const QByteArray& inputPassword, bool useUserKey)
@@ -1367,11 +1346,7 @@ PDFSecurityHandler::AuthorizationResult PDFStandardSecurityHandler::authenticate
                         QByteArray fileEncryptionDecryptionKey = createHash_r56(fileEncryptionKeyInputData, password, true);
 
                         Q_ASSERT(fileEncryptionDecryptionKey.size() == 32);
-                        AES_KEY key = { };
-                        AES_set_decrypt_key(convertByteArrayToUcharPtr(fileEncryptionDecryptionKey), fileEncryptionDecryptionKey.size() * 8, &key);
-                        unsigned char aesInitializationVector[AES_BLOCK_SIZE] = { };
-                        m_authorizationData.fileEncryptionKey.resize(m_OE.size());
-                        AES_cbc_encrypt(convertByteArrayToUcharPtr(m_OE), convertByteArrayToUcharPtr(m_authorizationData.fileEncryptionKey), m_OE.size(), &key, aesInitializationVector, AES_DECRYPT);
+                        m_authorizationData.fileEncryptionKey = PDFCryptographicPrimitives::aesCbc(false, fileEncryptionDecryptionKey, QByteArray(PDFCryptographicPrimitives::AES_BLOCK_BYTES, char(0)), m_OE);
 
                         m_authorizationData.authorizationResult = AuthorizationResult::OwnerAuthorized;
                     }
@@ -1389,11 +1364,7 @@ PDFSecurityHandler::AuthorizationResult PDFStandardSecurityHandler::authenticate
                         QByteArray fileEncryptionDecryptionKey = createHash_r56(fileEncryptionKeyInputData, password, false);
 
                         Q_ASSERT(fileEncryptionDecryptionKey.size() == 32);
-                        AES_KEY key = { };
-                        AES_set_decrypt_key(convertByteArrayToUcharPtr(fileEncryptionDecryptionKey), fileEncryptionDecryptionKey.size() * 8, &key);
-                        unsigned char aesInitializationVector[AES_BLOCK_SIZE] = { };
-                        m_authorizationData.fileEncryptionKey.resize(m_UE.size());
-                        AES_cbc_encrypt(convertByteArrayToUcharPtr(m_UE), convertByteArrayToUcharPtr(m_authorizationData.fileEncryptionKey), m_UE.size(), &key, aesInitializationVector, AES_DECRYPT);
+                        m_authorizationData.fileEncryptionKey = PDFCryptographicPrimitives::aesCbc(false, fileEncryptionDecryptionKey, QByteArray(PDFCryptographicPrimitives::AES_BLOCK_BYTES, char(0)), m_UE);
 
                         // We have authorized user access
                         const AuthorizationResult authorizationResult = isNoDRM() ? AuthorizationResult::OwnerAuthorized : AuthorizationResult::UserAuthorized;
@@ -1405,11 +1376,12 @@ PDFSecurityHandler::AuthorizationResult PDFStandardSecurityHandler::authenticate
                 if (m_authorizationData.isAuthorized())
                 {
                     // According the PDF specification, we must also check, if flags are not manipulated.
-                    Q_ASSERT(m_Perms.size() == AES_BLOCK_SIZE);
-                    AES_KEY key = { };
-                    AES_set_decrypt_key(convertByteArrayToUcharPtr(m_authorizationData.fileEncryptionKey), m_authorizationData.fileEncryptionKey.size() * 8, &key);
-                    QByteArray decodedPerms(m_Perms.size(), char(0));
-                    AES_ecb_encrypt(convertByteArrayToUcharPtr(m_Perms), convertByteArrayToUcharPtr(decodedPerms), &key, AES_DECRYPT);
+                    if (m_Perms.size() != PDFCryptographicPrimitives::AES_BLOCK_BYTES)
+                    {
+                        throw PDFException(PDFTranslationContext::tr("Permissions entry in the Encryption dictionary is invalid."));
+                    }
+
+                    QByteArray decodedPerms = PDFCryptographicPrimitives::aesEcb(false, m_authorizationData.fileEncryptionKey, m_Perms);
 
                     // 1) Checks, if bytes 9, 10, 11 are 'a', 'd', 'b'
                     if (decodedPerms[9] != 'a' || decodedPerms[10] != 'd' || decodedPerms[11] != 'b')
@@ -1521,41 +1493,34 @@ QByteArray PDFStandardSecurityHandler::createFileEncryptionKey(const QByteArray&
             std::array<uint8_t, 32> paddedPassword = createPaddedPassword32(password);
             uint32_t transformedPermissions = qToLittleEndian(m_permissions);
 
-            MD5_CTX context = { };
-            MD5_Init(&context);
-            MD5_Update(&context, paddedPassword.data(), paddedPassword.size());
-            MD5_Update(&context, m_O.constData(), m_O.size());
-            MD5_Update(&context, &transformedPermissions, sizeof(transformedPermissions));
-            MD5_Update(&context, m_ID.constData(), m_ID.size());
+            QByteArray digestInput = PDFSecurityHandlerHelper::toByteArray(paddedPassword.data(), paddedPassword.size());
+            digestInput.append(m_O);
+            digestInput.append(reinterpret_cast<const char*>(&transformedPermissions), sizeof(transformedPermissions));
+            digestInput.append(m_ID);
 
             if (!m_encryptMetadata)
             {
                 constexpr uint32_t value = 0xFFFFFFFF;
-                MD5_Update(&context, &value, sizeof(value));
+                digestInput.append(reinterpret_cast<const char*>(&value), sizeof(value));
             }
 
-            std::array<uint8_t, MD5_DIGEST_LENGTH> fileEncryptionKey = { };
-            MD5_Final(fileEncryptionKey.data(), &context);
+            QByteArray fileEncryptionKey = PDFCryptographicPrimitives::digest(PDFCryptographicPrimitives::Algorithm::MD5, digestInput);
 
             const int keyByteLength = m_keyLength / 8;
-            if (keyByteLength > MD5_DIGEST_LENGTH)
+            if (keyByteLength > PDFMD5DigestSize)
             {
-                throw PDFException(PDFTranslationContext::tr("Encryption key length (%1) exceeded maximal value of %2.").arg(keyByteLength).arg(MD5_DIGEST_LENGTH));
+                throw PDFException(PDFTranslationContext::tr("Encryption key length (%1) exceeded maximal value of %2.").arg(keyByteLength).arg(PDFMD5DigestSize));
             }
 
             if (m_R >= 3)
             {
                 for (int i = 0; i < 50; ++i)
                 {
-
-                    MD5_Init(&context);
-                    MD5_Update(&context, fileEncryptionKey.data(), keyByteLength);
-                    MD5_Final(fileEncryptionKey.data(), &context);
+                    fileEncryptionKey = PDFCryptographicPrimitives::digest(PDFCryptographicPrimitives::Algorithm::MD5, fileEncryptionKey.left(keyByteLength));
                 }
             }
 
-            result.resize(keyByteLength);
-            std::copy_n(fileEncryptionKey.cbegin(), keyByteLength, result.begin());
+            result = fileEncryptionKey.left(qMax(0, keyByteLength));
             break;
         }
 
@@ -1584,31 +1549,15 @@ QByteArray PDFStandardSecurityHandler::createEntryValueU_r234(const QByteArray& 
     {
         case 2:
         {
-            RC4_KEY key = { };
-            RC4_set_key(&key, fileEncryptionKey.size(), convertByteArrayToUcharPtr(fileEncryptionKey));
-
-            result.resize(static_cast<int>(PDFPasswordPadding.size()));
-            RC4(&key, PDFPasswordPadding.size(), PDFPasswordPadding.data(), convertByteArrayToUcharPtr(result));
+            result = PDFCryptographicPrimitives::rc4(fileEncryptionKey, PDFSecurityHandlerHelper::toByteArray(PDFPasswordPadding.data(), PDFPasswordPadding.size()));
             break;
         }
 
         case 3:
         case 4:
         {
-            std::array<uint8_t, MD5_DIGEST_LENGTH> hash = { };
-
-            MD5_CTX context = { };
-            MD5_Init(&context);
-            MD5_Update(&context, PDFPasswordPadding.data(), PDFPasswordPadding.size());
-            MD5_Update(&context, m_ID.data(), m_ID.size());
-            MD5_Final(hash.data(), &context);
-
-            RC4_KEY key = { };
-            RC4_set_key(&key, fileEncryptionKey.size(), convertByteArrayToUcharPtr(fileEncryptionKey));
-
-            std::array<uint8_t, MD5_DIGEST_LENGTH> encryptedHash =  { };
-            std::array<uint8_t, MD5_DIGEST_LENGTH> targetBuffer =  { };
-            RC4(&key, hash.size(), hash.data(), encryptedHash.data());
+            QByteArray encryptedHash = PDFCryptographicPrimitives::digest(PDFCryptographicPrimitives::Algorithm::MD5, PDFSecurityHandlerHelper::toByteArray(PDFPasswordPadding.data(), PDFPasswordPadding.size()) + m_ID);
+            encryptedHash = PDFCryptographicPrimitives::rc4(fileEncryptionKey, encryptedHash);
 
             QByteArray transformedKey = fileEncryptionKey;
             for (int i = 1; i <= 19; ++i)
@@ -1618,9 +1567,7 @@ QByteArray PDFStandardSecurityHandler::createEntryValueU_r234(const QByteArray& 
                     transformedKey[j] = static_cast<uint8_t>(fileEncryptionKey[j]) ^ static_cast<uint8_t>(i);
                 }
 
-                RC4_set_key(&key, transformedKey.size(), convertByteArrayToUcharPtr(transformedKey));
-                RC4(&key, encryptedHash.size(), encryptedHash.data(), targetBuffer.data());
-                encryptedHash = targetBuffer;
+                encryptedHash = PDFCryptographicPrimitives::rc4(transformedKey, encryptedHash);
             }
 
             // We do a hack here. In the PDF's specification, it is written, that arbitrary 16 bytes
@@ -1654,27 +1601,19 @@ QByteArray PDFStandardSecurityHandler::createUserPasswordFromOwnerPassword(const
     QByteArray result;
 
     std::array<uint8_t, 32> paddedPassword = createPaddedPassword32(password);
-    std::array<uint8_t, MD5_DIGEST_LENGTH> hash;
-
-    MD5_CTX context = { };
-    MD5_Init(&context);
-    MD5_Update(&context, paddedPassword.data(), paddedPassword.size());
-    MD5_Final(hash.data(), &context);
+    QByteArray hash = PDFCryptographicPrimitives::digest(PDFCryptographicPrimitives::Algorithm::MD5, PDFSecurityHandlerHelper::toByteArray(paddedPassword.data(), paddedPassword.size()));
 
     const int keyByteLength = m_keyLength / 8;
-    if (keyByteLength > MD5_DIGEST_LENGTH)
+    if (keyByteLength > PDFMD5DigestSize)
     {
-        throw PDFException(PDFTranslationContext::tr("Encryption key length (%1) exceeded maximal value of %2.").arg(keyByteLength).arg(MD5_DIGEST_LENGTH));
+        throw PDFException(PDFTranslationContext::tr("Encryption key length (%1) exceeded maximal value of %2.").arg(keyByteLength).arg(PDFMD5DigestSize));
     }
 
     if (m_R >= 3)
     {
         for (int i = 0; i < 50; ++i)
         {
-
-            MD5_Init(&context);
-            MD5_Update(&context, hash.data(), keyByteLength);
-            MD5_Final(hash.data(), &context);
+            hash = PDFCryptographicPrimitives::digest(PDFCryptographicPrimitives::Algorithm::MD5, hash.left(keyByteLength));
         }
     }
 
@@ -1682,10 +1621,7 @@ QByteArray PDFStandardSecurityHandler::createUserPasswordFromOwnerPassword(const
     {
         case 2:
         {
-            RC4_KEY key = { };
-            RC4_set_key(&key, keyByteLength, hash.data());
-            result.resize(m_O.size());
-            RC4(&key, m_O.size(), convertByteArrayToUcharPtr(m_O), convertByteArrayToUcharPtr(result));
+            result = PDFCryptographicPrimitives::rc4(hash.left(keyByteLength), m_O);
             break;
         }
 
@@ -1695,7 +1631,7 @@ QByteArray PDFStandardSecurityHandler::createUserPasswordFromOwnerPassword(const
             QByteArray buffer = m_O;
             QByteArray transformedKey;
             transformedKey.resize(keyByteLength);
-            std::copy_n(hash.data(), keyByteLength, transformedKey.data());
+            std::copy_n(hash.constData(), keyByteLength, transformedKey.data());
 
             for (int i = 19; i >= 0; --i)
             {
@@ -1704,9 +1640,7 @@ QByteArray PDFStandardSecurityHandler::createUserPasswordFromOwnerPassword(const
                     transformedKey[j] = static_cast<uint8_t>(hash[j]) ^ static_cast<uint8_t>(i);
                 }
 
-                RC4_KEY key = { };
-                RC4_set_key(&key, transformedKey.size(), convertByteArrayToUcharPtr(transformedKey));
-                RC4(&key, buffer.size(), convertByteArrayToUcharPtr(buffer), convertByteArrayToUcharPtr(buffer));
+                buffer = PDFCryptographicPrimitives::rc4(transformedKey, buffer);
             }
 
             result = buffer;
@@ -1749,9 +1683,7 @@ QByteArray PDFStandardSecurityHandler::createHash_r6(const QByteArray& input, co
     QByteArray result;
 
     // First compute sha-256 digest of the input
-    std::array<uint8_t, SHA256_DIGEST_LENGTH> inputDigest = { };
-    SHA256(convertByteArrayToUcharPtr(input), input.size(), inputDigest.data());
-    std::vector<uint8_t> K(inputDigest.cbegin(), inputDigest.cend());
+    std::vector<uint8_t> K = convertByteArrayToVector(PDFCryptographicPrimitives::digest(PDFCryptographicPrimitives::Algorithm::SHA256, input));
 
     // Fill the user key, if we use it
     std::vector<uint8_t> userKey;
@@ -1799,9 +1731,10 @@ QByteArray PDFStandardSecurityHandler::createHash_r6(const QByteArray& input, co
 
         // b) encrypt K1 with AES-128 in CBC mode, first 16 bytes of K is key,
         //    second 16 bytes in K is initialization vector for AES algorithm.
-        AES_KEY key = { };
-        AES_set_encrypt_key(K.data(), 128, &key);
-        AES_cbc_encrypt(K1.data(), E.data(), K1.size(), &key, K.data() + 16, AES_ENCRYPT);
+        E = convertByteArrayToVector(PDFCryptographicPrimitives::aesCbc(true,
+                                                                        PDFSecurityHandlerHelper::toByteArray(K.data(), 16),
+                                                                        PDFSecurityHandlerHelper::toByteArray(K.data() + 16, 16),
+                                                                        PDFSecurityHandlerHelper::toByteArray(K1)));
 
         // c) we take first 16 bytes from E as unsigned 128 bit big-endian integer and compute
         //    remainder modulo 3. Then we decide which SHA function we will use.
@@ -1839,22 +1772,19 @@ QByteArray PDFStandardSecurityHandler::createHash_r6(const QByteArray& input, co
         {
             case 0:
             {
-                K.resize(SHA256_DIGEST_LENGTH);
-                SHA256(E.data(), E.size(), K.data());
+                K = convertByteArrayToVector(PDFCryptographicPrimitives::digest(PDFCryptographicPrimitives::Algorithm::SHA256, PDFSecurityHandlerHelper::toByteArray(E)));
                 break;
             }
 
             case 1:
             {
-                K.resize(SHA384_DIGEST_LENGTH);
-                SHA384(E.data(), E.size(), K.data());
+                K = convertByteArrayToVector(PDFCryptographicPrimitives::digest(PDFCryptographicPrimitives::Algorithm::SHA384, PDFSecurityHandlerHelper::toByteArray(E)));
                 break;
             }
 
             case 2:
             {
-                K.resize(SHA512_DIGEST_LENGTH);
-                SHA512(E.data(), E.size(), K.data());
+                K = convertByteArrayToVector(PDFCryptographicPrimitives::digest(PDFCryptographicPrimitives::Algorithm::SHA512, PDFSecurityHandlerHelper::toByteArray(E)));
                 break;
             }
 
@@ -2174,13 +2104,7 @@ PDFSecurityHandlerPointer PDFSecurityHandlerFactory::createSecurityHandler(const
                 QByteArray userFileEncryptionKey = standardHandler->createHash_r6(userFileEncryptionKeyInputData, adjustedUserPassword, false);
 
                 Q_ASSERT(userFileEncryptionKey.size() == 32);
-                AES_KEY userKey = { };
-                AES_set_encrypt_key(convertByteArrayToUcharPtr(userFileEncryptionKey), userFileEncryptionKey.size() * 8, &userKey);
-                unsigned char aesUserInitializationVector[AES_BLOCK_SIZE] = { };
-                standardHandler->m_UE.resize(handler->m_authorizationData.fileEncryptionKey.size());
-                unsigned char* userInputBuffer = convertByteArrayToUcharPtr(handler->m_authorizationData.fileEncryptionKey);
-                unsigned char* userTargetBuffer = convertByteArrayToUcharPtr(standardHandler->m_UE);
-                AES_cbc_encrypt(userInputBuffer, userTargetBuffer, standardHandler->m_UE.size(), &userKey, aesUserInitializationVector, AES_ENCRYPT);
+                standardHandler->m_UE = PDFCryptographicPrimitives::aesCbc(true, userFileEncryptionKey, QByteArray(PDFCryptographicPrimitives::AES_BLOCK_BYTES, char(0)), handler->m_authorizationData.fileEncryptionKey);
 
                 // Compute m_O entry
                 ownerData.keySalt = generateRandomByteArray(randomNumberGenerator, 8);
@@ -2192,16 +2116,10 @@ PDFSecurityHandlerPointer PDFSecurityHandlerFactory::createSecurityHandler(const
                 QByteArray ownerFileEncryptionKeyInputData = adjustedOwnerPassword + ownerData.keySalt + standardHandler->m_U;
                 QByteArray ownerFileEncryptionKey = standardHandler->createHash_r6(ownerFileEncryptionKeyInputData, adjustedOwnerPassword, true);
 
-                AES_KEY ownerKey = { };
-                AES_set_encrypt_key(convertByteArrayToUcharPtr(ownerFileEncryptionKey), ownerFileEncryptionKey.size() * 8, &ownerKey);
-                unsigned char aesOwnerInitializationVector[AES_BLOCK_SIZE] = { };
-                standardHandler->m_OE.resize(handler->m_authorizationData.fileEncryptionKey.size());
-                unsigned char* ownerInputBuffer = convertByteArrayToUcharPtr(handler->m_authorizationData.fileEncryptionKey);
-                unsigned char* ownerTargetBuffer = convertByteArrayToUcharPtr(standardHandler->m_OE);
-                AES_cbc_encrypt(ownerInputBuffer, ownerTargetBuffer, standardHandler->m_OE.size(), &ownerKey, aesOwnerInitializationVector, AES_ENCRYPT);
+                standardHandler->m_OE = PDFCryptographicPrimitives::aesCbc(true, ownerFileEncryptionKey, QByteArray(PDFCryptographicPrimitives::AES_BLOCK_BYTES, char(0)), handler->m_authorizationData.fileEncryptionKey);
 
                 // Perms entry
-                standardHandler->m_Perms = QByteArray(AES_BLOCK_SIZE, char(0));
+                standardHandler->m_Perms = QByteArray(PDFCryptographicPrimitives::AES_BLOCK_BYTES, char(0));
                 unsigned char* permsData = convertByteArrayToUcharPtr(standardHandler->m_Perms);
                 permsData[0] = standardHandler->m_permissions & 0xFF;
                 permsData[1] = (standardHandler->m_permissions >> 8) & 0xFF;
@@ -2220,10 +2138,8 @@ PDFSecurityHandlerPointer PDFSecurityHandlerFactory::createSecurityHandler(const
                 permsData[14] = randomNumberGenerator.generate() & 0xFF;
                 permsData[15] = randomNumberGenerator.generate() & 0xFF;
 
-                Q_ASSERT(standardHandler->m_Perms.size() == AES_BLOCK_SIZE);
-                AES_KEY key = { };
-                AES_set_encrypt_key(convertByteArrayToUcharPtr(handler->m_authorizationData.fileEncryptionKey), handler->m_authorizationData.fileEncryptionKey.size() * 8, &key);
-                AES_ecb_encrypt(convertByteArrayToUcharPtr(standardHandler->m_Perms), convertByteArrayToUcharPtr(standardHandler->m_Perms), &key, AES_ENCRYPT);
+                Q_ASSERT(standardHandler->m_Perms.size() == PDFCryptographicPrimitives::AES_BLOCK_BYTES);
+                standardHandler->m_Perms = PDFCryptographicPrimitives::aesEcb(true, handler->m_authorizationData.fileEncryptionKey, standardHandler->m_Perms);
 
                 break;
             }
@@ -2497,48 +2413,26 @@ PDFSecurityHandler::AuthorizationResult PDFPublicKeySecurityHandler::authenticat
                         QByteArray decryptedData(memoryBuffer->data, int(memoryBuffer->length));
 
                         // Calculate file encryption key
-                        EVP_MD_CTX* context = EVP_MD_CTX_new();
-                        Q_ASSERT(context);
-
-                        switch (m_keyLength)
-                        {
-                        case 128:
-                            EVP_DigestInit(context, EVP_sha1());
-                            break;
-
-                        case 256:
-                            EVP_DigestInit(context, EVP_sha256());
-                            break;
-
-                        default:
-                            Q_ASSERT(false);
-                            EVP_DigestInit(context, EVP_sha256());
-                            break;
-                        }
-
-                        QByteArray seed = decryptedData.left(20);
+                        const PDFCryptographicPrimitives::Algorithm digestAlgorithm = (m_keyLength == 128) ? PDFCryptographicPrimitives::Algorithm::SHA1 : PDFCryptographicPrimitives::Algorithm::SHA256;
+                        Q_ASSERT(m_keyLength == 128 || m_keyLength == 256);
 
                         // 7.6.5.3 a)
-                        EVP_DigestUpdate(context, seed.constData(), seed.size());
+                        QByteArray digestInput = decryptedData.left(20);
 
                         // 7.6.5.3 b)
                         for (const QByteArray& recipient : m_filterDefault.recipients)
                         {
-                            EVP_DigestUpdate(context, recipient.constData(), recipient.size());
+                            digestInput.append(recipient);
                         }
 
                         // 7.6.5.3 c)
                         if (!isMetadataEncrypted())
                         {
                             constexpr uint32_t value = 0xFFFFFFFF;
-                            EVP_DigestUpdate(context, &value, sizeof(value));
+                            digestInput.append(reinterpret_cast<const char*>(&value), sizeof(value));
                         }
 
-                        unsigned int size = EVP_MD_size(EVP_MD_CTX_md(context));
-                        QByteArray digestBuffer(size, char());
-
-                        EVP_DigestFinal_ex(context, convertByteArrayToUcharPtr(digestBuffer), &size);
-                        EVP_MD_CTX_free(context);
+                        QByteArray digestBuffer = PDFCryptographicPrimitives::digest(digestAlgorithm, digestInput);
 
                         if (decryptedData.size() == 20 + sizeof(uint32_t))
                         {
@@ -2644,11 +2538,3 @@ PDFObject PDFPublicKeySecurityHandler::createEncryptionDictionaryObject() const
 }
 
 }   // namespace pdf
-
-#if defined(PDF4QT_COMPILER_MINGW) || defined(PDF4QT_COMPILER_GCC)
-#pragma GCC diagnostic pop
-#endif
-
-#if defined(PDF4QT_COMPILER_MSVC)
-#pragma warning(pop)
-#endif
