@@ -23,20 +23,7 @@
 #include "pdfcertificatestore.h"
 #include "pdfutils.h"
 
-#if defined(PDF4QT_COMPILER_MINGW) || defined(PDF4QT_COMPILER_GCC)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
-#endif
-
-#if defined(PDF4QT_COMPILER_MSVC)
-#pragma warning(push)
-#pragma warning(disable: 4996)
-#endif
-
 #include <openssl/err.h>
-#include <openssl/sha.h>
-#include <openssl/rsa.h>
-#include <openssl/rsaerr.h>
 #include <openssl/ts.h>
 #include <openssl/tserr.h>
 #include <openssl/pem.h>
@@ -193,7 +180,7 @@ PDFCertificateInfo PDFCertificateInfo::getCertificateInfo(x509_st* certificate)
 {
     PDFCertificateInfo info;
 
-    auto getStringFromASN1_STRING = [](ASN1_STRING* string) -> QString
+    auto getStringFromASN1_STRING = [](const ASN1_STRING* string) -> QString
     {
         QString result;
 
@@ -212,12 +199,12 @@ PDFCertificateInfo PDFCertificateInfo::getCertificateInfo(x509_st* certificate)
         return result;
     };
 
-    auto getStringFromX509Name = [&getStringFromASN1_STRING](X509_NAME* name, int nid) -> QString
+    auto getStringFromX509Name = [&getStringFromASN1_STRING](const X509_NAME* name, int nid) -> QString
     {
         QString result;
 
         const int stringLocation = X509_NAME_get_index_by_NID(name, nid, -1);
-        X509_NAME_ENTRY* entry = X509_NAME_get_entry(name, stringLocation);
+        const X509_NAME_ENTRY* entry = X509_NAME_get_entry(name, stringLocation);
         return getStringFromASN1_STRING(X509_NAME_ENTRY_get_data(entry));
     };
 
@@ -244,7 +231,7 @@ PDFCertificateInfo PDFCertificateInfo::getCertificateInfo(x509_st* certificate)
         return result;
     };
 
-    if (X509_NAME* subjectName = X509_get_subject_name(certificate))
+    if (const X509_NAME* subjectName = X509_get_subject_name(certificate))
     {
         // List of these properties are in RFC 5280, section 4.1.2.4, these attributes
         // are standard and all implementations must be prepared to process them.
@@ -296,9 +283,9 @@ PDFCertificateInfo PDFCertificateInfo::getCertificateInfo(x509_st* certificate)
         info.setNotValidBefore(getDateTimeFromASN(notBeforeTime));
         info.setNotValidAfter(getDateTimeFromASN(notAfterTime));
 
-        X509_PUBKEY* publicKey = X509_get_X509_PUBKEY(certificate);
-        EVP_PKEY* evpKey = X509_PUBKEY_get(publicKey);
-        const int keyType = EVP_PKEY_type(EVP_PKEY_base_id(evpKey));
+        // The key is owned by the certificate
+        const EVP_PKEY* evpKey = X509_get0_pubkey(certificate);
+        const int keyType = evpKey ? EVP_PKEY_get_base_id(evpKey) : EVP_PKEY_NONE;
 
         PDFCertificateInfo::PublicKey key = PDFCertificateInfo::KeyUnknown;
         switch (keyType)
@@ -324,7 +311,7 @@ PDFCertificateInfo PDFCertificateInfo::getCertificateInfo(x509_st* certificate)
         }
         info.setPublicKey(key);
 
-        const int bits = EVP_PKEY_bits(evpKey);
+        const int bits = evpKey ? EVP_PKEY_get_bits(evpKey) : 0;
         info.setKeySize(bits);
 
         uint32_t keyUsage = X509_get_key_usage(certificate);
@@ -642,11 +629,3 @@ pdf::PDFCertificateEntries pdf::PDFCertificateStore::getPersonalCertificates(PDF
 
     return result;
 }
-
-#if defined(PDF4QT_COMPILER_MINGW) || defined(PDF4QT_COMPILER_GCC)
-#pragma GCC diagnostic pop
-#endif
-
-#if defined(PDF4QT_COMPILER_MSVC)
-#pragma warning(pop)
-#endif

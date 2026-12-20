@@ -39,6 +39,8 @@ add_library(Pdf4QtLibCore SHARED
     sources/pdfccittfaxencoder.h
     sources/pdfcertificatemanager.cpp
     sources/pdfcertificatemanager.h
+    sources/pdfcryptographicprimitives.cpp
+    sources/pdfcryptographicprimitives.h
     sources/pdfcms.cpp
     sources/pdfcms.h
     sources/pdfdiff.cpp

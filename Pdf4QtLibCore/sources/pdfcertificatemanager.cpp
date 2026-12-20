@@ -35,19 +35,7 @@
 
 #include "pdfdbgheap.h"
 
-#if defined(PDF4QT_COMPILER_MINGW) || defined(PDF4QT_COMPILER_GCC)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
-#endif
-
-#if defined(PDF4QT_COMPILER_MSVC)
-#pragma warning(push)
-#pragma warning(disable: 4996)
-#endif
-
 #include <openssl/bio.h>
-#include <openssl/rsa.h>
-#include <openssl/rsaerr.h>
 #include <openssl/x509.h>
 #include <openssl/evp.h>
 #include <openssl/pem.h>
@@ -77,26 +65,23 @@ void PDFCertificateManager::createCertificate(const NewCertificateInfo& info)
 
     if (pksBuffer)
     {
-        openssl_ptr<BIGNUM> bignumber(BN_new(), &BN_free);
-        openssl_ptr<RSA> rsaKey(RSA_new(), &RSA_free);
-
-        BN_set_word(bignumber.get(), RSA_F4);
-        const int rsaResult = RSA_generate_key_ex(rsaKey.get(), info.rsaKeyLength, bignumber.get(), nullptr);
-        if (rsaResult)
+        openssl_ptr<EVP_PKEY> privateKey(EVP_RSA_gen(static_cast<unsigned int>(info.rsaKeyLength)), &EVP_PKEY_free);
+        if (privateKey)
         {
             openssl_ptr<X509> certificate(X509_new(), &X509_free);
-            openssl_ptr<EVP_PKEY> privateKey(EVP_PKEY_new(), &EVP_PKEY_free);
 
-            EVP_PKEY_set1_RSA(privateKey.get(), rsaKey.get());
             ASN1_INTEGER* serialNumber = X509_get_serialNumber(certificate.get());
             ASN1_INTEGER_set(serialNumber, info.serialNumber);
 
             // Set validity of the certificate
-            X509_gmtime_adj(X509_getm_notBefore(certificate.get()), 0);
-            X509_gmtime_adj(X509_getm_notAfter(certificate.get()), info.validityInSeconds);
+            openssl_ptr<ASN1_TIME> notBefore(X509_gmtime_adj(nullptr, 0), &ASN1_STRING_free);
+            openssl_ptr<ASN1_TIME> notAfter(X509_gmtime_adj(nullptr, info.validityInSeconds), &ASN1_STRING_free);
+            X509_set1_notBefore(certificate.get(), notBefore.get());
+            X509_set1_notAfter(certificate.get(), notAfter.get());
 
             // Set name
-            X509_NAME* name = X509_get_subject_name(certificate.get());
+            openssl_ptr<X509_NAME> nameHolder(X509_NAME_new(), &X509_NAME_free);
+            X509_NAME* name = nameHolder.get();
 
             auto addString = [name](const char* identifier, QString string)
             {
@@ -113,6 +98,7 @@ void PDFCertificateManager::createCertificate(const NewCertificateInfo& info)
             addString("OU", info.certOrganizationUnit);
             addString("CN", info.certCommonName);
             addString("E", info.certEmail);
+            X509_set_subject_name(certificate.get(), name);
 
             X509_EXTENSION* extension = nullptr;
             X509V3_CTX context = { };
@@ -815,11 +801,3 @@ bool pdf::PDFSignatureFactory::signImpl_Win(const pdf::PDFCertificateEntry& cert
 
     return success;
 }
-
-#if defined(PDF4QT_COMPILER_MINGW) || defined(PDF4QT_COMPILER_GCC)
-#pragma GCC diagnostic pop
-#endif
-
-#if defined(PDF4QT_COMPILER_MSVC)
-#pragma warning(pop)
-#endif

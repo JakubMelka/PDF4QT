@@ -78,6 +78,10 @@ endif()
 qt_standard_project_setup(I18N_TRANSLATED_LANGUAGES en de cs es ko zh_CN zh_TW fr tr ru it)
 
 find_package(OpenSSL 3.0 REQUIRED)
+
+# The interfaces of OpenSSL deprecated in 3.0 (MD5(), AES_*, RC4_*, RSA_* ...) are not declared,
+# the code uses EVP and compiles also with OpenSSL 4.
+add_compile_definitions(OPENSSL_API_COMPAT=30000 OPENSSL_NO_DEPRECATED)
 find_package(ZLIB REQUIRED)
 find_package(Freetype REQUIRED)
 find_package(OpenJPEG CONFIG REQUIRED)

@@ -299,13 +299,22 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
 endif()
 
 add_executable(UnitTestsSignatureBuilder tst_signaturebuildertest.cpp)
-target_link_libraries(UnitTestsSignatureBuilder PRIVATE Pdf4QtLibCore Qt6::Core Qt6::Gui Qt6::Test)
+target_link_libraries(UnitTestsSignatureBuilder PRIVATE Pdf4QtLibCore Qt6::Core Qt6::Gui Qt6::Test OpenSSL::Crypto)
 set_target_properties(UnitTestsSignatureBuilder PROPERTIES
     WIN32_EXECUTABLE OFF
     MACOSX_BUNDLE OFF
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
 )
 add_test(UnitTestsSignatureBuilder "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsSignatureBuilder")
+
+add_executable(UnitTestsSecurityHandler tst_securityhandlertest.cpp)
+target_link_libraries(UnitTestsSecurityHandler PRIVATE Pdf4QtLibCore Qt6::Core Qt6::Test)
+set_target_properties(UnitTestsSecurityHandler PROPERTIES
+    WIN32_EXECUTABLE OFF
+    MACOSX_BUNDLE OFF
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+)
+add_test(UnitTestsSecurityHandler "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsSecurityHandler")
 
 add_executable(UnitTestsTimestamp tst_timestamptest.cpp)
 target_link_libraries(UnitTestsTimestamp PRIVATE Pdf4QtLibCore Qt6::Core Qt6::Gui Qt6::Network Qt6::Test OpenSSL::Crypto)
