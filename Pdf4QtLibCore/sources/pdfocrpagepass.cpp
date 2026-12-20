@@ -876,6 +876,10 @@ void PDFOCRPagePass::onWorkFinished(int generation)
                 {
                     m_state->markResultsApplied();
                 }
+
+                // Stage O4: the record read back is whole in the document - also beside unapplied results of other
+                // pages, which markResultsApplied must not cover (the unsaved work of PDFOCRDocumentState)
+                m_state->markPageWritten(page.pageIndex);
             }
         }
 

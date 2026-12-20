@@ -25,6 +25,7 @@
 #include "pdfapplocale.h"
 #include "pdfappocrfeatures.h"
 #include "pdfappocrpagedelegate.h"
+#include "pdfappocrregions.h"
 #include "pdfappocrwordmarks.h"
 #include "pdfappocrwords.h"
 #include "pdfappocrworkspace.h"
@@ -60,6 +61,7 @@
 #include <array>
 #include <cmath>
 #include <iterator>
+#include <utility>
 
 namespace pdf
 {
@@ -1406,6 +1408,16 @@ void PDFAppOcrCanvasPart::paintView(QPainter* painter, const QRect& rect)
         PDFStylePainter::strokeInside(painter, pane.rect, PDFStylePainter::Radii(0), PDFThemeColors::BorderDefault);
 
         const std::optional<QTransform> pageToView = getPageToView(pane.kind);
+
+        // The regions of the page under the word marks (stage O4: the regions part of the canvas)
+        if (pageToView)
+        {
+            if (const PDFAppOcrCanvasRegions* regions = PDFAppOcrCanvasRegions::get(m_workspace.data()))
+            {
+                regions->paintRegions(painter, page, *pageToView, QRectF(rect));
+            }
+        }
+
         if (result && pageToView)
         {
             m_markedWordCount += PDFAppOcrWordMarks::paint(painter, *result, *pageToView, criteria, markOptions, QRectF(rect));
@@ -1616,6 +1628,7 @@ void PDFAppOcrCanvasPart::handleViewMouse(QMouseEvent* event)
             pointer.button = event->button();
             pointer.buttons = event->buttons();
             pointer.modifiers = event->modifiers();
+            pointer.isDoubleClick = event->type() == QEvent::MouseButtonDblClick;
             isTaken = arbiter->mousePress(pointer);
             break;
         }
@@ -1812,6 +1825,22 @@ void PDFAppOcrCanvasPart::openContextMenu(const QPoint& viewPosition, const QPoi
         hit = workspace->getArbiter()->hitTestNear(hit.pageIndex, pointer.pagePoint, pointer.tolerance);
     }
 
+    // Frame 25 ("As 24"): the region of the menu is selected first, with its handles and the status of frame 24 -
+    // here, in the event of the menu (no mode or drag of the arbiter is running)
+    if (hit.kind == PDFAppOcrHitKind::Region)
+    {
+        QPointer<PDFAppOcrCanvasPart> self(this);
+        QPointer<PDFAppOcrWorkspace> workspaceGuard(workspace);
+        if (PDFAppOcrCanvasRegions* regions = PDFAppOcrCanvasRegions::get(workspace))
+        {
+            regions->selectRegion(hit.pageIndex, hit.id);
+        }
+        if (!self || !workspaceGuard || PDFDeferredDeletion::isRetired(this))
+        {
+            return;
+        }
+    }
+
     // The last call: the menu belongs to the workspace, nothing waits for it
     workspace->openMenu(PDFAppOcrCanvasArbiter::getMenuPoint(hit), PDFAppOcrCanvasArbiter::createMenuTarget(hit), globalPosition, this);
 }
@@ -1823,8 +1852,46 @@ int PDFAppOcrCanvasPart::getObjectCount(PDFInteger pageIndex) const
         return 0;
     }
 
-    // The page, then its words (bounded by MAXIMUM_OBJECTS in all)
-    return 1 + int(getWordPlaces().size());
+    // The page, then its regions (stage O4), then its words (bounded by MAXIMUM_OBJECTS in all)
+    const std::vector<WordPlace>& wordPlaces = getWordPlaces();
+    return 1 + int(m_regionPlaces.size()) + int(wordPlaces.size());
+}
+
+const PDFOCRPageResult* PDFAppOcrCanvasPart::getShownRegionRecord() const
+{
+    // The regions part decides what is shown (the View menu, the match of the record); none without it
+    const PDFAppOcrCanvasRegions* regions = PDFAppOcrCanvasRegions::get(m_workspace.data());
+    return regions ? regions->getShownRecord() : nullptr;
+}
+
+const std::vector<int>& PDFAppOcrCanvasPart::getRegionPlaces() const
+{
+    // Made with the places of the words
+    getWordPlaces();
+    return m_regionPlaces;
+}
+
+int PDFAppOcrCanvasPart::getRegionObjectCount() const
+{
+    return int(getRegionPlaces().size());
+}
+
+int PDFAppOcrCanvasPart::getRegionId(int index) const
+{
+    const std::vector<int>& places = getRegionPlaces();
+    const PDFOCRPageResult* record = getShownRegionRecord();
+    if (!record || index < 0 || index >= int(places.size()) || size_t(places[size_t(index)]) >= record->regions.size())
+    {
+        return 0;
+    }
+    return record->regions[size_t(places[size_t(index)])].id;
+}
+
+int PDFAppOcrCanvasPart::getSelectedRegionId() const
+{
+    const PDFAppOcrCanvasRegions* regions = PDFAppOcrCanvasRegions::get(m_workspace.data());
+    const PDFAppOcrRegionSelection selection = regions ? regions->getSelectedRegion() : PDFAppOcrRegionSelection();
+    return selection.isValid() && selection.pageIndex == getShownPage() ? selection.regionId : 0;
 }
 
 PDFAppOcrAccessibleObject PDFAppOcrCanvasPart::getObject(PDFInteger pageIndex, int index) const
@@ -1848,10 +1915,33 @@ PDFAppOcrAccessibleObject PDFAppOcrCanvasPart::getObject(PDFInteger pageIndex, i
         return object;
     }
 
+    // A region of the shown page (stage O4): its name, its type and own settings, its rectangle
+    const int regionCount = int(m_regionPlaces.size());
+    if (index <= regionCount)
+    {
+        const PDFOCRPageResult* record = getShownRegionRecord();
+        const PDFAppOcrCanvasRegions* regions = PDFAppOcrCanvasRegions::get(m_workspace.data());
+        const int place = m_regionPlaces[size_t(index - 1)];
+        if (!record || !regions || size_t(place) >= record->regions.size())
+        {
+            return object;
+        }
+
+        const PDFOCRRegion& region = record->regions[size_t(place)];
+        object.kind = PDFAppOcrHitKind::Region;
+        object.id = region.id;
+        object.name = PDFAppOcrRegionTexts::getDisplayName(region);
+        object.description = regions->getDescription(region);
+        object.pageRect = region.rect.normalized();
+        object.isSelected = region.id == getSelectedRegionId();
+        object.isEditable = PDFOCRRegionEdits(m_state.data()).getRegionEditGuard(pageIndex).isDone();
+        return object;
+    }
+
     // A word of the shown page (stage O3): its text, its state in words, its box
     const PDFOCRPageResult* result = getShownResult();
     const std::vector<WordPlace>& places = getWordPlaces();
-    const WordPlace& place = places[size_t(index - 1)];
+    const WordPlace& place = places[size_t(index - 1 - regionCount)];
     if (!result || size_t(place.block) >= result->blocks.size() || size_t(place.line) >= result->blocks[place.block].lines.size() ||
         size_t(place.word) >= result->blocks[place.block].lines[place.line].words.size())
     {
@@ -1946,9 +2036,31 @@ const std::vector<PDFAppOcrCanvasPart::WordPlace>& PDFAppOcrCanvasPart::getWordP
         return m_wordPlaces;
     }
 
-    // One walk over the words of the shown page, at most MAXIMUM_OBJECTS - 1 of them (the page is the first object)
+    // The regions first (stage O4): their reading order, then the order of making; at most MAXIMUM_OBJECTS - 1 (the page
+    // is the first object). One sort of the regions of the page (n log n, at most PDFOCRValidator::MaximumRegionsPerPage)
     m_areWordPlacesOld = false;
     m_wordPlaces.clear();
+    m_regionPlaces.clear();
+    if (const PDFOCRPageResult* record = getShownRegionRecord())
+    {
+        // The pairs (order, index) sort by the order, then by the index
+        std::vector<std::pair<int, int>> orders;
+        orders.reserve(record->regions.size());
+        for (size_t i = 0; i < record->regions.size(); ++i)
+        {
+            orders.emplace_back(record->regions[i].order, int(i));
+        }
+        std::sort(orders.begin(), orders.end());
+        const size_t count = qMin(orders.size(), size_t(MAXIMUM_OBJECTS - 1));
+        m_regionPlaces.reserve(count);
+        for (size_t i = 0; i < count; ++i)
+        {
+            m_regionPlaces.push_back(orders[i].second);
+        }
+    }
+
+    // One walk over the words of the shown page, the rest of the bound
+    const int wordLimit = MAXIMUM_OBJECTS - 1 - int(m_regionPlaces.size());
     const PDFOCRPageResult* result = getShownResult();
     if (!result)
     {
@@ -1962,7 +2074,7 @@ const std::vector<PDFAppOcrCanvasPart::WordPlace>& PDFAppOcrCanvasPart::getWordP
         {
             for (size_t word = 0; word < lines[line].words.size(); ++word)
             {
-                if (int(m_wordPlaces.size()) >= MAXIMUM_OBJECTS - 1)
+                if (int(m_wordPlaces.size()) >= wordLimit)
                 {
                     return m_wordPlaces;
                 }
@@ -1977,6 +2089,7 @@ void PDFAppOcrCanvasPart::forgetWordPlaces()
 {
     m_areWordPlacesOld = true;
     m_wordPlaces.clear();
+    m_regionPlaces.clear();
     ++m_wordPlacesVersion;
 
     // The screen reader hears of the new list from the event loop (one event, not one per word)
@@ -2014,14 +2127,22 @@ void PDFAppOcrCanvasPart::updateAccessibility()
     const QString name = page >= 0 && state ? tr("Page %1 of %2").arg(PDFAppLocale::formatNumber(page + 1), PDFAppLocale::formatNumber(state->getPageCount())) : tr("Page");
     QString description = page >= 0 ? getViewDescription() : QString();
 
-    // The words of a page are listed up to the bound: the description says the list is cut
-    if (page >= 0 && int(getWordPlaces().size()) >= MAXIMUM_OBJECTS - 1)
+    // The regions and the words of a page are listed up to the bound: the description says the list is cut
+    const int listedWords = page >= 0 ? int(getWordPlaces().size()) : 0;
+    const int listedRegions = page >= 0 ? int(m_regionPlaces.size()) : 0;
+    if (page >= 0 && listedRegions + listedWords >= MAXIMUM_OBJECTS - 1)
     {
+        const PDFOCRPageResult* regionRecord = getShownRegionRecord();
+        if (regionRecord && int(regionRecord->regions.size()) > listedRegions)
+        {
+            description = tr("%1. Only the first %Ln regions of the page are listed.", nullptr, listedRegions).arg(description);
+        }
+
         const PDFOCRPageResult* result = getShownResult();
         const int wordCount = result ? int(result->getWords().size()) : 0;
-        if (wordCount > MAXIMUM_OBJECTS - 1)
+        if (wordCount > listedWords)
         {
-            description = tr("%1. Only the first %Ln words of the page are listed.", nullptr, MAXIMUM_OBJECTS - 1).arg(description);
+            description = tr("%1. Only the first %Ln words of the page are listed.", nullptr, listedWords).arg(description);
         }
     }
     if (name != m_accessibleName)
@@ -2174,6 +2295,8 @@ void PDFAppOcrCanvasPart::onOptionsChanged()
         return;
     }
 
+    // "Show regions" changes the accessible regions (stage O4)
+    forgetWordPlaces();
     const qreal oldZoom = m_zoom;
     updateLayout();
     requestImages(false);

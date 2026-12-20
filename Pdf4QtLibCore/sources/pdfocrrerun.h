@@ -34,6 +34,7 @@
 #include <QRectF>
 #include <QString>
 
+#include <optional>
 #include <vector>
 
 class QTimer;
@@ -157,6 +158,8 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRRerunData
     bool hasCandidate = false;              ///< The candidate of the last finished rerun of this revision
     PDFOCRRerunCandidate candidate;
     std::vector<PDFOCRWord> words;          ///< The new words of a Word / Line target (Found)
+    PDFOCRPageResult regionResult;          ///< The new recognition of a Region target (Found): its blocks of the region replace those of the page
+    std::optional<PDFOCRRegion> region;     ///< R12a-11: the region of a Region target as it was recognized (its rectangle, type and settings)
 };
 
 /// THE RERUN OF A WORD, A LINE, A REGION OR A CORRECTED PAGE (requirement W05). BUILT BY STAGE O3
@@ -183,8 +186,8 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRRerunData
 /// the review nothing - the cursor follows the state. A replaced word or line
 /// (PDFOCRSession::replaceWord, replaceLineWords: the new words name the old ones as their
 /// predecessors) keeps the current word at its place; a replaced page (applyCandidate with Replace:
-/// another result of the page) has no current word. The target Region answers NotBuilt until stage
-/// O4 builds the regions. The workspace of the page creates the ONE rerun of an
+/// another result of the page) has no current word. The target Region is built by stage O4 (see
+/// "A REGION" below). The workspace of the page creates the ONE rerun of an
 /// open tool, deletes it before the state and calls cancel() in its shutDown: cancel() releases the
 /// job of the rerun and waits for nothing; it emits no signal of the rerun (no candidateReady), but
 /// a running rerun gives the state back as its end does - PDFOCRDocumentState::removePageInWork and
@@ -202,7 +205,23 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRRerunData
 ///     (PDFOCRSession::getEffectiveConfiguration) with the layout SingleWord / SingleLine, no
 ///     automatic orientation (the orientation the page result has is used when it was sure), no
 ///     blank page detection, one worker; the regions of the page are replaced by the one temporary
-///     region (its exclusions kept). "No Preparing" means no activity Preparing: the models are
+///     region (its exclusions kept). A REGION (stage O4, frames convert-ocr-regions-* 25,
+///     -review-regions 62, -review-more 69): the area is the rectangle of the region of the page
+///     (PDFOCRRegion::rect clipped by the media box, no margin; id = PDFOCRRegion::id); the
+///     configuration is the effective configuration of the page (its layout kept), the job applies
+///     the overrides of the region itself; the region is the one recognized region of the task
+///     (its exclusions kept). A region the page does not have is Refused (getNoRegionText), an
+///     excluded one too (getExcludedRegionText). The current text of a region is the words of the
+///     region by the ONE rule PDFOCRSession::isWordOfRegion (R12a-4): the words of the blocks that
+///     name it (PDFOCRBlock::regionId) and the words of blocks of the whole page (regionId -1)
+///     whose box center lies in the rectangle of the region (a region drawn after the recognition
+///     shows the old text it covers); the accepted candidate replaces exactly those words by the
+///     new blocks of the region (PDFOCRSession::applyCandidate with ReplaceRegion: one undo step; a
+///     block of the whole page keeps its other words, split at the region so they stay before and
+///     after the new blocks in the reading order - R12c-1). The candidate keeps the region as it was
+///     recognized; the apply is refused (getRegionChangedText) when its rectangle, type or settings
+///     have changed since (R12a-11). "No Preparing"
+///     means no activity Preparing: the models are
 ///     resolved (PDFOCRModelManager::createResolveTask - never a download) and the analysis of the
 ///     page is made when the state has none, off the thread by a PDFOCRTaskRunner whose work
 ///     captures a recognition lease, while the activity is already Recognizing and the page in
@@ -259,8 +278,8 @@ public:
     /// The target of the running rerun, or of the last one
     const PDFOCRRerunTarget& getTarget() const { return m_target; }
 
-    /// The area the job of the running (or the last) Word / Line rerun recognizes, in the page space:
-    /// getArea of the box clipped by the media box
+    /// The area the job of the running (or the last) Word / Line / Region rerun recognizes, in the
+    /// page space: getArea of the box (the rectangle of a region) clipped by the media box
     const QRectF& getRunningArea() const { return m_area; }
 
     bool hasCandidate() const;
@@ -299,6 +318,11 @@ public:
     static QString getNoPageCandidateText(PDFInteger pageIndex);
     static QString getTextChangedText();
     static QString getRevisionChangedText();
+    static QString getNoRegionText();
+    static QString getExcludedRegionText();
+
+    /// R12a-11: the region of a candidate was moved, resized or given other settings after its recognition
+    static QString getRegionChangedText();
 
 Q_SIGNALS:
     void candidateReady();
@@ -318,8 +342,9 @@ private:
     /// Starts the job of the area with the resolved models
     void startJob(const PDFOCRResolvedModelSet& models);
 
-    /// Builds the candidate of a Word / Line target from the result of the job
-    PDFOCRRerunCandidate createAreaCandidate(const PDFOCRPageResult& result, std::vector<PDFOCRWord>* words) const;
+    /// Builds the candidate of a Word / Line / Region target from the result of the job (\p
+    /// regionResult: the result itself for a Region target)
+    PDFOCRRerunCandidate createAreaCandidate(const PDFOCRPageResult& result, std::vector<PDFOCRWord>* words, PDFOCRPageResult* regionResult) const;
 
     /// The candidate of a Page target from the run's candidate (of \p revision)
     PDFOCRRerunCandidate createPageCandidate(const PDFOCRRerunTarget& target, quint64 revision) const;
@@ -332,6 +357,7 @@ private:
 
     /// The one end of a started rerun: the state back, the candidate stored, candidateReady last
     void finish(PDFOCRRerunCandidate candidate, std::vector<PDFOCRWord> words);
+    void finish(PDFOCRRerunCandidate candidate, std::vector<PDFOCRWord> words, PDFOCRPageResult regionResult);
 
     /// A candidate of the target with an outcome that is not Done
     PDFOCRRerunCandidate createEnded(PDFOCRPartOutcome outcome) const;
@@ -360,6 +386,7 @@ private:
     QRectF m_area;
     std::vector<PDFOCRRegion> m_regions;            ///< The regions of the task (the temporary one + the exclusions)
     QString m_currentText;                          ///< The text of the target at the start (compared at the apply)
+    std::optional<PDFOCRRegion> m_targetRegion;     ///< The region of a Region target at the start (R12a-11; compared at the apply)
     PDFOCRPartOutcome m_lastOutcome;                ///< How the last rerun ended (getCandidate without a candidate)
 };
 

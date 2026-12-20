@@ -385,6 +385,11 @@ private slots:
     void lineFieldKeysEditTheLine();
     void deleteLineQuestionWithoutCopy();
     void statisticsSection();
+    void regionsOfThePage();
+
+    // The fix wave of stage O4 (FX12b)
+    void markupShownAsText();
+    void contentStaysAtTheTop();
     void splitNeedsAVisibleField();
 
 private:
@@ -1895,13 +1900,134 @@ void AppToolOcrReviewTest::statisticsSection()
     QVERIFY(fixture.state()->setPageResult(fixture.state()->getRevision(), std::move(result)));
     fixture.workspace->setCurrentPage(1);
     OcrReviewFixture::settle();
-    QCOMPARE(part->getStatisticsText(QStringLiteral("Regions without text")), QStringLiteral("1 of 2"));
+    // Stage O4 (frame 62): the region without text is named - this one has no name: the second region to recognize
+    QCOMPARE(part->getStatisticsText(QStringLiteral("Regions without text")), QStringLiteral("1 of 2 (Region 2)"));
     QCOMPARE(part->getStatisticsText(QStringLiteral("Mean confidence")), QStringLiteral("50/100 (word scores)"));
 
     // A page without a result: no section
     fixture.workspace->setCurrentPage(2);
     OcrReviewFixture::settle();
     QVERIFY(!part->getStatisticsButton()->isVisible());
+}
+
+void AppToolOcrReviewTest::regionsOfThePage()
+{
+    // Stage O4, frame 62: under "All words" the caption of a block of a region names the region (a block without a
+    // region names its type); under the numbers of the page the amber row of its regions without text, the status of
+    // the tab names the region; a page whose regions all have text has no row
+    OcrReviewFixture fixture(2);
+    pdf::PDFOCRPageResult result = OcrReviewFixture::createResult(0, { { { { QStringLiteral("head"), 90.0, 1 } } }, { { { QStringLiteral("body"), 90.0, 1 } } } });
+    result.blocks.at(0).regionId = 4;
+    result.blocks.at(1).regionId = -1;
+    pdf::PDFOCRRegion header;
+    header.id = 4;
+    header.name = QStringLiteral("Header");
+    pdf::PDFOCRRegion stamp;
+    stamp.id = 5;
+    stamp.name = QStringLiteral("Stamp");
+    pdf::PDFOCRRegion excluded;
+    excluded.id = 6;
+    excluded.name = QStringLiteral("Chart");
+    excluded.type = pdf::PDFOCRRegionType::Exclude;
+    result.regions = { header, stamp, excluded };
+    QVERIFY(fixture.state()->setPageResult(fixture.state()->getRevision(), std::move(result)));
+    fixture.createPart();
+    QVERIFY(fixture.isExposed);
+    pdf::PDFAppOcrReviewPart* part = fixture.part;
+    fixture.workspace->setCurrentPage(0);
+    OcrReviewFixture::settle();
+
+    fixture.cursor()->setFilter(Filter::AllWords);
+    OcrReviewFixture::settle();
+    pdf::PDFAppOcrReviewModel* model = fixture.model();
+    model->loadPage(0);
+    const QModelIndex page = model->getPageRow(0);
+    QCOMPARE(model->index(0, 0, page).data().toString(), QStringLiteral("Block 1 (Header)"));
+    QCOMPARE(model->index(2, 0, page).data().toString(), QStringLiteral("Block 2 (Text block)"));
+    QCOMPARE(pdf::PDFAppOcrReviewModel::getBlockText(3, pdf::PDFOCRBlockType::Table, QString()), QStringLiteral("Block 3 (Table)"));
+
+    QVERIFY(part->getRegionWarning()->isVisible());
+    QCOMPARE(part->getRegionWarningLabel()->text(), QStringLiteral("Regions without text: 1 of 2 (Stamp)"));
+    QCOMPARE(part->getRegionStatusText(), QStringLiteral("Page 1: the region \u201CStamp\u201D has no recognized text"));
+    part->getStatisticsButton()->click();
+    QCOMPARE(part->getStatisticsText(QStringLiteral("Regions without text")), QStringLiteral("1 of 2 (Stamp)"));
+
+    // Two regions without text (no frame): counted in the status, named in the row
+    pdf::PDFOCRRegion seal;
+    seal.id = 7;
+    seal.name = QStringLiteral("Seal");
+    pdf::PDFAppOcrRegionsWithoutText regions = pdf::PDFAppOcrReviewPart::getRegionsWithoutText(*fixture.session()->getPage(0));
+    QCOMPARE(regions.regions, 2);
+    QCOMPARE(regions.withoutText, 1);
+    pdf::PDFOCRPageResult twoMissing = *fixture.session()->getPage(0);
+    twoMissing.regions.push_back(seal);
+    regions = pdf::PDFAppOcrReviewPart::getRegionsWithoutText(twoMissing);
+    QCOMPARE(regions.names, QStringList({ QStringLiteral("Stamp"), QStringLiteral("Seal") }));
+    QCOMPARE(pdf::PDFAppOcrReviewPart::getRegionWarningText(regions), QStringLiteral("Regions without text: 2 of 3 (Stamp, Seal)"));
+    QCOMPARE(pdf::PDFAppOcrReviewPart::getRegionStatusText(0, regions), QStringLiteral("Page 1: 2 regions have no recognized text"));
+
+    // A page without such a region: no row, no status
+    fixture.workspace->setCurrentPage(1);
+    OcrReviewFixture::settle();
+    QVERIFY(!part->getRegionWarning()->isVisible());
+    QVERIFY(part->getRegionStatusText().isEmpty());
+}
+
+void AppToolOcrReviewTest::markupShownAsText()
+{
+    // Fix wave of stage O4 (R12b-2): a region name of a project file and a recognized word are untrusted text - the
+    // warning row of frame 62, the value of Statistics and the details card of the word show "<b>…</b>" as it is,
+    // never as bold rich text
+    OcrReviewFixture fixture(1);
+    pdf::PDFOCRPageResult result = OcrReviewFixture::createResult(0, { { { { QStringLiteral("<b>x</b>"), 61.0, 0 } } } });
+    result.blocks.at(0).regionId = -1;
+    pdf::PDFOCRRegion stamp;
+    stamp.id = 5;
+    stamp.name = QStringLiteral("<b>Stamp</b>");
+    result.regions = { stamp };
+    QVERIFY(fixture.state()->setPageResult(fixture.state()->getRevision(), std::move(result)));
+    fixture.createPart();
+    QVERIFY(fixture.isExposed);
+    pdf::PDFAppOcrReviewPart* part = fixture.part;
+    fixture.workspace->setCurrentPage(0);
+    OcrReviewFixture::settle();
+
+    QVERIFY(part->getRegionWarning()->isVisible());
+    QCOMPARE(part->getRegionWarningLabel()->textFormat(), Qt::PlainText);
+    QCOMPARE(part->getRegionWarningLabel()->text(), QStringLiteral("Regions without text: 1 of 1 (<b>Stamp</b>)"));
+
+    part->getStatisticsButton()->click();
+    QLabel* regions = part->findChild<QLabel*>(QStringLiteral("ocrReviewStatisticsRegions"));
+    QVERIFY(regions);
+    QCOMPARE(regions->textFormat(), Qt::PlainText);
+    QCOMPARE(regions->text(), QStringLiteral("1 of 1 (<b>Stamp</b>)"));
+
+    fixture.cursor()->setFilter(Filter::AllWords);
+    OcrReviewFixture::settle();
+    QVERIFY(fixture.select(0, QStringLiteral("<b>x</b>")));
+    QLabel* original = part->findChild<QLabel*>(QStringLiteral("ocrReviewDetailOriginal"));
+    QVERIFY(original);
+    QCOMPARE(original->textFormat(), Qt::PlainText);
+    QCOMPARE(original->text(), QStringLiteral("<b>x</b>"));
+    QCOMPARE(part->getInfoLabel()->textFormat(), Qt::PlainText);
+}
+
+void AppToolOcrReviewTest::contentStaysAtTheTop()
+{
+    // C-7: the tab Review taller than its content keeps the content at the top (the trailing stretch) - the title of
+    // the tab keeps its own height instead of taking the free space
+    OcrReviewFixture fixture(1);
+    QVERIFY(fixture.setResult(0, OcrReviewFixture::getSampleBlocks()));
+    fixture.createPart();
+    QVERIFY(fixture.isExposed);
+    pdf::PDFAppOcrReviewPart* part = fixture.part;
+    OcrReviewFixture::settle();
+    QVERIFY2(part->height() > part->sizeHint().height() + 100, qPrintable(QStringLiteral("%1 / %2").arg(part->height()).arg(part->sizeHint().height())));
+
+    QLabel* title = part->getTitleLabel();
+    QCOMPARE(title->y(), 0);
+    QCOMPARE(title->height(), title->sizeHint().height());
+    QVERIFY(part->getStatsLabel()->geometry().bottom() < part->height() / 2);
 }
 
 QTEST_MAIN(AppToolOcrReviewTest)

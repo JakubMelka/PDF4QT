@@ -76,6 +76,18 @@
 #include "pdfapptoolhost.h"
 #include "pdfapptoolpanelparts.h"
 #include "pdfapptooltoolbar.h"
+#include <QCheckBox>     // pdfappdocumentmenus.h (reached by pdfappocrperspective.h) holds a QPointer<QCheckBox>
+#include "pdfappdocumentpanels_common.h"
+#include "pdfappocrimagesection.h"
+#include "pdfappocroutputsection.h"
+#include "pdfappocrpagesettings.h"
+#include "pdfappocrperspective.h"
+#include "pdfappocrexport.h"
+#include "pdfappocrexportdialog.h"
+#include "pdfappocrproject.h"
+#include "pdfappocrregions.h"
+#include "pdfcomponentbuttons.h"
+#include "pdfocrregionedits.h"
 #include "pdfdocumenttoolguiregistry.h"
 #include "pdfmessagebox.h"
 #include "pdfocrrepository.h"
@@ -530,6 +542,26 @@ private slots:
     void findCommandWithTheFirstResult();
     void treeCopyRefusedSaysWhy();
     void printablePageKeyKeepsItsText();
+
+    // Stage O4 (WIRE)
+    void stageO4Registration();
+    void leaveSavesTheProject();
+    void leaveSaveRefusedOrFailed();
+    void writtenWorkIsSafe();
+    void reviewedWordsOnlyStayUnsaved();
+    void compressionCalloutAndStatus();
+    void regionConflictCard();
+    void noEngineOpensAProject();
+    void pageRowsOfStageO4();
+    void projectMenuAndRemoval();
+    void regionsInTheReview();
+    void regionRerunItems();
+    void stageO4StatusTexts();
+    void stageO4PhaseTexts();
+    void currentPageWithOwnSettingsStatus();
+
+    // The control review R12c (FX12c)
+    void projectAndExportMessagesReachTheHost();
 
 private:
     /// The words of the results of the test engine on the pages: each line "recognized line" of the handler has two
@@ -1817,10 +1849,13 @@ void AppToolOcrTest::pageRowMenu()
     pdf::PDFListView* view = gui->getPageListPart()->getView();
     const QPoint rowPoint = view->visualRect(gui->getPageListPart()->getModel()->index(1, 0)).center();
 
-    // From O2 the page list has its own items (the group of the checks first: the page is checked)
+    // From O2 the page list has its own items (the group of the checks: the page is checked); from O4 the page settings
+    // of PAGESET come first (order 50: two items and a separator)
     Q_EMIT view->customContextMenuRequested(rowPoint);
     QVERIFY(workspace->getMenu());
-    QCOMPARE(workspace->getMenu()->actions().constFirst()->text(), QStringLiteral("Uncheck this page"));
+    QCOMPARE(workspace->getMenu()->actions().constFirst()->text(), QString::fromUtf8("Page settings\xE2\x80\xA6"));
+    QVERIFY(workspace->getMenu()->actions().at(2)->isSeparator());
+    QCOMPARE(workspace->getMenu()->actions().at(3)->text(), QStringLiteral("Uncheck this page"));
 
     // A stage registers its items: the menu of the row carries its page
     pdf::PDFAppOcrContributions::addMenu(pdf::PDFAppOcrMenuPoint::PageRow, std::make_shared<AppToolOcrTestMenu>(100, QStringLiteral("pages"), 2));
@@ -1828,8 +1863,8 @@ void AppToolOcrTest::pageRowMenu()
     QPointer<QMenu> menu = workspace->getMenu();
     QVERIFY(menu);
     QVERIFY(menu->isVisible());
-    QCOMPARE(menu->actions().at(4)->text(), QStringLiteral("pages-1-page1"));
-    QCOMPARE(menu->actions().at(3)->text(), QStringLiteral("pages-0-page1"));
+    QCOMPARE(menu->actions().at(7)->text(), QStringLiteral("pages-1-page1"));
+    QCOMPARE(menu->actions().at(6)->text(), QStringLiteral("pages-0-page1"));
     QCOMPARE(pdf::PDFDeferredDeletion::getOwner(menu.data()), static_cast<QObject*>(workspace));
 
     // One menu at a time: the next one closes the first
@@ -1837,7 +1872,7 @@ void AppToolOcrTest::pageRowMenu()
     QPointer<QMenu> second = workspace->getMenu();
     QVERIFY(second);
     QVERIFY(second != menu);
-    QCOMPARE(second->actions().at(3)->text(), QStringLiteral("pages-0-page2"));
+    QCOMPARE(second->actions().at(6)->text(), QStringLiteral("pages-0-page2"));
     AppToolShellFixture::settle();
     QVERIFY(!menu);
 
@@ -1973,10 +2008,11 @@ void AppToolOcrTest::contributionsSurviveDeveloperSwitch()
     QVERIFY(gui);
 
     QCOMPARE(pdf::PDFAppOcrContributions::getGeneration(), generation);
-    // The two items of O2, the one of the test and "Add text line…" of the words of the canvas (stage O3, order 210)
+    // The page settings of stage O4 (order 50), the two items of O2, the one of the test and "Add text line…" of the
+    // words of the canvas (stage O3, order 210)
     const std::vector<std::shared_ptr<const pdf::PDFAppOcrMenuContribution>> menus = pdf::PDFAppOcrContributions::getMenu(pdf::PDFAppOcrMenuPoint::PageRow);
-    QCOMPARE(menus.size(), size_t(4));
-    QCOMPARE(menus.at(1).get(), menu.get());
+    QCOMPARE(menus.size(), size_t(5));
+    QCOMPARE(menus.at(2).get(), menu.get());
     QVERIFY(PDFAppOcrFeatures::isBuilt(PDFAppOcrFeature::ProjectMenu));
     QVERIFY(PDFAppOcrFeatures::isBuilt(PDFAppOcrFeature::PageList));
 
@@ -2071,13 +2107,14 @@ void AppToolOcrTest::leaveHooks()
     QCOMPARE(question.keepText, QStringLiteral("Continue Working"));
     QCOMPARE(question.discardText, QStringLiteral("Discard"));
 
-    // "Save Project…" belongs to the project of stage O4: hidden until it is built
-    QVERIFY(question.actionText.isEmpty());
-    PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::ProjectMenu, true);
-    question = gui->getCloseQuestion();
+    // "Save Project…" belongs to the project of stage O4 (built by the registration; the facts of the fixture allow
+    // copying the content, so the one gate of a save is open): without the feature there is no such choice
     QCOMPARE(question.actionText, QString::fromUtf8("Save Project\xE2\x80\xA6"));
     QCOMPARE(question.actionIconName, QStringLiteral("save"));
     PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::ProjectMenu, false);
+    question = gui->getCloseQuestion();
+    QVERIFY(question.actionText.isEmpty());
+    PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::ProjectMenu, true);
 
     // Saving the document loses nothing of the tool: no save question
     QVERIFY(!gui->getSaveQuestion().isValid());
@@ -2090,7 +2127,9 @@ void AppToolOcrTest::leaveHooks()
     QVERIFY(keep && discard);
     QCOMPARE(keep->text(), QStringLiteral("Continue Working"));
     QCOMPARE(discard->text(), QStringLiteral("Discard"));
-    QVERIFY(!dialog->findChild<QPushButton*>(QStringLiteral("toolCloseAction")));
+    QPushButton* action = dialog->findChild<QPushButton*>(QStringLiteral("toolCloseAction"));
+    QVERIFY(action);
+    QCOMPARE(action->text(), QString::fromUtf8("Save Project\xE2\x80\xA6"));
     keep->click();
     AppToolShellFixture::settle();
     QCOMPARE(shell->getState(), PDFDocumentToolShell::State::Editing);
@@ -5526,6 +5565,808 @@ void AppToolOcrTest::printablePageKeyKeepsItsText()
     nextAction->trigger();
     QCOMPARE(otherList->currentRow(), 2);
     QCOMPARE(workspace->getCurrentPage(), pdf::PDFInteger(1));
+}
+
+// -------------------------------------------------------------------------
+// Stage O4 (WIRE)
+// -------------------------------------------------------------------------
+
+void AppToolOcrTest::stageO4Registration()
+{
+    // A1, A7, A8: the parts of the wave are registered by the one list and their buttons are built; the region rerun
+    // is its own group after the items of the region; the Project menu has the removal after its own items; the footer
+    // of the section Image is its last block, after "Perspective correction"
+    using F = PDFAppOcrFeature;
+    using Point = pdf::PDFAppOcrMenuPoint;
+    AppToolShellFixture fixture;
+    pdf::PDFAppToolGUIOcr* gui = openOcr(fixture, 2);
+    QVERIFY(gui);
+    pdf::PDFAppOcrWorkspace* workspace = gui->getWorkspace();
+    for (const F feature : { F::RegionsMenu, F::ProjectMenu, F::ExportMenu })
+    {
+        QVERIFY(PDFAppOcrFeatures::isBuilt(feature));
+        QVERIFY(gui->getToolbarPart()->getButton(feature));
+        QVERIFY(!gui->getToolbarPart()->getButton(feature)->isHidden());
+    }
+    QVERIFY(pdf::PDFAppOcrCanvasRegions::get(workspace));
+    QVERIFY(!pdf::PDFAppOcrContributions::getToolbar(F::RegionsMenu).empty());
+    QVERIFY(!pdf::PDFAppOcrContributions::getToolbar(F::ExportMenu).empty());
+    QVERIFY(!pdf::PDFAppOcrContributions::getMenu(Point::Export).empty());
+
+    const auto regionItems = pdf::PDFAppOcrContributions::getMenu(Point::Region);
+    QVERIFY(regionItems.size() >= 2);
+    QVERIFY(regionItems.front()->getOrder() < pdf::PDFAppOcrRegionRerunMenuItem::ORDER);
+    QCOMPARE(regionItems.back()->getOrder(), pdf::PDFAppOcrRegionRerunMenuItem::ORDER);
+    QCOMPARE(pdf::PDFAppOcrContributions::getMoreItems(pdf::PDFAppOcrMoreGroup::Line).back()->getOrder(), pdf::PDFAppOcrRegionRerunMenuItem::MORE_ORDER);
+    QCOMPARE(pdf::PDFAppOcrContributions::getMenu(Point::PageRow).front()->getOrder(), 50);
+
+    const auto projectItems = pdf::PDFAppOcrContributions::getMenu(Point::Project);
+    QCOMPARE(projectItems.size(), size_t(2));
+    QCOMPARE(projectItems.at(0)->getOrder(), pdf::PDFAppOcrProjectMenuItems::ORDER);
+    QCOMPARE(projectItems.at(1)->getOrder(), pdf::PDFAppOcrRemoveLayerCommand::ORDER);
+
+    // The section Image: the footer note is the last widget of its layout, a perspective block comes before it
+    QWidget* image = gui->getPanelPart()->getSection(pdf::PDFAppOcrSectionSlot::Image);
+    QVERIFY(image && image->layout());
+    int perspectiveIndex = -1;
+    int lastIndex = -1;
+    for (int i = 0; i < image->layout()->count(); ++i)
+    {
+        if (QWidget* widget = image->layout()->itemAt(i)->widget())
+        {
+            lastIndex = i;
+            if (qobject_cast<pdf::PDFAppOcrPerspectiveBlock*>(widget) || widget->findChild<pdf::PDFAppOcrPerspectiveBlock*>())
+            {
+                perspectiveIndex = i;
+            }
+        }
+    }
+    QVERIFY(perspectiveIndex >= 0);
+    QVERIFY(lastIndex > perspectiveIndex);
+    QWidget* footer = image->layout()->itemAt(lastIndex)->widget();
+    QCOMPARE(footer->objectName(), QStringLiteral("ocrImageFooter"));
+    QCOMPARE(qobject_cast<pdf::PDFLabel*>(footer)->text(), QStringLiteral("These settings change only the working image, never the PDF; annotations and form fields are not part of it."));
+}
+
+void AppToolOcrTest::leaveSavesTheProject()
+{
+    // A3, frame 111 through the real shell: Continue Working keeps the tool; Save Project… shows PROJECT's "saving"
+    // dialog (the question the shell waits for), writes the project and closes the tool; Discard closes it without a file
+    AppToolShellFixture fixture;
+    pdf::PDFAppDocumentTab* tab = nullptr;
+    PDFDocumentToolShell* shell = nullptr;
+    QPointer<pdf::PDFAppToolGUIOcr> gui = openOcr(fixture, 2, &tab, &shell);
+    QVERIFY(gui);
+    QVERIFY(setWordResults(gui->getWorkspace(), { 0 }));
+    QVERIFY(gui->getWorkspace()->getState()->hasUnsavedWork());
+    QVERIFY(gui->hasUnsavedWork());
+
+    const QString projectPath = QDir(fixture.folder()).filePath(QStringLiteral("leave.ocrproj"));
+    pdf::PDFAppPanelFileDialogs::setSaveHandler([projectPath](QWidget*, const QString&, const QString&, const QString&) { return projectPath; });
+    auto resetHandler = qScopeGuard([]() { pdf::PDFAppPanelFileDialogs::setSaveHandler(pdf::PDFAppPanelFileDialogs::FileHandler()); });
+
+    // Continue Working
+    QPointer<QDialog> question = gui->askClose();
+    QVERIFY(question);
+    question->findChild<QPushButton*>(QStringLiteral("toolCloseKeep"))->click();
+    AppToolShellFixture::settle();
+    QVERIFY(gui);
+    QCOMPARE(shell->getState(), PDFDocumentToolShell::State::Editing);
+    QVERIFY(!QFile::exists(projectPath));
+
+    // Save Project…: the "saving" dialog is the question of the tool, the project is written, the tool closes
+    question = gui->askClose();
+    QVERIFY(question);
+    QPushButton* action = question->findChild<QPushButton*>(QStringLiteral("toolCloseAction"));
+    QVERIFY(action);
+    action->click();
+    QPointer<pdf::PDFAppOcrProjectPart> part = gui ? pdf::PDFAppOcrProjectPart::get(gui->getWorkspace()) : nullptr;
+    QVERIFY(part);
+    QTRY_VERIFY_WITH_TIMEOUT(!gui, timeout());
+    QVERIFY(QFile::exists(projectPath));
+
+    // Discard: a new tool on the same tab with new work closes without a file
+    QFile::remove(projectPath);
+    shell = fixture.openTool(tab, QString::fromLatin1(pdf::PDFDocumentToolOcr::TOOL_ID));
+    AppToolShellFixture::settle();
+    gui = shell ? qobject_cast<pdf::PDFAppToolGUIOcr*>(shell->getGUI()) : nullptr;
+    QVERIFY(gui);
+    QVERIFY(setWordResults(gui->getWorkspace(), { 1 }));
+    question = gui->askClose();
+    QVERIFY(question);
+    question->findChild<QPushButton*>(QStringLiteral("toolCloseDiscard"))->click();
+    QTRY_VERIFY_WITH_TIMEOUT(!gui, timeout());
+    QVERIFY(!QFile::exists(projectPath));
+}
+
+void AppToolOcrTest::leaveSaveRefusedOrFailed()
+{
+    // A3: a failed write and a canceled file dialog keep the tool with its work; a project written while the work was
+    // changed keeps the tool too (the change is not in the file); without CopyContent the question has no "Save
+    // Project…" and says why
+    AppToolShellFixture fixture;
+    PDFDocumentToolShell* shell = nullptr;
+    QPointer<pdf::PDFAppToolGUIOcr> gui = openOcr(fixture, 2, nullptr, &shell);
+    QVERIFY(gui);
+    pdf::PDFAppOcrWorkspace* workspace = gui->getWorkspace();
+    QVERIFY(setWordResults(workspace, { 0 }));
+    QPointer<pdf::PDFAppOcrProjectPart> part = pdf::PDFAppOcrProjectPart::get(workspace);
+    QVERIFY(part);
+
+    QString answer = QDir(fixture.folder()).filePath(QStringLiteral("missing/failed.ocrproj"));
+    pdf::PDFAppPanelFileDialogs::setSaveHandler([&answer](QWidget*, const QString&, const QString&, const QString&) { return answer; });
+    auto resetHandler = qScopeGuard([]() { pdf::PDFAppPanelFileDialogs::setSaveHandler(pdf::PDFAppPanelFileDialogs::FileHandler()); });
+
+    // A failed write: the failure is shown, the tool stays with its work
+    QPointer<QDialog> question = gui->askClose();
+    QVERIFY(question);
+    question->findChild<QPushButton*>(QStringLiteral("toolCloseAction"))->click();
+    QTRY_VERIFY_WITH_TIMEOUT(part->getDialog() && part->getDialog()->objectName() == QStringLiteral("ocrProjectFailure"), timeout());
+    AppToolShellFixture::settle();
+    QVERIFY(gui);
+    QCOMPARE(shell->getState(), PDFDocumentToolShell::State::Editing);
+    QVERIFY(workspace->getState()->hasUnsavedWork());
+    part->getDialog()->reject();
+    AppToolShellFixture::settle();
+
+    // The file dialog canceled: the tool stays
+    answer.clear();
+    question = gui->askClose();
+    QVERIFY(question);
+    question->findChild<QPushButton*>(QStringLiteral("toolCloseAction"))->click();
+    QTRY_VERIFY_WITH_TIMEOUT(!part->isBusy(), timeout());
+    AppToolShellFixture::settle();
+    QVERIFY(gui);
+    QCOMPARE(shell->getState(), PDFDocumentToolShell::State::Editing);
+    QVERIFY(workspace->getState()->hasUnsavedWork());
+
+    // Saved, but the work changed while the file was written (the state keeps it unsaved): the tool stays
+    Q_EMIT part->leaveSaveFinished(pdf::PDFAppOcrProjectPart::LeaveSaveResult::Saved);
+    AppToolShellFixture::settle();
+    QVERIFY(gui);
+    QCOMPARE(shell->getState(), PDFDocumentToolShell::State::Editing);
+
+    // Without the permission CopyContent: no "Save Project…", the text says why
+    pdf::PDFAppDocumentTab* restrictedTab = nullptr;
+    PDFDocumentToolShell* restrictedShell = nullptr;
+    QPointer<pdf::PDFAppToolGUIOcr> restricted = openOcrOn(fixture, writeRestrictedScan(fixture.folder(), pdf::PDFSecurityHandler::Permission::CopyContent), &restrictedTab, &restrictedShell);
+    QVERIFY(restricted);
+    QVERIFY(setWordResults(restricted->getWorkspace(), { 0 }));
+    const pdf::PDFAppToolCloseQuestion refused = restricted->getCloseQuestion();
+    QVERIFY(refused.isValid());
+    QVERIFY(refused.actionText.isEmpty());
+    QCOMPARE(refused.text, pdf::PDFAppToolGUIOcr::getLeaveSaveRefusedText(pdf::PDFOCRReviewEdits::getCopyNotPermittedText()));
+
+    // Frame 103: the result of such a document says in the status why its text cannot be copied
+    AppToolShellFixture::settle();
+    QTRY_COMPARE_WITH_TIMEOUT(restricted->getStatusText(), QStringLiteral("The permissions of the document do not allow copying its content"), timeout());
+}
+
+void AppToolOcrTest::writtenWorkIsSafe()
+{
+    // A4: a write of the whole text is safe work - kept in the tab (the applied revision) or saved as a copy (the
+    // coordinator's decision) nothing is asked on a leave; a write discarded leaves the work unsaved
+    AppToolShellFixture fixture;
+    pdf::PDFAppDocumentTab* tab = nullptr;
+    PDFDocumentToolShell* shell = nullptr;
+    QPointer<pdf::PDFAppToolGUIOcr> gui = openOcr(fixture, 2, &tab, &shell);
+    QVERIFY(gui);
+    pdf::PDFAppOcrWorkspace* workspace = gui->getWorkspace();
+    pdf::PDFOCRDocumentState* state = workspace->getState();
+    QVERIFY(setWordResults(workspace, { 0, 1 }));
+    QVERIFY(state->hasUnsavedWork());
+
+    // Discarded: nothing written, the work stays unsaved
+    QPointer<pdf::PDFAppToolResultDialog> dialog = applyAndWait(shell);
+    QVERIFY(dialog);
+    dialog->reject();
+    QTRY_COMPARE_WITH_TIMEOUT(shell->getState(), PDFDocumentToolShell::State::Editing, timeout());
+    AppToolShellFixture::settle();
+    QVERIFY(state->hasUnsavedWork());
+    QVERIFY(gui->hasUnsavedWork());
+
+    // Saved as a copy: the written pages are safe, the results stay unapplied in the tab
+    dialog = applyAndWait(shell);
+    QVERIFY(dialog);
+    dialog->selectChoice(pdf::PDFAppToolResultDialog::Choice::Copy);
+    if (QCheckBox* open = dialog->getOpenCheckBox())
+    {
+        open->setChecked(false);
+    }
+    dialog->confirm();
+    QTRY_COMPARE_WITH_TIMEOUT(shell->getState(), PDFDocumentToolShell::State::Editing, timeout());
+    AppToolShellFixture::settle();
+    QVERIFY(!state->hasUnsavedWork());
+    QVERIFY(!gui->hasUnsavedWork());
+    QVERIFY(!gui->getCloseQuestion().isValid());
+    QVERIFY(gui->refusesOutsideChanges());
+
+    // A change of a record: unsaved again; Keep in this tab writes it whole - nothing is asked
+    QVERIFY(setWordResults(workspace, { 1 }));
+    QVERIFY(state->hasUnsavedWork());
+    dialog = applyAndWait(shell);
+    QVERIFY(dialog);
+    dialog->confirm();
+    QTRY_COMPARE_WITH_TIMEOUT(shell->getState(), PDFDocumentToolShell::State::Editing, timeout());
+    AppToolShellFixture::settle();
+    QVERIFY(!state->hasUnsavedWork());
+    QVERIFY(!gui->hasUnsavedWork());
+    QVERIFY(!gui->refusesOutsideChanges());
+}
+
+void AppToolOcrTest::reviewedWordsOnlyStayUnsaved()
+{
+    // A4: an apply of the reviewed words only writes a part of the text - the pages are applied but the work is not
+    // safe, so the question of frame 111 still comes
+    AppToolShellFixture fixture;
+    PDFDocumentToolShell* shell = nullptr;
+    QPointer<pdf::PDFAppToolGUIOcr> gui = openOcr(fixture, 2, nullptr, &shell);
+    QVERIFY(gui);
+    pdf::PDFAppOcrWorkspace* workspace = gui->getWorkspace();
+    pdf::PDFOCRDocumentState* state = workspace->getState();
+    QVERIFY(setWordResults(workspace, { 0 }));
+    const int wordId = state->getSession()->getPage(0)->getWords().front()->id;
+    QVERIFY(state->getSession()->setWordReviewState(0, wordId, pdf::PDFOCRReviewState::Confirmed));
+    state->getSessionData<pdf::PDFOCRApplyRequest>().onlyReviewedWords = true;
+    workspace->invalidate();
+    AppToolShellFixture::settle();
+
+    QPointer<pdf::PDFAppToolResultDialog> dialog = applyAndWait(shell);
+    QVERIFY(dialog);
+    dialog->confirm();
+    QTRY_COMPARE_WITH_TIMEOUT(shell->getState(), PDFDocumentToolShell::State::Editing, timeout());
+    AppToolShellFixture::settle();
+    QVERIFY(!state->hasUnappliedResults());
+    QVERIFY(state->hasUnsavedWork());
+    QVERIFY(gui->hasUnsavedWork());
+    QCOMPARE(gui->getCloseQuestion().title, QStringLiteral("The OCR results and corrections are not saved"));
+}
+
+void AppToolOcrTest::compressionCalloutAndStatus()
+{
+    // A5, frames 35 / 39: a lossy compression waiting for its confirmation is the callout of the slot with "Preview…"
+    // (the preview of the Output block), the status of frame 35 and a disabled Apply; confirmed, the status of 39
+    AppToolShellFixture fixture;
+    PDFDocumentToolShell* shell = nullptr;
+    QPointer<pdf::PDFAppToolGUIOcr> gui = openOcr(fixture, 2, nullptr, &shell);
+    QVERIFY(gui);
+    pdf::PDFAppOcrWorkspace* workspace = gui->getWorkspace();
+    pdf::PDFOCRDocumentState* state = workspace->getState();
+    QVERIFY(setWordResults(workspace, { 0 }));
+
+    pdf::PDFOCRConfiguration configuration = state->getSession()->getConfiguration();
+    configuration.compression.mode = pdf::PDFOCRCompressionMode::BitonalTextScans;
+    QVERIFY(pdf::PDFAppOcrSettingsBinder::setConfiguration(workspace, configuration, nullptr));
+    AppToolShellFixture::settle();
+
+    pdf::PDFAppOcrPanelPart* panel = gui->getPanelPart();
+    QTRY_VERIFY_WITH_TIMEOUT(panel->getPhaseCard() && panel->getPhaseCard()->getContent().id == QStringLiteral("compressionNotConfirmed"), timeout());
+    pdf::PDFAppOcrResultCard* card = panel->getPhaseCard();
+    QCOMPARE(card->getCallout()->getTitleLabel()->text(), QStringLiteral("Lossy compression is not confirmed"));
+    QVERIFY(card->getActionButton());
+    QCOMPARE(card->getActionButton()->text(), QString::fromUtf8("Preview\xE2\x80\xA6"));
+    QVERIFY(card->getActionButton()->isEnabled());
+    QCOMPARE(gui->getStatusText(), QStringLiteral("Apply to PDF: the lossy compression must be checked and confirmed in the preview first"));
+    QVERIFY(!gui->isConfirmEnabled());
+
+    // "Preview…" opens the preview of the block from the event loop
+    pdf::PDFAppOcrOutputBlock* block = panel->getSection(pdf::PDFAppOcrSectionSlot::Output)->findChild<pdf::PDFAppOcrOutputBlock*>();
+    QVERIFY(block);
+    QVERIFY(!block->getPreviewDialog());
+    card->getActionButton()->click();
+    QTRY_VERIFY_WITH_TIMEOUT(block->getPreviewDialog(), timeout());
+    block->getPreviewDialog()->reject();
+    AppToolShellFixture::settle();
+
+    // Confirmed for the page to write: Apply enabled, the status of frame 39, the callout gone
+    int pageCount = 0;
+    QVERIFY(pdf::PDFOCRApplyPlanner::confirmCompression(state, state->getSessionData<pdf::PDFOCRApplyRequest>(), configuration.compression, &pageCount).isDone());
+    QCOMPARE(pageCount, 1);
+    workspace->invalidate();
+    AppToolShellFixture::settle();
+    QTRY_VERIFY_WITH_TIMEOUT(gui->isConfirmEnabled(), timeout());
+    QCOMPARE(gui->getStatusText(), QStringLiteral("Lossy compression confirmed in the preview for 1 pages"));
+    QVERIFY(!panel->getPhaseCard() || panel->getPhaseCard()->getContent().id != QStringLiteral("compressionNotConfirmed"));
+}
+
+void AppToolOcrTest::regionConflictCard()
+{
+    // A5, frame 45: overlapping regions of different settings stop the run - the callout of the first page with them,
+    // the pill of its row, the status; "Show on the page" shows the page with the first region selected
+    AppToolShellFixture fixture;
+    QPointer<pdf::PDFAppToolGUIOcr> gui = openOcr(fixture, 3);
+    QVERIFY(gui);
+    pdf::PDFAppOcrWorkspace* workspace = gui->getWorkspace();
+    pdf::PDFOCRDocumentState* state = workspace->getState();
+    QTRY_VERIFY_WITH_TIMEOUT(state->getPageAnalyses().size() == 3 && !workspace->getPagePass()->isRunning(), timeout());
+    useTestEngine(workspace);
+
+    // Two regions of different own layouts (the models of the test engine are there: no notice of missing models)
+    pdf::PDFOCRRegionEdits edits(state);
+    pdf::PDFOCRRegion first;
+    first.name = QStringLiteral("Text block");
+    first.rect = QRectF(20, 20, 200, 200);
+    first.configuration.segmentation = int(pdf::PDFOCRLayout::SingleBlock);
+    pdf::PDFOCRRegion second;
+    second.name = QStringLiteral("Paragraph");
+    second.rect = QRectF(100, 100, 200, 200);
+    second.configuration.segmentation = int(pdf::PDFOCRLayout::SingleLine);
+    int firstId = 0;
+    int secondId = 0;
+    QVERIFY(edits.addRegion(1, first, &firstId).isDone());
+    QVERIFY(edits.addRegion(1, second, &secondId).isDone());
+    AppToolShellFixture::settle();
+
+    pdf::PDFAppOcrPanelPart* panel = gui->getPanelPart();
+    QTRY_VERIFY_WITH_TIMEOUT(panel->getPhaseCard() && panel->getPhaseCard()->getContent().id == QStringLiteral("regionConflict"), timeout());
+    pdf::PDFAppOcrResultCard* card = panel->getPhaseCard();
+    QCOMPARE(card->getContent().title, QStringLiteral("Page 2: overlapping regions"));
+    QCOMPARE(card->getContent().text, QStringLiteral("Regions \u201CText block\u201D and \u201CParagraph\u201D overlap and have different settings. Move or resize one of them, or give both the same settings."));
+    QCOMPARE(gui->getStatusText(), QStringLiteral("Page 2: the regions \u201CText block\u201D and \u201CParagraph\u201D overlap"));
+    QVERIFY(!gui->isConfirmEnabled());
+    const pdf::PDFAppOcrPageRow row = pdf::PDFAppOcrPageDelegate::getRow(gui->getPageListPart()->getModel()->index(1, 0));
+    QVERIFY(row.hasState);
+    QCOMPARE(row.stateText, QStringLiteral("Overlapping regions"));
+    QCOMPARE(row.detail, QStringLiteral("2 regions \u00B7 rest of the page left out"));
+
+    // "Show on the page": the page and its first region
+    workspace->setCurrentPage(0);
+    AppToolShellFixture::settle();
+    QVERIFY(qobject_cast<pdf::PDFTextLink*>(card->getActionButton()));
+    card->getActionButton()->click();
+    QTRY_COMPARE_WITH_TIMEOUT(workspace->getCurrentPage(), pdf::PDFInteger(1), timeout());
+    const pdf::PDFAppOcrRegionSelection selection = pdf::PDFAppOcrCanvasRegions::get(workspace)->getSelectedRegion();
+    QVERIFY(selection.isValid());
+    QCOMPARE(selection.pageIndex, pdf::PDFInteger(1));
+    QCOMPARE(selection.regionId, firstId);
+}
+
+void AppToolOcrTest::noEngineOpensAProject()
+{
+    // A5, frame 116: "Open Project…" of the notice of an installation without an engine is PROJECT's open entry (the
+    // file dialog of a project is asked)
+    pdf::PDFOCREngineRegistry* registry = pdf::PDFOCREngineRegistry::getInstance();
+    const QString tesseractId = QStringLiteral("tesseract");
+    const std::shared_ptr<pdf::PDFOCREngineFactory> tesseract = registry->getFactory(tesseractId);
+    auto restore = qScopeGuard([registry, tesseract, tesseractId]()
+    {
+        registry->unregisterFactory(tesseractId);
+        if (tesseract)
+        {
+            registry->registerFactory(tesseract);
+        }
+    });
+    int requests = 0;
+    pdf::PDFAppPanelFileDialogs::setOpenHandler([&requests](QWidget*, const QString&, const QString&, const QString&) { ++requests; return QString(); });
+    auto resetHandler = qScopeGuard([]() { pdf::PDFAppPanelFileDialogs::setOpenHandler(pdf::PDFAppPanelFileDialogs::FileHandler()); });
+
+    AppToolShellFixture fixture;
+    registry->unregisterFactory(tesseractId);
+    registry->unregisterFactory(QLatin1String(pdf::PDFOCRTestEngineFactory::IDENTIFIER));
+    pdf::PDFAppToolGUIOcr* gui = openOcr(fixture, 2);
+    QVERIFY(gui);
+    QPushButton* openProject = gui->getPanelPart()->getOpenProjectButton();
+    QVERIFY(openProject);
+    QVERIFY(openProject->isVisible());
+    QVERIFY(openProject->isEnabled());
+    openProject->click();
+    QTRY_COMPARE_WITH_TIMEOUT(requests, 1, timeout());
+}
+
+void AppToolOcrTest::pageRowsOfStageO4()
+{
+    // A6: the details and the tags of a shown row - the regions first (frames 23, 62), the own settings and the
+    // perspective as tags (frames 11, 31), a result for review and export only (frame 108); frame 19 from the plan
+    AppToolShellFixture fixture;
+    QPointer<pdf::PDFAppToolGUIOcr> gui = openOcr(fixture, 3);
+    QVERIFY(gui);
+    pdf::PDFAppOcrWorkspace* workspace = gui->getWorkspace();
+    pdf::PDFOCRDocumentState* state = workspace->getState();
+    QVERIFY(setWordResults(workspace, { 0, 2 }));
+
+    pdf::PDFOCRRegionEdits edits(state);
+    for (const QRectF& rect : { QRectF(10, 10, 100, 50), QRectF(10, 200, 100, 50) })
+    {
+        pdf::PDFOCRRegion region;
+        region.rect = rect;
+        QVERIFY(edits.addRegion(0, region, nullptr).isDone());
+    }
+    pdf::PDFOCRRegion excluded;
+    excluded.type = pdf::PDFOCRRegionType::Exclude;
+    excluded.rect = QRectF(200, 10, 100, 50);
+    QVERIFY(edits.addRegion(0, excluded, nullptr).isDone());
+
+    pdf::PDFOCRPageSettings settings;
+    settings.languages = QStringList({ QStringLiteral("deu"), QStringLiteral("eng") });
+    settings.rotation = 90;
+    QVERIFY(edits.setPageSettings(1, settings).isDone());
+    const QRectF crop = state->getEnvironment()->getDocument()->getCatalog()->getPage(1)->getCropBox();
+    QVERIFY(edits.setPerspective(1, pdf::PDFOCRQuad::fromRect(crop.adjusted(5, 5, -5, -5))).isDone());
+    state->getSession()->setPageReviewOnly(2, true);
+    workspace->invalidate();
+    AppToolShellFixture::settle();
+
+    pdf::PDFAppOcrPageListModel* model = gui->getPageListPart()->getModel();
+    QTRY_VERIFY_WITH_TIMEOUT(pdf::PDFAppOcrPageDelegate::getRow(model->index(0, 0)).detail.startsWith(QStringLiteral("2 regions \u00B7 1 excluded \u00B7 rest of the page left out \u00B7 ")), timeout());
+    QVERIFY(pdf::PDFAppOcrPageDelegate::getRow(model->index(0, 0)).tags.isEmpty());
+
+    const pdf::PDFAppOcrPageRow exception = pdf::PDFAppOcrPageDelegate::getRow(model->index(1, 0));
+    const QString tag = pdf::PDFAppOcrPageSettingsTexts::getTagText(pdf::PDFAppOcrPageSettingsTexts::getLanguageNames(workspace, *settings.languages), settings);
+    QVERIFY(tag.endsWith(QString::fromUtf8(" \xC2\xB7 90\xC2\xB0")));
+    QCOMPARE(exception.tags, QStringList({ tag, QStringLiteral("Perspective corrected") }));
+    QVERIFY(exception.accessibleText.endsWith(QStringLiteral("Perspective corrected")));
+
+    QVERIFY(pdf::PDFAppOcrPageDelegate::getRow(model->index(2, 0)).detail.endsWith(QStringLiteral(" \u00B7 review/export only")));
+
+    // Frame 19: a page whose region lies over its existing text (the plan of the policy of the drawn regions)
+    pdf::PDFAppOcrPageRowInput input;
+    input.facts.pageIndex = 3;
+    pdf::PDFOCRRunPagePlan forecast;
+    forecast.pageIndex = 3;
+    forecast.outcome = pdf::PDFOCRRunPagePlan::Outcome::Recognize;
+    forecast.isRegionOverText = true;
+    input.forecast = forecast;
+    input.recognizedRegions = 1;
+    QCOMPARE(pdf::PDFAppOcrPageTexts::createRow(input).detail.right(34), QStringLiteral("Region over the text \u00B7 export only"));
+    QCOMPARE(pdf::PDFAppOcrPageTexts::getRegionOverTextNote(3), QStringLiteral("Page 4: its region covers the existing text, so it is recognized for export only."));
+    QCOMPARE(pdf::PDFAppOcrPageTexts::getRegionsText(0, 2), QStringLiteral("2 excluded"));
+}
+
+void AppToolOcrTest::projectMenuAndRemoval()
+{
+    // A7, frames 104 / 112: the Project menu has Open, Save, a divider and "Remove the text layer from PDF4QT…" -
+    // disabled with its reason while no checked page has the layer, enabled after a write; it asks frame 112
+    AppToolShellFixture fixture;
+    PDFDocumentToolShell* shell = nullptr;
+    QPointer<pdf::PDFAppToolGUIOcr> gui = openOcr(fixture, 2, nullptr, &shell);
+    QVERIFY(gui);
+    pdf::PDFAppOcrWorkspace* workspace = gui->getWorkspace();
+    QVERIFY(setWordResults(workspace, { 0, 1 }));
+
+    QPointer<QMenu> menu = workspace->openMenu(pdf::PDFAppOcrMenuPoint::Project, pdf::PDFAppOcrMenuTarget(), QPoint(10, 10), gui->getCanvasPart());
+    QVERIFY(menu);
+    const QList<QAction*> actions = menu->actions();
+    QCOMPARE(actions.size(), 4);
+    QCOMPARE(actions.at(0)->objectName(), QStringLiteral("ocrProjectOpenAction"));
+    QCOMPARE(actions.at(1)->objectName(), QStringLiteral("ocrProjectSaveAction"));
+    QVERIFY(actions.at(2)->isSeparator());
+    QCOMPARE(actions.at(3)->text(), QString::fromUtf8("Remove the text layer from PDF4QT\xE2\x80\xA6"));
+    QVERIFY(!actions.at(3)->isEnabled());
+    QCOMPARE(actions.at(3)->toolTip(), pdf::PDFOCRApplyPlanner::getNoLayerToRemoveText());
+    workspace->closeMenu();
+    AppToolShellFixture::settle();
+
+    // While the tool works (a recognition, a write) nothing may be removed - the refusal says why
+    pdf::PDFOCRDocumentState* state = workspace->getState();
+    QVERIFY(state->setActivity(pdf::PDFOCRActivity::Recognizing));
+    QCOMPARE(pdf::PDFAppOcrRemoveLayerCommand::getRefusal(workspace), QStringLiteral("Not available while the tool is working"));
+    QVERIFY(state->setActivity(pdf::PDFOCRActivity::None));
+    AppToolShellFixture::settle();
+
+    // After a write kept in the tab the checked pages have the layer: the item is enabled and asks frame 112
+    QPointer<pdf::PDFAppToolResultDialog> dialog = applyAndWait(shell);
+    QVERIFY(dialog);
+    dialog->confirm();
+    QTRY_COMPARE_WITH_TIMEOUT(shell->getState(), PDFDocumentToolShell::State::Editing, timeout());
+    QTRY_VERIFY_WITH_TIMEOUT(!workspace->getPagePass()->isRunning(), timeout());
+    AppToolShellFixture::settle();
+    menu = workspace->openMenu(pdf::PDFAppOcrMenuPoint::Project, pdf::PDFAppOcrMenuTarget(), QPoint(10, 10), gui->getCanvasPart());
+    QVERIFY(menu);
+    QAction* removal = menu->actions().at(3);
+    QVERIFY(removal->isEnabled());
+    QCOMPARE(removal->toolTip(), QStringLiteral("On the checked pages; the text of other tools stays"));
+    removal->trigger();
+    pdf::PDFAppOcrRemoveLayerCommand* command = pdf::PDFAppOcrRemoveLayerCommand::get(workspace);
+    QTRY_VERIFY_WITH_TIMEOUT(command->getQuestion(), timeout());
+    QCOMPARE(command->getQuestion()->objectName(), QStringLiteral("ocrRemoveLayerQuestion"));
+    command->getQuestion()->findChild<QPushButton*>(QStringLiteral("ocrRemoveLayerCancel"))->click();
+    AppToolShellFixture::settle();
+    QVERIFY(!workspace->isRemovalRequested());
+}
+
+void AppToolOcrTest::regionsInTheReview()
+{
+    // B1, frame 62 in the tool: the status of the tab Review names a region of the shown page without text
+    AppToolShellFixture fixture;
+    QPointer<pdf::PDFAppToolGUIOcr> gui = openOcr(fixture, 2);
+    QVERIFY(gui);
+    pdf::PDFAppOcrWorkspace* workspace = gui->getWorkspace();
+    pdf::PDFOCRDocumentState* state = workspace->getState();
+    QVERIFY(setWordResults(workspace, { 0 }));
+
+    // The word of the page needs a review (a low score): the review is not complete, no word is current
+    pdf::PDFOCRPageResult result = *state->getSession()->getPage(0);
+    result.getWords().front()->confidence = pdf::PDFOCRConfidence::fromRaw(20.0, 0.0, 100.0, pdf::PDFOCRConfidenceLevel::Word);
+    pdf::PDFOCRRegion stamp;
+    stamp.id = 50;
+    stamp.name = QStringLiteral("Stamp");
+    stamp.rect = QRectF(300, 300, 100, 100);
+    result.regions = { stamp };
+    QVERIFY(state->setPageResult(state->getRevision(), result));
+    workspace->setCurrentPage(0);
+    AppToolShellFixture::settle();
+    QVERIFY(gui->getPanelPart()->setCurrentTab(pdf::PDFAppOcrPanelPart::TabReview));
+    workspace->getReviewCursor()->clearCurrentWord();
+    AppToolShellFixture::settle();
+    QCOMPARE(gui->getStatusText(), QStringLiteral("Page 1: the region \u201CStamp\u201D has no recognized text"));
+}
+
+void AppToolOcrTest::regionRerunItems()
+{
+    // B2: "Recognize the region again" at the menu of a region (frame 25: "Available after the recognition" before a
+    // result) and in "More" for a line of a region; a triggered item starts the rerun of the region
+    AppToolShellFixture fixture;
+    QPointer<pdf::PDFAppToolGUIOcr> gui = openOcr(fixture, 2);
+    QVERIFY(gui);
+    pdf::PDFAppOcrWorkspace* workspace = gui->getWorkspace();
+    pdf::PDFOCRDocumentState* state = workspace->getState();
+    QTRY_VERIFY_WITH_TIMEOUT(state->getPageAnalyses().size() == 2 && !workspace->getPagePass()->isRunning(), timeout());
+
+    // Before a result: the item of the region is disabled with the reason of frame 25
+    pdf::PDFOCRRegion region;
+    region.name = QStringLiteral("Text block");
+    region.rect = QRectF(10, 30, 200, 60);
+    int regionId = 0;
+    QVERIFY(pdf::PDFOCRRegionEdits(state).addRegion(1, region, &regionId).isDone());
+    pdf::PDFAppOcrMenuTarget target;
+    target.pageIndex = 1;
+    target.regionId = regionId;
+    QPointer<QMenu> menu = workspace->openMenu(pdf::PDFAppOcrMenuPoint::Region, target, QPoint(10, 10), gui->getCanvasPart());
+    QVERIFY(menu);
+    QAction* item = menu->findChild<QAction*>(QStringLiteral("ocrRegionRerunAction"));
+    QVERIFY(item);
+    QVERIFY(!item->isEnabled());
+    QCOMPARE(item->toolTip(), QStringLiteral("Available after the recognition"));
+    workspace->closeMenu();
+    AppToolShellFixture::settle();
+
+    // With a result: the line of the block of the region offers it in "More", enabled; triggered, the rerun of the region runs
+    useTestEngine(workspace);
+    setHandler(false, true);
+    QVERIFY(setWordResults(workspace, { 1 }));
+    pdf::PDFOCRPageResult result = *state->getSession()->getPage(1);
+    result.blocks.front().regionId = regionId;
+    QVERIFY(state->setPageResult(state->getRevision(), result));
+    AppToolShellFixture::settle();
+    const pdf::PDFOCRPageResult* page = state->getSession()->getPage(1);
+    pdf::PDFAppOcrMenuTarget lineTarget;
+    lineTarget.pageIndex = 1;
+    lineTarget.lineId = page->blocks.front().lines.front().id;
+    QCOMPARE(pdf::PDFAppOcrRegionRerunMenuItem::getTargetRegion(workspace, lineTarget, true), regionId);
+    pdf::PDFAppOcrMenuTarget otherTarget = lineTarget;
+    otherTarget.lineId = 0;
+    QCOMPARE(pdf::PDFAppOcrRegionRerunMenuItem::getTargetRegion(workspace, otherTarget, true), 0);
+    QVERIFY(pdf::PDFAppOcrRegionRerunMenuItem::getRefusal(workspace, 1, regionId).isEmpty());
+
+    menu = workspace->openMenu(pdf::PDFAppOcrMenuPoint::Region, target, QPoint(10, 10), gui->getCanvasPart());
+    QVERIFY(menu);
+    item = menu->findChild<QAction*>(QStringLiteral("ocrRegionRerunAction"));
+    QVERIFY(item && item->isEnabled());
+    item->trigger();
+    QTRY_VERIFY_WITH_TIMEOUT(workspace->getRerun()->isRunning() || workspace->getRerun()->hasCandidate(), timeout());
+    QCOMPARE(workspace->getRerun()->getTarget().kind, pdf::PDFOCRRerunTarget::Kind::Region);
+    QCOMPARE(workspace->getRerun()->getTarget().id, regionId);
+    QTRY_VERIFY_WITH_TIMEOUT(!workspace->getRerun()->isRunning(), timeout());
+}
+
+void AppToolOcrTest::stageO4StatusTexts()
+{
+    // Frames 24, 104: a selected region says in the status what the mouse does with it; a saved project says what was
+    // saved - while the phase it was said in lasts (a result of a run says its own text then)
+    AppToolShellFixture fixture;
+    pdf::PDFAppDocumentTab* tab = nullptr;
+    QPointer<pdf::PDFAppToolGUIOcr> gui = openOcr(fixture, 2, &tab);
+    QVERIFY(gui);
+    pdf::PDFAppOcrWorkspace* workspace = gui->getWorkspace();
+    pdf::PDFOCRDocumentState* state = workspace->getState();
+    QTRY_VERIFY_WITH_TIMEOUT(state->getPageAnalyses().size() == 2 && !workspace->getPagePass()->isRunning(), timeout());
+
+    pdf::PDFOCRRegion region;
+    region.name = QStringLiteral("Stamp");
+    region.rect = QRectF(20, 20, 100, 60);
+    int regionId = 0;
+    QVERIFY(pdf::PDFOCRRegionEdits(state).addRegion(0, region, &regionId).isDone());
+    pdf::PDFOCRRegion other;
+    other.name = QStringLiteral("Signature");
+    other.rect = QRectF(20, 200, 100, 60);
+    int otherId = 0;
+    QVERIFY(pdf::PDFOCRRegionEdits(state).addRegion(0, other, &otherId).isDone());
+    AppToolShellFixture::settle();
+    pdf::PDFAppOcrCanvasRegions* regions = pdf::PDFAppOcrCanvasRegions::get(workspace);
+    QVERIFY(regions);
+    QVERIFY(regions->selectRegion(0, regionId));
+    AppToolShellFixture::settle();
+    QCOMPARE(gui->getStatusText(), QStringLiteral("Region \u201CStamp\u201D selected \u00B7 drag to move, drag a corner to resize \u00B7 Delete removes it"));
+    QCOMPARE(tab->getView()->getStatusBar()->getMessage(), gui->getStatusText());
+
+    // Another region selected within the same mode: the status bar follows (selectedRegionChanged)
+    QVERIFY(regions->selectRegion(0, otherId));
+    AppToolShellFixture::settle();
+    QCOMPARE(gui->getStatusText(), QStringLiteral("Region \u201CSignature\u201D selected \u00B7 drag to move, drag a corner to resize \u00B7 Delete removes it"));
+    QCOMPARE(tab->getView()->getStatusBar()->getMessage(), gui->getStatusText());
+    regions->clearSelection();
+    AppToolShellFixture::settle();
+    QVERIFY(!gui->getStatusText().startsWith(QStringLiteral("Region \u201C")));
+
+    // A saved project (frame 104): its status in the phase of the save
+    const QString projectPath = QDir(fixture.folder()).filePath(QStringLiteral("status.ocrproj"));
+    pdf::PDFAppPanelFileDialogs::setSaveHandler([projectPath](QWidget*, const QString&, const QString&, const QString&) { return projectPath; });
+    auto resetHandler = qScopeGuard([]() { pdf::PDFAppPanelFileDialogs::setSaveHandler(pdf::PDFAppPanelFileDialogs::FileHandler()); });
+    pdf::PDFAppOcrProjectPart* part = pdf::PDFAppOcrProjectPart::get(workspace);
+    QVERIFY(part);
+    QVERIFY(part->askSave().isDone());
+    QTRY_VERIFY_WITH_TIMEOUT(!part->isBusy(), timeout());
+    AppToolShellFixture::settle();
+    QVERIFY(QFile::exists(projectPath));
+    QVERIFY2(gui->getStatusText().startsWith(QStringLiteral("Project saved: status.ocrproj \u00B7 ")), qPrintable(gui->getStatusText()));
+    QCOMPARE(gui->getStatusText(), part->getStatusText());
+
+    // Another phase (a result): the text of the save is over
+    QVERIFY(setWordResults(workspace, { 0 }));
+    AppToolShellFixture::settle();
+    QVERIFY(state->getPhase() != pdf::PDFOCRPhase::Setup);
+    QVERIFY(gui->getStatusText() != part->getStatusText());
+}
+
+void AppToolOcrTest::stageO4PhaseTexts()
+{
+    // The status texts of stage O4 by the facts: frame 45 (a conflict stops the run - before the export-only notice of
+    // 114), frame 19 (the policy of the drawn regions, after the replaced layers of 18); frames 35 / 103 / 39 of a result
+    pdf::PDFAppOcrConfirmFacts facts;
+    facts.phase = PDFOCRPhase::Setup;
+    facts.isEngineAvailable = true;
+    facts.isDrawnRegionsPolicy = true;
+    QCOMPARE(pdf::PDFAppOcrPhaseTexts::getStatusText(facts), QStringLiteral("Pages that already have text: only the drawn regions are recognized; a region over the existing text is not written"));
+    facts.replacedLayerPages = { 2 };
+    QCOMPARE(pdf::PDFAppOcrPhaseTexts::getStatusText(facts), QStringLiteral("Pages that already have text: the text layer from PDF4QT on page 3 is recognized again and replaced"));
+    facts.isExportOnly = true;
+    facts.regionConflictPage = 1;
+    facts.regionConflictFirst = QStringLiteral("Text block");
+    facts.regionConflictSecond = QStringLiteral("Paragraph");
+    QCOMPARE(pdf::PDFAppOcrPhaseTexts::getStatusText(facts), QStringLiteral("Page 2: the regions \u201CText block\u201D and \u201CParagraph\u201D overlap"));
+
+    pdf::PDFAppOcrConfirmFacts result;
+    result.phase = PDFOCRPhase::Result;
+    result.isEngineAvailable = true;
+    result.confirmedCompressionPages = 3;
+    QCOMPARE(pdf::PDFAppOcrPhaseTexts::getStatusText(result), QStringLiteral("Lossy compression confirmed in the preview for 3 pages"));
+    result.isCopyRefused = true;
+    QCOMPARE(pdf::PDFAppOcrPhaseTexts::getStatusText(result), QStringLiteral("The permissions of the document do not allow copying its content"));
+    result.isCompressionNotConfirmed = true;
+    QCOMPARE(pdf::PDFAppOcrPhaseTexts::getStatusText(result), QStringLiteral("Apply to PDF: the lossy compression must be checked and confirmed in the preview first"));
+}
+
+void AppToolOcrTest::currentPageWithOwnSettingsStatus()
+{
+    // R12b-17, frame 11: the current page with its own settings says them in the status ("Page 10: own settings German
+    // + English, rotation 90°"), in Setup and in Result, below the sources that win; a page without them does not
+    AppToolShellFixture fixture;
+    QPointer<pdf::PDFAppToolGUIOcr> gui = openOcr(fixture, 3);
+    QVERIFY(gui);
+    pdf::PDFAppOcrWorkspace* workspace = gui->getWorkspace();
+    pdf::PDFOCRDocumentState* state = workspace->getState();
+    AppToolShellFixture::settle();
+
+    pdf::PDFOCRPageSettings settings;
+    settings.languages = QStringList({ QStringLiteral("deu"), QStringLiteral("eng") });
+    settings.rotation = 90;
+    QVERIFY(pdf::PDFOCRRegionEdits(state).setPageSettings(1, settings).isDone());
+    const QStringList names = pdf::PDFAppOcrPageSettingsTexts::getLanguageNames(workspace, *settings.languages);
+    QCOMPARE(names.size(), 2);
+
+    for (const bool hasResults : { false, true })
+    {
+        if (hasResults)
+        {
+            QVERIFY(setWordResults(workspace, { 0, 2 }));
+            AppToolShellFixture::settle();
+            QCOMPARE(state->getPhase(), pdf::PDFOCRPhase::Result);
+        }
+        else
+        {
+            QCOMPARE(state->getPhase(), pdf::PDFOCRPhase::Setup);
+        }
+
+        workspace->setCurrentPage(1);
+        AppToolShellFixture::settle();
+        QCOMPARE(gui->getStatusText(), QStringLiteral("Page 2: own settings %1 + %2, rotation 90\u00B0").arg(names.at(0), names.at(1)));
+
+        workspace->setCurrentPage(0);
+        AppToolShellFixture::settle();
+        QVERIFY(!gui->getStatusText().startsWith(QStringLiteral("Page 1: own settings")));
+        QVERIFY(!gui->getStatusText().contains(QStringLiteral("own settings")));
+    }
+}
+
+void AppToolOcrTest::projectAndExportMessagesReachTheHost()
+{
+    // R12c-7, R12c-10, R12c-12 through the real tool (its host shows a transient message in the status bar of the tab,
+    // as the rows of the shell observe it): a new revision closes frame 106 and ends a running open of a project - the
+    // host says so; the file chosen in a file dialog a new revision left waiting is not used - the host says so;
+    // "Open File" of frame 102 that no program opens says why and where the file is
+    AppToolShellFixture fixture;
+    pdf::PDFAppDocumentTab* tab = nullptr;
+    PDFDocumentToolShell* shell = nullptr;
+    QPointer<pdf::PDFAppToolGUIOcr> gui = openOcr(fixture, 2, &tab, &shell);
+    QVERIFY(gui);
+    pdf::PDFAppOcrWorkspace* workspace = gui->getWorkspace();
+    pdf::PDFOCRDocumentState* state = workspace->getState();
+    QVERIFY(setWordResults(workspace, { 0, 1 }));
+    QVERIFY(state->hasUnsavedWork());
+    pdf::PDFAppDocumentStatusBar* statusBar = tab->getView()->getStatusBar();
+    QVERIFY(statusBar);
+    pdf::PDFAppOcrProjectPart* part = pdf::PDFAppOcrProjectPart::get(workspace);
+    QVERIFY(part);
+    const auto newRevision = [state]()
+    {
+        pdf::PDFOCRRevisionSettings settings;
+        settings.document = state->getEnvironment()->getDocument() ? pdf::PDFDocumentPointer(new pdf::PDFDocument(*state->getEnvironment()->getDocument())) : pdf::PDFDocumentPointer();
+        state->setRevision(pdf::PDFOCRRevisionEnvironment::create(settings), state->getFacts());
+    };
+
+    // Frame 106 (unsaved work) closed by a new revision
+    QVERIFY(part->askOpen().isDone());
+    QTRY_VERIFY_WITH_TIMEOUT(part->getDialog() && part->getDialog()->isVisible(), timeout());
+    statusBar->showMessage(QString(), 0);
+    newRevision();
+    QCOMPARE(statusBar->getMessage(), pdf::PDFAppOcrProjectPart::getClosedByRevisionText());
+    QVERIFY(!part->isBusy());
+    AppToolShellFixture::settle();
+
+    // The file dialog of the open left waiting by a new revision: the file chosen in it is not used
+    QVERIFY(state->endWorkSave(state->beginWorkSave(), true));
+    QVERIFY(!state->hasUnsavedWork());
+    const QString projectPath = QDir(fixture.folder()).filePath(QStringLiteral("messages.ocrproj"));
+    pdf::PDFAppPanelFileDialogs::setOpenHandler([&newRevision, &statusBar, projectPath](QWidget*, const QString&, const QString&, const QString&)
+    {
+        statusBar->showMessage(QString(), 0);
+        newRevision();
+        return projectPath;
+    });
+    auto resetHandler = qScopeGuard([]() { pdf::PDFAppPanelFileDialogs::setOpenHandler(pdf::PDFAppPanelFileDialogs::FileHandler()); });
+    QVERIFY(part->askOpen().isDone());
+    QTRY_COMPARE_WITH_TIMEOUT(statusBar->getMessage(), pdf::PDFAppOcrProjectPart::getFileNotUsedText(), timeout());
+    QVERIFY(!part->getJob()->isRunning());
+    AppToolShellFixture::settle();
+
+    // "Open File" that no program opens: the reason with the folder of the file (no button of the closed dialog)
+    // A running open (the threads of the pool held, so the file is not read yet) ended by a new revision
+    {
+        pdf::PDFAppPanelFileDialogs::setOpenHandler([projectPath](QWidget*, const QString&, const QString&, const QString&) { return projectPath; });
+        std::atomic<bool> release = false;
+        std::atomic<int> blocked = 0;
+        const int threads = QThreadPool::globalInstance()->maxThreadCount();
+        for (int i = 0; i < threads; ++i)
+        {
+            QThreadPool::globalInstance()->start([&release, &blocked]() { ++blocked; while (!release) { QThread::msleep(1); } });
+        }
+        auto releasePool = qScopeGuard([&release]() { release = true; QThreadPool::globalInstance()->waitForDone(); });
+        QVERIFY(QTest::qWaitFor([&blocked, threads]() { return blocked == threads; }, timeout()));
+        QVERIFY(part->askOpen().isDone());
+        QTRY_VERIFY_WITH_TIMEOUT(part->getJob()->isRunning(), timeout());
+        statusBar->showMessage(QString(), 0);
+        newRevision();
+        QCOMPARE(statusBar->getMessage(), pdf::PDFAppOcrProjectPart::getClosedByRevisionText());
+        QVERIFY(!part->getJob()->isRunning());
+        QVERIFY(!part->isBusy());
+    }
+    AppToolShellFixture::settle();
+
+    pdf::PDFAppPanelFileDialogs::setOpenHandler(pdf::PDFAppPanelFileDialogs::FileHandler());
+    QVERIFY(setWordResults(workspace, { 0 }));
+    pdf::PDFAppOcrExportCommands::setExternalOpener([](const QUrl&) { return false; });
+    auto resetOpener = qScopeGuard([]() { pdf::PDFAppOcrExportCommands::setExternalOpener(nullptr); });
+    pdf::PDFAppOcrExportCommands* commands = pdf::PDFAppOcrExportCommands::get(workspace);
+    QVERIFY(commands);
+    pdf::PDFAppOcrExportDialog* dialog = commands->openDialog(pdf::PDFOCRExportOptions::Format::Text, tab->window());
+    QVERIFY(dialog);
+    dialog->getExportButton()->click();
+    QTRY_VERIFY_WITH_TIMEOUT(commands->getDoneDialog() && commands->getDoneDialog()->isVisible(), timeout());
+    const QString exported = commands->getDoneDialog()->getReport().files.value(0);
+    QVERIFY(QFileInfo::exists(exported));
+    statusBar->showMessage(QString(), 0);
+    commands->getDoneDialog()->getOpenFileButton()->click();
+    QTRY_COMPARE_WITH_TIMEOUT(statusBar->getMessage(), pdf::PDFAppOcrExportCommands::getNoProgramText(QStringLiteral("txt"), QFileInfo(exported).absolutePath()), timeout());
 }
 
 QTEST_MAIN(AppToolOcrTest)

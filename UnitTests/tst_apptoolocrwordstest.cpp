@@ -201,6 +201,7 @@ private Q_SLOTS:
     void editBoxRefusedByGuard();
     void editBoxKeys();
     void insertWordDialog();
+    void replacedInsertDialogAnswersNobody();
     void textLineDrawsAndAdds();
     void textLineGuardBeforeDrawing();
     void textLineTooSmallIsDropped();
@@ -1332,6 +1333,57 @@ void AppToolOcrWordsTest::insertWordDialog()
     QCOMPARE(words[2].text, QStringLiteral("during"));
     QCOMPARE(setup.workspace->getReviewCursor()->getCurrentWord(), (pdf::PDFOCRReviewWord{ 0, words[1].id }));
     QVERIFY(!dialog);
+    deleteSetup(fixture, setup);
+}
+
+void AppToolOcrWordsTest::replacedInsertDialogAnswersNobody()
+{
+    // C-5: the dialog "Insert a word" after word 1 replaced by the one after word 2 (a program path); the late Rejected
+    // of the first one (from the event loop, plain processEvents - not QTRY_*) must not forget the second: its Insert
+    // Word inserts the word after word 2
+    AppToolShellFixture fixture;
+    Setup setup = createSetup(fixture, createDocument(1));
+    QVERIFY(setResult(setup, createResult(0, { createWord(1, QStringLiteral("alpha"), QRectF(20, 60, 40, 10), 30.0, PDFOCRReviewState::Unreviewed),
+                                                createWord(2, QStringLiteral("beta"), QRectF(80, 60, 40, 10), 30.0, PDFOCRReviewState::Unreviewed) })));
+    QVERIFY(setup.words->startInsertWord(0, 1).isDone());
+    QPointer<QDialog> first = setup.words->getDialog();
+    QVERIFY(setup.words->startInsertWord(0, 2).isDone());
+    QPointer<pdf::PDFAppOcrInsertWordDialog> second = qobject_cast<pdf::PDFAppOcrInsertWordDialog*>(setup.words->getDialog());
+    QVERIFY(second);
+    QVERIFY(first != second);
+    for (int i = 0; i < 3; ++i)
+    {
+        QCoreApplication::processEvents();
+    }
+    QCOMPARE(setup.words->getDialog(), static_cast<QDialog*>(second.data()));
+
+    second->getField()->setText(QStringLiteral("gamma"));
+    second->getInsertButton()->click();
+    AppToolShellFixture::settle();
+    const std::vector<PDFOCRWord>& words = setup.workspace->getState()->getSession()->getPage(0)->blocks.front().lines.front().words;
+    QCOMPARE(int(words.size()), 3);
+    QCOMPARE(words[0].text, QStringLiteral("alpha"));
+    QCOMPARE(words[1].text, QStringLiteral("beta"));
+    QCOMPARE(words[2].text, QStringLiteral("gamma"));
+
+    // The same for "Add text line": the second dialog of the line keeps its answer
+    setup.words->requestTextLine(0, PDFOCRQuad::fromRect(QRectF(20, 10, 100, 10)));
+    QPointer<QDialog> firstLine = setup.words->getDialog();
+    setup.words->requestTextLine(0, PDFOCRQuad::fromRect(QRectF(20, 30, 100, 10)));
+    QPointer<pdf::PDFAppOcrTextLineDialog> secondLine = qobject_cast<pdf::PDFAppOcrTextLineDialog*>(setup.words->getDialog());
+    QVERIFY(secondLine);
+    QVERIFY(firstLine != secondLine);
+    for (int i = 0; i < 3; ++i)
+    {
+        QCoreApplication::processEvents();
+    }
+    QCOMPARE(setup.words->getDialog(), static_cast<QDialog*>(secondLine.data()));
+    secondLine->getField()->setText(QStringLiteral("Figure 12"));
+    secondLine->getAddButton()->click();
+    AppToolShellFixture::settle();
+    const PDFOCRPageResult* result = setup.workspace->getState()->getSession()->getPage(0);
+    QCOMPARE(int(result->blocks.size()), 2);
+    QCOMPARE(result->blocks.back().lines.front().getText(), QStringLiteral("Figure 12"));
     deleteSetup(fixture, setup);
 }
 

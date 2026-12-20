@@ -81,6 +81,9 @@ public:
     /// The resolutions of the list (200, 300, 400, 600)
     static const std::vector<int>& getListedResolutions();
 
+    /// The footer note of the section (frame 29), the last block of the slot (PDFAppOcrImageFooterSection)
+    static QString getFooterText();
+
     /// "Current page: 2,480 × 3,508 pixels (8.7 megapixels), about 35 MB of memory."
     static QString getPageSizeText(const QSize& pixels, qint64 bytes);
 
@@ -146,6 +149,17 @@ class PDF4QTLIBAPPSHARED_EXPORT PDFAppOcrImageSection : public PDFAppOcrSectionC
 {
 public:
     static constexpr int ORDER = 100;
+
+    virtual int getOrder() const override { return ORDER; }
+    virtual QWidget* createBlock(PDFAppOcrWorkspace* workspace, QWidget* parent) const override;
+};
+
+/// The footer note of the section Image (stage O4, frames 29 / 31): its own block, the last one of the slot - after
+/// the block of the perspective (order 200) - "These settings change only the working image…"
+class PDF4QTLIBAPPSHARED_EXPORT PDFAppOcrImageFooterSection : public PDFAppOcrSectionContribution
+{
+public:
+    static constexpr int ORDER = 900;
 
     virtual int getOrder() const override { return ORDER; }
     virtual QWidget* createBlock(PDFAppOcrWorkspace* workspace, QWidget* parent) const override;

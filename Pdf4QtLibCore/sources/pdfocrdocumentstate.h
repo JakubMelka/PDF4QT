@@ -126,7 +126,7 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRRevisionChange
 /// What blocks a leave of the tool (requirement W18)
 struct PDF4QTLIBCORESHARED_EXPORT PDFOCRLeaveBlock
 {
-    bool hasUnsavedResults = false;     ///< Results or corrections, which are in no project file
+    bool hasUnsavedResults = false;     ///< PDFOCRDocumentState::hasUnsavedWork: results or corrections, which are neither in a project file nor whole in the document
     bool isRecognizing = false;         ///< A run is prepared, runs or stops
     bool isApplying = false;            ///< The text layer is being written or removed
 
@@ -210,13 +210,43 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRLeaveBlock
 /// (Applying) no page can be edited and no step undone (PDFOCRReviewEdits), so the results the
 /// apply marks applied are the results it wrote.
 ///
+/// THE UNSAVED WORK (stage O4, frames convert-ocr-project-replace and -leave; owner 2026-12-19) has
+/// ONE home, hasUnsavedWork: the work is unsaved when a result or a correction is newer than the
+/// last save of a project; it is NOT unsaved when everything was written into the PDF by Apply and
+/// nothing changed since. The leave of the tool, the load of a project over the work and the
+/// "Save Project" of the leave all ask this one function. What it means:
+///   - THE WORK is the records of the session WITH A RESULT (also outdated and parked ones): the
+///     recognized text, every correction and review mark of it, the regions and the page exception
+///     of a recognized page. The common settings, the checked pages, the regions and exceptions of
+///     pages without a result are NOT work: nothing was recognized with them yet.
+///   - a record is SAFE when it is in a project file (saved by endWorkSave, or loaded by
+///     setProjectResults) or WHOLE in the held document (written by setAppliedRevision with the
+///     whole text, read from the own layer of the page - markResultsApplied, markPageWritten - and
+///     still Matching its page: a record that is Pending, Changed or parked is not in the held
+///     document). The work is unsaved when a record is not safe.
+///   - EVERY change of a record ends both: a new result of the page, a command of the review, a
+///     region of a recognized page, an Undo or a Redo (an Undo back to the saved or written
+///     content stays unsaved: the state compares no contents, as for the applied results), a
+///     replacement in all pages. An apply that writes only the reviewed words does not make its
+///     pages safe; a removal of the text layer ends "written" for its pages.
+///   - a record keeps what it is when it moves to another index (parked, placed at the page with
+///     its content).
+///   - A SAVE TAKES TIME (PDFOCRProjectJob writes off the thread): beginWorkSave is called when the
+///     project is made from the session, endWorkSave when the file is written; a record that
+///     changed in between stays unsaved.
+/// The unapplied results (refusesOutsideChanges) are another question - "is it in the document" -
+/// and stay as they are: a loaded project is saved AND unapplied, a written document is applied
+/// and not unsaved, an apply of the reviewed words only is applied and unsaved.
+///
 /// Budget: per page of the document the state keeps at most one analysis (rectangles of the text,
 /// the annotations and the redactions: bounded by PDFOCRPagePreparer), one fingerprint of 32
 /// bytes and one flag; the results live in the session (bounded by pdfocrmodel.h: 200 000 words
 /// per page), the parked ones too (at most MaximumParkedResults). No function is linear in the page
 /// count except setRevision, setAppliedRevision and the session's own bulk signal; a delivered
 /// fingerprint looks up the results by their fingerprint (logarithmic) and moves each result at
-/// most once per revision; getPhase and refusesOutsideChanges are constant.
+/// most once per revision; getPhase, refusesOutsideChanges and hasUnsavedWork are constant (the
+/// unsaved records are kept as a set, changed by the record an event touches; endWorkSave and
+/// setProjectResults are linear in the results).
 ///
 /// The destructor touches nothing but its own members (its children, the session, die with it).
 ///
@@ -254,6 +284,33 @@ public:
     PDFOCRRevisionChange setAppliedRevision(PDFOCRRevisionEnvironmentPointer environment,
                                             const PDFOCRDocumentFacts& facts,
                                             const std::map<PDFInteger, QByteArray>& writtenFingerprints);
+
+    /// The same, saying what was written (stage O4, the unsaved work of the class):
+    /// \p isTextWrittenWhole false = only a part of the text of the pages is in the document now
+    /// (the apply of the reviewed words only), so the written pages are applied but not safe. The
+    /// overload without it means the whole text.
+    PDFOCRRevisionChange setAppliedRevision(PDFOCRRevisionEnvironmentPointer environment,
+                                            const PDFOCRDocumentFacts& facts,
+                                            const std::map<PDFInteger, QByteArray>& writtenFingerprints,
+                                            bool isTextWrittenWhole);
+
+    /// THE WORK OF A PROJECT FILE BECOMES THE WORK OF THE STATE (stage O4, PDFOCRProjectJob::load;
+    /// the ONE way a project gets in): the session takes the configuration, the page exceptions
+    /// and the records of \p pages (those \p project has; negative indices are left out) in place
+    /// of everything it had - PDFOCRSession::loadProject, its history cleared. Then, in the same
+    /// call, by the rules of a new revision: a result of a page the held revision has WAITS for
+    /// the fingerprint of its page (Pending) and is compared with it at once when the page pass
+    /// has delivered it already (Matching, or Changed: outdated, for review and export only); a
+    /// result beyond the pages of the document is PARKED and looks for a page with its content; a
+    /// record without a result beyond the pages is dropped. The old matches, marks, parked results
+    /// and a running save (beginWorkSave) are forgotten. The loaded work is SAVED (it is in the
+    /// file) and NOT applied.
+    /// Refused - the change has revision 0, nothing changes - without a revision and while the
+    /// activity is not None. The caller has validated \p project (an untrusted file: see
+    /// PDFOCRProjectJob) and asked about the unsaved work it replaces (hasUnsavedWork).
+    /// \returns the held revision, the pages still Pending, the parked pages (droppedPages), the
+    /// parked results removed above the bound. Linear in the records of the project.
+    PDFOCRRevisionChange setProjectResults(const PDFOCRProject& project, const std::vector<PDFInteger>& pages);
 
     /// Takes the revision the own removal of the text layer has written: as setAppliedRevision -
     /// every page of \p changedFingerprints (index -> its fingerprint without the layer), which has
@@ -355,8 +412,42 @@ public:
 
     /// The results were written into the held revision, or read from it (an own layer): nothing
     /// of them is lost by a change of the document. Any later change of a page ends it. The apply
-    /// of the tool uses setAppliedRevision instead (its own revision).
+    /// of the tool uses setAppliedRevision instead (its own revision). For the unsaved work it
+    /// says that the result taken LAST (setPageResult: the own layer the page pass has just read)
+    /// is whole in the document.
     void markResultsApplied();
+
+    // ------------------------------------------------------------------ the unsaved work
+
+    /// THE RULE of the unsaved work (see the class); constant
+    bool hasUnsavedWork() const { return !m_unsavedRecords.empty(); }
+
+    /// R12a-2: the changes of the records counted so far (each change the rule above sees: a new
+    /// result, a correction, a region or a page setting of a recognized page); never smaller. A
+    /// question about the work asked at one count is asked again when the count has moved (the open
+    /// of a project asks before its load); constant
+    quint64 getRecordChangeCount() const { return m_recordChangeCount; }
+
+    /// The record of the page is work that is neither in a project file nor whole in the held
+    /// document (false for a page without a result); logarithmic
+    bool isPageWorkUnsaved(PDFInteger pageIndex) const { return m_unsavedRecords.count(pageIndex) > 0; }
+
+    /// A save of a project starts NOW (the project is made from the session in this call of the
+    /// caller): \returns the token of the save, never 0. One save at a time: a second call
+    /// replaces the first, whose end is then ignored.
+    quint64 beginWorkSave();
+
+    /// The save of \p token has ended. \p isSaved: the file was written - every result (also a
+    /// parked one) that did not change since beginWorkSave is saved; false: nothing changes.
+    /// \returns false and changes nothing for a token that is not the running save (another save
+    /// started, a project was loaded, the pages of the session were replaced). Linear in the results.
+    bool endWorkSave(quint64 token, bool isSaved);
+
+    /// The whole text of the result of the page is in a PDF outside of a revision of the own apply
+    /// (a layer read back from the document; a written copy). \returns false and changes nothing
+    /// without a result that matches the page of the held revision. Any later change of the
+    /// record ends it.
+    bool markPageWritten(PDFInteger pageIndex);
 
     /// A result is not in the document: not applied, or Pending / Changed against the held
     /// revision (see the rule of a change from outside)
@@ -382,6 +473,16 @@ public:
     T* getRevisionData(quint64 revision) { return isCurrentRevision(revision) ? &getData<T>(m_revisionData) : nullptr; }
     template<typename T>
     T& getSessionData() { return getData<T>(m_sessionData); }
+
+    /// The revision data of a part for a reader, which may not create them (stage O4: a pure rule
+    /// over a const state): nullptr when the part has stored none for the held revision. The
+    /// pointer is valid as long as the one of getRevisionData.
+    template<typename T>
+    const T* findRevisionData() const
+    {
+        auto it = m_revisionData.find(std::type_index(typeid(T)));
+        return it != m_revisionData.end() ? std::any_cast<T>(&it->second) : nullptr;
+    }
 
 Q_SIGNALS:
     /// A new revision is held (setRevision)
@@ -426,11 +527,32 @@ private:
     bool updateResultPage(PDFInteger pageIndex);
 
     /// The common part of setRevision, setAppliedRevision and setRemovedRevision (\p isApplied: the
-    /// results are in the document)
+    /// results are in the document; \p isTextWrittenWhole: with their whole text)
     PDFOCRRevisionChange takeRevision(PDFOCRRevisionEnvironmentPointer environment,
                                       const PDFOCRDocumentFacts& facts,
                                       const std::map<PDFInteger, QByteArray>* writtenFingerprints,
-                                      bool isApplied);
+                                      bool isApplied,
+                                      bool isTextWrittenWhole);
+
+    /// THE UNSAVED WORK (see the class). The record at the index is work that is not safe
+    bool isRecordUnsaved(PDFInteger index) const;
+
+    /// Keeps m_unsavedRecords true for the index
+    void updateUnsavedRecord(PDFInteger index);
+
+    /// The record at the index has changed: it is neither saved nor written any more (the caller
+    /// calls updateUnsavedRecord when its books are consistent)
+    void setRecordChanged(PDFInteger index);
+
+    /// The record moved from one index to another one: what is known about it moves along and
+    /// replaces what was known about the target (the caller calls updateUnsavedRecord for both)
+    void moveRecordSafety(PDFInteger from, PDFInteger to);
+
+    /// The record at the index is gone for good
+    void forgetRecordSafety(PDFInteger index);
+
+    /// m_unsavedRecords again from the results and the parked records; linear in them
+    void rebuildUnsavedRecords();
 
     /// The fingerprint of the result of the session at the index (empty without a result)
     QByteArray getResultFingerprint(PDFInteger index) const;
@@ -474,6 +596,14 @@ private:
     PDFOCRActivity m_activity = PDFOCRActivity::None;
     bool m_areResultsApplied = false;
     bool m_isUpdating = false;                      ///< The state changes the session itself: its signals are answered at the end
+    std::set<PDFInteger> m_savedRecords;            ///< Indices of the session (pages and parking indices) whose record is in a project file since its last change
+    std::set<PDFInteger> m_writtenRecords;          ///< The same for a record whose whole text was written into (or read from) the PDF since its last change
+    std::set<PDFInteger> m_unsavedRecords;          ///< The records with a result that are not safe (see the class): hasUnsavedWork
+    std::set<PDFInteger> m_changedDuringSave;       ///< The records changed since beginWorkSave
+    quint64 m_workSaveToken = 0;                    ///< The running save; 0 = none
+    quint64 m_nextWorkSaveToken = 1;
+    quint64 m_recordChangeCount = 0;                ///< getRecordChangeCount (R12a-2)
+    PDFInteger m_lastResultPage = -1;              ///< The page of the last setPageResult of the held revision (markResultsApplied)
     DataMap m_revisionData;
     DataMap m_sessionData;
 };

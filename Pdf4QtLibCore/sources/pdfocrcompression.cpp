@@ -333,6 +333,25 @@ public:
 
     int getMaximumConcurrentImages() const { return m_maximumConcurrentImages.load(); }
 
+    /// The images a lossy mode keeps as they are without decoding them (getImagesKeptByLossyModes;
+    /// set before the processing, read by the threads of the pages afterwards)
+    void setKeptByLossyModes(std::set<PDFObjectReference> images) { m_keptByLossyModes = std::move(images); }
+
+    /// The walk of a page creates and decodes the image (an image kept by a lossy mode is never
+    /// created: nothing of its stream is decoded)
+    bool isImageToProcess(PDFObjectReference reference) const { return !m_keptByLossyModes.count(reference); }
+
+    /// The results of the images kept by a lossy mode, which the walk skipped (after the processing;
+    /// bounded by the kept images): kept as they are, with the reason
+    void addKeptImages();
+
+    /// The pixels the dictionary of the image declares (0 when it declares none); a value outside of
+    /// int is the largest one
+    static qint64 getDeclaredPixels(const PDFDocument* document, PDFObjectReference reference);
+
+    /// The pixels are above the bound of the lossy modes (MaximumLossyPixels)
+    static bool isAboveLossyBound(qint64 width, qint64 height) { return width * height > MaximumLossyPixels; }
+
 private:
     using ImageResult = PDFOCRCompressionImageResult;
 
@@ -370,7 +389,65 @@ private:
     std::map<PDFObjectReference, PendingUse> m_pendingUses;
     std::atomic<int> m_concurrentImages = 0;
     std::atomic<int> m_maximumConcurrentImages = 0;
+    std::set<PDFObjectReference> m_keptByLossyModes;    ///< Written before the threads start, only read by them
 };
+
+void PDFOCRImageCompressor::ImageCompressionJob::addKeptImages()
+{
+    for (const PDFObjectReference& reference : m_keptByLossyModes)
+    {
+        if (m_images.count(reference))
+        {
+            continue;
+        }
+
+        const PDFObject& object = m_document->getObjectByReference(reference);
+        const PDFStream* stream = object.isStream() ? object.getStream() : nullptr;
+        const PDFDictionary* dictionary = stream ? stream->getDictionary() : nullptr;
+        if (!dictionary)
+        {
+            continue;
+        }
+
+        EncodedImage kept;
+        kept.result.reference = reference;
+        kept.result.action = ImageResult::Action::SkippedUnsupported;
+        kept.result.message = PDFOCRImageCompressor::getKeptByLossyModesText();
+        kept.result.originalFilter = PDFImageOptimizer::readFilterName(m_document, dictionary);
+        kept.result.originalBytes = stream->getContent() ? stream->getContent()->size() : 0;
+        PDFDocumentDataLoaderDecorator loader(m_document);
+        kept.result.pixelSize = QSize(int(qBound<PDFInteger>(0, loader.readIntegerFromDictionary(dictionary, "Width", 0), PDFInteger(std::numeric_limits<int>::max()))),
+                                      int(qBound<PDFInteger>(0, loader.readIntegerFromDictionary(dictionary, "Height", 0), PDFInteger(std::numeric_limits<int>::max()))));
+        auto usageIt = m_usage.find(reference);
+        if (usageIt != m_usage.end())
+        {
+            for (const PDFInteger page : usageIt->second)
+            {
+                if (m_processedPages.count(page))
+                {
+                    kept.result.pages.push_back(page);
+                }
+            }
+        }
+        m_images.emplace(reference, std::move(kept));
+    }
+}
+
+qint64 PDFOCRImageCompressor::ImageCompressionJob::getDeclaredPixels(const PDFDocument* document, PDFObjectReference reference)
+{
+    const PDFObject& object = document->getObjectByReference(reference);
+    const PDFDictionary* dictionary = object.isStream() ? object.getStream()->getDictionary() : nullptr;
+    if (!dictionary)
+    {
+        return 0;
+    }
+
+    // A size outside of int is a hostile value: it is the largest one (above the bound)
+    PDFDocumentDataLoaderDecorator loader(document);
+    const PDFInteger width = qBound<PDFInteger>(0, loader.readIntegerFromDictionary(dictionary, "Width", 0), PDFInteger(std::numeric_limits<int>::max()));
+    const PDFInteger height = qBound<PDFInteger>(0, loader.readIntegerFromDictionary(dictionary, "Height", 0), PDFInteger(std::numeric_limits<int>::max()));
+    return qint64(width) * qint64(height);
+}
 
 std::optional<PDFOCRCompressionImageResult::Action> PDFOCRImageCompressor::ImageCompressionJob::checkImage(const PDFImage& image, const PDFDictionary* dictionary, PDFObjectReference reference, QString* message) const
 {
@@ -491,9 +568,16 @@ bool PDFOCRImageCompressor::ImageCompressionJob::encode(const QImage& decoded, c
         return true;
     }
 
-    // Black and white images: lossless re-encoding of the 1-bit samples
+    // Black and white images: lossless re-encoding of the 1-bit samples. They are written as 1-bit
+    // DeviceGray, which renders the same only for an image in DeviceGray or DeviceRGB without a
+    // decode array (R12a-6; ISO 32000-2, 8.6.4: CMYK, ICC, Separation, Indexed, ... keep their samples)
     if (bitonal)
     {
+        if (!(isDeviceGray || isDeviceRGB) || !image.getImageData().getDecode().empty())
+        {
+            encoded.result.message = PDFTranslationContext::tr("Only DeviceGray and DeviceRGB images without a decode array are re-encoded as black and white.");
+            return false;
+        }
         if (!PDFOCRImageCompressor::encodeBitonal(decoded, m_settings.bitonalEncoding, &encoded.stream, &encoded.result.encoding, &encoded.usesJbig2))
         {
             return false;
@@ -685,7 +769,15 @@ void PDFOCRImageCompressor::ImageCompressionJob::processImage(const PDFImage& im
     base.result.originalBytes = stream->getContent() ? stream->getContent()->size() : 0;
 
     QString message;
-    const std::optional<ImageResult::Action> action = checkImage(image, dictionary, reference, &message);
+    std::optional<ImageResult::Action> action = checkImage(image, dictionary, reference, &message);
+
+    // C-1: an image a lossy mode cannot show in the preview is never compressed lossy - the declared
+    // size before the decoding (nothing is decoded), the size of the decoder after it (below)
+    if (!action && m_settings.isKeepingUnpreviewableImages() && isAboveLossyBound(base.result.pixelSize.width(), base.result.pixelSize.height()))
+    {
+        action = ImageResult::Action::SkippedUnsupported;
+        message = PDFOCRImageCompressor::getKeptByLossyModesText();
+    }
 
     // Number of the images decoded at the same time (diagnostics of the memory)
     const bool decodes = !action.has_value();
@@ -716,6 +808,14 @@ void PDFOCRImageCompressor::ImageCompressionJob::processImage(const PDFImage& im
         catch (const PDFException& exception)
         {
             message = exception.getMessage();
+        }
+
+        // The decoder may follow the size of the stream (a DCT or JPX stream carries its own one)
+        if (m_settings.isKeepingUnpreviewableImages() && !decoded.isNull() && isAboveLossyBound(decoded.width(), decoded.height()))
+        {
+            action = ImageResult::Action::SkippedUnsupported;
+            message = PDFOCRImageCompressor::getKeptByLossyModesText();
+            decoded = QImage();
         }
     }
 
@@ -910,10 +1010,11 @@ void PDFOCRImageCompressor::processPages(const PDFDocument* document, const std:
         const size_t end = qMin(pages.size(), start + size_t(concurrency));
         auto processPage = [&](PDFInteger pageIndex)
         {
+            // An image a lossy mode keeps as it is (C-1) is not created at all: nothing of it is decoded
             environment.processPage(pageIndex, [&](const PDFImage& image, const PDFStream* stream, PDFObjectReference reference, QPointF dpi)
             {
                 job.processImage(image, stream, reference, pageIndex, dpi, environment.getCMS(), operationControl);
-            }, operationControl);
+            }, operationControl, [&job](PDFObjectReference reference) { return job.isImageToProcess(reference); });
         };
 
         if (concurrency > 1)
@@ -1003,6 +1104,85 @@ std::map<PDFObjectReference, std::vector<PDFInteger>> PDFOCRImageCompressor::get
     return usage;
 }
 
+QString PDFOCRImageCompressor::getKeptByLossyModesText()
+{
+    return PDFTranslationContext::tr("A lossy compression keeps the image as it is: it has more than 80 megapixels or is not among the first %1 images of its page, so it cannot be previewed.").arg(MaximumLossyPageImages);
+}
+
+std::set<PDFObjectReference> PDFOCRImageCompressor::getImagesKeptByLossyModes(const PDFDocument* document,
+                                                                             const std::vector<PDFInteger>& pages,
+                                                                             const PDFOperationControl* operationControl)
+{
+    std::set<PDFObjectReference> kept;
+    if (!document || pages.empty())
+    {
+        return kept;
+    }
+
+    // The image XObjects of each page in the order of their first drawing, each once (the list of the
+    // preview, PDFOCRCompressionPreview): one walk of the content per page, nothing decoded. Each page
+    // writes only its own slot. Bounded by the drawings of the content of the pages.
+    const PDFImageCompressor::Environment environment(document, PDFCMSPointer(new PDFCMSGeneric()));
+    const PDFInteger pageCount = PDFInteger(document->getCatalog()->getPageCount());
+    std::vector<std::vector<PDFObjectReference>> pageImages(pages.size());
+    std::vector<size_t> positions(pages.size());
+    for (size_t i = 0; i < positions.size(); ++i)
+    {
+        positions[i] = i;
+    }
+
+    auto collect = [&](size_t position)
+    {
+        const PDFInteger pageIndex = pages[position];
+        if (pageIndex < 0 || pageIndex >= pageCount)
+        {
+            return;
+        }
+
+        std::set<PDFObjectReference> seen;
+        std::vector<PDFObjectReference>& images = pageImages[position];
+        environment.processPagePlacements(pageIndex, [&images, &seen](PDFObjectReference reference, QPointF inches)
+        {
+            Q_UNUSED(inches);
+            if (reference.isValid() && seen.insert(reference).second)
+            {
+                images.push_back(reference);
+            }
+        }, operationControl);
+    };
+    PDFExecutionPolicy::execute(PDFExecutionPolicy::Scope::Page, positions.begin(), positions.end(), collect);
+
+    if (PDFOperationControl::isOperationCanceled(operationControl))
+    {
+        return std::set<PDFObjectReference>();
+    }
+
+    // Listed: among the first MaximumLossyPageImages of at least one page. Bounded by the images of the pages.
+    std::set<PDFObjectReference> listed;
+    std::set<PDFObjectReference> drawn;
+    for (const std::vector<PDFObjectReference>& images : pageImages)
+    {
+        for (size_t i = 0; i < images.size(); ++i)
+        {
+            drawn.insert(images[i]);
+            if (i < size_t(MaximumLossyPageImages))
+            {
+                listed.insert(images[i]);
+            }
+        }
+    }
+
+    for (const PDFObjectReference& reference : drawn)
+    {
+        if (!listed.count(reference) || ImageCompressionJob::getDeclaredPixels(document, reference) > MaximumLossyPixels)
+        {
+            kept.insert(reference);
+        }
+    }
+
+    return kept;
+}
+
 PDFDocument PDFOCRImageCompressor::compress(const PDFDocument* document,
                                             const std::vector<PDFInteger>& pages,
                                             const PDFOCRCompressionSettings& settings,
@@ -1032,8 +1212,22 @@ PDFDocument PDFOCRImageCompressor::compress(const PDFDocument* document,
     if (settings.isEnabled() && !pages.empty())
     {
         const std::set<PDFInteger> processedPages(pages.begin(), pages.end());
+        const std::vector<PDFInteger> orderedPages(processedPages.begin(), processedPages.end());
         ImageCompressionJob job(document, settings, processedPages, false);
-        processPages(document, std::vector<PDFInteger>(processedPages.begin(), processedPages.end()), job, memoryBudget, operationControl, progress);
+
+        // C-1, R12a-7: the images the preview of a lossy mode cannot show are known before any decoding
+        // (R12c-3: only for the settings of the tool Recognize Text)
+        if (settings.isKeepingUnpreviewableImages())
+        {
+            job.setKeptByLossyModes(getImagesKeptByLossyModes(document, orderedPages, operationControl));
+            if (PDFOperationControl::isOperationCanceled(operationControl))
+            {
+                return PDFDocument(std::move(storage), version, document->getSourceDataHash());
+            }
+        }
+
+        processPages(document, orderedPages, job, memoryBudget, operationControl, progress);
+        job.addKeptImages();
 
         if (PDFOperationControl::isOperationCanceled(operationControl))
         {

@@ -90,6 +90,7 @@ struct PDF4QTLIBAPPSHARED_EXPORT PDFAppOcrCanvasPointer
     Qt::MouseButton button = Qt::NoButton;
     Qt::MouseButtons buttons = Qt::NoButton;
     Qt::KeyboardModifiers modifiers = Qt::NoModifier;
+    bool isDoubleClick = false;         ///< The press is the second click of a double click (stage O4: the dialog of a region)
 };
 
 /// Answers the hit test of ONE kind (the review answers words, the regions answer regions, each
@@ -297,7 +298,9 @@ private:
 ///
 /// The source below is what a stage implements. Stage O3: the canvas part is the one source - the
 /// page with its view (index 0), then the words of the shown page in the reading order (its result
-/// when it matches the held revision), at most MAXIMUM_OBJECTS objects in all.
+/// when it matches the held revision), at most MAXIMUM_OBJECTS objects in all. Stage O4: the regions
+/// of the shown page (while they are shown) come between the page and the words - the objects
+/// 1 .. getRegionObjectCount(), by their reading order - and the words fill the rest of the bound.
 struct PDF4QTLIBAPPSHARED_EXPORT PDFAppOcrAccessibleObject
 {
     PDFAppOcrHitKind kind = PDFAppOcrHitKind::None;     ///< Word or Region; None = the page itself with its view (the source of the canvas, O2)
@@ -524,10 +527,22 @@ public:
     virtual int getObjectCount(PDFInteger pageIndex) const override;
     virtual PDFAppOcrAccessibleObject getObject(PDFInteger pageIndex, int index) const override;
 
-    /// The id of the word of the index of the words of the shown page (the object index + 1 of the source; 0 out of
-    /// range) and the version of that list (raised whenever the list is forgotten: a page, a result, a revision)
+    /// The id of the word of the index of the words of the shown page (the object index + 1 + getRegionObjectCount()
+    /// of the source; 0 out of range) and the version of that list and of the list of the regions (raised whenever
+    /// the lists are forgotten: a page, a result, a region, a revision)
     int getWordId(int index) const;
     quint64 getWordPlacesVersion() const { return m_wordPlacesVersion; }
+
+    /// THE REGIONS AMONG THE OBJECTS (stage O4): the regions of the shown page while the View menu shows them and the
+    /// record of the page matches the held revision, in their reading order (the order, then the order of making),
+    /// at most MAXIMUM_OBJECTS - 1; the objects 1 .. getRegionObjectCount() of the source
+    int getRegionObjectCount() const;
+
+    /// The id of the region of the index of the regions of the shown page (0 out of range)
+    int getRegionId(int index) const;
+
+    /// The region selected on the shown page (the regions part of the canvas; 0 = none)
+    int getSelectedRegionId() const;
 
     /// The words of the shown page for a screen reader (stage O3 B6; a child of the view)
     PDFAppOcrAccessibleWords* getAccessibleWords() const;
@@ -612,6 +627,13 @@ private:
     const std::vector<WordPlace>& getWordPlaces() const;
     void forgetWordPlaces();
 
+    /// The indices of the regions of the record of the shown page in their reading order (the accessible objects),
+    /// made with the places of the words and forgotten with them
+    const std::vector<int>& getRegionPlaces() const;
+
+    /// The record of the shown page, whose regions are shown (the View menu, a record matching the held revision)
+    const PDFOCRPageResult* getShownRegionRecord() const;
+
     /// The size of the page of the kind in points (the rotated crop box, or the working image)
     QSizeF getPagePointSize(ImageKind kind) const;
 
@@ -651,6 +673,7 @@ private:
     QPointer<PDFOCRReviewCursor> m_cursor;
     std::optional<ImageKind> m_dragPane;            ///< The pane of the press of a drag of the arbiter
     mutable std::vector<WordPlace> m_wordPlaces;
+    mutable std::vector<int> m_regionPlaces;
     mutable bool m_areWordPlacesOld = true;
     quint64 m_wordPlacesVersion = 1;
     QPointer<PDFAppOcrAccessibleWords> m_accessibleWords;  ///< A child of the view (stage O3 B6)

@@ -22,6 +22,8 @@
 
 #include "pdfappocrphase.h"
 #include "pdfapplocale.h"
+#include "pdfappocrexportdialog.h"
+#include "pdfappocroutputsection.h"
 #include "pdfappocrworkspace.h"
 
 namespace pdf
@@ -123,6 +125,11 @@ QString PDFAppOcrPhaseTexts::getStatusText(const PDFAppOcrConfirmFacts& facts)
                 // Frame 44
                 return tr("Profile %1 not loaded – its OCR engine is not available").arg(facts.otherEngineProfileName);
             }
+            if (facts.regionConflictPage >= 0)
+            {
+                // Frame 45: the run cannot start
+                return getRegionConflictStatusText(facts.regionConflictPage, facts.regionConflictFirst, facts.regionConflictSecond);
+            }
             if (facts.isExportOnly)
             {
                 // Frame 114
@@ -139,6 +146,11 @@ QString PDFAppOcrPhaseTexts::getStatusText(const PDFAppOcrConfirmFacts& facts)
                 return facts.replacedLayerPages.size() == 1
                         ? tr("Pages that already have text: the text layer from PDF4QT on page %1 is recognized again and replaced").arg(PDFAppLocale::formatPageNumbers(facts.replacedLayerPages))
                         : tr("Pages that already have text: the text layers from PDF4QT on pages %1 are recognized again and replaced").arg(PDFAppLocale::formatPageNumbers(facts.replacedLayerPages));
+            }
+            if (facts.isDrawnRegionsPolicy)
+            {
+                // Frame 19
+                return getDrawnRegionsStatusText();
             }
 
             const QString pageText = getCurrentPageText(facts);
@@ -207,6 +219,21 @@ QString PDFAppOcrPhaseTexts::getStatusText(const PDFAppOcrConfirmFacts& facts)
             if (facts.isExportOnly)
             {
                 return tr("Certified without permitted changes – Export in the toolbar saves the recognized text");
+            }
+
+            // Stage O4: the lossy compression waits for the preview (frame 35), the text may not leave the tool (103),
+            // the compression is confirmed (39)
+            if (facts.isCompressionNotConfirmed)
+            {
+                return PDFAppOcrOutputBlock::getNotConfirmedStatusText();
+            }
+            if (facts.isCopyRefused)
+            {
+                return PDFAppOcrExportTexts::getNotPermittedStatusText();
+            }
+            if (facts.confirmedCompressionPages > 0)
+            {
+                return PDFAppOcrOutputBlock::getConfirmedStatusText(facts.confirmedCompressionPages);
             }
 
             // The current page (frames 56, 117), else the end of the run, which made the result (frames 53 - 57)
@@ -287,6 +314,16 @@ QString PDFAppOcrPhaseTexts::joinNames(const QStringList& names)
 QString PDFAppOcrPhaseTexts::getNoEngineTitle()
 {
     return tr("No OCR engine in this installation");
+}
+
+QString PDFAppOcrPhaseTexts::getRegionConflictStatusText(PDFInteger pageIndex, const QString& firstName, const QString& secondName)
+{
+    return tr("Page %1: the regions “%2” and “%3” overlap").arg(PDFAppLocale::formatNumber(qint64(pageIndex) + 1), firstName, secondName);
+}
+
+QString PDFAppOcrPhaseTexts::getDrawnRegionsStatusText()
+{
+    return tr("Pages that already have text: only the drawn regions are recognized; a region over the existing text is not written");
 }
 
 QString PDFAppOcrPhaseTexts::getNoEngineText()

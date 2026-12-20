@@ -24,6 +24,7 @@
 #include "pdfapplocale.h"
 #include "pdfappleaveflow.h"
 #include "pdfappocrpagemenu.h"
+#include "pdfappocrregions.h"
 #include "pdfappocrworkspace.h"
 #include "pdfapppagelayout.h"
 #include "pdfapptoolhost.h"
@@ -259,8 +260,11 @@ QString PDFAppOcrRerunCompareDialog::getTitle(const PDFOCRRerunCandidate& candid
             // Frame 80
             return tr("Replace the corrected text of page %1?").arg(PDFAppOcrRerunHelper::formatPage(candidate.target.pageIndex));
 
-        case PDFOCRRerunTarget::Kind::None:
         case PDFOCRRerunTarget::Kind::Region:
+            // Stage O4 (no frame of its own: the comparison of frame 78 for a region)
+            return tr("Replace the text of the region with the new recognition?");
+
+        case PDFOCRRerunTarget::Kind::None:
             break;
     }
     return tr("Replace the text with the new recognition?");
@@ -290,8 +294,10 @@ QString PDFAppOcrRerunCompareDialog::getText(const PDFOCRRerunCandidate& candida
             return text;
         }
 
-        case PDFOCRRerunTarget::Kind::None:
         case PDFOCRRerunTarget::Kind::Region:
+            return (isSame ? tr("The region was recognized again with the same text.") : tr("The region was recognized again.")) + QChar(' ') + undoText;
+
+        case PDFOCRRerunTarget::Kind::None:
             break;
     }
     return undoText;
@@ -561,6 +567,46 @@ void PDFAppOcrRerunPart::registerPart()
 {
     PDFAppOcrContributions::addMoreItem(PDFAppOcrMoreGroup::Word, std::make_shared<PDFAppOcrRerunMenuItem>());
     PDFAppOcrContributions::addTool(std::make_shared<PDFAppOcrRerunTool>());
+
+    // Stage O4: "Recognize the region again" at the menu of a region and in the group LINE of "More"
+    PDFAppOcrContributions::addMenu(PDFAppOcrMenuPoint::Region, std::make_shared<PDFAppOcrRegionRerunMenuItem>(false));
+    PDFAppOcrContributions::addMoreItem(PDFAppOcrMoreGroup::Line, std::make_shared<PDFAppOcrRegionRerunMenuItem>(true));
+}
+
+void PDFAppOcrRerunPart::onRegionMenuTriggered()
+{
+    const QAction* action = qobject_cast<const QAction*>(sender());
+    if (!action || PDFDeferredDeletion::isRetired(this))
+    {
+        return;
+    }
+
+    bool isPage = false;
+    bool isRegion = false;
+    const qlonglong pageIndex = action->property(PDFAppOcrRegionRerunMenuItem::PAGE_PROPERTY).toLongLong(&isPage);
+    const int regionId = action->property(PDFAppOcrRegionRerunMenuItem::REGION_PROPERTY).toInt(&isRegion);
+    if (!isPage || !isRegion)
+    {
+        return;
+    }
+
+    // Qt reads the menu after QAction::triggered: the rerun starts from the event loop
+    m_queuedRegion = PDFOCRRerunTarget{ PDFOCRRerunTarget::Kind::Region, PDFInteger(pageIndex), regionId };
+    if (!m_isRegionQueued)
+    {
+        m_isRegionQueued = true;
+        QMetaObject::invokeMethod(this, &PDFAppOcrRerunPart::onRegionStartQueued, Qt::QueuedConnection);
+    }
+}
+
+void PDFAppOcrRerunPart::onRegionStartQueued()
+{
+    m_isRegionQueued = false;
+    if (!PDFDeferredDeletion::isRetired(this))
+    {
+        // The last call: a refusal is shown by startRerun
+        startRerun(m_queuedRegion);
+    }
 }
 
 void PDFAppOcrRerunPart::setReviewPage(QWidget* reviewPage)
@@ -614,6 +660,10 @@ QString PDFAppOcrRerunPart::getNothingFoundText(const PDFOCRRerunCandidate& cand
     if (candidate.target.kind == PDFOCRRerunTarget::Kind::Page)
     {
         return tr("The new recognition of page %1 found no text. The previous text is kept.").arg(PDFAppOcrRerunHelper::formatPage(candidate.target.pageIndex));
+    }
+    if (candidate.target.kind == PDFOCRRerunTarget::Kind::Region)
+    {
+        return tr("The previous text of the region is kept.");
     }
     return tr("The previous text of the line is kept.");
 }
@@ -1113,6 +1163,126 @@ void PDFAppOcrRerunPart::onAskQueued()
 QString PDFAppOcrRerunMenuItem::getText()
 {
     return tr("Recognize again…");
+}
+
+// -------------------------------------------------------------------------
+// PDFAppOcrRegionRerunMenuItem
+// -------------------------------------------------------------------------
+
+QString PDFAppOcrRegionRerunMenuItem::getText()
+{
+    return tr("Recognize the region again");
+}
+
+QString PDFAppOcrRegionRerunMenuItem::getAfterRecognitionText()
+{
+    // Frame 25: the disabled item before the first result of the page
+    return tr("Available after the recognition");
+}
+
+int PDFAppOcrRegionRerunMenuItem::getTargetRegion(PDFAppOcrWorkspace* workspace, const PDFAppOcrMenuTarget& target, bool isMoreItem)
+{
+    const PDFOCRDocumentState* state = workspace && !workspace->isShutDown() ? workspace->getState() : nullptr;
+    const PDFOCRPageResult* page = state && target.pageIndex >= 0 ? state->getSession()->getPage(target.pageIndex) : nullptr;
+    if (!page)
+    {
+        return 0;
+    }
+
+    if (!isMoreItem)
+    {
+        // The region of the menu, else the selected region of the canvas on the page of the target
+        if (target.regionId > 0)
+        {
+            return target.regionId;
+        }
+        const PDFAppOcrCanvasRegions* regions = PDFAppOcrCanvasRegions::get(workspace);
+        const PDFAppOcrRegionSelection selection = regions ? regions->getSelectedRegion() : PDFAppOcrRegionSelection();
+        return selection.isValid() && selection.pageIndex == target.pageIndex ? selection.regionId : 0;
+    }
+
+    // "More": the region of the block of the line (of the word); bounded by the blocks of one page
+    for (const PDFOCRBlock& block : page->blocks)
+    {
+        for (const PDFOCRLine& line : block.lines)
+        {
+            bool isTarget = target.lineId > 0 && line.id == target.lineId;
+            for (size_t i = 0; !isTarget && target.wordId > 0 && i < line.words.size(); ++i)
+            {
+                isTarget = line.words[i].id == target.wordId;
+            }
+            if (isTarget)
+            {
+                return block.regionId >= 0 && page->findRegion(block.regionId) ? block.regionId : 0;
+            }
+        }
+    }
+    return 0;
+}
+
+QString PDFAppOcrRegionRerunMenuItem::getRefusal(PDFAppOcrWorkspace* workspace, PDFInteger pageIndex, int regionId)
+{
+    PDFOCRDocumentState* state = workspace && !workspace->isShutDown() ? workspace->getState() : nullptr;
+    if (!state)
+    {
+        return getAfterRecognitionText();
+    }
+
+    // The guard of an edit; without a result of the page the text of frame 25
+    const PDFOCRReviewEdits edits(state);
+    if (edits.getPageEditRefusal(pageIndex) == PDFOCRPageEditRefusal::NoResult)
+    {
+        return getAfterRecognitionText();
+    }
+    const PDFOCRPartOutcome guard = edits.getPageEditGuard(pageIndex);
+    if (!guard.isDone())
+    {
+        return guard.reason;
+    }
+
+    const PDFOCRPageResult* page = state->getSession()->getPage(pageIndex);
+    const PDFOCRRegion* region = page ? page->findRegion(regionId) : nullptr;
+    if (!region)
+    {
+        return PDFOCRRerun::getNoRegionText();
+    }
+    if (region->type == PDFOCRRegionType::Exclude)
+    {
+        return PDFOCRRerun::getExcludedRegionText();
+    }
+    if (workspace->getRerun()->isRunning() || state->getActivity() != PDFOCRActivity::None)
+    {
+        return PDFOCRRerun::getBusyText();
+    }
+    return QString();
+}
+
+int PDFAppOcrRegionRerunMenuItem::populate(QMenu* menu, PDFAppOcrWorkspace* workspace, const PDFAppOcrMenuTarget& target) const
+{
+    PDFAppOcrRerunPart* part = PDFAppOcrRerunPart::get(workspace);
+    const int regionId = getTargetRegion(workspace, target, m_isMoreItem);
+    if (!menu || !part || regionId <= 0)
+    {
+        return 0;
+    }
+
+    // Disabled with the reason, never grayed silently (frame 25: "Available after the recognition")
+    const QString refusal = getRefusal(workspace, target.pageIndex, regionId);
+    QAction* action = menu->addAction(PDFThemeIcons::getIcon(QStringLiteral("play")), getText());
+    action->setObjectName(QStringLiteral("ocrRegionRerunAction"));
+    action->setProperty(PAGE_PROPERTY, qlonglong(target.pageIndex));
+    action->setProperty(REGION_PROPERTY, regionId);
+    action->setEnabled(refusal.isEmpty());
+    if (!refusal.isEmpty())
+    {
+        action->setToolTip(refusal);
+        action->setStatusTip(refusal);
+        menu->setToolTipsVisible(true);
+    }
+
+    // The action belongs to the menu, outside of the subtree of the part: a foreign sender
+    PDFDeferredDeletion::connect(action, &QAction::triggered, part, &PDFAppOcrRerunPart::onRegionMenuTriggered);
+    return 1;
 }
 
 int PDFAppOcrRerunMenuItem::populate(QMenu* menu, PDFAppOcrWorkspace* workspace, const PDFAppOcrMenuTarget& target) const

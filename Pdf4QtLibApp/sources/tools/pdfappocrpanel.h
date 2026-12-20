@@ -237,6 +237,9 @@ private:
     void onCardReview();
     void onCardManageLanguages();
     void onCardClose();
+    void onCardAction();
+    void onCardActionQueued();
+    void onOpenProjectClicked();
     void onCorrectionsAnswered(int code);
 
     /// Recognize Again of a stopped run: the pages of the run without a result (no slot: onAgainClicked calls it)
@@ -277,6 +280,8 @@ private:
     QPointer<QDialog> m_correctionsDialog;  ///< Frame 47, parented to the window, owned by the panel (setOwner)
     int m_lastFinishedPages = -1;       ///< The polled progress, which was told to the workspace
     bool m_isApplySummaryShown = false;
+    bool m_isCardActionQueued = false;  ///< onCardActionQueued is posted (stage O4)
+    QString m_cardActionId;             ///< The id of the card whose control was clicked
 };
 
 }   // namespace pdf

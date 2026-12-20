@@ -46,7 +46,8 @@ class PDFAppOcrWorkspace;
 /// THE TREE OF THE TAB REVIEW (frames convert-ocr-review 59, -review-filter 61, -review-context 74,
 /// -review-complete 82) over the shared cursor of the review (PDFOCRReviewCursor): the pages of the
 /// filter "Show" as groups, under a page its words - under "All words" the lines of the page with their
-/// words (frame 61; there is no region level, stage O4), under every other filter the words of the
+/// words (frame 61; the regions of stage O4 group the lines by the caption of their blocks, "Block 3
+/// (Text block)" names the region of the block - frame 62 - no level is added), under every other filter the words of the
 /// filter in the reading order (frame 59). Three columns: Text, Confidence, State.
 ///
 /// THE CAPTIONS OF THE BLOCKS (frame 61 "Block 3 (Text block)", stage O3 B5): under "All words" the rows of a
@@ -216,6 +217,10 @@ public:
 
     /// The caption of a block (frame 61): "Block 3 (Text block)"
     static QString getBlockText(int blockNumber, PDFOCRBlockType type);
+
+    /// The caption of a block of a region (stage O4, frame 62): "Block 3 (Text block)" with the name of the region;
+    /// an empty name gives the caption of the type
+    static QString getBlockText(int blockNumber, PDFOCRBlockType type, const QString& regionName);
 
 Q_SIGNALS:
     /// The rows changed by update() or by a load / release of a page (the part selects the current word again)

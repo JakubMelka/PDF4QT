@@ -33,6 +33,8 @@
 #include "pdfocrpagepass.h"
 #include "pdfthemeiconengine.h"
 
+#include <QAction>
+#include <QMenu>
 #include <QStringList>
 #include <QVBoxLayout>
 
@@ -240,6 +242,181 @@ void PDFAppOcrRemoveLayerBlock::updateState()
     // Nothing runs, and a checked page has a layer to remove (constant: the pages are kept)
     const bool isIdle = state && state->getActivity() == PDFOCRActivity::None && !workspace->isApplyPrepared() && !workspace->isRemovalRequested();
     m_button->setEnabled(isIdle && m_hasPages);
+}
+
+// -------------------------------------------------------------------------
+// PDFAppOcrRemoveLayerCommand
+// -------------------------------------------------------------------------
+
+PDFAppOcrRemoveLayerCommand::PDFAppOcrRemoveLayerCommand(PDFAppOcrWorkspace* workspace) :
+    BaseClass(workspace),
+    m_workspace(workspace)
+{
+    setObjectName(QLatin1String(OBJECT_NAME));
+}
+
+PDFAppOcrRemoveLayerCommand::~PDFAppOcrRemoveLayerCommand()
+{
+
+}
+
+PDFAppOcrRemoveLayerCommand* PDFAppOcrRemoveLayerCommand::get(PDFAppOcrWorkspace* workspace)
+{
+    if (!workspace || workspace->isShutDown() || PDFDeferredDeletion::isRetired(workspace))
+    {
+        return nullptr;
+    }
+
+    PDFAppOcrRemoveLayerCommand* command = workspace->findChild<PDFAppOcrRemoveLayerCommand*>(QLatin1String(OBJECT_NAME), Qt::FindDirectChildrenOnly);
+    return command ? command : new PDFAppOcrRemoveLayerCommand(workspace);
+}
+
+void PDFAppOcrRemoveLayerCommand::registerPart()
+{
+    PDFAppOcrContributions::addMenu(PDFAppOcrMenuPoint::Project, std::make_shared<PDFAppOcrRemoveLayerMenuItem>());
+}
+
+QString PDFAppOcrRemoveLayerCommand::getItemText()
+{
+    return tr("Remove the text layer from PDF4QT…");
+}
+
+QString PDFAppOcrRemoveLayerCommand::getItemDescription()
+{
+    return tr("On the checked pages; the text of other tools stays");
+}
+
+QString PDFAppOcrRemoveLayerCommand::getCertifiedDescription()
+{
+    return tr("Not available: the certification does not permit changes");
+}
+
+QString PDFAppOcrRemoveLayerCommand::getCertifiedStatusText()
+{
+    return tr("The document is certified – the text layer from PDF4QT cannot be removed");
+}
+
+QString PDFAppOcrRemoveLayerCommand::getRefusal(const PDFAppOcrWorkspace* workspace)
+{
+    const PDFOCRDocumentState* state = workspace && !workspace->isShutDown() ? workspace->getState() : nullptr;
+    if (!state || !state->getEnvironment())
+    {
+        return PDFOCRApplyPlanner::getNoDocumentText();
+    }
+
+    // Nothing may run (the block's rule): a recognition, a write, a removal already asked
+    if (state->getActivity() != PDFOCRActivity::None || workspace->isApplyPrepared() || workspace->isRemovalRequested())
+    {
+        return tr("Not available while the tool is working");
+    }
+
+    // The forecast of a removal of the checked pages (linear in the checked pages; only when the menu is built). A
+    // certified document says frame 105; any other gate its own reason.
+    PDFOCRApplyRequest request;
+    request.kind = PDFOCRToolPlan::Kind::RemoveLayer;
+    const PDFOCRApplyForecast forecast = PDFOCRApplyPlanner::forecast(state, request);
+    if (forecast.gates.contains(PDFOCRApplyPlanner::getCertifiedRemovalText()))
+    {
+        return getCertifiedDescription();
+    }
+    if (!forecast.outcome.isDone())
+    {
+        return forecast.outcome.reason;
+    }
+    return forecast.pagesToWrite.empty() ? PDFOCRApplyPlanner::getNoLayerToRemoveText() : QString();
+}
+
+void PDFAppOcrRemoveLayerCommand::onTriggered()
+{
+    // Qt reads the menu after QAction::triggered: the question from the event loop; the window of the menu parents it
+    if (const QAction* action = qobject_cast<const QAction*>(sender()))
+    {
+        if (const QMenu* menu = qobject_cast<const QMenu*>(action->parent()))
+        {
+            m_dialogParent = menu->parentWidget();
+        }
+    }
+    if (!m_isQueued)
+    {
+        m_isQueued = true;
+        QMetaObject::invokeMethod(this, &PDFAppOcrRemoveLayerCommand::onTriggeredQueued, Qt::QueuedConnection);
+    }
+}
+
+void PDFAppOcrRemoveLayerCommand::onTriggeredQueued()
+{
+    m_isQueued = false;
+    askRemoval();
+}
+
+QDialog* PDFAppOcrRemoveLayerCommand::askRemoval()
+{
+    if (m_question)
+    {
+        m_question->raise();
+        return m_question.data();
+    }
+    PDFAppOcrWorkspace* workspace = m_workspace.data();
+    if (!workspace || workspace->isShutDown() || !getRefusal(workspace).isEmpty())
+    {
+        return nullptr;
+    }
+
+    PDFOCRApplyRequest request;
+    request.kind = PDFOCRToolPlan::Kind::RemoveLayer;
+    const std::vector<PDFInteger> pages = PDFOCRApplyPlanner::forecast(workspace->getState(), request).pagesToWrite;
+
+    // Frame 112, as the block asks it: amber, "Remove Layer" Secondary with trash, "Cancel" Primary
+    QWidget* parent = m_dialogParent ? m_dialogParent->window() : nullptr;
+    PDFAppDocumentChoiceDialog* dialog = new PDFAppDocumentChoiceDialog(PDFThemeIcons::Badge::Warning, PDFAppOcrRemoveLayerBlock::getQuestionTitle(pages),
+                                                                        PDFAppOcrRemoveLayerBlock::getQuestionText(pages), 560, parent);
+    dialog->setObjectName(QStringLiteral("ocrRemoveLayerQuestion"));
+    QPushButton* removeButton = dialog->addChoice(tr("Remove Layer"), PDFAppDocumentChoice::Discard, false, false, QStringLiteral("ocrRemoveLayerConfirm"));
+    removeButton->setIcon(PDFThemeIcons::getIcon(QStringLiteral("trash")));
+    dialog->addChoice(tr("Cancel"), PDFAppDocumentChoice::Cancel, true, false, QStringLiteral("ocrRemoveLayerCancel"));
+
+    // Parented to the window, the question belongs to this object: the end of the workspace closes it unanswered
+    PDFDeferredDeletion::setOwner(dialog, this);
+    m_question = dialog;
+    PDFAppDocumentChoiceDialog::ask(dialog, this, &PDFAppOcrRemoveLayerCommand::onAnswered);
+    return dialog;
+}
+
+void PDFAppOcrRemoveLayerCommand::onAnswered(PDFAppDocumentChoice choice)
+{
+    m_question = nullptr;
+    PDFAppOcrWorkspace* workspace = m_workspace.data();
+    if (choice != PDFAppDocumentChoice::Discard || !workspace || workspace->isShutDown() || PDFDeferredDeletion::isRetired(this))
+    {
+        return;
+    }
+
+    // The last call: the GUI runs the shell from the event loop
+    workspace->requestRemoval();
+}
+
+int PDFAppOcrRemoveLayerMenuItem::populate(QMenu* menu, PDFAppOcrWorkspace* workspace, const PDFAppOcrMenuTarget& target) const
+{
+    Q_UNUSED(target);
+    PDFAppOcrRemoveLayerCommand* command = PDFAppOcrRemoveLayerCommand::get(workspace);
+    if (!menu || !command)
+    {
+        return 0;
+    }
+
+    // Frames 104 / 105: the second line is the tooltip and the status tip (the menu shows its tooltips); a refusal is
+    // the second line, a certified document says frame 105
+    const QString refusal = PDFAppOcrRemoveLayerCommand::getRefusal(workspace);
+    menu->setToolTipsVisible(true);
+    QAction* action = menu->addAction(PDFThemeIcons::getIcon(QStringLiteral("trash")), PDFAppOcrRemoveLayerCommand::getItemText());
+    action->setObjectName(QStringLiteral("ocrRemoveLayerAction"));
+    action->setEnabled(refusal.isEmpty());
+    action->setToolTip(refusal.isEmpty() ? PDFAppOcrRemoveLayerCommand::getItemDescription() : refusal);
+    action->setStatusTip(refusal == PDFAppOcrRemoveLayerCommand::getCertifiedDescription() ? PDFAppOcrRemoveLayerCommand::getCertifiedStatusText() : action->toolTip());
+
+    // The action belongs to the menu, outside of the subtree of the command: a foreign sender
+    PDFDeferredDeletion::connect(action, &QAction::triggered, command, &PDFAppOcrRemoveLayerCommand::onTriggered);
+    return 1;
 }
 
 // -------------------------------------------------------------------------

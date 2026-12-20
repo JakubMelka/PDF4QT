@@ -330,9 +330,15 @@ private:
     void onAskQueued();
 
     friend class PDFAppOcrRerunMenuItem;
+    friend class PDFAppOcrRegionRerunMenuItem;
 
     /// The slot of the menu item (the page and the word are properties of the sender action)
     void onMenuTriggered();
+
+    /// Stage O4: the slot of "Recognize the region again" (the page and the region are properties of the sender
+    /// action); the rerun starts from the event loop (no question: the region is the area)
+    void onRegionMenuTriggered();
+    void onRegionStartQueued();
 
     /// The menu item's request (queued: Qt reads the menu after QAction::triggered)
     void queueAsk(PDFInteger pageIndex, int wordId);
@@ -363,6 +369,48 @@ private:
     int m_comparePosition = 0;              ///< The page compared now, from 1 (0 = none)
     int m_sameTextPages = 0;                ///< The pages of the sequence skipped for the same text (B1)
     QString m_statusText;
+    PDFOCRRerunTarget m_queuedRegion;       ///< The region of a queued start (stage O4)
+    bool m_isRegionQueued = false;
+};
+
+/// "Recognize the region again" (stage O4, frames convert-ocr-region-context 25, -review-regions 62,
+/// -review-more 69): the rerun target Region of PDFOCRRerun. Registered twice: at the menu point Region (ORDER,
+/// its own group after the items of the region, 300) - the region of the target, else the selected region of
+/// the canvas (PDFAppOcrCanvasRegions::getSelectedRegion) - and in "More" (group LINE, MORE_ORDER) for the region
+/// of the block of the line or of the word, when the block has one (no item otherwise). Disabled with the reason as
+/// its tooltip and status tip: "Available after the recognition" without a result (frame 25), the guard of an edit,
+/// an excluded region, a rerun or a run that works. A triggered item starts the rerun from the event loop
+/// (PDFAppOcrRerunPart::startRerun: its card, its comparison).
+class PDF4QTLIBAPPSHARED_EXPORT PDFAppOcrRegionRerunMenuItem : public PDFAppOcrMenuContribution
+{
+    Q_DECLARE_TR_FUNCTIONS(pdf::PDFAppOcrRegionRerunMenuItem)
+
+public:
+    static constexpr int ORDER = 350;
+    static constexpr int MORE_ORDER = 70;
+
+    /// The page and the region of an action (properties of the action)
+    static constexpr const char* PAGE_PROPERTY = "pdf4qtOcrRerunRegionPage";
+    static constexpr const char* REGION_PROPERTY = "pdf4qtOcrRerunRegion";
+
+    explicit PDFAppOcrRegionRerunMenuItem(bool isMoreItem) : m_isMoreItem(isMoreItem) { }
+
+    virtual int getOrder() const override { return m_isMoreItem ? MORE_ORDER : ORDER; }
+    virtual int populate(QMenu* menu, PDFAppOcrWorkspace* workspace, const PDFAppOcrMenuTarget& target) const override;
+
+    /// "Recognize the region again" and its reason before the first result ("Available after the recognition")
+    static QString getText();
+    static QString getAfterRecognitionText();
+
+    /// The region the item acts on for the target (0 = none): the region of the target, the selected region of the
+    /// canvas on its page (point Region), the region of the block of the line or of the word ("More")
+    static int getTargetRegion(PDFAppOcrWorkspace* workspace, const PDFAppOcrMenuTarget& target, bool isMoreItem);
+
+    /// Why the region cannot be recognized again now (empty = it can)
+    static QString getRefusal(PDFAppOcrWorkspace* workspace, PDFInteger pageIndex, int regionId);
+
+private:
+    bool m_isMoreItem = false;
 };
 
 /// "Recognize again…" of the group WORD of "More" (frame 69, place 20): only on a word; disabled with

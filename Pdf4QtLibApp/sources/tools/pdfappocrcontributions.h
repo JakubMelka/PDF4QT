@@ -99,7 +99,9 @@ public:
 
     /// The place of the group in the menu: ascending; groups are divided by a separator.
     /// 100 - 199 pages (O2), 200 - 299 review (O3), 300 - 399 regions and image (O4), 400 - 499
-    /// project and export (O4), 500 - 599 languages (O5).
+    /// project and export (O4), 500 - 599 languages (O5). Below 100: the page settings of a page
+    /// row (50, O4: "Page settings…" before the items of O2). The Project menu: 400 Open / Save
+    /// project, 450 the removal of the text layer (its own group, so a separator divides them).
     virtual int getOrder() const = 0;
 
     /// \returns the number of the actions added
@@ -126,8 +128,11 @@ public:
 };
 
 /// What a stage gives to a button of the toolbar it builds (the languages menu button, "Regions",
-/// "View"): the toolbar part creates the button hidden (PDFAppOcrFeatures::apply), the stage that
-/// builds the feature attaches its panel and its slots to it, in its own file.
+/// "View", "Export"): the toolbar part creates the button hidden (PDFAppOcrFeatures::apply), the
+/// stage that builds the feature attaches its panel and its slots to it, in its own file. The
+/// buttons Project and Export are QMenus of their menu points (PDFAppOcrMenuPoint::Project /
+/// Export); a contribution of ExportMenu only keeps the enabled state and the tooltip of the button
+/// (the reason of a refusal, frame convert-ocr-export-not-permitted 103).
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppOcrToolbarContribution
 {
 public:
@@ -137,7 +142,7 @@ public:
     PDFAppOcrToolbarContribution(const PDFAppOcrToolbarContribution&) = delete;
     PDFAppOcrToolbarContribution& operator=(const PDFAppOcrToolbarContribution&) = delete;
 
-    /// The feature, whose button it serves (LanguagesMenu, RegionsMenu, ViewMenu)
+    /// The feature, whose button it serves (LanguagesMenu, RegionsMenu, ViewMenu, ExportMenu)
     virtual PDFAppOcrFeature getFeature() const = 0;
 
     /// Called once for every toolbar the tool builds (the shell builds it again after a change of
@@ -171,6 +176,12 @@ struct PDF4QTLIBAPPSHARED_EXPORT PDFAppOcrToolParts
 /// registers itself with the arbiter and removes itself again by the rule of pdfappocrcanvas.h
 /// (it holds the arbiter by QPointer). Nothing it creates keeps a pointer to the contribution
 /// object (the objects of the registry are not part of a tool). Neither call may close the tool.
+///
+/// The canvas (stage O4): only the active mode paints its marks; the arbiter has ONE hit provider
+/// per kind - the handles are held by the words (O3), so the regions register only the Region
+/// provider and hit-test their handles inside their own mode. A job of a part (export, project,
+/// compression preview) is a child of the part that started it, made over the state of the
+/// workspace; it cancels itself on a new revision and in its destructor.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppOcrToolContribution
 {
 public:

@@ -123,6 +123,11 @@ public:
     /// The stable identifier of a reason for the data of an assistant ("existing-text")
     static QString getSkipReasonId(PDFOCRApplySkipReason reason);
 
+    /// Stage O4: the stable identifier of the compression the write USED (PDFOCRApplyWork::compression is the
+    /// confirmed write compression of the planner - a lossy mode only after its preview): "off", "lossless",
+    /// "bitonal-text-scans", "custom"
+    static QString getCompressionData(PDFOCRCompressionMode mode);
+
     static QJsonArray toPageNumbers(std::vector<PDFInteger> pages);
     static QJsonArray toSkippedData(const std::vector<PDFOCRApplySkippedPage>& skipped);
 
@@ -188,6 +193,22 @@ QString PDFDocumentToolOcrHelper::formatSkipped(const std::vector<PDFOCRApplySki
         parts << tr("%1: %2", "pages: the reason they are not written").arg(formatPages(std::move(pages)), PDFOCRApplyPlanner::getSkipReasonText(reason));
     }
     return parts.join(QStringLiteral(" · "));
+}
+
+QString PDFDocumentToolOcrHelper::getCompressionData(PDFOCRCompressionMode mode)
+{
+    switch (mode)
+    {
+        case PDFOCRCompressionMode::Off:
+            return QStringLiteral("off");
+        case PDFOCRCompressionMode::Lossless:
+            return QStringLiteral("lossless");
+        case PDFOCRCompressionMode::BitonalTextScans:
+            return QStringLiteral("bitonal-text-scans");
+        case PDFOCRCompressionMode::Custom:
+            return QStringLiteral("custom");
+    }
+    return QStringLiteral("off");
 }
 
 QString PDFDocumentToolOcrHelper::getSkipReasonId(PDFOCRApplySkipReason reason)
@@ -514,7 +535,7 @@ PDFDocumentToolResult PDFDocumentToolOcrHelper::executeApply(const PDFOCRToolPla
     result.data.insert(QStringLiteral("notWritten"), toSkippedData(notWritten));
     result.data.insert(QStringLiteral("writtenWords"), report.writtenWords);
     result.data.insert(QStringLiteral("usedAllResults"), forecast.usedAllResults);
-    result.data.insert(QStringLiteral("compression"), work.compression.mode == PDFOCRCompressionMode::Lossless ? QStringLiteral("lossless") : QStringLiteral("off"));
+    result.data.insert(QStringLiteral("compression"), PDFDocumentToolOcrHelper::getCompressionData(work.compression.mode));
     result.data.insert(QStringLiteral("signatureCount"), PDFForm::getSignatureCount(document));
     result.data.insert(QStringLiteral("signatureImpact"), QStringLiteral("incremental-save"));
     result.data.insert(QStringLiteral("certified"), isCertificationRemoved);

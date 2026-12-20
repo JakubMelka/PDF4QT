@@ -26,12 +26,14 @@
 #include "pdfappocrcontributions.h"
 #include "pdfappocrfeatures.h"
 #include "pdfappocrpagemenu.h"
+#include "pdfappocrpagesettings.h"
 #include "pdfappocrworkspace.h"
 #include "pdfcomponentdelegates.h"
 #include "pdfdeferreddeletion.h"
 #include "pdffluentwidgets.h"
 #include "pdfocrdocumentstate.h"
 #include "pdfocrpagepass.h"
+#include "pdfocrregionedits.h"
 #include "pdfocrreviewcursor.h"
 
 #include <QItemSelectionModel>
@@ -285,6 +287,25 @@ PDFAppOcrPageRow PDFAppOcrPageListModel::getRow(PDFInteger pageIndex) const
     input.isInWork = state->isPageInWork(pageIndex);
     input.isChecked = state->getCheckedPages().count(pageIndex) > 0;
     input.isCurrent = workspace->getCurrentPage() == pageIndex;
+
+    // Stage O4 (this one row): the regions of the record, the conflict the plan names, the own settings and the
+    // perspective of the page (bounded by the regions of one page and the languages of the catalog)
+    if (input.result)
+    {
+        for (const PDFOCRRegion& region : input.result->regions)
+        {
+            ++(region.type == PDFOCRRegionType::Exclude ? input.excludedRegions : input.recognizedRegions);
+        }
+    }
+    input.hasRegionConflict = m_conflictPages.count(pageIndex) > 0;
+    const PDFOCRRegionEdits edits(state);
+    if (edits.isPageExceptionOn(pageIndex))
+    {
+        const PDFOCRPageSettings settings = edits.getPageSettings(pageIndex);
+        const QStringList names = settings.languages ? PDFAppOcrPageSettingsTexts::getLanguageNames(workspace, *settings.languages) : QStringList();
+        input.exceptionTag = PDFAppOcrPageSettingsTexts::getTagText(names, settings);
+    }
+    input.isPerspectiveCorrected = edits.getPerspective(pageIndex).has_value();
     return PDFAppOcrPageTexts::createRow(input);
 }
 
@@ -401,6 +422,7 @@ void PDFAppOcrPageListModel::updateFacts()
     // tool (W03), the plan the confirm button starts; nothing is planned here (bounded by its pages)
     std::map<PDFInteger, PDFOCRRunPagePlan> forecast;
     std::vector<PDFInteger> skipped;
+    std::set<PDFInteger> conflictPages;
     if (m_pageCount > 0)
     {
         const PDFOCRRunPlan& plan = workspace->getRunPlan();
@@ -410,7 +432,7 @@ void PDFAppOcrPageListModel::updateFacts()
             {
                 continue;
             }
-            if (pagePlan.outcome == PDFOCRRunPagePlan::Outcome::Skip || pagePlan.isResolutionReduced)
+            if (pagePlan.outcome == PDFOCRRunPagePlan::Outcome::Skip || pagePlan.isResolutionReduced || pagePlan.isRegionOverText)
             {
                 forecast[pagePlan.pageIndex] = pagePlan;
             }
@@ -421,6 +443,15 @@ void PDFAppOcrPageListModel::updateFacts()
         }
         std::sort(skipped.begin(), skipped.end());
         skipped.erase(std::unique(skipped.begin(), skipped.end()), skipped.end());
+
+        // Stage O4: the pages with overlapping regions (frame 45; bounded by the conflicts of the plan, one per page)
+        for (const std::pair<PDFInteger, QString>& conflict : plan.regionConflicts)
+        {
+            if (conflict.first >= 0 && conflict.first < m_pageCount)
+            {
+                conflictPages.insert(conflict.first);
+            }
+        }
     }
 
     // The results: done and attention, kept between the updates - only the result pages the state
@@ -466,6 +497,7 @@ void PDFAppOcrPageListModel::updateFacts()
     }
     std::set<PDFInteger> attention(skipped.cbegin(), skipped.cend());
     attention.insert(m_resultAttentionPages.cbegin(), m_resultAttentionPages.cend());
+    attention.insert(conflictPages.cbegin(), conflictPages.cend());
     const int done = int(m_donePages.size());
     for (const PDFInteger pageIndex : pagePass->select(PDFOCRPagePass::Selection::WithErrors))
     {
@@ -496,9 +528,11 @@ void PDFAppOcrPageListModel::updateFacts()
                            toReview != m_chipPages[int(Filter::ToReview)];
     const bool isForecastChanged = forecast.size() != m_forecast.size() ||
                                    !std::equal(forecast.cbegin(), forecast.cend(), m_forecast.cbegin(),
-                                               PDFAppOcrPageListModel::isSameForecast);
+                                               PDFAppOcrPageListModel::isSameForecast) ||
+                                   conflictPages != m_conflictPages;
 
     m_forecast = std::move(forecast);
+    m_conflictPages = std::move(conflictPages);
     m_counts = counts;
     m_chipPages[int(Filter::Skipped)] = std::move(skipped);
     m_chipPages[int(Filter::Attention)] = std::move(attentionPages);
@@ -524,7 +558,7 @@ bool PDFAppOcrPageListModel::isSameForecast(const std::pair<const PDFInteger, PD
 {
     return left.first == right.first && left.second.outcome == right.second.outcome && left.second.skipReason == right.second.skipReason &&
            left.second.isResolutionReduced == right.second.isResolutionReduced && left.second.usedDpi == right.second.usedDpi &&
-           left.second.requestedDpi == right.second.requestedDpi;
+           left.second.requestedDpi == right.second.requestedDpi && left.second.isRegionOverText == right.second.isRegionOverText;
 }
 
 std::vector<PDFInteger> PDFAppOcrPageListModel::computeRows() const
@@ -572,6 +606,7 @@ void PDFAppOcrPageListModel::onRevisionChanged()
     m_pageCount = state ? state->getPageCount() : 0;
     m_currentPage = m_workspace ? m_workspace->getCurrentPage() : -1;
     m_forecast.clear();
+    m_conflictPages.clear();
     for (std::vector<PDFInteger>& pages : m_chipPages)
     {
         pages.clear();
@@ -729,6 +764,7 @@ PDFAppOcrPageListPart::PDFAppOcrPageListPart(PDFAppOcrWorkspace* workspace, QWid
         // The footer (11): "3 of 48 pages will be skipped" under a chip (frame 9)
         PDFLabel* footer = new PDFLabel(QString(), PDFThemeFonts::Role::CaptionRegular, PDFThemeColors::TextSecondary, footerSlot);
         footer->setObjectName(QStringLiteral("ocrPageListFooterText"));
+        footer->setTextFormat(Qt::PlainText);
         footer->setContentsMargins(10, 6, 10, 6);
         footer->setWordWrap(true);
         footerLayout->addWidget(footer);

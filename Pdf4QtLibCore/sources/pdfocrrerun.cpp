@@ -363,13 +363,23 @@ bool PDFOCRRerun::isRerunAlive(const QPointer<PDFOCRRerun>& self, quint64 genera
     return self && m_isRunning && m_generation == generation && m_state && m_state->isCurrentRevision(m_revision);
 }
 
+QString PDFOCRRerun::getNoRegionText()
+{
+    return PDFTranslationContext::tr("The region is not on the page any more; there is nothing to recognize again.");
+}
+
+QString PDFOCRRerun::getExcludedRegionText()
+{
+    return PDFTranslationContext::tr("An excluded region is never recognized.");
+}
+
+QString PDFOCRRerun::getRegionChangedText()
+{
+    return PDFTranslationContext::tr("The region was moved, resized or given other settings after it was recognized again; the current text is kept.");
+}
+
 PDFOCRPartOutcome PDFOCRRerun::start(const PDFOCRRerunTarget& target)
 {
-    if (target.kind == PDFOCRRerunTarget::Kind::Region)
-    {
-        return PDFOCRPartOutcome::notBuilt("O4");
-    }
-
     if (m_isRunning)
     {
         return PDFOCRPartOutcome::refused(PDFTranslationContext::tr("The text is already being recognized again."));
@@ -443,9 +453,22 @@ PDFOCRPartOutcome PDFOCRRerun::startArea(const PDFOCRRerunTarget& target)
         return PDFOCRPartOutcome::refused(PDFOCRReviewEdits::getRefusalText(PDFOCRPageEditRefusal::NoResult, target.pageIndex));
     }
 
-    // The box of the word or of the line
+    // The box of the word or of the line, the rectangle of the region
     PDFOCRQuad quad;
-    if (target.kind == PDFOCRRerunTarget::Kind::Word)
+    const PDFOCRRegion* targetRegion = nullptr;
+    if (target.kind == PDFOCRRerunTarget::Kind::Region)
+    {
+        targetRegion = page->findRegion(target.id);
+        if (!targetRegion)
+        {
+            return PDFOCRPartOutcome::refused(getNoRegionText());
+        }
+        if (targetRegion->type == PDFOCRRegionType::Exclude)
+        {
+            return PDFOCRPartOutcome::refused(getExcludedRegionText());
+        }
+    }
+    else if (target.kind == PDFOCRRerunTarget::Kind::Word)
     {
         const PDFOCRWord* word = page->findWord(target.id);
         if (!word)
@@ -472,17 +495,17 @@ PDFOCRPartOutcome PDFOCRRerun::startArea(const PDFOCRRerunTarget& target)
     }
 
     // A box of zero size (a project, an imported layer) has nothing to recognize
-    if (!quad.isValid())
+    if (!targetRegion && !quad.isValid())
     {
         return PDFOCRPartOutcome::refused(getNoBoxText());
     }
 
     // A margin of a quarter of the height of the box (perpendicular to its baseline - on a turned
     // page too), grown along the box and its normal, then clipped by the page (an area outside of
-    // it is nothing to recognize)
+    // it is nothing to recognize); a region is its rectangle
     const PDFPage* pdfPage = environment->getDocument()->getCatalog()->getPage(size_t(target.pageIndex));
     const QRectF pageBox = pdfPage ? pdfPage->getMediaBox().normalized() : QRectF();
-    QRectF area = getArea(quad).intersected(pageBox);
+    QRectF area = (targetRegion ? targetRegion->rect.normalized() : getArea(quad)).intersected(pageBox);
 
     if (area.isEmpty())
     {
@@ -506,7 +529,11 @@ PDFOCRPartOutcome PDFOCRRerun::startArea(const PDFOCRRerunTarget& target)
         return PDFOCRPartOutcome::refused(PDFTranslationContext::tr("The recognition engine is not available."));
     }
 
-    configuration.layout = target.kind == PDFOCRRerunTarget::Kind::Word ? PDFOCRLayout::SingleWord : PDFOCRLayout::SingleLine;
+    // A region keeps the layout of the page (the job applies the overrides of the region itself)
+    if (!targetRegion)
+    {
+        configuration.layout = target.kind == PDFOCRRerunTarget::Kind::Word ? PDFOCRLayout::SingleWord : PDFOCRLayout::SingleLine;
+    }
     configuration.workerCount = 1;
     configuration.detectBlankPages = false;
 
@@ -530,12 +557,22 @@ PDFOCRPartOutcome PDFOCRRerun::startArea(const PDFOCRRerunTarget& target)
             regions.push_back(region);
         }
     }
-    PDFOCRRegion temporaryRegion;
-    temporaryRegion.id = regionId;
-    temporaryRegion.type = PDFOCRRegionType::Recognize;
-    temporaryRegion.rect = area;
-    temporaryRegion.order = 1;
-    regions.push_back(temporaryRegion);
+    if (targetRegion)
+    {
+        // The region itself with its id and its overrides: its new blocks name it
+        PDFOCRRegion region = *targetRegion;
+        region.rect = area;
+        regions.push_back(std::move(region));
+    }
+    else
+    {
+        PDFOCRRegion temporaryRegion;
+        temporaryRegion.id = regionId;
+        temporaryRegion.type = PDFOCRRegionType::Recognize;
+        temporaryRegion.rect = area;
+        temporaryRegion.order = 1;
+        regions.push_back(temporaryRegion);
+    }
 
     // The rerun first, the state after it (its signals run slots)
     m_target = target;
@@ -550,6 +587,7 @@ PDFOCRPartOutcome PDFOCRRerun::startArea(const PDFOCRRerunTarget& target)
     m_area = area;
     m_regions = std::move(regions);
     m_currentText = currentText;
+    m_targetRegion = targetRegion ? std::optional<PDFOCRRegion>(*targetRegion) : std::nullopt;
     if (PDFOCRRerunData* data = m_state->getRevisionData<PDFOCRRerunData>(m_revision))
     {
         *data = PDFOCRRerunData();
@@ -650,8 +688,37 @@ bool PDFOCRRerun::getCurrentWords(const PDFOCRRerunTarget& target, QString* text
             return true;
         }
 
-        case PDFOCRRerunTarget::Kind::None:
         case PDFOCRRerunTarget::Kind::Region:
+        {
+            // The words of the region by the ONE rule of the apply (PDFOCRSession::isWordOfRegion, R12a-4): the
+            // blocks that name it and the words of the blocks of the whole page inside it (bounded by the words of
+            // the page); none = no text
+            const PDFOCRRegion* region = page->findRegion(target.id);
+            if (!region)
+            {
+                return false;
+            }
+            QStringList lineTexts;
+            for (size_t blockIndex = 0; blockIndex < page->blocks.size(); ++blockIndex)
+            {
+                const PDFOCRBlock& block = page->blocks[blockIndex];
+                for (size_t lineIndex = 0; lineIndex < block.lines.size(); ++lineIndex)
+                {
+                    PDFOCRLine regionLine = block.lines[lineIndex];
+                    std::erase_if(regionLine.words, [&block, region](const PDFOCRWord& word) { return !PDFOCRSession::isWordOfRegion(block, word, *region); });
+                    if (regionLine.words.empty())
+                    {
+                        continue;
+                    }
+                    lineTexts << regionLine.getText();
+                    PDFOCRRerunHelper::addLine(regionLine, int(blockIndex) + 1, int(lineIndex) + 1, false, words);
+                }
+            }
+            *text = lineTexts.join(QChar('\n'));
+            return true;
+        }
+
+        case PDFOCRRerunTarget::Kind::None:
             break;
     }
 
@@ -778,8 +845,14 @@ void PDFOCRRerun::onJobPageFinished(const PDFOCRPageResult& result)
 
     m_hasResult = true;
     std::vector<PDFOCRWord> words;
-    PDFOCRRerunCandidate candidate = createAreaCandidate(result, &words);
-    finish(std::move(candidate), std::move(words));
+    PDFOCRPageResult regionResult;
+    PDFOCRRerunCandidate candidate = createAreaCandidate(result, &words, &regionResult);
+    if (m_target.kind == PDFOCRRerunTarget::Kind::Region)
+    {
+        // The words of a region are its blocks (kept in regionResult)
+        words.clear();
+    }
+    finish(std::move(candidate), std::move(words), std::move(regionResult));
 }
 
 void PDFOCRRerun::onJobFinished(const PDFOCRJobSummary& summary)
@@ -824,7 +897,7 @@ void PDFOCRRerun::onJobLost()
     finish(createEnded(PDFOCRPartOutcome{ PDFOCRPartStatus::Canceled, PDFOCRRuntime::getRefusalText(PDFOCRRuntimeRefusal::ShutDown) }), std::vector<PDFOCRWord>());
 }
 
-PDFOCRRerunCandidate PDFOCRRerun::createAreaCandidate(const PDFOCRPageResult& result, std::vector<PDFOCRWord>* words) const
+PDFOCRRerunCandidate PDFOCRRerun::createAreaCandidate(const PDFOCRPageResult& result, std::vector<PDFOCRWord>* words, PDFOCRPageResult* regionResult) const
 {
     PDFOCRRerunCandidate candidate;
     candidate.revision = m_revision;
@@ -858,6 +931,10 @@ PDFOCRRerunCandidate PDFOCRRerun::createAreaCandidate(const PDFOCRPageResult& re
 
     candidate.result = PDFOCRRerunCandidate::Result::Found;
     candidate.newText = PDFOCRRerunHelper::joinTexts(*words);
+    if (m_target.kind == PDFOCRRerunTarget::Kind::Region)
+    {
+        *regionResult = result;
+    }
 
     // The comparison: the line of the target, the word replaced by the new words (or the whole line)
     QString currentText;
@@ -1028,6 +1105,11 @@ void PDFOCRRerun::releaseWork()
 
 void PDFOCRRerun::finish(PDFOCRRerunCandidate candidate, std::vector<PDFOCRWord> words)
 {
+    finish(std::move(candidate), std::move(words), PDFOCRPageResult());
+}
+
+void PDFOCRRerun::finish(PDFOCRRerunCandidate candidate, std::vector<PDFOCRWord> words, PDFOCRPageResult regionResult)
+{
     // The rerun first: it ends, its job goes back to the runtime
     releaseWork();
     m_isRunning = false;
@@ -1047,6 +1129,8 @@ void PDFOCRRerun::finish(PDFOCRRerunCandidate candidate, std::vector<PDFOCRWord>
             data->hasCandidate = true;
             data->candidate = std::move(candidate);
             data->words = std::move(words);
+            data->regionResult = std::move(regionResult);
+            data->region = m_targetRegion;
         }
 
         // The state back (its signals run slots)
@@ -1186,6 +1270,8 @@ PDFOCRPartOutcome PDFOCRRerun::applyCandidate(bool accept)
     PDFOCRRerunData* data = m_state->getRevisionData<PDFOCRRerunData>(revision);
     const PDFOCRRerunCandidate candidate = data->candidate;
     const std::vector<PDFOCRWord> words = std::move(data->words);
+    const PDFOCRPageResult regionResult = std::move(data->regionResult);
+    const std::optional<PDFOCRRegion> recognizedRegion = std::move(data->region);
     *data = PDFOCRRerunData();
 
     std::optional<PDFOCRPageResult> pageCandidate;
@@ -1212,6 +1298,18 @@ PDFOCRPartOutcome PDFOCRRerun::applyCandidate(bool accept)
     if (!guard.isDone())
     {
         return guard;
+    }
+
+    // R12a-11: the region must be the one that was recognized (its place and its settings decide the new words)
+    if (candidate.target.kind == PDFOCRRerunTarget::Kind::Region)
+    {
+        const PDFOCRPageResult* page = m_state->getSession()->getPage(candidate.target.pageIndex);
+        const PDFOCRRegion* region = page ? page->findRegion(candidate.target.id) : nullptr;
+        if (!region || !recognizedRegion || region->rect != recognizedRegion->rect || region->type != recognizedRegion->type ||
+            region->configuration != recognizedRegion->configuration)
+        {
+            return PDFOCRPartOutcome::refused(getRegionChangedText());
+        }
     }
 
     // The text the user compared with must be the text of now
@@ -1270,8 +1368,17 @@ PDFOCRPartOutcome PDFOCRRerun::applyCandidate(bool accept)
             return PDFOCRPartOutcome::done();
         }
 
-        case PDFOCRRerunTarget::Kind::None:
         case PDFOCRRerunTarget::Kind::Region:
+        {
+            // The blocks of the region are replaced by the new blocks of the region, in place
+            if (session->applyCandidate(candidate.target.pageIndex, regionResult, PDFOCRSession::CandidateMode::ReplaceRegion, candidate.target.id))
+            {
+                return PDFOCRPartOutcome::done();
+            }
+            break;
+        }
+
+        case PDFOCRRerunTarget::Kind::None:
             break;
     }
 

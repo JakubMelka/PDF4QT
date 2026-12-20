@@ -36,11 +36,14 @@
 #include "pdfocrdocumentstate.h"
 #include "pdfocrengine.h"
 #include "pdfocrenvironment.h"
+#include "pdfocrexport.h"
 #include "pdfocrlanguages.h"
 #include "pdfocrmodelmanager.h"
 #include "pdfocrpagepass.h"
 #include "pdfocrpagepreparer.h"
 #include "pdfocrparts.h"
+#include "pdfocrproject.h"
+#include "pdfocrregionedits.h"
 #include "pdfocrrerun.h"
 #include "pdfocrreviewedits.h"
 #include "pdfocrrun.h"
@@ -114,6 +117,7 @@ private slots:
     void passThumbnails();
     void passNewRevision();
     void passOwnLayer();
+    void passOwnLayerBesideUnappliedResults();
     void passSelections();
     void passEstimate();
     void passSkew();
@@ -155,6 +159,11 @@ private slots:
     // corrected page
     void runProgressWorkerCount();
     void rerunWordReplacesTheWord();
+    void rerunRegionReplacesItsBlocks();
+    void rerunRegionTakesTheTextItCovers();
+    void rerunRegionChangedAfterTheRerun();
+    void rerunRegionKeepsTheReadingOrder();
+    void rerunRegionCutsALine();
     void rerunLineKeepCurrent();
     void rerunNothingFound();
     void rerunRefusals();
@@ -195,6 +204,11 @@ private:
     /// SingleLine \p lineText (an empty text: no word), anything else "recognized line"; the
     /// configurations the engine saw are recorded. Waits like setHandler (m_allowed).
     void setRerunHandler(const QString& wordText, const QString& lineText);
+
+    /// R12c-1: a page of ONE block (regionId -1) of the lines of \p lines, line i at y 5 + 18 i (12 pt high),
+    /// the words of a line at x 5, 45, 85, ... (30 pt wide); then the region \p regionRect added, rerun and
+    /// accepted. \returns the id of the region (0 = a step failed)
+    int rerunRegionOverOneBlock(PDFOCRDocumentState& state, PDFOCRRuntime* runtime, const std::vector<QStringList>& lines, const QRectF& regionRect);
 
     /// The configurations the engine saw since setRerunHandler
     std::vector<PDFOCRConfiguration> getSeenConfigurations();
@@ -885,6 +899,20 @@ void OCRRunTest::plannerExistingText_data()
     QTest::newRow("visible text, drawn region beside the text") << int(C::VisibleText) << false << true << int(T::AddInRegions) << int(M::Skip) << 1 << int(O::Recognize) << int(S::None) << false << false;
     QTest::newRow("region over the text, skip") << int(C::Image) << false << true << int(T::OnlyPagesWithoutText) << int(M::Skip) << 2 << int(O::Skip) << int(S::NeedsDecision) << false << false;
     QTest::newRow("region over the text, review only") << int(C::Image) << false << true << int(T::OnlyPagesWithoutText) << int(M::ReviewOnly) << 2 << int(O::Recognize) << int(S::None) << true << false;
+
+    // Frame convert-ocr-drawn-regions (19, "Recognize only the drawn regions"): a region over the existing text is
+    // recognized for export only, whatever the policy of the mixed pages says ("Page 4: its region covers the existing
+    // text, so it is recognized for export only"); a region beside the text is recognized and written; a page without
+    // regions needs the decision of the mixed pages (a page of visible text cannot be masked)
+    QTest::newRow("drawn regions, region over the text, skip") << int(C::VisibleText) << false << true << int(T::AddInRegions) << int(M::Skip) << 2 << int(O::Recognize) << int(S::None) << true << false;
+    QTest::newRow("drawn regions, region over the text, review only") << int(C::VisibleText) << false << true << int(T::AddInRegions) << int(M::ReviewOnly) << 2 << int(O::Recognize) << int(S::None) << true << false;
+    QTest::newRow("drawn regions, region over the text, mask") << int(C::VisibleText) << false << true << int(T::AddInRegions) << int(M::MaskExistingText) << 2 << int(O::Recognize) << int(S::None) << true << false;
+    QTest::newRow("drawn regions, region over the text of a mixed page, mask") << int(C::Mixed) << false << true << int(T::AddInRegions) << int(M::MaskExistingText) << 2 << int(O::Recognize) << int(S::None) << true << false;
+    QTest::newRow("drawn regions, region beside the text, review only") << int(C::VisibleText) << false << true << int(T::AddInRegions) << int(M::ReviewOnly) << 1 << int(O::Recognize) << int(S::None) << false << false;
+    QTest::newRow("drawn regions, region beside the text, mask") << int(C::VisibleText) << false << true << int(T::AddInRegions) << int(M::MaskExistingText) << 1 << int(O::Recognize) << int(S::None) << false << false;
+    QTest::newRow("drawn regions, none drawn, review only") << int(C::VisibleText) << false << true << int(T::AddInRegions) << int(M::ReviewOnly) << 0 << int(O::Recognize) << int(S::None) << true << false;
+    QTest::newRow("drawn regions, none drawn, mask") << int(C::VisibleText) << false << true << int(T::AddInRegions) << int(M::MaskExistingText) << 0 << int(O::Skip) << int(S::NeedsDecision) << false << false;
+    QTest::newRow("drawn regions, scan without text, region") << int(C::Image) << false << false << int(T::AddInRegions) << int(M::Skip) << 2 << int(O::Recognize) << int(S::None) << false << false;
 }
 
 void OCRRunTest::plannerExistingText()
@@ -929,6 +957,10 @@ void OCRRunTest::plannerExistingText()
     QCOMPARE(pagePlan.isTextMasked, isTextMasked);
     QCOMPARE(pagePlan.skipText.isEmpty(), outcome != int(PDFOCRRunPagePlan::Outcome::Skip));
     QCOMPARE(plan.recognizeCount + plan.skipCount, 1);
+
+    // The fact of the detail of the row of frame 19 ("Region over the text · export only"): a region over a text of the
+    // page under "Recognize only the drawn regions" (the scan without text rectangles has none)
+    QCOMPARE(pagePlan.isRegionOverText, textPolicy == int(PDFOCRExistingTextPolicy::AddInRegions) && region == 2 && hasTextRectangles);
 }
 
 void OCRRunTest::plannerCorrectedPages()
@@ -1636,6 +1668,27 @@ void OCRRunTest::passOwnLayer()
         QCOMPARE(state.getSession()->getPage(0)->getText().trimmed(), QStringLiteral("session"));
         QVERIFY(state.hasUnappliedResults());
     }
+}
+
+void OCRRunTest::passOwnLayerBesideUnappliedResults()
+{
+    // Stage O4 (the unsaved work): the own layer read back is whole in the document - also when another page has a
+    // result that is not applied (then markResultsApplied must not run: it would say the other result is applied)
+    const PDFDocumentPointer original = createDocument(2);
+    const PDFDocumentPointer document = addOwnLayer(*original, 0, QStringLiteral("layered"));
+    QVERIFY(document);
+
+    PDFOCRDocumentState state(nullptr);
+    setDocument(state, document);
+    QVERIFY(state.setPageResult(state.getRevision(), createResult(1, PDFOCRPagePreparer::computePageFingerprint(document.data(), 1), QStringLiteral("session"))));
+    QVERIFY(state.isPageWorkUnsaved(1));
+    QVERIFY(runPass(state));
+
+    QCOMPARE(state.getSession()->getPage(0)->getText().trimmed(), QStringLiteral("layered"));
+    QVERIFY(!state.isPageWorkUnsaved(0));
+    QVERIFY(state.isPageWorkUnsaved(1));
+    QVERIFY(state.hasUnsavedWork());
+    QVERIFY(state.hasUnappliedResults());
 }
 
 void OCRRunTest::passSelections()
@@ -3022,6 +3075,38 @@ void OCRRunTest::runRegionsOfTheStart()
         QVERIFY(finishedSpy.front().front().value<PDFOCRRunReport>().outcome.isDone());
         QCOMPARE(state.getSession()->getPage(0)->state, PDFOCRPageState::Done);
     }
+
+    // The plan after the analysis takes the regions of the start too (package EXPORT of stage O4): two overlapping
+    // regions of different settings stop a run (RG07), but drawn by a direct call of the session while the run prepares
+    // they are no regions of the run - the plan made after the analysis does not see them, the page is recognized
+    {
+        PDFOCRDocumentState state(nullptr);
+        setDocument(state, document);
+        const PDFOCRRunPlan plan = createPlan(state, runtime.get());
+        QCOMPARE(plan.unanalyzedCount, 1);
+        PDFOCRRun run(&state, runtime.get(), nullptr);
+        QSignalSpy finishedSpy(&run, &PDFOCRRun::finished);
+        QVERIFY(run.start(plan).isDone());
+        QCOMPARE(state.getActivity(), PDFOCRActivity::Preparing);
+
+        PDFOCRRegion first;
+        first.type = PDFOCRRegionType::Recognize;
+        first.rect = QRectF(0, 0, 100, 100);
+        first.configuration.languages = QStringList({ QStringLiteral("eng") });
+        PDFOCRRegion second = first;
+        second.rect = QRectF(50, 50, 100, 100);
+        second.configuration.languages = QStringList({ QStringLiteral("deu") });
+        QVERIFY(state.getSession()->addRegion(0, first) > 0);
+        QVERIFY(state.getSession()->addRegion(0, second) > 0);
+
+        // The regions of the session planned now are a conflict (the row would pass for nothing without it)
+        QCOMPARE(createPlan(state, runtime.get()).regionConflicts.size(), size_t(1));
+
+        QVERIFY(finishedSpy.wait(timeout()));
+        const PDFOCRRunReport report = finishedSpy.front().front().value<PDFOCRRunReport>();
+        QVERIFY2(report.outcome.isDone(), qPrintable(report.outcome.reason));
+        QCOMPARE(state.getSession()->getPage(0)->state, PDFOCRPageState::Done);
+    }
 }
 
 // -------------------------------------------------------------------------
@@ -3301,6 +3386,362 @@ void OCRRunTest::rerunWordReplacesTheWord()
     QCOMPARE(rerun.applyCandidate(true).reason, PDFOCRRerun::getNoCandidateText());
 }
 
+void OCRRunTest::rerunRegionReplacesItsBlocks()
+{
+    // Stage O4, frames 25 / 62 / 69: "Recognize the region again" recognizes the rectangle of the region with the
+    // layout of the page (not one word or line), the region itself the one recognized region of the job; the
+    // candidate compares the words of the blocks that name the region; Replace is ONE undo step that replaces
+    // exactly those blocks, in their place - a block outside of the region stays
+    std::unique_ptr<PDFOCRRuntime> runtime = createRuntime(QStringLiteral("rerun-region"));
+    PDFOCRDocumentState state(nullptr);
+    setDocument(state, createDocument(1), 4);
+
+    PDFOCRPageResult result = createLineResult(0, { QStringLiteral("old"), QStringLiteral("text") });
+    PDFOCRRegion region;
+    region.id = 5;
+    region.type = PDFOCRRegionType::Recognize;
+    region.name = QStringLiteral("Text block");
+    region.rect = QRectF(0.0, 30.0, 400.0, 40.0);   // wider than the page (200 x 100): the area is clipped by it
+    result.regions.push_back(region);
+    result.blocks.front().regionId = region.id;
+
+    // A second block without a region (another line of the page, below the region: R12a-4 takes the words of a
+    // block of the whole page whose center lies inside the region)
+    PDFOCRPageResult other = createLineResult(0, { QStringLiteral("keep") });
+    PDFOCRBlock otherBlock = other.blocks.front();
+    otherBlock.regionId = -1;
+    otherBlock.lines.front().words.front().quad = PDFOCRQuad::fromRect(QRectF(5.0, 80.0, 25.0, 15.0));
+    otherBlock.lines.front().updateGeometryFromWords();
+    otherBlock.updateGeometryFromLines();
+    result.blocks.push_back(otherBlock);
+    result.assignIdentifiers();
+    QVERIFY(state.setPageResult(state.getRevision(), result));
+    setRerunHandler(QStringLiteral("unused word"), QStringLiteral("unused line"));
+
+    PDFOCRRerun rerun(&state, runtime.get(), nullptr);
+    QSignalSpy readySpy(&rerun, &PDFOCRRerun::candidateReady);
+    QVERIFY(rerun.start(PDFOCRRerunTarget{ PDFOCRRerunTarget::Kind::Region, 0, region.id }).isDone());
+    QVERIFY(rerun.isRunning());
+    QCOMPARE(state.getActivity(), PDFOCRActivity::Recognizing);
+    QVERIFY(state.isPageInWork(0));
+    QCOMPARE(rerun.getRunningArea(), QRectF(0.0, 30.0, 200.0, 40.0));
+
+    QVERIFY(readySpy.wait(timeout()));
+    QCOMPARE(readySpy.count(), 1);
+    QCOMPARE(state.getActivity(), PDFOCRActivity::None);
+    QTRY_COMPARE_WITH_TIMEOUT(runtime->getJobCount(), 0, timeout());
+
+    // The engine saw one recognition with the layout of the page, one worker
+    const std::vector<PDFOCRConfiguration> seen = getSeenConfigurations();
+    QCOMPARE(seen.size(), size_t(1));
+    QCOMPARE(seen.front().layout, state.getSession()->getConfiguration().layout);
+    QCOMPARE(seen.front().workerCount, 1);
+
+    // The candidate: the text of the region (not of the block outside of it) against the new text
+    QVERIFY(rerun.hasCandidate());
+    const PDFOCRRerunCandidate candidate = rerun.getCandidate();
+    QCOMPARE(candidate.result, PDFOCRRerunCandidate::Result::Found);
+    QCOMPARE(candidate.target.kind, PDFOCRRerunTarget::Kind::Region);
+    QCOMPARE(candidate.currentText, QStringLiteral("old text"));
+    QCOMPARE(candidate.newText, QStringLiteral("recognized line"));
+    QCOMPARE(candidate.comparison.changedWords, 2);
+
+    // Replace: the blocks of the region in their place, the other block kept; one undo step
+    PDFOCRSession* session = state.getSession();
+    QVERIFY(!session->canUndo());
+    QVERIFY(rerun.applyCandidate(true).isDone());
+    QCOMPARE(getWordTexts(state, 0), QStringList({ QStringLiteral("recognized"), QStringLiteral("line"), QStringLiteral("keep") }));
+    for (const PDFOCRBlock& block : session->getPage(0)->blocks)
+    {
+        const bool isNew = block.lines.front().words.front().text != QStringLiteral("keep");
+        QCOMPARE(block.regionId, isNew ? region.id : -1);
+    }
+    QVERIFY(session->canUndo());
+    session->undo();
+    QCOMPARE(getWordTexts(state, 0), QStringList({ QStringLiteral("old"), QStringLiteral("text"), QStringLiteral("keep") }));
+    QVERIFY(!session->canUndo());
+}
+
+void OCRRunTest::rerunRegionTakesTheTextItCovers()
+{
+    // R12a-4: a region drawn over text recognized without regions (every block -1). The words of the region are the
+    // words whose box center lies in it (PDFOCRSession::isWordOfRegion): the candidate shows them, the accept
+    // replaces exactly them - never the text twice; a block only partly inside keeps its other line; a word whose
+    // center lies outside stays even when its box reaches into the region
+    std::unique_ptr<PDFOCRRuntime> runtime = createRuntime(QStringLiteral("rerun-region-covers"));
+    PDFOCRDocumentState state(nullptr);
+    setDocument(state, createDocument(1), 4);
+
+    // Block 1 (-1): the line "old text" at y 40 - 55 (inside) and the line "below" at y 80 - 95 (outside)
+    PDFOCRPageResult result = createLineResult(0, { QStringLiteral("old"), QStringLiteral("text") });
+    PDFOCRLine belowLine = createLineResult(0, { QStringLiteral("below") }).blocks.front().lines.front();
+    belowLine.words.front().quad = PDFOCRQuad::fromRect(QRectF(5.0, 80.0, 25.0, 15.0));
+    belowLine.updateGeometryFromWords();
+    result.blocks.front().lines.push_back(belowLine);
+    result.blocks.front().updateGeometryFromLines();
+
+    // Block 2 (-1): "edge" at y 62 - 77, its center (69.5) inside the region that ends at 70; "reach" at y 66 - 81,
+    // its center (73.5) outside although its box reaches into the region
+    PDFOCRPageResult second = createLineResult(0, { QStringLiteral("edge"), QStringLiteral("reach") });
+    second.blocks.front().lines.front().words[0].quad = PDFOCRQuad::fromRect(QRectF(5.0, 62.0, 25.0, 15.0));
+    second.blocks.front().lines.front().words[1].quad = PDFOCRQuad::fromRect(QRectF(35.0, 66.0, 25.0, 15.0));
+    second.blocks.front().lines.front().updateGeometryFromWords();
+    second.blocks.front().updateGeometryFromLines();
+    result.blocks.push_back(second.blocks.front());
+    for (PDFOCRBlock& block : result.blocks)
+    {
+        block.regionId = -1;
+    }
+    result.assignIdentifiers();
+    QVERIFY(state.setPageResult(state.getRevision(), result));
+
+    // The region drawn after the recognition (y 30 - 70)
+    PDFOCRRegion region;
+    region.type = PDFOCRRegionType::Recognize;
+    region.rect = QRectF(0.0, 30.0, 200.0, 40.0);
+    int regionId = 0;
+    QVERIFY(PDFOCRRegionEdits(&state).addRegion(0, region, &regionId).isDone());
+    setRerunHandler(QStringLiteral("unused word"), QStringLiteral("unused line"));
+
+    PDFOCRRerun rerun(&state, runtime.get(), nullptr);
+    QSignalSpy readySpy(&rerun, &PDFOCRRerun::candidateReady);
+    QVERIFY(rerun.start(PDFOCRRerunTarget{ PDFOCRRerunTarget::Kind::Region, 0, regionId }).isDone());
+    QVERIFY(readySpy.wait(timeout()));
+    QTRY_COMPARE_WITH_TIMEOUT(runtime->getJobCount(), 0, timeout());
+
+    // The candidate compares the old text the region covers (not "nothing")
+    const PDFOCRRerunCandidate candidate = rerun.getCandidate();
+    QCOMPARE(candidate.result, PDFOCRRerunCandidate::Result::Found);
+    QCOMPARE(candidate.currentText, QStringLiteral("old text\nedge"));
+    QCOMPARE(candidate.newText, QStringLiteral("recognized line"));
+
+    // Accept: the covered words are replaced once, the rest of the page stays in its order
+    QVERIFY(rerun.applyCandidate(true).isDone());
+    QCOMPARE(getWordTexts(state, 0), QStringList({ QStringLiteral("recognized"), QStringLiteral("line"), QStringLiteral("below"), QStringLiteral("reach") }));
+    const PDFOCRPageResult* page = state.getSession()->getPage(0);
+    QCOMPARE(page->blocks.size(), size_t(3));
+    QCOMPARE(page->blocks[0].regionId, regionId);
+    QCOMPARE(page->blocks[1].regionId, -1);
+    QCOMPARE(page->blocks[1].lines.size(), size_t(1));
+    QCOMPARE(page->blocks[1].lines.front().getText(), QStringLiteral("below"));
+    QCOMPARE(page->blocks[1].quad.boundingRect(), QRectF(5.0, 80.0, 25.0, 15.0));
+    QCOMPARE(page->blocks[2].lines.front().getText(), QStringLiteral("reach"));
+
+    // One undo step brings the page back
+    state.getSession()->undo();
+    QCOMPARE(getWordTexts(state, 0), QStringList({ QStringLiteral("old"), QStringLiteral("text"), QStringLiteral("below"), QStringLiteral("edge"), QStringLiteral("reach") }));
+}
+
+void OCRRunTest::rerunRegionChangedAfterTheRerun()
+{
+    // R12a-11: the candidate keeps the region as it was recognized - moved, resized or with other settings
+    // before the choice, the accept is refused with the reason and the current text stays
+    std::unique_ptr<PDFOCRRuntime> runtime = createRuntime(QStringLiteral("rerun-region-changed"));
+    PDFOCRDocumentState state(nullptr);
+    setDocument(state, createDocument(1), 4);
+    PDFOCRPageResult result = createLineResult(0, { QStringLiteral("old"), QStringLiteral("text") });
+    result.blocks.front().regionId = -1;
+    QVERIFY(state.setPageResult(state.getRevision(), result));
+
+    PDFOCRRegion region;
+    region.type = PDFOCRRegionType::Recognize;
+    region.rect = QRectF(0.0, 30.0, 200.0, 40.0);
+    int regionId = 0;
+    QVERIFY(PDFOCRRegionEdits(&state).addRegion(0, region, &regionId).isDone());
+    setRerunHandler(QStringLiteral("unused word"), QStringLiteral("unused line"));
+
+    PDFOCRRerun rerun(&state, runtime.get(), nullptr);
+    const auto rerunOnce = [&]() -> bool
+    {
+        QSignalSpy readySpy(&rerun, &PDFOCRRerun::candidateReady);
+        const bool isDone = rerun.start(PDFOCRRerunTarget{ PDFOCRRerunTarget::Kind::Region, 0, regionId }).isDone() && readySpy.wait(timeout()) && rerun.hasCandidate();
+        return QTest::qWaitFor([&runtime]() { return runtime->getJobCount() == 0; }, timeout()) && isDone;
+    };
+
+    // Moved to another place
+    QVERIFY(rerunOnce());
+    PDFOCRRegion moved = state.getSession()->getPage(0)->regions.front();
+    moved.rect = QRectF(0.0, 0.0, 200.0, 30.0);
+    QVERIFY(PDFOCRRegionEdits(&state).changeRegion(0, moved).isDone());
+    PDFOCRPartOutcome outcome = rerun.applyCandidate(true);
+    QCOMPARE(outcome.status, PDFOCRPartStatus::Refused);
+    QCOMPARE(outcome.reason, PDFOCRRerun::getRegionChangedText());
+    QCOMPARE(getWordTexts(state, 0), QStringList({ QStringLiteral("old"), QStringLiteral("text") }));
+
+    // Other settings of the same rectangle
+    QVERIFY(rerunOnce());
+    PDFOCRRegion languages = state.getSession()->getPage(0)->regions.front();
+    languages.configuration.languages = { QStringLiteral("deu") };
+    QVERIFY(PDFOCRRegionEdits(&state).changeRegion(0, languages).isDone());
+    outcome = rerun.applyCandidate(true);
+    QCOMPARE(outcome.reason, PDFOCRRerun::getRegionChangedText());
+    QCOMPARE(getWordTexts(state, 0), QStringList({ QStringLiteral("old"), QStringLiteral("text") }));
+
+    // The region back over the text and recognized as it is: the accept is done
+    PDFOCRRegion back = state.getSession()->getPage(0)->regions.front();
+    back.rect = region.rect;
+    back.configuration = PDFOCRRegionOverride();
+    QVERIFY(PDFOCRRegionEdits(&state).changeRegion(0, back).isDone());
+    QVERIFY(rerunOnce());
+    QVERIFY(rerun.applyCandidate(true).isDone());
+    QCOMPARE(getWordTexts(state, 0), QStringList({ QStringLiteral("recognized"), QStringLiteral("line") }));
+}
+
+int OCRRunTest::rerunRegionOverOneBlock(PDFOCRDocumentState& state, PDFOCRRuntime* runtime, const std::vector<QStringList>& lines, const QRectF& regionRect)
+{
+    PDFOCRPageResult result = createLineResult(0, { QStringLiteral("unused") });
+    PDFOCRBlock& block = result.blocks.front();
+    block.lines.clear();
+    block.regionId = -1;
+    for (size_t lineIndex = 0; lineIndex < lines.size(); ++lineIndex)
+    {
+        PDFOCRLine line;
+        line.id = result.allocateId();
+        for (int wordIndex = 0; wordIndex < lines[lineIndex].size(); ++wordIndex)
+        {
+            PDFOCRWord word;
+            word.id = result.allocateId();
+            word.text = lines[lineIndex][wordIndex];
+            word.originalText = word.text;
+            word.quad = PDFOCRQuad::fromRect(QRectF(5.0 + 40.0 * wordIndex, 5.0 + 18.0 * qreal(lineIndex), 30.0, 12.0));
+            word.confidence = PDFOCRConfidence::fromRaw(60.0, 0.0, 100.0, PDFOCRConfidenceLevel::Word);
+            line.words.push_back(std::move(word));
+        }
+        line.updateGeometryFromWords();
+        block.lines.push_back(std::move(line));
+    }
+    block.updateGeometryFromLines();
+    if (!state.setPageResult(state.getRevision(), result))
+    {
+        return 0;
+    }
+
+    // A kept word with a mark of the review: the last word of the page is confirmed
+    const PDFOCRPageResult* page = state.getSession()->getPage(0);
+    if (!page || !state.getSession()->setWordReviewState(0, page->blocks.front().lines.back().words.back().id, PDFOCRReviewState::Confirmed))
+    {
+        return 0;
+    }
+
+    PDFOCRRegion region;
+    region.type = PDFOCRRegionType::Recognize;
+    region.rect = regionRect;
+    int regionId = 0;
+    if (!PDFOCRRegionEdits(&state).addRegion(0, region, &regionId).isDone())
+    {
+        return 0;
+    }
+    setRerunHandler(QStringLiteral("unused word"), QStringLiteral("unused line"));
+
+    PDFOCRRerun rerun(&state, runtime, nullptr);
+    QSignalSpy readySpy(&rerun, &PDFOCRRerun::candidateReady);
+    const bool isApplied = rerun.start(PDFOCRRerunTarget{ PDFOCRRerunTarget::Kind::Region, 0, regionId }).isDone() && readySpy.wait(timeout()) &&
+                           QTest::qWaitFor([runtime]() { return runtime->getJobCount() == 0; }, timeout()) && rerun.applyCandidate(true).isDone();
+    return isApplied ? regionId : 0;
+}
+
+void OCRRunTest::rerunRegionKeepsTheReadingOrder()
+{
+    // R12c-1: one block of the whole page with five lines L1 - L5, a region drawn over line 3 only (line 3 is y 41 - 53,
+    // its center 47 inside y 38 - 56; lines 2 and 4 have their centers at 29 and 65, outside) and recognized again
+    // ("recognized line" of the test engine). The block is split at the region: L1 L2 stay before the new block, L4 L5
+    // follow it - the text of the page, the TXT export (its text), the hOCR export and the order of the blocks (the
+    // tree of the tab Review lists the blocks in this order) read L1 L2 L3' L4 L5. The kept words keep their ids and
+    // the mark of the review; the whole change is one undo step.
+    std::unique_ptr<PDFOCRRuntime> runtime = createRuntime(QStringLiteral("rerun-region-order"));
+    PDFOCRDocumentState state(nullptr);
+    setDocument(state, createDocument(1), 4);
+    const std::vector<QStringList> lines = { { QStringLiteral("one"), QStringLiteral("first") }, { QStringLiteral("two"), QStringLiteral("second") },
+                                             { QStringLiteral("three"), QStringLiteral("third") }, { QStringLiteral("four"), QStringLiteral("fourth") },
+                                             { QStringLiteral("five"), QStringLiteral("fifth") } };
+    const int regionId = rerunRegionOverOneBlock(state, runtime.get(), lines, QRectF(0.0, 38.0, 200.0, 18.0));
+    QVERIFY(regionId != 0);
+
+    const PDFOCRPageResult* page = state.getSession()->getPage(0);
+    QVERIFY(page);
+    QCOMPARE(getWordTexts(state, 0), QStringList({ QStringLiteral("one"), QStringLiteral("first"), QStringLiteral("two"), QStringLiteral("second"),
+                                                   QStringLiteral("recognized"), QStringLiteral("line"),
+                                                   QStringLiteral("four"), QStringLiteral("fourth"), QStringLiteral("five"), QStringLiteral("fifth") }));
+    QCOMPARE(page->blocks.size(), size_t(3));
+    QCOMPARE(page->blocks[0].regionId, -1);
+    QCOMPARE(page->blocks[0].lines.size(), size_t(2));
+    QCOMPARE(page->blocks[0].quad.boundingRect(), QRectF(5.0, 5.0, 70.0, 30.0));
+    QCOMPARE(page->blocks[1].regionId, regionId);
+    QCOMPARE(page->blocks[2].regionId, -1);
+    QCOMPARE(page->blocks[2].lines.size(), size_t(2));
+    QCOMPARE(page->blocks[2].quad.boundingRect(), QRectF(5.0, 59.0, 70.0, 30.0));
+    QVERIFY(page->blocks[0].id != page->blocks[2].id);
+
+    // The text of the page and of the TXT export (one text): the blocks are paragraphs in the reading order
+    const QString expectedText = QStringLiteral("one first\ntwo second\n\nrecognized line\n\nfour fourth\nfive fifth");
+    QCOMPARE(PDFOCRTextExporter::getPageText(*page, PDFOCRTextExporter::Options()), expectedText);
+
+    // The hOCR export writes the words in the same order
+    PDFOCRStructuredExporter::Options hocr;
+    hocr.format = PDFOCRStructuredExporter::Format::Hocr;
+    const QString exported = QString::fromUtf8(PDFOCRStructuredExporter::exportPages(state.getEnvironment()->getDocument(), { page }, hocr, nullptr));
+    const qsizetype second = exported.indexOf(QStringLiteral(">second<"));
+    const qsizetype recognized = exported.indexOf(QStringLiteral(">recognized<"));
+    const qsizetype four = exported.indexOf(QStringLiteral(">four<"));
+    QVERIFY2(second > 0 && recognized > second && four > recognized, qPrintable(exported));
+
+    // The kept words: their ids and the mark (the confirmed last word) are those of before the change
+    const std::vector<const PDFOCRWord*> words = page->getWords();
+    std::map<QString, int> idsAfter;
+    for (const PDFOCRWord* word : words)
+    {
+        idsAfter[word->text] = word->id;
+    }
+    QCOMPARE(words.back()->text, QStringLiteral("fifth"));
+    QCOMPARE(words.back()->reviewState, PDFOCRReviewState::Confirmed);
+
+    // One undo step: one block of five lines again, with the same ids of the kept words
+    state.getSession()->undo();
+    page = state.getSession()->getPage(0);
+    QVERIFY(page);
+    QCOMPARE(page->blocks.size(), size_t(1));
+    QCOMPARE(page->blocks.front().lines.size(), size_t(5));
+    for (const PDFOCRWord* word : page->getWords())
+    {
+        if (idsAfter.count(word->text))
+        {
+            QCOMPARE(idsAfter.at(word->text), word->id);
+        }
+    }
+}
+
+void OCRRunTest::rerunRegionCutsALine()
+{
+    // R12c-1: the region covers a part of ONE line (line 2: "alpha beta gamma" at x 5 - 35, 45 - 75, 85 - 115; the region
+    // x 40 - 80 holds only the center 60 of "beta"). The block is split at "beta": "one first" and "alpha" stay in the
+    // first block (line 2 keeps its id with "alpha"), the new text follows, then "gamma" in a new line (a new id) of a
+    // block with line 3 - the words read in the order of the line: alpha, the new text, gamma
+    std::unique_ptr<PDFOCRRuntime> runtime = createRuntime(QStringLiteral("rerun-region-cut"));
+    PDFOCRDocumentState state(nullptr);
+    setDocument(state, createDocument(1), 4);
+    const std::vector<QStringList> lines = { { QStringLiteral("one"), QStringLiteral("first") },
+                                             { QStringLiteral("alpha"), QStringLiteral("beta"), QStringLiteral("gamma") },
+                                             { QStringLiteral("three"), QStringLiteral("third") } };
+    const int regionId = rerunRegionOverOneBlock(state, runtime.get(), lines, QRectF(40.0, 20.0, 40.0, 20.0));
+    QVERIFY(regionId != 0);
+
+    const PDFOCRPageResult* page = state.getSession()->getPage(0);
+    QVERIFY(page);
+    QCOMPARE(getWordTexts(state, 0), QStringList({ QStringLiteral("one"), QStringLiteral("first"), QStringLiteral("alpha"),
+                                                   QStringLiteral("recognized"), QStringLiteral("line"),
+                                                   QStringLiteral("gamma"), QStringLiteral("three"), QStringLiteral("third") }));
+    QCOMPARE(page->blocks.size(), size_t(3));
+    QCOMPARE(page->blocks[0].lines.size(), size_t(2));
+    QCOMPARE(page->blocks[0].lines[1].getText(), QStringLiteral("alpha"));
+    QCOMPARE(page->blocks[0].lines[1].quad.boundingRect(), QRectF(5.0, 23.0, 30.0, 12.0));
+    QCOMPARE(page->blocks[1].regionId, regionId);
+    QCOMPARE(page->blocks[2].lines.size(), size_t(2));
+    QCOMPARE(page->blocks[2].lines[0].getText(), QStringLiteral("gamma"));
+    QCOMPARE(page->blocks[2].lines[0].quad.boundingRect(), QRectF(85.0, 23.0, 30.0, 12.0));
+    QVERIFY(page->blocks[2].lines[0].id != page->blocks[0].lines[1].id);
+    QCOMPARE(PDFOCRTextExporter::getPageText(*page, PDFOCRTextExporter::Options()), QStringLiteral("one first\nalpha\n\nrecognized line\n\ngamma\nthree third"));
+}
+
 void OCRRunTest::rerunLineKeepCurrent()
 {
     // A line recognized again (the layout of one line) and the user keeps the current text: nothing
@@ -3394,10 +3835,18 @@ void OCRRunTest::rerunRefusals()
     QCOMPARE(rerun.start(PDFOCRRerunTarget{ PDFOCRRerunTarget::Kind::Word, 0, target + 1000 }).status, PDFOCRPartStatus::Refused);
     QCOMPARE(rerun.start(PDFOCRRerunTarget{ PDFOCRRerunTarget::Kind::Line, 0, target + 1000 }).status, PDFOCRPartStatus::Refused);
 
-    // A region is stage O4
+    // A region (stage O4): one the page does not have, an excluded one (it is never recognized)
     const PDFOCRPartOutcome region = rerun.start(PDFOCRRerunTarget{ PDFOCRRerunTarget::Kind::Region, 0, 1 });
-    QCOMPARE(region.status, PDFOCRPartStatus::NotBuilt);
-    QVERIFY(region.reason.contains(QStringLiteral("O4")));
+    QCOMPARE(region.status, PDFOCRPartStatus::Refused);
+    QCOMPARE(region.reason, PDFOCRRerun::getNoRegionText());
+    PDFOCRRegion excluded;
+    excluded.type = PDFOCRRegionType::Exclude;
+    excluded.rect = QRectF(10, 10, 100, 100);
+    const int excludedId = state.getSession()->addRegion(0, excluded);
+    QVERIFY(excludedId > 0);
+    const PDFOCRPartOutcome excludedRegion = rerun.start(PDFOCRRerunTarget{ PDFOCRRerunTarget::Kind::Region, 0, excludedId });
+    QCOMPARE(excludedRegion.status, PDFOCRPartStatus::Refused);
+    QCOMPARE(excludedRegion.reason, PDFOCRRerun::getExcludedRegionText());
 
     // A corrected page without a candidate of a run
     QCOMPARE(rerun.start(PDFOCRRerunTarget{ PDFOCRRerunTarget::Kind::Page, 0, 0 }).reason, PDFOCRRerun::getNoPageCandidateText(0));

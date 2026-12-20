@@ -180,6 +180,7 @@ private slots:
     void toolPageChangedBeforeTheRunIsNotWritten();
     void toolCancelLeavesTheDocumentUnchanged();
     void toolLosslessCompressionFingerprint();
+    void toolLossyCompressionData();
     void toolSameLayerIsNothingToWrite();
     void toolSignedDocument();
     void toolCertifiedDocument();
@@ -871,17 +872,25 @@ void OCRApplyTest::plannerPlanOfOneRun()
     QCOMPARE(work->processorPlan.compression.mode, PDFOCRCompressionMode::Lossless);
     QCOMPARE(work->compression.mode, PDFOCRCompressionMode::Lossless);
 
-    // Owner decision E in the one function: a lossy mode of the configuration is written as Off
+    // Stage O4 (the gate of a lossy compression): a lossy mode of the configuration is never written
+    // as it is without the confirmation of the preview - no plan is made (the forecast refuses it);
+    // confirmed for the pages to write, the plan writes it. The rule of a write without a
+    // confirmation (getWriteCompression, the headless run) still gives Off.
     for (const PDFOCRCompressionMode mode : { PDFOCRCompressionMode::BitonalTextScans, PDFOCRCompressionMode::Custom })
     {
         PDFOCRConfiguration lossy = configuration;
         lossy.compression.mode = mode;
         QCOMPARE(PDFOCRApplyPlanner::getWriteCompression(lossy).mode, PDFOCRCompressionMode::Off);
         state.getSession()->setConfiguration(lossy);
+        QCOMPARE(PDFOCRApplyPlanner::forecast(&state, request).outcome.reason, PDFOCRApplyPlanner::getCompressionNotConfirmedText());
+        QCOMPARE(PDFOCRApplyPlanner::createPlan(&state, request).kind, PDFOCRToolPlan::Kind::None);
+
+        QVERIFY(PDFOCRApplyPlanner::confirmCompression(&state, request, lossy.compression, nullptr).isDone());
         const PDFOCRToolPlan lossyPlan = PDFOCRApplyPlanner::createPlan(&state, request);
         QCOMPARE(lossyPlan.kind, PDFOCRToolPlan::Kind::Apply);
-        QCOMPARE(std::any_cast<PDFOCRApplyWork>(&lossyPlan.work)->compression.mode, PDFOCRCompressionMode::Off);
-        QCOMPARE(std::any_cast<PDFOCRApplyWork>(&lossyPlan.work)->processorPlan.compression.mode, PDFOCRCompressionMode::Off);
+        QCOMPARE(std::any_cast<PDFOCRApplyWork>(&lossyPlan.work)->compression.mode, mode);
+        QCOMPARE(std::any_cast<PDFOCRApplyWork>(&lossyPlan.work)->processorPlan.compression.mode, mode);
+        PDFOCRApplyPlanner::clearCompressionConfirmation(&state);
     }
     state.getSession()->setConfiguration(configuration);
 
@@ -1136,6 +1145,35 @@ void OCRApplyTest::toolLosslessCompressionFingerprint()
     QCOMPARE(getFact(result, QStringLiteral("compression")), PDFOCRCompressionSettings::getModeName(PDFOCRCompressionMode::Lossless));
     QVERIFY(std::any_of(result.steps.cbegin(), result.steps.cend(), [](const PDFDocumentToolStep& step) { return step.iconName == QStringLiteral("ocr-project") && step.state == PDFDocumentToolStep::State::Warning; }));
     QCOMPARE(result.data.value(QStringLiteral("compression")).toString(), QStringLiteral("lossless"));
+}
+
+void OCRApplyTest::toolLossyCompressionData()
+{
+    // Stage O4 (B4): the data of the result say the compression the write USED - a lossy mode only after the preview
+    // confirmed it for the pages written; without the confirmation nothing is written lossy (the gate of the forecast)
+    const PDFDocumentPointer document = createDocument({ 1 }, 64, true);
+    PDFOCRDocumentState state(nullptr);
+    setUp(&state, document);
+    QVERIFY(setResult(&state, createResult(document.data(), 0, getWords())));
+    state.setCheckedPages({ 0 });
+    PDFOCRConfiguration configuration = state.getSession()->getConfiguration();
+    configuration.compression.mode = PDFOCRCompressionMode::BitonalTextScans;
+    state.getSession()->setConfiguration(configuration);
+    PDFOCRApplyRequest request;
+
+    // Not confirmed: no write (an assistant can never confirm a preview, so its runs never write lossy)
+    QCOMPARE(PDFOCRApplyPlanner::forecast(&state, request).outcome.reason, PDFOCRApplyPlanner::getCompressionNotConfirmedText());
+    QCOMPARE(PDFOCRApplyPlanner::createPlan(&state, request).kind, PDFOCRToolPlan::Kind::None);
+
+    // Confirmed for the page: the write uses the lossy mode, the data say which
+    int pageCount = 0;
+    QVERIFY(PDFOCRApplyPlanner::confirmCompression(&state, request, configuration.compression, &pageCount).isDone());
+    QCOMPARE(pageCount, 1);
+    const PDFOCRToolPlan plan = PDFOCRApplyPlanner::createPlan(&state, request);
+    const PDFDocumentToolResult result = run(plan, document);
+    QVERIFY2(result.isSuccess(), qPrintable(result.message));
+    QCOMPARE(result.data.value(QStringLiteral("compression")).toString(), QStringLiteral("bitonal-text-scans"));
+    QCOMPARE(getFact(result, QStringLiteral("compression")), PDFOCRCompressionSettings::getModeName(PDFOCRCompressionMode::BitonalTextScans));
 }
 
 void OCRApplyTest::toolSameLayerIsNothingToWrite()

@@ -105,6 +105,7 @@ PDFAppOcrImageBlock::PDFAppOcrImageBlock(PDFAppOcrWorkspace* workspace, QWidget*
 
     m_pageSize = new PDFLabel(QString(), PDFThemeFonts::Role::Small, PDFThemeColors::TextSecondary, card);
     m_pageSize->setObjectName(QStringLiteral("ocrPageSize"));
+    m_pageSize->setTextFormat(Qt::PlainText);
     m_pageSize->setWordWrap(true);
     cardLayout->addWidget(m_pageSize);
 
@@ -131,10 +132,8 @@ PDFAppOcrImageBlock::PDFAppOcrImageBlock(PDFAppOcrWorkspace* workspace, QWidget*
         connect(checkBox, &QCheckBox::clicked, this, &PDFAppOcrImageBlock::onPreprocessingClicked);
     }
 
-    PDFLabel* footer = new PDFLabel(tr("These settings change only the working image, never the PDF; annotations and form fields are not part of it."), PDFThemeFonts::Role::Small, PDFThemeColors::TextSecondary, this);
-    footer->setObjectName(QStringLiteral("ocrImageFooter"));
-    footer->setWordWrap(true);
-    layout->addWidget(footer);
+    // The footer note is the last block of the section (PDFAppOcrImageFooterSection): after "Perspective correction"
+    // of stage O4 (frames 29 / 31)
 
     // The controls are children: plain connections
     connect(m_resolution.data(), &PDFAppOcrChoiceBox::valueChosen, this, &PDFAppOcrImageBlock::onResolutionChosen);
@@ -173,6 +172,24 @@ QCheckBox* PDFAppOcrImageBlock::createCheckBox(const QString& objectName, const 
 void PDFAppOcrImageBlock::registerContribution()
 {
     PDFAppOcrContributions::addSection(PDFAppOcrSectionSlot::Image, std::make_shared<PDFAppOcrImageSection>());
+    PDFAppOcrContributions::addSection(PDFAppOcrSectionSlot::Image, std::make_shared<PDFAppOcrImageFooterSection>());
+}
+
+QString PDFAppOcrImageBlock::getFooterText()
+{
+    return tr("These settings change only the working image, never the PDF; annotations and form fields are not part of it.");
+}
+
+QWidget* PDFAppOcrImageFooterSection::createBlock(PDFAppOcrWorkspace* workspace, QWidget* parent) const
+{
+    Q_UNUSED(workspace);
+
+    // A part of its section (closed with the panel); shown with the section Image
+    PDFLabel* footer = new PDFLabel(PDFAppOcrImageBlock::getFooterText(), PDFThemeFonts::Role::Small, PDFThemeColors::TextSecondary, parent);
+    footer->setObjectName(QStringLiteral("ocrImageFooter"));
+    footer->setWordWrap(true);
+    PDFAppOcrFeatures::apply(footer, PDFAppOcrFeature::ImageSection);
+    return footer;
 }
 
 const std::vector<int>& PDFAppOcrImageBlock::getListedResolutions()

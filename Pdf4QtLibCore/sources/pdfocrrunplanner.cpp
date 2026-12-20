@@ -268,7 +268,16 @@ PDFOCRRunPlan PDFOCRRunPlanner::plan(const PDFOCRRunPlanInput& input)
         // policy of the pages, which need a decision (RN06)
         QString reason;
         bool isRecognized = false;
-        switch (PDFOCRPagePreparer::evaluateExistingTextPolicy(page.analysis, textPolicy, hasInclusiveRegions, &reason, &page.regions))
+
+        // "Recognize only the drawn regions" (frame convert-ocr-drawn-regions): a region over the existing text is
+        // recognized for review and export only, whatever the policy of the mixed pages says - the words would lie over
+        // the text, so they are never written; a page whose regions lie beside the text is decided below (written)
+        const bool isRegionOverText = textPolicy == PDFOCRExistingTextPolicy::AddInRegions && !PDFOCRPagePreparer::getRegionsCollidingWithText(page.analysis, page.regions).empty();
+        const PDFOCRPagePreparer::PolicyDecision decision = isRegionOverText ? PDFOCRPagePreparer::PolicyDecision::Recognize
+                                                                             : PDFOCRPagePreparer::evaluateExistingTextPolicy(page.analysis, textPolicy, hasInclusiveRegions, &reason, &page.regions);
+        pagePlan.isRegionOverText = isRegionOverText;
+        pagePlan.isReviewOnly = isRegionOverText;
+        switch (decision)
         {
             case PDFOCRPagePreparer::PolicyDecision::Recognize:
                 isRecognized = true;

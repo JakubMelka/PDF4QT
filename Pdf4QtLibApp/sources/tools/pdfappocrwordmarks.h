@@ -26,6 +26,7 @@
 #include "pdfappglobal.h"
 #include "pdfocrmodel.h"
 
+#include <QPen>
 #include <QPolygonF>
 #include <QRectF>
 #include <QTransform>
@@ -102,6 +103,10 @@ public:
     /// legend) of the current word of the review, whose quad is \p polygon in the device
     /// (bottom-left, bottom-right, top-right, top-left). The state of the painter is restored.
     static void paintSelectedWord(QPainter* painter, const QPolygonF& polygon);
+
+    /// The outline of a region (stage O4; the legend and the canvas): a region to recognize blue and solid, an
+    /// excluded region red and dashed, 1.5 device pixels
+    static QPen getRegionPen(bool isExcluded);
 
     /// Diameter of the "!" badge of a word, which must be reviewed (device pixels)
     static constexpr qreal BADGE_SIZE = 10.0;
