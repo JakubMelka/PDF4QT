@@ -4452,7 +4452,9 @@ std::vector<const PDFDocumentToolCatalogEntry*> PDFAppMcpCatalogTools::getImplem
 
 const QStringList& PDFAppMcpCatalogTools::getExcludedToolIds()
 {
-    static const QStringList toolIds = { QStringLiteral("convert.ocr") };
+    // Joint stage O5 + O6 + O8: Batch Recognize Text is never offered to an assistant (it runs no batch - decision 7 of
+    // the OCR plan); Prepare Scanned Pages gets its action with stage O7 at the earliest
+    static const QStringList toolIds = { QStringLiteral("convert.ocr"), QStringLiteral("convert.ocr-batch"), QStringLiteral("pages.prepare-scans") };
     return toolIds;
 }
 

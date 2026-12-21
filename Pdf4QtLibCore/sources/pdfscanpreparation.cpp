@@ -56,6 +56,21 @@ public:
     /// of the image are profiled: a wide gap without ink, or a dark valley of the
     /// mean brightness (the shadow of the spine).
     static std::optional<PDFScanPreparation::GutterCandidate> findGutter(const QImage& gray, const std::vector<uchar>& ink, bool vertical, double dpi);
+
+    /// An output page is cropped inside of its region (the half of a split, or the whole visible
+    /// page): its visible rectangle differs from the region by more than 0.01 point (the tolerance
+    /// of PDFScanPreparation::isSourceChanged)
+    static bool isCroppedInRegion(const PDFScanPreparation::OutputPage& output, const QRectF& whole)
+    {
+        constexpr double TOLERANCE = 0.01;
+        if (output.visibleRect.isEmpty())
+        {
+            return false;
+        }
+        const QRectF region = output.regionRect.isEmpty() ? whole : output.regionRect;
+        return std::abs(output.visibleRect.left() - region.left()) > TOLERANCE || std::abs(output.visibleRect.top() - region.top()) > TOLERANCE ||
+               std::abs(output.visibleRect.width() - region.width()) > TOLERANCE || std::abs(output.visibleRect.height() - region.height()) > TOLERANCE;
+    }
 };
 
 std::vector<uchar> PDFScanPreparationHelper::computeInk(const QImage& gray, int threshold, int* borderPixels)
@@ -591,43 +606,27 @@ PDFScanPreparation::Result PDFScanPreparation::apply(const PDFDocument* document
         PDFDocumentBuilder builder(document);
 
         // Decisions for the pages, which cannot be changed as planned
+        std::set<PDFInteger> plannedChanges;
         for (auto& [source, pages] : outputs)
         {
             if (!isSourceChanged(document, plan, source))
             {
                 continue;
             }
+            plannedChanges.insert(source);
 
             const PDFPage* page = catalog->getPage(source);
             const OutputPage unchanged{ source, QRectF(), 0.0, QRectF() };
 
-            // Own OCR layer: skipped or removed, as the user decided
-            if (PDFOCRTextLayerWriter::readLayerInfo(document, source).isPresent)
-            {
-                auto actionIt = plan.layerActions.find(source);
-                const LayerAction action = actionIt != plan.layerActions.end() ? actionIt->second : LayerAction::Skip;
-                if (action == LayerAction::Skip)
-                {
-                    pages = { unchanged };
-                    result.skippedPages.push_back(source);
-                    continue;
-                }
-
-                if (!PDFOCRTextLayerWriter::removeLayer(&builder, document, source))
-                {
-                    pages = { unchanged };
-                    result.skippedPages.push_back(source);
-                    result.warnings << PDFTranslationContext::tr("Page %1: the OCR layer cannot be removed (it was changed by another tool), the page is not changed.").arg(source + 1);
-                    continue;
-                }
-                result.removedLayers.push_back(source);
-            }
+            // R13d-1: first what the write cannot do as planned (a tagged page left whole, a deskew refused); the
+            // layer step below sees only a page that still changes
 
             // A tagged page is a part of the structure tree, its clone would break it
             const PDFDictionary* pageDictionary = builder.getDictionaryFromObject(builder.getObjectByReference(page->getPageReference()));
             if (pages.size() > 1 && pageDictionary && pageDictionary->hasKey("StructParents"))
             {
                 result.warnings << PDFTranslationContext::tr("Page %1 is a part of the structure tree of a tagged document, it cannot be split.").arg(source + 1);
+                result.isTaggedPageNotSplit = true;
                 OutputPage whole = pages.front();
                 whole.visibleRect = QRectF();
                 whole.regionRect = QRectF();
@@ -650,11 +649,45 @@ PDFScanPreparation::Result PDFScanPreparation::apply(const PDFDocument* document
                 if (PDFOCRTextLayerWriter::computeContentBalance(content).hasError)
                 {
                     result.warnings << PDFTranslationContext::tr("Page %1: the content has a closing operator without its opening operator, the page is not straightened.").arg(source + 1);
+                    result.isDeskewRefused = true;
                     for (OutputPage& output : pages)
                     {
                         output.deskewAngle = 0.0;
                     }
                 }
+            }
+
+            // A page those decisions leave as it is is written as it is, with everything on it - its text layer too,
+            // whatever the answer was; it counts as "not changed" (it stays in plannedChanges)
+            Plan reduced;
+            reduced.pages = pages;
+            if (!isSourceChanged(document, reduced, source))
+            {
+                pages = { unchanged };
+                continue;
+            }
+
+            // Own OCR layer of a page that changes: skipped or removed, as the user decided
+            if (PDFOCRTextLayerWriter::readLayerInfo(document, source).isPresent)
+            {
+                auto actionIt = plan.layerActions.find(source);
+                const LayerAction action = actionIt != plan.layerActions.end() ? actionIt->second : LayerAction::Skip;
+                if (action == LayerAction::Skip)
+                {
+                    pages = { unchanged };
+                    result.skippedPages.push_back(source);
+                    continue;
+                }
+
+                if (!PDFOCRTextLayerWriter::removeLayer(&builder, document, source))
+                {
+                    pages = { unchanged };
+                    result.skippedPages.push_back(source);
+                    result.isLayerNotRemovable = true;
+                    result.warnings << PDFTranslationContext::tr("Page %1: the OCR layer cannot be removed (it was changed by another tool), the page is not changed.").arg(source + 1);
+                    continue;
+                }
+                result.removedLayers.push_back(source);
             }
         }
 
@@ -692,9 +725,13 @@ PDFScanPreparation::Result PDFScanPreparation::apply(const PDFDocument* document
 
             std::vector<PDFObjectReference> outputReferences;
             std::vector<QRectF> outputCropBoxes;
+            bool isSourceStraightened = false;
+            bool isSourceCropped = false;
             for (size_t i = 0; i < pages.size(); ++i)
             {
                 const OutputPage& output = pages[i];
+                isSourceStraightened = isSourceStraightened || !qFuzzyIsNull(output.deskewAngle);
+                isSourceCropped = isSourceCropped || PDFScanPreparationHelper::isCroppedInRegion(output, QRectF(QPointF(0, 0), getVisibleSize(sourcePage)));
 
                 PDFObjectReference reference = sourceReference;
                 PDFDictionaryBuilder dictionary = sourceDictionary;
@@ -873,6 +910,23 @@ PDFScanPreparation::Result PDFScanPreparation::apply(const PDFDocument* document
                     builder.setObject(outputReferences[k], PDFObject::createDictionary(std::move(pageDictionary)));
                 }
             }
+
+            // What was done with this source page, after the decisions above (source pages)
+            const bool isSourceSplit = outputReferences.size() > 1;
+            result.straightenedPages += isSourceStraightened ? 1 : 0;
+            result.croppedSourcePages += isSourceCropped ? 1 : 0;
+            if (isSourceSplit || isSourceCropped)
+            {
+                result.areaReducedPages.push_back(source);      // ascending: the sources of a map
+            }
+            if (isSourceStraightened || isSourceSplit || isSourceCropped)
+            {
+                ++result.preparedPages;
+            }
+            else if (plannedChanges.count(source) && !std::binary_search(result.removedLayers.cbegin(), result.removedLayers.cend(), source))   // ascending: the sources of a map
+            {
+                result.notChangedPages.push_back(source);
+            }
         }
 
         result.pageCount = int(newPages.size());
@@ -892,6 +946,7 @@ PDFScanPreparation::Result PDFScanPreparation::apply(const PDFDocument* document
             {
                 if (catalogDictionary->hasKey("PageLabels"))
                 {
+                    result.isLabelsRenumbered = true;
                     std::vector<std::pair<PDFInteger, PDFObject>> entries = PDFObjectUtils::readNumberTree(builder.getStorage(), catalogDictionary->get("PageLabels"));
                     std::sort(entries.begin(), entries.end(), [](const auto& left, const auto& right) { return left.first < right.first; });
 
@@ -927,6 +982,7 @@ PDFScanPreparation::Result PDFScanPreparation::apply(const PDFDocument* document
         }))
         {
             result.warnings << PDFTranslationContext::tr("Annotations of the straightened pages are not rotated.");
+            result.isAnnotationsNotRotated = true;
         }
 
         result.document = PDFDocumentPointer(new PDFDocument(builder.build()));

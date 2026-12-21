@@ -37,6 +37,7 @@
 #include "pdfocrengine.h"
 #include "pdfocrenvironment.h"
 #include "pdfocrexport.h"
+#include "pdfocrheadlessrun.h"
 #include "pdfocrlanguages.h"
 #include "pdfocrmodelmanager.h"
 #include "pdfocrpagepass.h"
@@ -54,7 +55,10 @@
 
 #include <QtTest>
 #include <QBuffer>
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
+#include <QLockFile>
 #include <QMutex>
 #include <QPainter>
 #include <QScopeGuard>
@@ -189,7 +193,16 @@ private slots:
     // The fixes after the review R11c (stage O3, FX11c)
     void finalPlanReleasesSkippedPages();
 
+    // Stage O6 (package BATCHCORE): finding F-2 of stage O4 (SECURITY_TODO 108)
+    void runPerspectiveOfAProject();
+    void rerunPerspectiveOfAProject();
+    void canvasPerspectiveOfAProject();
+    void startsRefusedUnderAnImport();
+
 private:
+    /// Corners of a perspective on the page of createDocument that pass validatePerspective but fail J-3
+    static PDFOCRQuad createTooLargePerspective();
+
     /// One page of \p count pages has a result of one line of \p texts (words 25 wide, 30 apart, in
     /// the page of createDocument)
     static PDFOCRPageResult createLineResult(PDFInteger pageIndex, const QStringList& texts);
@@ -4629,6 +4642,207 @@ void OCRRunTest::rerunComparePageWithoutStart()
     QCOMPARE(getWordTexts(state, 0), QStringList({ QStringLiteral("the"), QStringLiteral("market") }));
     QCOMPARE(state.getSession()->getUndoText(), undoText);
     QCOMPARE(state.getSession()->getUndoPages(), undoPages);
+}
+
+void OCRRunTest::runPerspectiveOfAProject()
+{
+    // F-2 (SECURITY_TODO 108, the contract of pdfocrrun.h): the corners of a perspective are checked against the page
+    // where they are used. A hostile project gives page 2 corners outside of its crop box of 200 x 100 points (the
+    // corrected image would be 300 x 300 points, 4.5 times the page - J-3 allows 2); they come in through
+    // PDFOCRDocumentState::setProjectResults, not through the edits that would refuse them. The run recognizes page 1;
+    // page 2 fails before the job with the reason of PDFOCRRegionEdits::validatePerspectiveOfPage, and the engine never
+    // sees it. R13a-16: corners of 300 points keep a run without the checks in megabytes (625 x 625 pixels at 150 DPI).
+    std::unique_ptr<PDFOCRRuntime> runtime = createRuntime(QStringLiteral("run-perspective"));
+    const PDFDocumentPointer document = createDocument(2);
+    PDFOCRDocumentState state(nullptr);
+    setDocument(state, document);
+
+    PDFOCRQuad corners;
+    corners.points = { QPointF(0, 0), QPointF(300, 0), QPointF(300, 300), QPointF(0, 300) };
+    PDFOCRPageOverride pageOverride;
+    pageOverride.perspective = corners;
+    PDFOCRProject project;
+    project.configuration = createConfiguration();
+    project.pageOverrides[1] = pageOverride;
+    QVERIFY(state.setProjectResults(project, { 0, 1 }).revision != 0);
+    QVERIFY(state.getSession()->getPageOverride(1).has_value());
+    QVERIFY(state.getSession()->getPageOverride(1)->perspective.has_value());
+
+    const PDFOCRPartOutcome expected = PDFOCRRegionEdits::validatePerspectiveOfPage(corners, QRectF(0, 0, 200, 100));
+    QCOMPARE(expected.status, PDFOCRPartStatus::Refused);
+    QVERIFY(!expected.reason.isEmpty());
+
+    PDFOCRRun run(&state, runtime.get(), nullptr);
+    QSignalSpy finishedSpy(&run, &PDFOCRRun::finished);
+    QVERIFY(run.start(createPlan(state, runtime.get())).isDone());
+    QVERIFY(finishedSpy.wait(timeout()));
+    const PDFOCRRunReport report = finishedSpy.front().front().value<PDFOCRRunReport>();
+    QVERIFY2(report.outcome.isDone(), qPrintable(report.outcome.reason));
+    QCOMPARE(report.summary.donePages, 1);
+
+    QCOMPARE(state.getSession()->getPage(0)->state, PDFOCRPageState::Done);
+    const PDFOCRPageResult* failed = state.getSession()->getPage(1);
+    QVERIFY(failed);
+    QCOMPARE(failed->state, PDFOCRPageState::Error);
+    QCOMPARE(failed->error.message, expected.reason);
+    QCOMPARE(m_entered.load(), 1);
+
+    // Page 1 alone has a result
+    QCOMPARE(state.getResultPages(), std::set<PDFInteger>({ 0 }));
+}
+
+PDFOCRQuad OCRRunTest::createTooLargePerspective()
+{
+    // On the page of 200 x 100 points of createDocument: convex, right angles, more than a fifth of the page - the
+    // rule of PDFOCRPagePreparer::validatePerspective holds; the corrected image is 300 x 300 points, 4.5 times the
+    // page, past the bound J-3 of 2 times (PDFOCRRegionEdits::MaximumPerspectiveScale). At 150 DPI 625 x 625 pixels.
+    PDFOCRQuad corners;
+    corners.points = { QPointF(0, 0), QPointF(300, 0), QPointF(300, 300), QPointF(0, 300) };
+    return corners;
+}
+
+void OCRRunTest::rerunPerspectiveOfAProject()
+{
+    // R13a-1: the rerun of a word goes straight to the job (no check of PDFOCRRun::startJob); the one check of the
+    // preparer refuses the corners of page 2 - the candidate fails with the sentence of J-3, the engine never runs
+    std::unique_ptr<PDFOCRRuntime> runtime = createRuntime(QStringLiteral("rerun-perspective"));
+    PDFOCRDocumentState state(nullptr);
+    setDocument(state, createDocument(2), 1);
+    QVERIFY(state.setPageResult(state.getRevision(), createLineResult(1, { QStringLiteral("one"), QStringLiteral("tvvo") })));
+    const int target = findWordId(state, 1, QStringLiteral("tvvo"));
+    QVERIFY(target > 0);
+
+    PDFOCRPageOverride pageOverride;
+    pageOverride.perspective = createTooLargePerspective();
+    state.getSession()->setPageOverride(1, pageOverride);
+    QVERIFY(state.getSession()->getEffectiveConfiguration(1).preprocessing.perspective.has_value());
+    setRerunHandler(QStringLiteral("two"), QStringLiteral("unused"));
+
+    PDFOCRRerun rerun(&state, runtime.get(), nullptr);
+    QSignalSpy readySpy(&rerun, &PDFOCRRerun::candidateReady);
+    QVERIFY(rerun.start(PDFOCRRerunTarget{ PDFOCRRerunTarget::Kind::Word, 1, target }).isDone());
+    QVERIFY(readySpy.wait(timeout()));
+
+    // A failed rerun leaves no candidate to apply (hasCandidate: Found only); its outcome is the reason
+    QVERIFY(!rerun.hasCandidate());
+    const PDFOCRRerunCandidate candidate = rerun.getCandidate();
+    QVERIFY(candidate.result != PDFOCRRerunCandidate::Result::Found);
+    QCOMPARE(candidate.outcome.status, PDFOCRPartStatus::Failed);
+    QCOMPARE(candidate.outcome.reason, PDFOCRRegionEdits::getPerspectiveTooLargeText());
+    QCOMPARE(m_entered.load(), 0);
+    QVERIFY(getSeenConfigurations().empty());
+
+    // The word stays as it was
+    QCOMPARE(findWordId(state, 1, QStringLiteral("tvvo")), target);
+}
+
+void OCRRunTest::canvasPerspectiveOfAProject()
+{
+    // R13a-1: the Working image of the canvas (the current settings of a page without a result) gets the corners of
+    // the page exception; the check of the preparer refuses them - a failure with the sentence of J-3 and no image
+    PDFOCRDocumentState state(nullptr);
+    setDocument(state, createDocument(2));
+    PDFOCRPageOverride pageOverride;
+    pageOverride.perspective = createTooLargePerspective();
+    state.getSession()->setPageOverride(1, pageOverride);
+
+    PDFOCRCanvasImages images(&state, nullptr);
+    QSignalSpy imageSpy(&images, &PDFOCRCanvasImages::imageReady);
+    PDFOCRCanvasImageRequest request;
+    request.pageIndex = 1;
+    request.kind = PDFOCRCanvasImageRequest::Kind::Working;
+    request.maximumSize = QSize(100, 100);
+    QVERIFY(images.request(request).isDone());
+    QVERIFY(imageSpy.wait(timeout()));
+
+    const PDFOCRCanvasImage image = images.getImage();
+    QCOMPARE(image.outcome.status, PDFOCRPartStatus::Failed);
+    QCOMPARE(image.outcome.reason, PDFOCRRegionEdits::getPerspectiveTooLargeText());
+    QVERIFY(image.image.isNull());
+
+    // The same page without the exception has its Working image (the refusal is the corners alone)
+    state.getSession()->clearPageOverride(1);
+    QVERIFY(images.request(request).isDone());
+    QVERIFY(imageSpy.wait(timeout()));
+    QVERIFY2(images.getImage().outcome.isDone(), qPrintable(images.getImage().outcome.reason));
+    QVERIFY(!images.getImage().image.isNull());
+}
+
+void OCRRunTest::startsRefusedUnderAnImport()
+{
+    // R13a-5: while an import of a model runs (held here by the lock of the data directory, which its work takes after
+    // the validation - pdfocrmodelmanager.cpp; the validator of the row accepts any file), the run of a valid plan, the
+    // rerun of a word and the run without a review are refused with the sentence Busy and nothing starts; after the
+    // import the rerun starts. The
+    // workspace of Recognize Text returns the outcome of PDFOCRRun::start as it is (pdfappocrworkspace.cpp) and the page
+    // shows its reason (pdfapptoolgui_ocr.cpp, showTransientMessage).
+    std::unique_ptr<PDFOCRRuntime> runtime = createRuntime(QStringLiteral("starts-import"));
+    PDFOCRModelManager* manager = const_cast<PDFOCRModelManager*>(runtime->getModelManager());
+    manager->setModelValidator([](const QString&, const QString&, const QString&) { return PDFOCRError::none(); });
+    const QString importFile = m_temporaryDirectory.filePath(QStringLiteral("starts-import-file/deu.traineddata"));
+    QVERIFY(QDir().mkpath(QFileInfo(importFile).absolutePath()));
+    {
+        QFile file(importFile);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(QByteArray(512, 'm'));
+    }
+
+    PDFOCRDocumentState state(nullptr);
+    setDocument(state, createDocument(1));
+    QVERIFY(state.setPageResult(state.getRevision(), createLineResult(0, { QStringLiteral("one"), QStringLiteral("tvvo") })));
+    const int target = findWordId(state, 0, QStringLiteral("tvvo"));
+    QVERIFY(target > 0);
+    setRerunHandler(QStringLiteral("two"), QStringLiteral("unused"));
+    const QString busyText = PDFOCRRuntime::getRefusalText(PDFOCRRuntimeRefusal::Busy);
+
+    PDFOCRRun run(&state, runtime.get(), nullptr);
+    PDFOCRRerun rerun(&state, runtime.get(), nullptr);
+    {
+        QVERIFY(QDir().mkpath(manager->getUserDirectory()));
+        QLockFile lock(QDir(manager->getUserDirectory()).filePath(QStringLiteral("ocr.lock")));
+        QVERIFY(lock.lock());
+        QCOMPARE(runtime->importModel(importFile, QString(), PDFOCRModelProfile::Fast), PDFOCRRuntimeRefusal::None);
+        QVERIFY(runtime->isModelImportOrRemovalRunning());
+
+        const PDFOCRPartOutcome runOutcome = run.start(createPlan(state, runtime.get()));
+        QCOMPARE(runOutcome.status, PDFOCRPartStatus::Refused);
+        QCOMPARE(runOutcome.reason, busyText);
+        QVERIFY(!run.isRunning());
+
+        const PDFOCRPartOutcome rerunOutcome = rerun.start(PDFOCRRerunTarget{ PDFOCRRerunTarget::Kind::Word, 0, target });
+        QCOMPARE(rerunOutcome.status, PDFOCRPartStatus::Refused);
+        QCOMPARE(rerunOutcome.reason, busyText);
+        QVERIFY(!rerun.isRunning());
+
+        // The run without a review (the batch, an assistant): its gates pass, the start is refused the same way
+        const PDFDocumentPointer headlessDocument = createDocument(1);
+        PDFOCRHeadlessRequest request;
+        request.environment = createEnvironment(headlessDocument);
+        request.facts = PDFOCRDocumentFacts::create(headlessDocument.data(), QString());
+        request.configuration = createConfiguration();
+        request.output = PDFOCRHeadlessRequest::Output::TextLayer;
+        QVERIFY(PDFOCRHeadlessRun::check(request, runtime.get()).outcome.isDone());
+        PDFOCRHeadlessRun headless(runtime.get(), nullptr);
+        QSignalSpy leaseSpy(runtime.get(), &PDFOCRRuntime::activeRecognitionCountChanged);
+        const PDFOCRPartOutcome headlessOutcome = headless.start(request);
+        QCOMPARE(headlessOutcome.status, PDFOCRPartStatus::Refused);
+        QCOMPARE(headlessOutcome.reason, busyText);
+        QVERIFY(!headless.isRunning());
+
+        // Refused before its lease and before any part of it started (no lease was taken and given back)
+        QCOMPARE(leaseSpy.count(), 0);
+        QCOMPARE(runtime->getActiveRecognitionCount(), 0);
+        QCOMPARE(m_entered.load(), 0);
+    }
+
+    // The import ends (the lock is free): the same starts start
+    QSignalSpy importSpy(runtime.get(), &PDFOCRRuntime::modelImportFinished);
+    QVERIFY(importSpy.wait(timeout()));
+    QCOMPARE(runtime->getRecognitionStartRefusal(), PDFOCRRuntimeRefusal::None);
+    QSignalSpy readySpy(&rerun, &PDFOCRRerun::candidateReady);
+    QVERIFY(rerun.start(PDFOCRRerunTarget{ PDFOCRRerunTarget::Kind::Word, 0, target }).isDone());
+    QVERIFY(readySpy.wait(timeout()));
+    QVERIFY(rerun.hasCandidate());
 }
 
 QTEST_MAIN(OCRRunTest)

@@ -311,8 +311,12 @@ public:
     /// The developer setting off with the tool open (it stays open), then on again - always both
     static bool switchDeveloperMode(ToolPagesLifetimeRun& run)
     {
+        // The reactions of the application on each switch are queued: the step waits for them, so that every run of the
+        // sweep records the same emissions inside of the step (as the scenarios ocrbatch and preparescans do)
         const bool isOff = setDeveloperMode(run, false);
+        Steps::settle();
         const bool isOn = setDeveloperMode(run, true);
+        Steps::settle();
         return isOff && isOn;
     }
 

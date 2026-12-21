@@ -3709,6 +3709,10 @@ const std::vector<ToolPagesLifetimeScenario>& ToolPagesLifetimePackages::getScen
         registerContentPerformanceScenarios(&result);
         registerPageNumbersScenarios(&result);
         registerOcrScenarios(&result);
+        registerOcrBatchScenarios(&result);
+        registerPrepareScansScenarios(&result);
+        registerPrepareViewsScenarios(&result);
+        registerOcrLanguagesScenarios(&result);
         return result;
     }();
     return scenarios;

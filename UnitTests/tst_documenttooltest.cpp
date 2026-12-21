@@ -499,6 +499,9 @@ void DocumentToolTest::catalogPermissions()
         { QStringLiteral("pages.crop"), Permissions({ Permission::Modify }) },
         { QStringLiteral("pages.resize"), Permissions({ Permission::Modify }) },
         { QStringLiteral("pages.boxes"), Permissions({ Permission::Modify }) },
+        // Prepare Scanned Pages (OCR stage O8): the boxes and the content of the pages, as Crop Pages; the split of a
+        // page adds Assemble by the plan of a run (PDFDocumentToolPrepareScans::getRequiredPermissions)
+        { QStringLiteral("pages.prepare-scans"), Permissions({ Permission::Modify }) },
         { QStringLiteral("optimize.compress"), Permissions({ Permission::Modify }) },
         { QStringLiteral("optimize.structure"), Permissions({ Permission::Modify }) },
         { QStringLiteral("protect.sanitize"), Permissions({ Permission::Modify }) },
@@ -763,7 +766,9 @@ void DocumentToolTest::catalogSignaturesAndRedaction()
     // (Recognize Text) gets its row, when it is implemented.
     const QStringList pageChanges = { QStringLiteral("pages.manage"), QStringLiteral("pages.insert"), QStringLiteral("pages.add-image"), QStringLiteral("pages.remove"),
                                       QStringLiteral("pages.rotate"), QStringLiteral("pages.crop"), QStringLiteral("pages.resize"), QStringLiteral("pages.boxes"),
-                                      QStringLiteral("protect.sign-by-hand"), QStringLiteral("edit.content"), QStringLiteral("edit.page-numbers") };
+                                      QStringLiteral("protect.sign-by-hand"), QStringLiteral("edit.content"), QStringLiteral("edit.page-numbers"),
+                                      // OCR stage O8: the pages are cropped, split and their content is rotated (as Crop Pages)
+                                      QStringLiteral("pages.prepare-scans") };
 
     // Tools.md 9.3 point 11: the tools, which do not change the open document and write only a new file; the
     // report PDF of Compare (plan of step 7, 4.9, R7-13: its file, Open the report in a new tab - 492:107143)
@@ -1487,6 +1492,8 @@ void DocumentToolTest::catalogExtendedData()
         { Helper::id("pages.crop"), Helper::ids({ "pages.resize", "optimize.compress" }) },
         { Helper::id("pages.resize"), Helper::ids({ "optimize.compress", "edit.page-numbers" }) },
         { Helper::id("pages.boxes"), Helper::ids({ "review.output-preview" }) },
+        // OCR stage O8, frame convert-prepare-scans-done: "Then continue with" Recognize Text (OCR), Compress
+        { Helper::id("pages.prepare-scans"), Helper::ids({ "convert.ocr", "optimize.compress" }) },
         { Helper::id("convert.images-to-pdf"), Helper::ids({ "optimize.images" }) },
         { Helper::id("convert.scan"), Helper::ids({ "optimize.compress" }) },
         { Helper::id("convert.ocr"), Helper::ids({ "optimize.compress", "convert.extract-text" }) },
@@ -1546,7 +1553,8 @@ void DocumentToolTest::catalogExtendedData()
         QCOMPARE(tool.getResultKind() == Result::Analysis, isAnalysis);
 
         // The external dependencies
-        const Dependency expectedDependency = toolId == QLatin1String("convert.ocr") ? Dependency::Tesseract
+        // (the batch of Recognize Text, OCR stage O6, recognizes too)
+        const Dependency expectedDependency = (toolId == QLatin1String("convert.ocr") || toolId == QLatin1String("convert.ocr-batch")) ? Dependency::Tesseract
                                             : toolId == QLatin1String("convert.scan") ? Dependency::Scanner : Dependency::None;
         QCOMPARE(tool.getExternalDependency(), expectedDependency);
 
@@ -1564,6 +1572,7 @@ void DocumentToolTest::catalogExtendedData()
         { Helper::id("convert.images-to-pdf"), Input::None },
         { Helper::id("convert.blank"), Input::None },
         { Helper::id("convert.scan"), Input::None },
+        { Helper::id("convert.ocr-batch"), Input::None },   // OCR stage O6: the batch opens its files itself
         { Helper::id("protect.certificates"), Input::None },
     };
     for (const pdf::PDFDocumentToolCatalogEntry& tool : tools)
@@ -1582,6 +1591,7 @@ void DocumentToolTest::catalogExtendedData()
         { Helper::id("convert.images-to-pdf"), Result::NewDocument },
         { Helper::id("convert.blank"), Result::NewDocument },
         { Helper::id("convert.scan"), Result::NewDocument },
+        { Helper::id("convert.ocr-batch"), Result::Files },  // OCR stage O6: a copy with the text layer and the exports per input file
         { Helper::id("convert.pdf-to-images"), Result::Files },
         { Helper::id("convert.extract-text"), Result::Files },
         { Helper::id("convert.extract-images"), Result::Files },
@@ -1853,7 +1863,7 @@ void DocumentToolTest::availability()
 
     pdf::PDFDocumentToolAvailability noTesseract;
     noTesseract.isTesseractAvailable = false;
-    QCOMPARE(Suggestions::getUnavailableTools(noTesseract), Helper::ids({ "convert.ocr" }));
+    QCOMPARE(Suggestions::getUnavailableTools(noTesseract), Helper::ids({ "convert.ocr", "convert.ocr-batch" }));
 
     pdf::PDFDocumentToolAvailability noScanner;
     noScanner.isScannerAvailable = false;

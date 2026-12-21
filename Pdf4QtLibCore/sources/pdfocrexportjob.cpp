@@ -24,6 +24,7 @@
 #include "pdfcatalog.h"
 #include "pdfdocument.h"
 #include "pdffilenametemplate.h"
+#include "pdffilerename.h"
 #include "pdfocrdocumentstate.h"
 #include "pdfocrexport.h"
 #include "pdfocrproject.h"
@@ -120,7 +121,7 @@ QString PDFOCRExportWrittenFiles::getBackupName(const QString& fileName)
     for (int i = 1; i <= MaximumBackupNames; ++i)
     {
         const QString candidate = QStringLiteral("%1.%2.old").arg(fileName).arg(i);
-        if (!QFileInfo::exists(candidate))
+        if (!QFileInfo::exists(candidate) && !PDFFileRename::isLink(candidate))
         {
             return candidate;
         }
@@ -131,6 +132,11 @@ QString PDFOCRExportWrittenFiles::getBackupName(const QString& fileName)
 QString PDFOCRExportWrittenFiles::getTargetRefusal(const QString& fileName)
 {
     const QFileInfo fileInfo(fileName);
+    if (PDFFileRename::isLink(fileName))
+    {
+        // R13a-2: a symbolic link (also a dangling one) or a junction is never written through nor replaced
+        return PDFOCRExportJob::tr("The file cannot be written: %1 is a link (a symbolic link or a junction). Choose another folder or another name.").arg(QDir::toNativeSeparators(fileName));
+    }
     if (fileInfo.isDir())
     {
         return PDFOCRExportJob::tr("The file cannot be written: %1 is a folder. Choose another folder or another name.").arg(QDir::toNativeSeparators(fileName));
@@ -158,22 +164,29 @@ bool PDFOCRExportWrittenFiles::commit(QString* errorText, QString* failedFileNam
         }
     }
 
+    // R13a-2: every rename is PDFFileRename::rename - one call of the system that never replaces and never copies
+    // (QFile::rename falls back to a copy that writes through a link at the target)
     for (Entry& entry : m_entries)
     {
         QString reason;
-        if (QFileInfo::exists(entry.target))
+        if (PDFFileRename::isLink(entry.target))
+        {
+            // Again right before the rename: a link that appeared after the check above is refused, not followed
+            reason = PDFOCRExportJob::tr("it is a link, which is never written through");
+        }
+        else if (QFileInfo::exists(entry.target))
         {
             entry.backup = getBackupName(entry.target);
-            if (entry.backup.isEmpty() || !QFile::rename(entry.target, entry.backup))
+            if (entry.backup.isEmpty() || PDFFileRename::rename(entry.target, entry.backup) != PDFFileRename::Result::Renamed)
             {
                 entry.backup.clear();
                 reason = PDFOCRExportJob::tr("the existing file cannot be replaced");
             }
         }
-        if (reason.isEmpty() && !QFile::rename(entry.temporary, entry.target))
+        if (reason.isEmpty() && PDFFileRename::rename(entry.temporary, entry.target) != PDFFileRename::Result::Renamed)
         {
             reason = PDFOCRExportJob::tr("the file cannot be renamed");
-            if (!entry.backup.isEmpty() && QFile::rename(entry.backup, entry.target))
+            if (!entry.backup.isEmpty() && PDFFileRename::rename(entry.backup, entry.target) == PDFFileRename::Result::Renamed)
             {
                 entry.backup.clear();
             }
@@ -190,7 +203,7 @@ bool PDFOCRExportWrittenFiles::commit(QString* errorText, QString* failedFileNam
                     continue;
                 }
                 QFile::remove(committed.target);
-                if (!committed.backup.isEmpty() && !QFile::rename(committed.backup, committed.target))
+                if (!committed.backup.isEmpty() && PDFFileRename::rename(committed.backup, committed.target) != PDFFileRename::Result::Renamed)
                 {
                     notRestored << QDir::toNativeSeparators(committed.backup);
                 }

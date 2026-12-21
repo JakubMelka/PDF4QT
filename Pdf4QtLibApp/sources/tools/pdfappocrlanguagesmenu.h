@@ -49,15 +49,16 @@ class PDFAppOcrWorkspace;
 /// The search field ("Search 168 languages…"); one list (a model of rows, not a widget per
 /// language): the caption "CHECKED · IN ORDER OF IMPORTANCE · 2" and the checked languages in their
 /// order (✓), "INSTALLED · 6" and the other installed languages, "AVAILABLE TO DOWNLOAD · 160" and
-/// the languages that are not installed (disabled: a model is never downloaded here, the language
-/// manager is stage O5); with a search text one caption "MATCHING LANGUAGES · 2 of 168" and the
+/// the languages that are not installed (a model is never downloaded here: with a language manager of
+/// the runtime a click opens it on the model - frame 3, note -, without one the row is disabled); with a search text one caption "MATCHING LANGUAGES · 2 of 168" and the
 /// languages whose name or code contains it. A click (or Enter, Space) on a row checks the language
 /// at the end of the order or unchecks it; Alt+Up / Alt+Down move the current checked language in
 /// the order; Enter in the field checks the first match; Esc clears the search. At most
 /// PDFOCRConfiguration::MaximumLanguageCount languages can be checked: the next one is refused with
 /// the reason of the configuration in the hint line. The rows come from PDFOCRLanguageList (built by
 /// the package of the run) over the model list of the runtime; without it the checked codes alone.
-/// "Manage OCR languages…" is the feature LanguageManager (stage O5): not created.
+/// "Manage OCR languages…" below the list is the feature LanguageManager (stage O5): shown while the runtime has a
+/// language manager, it opens it from the event loop.
 ///
 /// The panel is a child of the button and keeps the text of the button: "Czech + English", "Czech +
 /// 2 more", "No language" (getButtonText), the accessible name "Languages: …"; the button is
@@ -81,6 +82,10 @@ public:
     /// The role of the model id of a row (empty for a caption)
     static constexpr int MODEL_ID_ROLE = Qt::UserRole + 1;
 
+    /// A row of a language that is not installed while the runtime has a language manager (true): a click opens the
+    /// manager on its model (frame 3, note) instead of checking it
+    static constexpr int OPENS_MANAGER_ROLE = Qt::UserRole + 2;
+
     explicit PDFAppOcrLanguagesPanel(PDFAppOcrWorkspace* workspace, QToolButton* button, QWidget* parent);
     virtual ~PDFAppOcrLanguagesPanel() override;
 
@@ -95,6 +100,10 @@ public:
     PDFListView* getList() const { return m_list; }
     QStandardItemModel* getModel() const { return m_model; }
     PDFLabel* getHintLabel() const { return m_hint; }
+
+    /// Stage O5: "Manage OCR languages…" below the list (frames 2, 3; feature LanguageManager, shown while the runtime
+    /// has a language manager); a click closes the panel and opens the manager from the event loop
+    PDFTileRow* getManageRow() const { return m_manageRow; }
 
     /// The model ids of the rows of the list in their order (captions left out)
     QStringList getRowIds() const;
@@ -122,6 +131,19 @@ private:
     void onConfigurationChanged();
     void onModelsRefreshed();
 
+    /// Stage O5: the rows again from the event loop after modelsRefreshed (a click the relay has queued is handled on
+    /// the rows it was made on, as PDFAppOcrPageLanguagesPanel does)
+    void onRefreshQueued();
+    void onManageClicked();
+    void onManageQueued();
+
+    /// The runtime has a language manager and the feature is built
+    bool hasLanguageManager() const;
+
+    /// Closes the panel and opens the language manager from the event loop with \p modelIds selected (empty = the
+    /// checked languages)
+    void openManager(const QStringList& modelIds);
+
     void rebuildRows();
     void setHint(const QString& text);
     PDFOCRLanguageListData createData() const;
@@ -137,6 +159,11 @@ private:
     QPointer<PDFAppItemViewSignalRelay> m_relay;
     QString m_refusal;              ///< The reason of the last refused check (shown until the next change)
     std::vector<QStandardItem*> m_newRows;  ///< The rows being built by rebuildRows (owned until they go to the model)
+    QPointer<QWidget> m_manageDivider;      ///< Stage O5: the divider above "Manage OCR languages…"
+    QPointer<PDFTileRow> m_manageRow;       ///< Stage O5: "Manage OCR languages…"
+    bool m_isRefreshQueued = false;         ///< Stage O5: onRefreshQueued is queued (once)
+    bool m_isManageQueued = false;          ///< Stage O5: onManageQueued is queued (once)
+    QStringList m_manageModelIds;           ///< The model of a clicked row that is not installed (empty = the checked languages)
 };
 
 /// The toolbar contribution of the languages button (stage O2): attaches the panel to the button

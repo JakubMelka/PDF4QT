@@ -539,6 +539,29 @@ add_library(Pdf4QtLibCore SHARED
     sources/pdfocrheadlessrun.cpp
     sources/pdfscanpreparationsession.h
     sources/pdfscanpreparationsession.cpp
+    # Joint stage O5 + O6 + O8: one marked place per package, a package adds its files after its own line
+    # ---- K12 (skeletons)
+    sources/pdfocrbatchjob.h
+    sources/pdfocrbatchjob.cpp
+    sources/pdfocrmodelview.h
+    sources/pdfocrmodelview.cpp
+    sources/pdfdocumenttool_ocrbatch.h
+    sources/pdfdocumenttool_ocrbatch.cpp
+    sources/pdfdocumenttool_preparescans.h
+    sources/pdfdocumenttool_preparescans.cpp
+    # ---- LANG
+    # ---- BATCHCORE
+    sources/pdfocrbatchcommit.h
+    sources/pdfocrbatchcommit.cpp
+    sources/pdfocrbatchplanner.h
+    sources/pdfocrbatchplanner.cpp
+    # ---- PREPCORE
+    sources/pdfscanprepworks.h
+    sources/pdfscanprepworks.cpp
+    # ---- WIRE
+    # ---- FX13a
+    sources/pdffilerename.h
+    sources/pdffilerename.cpp
     fonts.qrc
     ocr.qrc
 )

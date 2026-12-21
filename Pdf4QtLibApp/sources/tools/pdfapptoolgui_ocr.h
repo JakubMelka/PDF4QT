@@ -428,7 +428,7 @@ private:
     QPointer<QObject> m_connectedProject;           ///< The project part connected (once)
     QPointer<QObject> m_connectedRegions;           ///< The regions of the canvas connected (once)
     QPointer<QObject> m_connectedResultDialog;      ///< The result dialog of a write connected (once per dialog)
-    QString m_projectStatusText;                    ///< The last status of the project part (frames 104, 108)
+    QString m_projectStatusText;                    ///< The last status of the project part (frames 104, 108) or of a refused start
     PDFOCRPhase m_projectStatusPhase = PDFOCRPhase::Setup;  ///< The phase it was said in
     quint64 m_projectStatusRevision = 0;            ///< The revision it was said in
 };

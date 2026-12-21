@@ -38,6 +38,7 @@
 #include <functional>
 
 class QFile;
+class QUrl;
 class QLockFile;
 class QNetworkReply;
 class QNetworkAccessManager;
@@ -152,6 +153,15 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRModelInfo
 /// certificate directory. The manager builds unified runtime sets for the
 /// engine, downloads and verifies models from the catalog and imports
 /// local model files.
+///
+/// THE NEW APPLICATION (stage O5, K12): its language manager never calls a function of this class
+/// that changes something - it goes through PDFOCRRuntime, part (e) (pdfocrruntime.h), which keeps
+/// the gate of the running recognitions, moves the file work of an import and of a removal off the
+/// GUI thread and coalesces the signals of a download. What the package LANG adds HERE, as
+/// additions that leave the old Editor and PdfTool as they are: the bound of the downloaded bytes
+/// for an entry of the catalog without a size and the bound of the redirects (both in the request
+/// and the progress of a download), and - where the runtime needs it - the two-step form of a
+/// removal as createImportTask is for an import. Read through the const queries only.
 class PDF4QTLIBCORESHARED_EXPORT PDFOCRModelManager : public QObject
 {
     Q_OBJECT
@@ -288,6 +298,14 @@ public:
     /// Cancels all downloads
     void cancelAllDownloads();
 
+    /// THE ONE SENTENCE OF A CANCELED DOWNLOAD: a download that ended by cancelDownload or
+    /// cancelAllDownloads (queued or receiving) ends with exactly this message - in the state of
+    /// the model (Error, PDFOCRModelInfo::errorMessage) and in downloadFinished. Every other end
+    /// has a message of its own: a download whose bytes are being verified has no reply any more,
+    /// a cancel does not reach it and its verification ends as it ends (an error of the size or
+    /// of the hash is kept).
+    static QString getDownloadCanceledText();
+
     /// Returns true, if any download is in progress or queued
     bool isDownloading() const;
 
@@ -352,12 +370,82 @@ public:
     using ModelValidator = std::function<PDFOCRError(const QString& engineId, const QString& dataPath, const QString& language)>;
     void setModelValidator(ModelValidator validator) { m_validator = std::move(validator); }
 
+    // ------------------------------------------------------------------ stage O5 (package LANG)
+    //
+    // Additions for the language manager of the new application (PDFOCRRuntime, part (e)). The
+    // three bounds hold for every caller (also the old Editor and PdfTool); the rest is used only
+    // by the runtime.
+
+    /// The bound of the bytes of one model file: a download of an entry of the catalog without a
+    /// size is aborted past it, an imported file larger than it is refused before it is copied or
+    /// hashed (the same value as PDFOCRRuntime::MAXIMUM_MODEL_BYTES)
+    static constexpr qint64 MAXIMUM_MODEL_BYTES = qint64(256) << 20;
+
+    /// The bound of the redirects of one download (PDFOCRRuntime::MAXIMUM_DOWNLOAD_REDIRECTS)
+    static constexpr int MAXIMUM_DOWNLOAD_REDIRECTS = 5;
+
+    /// The bytes received so far stay within the bound of the download: the size of the entry of
+    /// the catalog, or MAXIMUM_MODEL_BYTES for an entry without a size (\p catalogBytes <= 0)
+    static bool isDownloadWithinBound(qint64 receivedBytes, qint64 catalogBytes);
+
+    /// The redirect number \p redirectCount (1 = the first one) of a download to \p target may be
+    /// followed: at most MAXIMUM_DOWNLOAD_REDIRECTS of them, each to https (plain http only to a
+    /// loopback address, when \p allowInsecureLoopback - the tests of the old manager)
+    static bool isRedirectAllowed(int redirectCount, const QUrl& target, bool allowInsecureLoopback);
+
+    /// A file of \p fileBytes bytes may be imported (0 to MAXIMUM_MODEL_BYTES)
+    static bool isImportSizeAllowed(qint64 fileBytes);
+
+    /// R13a-10: ONE copy of \p source into \p target (a new file; an existing one is refused), read in
+    /// chunks of 1 MiB and stopped past \p maximumBytes - a source that grows or is replaced while it is
+    /// copied never puts more than the bound onto the disk. The import validates and hashes THIS copy.
+    /// A failed copy leaves no \p target. \returns false with \p errorText (the sentence of the import)
+    static bool copyBounded(const QString& source, const QString& target, qint64 maximumBytes, QString* errorText);
+
+    /// The refresh of the list after a finished or canceled download: false (default) - refresh()
+    /// at once, as the old callers know it; true - only refreshRequested is emitted and the caller
+    /// refreshes the list off its thread (PDFOCRRuntime::refreshModels)
+    void setRefreshDeferred(bool isDeferred) { m_isRefreshDeferred = isDeferred; }
+
+    /// The downloads that run or wait, as values ("Downloading 2 models… 62 %")
+    struct DownloadTotals
+    {
+        int models = 0;
+        qint64 receivedBytes = 0;
+        qint64 totalBytes = 0;      ///< By the catalog; 0 = the size of one of them is not known
+    };
+    DownloadTotals getDownloadTotals() const;
+
+    /// The removal of user models in two steps (as createImportTask is for an import):
+    /// createRemovalTask is called in the thread of the manager and copies the user directory and
+    /// the models of the request; the task runs in ANY thread and touches only the file system. It
+    /// checks the whole request first - more than \p maximumModels models, an unknown identifier,
+    /// a built-in model, a model being downloaded or a file outside of the user directory fail it
+    /// before anything is removed - then removes the files under the lock of the data directory.
+    /// Refresh the list afterwards.
+    struct RemovalData
+    {
+        PDFOCRError error;
+        int removedModels = 0;
+    };
+    using RemovalTask = std::function<RemovalData()>;
+    RemovalTask createRemovalTask(const QStringList& modelIds, int maximumModels) const;
+
+    /// "Hide / Show" in two steps: createHiddenModelsTask is called in the thread of the manager and
+    /// makes the new list of the hidden models; the task (any thread) writes the state file of the
+    /// user directory. Refresh the list afterwards (the scan reads the file).
+    using HiddenModelsTask = std::function<PDFOCRError()>;
+    HiddenModelsTask createHiddenModelsTask(const QStringList& modelIds, bool isHidden) const;
+
 signals:
     void modelsChanged();
     void modelStateChanged(const QString& modelId);
     void downloadProgress(const QString& modelId, qint64 received, qint64 total);
     void downloadFinished(const QString& modelId, bool success, const QString& message);
     void downloadQueueChanged();
+
+    /// Stage O5: the list should be refreshed (instead of refresh(), see setRefreshDeferred)
+    void refreshRequested();
 
 private:
     struct Download
@@ -371,6 +459,8 @@ private:
         bool canceled = false;
         bool writeFailed = false;   ///< Data cannot be written (full disk), reported as such and not as a wrong checksum
         bool verifying = false;     ///< Hash, verification and installation run in the worker thread
+        int redirects = 0;          ///< Stage O5: the redirects followed so far
+        QString failureMessage;     ///< Stage O5: the reason of an abort of the manager (a bound, a redirect, a cancel)
     };
 
     /// Outcome of the verification and the installation of the downloaded file
@@ -470,6 +560,21 @@ private:
     /// set is removed first, so a partially removed set is never taken as complete.
     static bool removeRuntimeSet(const QString& setDirectory);
     QString getLanguageWithoutImport(const QString& language, QString* importId) const;
+
+    /// Stage O5: a redirect of the reply of the download (counted, see isRedirectAllowed)
+    void onDownloadRedirected(Download* download, const QUrl& target);
+
+    /// Stage O5: refresh() or refreshRequested (setRefreshDeferred)
+    void requestRefresh();
+
+    /// Stage O5: removes the files of one user model (the work of removeUserModel; any thread, the
+    /// lock of the data directory held by the caller)
+    static PDFOCRError removeUserModelFiles(const QString& userDirectory, const PDFOCRModelInfo& model);
+
+    /// Stage O5: writes the state file with the hidden models (the work of saveState; any thread)
+    static PDFOCRError writeHiddenModels(const QString& userDirectory, const QStringList& hiddenModels);
+
+    bool m_isRefreshDeferred = false;
 
     mutable QMutex m_mutex;
     QString m_userDirectory;

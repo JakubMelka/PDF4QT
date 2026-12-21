@@ -24,6 +24,7 @@
 #include "config.h"
 #include "pdfexception.h"
 #include "pdfexecutionpolicy.h"
+#include "pdffilerename.h"
 
 #include <QDir>
 #include <QFile>
@@ -33,6 +34,7 @@
 #include <QFileInfo>
 #include <QDirIterator>
 #include <QSaveFile>
+#include <QSet>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QStorageInfo>
@@ -384,6 +386,59 @@ bool PDFOCRModelManager::isValidLanguageCode(const QString& language)
     return expression.match(language).hasMatch();
 }
 
+bool PDFOCRModelManager::copyBounded(const QString& source, const QString& target, qint64 maximumBytes, QString* errorText)
+{
+    QFile input(source);
+    QFile output(target);
+    if (!input.open(QFile::ReadOnly))
+    {
+        *errorText = PDFTranslationContext::tr("File '%1' cannot be read.").arg(source);
+        return false;
+    }
+    if (!output.open(QFile::WriteOnly | QFile::NewOnly))
+    {
+        *errorText = PDFTranslationContext::tr("Cannot copy the model into '%1'.").arg(QFileInfo(target).absolutePath());
+        return false;
+    }
+
+    // Bounded by maximumBytes + one chunk read from the source; the chunk is 1 MiB
+    constexpr qint64 CHUNK_BYTES = qint64(1) << 20;
+    qint64 copied = 0;
+    bool isCopied = true;
+    while (!input.atEnd())
+    {
+        const QByteArray chunk = input.read(CHUNK_BYTES);
+        if (chunk.isEmpty())
+        {
+            isCopied = input.error() == QFileDevice::NoError;
+            break;
+        }
+
+        copied += chunk.size();
+        if (copied > maximumBytes)
+        {
+            *errorText = PDFTranslationContext::tr("File '%1' is larger than %2 MB, the largest model file accepted.").arg(source).arg(maximumBytes >> 20);
+            output.close();
+            QFile::remove(target);
+            return false;
+        }
+        if (output.write(chunk) != chunk.size())
+        {
+            isCopied = false;
+            break;
+        }
+    }
+
+    output.close();
+    if (!isCopied || output.error() != QFileDevice::NoError)
+    {
+        QFile::remove(target);
+        *errorText = PDFTranslationContext::tr("Cannot copy the model into '%1'.").arg(QFileInfo(target).absolutePath());
+        return false;
+    }
+    return true;
+}
+
 QString PDFOCRModelManager::computeSha256(const QString& filePath)
 {
     QFile file(filePath);
@@ -692,7 +747,9 @@ void PDFOCRModelManager::performHousekeeping(const QString& userDirectory)
             const QString targetPath = leftoverPath.left(leftoverPath.size() - 4);
             if (leftoverPath.endsWith(QStringLiteral(".old")) && !QFile::exists(targetPath))
             {
-                QFile::rename(leftoverPath, targetPath);
+                // Never a replace (a dangling link at the target "does not exist" for QFile::exists): PDFFileRename
+                // refuses any name there, the leftover then stays
+                PDFFileRename::rename(leftoverPath, targetPath);
             }
             else
             {
@@ -1847,7 +1904,10 @@ void PDFOCRModelManager::startNextDownloads()
         }
 
         QNetworkRequest request(url);
-        request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+        // Stage O5: every redirect is counted and checked by the manager (onDownloadRedirected:
+        // at most MAXIMUM_DOWNLOAD_REDIRECTS, each to https); the bound of Qt is the same number
+        request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::UserVerifiedRedirectPolicy);
+        request.setMaximumRedirectsAllowed(MAXIMUM_DOWNLOAD_REDIRECTS);
         request.setTransferTimeout(120000);
         request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("PDF4QT OCR model downloader"));
 
@@ -1858,6 +1918,7 @@ void PDFOCRModelManager::startNextDownloads()
 
         connect(reply, &QNetworkReply::readyRead, this, [this, downloadPointer]() { onDownloadReadyRead(downloadPointer); });
         connect(reply, &QNetworkReply::finished, this, [this, downloadPointer]() { onDownloadFinished(downloadPointer); });
+        connect(reply, &QNetworkReply::redirected, this, [this, downloadPointer](const QUrl& target) { onDownloadRedirected(downloadPointer, target); });
         connect(reply, &QNetworkReply::downloadProgress, this, [this, downloadPointer](qint64 received, qint64 total)
         {
             const qint64 expected = downloadPointer->entry.size > 0 ? downloadPointer->entry.size : total;
@@ -1882,9 +1943,14 @@ void PDFOCRModelManager::onDownloadReadyRead(Download* download)
     const QByteArray data = download->reply->readAll();
     download->received += data.size();
 
-    // Refuse files larger than declared (LANG-11)
-    if (download->entry.size > 0 && download->received > download->entry.size)
+    // Refuse files larger than declared (LANG-11); an entry without a size stops at the bound of a
+    // model (stage O5)
+    if (!isDownloadWithinBound(download->received, download->entry.size))
     {
+        if (download->entry.size <= 0)
+        {
+            download->failureMessage = PDFTranslationContext::tr("Downloaded file is larger than %1 MB, the largest model file accepted.").arg(MAXIMUM_MODEL_BYTES >> 20);
+        }
         download->canceled = true;
         download->reply->abort();
         return;
@@ -1941,10 +2007,19 @@ void PDFOCRModelManager::onDownloadFinished(Download* downloadPointer)
         return;
     }
 
+    // Stage O5: an abort of the manager with its own reason (the bound of a model without a size,
+    // a redirect, a cancel of the user)
+    if (download->canceled && !download->failureMessage.isEmpty())
+    {
+        const QString message = download->failureMessage;
+        finishDownload(std::move(download), false, message);
+        return;
+    }
+
     if (download->canceled)
     {
         const bool userCanceled = reply->error() == QNetworkReply::OperationCanceledError && download->received <= download->entry.size;
-        finishDownload(std::move(download), false, userCanceled ? PDFTranslationContext::tr("Download was canceled.") : PDFTranslationContext::tr("Downloaded file is larger than declared in the catalog."));
+        finishDownload(std::move(download), false, userCanceled ? getDownloadCanceledText() : PDFTranslationContext::tr("Downloaded file is larger than declared in the catalog."));
         return;
     }
 
@@ -2163,7 +2238,7 @@ void PDFOCRModelManager::finishDownload(std::unique_ptr<Download> download, bool
     const QString modelId = download->modelId;
     download.reset();
 
-    refresh();
+    requestRefresh();
 
     if (!success)
     {
@@ -2240,20 +2315,29 @@ PDFOCRError PDFOCRModelManager::installModelFileLocked(const QString& temporaryP
         return PDFOCRError::create(PDFOCRErrorCode::OutOfDiskSpace, PDFTranslationContext::tr("Cannot write the model into '%1'. Check the free space and the permissions of the directory.").arg(QFileInfo(targetPath).absolutePath()), PDFTranslationContext::tr("Model installation"));
     }
 
+    // The three renames never replace and never copy (PDFFileRename, as the import): QFile::rename would fall back to a
+    // copy that writes through a link at the target (the rule of R13a-2). A link at the target (a symbolic link, also a
+    // dangling one, or a junction - asked without following it) is refused first: nothing is written, the link stays;
+    // a link that appears after this check is a name that exists for PDFFileRename and is never written through.
     const QString backupPath = targetPath + QStringLiteral(".old");
+    if (PDFFileRename::isLink(targetPath))
+    {
+        QFile::remove(stagingPath);
+        return PDFOCRError::create(PDFOCRErrorCode::WriteFailed, PDFTranslationContext::tr("Cannot replace the existing model '%1'.").arg(targetPath), PDFTranslationContext::tr("Model installation"));
+    }
     QFile::remove(backupPath);
     const bool hadOld = QFile::exists(targetPath);
-    if (hadOld && !QFile::rename(targetPath, backupPath))
+    if (hadOld && PDFFileRename::rename(targetPath, backupPath) != PDFFileRename::Result::Renamed)
     {
         QFile::remove(stagingPath);
         return PDFOCRError::create(PDFOCRErrorCode::WriteFailed, PDFTranslationContext::tr("Cannot replace the existing model '%1'.").arg(targetPath), PDFTranslationContext::tr("Model installation"));
     }
 
-    if (!QFile::rename(stagingPath, targetPath))
+    if (PDFFileRename::rename(stagingPath, targetPath) != PDFFileRename::Result::Renamed)
     {
         if (hadOld)
         {
-            QFile::rename(backupPath, targetPath);
+            PDFFileRename::rename(backupPath, targetPath);
         }
         QFile::remove(stagingPath);
         return PDFOCRError::create(PDFOCRErrorCode::WriteFailed, PDFTranslationContext::tr("Cannot activate the model '%1'.").arg(targetPath), PDFTranslationContext::tr("Model installation"));
@@ -2269,8 +2353,8 @@ void PDFOCRModelManager::cancelDownload(const QString& modelId)
     if (queueIt != m_downloadQueue.end())
     {
         m_downloadQueue.erase(queueIt);
-        refresh();
-        Q_EMIT downloadFinished(modelId, false, PDFTranslationContext::tr("Download was canceled."));
+        requestRefresh();
+        Q_EMIT downloadFinished(modelId, false, getDownloadCanceledText());
         Q_EMIT downloadQueueChanged();
         return;
     }
@@ -2279,11 +2363,17 @@ void PDFOCRModelManager::cancelDownload(const QString& modelId)
     {
         if (download->modelId == modelId && download->reply)
         {
+            download->failureMessage = getDownloadCanceledText();
             download->canceled = true;
             download->reply->abort();
             return;
         }
     }
+}
+
+QString PDFOCRModelManager::getDownloadCanceledText()
+{
+    return PDFTranslationContext::tr("Download was canceled.");
 }
 
 void PDFOCRModelManager::cancelAllDownloads()
@@ -2355,21 +2445,41 @@ PDFOCRModelManager::ImportTask PDFOCRModelManager::createImportTask(const QStrin
             return PDFOCRError::create(PDFOCRErrorCode::IncompatibleModel, PDFTranslationContext::tr("File '%1' is not a Tesseract model (.traineddata).").arg(filePath), PDFTranslationContext::tr("Model import"));
         }
 
+        // Stage O5: the bound of a model file, before the file is copied or hashed
+        if (!isImportSizeAllowed(fileInfo.size()))
+        {
+            return PDFOCRError::create(PDFOCRErrorCode::IncompatibleModel, PDFTranslationContext::tr("File '%1' is larger than %2 MB, the largest model file accepted.").arg(filePath).arg(MAXIMUM_MODEL_BYTES >> 20), PDFTranslationContext::tr("Model import"));
+        }
+
         const QString language = fileInfo.completeBaseName();
         if (!isValidLanguageCode(language))
         {
             return PDFOCRError::create(PDFOCRErrorCode::IncompatibleModel, PDFTranslationContext::tr("Invalid language code '%1'.").arg(language), PDFTranslationContext::tr("Model import"));
         }
 
-        const PDFOCRError validationError = validateModelFile(userDirectory, validator, engineId, filePath, language);
+        // R13a-10: ONE bounded copy of the file of the user into the downloads of the user directory; the validation, the
+        // installation and the hash are of THAT copy (the source may grow or be replaced meanwhile - its new bytes never
+        // reach the disk past the bound, and the bytes the engine validated are the bytes installed). A failed step
+        // removes the copy.
+        QDir().mkpath(userDirectory + QStringLiteral("/downloads"));
+        const QString stagedPath = userDirectory + QStringLiteral("/downloads/import-") + QUuid::createUuid().toString(QUuid::Id128).left(12) + QStringLiteral(".part");
+        QString copyError;
+        if (!copyBounded(filePath, stagedPath, MAXIMUM_MODEL_BYTES, &copyError))
+        {
+            return PDFOCRError::create(PDFOCRErrorCode::IncompatibleModel, copyError, PDFTranslationContext::tr("Model import"));
+        }
+
+        const PDFOCRError validationError = validateModelFile(userDirectory, validator, engineId, stagedPath, language);
         if (validationError)
         {
+            QFile::remove(stagedPath);
             return validationError;
         }
 
         std::unique_ptr<QLockFile> lock;
         if (PDFOCRError lockError = acquireLock(userDirectory, lock))
         {
+            QFile::remove(stagedPath);
             return lockError;
         }
 
@@ -2377,9 +2487,11 @@ PDFOCRModelManager::ImportTask PDFOCRModelManager::createImportTask(const QStrin
         const QString importDirectory = engineUserDirectory + QStringLiteral("/custom/") + importId;
         QDir().mkpath(importDirectory + QStringLiteral("/tessdata"));
 
+        // The copy is moved into its folder (one volume: the user directory) - never replaced, never copied again
         const QString targetPath = importDirectory + QStringLiteral("/tessdata/") + language + QLatin1String(TRAINEDDATA_SUFFIX);
-        if (!QFile::copy(filePath, targetPath))
+        if (PDFFileRename::rename(stagedPath, targetPath) != PDFFileRename::Result::Renamed)
         {
+            QFile::remove(stagedPath);
             QDir(importDirectory).removeRecursively();
             return PDFOCRError::create(PDFOCRErrorCode::OutOfDiskSpace, PDFTranslationContext::tr("Cannot copy the model into '%1'.").arg(importDirectory), PDFTranslationContext::tr("Model import"));
         }
@@ -2391,7 +2503,7 @@ PDFOCRModelManager::ImportTask PDFOCRModelManager::createImportTask(const QStrin
         import[QStringLiteral("language")] = language;
         import[QStringLiteral("name")] = PDFTranslationContext::tr("%1 (imported)").arg(languageName);
         import[QStringLiteral("sourceFile")] = fileInfo.fileName();
-        import[QStringLiteral("sha256")] = computeSha256(filePath);
+        import[QStringLiteral("sha256")] = computeSha256(targetPath);
         import[QStringLiteral("imported")] = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
         import[QStringLiteral("originVerified")] = false;
         import[QStringLiteral("engineVersion")] = getEngineVersion(engineId);
@@ -2506,6 +2618,283 @@ PDFOCRError PDFOCRModelManager::cleanRuntimeSets()
     }
 
     return PDFOCRError::none();
+}
+
+// -------------------------------------------------------------------------
+// Stage O5 (package LANG): the bounds and the two-step work of the language manager
+// -------------------------------------------------------------------------
+
+bool PDFOCRModelManager::isDownloadWithinBound(qint64 receivedBytes, qint64 catalogBytes)
+{
+    const qint64 bound = catalogBytes > 0 ? catalogBytes : MAXIMUM_MODEL_BYTES;
+    return receivedBytes >= 0 && receivedBytes <= bound;
+}
+
+bool PDFOCRModelManager::isRedirectAllowed(int redirectCount, const QUrl& target, bool allowInsecureLoopback)
+{
+    if (redirectCount < 1 || redirectCount > MAXIMUM_DOWNLOAD_REDIRECTS || !target.isValid())
+    {
+        return false;
+    }
+
+    // The rule of the first address (startNextDownloads): https, plain http only to a loopback address of a test
+    const QString host = target.host();
+    const bool isLoopback = host == QStringLiteral("127.0.0.1") || host == QStringLiteral("localhost") || host == QStringLiteral("::1");
+    return target.scheme() == QStringLiteral("https") || (allowInsecureLoopback && isLoopback && target.scheme() == QStringLiteral("http"));
+}
+
+bool PDFOCRModelManager::isImportSizeAllowed(qint64 fileBytes)
+{
+    return fileBytes >= 0 && fileBytes <= MAXIMUM_MODEL_BYTES;
+}
+
+void PDFOCRModelManager::onDownloadRedirected(Download* download, const QUrl& target)
+{
+    // The download may have ended meanwhile (the membership first: the pointer may be of a finished one)
+    const auto it = std::find_if(m_activeDownloads.begin(), m_activeDownloads.end(), [download](const auto& item) { return item.get() == download; });
+    if (it == m_activeDownloads.end() || !download->reply || download->canceled)
+    {
+        return;
+    }
+
+    ++download->redirects;
+    if (isRedirectAllowed(download->redirects, target, m_allowInsecureLoopback))
+    {
+        // UserVerifiedRedirectPolicy: the reply follows the redirect only after this signal of its own
+        Q_EMIT download->reply->redirectAllowed();
+        return;
+    }
+
+    download->failureMessage = PDFTranslationContext::tr("The download was redirected more than %1 times or to an address that is not https.").arg(MAXIMUM_DOWNLOAD_REDIRECTS);
+    download->canceled = true;
+    download->reply->abort();
+}
+
+void PDFOCRModelManager::requestRefresh()
+{
+    if (m_isRefreshDeferred)
+    {
+        Q_EMIT refreshRequested();
+    }
+    else
+    {
+        refresh();
+    }
+}
+
+PDFOCRModelManager::DownloadTotals PDFOCRModelManager::getDownloadTotals() const
+{
+    DownloadTotals totals;
+    bool isTotalKnown = true;
+
+    // Bounded by the downloads (at most m_maximumParallelDownloads run) and the queue; the sizes of the queue are
+    // looked up in a map of the catalog made once
+    for (const auto& download : m_activeDownloads)
+    {
+        ++totals.models;
+        const qint64 size = download->entry.size;
+        isTotalKnown = isTotalKnown && size > 0;
+        totals.totalBytes += qMax(qint64(0), size);
+        totals.receivedBytes += download->verifying ? qMax(qint64(0), size) : qMax(qint64(0), download->received);
+    }
+
+    if (!m_downloadQueue.empty())
+    {
+        std::map<QString, qint64> sizes;
+        for (const PDFOCRCatalogEntry& entry : m_catalog.entries)
+        {
+            sizes[entry.id] = entry.size;
+        }
+
+        for (const QString& modelId : m_downloadQueue)
+        {
+            ++totals.models;
+            const auto it = sizes.find(modelId);
+            const qint64 size = it != sizes.end() ? it->second : 0;
+            isTotalKnown = isTotalKnown && size > 0;
+            totals.totalBytes += qMax(qint64(0), size);
+        }
+    }
+
+    if (!isTotalKnown)
+    {
+        totals.totalBytes = 0;
+    }
+    totals.receivedBytes = qMin(totals.receivedBytes, totals.totalBytes > 0 ? totals.totalBytes : totals.receivedBytes);
+    return totals;
+}
+
+PDFOCRError PDFOCRModelManager::removeUserModelFiles(const QString& userDirectory, const PDFOCRModelInfo& model)
+{
+    if (model.origin == PDFOCRModelOrigin::Imported)
+    {
+        // The whole folder of the import (<user>/<engine>/custom/<import>/tessdata/<file>), which must lie in the user
+        // directory itself
+        QDir importDirectory(QFileInfo(model.path).absolutePath());
+        if (!importDirectory.cdUp() || !isInsideDirectory(importDirectory.absolutePath(), userDirectory) || !importDirectory.removeRecursively())
+        {
+            return PDFOCRError::create(PDFOCRErrorCode::WriteFailed, PDFTranslationContext::tr("Cannot remove the model '%1'.").arg(model.path), PDFTranslationContext::tr("Model removal"));
+        }
+        return PDFOCRError::none();
+    }
+
+    if (!QFile::remove(model.path))
+    {
+        return PDFOCRError::create(PDFOCRErrorCode::WriteFailed, PDFTranslationContext::tr("Cannot remove the model '%1'.").arg(model.path), PDFTranslationContext::tr("Model removal"));
+    }
+    QFile::remove(model.path + QStringLiteral(".sha256"));
+    QFile::remove(getInstallMetadataPath(model.path));
+    return PDFOCRError::none();
+}
+
+PDFOCRModelManager::RemovalTask PDFOCRModelManager::createRemovalTask(const QStringList& modelIds, int maximumModels) const
+{
+    // Copies for the task: the user directory and the models of the request as the list knows them now; an
+    // identifier the list does not know is kept as a model without an origin (the task fails it). The list is
+    // looked up by a map made once (linear in the models, not per identifier).
+    const QString userDirectory = m_userDirectory;
+    const bool isTooMany = modelIds.size() > maximumModels;
+    std::vector<PDFOCRModelInfo> requested;
+    if (!isTooMany)
+    {
+        std::map<QString, PDFOCRModelInfo> models;
+        for (PDFOCRModelInfo& model : getModels())
+        {
+            models.emplace(model.id, std::move(model));
+        }
+
+        QSet<QString> seen;
+        for (const QString& modelId : modelIds)
+        {
+            if (seen.contains(modelId))
+            {
+                continue;
+            }
+            seen.insert(modelId);
+
+            const auto it = models.find(modelId);
+            if (it != models.end())
+            {
+                requested.push_back(it->second);
+            }
+            else
+            {
+                PDFOCRModelInfo unknown;
+                unknown.id = modelId;
+                unknown.name = modelId;
+                requested.push_back(std::move(unknown));
+            }
+        }
+    }
+
+    return [userDirectory, requested, isTooMany, maximumModels]() -> RemovalData
+    {
+        RemovalData data;
+        const QString step = PDFTranslationContext::tr("Model removal");
+        if (isTooMany)
+        {
+            data.error = PDFOCRError::create(PDFOCRErrorCode::InvalidConfiguration, PDFTranslationContext::tr("At most %1 models can be removed at once.").arg(maximumModels), step);
+            return data;
+        }
+
+        // The whole request is checked before anything is removed (bounded by the request)
+        for (const PDFOCRModelInfo& model : requested)
+        {
+            if (model.origin == PDFOCRModelOrigin::None)
+            {
+                data.error = PDFOCRError::create(PDFOCRErrorCode::MissingModel, PDFTranslationContext::tr("Model '%1' was not found.").arg(model.id), step);
+                return data;
+            }
+
+            if (model.origin == PDFOCRModelOrigin::BuiltIn)
+            {
+                data.error = PDFOCRError::create(PDFOCRErrorCode::InsufficientPermissions, PDFTranslationContext::tr("Built-in model '%1' cannot be removed. It can be hidden in the language selection.").arg(model.name), step);
+                return data;
+            }
+
+            if (model.state == PDFOCRModelState::Downloading || model.state == PDFOCRModelState::Verifying)
+            {
+                data.error = PDFOCRError::create(PDFOCRErrorCode::InvalidConfiguration, PDFTranslationContext::tr("Model '%1' is being downloaded.").arg(model.name), step);
+                return data;
+            }
+
+            if (model.path.isEmpty() || !isInsideDirectory(model.path, userDirectory))
+            {
+                data.error = PDFOCRError::create(PDFOCRErrorCode::InsufficientPermissions, PDFTranslationContext::tr("Model '%1' is not a user model.").arg(model.name), step);
+                return data;
+            }
+        }
+
+        // The lock may wait for another instance (up to 10 s): this runs off the thread of the manager
+        std::unique_ptr<QLockFile> lock;
+        if (PDFOCRError lockError = acquireLock(userDirectory, lock))
+        {
+            data.error = lockError;
+            return data;
+        }
+
+        for (const PDFOCRModelInfo& model : requested)
+        {
+            if (PDFOCRError error = removeUserModelFiles(userDirectory, model))
+            {
+                data.error = error;
+                return data;
+            }
+            ++data.removedModels;
+        }
+        return data;
+    };
+}
+
+PDFOCRError PDFOCRModelManager::writeHiddenModels(const QString& userDirectory, const QStringList& hiddenModels)
+{
+    // The format of saveState
+    const QString directory = userDirectory + QStringLiteral("/catalog");
+    QJsonArray hidden;
+    for (const QString& id : hiddenModels)
+    {
+        hidden.append(id);
+    }
+    QJsonObject state;
+    state[QStringLiteral("hidden")] = hidden;
+    const QByteArray data = QJsonDocument(state).toJson(QJsonDocument::Indented);
+
+    QSaveFile file(directory + QStringLiteral("/") + QLatin1String(STATE_FILE));
+    if (!QDir().mkpath(directory) || !file.open(QFile::WriteOnly | QFile::Truncate) || file.write(data) != data.size() || !file.commit())
+    {
+        return PDFOCRError::create(PDFOCRErrorCode::WriteFailed, PDFTranslationContext::tr("Cannot write into '%1'.").arg(directory), PDFTranslationContext::tr("Model management"));
+    }
+    return PDFOCRError::none();
+}
+
+PDFOCRModelManager::HiddenModelsTask PDFOCRModelManager::createHiddenModelsTask(const QStringList& modelIds, bool isHidden) const
+{
+    // The new list from the list of now (a set of the request: linear in the hidden models and the request)
+    const QSet<QString> request(modelIds.cbegin(), modelIds.cend());
+    QStringList hiddenModels;
+    QSet<QString> kept;
+    for (const QString& id : m_hiddenModels)
+    {
+        if ((isHidden || !request.contains(id)) && !kept.contains(id))
+        {
+            hiddenModels << id;
+            kept.insert(id);
+        }
+    }
+    if (isHidden)
+    {
+        for (const QString& id : modelIds)
+        {
+            if (!kept.contains(id))
+            {
+                hiddenModels << id;
+                kept.insert(id);
+            }
+        }
+    }
+
+    const QString userDirectory = m_userDirectory;
+    return [userDirectory, hiddenModels]() -> PDFOCRError { return writeHiddenModels(userDirectory, hiddenModels); };
 }
 
 }   // namespace pdf

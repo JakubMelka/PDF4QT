@@ -35,6 +35,9 @@
 #include <memory>
 #include <vector>
 
+class QNetworkAccessManager;
+class QTimer;
+
 namespace pdf
 {
 
@@ -81,7 +84,9 @@ enum class PDFOCRRuntimeRefusal
     StartFailed,            ///< The job controller refused the job
     RecognitionActive,      ///< Model management while a recognition is prepared or runs (W19, T4)
     NotBuiltYet,            ///< The function belongs to a later stage of the tool
-    InvalidConfiguration    ///< The configuration of the job or of one of its pages fails PDFOCRConfiguration::validate
+    InvalidConfiguration,   ///< The configuration of the job or of one of its pages fails PDFOCRConfiguration::validate
+    Busy,                   ///< Stage O5: a work of the language manager still runs (an import, a removal, Hide / Show); for a recognition: an import or a removal
+    TooManyModels           ///< Stage O5: a request of the language manager names more than PDFOCRRuntime::MAXIMUM_MODELS_PER_REQUEST models
 };
 
 /// What opens the language manager. The dialog is built by stage O5 (application); the core only
@@ -278,6 +283,14 @@ public:
     /// The leases (of holders and of works) and the jobs, whose workers have not ended
     int getActiveRecognitionCount() const;
 
+    /// Why a recognition cannot start now (R13a-5, the other half of the gate of (b)): Busy while
+    /// an import or a removal of models runs (isModelImportOrRemovalRunning), ShutDown after
+    /// shutdown(), otherwise None. A Hide / Show does not refuse a run (it changes no model file).
+    /// Every start of a run asks it in the thread of the runtime BEFORE its first lease or work -
+    /// PDFOCRRun::start, PDFOCRHeadlessRun::start, PDFOCRBatchJob::start - and refuses with the
+    /// sentence getRefusalText(refusal); then neither order of a run and of a removal can meet.
+    PDFOCRRuntimeRefusal getRecognitionStartRefusal() const;
+
     // ------------------------------------------------------------------ (c) jobs
 
     /// Starts a job on the environment of a held revision. \p interested is the object the job
@@ -313,6 +326,120 @@ public:
     /// opener could not open it
     bool openLanguageManager(const PDFOCRLanguageManagerRequest& request);
 
+    // ------------------------------------------------------------------ (e) the work of the language manager
+    //
+    // THE CONTRACT OF STAGE O5 (K12; package LANG builds exactly this). The dialog of the
+    // application (frames convert-ocr-languages*) reads the models through getModelManager and
+    // PDFOCRModelView and CHANGES them only through the entries below - never through the manager.
+    // Until LANG builds them, each entry that changes something answers NotBuiltYet.
+    //
+    // THE NETWORK. The QNetworkAccessManager of the downloads is the one of the model manager (made
+    // at the first download, a child of the manager, so it dies with the runtime and no reply
+    // outlives it); nothing else of the tool uses the network. A test supplies its own by
+    // setNetworkAccessManager BEFORE the first download - a row of a test never reaches the
+    // network: its manager answers every request from the memory of the test. What a download
+    // obeys (the old manager does the first five - read by K12 in pdfocrmodelmanager.cpp,
+    // startNextDownloads to installDownloadedModel; the two marked LANG are additions LANG makes
+    // there):
+    //  - only an entry of the catalog shipped with the application is downloaded, from its URL,
+    //    which must be https (plain http only for a loopback address when a test allows it);
+    //  - the bytes go to a temporary file of the user directory, never to the place of a model;
+    //  - the file is installed only when its size AND its SHA-256 are those of the catalog and
+    //    the engine opens it (the validator); the installation puts the new file beside the old
+    //    one and swaps them by renames with the old one kept as a backup until it succeeded -
+    //    "A failed download never touches a working older version";
+    //  - a failed or canceled download removes its temporary file; what a process that died left
+    //    behind is removed by the housekeeping of a later scan;
+    //  - a bounded count of downloads runs at once, the others wait in a queue; a reply that
+    //    brings more bytes than the size of the catalog is aborted while the bytes come;
+    //  - LANG, THE BOUND OF THE BYTES for an entry of the catalog without a size: aborted past
+    //    MAXIMUM_MODEL_BYTES (today such an entry has no bound);
+    //  - LANG, REDIRECTS: at most MAXIMUM_DOWNLOAD_REDIRECTS, each to https (today: the policy
+    //    NoLessSafeRedirectPolicy with the count of Qt).
+    //
+    // AN IMPORTED MODEL is a file nobody verified (frame -imported: "Its origin is not verified –
+    // use it only if you trust its source."): it is copied into a folder of its own, offered as a
+    // language of its own ("ces@import1"), never replaces a built-in or a downloaded model, and
+    // is marked by PDFOCRModelOrigin::Imported with catalogVerified == false. Checked before
+    // Tesseract opens it: it is a regular file with the suffix .traineddata, of at most
+    // MAXIMUM_MODEL_BYTES, with a language code of the allowed characters. NOT checked, because it
+    // cannot be: what the file contains - the engine parses it (a risk named in the report of the
+    // stage; SECURITY_TODO.md).
+    //
+    // THE THREADS. The copy, the hash and the validation of an import and the file work of a
+    // removal run OFF this thread (one PDFOCRTaskRunner of the runtime for both; one work at a
+    // time - a second request is refused with Busy while one runs); their end is applied in this
+    // thread and followed by ONE refresh of the list (refreshModels), so every languages list of
+    // the application hears modelsRefreshed and reads the list again. THE ORDER (R13a-11): the end
+    // of an import or a removal (modelImportFinished / modelRemovalFinished) is emitted AFTER the
+    // modelsRefreshed of that refresh - a slot of the end finds the imported model in the list of
+    // now. The end is kept pending in the runtime until the refresh has returned; a refresh that
+    // fails or changes nothing still ends it (the end comes without a modelsRefreshed), and a
+    // refresh superseded by a newer one hands it over to the newer one. Until the end is told the
+    // work counts as running (isModelWorkRunning, Busy). shutdown() drops a pending end (it emits
+    // nothing). The refresh after a finished
+    // download is the same asynchronous refresh (the old manager's synchronous refresh() after a
+    // download is replaced by it in the path of the runtime). modelStatesChanged is the coalesced
+    // form of the manager's modelStateChanged and downloadProgress: emitted at most once per
+    // STATE_SIGNAL_INTERVAL milliseconds however many chunks came (the manager emits one per
+    // network chunk).
+    //
+    // A MODEL REMOVED WHILE A RUN USES IT cannot happen, by two gates of the one thread of the
+    // runtime: a removal and an import are refused with RecognitionActive while a recognition is
+    // prepared or runs (the count of (b)), and a run is refused with Busy while a removal or an
+    // import runs (getRecognitionStartRefusal, asked by every start of a run before its lease); a
+    // download is not refused (it only adds files, and a run works on a resolved runtime set with
+    // its lease).
+
+    static constexpr qint64 MAXIMUM_MODEL_BYTES = qint64(256) << 20;
+    static constexpr int MAXIMUM_DOWNLOAD_REDIRECTS = 5;
+    static constexpr int MAXIMUM_MODELS_PER_REQUEST = 512;
+    static constexpr int STATE_SIGNAL_INTERVAL = 100;
+
+    /// The network access manager of the downloads (not owned; must outlive the runtime or be
+    /// removed by nullptr). For tests; see above.
+    void setNetworkAccessManager(QNetworkAccessManager* manager);
+
+    /// Cancels the downloads of the models (an empty list: all of them). Never refused by a
+    /// recognition. \returns None, ShutDown or NotBuiltYet
+    PDFOCRRuntimeRefusal cancelDownloads(const QStringList& modelIds);
+
+    /// A download runs or waits (PDFOCRModelManager::isDownloading)
+    bool isDownloading() const;
+
+    /// "Downloading 2 models… 62 %": the downloads that run or wait, as values
+    struct DownloadProgress
+    {
+        int models = 0;             ///< Running and waiting
+        qint64 receivedBytes = 0;
+        qint64 totalBytes = 0;      ///< By the catalog; 0 = not known
+    };
+    DownloadProgress getDownloadProgress() const;
+
+    /// "Hide / Show": hides the models in the language lists of the tools or shows them again
+    /// (PDFOCRModelManager::setModelHidden; the file of the state is written off this thread).
+    /// At most MAXIMUM_MODELS_PER_REQUEST models: a longer request is refused with TooManyModels
+    /// and changes nothing. \returns None, ShutDown, Busy or TooManyModels
+    PDFOCRRuntimeRefusal setModelsHidden(const QStringList& modelIds, bool isHidden);
+
+    /// "Import from File…": starts the import off this thread; modelImportFinished comes when it
+    /// has ended. \returns None (started), RecognitionActive, ShutDown, Busy or NotBuiltYet
+    PDFOCRRuntimeRefusal importModel(const QString& fileName, const QString& engineId, PDFOCRModelProfile profile);
+
+    /// "Remove User Model": removes downloaded or imported models off this thread;
+    /// modelRemovalFinished comes when it has ended. At most MAXIMUM_MODELS_PER_REQUEST models; a
+    /// built-in model and an unknown identifier fail the whole request before anything is removed.
+    /// \returns None (started), RecognitionActive, ShutDown, Busy or NotBuiltYet
+    PDFOCRRuntimeRefusal removeUserModels(const QStringList& modelIds);
+
+    /// A work of the language manager runs (an import, a removal or the state file of Hide / Show)
+    /// or its end has not been told yet (see THE ORDER above)
+    bool isModelWorkRunning() const;
+
+    /// An import or a removal runs or its end has not been told yet: a recognition does not start
+    /// (getRecognitionStartRefusal)
+    bool isModelImportOrRemovalRunning() const;
+
     // ------------------------------------------------------------------ the end
 
     /// The end of the application: every job is stopped and its workers are JOINED (the wait can
@@ -336,6 +463,22 @@ Q_SIGNALS:
     /// getActiveRecognitionCount has changed
     void activeRecognitionCountChanged();
 
+    /// Stage O5: the state or the download progress of a model changed (coalesced, see (e)); the
+    /// list itself (which models exist) changes only with modelsRefreshed
+    void modelStatesChanged();
+
+    /// Stage O5: a download has ended (PDFOCRModelManager::downloadFinished, forwarded)
+    void modelDownloadFinished(const QString& modelId, bool isSuccess, const QString& message);
+
+    /// Stage O5: the import started by importModel has ended; \p modelId is the new model. Emitted
+    /// after the modelsRefreshed of the refresh that follows the import (see THE ORDER in (e)): the
+    /// list of the manager holds the model already.
+    void modelImportFinished(const pdf::PDFOCRError& error, const QString& modelId);
+
+    /// Stage O5: the removal started by removeUserModels has ended. Emitted after the
+    /// modelsRefreshed of the refresh that follows it (see THE ORDER in (e)).
+    void modelRemovalFinished(const pdf::PDFOCRError& error, int removedModels);
+
 private:
     friend class PDFOCRRuntimeJob;
     friend class PDFOCRRecognitionLease;
@@ -349,6 +492,34 @@ private:
 
     /// The last worker of the job has ended (called by the job before its last signal)
     void onJobEnded(PDFOCRRuntimeJob* job);
+
+    // Stage O5 (package LANG), part (e): the one work of the language manager off the thread and the
+    // signals of the model manager (connected in the constructor, cut by shutdown)
+    enum class ModelWork
+    {
+        None,
+        Import,
+        Removal,
+        Hidden
+    };
+
+    void onModelWorkFinished(int generation);
+
+    /// Tells the pending end of an import or a removal (after the refresh that followed it), last
+    void finishPendingModelWork();
+
+    void onManagerStateChanged();
+    void onManagerRefreshRequested();
+    void onManagerDownloadFinished(const QString& modelId, bool isSuccess, const QString& message);
+    void onStateTimeout();
+
+    PDFOCRTaskRunner* m_modelWorkRunner = nullptr;      ///< A child: the import, the removal, the state file of Hide / Show
+    QTimer* m_stateTimer = nullptr;                     ///< A child: the coalescing of modelStatesChanged (single shot)
+    ModelWork m_modelWork = ModelWork::None;            ///< The kind of the work of m_modelWorkRunner; stays until its end is told
+    bool m_isModelWorkEndPending = false;               ///< The work has returned, its end waits for the refresh (THE ORDER of (e))
+    PDFOCRError m_pendingModelWorkError;                ///< The end that waits: its error
+    QString m_pendingModelWorkModelId;                  ///< ... the new model of an import
+    int m_pendingModelWorkRemovedModels = 0;            ///< ... the models a removal removed
 
     PDFOCRModelManager* m_modelManager = nullptr;       ///< A child
     PDFOCRTaskRunner* m_scanRunner = nullptr;           ///< A child

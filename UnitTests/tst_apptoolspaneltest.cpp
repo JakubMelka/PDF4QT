@@ -414,7 +414,7 @@ void AppToolsPanelTest::panelGeometry()
     QCOMPARE(allToolsRect.size(), QSize(366, 50));
     QCOMPARE(allToolsRect.top(), H::globalRect(recent.back()).bottom() + 1 + 14 + 1 + 14);
     QCOMPARE(allTools->getTitle(), QStringLiteral("All tools"));
-    QCOMPARE(allTools->getSubtitle(), QStringLiteral("Browse the complete catalog of 46 tools"));
+    QCOMPARE(allTools->getSubtitle(), QStringLiteral("Browse the complete catalog of 48 tools"));    // 46 of Figma + the two tools of the OCR stages O6 and O8
     QCOMPARE(allTools->getIconName(), QStringLiteral("tools"));
     QCOMPARE(panelRect.bottom() - allToolsRect.bottom(), 17);
     QCOMPARE(panelRect.height(), 523);

@@ -274,6 +274,7 @@ static constexpr const char* TOOL_PAGE_CHANGES[] =
     "protect.sign-by-hand",     // The drawing goes into the content of the pages (plan of step 6 of phase 2, 4.2, 10.1)
     "edit.content",             // The content of the pages is rewritten (GUI_overhaul/edit_tool/zadani.md, KE.6, QE.3)
     "edit.page-numbers",        // A number is added to the content of the pages (GUI_overhaul/page_numbers/plan.md, decision 5: as Edit Content)
+    "pages.prepare-scans",      // The pages are cropped, split and their content is rotated (GUI_overhaul/ocr_tool/plan.md, stage O8: as Crop Pages)
 };
 
 /// Tools, whose result is the input document with an incremental update of its exact bytes
@@ -750,6 +751,14 @@ const std::vector<PDFDocumentToolExtendedData>& PDFDocumentToolCatalog::getExten
     // of the pages - bit 4, a change of the pages (isPageChange: the certification of a certified document is
     // removed with a warning), the signatures as Sign by Hand (an incremental update keeps them), an action of
     // MCP always confirmed by the user (isAlwaysConfirmedByMcp).
+    // The two tools of the joint stage O5 + O6 + O8 of Recognize Text (GUI_overhaul/ocr_tool/plan.md, decision 2).
+    // Batch Recognize Text takes no document of the application - its inputs are files it opens itself, one at
+    // a time, and never shows (Input::None); it writes files beside them or into a folder (Result::Files, no
+    // successors: the frame convert-ocr-batch-done has no Then continue with); the permissions are those of
+    // every single file and are asked by the batch job itself (PDFOCRBatchJob), so the row has none. Prepare
+    // Scanned Pages sets the boxes of the pages and wraps their content - bit 4 as Crop Pages - and changes the
+    // pages (isPageChange); a plan that splits a page inserts one, which bit 11 controls (Table 22): the tool
+    // adds it by its plan (PDFDocumentToolPrepareScans::getRequiredPermissions).
     using Input = PDFDocumentToolInputKind;
     using Result = PDFDocumentToolResultKind;
     using Dependency = PDFDocumentToolExternalDependency;
@@ -774,10 +783,12 @@ const std::vector<PDFDocumentToolExtendedData>& PDFDocumentToolCatalog::getExten
         PDFDocumentToolExtendedData("pages.crop", Input::One, Result::ChangeDocument, Dependency::None, "", "pages.resize,optimize.compress", Preselected::Keep, Signature::IncrementalSave, uint32_t(Permission::Modify)),
         PDFDocumentToolExtendedData("pages.resize", Input::One, Result::ChangeDocument, Dependency::None, "", "optimize.compress,edit.page-numbers", Preselected::Keep, Signature::IncrementalSave, uint32_t(Permission::Modify)),
         PDFDocumentToolExtendedData("pages.boxes", Input::One, Result::ChangeDocument, Dependency::None, "", "review.output-preview", Preselected::Keep, Signature::IncrementalSave, uint32_t(Permission::Modify)),
+        PDFDocumentToolExtendedData("pages.prepare-scans", Input::One, Result::ChangeDocument, Dependency::None, "", "convert.ocr,optimize.compress", Preselected::Keep, Signature::IncrementalSave, uint32_t(Permission::Modify)),
         PDFDocumentToolExtendedData("convert.images-to-pdf", Input::None, Result::NewDocument, Dependency::None, "", "optimize.images"),
         PDFDocumentToolExtendedData("convert.blank", Input::None, Result::NewDocument, Dependency::None, "", ""),
         PDFDocumentToolExtendedData("convert.scan", Input::None, Result::NewDocument, Dependency::Scanner, "", "optimize.compress"),
         PDFDocumentToolExtendedData("convert.ocr", Input::One, Result::ChangeDocument, Dependency::Tesseract, "ocr", "optimize.compress,convert.extract-text"),
+        PDFDocumentToolExtendedData("convert.ocr-batch", Input::None, Result::Files, Dependency::Tesseract, "ocr", "", Preselected::File, Signature::None, 0),
         PDFDocumentToolExtendedData("convert.pdf-to-images", Input::One, Result::Files, Dependency::None, "render", "", Preselected::File, Signature::None, uint32_t(Permission::CopyContent)),
         PDFDocumentToolExtendedData("convert.extract-text", Input::One, Result::Files, Dependency::None, "fetch-text", "", Preselected::File, Signature::None, uint32_t(Permission::CopyContent)),
         PDFDocumentToolExtendedData("convert.extract-images", Input::One, Result::Files, Dependency::None, "fetch-images", "", Preselected::File, Signature::None, uint32_t(Permission::CopyContent)),
@@ -923,6 +934,15 @@ const std::vector<PDFDocumentToolCatalogEntry>& PDFDocumentToolCatalog::getTools
         //: Comma separated search keywords of the tool, lower case. They are never shown, English keywords are searched too.
         QT_TRANSLATE_NOOP("pdf::PDFDocumentToolCatalog", "page boxes, media box, crop box, bleed box, trim box, art box, bleed, prepress, mediabox, cropbox, trimbox"),
         false, true, PDFDocumentToolLockedAccess::Unavailable),
+    // Stage O8 of Recognize Text (GUI_overhaul/ocr_tool/plan.md, decision 2): no card of Figma Tools Overview,
+    // the title and the icon are those of the frames convert-prepare-scans*
+    PDFDocumentToolCatalogEntry("pages.prepare-scans", PDFDocumentToolCategory::Pages, "page-size",
+        QT_TRANSLATE_NOOP("pdf::PDFDocumentToolCatalog", "Prepare Scanned Pages"),
+        QT_TRANSLATE_NOOP("pdf::PDFDocumentToolCatalog", "Straighten, split and crop scanned pages"),
+        "deskew",
+        //: Comma separated search keywords of the tool, lower case. They are never shown, English keywords are searched too.
+        QT_TRANSLATE_NOOP("pdf::PDFDocumentToolCatalog", "prepare scans, prepare scanned pages, deskew, straighten, skew, skewed scan, split spread, two-page spread, book scan, gutter, spine, crop scan, clean up scan"),
+        false, false, PDFDocumentToolLockedAccess::Unavailable),
     PDFDocumentToolCatalogEntry("convert.images-to-pdf", PDFDocumentToolCategory::Convert, "create",
         QT_TRANSLATE_NOOP("pdf::PDFDocumentToolCatalog", "Images to PDF"),
         QT_TRANSLATE_NOOP("pdf::PDFDocumentToolCatalog", "Turn photos and scans into a PDF"),
@@ -951,6 +971,15 @@ const std::vector<PDFDocumentToolCatalogEntry>& PDFDocumentToolCatalog::getTools
         //: Comma separated search keywords of the tool, lower case. They are never shown, English keywords are searched too.
         QT_TRANSLATE_NOOP("pdf::PDFDocumentToolCatalog", "ocr, recognize text, text recognition, searchable pdf, scanned, make searchable, image to text, tesseract, read text from image, selectable text, text layer, digitize"),
         false, false, PDFDocumentToolLockedAccess::Unavailable),
+    // Stage O6 of Recognize Text (GUI_overhaul/ocr_tool/plan.md, decision 2): no card of Figma Tools Overview,
+    // the title and the icon are those of the frames convert-ocr-batch*
+    PDFDocumentToolCatalogEntry("convert.ocr-batch", PDFDocumentToolCategory::Convert, "recognize",
+        QT_TRANSLATE_NOOP("pdf::PDFDocumentToolCatalog", "Batch Recognize Text"),
+        QT_TRANSLATE_NOOP("pdf::PDFDocumentToolCatalog", "Make many scanned files searchable"),
+        "ocr",
+        //: Comma separated search keywords of the tool, lower case. They are never shown, English keywords are searched too.
+        QT_TRANSLATE_NOOP("pdf::PDFDocumentToolCatalog", "batch ocr, batch recognize text, bulk ocr, ocr folder, many files, multiple files, searchable pdf, scanned files, text layer, tesseract"),
+        true, false, PDFDocumentToolLockedAccess::NoDocument),
     PDFDocumentToolCatalogEntry("convert.pdf-to-images", PDFDocumentToolCategory::Convert, "export",
         QT_TRANSLATE_NOOP("pdf::PDFDocumentToolCatalog", "PDF to Images"),
         QT_TRANSLATE_NOOP("pdf::PDFDocumentToolCatalog", "Save pages as PNG, JPEG or TIFF"),

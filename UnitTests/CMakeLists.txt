@@ -1128,6 +1128,120 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     set_tests_properties(UnitTestsAppToolOcrWords PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
 
+# Recognize Text, joint stage O5 + O6 + O8 (languages, Batch Recognize Text, Prepare Scanned Pages): the programs of
+# the skeletons, each the home of one package of the stage. APPEND-ONLY: a package adds a program of its own after its
+# marked line and edits no other line (packages written in parallel are merged by the coordinator)
+
+# The batch in the core: its settings, the names of the outputs, the gates of the run without a review (package BATCHCORE)
+add_executable(UnitTestsOCRBatch tst_ocrbatchtest.cpp)
+target_link_libraries(UnitTestsOCRBatch PRIVATE Pdf4QtLibCore Qt6::Core Qt6::Gui Qt6::Test)
+pdf4qt_target_precompile_headers(UnitTestsOCRBatch REUSE_FROM UnitTestsPchCore)
+set_target_properties(UnitTestsOCRBatch PROPERTIES
+    WIN32_EXECUTABLE OFF
+    MACOSX_BUNDLE OFF
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+)
+add_test(UnitTestsOCRBatch "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsOCRBatch")
+set_tests_properties(UnitTestsOCRBatch PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+# The session of Prepare Scanned Pages in the core: the stored defaults, the check of a plan, the core tool (package PREPCORE)
+add_executable(UnitTestsScanPreparationSession tst_scanpreparationsessiontest.cpp)
+target_link_libraries(UnitTestsScanPreparationSession PRIVATE Pdf4QtLibCore Qt6::Core Qt6::Gui Qt6::Test)
+pdf4qt_target_precompile_headers(UnitTestsScanPreparationSession REUSE_FROM UnitTestsPchCore)
+set_target_properties(UnitTestsScanPreparationSession PROPERTIES
+    WIN32_EXECUTABLE OFF
+    MACOSX_BUNDLE OFF
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+)
+add_test(UnitTestsScanPreparationSession "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsScanPreparationSession")
+set_tests_properties(UnitTestsScanPreparationSession PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+# The language manager in the core: its table without widgets, the entries of the runtime (package LANG)
+add_executable(UnitTestsOCRLanguages tst_ocrlanguagestest.cpp)
+target_link_libraries(UnitTestsOCRLanguages PRIVATE Pdf4QtLibCore Qt6::Core Qt6::Gui Qt6::Test)
+pdf4qt_target_precompile_headers(UnitTestsOCRLanguages REUSE_FROM UnitTestsPchCore)
+set_target_properties(UnitTestsOCRLanguages PROPERTIES
+    WIN32_EXECUTABLE OFF
+    MACOSX_BUNDLE OFF
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+)
+add_test(UnitTestsOCRLanguages "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsOCRLanguages")
+set_tests_properties(UnitTestsOCRLanguages PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
+    # The tab of Batch Recognize Text: the registration, the tab, the hooks of the shell over the job (package BATCHTAB)
+    add_executable(UnitTestsAppToolOcrBatch tst_apptoolocrbatchtest.cpp)
+    target_link_libraries(UnitTestsAppToolOcrBatch PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture UnitTestsAppToolOwnTabFixture Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Test)
+    pdf4qt_target_precompile_headers(UnitTestsAppToolOcrBatch REUSE_FROM UnitTestsAppDocumentFixture)
+    set_target_properties(UnitTestsAppToolOcrBatch PROPERTIES
+        WIN32_EXECUTABLE OFF
+        MACOSX_BUNDLE OFF
+        QT_EXCLUDE_FROM_TRANSLATION ON
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+    )
+    add_test(UnitTestsAppToolOcrBatch "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsAppToolOcrBatch")
+    set_tests_properties(UnitTestsAppToolOcrBatch PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+    # The page of Prepare Scanned Pages: the registration, the page, the hooks of the shell over the session (package PREPPAGE)
+    add_executable(UnitTestsAppToolPrepareScans tst_apptoolpreparescanstest.cpp)
+    target_link_libraries(UnitTestsAppToolPrepareScans PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Test)
+    pdf4qt_target_precompile_headers(UnitTestsAppToolPrepareScans REUSE_FROM UnitTestsAppDocumentFixture)
+    set_target_properties(UnitTestsAppToolPrepareScans PROPERTIES
+        WIN32_EXECUTABLE OFF
+        MACOSX_BUNDLE OFF
+        QT_EXCLUDE_FROM_TRANSLATION ON
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+    )
+    add_test(UnitTestsAppToolPrepareScans "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsAppToolPrepareScans")
+    set_tests_properties(UnitTestsAppToolPrepareScans PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endif()
+
+# ---- LANG
+# Package LANG (the language manager). UnitTestsOCRLanguages downloads through a QNetworkAccessManager of the test
+# (ocrlanguagestestnetwork.h): Qt6::Network is linked without its usage requirements (no QT_NETWORK_LIB), so the
+# precompiled header of UnitTestsPchCore stays reused; the test includes the headers of Qt Network by their module path.
+# UnitTestsAppToolOcrLanguages: the dialog, its questions and its opener. The lifetime scenario ocrlanguages joins
+# UnitTestsAppToolPagesLifetime, which is defined later in this file (added at the end of the directory).
+target_link_libraries(UnitTestsOCRLanguages PRIVATE $<LINK_ONLY:Qt6::Network>)
+if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
+    add_executable(UnitTestsAppToolOcrLanguages tst_apptoolocrlanguagestest.cpp ocrlanguagestestnetwork.h)
+    # Qt6::Network without its usage requirements as for the other two programs (R13b-13): the donor of the
+    # precompiled header has no Network
+    target_link_libraries(UnitTestsAppToolOcrLanguages PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets $<LINK_ONLY:Qt6::Network> Qt6::Test)
+    pdf4qt_target_precompile_headers(UnitTestsAppToolOcrLanguages REUSE_FROM UnitTestsAppDocumentFixture)
+    set_target_properties(UnitTestsAppToolOcrLanguages PROPERTIES
+        WIN32_EXECUTABLE OFF
+        MACOSX_BUNDLE OFF
+        QT_EXCLUDE_FROM_TRANSLATION ON
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+    )
+    add_test(UnitTestsAppToolOcrLanguages "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsAppToolOcrLanguages")
+    set_tests_properties(UnitTestsAppToolOcrLanguages PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    cmake_language(DEFER CALL target_sources UnitTestsAppToolPagesLifetime PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/apptoolpageslifetime_ocrlanguages.cpp")
+    cmake_language(DEFER CALL target_link_libraries UnitTestsAppToolPagesLifetime PRIVATE "$<LINK_ONLY:Qt6::Network>")
+endif()
+# ---- BATCHCORE
+# ---- BATCHTAB
+# ---- PREPCORE
+# ---- PREPPAGE
+# ---- PREPVIEWS
+# The views of Prepare Scanned Pages alone against a scripted session: the table view, the result view, the question of
+# the text layer and the result facts (package PREPVIEWS)
+if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
+    add_executable(UnitTestsAppToolPrepareViews tst_apptoolprepareviewstest.cpp prepareviewstestsession.h)
+    target_link_libraries(UnitTestsAppToolPrepareViews PRIVATE UnitTestsAppDocumentFixture Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Test)
+    pdf4qt_target_precompile_headers(UnitTestsAppToolPrepareViews REUSE_FROM UnitTestsAppDocumentFixture)
+    set_target_properties(UnitTestsAppToolPrepareViews PROPERTIES
+        WIN32_EXECUTABLE OFF
+        MACOSX_BUNDLE OFF
+        QT_EXCLUDE_FROM_TRANSLATION ON
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+    )
+    add_test(UnitTestsAppToolPrepareViews "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsAppToolPrepareViews")
+    set_tests_properties(UnitTestsAppToolPrepareViews PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endif()
+# ---- WIRE
+
 # The command 'PdfTool optimize' is the tool Compress: its old options, the version of the input kept
 if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     add_test(NAME PdfToolOptimizeSmoke
@@ -1836,6 +1950,10 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
         apptoolpageslifetime_content_performance.cpp
         apptoolpageslifetime_pagenumbers.cpp
         apptoolpageslifetime_ocr.cpp
+        # Joint stage O5 + O6 + O8: the scenarios of the two new tools (the packages of the stage edit these two files)
+        apptoolpageslifetime_ocrbatch.cpp
+        apptoolpageslifetime_preparescans.cpp
+        apptoolpageslifetime_prepareviews.cpp
     )
     target_link_libraries(UnitTestsAppToolPagesLifetime PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture UnitTestsAppToolOwnTabFixture Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Test)
     pdf4qt_target_precompile_headers(UnitTestsAppToolPagesLifetime REUSE_FROM UnitTestsAppDocumentFixture)

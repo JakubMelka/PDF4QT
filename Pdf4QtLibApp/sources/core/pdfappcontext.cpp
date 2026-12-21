@@ -25,6 +25,7 @@
 #include "pdfappbuiltintools.h"
 #include "pdfappmcpcontroller.h"
 #include "pdfappocrengine.h"
+#include "pdfappocrlanguagemanager.h"
 #include "pdfapptoolgui_ocr.h"
 #include "pdfocrruntime.h"
 #include "pdfappannotationstylestorage.h"
@@ -266,6 +267,10 @@ void PDFAppContext::open(PDFDatabaseOptions options)
     // The runtime of the recognition (stage O1): no thread, no file and no model is touched until
     // the tool asks for them
     m_ocrRuntime = new PDFOCRRuntime(this);
+
+    // Stage O5: the one opener of the language manager of the runtime (a child of it), so that the batch tab and the
+    // Settings page open the manager in a window that never had Recognize Text; the toolbar of the tool finds it there
+    PDFAppOcrLanguageManagerOpener::install(m_ocrRuntime);
 
     // The tools behind the developer switch (MCP follows the registry by its listener)
     applyDeveloperTools();

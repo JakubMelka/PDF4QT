@@ -35,11 +35,17 @@
 #include "pdfappocrfeatures.h"
 #include "pdfappocrpagelist.h"
 #include "pdfappocrpagemenu.h"
+#include "pdfappocrskewhint.h"
 #include "pdfappocrtoolbar.h"
 #include "pdfappocrviewmenu.h"
 #include "pdfappocrwordmarks.h"
 #include "pdfappocrworkspace.h"
 #include "pdfapptoolgui_ocr.h"
+#include "pdfapptoolgui_preparescans.h"
+
+#include <QScopeGuard>
+
+#include <limits>
 #include "pdfapptooltoolbar.h"
 #include "pdfcomponentrows.h"
 #include "pdfconstants.h"
@@ -152,6 +158,7 @@ private Q_SLOTS:
     void canvasZoomOfAHugePage();
     void canvasCaptionOfChangedPreprocessing();
     void canvasSkewInfoBar();
+    void canvasSkewNamesPrepareScans();
     void canvasZoomAtPointer();
     void canvasMarksAtPlaces_data();
     void canvasMarksAtPlaces();
@@ -1118,6 +1125,46 @@ void AppToolOcrCanvasTest::canvasSkewInfoBar()
     passData = state->getRevisionData<pdf::PDFOCRPagePassData>(state->getRevision());
     passData->skewAngles[0] = 0.4;
     QVERIFY(canvas->getInfoText().isEmpty());
+
+    AppToolShellFixture::deleteNow(canvas);
+    AppToolShellFixture::deleteNow(workspace);
+}
+
+void AppToolOcrCanvasTest::canvasSkewNamesPrepareScans()
+{
+    // Frame 117 (stage O5 + O6 + O8, WIRE): with its part registered and while Prepare Scanned Pages exists, the bar of a
+    // skewed page names the other tool - "…to straighten the working image; to straighten the visible page permanently,
+    // run Prepare Scanned Pages before the recognition." (the name only, no link); without the tool the sentence of O2
+    const bool wasRegistered = pdf::PDFAppToolGUIPrepareScans::isPrepareScansToolRegistered();
+    auto restore = qScopeGuard([wasRegistered]() { pdf::PDFAppToolGUIPrepareScans::registerPrepareScansTools(wasRegistered); });
+    pdf::PDFAppOcrSkewHint::registerPart();
+    QVERIFY(pdf::PDFAppOcrSkewHint::isRegistered());
+
+    AppToolShellFixture fixture;
+    pdf::PDFAppOcrWorkspace* workspace = createWorkspace(fixture, createDocument(1));
+    PDFAppOcrCanvasPart* canvas = createCanvas(workspace, QSize(800, 600));
+    QVERIFY(waitForCanvas(canvas));
+    PDFOCRDocumentState* state = workspace->getState();
+    pdf::PDFOCRConfiguration configuration = state->getSession()->getConfiguration();
+    configuration.preprocessing.deskew = false;
+    state->getSession()->setConfiguration(configuration);
+    pdf::PDFOCRPagePassData* passData = state->getRevisionData<pdf::PDFOCRPagePassData>(state->getRevision());
+    QVERIFY(passData);
+    passData->skewAngles[0] = 1.84;
+    Q_EMIT workspace->getPagePass()->pageReady(0);
+    AppToolShellFixture::settle();
+
+    pdf::PDFAppToolGUIPrepareScans::registerPrepareScansTools(true);
+    QCOMPARE(canvas->getInfoText(), QStringLiteral("Page 1 is skewed by 1.8°. Turn on Settings › Image › Straighten skewed pages to straighten the working image; to straighten the "
+                                                   "visible page permanently, run Prepare Scanned Pages before the recognition."));
+    pdf::PDFAppToolGUIPrepareScans::registerPrepareScansTools(false);
+    QCOMPARE(canvas->getInfoText(), QStringLiteral("Page 1 is skewed by 1.8°. Turn on Settings › Image › Straighten skewed pages to straighten the working image."));
+
+    // The text alone: the page number from 1, the absolute value with one decimal; nothing for a value that is no number
+    pdf::PDFAppToolGUIPrepareScans::registerPrepareScansTools(true);
+    QCOMPARE(pdf::PDFAppOcrSkewHint::getInfoText(9, -1.8), QStringLiteral("Page 10 is skewed by 1.8°. Turn on Settings › Image › Straighten skewed pages to straighten the working "
+                                                                          "image; to straighten the visible page permanently, run Prepare Scanned Pages before the recognition."));
+    QVERIFY(pdf::PDFAppOcrSkewHint::getInfoText(0, std::numeric_limits<double>::quiet_NaN()).isEmpty());
 
     AppToolShellFixture::deleteNow(canvas);
     AppToolShellFixture::deleteNow(workspace);
