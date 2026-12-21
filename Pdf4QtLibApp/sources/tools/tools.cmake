@@ -519,4 +519,48 @@ list(APPEND PDF4QT_LIBAPP_TOOLS_SOURCES
     # O4 package PROJECT: the items of the menu Project, the questions, the save of the leave
     sources/tools/pdfappocrproject.cpp
     sources/tools/pdfappocrproject.h
+    # Joint stage O5 + O6 + O8: one marked place per package, a package adds its files after its own line
+    # ---- K12 (skeletons): the tab of Batch Recognize Text, the page of Prepare Scanned Pages
+    sources/tools/pdfapptoolgui_ocrbatch.cpp
+    sources/tools/pdfapptoolgui_ocrbatch.h
+    sources/tools/pdfapptoolgui_preparescans.cpp
+    sources/tools/pdfapptoolgui_preparescans.h
+    # ---- LANG
+    sources/tools/pdfappocrlanguagemanager.cpp
+    sources/tools/pdfappocrlanguagemanager.h
+    sources/tools/pdfappocrlanguagemanagerdialogs.cpp
+    sources/tools/pdfappocrlanguagemanagerdialogs.h
+    # ---- FX13b: plain texts of names in tooltips and sentences (R13b-1, -2, -11)
+    sources/tools/pdfappplaintext.cpp
+    sources/tools/pdfappplaintext.h
+    # ---- BATCHTAB
+    sources/tools/pdfappocrbatchdialogs.cpp
+    sources/tools/pdfappocrbatchdialogs.h
+    sources/tools/pdfappocrbatchfiles.cpp
+    sources/tools/pdfappocrbatchfiles.h
+    sources/tools/pdfappocrbatchpanels.cpp
+    sources/tools/pdfappocrbatchpanels.h
+    sources/tools/pdfappocrbatchtoolbar.cpp
+    sources/tools/pdfappocrbatchtoolbar.h
+    # ---- PREPPAGE
+    sources/tools/pdfapppreparecanvas.cpp
+    sources/tools/pdfapppreparecanvas.h
+    sources/tools/pdfapppreparelist.cpp
+    sources/tools/pdfapppreparelist.h
+    sources/tools/pdfapppreparepage.cpp
+    sources/tools/pdfapppreparepage.h
+    sources/tools/pdfapppreparepanel.cpp
+    sources/tools/pdfapppreparepanel.h
+    # ---- PREPVIEWS
+    sources/tools/pdfapppreparefacts.cpp
+    sources/tools/pdfapppreparefacts.h
+    sources/tools/pdfapppreparelayer.cpp
+    sources/tools/pdfapppreparelayer.h
+    sources/tools/pdfappprepareresult.cpp
+    sources/tools/pdfappprepareresult.h
+    sources/tools/pdfapppreparetable.cpp
+    sources/tools/pdfapppreparetable.h
+    # ---- WIRE
+    sources/tools/pdfappocrskewhint.cpp
+    sources/tools/pdfappocrskewhint.h
 )

@@ -193,6 +193,12 @@ public:
     /// Applies the preprocessing pipeline (IMAGE-04, IMAGE-05, IMAGE-06). The order
     /// of the pipeline is: orientation (manual/detected) -> deskew -> photometric
     /// filters. Every geometric step is recorded in the geometry.
+    /// The perspective correction is checked HERE for every caller (the job, the rerun, the canvas
+    /// images, the old dialog, PdfTool): validatePerspective, then the bound J-3 of
+    /// PDFOCRRegionEdits::validatePerspectiveOfPage on the image before it is allocated (at most
+    /// PDFOCRRegionEdits::MaximumPerspectiveScale times the pixels of the raster) - a larger one is
+    /// the error InvalidConfiguration with PDFOCRRegionEdits::getPerspectiveTooLargeText, nothing is
+    /// allocated.
     static PreprocessResult preprocess(const QImage& raster,
                                        const PDFOCRPageGeometry& geometry,
                                        const PDFOCRPreprocessing& preprocessing,
@@ -222,7 +228,8 @@ public:
 
     /// Validates the corners of the perspective correction (PDFOCRPreprocessing::perspective):
     /// finite points, a convex quadrilateral with the angles in 20-160 degrees, whose area
-    /// is at least 20 % of the page. Returns the translated reason, or an empty string.
+    /// is at least 20 % of the page. Returns the translated reason, or an empty string. The
+    /// bound of the size of the corrected image is not checked here: preprocess checks it.
     /// \param quad Corners in the canonical page space
     /// \param pageRect Crop box of the page (canonical page space)
     static QString validatePerspective(const PDFOCRQuad& quad, const QRectF& pageRect);

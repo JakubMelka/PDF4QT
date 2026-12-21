@@ -26,6 +26,7 @@
 #include "pdfocrdocumentstate.h"
 #include "pdfocrpagepass.h"
 #include "pdfocrpagepreparer.h"
+#include "pdfocrregionedits.h"
 #include "pdfocrruntime.h"
 #include "pdfocrtask.h"
 
@@ -295,6 +296,14 @@ PDFOCRPartOutcome PDFOCRRun::start(const PDFOCRRunPlan& plan)
     if (!m_state || !runtime || runtime->isShutDown())
     {
         return PDFOCRPartOutcome::refused(PDFOCRRuntime::getRefusalText(PDFOCRRuntimeRefusal::ShutDown));
+    }
+
+    // R13a-5: no recognition starts while an import or a removal of models runs (the other half of the gate of the
+    // runtime, (e) of pdfocrruntime.h); the sentence reaches the caller (the workspace returns it, the page shows it)
+    const PDFOCRRuntimeRefusal modelWork = runtime->getRecognitionStartRefusal();
+    if (modelWork != PDFOCRRuntimeRefusal::None)
+    {
+        return PDFOCRPartOutcome::refused(PDFOCRRuntime::getRefusalText(modelWork));
     }
 
     QString reason;
@@ -831,9 +840,29 @@ void PDFOCRRun::startJob(const PDFOCRResolvedModelSet& models)
             continue;
         }
 
+        // F-2 (SECURITY_TODO 108): the corners of a perspective are checked against the page of the held revision where
+        // they are used - a parked result of a project returns to a page with the corners the file gave it. A page whose
+        // corners fail the one rule fails before the job with its reason; the run goes on with the other pages.
+        PDFOCRConfiguration pageConfiguration = getPageConfiguration(page.pageIndex);
+        if (pageConfiguration.preprocessing.perspective)
+        {
+            const PDFPage* documentPage = environment->getDocument()->getCatalog()->getPage(size_t(page.pageIndex));
+            const QRectF cropBox = documentPage ? documentPage->getCropBox().normalized() : QRectF();
+            const PDFOCRPartOutcome perspective = PDFOCRRegionEdits::validatePerspectiveOfPage(*pageConfiguration.preprocessing.perspective, cropBox);
+            if (!perspective.isDone())
+            {
+                PDFOCRPageResult result;
+                result.pageIndex = page.pageIndex;
+                result.state = PDFOCRPageState::Error;
+                result.error = PDFOCRError::create(PDFOCRErrorCode::InvalidConfiguration, perspective.reason, PDFTranslationContext::tr("Preprocessing"));
+                failedPages.push_back(std::move(result));
+                continue;
+            }
+        }
+
         PDFOCRPageTask task;
         task.pageIndex = page.pageIndex;
-        task.configuration = getPageConfiguration(page.pageIndex);
+        task.configuration = std::move(pageConfiguration);
         task.pageLabel = PDFOCRPagePreparer::getPageLabel(environment->getDocument(), page.pageIndex);
         task.pageFingerprint = fingerprint;
         task.analysis = *analysis;

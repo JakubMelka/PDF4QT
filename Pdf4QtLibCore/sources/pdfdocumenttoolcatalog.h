@@ -562,8 +562,9 @@ private:
     uint32_t m_requiredPermissions;
 };
 
-/// Static catalog of the 46 tools of phase 2 (tools.md, Figma Tools Overview
-/// 272:12821). It exists already in phase 1: the catalog page (step 6), the
+/// Static catalog of the 48 tools of phase 2 (the 46 of tools.md and Figma Tools Overview
+/// 272:12821, and the two of the OCR plan, GUI_overhaul/ocr_tool/plan.md decision 2: Batch
+/// Recognize Text and Prepare Scanned Pages). It exists already in phase 1: the catalog page (step 6), the
 /// global search, What's New (New tools), Support (tool ids of the videos) and
 /// the documentation of MCP use it. The data are constant, every function is
 /// thread safe and never fails: an unknown identifier (a row of the database
@@ -582,7 +583,7 @@ public:
     /// Tools of one category in the order of the catalog
     static std::vector<const PDFDocumentToolCatalogEntry*> getTools(PDFDocumentToolCategory category);
 
-    /// Number of the tools (46)
+    /// Number of the tools (48)
     static int getToolCount();
 
     /// Tool by its identifier, nullptr for an unknown one (exact, case sensitive)

@@ -23,8 +23,10 @@
 #include "pdfappocrlanguagesmenu.h"
 #include "pdfappdocumentpanels_common.h"
 #include "pdfapplocale.h"
+#include "pdfappocrfeatures.h"
 #include "pdfappocrsettingsbinder.h"
 #include "pdfappocrworkspace.h"
+#include "pdfappplaintext.h"
 #include "pdfapptoolhost.h"
 #include "pdfapptooltoolbar.h"
 #include "pdfcomponentdelegates.h"
@@ -60,7 +62,8 @@ public:
     static bool isSameRow(const QStandardItem* a, const QStandardItem* b)
     {
         for (const int role : { int(Qt::DisplayRole), int(PDFAppOcrLanguagesPanel::MODEL_ID_ROLE), int(PDFComponentRoles::SubtitleRole), int(Qt::CheckStateRole),
-                                int(Qt::ToolTipRole), int(PDFComponentRoles::TileRowKindRole) })
+                                int(Qt::ToolTipRole), int(PDFComponentRoles::TileRowKindRole), int(PDFAppOcrLanguagesPanel::OPENS_MANAGER_ROLE),
+                                int(PDFComponentRoles::TileToneRole) })
         {
             if (a->data(role) != b->data(role))
             {
@@ -100,15 +103,24 @@ PDFAppOcrLanguagesPanel::PDFAppOcrLanguagesPanel(PDFAppOcrWorkspace* workspace, 
 
     m_hint = new PDFLabel(QString(), PDFThemeFonts::Role::Small, PDFThemeColors::TextSecondary, this);
     m_hint->setObjectName(QStringLiteral("ocrLanguageHint"));
+    m_hint->setTextFormat(Qt::PlainText);   // the reason of a refused check may quote a language code (R13b-2)
     m_hint->setWordWrap(true);
     m_hint->hide();
     layout->addWidget(m_hint);
+
+    // Stage O5: "Manage OCR languages…" below a divider (frames 2, 3; the feature LanguageManager, shown while the
+    // runtime has a language manager)
+    m_manageDivider = addDividerRow();
+    m_manageRow = BaseClass::addRow(tr("Manage OCR languages…"), QString(), QStringLiteral("languages"), PDFTileRow::Kind::MenuItem);
+    m_manageRow->setObjectName(QStringLiteral("ocrManageLanguagesRow"));
+    m_manageRow->setAccessibleName(tr("Manage OCR languages"));
 
     // The children: plain connections; a choice of the list reacts from the event loop
     m_relay = new PDFAppItemViewSignalRelay(m_list, this);
     connect(m_relay.data(), &PDFAppItemViewSignalRelay::clicked, this, &PDFAppOcrLanguagesPanel::onRowChosen);
     connect(m_relay.data(), &PDFAppItemViewSignalRelay::activated, this, &PDFAppOcrLanguagesPanel::onRowChosen);
     connect(m_search.data(), &QLineEdit::textChanged, this, &PDFAppOcrLanguagesPanel::onSearchChanged);
+    connect(m_manageRow.data(), &PDFTileRow::clicked, this, &PDFAppOcrLanguagesPanel::onManageClicked);
     m_search->installEventFilter(this);
     m_list->installEventFilter(this);
 
@@ -281,11 +293,19 @@ void PDFAppOcrLanguagesPanel::addRow(const PDFOCRLanguageEntry& entry, PDFOCRMod
         item->setData(tr("Alt+Up and Alt+Down change the order"), Qt::ToolTipRole);
     }
 
-    // A language that is not installed cannot be checked: a model is never downloaded here
+    // A language that is not installed cannot be checked: a model is never downloaded here. Frame 3 (note): a click on it
+    // opens the language manager on its model, while the runtime has one; without one the row is disabled.
     Qt::ItemFlags flags = Qt::ItemIsSelectable;
-    if (entry.isInstalled || entry.isSelected)
+    const bool opensManager = !entry.isInstalled && !entry.isSelected && hasLanguageManager();
+    if (entry.isInstalled || entry.isSelected || opensManager)
     {
         flags |= Qt::ItemIsEnabled;
+    }
+    if (opensManager)
+    {
+        item->setData(true, OPENS_MANAGER_ROLE);
+        item->setData(int(PDFComponentPainter::TileRowTone::Muted), PDFComponentRoles::TileToneRole);
+        item->setData(tr("Opens the language manager, where the model can be downloaded"), Qt::ToolTipRole);
     }
     item->setFlags(flags);
     item->setEditable(false);
@@ -370,6 +390,24 @@ void PDFAppOcrLanguagesPanel::rebuildRows()
         }
     }
 
+    // Stage O5: "Download, import or remove models · 8 installed, 160 available" (frame 2; linear in the languages)
+    if (m_manageRow)
+    {
+        int installedCount = 0;
+        for (const PDFOCRLanguageEntry& entry : listData.languages)
+        {
+            installedCount += entry.isInstalled ? 1 : 0;
+        }
+        m_manageRow->setDescription(tr("Download, import or remove models · %1 installed, %2 available")
+                                        .arg(PDFAppLocale::formatNumber(installedCount), PDFAppLocale::formatNumber(total - installedCount)));
+        const PDFOCRRuntime* runtime = m_workspace ? m_workspace->getRuntime() : nullptr;
+        const bool isShown = PDFAppOcrFeatures::apply(m_manageRow, PDFAppOcrFeature::LanguageManager, runtime && runtime->hasLanguageManager());
+        if (m_manageDivider)
+        {
+            m_manageDivider->setVisible(isShown);
+        }
+    }
+
     // Bounded by the rows (the languages of the catalog and three captions)
     bool isSame = int(m_newRows.size()) == m_model->rowCount();
     for (int row = 0; isSame && row < m_model->rowCount(); ++row)
@@ -449,7 +487,8 @@ void PDFAppOcrLanguagesPanel::refresh()
     {
         const QString text = getButtonText(names);
         button->setText(text);
-        button->setToolTip(tr("Languages: %1").arg(text));
+        // Plain text (R13b-2): the name of an imported model comes from its file name
+        button->setToolTip(PDFAppPlainText::toToolTip(tr("Languages: %1").arg(text)));
         button->setAccessibleName(tr("Languages: %1").arg(text));
 
         // Frame convert-ocr-no-engine: the button is disabled without an engine
@@ -463,7 +502,7 @@ bool PDFAppOcrLanguagesPanel::toggleLanguage(const QString& modelId)
 {
     PDFAppOcrWorkspace* workspace = m_workspace.data();
     const QModelIndex index = findRow(modelId);
-    if (!workspace || modelId.isEmpty() || !index.isValid() || !index.flags().testFlag(Qt::ItemIsEnabled))
+    if (!workspace || modelId.isEmpty() || !index.isValid() || !index.flags().testFlag(Qt::ItemIsEnabled) || index.data(OPENS_MANAGER_ROLE).toBool())
     {
         return false;
     }
@@ -524,7 +563,7 @@ bool PDFAppOcrLanguagesPanel::eventFilter(QObject* watched, QEvent* event)
                 for (const QString& id : getRowIds())
                 {
                     const QModelIndex index = findRow(id);
-                    if (index.flags().testFlag(Qt::ItemIsEnabled) && index.data(Qt::CheckStateRole).toInt() == Qt::Unchecked)
+                    if (index.flags().testFlag(Qt::ItemIsEnabled) && !index.data(OPENS_MANAGER_ROLE).toBool() && index.data(Qt::CheckStateRole).toInt() == Qt::Unchecked)
                     {
                         toggleLanguage(id);
                         break;
@@ -579,9 +618,35 @@ void PDFAppOcrLanguagesPanel::showEvent(QShowEvent* event)
 
 void PDFAppOcrLanguagesPanel::onRowChosen(const QModelIndex& index)
 {
-    if (!PDFDeferredDeletion::isRetired(this) && index.isValid())
+    if (PDFDeferredDeletion::isRetired(this) || !index.isValid())
     {
-        toggleLanguage(index.data(MODEL_ID_ROLE).toString());
+        return;
+    }
+
+    // Frame 3 (note): a language that is not installed opens the language manager on its model
+    if (index.data(OPENS_MANAGER_ROLE).toBool())
+    {
+        openManager(QStringList({ index.data(MODEL_ID_ROLE).toString() }));
+        return;
+    }
+    toggleLanguage(index.data(MODEL_ID_ROLE).toString());
+}
+
+bool PDFAppOcrLanguagesPanel::hasLanguageManager() const
+{
+    const PDFOCRRuntime* runtime = m_workspace ? m_workspace->getRuntime() : nullptr;
+    return runtime && runtime->hasLanguageManager() && PDFAppOcrFeatures::isBuilt(PDFAppOcrFeature::LanguageManager);
+}
+
+void PDFAppOcrLanguagesPanel::openManager(const QStringList& modelIds)
+{
+    // The panel closes; the manager opens from the event loop (its dialog is modal over the window)
+    m_manageModelIds = modelIds;
+    close();
+    if (!m_isManageQueued)
+    {
+        m_isManageQueued = true;
+        QMetaObject::invokeMethod(this, &PDFAppOcrLanguagesPanel::onManageQueued, Qt::QueuedConnection);
     }
 }
 
@@ -596,10 +661,9 @@ void PDFAppOcrLanguagesPanel::onSearchChanged()
 
 void PDFAppOcrLanguagesPanel::onWorkspaceChanged()
 {
-    if (!PDFDeferredDeletion::isRetired(this))
-    {
-        refresh();
-    }
+    // Stage O5: from the event loop as well - the workspace says its change also right after modelsRefreshed (the
+    // models decide its suggested languages), and a synchronous rebuild there would drop the queued click the same way
+    onModelsRefreshed();
 }
 
 void PDFAppOcrLanguagesPanel::onConfigurationChanged()
@@ -612,10 +676,58 @@ void PDFAppOcrLanguagesPanel::onConfigurationChanged()
 
 void PDFAppOcrLanguagesPanel::onModelsRefreshed()
 {
+    // The rows again from the event loop: a click or an activation the relay has queued before is handled first on the
+    // rows it was made on (a rebuild now would invalidate its index and drop it) - the finding carried from O4, the
+    // pattern of PDFAppOcrPageLanguagesPanel
+    if (!m_isRefreshQueued && !PDFDeferredDeletion::isRetired(this))
+    {
+        m_isRefreshQueued = true;
+        QMetaObject::invokeMethod(this, &PDFAppOcrLanguagesPanel::onRefreshQueued, Qt::QueuedConnection);
+    }
+}
+
+void PDFAppOcrLanguagesPanel::onRefreshQueued()
+{
+    // The text of the button and the rows with the names of now (the search text and the current row stay)
+    m_isRefreshQueued = false;
     if (!PDFDeferredDeletion::isRetired(this))
     {
         refresh();
     }
+}
+
+void PDFAppOcrLanguagesPanel::onManageClicked()
+{
+    if (PDFDeferredDeletion::isRetired(this))
+    {
+        return;
+    }
+
+    // The checked languages are shown first in the manager
+    openManager(QStringList());
+}
+
+void PDFAppOcrLanguagesPanel::onManageQueued()
+{
+    m_isManageQueued = false;
+    const QStringList modelIds = m_manageModelIds;
+    m_manageModelIds.clear();
+    PDFAppOcrWorkspace* workspace = m_workspace.data();
+    PDFOCRRuntime* runtime = workspace ? workspace->getRuntime() : nullptr;
+    if (PDFDeferredDeletion::isRetired(this) || !runtime)
+    {
+        return;
+    }
+
+    // The model of a clicked row, else the checked languages are shown first in the manager; the last call (foreign
+    // code)
+    const PDFOCRConfiguration configuration = PDFAppOcrSettingsBinder::getConfiguration(workspace);
+    PDFOCRLanguageManagerRequest request;
+    request.engineId = configuration.engineId;
+    request.profile = configuration.profile;
+    request.modelIds = modelIds.isEmpty() ? configuration.languages : modelIds;
+    request.requester = this;
+    runtime->openLanguageManager(request);
 }
 
 // -------------------------------------------------------------------------

@@ -84,6 +84,10 @@ public:
     /// Delay, which joins the failures of the files read in the workers into one dialog
     static constexpr int OPEN_FAILURE_DELAY = 100;
 
+    /// Dynamic property of a message box or a dialog of the window, which only informs: a document opened while it
+    /// is shown is not held back for it (the language manager of Recognize Text sets it too)
+    static constexpr const char* NON_BLOCKING_PROPERTY = "pdf4qtNonBlocking";
+
     explicit PDFAppMainWindow(PDFAppContext* context, QWidget* parent = nullptr);
     virtual ~PDFAppMainWindow() override;
 
@@ -448,8 +452,6 @@ private:
     void processPendingRequests();
     void watchModalWidget(QWidget* widget);
 
-    /// Dynamic property of a message box of the window, which only informs
-    static constexpr const char* NON_BLOCKING_PROPERTY = "pdf4qtNonBlocking";
     /// PDFLifetimeNotifier::aboutToBeDeleted of the watched modal dialog (retired, or deleted without retire)
     void onWatchedModalDestroyed();
 

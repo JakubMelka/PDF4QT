@@ -127,6 +127,8 @@ private slots:
     void profileOtherEngine();
     void profileMissingModels();
     void languagesPanelOrderAndSearch();
+    void languagesPanelKeepsAQueuedClick();
+    void languagesPanelKeepsAClickOverWorkspaceChange();
     void cardInPhases();
     void cardRemainingAndFailedPages();
     void cardRestoredErrorIsNoFailure();
@@ -1942,6 +1944,69 @@ void AppToolOcrSettingsTest::languagesPanelOrderAndSearch()
     // An unknown or a missing row changes nothing
     QVERIFY(!panel->toggleLanguage(QStringLiteral("xyz")));
     QVERIFY(Binder::getConfiguration(&workspace).languages.isEmpty());
+}
+
+void AppToolOcrSettingsTest::languagesPanelKeepsAQueuedClick()
+{
+    // The finding carried from O4 into the joint stage O5 + O6 + O8 (package LANG; the shape of
+    // openLanguagesPanelGetsTheNames of the page panel): a click the relay of the list has queued is handled on the rows
+    // it was made on when the model list of the runtime changes right after it - the toolbar panel rebuilds its rows from
+    // the event loop after modelsRefreshed. The rows of the refresh differ from those of the click here (the search text
+    // is set without its signal, as a list with other names would change them), so a synchronous rebuild would reset
+    // the rows under the queued click and drop it.
+    AppToolShellFixture fixture;
+    pdf::PDFAppOcrWorkspace workspace(fixture.context.get(), nullptr);
+    QVERIFY(useTestEngine(&workspace, { QStringLiteral("eng"), QStringLiteral("ces"), QStringLiteral("deu") }));
+    pdf::PDFOCRRuntime* runtime = workspace.getRuntime();
+    QVERIFY(runtime);
+    QWidget host;
+    QToolButton* button = new QToolButton(&host);
+    QPointer<pdf::PDFAppOcrLanguagesPanel> panel = new pdf::PDFAppOcrLanguagesPanel(&workspace, button, button);
+    host.show();
+    QCOMPARE(panel->getRowIds().mid(0, 3), QStringList({ QStringLiteral("eng"), QStringLiteral("ces"), QStringLiteral("deu") }));
+
+    Q_EMIT panel->getList()->clicked(panel->findRow(QStringLiteral("deu")));
+    {
+        const QSignalBlocker blocker(panel->getSearchField());
+        panel->getSearchField()->setText(QStringLiteral("e"));
+    }
+    Q_EMIT runtime->modelsRefreshed();
+    QCOMPARE(Binder::getConfiguration(&workspace).languages.size(), 3);
+    QTRY_COMPARE_WITH_TIMEOUT(Binder::getConfiguration(&workspace).languages, QStringList({ QStringLiteral("eng"), QStringLiteral("ces") }), timeout());
+    QVERIFY(panel);
+
+    // The rows of the refresh are there afterwards: the search of now, "deu" unchecked
+    QVERIFY(panel->getModel()->item(0)->text().startsWith(QString::fromUtf8("MATCHING LANGUAGES \xC2\xB7 ")));
+    QCOMPARE(panel->findRow(QStringLiteral("deu")).data(Qt::CheckStateRole).toInt(), int(Qt::Unchecked));
+}
+
+void AppToolOcrSettingsTest::languagesPanelKeepsAClickOverWorkspaceChange()
+{
+    // R13b-14 (FX13b): the case "between the two" - a click queued by the relay, then the change of the workspace (it
+    // follows the models), then modelsRefreshed. Both reactions come from the event loop, so the click is handled on the
+    // rows it was made on.
+    AppToolShellFixture fixture;
+    pdf::PDFAppOcrWorkspace workspace(fixture.context.get(), nullptr);
+    QVERIFY(useTestEngine(&workspace, { QStringLiteral("eng"), QStringLiteral("ces"), QStringLiteral("deu") }));
+    pdf::PDFOCRRuntime* runtime = workspace.getRuntime();
+    QVERIFY(runtime);
+    QWidget host;
+    QToolButton* button = new QToolButton(&host);
+    QPointer<pdf::PDFAppOcrLanguagesPanel> panel = new pdf::PDFAppOcrLanguagesPanel(&workspace, button, button);
+    host.show();
+    QCOMPARE(panel->getRowIds().mid(0, 3), QStringList({ QStringLiteral("eng"), QStringLiteral("ces"), QStringLiteral("deu") }));
+
+    Q_EMIT panel->getList()->clicked(panel->findRow(QStringLiteral("deu")));
+    {
+        const QSignalBlocker blocker(panel->getSearchField());
+        panel->getSearchField()->setText(QStringLiteral("e"));
+    }
+    Q_EMIT workspace.changed();
+    Q_EMIT runtime->modelsRefreshed();
+    QCOMPARE(Binder::getConfiguration(&workspace).languages.size(), 3);
+    QTRY_COMPARE_WITH_TIMEOUT(Binder::getConfiguration(&workspace).languages, QStringList({ QStringLiteral("eng"), QStringLiteral("ces") }), timeout());
+    QVERIFY(panel);
+    QCOMPARE(panel->findRow(QStringLiteral("deu")).data(Qt::CheckStateRole).toInt(), int(Qt::Unchecked));
 }
 
 void AppToolOcrSettingsTest::cardInPhases()

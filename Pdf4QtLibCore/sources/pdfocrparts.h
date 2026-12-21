@@ -74,6 +74,18 @@ namespace pdf
 // PDFOCRExportJob, PDFOCRProjectJob with PDFOCRProjectRules (pdfocrprojectrules.h: the one gate of a
 // save and the bounds of a project file), and the target Region of PDFOCRRerun. Each GUI part owns
 // its job as a child; a job cancels itself on a new revision and in its destructor.
+//
+// declared in the joint stage O5 + O6 + O8 (K12), built by its packages (each header is the
+// contract; until then every function answers NotBuilt): the run without a review and its gates
+// (PDFOCRHeadlessRun, pdfocrheadlessrun.h - the gates are built; package BATCHCORE), the batch
+// (PDFOCRBatchJob and PDFOCRBatchSettings, pdfocrbatchjob.h - the settings and the names of the
+// outputs are built; BATCHCORE), the session of Prepare Scanned Pages (PDFScanPreparationSession,
+// pdfscanpreparationsession.h - the stored defaults are built; PREPCORE) with its tool
+// (PDFDocumentToolPrepareScans, pdfdocumenttool_preparescans.h - the check of a plan is built),
+// the work of the language manager (PDFOCRRuntime, part (e); LANG) and its table without widgets
+// (PDFOCRModelView, pdfocrmodelview.h - built). The two new tools are tools of their own: they
+// share the runtime, the task runner, the environment and the storage with Recognize Text and
+// nothing of its state.
 
 /// How a request to a part ended
 enum class PDFOCRPartStatus

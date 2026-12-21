@@ -1099,7 +1099,9 @@ void AppMcpEditCatalogTest::ocrNotOfferedToAssistant()
     // its action only with stage O7 - until then the ONE list PDFAppMcpCatalogTools::getExcludedToolIds keeps it out
     using H = AppMcpEditCatalogHelper;
     const QString toolId = QStringLiteral("convert.ocr");
-    QCOMPARE(pdf::PDFAppMcpCatalogTools::getExcludedToolIds(), QStringList({ toolId }));
+    // (the joint stage O5 + O6 + O8 added its two tools to the list; their rows are UnitTestsAppToolOcrBatch and
+    // UnitTestsAppToolPrepareScans)
+    QCOMPARE(pdf::PDFAppMcpCatalogTools::getExcludedToolIds(), QStringList({ toolId, QStringLiteral("convert.ocr-batch"), QStringLiteral("pages.prepare-scans") }));
     QVERIFY(pdf::PDFAppMcpCatalogTools::isExcluded(toolId));
     QVERIFY(!pdf::PDFAppMcpCatalogTools::isExcluded(QStringLiteral("edit.content")));
     QVERIFY(!pdf::PDFAppMcpCatalogTools::isExcluded(QStringLiteral("convert.pdf-to-images")));

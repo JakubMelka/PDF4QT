@@ -21,6 +21,8 @@
 // SOFTWARE.
 
 #include "pdfapptoolgui_ocr.h"
+#include "pdfapptoolgui_ocrbatch.h"
+#include "pdfapptoolgui_preparescans.h"
 #include "pdfappcommand.h"
 #include "pdfappdocument.h"
 #include "pdfappdocumentview.h"
@@ -31,6 +33,7 @@
 #include "pdfappocrexport.h"
 #include "pdfappocrfeatures.h"
 #include "pdfappocrfind.h"
+#include "pdfappocrlanguagemanager.h"
 #include "pdfappocrpagesettings.h"
 #include "pdfappocrproject.h"
 #include "pdfappocrregions.h"
@@ -40,6 +43,7 @@
 #include "pdfappocrpanel.h"
 #include "pdfappocrphase.h"
 #include "pdfappocrremovelayer.h"
+#include "pdfappocrskewhint.h"
 #include "pdfappocrrerun.h"
 #include "pdfappocrreviewfield.h"
 #include "pdfappocrreviewpart.h"
@@ -150,6 +154,12 @@ public:
         PDFAppOcrProjectPart::registerPart();
         PDFAppOcrRemoveLayerCommand::registerPart();
         PDFAppToolGUIOcr::registerStageO4();
+
+        // Joint stage O5 + O6 + O8: one marked place per package, a package adds its line after its own mark
+        // ---- LANG (the language manager: the feature LanguageManager, the opener of the dialog)
+        PDFAppOcrLanguageManagerOpener::registerPart();
+        // ---- WIRE (the hint of frame 117 "run Prepare Scanned Pages")
+        PDFAppOcrSkewHint::registerPart();
     }
 };
 
@@ -199,6 +209,11 @@ void PDFAppToolGUIOcr::registerOcrTools(bool isRegistered)
         PDFDocumentToolGUIRegistry::unregisterFactory(toolId);
         PDFDocumentToolRegistry::unregisterTool(toolId);
     }
+
+    // Joint stage O5 + O6 + O8: the two tools of the stage follow the same switch until stage O7 (Batch Recognize Text
+    // in a tab of its own, Prepare Scanned Pages in the document tab); each registers its core tool and its page
+    PDFAppToolGUIOcrBatch::registerBatchTools(isRegistered);
+    PDFAppToolGUIPrepareScans::registerPrepareScansTools(isRegistered);
 }
 
 bool PDFAppToolGUIOcr::isOcrToolRegistered()
@@ -1088,13 +1103,15 @@ bool PDFAppToolGUIOcr::confirmWithoutRun()
             }
 
             const PDFOCRPartOutcome outcome = m_workspace->startRecognition();
-            if (guard && !PDFDeferredDeletion::isRetired(this) && !outcome.isDone() && !outcome.reason.isEmpty())
+            if (guard && !PDFDeferredDeletion::isRetired(this) && !outcome.isDone() && !outcome.reason.isEmpty() && m_workspace && !m_workspace->isShutDown())
             {
-                // The last call
-                if (PDFAppToolHost* host = getHost())
-                {
-                    host->showTransientMessage(outcome.reason);
-                }
+                // A refused start (the runtime's Busy while models are imported or removed, every other refusal) stays in
+                // the status bar as the status of the project does - while the phase and the revision it was said in
+                // last - and is not replaced by the text of the phase at the next turn of the event loop. The last call.
+                m_projectStatusText = outcome.reason;
+                m_projectStatusPhase = m_workspace->getState()->getPhase();
+                m_projectStatusRevision = m_workspace->getState()->getRevision();
+                updateStatusText();
             }
             return true;
         }

@@ -26,6 +26,7 @@
 #include "pdfappocrfeatures.h"
 #include "pdfappocrpagedelegate.h"
 #include "pdfappocrregions.h"
+#include "pdfappocrskewhint.h"
 #include "pdfappocrwordmarks.h"
 #include "pdfappocrwords.h"
 #include "pdfappocrworkspace.h"
@@ -1049,15 +1050,14 @@ QString PDFAppOcrCanvasPart::getInfoText() const
         }
     }
 
-    // Frame convert-ocr-skewed: the skew the analysis found, while the working image is not straightened (the
-    // advice of the frame to run Prepare Scanned Pages waits for that tool)
+    // Frame convert-ocr-skewed: the skew the analysis found, while the working image is not straightened; the text is
+    // the part of frame 117 (it names Prepare Scanned Pages while that tool exists)
     const PDFOCRPagePass* pagePass = m_workspace && !m_workspace->isShutDown() ? m_workspace->getPagePass() : nullptr;
     const std::optional<double> skewAngle = pagePass ? pagePass->getPageFacts(page).skewAngle : std::nullopt;
     if (skewAngle.has_value() && std::isfinite(*skewAngle) && std::abs(*skewAngle) >= PDFAppOcrPageTexts::MINIMUM_SKEW_DEGREES &&
         !state->getSession()->getConfiguration().preprocessing.deskew)
     {
-        return tr("Page %1 is skewed by %2°. Turn on Settings › Image › Straighten skewed pages to straighten the working image.")
-                .arg(PDFAppLocale::formatNumber(page + 1), PDFAppLocale::getUiLocale().toString(std::abs(*skewAngle), 'f', 1));
+        return PDFAppOcrSkewHint::getInfoText(page, *skewAngle);
     }
     return QString();
 }

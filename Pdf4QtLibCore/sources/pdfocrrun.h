@@ -174,6 +174,25 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRRunData
 ///   - the progress: the pages that failed before the job plus the count of the job (the workers
 ///     count a page before its result reaches this thread); the remaining time from the numbers of
 ///     the job only.
+///
+/// THE CONTRACT OF STAGE O6 (K12; built by the package BATCHCORE - finding F-2 of stage O4,
+/// SECURITY_TODO.md item 108): THE PERSPECTIVE OF A PAGE EXCEPTION IS CHECKED WHERE IT IS USED.
+/// The corners of a perspective are checked against the page when the user sets them
+/// (PDFOCRRegionEdits), but a parked result of a project returns to a page with the corners the
+/// file gave it, and the page may be another one now. start() resolves the effective
+/// configuration of every page of the plan (the fact "THE JOB IS THE PLAN THAT WAS STARTED"
+/// above): a page whose resolved configuration has a perspective that fails
+/// PDFOCRRegionEdits::validatePerspectiveOfPage(corners, the crop box of the page in the held
+/// revision) is NOT given to the job - it fails before the job as a page whose analysis failed
+/// does: its record is Error with the reason of that outcome, it counts in the failed pages of the
+/// progress and of the summary, and the run goes on with the other pages (a run whose every page
+/// failed this way ends as a run without a recognized page does today). No second rule: the one
+/// function, called once per page with a perspective, O(1) each. PDFOCRHeadlessRun gets the check
+/// with PDFOCRRun (it runs through it). The row (UnitTestsOCRRun): a state with two pages, the
+/// page exception of page 2 carries corners outside of its crop box (as a hostile project file
+/// gives them - set through PDFOCRDocumentState::setProjectResults, not through the edits that
+/// would refuse them); the run recognizes page 1, page 2 is Error with the text of
+/// validatePerspectiveOfPage and the test engine never saw it.
 class PDF4QTLIBCORESHARED_EXPORT PDFOCRRun : public QObject
 {
     Q_OBJECT

@@ -445,6 +445,13 @@ PDFOCRPartOutcome PDFOCRRerun::startArea(const PDFOCRRerunTarget& target)
         return PDFOCRPartOutcome::refused(PDFOCRRuntime::getRefusalText(PDFOCRRuntimeRefusal::ShutDown));
     }
 
+    // R13a-5: a rerun resolves models and recognizes too - not while an import or a removal of models runs
+    const PDFOCRRuntimeRefusal modelWork = runtime->getRecognitionStartRefusal();
+    if (modelWork != PDFOCRRuntimeRefusal::None)
+    {
+        return PDFOCRPartOutcome::refused(PDFOCRRuntime::getRefusalText(modelWork));
+    }
+
     const PDFOCRSession* session = m_state->getSession();
     const PDFOCRPageResult* page = session->getPage(target.pageIndex);
     const PDFOCRRevisionEnvironmentPointer environment = m_state->getEnvironment();

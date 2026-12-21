@@ -21,6 +21,7 @@
 // SOFTWARE.
 
 #include "pdfocrpagepreparer.h"
+#include "pdfocrregionedits.h"
 #include "pdfocrtextlayerwriter.h"
 #include "pdfdocument.h"
 #include "pdfpage.h"
@@ -1354,6 +1355,17 @@ PDFOCRPagePreparer::PreprocessResult PDFOCRPagePreparer::preprocess(const QImage
 
         const double width = qMax(QLineF(topLeft, topRight).length(), QLineF(bottomLeft, bottomRight).length());
         const double height = qMax(QLineF(topLeft, bottomLeft).length(), QLineF(topRight, bottomRight).length());
+
+        // R13a-1, THE ONE CHECK OF EVERY PATH (the job, the rerun, the canvas images, the old dialog,
+        // PdfTool): the bound J-3 of PDFOCRRegionEdits::validatePerspectiveOfPage on the image itself,
+        // before it is allocated - at most MaximumPerspectiveScale times the pixels of the raster. Asked
+        // in doubles before any rounding (a size beyond int is refused too, not wrapped); a NaN fails.
+        const double rasterPixels = double(image.width()) * double(image.height());
+        if (!(width * height <= PDFOCRRegionEdits::MaximumPerspectiveScale * rasterPixels))
+        {
+            result.error = PDFOCRError::create(PDFOCRErrorCode::InvalidConfiguration, PDFOCRRegionEdits::getPerspectiveTooLargeText(), PDFTranslationContext::tr("Preprocessing"));
+            return result;
+        }
         const QSize size(qMax(1, qRound(width)), qMax(1, qRound(height)));
 
         QTransform perspective;

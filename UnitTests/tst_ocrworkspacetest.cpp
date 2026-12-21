@@ -250,7 +250,7 @@ private slots:
     void toolFacts();
 
     // The declared parts
-    void declaredPartsAnswerNotBuilt();
+    void partsAnswerAStateWithoutResults();
     void headlessCompressionRule();
     void modelScanOfOtherDirectoriesRefused();
 
@@ -3172,10 +3172,11 @@ void OCRWorkspaceTest::toolFacts()
 // The declared parts
 // -------------------------------------------------------------------------
 
-void OCRWorkspaceTest::declaredPartsAnswerNotBuilt()
+void OCRWorkspaceTest::partsAnswerAStateWithoutResults()
 {
-    // A part of a later stage answers in a way nobody can take for a result: the status NotBuilt
-    // with the stage in the reason, and nothing has happened
+    // FX13a (R13a note: the old name "declaredPartsAnswerNotBuilt" said what K12 checked; no part answers NotBuilt any
+    // more): a default outcome is no result (NotBuilt), and every built part asked on a state without results answers
+    // with a refusal or a plan that waits - nothing has happened
     QVERIFY(!PDFOCRPartOutcome().isDone());
     QCOMPARE(PDFOCRPartOutcome().status, PDFOCRPartStatus::NotBuilt);
     QVERIFY(PDFOCRPartOutcome::done().isDone());
@@ -3184,9 +3185,6 @@ void OCRWorkspaceTest::declaredPartsAnswerNotBuilt()
     PDFOCRDocumentState state(nullptr);
     state.setRevision(createEnvironment(document), PDFOCRDocumentFacts());
     std::unique_ptr<PDFOCRRuntime> runtime = createRuntime();
-
-    std::vector<std::pair<QString, PDFOCRPartOutcome>> outcomes;
-    auto add = [&outcomes](const char* stage, const PDFOCRPartOutcome& outcome) { outcomes.emplace_back(QString::fromLatin1(stage), outcome); };
 
     // The page pass, the language list, the planning and the run are built (stage O2,
     // UnitTestsOCRRun): the plan of a page, which is not analyzed yet, has its ticket and waits
@@ -3288,22 +3286,22 @@ void OCRWorkspaceTest::declaredPartsAnswerNotBuilt()
     QCOMPARE(compressionPreview.getEstimate().revision, quint64(0));
     QVERIFY(!compressionPreview.isConfirmed(lossy));
 
+    // The run without a review is built (stage O6, package BATCHCORE; its rows are UnitTestsOCRBatch): a request
+    // without a document is refused with its gate and nothing starts
     PDFOCRHeadlessRun headlessRun(runtime.get(), nullptr);
-    add("O6", headlessRun.start(PDFOCRHeadlessRequest()));
+    const PDFOCRPartOutcome headless = headlessRun.start(PDFOCRHeadlessRequest());
+    QCOMPARE(headless.status, PDFOCRPartStatus::Refused);
+    QCOMPARE(headless.reason, PDFOCRHeadlessRun::getGateText(PDFOCRHeadlessGate::NoDocument));
     QVERIFY(!headlessRun.isRunning());
 
+    // The session of Prepare Scanned Pages is built (stage O8, package PREPCORE; its rows are
+    // UnitTestsScanPreparationSession): it takes the revision of the state, its forecast holds the page and
+    // nothing is changed; no part of the core answers NotBuilt any more
     PDFScanPreparationSession scanSession(nullptr);
-    add("O8", scanSession.setRevision(state.getEnvironment()));
-    add("O8", scanSession.startProposals());
-    add("O8", scanSession.getForecast().outcome);
-
-    QCOMPARE(outcomes.size(), size_t(4));
-    for (const auto& [stage, outcome] : outcomes)
-    {
-        QCOMPARE(outcome.status, PDFOCRPartStatus::NotBuilt);
-        QVERIFY(!outcome.isDone());
-        QVERIFY2(outcome.reason.contains(stage), qPrintable(outcome.reason + QStringLiteral(" / ") + stage));
-    }
+    QVERIFY(scanSession.setRevision(state.getEnvironment(), PDFOCRDocumentFacts()).isDone());
+    QVERIFY(scanSession.getForecast().outcome.isDone());
+    QCOMPARE(scanSession.getForecast().sourcePages, 1);
+    QVERIFY(!scanSession.hasChanges());
 
     // Nothing of it touched the state or the runtime
     QCOMPARE(state.getPhase(), PDFOCRPhase::Setup);

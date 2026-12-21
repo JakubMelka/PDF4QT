@@ -115,12 +115,15 @@
 #include "pdffluentwidgets.h"
 #include "pdfsidetabrow.h"
 
+#include <QAccessible>
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
 #include <QDir>
+#include <QFile>
+#include <QLockFile>
 #include <QElapsedTimer>
 #include <QPainter>
 #include <QLabel>
@@ -562,6 +565,12 @@ private slots:
 
     // The control review R12c (FX12c)
     void projectAndExportMessagesReachTheHost();
+
+    // Stage O5 + O6 + O8, package WIRE (F-3 of the review of O4)
+    void projectRefusalIsTheLastCall();
+
+    // FX13d (R13a-5 through the real tool)
+    void recognizeRefusedWhileModelsChange();
 
 private:
     /// The words of the results of the test engine on the pages: each line "recognized line" of the handler has two
@@ -6367,6 +6376,149 @@ void AppToolOcrTest::projectAndExportMessagesReachTheHost()
     statusBar->showMessage(QString(), 0);
     commands->getDoneDialog()->getOpenFileButton()->click();
     QTRY_COMPARE_WITH_TIMEOUT(statusBar->getMessage(), pdf::PDFAppOcrExportCommands::getNoProgramText(QStringLiteral("txt"), QFileInfo(exported).absolutePath()), timeout());
+}
+
+/// The text of a label the status bar shows, caught while it is set (QLabel::setText tells its new name to the
+/// accessibility synchronously): the row sees the part at the moment its foreign code runs
+class ProjectRefusalObserver
+{
+public:
+    static void handle(QAccessibleEvent* event)
+    {
+        const QLabel* label = event && event->type() == QAccessible::NameChanged ? qobject_cast<const QLabel*>(event->object()) : nullptr;
+        if (label && s_part && label->text() == pdf::PDFAppOcrProjectPart::getClosedByRevisionText())
+        {
+            ++s_messages;
+            s_wasBusy = s_part->isBusy();
+            s_wasDialogOpen = s_part->getDialog() != nullptr;
+
+            // The foreign code of the host ends the part (a slot of the status bar that closes the tool)
+            pdf::PDFDeferredDeletion::retire(s_part.data());
+        }
+        if (s_previous)
+        {
+            s_previous(event);
+        }
+    }
+
+    static inline QPointer<pdf::PDFAppOcrProjectPart> s_part;
+    static inline QAccessible::UpdateHandler s_previous = nullptr;
+    static inline int s_messages = 0;
+    static inline bool s_wasBusy = true;
+    static inline bool s_wasDialogOpen = true;
+};
+
+void AppToolOcrTest::projectRefusalIsTheLastCall()
+{
+    // F-3 of the review of O4: a new revision closes frame 106 of the project part; the refusal it shows (foreign code of
+    // the host, which may retire the part) is its LAST call - the flow of the part has ended before it, so nothing of a
+    // retired part runs after it
+    AppToolShellFixture fixture;
+    pdf::PDFAppDocumentTab* tab = nullptr;
+    PDFDocumentToolShell* shell = nullptr;
+    QPointer<pdf::PDFAppToolGUIOcr> gui = openOcr(fixture, 2, &tab, &shell);
+    QVERIFY(gui);
+    pdf::PDFAppOcrWorkspace* workspace = gui->getWorkspace();
+    pdf::PDFOCRDocumentState* state = workspace->getState();
+    QVERIFY(setWordResults(workspace, { 0, 1 }));
+    QVERIFY(state->hasUnsavedWork());
+    QPointer<pdf::PDFAppOcrProjectPart> part = pdf::PDFAppOcrProjectPart::get(workspace);
+    QVERIFY(part);
+
+    QVERIFY(part->askOpen().isDone());
+    QTRY_VERIFY_WITH_TIMEOUT(part->getDialog() && part->getDialog()->isVisible(), timeout());
+    QVERIFY(part->isBusy());
+    tab->getView()->getStatusBar()->showMessage(QString(), 0);
+
+    // R13c-12: the observer is an update handler of QAccessible, which Qt calls only while accessibility is active - the
+    // row sets the state it depends on (also when it runs alone) and restores it
+    const bool wasAccessibilityActive = QAccessible::isActive();
+    QAccessible::setActive(true);
+    ProjectRefusalObserver::s_part = part;
+    ProjectRefusalObserver::s_messages = 0;
+    ProjectRefusalObserver::s_previous = QAccessible::installUpdateHandler(&ProjectRefusalObserver::handle);
+    auto restore = qScopeGuard([wasAccessibilityActive]()
+    {
+        QAccessible::installUpdateHandler(ProjectRefusalObserver::s_previous);
+        ProjectRefusalObserver::s_previous = nullptr;
+        ProjectRefusalObserver::s_part = nullptr;
+        QAccessible::setActive(wasAccessibilityActive);
+    });
+
+    pdf::PDFOCRRevisionSettings settings;
+    settings.document = pdf::PDFDocumentPointer(new pdf::PDFDocument(*state->getEnvironment()->getDocument()));
+    state->setRevision(pdf::PDFOCRRevisionEnvironment::create(settings), state->getFacts());
+
+    // The message came once, when the question was closed and the flow had ended; the part was retired inside it and
+    // nothing of it ran afterwards (it stays retired and idle)
+    QCOMPARE(ProjectRefusalObserver::s_messages, 1);
+    QVERIFY(!ProjectRefusalObserver::s_wasBusy);
+    QVERIFY(!ProjectRefusalObserver::s_wasDialogOpen);
+    QVERIFY(part && pdf::PDFDeferredDeletion::isRetired(part.data()));
+    QVERIFY(!part->isBusy());
+    QVERIFY(!part->getJob()->isRunning());
+    QCOMPARE(tab->getView()->getStatusBar()->getMessage(), pdf::PDFAppOcrProjectPart::getClosedByRevisionText());
+    AppToolShellFixture::settle();
+}
+
+void AppToolOcrTest::recognizeRefusedWhileModelsChange()
+{
+    // R13a-5 through the REAL tool: while an import of a language model runs (held, as the core row
+    // recognitionRefusedUnderARemoval holds a removal, by the lock of the data directory, which the import waits for), the
+    // press of "Recognize" starts nothing and shows the runtime's sentence Busy; after the end of the import the same
+    // press starts the recognition. The model folders of the runtime of this fixture are folders of the row.
+    AppToolShellFixture fixture;
+    pdf::PDFAppDocumentTab* tab = nullptr;
+    PDFDocumentToolShell* shell = nullptr;
+    QPointer<pdf::PDFAppToolGUIOcr> gui = openOcr(fixture, 2, &tab, &shell);
+    QVERIFY(gui && tab && shell);
+    pdf::PDFAppOcrWorkspace* workspace = gui->getWorkspace();
+    QPointer<pdf::PDFOCRRuntime> runtime = workspace->getRuntime();
+    QVERIFY(runtime);
+    QTemporaryDir folders;
+    QVERIFY(folders.isValid());
+    const QString userDirectory = folders.filePath(QStringLiteral("user"));
+    QVERIFY(QDir().mkpath(userDirectory) && QDir().mkpath(folders.filePath(QStringLiteral("built-in"))));
+    QCOMPARE(runtime->setModelDirectories(userDirectory, folders.filePath(QStringLiteral("built-in"))), pdf::PDFOCRRuntimeRefusal::None);
+    QTRY_VERIFY_WITH_TIMEOUT(runtime->isModelListReady() && !runtime->isModelRefreshRunning(), timeout());
+    const QString modelFile = folders.filePath(QStringLiteral("xyz.traineddata"));
+    QFile file(modelFile);
+    QVERIFY(file.open(QIODevice::WriteOnly) && file.write(QByteArray(1000, 'm')) == 1000);
+    file.close();
+    useTestEngine(workspace);
+    QTRY_VERIFY_WITH_TIMEOUT(gui->isConfirmEnabled(), timeout());
+    const QString busyText = pdf::PDFOCRRuntime::getRefusalText(pdf::PDFOCRRuntimeRefusal::Busy);
+
+    {
+        QLockFile lock(userDirectory + QStringLiteral("/ocr.lock"));
+        QVERIFY(lock.lock());
+        QCOMPARE(runtime->importModel(modelFile, QStringLiteral("tesseract"), pdf::PDFOCRModelProfile::Fast), pdf::PDFOCRRuntimeRefusal::None);
+        QCOMPARE(runtime->getRecognitionStartRefusal(), pdf::PDFOCRRuntimeRefusal::Busy);
+
+        shell->confirm();
+        QCOMPARE(tab->getView()->getStatusBar()->getMessage(), busyText);
+
+        // The sentence stays readable after the event loop ran (REZ: it was replaced by the text of the phase at the next
+        // turn) - plain processEvents first, then the settle of the fixture
+        QCoreApplication::processEvents();
+        QCoreApplication::processEvents();
+        QCOMPARE(tab->getView()->getStatusBar()->getMessage(), busyText);
+        AppToolShellFixture::settle();
+        QCOMPARE(tab->getView()->getStatusBar()->getMessage(), busyText);
+        QCOMPARE(workspace->getState()->getPhase(), PDFOCRPhase::Setup);
+        QCOMPARE(runtime->getActiveRecognitionCount(), 0);
+        QCOMPARE(m_entered.load(), 0);
+        QCOMPARE(shell->getState(), PDFDocumentToolShell::State::Editing);
+    }
+
+    // The lock is free: the import ends, the press starts the recognition
+    QTRY_VERIFY_WITH_TIMEOUT(!runtime->isModelWorkRunning(), timeout());
+    QCOMPARE(runtime->getRecognitionStartRefusal(), pdf::PDFOCRRuntimeRefusal::None);
+    shell->confirm();
+    QTRY_VERIFY_WITH_TIMEOUT(m_entered.load() > 0, timeout());
+    QTRY_VERIFY_WITH_TIMEOUT(runtime->getActiveRecognitionCount() == 0, timeout());
+    QVERIFY(fixture.retire(shell));
+    AppToolShellFixture::settle();
 }
 
 QTEST_MAIN(AppToolOcrTest)

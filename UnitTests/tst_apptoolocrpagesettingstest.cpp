@@ -45,13 +45,18 @@
 #include "pdfocrcanvasimages.h"
 #include "pdfocrdocumentstate.h"
 #include "pdfocrengine.h"
+#include "pdfocrmodelmanager.h"
 #include "pdfocrregionedits.h"
+#include "pdfocrruntime.h"
 #include "pdfocrsession.h"
 #include "pdfstylepainter.h"
 #include "pdfthemecolors.h"
 
 #include <QAction>
 #include <QCheckBox>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QKeyEvent>
 #include <QMenu>
 #include <QMouseEvent>
@@ -115,6 +120,7 @@ private Q_SLOTS:
     void dialogClosedByWorkOnPage();
     void dialogLayoutShowAll();
     void languagesPanel();
+    void languagesPanelAfterAnInstall();
 
     // The section "Perspective correction" (frames 29, 31)
     void perspectiveSectionExpands();
@@ -855,6 +861,84 @@ void AppToolOcrPageSettingsTest::languagesPanel()
 // -------------------------------------------------------------------------
 // The section "Perspective correction" (frames 29, 31)
 // -------------------------------------------------------------------------
+
+void AppToolOcrPageSettingsTest::languagesPanelAfterAnInstall()
+{
+    // R13b-14 (FX13b): the languages list of the dialog of a page follows the model list of the runtime - a model
+    // installed while the list is open (an import of a model file of the test: no network, a validator of the test) is
+    // listed after modelsRefreshed. The model folders are folders of the fixture. A build without the Tesseract adapter
+    // gets a stand-in engine "tesseract" whose models the manager has (the list of a page needs one).
+    class ManagedTesseractStandIn : public pdf::PDFOCRTestEngineFactory
+    {
+    public:
+        virtual QString getIdentifier() const override { return QStringLiteral("tesseract"); }
+        virtual bool usesManagedModels() const override { return true; }
+    };
+    const bool isStandIn = !pdf::PDFOCREngineRegistry::getInstance()->getFactory(QStringLiteral("tesseract"));
+    if (isStandIn)
+    {
+        pdf::PDFOCREngineRegistry::getInstance()->registerFactory(std::make_shared<ManagedTesseractStandIn>());
+    }
+    auto restoreEngine = qScopeGuard([isStandIn]()
+    {
+        if (isStandIn)
+        {
+            pdf::PDFOCREngineRegistry::getInstance()->unregisterFactory(QStringLiteral("tesseract"));
+        }
+    });
+    AppToolShellFixture fixture;
+    Setup setup = createSetup(fixture, createDocument(1));
+    pdf::PDFOCRRuntime* runtime = setup.workspace->getRuntime();
+    QVERIFY(runtime);
+    const QString userDirectory = fixture.path(QStringLiteral("ocr-user"));
+    const QString builtInDirectory = fixture.path(QStringLiteral("ocr-built-in"));
+    auto writeFile = [](const QString& fileName, int size)
+    {
+        QFile file(fileName);
+        return QDir().mkpath(QFileInfo(fileName).absolutePath()) && file.open(QFile::WriteOnly | QFile::Truncate) && file.write(QByteArray(size, 'm')) == size;
+    };
+    QVERIFY(writeFile(builtInDirectory + QStringLiteral("/tesseract/fast/tessdata/ces.traineddata"), 400));
+    QCOMPARE(runtime->setModelDirectories(userDirectory, builtInDirectory), pdf::PDFOCRRuntimeRefusal::None);
+    QVERIFY(AppToolShellFixture::waitFor([runtime]() { return runtime->isModelListReady() && !runtime->isModelRefreshRunning(); }));
+    pdf::PDFOCRModelManager* manager = const_cast<pdf::PDFOCRModelManager*>(runtime->getModelManager());
+    manager->setModelValidator([](const QString&, const QString&, const QString&) { return pdf::PDFOCRError::none(); });
+
+    pdf::PDFOCRConfiguration configuration = Binder::getConfiguration(setup.workspace);
+    configuration.engineId = QStringLiteral("tesseract");
+    configuration.profile = pdf::PDFOCRModelProfile::Fast;
+    configuration.languages = QStringList({ QStringLiteral("ces") });
+    QVERIFY(Binder::setConfiguration(setup.workspace, configuration, nullptr));
+
+    PDFAppOcrPageSettingsDialog* dialog = openDialog(setup, 0);
+    QVERIFY(dialog);
+    dialog->getLanguagesBox()->showPopup();
+    QPointer<pdf::PDFAppOcrPageLanguagesPanel> panel = dialog->getLanguagesPanel();
+    QVERIFY(panel);
+    QVERIFY(AppToolShellFixture::waitFor([&panel]() { return panel && panel->isVisible(); }));
+    auto hasImported = [&panel]()
+    {
+        for (const QString& id : panel ? panel->getRowIds() : QStringList())
+        {
+            if (id.startsWith(QStringLiteral("deu@")))
+            {
+                return true;
+            }
+        }
+        return false;
+    };
+    QVERIFY(panel->getRowIds().contains(QStringLiteral("ces")));
+    QVERIFY(!hasImported());
+
+    const QString importFile = fixture.path(QStringLiteral("import/deu.traineddata"));
+    QVERIFY(writeFile(importFile, 700));
+    QCOMPARE(runtime->importModel(importFile, QStringLiteral("tesseract"), pdf::PDFOCRModelProfile::Fast), pdf::PDFOCRRuntimeRefusal::None);
+    QVERIFY(AppToolShellFixture::waitFor([runtime]() { return !runtime->isModelWorkRunning(); }));
+    QVERIFY(AppToolShellFixture::waitFor(hasImported));
+    QVERIFY(panel->getRowIds().contains(QStringLiteral("ces")));
+
+    dialog->reject();
+    deleteSetup(fixture, setup);
+}
 
 void AppToolOcrPageSettingsTest::perspectiveSectionExpands()
 {

@@ -705,8 +705,10 @@ private slots:
 void AppDataTest::catalogTools()
 {
     const std::vector<pdf::PDFDocumentToolCatalogEntry>& tools = pdf::PDFDocumentToolCatalog::getTools();
-    QCOMPARE(int(tools.size()), 46);
-    QCOMPARE(pdf::PDFDocumentToolCatalog::getToolCount(), 46);
+    // 46 tools of Figma Tools Overview and the two tools of the OCR stages O6 and O8 (Batch Recognize Text, Prepare
+    // Scanned Pages), which have no card there
+    QCOMPARE(int(tools.size()), 48);
+    QCOMPARE(pdf::PDFDocumentToolCatalog::getToolCount(), 48);
 
     QSet<QString> ids;
     QSet<QString> titles;
@@ -774,15 +776,19 @@ void AppDataTest::catalogTools()
     // tools.md 4.7: 18 available, 25 unavailable, 3 without a document (Manage Pages is available
     // for a locked document since step 3b of phase 2, plan 4.5: only its output This document is
     // Disabled - a locked document is a source of a new PDF)
+    // (the OCR stages O8 and O6: Prepare Scanned Pages changes the document - unavailable; Batch Recognize Text has no
+    // document - 25 + 1, 3 + 1)
     QCOMPARE(available, 18);
-    QCOMPARE(unavailable, 25);
-    QCOMPARE(noDocument, 3);
+    QCOMPARE(unavailable, 26);
+    QCOMPARE(noDocument, 4);
     QCOMPARE(pdf::PDFDocumentToolCatalog::findTool(u"pages.manage")->getLockedAccess(), pdf::PDFDocumentToolLockedAccess::Available);
 
     // newapp_navigation.md 3: Merge, Interleave Pages, Manage Pages, Compare,
     // Manage Certificates, Images to PDF, and Blank PDF in its tab "New document"
     // (Figma 337:1976, K1 of the plan of step 2 of phase 2)
-    QCOMPARE(ownTabs, 7);
+    // (and Batch Recognize Text of the OCR stage O6, frames convert-ocr-batch*: 7 + 1)
+    QCOMPARE(ownTabs, 8);
+    QVERIFY(pdf::PDFDocumentToolCatalog::findTool(QStringLiteral("convert.ocr-batch"))->hasOwnTab());
     QVERIFY(pdf::PDFDocumentToolCatalog::findTool(QStringLiteral("convert.blank"))->hasOwnTab());
     for (const char* id : { "pages.merge", "pages.interleave", "pages.manage", "review.compare", "protect.certificates", "convert.images-to-pdf" })
     {
@@ -855,8 +861,8 @@ void AppDataTest::catalogCategories()
 
     const std::vector<ExpectedCategory> expected =
     {
-        { pdf::PDFDocumentToolCategory::Pages, "pages", "Organize Pages", "Pages", "pages", pdf::PDFDocumentToolHue::Amber, "Amber", 12, { "combine-split", "arrange", "page-size" } },
-        { pdf::PDFDocumentToolCategory::Convert, "convert", "Create & Convert", "Convert", "repeat", pdf::PDFDocumentToolHue::Blue, "Blue", 8, { "create", "recognize", "export" } },
+        { pdf::PDFDocumentToolCategory::Pages, "pages", "Organize Pages", "Pages", "pages", pdf::PDFDocumentToolHue::Amber, "Amber", 13, { "combine-split", "arrange", "page-size" } },
+        { pdf::PDFDocumentToolCategory::Convert, "convert", "Create & Convert", "Convert", "repeat", pdf::PDFDocumentToolHue::Blue, "Blue", 9, { "create", "recognize", "export" } },
         { pdf::PDFDocumentToolCategory::Edit, "edit", "Edit", "Edit", "edit", pdf::PDFDocumentToolHue::Green, "Green", 2, { } },
         { pdf::PDFDocumentToolCategory::Protect, "protect", "Protect & Sign", "Protect & Sign", "shield", pdf::PDFDocumentToolHue::Red, "Red", 11, { "encryption", "signatures", "privacy" } },
         { pdf::PDFDocumentToolCategory::Optimize, "optimize", "Optimize", "Optimize", "minimize-2", pdf::PDFDocumentToolHue::Violet, "Violet", 5, { "file-size", "color" } },
@@ -905,7 +911,7 @@ void AppDataTest::catalogCategories()
             QCOMPARE(toolSubgroups, expected[i].subgroups);
         }
     }
-    QCOMPARE(total, 46);
+    QCOMPARE(total, 48);
 
     // Invalid values of the enumerations
     QVERIFY(!pdf::PDFDocumentToolCatalog::getCategoryInfo(static_cast<pdf::PDFDocumentToolCategory>(97)));

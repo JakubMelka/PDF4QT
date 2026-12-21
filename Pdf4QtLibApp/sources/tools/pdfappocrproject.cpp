@@ -909,35 +909,43 @@ void PDFAppOcrProjectPart::onRevisionChanged()
     // A question about the old revision closes unanswered: nothing is loaded or saved by it (a request of the job
     // has ended before by the job itself). The answer of a closed question or file dialog finds another step.
     const Step step = m_step;
-    if (step == Step::AskUnsaved || step == Step::AskUnsavedBeforeLoad || step == Step::AskEncrypted || step == Step::AskMismatch)
+    const bool isQuestionClosed = step == Step::AskUnsaved || step == Step::AskUnsavedBeforeLoad || step == Step::AskEncrypted || step == Step::AskMismatch;
+    if (isQuestionClosed)
     {
         if (QDialog* dialog = m_dialog.data())
         {
             m_dialog = nullptr;
             PDFDeferredDeletion::retire(dialog);
         }
+    }
 
-        // R12c-7: the closed question is told (one text for 106, 106 again, 107 and 109)
+    // F-3 (O4): the own state ends first (the flow, the job, the save of a leave); the refusal - foreign code of the
+    // host, which may retire this part - is the last call
+    QPointer<PDFAppOcrProjectPart> guard(this);
+    if (step != Step::None && step != Step::Saving && step != Step::Opening)
+    {
+        // R12b-9: the file dialog stays open (a request cannot be withdrawn); the file chosen in it is refused with
+        // the reason
+        if (step == Step::ChooseSaveFile || step == Step::ChooseOpenFile)
+        {
+            m_droppedFileStep = step;
+        }
+        if (m_savePurpose == SavePurpose::Leave || step == Step::AskEncrypted || step == Step::ChooseSaveFile)
+        {
+            finishSave(LeaveSaveResult::Canceled, QString());
+        }
+        else
+        {
+            m_job->cancel();
+            endFlow();
+        }
+    }
+
+    if (isQuestionClosed && guard && !PDFDeferredDeletion::isRetired(this))
+    {
+        // R12c-7: the closed question is told (one text for 106, 106 again, 107 and 109); the last call
         showRefusal(PDFOCRPartOutcome::refused(getClosedByRevisionText()));
     }
-    if (step == Step::None || step == Step::Saving || step == Step::Opening)
-    {
-        return;
-    }
-
-    // R12b-9: the file dialog stays open (a request cannot be withdrawn); the file chosen in it is refused with
-    // the reason
-    if (step == Step::ChooseSaveFile || step == Step::ChooseOpenFile)
-    {
-        m_droppedFileStep = step;
-    }
-    if (m_savePurpose == SavePurpose::Leave || step == Step::AskEncrypted || step == Step::ChooseSaveFile)
-    {
-        finishSave(LeaveSaveResult::Canceled, QString());
-        return;
-    }
-    m_job->cancel();
-    endFlow();
 }
 
 void PDFAppOcrProjectPart::endFlow()

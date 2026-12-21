@@ -242,6 +242,22 @@ public:
     /// row of the page list, the tabs of the right panel, the menu of a page row, the setting switched off and on while
     /// the tool is open, a job of the test engine running (ocr, ocrjob): apptoolpageslifetime_ocr.cpp
     static void registerOcrScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
+
+    /// Joint stage O5 + O6 + O8 (GUI_overhaul/ocr_tool/o5_o6_o8_plan.md), the skeletons: the tab of Batch Recognize Text
+    /// behind the developer setting (ocrbatch): apptoolpageslifetime_ocrbatch.cpp; the page of Prepare Scanned Pages
+    /// behind it (preparescans): apptoolpageslifetime_preparescans.cpp. The packages of the stage add their scenarios
+    /// to these two files.
+    static void registerOcrBatchScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
+    static void registerPrepareScansScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
+
+    /// Package PREPVIEWS: the table view, the result view and the question of the text layer of Prepare Scanned Pages
+    /// in a host of the canvas zone (prepareviews): apptoolpageslifetime_prepareviews.cpp
+    static void registerPrepareViewsScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
+
+    /// Package LANG: the language manager of the window over Recognize Text - opened, a download through the network
+    /// of the test, the question of the close during the download, the tool closed under the open dialog, the dialog
+    /// closed with its downloads (ocrlanguages): apptoolpageslifetime_ocrlanguages.cpp
+    static void registerOcrLanguagesScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
 };
 
 /// The steps and the inputs of the test for the scenarios of the packages: every input is sent

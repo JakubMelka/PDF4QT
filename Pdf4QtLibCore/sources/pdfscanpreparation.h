@@ -202,10 +202,24 @@ public:
         QStringList warnings;
         std::vector<PDFInteger> removedLayers;  ///< Source pages, whose OCR layer was removed
         std::vector<PDFInteger> skippedPages;   ///< Changed source pages left unchanged (OCR layer)
-        int croppedPages = 0;
-        int deskewedPages = 0;
+        int croppedPages = 0;                   ///< Output pages with a new crop box (the halves of a split too)
+        int deskewedPages = 0;                  ///< Output pages whose content was rotated
         int splitPages = 0;                     ///< Source pages split into more pages
         int pageCount = 0;                      ///< Number of the pages of the result
+
+        // What the write really did, in SOURCE pages (the result of Prepare Scanned Pages, stage O8):
+        // the decisions of apply are taken into account (a kept OCR layer, a layer that cannot be
+        // removed, a refused deskew, a tagged page left whole)
+        int preparedPages = 0;                  ///< Source pages straightened, split or cropped
+        int straightenedPages = 0;              ///< Source pages whose content was rotated
+        int croppedSourcePages = 0;             ///< Source pages of which an output page has a crop inside of its region (more than 0.01 point)
+        std::vector<PDFInteger> notChangedPages;    ///< Source pages the plan changes, which were left as they are (the OCR layer kept or not removable, the deskew refused, the split refused - with nothing else to do; such a page keeps its OCR layer, R13d-1)
+        std::vector<PDFInteger> areaReducedPages;   ///< Source pages, which were cropped or split, ascending (R13d-5)
+        bool isDeskewRefused = false;           ///< The deskew of a page was refused (its content is not balanced)
+        bool isTaggedPageNotSplit = false;      ///< A page of the structure tree was left whole
+        bool isLayerNotRemovable = false;       ///< The OCR layer of a page could not be removed
+        bool isAnnotationsNotRotated = false;   ///< A straightened page has annotations, they were not rotated
+        bool isLabelsRenumbered = false;        ///< The page labels of the catalog were numbered again (a split)
 
         bool isSuccess() const { return errorMessage.isEmpty(); }
 

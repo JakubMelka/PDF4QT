@@ -34,18 +34,32 @@
 #include "pdfocrexportjob.h"
 #include "pdfocrreviewedits.h"
 #include "pdfocrsession.h"
+#include "pdffilerename.h"
 
 #include <QtTest>
 #include <QDeadlineTimer>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QTemporaryDir>
 #include <QThread>
 #include <QThreadPool>
 #include <QXmlStreamReader>
 
+#include <algorithm>
+#include <filesystem>
 #include <set>
+#include <string>
+#include <system_error>
 #include <vector>
+
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <winioctl.h>
+#endif
 
 using namespace pdf;
 
@@ -236,6 +250,14 @@ private slots:
 
     // The control review R12c (FX12c)
     void readOnlyTargetRefused();
+
+    // Fix wave FX13a
+    void linkTargetRefused();
+
+private:
+    /// A link of a folder at \p link whose folder \p aim does not exist any more (a junction on Windows - no privilege
+    /// needed -, a symbolic link of a folder elsewhere). False where the system refuses it.
+    static bool createDanglingFolderLink(const QString& aim, const QString& link);
 };
 
 // -------------------------------------------------------------------------
@@ -1125,6 +1147,95 @@ void OCRExportTest::readOnlyTargetRefused()
     QVERIFY(report.notice.isEmpty());
     QCOMPARE(fixture.files(), oldFiles);
     QVERIFY(OCRExportFixture::read(fixture.path(QStringLiteral("book.txt"))) != QByteArray("old"));
+}
+
+bool OCRExportTest::createDanglingFolderLink(const QString& aim, const QString& link)
+{
+    if (!QDir().mkpath(aim))
+    {
+        return false;
+    }
+
+#ifdef Q_OS_WIN
+    // A junction: a mount point reparse point (IO_REPARSE_TAG_MOUNT_POINT) on an empty folder, its data naming the aim as
+    // "\??\<path>" and as its print name (the layout of REPARSE_DATA_BUFFER / MountPointReparseBuffer)
+    struct MountPointBuffer
+    {
+        DWORD reparseTag;
+        WORD reparseDataLength;
+        WORD reserved;
+        WORD substituteNameOffset;
+        WORD substituteNameLength;
+        WORD printNameOffset;
+        WORD printNameLength;
+    };
+
+    if (!QDir().mkdir(link))
+    {
+        return false;
+    }
+    const std::wstring print = QDir::toNativeSeparators(QDir::cleanPath(aim)).toStdWString();
+    const std::wstring substitute = L"\\??\\" + print;
+    const size_t pathBytes = (substitute.size() + 1 + print.size() + 1) * sizeof(wchar_t);
+    std::vector<char> buffer(sizeof(MountPointBuffer) + pathBytes, 0);
+    MountPointBuffer* header = reinterpret_cast<MountPointBuffer*>(buffer.data());
+    header->reparseTag = IO_REPARSE_TAG_MOUNT_POINT;
+    header->reparseDataLength = WORD(8 + pathBytes);
+    header->substituteNameLength = WORD(substitute.size() * sizeof(wchar_t));
+    header->printNameOffset = WORD((substitute.size() + 1) * sizeof(wchar_t));
+    header->printNameLength = WORD(print.size() * sizeof(wchar_t));
+    wchar_t* paths = reinterpret_cast<wchar_t*>(buffer.data() + sizeof(MountPointBuffer));
+    std::copy(substitute.cbegin(), substitute.cend(), paths);
+    std::copy(print.cbegin(), print.cend(), paths + substitute.size() + 1);
+
+    const std::wstring linkPath = QDir::toNativeSeparators(link).toStdWString();
+    HANDLE handle = CreateFileW(linkPath.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (handle == INVALID_HANDLE_VALUE)
+    {
+        QDir().rmdir(link);
+        return false;
+    }
+    DWORD returned = 0;
+    const BOOL isSet = DeviceIoControl(handle, FSCTL_SET_REPARSE_POINT, buffer.data(), DWORD(buffer.size()), nullptr, 0, &returned, nullptr);
+    CloseHandle(handle);
+    if (!isSet)
+    {
+        QDir().rmdir(link);
+        return false;
+    }
+#else
+    std::error_code error;
+    std::filesystem::create_directory_symlink(std::filesystem::path(aim.toStdU16String()), std::filesystem::path(link.toStdU16String()), error);
+    if (error)
+    {
+        return false;
+    }
+#endif
+    return QDir().rmdir(aim) && PDFFileRename::isLink(link);
+}
+
+void OCRExportTest::linkTargetRefused()
+{
+    // R13a-2, the commit of an export (the same helper as the batch, PDFFileRename): a target that is a dangling link of
+    // a folder is refused before anything is renamed - Failed, a write error naming the file, nothing exists where the
+    // link points, the link stays, no temporary file
+    OCRExportFixture fixture(1);
+    QVERIFY(fixture.setResult(0, { QStringLiteral("alpha") }));
+    const QString aim = fixture.path(QStringLiteral("aim"));
+    const QString target = fixture.path(QStringLiteral("book.txt"));
+    QVERIFY(createDanglingFolderLink(aim, target));
+
+    PDFOCRExportJob job(&fixture.state, nullptr);
+    PDFOCRExportReport report;
+    QVERIFY(fixture.exportFile(job, OCRExportFixture::createRequest(PDFOCRExportOptions::Format::Text, target), &report));
+    QCOMPARE(report.outcome.status, PDFOCRPartStatus::Failed);
+    QVERIFY(report.isWriteError);
+    QCOMPARE(report.failedFileName, target);
+    QCOMPARE(report.outcome.reason, QStringLiteral("The file cannot be written: %1 is a link (a symbolic link or a junction). Choose another folder or another name.").arg(QDir::toNativeSeparators(target)));
+    QVERIFY(!QFileInfo::exists(aim));
+    QVERIFY(PDFFileRename::isLink(target));
+    QVERIFY(QFile::remove(target) || QDir().rmdir(target));
+    QVERIFY(fixture.files().isEmpty());
 }
 
 QTEST_MAIN(OCRExportTest)
