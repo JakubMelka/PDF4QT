@@ -61,13 +61,14 @@ class PDFAppToolUndoTarget;
 /// The workspace is a child of the GUI; the parts are widgets of the shell's places and hold the
 /// workspace by QPointer.
 ///
-/// THE REGISTRATION (registerOcrTools; called by PDFAppContext with the setting
-/// advanced.developerMode): the core tool PDFDocumentToolOcr and the factory of this GUI. It also
+/// THE REGISTRATION (registerOcrTools; called by PDFAppBuiltinTools::registerAll as every other
+/// tool since stage O7 - no setting has a part in it): the core tool PDFDocumentToolOcr and the
+/// factory of this GUI, and the two other tools of the recognition with their pages. It also
 /// declares what is built, ONCE PER PROCESS (per generation of the registry of the contributions):
 /// the features (PDFAppOcrFeatures) and the contributions (PDFAppOcrContributions) of every part's
 /// registerPart(), called from ONE list in the .cpp - append-only, one line per package (a new
-/// part of a later stage adds its line at the end). Switching the setting off and on registers
-/// the tool again, not the parts. Unregistered, an open tool lives on until it is closed; a new
+/// part of a later stage adds its line at the end). Only a test unregisters: registered again, the
+/// tool is new, not the parts. Unregistered, an open tool lives on until it is closed; a new
 /// entry of its route finds no page.
 ///
 /// THE TOOL CONTRIBUTIONS (PDFAppOcrToolContribution): when the canvas page is created - the last

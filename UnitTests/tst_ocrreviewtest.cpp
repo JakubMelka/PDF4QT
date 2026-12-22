@@ -38,6 +38,7 @@
 #include "pdfocrdocumentstate.h"
 #include "pdfocrenvironment.h"
 #include "pdfocrpagepreparer.h"
+#include "pdfocrreplacejob.h"
 #include "pdfocrrerun.h"
 #include "pdfocrreviewcursor.h"
 #include "pdfocrreviewedits.h"
@@ -163,6 +164,9 @@ private slots:
     void lineAboveTheAlignBound();
     void replaceAllCountsWhatItReplaces();
     void restoreOriginalOfAModifiedWord();
+
+    // Stage O7: Replace All off the GUI thread (pdfocrreplacejob.h; the package PERF replaces the row)
+    void replaceJobNotBuilt();
 
 private:
     /// A document of pages with one small content stream each; equal seeds give equal pages
@@ -2682,6 +2686,27 @@ void OCRReviewTest::restoreOriginalOfAModifiedWord()
     QCOMPARE(cursor.getCommandGuard(PDFOCRReviewCommand::RestoreOriginal).reason, PDFOCRReviewCursor::getNotCorrectedText());
     QVERIFY(cursor.setCurrentWord(0, wordId(&state, 0, QStringLiteral("during"))));
     QCOMPARE(cursor.getCommandGuard(PDFOCRReviewCommand::RestoreOriginal).reason, PDFOCRReviewCursor::getNotCorrectedText());
+}
+
+void OCRReviewTest::replaceJobNotBuilt()
+{
+    // The skeleton of the job: a start answers NotBuilt - never Done -, reports nothing and changes no word
+    PDFOCRDocumentState state(nullptr);
+    setUp(&state, createEmptyDocument(1));
+    QVERIFY(setResult(&state, createResult(0, { { { QStringLiteral("banana"), 90.0, 1 } } })));
+
+    PDFOCRReplaceJob job(&state, nullptr);
+    QSignalSpy finishedSpy(&job, &PDFOCRReplaceJob::finished);
+    PDFOCRReplaceRequest request;
+    request.pages = { 0 };
+    request.text = QStringLiteral("banana");
+    request.replacement = QStringLiteral("apple");
+    QCOMPARE(job.start(request).status, PDFOCRPartStatus::NotBuilt);
+    QVERIFY(!job.isRunning());
+    QCoreApplication::processEvents();
+    QCOMPARE(finishedSpy.size(), qsizetype(0));
+    QCOMPARE(wordTexts(&state, 0), QStringList({ QStringLiteral("banana") }));
+    QVERIFY(!state.getSession()->canUndo());
 }
 
 QTEST_MAIN(OCRReviewTest)

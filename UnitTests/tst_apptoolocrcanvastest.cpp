@@ -253,6 +253,8 @@ void AppToolOcrCanvasTest::cleanupTestCase()
 
 void AppToolOcrCanvasTest::init()
 {
+    // The tools are registered before the registry is cleared: the context of a row adds no parts, a row has only its own
+    pdf::PDFAppToolGUIOcr::registerOcrTools(true);
     PDFAppOcrFeatures::reset();
     pdf::PDFAppOcrContributions::clear();
     PDFAppOcrCanvasPart::registerPart();
@@ -1080,8 +1082,12 @@ void AppToolOcrCanvasTest::canvasSkewInfoBar()
 {
     // Frame convert-ocr-skewed (117): the skew the analysis found is said under the page while the working image is
     // not straightened - "Page 1 is skewed by 1.8°. Turn on Settings › Image › Straighten skewed pages …"; below
-    // the bound of the row detail (0.5°) and with the straightening on, there is no bar
+    // the bound of the row detail (0.5°) and with the straightening on, there is no bar. The sentence without Prepare
+    // Scanned Pages: the released tool is taken out for the row (the sentence with it: canvasSkewNamesPrepareScans)
     AppToolShellFixture fixture;
+    auto restore = qScopeGuard([]() { pdf::PDFAppToolGUIPrepareScans::registerPrepareScansTools(true); });
+    pdf::PDFAppToolGUIPrepareScans::registerPrepareScansTools(false);
+    QVERIFY(!pdf::PDFAppToolGUIPrepareScans::isPrepareScansToolRegistered());
     pdf::PDFAppOcrWorkspace* workspace = createWorkspace(fixture, createDocument(1));
     PDFAppOcrCanvasPart* canvas = createCanvas(workspace, QSize(800, 600));
     QVERIFY(waitForCanvas(canvas));
@@ -1563,10 +1569,11 @@ void AppToolOcrCanvasTest::viewLegendRightToLeft()
 void AppToolOcrCanvasTest::viewMenuInTheTool()
 {
     // The open tool: the canvas of the tool replaces the view of the tab (CanvasImages built), the View button of the
-    // toolbar is shown and opens its panel without a nested event loop; the status shows "Page 1 of 3"
+    // toolbar is shown and opens its panel without a nested event loop; the status shows "Page 1 of 3". The tool with all
+    // of its parts, as the application registers it (init has cleared them)
+    pdf::PDFAppToolGUIOcr::registerOcrTools(false);
     AppToolShellFixture fixture;
-    QVERIFY(!fixture.context->getSettings().setValue(pdf::PDFSettingKeys::advancedDeveloperMode(), true).isError());
-    QVERIFY(AppToolShellFixture::waitFor([]() { return pdf::PDFAppToolGUIOcr::isOcrToolRegistered(); }));
+    QVERIFY(pdf::PDFAppToolGUIOcr::isOcrToolRegistered());
     AppToolShellFixture::settle();
     pdf::PDFAppDocumentTab* tab = fixture.open(AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Scan.pdf"), 3));
     QVERIFY(tab);
@@ -1601,13 +1608,14 @@ void AppToolOcrCanvasTest::viewMenuInTheTool()
 void AppToolOcrCanvasTest::rowMenuRefusalInTheTool()
 {
     // "Recognize this page" of the row menu while the plan refuses (no language checked, frame 5): the refusal is told
-    // as the confirm button tells it - a transient message in the status bar of the tool, not silence
+    // as the confirm button tells it - a transient message in the status bar of the tool, not silence. The tool with all
+    // of its parts, as the application registers it (init has cleared them)
+    pdf::PDFAppToolGUIOcr::registerOcrTools(false);
     AppToolShellFixture fixture;
     const std::shared_ptr<pdf::PDFOCRTestEngineFactory> engine = std::make_shared<pdf::PDFOCRTestEngineFactory>();
     pdf::PDFOCREngineRegistry::getInstance()->registerFactory(engine);
     auto restore = qScopeGuard([]() { pdf::PDFOCREngineRegistry::getInstance()->unregisterFactory(QLatin1String(pdf::PDFOCRTestEngineFactory::IDENTIFIER)); });
-    QVERIFY(!fixture.context->getSettings().setValue(pdf::PDFSettingKeys::advancedDeveloperMode(), true).isError());
-    QVERIFY(AppToolShellFixture::waitFor([]() { return pdf::PDFAppToolGUIOcr::isOcrToolRegistered(); }));
+    QVERIFY(pdf::PDFAppToolGUIOcr::isOcrToolRegistered());
     AppToolShellFixture::settle();
     pdf::PDFAppDocumentTab* tab = fixture.open(AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Scan.pdf"), 3));
     QVERIFY(tab);

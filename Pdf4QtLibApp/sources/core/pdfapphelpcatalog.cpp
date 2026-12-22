@@ -31,7 +31,9 @@
 #include <QRegularExpression>
 
 #include <algorithm>
+#include <memory>
 #include <set>
+#include <utility>
 
 namespace pdf
 {
@@ -48,7 +50,12 @@ public:
     static bool isBetterMatch(const PDFAppHelpMatch& left, const PDFAppHelpMatch& right);
     static bool containsAllWords(const QString& text, const QStringList& words);
     static QString readFile(const QString& path);
+
+    /// The catalog a test gave the pages of the tools (setToolPageCatalog), null = the built-in one
+    static std::shared_ptr<const PDFAppHelpCatalog> s_toolPageCatalog;
 };
+
+std::shared_ptr<const PDFAppHelpCatalog> PDFAppHelpCatalogHelper::s_toolPageCatalog;
 
 bool PDFAppHelpCatalogHelper::isTopicId(const QString& id)
 {
@@ -350,6 +357,22 @@ QString PDFAppHelpCatalog::getToolTopic(const PDFDocumentToolCatalogEntry& tool)
 {
     const QString topic = tool.getHelpTopic();
     return findTopic(topic) ? topic : QStringLiteral("tools");
+}
+
+QString PDFAppHelpCatalog::getToolPageTopic(const QString& toolId)
+{
+    const PDFDocumentToolCatalogEntry* tool = PDFDocumentToolCatalog::findTool(toolId);
+    return tool ? getToolPageCatalog()->getToolTopic(*tool) : QStringLiteral("tools");
+}
+
+std::shared_ptr<const PDFAppHelpCatalog> PDFAppHelpCatalog::getToolPageCatalog()
+{
+    return PDFAppHelpCatalogHelper::s_toolPageCatalog ? PDFAppHelpCatalogHelper::s_toolPageCatalog : getBuiltin();
+}
+
+void PDFAppHelpCatalog::setToolPageCatalog(std::shared_ptr<const PDFAppHelpCatalog> catalog)
+{
+    PDFAppHelpCatalogHelper::s_toolPageCatalog = std::move(catalog);
 }
 
 std::vector<const PDFAppHelpTopic*> PDFAppHelpCatalog::getCategoryTopics(const QString& categoryId) const

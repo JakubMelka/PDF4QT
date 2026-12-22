@@ -20,10 +20,10 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// The lifetime scenarios of Recognize Text, stage O1 (GUI_overhaul/ocr_tool/plan.md): the page of the tool behind the
-// developer setting - a row of the page list chosen (its relay, the follow of the view), the tabs of the right panel (as
+// The lifetime scenarios of Recognize Text, stage O1 (GUI_overhaul/ocr_tool/plan.md): the page of the tool - a row of
+// the page list chosen (its relay, the follow of the view), the tabs of the right panel (as
 // stage O3 will have them: built, a result on a page), the menu of a page row (a contribution of the test: no stage of
-// O1 has an item), the setting switched off and on again while the tool is open, and a job of the test engine started
+// O1 has an item), the tool unregistered and registered again while it is open, and a job of the test engine started
 // for the run of the tool. The test deletes the victims of every step from every signal, so each state is also left with
 // the page, the shell, the tab or the window closed under it. No model is read: the model folders of the runtime are
 // folders of the fixture.
@@ -160,20 +160,16 @@ public:
         return shell ? qobject_cast<GUI*>(shell->getGUI()) : nullptr;
     }
 
-    static bool setDeveloperMode(ToolPagesLifetimeRun& run, bool isOn)
+    /// The registration of the tools of the recognition (the application registers them once, stage O7; the listeners of
+    /// the registry react to a change as to any other tool)
+    static bool setRegistered(bool isRegistered)
     {
-        if (!run.fixture || !run.fixture->context || run.fixture->context->getSettings().setValue(pdf::PDFSettingKeys::advancedDeveloperMode(), isOn).isError())
-        {
-            return false;
-        }
-
-        // Not bound to the tab: the registration follows the setting also when a victim died in the switch (the sweep
-        // opens the tool again then)
-        return pdftest::AppToolShellFixture::waitFor([isOn]() { return pdf::PDFAppToolGUIOcr::isOcrToolRegistered() == isOn; });
+        pdf::PDFAppToolGUIOcr::registerOcrTools(isRegistered);
+        return pdf::PDFAppToolGUIOcr::isOcrToolRegistered() == isRegistered;
     }
 
     /// The model folders of the fixture (through the runtime, before the tool reads them), the test engine, the
-    /// developer setting, the contribution of the test, then the tool
+    /// contribution of the test, then the tool
     static bool openTool(ToolPagesLifetimeRun& run)
     {
         pdf::PDFOCRRuntime* runtime = run.fixture && run.fixture->context ? run.fixture->context->getOcrRuntime() : nullptr;
@@ -185,7 +181,7 @@ public:
         static const std::shared_ptr<pdf::PDFOCRTestEngineFactory> engine = std::make_shared<pdf::PDFOCRTestEngineFactory>();
         pdf::PDFOCREngineRegistry::getInstance()->registerFactory(engine);
 
-        if (!setDeveloperMode(run, true))
+        if (!setRegistered(true))
         {
             return false;
         }
@@ -308,14 +304,15 @@ public:
         return true;
     }
 
-    /// The developer setting off with the tool open (it stays open), then on again - always both
-    static bool switchDeveloperMode(ToolPagesLifetimeRun& run)
+    /// The tool unregistered while it is open (it stays open), then registered again - always both
+    static bool switchRegistration(ToolPagesLifetimeRun& run)
     {
         // The reactions of the application on each switch are queued: the step waits for them, so that every run of the
         // sweep records the same emissions inside of the step (as the scenarios ocrbatch and preparescans do)
-        const bool isOff = setDeveloperMode(run, false);
+        Q_UNUSED(run);
+        const bool isOff = setRegistered(false);
         Steps::settle();
-        const bool isOn = setDeveloperMode(run, true);
+        const bool isOn = setRegistered(true);
         Steps::settle();
         return isOff && isOn;
     }
@@ -2416,7 +2413,7 @@ void ToolPagesLifetimePackages::registerOcrScenarios(std::vector<ToolPagesLifeti
 {
     using H = OcrLifetimeHelper;
 
-    // Recognize Text: a row of the list, the tabs, the menu of a row, the developer setting off and on while open
+    // Recognize Text: a row of the list, the tabs, the menu of a row, the tool unregistered and registered while open
     ToolPagesLifetimeScenario ocr;
     ocr.name = QStringLiteral("ocr");
     ocr.toolId = QString::fromLatin1(pdf::PDFDocumentToolOcr::TOOL_ID);
@@ -2426,7 +2423,7 @@ void ToolPagesLifetimePackages::registerOcrScenarios(std::vector<ToolPagesLifeti
         steps->push_back(&H::chooseRow);
         steps->push_back(&H::chooseTabs);
         steps->push_back(&H::openRowMenu);
-        steps->push_back(&H::switchDeveloperMode);
+        steps->push_back(&H::switchRegistration);
     };
     scenarios->push_back(ocr);
 

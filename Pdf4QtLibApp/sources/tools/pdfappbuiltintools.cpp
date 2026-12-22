@@ -42,6 +42,7 @@
 #include "pdfapptoolgui_measure.h"
 #include "pdfapptoolgui_merge.h"
 #include "pdfapptoolgui_objectinspector.h"
+#include "pdfapptoolgui_ocr.h"
 #include "pdfapptoolgui_outputpreview.h"
 #include "pdfapptoolgui_pagenumbers.h"
 #include "pdfapptoolgui_pages.h"
@@ -120,6 +121,11 @@ void PDFAppBuiltinTools::registerAll()
 
     // Add Page Numbers (GUI_overhaul/page_numbers/plan.md): the GUI package registers its tool in its own file
     PDFAppToolGUIPageNumbers::registerPageNumbersTools();           // edit.page-numbers
+
+    // The tools of the recognition: released in stage O7 (owner 2026-12-22), registered as every other tool and no
+    // longer behind the developer mode; the one call registers all three. A build without the OCR engine registers
+    // them too: their pages say, that the build has no engine
+    PDFAppToolGUIOcr::registerOcrTools(true);                       // convert.ocr, convert.ocr-batch, pages.prepare-scans
 }
 
 }   // namespace pdf

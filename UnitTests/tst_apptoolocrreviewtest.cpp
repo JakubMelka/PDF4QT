@@ -36,6 +36,7 @@
 #include "pdfappocrreviewmodel.h"
 #include "pdfappocrreviewpart.h"
 #include "pdfappocrworkspace.h"
+#include "pdfapptoolgui_ocr.h"
 #include "pdfapplocale.h"
 #include "pdfapptoolpanelparts.h"
 
@@ -412,6 +413,8 @@ void AppToolOcrReviewTest::cleanupTestCase()
 
 void AppToolOcrReviewTest::init()
 {
+    // The tools are registered before the registry is cleared: the context of a row adds no parts, a row has only its own
+    pdf::PDFAppToolGUIOcr::registerOcrTools(true);
     pdf::PDFAppOcrContributions::clear();
     pdf::PDFAppOcrReviewPart::registerPart();
 }

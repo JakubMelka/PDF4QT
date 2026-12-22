@@ -21,7 +21,7 @@
 // SOFTWARE.
 
 // Batch Recognize Text (convert.ocr-batch) in the application, joint stage O5 + O6 + O8 (GUI_overhaul/ocr_tool/
-// o5_o6_o8_plan.md), the skeleton of K12: the tool exists only with the developer setting, its tab of its own opens
+// o5_o6_o8_plan.md), the skeleton of K12: the tool is registered with the others (stage O7), its tab of its own opens
 // once per window and closes, the hooks of the shell follow the job of the tab (a scripted job stands in for the core,
 // as the tests of the package BATCHTAB do), an assistant is never offered the tool. The expected texts are the texts of
 // the frame convert-ocr-batch-empty (navrh.md 2.11). The package BATCHTAB adds its rows here. No row reads a model or
@@ -33,7 +33,9 @@
 
 #include "pdfappcontext.h"
 #include "pdfappdocumentdialogs.h"
+#include "pdfapphelpcatalog.h"
 #include "pdfappmainwindow.h"
+#include "pdfapppage.h"
 #include "pdfappmcpcatalogtools.h"
 #include "pdfappocrbatchdialogs.h"
 #include "pdfappocrbatchfiles.h"
@@ -83,6 +85,7 @@
 #include <QMimeData>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTextDocument>
@@ -134,7 +137,8 @@ private slots:
     void cleanupTestCase();
     void cleanup();
 
-    void registrationFollowsDeveloperMode();
+    void registeredWithoutDeveloperMode();
+    void helpTopicOfTheTab();
     void tabOpensAndCloses();
     void hooksFollowTheJob();
     void notOfferedToAssistant();
@@ -219,10 +223,11 @@ private:
     };
 
     static QString toolId() { return QString::fromLatin1(pdf::PDFDocumentToolOcrBatch::TOOL_ID); }
-    static bool setDeveloperMode(AppToolShellFixture& fixture, bool isOn);
+    /// Registers or unregisters the tools of the recognition under the open window of the fixture
+    static bool setRegistered(AppToolShellFixture& fixture, bool isRegistered);
     static pdf::PDFAppToolGUIOcrBatch* gui(const pdf::PDFAppToolTab* tab);
 
-    /// Opens the tab with the scripted job (the developer mode on). \returns the tab is open with its zones
+    /// Opens the tab with the scripted job. \returns the tab is open with its zones
     bool openScripted(AppToolOwnTabFixture& fixture, ScriptedTab* batch);
 
     /// \p count files "<name>_<n>.pdf" under the temporary folder (names only; nothing is written)
@@ -280,15 +285,12 @@ void AppToolOcrBatchTest::cleanup()
     m_opened.clear();
 }
 
-bool AppToolOcrBatchTest::setDeveloperMode(AppToolShellFixture& fixture, bool isOn)
+bool AppToolOcrBatchTest::setRegistered(AppToolShellFixture& fixture, bool isRegistered)
 {
-    if (fixture.context->getSettings().setValue(pdf::PDFSettingKeys::advancedDeveloperMode(), isOn).isError())
-    {
-        return false;
-    }
-    const bool isFollowed = AppToolShellFixture::waitFor([isOn]() { return pdf::PDFAppToolGUIOcrBatch::isBatchToolRegistered() == isOn; });
+    Q_UNUSED(fixture);
+    pdf::PDFAppToolGUIOcr::registerOcrTools(isRegistered);
     AppToolShellFixture::settle();
-    return isFollowed;
+    return pdf::PDFAppToolGUIOcrBatch::isBatchToolRegistered() == isRegistered;
 }
 
 pdf::PDFAppToolGUIOcrBatch* AppToolOcrBatchTest::gui(const pdf::PDFAppToolTab* tab)
@@ -297,23 +299,17 @@ pdf::PDFAppToolGUIOcrBatch* AppToolOcrBatchTest::gui(const pdf::PDFAppToolTab* t
     return shell ? qobject_cast<pdf::PDFAppToolGUIOcrBatch*>(shell->getGUI()) : nullptr;
 }
 
-void AppToolOcrBatchTest::registrationFollowsDeveloperMode()
+void AppToolOcrBatchTest::registeredWithoutDeveloperMode()
 {
+    // Released in stage O7 (owner 2026-12-22): registered by the context as every other tool, the developer mode has no
+    // part in it. Removed first, so only the context of the fixture can register it
+    pdf::PDFAppToolGUIOcr::registerOcrTools(false);
+    QVERIFY(!pdf::PDFDocumentToolRegistry::isImplemented(toolId()));
     AppToolOwnTabFixture fixture;
-
-    // The row of the catalog is there for everybody (a card of the tools); without the developer mode it has no tool
-    // and no tab
     QVERIFY(pdf::PDFDocumentToolCatalog::findTool(toolId()));
     QVERIFY(!fixture.context->getSettings().getBool(pdf::PDFSettingKeys::advancedDeveloperMode()));
-    QVERIFY(!pdf::PDFAppToolGUIOcrBatch::isBatchToolRegistered());
-    QVERIFY(!pdf::PDFDocumentToolRegistry::isImplemented(toolId()));
-    QVERIFY(!pdf::PDFDocumentToolGUIRegistry::getFactory(toolId()));
-    QVERIFY(!fixture.createToolTab(toolId()));
-    QVERIFY(fixture.window->getToolTabs().isEmpty());
-
-    // The one switch of Recognize Text registers the batch with it
-    QVERIFY(setDeveloperMode(fixture, true));
     QVERIFY(pdf::PDFAppToolGUIOcr::isOcrToolRegistered());
+    QVERIFY(pdf::PDFAppToolGUIOcrBatch::isBatchToolRegistered());
     QVERIFY(pdf::PDFDocumentToolRegistry::isImplemented(toolId()));
     QVERIFY(pdf::PDFDocumentToolGUIRegistry::getFactory(toolId()));
     QPointer<pdf::PDFAppToolTab> tab = fixture.createToolTab(toolId());
@@ -321,8 +317,18 @@ void AppToolOcrBatchTest::registrationFollowsDeveloperMode()
     QPointer<pdf::PDFAppToolGUIOcrBatch> batch = gui(tab.data());
     QVERIFY(batch);
 
-    // The setting is switched off while the tab is open: the registration goes, the open tab lives on
-    QVERIFY(setDeveloperMode(fixture, false));
+    // The switch on and off again changes neither the registration nor the open tab
+    for (const bool isOn : { true, false })
+    {
+        QVERIFY(!fixture.context->getSettings().setValue(pdf::PDFSettingKeys::advancedDeveloperMode(), isOn).isError());
+        AppToolShellFixture::settle();
+        QVERIFY(pdf::PDFDocumentToolRegistry::isImplemented(toolId()));
+        QVERIFY(pdf::PDFDocumentToolGUIRegistry::getFactory(toolId()));
+        QVERIFY(tab && batch);
+    }
+
+    // Removed by a test while the tab is open: the registration goes, the open tab lives on
+    QVERIFY(setRegistered(fixture, false));
     QVERIFY(!pdf::PDFAppToolGUIOcr::isOcrToolRegistered());
     QVERIFY(!pdf::PDFDocumentToolRegistry::isImplemented(toolId()));
     QVERIFY(!pdf::PDFDocumentToolGUIRegistry::getFactory(toolId()));
@@ -336,10 +342,34 @@ void AppToolOcrBatchTest::registrationFollowsDeveloperMode()
     QVERIFY(!fixture.createToolTab(toolId()));
 }
 
+void AppToolOcrBatchTest::helpTopicOfTheTab()
+{
+    // The hook of the application (stage O7, R8b-12): a tab of its own names its topic by the manual of the pages of the
+    // tools - without a topic of the tool the page Tools, with it the topic
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const std::shared_ptr<const pdf::PDFAppHelpCatalog> without = std::make_shared<const pdf::PDFAppHelpCatalog>(pdf::PDFAppHelpCatalog::load(directory.path()));
+    QFile file(directory.filePath(QStringLiteral("tool-convert-ocr-batch.md")));
+    QVERIFY(file.open(QFile::WriteOnly));
+    file.write("---\ntitle: Topic\ncategory: tools\norder: 1\nsummary: Summary.\n---\n### Heading\n\nText.\n");
+    file.close();
+    const std::shared_ptr<const pdf::PDFAppHelpCatalog> with = std::make_shared<const pdf::PDFAppHelpCatalog>(pdf::PDFAppHelpCatalog::load(directory.path()));
+    QCOMPARE(with->getTopics().size(), size_t(1));
+    auto restoreCatalog = qScopeGuard([]() { pdf::PDFAppHelpCatalog::setToolPageCatalog(nullptr); });
+
+    AppToolOwnTabFixture fixture;
+    QPointer<pdf::PDFAppToolTab> tab = fixture.createToolTab(toolId());
+    QVERIFY(tab && tab->getPage());
+    pdf::PDFAppHelpCatalog::setToolPageCatalog(without);
+    QCOMPARE(tab->getPage()->getHelpTopic(), QStringLiteral("tools"));
+    pdf::PDFAppHelpCatalog::setToolPageCatalog(with);
+    QCOMPARE(tab->getPage()->getHelpTopic(), QStringLiteral("tool-convert-ocr-batch"));
+}
+
 void AppToolOcrBatchTest::tabOpensAndCloses()
 {
     AppToolOwnTabFixture fixture;
-    QVERIFY(setDeveloperMode(fixture, true));
+    QVERIFY(setRegistered(fixture, true));
 
     QPointer<pdf::PDFAppToolTab> tab = fixture.createToolTab(toolId());
     QVERIFY(tab);
@@ -395,7 +425,7 @@ void AppToolOcrBatchTest::tabOpensAndCloses()
 void AppToolOcrBatchTest::hooksFollowTheJob()
 {
     AppToolOwnTabFixture fixture;
-    QVERIFY(setDeveloperMode(fixture, true));
+    QVERIFY(setRegistered(fixture, true));
 
     // The job of the tab comes from the factory of the test; whatever parent the factory gives it, it is a child of
     // the GUI
@@ -448,7 +478,7 @@ void AppToolOcrBatchTest::notOfferedToAssistant()
     QVERIFY(pdf::PDFAppMcpCatalogTools::getExcludedToolIds().contains(toolId()));
 
     AppToolOwnTabFixture fixture;
-    QVERIFY(setDeveloperMode(fixture, true));
+    QVERIFY(setRegistered(fixture, true));
     QVERIFY(pdf::PDFDocumentToolRegistry::isImplemented(toolId()));
     QStringList offered;
     for (const pdf::PDFDocumentToolCatalogEntry* entry : pdf::PDFAppMcpCatalogTools::getImplementedTools(pdf::PDFDocumentToolCategory::Convert))
@@ -547,7 +577,7 @@ public:
 
 bool AppToolOcrBatchTest::openScripted(AppToolOwnTabFixture& fixture, ScriptedTab* batch)
 {
-    if (!setDeveloperMode(fixture, true))
+    if (!setRegistered(fixture, true))
     {
         return false;
     }
@@ -1638,7 +1668,7 @@ bool AppToolOcrBatchTest::openReal(AppToolOwnTabFixture& fixture, RealTab* batch
         return output;
     });
 
-    if (!setDeveloperMode(fixture, true))
+    if (!setRegistered(fixture, true))
     {
         return false;
     }
@@ -2051,7 +2081,7 @@ void AppToolOcrBatchTest::modelListIsReadByTheTab()
     AppToolOwnTabFixture fixture;
     pdf::PDFOCRRuntime* runtime = fixture.context->getOcrRuntime();
     QVERIFY(runtime);
-    QVERIFY(setDeveloperMode(fixture, true));
+    QVERIFY(setRegistered(fixture, true));
     AppToolShellFixture::settle();
     QVERIFY2(!runtime->isModelListReady(), "nothing has read the model list before the tab");
     {

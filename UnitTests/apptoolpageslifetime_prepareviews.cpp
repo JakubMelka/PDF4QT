@@ -89,17 +89,7 @@ public:
         return hostWidget ? hostWidget->findChild<pdf::PDFAppPrepareResultView*>() : nullptr;
     }
 
-    /// The developer setting (the registration of the tool follows it)
-    static bool setDeveloperMode(ToolPagesLifetimeRun& run, bool isOn)
-    {
-        if (!run.fixture || !run.fixture->context || run.fixture->context->getSettings().setValue(pdf::PDFSettingKeys::advancedDeveloperMode(), isOn).isError())
-        {
-            return false;
-        }
-        return pdftest::AppToolShellFixture::waitFor([isOn]() { return GUI::isPrepareScansToolRegistered() == isOn; });
-    }
-
-    /// The model folders of the fixture, the developer setting, then the tool
+    /// The model folders of the fixture, then the tool
     static bool openTool(ToolPagesLifetimeRun& run)
     {
         pdf::PDFOCRRuntime* runtime = run.fixture && run.fixture->context ? run.fixture->context->getOcrRuntime() : nullptr;
@@ -108,7 +98,7 @@ public:
             return false;
         }
 
-        if (!setDeveloperMode(run, true) || !Steps::openTool(run))
+        if (!Steps::openTool(run))
         {
             return false;
         }

@@ -125,8 +125,8 @@ public:
     /// takes one at a time); the rest is left out and said
     static constexpr int MAXIMUM_DROPPED_FOLDERS = 64;
 
-    /// Registers or unregisters the tool with its tab (called by PDFAppToolGUIOcr::registerOcrTools
-    /// with the setting advanced.developerMode); called again with the same value it does nothing
+    /// Registers or unregisters (a test) the tool with its tab (called by
+    /// PDFAppToolGUIOcr::registerOcrTools); called again with the same value it does nothing
     static void registerBatchTools(bool isRegistered);
     static bool isBatchToolRegistered();
 

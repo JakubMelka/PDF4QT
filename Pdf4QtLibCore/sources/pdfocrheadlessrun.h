@@ -118,6 +118,13 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRHeadlessRequest
     /// whose recognition failed makes the run Failed and NOTHING is written; true = the pages
     /// recognized are written and the failed ones are in the records
     bool allowPageErrors = false;
+
+    /// Stage O7 (DECLARED by K13, BUILT by the package MCP; until then check() answers NotBuilt), Output::Text: the
+    /// text of every recognized page goes into its record (PDFOCRHeadlessPageRecord::text) and
+    /// PDFOCRHeadlessResult::text stays empty - the answer of an assistant is paged by pages. The same text of a page
+    /// as PDFOCRTextExporter makes for it, the same bound MAXIMUM_TEXT_SIZE over all pages, the same work off the
+    /// thread. false (the default, the batch): nothing changes.
+    bool isTextPerPage = false;
 };
 
 /// Why a run without a review does not give an output (stage O6). ONE home: getTextLayerGate and
@@ -175,6 +182,7 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRHeadlessPageRecord
     int words = 0;
     int reviewWords = 0;
     QString errorText;
+    QString text;               ///< Stage O7: PDFOCRHeadlessRequest::isTextPerPage only
 };
 
 /// The result of a run without a review

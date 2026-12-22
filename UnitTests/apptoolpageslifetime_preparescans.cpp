@@ -21,15 +21,15 @@
 // SOFTWARE.
 
 // The lifetime scenario of Prepare Scanned Pages (joint stage O5 + O6 + O8, GUI_overhaul/ocr_tool/o5_o6_o8_plan.md),
-// the smallest one of the skeleton: the page of the tool behind the developer setting opened in the document tab, the
-// setting switched off and on while the tool is open (preparescans). The packages PREPPAGE and PREPVIEWS add their
+// the smallest one of the skeleton: the page of the tool opened in the document tab, the tool
+// unregistered and registered again while it is open (preparescans). The packages PREPPAGE and PREPVIEWS add their
 // steps and scenarios to this file. The model folders of the runtime are folders of the fixture.
 //
 // PREPPAGE: the scenario preparescans gets the menus of the toolbar (the real session); the scenario preparescanspage
 // runs the page over a scripted session (the session of the core is PREPCORE's): a row chosen, a drag of the crop with
 // its release and one ended by Escape, the keys of the angle, an entry of the right panel, each menu opened and one
 // item chosen, a detection with its poll and its end, the views of the canvas host, a new size of the page image, the
-// developer setting switched under the open page.
+// registration of the tool switched under the open page.
 //
 // WIRE: the scenario preparescans (the real session) also uses the REAL views of PREPVIEWS in the real host (the table
 // shown, a row of it chosen, the result view rendering the prepared page) and "Prepare Pages" with the question r1.7,
@@ -54,6 +54,7 @@
 #include "pdfapppreparepanel.h"
 #include "pdfappprepareresult.h"
 #include "pdfapppreparetable.h"
+#include "pdfapptoolgui_ocr.h"
 #include "pdfapptoolgui_preparescans.h"
 #include "pdfapptoolresultdialog.h"
 #include "pdfdocumenttoolshell.h"
@@ -197,19 +198,14 @@ public:
         return shell ? qobject_cast<GUI*>(shell->getGUI()) : nullptr;
     }
 
-    /// The developer setting; not bound to the tab: the registration follows the setting also when a victim died in
-    /// the switch
-    static bool setDeveloperMode(ToolPagesLifetimeRun& run, bool isOn)
+    /// The registration of the tools of the recognition (one call registers all three, stage O7)
+    static bool setRegistered(bool isRegistered)
     {
-        if (!run.fixture || !run.fixture->context || run.fixture->context->getSettings().setValue(pdf::PDFSettingKeys::advancedDeveloperMode(), isOn).isError())
-        {
-            return false;
-        }
-        return pdftest::AppToolShellFixture::waitFor([isOn]() { return GUI::isPrepareScansToolRegistered() == isOn; });
+        pdf::PDFAppToolGUIOcr::registerOcrTools(isRegistered);
+        return GUI::isPrepareScansToolRegistered() == isRegistered;
     }
 
-    /// The model folders of the fixture (through the runtime, before anything reads them), the developer setting,
-    /// then the tool
+    /// The model folders of the fixture (through the runtime, before anything reads them), then the tool
     static bool openTool(ToolPagesLifetimeRun& run)
     {
         pdf::PDFOCRRuntime* runtime = run.fixture && run.fixture->context ? run.fixture->context->getOcrRuntime() : nullptr;
@@ -218,7 +214,7 @@ public:
             return false;
         }
 
-        if (!setDeveloperMode(run, true) || !Steps::openTool(run))
+        if (!setRegistered(true) || !Steps::openTool(run))
         {
             return false;
         }
@@ -227,14 +223,15 @@ public:
         return gui(run) && gui(run)->getSession();
     }
 
-    static bool switchDeveloperMode(ToolPagesLifetimeRun& run)
+    static bool switchRegistration(ToolPagesLifetimeRun& run)
     {
         // The reactions of the tab on each switch are queued: the step waits for them, so that every run of the
         // sweep records the same emissions inside of the step (the scenario is small - two emissions falling behind
         // the step are more than the sweep tolerates)
-        const bool isOff = setDeveloperMode(run, false);
+        Q_UNUSED(run);
+        const bool isOff = setRegistered(false);
         Steps::settle();
-        const bool isOn = setDeveloperMode(run, true);
+        const bool isOn = setRegistered(true);
         Steps::settle();
         return isOff && isOn;
     }
@@ -767,7 +764,7 @@ void ToolPagesLifetimePackages::registerPrepareScansScenarios(std::vector<ToolPa
     prepare.addSteps = [](std::vector<ToolPagesLifetimeStep>* steps)
     {
         steps->push_back(&H::openTool);
-        steps->push_back(&H::switchDeveloperMode);
+        steps->push_back(&H::switchRegistration);
         steps->push_back(&H::openMenus);
 
         // WIRE: the real views in the real host and the confirm flow with the real session
@@ -797,7 +794,7 @@ void ToolPagesLifetimePackages::registerPrepareScansScenarios(std::vector<ToolPa
         steps->push_back(&H::detect);
         steps->push_back(&H::switchViews);
         steps->push_back(&H::resizeCanvas);
-        steps->push_back(&H::switchDeveloperMode);
+        steps->push_back(&H::switchRegistration);
     };
     scenarios->push_back(page);
 }

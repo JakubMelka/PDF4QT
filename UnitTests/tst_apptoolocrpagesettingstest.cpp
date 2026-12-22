@@ -39,6 +39,7 @@
 #include "pdfappocrsettingsbinder.h"
 #include "pdfappocrviewmenu.h"
 #include "pdfappocrworkspace.h"
+#include "pdfapptoolgui_ocr.h"
 #include "pdfconstants.h"
 #include "pdfdeferreddeletion.h"
 #include "pdfdocumentbuilder.h"
@@ -222,7 +223,9 @@ void AppToolOcrPageSettingsTest::cleanupTestCase()
 
 void AppToolOcrPageSettingsTest::init()
 {
-    // The parts of the package are registered inside of this process only (WIRE registers them for the application)
+    // A row has only the parts of the package: the tools are registered before the registry is cleared, so the context of
+    // the row adds no parts
+    pdf::PDFAppToolGUIOcr::registerOcrTools(true);
     pdf::PDFOCREngineRegistry::getInstance()->registerFactory(m_testEngine);
     PDFAppOcrFeatures::reset();
     pdf::PDFAppOcrContributions::clear();

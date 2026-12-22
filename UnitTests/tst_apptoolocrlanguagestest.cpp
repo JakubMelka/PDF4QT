@@ -43,6 +43,7 @@
 #include "pdfappocrlanguagesmenu.h"
 #include "pdfappocrsettingsbinder.h"
 #include "pdfappocrworkspace.h"
+#include "pdfapptoolgui_ocr.h"
 #include "pdfdeferreddeletion.h"
 #include "pdffluentwidgets.h"
 
@@ -173,6 +174,8 @@ void AppToolOcrLanguagesTest::cleanupTestCase()
 
 void AppToolOcrLanguagesTest::init()
 {
+    // The tools are registered before the registry is cleared: the context of a row adds no parts, a row has only its own
+    pdf::PDFAppToolGUIOcr::registerOcrTools(true);
     pdf::PDFAppOcrFeatures::reset();
     pdf::PDFAppOcrContributions::clear();
 }

@@ -127,8 +127,8 @@ public:
     static constexpr const char* ZONE_CANVAS = "prepareScansCanvas";
     static constexpr const char* ZONE_PANEL = "prepareScansPanel";
 
-    /// Registers or unregisters the tool with its page (called by PDFAppToolGUIOcr::registerOcrTools
-    /// with the setting advanced.developerMode); called again with the same value it does nothing
+    /// Registers or unregisters (a test) the tool with its page (called by
+    /// PDFAppToolGUIOcr::registerOcrTools); called again with the same value it does nothing
     static void registerPrepareScansTools(bool isRegistered);
     static bool isPrepareScansToolRegistered();
 

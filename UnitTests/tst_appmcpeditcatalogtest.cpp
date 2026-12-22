@@ -1095,8 +1095,9 @@ void AppMcpEditCatalogTest::applyRefusedWithUnsavedWork()
 
 void AppMcpEditCatalogTest::ocrNotOfferedToAssistant()
 {
-    // Recognize Text, stage O1 (GUI_overhaul/ocr_tool/plan.md): the tool has its page for the user, an assistant gets
-    // its action only with stage O7 - until then the ONE list PDFAppMcpCatalogTools::getExcludedToolIds keeps it out
+    // Recognize Text (GUI_overhaul/ocr_tool/plan.md): released for the user in stage O7 (registered with the other
+    // tools), an assistant gets its action when the package MCP has built it - until then the ONE list
+    // PDFAppMcpCatalogTools::getExcludedToolIds keeps it out. The two other tools stay in the list (owner 2026-12-22)
     using H = AppMcpEditCatalogHelper;
     const QString toolId = QStringLiteral("convert.ocr");
     // (the joint stage O5 + O6 + O8 added its two tools to the list; their rows are UnitTestsAppToolOcrBatch and
@@ -1108,12 +1109,13 @@ void AppMcpEditCatalogTest::ocrNotOfferedToAssistant()
 
     AppMcpEditCatalogFixture fixture;
     QVERIFY(fixture.setPermissions(pdf::PDFAppMcpPermission::Allow));
-    pdf::PDFAppToolGUIOcr::registerOcrTools(true);
-    auto unregister = qScopeGuard([]() { pdf::PDFAppToolGUIOcr::registerOcrTools(false); });
     pdftest::AppDocumentFixture::settle();
 
-    // The tool is implemented (the user can open it) ...
-    QVERIFY(pdf::PDFDocumentToolRegistry::isImplemented(toolId));
+    // The tools are implemented (the user can open them; nothing of the row registers them) ...
+    for (const QString& excludedId : pdf::PDFAppMcpCatalogTools::getExcludedToolIds())
+    {
+        QVERIFY2(pdf::PDFDocumentToolRegistry::isImplemented(excludedId), qPrintable(excludedId));
+    }
 
     // ... and is no tool of an assistant: not among the implemented tools of its category, no action of the MCP tool
     // of the category, whose other actions are there
@@ -1176,10 +1178,8 @@ void AppMcpEditCatalogTest::changeRefusedWhileOcrHoldsWork()
     // The model folders of the open tool are folders of the test (empty: no model is read)
     qputenv("PDF4QT_OCR_USER_DIRECTORY", fixture.path(QStringLiteral("models-user")).toUtf8());
     qputenv("PDF4QT_OCR_DATA_DIRECTORY", fixture.path(QStringLiteral("models-built-in")).toUtf8());
-    pdf::PDFAppToolGUIOcr::registerOcrTools(true);
-    auto unregister = qScopeGuard([]()
+    auto restore = qScopeGuard([]()
     {
-        pdf::PDFAppToolGUIOcr::registerOcrTools(false);
         qunsetenv("PDF4QT_OCR_USER_DIRECTORY");
         qunsetenv("PDF4QT_OCR_DATA_DIRECTORY");
     });

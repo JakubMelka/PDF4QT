@@ -540,6 +540,12 @@ PDFOCRHeadlessCheck PDFOCRHeadlessRun::check(const PDFOCRHeadlessRequest& reques
     }
 
     PDFOCRHeadlessCheck check;
+    if (request.isTextPerPage)
+    {
+        // Stage O7, package MCP
+        check.outcome = PDFOCRPartOutcome::notBuilt("O7");
+        return check;
+    }
     check.outcome = PDFOCRPartOutcome::done();
     return check;
 }

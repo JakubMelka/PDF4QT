@@ -39,6 +39,7 @@
 #include "pdfappocrwords.h"
 #include "pdfappocrwordsmodes.h"
 #include "pdfappocrworkspace.h"
+#include "pdfapptoolgui_ocr.h"
 #include "pdfconstants.h"
 #include "pdfdeferreddeletion.h"
 #include "pdfdocumentbuilder.h"
@@ -297,7 +298,9 @@ void AppToolOcrWordsTest::cleanupTestCase()
 
 void AppToolOcrWordsTest::init()
 {
-    // The review is built inside of this process only (WIRE builds it for the application)
+    // A row has only the canvas, the words and the review: the tools are registered before the registry is cleared, so
+    // the context of the row adds no parts
+    pdf::PDFAppToolGUIOcr::registerOcrTools(true);
     PDFAppOcrFeatures::reset();
     pdf::PDFAppOcrContributions::clear();
     PDFAppOcrCanvasPart::registerPart();

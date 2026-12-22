@@ -26,7 +26,6 @@
 #include "pdfappmcpcontroller.h"
 #include "pdfappocrengine.h"
 #include "pdfappocrlanguagemanager.h"
-#include "pdfapptoolgui_ocr.h"
 #include "pdfocrruntime.h"
 #include "pdfappannotationstylestorage.h"
 #include "pdfapplocale.h"
@@ -271,17 +270,10 @@ void PDFAppContext::open(PDFDatabaseOptions options)
     // Stage O5: the one opener of the language manager of the runtime (a child of it), so that the batch tab and the
     // Settings page open the manager in a window that never had Recognize Text; the toolbar of the tool finds it there
     PDFAppOcrLanguageManagerOpener::install(m_ocrRuntime);
-
-    // The tools behind the developer switch (MCP follows the registry by its listener)
-    applyDeveloperTools();
 }
 
 void PDFAppContext::close()
 {
-    // The tools behind the developer switch go with the storage, whose setting registered them (an open tool keeps
-    // its shell until it closes)
-    PDFAppToolGUIOcr::registerOcrTools(false);
-
     // The MCP server first (plan of step 7, 2.6): the server stops, the pending
     // confirmations are denied, the jobs end, the host is destroyed and the row
     // of the server is released - while the database is still open
@@ -520,18 +512,6 @@ void PDFAppContext::onSettingChanged(const QString& topic, const QString& key)
     {
         applyRecentLimit();
     }
-    else if (topic == PDFSettingsRepository::getTopic() && key == PDFSettingKeys::advancedDeveloperMode())
-    {
-        applyDeveloperTools();
-    }
-}
-
-void PDFAppContext::applyDeveloperTools()
-{
-    // Recognize Text (plan of the OCR tool, stage O1): registered only with the developer mode on until its
-    // release in stage O7. A tool open in a tab stays open, when the setting is switched off: its shell holds
-    // its GUI; a new entry of its route finds Page Not Found.
-    PDFAppToolGUIOcr::registerOcrTools(m_database && getSettings().getBool(PDFSettingKeys::advancedDeveloperMode()));
 }
 
 void PDFAppContext::onEverythingChanged()
@@ -539,7 +519,6 @@ void PDFAppContext::onEverythingChanged()
     applyAuthorSettings();
     applyColorScheme();
     applyLanguage();
-    applyDeveloperTools();
 
     // No applyRecentLimit: a write here would make the notifier poll at once (the
     // limit is applied, when the setting changes, and at every recording)

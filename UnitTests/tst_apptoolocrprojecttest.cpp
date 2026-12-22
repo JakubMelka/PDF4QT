@@ -33,6 +33,7 @@
 #include "pdfappocrcontributions.h"
 #include "pdfappocrproject.h"
 #include "pdfappocrworkspace.h"
+#include "pdfapptoolgui_ocr.h"
 
 #include "pdfcomponentpanels.h"
 #include "pdfconstants.h"
@@ -267,6 +268,8 @@ void AppToolOcrProjectTest::init()
     m_saveFilters.clear();
     m_openRequests.clear();
     m_openFilters.clear();
+    // The tools are registered before the registry is cleared: the context of a row adds no parts, a row has only its own
+    pdf::PDFAppToolGUIOcr::registerOcrTools(true);
     PDFAppOcrContributions::clear();
     PDFAppOcrProjectPart::registerPart();
     setSaveAnswers({ });

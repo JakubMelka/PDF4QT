@@ -44,6 +44,7 @@
 #include "pdfappocrviewmenu.h"
 #include "pdfappocrwords.h"
 #include "pdfappocrworkspace.h"
+#include "pdfapptoolgui_ocr.h"
 #include "pdfdeferreddeletion.h"
 #include "pdfdocumentbuilder.h"
 #include "pdfocrdocumentstate.h"
@@ -155,6 +156,9 @@ private Q_SLOTS:
     // The reserve agent of stage O4 (REZ)
     void openLanguagesPanelGetsTheNames();
 
+    // Stage O7: drawing by the keyboard (pdfappocrregionmodes.h K1 - K6; the package A11Y replaces the row)
+    void keyboardDrawingNotBuilt();
+
 private:
     /// Pages of 200 x 100 points
     static PDFDocumentPointer createDocument(int pageCount);
@@ -249,7 +253,9 @@ void AppToolOcrRegionsTest::cleanupTestCase()
 
 void AppToolOcrRegionsTest::init()
 {
-    // The regions and the review are built inside of this process only (WIRE builds them for the application)
+    // A row has only the canvas, the regions and the review: the tools are registered before the registry is cleared, so
+    // the context of the row adds no parts
+    pdf::PDFAppToolGUIOcr::registerOcrTools(true);
     PDFAppOcrFeatures::reset();
     pdf::PDFAppOcrContributions::clear();
     PDFAppOcrCanvasPart::registerPart();
@@ -776,6 +782,29 @@ void AppToolOcrRegionsTest::drawEscapeWritesNothing()
     QVERIFY(getRegions(setup, 0).empty());
     QVERIFY(getRegions(setup, 1).empty());
     QVERIFY(!setup.workspace->getState()->getSession()->canUndo());
+    deleteSetup(fixture, setup);
+}
+
+void AppToolOcrRegionsTest::keyboardDrawingNotBuilt()
+{
+    // The skeleton: the mode is declared with its keys and takes none of them yet - no band, no region, the mode stays
+    AppToolShellFixture fixture;
+    Setup setup = createSetup(fixture, createDocument(1));
+    PDFAppOcrCanvasArbiter* arbiter = setup.workspace->getArbiter();
+    QCOMPARE(pdf::PDFAppOcrRegionDrawMode::getKeyboardOutcome().status, pdf::PDFOCRPartStatus::NotBuilt);
+
+    QVERIFY(setup.regions->startDrawing(PDFOCRRegionType::Recognize).isDone());
+    const pdf::PDFAppOcrRegionDrawMode* mode = dynamic_cast<pdf::PDFAppOcrRegionDrawMode*>(arbiter->getActiveMode());
+    QVERIFY(mode);
+    for (const Qt::Key key : { Qt::Key_Space, Qt::Key_Right, Qt::Key_Down, Qt::Key_Return })
+    {
+        QKeyEvent press(QEvent::KeyPress, key, Qt::NoModifier);
+        QVERIFY(!arbiter->keyPress(&press));
+    }
+    QCOMPARE(mode->getKeyboardPhase(), pdf::PDFAppOcrRegionDrawMode::KeyboardPhase::None);
+    QVERIFY(!mode->isDrawing());
+    QVERIFY(getRegions(setup, 0).empty());
+    QVERIFY(arbiter->handleEscape());
     deleteSetup(fixture, setup);
 }
 

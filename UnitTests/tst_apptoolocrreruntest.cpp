@@ -32,6 +32,7 @@
 #include "pdfappocrcontributions.h"
 #include "pdfappocrrerun.h"
 #include "pdfappocrworkspace.h"
+#include "pdfapptoolgui_ocr.h"
 #include "pdfapptoolpanelparts.h"
 
 #include "pdfcomponentpanels.h"
@@ -277,6 +278,9 @@ void AppToolOcrRerunTest::init()
     m_lineText = QStringLiteral("the market developed");
     setHandler();
     PDFOCREngineRegistry::getInstance()->registerFactory(m_testEngine);
+
+    // The tools are registered before the registry is cleared: the context of a row adds no parts, a row has only its own
+    pdf::PDFAppToolGUIOcr::registerOcrTools(true);
     PDFAppOcrContributions::clear();
 }
 

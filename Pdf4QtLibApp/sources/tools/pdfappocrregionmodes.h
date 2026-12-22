@@ -52,12 +52,46 @@ class PDFAppOcrCanvasRegions;
 /// selected from the event loop); a refused rectangle is shown with its reason and the drawing goes on. Esc ends the
 /// mode (the arbiter); a band, which the mode drops (Esc, a page change, a new revision, the retire), writes nothing.
 ///
+/// THE KEYBOARD (stage O7; DECLARED by K13, BUILT by the package A11Y - getKeyboardOutcome): the same mode, the same
+/// guard before it, the same check of the band and the same finishDrawing - no second way to a region.
+///  - K1 The phase None until the first key of the mode; an arrow, Enter or Space starts the phase FirstCorner with a
+///    crosshair in the middle of the visible part of the page. "Add region" of the panel and of the menu gives the canvas
+///    the focus.
+///  - K2 The arrows move the crosshair in the direction of the view (a rotated page too), KEYBOARD_STEP pixels of the
+///    view, with Shift KEYBOARD_LARGE_STEP (as the mode Edit box), with Ctrl KEYBOARD_JUMP; never outside of the crop box
+///    of the page; the canvas scrolls so that the crosshair stays visible.
+///  - K3 Enter or Space sets the corner: the phase OppositeCorner, the arrows move the other corner, the band is drawn
+///    and checked as with the pointer (isDrawing, getBandRect, getBandOutcome answer for it too). Enter or Space then
+///    calls finishDrawing: one undo step; a refused band keeps the phase and says its reason. A band under
+///    QApplication::startDragDistance() in either direction adds nothing, the help chip says so.
+///  - K4 Backspace goes back to FirstCorner (the crosshair at the first corner), in the phase FirstCorner to None. Esc
+///    ends the mode by the arbiter as ever. A press of the pointer drops the keyboard phase and starts its own band.
+///  - K5 The mode takes ONLY these keys (keyPress, isKeyWanted): R and Shift+R do nothing while a mode is active
+///    (PDFAppOcrCanvasRegions::canWalkRegions), [ and ] and the zoom go on to their owners, Tab leaves the canvas; the
+///    arrows of the words and of the handles belong to other modes, and only one mode is active.
+///  - K6 The screen reader (QAccessibleAnnouncementEvent of the canvas view, polite): the start of each phase with what
+///    the keys do, the place of the corner in percent of the page (PDFAppLocale) KEYBOARD_ANNOUNCE_DELAY after the last
+///    move - never one per key repeat -, the reason of a refused band, "Region added". The help chip says the same.
+///
 /// A member of the regions part (its owner, which outlives it); it leaves the arbiter in its destructor (the rule of
 /// the two sides). GUI thread.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppOcrRegionDrawMode : public PDFAppOcrCanvasMode
 {
 public:
     static constexpr const char* MODE_ID = "ocr.regionDraw";
+
+    /// The phase of a region drawn by the keyboard (K1 - K4)
+    enum class KeyboardPhase
+    {
+        None,
+        FirstCorner,
+        OppositeCorner
+    };
+
+    static constexpr int KEYBOARD_STEP = 1;                 ///< Pixels of the view
+    static constexpr int KEYBOARD_LARGE_STEP = 10;          ///< With Shift
+    static constexpr int KEYBOARD_JUMP = 100;               ///< With Ctrl
+    static constexpr int KEYBOARD_ANNOUNCE_DELAY = 400;     ///< Milliseconds after the last move
 
     explicit PDFAppOcrRegionDrawMode(PDFAppOcrCanvasRegions* regions);
     virtual ~PDFAppOcrRegionDrawMode() override;
@@ -73,6 +107,11 @@ public:
     /// The band in the page space (empty without a drag) and its check (Done without a drag)
     QRectF getBandRect() const;
     const PDFOCRPartOutcome& getBandOutcome() const { return m_bandOutcome; }
+
+    /// The keyboard (see the class): NotBuilt until the package A11Y, which removes this function
+    static PDFOCRPartOutcome getKeyboardOutcome();
+
+    KeyboardPhase getKeyboardPhase() const { return m_keyboardPhase; }
 
     virtual QString getId() const override;
     virtual QString getHint() const override;
@@ -96,6 +135,7 @@ private:
     std::optional<QPointF> m_start;                 ///< The press in the page space
     QPointF m_end;
     PDFOCRPartOutcome m_bandOutcome;
+    KeyboardPhase m_keyboardPhase = KeyboardPhase::None;
 };
 
 /// THE SELECTED REGION (frames convert-ocr-regions 24, -region-context 25): the mode is active while a region is

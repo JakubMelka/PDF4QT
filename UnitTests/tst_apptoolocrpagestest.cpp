@@ -37,6 +37,7 @@
 #include "pdfappocrpagemenu.h"
 #include "pdfappocrpageselection.h"
 #include "pdfappocrworkspace.h"
+#include "pdfapptoolgui_ocr.h"
 #include "pdfapplocale.h"
 #include "pdfapptoolpanelpopup.h"
 
@@ -254,6 +255,8 @@ void AppToolOcrPagesTest::cleanupTestCase()
 
 void AppToolOcrPagesTest::init()
 {
+    // The tools are registered before the registry is cleared: the context of a row adds no parts, a row has only its own
+    pdf::PDFAppToolGUIOcr::registerOcrTools(true);
     pdf::PDFOCREngineRegistry::getInstance()->registerFactory(m_testEngine);
     PDFAppOcrFeatures::reset();
     pdf::PDFAppOcrContributions::clear();
