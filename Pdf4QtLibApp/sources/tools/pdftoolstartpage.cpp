@@ -393,9 +393,7 @@ QString PDFToolStartPage::getHeaderTag() const
 
 QString PDFToolStartPage::getHelpTopic() const
 {
-    const PDFDocumentToolCatalogEntry* tool = getTool();
-    const std::shared_ptr<const PDFAppHelpCatalog> catalog = PDFAppHelpCatalog::getBuiltin();
-    return tool && catalog ? catalog->getToolTopic(*tool) : QStringLiteral("tools");
+    return PDFAppHelpCatalog::getToolPageTopic(m_toolId);
 }
 
 QString PDFToolStartPage::getOpenFilesToolId() const
@@ -534,7 +532,7 @@ QWidget* PDFToolStartPage::createManual(QWidget* parent)
     m_manualView = new PDFAppMarkdownView(section);
     m_manualView->setObjectName(QStringLiteral("toolManualView"));
     m_manualView->setResourceBase(PDFAppHelpCatalog::getResourceDirectory() + QStringLiteral("/"));
-    const std::shared_ptr<const PDFAppHelpCatalog> catalog = PDFAppHelpCatalog::getBuiltin();
+    const std::shared_ptr<const PDFAppHelpCatalog> catalog = PDFAppHelpCatalog::getToolPageCatalog();
     if (catalog)
     {
         const PDFAppHelpTopic topic = catalog->getLocalizedTopic(getHelpTopic(), PDFAppLocale::getUiLanguage());
@@ -693,7 +691,7 @@ QWidget* PDFToolStartPage::createLinks(QWidget* parent)
     card->setObjectName(QStringLiteral("toolLinks"));
 
     QString subtitle;
-    const std::shared_ptr<const PDFAppHelpCatalog> catalog = PDFAppHelpCatalog::getBuiltin();
+    const std::shared_ptr<const PDFAppHelpCatalog> catalog = PDFAppHelpCatalog::getToolPageCatalog();
     if (catalog && tool)
     {
         const PDFAppHelpTopic topic = catalog->getLocalizedTopic(getHelpTopic(), PDFAppLocale::getUiLanguage());

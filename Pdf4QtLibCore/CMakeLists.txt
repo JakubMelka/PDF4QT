@@ -562,6 +562,10 @@ add_library(Pdf4QtLibCore SHARED
     # ---- FX13a
     sources/pdffilerename.h
     sources/pdffilerename.cpp
+    # Stage O7: one marked place per package
+    # ---- PERF (skeleton of K13)
+    sources/pdfocrreplacejob.h
+    sources/pdfocrreplacejob.cpp
     fonts.qrc
     ocr.qrc
 )

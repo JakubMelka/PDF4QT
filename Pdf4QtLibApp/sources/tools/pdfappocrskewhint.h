@@ -36,7 +36,7 @@ namespace pdf
 /// under a page the analysis found skewed, while the working image is not straightened - "Page 10 is skewed by 1.8°.
 /// Turn on Settings › Image › Straighten skewed pages to straighten the working image; to straighten the visible page
 /// permanently, run Prepare Scanned Pages before the recognition." The second half names the other tool only (no link
-/// is drawn) and only while that tool is registered (behind the developer setting until stage O7); without it the
+/// is drawn) and only while that tool is registered (always in the application since stage O7); without it the
 /// sentence of stage O2 ends after "the working image". The detail "Skewed 1.8°" of the page row and the status "Page
 /// 10: skew 1.8° detected by the analysis" are those of stage O2 (pdfappocrpagedelegate.cpp, pdfappocrphase.cpp).
 ///

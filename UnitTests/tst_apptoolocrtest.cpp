@@ -97,6 +97,8 @@
 #include "pdfdocumentbuilder.h"
 #include "pdfdocumentreader.h"
 #include "pdfdocumenttool_ocr.h"
+#include "pdfdocumenttool_ocrbatch.h"
+#include "pdfdocumenttool_preparescans.h"
 #include "pdfdocumenttoolregistry.h"
 #include "pdfdrawspacecontroller.h"
 #include "pdfdrawwidget.h"
@@ -456,14 +458,15 @@ private slots:
     void panelCardSlotAndNotice();
 
     // The page in the shell
-    void registrationFollowsDeveloperMode();
+    void registeredWithoutDeveloperMode();
+    void registrationDoesNotFollowStorage();
     void pageFrame();
     void pageWithoutEngine();
     void pageListFollowsView();
     void pageListKeepsLastPage();
     void pageRowMenu();
     void toolContributionsAttachPerTool();
-    void contributionsSurviveDeveloperSwitch();
+    void contributionsSurviveRegistration();
     void environmentHasTheTabColors();
     void leaveHooks();
     void confirmFollowsPhase();
@@ -492,7 +495,7 @@ private slots:
     void declaredPdfaIsCopyOnly();
     void leaveDuringRecognition();
     void outsideChangesInEveryPhase();
-    void developerSwitchInEveryPhase();
+    void unregisteredInEveryPhase();
     void zoomCommandsAndStatus();
     void resultQueuedWhileRetired();
     void newVersionReportsTheRunCanceled();
@@ -611,10 +614,15 @@ private:
     static pdf::PDFAppToolResultDialog* applyAndWait(PDFDocumentToolShell* shell);
     static int timeout(int milliseconds = 30000);
 
-    /// Switches the developer mode and waits until the registration of the tool follows
-    static bool setDeveloperMode(AppToolShellFixture& fixture, bool isOn);
+    /// Registers or unregisters the tools of the recognition under the open window of the fixture (the application only
+    /// registers them; a context made later registers them again); registered = with all of the parts
+    static bool setRegistered(AppToolShellFixture& fixture, bool isRegistered);
+    static inline bool s_hasParts = false;  ///< The row has registered the tools with their parts (setRegistered)
 
-    /// The developer mode on and the tool open on a document of \p pageCount pages
+    /// Every tool of the recognition has its core tool and its page (true), or none has any (false)
+    static bool areToolsRegistered(bool isRegistered);
+
+    /// The tool registered and open on a document of \p pageCount pages
     static pdf::PDFAppToolGUIOcr* openOcr(AppToolShellFixture& fixture, int pageCount, pdf::PDFAppDocumentTab** tab = nullptr, PDFDocumentToolShell** shell = nullptr);
 
     /// The description of a job of the test engine over the pages
@@ -672,8 +680,13 @@ void AppToolOcrTest::init()
     m_isGateOpen = false;
     setHandler(false, true);
     pdf::PDFOCREngineRegistry::getInstance()->registerFactory(m_testEngine);
+
+    // The tools are registered before the registry is cleared: the context of a row adds no parts. A row about one part
+    // has only its own; a row about the tool registers it with all of its parts (setRegistered, openOcr)
+    pdf::PDFAppToolGUIOcr::registerOcrTools(true);
     PDFAppOcrFeatures::reset();
     pdf::PDFAppOcrContributions::clear();
+    s_hasParts = false;
 }
 
 void AppToolOcrTest::cleanup()
@@ -684,20 +697,37 @@ void AppToolOcrTest::cleanup()
     pdf::PDFAppOcrContributions::clear();
 }
 
-bool AppToolOcrTest::setDeveloperMode(AppToolShellFixture& fixture, bool isOn)
+bool AppToolOcrTest::setRegistered(AppToolShellFixture& fixture, bool isRegistered)
 {
-    if (fixture.context->getSettings().setValue(pdf::PDFSettingKeys::advancedDeveloperMode(), isOn).isError())
+    Q_UNUSED(fixture);
+    if (isRegistered && !s_hasParts)
     {
-        return false;
+        // The registration fills the registry of the contributions, which init has cleared
+        pdf::PDFAppToolGUIOcr::registerOcrTools(false);
+        s_hasParts = true;
     }
-    const bool isFollowed = AppToolShellFixture::waitFor([isOn]() { return pdf::PDFAppToolGUIOcr::isOcrToolRegistered() == isOn; });
+    pdf::PDFAppToolGUIOcr::registerOcrTools(isRegistered);
     AppToolShellFixture::settle();
-    return isFollowed;
+    return pdf::PDFAppToolGUIOcr::isOcrToolRegistered() == isRegistered;
+}
+
+bool AppToolOcrTest::areToolsRegistered(bool isRegistered)
+{
+    // The three tools of the recognition: the core tool and the page of each
+    for (const char* toolId : { pdf::PDFDocumentToolOcr::TOOL_ID, pdf::PDFDocumentToolOcrBatch::TOOL_ID, pdf::PDFDocumentToolPrepareScans::TOOL_ID })
+    {
+        const QString id = QString::fromLatin1(toolId);
+        if (pdf::PDFDocumentToolRegistry::isImplemented(id) != isRegistered || bool(pdf::PDFDocumentToolGUIRegistry::getFactory(id)) != isRegistered)
+        {
+            return false;
+        }
+    }
+    return true;
 }
 
 pdf::PDFAppToolGUIOcr* AppToolOcrTest::openOcr(AppToolShellFixture& fixture, int pageCount, pdf::PDFAppDocumentTab** tabResult, PDFDocumentToolShell** shellResult)
 {
-    if (!pdf::PDFAppToolGUIOcr::isOcrToolRegistered() && !setDeveloperMode(fixture, true))
+    if (!setRegistered(fixture, true))
     {
         return nullptr;
     }
@@ -1546,30 +1576,44 @@ void AppToolOcrTest::panelCardSlotAndNotice()
 // The page in the shell
 // -------------------------------------------------------------------------
 
-void AppToolOcrTest::registrationFollowsDeveloperMode()
+void AppToolOcrTest::registeredWithoutDeveloperMode()
 {
+    // Released in stage O7 (owner 2026-12-22): the three tools of the recognition are registered as every other tool and
+    // advanced.developerMode has no part in it. The row does not depend on the rows before it: the tools are removed
+    // first, so only the context of the fixture (PDFAppBuiltinTools::registerAll) can register them
     const QString toolId = QString::fromLatin1(pdf::PDFDocumentToolOcr::TOOL_ID);
+    pdf::PDFAppToolGUIOcr::registerOcrTools(false);
+    QVERIFY(areToolsRegistered(false));
     AppToolShellFixture fixture;
 
-    // Without the developer mode there is no tool and no page
+    // The switch is off (the default) and the tools are there
     QVERIFY(!fixture.context->getSettings().getBool(pdf::PDFSettingKeys::advancedDeveloperMode()));
-    QVERIFY(!pdf::PDFAppToolGUIOcr::isOcrToolRegistered());
-    QVERIFY(!pdf::PDFDocumentToolRegistry::isImplemented(toolId));
-    QVERIFY(!pdf::PDFDocumentToolGUIRegistry::getFactory(toolId));
+    QVERIFY(pdf::PDFAppToolGUIOcr::isOcrToolRegistered());
+    QVERIFY(areToolsRegistered(true));
 
     pdf::PDFAppDocumentTab* tab = nullptr;
     PDFDocumentToolShell* shell = nullptr;
     QPointer<pdf::PDFAppToolGUIOcr> gui = openOcr(fixture, 3, &tab, &shell);
-    QVERIFY(pdf::PDFAppToolGUIOcr::isOcrToolRegistered());
-    QVERIFY(pdf::PDFDocumentToolRegistry::isImplemented(toolId));
-    QVERIFY(pdf::PDFDocumentToolGUIRegistry::getFactory(toolId));
     QVERIFY(gui);
     QVERIFY(gui->getWorkspace());
     QCOMPARE(shell->getState(), PDFDocumentToolShell::State::Editing);
-
-    // The setting is switched off while the tool is open: the registration goes, the open tool lives on and works
     QPointer<PDFDocumentToolShell> shellGuard(shell);
-    QVERIFY(setDeveloperMode(fixture, false));
+
+    // The switch on and off again: the registration and the open tool stay
+    for (const bool isOn : { true, false })
+    {
+        QVERIFY(!fixture.context->getSettings().setValue(pdf::PDFSettingKeys::advancedDeveloperMode(), isOn).isError());
+        AppToolShellFixture::settle();
+        QCOMPARE(fixture.context->getSettings().getBool(pdf::PDFSettingKeys::advancedDeveloperMode()), isOn);
+        QVERIFY(pdf::PDFAppToolGUIOcr::isOcrToolRegistered());
+        QVERIFY(areToolsRegistered(true));
+        QVERIFY(shellGuard && gui);
+        QCOMPARE(shellGuard->getState(), PDFDocumentToolShell::State::Editing);
+    }
+
+    // Removed by a test while the tool is open: the registration goes, the open tool lives on and works
+    QVERIFY(setRegistered(fixture, false));
+    QVERIFY(areToolsRegistered(false));
     QVERIFY(!pdf::PDFDocumentToolRegistry::isImplemented(toolId));
     QVERIFY(!pdf::PDFDocumentToolGUIRegistry::getFactory(toolId));
     QVERIFY(shellGuard && gui);
@@ -1582,6 +1626,50 @@ void AppToolOcrTest::registrationFollowsDeveloperMode()
     AppToolShellFixture::settle();
     QVERIFY(!gui);
     QVERIFY(!fixture.openTool(tab, toolId));
+
+    // Registered again: the tool opens again
+    QVERIFY(setRegistered(fixture, true));
+    QVERIFY(areToolsRegistered(true));
+    fixture.navigate(QStringLiteral("/home"));
+    QVERIFY(fixture.openTool(tab, toolId));
+}
+
+void AppToolOcrTest::registrationDoesNotFollowStorage()
+{
+    // The constructor of the context registers the three tools with the others; the opening and the closing of the
+    // storage and the stored value of advanced.developerMode change nothing
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    pdf::PDFDatabaseOptions options;
+    options.filePath = directory.filePath(QStringLiteral("settings.db"));
+    pdf::PDFAppToolGUIOcr::registerOcrTools(false);
+    QVERIFY(areToolsRegistered(false));
+    {
+        pdf::PDFAppContext context(pdf::PDFAppCommandLine::parse({ QStringLiteral("PDF4QT") }, QDir::currentPath()));
+        QVERIFY(areToolsRegistered(true));
+
+        // ... with the parts of the page of the tool (init has cleared them)
+        QVERIFY(PDFAppOcrFeatures::isBuilt(PDFAppOcrFeature::LanguagesMenu));
+        QVERIFY(!pdf::PDFAppOcrContributions::getMenu(pdf::PDFAppOcrMenuPoint::PageRow).empty());
+
+        context.open(options);
+        QVERIFY(!context.getSettings().getBool(pdf::PDFSettingKeys::advancedDeveloperMode()));
+        QVERIFY(areToolsRegistered(true));
+        QVERIFY(!context.getSettings().setValue(pdf::PDFSettingKeys::advancedDeveloperMode(), true).isError());
+        QVERIFY(areToolsRegistered(true));
+
+        context.close();
+        QVERIFY(areToolsRegistered(true));
+
+        // The stored value (on) and its change to off
+        context.open(options);
+        QVERIFY(context.getSettings().getBool(pdf::PDFSettingKeys::advancedDeveloperMode()));
+        QVERIFY(areToolsRegistered(true));
+        QVERIFY(!context.getSettings().setValue(pdf::PDFSettingKeys::advancedDeveloperMode(), false).isError());
+        AppToolShellFixture::settle();
+        QVERIFY(areToolsRegistered(true));
+    }
+    QVERIFY(areToolsRegistered(true));
 }
 
 void AppToolOcrTest::pageFrame()
@@ -1776,7 +1864,7 @@ void AppToolOcrTest::pageListFollowsView()
     AppToolShellFixture fixture;
     pdf::PDFAppDocumentTab* tab = nullptr;
     // The view of the tab shows the page only without the canvas of the tool (built in O2): the fallback of the GUI
-    QVERIFY(setDeveloperMode(fixture, true));
+    QVERIFY(setRegistered(fixture, true));
     PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::CanvasImages, false);
     pdf::PDFAppToolGUIOcr* gui = openOcr(fixture, 5, &tab);
     QVERIFY(gui);
@@ -1825,7 +1913,7 @@ void AppToolOcrTest::pageListKeepsLastPage()
     AppToolShellFixture fixture;
     pdf::PDFAppDocumentTab* tab = nullptr;
     // The view of the tab shows the page only without the canvas of the tool (built in O2): the fallback of the GUI
-    QVERIFY(setDeveloperMode(fixture, true));
+    QVERIFY(setRegistered(fixture, true));
     PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::CanvasImages, false);
     pdf::PDFAppToolGUIOcr* gui = openOcr(fixture, 12, &tab);
     QVERIFY(gui);
@@ -1908,7 +1996,7 @@ void AppToolOcrTest::toolContributionsAttachPerTool()
     using Panel = pdf::PDFAppOcrPanelPart;
 
     AppToolShellFixture fixture;
-    QVERIFY(setDeveloperMode(fixture, true));
+    QVERIFY(setRegistered(fixture, true));
     PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::CanvasImages, true);
     int wordAttach = 0;
     int wordPanel = 0;
@@ -1996,10 +2084,10 @@ void AppToolOcrTest::toolContributionsAttachPerTool()
     QVERIFY(!regionModeObject);
 }
 
-void AppToolOcrTest::contributionsSurviveDeveloperSwitch()
+void AppToolOcrTest::contributionsSurviveRegistration()
 {
-    // The contributions are registered once per process: the developer switch off and on with the tool open registers
-    // the tool, not the parts - the contribution objects and the built features stay the same under the open tool
+    // The contributions are registered once per process: the tool unregistered and registered while it is open is
+    // registered again, not the parts - the contribution objects and the built features stay the same under the open tool
     AppToolShellFixture fixture;
     PDFDocumentToolShell* shell = nullptr;
     QPointer<pdf::PDFAppToolGUIOcr> gui = openOcr(fixture, 2, nullptr, &shell);
@@ -2011,9 +2099,9 @@ void AppToolOcrTest::contributionsSurviveDeveloperSwitch()
     pdf::PDFAppOcrContributions::addMenu(pdf::PDFAppOcrMenuPoint::PageRow, menu);
     PDFAppOcrFeatures::setBuilt(PDFAppOcrFeature::ProjectMenu, true);
 
-    QVERIFY(setDeveloperMode(fixture, false));
+    QVERIFY(setRegistered(fixture, false));
     QVERIFY(gui);
-    QVERIFY(setDeveloperMode(fixture, true));
+    QVERIFY(setRegistered(fixture, true));
     QVERIFY(gui);
 
     QCOMPARE(pdf::PDFAppOcrContributions::getGeneration(), generation);
@@ -2486,7 +2574,9 @@ void AppToolOcrTest::applicationClosedWhileJobRuns()
     QCOMPARE(m_left.load(), 1);
     QVERIFY(!job);
     QVERIFY(!runtime);
-    QVERIFY(!pdf::PDFAppToolGUIOcr::isOcrToolRegistered());
+
+    // The end of the application removes no tool: the registries are those of the process
+    QVERIFY(areToolsRegistered(true));
 }
 
 void AppToolOcrTest::contextCloseJoinsTheRuntime()
@@ -3068,7 +3158,7 @@ void AppToolOcrTest::declaredPdfaIsCopyOnly()
     // Owner 2026-12-17 (frame 93): the result of an apply into a document, which declares PDF/A, can only be saved as a
     // copy - Keep and Overwrite are not offered, the amber warning says why; the tool stays with its results
     AppToolShellFixture fixture;
-    QVERIFY(setDeveloperMode(fixture, true));
+    QVERIFY(setRegistered(fixture, true));
     pdf::PDFAppDocumentTab* tab = fixture.open(writeScan(fixture.folder(), QStringLiteral("Archive.pdf"), 1, QStringLiteral("PDF/A")));
     QVERIFY(tab);
     QVERIFY(AppToolShellFixture::waitFor([tab]() { return tab->getDocument() && tab->getDocument()->isReady(); }));
@@ -3194,9 +3284,9 @@ void AppToolOcrTest::outsideChangesInEveryPhase()
     QVERIFY(!gui->refusesOutsideChanges());
 }
 
-void AppToolOcrTest::developerSwitchInEveryPhase()
+void AppToolOcrTest::unregisteredInEveryPhase()
 {
-    // The developer setting switched off and on while the tool recognizes, while its write waits for the decision and
+    // The tool unregistered and registered again while it recognizes, while its write waits for the decision and
     // with results: the open tool lives on and its work goes on
     AppToolShellFixture fixture;
     PDFDocumentToolShell* shell = nullptr;
@@ -3209,27 +3299,27 @@ void AppToolOcrTest::developerSwitchInEveryPhase()
     setHandler(true, true);
     QVERIFY(clickConfirm(shell));
     QTRY_COMPARE_WITH_TIMEOUT(m_entered.load(), 1, timeout());
-    QVERIFY(setDeveloperMode(fixture, false));
+    QVERIFY(setRegistered(fixture, false));
     QVERIFY(gui && shellGuard);
     QCOMPARE(workspace->getState()->getActivity(), pdf::PDFOCRActivity::Recognizing);
-    QVERIFY(setDeveloperMode(fixture, true));
+    QVERIFY(setRegistered(fixture, true));
     m_isGateOpen = true;
     QVERIFY(waitForPhase(workspace, PDFOCRPhase::Result));
     QTRY_VERIFY_WITH_TIMEOUT(!workspace->getRun()->isRunning(), timeout());
 
-    QVERIFY(setDeveloperMode(fixture, false));
+    QVERIFY(setRegistered(fixture, false));
     QVERIFY(gui && shellGuard);
     QPointer<pdf::PDFAppToolResultDialog> dialog = applyAndWait(shell);
     QVERIFY(dialog);
-    QVERIFY(setDeveloperMode(fixture, true));
+    QVERIFY(setRegistered(fixture, true));
     QVERIFY(dialog);
-    QVERIFY(setDeveloperMode(fixture, false));
+    QVERIFY(setRegistered(fixture, false));
     dialog->confirm();
     QTRY_COMPARE_WITH_TIMEOUT(shell->getState(), PDFDocumentToolShell::State::Editing, timeout());
     AppToolShellFixture::settle();
     QVERIFY(gui && shellGuard);
     QVERIFY(!gui->refusesOutsideChanges());
-    QVERIFY(setDeveloperMode(fixture, true));
+    QVERIFY(setRegistered(fixture, true));
 }
 
 void AppToolOcrTest::zoomCommandsAndStatus()
@@ -3434,7 +3524,7 @@ void AppToolOcrTest::applyOutcomeOutlivesTheWorkspace()
 
 pdf::PDFAppToolGUIOcr* AppToolOcrTest::openOcrOn(AppToolShellFixture& fixture, const QString& filePath, pdf::PDFAppDocumentTab** tabResult, PDFDocumentToolShell** shellResult)
 {
-    if (!pdf::PDFAppToolGUIOcr::isOcrToolRegistered() && !setDeveloperMode(fixture, true))
+    if (!setRegistered(fixture, true))
     {
         return nullptr;
     }
@@ -3473,7 +3563,7 @@ void AppToolOcrTest::restrictedDocumentAsksOwnerPassword()
     // Table 22, bit 4). "Apply to PDF" stays enabled, the run of the shell asks for the owner password; after the
     // unlock the write is planned on the new revision (the unlocked document) and writes
     AppToolShellFixture fixture;
-    QVERIFY(setDeveloperMode(fixture, true));
+    QVERIFY(setRegistered(fixture, true));
     const QString source = writeScan(fixture.folder(), QStringLiteral("Source.pdf"), 1);
     pdf::PDFDocumentReader reader(nullptr, [](bool* ok) { *ok = false; return QString(); }, false, false);
     const pdf::PDFDocument document = reader.readFromFile(source);
@@ -3676,7 +3766,7 @@ void AppToolOcrTest::writeProgressAndRetry()
     // K1. Frame 86: the write counts its pages - the Stop button and the status text say the page being written.
     // Frame 94: a page that fails is named, "Uncheck Page N and Retry" leaves it out and writes the rest
     AppToolShellFixture fixture;
-    QVERIFY(setDeveloperMode(fixture, true));
+    QVERIFY(setRegistered(fixture, true));
     const QString source = writeScan(fixture.folder(), QStringLiteral("Source.pdf"), 3);
     pdf::PDFDocumentReader reader(nullptr, [](bool* ok) { *ok = false; return QString(); }, false, false);
     const pdf::PDFDocument document = reader.readFromFile(source);
@@ -4065,7 +4155,7 @@ void AppToolOcrTest::retryOfTheOnlyCheckedPage()
     // every page with a result is taken (frame 89) - never page 2 again: pages 1 and 3 are written, frame 94 does not
     // come back for page 2
     AppToolShellFixture fixture;
-    QVERIFY(setDeveloperMode(fixture, true));
+    QVERIFY(setRegistered(fixture, true));
     const QString filePath = writeBrokenScan(fixture.folder(), 3, 1);
     QVERIFY(!filePath.isEmpty());
     pdf::PDFAppDocumentTab* tab = nullptr;
@@ -4105,7 +4195,7 @@ void AppToolOcrTest::retryWithNothingLeft()
     // R10c-2: page 2 is the only page with a result and its write fails. "Uncheck Page 2 and Retry" has nothing left to
     // write: it says so, nothing is written, frame 94 does not come back
     AppToolShellFixture fixture;
-    QVERIFY(setDeveloperMode(fixture, true));
+    QVERIFY(setRegistered(fixture, true));
     const QString filePath = writeBrokenScan(fixture.folder(), 3, 1);
     QVERIFY(!filePath.isEmpty());
     pdf::PDFAppDocumentTab* tab = nullptr;
@@ -4139,7 +4229,7 @@ void AppToolOcrTest::retryAfterANewRevision()
     // R10c-2: frame 94 belongs to the revision of the failure. A new revision while it is open retires it; a click
     // already on its way unchecks no page and writes nothing
     AppToolShellFixture fixture;
-    QVERIFY(setDeveloperMode(fixture, true));
+    QVERIFY(setRegistered(fixture, true));
     const QString filePath = writeBrokenScan(fixture.folder(), 3, 1);
     QVERIFY(!filePath.isEmpty());
     pdf::PDFAppDocumentTab* tab = nullptr;
@@ -4392,7 +4482,7 @@ void AppToolOcrTest::removalOnRestrictedDocument()
     // and the message says to choose Remove Text Layer again, so the confirm button saying Apply to PDF after the unlock
     // is no surprise
     AppToolShellFixture fixture;
-    QVERIFY(setDeveloperMode(fixture, true));
+    QVERIFY(setRegistered(fixture, true));
     const QString filePath = writeRestrictedScan(fixture.folder());
     QVERIFY(!filePath.isEmpty());
     pdf::PDFAppDocumentTab* tab = nullptr;
@@ -5488,7 +5578,7 @@ void AppToolOcrTest::treeCopyRefusedSaysWhy()
     // R11c-11 (R11b-1, decision D): a document without the permission CopyContent (ISO 32000-2, Table 22, bit 5) in the
     // tool: Ctrl+C on the tree of the tab Review copies nothing and the status bar says why
     AppToolShellFixture fixture;
-    QVERIFY(setDeveloperMode(fixture, true));
+    QVERIFY(setRegistered(fixture, true));
     const QString filePath = writeRestrictedScan(fixture.folder(), pdf::PDFSecurityHandler::Permission::CopyContent);
     QVERIFY(!filePath.isEmpty());
     pdf::PDFAppDocumentTab* tab = nullptr;

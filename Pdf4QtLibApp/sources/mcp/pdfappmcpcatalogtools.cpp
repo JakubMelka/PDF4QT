@@ -29,6 +29,7 @@
 #include "pdfappmcphost.h"
 #include "pdfappmcpjob.h"
 #include "pdfappmcpmanageaction.h"
+#include "pdfappmcpocraction.h"
 #include "pdfappmcpreadsupport.h"
 #include "pdfappmcpsecretconfirmation.h"
 #include "pdfappmcptoolset.h"
@@ -1513,6 +1514,12 @@ public:
             if (PDFAppMcpContentTool::isContentTool(entry->getId()))
             {
                 action.output = PDFAppMcpContentTool::createResultSchema();
+            }
+
+            // O7 hook S: the arguments of Recognize Text are not the parameters of its core tool (a plan of results)
+            if (PDFAppMcpOcrAction::isOcrAction(entry->getId()))
+            {
+                action = PDFAppMcpOcrAction::createActionSpec();
             }
             spec.actions.push_back(std::move(action));
 
@@ -3850,6 +3857,13 @@ public:
             return;
         }
 
+        // O7 hook H: Recognize Text runs a recognition of the runtime, no run of its core tool (pdfappmcpocraction.h)
+        if (PDFAppMcpOcrAction::isOcrAction(toolId))
+        {
+            PDFAppMcpOcrAction::handle(invocation);
+            return;
+        }
+
         PDFMcpJsonReader reader(invocation.arguments, QStringLiteral("arguments"));
         const QStringList resultValues = PDFAppMcpCatalogTools::getToolResultValues(*entry, tool.get());
         const std::optional<QString> resultValue = resultValues.isEmpty() ? std::nullopt : reader.getEnum(QLatin1StringView("result"), resultValues, false);
@@ -4452,8 +4466,8 @@ std::vector<const PDFDocumentToolCatalogEntry*> PDFAppMcpCatalogTools::getImplem
 
 const QStringList& PDFAppMcpCatalogTools::getExcludedToolIds()
 {
-    // Joint stage O5 + O6 + O8: Batch Recognize Text is never offered to an assistant (it runs no batch - decision 7 of
-    // the OCR plan); Prepare Scanned Pages gets its action with stage O7 at the earliest
+    // Batch Recognize Text and Prepare Scanned Pages are never offered to an assistant (decision 7 of the OCR plan, the
+    // owner 2026-12-22); Recognize Text leaves the list when the package MCP of stage O7 has built PDFAppMcpOcrAction
     static const QStringList toolIds = { QStringLiteral("convert.ocr"), QStringLiteral("convert.ocr-batch"), QStringLiteral("pages.prepare-scans") };
     return toolIds;
 }
@@ -4510,6 +4524,12 @@ QStringList PDFAppMcpCatalogTools::getToolResultValues(const PDFDocumentToolCata
     if (PDFAppMcpReviewToolsHelper::isReviewTool(tool))
     {
         return PDFAppMcpReviewToolsHelper::getResultValues(tool);
+    }
+
+    // O7 hook V: Recognize Text also returns the recognized text and leaves the document as it is
+    if (PDFAppMcpOcrAction::isOcrAction(entry.getId()))
+    {
+        return PDFAppMcpOcrAction::getResultValues();
     }
 
     if (!tool || !isWritingFiles(tool))
@@ -4630,6 +4650,12 @@ PDFAppMcpPermissionKind PDFAppMcpCatalogTools::getBasePermission(const PDFDocume
         return PDFAppMcpPermissionKind::Read;
     }
 
+    // O7 hook B: return_text of Recognize Text needs only Read documents
+    if (PDFAppMcpOcrAction::isOcrAction(entry.getId()))
+    {
+        return PDFAppMcpPermissionKind::Read;
+    }
+
     switch (entry.getResultKind())
     {
         case PDFDocumentToolResultKind::Files:
@@ -4739,6 +4765,22 @@ std::vector<PDFMcpToolDefinition> PDFAppMcpCatalogTools::createDefinitions(const
 std::unique_ptr<PDFAppMcpToolHandler> PDFAppMcpCatalogTools::createHandler()
 {
     return std::make_unique<PDFAppMcpCatalogToolHandler>();
+}
+
+void PDFAppMcpCatalogTools::commitPreparedResult(PDFAppMcpHost* host, const std::shared_ptr<PDFMcpCall>& call, PDFAppDocument* document, const PDFAppDocumentSnapshot& snapshot,
+                                                 const QString& toolId, PDFAppMcpToolResultMode mode, const QString& path, PDFDocumentToolResult result, const QJsonObject& extra)
+{
+    // Stage O7, package MCP (pdfappmcpcatalogtools.h): a job of the bridge, whose run has its result already
+    Q_UNUSED(snapshot);
+    Q_UNUSED(mode);
+    Q_UNUSED(path);
+    Q_UNUSED(result);
+    Q_UNUSED(extra);
+
+    if (host)
+    {
+        host->finishWithError(call, toolId, document, PDFAppMcpOcrAction::getNotBuiltText(), PDFMcpActivityStatus::Failed);
+    }
 }
 
 }   // namespace pdf

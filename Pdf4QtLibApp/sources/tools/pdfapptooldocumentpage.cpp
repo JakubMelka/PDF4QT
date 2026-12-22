@@ -70,9 +70,7 @@ QString PDFAppToolDocumentPage::getTitle() const
 QString PDFAppToolDocumentPage::getHelpTopic() const
 {
     // One override for all the tools: the topic of the tool, without it the page Tools
-    const PDFDocumentToolCatalogEntry* tool = PDFDocumentToolCatalog::findTool(m_toolId);
-    const std::shared_ptr<const PDFAppHelpCatalog> catalog = PDFAppHelpCatalog::getBuiltin();
-    return tool && catalog ? catalog->getToolTopic(*tool) : QStringLiteral("tools");
+    return PDFAppHelpCatalog::getToolPageTopic(m_toolId);
 }
 
 PDFAppLeaveResult PDFAppToolDocumentPage::requestLeave(const PDFAppRoute& target, PDFAppLeaveFlow* flow)

@@ -1184,6 +1184,14 @@ void OCRBatchTest::headlessText()
     m_entered = 0;
     QCOMPARE(run.start(request).reason, PDFOCRHeadlessRun::getGateText(PDFOCRHeadlessGate::CopyNotPermitted));
     QCOMPARE(m_entered.load(), 0);
+
+    // Stage O7: the text by pages is declared, not built (the package MCP replaces this part) - it never answers with
+    // the whole text instead; the permission is asked before that
+    request.isTextPerPage = true;
+    QCOMPARE(run.start(request).reason, PDFOCRHeadlessRun::getGateText(PDFOCRHeadlessGate::CopyNotPermitted));
+    request.facts.canCopyContent = true;
+    QCOMPARE(run.start(request).status, PDFOCRPartStatus::NotBuilt);
+    QCOMPARE(m_entered.load(), 0);
 }
 
 void OCRBatchTest::headlessGatesOfTheOutputs()

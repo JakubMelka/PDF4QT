@@ -199,8 +199,8 @@ public:
 
 /// THE CONTRIBUTION POINTS OF THE PAGE: who may add what to the shared menus, sections, buttons of
 /// the toolbar and to each open tool. The registry is process wide and filled ONCE PER PROCESS by
-/// the registerPart() of each part (PDFAppToolGUIOcr::registerOcrTools; switching the developer
-/// setting off and on again registers the tool, not the parts: the contribution objects stay the
+/// the registerPart() of each part (PDFAppToolGUIOcr::registerOcrTools; a test which unregisters
+/// and registers again registers the tool, not the parts: the contribution objects stay the
 /// same, and nothing a contribution created keeps a pointer to it anyway); a page reads it when it
 /// builds a menu, a section, the toolbar or the tool.
 ///

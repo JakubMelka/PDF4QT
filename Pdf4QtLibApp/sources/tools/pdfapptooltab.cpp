@@ -330,9 +330,7 @@ QString PDFAppToolTabPage::getTitle() const
 QString PDFAppToolTabPage::getHelpTopic() const
 {
     // F1: the topic of the tool (the row of the first batch, chapter 5, for this route too)
-    const PDFDocumentToolCatalogEntry* tool = PDFDocumentToolCatalog::findTool(m_toolId);
-    const std::shared_ptr<const PDFAppHelpCatalog> catalog = PDFAppHelpCatalog::getBuiltin();
-    return tool && catalog ? catalog->getToolTopic(*tool) : QStringLiteral("tools");
+    return PDFAppHelpCatalog::getToolPageTopic(m_toolId);
 }
 
 bool PDFAppToolTabPage::setRoute(const PDFAppRoute& route)

@@ -80,7 +80,7 @@ public:
         return QString();
     }
 
-    /// The model folders of the fixture, the network of the test, the test engine, the developer setting, then the tool
+    /// The model folders of the fixture, the network of the test, the test engine, then the tool
     static bool openTool(ToolPagesLifetimeRun& run)
     {
         pdf::PDFOCRRuntime* current = runtime(run);
@@ -109,11 +109,6 @@ public:
 
         static const std::shared_ptr<pdf::PDFOCRTestEngineFactory> engine = std::make_shared<pdf::PDFOCRTestEngineFactory>();
         pdf::PDFOCREngineRegistry::getInstance()->registerFactory(engine);
-        if (run.fixture->context->getSettings().setValue(pdf::PDFSettingKeys::advancedDeveloperMode(), true).isError() ||
-            !pdftest::AppToolShellFixture::waitFor([]() { return pdf::PDFAppToolGUIOcr::isOcrToolRegistered(); }))
-        {
-            return false;
-        }
 
         const bool isOpen = Steps::openTool(run);
         Steps::settle();

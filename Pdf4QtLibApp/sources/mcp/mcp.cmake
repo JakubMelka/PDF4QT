@@ -141,3 +141,9 @@ list(APPEND PDF4QT_LIBAPP_MCP_SOURCES
     sources/mcp/pdfappmcpcontenttool.cpp
     sources/mcp/pdfappmcpcontenttool.h
 )
+
+# Recognize Text, stage O7, package MCP (skeleton of K13): the action ocr of the tool convert
+list(APPEND PDF4QT_LIBAPP_MCP_SOURCES
+    sources/mcp/pdfappmcpocraction.cpp
+    sources/mcp/pdfappmcpocraction.h
+)

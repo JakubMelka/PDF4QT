@@ -4269,8 +4269,29 @@ void AppContentTest::helpImplementedToolsHaveTopics()
     QVERIFY(catalog);
     const QStringList tools = pdf::PDFDocumentToolRegistry::getImplementedTools();
     QVERIFY(tools.contains(QStringLiteral("optimize.compress")));
+
+    // The tools released before their topic is written (stage O7 of the OCR tools: released 2026-12-22, the package HELP
+    // of the same stage writes the topics). Their pages open the page Tools until then. The list is exact: a topic that
+    // comes makes this row fail, and its tool leaves the list for the rule of all the others - at the end of the stage
+    // the list is empty and goes away.
+    const QStringList pending = { QStringLiteral("convert.ocr"), QStringLiteral("convert.ocr-batch"), QStringLiteral("pages.prepare-scans") };
+    for (const QString& toolId : pending)
+    {
+        const pdf::PDFDocumentToolCatalogEntry* tool = pdf::PDFDocumentToolCatalog::findTool(toolId);
+        QVERIFY2(tool, qPrintable(toolId));
+        QVERIFY2(tools.contains(toolId), qPrintable(toolId));
+        QVERIFY2(!catalog->findTopic(tool->getHelpTopic()), qPrintable(toolId));
+        QCOMPARE(pdf::PDFAppHelpCatalog::getToolPageTopic(toolId), QStringLiteral("tools"));
+        QVERIFY(catalog->findTopic(QStringLiteral("tools")));
+    }
+
     for (const QString& toolId : tools)
     {
+        if (pending.contains(toolId))
+        {
+            continue;
+        }
+
         const pdf::PDFDocumentToolCatalogEntry* tool = pdf::PDFDocumentToolCatalog::findTool(toolId);
         QVERIFY(tool);
         const pdf::PDFAppHelpTopic* topic = catalog->findTopic(tool->getHelpTopic());

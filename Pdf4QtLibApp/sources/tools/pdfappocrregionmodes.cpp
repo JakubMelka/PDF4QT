@@ -96,6 +96,11 @@ QString PDFAppOcrRegionDrawMode::getId() const
     return QString::fromLatin1(MODE_ID);
 }
 
+PDFOCRPartOutcome PDFAppOcrRegionDrawMode::getKeyboardOutcome()
+{
+    return PDFOCRPartOutcome::notBuilt("O7");
+}
+
 QString PDFAppOcrRegionDrawMode::getHint() const
 {
     return PDFAppOcrRegionTexts::getDrawHint(m_type);

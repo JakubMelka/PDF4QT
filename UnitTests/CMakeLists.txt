@@ -2124,7 +2124,8 @@ endif()
 # the confirmation of its changes (UnitTestsAppMcpEditCatalog: tst_appmcpeditcatalogtest.cpp; with the fixtures of
 # the tools - it opens the tool in the tab), P61c the documentation of the assistant checked against the behavior
 # (UnitTestsAppMcpEditDocs: tst_appmcpeditdocstest.cpp); Add Page Numbers, P83: the action page-numbers and its
-# section of edit.md (UnitTestsAppMcpEditPageNumbers: tst_appmcpeditpagenumberstest.cpp)
+# section of edit.md (UnitTestsAppMcpEditPageNumbers: tst_appmcpeditpagenumberstest.cpp); Recognize Text, stage O7,
+# package MCP: the action ocr of the tool convert (UnitTestsAppMcpConvertOcr: tst_appmcpconvertocrtest.cpp)
 if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     foreach(PDF4QT_MCP_TEST
             AppMcp
@@ -2135,7 +2136,8 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
             AppXfa
             AppMcpEditCatalog
             AppMcpEditDocs
-            AppMcpEditPageNumbers)
+            AppMcpEditPageNumbers
+            AppMcpConvertOcr)
         string(TOLOWER "${PDF4QT_MCP_TEST}" PDF4QT_MCP_TEST_FILE)
         add_executable(UnitTests${PDF4QT_MCP_TEST}
             tst_${PDF4QT_MCP_TEST_FILE}test.cpp

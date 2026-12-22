@@ -153,6 +153,19 @@ public:
     /// tools ask here.
     QString getToolTopic(const PDFDocumentToolCatalogEntry& tool) const;
 
+    /// THE HOOK OF THE PAGES OF THE TOOLS (stage O7 of the OCR tools, finding R8b-12): the topic, which the page of the
+    /// tool \p toolId names - getToolTopic of getToolPageCatalog; the page Tools for a tool, which is not in the catalog
+    /// of the tools. The page of a tool in a document tab, its own tab and its start page ask here and nowhere else, so
+    /// a released tool, whose topic is not written yet, opens the page Tools. GUI thread.
+    static QString getToolPageTopic(const QString& toolId);
+
+    /// The catalog, which the pages of the tools read: getBuiltin, unless a test gave them its own
+    static std::shared_ptr<const PDFAppHelpCatalog> getToolPageCatalog();
+
+    /// A test gives the pages of the tools a catalog of its own; null = getBuiltin again (GUI thread). The help pages,
+    /// the global search and the assistants always read getBuiltin.
+    static void setToolPageCatalog(std::shared_ptr<const PDFAppHelpCatalog> catalog);
+
     /// Topics of a category in their order
     std::vector<const PDFAppHelpTopic*> getCategoryTopics(const QString& categoryId) const;
 

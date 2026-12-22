@@ -122,8 +122,8 @@ public:
     /// the order of contributions with equal orders.
     ///
     /// Filled once per generation of the registry - once per process (a test, which cleared the
-    /// registry, gets it filled again): switching the developer setting off and on registers the
-    /// tool, not the parts, so the contribution objects stay the same under an open tool.
+    /// registry, gets it filled again): a tool unregistered and registered again (a test) registers
+    /// the tool, not the parts, so the contribution objects stay the same under an open tool.
     static void registerParts()
     {
         if (s_partsGeneration == PDFAppOcrContributions::getGeneration())
@@ -210,8 +210,8 @@ void PDFAppToolGUIOcr::registerOcrTools(bool isRegistered)
         PDFDocumentToolRegistry::unregisterTool(toolId);
     }
 
-    // Joint stage O5 + O6 + O8: the two tools of the stage follow the same switch until stage O7 (Batch Recognize Text
-    // in a tab of its own, Prepare Scanned Pages in the document tab); each registers its core tool and its page
+    // Joint stage O5 + O6 + O8: the two tools of the stage are registered with this one (Batch Recognize Text in a tab
+    // of its own, Prepare Scanned Pages in the document tab); each registers its core tool and its page
     PDFAppToolGUIOcrBatch::registerBatchTools(isRegistered);
     PDFAppToolGUIPrepareScans::registerPrepareScansTools(isRegistered);
 }

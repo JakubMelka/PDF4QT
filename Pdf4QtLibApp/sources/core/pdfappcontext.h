@@ -146,11 +146,6 @@ public:
     /// open; a page holds it by QPointer.
     PDFOCRRuntime* getOcrRuntime() const;
 
-    /// The tools behind the developer switch (advanced.developerMode; Recognize Text until its
-    /// release in stage O7): registered while the setting is on, removed when it is off or the
-    /// storage closes. An open tool keeps its shell until it closes.
-    void applyDeveloperTools();
-
     /// Applies the author of new annotations (annotations.authorMode and
     /// annotations.customAuthorName) to PDFAuthorSettings of the engine; called at
     /// the opening and at every change of the two settings

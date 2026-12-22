@@ -32,16 +32,23 @@
 #include "pdfmcpcatalog.h"
 #include "pdfmcpschema.h"
 
+#include <QJsonObject>
 #include <QString>
 #include <QStringList>
 
+#include <memory>
 #include <optional>
 #include <vector>
 
 namespace pdf
 {
 
+class PDFAppDocument;
+class PDFAppDocumentSnapshot;
+class PDFAppMcpHost;
 class PDFDocumentTool;
+class PDFDocumentToolResult;
+class PDFMcpCall;
 
 /// What happens with the result of a tool of the catalog (the property "result")
 enum class PDFAppMcpToolResultMode
@@ -94,9 +101,10 @@ public:
     /// THE ONE LIST of the tools, which are implemented for the user, but which no assistant sees or calls: they are
     /// not among the implemented tools of their category (getImplementedTools), so they have no action in tools/list
     /// and no section of the documentation, the host refuses a call of their action as an unknown action, and view /
-    /// navigate refuses a route that opens them (the page of the tool in a document, the tab of the tool). Today
-    /// convert.ocr (Recognize Text; its action for an assistant comes with stage O7 of GUI_overhaul/ocr_tool/plan.md,
-    /// which removes it from here).
+    /// navigate refuses a route that opens them (the page of the tool in a document, the tab of the tool).
+    /// convert.ocr-batch and pages.prepare-scans stay here for good (owner 2026-12-22: neither is offered to an
+    /// assistant); convert.ocr only until the package MCP of stage O7 has built its action (PDFAppMcpOcrAction) - it
+    /// takes the entry out as its last step.
     static const QStringList& getExcludedToolIds();
     static bool isExcluded(const QString& toolId);
 
@@ -149,6 +157,16 @@ public:
 
     /// The handler of every category tool (owned by the host)
     static std::unique_ptr<PDFAppMcpToolHandler> createHandler();
+
+    /// THE COMMIT OF A RESULT MADE ELSEWHERE (stage O7; DECLARED by K13, BUILT by the package MCP; the one caller is
+    /// PDFAppMcpOcrAction): \p result is a finished result of the tool \p toolId - a changed document of \p snapshot -
+    /// and goes the way of every run of a tool from its end on: the permission, the question with its facts, keep /
+    /// save_copy / overwrite, the undo step, the activity and the answer. The run is never repeated: a document, which
+    /// has a newer version than the snapshot, refuses keep and overwrite (also after the question). \p extra are the
+    /// further members of the answer. Finishes the call. GUI thread. NOT BUILT: the call ends with
+    /// PDFAppMcpOcrAction::getNotBuiltText and nothing is written.
+    static void commitPreparedResult(PDFAppMcpHost* host, const std::shared_ptr<PDFMcpCall>& call, PDFAppDocument* document, const PDFAppDocumentSnapshot& snapshot, const QString& toolId,
+                                     PDFAppMcpToolResultMode mode, const QString& path, PDFDocumentToolResult result, const QJsonObject& extra);
 };
 
 }   // namespace pdf

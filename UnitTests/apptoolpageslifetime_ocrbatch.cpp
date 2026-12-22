@@ -21,8 +21,8 @@
 // SOFTWARE.
 
 // The lifetime scenarios of Batch Recognize Text (joint stage O5 + O6 + O8, GUI_overhaul/ocr_tool/o5_o6_o8_plan.md):
-// the smallest one of the skeleton - the tab of its own behind the developer setting opened, the setting switched off
-// and on while the tab is open (ocrbatch, the real job) - and the batch of the package BATCHTAB over the scripted job
+// the smallest one of the skeleton - the tab of its own opened, the tool unregistered and registered again
+// while the tab is open (ocrbatch, the real job) - and the batch of the package BATCHTAB over the scripted job
 // (ocrbatchrun): files added, a folder scanned, the plan of a start awaited, the question of existing outputs answered
 // Overwrite, the run polled with its rows, the batch finished with its result dialog closed. A victim closed while the
 // batch runs gets the question of frame convert-ocr-batch-close; the check answers Stop and Close and the scripted job
@@ -38,6 +38,7 @@
 #include "pdfappmainwindow.h"
 #include "pdfappocrbatchdialogs.h"
 #include "pdfappocrbatchpanels.h"
+#include "pdfapptoolgui_ocr.h"
 #include "pdfapptoolgui_ocrbatch.h"
 #include "pdfapptooltab.h"
 #include "pdfdocumenttoolshell.h"
@@ -78,19 +79,14 @@ public:
         return shell ? qobject_cast<GUI*>(shell->getGUI()) : nullptr;
     }
 
-    /// The developer setting; not bound to the tab: the registration follows the setting also when a victim died in
-    /// the switch
-    static bool setDeveloperMode(ToolPagesLifetimeRun& run, bool isOn)
+    /// The registration of the tools of the recognition (one call registers all three, stage O7)
+    static bool setRegistered(bool isRegistered)
     {
-        if (!run.fixture || !run.fixture->context || run.fixture->context->getSettings().setValue(pdf::PDFSettingKeys::advancedDeveloperMode(), isOn).isError())
-        {
-            return false;
-        }
-        return pdftest::AppToolShellFixture::waitFor([isOn]() { return GUI::isBatchToolRegistered() == isOn; });
+        pdf::PDFAppToolGUIOcr::registerOcrTools(isRegistered);
+        return GUI::isBatchToolRegistered() == isRegistered;
     }
 
-    /// The model folders of the fixture (through the runtime, before anything reads them), the developer setting,
-    /// then the tab of the tool
+    /// The model folders of the fixture (through the runtime, before anything reads them), then the tab of the tool
     static bool openTab(ToolPagesLifetimeRun& run)
     {
         pdf::PDFOCRRuntime* runtime = run.fixture && run.fixture->context ? run.fixture->context->getOcrRuntime() : nullptr;
@@ -100,7 +96,7 @@ public:
             return false;
         }
 
-        if (!setDeveloperMode(run, true))
+        if (!setRegistered(true))
         {
             return false;
         }
@@ -391,14 +387,16 @@ public:
         return gui(run) && !gui(run)->getResultDialog() && gui(run)->hasSummary();
     }
 
-    static bool switchDeveloperMode(ToolPagesLifetimeRun& run)
+    static bool switchRegistration(ToolPagesLifetimeRun& run)
     {
+        Q_UNUSED(run);
+
         // The reactions of the application on each switch are queued: the step waits for them, so that every run of
         // the sweep records the same emissions inside of the step (the scenario is small - two emissions falling
         // behind the step are more than the sweep tolerates)
-        const bool isOff = setDeveloperMode(run, false);
+        const bool isOff = setRegistered(false);
         Steps::settle();
-        const bool isOn = setDeveloperMode(run, true);
+        const bool isOn = setRegistered(true);
         Steps::settle();
         return isOff && isOn;
     }
@@ -415,7 +413,7 @@ void ToolPagesLifetimePackages::registerOcrBatchScenarios(std::vector<ToolPagesL
     batch.addSteps = [](std::vector<ToolPagesLifetimeStep>* steps)
     {
         steps->push_back(&H::openTab);
-        steps->push_back(&H::switchDeveloperMode);
+        steps->push_back(&H::switchRegistration);
     };
     scenarios->push_back(batch);
 

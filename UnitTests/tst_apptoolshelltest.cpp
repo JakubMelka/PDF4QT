@@ -68,6 +68,7 @@
 #include "pdfdatabasestatement.h"
 #include "pdftoolparameterrepository.h"
 #include "pdftoolrepository.h"
+#include "pdftoolstartpage.h"
 
 #include "pdfdrawwidget.h"
 #include "pdfcertificatemanager.h"
@@ -106,9 +107,11 @@
 #include <QFileInfo>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QScopeGuard>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QThreadPool>
 #include <QTest>
 #include <QTranslator>
@@ -6269,44 +6272,58 @@ void AppToolShellTest::shellKeys()
 
 void AppToolShellTest::shellHelpTopic()
 {
-    // F1 of the page of a tool: the topic of the tool, without it the page Tools. The tool without a topic
-    // is the first tool of the tab of a document, which has none yet - an analysis first, else any kind (step 7
-    // of phase 2 gave review.statistics its topic, step 7c review.measure: every analysis of a document tab has
-    // one now, the tool is one of the tools not opened yet). Edit Content is left out: its tool and its GUI are
-    // registered from stage E1 on (GUI_overhaul/edit_tool/zadani.md, KE.7), the test must not depend on it. A tool
-    // with an external dependency comes last: since Add Page Numbers has its topic (2026-12-14) it is the only kind
-    // left, Recognize Text (OCR) today - the application does not check the dependency at the opening of a tool.
-    // The row depends on the help catalog of the application: PDFAppToolDocumentPage::getHelpTopic reads only
-    // PDFAppHelpCatalog::getBuiltin(), so the row cannot give the page a catalog of its own without a change of the
-    // application; when every tool of the catalog has a topic, the QVERIFY below fails and the row needs that change.
+    // F1 of the page of a tool: the topic of the tool, without it the page Tools. The row gives the pages of the tools
+    // manuals of its own (the hook PDFAppHelpCatalog::setToolPageCatalog, finding R8b-12 of the OCR tools), so it does
+    // not depend on a tool of the catalog that has no topic yet: the same tool with a manual that has no topic for it
+    // and with a manual that has one.
     using H = ToolShellFlowHelper;
-    const std::shared_ptr<const pdf::PDFAppHelpCatalog> help = pdf::PDFAppHelpCatalog::getBuiltin();
-    QVERIFY(help);
-    QString withoutTopic;
-    for (const auto& [isAnalysisOnly, isDependencyAllowed] : { std::pair(true, false), std::pair(false, false), std::pair(false, true) })
+    QTemporaryDir withoutTopic;
+    QTemporaryDir withTopic;
+    QVERIFY(withoutTopic.isValid() && withTopic.isValid());
+    for (const auto& [folder, name] : { std::pair(withoutTopic.path(), QStringLiteral("tool-pages-crop.md")), std::pair(withTopic.path(), QStringLiteral("tool-pages-rotate.md")) })
     {
-        for (const pdf::PDFDocumentToolCatalogEntry& entry : pdf::PDFDocumentToolCatalog::getTools())
-        {
-            const bool isKind = !isAnalysisOnly || entry.getResultKind() == pdf::PDFDocumentToolResultKind::Analysis;
-            const bool isDependency = isDependencyAllowed || entry.getExternalDependency() == pdf::PDFDocumentToolExternalDependency::None;
-            if (withoutTopic.isEmpty() && isKind && entry.getId() != QLatin1String("edit.content") && !entry.hasOwnTab() && entry.getInputKind() == pdf::PDFDocumentToolInputKind::One &&
-                isDependency && !help->findTopic(entry.getHelpTopic()))
-            {
-                withoutTopic = entry.getId();
-            }
-        }
+        QFile file(QDir(folder).filePath(name));
+        QVERIFY(file.open(QFile::WriteOnly));
+        file.write("---\ntitle: Topic\ncategory: tools\norder: 1\nsummary: The summary of the test.\n---\n### Heading\n\nText.\n");
     }
-    QVERIFY(!withoutTopic.isEmpty());
+    const std::shared_ptr<const pdf::PDFAppHelpCatalog> catalogWithout = std::make_shared<const pdf::PDFAppHelpCatalog>(pdf::PDFAppHelpCatalog::load(withoutTopic.path()));
+    const std::shared_ptr<const pdf::PDFAppHelpCatalog> catalogWith = std::make_shared<const pdf::PDFAppHelpCatalog>(pdf::PDFAppHelpCatalog::load(withTopic.path()));
+    QCOMPARE(catalogWithout->getTopics().size(), size_t(1));
+    QCOMPARE(catalogWith->getTopics().size(), size_t(1));
+    auto restoreCatalog = qScopeGuard([]() { pdf::PDFAppHelpCatalog::setToolPageCatalog(nullptr); });
 
     AppToolShellFixture fixture;
     QVERIFY(fixture.registerShellTool(TOOL_ROTATE));
-    QVERIFY(fixture.registerShellTool(withoutTopic));
     pdf::PDFAppDocumentTab* tab = H::openReady(fixture);
     QVERIFY(tab);
-    QVERIFY(fixture.openTool(tab, withoutTopic));
+
+    // The page of the tool in the document tab
+    pdf::PDFAppHelpCatalog::setToolPageCatalog(catalogWithout);
+    QVERIFY(fixture.openTool(tab, TOOL_ROTATE));
     QCOMPARE(qobject_cast<pdf::PDFAppToolDocumentPage*>(tab->getPage())->getHelpTopic(), QStringLiteral("tools"));
+    pdf::PDFAppHelpCatalog::setToolPageCatalog(catalogWith);
+    QCOMPARE(qobject_cast<pdf::PDFAppToolDocumentPage*>(tab->getPage())->getHelpTopic(), QStringLiteral("tool-pages-rotate"));
     AppToolShellFixture::getShell(tab)->cancel();
     AppToolShellFixture::settle();
+
+    // The start page of the tool: the topic and the subtitle of its link Read the manual (the summary of the topic)
+    for (const bool hasTopic : { false, true })
+    {
+        pdf::PDFAppHelpCatalog::setToolPageCatalog(hasTopic ? catalogWith : catalogWithout);
+        fixture.navigate(QStringLiteral("/home"));
+        fixture.navigate(QStringLiteral("/tools/pages.rotate"));
+        const pdf::PDFToolStartPage* startPage = qobject_cast<pdf::PDFToolStartPage*>(fixture.window->getCurrentTab()->getPage());
+        QVERIFY(startPage);
+        QCOMPARE(startPage->getHelpTopic(), hasTopic ? QStringLiteral("tool-pages-rotate") : QStringLiteral("tools"));
+        const pdf::PDFLinkRow* link = startPage->findChild<pdf::PDFLinkRow*>(QStringLiteral("toolManualLink"));
+        QVERIFY(link);
+        QCOMPARE(link->getSubtitle().contains(QStringLiteral("The summary of the test.")), hasTopic);
+    }
+
+    // A tool that is not in the catalog of the tools; the manual of the application again
+    QCOMPARE(pdf::PDFAppHelpCatalog::getToolPageTopic(QStringLiteral("no.such-tool")), QStringLiteral("tools"));
+    pdf::PDFAppHelpCatalog::setToolPageCatalog(nullptr);
+    QCOMPARE(pdf::PDFAppHelpCatalog::getToolPageCatalog(), pdf::PDFAppHelpCatalog::getBuiltin());
 
     QVERIFY(fixture.openTool(tab, TOOL_ROTATE));
     QCOMPARE(qobject_cast<pdf::PDFAppToolDocumentPage*>(tab->getPage())->getHelpTopic(), QStringLiteral("tool-pages-rotate"));

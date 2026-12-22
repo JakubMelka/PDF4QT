@@ -21,7 +21,7 @@
 // SOFTWARE.
 
 // Prepare Scanned Pages (pages.prepare-scans) in the application, joint stage O5 + O6 + O8 (GUI_overhaul/ocr_tool/
-// o5_o6_o8_plan.md), the skeleton of K12: the tool exists only with the developer setting, its page opens in the
+// o5_o6_o8_plan.md), the skeleton of K12: the tool is registered with the others (stage O7), its page opens in the
 // document tab and closes, the hooks of the shell follow the session of the tool (a scripted session stands in for the
 // core, as the tests of the packages PREPPAGE and PREPVIEWS do), a run gets its own tool with the plan of the session,
 // an assistant is not offered the tool. The expected texts are the texts of the frames convert-prepare-scans* (navrh.md
@@ -374,7 +374,7 @@ private slots:
     void cleanupTestCase();
     void cleanup();
 
-    void registrationFollowsDeveloperMode();
+    void registeredWithoutDeveloperMode();
     void pageOpensAndCloses();
     void hooksFollowTheSession();
     void notOfferedToAssistant();
@@ -446,7 +446,7 @@ private:
     /// \p permissions (the bits of /P, ISO 32000-2 Table 22)
     static QString writeRestrictedDocument(const QString& folder, const QString& name, uint32_t permissions);
 
-    /// The tool opened with a scripted session on the document \p path (the developer mode on)
+    /// The tool opened with a scripted session on the document \p path
     QPointer<pdf::PDFDocumentToolShell> openScriptedOn(AppToolShellFixture& fixture, QPointer<ScriptedPreparationSession>* scripted, const QString& path);
 
     /// A mouse move of the canvas without a button held (a release given to another window)
@@ -460,11 +460,12 @@ private:
     static QStringList factKeys(const pdf::PDFAppToolResultDialog* dialog);
 
     static QString toolId() { return QString::fromLatin1(pdf::PDFDocumentToolPrepareScans::TOOL_ID); }
-    static bool setDeveloperMode(AppToolShellFixture& fixture, bool isOn);
+    /// Registers or unregisters the tools of the recognition under the open window of the fixture
+    static bool setRegistered(AppToolShellFixture& fixture, bool isRegistered);
     static pdf::PDFAppDocumentTab* openDocument(AppToolShellFixture& fixture);
     static pdf::PDFAppToolGUIPrepareScans* gui(pdf::PDFDocumentToolShell* shell);
 
-    /// The tool opened with a scripted session (the developer mode on); the session by \p scripted
+    /// The tool opened with a scripted session; the session by \p scripted
     QPointer<pdf::PDFDocumentToolShell> openScripted(AppToolShellFixture& fixture, QPointer<ScriptedPreparationSession>* scripted, pdf::PDFInteger pageCount = -1);
 
     static pdf::PDFAppPreparePageToolbar* toolbar(pdf::PDFAppToolGUIPrepareScans* gui) { return gui ? qobject_cast<pdf::PDFAppPreparePageToolbar*>(gui->getToolbarZone()) : nullptr; }
@@ -506,15 +507,12 @@ void AppToolPrepareScansTest::cleanup()
     pdf::PDFAppToolGUIPrepareScans::setSessionFactory(pdf::PDFAppToolGUIPrepareScans::SessionFactory());
 }
 
-bool AppToolPrepareScansTest::setDeveloperMode(AppToolShellFixture& fixture, bool isOn)
+bool AppToolPrepareScansTest::setRegistered(AppToolShellFixture& fixture, bool isRegistered)
 {
-    if (fixture.context->getSettings().setValue(pdf::PDFSettingKeys::advancedDeveloperMode(), isOn).isError())
-    {
-        return false;
-    }
-    const bool isFollowed = AppToolShellFixture::waitFor([isOn]() { return pdf::PDFAppToolGUIPrepareScans::isPrepareScansToolRegistered() == isOn; });
+    Q_UNUSED(fixture);
+    pdf::PDFAppToolGUIOcr::registerOcrTools(isRegistered);
     AppToolShellFixture::settle();
-    return isFollowed;
+    return pdf::PDFAppToolGUIPrepareScans::isPrepareScansToolRegistered() == isRegistered;
 }
 
 pdf::PDFAppDocumentTab* AppToolPrepareScansTest::openDocument(AppToolShellFixture& fixture)
@@ -533,24 +531,19 @@ pdf::PDFAppToolGUIPrepareScans* AppToolPrepareScansTest::gui(pdf::PDFDocumentToo
     return shell ? qobject_cast<pdf::PDFAppToolGUIPrepareScans*>(shell->getGUI()) : nullptr;
 }
 
-void AppToolPrepareScansTest::registrationFollowsDeveloperMode()
+void AppToolPrepareScansTest::registeredWithoutDeveloperMode()
 {
+    // Released in stage O7 (owner 2026-12-22): registered by the context as every other tool, the developer mode has no
+    // part in it. Removed first, so only the context of the fixture can register it
+    pdf::PDFAppToolGUIOcr::registerOcrTools(false);
+    QVERIFY(!pdf::PDFDocumentToolRegistry::isImplemented(toolId()));
     AppToolShellFixture fixture;
     pdf::PDFAppDocumentTab* tab = openDocument(fixture);
     QVERIFY(tab);
-
-    // The row of the catalog is there for everybody (a card of the tools); without the developer mode it has no tool
-    // and no page
     QVERIFY(pdf::PDFDocumentToolCatalog::findTool(toolId()));
     QVERIFY(!fixture.context->getSettings().getBool(pdf::PDFSettingKeys::advancedDeveloperMode()));
-    QVERIFY(!pdf::PDFAppToolGUIPrepareScans::isPrepareScansToolRegistered());
-    QVERIFY(!pdf::PDFDocumentToolRegistry::isImplemented(toolId()));
-    QVERIFY(!pdf::PDFDocumentToolGUIRegistry::getFactory(toolId()));
-    QVERIFY(!fixture.openTool(tab, toolId()));
-
-    // The one switch of Recognize Text registers the tool with it
-    QVERIFY(setDeveloperMode(fixture, true));
     QVERIFY(pdf::PDFAppToolGUIOcr::isOcrToolRegistered());
+    QVERIFY(pdf::PDFAppToolGUIPrepareScans::isPrepareScansToolRegistered());
     QVERIFY(pdf::PDFDocumentToolRegistry::isImplemented(toolId()));
     QVERIFY(pdf::PDFDocumentToolGUIRegistry::getFactory(toolId()));
     QPointer<pdf::PDFDocumentToolShell> shell = fixture.openTool(tab, toolId());
@@ -559,8 +552,19 @@ void AppToolPrepareScansTest::registrationFollowsDeveloperMode()
     QPointer<pdf::PDFAppToolGUIPrepareScans> prepare = gui(shell.data());
     QVERIFY(prepare);
 
-    // The setting is switched off while the tool is open: the registration goes, the open tool lives on
-    QVERIFY(setDeveloperMode(fixture, false));
+    // The switch on and off again changes neither the registration nor the open tool
+    for (const bool isOn : { true, false })
+    {
+        QVERIFY(!fixture.context->getSettings().setValue(pdf::PDFSettingKeys::advancedDeveloperMode(), isOn).isError());
+        AppToolShellFixture::settle();
+        QVERIFY(pdf::PDFDocumentToolRegistry::isImplemented(toolId()));
+        QVERIFY(pdf::PDFDocumentToolGUIRegistry::getFactory(toolId()));
+        QVERIFY(shell && prepare);
+        QCOMPARE(shell->getState(), pdf::PDFDocumentToolShell::State::Editing);
+    }
+
+    // Removed by a test while the tool is open: the registration goes, the open tool lives on
+    QVERIFY(setRegistered(fixture, false));
     QVERIFY(!pdf::PDFDocumentToolRegistry::isImplemented(toolId()));
     QVERIFY(!pdf::PDFDocumentToolGUIRegistry::getFactory(toolId()));
     QVERIFY(shell && prepare);
@@ -579,7 +583,7 @@ void AppToolPrepareScansTest::pageOpensAndCloses()
     AppToolShellFixture fixture;
     pdf::PDFAppDocumentTab* tab = openDocument(fixture);
     QVERIFY(tab);
-    QVERIFY(setDeveloperMode(fixture, true));
+    QVERIFY(setRegistered(fixture, true));
     const quint64 version = tab->getDocument()->getVersion();
 
     QPointer<pdf::PDFDocumentToolShell> shell = fixture.openTool(tab, toolId());
@@ -626,7 +630,7 @@ void AppToolPrepareScansTest::hooksFollowTheSession()
     AppToolShellFixture fixture;
     pdf::PDFAppDocumentTab* tab = openDocument(fixture);
     QVERIFY(tab);
-    QVERIFY(setDeveloperMode(fixture, true));
+    QVERIFY(setRegistered(fixture, true));
 
     // The session of the tool comes from the factory of the test; whatever parent the factory gives it, it is a child
     // of the GUI
@@ -702,7 +706,7 @@ void AppToolPrepareScansTest::notOfferedToAssistant()
     QVERIFY(pdf::PDFAppMcpCatalogTools::getExcludedToolIds().contains(toolId()));
 
     AppToolShellFixture fixture;
-    QVERIFY(setDeveloperMode(fixture, true));
+    QVERIFY(setRegistered(fixture, true));
     QVERIFY(pdf::PDFDocumentToolRegistry::isImplemented(toolId()));
     QStringList offered;
     for (const pdf::PDFDocumentToolCatalogEntry* entry : pdf::PDFAppMcpCatalogTools::getImplementedTools(pdf::PDFDocumentToolCategory::Pages))
@@ -727,7 +731,7 @@ int AppToolPrepareScansTest::timeout(int milliseconds)
 QPointer<pdf::PDFDocumentToolShell> AppToolPrepareScansTest::openScripted(AppToolShellFixture& fixture, QPointer<ScriptedPreparationSession>* scripted, pdf::PDFInteger pageCount)
 {
     pdf::PDFAppDocumentTab* tab = openDocument(fixture);
-    if (!tab || !setDeveloperMode(fixture, true))
+    if (!tab || !setRegistered(fixture, true))
     {
         return nullptr;
     }
@@ -2225,7 +2229,7 @@ void AppToolPrepareScansTest::writeShowsWhatWasWritten()
     const bool isRemove = answer == QLatin1String("remove");
 
     AppToolShellFixture fixture;
-    QVERIFY(setDeveloperMode(fixture, true));
+    QVERIFY(setRegistered(fixture, true));
     const QString path = writeLayerDocument(fixture.folder());
     QVERIFY(!path.isEmpty());
     pdf::PDFAppDocumentTab* tab = fixture.open(path);
@@ -2380,7 +2384,7 @@ QString AppToolPrepareScansTest::writeRestrictedDocument(const QString& folder, 
 QPointer<pdf::PDFDocumentToolShell> AppToolPrepareScansTest::openScriptedOn(AppToolShellFixture& fixture, QPointer<ScriptedPreparationSession>* scripted, const QString& path)
 {
     pdf::PDFAppDocumentTab* tab = path.isEmpty() ? nullptr : fixture.open(path);
-    if (!tab || !AppToolShellFixture::waitFor([tab]() { return tab->getDocument() && tab->getDocument()->isReady(); }) || !setDeveloperMode(fixture, true))
+    if (!tab || !AppToolShellFixture::waitFor([tab]() { return tab->getDocument() && tab->getDocument()->isReady(); }) || !setRegistered(fixture, true))
     {
         return nullptr;
     }
@@ -2470,7 +2474,7 @@ QString AppToolPrepareScansTest::writeSpreadLayerDocument(const QString& folder,
 QPointer<pdf::PDFDocumentToolShell> AppToolPrepareScansTest::openRealOn(AppToolShellFixture& fixture, const QString& path, pdf::PDFAppDocumentTab** tabResult)
 {
     pdf::PDFAppDocumentTab* tab = path.isEmpty() ? nullptr : fixture.open(path);
-    if (!tab || !AppToolShellFixture::waitFor([tab]() { return tab->getDocument() && tab->getDocument()->isReady(); }) || !setDeveloperMode(fixture, true))
+    if (!tab || !AppToolShellFixture::waitFor([tab]() { return tab->getDocument() && tab->getDocument()->isReady(); }) || !setRegistered(fixture, true))
     {
         return nullptr;
     }
