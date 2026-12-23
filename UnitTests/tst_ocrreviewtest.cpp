@@ -45,12 +45,17 @@
 #include "pdfocrsession.h"
 
 #include <QtTest>
+#include <QDateTime>
+#include <QDeadlineTimer>
 #include <QLabel>
 #include <QMenu>
+#include <QPointer>
+#include <QThread>
 #include <QVBoxLayout>
 
 #include <memory>
 #include <set>
+#include <utility>
 #include <vector>
 
 using namespace pdf;
@@ -165,8 +170,19 @@ private slots:
     void replaceAllCountsWhatItReplaces();
     void restoreOriginalOfAModifiedWord();
 
-    // Stage O7: Replace All off the GUI thread (pdfocrreplacejob.h; the package PERF replaces the row)
-    void replaceJobNotBuilt();
+    // Stage O7: Replace All off the GUI thread (the contract P1 - P8 of pdfocrreplacejob.h)
+    void pageRecordsReplacedAsOneStep();
+    void preparedRecordsAreMoved();
+    void replacementAlignable();
+    void replaceJobReplacesAsTheSession_data();
+    void replaceJobReplacesAsTheSession();
+    void replaceJobWindowsAndProgress();
+    void replaceJobEditMeanwhile();
+    void replaceJobStopped();
+    void replaceJobEndsWithTheRevision();
+    void replaceJobLongLineLeftOut();
+    void replaceJobRefusals();
+    void replaceJobDeletedByItsReceivers();
 
 private:
     /// A document of pages with one small content stream each; equal seeds give equal pages
@@ -202,6 +218,18 @@ private:
     static QString currentText(const PDFOCRDocumentState* state, const PDFOCRReviewCursor& cursor);
 
     static QString menuTexts(const QMenu* menu);
+
+    /// The request of the pages 0 to \p pageCount - 1
+    static PDFOCRReplaceRequest createReplaceRequest(int pageCount, const QString& text, const QString& replacement);
+
+    /// A line of the words of the text
+    static std::vector<OCRReviewWordSpec> createLine(const QString& text);
+
+    /// The limit of a wait for a work in milliseconds, scaled by PDF4QT_TEST_TIMEOUT_FACTOR
+    static int getTimeLimit() { return 10000 * qMax(1, qEnvironmentVariableIntValue("PDF4QT_TEST_TIMEOUT_FACTOR")); }
+
+    /// Waits WITHOUT the event loop until the work of the window in work has computed its pages (false: the scaled timeout)
+    static bool waitForPages(const PDFOCRReplaceJob& job, int pages);
 };
 
 void OCRReviewTest::cleanup()
@@ -2688,25 +2716,640 @@ void OCRReviewTest::restoreOriginalOfAModifiedWord()
     QCOMPARE(cursor.getCommandGuard(PDFOCRReviewCommand::RestoreOriginal).reason, PDFOCRReviewCursor::getNotCorrectedText());
 }
 
-void OCRReviewTest::replaceJobNotBuilt()
+PDFOCRReplaceRequest OCRReviewTest::createReplaceRequest(int pageCount, const QString& text, const QString& replacement)
 {
-    // The skeleton of the job: a start answers NotBuilt - never Done -, reports nothing and changes no word
+    PDFOCRReplaceRequest request;
+    for (PDFInteger pageIndex = 0; pageIndex < pageCount; ++pageIndex)
+    {
+        request.pages.push_back(pageIndex);
+    }
+    request.text = text;
+    request.replacement = replacement;
+    return request;
+}
+
+std::vector<OCRReviewWordSpec> OCRReviewTest::createLine(const QString& text)
+{
+    std::vector<OCRReviewWordSpec> line;
+    for (const QString& word : text.split(QChar(' '), Qt::SkipEmptyParts))
+    {
+        line.push_back({ word, 90.0, 1 });
+    }
+    return line;
+}
+
+bool OCRReviewTest::waitForPages(const PDFOCRReplaceJob& job, int pages)
+{
+    QDeadlineTimer deadline(getTimeLimit());
+    while (job.getDone() < pages && !deadline.hasExpired())
+    {
+        QThread::msleep(1);
+    }
+    return job.getDone() == pages;
+}
+
+void OCRReviewTest::pageRecordsReplacedAsOneStep()
+{
+    // The addition to the session (P3): the records of the pages that may be edited and have one, as ONE step
     PDFOCRDocumentState state(nullptr);
-    setUp(&state, createEmptyDocument(1));
-    QVERIFY(setResult(&state, createResult(0, { { { QStringLiteral("banana"), 90.0, 1 } } })));
+    setUp(&state, createEmptyDocument(5));
+    for (PDFInteger pageIndex = 0; pageIndex < 4; ++pageIndex)
+    {
+        QVERIFY(setResult(&state, createResult(pageIndex, { createLine(QStringLiteral("old text")) })));
+    }
+    PDFOCRSession* session = state.getSession();
+    QVERIFY(session->setWordReviewState(3, wordId(&state, 3, QStringLiteral("old")), PDFOCRReviewState::Confirmed));
+    session->clearHistory();
+    const PDFOCRPageResult before = *session->getPage(1);
+
+    QSignalSpy pageSpy(session, &PDFOCRSession::pageChanged);
+    QSignalSpy undoSpy(session, &PDFOCRSession::undoRedoChanged);
+
+    // Page 5 has no record; the second record of page 2 is not taken
+    std::vector<std::pair<PDFInteger, PDFOCRPageResult>> records;
+    records.emplace_back(0, createResult(0, { createLine(QStringLiteral("new first")) }));
+    records.emplace_back(1, createResult(1, { createLine(QStringLiteral("new second")) }));
+    records.emplace_back(1, createResult(1, { createLine(QStringLiteral("twice")) }));
+    records.emplace_back(4, createResult(4, { createLine(QStringLiteral("nowhere")) }));
+    QCOMPARE(session->replacePageRecords(std::move(records), QStringLiteral("The step")), std::vector<PDFInteger>({ 0, 1 }));
+    QCOMPARE(wordTexts(&state, 0), QStringList({ QStringLiteral("new"), QStringLiteral("first") }));
+    QCOMPARE(wordTexts(&state, 1), QStringList({ QStringLiteral("new"), QStringLiteral("second") }));
+    QCOMPARE(wordTexts(&state, 2), QStringList({ QStringLiteral("old"), QStringLiteral("text") }));
+    QVERIFY(!session->getPage(4));
+    QVERIFY(session->getPage(1)->isModified);
+    QCOMPARE(session->getUndoText(), QStringLiteral("The step"));
+    QCOMPARE(session->getUndoPages(), std::vector<PDFInteger>({ 0, 1 }));
+    QCOMPARE(pageSpy.size(), qsizetype(2));
+    QCOMPARE(undoSpy.size(), qsizetype(1));
+
+    // One undo brings both records back
+    session->undo();
+    QVERIFY(!session->canUndo());
+    QCOMPARE(wordTexts(&state, 0), QStringList({ QStringLiteral("old"), QStringLiteral("text") }));
+    QCOMPARE(session->getPage(1)->blocks, before.blocks);
+
+    // No page that may be edited: no step and no signal
+    pageSpy.clear();
+    undoSpy.clear();
+    session->clearHistory();
+    undoSpy.clear();
+    records.clear();
+    records.emplace_back(4, createResult(4, { createLine(QStringLiteral("nowhere")) }));
+    QVERIFY(session->replacePageRecords(std::move(records), QStringLiteral("Nothing")).empty());
+    QVERIFY(session->replacePageRecords({ }, QStringLiteral("Nothing")).empty());
+    QVERIFY(!session->canUndo());
+    QCOMPARE(pageSpy.size(), qsizetype(0));
+    QCOMPARE(undoSpy.size(), qsizetype(0));
+}
+
+void OCRReviewTest::preparedRecordsAreMoved()
+{
+    // The take-over of prepared records copies no word: the memory of the prepared record becomes the page, and the
+    // memory of the old page goes to the step. The bounds of the history are those of every edit
+    PDFOCRDocumentState state(nullptr);
+    setUp(&state, createEmptyDocument(3));
+    for (PDFInteger pageIndex = 0; pageIndex < 3; ++pageIndex)
+    {
+        QVERIFY(setResult(&state, createResult(pageIndex, { createLine(QStringLiteral("old text")) })));
+    }
+    PDFOCRSession* session = state.getSession();
+    session->clearHistory();
+
+    PDFOCRPageResult reviewOnly = createResult(1, { createLine(QStringLiteral("review only")) });
+    reviewOnly.reviewOnly = !session->getPage(1)->reviewOnly;
+    std::vector<PDFOCRSession::PreparedRecord> records;
+    records.push_back(PDFOCRSession::prepareRecord(0, createResult(0, { createLine(QStringLiteral("new first")) })));
+    records.push_back(PDFOCRSession::prepareRecord(1, std::move(reviewOnly)));
+    QVERIFY(records[0].record.isModified);
+    QCOMPARE(records[0].snapshot.blocks, records[0].record.blocks);
+    QCOMPARE(records[0].byteSize, PDFOCRSession::getEstimatedSize(records[0].record));
+    const PDFOCRBlock* blocks = records[0].record.blocks.data();
+    const qint64 expectedSize = records[0].byteSize + records[1].byteSize + PDFOCRSession::getEstimatedSize(*session->getPage(0)) + PDFOCRSession::getEstimatedSize(*session->getPage(1));
+    QCOMPARE(session->replacePreparedRecords(std::move(records), QStringLiteral("First")), std::vector<PDFInteger>({ 0, 1 }));
+    QCOMPARE(session->getPage(0)->blocks.data(), blocks);
+    QCOMPARE(session->getUndoByteSize(), expectedSize);
+
+    // The flag the step changed goes back with it and comes again
+    const bool isReviewOnly = session->getPage(1)->reviewOnly;
+    session->undo();
+    QCOMPARE(session->getPage(1)->reviewOnly, !isReviewOnly);
+    QCOMPARE(wordTexts(&state, 0), QStringList({ QStringLiteral("old"), QStringLiteral("text") }));
+    session->redo();
+    QCOMPARE(session->getPage(1)->reviewOnly, isReviewOnly);
+    QCOMPARE(wordTexts(&state, 0), QStringList({ QStringLiteral("new"), QStringLiteral("first") }));
+
+    // A new step forgets the redo; above the budget only the newest step stays
+    session->undo();
+    QVERIFY(session->canRedo());
+    records.clear();
+    records.push_back(PDFOCRSession::prepareRecord(2, createResult(2, { createLine(QStringLiteral("second step")) })));
+    QCOMPARE(session->replacePreparedRecords(std::move(records), QStringLiteral("Second")).size(), size_t(1));
+    QVERIFY(!session->canRedo());
+    session->setUndoByteBudget(1);
+    records.clear();
+    records.push_back(PDFOCRSession::prepareRecord(2, createResult(2, { createLine(QStringLiteral("third step")) })));
+    QCOMPARE(session->replacePreparedRecords(std::move(records), QStringLiteral("Third")).size(), size_t(1));
+    QCOMPARE(session->getUndoText(), QStringLiteral("Third"));
+    session->undo();
+    QVERIFY(!session->canUndo());
+    QCOMPARE(wordTexts(&state, 2), QStringList({ QStringLiteral("second"), QStringLiteral("step") }));
+
+    // The number of the steps is bounded too
+    session->clearHistory();
+    session->setUndoByteBudget(PDFOCRSession::DefaultUndoByteBudget);
+    int undoCount = 0;
+    for (int i = 0; i < 201; ++i)
+    {
+        records.clear();
+        records.push_back(PDFOCRSession::prepareRecord(2, createResult(2, { createLine(QStringLiteral("step")) })));
+        QCOMPARE(session->replacePreparedRecords(std::move(records), QString::number(i)).size(), size_t(1));
+    }
+    while (session->canUndo())
+    {
+        session->undo();
+        ++undoCount;
+    }
+    QCOMPARE(undoCount, 200);
+}
+
+void OCRReviewTest::replacementAlignable()
+{
+    // SECURITY_TODO item 100, R11a-11, R11c-2: a line with a hit across its words is aligned again by the session, at
+    // most MaximumAlignedLineWords words of it - as it is and as the replacement makes it
+    const int bound = int(PDFOCRReviewEdits::MaximumAlignedLineWords);
+    PDFOCRDocumentState state(nullptr);
+    setUp(&state, createEmptyDocument(3));
+    const QString pairs = QStringLiteral("a b ").repeated(bound / 2);
+    QVERIFY(setResult(&state, createResult(0, { createLine(QStringLiteral("a b")), createLine(pairs), createLine(QStringLiteral("a b c")) })));
+    QVERIFY(setResult(&state, createResult(1, { createLine(QStringLiteral("a b ") + QStringLiteral("w ").repeated(bound - 1)) })));
+    const PDFOCRSession* session = state.getSession();
+    const PDFOCRPageResult& first = *session->getPage(0);
+    const PDFOCRPageResult& second = *session->getPage(1);
+
+    // The second line of page 1 has 500 words: two words for two keep it, three for two make 750
+    const std::vector<PDFOCRSession::FindHit> hits = session->find({ 0 }, QStringLiteral("a b"), PDFOCRSession::FindOptions());
+    QCOMPARE(hits.size(), size_t(bound / 2 + 2));
+    QVERIFY(PDFOCRReviewEdits::isReplacementAlignable(first, hits, QStringLiteral("x y")));
+    QVERIFY(PDFOCRReviewEdits::isReplacementAlignable(first, hits, QString()));
+    QVERIFY(!PDFOCRReviewEdits::isReplacementAlignable(first, hits, QStringLiteral("x y z")));
+
+    // A line of 501 words is not aligned by any phrase; hits inside single words align nothing
+    QVERIFY(!PDFOCRReviewEdits::isReplacementAlignable(second, session->find({ 1 }, QStringLiteral("a b"), PDFOCRSession::FindOptions()), QStringLiteral("x")));
+    QVERIFY(PDFOCRReviewEdits::isReplacementAlignable(second, session->find({ 1 }, QStringLiteral("w"), PDFOCRSession::FindOptions()), QStringLiteral("x")));
+
+    // The quick answer from the lengths: a line of usual words needs no search; it never says yes where the hits say no,
+    // and it leaves a line near the bound to them
+    QVERIFY(setResult(&state, createResult(2, { createLine(QStringLiteral("the market of the market")) })));
+    QVERIFY(PDFOCRReviewEdits::isAnyReplacementAlignable(*session->getPage(2), QStringLiteral("the market"), QStringLiteral("a new market")));
+    QVERIFY(!PDFOCRReviewEdits::isAnyReplacementAlignable(first, QStringLiteral("a b"), QStringLiteral("x y z")));
+    QVERIFY(!PDFOCRReviewEdits::isAnyReplacementAlignable(second, QStringLiteral("a b"), QStringLiteral("x")));
+    for (int pairCount = 1; pairCount <= bound / 2; ++pairCount)
+    {
+        QVERIFY(setResult(&state, createResult(2, { createLine(QStringLiteral("a b ").repeated(pairCount)) })));
+        const PDFOCRPageResult& page = *session->getPage(2);
+        const std::vector<PDFOCRSession::FindHit> pageHits = session->find({ 2 }, QStringLiteral("a b"), PDFOCRSession::FindOptions());
+        const QString replacement = QStringLiteral("x y z u");
+        QVERIFY(!PDFOCRReviewEdits::isAnyReplacementAlignable(page, QStringLiteral("a b"), replacement) || PDFOCRReviewEdits::isReplacementAlignable(page, pageHits, replacement));
+    }
+
+    // Without a hit there is nothing to align; the hits of another record are refused
+    QVERIFY(PDFOCRReviewEdits::isReplacementAlignable(second, { }, QStringLiteral("x")));
+    QVERIFY(setResult(&state, createResult(2, { createLine(QStringLiteral("a b")) })));
+    QVERIFY(!PDFOCRReviewEdits::isReplacementAlignable(*session->getPage(2), session->find({ 0 }, QStringLiteral("c"), PDFOCRSession::FindOptions()), QStringLiteral("x")));
+}
+
+void OCRReviewTest::replaceJobReplacesAsTheSession_data()
+{
+    QTest::addColumn<QString>("text");
+    QTest::addColumn<QString>("replacement");
+    QTest::addColumn<bool>("isCaseSensitive");
+    QTest::addColumn<bool>("isWholeWords");
+
+    QTest::newRow("word") << QStringLiteral("deve1oped") << QStringLiteral("developed") << false << false;
+    QTest::newRow("inside") << QStringLiteral("e") << QStringLiteral("EE") << false << false;
+    QTest::newRow("case") << QStringLiteral("Market") << QStringLiteral("Plan") << true << false;
+    QTest::newRow("whole words") << QStringLiteral("develop") << QStringLiteral("grow") << false << true;
+    QTest::newRow("phrase") << QStringLiteral("the market") << QStringLiteral("a new market") << false << false;
+    QTest::newRow("emptied") << QStringLiteral("market") << QString() << false << false;
+    QTest::newRow("nothing") << QStringLiteral("absent") << QStringLiteral("x") << false << false;
+}
+
+void OCRReviewTest::replaceJobReplacesAsTheSession()
+{
+    // P1 - P3: what the job makes over more windows is what PDFOCRSession::replaceAll makes in one call - every record,
+    // the count, the pages, ONE step with its text and its size
+    QFETCH(QString, text);
+    QFETCH(QString, replacement);
+    QFETCH(bool, isCaseSensitive);
+    QFETCH(bool, isWholeWords);
+
+    const int pageCount = 2 * PDFOCRReplaceJob::WINDOW_PAGES + 6;
+    PDFOCRDocumentState state(nullptr);
+    PDFOCRDocumentState expected(nullptr);
+    for (PDFOCRDocumentState* current : { &state, &expected })
+    {
+        setUp(current, createEmptyDocument(pageCount));
+        for (PDFInteger pageIndex = 0; pageIndex < pageCount; ++pageIndex)
+        {
+            // Every fifth page has no text to replace, every seventh a word marked Not text
+            OCRReviewLines lines = { createLine(QStringLiteral("page %1").arg(pageIndex)) };
+            if (pageIndex % 5 != 0)
+            {
+                lines.push_back(createLine(QStringLiteral("the market deve1oped and the Market will develop")));
+                lines.push_back(createLine(QStringLiteral("what develops the market")));
+            }
+            QVERIFY(setResult(current, createResult(pageIndex, lines)));
+            if (pageIndex % 5 != 0 && pageIndex % 7 == 0)
+            {
+                QVERIFY(current->getSession()->setWordReviewState(pageIndex, wordId(current, pageIndex, QStringLiteral("market")), PDFOCRReviewState::Discarded));
+            }
+        }
+        current->getSession()->clearHistory();
+    }
+
+    PDFOCRReplaceRequest request = createReplaceRequest(pageCount, text, replacement);
+    request.options.caseSensitive = isCaseSensitive;
+    request.options.wholeWords = isWholeWords;
+    const int count = expected.getSession()->replaceAll(request.pages, text, replacement, request.options);
+    QCOMPARE(count > 0, text != QStringLiteral("absent"));
 
     PDFOCRReplaceJob job(&state, nullptr);
     QSignalSpy finishedSpy(&job, &PDFOCRReplaceJob::finished);
-    PDFOCRReplaceRequest request;
-    request.pages = { 0 };
-    request.text = QStringLiteral("banana");
-    request.replacement = QStringLiteral("apple");
-    QCOMPARE(job.start(request).status, PDFOCRPartStatus::NotBuilt);
+    QSignalSpy undoSpy(state.getSession(), &PDFOCRSession::undoRedoChanged);
+    QVERIFY(job.start(request).isDone());
+    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.size(), qsizetype(1), getTimeLimit());
+    const PDFOCRReplaceReport report = finishedSpy.front().front().value<PDFOCRReplaceReport>();
+    QCOMPARE(report.outcome.status, PDFOCRPartStatus::Done);
+    QCOMPARE(report.occurrences, count);
+    QCOMPARE(report.changedPages, expected.getSession()->getUndoPages());
+    QVERIFY(report.leftOutPages.empty());
     QVERIFY(!job.isRunning());
+    QCOMPARE(undoSpy.size(), qsizetype(count > 0 ? 1 : 0));
+
+    // The records are equal in every value; of the times of the edits (now) only their presence
+    const QDateTime anyTime(QDate(2026, 1, 1), QTime(0, 0));
+    for (PDFInteger pageIndex = 0; pageIndex < pageCount; ++pageIndex)
+    {
+        PDFOCRPageResult actualPage = *state.getSession()->getPage(pageIndex);
+        PDFOCRPageResult expectedPage = *expected.getSession()->getPage(pageIndex);
+        for (PDFOCRPageResult* page : { &actualPage, &expectedPage })
+        {
+            for (PDFOCRBlock& block : page->blocks)
+            {
+                for (PDFOCRLine& line : block.lines)
+                {
+                    for (PDFOCRWord& pageWord : line.words)
+                    {
+                        if (pageWord.reviewTime)
+                        {
+                            pageWord.reviewTime = anyTime;
+                        }
+                    }
+                }
+            }
+        }
+        QVERIFY2(actualPage == expectedPage, qPrintable(wordTexts(&state, pageIndex).join(QChar(' '))));
+    }
+    QCOMPARE(state.getSession()->canUndo(), count > 0);
+    QCOMPARE(state.getSession()->getUndoText(), expected.getSession()->getUndoText());
+    QCOMPARE(state.getSession()->getUndoPages(), expected.getSession()->getUndoPages());
+    if (count > 0)
+    {
+        state.getSession()->undo();
+        QVERIFY(!state.getSession()->canUndo());
+        QCOMPARE(wordTexts(&state, 1), QStringList({ QStringLiteral("page"), QStringLiteral("1"), QStringLiteral("the"), QStringLiteral("market"), QStringLiteral("deve1oped"),
+                                                     QStringLiteral("and"), QStringLiteral("the"), QStringLiteral("Market"), QStringLiteral("will"), QStringLiteral("develop"),
+                                                     QStringLiteral("what"), QStringLiteral("develops"), QStringLiteral("the"), QStringLiteral("market") }));
+    }
+}
+
+void OCRReviewTest::replaceJobWindowsAndProgress()
+{
+    // P1, P6: at most WINDOW_PAGES pages are copied and computed at once, the next ones only from the event loop; the
+    // progress counts pages. Nothing is replaced before the last window
+    const int pageCount = PDFOCRReplaceJob::WINDOW_PAGES + 8;
+    PDFOCRDocumentState state(nullptr);
+    setUp(&state, createEmptyDocument(pageCount));
+    for (PDFInteger pageIndex = 0; pageIndex < pageCount; ++pageIndex)
+    {
+        QVERIFY(setResult(&state, createResult(pageIndex, { createLine(QStringLiteral("banana")) })));
+    }
+
+    PDFOCRReplaceJob job(&state, nullptr);
+    QSignalSpy finishedSpy(&job, &PDFOCRReplaceJob::finished);
+    QSignalSpy pageSpy(state.getSession(), &PDFOCRSession::pageChanged);
+    QCOMPARE(job.getDone(), 0);
+    QCOMPARE(job.getTotal(), 0);
+    QVERIFY(job.start(createReplaceRequest(pageCount, QStringLiteral("banana"), QStringLiteral("apple"))).isDone());
+    QVERIFY(job.isRunning());
+    QCOMPARE(job.getTotal(), pageCount);
+    QVERIFY(waitForPages(job, PDFOCRReplaceJob::WINDOW_PAGES));
+    QThread::msleep(20);
+    QCOMPARE(job.getDone(), PDFOCRReplaceJob::WINDOW_PAGES);
+    QCOMPARE(pageSpy.size(), qsizetype(0));
+    QCOMPARE(wordTexts(&state, 0), QStringList({ QStringLiteral("banana") }));
+
+    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.size(), qsizetype(1), getTimeLimit());
+    QCOMPARE(finishedSpy.front().front().value<PDFOCRReplaceReport>().occurrences, pageCount);
+    QCOMPARE(pageSpy.size(), qsizetype(pageCount));
+    QCOMPARE(job.getDone(), 0);
+    QCOMPARE(job.getTotal(), 0);
+
+    // Large pages: a window ends after 20 000 words, whatever the number of its pages (P8). Three pages of 12 000 words:
+    // the first two reach the bound, the third one waits
+    PDFOCRDocumentState large(nullptr);
+    setUp(&large, createEmptyDocument(3));
+    const OCRReviewLines lines(40, std::vector<OCRReviewWordSpec>(300, OCRReviewWordSpec{ QStringLiteral("banana"), 90.0, 1 }));
+    for (PDFInteger pageIndex = 0; pageIndex < 3; ++pageIndex)
+    {
+        QVERIFY(setResult(&large, createResult(pageIndex, lines)));
+    }
+    PDFOCRReplaceJob largeJob(&large, nullptr);
+    QSignalSpy largeSpy(&largeJob, &PDFOCRReplaceJob::finished);
+    QVERIFY(largeJob.start(createReplaceRequest(3, QStringLiteral("banana"), QStringLiteral("apple"))).isDone());
+    QVERIFY(waitForPages(largeJob, 2));
+    QThread::msleep(100);
+    QCOMPARE(largeJob.getDone(), 2);
+    QTRY_COMPARE_WITH_TIMEOUT(largeSpy.size(), qsizetype(1), getTimeLimit());
+    QCOMPARE(largeSpy.front().front().value<PDFOCRReplaceReport>().occurrences, 3 * 12000);
+}
+
+void OCRReviewTest::replaceJobEditMeanwhile()
+{
+    // P4: the review goes on. A page changed after its copy is computed again from its new record; a page in work at the
+    // end is left out; the edit of the user stays a step of its own under the one of the replacement
+    const int pageCount = PDFOCRReplaceJob::WINDOW_PAGES + 4;
+    PDFOCRDocumentState state(nullptr);
+    setUp(&state, createEmptyDocument(pageCount));
+    for (PDFInteger pageIndex = 0; pageIndex < pageCount; ++pageIndex)
+    {
+        QVERIFY(setResult(&state, createResult(pageIndex, { createLine(QStringLiteral("banana split banana")) })));
+    }
+    PDFOCRSession* session = state.getSession();
+    session->clearHistory();
+
+    PDFOCRReplaceJob job(&state, nullptr);
+    QSignalSpy finishedSpy(&job, &PDFOCRReplaceJob::finished);
+    QVERIFY(job.start(createReplaceRequest(pageCount, QStringLiteral("banana"), QStringLiteral("apple"))).isDone());
+
+    // Page 1 is computed already (its result waits for the event loop), the last page is not copied yet
+    QVERIFY(waitForPages(job, PDFOCRReplaceJob::WINDOW_PAGES));
+    QVERIFY(session->setWordText(0, wordId(&state, 0, QStringLiteral("split")), QStringLiteral("shake")));
+    QVERIFY(session->setWordText(pageCount - 1, wordId(&state, pageCount - 1, QStringLiteral("banana")), QStringLiteral("cherry")));
+    QCOMPARE(job.getDone(), PDFOCRReplaceJob::WINDOW_PAGES - 1);
+    QVERIFY(state.setActivity(PDFOCRActivity::Recognizing));
+    QVERIFY(state.setPagesInWork(state.getRevision(), { 5 }));
+
+    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.size(), qsizetype(1), getTimeLimit());
+    const PDFOCRReplaceReport report = finishedSpy.front().front().value<PDFOCRReplaceReport>();
+    QCOMPARE(report.outcome.status, PDFOCRPartStatus::Done);
+    QCOMPARE(report.leftOutPages, std::vector<PDFInteger>({ 5 }));
+    QCOMPARE(report.changedPages.size(), size_t(pageCount - 1));
+    QCOMPARE(report.occurrences, 2 * (pageCount - 1) - 1);
+    QCOMPARE(wordTexts(&state, 0), QStringList({ QStringLiteral("apple"), QStringLiteral("shake"), QStringLiteral("apple") }));
+    QCOMPARE(wordTexts(&state, 5), QStringList({ QStringLiteral("banana"), QStringLiteral("split"), QStringLiteral("banana") }));
+    QCOMPARE(wordTexts(&state, pageCount - 1), QStringList({ QStringLiteral("cherry"), QStringLiteral("split"), QStringLiteral("apple") }));
+
+    // One undo takes the replacement back and keeps the two corrections
+    session->undo();
+    QCOMPARE(wordTexts(&state, 0), QStringList({ QStringLiteral("banana"), QStringLiteral("shake"), QStringLiteral("banana") }));
+    QCOMPARE(wordTexts(&state, pageCount - 1), QStringList({ QStringLiteral("cherry"), QStringLiteral("split"), QStringLiteral("banana") }));
+    QVERIFY(session->canUndo());
+
+    // A page whose only occurrence the user corrected meanwhile is no page of the step
+    QVERIFY(state.setPagesInWork(state.getRevision(), { }));
+    session->clearHistory();
+    finishedSpy.clear();
+    QVERIFY(job.start(createReplaceRequest(2, QStringLiteral("split"), QStringLiteral("bread"))).isDone());
+    QVERIFY(waitForPages(job, 2));
+    QVERIFY(session->setWordText(1, wordId(&state, 1, QStringLiteral("split")), QStringLiteral("cake")));
+    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.size(), qsizetype(1), getTimeLimit());
+    QCOMPARE(finishedSpy.front().front().value<PDFOCRReplaceReport>().occurrences, 0);
+    QCOMPARE(wordTexts(&state, 1), QStringList({ QStringLiteral("banana"), QStringLiteral("cake"), QStringLiteral("banana") }));
+    QCOMPARE(session->getUndoPages(), std::vector<PDFInteger>({ 1 }));
+}
+
+void OCRReviewTest::replaceJobStopped()
+{
+    // P5: Stop replaces nothing - no step, no signal of the session; the report comes from the event loop. P7: until it
+    // has come no other run starts
+    const int pageCount = PDFOCRReplaceJob::WINDOW_PAGES + 4;
+    PDFOCRDocumentState state(nullptr);
+    setUp(&state, createEmptyDocument(pageCount));
+    for (PDFInteger pageIndex = 0; pageIndex < pageCount; ++pageIndex)
+    {
+        QVERIFY(setResult(&state, createResult(pageIndex, { createLine(QStringLiteral("banana")) })));
+    }
+    PDFOCRReplaceJob job(&state, nullptr);
+    QSignalSpy finishedSpy(&job, &PDFOCRReplaceJob::finished);
+    QSignalSpy pageSpy(state.getSession(), &PDFOCRSession::pageChanged);
+    QSignalSpy undoSpy(state.getSession(), &PDFOCRSession::undoRedoChanged);
+    const PDFOCRReplaceRequest request = createReplaceRequest(pageCount, QStringLiteral("banana"), QStringLiteral("apple"));
+
+    // Without a run a stop is nothing
+    job.stop();
     QCoreApplication::processEvents();
     QCOMPARE(finishedSpy.size(), qsizetype(0));
-    QCOMPARE(wordTexts(&state, 0), QStringList({ QStringLiteral("banana") }));
+
+    QVERIFY(job.start(request).isDone());
+    QVERIFY(waitForPages(job, PDFOCRReplaceJob::WINDOW_PAGES));
+    QCOMPARE(job.start(request).status, PDFOCRPartStatus::Refused);
+    job.stop();
+    job.stop();
+    QCOMPARE(finishedSpy.size(), qsizetype(0));
+    QVERIFY(job.isRunning());
+    const PDFOCRPartOutcome second = job.start(request);
+    QCOMPARE(second.status, PDFOCRPartStatus::Refused);
+    QVERIFY(!second.reason.isEmpty());
+    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.size(), qsizetype(1), getTimeLimit());
+    const PDFOCRReplaceReport report = finishedSpy.front().front().value<PDFOCRReplaceReport>();
+    QCOMPARE(report.outcome.status, PDFOCRPartStatus::Canceled);
+    QCOMPARE(report.occurrences, 0);
+    QVERIFY(report.changedPages.empty());
+    QVERIFY(!job.isRunning());
+    QTest::qWait(50);
+    QCOMPARE(finishedSpy.size(), qsizetype(1));
+    QCOMPARE(pageSpy.size(), qsizetype(0));
+    QCOMPARE(undoSpy.size(), qsizetype(0));
     QVERIFY(!state.getSession()->canUndo());
+    QCOMPARE(wordTexts(&state, 0), QStringList({ QStringLiteral("banana") }));
+
+    // The next run is a whole one; a stop out of a slot of the take-over comes too late
+    connect(state.getSession(), &PDFOCRSession::pageChanged, &job, &PDFOCRReplaceJob::stop);
+    QVERIFY(job.start(request).isDone());
+    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.size(), qsizetype(2), getTimeLimit());
+    QCOMPARE(finishedSpy.back().front().value<PDFOCRReplaceReport>().outcome.status, PDFOCRPartStatus::Done);
+    QCOMPARE(finishedSpy.back().front().value<PDFOCRReplaceReport>().occurrences, pageCount);
+    QCoreApplication::processEvents();
+    QCOMPARE(finishedSpy.size(), qsizetype(2));
+}
+
+void OCRReviewTest::replaceJobEndsWithTheRevision()
+{
+    // P5: a new revision, records moved to other pages and a project loaded over the results stop the run
+    PDFOCRDocumentState state(nullptr);
+    setUp(&state, createEmptyDocument(3));
+    for (PDFInteger pageIndex = 0; pageIndex < 3; ++pageIndex)
+    {
+        QVERIFY(setResult(&state, createResult(pageIndex, { createLine(QStringLiteral("banana")) })));
+    }
+    PDFOCRReplaceJob job(&state, nullptr);
+    QSignalSpy finishedSpy(&job, &PDFOCRReplaceJob::finished);
+    const PDFOCRReplaceRequest request = createReplaceRequest(3, QStringLiteral("banana"), QStringLiteral("apple"));
+
+    QVERIFY(job.start(request).isDone());
+    state.getSession()->renumberPages({ { 0, 1 }, { 1, 0 } }, { });
+    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.size(), qsizetype(1), getTimeLimit());
+    QCOMPARE(finishedSpy.back().front().value<PDFOCRReplaceReport>().outcome.status, PDFOCRPartStatus::Canceled);
+
+    QVERIFY(job.start(request).isDone());
+    setUp(&state, createEmptyDocument(3));
+    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.size(), qsizetype(2), getTimeLimit());
+    QCOMPARE(finishedSpy.back().front().value<PDFOCRReplaceReport>().outcome.status, PDFOCRPartStatus::Canceled);
+    for (PDFInteger pageIndex = 0; pageIndex < 3; ++pageIndex)
+    {
+        QCOMPARE(wordTexts(&state, pageIndex), QStringList({ QStringLiteral("banana") }));
+    }
+    QVERIFY(!state.getSession()->canUndo());
+
+    // A closed document has no report: closed during the window, and closed after a stop
+    for (const bool isStopped : { false, true })
+    {
+        auto closed = std::make_unique<PDFOCRDocumentState>(nullptr);
+        setUp(closed.get(), createEmptyDocument(1));
+        QVERIFY(setResult(closed.get(), createResult(0, { createLine(QStringLiteral("banana")) })));
+        PDFOCRReplaceJob closedJob(closed.get(), nullptr);
+        QSignalSpy closedSpy(&closedJob, &PDFOCRReplaceJob::finished);
+        QVERIFY(closedJob.start(createReplaceRequest(1, QStringLiteral("banana"), QStringLiteral("apple"))).isDone());
+        if (isStopped)
+        {
+            closedJob.stop();
+        }
+        closed.reset();
+        QTRY_VERIFY_WITH_TIMEOUT(!closedJob.isRunning(), getTimeLimit());
+        QCOMPARE(closedSpy.size(), qsizetype(0));
+        QCOMPARE(closedJob.start(request).status, PDFOCRPartStatus::Refused);
+    }
+}
+
+void OCRReviewTest::replaceJobLongLineLeftOut()
+{
+    // P8, SECURITY_TODO item 100: the bound of the alignment holds for the line the work finds
+    PDFOCRDocumentState state(nullptr);
+    setUp(&state, createEmptyDocument(2));
+    const QString pairs = QStringLiteral("a b ").repeated(int(PDFOCRReviewEdits::MaximumAlignedLineWords) / 2);
+    QVERIFY(setResult(&state, createResult(0, { createLine(pairs) })));
+    QVERIFY(setResult(&state, createResult(1, { createLine(QStringLiteral("a b")) })));
+
+    PDFOCRReplaceJob job(&state, nullptr);
+    QSignalSpy finishedSpy(&job, &PDFOCRReplaceJob::finished);
+    QVERIFY(job.start(createReplaceRequest(2, QStringLiteral("a b"), QStringLiteral("x y z"))).isDone());
+    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.size(), qsizetype(1), getTimeLimit());
+    const PDFOCRReplaceReport report = finishedSpy.front().front().value<PDFOCRReplaceReport>();
+    QCOMPARE(report.outcome.status, PDFOCRPartStatus::Done);
+    QCOMPARE(report.occurrences, 1);
+    QCOMPARE(report.changedPages, std::vector<PDFInteger>({ 1 }));
+    QCOMPARE(report.leftOutPages, std::vector<PDFInteger>({ 0 }));
+    QCOMPARE(wordTexts(&state, 0).join(QChar(' ')), pairs.trimmed());
+    QCOMPARE(wordTexts(&state, 1), QStringList({ QStringLiteral("x"), QStringLiteral("y"), QStringLiteral("z") }));
+}
+
+void OCRReviewTest::replaceJobRefusals()
+{
+    // Refused with a reason and without a report: no document, no text to find
+    PDFOCRDocumentState state(nullptr);
+    PDFOCRReplaceJob job(&state, nullptr);
+    PDFOCRReplaceJob orphan(nullptr, nullptr);
+    QSignalSpy finishedSpy(&job, &PDFOCRReplaceJob::finished);
+    const PDFOCRReplaceRequest request = createReplaceRequest(1, QStringLiteral("banana"), QStringLiteral("apple"));
+    for (PDFOCRReplaceJob* current : { &job, &orphan })
+    {
+        const PDFOCRPartOutcome outcome = current->start(request);
+        QCOMPARE(outcome.status, PDFOCRPartStatus::Refused);
+        QVERIFY(!outcome.reason.isEmpty());
+        QVERIFY(!current->isRunning());
+    }
+    setUp(&state, createEmptyDocument(2));
+    const PDFOCRPartOutcome noText = job.start(createReplaceRequest(1, QString(), QStringLiteral("apple")));
+    QCOMPARE(noText.status, PDFOCRPartStatus::Refused);
+    QVERIFY(!noText.reason.isEmpty());
+    QCoreApplication::processEvents();
+    QCOMPARE(finishedSpy.size(), qsizetype(0));
+
+    // A request without a page, or of pages without a record, ends as Done with nothing replaced and no step
+    for (const int pageCount : { 0, 2 })
+    {
+        finishedSpy.clear();
+        QVERIFY(job.start(createReplaceRequest(pageCount, QStringLiteral("banana"), QStringLiteral("apple"))).isDone());
+        QCOMPARE(finishedSpy.size(), qsizetype(0));
+        QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.size(), qsizetype(1), getTimeLimit());
+        const PDFOCRReplaceReport report = finishedSpy.front().front().value<PDFOCRReplaceReport>();
+        QCOMPARE(report.outcome.status, PDFOCRPartStatus::Done);
+        QCOMPARE(report.occurrences, 0);
+        QVERIFY(!state.getSession()->canUndo());
+    }
+
+    // P7: a second start while one runs, also while a stopped one has not reported yet; the first one ends as if alone
+    QVERIFY(setResult(&state, createResult(0, { createLine(QStringLiteral("banana")) })));
+    for (const bool isStopped : { false, true })
+    {
+        finishedSpy.clear();
+        QVERIFY(job.start(createReplaceRequest(1, QStringLiteral("banana"), QStringLiteral("apple"))).isDone());
+        if (isStopped)
+        {
+            job.stop();
+        }
+        const PDFOCRPartOutcome second = job.start(createReplaceRequest(1, QStringLiteral("apple"), QStringLiteral("cherry")));
+        QCOMPARE(second.status, PDFOCRPartStatus::Refused);
+        QVERIFY(!second.reason.isEmpty());
+        QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.size(), qsizetype(1), getTimeLimit());
+        QCOMPARE(finishedSpy.front().front().value<PDFOCRReplaceReport>().outcome.status, isStopped ? PDFOCRPartStatus::Canceled : PDFOCRPartStatus::Done);
+        QCOMPARE(wordTexts(&state, 0), QStringList({ QStringLiteral("apple") }));
+    }
+}
+
+void OCRReviewTest::replaceJobDeletedByItsReceivers()
+{
+    // The job deleted while its work runs, by a slot of the take-over and by a slot of its report
+    PDFOCRDocumentState state(nullptr);
+    setUp(&state, createEmptyDocument(3));
+    const PDFOCRReplaceRequest request = createReplaceRequest(3, QStringLiteral("banana"), QStringLiteral("apple"));
+    for (int step = 0; step < 3; ++step)
+    {
+        for (PDFInteger pageIndex = 0; pageIndex < 3; ++pageIndex)
+        {
+            QVERIFY(setResult(&state, createResult(pageIndex, { createLine(QStringLiteral("banana")) })));
+        }
+        state.getSession()->clearHistory();
+
+        QPointer<PDFOCRReplaceJob> job = new PDFOCRReplaceJob(&state, nullptr);
+        int reports = 0;
+        QObject context;
+        connect(job.data(), &PDFOCRReplaceJob::finished, &context, [&reports, &job, step]()
+        {
+            ++reports;
+            if (step == 2)
+            {
+                delete job.data();
+            }
+        });
+        if (step == 1)
+        {
+            connect(state.getSession(), &PDFOCRSession::pageChanged, &context, [&job]() { delete job.data(); });
+        }
+        QVERIFY(job->start(request).isDone());
+        if (step == 0)
+        {
+            delete job.data();
+            QTest::qWait(50);
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(!job, getTimeLimit());
+        QCOMPARE(reports, step == 2 ? 1 : 0);
+
+        // The step of the take-over is whole, whoever deletes the job in it
+        QCOMPARE(state.getSession()->canUndo(), step > 0);
+        QCOMPARE(wordTexts(&state, 2), QStringList({ step > 0 ? QStringLiteral("apple") : QStringLiteral("banana") }));
+    }
 }
 
 QTEST_MAIN(OCRReviewTest)

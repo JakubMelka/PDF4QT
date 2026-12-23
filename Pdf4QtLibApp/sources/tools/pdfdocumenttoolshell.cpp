@@ -587,10 +587,15 @@ PDFDocumentToolShell::~PDFDocumentToolShell()
     deleteParts();
 
     // The GUI goes first: it uses the model and the runner. Each pointer is cleared first:
-    // a slot of the end of an object may ask this shell (the destructor runs only once).
-    PDFDocumentToolGUI* gui = m_gui.data();
+    // a slot of the end of an object may ask this shell (the destructor runs only once). The open
+    // question of the GUI ends while the GUI is whole: its end runs slots, never from ~PDFDocumentToolGUI.
+    QPointer<PDFDocumentToolGUI> gui = m_gui;
     m_gui = nullptr;
-    delete gui;
+    if (gui)
+    {
+        gui->endCloseQuestion();
+    }
+    delete gui.data();
     PDFDocumentToolRunner* runner = m_runner.data();
     m_runner = nullptr;
     if (runner)
@@ -1015,7 +1020,7 @@ void PDFDocumentToolShell::close()
     {
         // The question of the unsaved work of a tool, which has ended without the user (a lock, a lost document):
         // it goes as its Keep (the GUI's slots run, a leave waiting for it goes on); an answered one is left alone;
-        // the destructor of the GUI closes it in the destructor of the shell
+        // the destructor of the shell closes it before it deletes the GUI (endCloseQuestion)
         openQuestion->reject();
         if (PDFDeferredDeletion::isRetired(this))
         {

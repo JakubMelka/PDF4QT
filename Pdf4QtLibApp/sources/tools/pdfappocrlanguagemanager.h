@@ -233,9 +233,10 @@ public:
 ///
 /// Ownership: the questions and the import dialog are parented to the window and owned by the dialog
 /// (PDFDeferredDeletion::setOwner); the runtime is held by QPointer and connected by PDFDeferredDeletion::connect. The
-/// dialog belongs to the window: closing a tool page or the batch tab does not touch it; the end of the runtime closes it
-/// (its owner, the opener, is a child of the runtime). The retire hook cuts the runtime. Emits nothing of its own. GUI
-/// thread.
+/// dialog goes with its requester (setRequester): it is retired when the object that asked for it is retired - so with
+/// its page, tool or tab - or deleted; the end of the runtime closes it too (its owner, the opener, is a child of the
+/// runtime). The retire hook cuts the runtime and asks nothing: the downloads belong to the runtime and go on. Emits
+/// nothing of its own. GUI thread.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppOcrLanguageManagerDialog : public PDFAppCardDialog, public PDFRetirable
 {
     Q_OBJECT
@@ -258,6 +259,9 @@ public:
 
     /// A new request of the opener: the models of \p request are selected (those the table shows)
     void applyRequest(const PDFOCRLanguageManagerRequest& request);
+
+    /// The dialog goes with \p requester from now on, the previous one is forgotten; nullptr = it stays until its answer
+    void setRequester(QObject* requester);
 
     /// The identifiers of the selected rows, in the order of the rows
     QStringList getSelectedIds() const;
@@ -371,6 +375,8 @@ private:
     void onCloseAnswered(pdf::PDFAppDocumentChoice choice);
     void onRemoveAnswered(pdf::PDFAppDocumentChoice choice);
     void onImportAnswered(int code);
+    void onRequesterGone(QObject* requester);
+    void onRequesterDeleted();
 
     static FolderOpener& getFolderOpener();
 
@@ -382,6 +388,8 @@ private:
     QStringList m_pendingRemoveIds;             ///< The models of the open question of frame 124
     bool m_isRebuildQueued = false;
     bool m_isCloseRequested = false;            ///< The dialog ends (done was called): nothing starts any more
+    bool m_isRequesterDeleted = false;          ///< The requester was deleted without retire: the retire is on its way
+    QMetaObject::Connection m_requesterConnection;  ///< The end of the requester (the requester itself is not kept)
 
     QPointer<PDFLineEdit> m_search;
     QPointer<PDFAppOcrChoiceBox> m_modelsBox;
@@ -411,9 +419,10 @@ private:
 
 /// THE OPENER OF THE LANGUAGE MANAGER (PDFOCRLanguageManagerOpener of the runtime, part (d)): a child of the runtime,
 /// installed once per runtime (install). A request finds the window of its requester (the active window without one)
-/// and raises the dialog of that window, or creates it (parented to the window, owned by the opener) and shows it
-/// application modal without a nested event loop (PDFAppDialogAnswer::show); the answer of the dialog retires it. The
-/// end of the runtime ends the opener and so its dialogs. GUI thread.
+/// and raises the dialog of that window, or creates it (parented to the window, owned by the opener) and shows it modal
+/// to the window without a nested event loop (PDFAppDialogAnswer::show); the answer of the dialog retires it, and so does
+/// the end of its requester (PDFAppOcrLanguageManagerDialog::setRequester; the requester of the last request decides). A
+/// retired requester opens nothing. The end of the runtime ends the opener and so its dialogs. GUI thread.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppOcrLanguageManagerOpener : public QObject, public PDFOCRLanguageManagerOpener
 {
     Q_OBJECT

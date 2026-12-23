@@ -1211,6 +1211,83 @@ public:
         return wasPassQueued && wasDialogOpen;
     }
 
+    /// Stage O7 (PERF): the texts typed over the ones of the last search, Replace All over all results and its
+    /// confirmation answered by its button. \returns the replacement runs outside of the thread now (no turn of the event
+    /// loop since the answer)
+    static bool confirmReplaceAll(ToolPagesLifetimeRun& run, const QString& text, const QString& replacement)
+    {
+        GUI* current = gui(run);
+        pdf::PDFAppOcrPanelPart* panel = current ? current->getPanelPart() : nullptr;
+        if (!panel || !panel->setCurrentTab(pdf::PDFAppOcrPanelPart::TabFind))
+        {
+            return false;
+        }
+        Steps::settle();
+        if (pdf::PDFAppOcrFindPart* part = findPart(run))
+        {
+            part->getFindField()->selectAll();
+            QTest::keyClicks(part->getFindField(), text);
+        }
+        if (pdf::PDFAppOcrFindPart* part = findPart(run))
+        {
+            part->getReplaceField()->selectAll();
+            QTest::keyClicks(part->getReplaceField(), replacement);
+        }
+        queueSearchPass(run);
+        Steps::settle();
+        if (pdf::PDFAppOcrFindPart* part = findPart(run))
+        {
+            Steps::click(part->getReplaceAllButton());
+        }
+        pdf::PDFAppOcrFindPart* part = findPart(run);
+        pdf::PDFAppDocumentChoiceDialog* dialog = part ? part->getReplaceDialog() : nullptr;
+        QPushButton* button = dialog ? dialog->getChoiceButton(pdf::PDFAppDocumentChoice::Save) : nullptr;
+        if (!button)
+        {
+            return false;
+        }
+        QTest::mouseClick(button, Qt::LeftButton);
+        part = findPart(run);
+        return part && part->isReplacing();
+    }
+
+    /// Stage O7 (PERF): Replace All stopped by its button while its work runs, then one that ends (its take-over sends
+    /// pageChanged of every page) and its undo. The discovery run fails when no replacement ran.
+    static bool replaceAllRunning(ToolPagesLifetimeRun& run)
+    {
+        const bool wasFirstRunning = confirmReplaceAll(run, QStringLiteral("line"), QStringLiteral("lane"));
+        if (pdf::PDFAppOcrFindPart* part = findPart(run))
+        {
+            // The button appears after 300 ms; its signal is the way of the user, whatever the speed of the machine
+            part->getStopButton()->click();
+        }
+        Steps::settle();
+
+        const bool wasSecondRunning = confirmReplaceAll(run, QStringLiteral("line"), QStringLiteral("lane"));
+        QElapsedTimer elapsed;
+        elapsed.start();
+        while (findPart(run) && findPart(run)->isReplacing() && elapsed.elapsed() < 10000)
+        {
+            Steps::settle();
+        }
+
+        pdf::PDFAppOcrWorkspace* current = workspace(run);
+        const bool wasReplaced = current && current->getState()->getSession()->canUndo();
+        if (wasReplaced)
+        {
+            current->getState()->getSession()->undo();
+            Steps::settle();
+        }
+        return wasFirstRunning && wasSecondRunning && wasReplaced;
+    }
+
+    /// Stage O7 (PERF): the panel built again while a Replace All runs
+    static bool rebuildDuringReplace(ToolPagesLifetimeRun& run)
+    {
+        const bool wasRunning = confirmReplaceAll(run, QStringLiteral("line"), QStringLiteral("lane"));
+        return switchLanguage(run) && wasRunning;
+    }
+
     /// A change of the language: the shell builds the right panel again (attachPanel of every contribution).
     /// \returns the panel was built again - the old panel is gone (or retired) and the GUI has a new one (R11c-9: a
     /// step whose state was not reached fails the discovery run)
@@ -1569,6 +1646,26 @@ public:
         {
             Steps::key(view, Qt::Key_Escape);
         }
+
+        // Stage O7: a region by the keyboard - the first corner, the opposite corner, the write; every key may delete
+        // the tool
+        current = gui(run);
+        regions = current && current->getWorkspace() ? pdf::PDFAppOcrCanvasRegions::get(current->getWorkspace()) : nullptr;
+        if (!regions || !regions->startDrawing(pdf::PDFOCRRegionType::Exclude).isDone())
+        {
+            return true;
+        }
+        for (const Qt::Key key : { Qt::Key_Right, Qt::Key_Return, Qt::Key_Right, Qt::Key_Down })
+        {
+            for (int i = 0; view && i < (key == Qt::Key_Return ? 1 : 20); ++i)
+            {
+                Steps::key(view, key);
+            }
+        }
+        if (view)
+        {
+            Steps::key(view, Qt::Key_Return);
+        }
         return true;
     }
 
@@ -1683,6 +1780,14 @@ public:
         sendMouse(view, QEvent::MouseButtonPress, toView(cornerCanvas.data(), QPointF(300, 400)));
         sendMouse(view, QEvent::MouseMove, toView(cornerCanvas.data(), QPointF(280, 380)));
         sendMouse(view, QEvent::MouseButtonRelease, toView(cornerCanvas.data(), QPointF(280, 380)));
+        for (const Qt::Key key : { Qt::Key_Tab, Qt::Key_Left })
+        {
+            // Stage O7: the next corner, its place told after a delay (the timer waits when the tool is closed)
+            if (view)
+            {
+                Steps::key(view, key);
+            }
+        }
         if (view)
         {
             Steps::key(view, Qt::Key_Escape);
@@ -2538,6 +2643,7 @@ void ToolPagesLifetimePackages::registerOcrScenarios(std::vector<ToolPagesLifeti
         steps->push_back(&H::rebuildWithReviewMenu);
         steps->push_back(&H::rebuildWithPopup);
         steps->push_back(&H::rebuildWithFind);
+        steps->push_back(&H::rebuildDuringReplace);
         steps->push_back(&H::rebuildDuringRerun);
     };
     scenarios->push_back(rebuild);
@@ -2555,6 +2661,7 @@ void ToolPagesLifetimePackages::registerOcrScenarios(std::vector<ToolPagesLifeti
         steps->push_back(&H::waitForPass);
         steps->push_back(&H::recognizeAll);
         steps->push_back(&H::findReplaceAll);
+        steps->push_back(&H::replaceAllRunning);
         steps->push_back(&H::rerunWord);
         steps->push_back(&H::compareCorrectedPages);
     };

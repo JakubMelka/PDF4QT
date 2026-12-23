@@ -90,6 +90,16 @@ private:
 /// PDFAppClearToolHistoryDialog). The row Language says, when the translation of
 /// the chosen language could not be loaded (English is shown then).
 ///
+/// Below Tool history: the custom row Language models of text recognition (Recognize
+/// Text, stage O7) with the number of the installed models and Manage OCR languages…,
+/// which opens the language manager of the window. It has no setting: Restore defaults
+/// does not know it. The number is the one of the models under the filter Installed and
+/// built-in of the language manager without the orientation data (osd), which are no
+/// language; hidden models are counted. The list of the models is read by the runtime (off this
+/// thread) once, when the row is first shown, and followed by the signals of the
+/// runtime. Without an engine the row stays (the help and the assistant lead to it),
+/// its button is disabled and the description says why.
+///
 /// The language itself is applied by PDFAppTranslator of the context (also a change
 /// of another instance); a lowered Recent files limit trims the history by the
 /// context (PDFAppContext::applyRecentLimit).
@@ -126,21 +136,53 @@ public:
     /// Number of the recorded runs shown by the row Tool history
     qint64 getShownRunCount() const { return m_shownRunCount; }
 
+    /// Anchor of the row Language models of text recognition (/settings/general#text-recognition-models)
+    static QString getTextRecognitionAnchor() { return QStringLiteral("text-recognition-models"); }
+
+    /// Base description of the row (without the number of the models)
+    static QString getTextRecognitionDescription();
+
+    /// Text of the number of the models: "3 models installed", "no models installed"
+    static QString getModelCountText(int models);
+
+    /// Why the button is disabled: the build has no engine of the recognition
+    static QString getNoEngineText();
+
+    /// Row Language models of text recognition and its button Manage OCR languages…
+    PDFAppSettingRow* getTextRecognitionRow() const { return m_textRecognitionRow; }
+    QPushButton* getManageLanguagesButton() const { return m_manageLanguagesButton; }
+
+    /// Number of the installed models shown by the row (-1 = the list was not read yet,
+    /// or there is no engine)
+    int getShownModelCount() const { return m_shownModelCount; }
+
     virtual void refresh(const QString& topic, const QString& key) override;
 
 protected:
     virtual void finishContent() override;
+    virtual bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
     void updateToolHistory();
     void updateLanguageRow();
+    void updateTextRecognitionRow();
     void onClearHistoryClicked();
     void onClearHistoryDialogFinished(int result);
+
+    /// The row was shown (from the event loop): the list of the models is read once
+    void onTextRecognitionRowShown();
+
+    /// Manage OCR languages… was clicked (from the event loop)
+    void onManageLanguagesRequested();
 
     QPointer<PDFAppSettingRow> m_toolHistoryRow;
     QPointer<QPushButton> m_clearHistoryButton;
     QPointer<PDFAppClearToolHistoryDialog> m_clearHistoryDialog;
+    QPointer<PDFAppSettingRow> m_textRecognitionRow;
+    QPointer<QPushButton> m_manageLanguagesButton;
     qint64 m_shownRunCount = 0;
+    int m_shownModelCount = -1;
+    bool m_isModelListRequested = false;
 };
 
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppGeneralSettingsSectionFactory : public PDFAppSettingsSectionFactory

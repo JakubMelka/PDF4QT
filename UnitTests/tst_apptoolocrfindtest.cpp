@@ -51,6 +51,9 @@
 #include <QDeadlineTimer>
 #include <QLabel>
 #include <QPushButton>
+#include <QThread>
+#include <QTimer>
+#include <QTimerEvent>
 #include <QVBoxLayout>
 
 #include <map>
@@ -270,6 +273,7 @@ private slots:
     // Replace All
     void replaceAllDialog();
     void replaceAllCountedAgain();
+    void replaceAllCountedAgainWhileRunning();
     void replaceAllRowsBounded();
     void replaceAllWithoutAnEditablePage();
     void replaceAllCanceled();
@@ -281,6 +285,14 @@ private slots:
     void countsKeptOverAnalyses();
     void confirmedReplaceRunsWithItsKey();
     void confirmedReplaceCoversTheDialogsPages();
+
+    // Replace All off the GUI thread (stage O7, PERF)
+    void replaceShowsItsProgress();
+    void replaceStopped();
+    void replaceEndsWithTheRevision();
+    void replaceEndsWithThePanel();
+    void replaceAnnouncements();
+    void replaceKeepsTheFocus();
 
     // The rest
     void contextAndLineStart();
@@ -295,8 +307,17 @@ private:
     /// A label of the widget shows the text
     static bool hasText(const QWidget* widget, const QString& text);
 
-    /// Runs the event loop until the part waits for nothing (bounded by the scaled timeout)
+    /// Runs the event loop until the part waits for nothing: no counting pass, no running Replace All (bounded by the
+    /// scaled timeout)
     static bool waitForSearch(const PDFAppOcrFindPart* part);
+
+    /// \p pageCount pages "a deve1oped page"; Replace All of "deve1oped" by "developed" over all of them, confirmed in
+    /// its dialog: the replacement runs and the event loop has not run since
+    static bool startReplace(OCRFindFixture& fixture, int pageCount);
+
+    /// Lets REPLACE_PROGRESS_DELAY pass without the event loop (the job cannot end) and gives the timer of the progress
+    /// one timeout
+    static bool showProgress(PDFAppOcrFindPart* part);
 };
 
 void AppToolOcrFindTest::initTestCase()
@@ -337,11 +358,49 @@ bool AppToolOcrFindTest::hasText(const QWidget* widget, const QString& text)
 bool AppToolOcrFindTest::waitForSearch(const PDFAppOcrFindPart* part)
 {
     QDeadlineTimer deadline(10000 * qMax(1, qEnvironmentVariableIntValue("PDF4QT_TEST_TIMEOUT_FACTOR")));
-    while (part->isSearching() && !deadline.hasExpired())
+    while ((part->isSearching() || part->isReplacing()) && !deadline.hasExpired())
     {
         QCoreApplication::processEvents();
     }
-    return !part->isSearching();
+    return !part->isSearching() && !part->isReplacing();
+}
+
+bool AppToolOcrFindTest::startReplace(OCRFindFixture& fixture, int pageCount)
+{
+    for (PDFInteger pageIndex = 0; pageIndex < pageCount; ++pageIndex)
+    {
+        if (!fixture.setResult(pageIndex, { QStringLiteral("a deve1oped page") }))
+        {
+            return false;
+        }
+    }
+    fixture.workspace->setCurrentPage(0);
+    PDFAppOcrFindPart* part = fixture.createPart();
+    fixture.host->show();
+    fixture.chooseScope(PDFAppOcrFindScope::AllResults);
+    OCRFindFixture::type(part->getFindField(), QStringLiteral("deve1oped"));
+    OCRFindFixture::type(part->getReplaceField(), QStringLiteral("developed"));
+    if (!part->replaceAll() || !waitForSearch(part) || !part->getReplaceDialog())
+    {
+        return false;
+    }
+    part->getReplaceDialog()->getChoiceButton(PDFAppDocumentChoice::Save)->click();
+    return part->isReplacing() && part->getReplaceJob()->isRunning();
+}
+
+bool AppToolOcrFindTest::showProgress(PDFAppOcrFindPart* part)
+{
+    QThread::msleep(PDFAppOcrFindPart::REPLACE_PROGRESS_DELAY + 20);
+    for (QTimer* timer : part->findChildren<QTimer*>(Qt::FindDirectChildrenOnly))
+    {
+        if (timer->interval() == PDFAppOcrFindPart::REPLACE_POLL_INTERVAL && timer->isActive())
+        {
+            QTimerEvent event(timer->timerId());
+            QCoreApplication::sendEvent(timer, &event);
+            return true;
+        }
+    }
+    return false;
 }
 
 // -------------------------------------------------------------------------
@@ -950,6 +1009,23 @@ void AppToolOcrFindTest::replaceAllCountedAgain()
     QCOMPARE(fixture.getSession()->getUndoPages(), std::vector<PDFInteger>({ 2, 11 }));
 }
 
+void AppToolOcrFindTest::replaceAllCountedAgainWhileRunning()
+{
+    // The dialog is answered and the replacement runs; a word of a page with an occurrence is corrected before its result
+    // is taken over (R14b-2). The line says what is true here too: the pages changed meanwhile - not "after the dialog
+    // was opened". Three pages were announced, two are replaced
+    OCRFindFixture fixture(3);
+    QVERIFY(startReplace(fixture, 3));
+    PDFAppOcrFindPart* part = fixture.part;
+    QVERIFY(fixture.getSession()->setWordText(1, fixture.wordId(1, QStringLiteral("deve1oped")), QStringLiteral("evolved")));
+    QVERIFY(part->isReplacing());
+    QVERIFY(waitForSearch(part));
+    QCOMPARE(part->getInfoLabel()->text(), QStringLiteral("2 occurrences replaced on 2 pages. Some pages changed meanwhile: the occurrences were counted again."));
+    QCOMPARE(fixture.pageText(0), QStringLiteral("a developed page"));
+    QCOMPARE(fixture.pageText(1), QStringLiteral("a evolved page"));
+    QCOMPARE(fixture.pageText(2), QStringLiteral("a developed page"));
+}
+
 void AppToolOcrFindTest::replaceAllRowsBounded()
 {
     OCRFindFixture fixture(3);
@@ -1547,10 +1623,13 @@ void AppToolOcrFindTest::confirmedReplaceRunsWithItsKey()
     searchData.isWholeWords = true;
     dialog->getChoiceButton(PDFAppDocumentChoice::Save)->click();
 
-    // ... and the user types into the field Find right after the answer: the confirmed replacement is not canceled
+    // ... and the user types into the field Find right after the answer, while the replacement runs: the confirmed
+    // replacement is not canceled
+    QVERIFY(part->isReplacing());
     OCRFindFixture::type(part->getFindField(), QStringLiteral("other"));
-    AppDocumentFixture::settle();
-    QVERIFY(!part->isSearching());
+    QVERIFY(part->isReplacing());
+    QVERIFY(waitForSearch(part));
+    QCOMPARE(part->getInfoLabel()->text(), QStringLiteral("7 occurrences replaced on 5 pages."));
     QCOMPARE(fixture.pageText(7), QStringLiteral("in a market that developed slowly in 2025"));
     QCOMPARE(fixture.getSession()->getUndoPages(), std::vector<PDFInteger>({ 2, 7, 11, 18, 22 }));
 }
@@ -1576,10 +1655,262 @@ void AppToolOcrFindTest::confirmedReplaceCoversTheDialogsPages()
     // A new result of page 1 with the text while the question is open
     QVERIFY(fixture.setResult(0, { QStringLiteral("a newly deve1oped page") }));
     dialog->getChoiceButton(PDFAppDocumentChoice::Save)->click();
-    AppDocumentFixture::settle();
+    QVERIFY(waitForSearch(part));
     QCOMPARE(part->getInfoLabel()->text(), QStringLiteral("7 occurrences replaced on 5 pages."));
     QCOMPARE(fixture.pageText(0), QStringLiteral("a newly deve1oped page"));
     QCOMPARE(fixture.getSession()->getUndoPages(), std::vector<PDFInteger>({ 2, 7, 11, 18, 22 }));
+}
+
+// -------------------------------------------------------------------------
+// Replace All off the GUI thread (stage O7, PERF)
+// -------------------------------------------------------------------------
+
+void AppToolOcrFindTest::replaceShowsItsProgress()
+{
+    // P6, P7: the answer returns at once; the first window of 32 of the 100 pages is computed outside of the thread
+    const int pageCount = 100;
+    OCRFindFixture fixture(pageCount);
+    QVERIFY(startReplace(fixture, pageCount));
+    PDFAppOcrFindPart* part = fixture.part;
+    QVERIFY(!fixture.getSession()->canUndo());
+    QVERIFY(part->getInfoLabel()->isHidden());
+    QVERIFY(part->getStopButton()->isHidden());
+
+    // Both buttons say why they are disabled, and nothing starts a second action
+    for (QPushButton* button : { part->getFindNextButton(), part->getReplaceAllButton() })
+    {
+        QVERIFY(!button->isEnabled());
+        QCOMPARE(button->toolTip(), QStringLiteral("Replace All is running. Wait until it ends or stop it."));
+        QCOMPARE(button->accessibleDescription(), button->toolTip());
+    }
+    QVERIFY(!part->findNext());
+    QVERIFY(!part->replaceAll());
+
+    // After 300 ms: the page in work and Stop
+    QVERIFY(showProgress(part));
+    QCOMPARE(part->getReplaceJob()->getDone(), PDFOCRReplaceJob::WINDOW_PAGES);
+    QCOMPARE(part->getInfoLabel()->text(), QStringLiteral("Replacing on page 33 of 100"));
+    QCOMPARE(part->getStatusText(), QStringLiteral("Replacing on page 33 of 100"));
+    QVERIFY(part->getInfoLabel()->isVisible());
+    QVERIFY(part->getStopButton()->isVisible());
+    QCOMPARE(part->getStopButton()->text(), QStringLiteral("Stop"));
+    QCOMPARE(part->getStopButton()->accessibleName(), QStringLiteral("Stop Replace All"));
+
+    // A text typed meanwhile leaves the line of the replacement and the buttons alone
+    OCRFindFixture::type(part->getFindField(), QStringLiteral("page"));
+    QCOMPARE(part->getInfoLabel()->text(), QStringLiteral("Replacing on page 33 of 100"));
+    QVERIFY(!part->getFindNextButton()->isEnabled());
+
+    // The end: one step, the line of the result, the buttons back
+    QVERIFY(waitForSearch(part));
+    QCOMPARE(part->getInfoLabel()->text(), QStringLiteral("100 occurrences replaced on 100 pages."));
+    QVERIFY(part->getStopButton()->isHidden());
+    QVERIFY(part->getFindNextButton()->isEnabled());
+    QVERIFY(part->getFindNextButton()->toolTip().isEmpty());
+    QVERIFY(part->getReplaceAllButton()->isEnabled());
+    QCOMPARE(fixture.pageText(99), QStringLiteral("a developed page"));
+    fixture.getSession()->undo();
+    QVERIFY(!fixture.getSession()->canUndo());
+    QCOMPARE(fixture.pageText(99), QStringLiteral("a deve1oped page"));
+}
+
+void AppToolOcrFindTest::replaceStopped()
+{
+    // P5: Stop replaces nothing and says it; the next Replace All runs
+    const int pageCount = 100;
+    OCRFindFixture fixture(pageCount);
+    QVERIFY(startReplace(fixture, pageCount));
+    PDFAppOcrFindPart* part = fixture.part;
+    QVERIFY(showProgress(part));
+    part->getStopButton()->click();
+    QVERIFY(waitForSearch(part));
+    QCOMPARE(part->getInfoLabel()->text(), QStringLiteral("Replace All was stopped. Nothing was replaced."));
+    QCOMPARE(part->getStatusText(), QStringLiteral("Nothing was replaced"));
+    QVERIFY(part->getStopButton()->isHidden());
+    QVERIFY(part->getReplaceAllButton()->isEnabled());
+    QVERIFY(!fixture.getSession()->canUndo());
+    QCOMPARE(fixture.pageText(0), QStringLiteral("a deve1oped page"));
+
+    QVERIFY(part->replaceAll());
+    QVERIFY(waitForSearch(part));
+    QVERIFY(part->getReplaceDialog());
+    part->getReplaceDialog()->getChoiceButton(PDFAppDocumentChoice::Save)->click();
+    QVERIFY(waitForSearch(part));
+    QCOMPARE(part->getInfoLabel()->text(), QStringLiteral("100 occurrences replaced on 100 pages."));
+}
+
+void AppToolOcrFindTest::replaceEndsWithTheRevision()
+{
+    // P5: a new version of the document ends the replacement as Stop does
+    const int pageCount = 40;
+    OCRFindFixture fixture(pageCount);
+    QVERIFY(startReplace(fixture, pageCount));
+    PDFAppOcrFindPart* part = fixture.part;
+    QVERIFY(fixture.workspace->setDocument(OCRFindFixture::createDocument(pageCount), 2, QString(), PDFDocumentToolRenderContext()));
+    QVERIFY(waitForSearch(part));
+    QCOMPARE(part->getInfoLabel()->text(), QStringLiteral("Replace All was stopped. Nothing was replaced."));
+    QVERIFY(!fixture.getSession()->canUndo());
+    QCOMPARE(fixture.pageText(0), QStringLiteral("a deve1oped page"));
+}
+
+void AppToolOcrFindTest::replaceEndsWithThePanel()
+{
+    const int pageCount = 40;
+
+    // The panel built again (a change of the language): the replacement of the old part ends, the new part says it
+    {
+        OCRFindFixture fixture(pageCount);
+        QVERIFY(startReplace(fixture, pageCount));
+        QPointer<PDFAppOcrFindPart> part = fixture.part;
+        QPointer<PDFOCRReplaceJob> job = part->getReplaceJob();
+        QVERIFY(showProgress(part));
+        PDFDeferredDeletion::retire(fixture.page);
+        QVERIFY(job);
+        QCOMPARE(job->getTotal(), 0);
+        fixture.page = new QWidget(fixture.host.get());
+        new QVBoxLayout(fixture.page);
+        PDFAppOcrFindPart* rebuilt = fixture.createPart();
+        QCOMPARE(rebuilt->getInfoLabel()->text(), QStringLiteral("Replace All was stopped. Nothing was replaced."));
+        QVERIFY(rebuilt->getStopButton()->isHidden());
+        QVERIFY(rebuilt->getReplaceAllButton()->isEnabled());
+        AppDocumentFixture::settle();
+        QTest::qWait(50);
+        QVERIFY(!part);
+        QVERIFY(!job);
+        QVERIFY(!fixture.getSession()->canUndo());
+        QCOMPARE(fixture.pageText(0), QStringLiteral("a deve1oped page"));
+        QCOMPARE(rebuilt->getInfoLabel()->text(), QStringLiteral("Replace All was stopped. Nothing was replaced."));
+
+        // Said once: a third panel after another search shows that search
+        QVERIFY(rebuilt->findNext());
+        QVERIFY(waitForSearch(rebuilt));
+        QVERIFY2(rebuilt->getInfoLabel()->text().startsWith(QStringLiteral("Found on page 1, ")), qPrintable(rebuilt->getInfoLabel()->text()));
+    }
+
+    // The workspace shut down (the tool is closed), then deleted while the replacement runs: nothing is replaced and the
+    // part, which still lives, ends its run without a report
+    for (const bool isDeleted : { false, true })
+    {
+        OCRFindFixture fixture(pageCount);
+        QVERIFY(startReplace(fixture, pageCount));
+        QPointer<PDFAppOcrFindPart> part = fixture.part;
+        QSignalSpy spy(part.data(), &PDFAppOcrFindPart::announcementRequested);
+        if (isDeleted)
+        {
+            fixture.workspace.reset();
+        }
+        else
+        {
+            fixture.workspace->shutDown();
+        }
+        QVERIFY(waitForSearch(part));
+        QTest::qWait(50);
+        QVERIFY(part);
+        QVERIFY(!part->getReplaceJob()->isRunning());
+        QVERIFY(!part->getReplaceAllButton()->isEnabled());
+        QCOMPARE(spy.size(), qsizetype(0));
+        PDFDeferredDeletion::retire(part);
+        AppDocumentFixture::settle();
+        QVERIFY(!part);
+    }
+
+    // The part closed by a slot of its own announcement at the end
+    {
+        OCRFindFixture fixture(pageCount);
+        QVERIFY(startReplace(fixture, pageCount));
+        QPointer<PDFAppOcrFindPart> part = fixture.part;
+        connect(part.data(), &PDFAppOcrFindPart::announcementRequested, fixture.host.get(), [part]() { delete part.data(); });
+        QTRY_VERIFY(!part);
+        QCOMPARE(fixture.pageText(0), QStringLiteral("a developed page"));
+        AppDocumentFixture::settle();
+    }
+}
+
+void AppToolOcrFindTest::replaceAnnouncements()
+{
+    // The texts for a screen reader: the start once the progress is shown, at most every tenth, the end - never per page
+    const int pageCount = 1000;
+    OCRFindFixture fixture(pageCount);
+    QVERIFY(startReplace(fixture, pageCount));
+    PDFAppOcrFindPart* part = fixture.part;
+    QSignalSpy spy(part, &PDFAppOcrFindPart::announcementRequested);
+    QVERIFY(showProgress(part));
+    QCOMPARE(spy.size(), qsizetype(1));
+    QCOMPARE(spy.back().front().toString(), QStringLiteral("Replace All has started on 1,000 pages."));
+    QVERIFY(showProgress(part));
+    QCOMPARE(spy.size(), qsizetype(1));
+
+    // Past some windows of the event loop: the tenth reached, once
+    QDeadlineTimer deadline(10000 * qMax(1, qEnvironmentVariableIntValue("PDF4QT_TEST_TIMEOUT_FACTOR")));
+    while (part->isReplacing() && part->getReplaceJob()->getDone() < 200 && !deadline.hasExpired())
+    {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 1);
+    }
+    QVERIFY(part->isReplacing());
+    QVERIFY(showProgress(part));
+    const int percent = part->getReplaceJob()->getDone() / 100 * 10;
+    QVERIFY(percent >= 20);
+    QCOMPARE(spy.back().front().toString(), QStringLiteral("Replace All: %1 % done.").arg(percent));
+    const qsizetype announced = spy.size();
+    QVERIFY(showProgress(part));
+    QCOMPARE(spy.size(), announced);
+
+    QVERIFY(waitForSearch(part));
+    QCOMPARE(spy.back().front().toString(), QStringLiteral("1,000 occurrences replaced on 1,000 pages."));
+    QVERIFY2(spy.size() <= 11, qPrintable(QString::number(spy.size())));
+
+    // The other ends say the info line too: found, not found, refused
+    spy.clear();
+    OCRFindFixture::type(part->getFindField(), QStringLiteral("developed"));
+    QVERIFY(part->findNext());
+    QVERIFY(waitForSearch(part));
+    QCOMPARE(spy.size(), qsizetype(1));
+    QCOMPARE(spy.back().front().toString(), part->getInfoLabel()->text());
+    OCRFindFixture::type(part->getFindField(), QStringLiteral("xyz"));
+    QVERIFY(part->findNext());
+    QVERIFY(waitForSearch(part));
+    QCOMPARE(spy.back().front().toString(), QStringLiteral("“xyz” was not found in the recognized text."));
+    OCRFindFixture::type(part->getReplaceField(), QStringLiteral("x y"));
+    QVERIFY(part->replaceAll());
+    QCOMPARE(spy.back().front().toString(), QStringLiteral("Nothing was replaced. %1").arg(PDFAppOcrFindPart::getSpaceInReplacementText()));
+    QCOMPARE(spy.size(), qsizetype(3));
+}
+
+void AppToolOcrFindTest::replaceKeepsTheFocus()
+{
+    // The button Replace All has the focus when the answer disables it: the focus waits at Stop and returns
+    const int pageCount = 40;
+    OCRFindFixture fixture(pageCount);
+    for (PDFInteger pageIndex = 0; pageIndex < pageCount; ++pageIndex)
+    {
+        QVERIFY(fixture.setResult(pageIndex, { QStringLiteral("a deve1oped page") }));
+    }
+    PDFAppOcrFindPart* part = fixture.createPart();
+    fixture.host->show();
+    QVERIFY(QTest::qWaitForWindowActive(fixture.host.get()));
+    fixture.chooseScope(PDFAppOcrFindScope::AllResults);
+    OCRFindFixture::type(part->getFindField(), QStringLiteral("deve1oped"));
+    OCRFindFixture::type(part->getReplaceField(), QStringLiteral("developed"));
+
+    for (const bool isMoved : { false, true })
+    {
+        part->getReplaceAllButton()->setFocus();
+        QTest::keyClick(part->getReplaceAllButton(), Qt::Key_Space);
+        QVERIFY(waitForSearch(part));
+        QVERIFY(part->getReplaceDialog());
+        QTest::keyClick(part->getReplaceDialog()->getChoiceButton(PDFAppDocumentChoice::Save), Qt::Key_Space);
+        QVERIFY(part->isReplacing());
+        QVERIFY(showProgress(part));
+        QCOMPARE(fixture.host->focusWidget(), part->getStopButton());
+        if (isMoved)
+        {
+            // The user goes on elsewhere: the end takes nothing from him
+            part->getFindField()->setFocus();
+        }
+        QVERIFY(waitForSearch(part));
+        QCOMPARE(fixture.host->focusWidget(), isMoved ? static_cast<QWidget*>(part->getFindField()) : static_cast<QWidget*>(part->getReplaceAllButton()));
+        fixture.getSession()->undo();
+    }
 }
 
 QTEST_MAIN(AppToolOcrFindTest)

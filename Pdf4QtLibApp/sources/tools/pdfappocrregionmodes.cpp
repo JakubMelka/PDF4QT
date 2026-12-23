@@ -50,6 +50,71 @@ public:
         return event && event->key() == Qt::Key_Delete && (event->modifiers() & ~Qt::KeypadModifier) == Qt::NoModifier;
     }
 
+    /// The arms of the crosshair of the keyboard and its line (pixels); a wider line in the color of the surface under
+    /// it keeps it visible on a dark page
+    static constexpr qreal CROSSHAIR_SIZE = 12.0;
+    static constexpr qreal CROSSHAIR_LINE = 2.0;
+    static constexpr qreal CROSSHAIR_HALO = 5.0;
+
+    /// The step of an arrow key in the view: KEYBOARD_STEP pixels, with Shift KEYBOARD_LARGE_STEP, with Ctrl
+    /// KEYBOARD_JUMP; null for another key or other modifiers
+    static QPointF getArrowStep(const QKeyEvent* event)
+    {
+        qreal step = 0.0;
+        const Qt::KeyboardModifiers modifiers = event->modifiers() & ~Qt::KeypadModifier;
+        if (modifiers == Qt::NoModifier)
+        {
+            step = PDFAppOcrRegionDrawMode::KEYBOARD_STEP;
+        }
+        else if (modifiers == Qt::ShiftModifier)
+        {
+            step = PDFAppOcrRegionDrawMode::KEYBOARD_LARGE_STEP;
+        }
+        else if (modifiers == Qt::ControlModifier)
+        {
+            step = PDFAppOcrRegionDrawMode::KEYBOARD_JUMP;
+        }
+
+        switch (event->key())
+        {
+            case Qt::Key_Left:
+                return QPointF(-step, 0.0);
+            case Qt::Key_Right:
+                return QPointF(step, 0.0);
+            case Qt::Key_Up:
+                return QPointF(0.0, -step);
+            case Qt::Key_Down:
+                return QPointF(0.0, step);
+            default:
+                break;
+        }
+        return QPointF();
+    }
+
+    /// Enter or Space, which set a corner; Backspace, which goes back (without modifiers but the keypad)
+    static bool isConfirmKey(const QKeyEvent* event)
+    {
+        const bool isKey = event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter || event->key() == Qt::Key_Space;
+        return isKey && (event->modifiers() & ~Qt::KeypadModifier) == Qt::NoModifier;
+    }
+
+    static bool isBackKey(const QKeyEvent* event)
+    {
+        return event->key() == Qt::Key_Backspace && (event->modifiers() & ~Qt::KeypadModifier) == Qt::NoModifier;
+    }
+
+    /// The point inside of the bounds
+    static QPointF limitPoint(const QPointF& point, const QRectF& bounds)
+    {
+        return bounds.isEmpty() ? point : QPointF(qBound(bounds.left(), point.x(), bounds.right()), qBound(bounds.top(), point.y(), bounds.bottom()));
+    }
+
+    /// The place of the point between the edges in percent
+    static int getPercent(qreal value, qreal start, qreal length)
+    {
+        return length > 0.0 ? qBound(0, qRound((value - start) / length * 100.0), 100) : 0;
+    }
+
     /// The canvas of the regions part draws again
     static void updateView(const PDFAppOcrCanvasRegions* regions)
     {
@@ -76,7 +141,7 @@ PDFAppOcrRegionDrawMode::~PDFAppOcrRegionDrawMode()
     // The rule of the two sides: the arbiter forgets the mode while it is there
     if (PDFAppOcrCanvasArbiter* arbiter = m_arbiter.data())
     {
-        arbiter->removeMode(this);
+        arbiter->forgetMode(this);
     }
 }
 
@@ -96,11 +161,6 @@ QString PDFAppOcrRegionDrawMode::getId() const
     return QString::fromLatin1(MODE_ID);
 }
 
-PDFOCRPartOutcome PDFAppOcrRegionDrawMode::getKeyboardOutcome()
-{
-    return PDFOCRPartOutcome::notBuilt("O7");
-}
-
 QString PDFAppOcrRegionDrawMode::getHint() const
 {
     return PDFAppOcrRegionTexts::getDrawHint(m_type);
@@ -108,29 +168,62 @@ QString PDFAppOcrRegionDrawMode::getHint() const
 
 QString PDFAppOcrRegionDrawMode::getHelpText() const
 {
+    if (m_isTooSmall)
+    {
+        return PDFAppOcrRegionTexts::getBandTooSmallText();
+    }
+
     // A band, which would be refused, says why in the help chip
     if (m_start && !m_bandOutcome.isDone() && !m_bandOutcome.reason.isEmpty())
     {
         return m_bandOutcome.reason;
     }
+
+    switch (m_keyboardPhase)
+    {
+        case KeyboardPhase::FirstCorner:
+            return PDFAppOcrRegionTexts::getKeyboardFirstCornerHelp();
+
+        case KeyboardPhase::OppositeCorner:
+            return PDFAppOcrRegionTexts::getKeyboardOppositeCornerHelp();
+
+        case KeyboardPhase::None:
+            break;
+    }
     return PDFAppOcrRegionTexts::getDrawHelp(m_type);
+}
+
+void PDFAppOcrRegionDrawMode::reset()
+{
+    m_start.reset();
+    m_bandOutcome = PDFOCRPartOutcome::done();
+    m_keyboardPhase = KeyboardPhase::None;
+    m_isTooSmall = false;
+    if (m_regions)
+    {
+        m_regions->cancelCornerAnnouncement();
+    }
 }
 
 void PDFAppOcrRegionDrawMode::activate()
 {
-    m_start.reset();
-    m_bandOutcome = PDFOCRPartOutcome::done();
+    reset();
 }
 
 void PDFAppOcrRegionDrawMode::deactivate()
 {
     // The band in progress is dropped: nothing is written
-    m_start.reset();
-    m_bandOutcome = PDFOCRPartOutcome::done();
+    reset();
 }
 
 bool PDFAppOcrRegionDrawMode::mousePress(const PDFAppOcrCanvasPointer& pointer)
 {
+    // A press drops what the keyboard has drawn, wherever it is
+    if (m_keyboardPhase != KeyboardPhase::None)
+    {
+        reset();
+        updateView();
+    }
     if (!m_regions || pointer.pageIndex < 0 || pointer.pageIndex != m_pageIndex)
     {
         return false;
@@ -144,7 +237,8 @@ bool PDFAppOcrRegionDrawMode::mousePress(const PDFAppOcrCanvasPointer& pointer)
 
 bool PDFAppOcrRegionDrawMode::mouseMove(const PDFAppOcrCanvasPointer& pointer)
 {
-    if (!m_start || pointer.pageIndex != m_pageIndex)
+    // The pointer over the canvas without a press does not move the corner of the keyboard
+    if (!m_start || m_keyboardPhase != KeyboardPhase::None || pointer.pageIndex != m_pageIndex)
     {
         return false;
     }
@@ -158,7 +252,7 @@ bool PDFAppOcrRegionDrawMode::mouseMove(const PDFAppOcrCanvasPointer& pointer)
 
 bool PDFAppOcrRegionDrawMode::mouseRelease(const PDFAppOcrCanvasPointer& pointer)
 {
-    if (!m_start)
+    if (!m_start || m_keyboardPhase != KeyboardPhase::None)
     {
         return false;
     }
@@ -187,18 +281,261 @@ bool PDFAppOcrRegionDrawMode::mouseRelease(const PDFAppOcrCanvasPointer& pointer
 
 void PDFAppOcrRegionDrawMode::cancelPointer()
 {
-    m_start.reset();
-    m_bandOutcome = PDFOCRPartOutcome::done();
+    reset();
     updateView();
 }
 
-void PDFAppOcrRegionDrawMode::paint(QPainter* painter, PDFInteger pageIndex, const QTransform& pageToView) const
+std::optional<QPointF> PDFAppOcrRegionDrawMode::getKeyboardPoint() const
 {
-    if (!painter || pageIndex != m_pageIndex || !m_start)
+    return m_keyboardPhase != KeyboardPhase::None ? std::optional<QPointF>(m_end) : std::nullopt;
+}
+
+std::optional<PDFAppOcrRegionDrawMode::Pane> PDFAppOcrRegionDrawMode::getKeyboardPane() const
+{
+    const PDFAppOcrCanvasPart* canvas = m_regions ? m_regions->getCanvas() : nullptr;
+    if (!canvas || m_pageIndex < 0 || canvas->getShownPage() != m_pageIndex)
+    {
+        return std::nullopt;
+    }
+
+    // At most two panes (Side by side): the first one, of which something is visible, else the first one
+    const QRectF visible(canvas->getVisibleViewRect());
+    std::optional<Pane> first;
+    for (const PDFAppOcrCanvasPart::ImageKind kind : canvas->getShownKinds())
+    {
+        const std::optional<QTransform> pageToView = canvas->getPageToView(kind);
+        if (!pageToView || !pageToView->isInvertible())
+        {
+            continue;
+        }
+
+        const Pane pane{ canvas->getPaneRect(kind), *pageToView };
+        if (pane.rect.intersects(visible))
+        {
+            return pane;
+        }
+        if (!first)
+        {
+            first = pane;
+        }
+    }
+    return first;
+}
+
+QString PDFAppOcrRegionDrawMode::getCornerText() const
+{
+    const std::optional<Pane> pane = m_keyboardPhase != KeyboardPhase::None ? getKeyboardPane() : std::nullopt;
+    if (!pane)
+    {
+        return QString();
+    }
+
+    using H = PDFAppOcrRegionModesHelper;
+    const QPointF viewPoint = pane->pageToView.map(m_end);
+    const QString place = PDFAppOcrRegionTexts::getCornerPlaceText(H::getPercent(viewPoint.x(), pane->rect.left(), pane->rect.width()),
+                                                                   H::getPercent(viewPoint.y(), pane->rect.top(), pane->rect.height()));
+    const bool isRefused = m_start && !m_bandOutcome.isDone() && !m_bandOutcome.reason.isEmpty();
+    return isRefused ? QStringLiteral("%1. %2").arg(place, m_bandOutcome.reason) : place;
+}
+
+bool PDFAppOcrRegionDrawMode::isKeyWanted(const QKeyEvent* event) const
+{
+    using H = PDFAppOcrRegionModesHelper;
+    if (!event || !getKeyboardPane())
+    {
+        return false;
+    }
+
+    // Backspace goes back only where the keyboard draws
+    return !H::getArrowStep(event).isNull() || H::isConfirmKey(event) || (m_keyboardPhase != KeyboardPhase::None && H::isBackKey(event));
+}
+
+bool PDFAppOcrRegionDrawMode::keyPress(QKeyEvent* event)
+{
+    if (!isKeyWanted(event))
+    {
+        return false;
+    }
+
+    // A band of the pointer is not mixed with the keyboard; a held Enter does not set both corners
+    using H = PDFAppOcrRegionModesHelper;
+    const QPointF viewStep = H::getArrowStep(event);
+    const bool isPointerBand = m_start && m_keyboardPhase == KeyboardPhase::None;
+    if (isPointerBand || (viewStep.isNull() && event->isAutoRepeat()))
+    {
+        return true;
+    }
+
+    // Each of them is the last call
+    if (H::isBackKey(event))
+    {
+        goBack();
+    }
+    else if (m_keyboardPhase == KeyboardPhase::None)
+    {
+        startKeyboard();
+    }
+    else if (!viewStep.isNull())
+    {
+        moveCorner(viewStep);
+    }
+    else
+    {
+        confirmCorner();
+    }
+    return true;
+}
+
+void PDFAppOcrRegionDrawMode::startKeyboard()
+{
+    const std::optional<Pane> pane = getKeyboardPane();
+    if (!pane)
     {
         return;
     }
 
+    // The middle of the visible part of the page, at a whole pixel of the view
+    const QRectF visible = pane->rect.intersected(QRectF(m_regions->getCanvas()->getVisibleViewRect()));
+    const QPointF viewPoint = (visible.isEmpty() ? pane->rect : visible).center().toPoint();
+    m_keyboardPhase = KeyboardPhase::FirstCorner;
+    m_end = PDFAppOcrRegionModesHelper::limitPoint(pane->pageToView.inverted().map(viewPoint), m_regions->getPageBounds(m_pageIndex));
+    updateView();
+    m_regions->announce(getHelpText());
+    m_regions->announce(getCornerText());
+}
+
+void PDFAppOcrRegionDrawMode::moveCorner(const QPointF& viewStep)
+{
+    const std::optional<Pane> pane = getKeyboardPane();
+    if (!pane)
+    {
+        return;
+    }
+
+    // In the direction of the view (a rotated page too), held inside of the crop box
+    const QPointF point = pane->pageToView.inverted().map(pane->pageToView.map(m_end) + viewStep);
+    m_end = PDFAppOcrRegionModesHelper::limitPoint(point, m_regions->getPageBounds(m_pageIndex));
+    m_isTooSmall = false;
+    if (m_start)
+    {
+        m_bandOutcome = m_regions->checkDrawnRect(m_pageIndex, getBandRect());
+    }
+    updateView();
+    m_regions->queueCornerAnnouncement();
+    showCorner();
+}
+
+void PDFAppOcrRegionDrawMode::confirmCorner()
+{
+    const std::optional<Pane> pane = getKeyboardPane();
+    if (!pane)
+    {
+        return;
+    }
+
+    m_regions->cancelCornerAnnouncement();
+    if (m_keyboardPhase == KeyboardPhase::FirstCorner)
+    {
+        // The band starts empty; it is checked with the first move
+        m_start = m_end;
+        m_bandOutcome = PDFOCRPartOutcome::done();
+        m_keyboardPhase = KeyboardPhase::OppositeCorner;
+        updateView();
+        m_regions->announce(PDFAppOcrRegionTexts::getFirstCornerSetText());
+        m_regions->announce(getHelpText());
+        return;
+    }
+
+    // As a click of the pointer: a band under the drag distance is not meant as a region
+    const QPointF size = pane->pageToView.map(m_end) - pane->pageToView.map(*m_start);
+    const qreal minimumSize = QApplication::startDragDistance();
+    if (qAbs(size.x()) < minimumSize || qAbs(size.y()) < minimumSize)
+    {
+        m_isTooSmall = true;
+        updateView();
+        m_regions->announce(getHelpText());
+        return;
+    }
+
+    // One undo step, or a refusal, which the regions part shows and says; the phase stays then. The regions part (the
+    // owner of the mode) may go in the slots of the write.
+    const QPointer<PDFAppOcrCanvasRegions> regions(m_regions);
+    const PDFOCRPartOutcome outcome = m_regions->finishDrawing(m_pageIndex, m_type, getBandRect());
+    if (!regions || !outcome.isDone())
+    {
+        return;
+    }
+    reset();
+    updateView();
+    regions->announce(PDFAppOcrRegionTexts::getRegionAddedText());
+}
+
+void PDFAppOcrRegionDrawMode::goBack()
+{
+    if (m_keyboardPhase == KeyboardPhase::OppositeCorner)
+    {
+        // The crosshair at the first corner again
+        m_end = *m_start;
+        m_start.reset();
+        m_bandOutcome = PDFOCRPartOutcome::done();
+        m_isTooSmall = false;
+        m_keyboardPhase = KeyboardPhase::FirstCorner;
+        m_regions->cancelCornerAnnouncement();
+        updateView();
+        m_regions->announce(getHelpText());
+        m_regions->announce(getCornerText());
+        showCorner();
+        return;
+    }
+
+    reset();
+    updateView();
+    m_regions->announce(getHelpText());
+}
+
+void PDFAppOcrRegionDrawMode::showCorner() const
+{
+    const std::optional<Pane> pane = getKeyboardPane();
+    PDFAppOcrCanvasPart* canvas = m_regions ? m_regions->getCanvas() : nullptr;
+    if (pane && canvas)
+    {
+        const qreal size = PDFAppOcrRegionModesHelper::CROSSHAIR_SIZE;
+        canvas->ensureVisible(QRectF(pane->pageToView.map(m_end) - QPointF(size, size), QSizeF(2.0 * size, 2.0 * size)));
+    }
+}
+
+void PDFAppOcrRegionDrawMode::paint(QPainter* painter, PDFInteger pageIndex, const QTransform& pageToView) const
+{
+    if (!painter || pageIndex != m_pageIndex)
+    {
+        return;
+    }
+
+    if (m_start)
+    {
+        paintBand(painter, pageToView);
+    }
+
+    // The crosshair of the keyboard over the band, with a line in the color of the surface around it
+    if (m_keyboardPhase != KeyboardPhase::None)
+    {
+        using H = PDFAppOcrRegionModesHelper;
+        const QPointF center = pageToView.map(m_end);
+        const PDFThemeColors::Color token = m_type == PDFOCRRegionType::Exclude ? PDFThemeColors::AccentRedIcon : PDFThemeColors::AccentBlueIcon;
+        PDFPainterStateGuard guard(painter);
+        for (const bool isHalo : { true, false })
+        {
+            QPen pen(PDFStylePainter::color(isHalo ? PDFThemeColors::BgSurface : token), isHalo ? H::CROSSHAIR_HALO : H::CROSSHAIR_LINE);
+            pen.setCosmetic(true);
+            painter->setPen(pen);
+            painter->drawLine(center - QPointF(H::CROSSHAIR_SIZE, 0.0), center + QPointF(H::CROSSHAIR_SIZE, 0.0));
+            painter->drawLine(center - QPointF(0.0, H::CROSSHAIR_SIZE), center + QPointF(0.0, H::CROSSHAIR_SIZE));
+        }
+    }
+}
+
+void PDFAppOcrRegionDrawMode::paintBand(QPainter* painter, const QTransform& pageToView) const
+{
     // The rubber band: dashed in the color of its type; a band, which would be refused, gray and dotted
     const QPolygonF polygon = pageToView.map(QPolygonF(getBandRect()));
     PDFPainterStateGuard guard(painter);
@@ -248,7 +585,7 @@ PDFAppOcrRegionSelectMode::~PDFAppOcrRegionSelectMode()
 {
     if (PDFAppOcrCanvasArbiter* arbiter = m_arbiter.data())
     {
-        arbiter->removeMode(this);
+        arbiter->forgetMode(this);
     }
 }
 

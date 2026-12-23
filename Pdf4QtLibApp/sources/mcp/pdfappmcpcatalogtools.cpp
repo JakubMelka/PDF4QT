@@ -1254,6 +1254,15 @@ public:
                                          bool hasDocumentContent = false)
     {
         QJsonObject data = result.toJson();
+        if (actionName == QLatin1String(PDFAppMcpOcrAction::ACTION_NAME))
+        {
+            // The answer of Recognize Text has a closed schema of its own (PDFAppMcpOcrAction::createOutputSchema): the
+            // numbers of the recognition are its members, not the data of a tool
+            for (const QLatin1StringView key : { QLatin1StringView("documents"), QLatin1StringView("files"), QLatin1StringView("steps"), QLatin1StringView("data") })
+            {
+                data.remove(key);
+            }
+        }
         if (document)
         {
             data.insert(QStringLiteral("documentId"), document->getId());
@@ -1744,6 +1753,16 @@ public:
                PDFDocumentToolFileOutput::getPolicy(m_request.parameters) == PDFDocumentToolFileSink::ExistingFiles::Overwrite;
     }
 
+    /// Stage O7: the result made elsewhere (PDFAppMcpCatalogTools::commitPreparedResult) goes the way of a run, which has
+    /// just ended (GUI thread). \p extra are the further members of the answer
+    void finishPrepared(PDFAppMcpHost* host, PDFDocumentToolResult result, const QJsonObject& extra)
+    {
+        m_isPrepared = true;
+        m_result = std::move(result);
+        m_resultExtra = extra;
+        finish(host);
+    }
+
     /// The tool rewrites the whole file: PDFAppDocument::isWholeFileRewritten of its result
     bool isWholeFileRewrite() const
     {
@@ -2052,9 +2071,9 @@ public:
         // A tool, which never runs again (Edit Content, A15), on a document changed during its run: Allow could write
         // nothing, so the user is not asked (R32-6; save_copy writes the snapshot of the run)
         const PDFAppDocument* runDocument = m_request.document;
-        if (PDFAppMcpContentTool::isRerunRefused(m_request.tool.get()) && isChangingDocument() && runDocument && runDocument->getVersion() != getSnapshot().version)
+        if (isRerunRefused() && isChangingDocument() && runDocument && runDocument->getVersion() != getSnapshot().version)
         {
-            fail(PDFAppMcpContentTool::getDocumentChangedText(), PDFMcpActivityStatus::Failed);
+            fail(getDocumentChangedText(), PDFMcpActivityStatus::Failed);
             return;
         }
 
@@ -2214,6 +2233,23 @@ private:
     bool isSignByHand() const
     {
         return m_request.tool && m_request.tool->getId() == QLatin1String(PDFDocumentToolSignByHand::TOOL_ID);
+    }
+
+    /// The tool is Recognize Text (stage O7): its confirmation names what was recognized
+    bool isOcr() const
+    {
+        return m_request.tool && PDFAppMcpOcrAction::isOcrAction(m_request.tool->getId());
+    }
+
+    /// The tool never runs again on another version of the document: Edit Content, and a result made elsewhere
+    bool isRerunRefused() const
+    {
+        return m_isPrepared || PDFAppMcpContentTool::isRerunRefused(m_request.tool.get());
+    }
+
+    QString getDocumentChangedText() const
+    {
+        return m_isPrepared ? PDFAppMcpCatalogTools::getDocumentChangedText() : PDFAppMcpContentTool::getDocumentChangedText();
     }
 
     /// The tool is Add Page Numbers: its confirmation names the numbered pages
@@ -2508,6 +2544,13 @@ private:
             confirmation->details.insert(QStringLiteral("rows"), createPageNumberRows(entry ? entry->getIconName() : QStringLiteral("sliders")));
         }
 
+        // Recognize Text (stage O7, Q of PDFAppMcpOcrAction): nobody has read the words - the rows of a change are the
+        // facts of the recognition (numbers, never a word of the text)
+        if (isOcr() && confirmation->kind == PDFAppMcpConfirmationKind::Change)
+        {
+            confirmation->details.insert(QStringLiteral("rows"), createFactRows(entry ? entry->getIconName() : QStringLiteral("sliders")));
+        }
+
         // E6 hook D3 (pdfappmcpcontenttool.h, contract 5): the rows of the kinds of the operations and of the
         // changed pages, the texts the script writes, the preview of the pages
         PDFAppMcpContentTool::fillConfirmation(confirmation.get(), m_request.tool.get(), m_result, m_contentPreview);
@@ -2630,6 +2673,21 @@ private:
         return { pages, format };
     }
 
+    /// The rows of a change confirmation of Recognize Text: every fact of the result in its order
+    QJsonArray createFactRows(const QString& iconName) const
+    {
+        QJsonArray rows;
+        for (const PDFDocumentToolFact& fact : m_result.facts)
+        {
+            PDFAppMcpChangeRow row;
+            row.iconName = iconName;
+            row.text = fact.title;
+            row.detail = fact.value;
+            rows.append(row.toJson());
+        }
+        return rows;
+    }
+
     /// The rows of a change confirmation of Add Page Numbers (R8c-1, as the rows of Sign by Hand): the user sees what
     /// is written and where - the row Format with the texts of the first and the last number, the row Pages with the
     /// pages; the dialog sanitizes and bounds their texts (PDFAppMcpConfirmDialog::createChangeRow)
@@ -2668,10 +2726,10 @@ private:
 
         // A permission set to Deny while the question waited (plan 7: a change during a
         // call is an execution error), as the read approval (PDFAppMcpHost::continueToolCall)
-        const PDFAppMcpPermissionKinds kinds = getResultPermissions();
-        if (m_host->getPolicy().evaluate(kinds, call->getRequest().client.assistantKey, true) == PDFAppMcpPolicyResult::Denied)
+        const PDFAppMcpCatalogTools::Refusal permissionRefusal = PDFAppMcpCatalogTools::checkPermissions(m_host, call, m_request.mode, getResultPermissions());
+        if (permissionRefusal.isRefused())
         {
-            fail(PDFAppMcpCatalogToolsHelper::getDeniedText(m_request.mode, kinds, m_host->getPolicy().getPermissions()), PDFMcpActivityStatus::DeniedPermission);
+            fail(permissionRefusal.text, permissionRefusal.status);
             return;
         }
 
@@ -2680,7 +2738,10 @@ private:
         // code of the application
         const std::shared_ptr<PDFAppMcpJob> keepAlive = shared_from_this();
         const bool isWritingDocument = m_request.mode == PDFAppMcpToolResultMode::Overwrite || m_request.mode == PDFAppMcpToolResultMode::SaveCopy;
-        const bool isEditorCommitted = isWritingDocument && m_request.document && m_request.document->hasPendingEdits();
+        // (stage O7: a prepared result is never made again, so its copy is written from the snapshot of the run - H5 of
+        // PDFAppMcpOcrAction - and the editor of the user is left as it is)
+        const bool isPreparedCopy = m_isPrepared && m_request.mode == PDFAppMcpToolResultMode::SaveCopy;
+        const bool isEditorCommitted = isWritingDocument && !isPreparedCopy && m_request.document && m_request.document->hasPendingEdits();
         if (isEditorCommitted)
         {
             m_request.document->commitPendingEdits();
@@ -2795,9 +2856,10 @@ private:
     {
         // E6 hook E (pdfappmcpcontenttool.h, contract 4, A15): Edit Content never runs again on another version -
         // what is written is what the user saw
-        if (PDFAppMcpContentTool::isRerunRefused(m_request.tool.get()))
+        // (stage O7: a prepared result, Recognize Text, neither - a recognition takes minutes)
+        if (isRerunRefused())
         {
-            fail(PDFAppMcpContentTool::getDocumentChangedText(), PDFMcpActivityStatus::Failed);
+            fail(getDocumentChangedText(), PDFMcpActivityStatus::Failed);
             return;
         }
 
@@ -2852,6 +2914,7 @@ private:
         std::shared_ptr<PDFAppMcpCatalogToolJob> writeJob = std::make_shared<PDFAppMcpCatalogToolJob>(getCall(), getSnapshot(), m_request, m_attempt);
         writeJob->m_request.secrets.reset();    // The write needs no password (S5.1)
         writeJob->m_phase = Phase::Write;
+        writeJob->m_isPrepared = m_isPrepared;
         writeJob->m_result = m_result;
         writeJob->m_resultExtra = m_resultExtra;
         writeJob->m_outputDocument = m_outputDocument;
@@ -2994,7 +3057,9 @@ private:
         const std::shared_ptr<PDFAppMcpJob> keepAlive = shared_from_this();
         const std::shared_ptr<PDFMcpCall>& call = getCall();
         PDFAppDocument* document = m_request.document;
-        QJsonObject extra;
+
+        // A prepared result brings the members of its answer (the numbers of Recognize Text)
+        QJsonObject extra = m_isPrepared ? m_resultExtra : QJsonObject();
         if (isSignatureLost())
         {
             const bool canUndo = document && document->getUndoStack()->canUndoWholeFileRewrite();
@@ -3044,6 +3109,7 @@ private:
     QString m_writeError;                       ///< save_files: the folder or the names were refused
     PDFAppToolResultWriter::Result m_writeResult;
     PDFMcpActivityStatus m_status = PDFMcpActivityStatus::Ok;
+    bool m_isPrepared = false;                  ///< Stage O7: the result was made elsewhere (PDFAppMcpCatalogTools::commitPreparedResult), the job never runs its tool
     qint64 m_activityId = 0;                    ///< The row of the question of the call
     QString m_markSourceFilePath;               ///< File, whose Mark of the Web a written file takes over (the file of the document or of its origin, O18)
     bool m_isConfirmed = false;                 ///< The user has allowed the change (a rerun does not ask again)
@@ -4109,38 +4175,21 @@ public:
 
         // What the result needs is known before the run (an analysis is raised to what
         // its result contains, after the run)
-        const PDFAppMcpPermissionKinds resultPermissions = PDFAppMcpCatalogTools::getResultPermissions(mode, entry->getInputKind());
-        if (resultKind != PDFDocumentToolResultKind::Analysis &&
-            host->getPolicy().evaluate(resultPermissions, call->getRequest().client.assistantKey, true) == PDFAppMcpPolicyResult::Denied)
+        if (resultKind != PDFDocumentToolResultKind::Analysis)
         {
-            host->finishWithError(call, toolId, nullptr, Helper::getDeniedText(mode, resultPermissions, host->getPolicy().getPermissions()), PDFMcpActivityStatus::DeniedPermission);
-            return;
+            const PDFAppMcpCatalogTools::Refusal permissionRefusal = PDFAppMcpCatalogTools::checkResultPermission(host, call, mode, entry->getInputKind());
+            if (permissionRefusal.isRefused())
+            {
+                host->finishWithError(call, toolId, nullptr, permissionRefusal.text, permissionRefusal.status);
+                return;
+            }
         }
 
         QString path;
-        const bool isWritingToPath = mode == PDFAppMcpToolResultMode::SaveCopy || mode == PDFAppMcpToolResultMode::SaveFile;
-        if (isWritingToPath)
+        const PDFAppMcpCatalogTools::Refusal pathRefusal = PDFAppMcpCatalogTools::checkResultPath(host, mode, pathValue, &path);
+        if (pathRefusal.isRefused())
         {
-            // The rules of the paths: T1, T2 (PDFAppToolPathRules); the extension of an
-            // output file is checked with the output (F9)
-            const bool isCopy = mode == PDFAppMcpToolResultMode::SaveCopy;
-            QString pathError;
-            path = PDFAppMcpArguments::checkPath(pathValue.value_or(QString()), isCopy, host->getContext(), &pathError);
-            if (path.isEmpty())
-            {
-                host->finishWithError(call, toolId, nullptr, QStringLiteral("path: %1").arg(pathValue ? pathError : (isCopy ? QStringLiteral("save_copy needs an absolute path of a .pdf file")
-                                                                                                                            : QStringLiteral("save_file needs an absolute path of the file"))), PDFMcpActivityStatus::Failed);
-                return;
-            }
-            if (QFileInfo::exists(path))
-            {
-                host->finishWithError(call, toolId, nullptr, QStringLiteral("path: the file exists already; choose another name."), PDFMcpActivityStatus::Failed);
-                return;
-            }
-        }
-        else if (pathValue)
-        {
-            host->finishWithError(call, toolId, nullptr, QStringLiteral("path: only the results save_copy and save_file write to a path."), PDFMcpActivityStatus::Failed);
+            host->finishWithError(call, toolId, nullptr, pathRefusal.text, pathRefusal.status);
             return;
         }
 
@@ -4202,26 +4251,13 @@ public:
             document = resolved.document;
 
             const bool isChangingDocument = mode == PDFAppMcpToolResultMode::Overwrite || (mode == PDFAppMcpToolResultMode::Keep && resultKind == PDFDocumentToolResultKind::ChangeDocument);
-            switch (PDFAppToolResultWriter::getDocumentRefusal(entry, document))
-            {
-                case PDFAppToolResultWriter::DocumentRefusal::Locked:
-                    host->finishWithError(call, toolId, document, PDFAppMcpChangeJob::getLockedText(), PDFMcpActivityStatus::DeniedLocked);
-                    return;
-                case PDFAppToolResultWriter::DocumentRefusal::DisplayVersion:
-                    host->finishWithError(call, toolId, document, PDFAppMcpChangeJob::getPagedXFAText(), PDFMcpActivityStatus::Failed);
-                    return;
-                case PDFAppToolResultWriter::DocumentRefusal::AttachmentsLocked:
-                    host->finishWithError(call, toolId, document, PDFAppMcpChangeJob::getAttachmentsLockedText(), PDFMcpActivityStatus::Failed);
-                    return;
-                case PDFAppToolResultWriter::DocumentRefusal::None:
-                    break;
-            }
             // The annotations of Measure are never added to a locked document, also not into a copy of it (a locked
             // tab has only the temporary measurements and the CSV, plan of step 7 of phase 2, 4.8)
             const bool isReviewChange = !PDFAppMcpReviewToolsHelper::isReadingOnly(tool.get(), actionParameters) && PDFAppMcpReviewToolsHelper::isReviewTool(tool.get());
-            if ((isChangingDocument || isReviewChange) && document->isLocked())
+            const PDFAppMcpCatalogTools::Refusal accessRefusal = PDFAppMcpCatalogTools::checkDocumentAccess(entry, document, isChangingDocument || isReviewChange);
+            if (accessRefusal.isRefused())
             {
-                host->finishWithError(call, toolId, document, PDFAppMcpChangeJob::getLockedText(), PDFMcpActivityStatus::DeniedLocked);
+                host->finishWithError(call, toolId, document, accessRefusal.text, accessRefusal.status);
                 return;
             }
 
@@ -4250,61 +4286,11 @@ public:
                 return;
             }
 
-            // O31: nothing is switched silently, no run for a result, which cannot be kept
-            if (isChangingDocument)
+            const PDFAppMcpCatalogTools::Refusal workRefusal = PDFAppMcpCatalogTools::checkDocumentWork(host, tool.get(), actionParameters, document, mode, isChangingDocument,
+                                                                                                        PDFAppMcpReviewToolsHelper::isReadingOnly(tool.get(), actionParameters), nullptr);
+            if (workRefusal.isRefused())
             {
-                const QString copyOnlyText = Helper::getCopyOnlyText(entry, document, nullptr);
-                if (!copyOnlyText.isEmpty())
-                {
-                    host->finishWithError(call, toolId, document, copyOnlyText, PDFMcpActivityStatus::Failed);
-                    return;
-                }
-            }
-
-            // F5: a document without a file has no original to overwrite
-            if (mode == PDFAppMcpToolResultMode::Overwrite)
-            {
-                if (document->getFilePath().isEmpty())
-                {
-                    host->finishWithError(call, toolId, document, QStringLiteral("The document has no file (a copy or an attachment); use result save_copy with a path."), PDFMcpActivityStatus::Failed);
-                    return;
-                }
-                if (!PDFAppDocumentFileWriter::isWritable(document->getFilePath()))
-                {
-                    host->finishWithError(call, toolId, document, QStringLiteral("The file of the document cannot be written (read only or its folder is missing); use result save_copy."), PDFMcpActivityStatus::Failed);
-                    return;
-                }
-            }
-
-            // A running tool of the shell, its open result dialog, a save: changes are refused (a review tool
-            // only reads the snapshot of the document, as document.get_info does - not the annotations of Measure)
-            if (document->isBlockedByOperation() && !PDFAppMcpReviewToolsHelper::isReadingOnly(tool.get(), actionParameters))
-            {
-                host->finishWithError(call, toolId, document, Helper::getBusyText(), PDFMcpActivityStatus::DeniedBusy);
-                return;
-            }
-
-            // The window quits (A0, RR3-L7): no work on the document starts (a review tool only reads)
-            if (PDFAppMcpChangeJob::isWindowLeaving(host) && !PDFAppMcpReviewToolsHelper::isReadingOnly(tool.get(), actionParameters))
-            {
-                host->finishWithError(call, toolId, document, PDFAppMcpChangeJob::getWindowLeavingText(), PDFMcpActivityStatus::DeniedBusy);
-                return;
-            }
-
-            // E6 hook C3: the unsaved work of the user in the open tool Edit Content (every tool, which changes the
-            // document - R32-2), a tool replacing the canvas, another request of the tool, which waits
-            // (pdfappmcpcontenttool.h, contract 4, A5, A5a and A6)
-            const PDFAppMcpContentTool::Refusal contentRefusal = PDFAppMcpContentTool::checkDocument(host, tool.get(), actionParameters, isChangingDocument, document, 0);
-            if (contentRefusal.isRefused())
-            {
-                host->finishWithError(call, toolId, document, contentRefusal.text, contentRefusal.status);
-                return;
-            }
-
-            // The user decides about a modal dialog first (plan 2.5, denied_dialog)
-            if (isChangingDocument && QApplication::activeModalWidget())
-            {
-                host->finishWithError(call, toolId, document, PDFAppMcpChangeJob::getModalDialogText(), PDFMcpActivityStatus::DeniedDialog);
+                host->finishWithError(call, toolId, document, workRefusal.text, workRefusal.status);
                 return;
             }
             snapshot = document->getSnapshot();
@@ -4467,8 +4453,8 @@ std::vector<const PDFDocumentToolCatalogEntry*> PDFAppMcpCatalogTools::getImplem
 const QStringList& PDFAppMcpCatalogTools::getExcludedToolIds()
 {
     // Batch Recognize Text and Prepare Scanned Pages are never offered to an assistant (decision 7 of the OCR plan, the
-    // owner 2026-12-22); Recognize Text leaves the list when the package MCP of stage O7 has built PDFAppMcpOcrAction
-    static const QStringList toolIds = { QStringLiteral("convert.ocr"), QStringLiteral("convert.ocr-batch"), QStringLiteral("pages.prepare-scans") };
+    // owner 2026-12-22); Recognize Text is offered by its own action (PDFAppMcpOcrAction)
+    static const QStringList toolIds = { QStringLiteral("convert.ocr-batch"), QStringLiteral("pages.prepare-scans") };
     return toolIds;
 }
 
@@ -4770,17 +4756,151 @@ std::unique_ptr<PDFAppMcpToolHandler> PDFAppMcpCatalogTools::createHandler()
 void PDFAppMcpCatalogTools::commitPreparedResult(PDFAppMcpHost* host, const std::shared_ptr<PDFMcpCall>& call, PDFAppDocument* document, const PDFAppDocumentSnapshot& snapshot,
                                                  const QString& toolId, PDFAppMcpToolResultMode mode, const QString& path, PDFDocumentToolResult result, const QJsonObject& extra)
 {
-    // Stage O7, package MCP (pdfappmcpcatalogtools.h): a job of the bridge, whose run has its result already
-    Q_UNUSED(snapshot);
-    Q_UNUSED(mode);
-    Q_UNUSED(path);
-    Q_UNUSED(result);
-    Q_UNUSED(extra);
-
-    if (host)
+    if (!host || !call)
     {
-        host->finishWithError(call, toolId, document, PDFAppMcpOcrAction::getNotBuiltText(), PDFMcpActivityStatus::Failed);
+        return;
     }
+
+    const PDFDocumentToolCatalogEntry* entry = PDFDocumentToolCatalog::findTool(toolId);
+    std::shared_ptr<const PDFDocumentTool> tool = PDFDocumentToolRegistry::getTool(toolId);
+    if (!entry || !tool)
+    {
+        host->finishWithError(call, toolId, document, QStringLiteral("This tool is not available. Call tools/list for the current tools."), PDFMcpActivityStatus::Failed);
+        return;
+    }
+
+    // A job of the bridge, whose run has its result already: from here on it is the job of every tool
+    PDFAppMcpCatalogToolRequest request;
+    request.tool = std::move(tool);
+    request.toolName = getToolName(entry->getCategory());
+    request.actionName = toolId.section(QLatin1Char('.'), 1);
+    request.mode = mode;
+    request.path = path;
+    request.document = document;
+    const std::shared_ptr<PDFAppMcpCatalogToolJob> job = std::make_shared<PDFAppMcpCatalogToolJob>(call, snapshot, std::move(request), 0);
+    job->finishPrepared(host, std::move(result), extra);
+}
+
+PDFAppMcpCatalogTools::Refusal PDFAppMcpCatalogTools::checkResultPermission(const PDFAppMcpHost* host, const std::shared_ptr<PDFMcpCall>& call, PDFAppMcpToolResultMode mode, PDFDocumentToolInputKind inputKind)
+{
+    return checkPermissions(host, call, mode, getResultPermissions(mode, inputKind));
+}
+
+PDFAppMcpCatalogTools::Refusal PDFAppMcpCatalogTools::checkPermissions(const PDFAppMcpHost* host, const std::shared_ptr<PDFMcpCall>& call, PDFAppMcpToolResultMode mode, PDFAppMcpPermissionKinds kinds)
+{
+    const PDFAppMcpPermissionPolicy& policy = host->getPolicy();
+    if (policy.evaluate(kinds, call->getRequest().client.assistantKey, true) == PDFAppMcpPolicyResult::Denied)
+    {
+        return { PDFAppMcpCatalogToolsHelper::getDeniedText(mode, kinds, policy.getPermissions()), PDFMcpActivityStatus::DeniedPermission };
+    }
+    return Refusal();
+}
+
+PDFAppMcpCatalogTools::Refusal PDFAppMcpCatalogTools::checkResultPath(const PDFAppMcpHost* host, PDFAppMcpToolResultMode mode, const std::optional<QString>& pathValue, QString* path)
+{
+    path->clear();
+    if (mode != PDFAppMcpToolResultMode::SaveCopy && mode != PDFAppMcpToolResultMode::SaveFile)
+    {
+        return pathValue ? Refusal{ QStringLiteral("path: only the results save_copy and save_file write to a path."), PDFMcpActivityStatus::Failed } : Refusal();
+    }
+
+    // The rules of the paths: T1, T2 (PDFAppToolPathRules); the extension of an
+    // output file is checked with the output (F9)
+    const bool isCopy = mode == PDFAppMcpToolResultMode::SaveCopy;
+    QString pathError;
+    *path = PDFAppMcpArguments::checkPath(pathValue.value_or(QString()), isCopy, host->getContext(), &pathError);
+    if (path->isEmpty())
+    {
+        return { QStringLiteral("path: %1").arg(pathValue ? pathError : (isCopy ? QStringLiteral("save_copy needs an absolute path of a .pdf file")
+                                                                                 : QStringLiteral("save_file needs an absolute path of the file"))), PDFMcpActivityStatus::Failed };
+    }
+    if (QFileInfo::exists(*path))
+    {
+        return { QStringLiteral("path: the file exists already; choose another name."), PDFMcpActivityStatus::Failed };
+    }
+    return Refusal();
+}
+
+PDFAppMcpCatalogTools::Refusal PDFAppMcpCatalogTools::checkDocumentAccess(const PDFDocumentToolCatalogEntry* entry, const PDFAppDocument* document, bool isChanging)
+{
+    switch (PDFAppToolResultWriter::getDocumentRefusal(entry, document))
+    {
+        case PDFAppToolResultWriter::DocumentRefusal::Locked:
+            return { PDFAppMcpChangeJob::getLockedText(), PDFMcpActivityStatus::DeniedLocked };
+        case PDFAppToolResultWriter::DocumentRefusal::DisplayVersion:
+            return { PDFAppMcpChangeJob::getPagedXFAText(), PDFMcpActivityStatus::Failed };
+        case PDFAppToolResultWriter::DocumentRefusal::AttachmentsLocked:
+            return { PDFAppMcpChangeJob::getAttachmentsLockedText(), PDFMcpActivityStatus::Failed };
+        case PDFAppToolResultWriter::DocumentRefusal::None:
+            break;
+    }
+
+    if (isChanging && document->isLocked())
+    {
+        return { PDFAppMcpChangeJob::getLockedText(), PDFMcpActivityStatus::DeniedLocked };
+    }
+    return Refusal();
+}
+
+PDFAppMcpCatalogTools::Refusal PDFAppMcpCatalogTools::checkDocumentWork(const PDFAppMcpHost* host, const PDFDocumentTool* tool, const QVariantMap& parameters, const PDFAppDocument* document,
+                                                                        PDFAppMcpToolResultMode mode, bool isChangingDocument, bool isReadingOnly, const PDFDocumentToolResult* result)
+{
+    // O31: nothing is switched silently, no run for a result, which cannot be kept
+    if (isChangingDocument)
+    {
+        const QString copyOnlyText = PDFAppMcpCatalogToolsHelper::getCopyOnlyText(tool->getInfo(), document, result);
+        if (!copyOnlyText.isEmpty())
+        {
+            return { copyOnlyText, PDFMcpActivityStatus::Failed };
+        }
+    }
+
+    // F5: a document without a file has no original to overwrite
+    if (mode == PDFAppMcpToolResultMode::Overwrite)
+    {
+        if (document->getFilePath().isEmpty())
+        {
+            return { QStringLiteral("The document has no file (a copy or an attachment); use result save_copy with a path."), PDFMcpActivityStatus::Failed };
+        }
+        if (!PDFAppDocumentFileWriter::isWritable(document->getFilePath()))
+        {
+            return { QStringLiteral("The file of the document cannot be written (read only or its folder is missing); use result save_copy."), PDFMcpActivityStatus::Failed };
+        }
+    }
+
+    // A running tool of the shell, its open result dialog, a save: changes are refused (a review tool and return_text of
+    // Recognize Text only read the snapshot of the document, as document.get_info does - not the annotations of Measure)
+    if (!isReadingOnly && document->isBlockedByOperation())
+    {
+        return { PDFAppMcpCatalogToolsHelper::getBusyText(), PDFMcpActivityStatus::DeniedBusy };
+    }
+
+    // The window quits (A0, RR3-L7): no work on the document starts (a tool, which only reads, may)
+    if (!isReadingOnly && PDFAppMcpChangeJob::isWindowLeaving(host))
+    {
+        return { PDFAppMcpChangeJob::getWindowLeavingText(), PDFMcpActivityStatus::DeniedBusy };
+    }
+
+    // E6 hook C3: the unsaved work of the user in the open tool (Edit Content, Recognize Text; every tool, which changes
+    // the document - R32-2), a tool replacing the canvas, another request of the tool, which waits
+    // (pdfappmcpcontenttool.h, contract 4, A5, A5a and A6)
+    const PDFAppMcpContentTool::Refusal contentRefusal = PDFAppMcpContentTool::checkDocument(host, tool, parameters, isChangingDocument, document, 0);
+    if (contentRefusal.isRefused())
+    {
+        return { contentRefusal.text, contentRefusal.status };
+    }
+
+    // The user decides about a modal dialog first (plan 2.5, denied_dialog)
+    if (isChangingDocument && QApplication::activeModalWidget())
+    {
+        return { PDFAppMcpChangeJob::getModalDialogText(), PDFMcpActivityStatus::DeniedDialog };
+    }
+    return Refusal();
+}
+
+QString PDFAppMcpCatalogTools::getDocumentChangedText()
+{
+    return QStringLiteral("The document changed in PDF4QT while the tool ran, so nothing was written: the result belongs to the version before the change. Call the tool again; it runs on the current version.");
 }
 
 }   // namespace pdf

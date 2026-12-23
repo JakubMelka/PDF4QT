@@ -26,6 +26,9 @@
 #include "pdfocrsession.h"
 
 #include <QStringList>
+#include <QStringView>
+
+#include <map>
 
 namespace pdf
 {
@@ -47,6 +50,79 @@ public:
                 count += qint64(line.words.size());
             }
         }
+        return count;
+    }
+
+    /// Adds the words of \p text to \p count, \p isInWord carried from the text before it - the rule of
+    /// PDFOCRReviewEdits::getTextWordCount over texts joined without a separator (linear in the text)
+    static void addWords(QStringView text, qsizetype* count, bool* isInWord)
+    {
+        for (const QChar character : text)
+        {
+            const bool isSpace = character.isSpace();
+            if (!isSpace && !*isInWord)
+            {
+                ++*count;
+            }
+            *isInWord = !isSpace;
+        }
+    }
+
+    /// THE WORDS OF A LINE AFTER A PHRASE REPLACEMENT (R11c-2): the session replaces the hits of a
+    /// line that has a phrase hit in the text of the line and tokenizes the new text again
+    /// (PDFOCRSession::replaceAll); this counts the words of that new text from the hits the session
+    /// itself found (\p hits [first, last) - the hits of the line, in their order, non-overlapping), so
+    /// no second matcher can disagree. Linear in the line and the replacements; it stops above
+    /// PDFOCRReviewEdits::MaximumAlignedLineWords (the caller needs no more).
+    static qsizetype getReplacedWordCount(const PDFOCRLine& line, const std::vector<PDFOCRSession::FindHit>& hits, size_t first, size_t last, const QString& replacement)
+    {
+        // The text of the line as the search joins it (Not text skipped) and the places of its words
+        std::map<int, qsizetype> wordOffsets;
+        QString lineText;
+        bool isFirst = true;
+        for (const PDFOCRWord& word : line.words)
+        {
+            if (word.reviewState == PDFOCRReviewState::Discarded)
+            {
+                continue;
+            }
+            if (!isFirst)
+            {
+                lineText += QChar(' ');
+            }
+            isFirst = false;
+            wordOffsets[word.id] = lineText.size();
+            lineText += word.text;
+        }
+
+        const QStringView lineView(lineText);
+        qsizetype count = 0;
+        bool isInWord = false;
+        qsizetype position = 0;
+        for (size_t i = first; i < last && count <= PDFOCRReviewEdits::MaximumAlignedLineWords; ++i)
+        {
+            // A hit inside one word has its position in the word (PDFOCRSession::FindHit)
+            const PDFOCRSession::FindHit& hit = hits[i];
+            qsizetype start = hit.position;
+            if (hit.singleWord)
+            {
+                const auto it = wordOffsets.find(hit.wordId);
+                if (it == wordOffsets.end())
+                {
+                    continue;
+                }
+                start += it->second;
+            }
+            if (start < position || start > lineText.size())
+            {
+                continue;
+            }
+
+            addWords(lineView.mid(position, start - position), &count, &isInWord);
+            addWords(replacement, &count, &isInWord);
+            position = qMin(lineText.size(), start + qsizetype(hit.length));
+        }
+        addWords(lineView.mid(position), &count, &isInWord);
         return count;
     }
 };
@@ -324,6 +400,72 @@ qsizetype PDFOCRReviewEdits::getTextWordCount(const QString& text)
         isInWord = !isSpace;
     }
     return count;
+}
+
+bool PDFOCRReviewEdits::isReplacementAlignable(const PDFOCRPageResult& page, const std::vector<PDFOCRSession::FindHit>& hits, const QString& replacement)
+{
+    // The hits of one line are next to each other and the lines come in the order of the page (the search walks them
+    // so): one walk over the lines and the hits together
+    size_t first = 0;
+    for (const PDFOCRBlock& block : page.blocks)
+    {
+        for (const PDFOCRLine& line : block.lines)
+        {
+            if (first >= hits.size())
+            {
+                return true;
+            }
+            if (hits[first].lineId != line.id)
+            {
+                continue;
+            }
+
+            size_t last = first;
+            bool spansWords = false;
+            while (last < hits.size() && hits[last].lineId == line.id)
+            {
+                spansWords = spansWords || !hits[last].singleWord;
+                ++last;
+            }
+
+            // Only a line with a hit across its words is aligned again by the session
+            if (spansWords && (qsizetype(line.words.size()) > MaximumAlignedLineWords ||
+                               PDFOCRReviewEditsHelper::getReplacedWordCount(line, hits, first, last, replacement) > MaximumAlignedLineWords))
+            {
+                return false;
+            }
+            first = last;
+        }
+    }
+
+    // A hit of no line of the page: these are not the hits of this record
+    return first >= hits.size();
+}
+
+bool PDFOCRReviewEdits::isAnyReplacementAlignable(const PDFOCRPageResult& page, const QString& text, const QString& replacement)
+{
+    // An upper bound of getReplacedWordCount from the lengths alone: a line of n characters has at most (n + 1) / 2 words
+    // and n / m occurrences of a text of m characters; each occurrence adds the words of the replacement and may leave
+    // the rest of a word behind it
+    const qsizetype textLength = qMax(qsizetype(1), text.size());
+    const qsizetype addedWords = getTextWordCount(replacement) + 1;
+    for (const PDFOCRBlock& block : page.blocks)
+    {
+        for (const PDFOCRLine& line : block.lines)
+        {
+            const qsizetype wordCount = qsizetype(line.words.size());
+            qsizetype length = wordCount;
+            for (const PDFOCRWord& word : line.words)
+            {
+                length += word.text.size();
+            }
+            if (wordCount > MaximumAlignedLineWords || (length + 1) / 2 + (length / textLength) * addedWords > MaximumAlignedLineWords)
+            {
+                return false;
+            }
+        }
+    }
+    return true;
 }
 
 PDFOCRPartOutcome PDFOCRReviewEdits::addUserWord(const QString& word)

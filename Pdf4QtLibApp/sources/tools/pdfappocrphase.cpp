@@ -288,7 +288,8 @@ QString PDFAppOcrPhaseTexts::getLastRunText(const PDFAppOcrConfirmFacts& facts)
         // Frames 53, 54
         if (facts.lastRunKeptResults > 0)
         {
-            return tr("Stopped after %1 · previous results of %Ln pages were kept", nullptr, facts.lastRunKeptResults).arg(duration);
+            return facts.lastRunKeptResults == 1 ? tr("Stopped after %1 · previous results of 1 page were kept").arg(duration)
+                                                 : tr("Stopped after %1 · previous results of %Ln pages were kept", nullptr, facts.lastRunKeptResults).arg(duration);
         }
         return tr("Stopped after %1").arg(duration);
     }
@@ -296,7 +297,8 @@ QString PDFAppOcrPhaseTexts::getLastRunText(const PDFAppOcrConfirmFacts& facts)
     // Frames 55, 57
     if (facts.lastRunFailedPages > 0)
     {
-        return tr("Recognition finished in %1 · %Ln pages failed", nullptr, facts.lastRunFailedPages).arg(duration);
+        return facts.lastRunFailedPages == 1 ? tr("Recognition finished in %1 · 1 page failed").arg(duration)
+                                             : tr("Recognition finished in %1 · %Ln pages failed", nullptr, facts.lastRunFailedPages).arg(duration);
     }
     return tr("Recognition finished in %1").arg(duration);
 }

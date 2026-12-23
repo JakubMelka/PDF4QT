@@ -28,6 +28,7 @@
 #include "pdfappdocumentview.h"
 #include "pdfapplocale.h"
 #include "pdfappmainwindow.h"
+#include "pdfappocrannouncer.h"
 #include "pdfappocrcanvas.h"
 #include "pdfappocrcontributions.h"
 #include "pdfappocrexport.h"
@@ -1494,6 +1495,70 @@ void PDFAppToolGUIOcr::retire()
     }
 }
 
+void PDFAppToolGUIOcr::updateAnnouncedWork()
+{
+    PDFAppOcrAnnouncer* announcer = m_workspace && !m_workspace->isShutDown() ? PDFAppOcrAnnouncer::get(m_canvasPart.data()) : nullptr;
+    if (!announcer || !announcer->isWorkWanted())
+    {
+        return;
+    }
+
+    const PDFAppOcrConfirmFacts& facts = m_workspace->getConfirmFacts();
+    PDFAppOcrAnnouncer::Work work;
+    work.done = facts.finishedPages;
+    work.total = facts.totalPages;
+    switch (facts.phase)
+    {
+        case PDFOCRPhase::Preparing:
+        case PDFOCRPhase::Recognizing:
+        case PDFOCRPhase::Stopping:
+            work.isRunning = true;
+            work.isStopping = facts.phase == PDFOCRPhase::Stopping;
+            work.name = tr("Recognition");
+            work.startText = facts.isRerunning ? tr("The recognition of the selected area has started.") : tr("The recognition has started.");
+            work.stopText = PDFAppOcrPhaseTexts::getStatusText(facts);
+            break;
+
+        case PDFOCRPhase::Applying:
+            work.isRunning = true;
+            work.name = tr("Writing the text layer");
+            work.startText = tr("Writing the text layer has started.");
+            break;
+
+        case PDFOCRPhase::Setup:
+        case PDFOCRPhase::Result:
+        {
+            // The end of a rerun says what its part says ("no text was found"), else that it has ended; the end of a
+            // write is told by the result dialog, which takes the focus
+            const PDFAppOcrRerunPart* rerunPart = PDFAppOcrRerunPart::get(m_workspace);
+            const QString rerunText = rerunPart ? rerunPart->getStatusText() : QString();
+            if (m_announcedWork == AnnouncedWork::Rerun)
+            {
+                work.endText = rerunText.isEmpty() ? tr("The recognition of the selected area has ended.") : rerunText;
+            }
+            else if (m_announcedWork == AnnouncedWork::Recognition)
+            {
+                work.endText = PDFAppOcrPhaseTexts::getLastRunText(facts);
+            }
+            break;
+        }
+    }
+
+    if (work.isRunning)
+    {
+        m_announcedWork = facts.phase == PDFOCRPhase::Applying ? AnnouncedWork::Write : (facts.isRerunning ? AnnouncedWork::Rerun : AnnouncedWork::Recognition);
+    }
+    announcer->updateWork(work);
+}
+
+void PDFAppToolGUIOcr::onAnnouncementRequested(const QString& text)
+{
+    if (PDFAppOcrAnnouncer* announcer = PDFDeferredDeletion::isRetired(this) ? nullptr : PDFAppOcrAnnouncer::get(m_canvasPart.data()))
+    {
+        announcer->announce(text);
+    }
+}
+
 void PDFAppToolGUIOcr::onWorkspaceChanged()
 {
     if (PDFDeferredDeletion::isRetired(this))
@@ -1513,6 +1578,7 @@ void PDFAppToolGUIOcr::onWorkspaceChanged()
 
     // Frame 110 follows the results read back from the own text layer (widgets of the review slot only)
     updateLoadedLayerCallout();
+    updateAnnouncedWork();
 
     // Find of the application follows the tab Find by the panel's findTabEnabledChanged (R11c-3): this slot runs before
     // the panel enables its tabs, a read here would see the tab of before
@@ -2091,6 +2157,7 @@ void PDFAppToolGUIOcr::connectReviewSources()
     {
         m_connectedFind = findPart;
         PDFDeferredDeletion::connect(findPart, &PDFAppOcrFindPart::statusChanged, this, &PDFAppToolGUIOcr::onStatusChanged);
+        PDFDeferredDeletion::connect(findPart, &PDFAppOcrFindPart::announcementRequested, this, &PDFAppToolGUIOcr::onAnnouncementRequested);
     }
     if (PDFSideTabRow* tabRow = panel->getTabRow())
     {

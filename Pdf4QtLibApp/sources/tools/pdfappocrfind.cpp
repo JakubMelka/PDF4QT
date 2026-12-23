@@ -36,12 +36,12 @@
 #include <QBoxLayout>
 #include <QFrame>
 #include <QHBoxLayout>
-#include <QStringView>
 #include <QVBoxLayout>
 
 #include <algorithm>
 #include <iterator>
 #include <limits>
+#include <utility>
 
 namespace pdf
 {
@@ -135,62 +135,6 @@ public:
             }
         }
         return false;
-    }
-
-    /// Adds the words of \p text to \p count, \p isInWord carried from the text before it - the rule of
-    /// PDFOCRReviewEdits::getTextWordCount over texts joined without a separator (linear in the text)
-    static void addWords(QStringView text, qsizetype* count, bool* isInWord)
-    {
-        for (const QChar character : text)
-        {
-            const bool isSpace = character.isSpace();
-            if (!isSpace && !*isInWord)
-            {
-                ++*count;
-            }
-            *isInWord = !isSpace;
-        }
-    }
-
-    /// THE WORDS OF A LINE AFTER A PHRASE REPLACEMENT (R11c-2): the session replaces the hits of a
-    /// line that has a phrase hit in the text of the line and tokenizes the new text again
-    /// (PDFOCRSession::replaceAll); this counts the words of that new text from the hits the session
-    /// itself found (\p hits [first, last) - the hits of the line, in their order, non-overlapping), so
-    /// no second matcher can disagree. Linear in the line and the replacements; it stops above
-    /// PDFOCRReviewEdits::MaximumAlignedLineWords (the caller needs no more).
-    static qsizetype getReplacedWordCount(const PDFOCRLine& line, const std::vector<PDFOCRSession::FindHit>& hits, size_t first, size_t last, const QString& replacement)
-    {
-        std::map<int, int> wordOffsets;
-        const QString lineText = PDFAppOcrFindPart::getLineText(line, &wordOffsets);
-        const QStringView lineView(lineText);
-        qsizetype count = 0;
-        bool isInWord = false;
-        qsizetype position = 0;
-        for (size_t i = first; i < last && count <= PDFOCRReviewEdits::MaximumAlignedLineWords; ++i)
-        {
-            // A hit inside one word has its position in the word (PDFOCRSession::FindHit)
-            const PDFOCRSession::FindHit& hit = hits[i];
-            qsizetype start = hit.position;
-            if (hit.singleWord)
-            {
-                const auto it = wordOffsets.find(hit.wordId);
-                if (it == wordOffsets.end())
-                {
-                    continue;
-                }
-                start += it->second;
-            }
-            if (start < position || start > lineText.size())
-            {
-                continue;
-            }
-
-            addWords(lineView.mid(position, start - position), &count, &isInWord);
-            addWords(replacement, &count, &isInWord);
-            position = qMin(lineText.size(), start + qsizetype(hit.length));
-        }
-        addWords(lineView.mid(position), &count, &isInWord);
-        return count;
     }
 };
 
@@ -415,6 +359,7 @@ void PDFAppOcrFindScopeBox::showPopup()
 
 PDFAppOcrFindPart::PDFAppOcrFindPart(PDFAppOcrWorkspace* workspace, QWidget* parent) :
     BaseClass(parent),
+    PDFRetirable(this),
     m_workspace(workspace)
 {
     using Helper = PDFAppOcrFindPartHelper;
@@ -477,7 +422,18 @@ PDFAppOcrFindPart::PDFAppOcrFindPart(PDFAppOcrWorkspace* workspace, QWidget* par
     m_infoLabel = Helper::createDocumentTextLabel(QString(), PDFThemeFonts::Role::Small, PDFThemeColors::TextSecondary, card);
     m_infoLabel->setObjectName(QStringLiteral("ocrFindInfo"));
     m_infoLabel->setWordWrap(true);
-    body->addWidget(m_infoLabel);
+
+    // Beside it the button Stop of a running Replace All (hidden otherwise)
+    m_infoRow = new QWidget(card);
+    QHBoxLayout* infoLayout = new QHBoxLayout(m_infoRow);
+    infoLayout->setContentsMargins(0, 0, 0, 0);
+    infoLayout->setSpacing(PDFAppToolCard::FIELD_GAP);
+    infoLayout->addWidget(m_infoLabel, 1);
+    m_stopButton = PDFAppPageWidgets::createButton(tr("Stop"), QStringLiteral("stop"), false, m_infoRow);
+    m_stopButton->setObjectName(QStringLiteral("ocrFindStop"));
+    m_stopButton->setAccessibleName(tr("Stop Replace All"));
+    infoLayout->addWidget(m_stopButton);
+    body->addWidget(m_infoRow);
 
     // The note under the card
     m_noteLabel = new PDFLabel(getNoteText(), PDFThemeFonts::Role::Small, PDFThemeColors::TextSecondary, this);
@@ -487,6 +443,9 @@ PDFAppOcrFindPart::PDFAppOcrFindPart(PDFAppOcrWorkspace* workspace, QWidget* par
     layout->addStretch(1);
 
     m_counter = new PDFAppOcrFindCounter(workspace, this);
+    m_replaceJob = new PDFOCRReplaceJob(workspace && !workspace->isShutDown() ? workspace->getState() : nullptr, this);
+    m_replaceTimer = new QTimer(this);
+    m_replaceTimer->setInterval(REPLACE_POLL_INTERVAL);
 
     // The state of the search of the session (a panel built again restores it)
     if (PDFAppOcrFindSessionData* searchData = getSessionData())
@@ -495,6 +454,13 @@ PDFAppOcrFindPart::PDFAppOcrFindPart(PDFAppOcrWorkspace* workspace, QWidget* par
         {
             // The waiting action belonged to the previous panel
             searchData->info = PDFAppOcrFindInfo();
+        }
+        if (searchData->isReplacing)
+        {
+            // The Replace All of the previous panel ended with it: nothing was replaced, and it is said
+            searchData->isReplacing = false;
+            searchData->info = PDFAppOcrFindInfo();
+            searchData->info.kind = PDFAppOcrFindInfo::Kind::ReplaceStopped;
         }
         m_findField->setText(searchData->findText);
         m_replaceField->setText(searchData->replaceText);
@@ -520,6 +486,9 @@ PDFAppOcrFindPart::PDFAppOcrFindPart(PDFAppOcrWorkspace* workspace, QWidget* par
     connect(m_replaceAllButton.data(), &QPushButton::clicked, this, &PDFAppOcrFindPart::onReplaceAllClicked);
     connect(m_counter.data(), &PDFAppOcrFindCounter::finished, this, &PDFAppOcrFindPart::onCounterFinished);
     connect(m_counter.data(), &PDFAppOcrFindCounter::progressed, this, &PDFAppOcrFindPart::onCounterProgressed);
+    connect(m_stopButton.data(), &QPushButton::clicked, this, &PDFAppOcrFindPart::onStopClicked);
+    connect(m_replaceJob.data(), &PDFOCRReplaceJob::finished, this, &PDFAppOcrFindPart::onReplaceFinished);
+    connect(m_replaceTimer.data(), &QTimer::timeout, this, &PDFAppOcrFindPart::onReplaceTimer);
 
     // A new revision ends the waiting action (the state is outside of the subtree)
     if (PDFOCRDocumentState* state = getState())
@@ -694,7 +663,7 @@ std::vector<PDFAppOcrFindStop> PDFAppOcrFindPart::getStops(PDFInteger pageIndex)
 bool PDFAppOcrFindPart::requestAction(Action action)
 {
     PDFAppOcrFindSessionData* searchData = getSessionData();
-    if (!searchData || searchData->findText.isEmpty() || PDFDeferredDeletion::isRetired(this))
+    if (!searchData || searchData->findText.isEmpty() || m_isReplacing || PDFDeferredDeletion::isRetired(this))
     {
         return false;
     }
@@ -714,7 +683,7 @@ bool PDFAppOcrFindPart::requestAction(Action action)
             m_counter->cancel();
             m_pendingAction = Action::None;
             setInfo(info);
-            Q_EMIT statusChanged();
+            announceInfo();
             return true;
         }
     }
@@ -799,7 +768,7 @@ void PDFAppOcrFindPart::runFindNext()
     {
         info.kind = PDFAppOcrFindInfo::Kind::NotFound;
         setInfo(info);
-        Q_EMIT statusChanged();
+        announceInfo();
         return;
     }
 
@@ -847,7 +816,7 @@ void PDFAppOcrFindPart::runFindNext()
     {
         info.kind = PDFAppOcrFindInfo::Kind::NotFound;
         setInfo(info);
-        Q_EMIT statusChanged();
+        announceInfo();
         return;
     }
 
@@ -891,6 +860,21 @@ void PDFAppOcrFindPart::runFindNext()
         }
     }
 
+    if (self)
+    {
+        announceInfo();
+    }
+}
+
+void PDFAppOcrFindPart::announceInfo()
+{
+    const PDFAppOcrFindSessionData* searchData = getSessionData();
+    const QString text = searchData ? getInfoText(searchData->info) : QString();
+    QPointer<PDFAppOcrFindPart> self(this);
+    if (!text.isEmpty())
+    {
+        Q_EMIT announcementRequested(text);
+    }
     if (self)
     {
         Q_EMIT statusChanged();
@@ -942,7 +926,7 @@ void PDFAppOcrFindPart::runReplaceAll()
     {
         info.kind = PDFAppOcrFindInfo::Kind::NotFound;
         setInfo(info);
-        Q_EMIT statusChanged();
+        announceInfo();
         return;
     }
     if (occurrences == 0)
@@ -950,7 +934,7 @@ void PDFAppOcrFindPart::runReplaceAll()
         // Every page with an occurrence is left out: no dialog, the reasons
         info.kind = PDFAppOcrFindInfo::Kind::NothingReplaced;
         setInfo(info);
-        Q_EMIT statusChanged();
+        announceInfo();
         return;
     }
 
@@ -979,41 +963,199 @@ void PDFAppOcrFindPart::runReplaceConfirmed()
     // at the answer - a page a recognition delivered while the dialog was open is not replaced; a
     // page that cannot be edited now is left out with its reason
     const PDFOCRReviewEdits edits(state);
-    bool hasLongLine = false;
-    const std::vector<PDFInteger> editablePages = getReplaceablePages(edits, m_replacePages, m_replaceText, m_replaceReplacement, m_replaceOptions, &hasLongLine);
+    PDFOCRReplaceRequest request;
+    request.pages = edits.getEditablePages(m_replacePages);
+    request.text = m_replaceText;
+    request.replacement = m_replaceReplacement;
+    request.options = m_replaceOptions;
     std::vector<PDFInteger> leftOutPages;
-    std::set_difference(m_replacePages.begin(), m_replacePages.end(), editablePages.begin(), editablePages.end(), std::back_inserter(leftOutPages));
+    std::set_difference(m_replacePages.begin(), m_replacePages.end(), request.pages.begin(), request.pages.end(), std::back_inserter(leftOutPages));
 
-    PDFAppOcrFindInfo info;
-    info.scope = m_replaceScope;
-    info.text = m_replaceText;
-    info.totalPages = qint64(m_replacePages.size());
-    info.leftOutReasons = PDFAppOcrFindPartHelper::getLeftOutReasons(edits, leftOutPages);
-    if (hasLongLine && info.leftOutReasons.size() < MAXIMUM_LEFT_OUT)
-    {
-        info.leftOutReasons << PDFOCRReviewEdits::getLineTooLongText();
-    }
-    info.leftOutPageCount = qint64(leftOutPages.size());
-    info.pages = qint64(editablePages.size());
-
-    // ONE call, ONE undo step. Its signals run foreign code: the part is held by QPointer afterwards
-    const qint64 dialogOccurrences = m_replaceOccurrences;
+    // What the end reports beside the numbers of the job
+    m_replaceInfo = PDFAppOcrFindInfo();
+    m_replaceInfo.scope = m_replaceScope;
+    m_replaceInfo.text = m_replaceText;
+    m_replaceInfo.totalPages = qint64(m_replacePages.size());
+    m_replaceInfo.leftOutReasons = PDFAppOcrFindPartHelper::getLeftOutReasons(edits, leftOutPages);
+    m_replaceInfo.leftOutPageCount = qint64(leftOutPages.size());
     m_replacePages.clear();
-    m_replaceOccurrences = 0;
-    QPointer<PDFAppOcrFindPart> self(this);
-    const int replaced = editablePages.empty() ? 0 : state->getSession()->replaceAll(editablePages, m_replaceText, m_replaceReplacement, m_replaceOptions);
-    if (!self)
+    if (request.pages.empty())
+    {
+        m_replaceInfo.kind = PDFAppOcrFindInfo::Kind::NothingReplaced;
+        finishReplace(m_replaceInfo);
+        return;
+    }
+
+    // The records are computed off the thread and taken over as ONE undo step (PDFOCRReplaceJob); the end comes to
+    // onReplaceFinished from the event loop
+    const PDFOCRPartOutcome outcome = m_replaceJob->start(request);
+    if (!outcome.isDone())
+    {
+        m_replaceInfo.kind = PDFAppOcrFindInfo::Kind::Refused;
+        m_replaceInfo.reason = outcome.reason;
+        finishReplace(m_replaceInfo);
+        return;
+    }
+
+    searchData->isReplacing = true;
+    m_isReplacing = true;
+    m_isReplaceShown = false;
+    m_announcedTenths = 0;
+    m_replaceTime.start();
+    m_replaceTimer->start();
+
+    // The button the user pressed is disabled now and Qt moves the focus on: it comes back at the end, unless the
+    // user moved it meanwhile
+    const bool hadFocus = m_replaceAllButton && window()->focusWidget() == m_replaceAllButton;
+    updateButtons();
+    m_replaceFocus = hadFocus ? window()->focusWidget() : nullptr;
+}
+
+bool PDFAppOcrFindPart::isReplacing() const
+{
+    return m_isReplacing;
+}
+
+void PDFAppOcrFindPart::onReplaceTimer()
+{
+    if (!m_isReplacing || !getSessionData() || !m_replaceJob->isRunning())
+    {
+        // The document is closed: nothing is replaced and there is no report (the end by finished has stopped the
+        // timer before)
+        m_isReplacing = false;
+        m_replaceTimer->stop();
+        m_replaceJob->stop();
+        updateButtons();
+        return;
+    }
+
+    if (m_replaceTime.elapsed() < REPLACE_PROGRESS_DELAY)
     {
         return;
     }
 
-    // The pages changed are the pages of the one step just made (bounded by the pages of the dialog)
-    info.kind = replaced > 0 ? PDFAppOcrFindInfo::Kind::Replaced : PDFAppOcrFindInfo::Kind::NothingReplaced;
-    info.occurrences = replaced;
-    info.pages = replaced > 0 ? qint64(state->getSession()->getUndoPages().size()) : 0;
-    info.isRecounted = replaced > 0 && qint64(replaced) != dialogOccurrences;
+    // The page in work: the one after the finished pages
+    const qint64 done = m_replaceJob->getDone();
+    PDFAppOcrFindInfo info = m_replaceInfo;
+    info.kind = PDFAppOcrFindInfo::Kind::Replacing;
+    info.totalPages = m_replaceJob->getTotal();
+    info.pages = qMin(done + 1, info.totalPages);
     setInfo(info);
-    Q_EMIT statusChanged();
+
+    // The start once, then at most every tenth of the pages; never per page
+    QString announcement;
+    const int tenths = info.totalPages > 0 ? int(done * 10 / info.totalPages) : 0;
+    if (!m_isReplaceShown)
+    {
+        m_isReplaceShown = true;
+        m_announcedTenths = tenths;
+        announcement = getReplaceStartedText(info.totalPages);
+        if (m_replaceFocus && window()->focusWidget() == m_replaceFocus)
+        {
+            m_stopButton->setFocus(Qt::OtherFocusReason);
+            m_replaceFocus = m_stopButton;
+        }
+    }
+    else if (tenths > m_announcedTenths && tenths < 10)
+    {
+        m_announcedTenths = tenths;
+        announcement = getReplaceProgressText(tenths * 10);
+    }
+
+    QPointer<PDFAppOcrFindPart> self(this);
+    if (!announcement.isEmpty())
+    {
+        Q_EMIT announcementRequested(announcement);
+    }
+    if (self)
+    {
+        Q_EMIT statusChanged();
+    }
+}
+
+void PDFAppOcrFindPart::onReplaceFinished(const PDFOCRReplaceReport& report)
+{
+    if (!m_isReplacing)
+    {
+        return;
+    }
+
+    PDFAppOcrFindInfo info = m_replaceInfo;
+    switch (report.outcome.status)
+    {
+        case PDFOCRPartStatus::Done:
+        {
+            // The pages left out at the end, with the reasons of now; an editable one has a line above the bound
+            if (PDFOCRDocumentState* state = getState())
+            {
+                const PDFOCRReviewEdits edits(state);
+                QStringList reasons = PDFAppOcrFindPartHelper::getLeftOutReasons(edits, report.leftOutPages);
+                if (!edits.getEditablePages(report.leftOutPages).empty())
+                {
+                    reasons << PDFOCRReviewEdits::getLineTooLongText();
+                }
+                for (const QString& reason : std::as_const(reasons))
+                {
+                    if (info.leftOutReasons.size() < MAXIMUM_LEFT_OUT && !info.leftOutReasons.contains(reason))
+                    {
+                        info.leftOutReasons << reason;
+                    }
+                }
+            }
+            info.leftOutPageCount += qint64(report.leftOutPages.size());
+            info.kind = report.occurrences > 0 ? PDFAppOcrFindInfo::Kind::Replaced : PDFAppOcrFindInfo::Kind::NothingReplaced;
+            info.occurrences = report.occurrences;
+            info.pages = qint64(report.changedPages.size());
+            info.isRecounted = report.occurrences > 0 && qint64(report.occurrences) != m_replaceOccurrences;
+            break;
+        }
+
+        case PDFOCRPartStatus::Canceled:
+            info.kind = PDFAppOcrFindInfo::Kind::ReplaceStopped;
+            break;
+
+        default:
+            info.kind = PDFAppOcrFindInfo::Kind::Refused;
+            info.reason = report.outcome.reason;
+            break;
+    }
+    finishReplace(info);
+}
+
+void PDFAppOcrFindPart::finishReplace(const PDFAppOcrFindInfo& info)
+{
+    m_replaceTimer->stop();
+    m_isReplacing = false;
+    m_replaceOccurrences = 0;
+    if (PDFAppOcrFindSessionData* searchData = getSessionData())
+    {
+        searchData->isReplacing = false;
+    }
+
+    // The buttons first: the focus of the button Stop, which goes with the info line, returns to Replace All
+    const bool isFocusReturned = m_replaceFocus && window()->focusWidget() == m_replaceFocus;
+    m_replaceFocus = nullptr;
+    updateButtons();
+    if (isFocusReturned && m_replaceAllButton->isEnabled())
+    {
+        m_replaceAllButton->setFocus(Qt::OtherFocusReason);
+    }
+    setInfo(info);
+    announceInfo();
+}
+
+void PDFAppOcrFindPart::onStopClicked()
+{
+    m_replaceJob->stop();
+}
+
+void PDFAppOcrFindPart::retire()
+{
+    // A closed panel or tool replaces nothing (its report would reach nobody). A panel built again tells it: its part
+    // reads isReplacing of the session data
+    m_replaceTimer->stop();
+    disconnect(m_replaceJob.data(), nullptr, this, nullptr);
+    m_replaceJob->stop();
 }
 
 std::vector<PDFInteger> PDFAppOcrFindPart::getReplaceablePages(const PDFOCRReviewEdits& edits, const std::vector<PDFInteger>& pages, const QString& text,
@@ -1035,36 +1177,17 @@ std::vector<PDFInteger> PDFAppOcrFindPart::getReplaceablePages(const PDFOCRRevie
     result.reserve(editablePages.size());
     for (const PDFInteger pageIndex : editablePages)
     {
-        // The hits of one line are next to each other (the search walks the lines in their order)
+        // The one rule of the bound, asked again by the job of the replacement before each page. The page is searched only
+        // when the lengths of its lines leave the bound open: a phrase on 2 000 pages of usual lines searches none
         const PDFOCRPageResult* pageResult = state->getSession()->getPage(pageIndex);
-        const std::vector<PDFOCRSession::FindHit> hits = state->getSession()->find({ pageIndex }, text, options);
-        bool isLong = false;
-        for (size_t first = 0; first < hits.size() && !isLong;)
+        if (pageResult && (PDFOCRReviewEdits::isAnyReplacementAlignable(*pageResult, text, replacement) ||
+                           PDFOCRReviewEdits::isReplacementAlignable(*pageResult, state->getSession()->find({ pageIndex }, text, options), replacement)))
         {
-            size_t last = first + 1;
-            bool spansWords = !hits[first].singleWord;
-            while (last < hits.size() && hits[last].lineId == hits[first].lineId)
-            {
-                spansWords = spansWords || !hits[last].singleWord;
-                ++last;
-            }
-
-            // Only a line with a hit across its words is aligned again by the session
-            if (spansWords)
-            {
-                const PDFOCRLine* line = pageResult ? pageResult->findLine(hits[first].lineId) : nullptr;
-                isLong = !line || !edits.getLineAlignGuard(pageIndex, hits[first].lineId).isDone() ||
-                         PDFAppOcrFindPartHelper::getReplacedWordCount(*line, hits, first, last, replacement) > PDFOCRReviewEdits::MaximumAlignedLineWords;
-            }
-            first = last;
-        }
-        if (isLong)
-        {
-            *hasLongLine = true;
+            result.push_back(pageIndex);
         }
         else
         {
-            result.push_back(pageIndex);
+            *hasLongLine = true;
         }
     }
     return result;
@@ -1342,14 +1465,18 @@ void PDFAppOcrFindPart::onRevisionChanged()
 
 void PDFAppOcrFindPart::onSearchChanged()
 {
-    // Another text, options or scope: the waiting action ends, the info line is empty
+    // Another text, options or scope: the waiting action ends, the info line is empty. A running Replace All has the
+    // key of its dialog and goes on; the line is its own until it ends
     if (const PDFAppOcrFindSessionData* searchData = getSessionData())
     {
         m_counter->setKey(searchData->findText, getOptions());
     }
     m_counter->cancel();
     m_pendingAction = Action::None;
-    setInfo(PDFAppOcrFindInfo());
+    if (!m_isReplacing)
+    {
+        setInfo(PDFAppOcrFindInfo());
+    }
     updateButtons();
     Q_EMIT statusChanged();
 }
@@ -1372,19 +1499,25 @@ void PDFAppOcrFindPart::updateInfo()
         m_infoLabel->setText(text);
         PDFAppOcrFeatures::apply(m_infoLabel, PDFAppOcrFeature::FindTab, !text.isEmpty());
     }
+    if (m_infoRow && m_stopButton)
+    {
+        const bool isReplaceShown = searchData && searchData->info.kind == PDFAppOcrFindInfo::Kind::Replacing;
+        PDFAppOcrFeatures::apply(m_stopButton, PDFAppOcrFeature::FindTab, isReplaceShown);
+        PDFAppOcrFeatures::apply(m_infoRow, PDFAppOcrFeature::FindTab, !text.isEmpty());
+    }
 }
 
 void PDFAppOcrFindPart::updateButtons()
 {
     const PDFAppOcrFindSessionData* searchData = getSessionData();
     const bool isEmpty = !searchData || searchData->findText.isEmpty();
-    const QString reason = isEmpty ? getEmptyTextReason() : QString();
+    const QString reason = m_isReplacing ? getReplacingReason() : (isEmpty ? getEmptyTextReason() : QString());
     for (QPushButton* button : { m_findNextButton.data(), m_replaceAllButton.data() })
     {
         if (button)
         {
             // A disabled button says why
-            button->setEnabled(searchData && !isEmpty);
+            button->setEnabled(searchData && !isEmpty && !m_isReplacing);
             button->setToolTip(reason);
             button->setAccessibleDescription(reason);
         }
@@ -1438,6 +1571,21 @@ QString PDFAppOcrFindPart::getNoteText()
 QString PDFAppOcrFindPart::getEmptyTextReason()
 {
     return tr("Type the text to find.");
+}
+
+QString PDFAppOcrFindPart::getReplacingReason()
+{
+    return tr("Replace All is running. Wait until it ends or stop it.");
+}
+
+QString PDFAppOcrFindPart::getReplaceStartedText(qint64 pages)
+{
+    return tr("Replace All has started on %Ln pages.", nullptr, PDFAppOcrFindPartHelper::toCount(pages));
+}
+
+QString PDFAppOcrFindPart::getReplaceProgressText(int percent)
+{
+    return tr("Replace All: %1 % done.").arg(PDFAppLocale::formatNumber(percent));
 }
 
 QString PDFAppOcrFindPart::getInfoText(const PDFAppOcrFindInfo& info)
@@ -1516,6 +1664,12 @@ QString PDFAppOcrFindPart::getInfoText(const PDFAppOcrFindInfo& info)
 
         case Kind::Refused:
             return tr("Nothing was replaced.") + QChar(' ') + info.reason;
+
+        case Kind::Replacing:
+            return tr("Replacing on page %1 of %2").arg(PDFAppLocale::formatNumber(info.pages), PDFAppLocale::formatNumber(info.totalPages));
+
+        case Kind::ReplaceStopped:
+            return tr("Replace All was stopped. Nothing was replaced.");
     }
 
     return QString();
@@ -1534,7 +1688,10 @@ QString PDFAppOcrFindPart::getStatusText(const PDFAppOcrFindInfo& info)
             return tr("%Ln occurrences replaced", nullptr, PDFAppOcrFindPartHelper::toCount(info.occurrences));
         case PDFAppOcrFindInfo::Kind::NothingReplaced:
         case PDFAppOcrFindInfo::Kind::Refused:
+        case PDFAppOcrFindInfo::Kind::ReplaceStopped:
             return tr("Nothing was replaced");
+        case PDFAppOcrFindInfo::Kind::Replacing:
+            return getInfoText(info);
         default:
             break;
     }
@@ -1574,7 +1731,8 @@ QString PDFAppOcrFindPart::getEmptyReplacementText()
 
 QString PDFAppOcrFindPart::getRecountedText()
 {
-    return tr("The pages changed while the question was open: the occurrences were counted again.");
+    // True in both cases (R14b-2): an edit while the question was open, and one while the replacement ran
+    return tr("Some pages changed meanwhile: the occurrences were counted again.");
 }
 
 QString PDFAppOcrFindPart::getMoreRowsText(qint64 count)

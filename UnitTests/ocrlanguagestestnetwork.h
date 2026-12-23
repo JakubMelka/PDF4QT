@@ -218,6 +218,11 @@ public:
     OcrTestReply* getLastReply() const { return m_replies.empty() ? nullptr : m_replies.back().data(); }
     QStringList getRequestedUrls() const { return m_urls; }
 
+    /// The requests as the application gave them, in the order of getRequestedUrls: the raw headers of a request are
+    /// request.rawHeaderList() / rawHeader(name). A header the application does not set is added by Qt when the request
+    /// is sent (Accept-Language: the language of the system), so a missing header is a finding too.
+    const std::vector<QNetworkRequest>& getRequests() const { return m_requests; }
+
     /// An entry of a catalog of a test for a body: its size and SHA-256 (\p size < 0 = the size of the body)
     static pdf::PDFOCRCatalogEntry createEntry(const QString& language, const QString& name, pdf::PDFOCRModelProfile profile, const QByteArray& body, qint64 size = -1)
     {
@@ -258,6 +263,7 @@ protected:
         }
 
         m_urls << request.url().toString();
+        m_requests.push_back(request);
         OcrTestReply* reply = new OcrTestReply(operation, request, response, this);
         m_replies.push_back(reply);
         return reply;
@@ -267,6 +273,7 @@ private:
     std::map<QString, OcrTestResponse> m_responses;
     std::vector<QPointer<OcrTestReply>> m_replies;
     QStringList m_urls;
+    std::vector<QNetworkRequest> m_requests;
 };
 
 }   // namespace pdftest

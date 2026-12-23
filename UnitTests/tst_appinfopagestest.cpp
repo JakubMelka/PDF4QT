@@ -30,6 +30,7 @@
 // pictures of the pages.
 
 #include "appdocumentfixture.h"
+#include "ocrmodelfolderguard.h"
 #include "pdfappaboutinfo.h"
 #include "pdfappaboutpage.h"
 #include "pdfappcommandline.h"
@@ -169,6 +170,8 @@ public:
 
     /// The synchronous deletion detector of step A (the first member: on before the context and the window exist)
     pdftest::AppDeletionCheck deletionCheck;
+    /// The rows that show Settings / General do not read the OCR models of the person who runs the test
+    pdftest::OcrModelFolderGuard modelFolders;
     std::unique_ptr<pdf::PDFAppContext> context;
     QPointer<pdf::PDFAppMainWindow> window;
     QString memoryName;

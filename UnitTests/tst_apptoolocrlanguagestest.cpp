@@ -31,8 +31,10 @@
 #include "ocrlanguagestestnetwork.h"
 
 #include "pdfappcontext.h"
+#include "pdfappdocument.h"
 #include "pdfappdocumentdialogs.h"
 #include "pdfappdocumentpanels_common.h"
+#include "pdfappdocumenttab.h"
 #include "pdfapplocale.h"
 #include "pdfappmainwindow.h"
 #include "pdfappnavigator.h"
@@ -45,6 +47,8 @@
 #include "pdfappocrworkspace.h"
 #include "pdfapptoolgui_ocr.h"
 #include "pdfdeferreddeletion.h"
+#include "pdfdocumenttool_ocr.h"
+#include "pdfdocumenttoolshell.h"
 #include "pdffluentwidgets.h"
 
 #include "pdfocrengine.h"
@@ -132,6 +136,10 @@ private slots:
     void managerIsModalToItsWindow();
     void notInstalledRowOpensTheManager();
     void headerClickSortsTheTable();
+
+    // The manager goes with who asked for it (FX15)
+    void managerGoesWithItsTool();
+    void managerFollowsTheLastRequester();
 
 private:
     /// The text as the tooltip of Qt shows it: a text Qt::mightBeRichText takes is rendered as HTML, else shown as it is
@@ -1383,6 +1391,133 @@ void AppToolOcrLanguagesTest::headerClickSortsTheTable()
     QCOMPARE(ids(), QStringList({ small.id, middle.id, large.id }));
     dialog->reject();
     AppToolShellFixture::settle();
+}
+
+void AppToolOcrLanguagesTest::managerGoesWithItsTool()
+{
+    // "Manage OCR languages…" of the toolbar of the open tool; the tool is closed by the program (its page, not its tab)
+    // while a model is downloaded and the close question is open: the manager and its question are retired with it,
+    // nothing is asked, the download belongs to the runtime and goes on; what the runtime tells later reaches nobody
+    const bool isStandIn = ManagedTesseractStandIn::registerIfMissing();
+    auto restoreEngine = qScopeGuard([isStandIn]() { ManagedTesseractStandIn::unregister(isStandIn); });
+    pdftest::OcrTestNetwork network;
+    AppToolShellFixture fixture;
+    const QByteArray body = createBody(3000, 't');
+    const pdf::PDFOCRCatalogEntry entry = pdftest::OcrTestNetwork::createEntry(QStringLiteral("xat"), QStringLiteral("Test T"), PDFOCRModelProfile::Fast, body);
+    pdftest::OcrTestResponse response;
+    response.kind = pdftest::OcrTestResponse::Kind::Endless;
+    response.body = body.left(300);
+    network.setResponse(QUrl(entry.url), response);
+    pdf::PDFOCRRuntime* runtime = prepareRuntime(fixture, network, { entry }, { QStringLiteral("eng") });
+    QVERIFY(runtime);
+
+    // The tool with all of its parts (init has cleared the registry of the contributions)
+    pdf::PDFAppToolGUIOcr::registerOcrTools(false);
+    pdf::PDFAppToolGUIOcr::registerOcrTools(true);
+    QPointer<pdf::PDFAppDocumentTab> tab = fixture.openDocument(2);
+    QVERIFY(tab);
+    QVERIFY(AppToolShellFixture::waitFor([&tab]() { return tab && tab->getDocument() && tab->getDocument()->isReady(); }));
+    QPointer<pdf::PDFDocumentToolShell> shell = fixture.openTool(tab.data(), QString::fromLatin1(pdf::PDFDocumentToolOcr::TOOL_ID));
+    QVERIFY(shell);
+    AppToolShellFixture::settle();
+    pdf::PDFAppOcrLanguagesPanel* panel = fixture.window->findChild<pdf::PDFAppOcrLanguagesPanel*>();
+    QVERIFY(panel);
+    Q_EMIT panel->getManageRow()->clicked(false);
+    AppToolShellFixture::settle();
+    QPointer<PDFAppOcrLanguageManagerDialog> dialog = pdf::PDFAppOcrLanguageManagerOpener::get(runtime)->getDialog(fixture.window.data());
+    QVERIFY(dialog && dialog->isVisible());
+    runtime->downloadModels({ entry.id });
+    QVERIFY(runtime->isDownloading());
+    dialog->requestClose();
+    QPointer<QDialog> question = dialog->getQuestion();
+    QVERIFY(question && question->isVisible());
+
+    QVERIFY(fixture.retire(shell.data()));
+    AppToolShellFixture::settle();
+    QVERIFY(!shell && !dialog && !question);
+    QVERIFY(tab);
+    QVERIFY(!QApplication::activeModalWidget());
+    QVERIFY(runtime->isDownloading());
+
+    QCOMPARE(runtime->cancelDownloads({ entry.id }), pdf::PDFOCRRuntimeRefusal::None);
+    QVERIFY(AppToolShellFixture::waitFor([runtime]() { return !runtime->isDownloading(); }));
+    runtime->refreshModels();
+    QVERIFY(AppToolShellFixture::waitFor([runtime]() { return !runtime->isModelRefreshRunning(); }));
+    AppToolShellFixture::settle();
+}
+
+void AppToolOcrLanguagesTest::managerFollowsTheLastRequester()
+{
+    // One dialog per window, more requesters: the raised dialog goes over to the last one. The first requester goes - it
+    // stays; the last one goes - it goes at once. A closed requester opens nothing. A requester deleted without a
+    // retire takes the dialog too. Without a requester the dialog stays until its answer.
+    pdftest::OcrTestNetwork network;
+    AppToolShellFixture fixture;
+    pdf::PDFOCRRuntime* runtime = prepareRuntime(fixture, network, {}, { QStringLiteral("ces"), QStringLiteral("eng") });
+    QVERIFY(runtime);
+    pdf::PDFAppOcrLanguageManagerOpener* opener = pdf::PDFAppOcrLanguageManagerOpener::get(runtime);
+    const auto open = [runtime](QObject* requester)
+    {
+        pdf::PDFOCRLanguageManagerRequest request;
+        request.engineId = QStringLiteral("tesseract");
+        request.requester = requester;
+        const bool isOpen = runtime->openLanguageManager(request);
+        AppToolShellFixture::settle();
+        return isOpen;
+    };
+
+    QPointer<QWidget> page = new QWidget(fixture.window.data());
+    QWidget* row = new QWidget(page.data());
+    QPointer<QWidget> tool = new QWidget(fixture.window.data());
+    QVERIFY(open(row));
+    QPointer<PDFAppOcrLanguageManagerDialog> dialog = opener->getDialog(fixture.window.data());
+    QVERIFY(dialog);
+    QVERIFY(open(tool.data()));
+    QCOMPARE(opener->getDialog(fixture.window.data()), dialog.data());
+
+    pdf::PDFDeferredDeletion::retire(page.data());
+    QVERIFY(!pdf::PDFDeferredDeletion::isRetired(dialog.data()));
+    QVERIFY(dialog->isVisible());
+    AppToolShellFixture::settle();
+    QVERIFY(!page && dialog);
+
+    pdf::PDFDeferredDeletion::retire(tool.data());
+    QVERIFY(pdf::PDFDeferredDeletion::isRetired(dialog.data()));
+    QVERIFY(!dialog->isVisible());
+    QVERIFY(!opener->getDialog(fixture.window.data()));
+    QVERIFY(!runtime->openLanguageManager(pdf::PDFOCRLanguageManagerRequest{ QString(), PDFOCRModelProfile::Fast, QStringList(), tool.data() }));
+    AppToolShellFixture::settle();
+    QVERIFY(!tool && !dialog);
+
+    QWidget* deleted = new QWidget(fixture.window.data());
+    QVERIFY(open(deleted));
+    dialog = opener->getDialog(fixture.window.data());
+    QVERIFY(dialog);
+    delete deleted;
+    AppToolShellFixture::settle();
+    QVERIFY(!dialog);
+
+    // ... unless another one asks before the dialog went
+    deleted = new QWidget(fixture.window.data());
+    QVERIFY(open(deleted));
+    dialog = opener->getDialog(fixture.window.data());
+    QVERIFY(dialog);
+    delete deleted;
+    QVERIFY(open(fixture.window.data()));
+    QVERIFY(dialog && dialog->isVisible());
+    QCOMPARE(opener->getDialog(fixture.window.data()), dialog.data());
+    dialog->reject();
+    AppToolShellFixture::settle();
+    QVERIFY(!dialog);
+
+    fixture.window->activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(fixture.window.data()));
+    QVERIFY(open(nullptr));
+    dialog = opener->getDialog(fixture.window.data());
+    QVERIFY(dialog);
+    dialog->reject();
+    AppToolShellFixture::settle();
+    QVERIFY(!dialog);
 }
 
 QTEST_MAIN(AppToolOcrLanguagesTest)

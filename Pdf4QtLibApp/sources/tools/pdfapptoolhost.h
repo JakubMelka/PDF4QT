@@ -116,7 +116,8 @@ public:
     /// zoom of its picture, not of the view). Default: nothing.
     virtual void setStatusItems(const QString& pageText, const QString& zoomText, bool isOwnItems);
 
-    /// A message for a moment (a refusal), also after the mode has ended
+    /// A message for a moment (a refusal), also after the mode has ended. The host tells it to a screen
+    /// reader too (announceTransientMessage): the caller does not announce it a second time
     virtual void showTransientMessage(const QString& text) = 0;
 
     /// Shows the panel of the sidebar
@@ -165,6 +166,14 @@ public:
     /// and an accepted result close the tab, Discard result keeps the tool with its inputs
     /// (Q9), the texts of the shell name no document. Default: false.
     virtual bool isOwnTab() const;
+
+    /// Longest told part of a transient message (characters)
+    static constexpr int MAXIMUM_ANNOUNCED_LENGTH = 512;
+
+protected:
+    /// The status bar is not read by a screen reader: one polite announcement of the view of the host
+    /// from the event loop (PDFAppOcrAnnouncer, plain text). Without a client nothing is made or kept.
+    static void announceTransientMessage(QWidget* view, const QString& text);
 
 Q_SIGNALS:
     /// The parts of the tool have been taken away without \p leaveMode of the shell (the

@@ -69,6 +69,7 @@
 #include "pdfdocumenttoolcatalog.h"
 #include "pdfdocumenttoolregistry.h"
 #include "pdfdocumentwriter.h"
+#include "pdfexecutionpolicy.h"
 #include "pdfocrbatchjob.h"
 #include "pdfsecurityhandler.h"
 #include "pdfocrengine.h"
@@ -81,6 +82,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QThread>
+#include <QThreadPool>
 #include <QHeaderView>
 #include <QMimeData>
 #include <QPushButton>
@@ -109,10 +111,12 @@ public:
     virtual int getFileCount() const override { return fileCount; }
     virtual bool isRunning() const override { return isJobRunning; }
     virtual void stop() override { ++stops; }
+    virtual void abandon() override { ++abandons; }
 
     int fileCount = 0;
     bool isJobRunning = false;
     int stops = 0;
+    int abandons = 0;
 };
 
 /// The PDF files of the rows with the real job (pages of a small scanned image)
@@ -192,6 +196,9 @@ private slots:
     // FX13d
     void elidedNameKeepsSurrogatePairs();
 
+    // LNX (the Linux runs of stage O7)
+    void modelListAsksThePlanOnceMore();
+
 private:
     /// A tab of the batch with the REAL job of the application (no factory) over the runtime of the fixture; the last
     /// settings of Recognize Text name the test engine (registered by the row)
@@ -227,8 +234,10 @@ private:
     static bool setRegistered(AppToolShellFixture& fixture, bool isRegistered);
     static pdf::PDFAppToolGUIOcrBatch* gui(const pdf::PDFAppToolTab* tab);
 
-    /// Opens the tab with the scripted job. \returns the tab is open with its zones
-    bool openScripted(AppToolOwnTabFixture& fixture, ScriptedTab* batch);
+    /// Opens the tab with the scripted job. The first tab of a session makes the runtime read its model list off the
+    /// thread, and its end asks the plan again (R13b-3): with \p isModelListAwaited the row starts after that end, so
+    /// the plans it counts are those of its own changes. \returns the tab is open with its zones
+    bool openScripted(AppToolOwnTabFixture& fixture, ScriptedTab* batch, bool isModelListAwaited = true);
 
     /// \p count files "<name>_<n>.pdf" under the temporary folder (names only; nothing is written)
     QStringList fileNames(int count) const;
@@ -461,11 +470,14 @@ void AppToolOcrBatchTest::hooksFollowTheJob()
     // The batch is no run of the shell: the confirm button never starts the catalog tool
     QVERIFY(batch->confirmWithoutRun());
 
-    // Closing the tab stops the job (it returns at once) before the deferred deletion takes it
+    // Closing the tab gives the job up (abandon returns at once and tells nothing) before the deferred deletion takes it;
+    // a stop would let the run of the file end in the retired tab (O7, row 9)
     scripted->isJobRunning = false;
+    QCOMPARE(scripted->abandons, 0);
     QVERIFY(fixture.window->closeTab(tab.data()));
     QVERIFY(scripted);
-    QCOMPARE(scripted->stops, 2);
+    QCOMPARE(scripted->abandons, 1);
+    QCOMPARE(scripted->stops, 1);
     AppToolShellFixture::settle();
     QVERIFY(!tab && !batch && !scripted);
 }
@@ -575,7 +587,7 @@ public:
     }
 };
 
-bool AppToolOcrBatchTest::openScripted(AppToolOwnTabFixture& fixture, ScriptedTab* batch)
+bool AppToolOcrBatchTest::openScripted(AppToolOwnTabFixture& fixture, ScriptedTab* batch, bool isModelListAwaited)
 {
     if (!setRegistered(fixture, true))
     {
@@ -596,6 +608,11 @@ bool AppToolOcrBatchTest::openScripted(AppToolOwnTabFixture& fixture, ScriptedTa
     batch->tab = fixture.createToolTab(toolId());
     batch->gui = batch->tab ? gui(batch->tab.data()) : nullptr;
     batch->job = m_lastJob;
+    pdf::PDFOCRRuntime* runtime = fixture.context->getOcrRuntime();
+    if (isModelListAwaited && (!runtime || !AppToolShellFixture::waitFor([runtime]() { return runtime->isModelListReady() && !runtime->isModelRefreshRunning(); })))
+    {
+        return false;
+    }
     AppToolShellFixture::settle();
     return batch->tab && batch->gui && batch->job && batch->gui->getJob() == batch->job.data() && batch->gui->getToolbarPart() && batch->gui->getOutputPanel() &&
            batch->gui->getFilesView() && batch->gui->getRecognitionPanel();
@@ -1181,10 +1198,15 @@ void AppToolOcrBatchTest::finishedShowsTheResult()
     QCOMPARE(m_opened.front().first, pdf::PDFAppToolGUIOcrBatch::ResultTarget::Document);
     QCOMPARE(m_opened.front().second, firstOutput);
 
-    // Open result shows the dialog again; Show in Folder opens the folder of the output
+    // Open result shows the summary of the batch again, whatever row is selected (the help page says it, R14b-4): the last
+    // row is the skipped file, which has no result of its own; Show in Folder opens the folder of the output
+    batch.gui->getFilesView()->setCurrentRow(5);
+    QCOMPARE(batch.gui->getFilesView()->getCurrentRow(), 5);
     batch.gui->getToolbarPart()->getOpenResultButton()->click();
     dialog = batch.gui->getResultDialog();
     QVERIFY(dialog && dialog->isVisible());
+    QVERIFY(AppToolOcrBatchTestHelper::hasLabel(dialog, QStringLiteral("Batch finished: 5 files succeeded, 1 skipped")));
+    QCOMPARE(m_opened.size(), size_t(1));
     dialog->getShowFolderButton()->click();
     QCOMPARE(m_opened.size(), size_t(2));
     QCOMPARE(m_opened.back().first, pdf::PDFAppToolGUIOcrBatch::ResultTarget::Folder);
@@ -1227,6 +1249,7 @@ void AppToolOcrBatchTest::closeDuringTheRun()
         QVERIFY(question);
         question->findChild<QPushButton*>(QStringLiteral("ocrBatchStopAndClose"))->click();
         QCOMPARE(batch.job->stops, 1);
+        QCOMPARE(batch.job->abandons, 0);
         processQueued();
         QVERIFY(batch.tab && !pdf::PDFDeferredDeletion::isRetired(batch.tab.data()));
         QVERIFY(fixture.window->getToolTabs().contains(batch.tab.data()));
@@ -2021,13 +2044,11 @@ void AppToolOcrBatchTest::manageOpensTheLanguageManager()
     QCOMPARE(opener->getDialog(fixture.window), dialog.data());
     QCOMPARE(fixture.window->findChildren<pdf::PDFAppOcrLanguageManagerDialog*>().size(), qsizetype(1));
 
-    // The tab closes: the dialog of the window stays (it belongs to the opener of the runtime, not to the tab)
+    // The tab closes: the dialog goes with the tab that asked for it, the opener of the runtime stays
     QVERIFY(fixture.window->closeTab(batch.tab.data()));
     AppToolShellFixture::settle();
-    QVERIFY(dialog);
-    pdf::PDFDeferredDeletion::retire(dialog.data());
-    AppToolShellFixture::settle();
     QVERIFY(!dialog);
+    QCOMPARE(pdf::PDFAppOcrLanguageManagerOpener::get(runtime), opener);
 }
 
 // -------------------------------------------------------------------------
@@ -2114,6 +2135,41 @@ void AppToolOcrBatchTest::modelListIsReadByTheTab()
 
     QVERIFY(fixture.window->closeTab(tab.data()));
     AppToolShellFixture::settle();
+}
+
+void AppToolOcrBatchTest::modelListAsksThePlanOnceMore()
+{
+    // Files added before the runtime has read its model list (every thread of the pool is held, so the read cannot end):
+    // one plan is asked at once - the block of the outputs is not kept waiting for a slow model folder - and exactly one
+    // more when the list has come (R13b-3: only then the plan can see a missing model)
+    AppToolOwnTabFixture fixture;
+    pdf::PDFOCRRuntime* runtime = fixture.context->getOcrRuntime();
+    QVERIFY(runtime);
+    std::atomic<bool> release = false;
+    std::atomic<int> held = 0;
+    const int threads = QThreadPool::globalInstance()->maxThreadCount();
+    auto releasePool = qScopeGuard([&release]() { release = true; QThreadPool::globalInstance()->waitForDone(); });
+    for (int i = 0; i < threads; ++i)
+    {
+        pdf::PDFExecutionPolicy::startTask(QThreadPool::globalInstance(), [&release, &held]() { ++held; while (!release) { QThread::msleep(1); } });
+    }
+    QVERIFY(AppToolShellFixture::waitFor([&held, threads]() { return held == threads; }));
+
+    ScriptedTab batch;
+    QVERIFY(openScripted(fixture, &batch, false));
+    QVERIFY(!runtime->isModelListReady() && runtime->isModelRefreshRunning());
+    batch.gui->addFiles(fileNames(2));
+    processQueued();
+    QCOMPARE(batch.job->planRequests, 1);
+
+    QSignalSpy refreshed(runtime, &pdf::PDFOCRRuntime::modelsRefreshed);
+    release = true;
+    QVERIFY(AppToolShellFixture::waitFor([runtime]() { return runtime->isModelListReady() && !runtime->isModelRefreshRunning(); }));
+    processQueued();
+    QCOMPARE(refreshed.count(), 1);
+    QCOMPARE(batch.job->planRequests, 2);
+    processQueued();
+    QCOMPARE(batch.job->planRequests, 2);
 }
 
 void AppToolOcrBatchTest::languagesTextFollowsTheModelList()
@@ -2363,8 +2419,15 @@ void AppToolOcrBatchTest::showInFolderTellsWhyNot()
     QCOMPARE(batch.gui->getLastMessage(), QStringLiteral("The folder %1 does not exist any more").arg(AppToolOcrBatchTestHelper::isolated(QDir::toNativeSeparators(gone))));
     QCOMPARE(requested.count(), 0);
 
-    // A path of another computer is never touched (the path alone decides; the host does not exist)
-    QVERIFY(showFolder(QStringLiteral("//example.invalid/share/Scan_1_ocr.pdf")));
+    // A path of another computer is never touched (the path alone decides; the host does not exist): the form such a path
+    // has on the system of the row - on Linux "//host/share" is the local folder "/host/share", and a share of another
+    // computer is a mount, here the one of GVFS, which PDFAppNetworkPaths knows by its name
+#ifdef Q_OS_WIN
+    const QString networkFile = QStringLiteral("//example.invalid/share/Scan_1_ocr.pdf");
+#else
+    const QString networkFile = QStringLiteral("/run/user/1000/gvfs/smb-share:server=example.invalid,share=share/Scan_1_ocr.pdf");
+#endif
+    QVERIFY(showFolder(networkFile));
     QVERIFY(batch.gui->getLastMessage().startsWith(QStringLiteral("The folder ")));
     QVERIFY(batch.gui->getLastMessage().endsWith(QStringLiteral(" is not a folder of this computer, so it is not opened")));
     QCOMPARE(requested.count(), 0);

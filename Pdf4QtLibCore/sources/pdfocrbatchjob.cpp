@@ -491,7 +491,8 @@ public:
     {
         return left.fileName == right.fileName && left.status == right.status && left.pageCount == right.pageCount && left.pagesToRecognize == right.pagesToRecognize &&
                left.recognizedPages == right.recognizedPages && left.failedPages == right.failedPages && left.words == right.words && left.reviewWords == right.reviewWords &&
-               left.elapsedMilliseconds == right.elapsedMilliseconds && left.message == right.message && left.gate == right.gate && left.writtenFiles == right.writtenFiles;
+               left.elapsedMilliseconds == right.elapsedMilliseconds && left.message == right.message && left.gate == right.gate && left.writtenFiles == right.writtenFiles &&
+               left.removedLayerPages == right.removedLayerPages;
     }
 };
 
@@ -531,50 +532,69 @@ PDFOCRBatchJob::~PDFOCRBatchJob()
 PDFOCRBatchAddResult PDFOCRBatchJob::addFiles(const QStringList& fileNames)
 {
     PDFOCRBatchAddResult result;
-    if (m_isRunning)
+    if (const QString refusal = getRequestRefusal(); !refusal.isEmpty())
     {
-        result.outcome = PDFOCRPartOutcome::refused(getBlockText(PDFOCRBatchBlock::Running));
+        result.outcome = PDFOCRPartOutcome::refused(refusal);
         return result;
     }
 
-    // Bounded by the given names; a name costs one look-up of its key (getPathKey asks the disk once per folder, opens
-    // no file)
+    // Bounded by the given names; a name costs one look-up of its key (getPathKeys asks the disk once per folder and
+    // once per file, the files by several threads, and opens no file). In blocks: a full list asks for no further key.
+    constexpr qsizetype KEY_BLOCK_SIZE = 2048;
     QHash<QString, QString> folderKeys;
-    for (const QString& fileName : fileNames)
+    qsizetype next = 0;
+    while (next < fileNames.size())
     {
-        const QFileInfo info(fileName);
-        if (info.suffix().compare(QLatin1String("pdf"), Qt::CaseInsensitive) != 0 || info.fileName().size() <= 4)
+        QStringList names;
+        for (; next < fileNames.size() && names.size() < KEY_BLOCK_SIZE; ++next)
         {
-            ++result.notPdf;
-            continue;
-        }
-        if (m_files.size() >= size_t(MAXIMUM_FILES))
-        {
-            ++result.overLimit;
-            continue;
-        }
-
-        // A relative name is taken against the current folder; the key decides what is the same file
-        const QString absolute = QDir::cleanPath(info.absoluteFilePath());
-        QString key = PDFOCRBatchPlanner::getPathKey(absolute, &folderKeys);
-        if (key.isEmpty())
-        {
-            // No folder that exists: the file fails when it is read; its key is its name
-            key = absolute.normalized(QString::NormalizationForm_C).toCaseFolded();
-        }
-        if (m_keys.contains(key))
-        {
-            ++result.duplicates;
-            continue;
+            const QFileInfo info(fileNames[next]);
+            if (info.suffix().compare(QLatin1String("pdf"), Qt::CaseInsensitive) != 0 || info.fileName().size() <= 4)
+            {
+                ++result.notPdf;
+            }
+            else if (m_files.size() >= size_t(MAXIMUM_FILES))
+            {
+                ++result.overLimit;
+            }
+            else
+            {
+                // A relative name is taken against the current folder
+                names << QDir::cleanPath(info.absoluteFilePath());
+            }
         }
 
-        PDFOCRBatchFileRecord record;
-        record.fileName = absolute;
-        m_files.push_back(std::move(record));
-        m_fileKeys.push_back(key);
-        m_isCountTried.push_back(false);
-        m_keys.insert(key);
-        ++result.added;
+        // The key decides what is the same file
+        std::vector<QString> keys = PDFOCRBatchPlanner::getPathKeys(names, &folderKeys);
+        for (size_t i = 0; i < keys.size(); ++i)
+        {
+            if (m_files.size() >= size_t(MAXIMUM_FILES))
+            {
+                ++result.overLimit;
+                continue;
+            }
+
+            const QString& absolute = names[qsizetype(i)];
+            QString key = std::move(keys[i]);
+            if (key.isEmpty())
+            {
+                // No folder that exists: the file fails when it is read; its key is its name
+                key = absolute.normalized(QString::NormalizationForm_C).toCaseFolded();
+            }
+            if (m_keys.contains(key))
+            {
+                ++result.duplicates;
+                continue;
+            }
+
+            PDFOCRBatchFileRecord record;
+            record.fileName = absolute;
+            m_files.push_back(std::move(record));
+            m_fileKeys.push_back(key);
+            m_isCountTried.push_back(false);
+            m_keys.insert(key);
+            ++result.added;
+        }
     }
 
     result.outcome = PDFOCRPartOutcome::done();
@@ -590,9 +610,9 @@ PDFOCRBatchAddResult PDFOCRBatchJob::addFiles(const QStringList& fileNames)
 
 PDFOCRPartOutcome PDFOCRBatchJob::requestFolder(const QString& folder, int depth)
 {
-    if (m_isRunning)
+    if (const QString refusal = getRequestRefusal(); !refusal.isEmpty())
     {
-        return PDFOCRPartOutcome::refused(getBlockText(PDFOCRBatchBlock::Running));
+        return PDFOCRPartOutcome::refused(refusal);
     }
 
     // Off the thread; a new request cancels the one before (the runner: the newest wins), the end of the job too
@@ -621,9 +641,9 @@ void PDFOCRBatchJob::onFolderScanned(int generation)
 
 PDFOCRPartOutcome PDFOCRBatchJob::removeFile(int index)
 {
-    if (m_isRunning)
+    if (const QString refusal = getRequestRefusal(); !refusal.isEmpty())
     {
-        return PDFOCRPartOutcome::refused(getBlockText(PDFOCRBatchBlock::Running));
+        return PDFOCRPartOutcome::refused(refusal);
     }
     if (index < 0 || index >= getFileCount())
     {
@@ -648,9 +668,9 @@ PDFOCRPartOutcome PDFOCRBatchJob::removeFile(int index)
 
 PDFOCRPartOutcome PDFOCRBatchJob::clearFiles()
 {
-    if (m_isRunning)
+    if (const QString refusal = getRequestRefusal(); !refusal.isEmpty())
     {
-        return PDFOCRPartOutcome::refused(getBlockText(PDFOCRBatchBlock::Running));
+        return PDFOCRPartOutcome::refused(refusal);
     }
     if (m_files.empty())
     {
@@ -669,6 +689,15 @@ PDFOCRPartOutcome PDFOCRBatchJob::clearFiles()
     return PDFOCRPartOutcome::done();
 }
 
+QString PDFOCRBatchJob::getRequestRefusal() const
+{
+    if (m_isAbandoned)
+    {
+        return PDFOCRRuntime::getRefusalText(PDFOCRRuntimeRefusal::ShutDown);
+    }
+    return m_isRunning ? getBlockText(PDFOCRBatchBlock::Running) : QString();
+}
+
 void PDFOCRBatchJob::takeListChange()
 {
     ++m_listGeneration;
@@ -683,7 +712,7 @@ void PDFOCRBatchJob::takeListChange()
 
 void PDFOCRBatchJob::startCountPass()
 {
-    if (m_isRunning || m_countRunner->isRunning())
+    if (m_isAbandoned || m_isRunning || m_countRunner->isRunning())
     {
         return;
     }
@@ -817,9 +846,9 @@ qint64 PDFOCRBatchJob::getKnownPageCount() const
 
 PDFOCRPartOutcome PDFOCRBatchJob::requestPlan(const PDFOCRBatchSettings& settings, const PDFOCRConfiguration& source)
 {
-    if (m_isRunning)
+    if (const QString refusal = getRequestRefusal(); !refusal.isEmpty())
     {
-        return PDFOCRPartOutcome::refused(getBlockText(PDFOCRBatchBlock::Running));
+        return PDFOCRPartOutcome::refused(refusal);
     }
 
     // The inputs of the newest request: a plan of other inputs is refused by start
@@ -912,9 +941,9 @@ PDFOCRPartOutcome PDFOCRBatchJob::start(const PDFOCRBatchPlan& plan, PDFOCRBatch
 {
     using Helper = PDFOCRBatchJobHelper;
 
-    if (m_isRunning)
+    if (const QString refusal = getRequestRefusal(); !refusal.isEmpty())
     {
-        return PDFOCRPartOutcome::refused(getBlockText(PDFOCRBatchBlock::Running));
+        return PDFOCRPartOutcome::refused(refusal);
     }
 
     PDFOCRRuntime* runtime = m_runtime.data();
@@ -971,6 +1000,11 @@ PDFOCRPartOutcome PDFOCRBatchJob::start(const PDFOCRBatchPlan& plan, PDFOCRBatch
     {
         return PDFOCRPartOutcome::done();
     }
+    if (m_isAbandoned)
+    {
+        // Given up by a slot of the lease: nothing runs and nothing will be emitted
+        return PDFOCRPartOutcome{ PDFOCRPartStatus::Canceled, QString() };
+    }
 
     // Every row waits again; only the rows that changed are told (linear in the files)
     std::vector<int> changedRows;
@@ -989,7 +1023,7 @@ PDFOCRPartOutcome PDFOCRBatchJob::start(const PDFOCRBatchPlan& plan, PDFOCRBatch
     for (const int row : changedRows)
     {
         Q_EMIT fileChanged(row);
-        if (!self)
+        if (!self || m_isAbandoned)
         {
             break;
         }
@@ -1245,9 +1279,10 @@ void PDFOCRBatchJob::startRecognition(int index, PDFDocumentPointer document, in
     connect(m_headless, &PDFOCRHeadlessRun::finished, this, &PDFOCRBatchJob::onFileFinished);
     QPointer<PDFOCRBatchJob> self(this);
     const PDFOCRPartOutcome started = m_headless->start(request);
-    if (!self)
+    if (!self || m_isAbandoned)
     {
-        // R13a-9: the start runs foreign code (the lease of the run)
+        // R13a-9: the start runs foreign code (the lease of the run), which may delete this object or give it up; the
+        // run of the file was then given up too
         return;
     }
     if (!started.isDone())
@@ -1312,6 +1347,10 @@ void PDFOCRBatchJob::onFileFinished(const PDFOCRHeadlessResult& result)
             {
                 message = Helper::join(message, note);
             }
+
+            // The pages that are not searchable any more (R14a-3)
+            record.removedLayerPages = result.removedLayerPages;
+            message = Helper::join(message, PDFOCRHeadlessRun::getRemovedLayerText(result.removedLayerPages));
             break;
 
         case PDFOCRPartStatus::Canceled:
@@ -1427,7 +1466,7 @@ void PDFOCRBatchJob::finishBatch(bool isCanceled)
             runtime->releaseRecognitionLease(this);
         }
     }
-    if (!self)
+    if (!self || m_isAbandoned)
     {
         return;
     }
@@ -1464,6 +1503,49 @@ void PDFOCRBatchJob::stop()
     }
 
     queueNextFile();
+}
+
+void PDFOCRBatchJob::abandon()
+{
+    if (m_isAbandoned)
+    {
+        return;
+    }
+
+    // The job first: every slot and every queued call of this object finds it ended (also the queued next file)
+    m_isAbandoned = true;
+    m_isRunning = false;
+    m_isStopping = false;
+    m_currentFile = -1;
+    m_runPlan = PDFOCRBatchPlan();
+
+    // Also without a run: a folder, a plan, a count of the pages, a file being read (it has no run of its own yet)
+    m_folderRunner->cancel();
+    m_planRunner->cancel();
+    m_countRunner->cancel();
+    m_openRunner->cancel();
+
+    QPointer<PDFOCRBatchJob> self(this);
+    if (m_headless)
+    {
+        // Never deleted here: it may be the sender further up the stack. It is a child and goes with this object.
+        disconnect(m_headless, nullptr, this, nullptr);
+        m_headless->abandon();
+        if (!self)
+        {
+            return;
+        }
+    }
+
+    // The last statement: the slots of the lease are foreign code
+    if (m_hasLease)
+    {
+        m_hasLease = false;
+        if (PDFOCRRuntime* runtime = m_runtime.data())
+        {
+            runtime->releaseRecognitionLease(this);
+        }
+    }
 }
 
 bool PDFOCRBatchJob::isRunning() const

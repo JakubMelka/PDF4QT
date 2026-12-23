@@ -55,6 +55,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <utility>
 
 using pdf::PDFAppPrepareTableModel;
 
@@ -1229,6 +1230,16 @@ void AppToolPrepareViewsTest::tableTellsTheDetectionNote()
     const QModelIndex failed = model->index(model->getRow(0), PDFAppPrepareTableModel::WarningsColumn);
     QCOMPARE(model->data(failed).toString(), QStringLiteral("Detection failed; ") + tooLarge);
     QCOMPARE(model->data(failed, Qt::ToolTipRole).toString(), pdf::PDFAppPlainText::toToolTip(QStringLiteral("Detection failed; ") + tooLarge));
+
+    // The class of such a page does not come: a screen reader hears "not detected", "not detected yet" only of a page
+    // that was not asked for (O7, R14b-3)
+    const QModelIndex failedClass = model->index(model->getRow(0), PDFAppPrepareTableModel::ClassColumn);
+    QCOMPARE(model->data(failedClass, Qt::AccessibleTextRole).toString(), QStringLiteral("not detected"));
+    session.facts[3].isDetected = false;
+    const quint32 warnings = std::exchange(session.facts[3].warnings, 0);
+    QCOMPARE(model->data(model->index(model->getRow(3), PDFAppPrepareTableModel::ClassColumn), Qt::AccessibleTextRole).toString(), QStringLiteral("not detected yet"));
+    session.facts[3].isDetected = true;
+    session.facts[3].warnings = warnings;
     const QModelIndex scaled = model->index(model->getRow(1), PDFAppPrepareTableModel::WarningsColumn);
     QCOMPARE(model->data(scaled).toString(), userUnit);
     QCOMPARE(model->data(scaled, Qt::ToolTipRole).toString(), pdf::PDFAppPlainText::toToolTip(userUnit));

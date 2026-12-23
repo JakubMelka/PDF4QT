@@ -95,6 +95,7 @@ PDFAppOcrPanelPart::PDFAppOcrPanelPart(PDFAppOcrWorkspace* workspace, QWidget* p
     scrollArea->setFrameShape(QFrame::NoFrame);
     scrollArea->setWidgetResizable(true);
     scrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scrollArea->setFocusPolicy(Qt::NoFocus);    // No stop of Tab without a name: its controls have the focus
     scrollArea->viewport()->setAutoFillBackground(false);
     PDFWidgetStyleProperties::set(scrollArea, PDFWidgetStyleProperties::OVERLAY_SCROLL_BARS);
     layout->addWidget(scrollArea, 1);

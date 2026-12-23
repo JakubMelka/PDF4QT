@@ -33,6 +33,7 @@
 #include <QPointF>
 #include <QRectF>
 #include <QString>
+#include <QTransform>
 
 #include <optional>
 
@@ -52,8 +53,9 @@ class PDFAppOcrCanvasRegions;
 /// selected from the event loop); a refused rectangle is shown with its reason and the drawing goes on. Esc ends the
 /// mode (the arbiter); a band, which the mode drops (Esc, a page change, a new revision, the retire), writes nothing.
 ///
-/// THE KEYBOARD (stage O7; DECLARED by K13, BUILT by the package A11Y - getKeyboardOutcome): the same mode, the same
-/// guard before it, the same check of the band and the same finishDrawing - no second way to a region.
+/// THE KEYBOARD (stage O7): the same mode, the same guard before it, the same check of the band and the same
+/// finishDrawing - no second way to a region. The point of the keyboard starts at a whole pixel of the view, so its
+/// steps are places a pointer can have; it is kept in the page space (a zoom does not move it).
 ///  - K1 The phase None until the first key of the mode; an arrow, Enter or Space starts the phase FirstCorner with a
 ///    crosshair in the middle of the visible part of the page. "Add region" of the panel and of the menu gives the canvas
 ///    the focus.
@@ -68,7 +70,9 @@ class PDFAppOcrCanvasRegions;
 ///    ends the mode by the arbiter as ever. A press of the pointer drops the keyboard phase and starts its own band.
 ///  - K5 The mode takes ONLY these keys (keyPress, isKeyWanted): R and Shift+R do nothing while a mode is active
 ///    (PDFAppOcrCanvasRegions::canWalkRegions), [ and ] and the zoom go on to their owners, Tab leaves the canvas; the
-///    arrows of the words and of the handles belong to other modes, and only one mode is active.
+///    arrows of the words and of the handles belong to other modes, and only one mode is active. An arrow with other
+///    modifiers than one of Shift and Ctrl, and Enter, Space, Backspace with any modifier, are not taken; the repeat of
+///    a held Enter, Space or Backspace is taken and does nothing.
 ///  - K6 The screen reader (QAccessibleAnnouncementEvent of the canvas view, polite): the start of each phase with what
 ///    the keys do, the place of the corner in percent of the page (PDFAppLocale) KEYBOARD_ANNOUNCE_DELAY after the last
 ///    move - never one per key repeat -, the reason of a refused band, "Region added". The help chip says the same.
@@ -108,10 +112,14 @@ public:
     QRectF getBandRect() const;
     const PDFOCRPartOutcome& getBandOutcome() const { return m_bandOutcome; }
 
-    /// The keyboard (see the class): NotBuilt until the package A11Y, which removes this function
-    static PDFOCRPartOutcome getKeyboardOutcome();
-
     KeyboardPhase getKeyboardPhase() const { return m_keyboardPhase; }
+
+    /// The corner the arrows move, in the page space (nullopt in the phase None)
+    std::optional<QPointF> getKeyboardPoint() const;
+
+    /// The announcement of the corner after the last move: its place in percent of the page, with the reason of a band
+    /// that would be refused; empty in the phase None
+    QString getCornerText() const;
 
     virtual QString getId() const override;
     virtual QString getHint() const override;
@@ -122,20 +130,44 @@ public:
     virtual bool mouseMove(const PDFAppOcrCanvasPointer& pointer) override;
     virtual bool mouseRelease(const PDFAppOcrCanvasPointer& pointer) override;
     virtual void cancelPointer() override;
+    virtual bool keyPress(QKeyEvent* event) override;
+    virtual bool isKeyWanted(const QKeyEvent* event) const override;
     virtual void paint(QPainter* painter, PDFInteger pageIndex, const QTransform& pageToView) const override;
     virtual Qt::CursorShape getCursorShape() const override;
 
 private:
     void updateView() const;
+    void paintBand(QPainter* painter, const QTransform& pageToView) const;
+
+    /// Nothing is drawn: no band, no phase of the keyboard, no waiting announcement
+    void reset();
+
+    /// The pane of the page the keyboard draws on (the first shown one, of which something is visible) with its
+    /// transform; nullopt = the page of the mode is not shown
+    struct Pane
+    {
+        QRectF rect;
+        QTransform pageToView;
+    };
+    std::optional<Pane> getKeyboardPane() const;
+
+    void startKeyboard();
+    void moveCorner(const QPointF& viewStep);
+    void confirmCorner();
+    void goBack();
+
+    /// The corner scrolled into the visible part of the canvas
+    void showCorner() const;
 
     PDFAppOcrCanvasRegions* m_regions = nullptr;    ///< The owner
     QPointer<PDFAppOcrCanvasArbiter> m_arbiter;
     PDFInteger m_pageIndex = -1;
     PDFOCRRegionType m_type = PDFOCRRegionType::Recognize;
-    std::optional<QPointF> m_start;                 ///< The press in the page space
-    QPointF m_end;
+    std::optional<QPointF> m_start;                 ///< The press, or the first corner set by the keyboard, in the page space
+    QPointF m_end;                                  ///< The pointer, or the corner the keyboard moves
     PDFOCRPartOutcome m_bandOutcome;
     KeyboardPhase m_keyboardPhase = KeyboardPhase::None;
+    bool m_isTooSmall = false;                      ///< Enter found the band under the drag distance (until the next key)
 };
 
 /// THE SELECTED REGION (frames convert-ocr-regions 24, -region-context 25): the mode is active while a region is

@@ -119,7 +119,7 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRHeadlessRequest
     /// recognized are written and the failed ones are in the records
     bool allowPageErrors = false;
 
-    /// Stage O7 (DECLARED by K13, BUILT by the package MCP; until then check() answers NotBuilt), Output::Text: the
+    /// Stage O7, Output::Text: the
     /// text of every recognized page goes into its record (PDFOCRHeadlessPageRecord::text) and
     /// PDFOCRHeadlessResult::text stays empty - the answer of an assistant is paged by pages. The same text of a page
     /// as PDFOCRTextExporter makes for it, the same bound MAXIMUM_TEXT_SIZE over all pages, the same work off the
@@ -185,6 +185,13 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRHeadlessPageRecord
     QString text;               ///< Stage O7: PDFOCRHeadlessRequest::isTextPerPage only
 };
 
+/// One page of the request that was not written into the copy (Output::TextLayer)
+struct PDF4QTLIBCORESHARED_EXPORT PDFOCRHeadlessNotWrittenPage
+{
+    PDFInteger pageIndex = -1;
+    QString reasonId;           ///< The value "reason" of the data "notWritten" of PDFDocumentToolOcr ("no-text", "outdated", ...)
+};
+
 /// The result of a run without a review
 struct PDF4QTLIBCORESHARED_EXPORT PDFOCRHeadlessResult
 {
@@ -213,6 +220,15 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRHeadlessResult
     /// standard (the texts of the facts "certification" and "conformance" of the result of PDFDocumentToolOcr, reused),
     /// the signatures (getSignaturesLostText). Empty when nothing was lost or nothing was written.
     QStringList lossNotes;
+
+    /// Output::TextLayer, a document was written: the pages (indices, ascending) whose EARLIER text layer from PDF4QT was
+    /// removed because the new recognition found no text there. The page is not searchable any more: whoever reports the
+    /// run must say it (getRemovedLayerText). From the data "layerRemovedPages" of PDFDocumentToolOcr.
+    std::vector<PDFInteger> removedLayerPages;
+
+    /// Output::TextLayer, a document was written: the pages of the request the copy got nothing on, with the reason (the
+    /// data "notWritten" of PDFDocumentToolOcr, in its order). A page of removedLayerPages is not here.
+    std::vector<PDFOCRHeadlessNotWrittenPage> notWrittenPages;
 };
 
 /// THE RUN WITHOUT A REVIEW (requirement W10, decision 7 of the plan): for the assistant (stage O7)
@@ -293,8 +309,10 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRHeadlessResult
 /// during the write it cancels the work. The result is Canceled, with the records of the pages,
 /// NO document, NO text and NO file. A new start is refused (Busy) until finished was emitted.
 ///
-/// THE END OF THE OWNER: the destructor and the retire of the owner release the job
-/// (PDFOCRRun::abandon), cancel the works and emit nothing; no wait.
+/// THE END OF THE OWNER: the destructor and abandon() (called by an owner that is retired but not
+/// deleted yet) release the job (PDFOCRRun::abandon), cancel the works, remove the files that were
+/// not committed and emit nothing; no wait. A file that was committed stays. stop() is no way to
+/// end an owner: a stopped run goes on until its workers end and reports then.
 ///
 /// PROGRESS: getProgress, values, polled by the owner (no signal per page). finished(result) is
 /// emitted once per started run, last.
@@ -347,6 +365,9 @@ public:
     /// R13a-6: the sentence of PDFOCRHeadlessResult::lossNotes for a signed input whose copy was written
     static QString getSignaturesLostText();
 
+    /// The sentence of PDFOCRHeadlessResult::removedLayerPages (\p pageIndices from 0); empty without a page
+    static QString getRemovedLayerText(const std::vector<PDFInteger>& pageIndices);
+
     /// Every gate of a request without starting anything (GUI thread; reads the registry of the
     /// engines and the model list of the runtime). NotBuilt until BATCHCORE.
     static PDFOCRHeadlessCheck check(const PDFOCRHeadlessRequest& request, const PDFOCRRuntime* runtime);
@@ -354,6 +375,13 @@ public:
     PDFOCRPartOutcome start(const PDFOCRHeadlessRequest& request);
     void stop();
     bool isRunning() const;
+
+    /// Gives the run up at once, in any stage and also when stop() was called: nothing is emitted any more, the job is
+    /// released, the works are canceled and their files removed, the document is given up. May be called from a slot
+    /// this object (or a part of it) is emitting to; the object is then usable for a new start. The lease is returned
+    /// by the LAST statement: its slots are foreign code and this object may be gone afterwards. Without a run nothing
+    /// happens.
+    void abandon();
 
     /// The progress as values (Idle without a run)
     PDFOCRHeadlessProgress getProgress() const;
@@ -373,11 +401,15 @@ private:
     };
 
     void onRunFinished(const pdf::PDFOCRRunReport& report);
-    void onRunFinishedQueued();
     void onWriteFinished(int generation);
     void onTextFinished(int generation);
     void onExportFinished(const pdf::PDFOCRExportReport& report);
-    void onStopQueued();
+
+    /// The queued calls: \p runNumber is the run (m_runNumber) they were queued in. A call left behind by a run given up
+    /// by abandon() does nothing to the run started after it.
+    void onRunFinishedQueued(quint64 runNumber);
+    void onNextExportQueued(quint64 runNumber);
+    void onStopQueued(quint64 runNumber);
 
     /// The recognition has ended with \p report: the records, the gate of the failed pages, then the outputs
     void takeRunReport(const PDFOCRRunReport& report);
@@ -410,6 +442,8 @@ private:
     bool m_isStarting = false;          ///< Inside start() or stop(): a report of the run delivered now is taken from the event loop
     bool m_isStopping = false;
     bool m_hasLease = false;
+    quint64 m_runNumber = 0;            ///< Grows with every started run: the number of the current (or the last) one
+    quint64 m_abandonCount = 0;         ///< Grows with abandon(): an end in progress (its lease runs foreign code) sees it and emits nothing
     PDFOCRDocumentState* m_state = nullptr;     ///< A child: the state of the run (its own session)
     PDFOCRRun* m_run = nullptr;                 ///< A child
     PDFOCRTaskRunner* m_runner = nullptr;       ///< A child: the write of the layer, the text

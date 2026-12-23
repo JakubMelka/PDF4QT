@@ -29,8 +29,10 @@
 // view written by hand.
 
 #include "apptoolshellfixture.h"
+#include "ocraccessibilityclient.h"
 
 #include "pdfappocraccessiblewords.h"
+#include "pdfappocrannouncer.h"
 #include "pdfappocrcanvas.h"
 #include "pdfappocrcontributions.h"
 #include "pdfappocrfeatures.h"
@@ -47,6 +49,7 @@
 #include "pdfapptoolgui_ocr.h"
 #include "pdfdeferreddeletion.h"
 #include "pdfdocumentbuilder.h"
+#include "pdfexecutionpolicy.h"
 #include "pdfocrdocumentstate.h"
 #include "pdfocrengine.h"
 #include "pdfocrregionedits.h"
@@ -57,6 +60,7 @@
 #include "pdfthemefonts.h"
 
 #include <QAccessible>
+#include <QApplication>
 #include <QContextMenuEvent>
 #include <QFontMetricsF>
 #include <QAction>
@@ -69,13 +73,17 @@
 #include <QTemporaryDir>
 #include <QThread>
 #include <QThreadPool>
+#include <QTimer>
 #include <QToolButton>
+#include <QTransform>
 #include <QVBoxLayout>
 #include <QtTest>
 
 #include <atomic>
 #include <cmath>
 #include <functional>
+#include <optional>
+#include <utility>
 #include <vector>
 
 using namespace pdftest;
@@ -97,6 +105,7 @@ using pdf::PDFOCRRegionEdits;
 using pdf::PDFOCRRegionType;
 using pdf::PDFOCRWord;
 using Command = pdf::PDFAppOcrCanvasRegions::Command;
+using DrawMode = pdf::PDFAppOcrRegionDrawMode;
 using Kind = pdf::PDFOCRCanvasImageRequest::Kind;
 
 class AppToolOcrRegionsTest : public QObject
@@ -124,6 +133,8 @@ private Q_SLOTS:
     void drawBandRefused();
     void drawGuardBeforeMode();
     void drawEscapeWritesNothing();
+    void keyboardLeftWritesNothing_data();
+    void keyboardLeftWritesNothing();
     void moveRegionIsOneStep();
     void dragBackWritesNothing();
     void resizeByCorner();
@@ -156,10 +167,28 @@ private Q_SLOTS:
     // The reserve agent of stage O4 (REZ)
     void openLanguagesPanelGetsTheNames();
 
-    // Stage O7: drawing by the keyboard (pdfappocrregionmodes.h K1 - K6; the package A11Y replaces the row)
-    void keyboardDrawingNotBuilt();
+    // Stage O7: drawing by the keyboard (pdfappocrregionmodes.h K1 - K6)
+    void keyboardStartsInTheMiddle();
+    void keyboardSteps_data();
+    void keyboardSteps();
+    void keyboardStaysOnThePage();
+    void keyboardScrollsTheCanvas();
+    void keyboardRegionIsThatOfThePointer();
+    void keyboardRefusedBandStays();
+    void keyboardGoesBack();
+    void keyboardAndPointer();
+    void keyboardKeysOfOthers();
+    void keyboardAnnouncements();
 
 private:
+    struct Setup;
+
+    /// A key pressed in the view (\p isRepeat = the repeat of a held key). \returns the canvas took it
+    static bool sendKey(QWidget* view, int key, Qt::KeyboardModifiers modifiers = Qt::NoModifier, bool isRepeat = false);
+
+    /// The corner the keyboard moves, in the view
+    static QPointF getViewCorner(const Setup& setup);
+
     /// Pages of 200 x 100 points
     static PDFDocumentPointer createDocument(int pageCount);
 
@@ -218,7 +247,7 @@ private:
         {
             for (int i = 0; i < m_threads; ++i)
             {
-                QThreadPool::globalInstance()->start([this]() { ++m_held; while (!m_release) { QThread::msleep(1); } });
+                pdf::PDFExecutionPolicy::startTask(QThreadPool::globalInstance(), [this]() { ++m_held; while (!m_release) { QThread::msleep(1); } });
             }
         }
         ~PoolHold() { release(); }
@@ -733,7 +762,7 @@ void AppToolOcrRegionsTest::drawBandRefused()
     sendMouse(view, QEvent::MouseButtonPress, toViewPoint(setup.canvas, QPointF(50, 50)));
     sendMouse(view, QEvent::MouseMove, toViewPoint(setup.canvas, QPointF(80, 20)));
     QVERIFY(mode->getBandOutcome().isDone());
-    QCOMPARE(mode->getHelpText(), QStringLiteral("Drag a rectangle around the area to recognize. Esc cancels."));
+    QCOMPARE(mode->getHelpText(), QStringLiteral("Drag a rectangle around the area to recognize, or press an arrow key to draw it by the keyboard. Esc cancels."));
     setup.workspace->getArbiter()->setActiveMode(nullptr);
     deleteSetup(fixture, setup);
 }
@@ -785,26 +814,554 @@ void AppToolOcrRegionsTest::drawEscapeWritesNothing()
     deleteSetup(fixture, setup);
 }
 
-void AppToolOcrRegionsTest::keyboardDrawingNotBuilt()
+void AppToolOcrRegionsTest::keyboardLeftWritesNothing_data()
 {
-    // The skeleton: the mode is declared with its keys and takes none of them yet - no band, no region, the mode stays
+    QTest::addColumn<int>("way");
+    QTest::newRow("page change") << 0;
+    QTest::newRow("new revision") << 1;
+    QTest::newRow("hidden regions") << 2;
+}
+
+void AppToolOcrRegionsTest::keyboardLeftWritesNothing()
+{
+    // R14b, the drawing by the keyboard with the first corner set and the place of the other one waiting for its
+    // announcement: the end of the mode from outside writes nothing, forgets the corners and says nothing afterwards
+    QFETCH(int, way);
     AppToolShellFixture fixture;
-    Setup setup = createSetup(fixture, createDocument(1));
-    PDFAppOcrCanvasArbiter* arbiter = setup.workspace->getArbiter();
-    QCOMPARE(pdf::PDFAppOcrRegionDrawMode::getKeyboardOutcome().status, pdf::PDFOCRPartStatus::NotBuilt);
+    const PDFDocumentPointer document = createDocument(2);
+    Setup setup = createSetup(fixture, document);
+    QWidget* view = setup.canvas->getCanvasView();
+    const pdf::PDFAppOcrRegionDrawMode* mode = setup.regions->getDrawMode();
+    QTimer* timer = setup.regions->findChild<QTimer*>(QStringLiteral("ocrRegionCornerTimer"));
+    QVERIFY(timer);
+    OcrAccessibilityClient client;
 
     QVERIFY(setup.regions->startDrawing(PDFOCRRegionType::Recognize).isDone());
-    const pdf::PDFAppOcrRegionDrawMode* mode = dynamic_cast<pdf::PDFAppOcrRegionDrawMode*>(arbiter->getActiveMode());
-    QVERIFY(mode);
-    for (const Qt::Key key : { Qt::Key_Space, Qt::Key_Right, Qt::Key_Down, Qt::Key_Return })
+    QVERIFY(sendKey(view, Qt::Key_Return));
+    QVERIFY(sendKey(view, Qt::Key_Return));
+    QCoreApplication::processEvents();
+    QVERIFY(sendKey(view, Qt::Key_Right, Qt::ControlModifier));
+    QVERIFY(sendKey(view, Qt::Key_Down, Qt::ControlModifier));
+    QCOMPARE(mode->getKeyboardPhase(), DrawMode::KeyboardPhase::OppositeCorner);
+    QVERIFY(timer->isActive());
+    client.clear();
+
+    switch (way)
     {
-        QKeyEvent press(QEvent::KeyPress, key, Qt::NoModifier);
-        QVERIFY(!arbiter->keyPress(&press));
+        case 0:
+            setup.workspace->setCurrentPage(1);
+            break;
+        case 1:
+            setup.workspace->setDocument(document, 2, QString(), pdf::PDFDocumentToolRenderContext());
+            break;
+        default:
+            pdf::PDFAppOcrViewOptions::get(setup.workspace)->setShowRegions(false);
+            break;
     }
-    QCOMPARE(mode->getKeyboardPhase(), pdf::PDFAppOcrRegionDrawMode::KeyboardPhase::None);
+    AppToolShellFixture::settle();
+    QVERIFY(!setup.workspace->getArbiter()->getActiveMode());
+    QCOMPARE(mode->getKeyboardPhase(), DrawMode::KeyboardPhase::None);
+    QVERIFY(!mode->getKeyboardPoint());
     QVERIFY(!mode->isDrawing());
+    QVERIFY(!timer->isActive());
+
+    // The Enter that would have added the region is no key of the mode any more; no place is told
+    sendKey(view, Qt::Key_Return);
+    AppToolShellFixture::settle();
     QVERIFY(getRegions(setup, 0).empty());
+    QVERIFY(getRegions(setup, 1).empty());
+    QVERIFY(!setup.workspace->getState()->getSession()->canUndo());
+    QVERIFY2(!client.isAnnounced(QStringLiteral("from the left")), qPrintable(client.getAnnouncements().join(QLatin1Char('|'))));
+    deleteSetup(fixture, setup);
+}
+
+bool AppToolOcrRegionsTest::sendKey(QWidget* view, int key, Qt::KeyboardModifiers modifiers, bool isRepeat)
+{
+    QKeyEvent event(QEvent::KeyPress, key, modifiers, QString(), isRepeat);
+    event.ignore();
+    QCoreApplication::sendEvent(view, &event);
+    return event.isAccepted();
+}
+
+QPointF AppToolOcrRegionsTest::getViewCorner(const Setup& setup)
+{
+    const std::optional<QPointF> point = setup.regions->getDrawMode()->getKeyboardPoint();
+    const std::optional<QTransform> pageToView = setup.canvas->getPageToView(Kind::Original);
+    return point && pageToView ? pageToView->map(*point) : QPointF(-1.0, -1.0);
+}
+
+void AppToolOcrRegionsTest::keyboardStartsInTheMiddle()
+{
+    // K1: "Add region" gives the canvas the focus; the first arrow, Enter or Space starts the first corner in the middle
+    // of the visible part of the page and moves nothing; no band, nothing written
+    AppToolShellFixture fixture;
+    Setup setup = createSetup(fixture, createDocument(1));
+    QWidget* view = setup.canvas->getCanvasView();
+    const pdf::PDFAppOcrRegionDrawMode* mode = setup.regions->getDrawMode();
+    view->clearFocus();
+    setup.window->activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(setup.window.data(), getTimeLimit()));
+
+    for (const Qt::Key key : { Qt::Key_Right, Qt::Key_Up, Qt::Key_Return, Qt::Key_Enter, Qt::Key_Space })
+    {
+        QVERIFY(setup.regions->executeCommand(Command::AddRegion, setup.regions->getPanelTarget()).isDone());
+        QCOMPARE(setup.window->focusWidget(), view);
+        QCOMPARE(mode->getKeyboardPhase(), DrawMode::KeyboardPhase::None);
+        QVERIFY(!mode->getKeyboardPoint());
+
+        QVERIFY(sendKey(view, key));
+        QCOMPARE(mode->getKeyboardPhase(), DrawMode::KeyboardPhase::FirstCorner);
+        QVERIFY(!mode->isDrawing());
+        const QPointF distance = *mode->getKeyboardPoint() - QPointF(100.0, 50.0);
+        QVERIFY2(qAbs(distance.x()) <= getPixel(setup.canvas) && qAbs(distance.y()) <= getPixel(setup.canvas), qPrintable(QStringLiteral("%1 %2").arg(distance.x()).arg(distance.y())));
+
+        // A whole pixel of the view: a place a pointer can have
+        const QPointF corner = getViewCorner(setup);
+        QVERIFY(qAbs(corner.x() - std::round(corner.x())) < 1.0e-6 && qAbs(corner.y() - std::round(corner.y())) < 1.0e-6);
+        QVERIFY(setup.workspace->getArbiter()->handleEscape());
+        QCOMPARE(mode->getKeyboardPhase(), DrawMode::KeyboardPhase::None);
+    }
+    QVERIFY(getRegions(setup, 0).empty());
+    deleteSetup(fixture, setup);
+}
+
+void AppToolOcrRegionsTest::keyboardSteps_data()
+{
+    QTest::addColumn<int>("rotation");
+    QTest::addColumn<QPointF>("right");     // The direction of the page space, which is right in the view
+    QTest::addColumn<QPointF>("down");
+
+    // ISO 32000-2, Table 31, Rotate: the page is turned clockwise when it is shown
+    QTest::newRow("0") << 0 << QPointF(1.0, 0.0) << QPointF(0.0, -1.0);
+    QTest::newRow("90") << 1 << QPointF(0.0, 1.0) << QPointF(1.0, 0.0);
+    QTest::newRow("180") << 2 << QPointF(-1.0, 0.0) << QPointF(0.0, 1.0);
+}
+
+void AppToolOcrRegionsTest::keyboardSteps()
+{
+    // K2: the arrows move the corner in the direction of the view, 1 pixel, with Shift 10, with Ctrl 100
+    QFETCH(int, rotation);
+    QFETCH(QPointF, right);
+    QFETCH(QPointF, down);
+
+    pdf::PDFDocumentBuilder builder;
+    const pdf::PDFObjectReference page = builder.appendPage(QRectF(0, 0, 200, 100));
+    const pdf::PageRotation rotations[] = { pdf::PageRotation::None, pdf::PageRotation::Rotate90, pdf::PageRotation::Rotate180 };
+    builder.setPageRotation(page, rotations[rotation]);
+
+    AppToolShellFixture fixture;
+    Setup setup = createSetup(fixture, PDFDocumentPointer(new pdf::PDFDocument(builder.build())));
+    QWidget* view = setup.canvas->getCanvasView();
+    QVERIFY(setup.regions->startDrawing(PDFOCRRegionType::Recognize).isDone());
+    QVERIFY(sendKey(view, Qt::Key_Right));
+    const pdf::PDFAppOcrRegionDrawMode* mode = setup.regions->getDrawMode();
+
+    struct Step
+    {
+        Qt::Key key;
+        Qt::KeyboardModifiers modifiers;
+        QPointF move;
+    };
+    const Step steps[] = { { Qt::Key_Right, Qt::NoModifier, QPointF(1, 0) }, { Qt::Key_Left, Qt::ShiftModifier, QPointF(-10, 0) },
+                           { Qt::Key_Right, Qt::ControlModifier, QPointF(100, 0) }, { Qt::Key_Down, Qt::ShiftModifier | Qt::KeypadModifier, QPointF(0, 10) },
+                           { Qt::Key_Up, Qt::ControlModifier, QPointF(0, -100) }, { Qt::Key_Down, Qt::NoModifier, QPointF(0, 1) } };
+    for (const Step& step : steps)
+    {
+        const QPointF viewBefore = getViewCorner(setup);
+        const QPointF pageBefore = *mode->getKeyboardPoint();
+        QVERIFY(sendKey(view, step.key, step.modifiers));
+        const QPointF viewMove = getViewCorner(setup) - viewBefore;
+        QVERIFY2((viewMove - step.move).manhattanLength() < 1.0e-6, qPrintable(QStringLiteral("%1 %2").arg(viewMove.x()).arg(viewMove.y())));
+
+        const QPointF pageMove = *mode->getKeyboardPoint() - pageBefore;
+        const QPointF direction = right * step.move.x() + down * step.move.y();
+        QVERIFY(QPointF::dotProduct(pageMove, direction) > 0.0);
+        QVERIFY(qAbs(pageMove.x() * direction.y() - pageMove.y() * direction.x()) < 1.0e-6);
+    }
+    deleteSetup(fixture, setup);
+}
+
+void AppToolOcrRegionsTest::keyboardStaysOnThePage()
+{
+    // K2: never outside of the crop box, however far the arrows go
+    pdf::PDFDocumentBuilder builder;
+    const pdf::PDFObjectReference page = builder.appendPage(QRectF(0, 0, 200, 100));
+    const QRectF cropBox(20, 10, 160, 80);
+    builder.setPageCropBox(page, cropBox);
+
+    AppToolShellFixture fixture;
+    Setup setup = createSetup(fixture, PDFDocumentPointer(new pdf::PDFDocument(builder.build())));
+    QWidget* view = setup.canvas->getCanvasView();
+    QVERIFY(setup.regions->startDrawing(PDFOCRRegionType::Recognize).isDone());
+    QVERIFY(sendKey(view, Qt::Key_Right));
+    const pdf::PDFAppOcrRegionDrawMode* mode = setup.regions->getDrawMode();
+
+    const std::pair<Qt::Key, Qt::Key> corners[] = { { Qt::Key_Left, Qt::Key_Up }, { Qt::Key_Right, Qt::Key_Down } };
+    const QPointF expected[] = { QPointF(20, 90), QPointF(180, 10) };
+    for (int i = 0; i < 2; ++i)
+    {
+        for (int step = 0; step < 20; ++step)
+        {
+            QVERIFY(sendKey(view, corners[i].first, Qt::ControlModifier, step > 0));
+            QVERIFY(sendKey(view, corners[i].second, Qt::ControlModifier, step > 0));
+        }
+        QVERIFY2((*mode->getKeyboardPoint() - expected[i]).manhattanLength() < 1.0e-6, qPrintable(QStringLiteral("%1 %2").arg(mode->getKeyboardPoint()->x()).arg(mode->getKeyboardPoint()->y())));
+        if (i == 0)
+        {
+            QVERIFY(sendKey(view, Qt::Key_Return));
+        }
+    }
+
+    // The whole crop box is a region
+    QVERIFY(sendKey(view, Qt::Key_Return));
+    QCOMPARE(int(getRegions(setup, 0).size()), 1);
+    QVERIFY(isNear(getRegions(setup, 0).front().rect, cropBox, 1.0e-6));
+    AppToolShellFixture::settle();
+    deleteSetup(fixture, setup);
+}
+
+void AppToolOcrRegionsTest::keyboardScrollsTheCanvas()
+{
+    // K2: on a page larger than the canvas the start is in the visible part and the canvas follows the corner; a zoom
+    // meanwhile does not move the corner on the page
+    AppToolShellFixture fixture;
+    Setup setup = createSetup(fixture, createDocument(1));
+    QWidget* view = setup.canvas->getCanvasView();
+    setup.canvas->setZoom(8.0);
+    AppToolShellFixture::settle();
+    QVERIFY(setup.canvas->getPaneRect(Kind::Original).width() > 2.0 * setup.canvas->getVisibleViewRect().width());
+    setup.canvas->ensureVisible(QRectF(setup.canvas->getPaneRect(Kind::Original).topLeft(), QSizeF(10, 10)));
+    AppToolShellFixture::settle();
+
+    QVERIFY(setup.regions->startDrawing(PDFOCRRegionType::Recognize).isDone());
+    QVERIFY(sendKey(view, Qt::Key_Return));
+    QVERIFY(QRectF(setup.canvas->getVisibleViewRect()).contains(getViewCorner(setup)));
+    const pdf::PDFAppOcrRegionDrawMode* mode = setup.regions->getDrawMode();
+    QVERIFY(mode->getKeyboardPoint()->x() < 100.0);
+
+    const QRect visibleBefore = setup.canvas->getVisibleViewRect();
+    for (int step = 0; step < 40; ++step)
+    {
+        QVERIFY(sendKey(view, Qt::Key_Right, Qt::ControlModifier));
+        const QRectF visible(setup.canvas->getVisibleViewRect());
+        QVERIFY2(visible.adjusted(-1, -1, 1, 1).contains(getViewCorner(setup)), qPrintable(QString::number(step)));
+    }
+    QVERIFY(setup.canvas->getVisibleViewRect().left() > visibleBefore.right());
+
+    const QPointF point = *mode->getKeyboardPoint();
+    QVERIFY(sendKey(view, Qt::Key_Minus));
+    QCOMPARE(*mode->getKeyboardPoint(), point);
+    QCOMPARE(mode->getKeyboardPhase(), DrawMode::KeyboardPhase::FirstCorner);
+    deleteSetup(fixture, setup);
+}
+
+void AppToolOcrRegionsTest::keyboardRegionIsThatOfThePointer()
+{
+    // K3: the region of the keyboard is the region a drag between the same pixels gives - the rectangle, the name, the
+    // type, one undo step, the selection from the event loop
+    AppToolShellFixture fixture;
+    Setup setup = createSetup(fixture, createDocument(1));
+    QWidget* view = setup.canvas->getCanvasView();
+    pdf::PDFOCRSession* session = setup.workspace->getState()->getSession();
+    const pdf::PDFAppOcrRegionDrawMode* mode = setup.regions->getDrawMode();
+
+    QVERIFY(setup.regions->executeCommand(Command::AddExcluded, setup.regions->getPanelTarget()).isDone());
+    QVERIFY(sendKey(view, Qt::Key_Space));
+    QVERIFY(sendKey(view, Qt::Key_Left, Qt::ControlModifier));
+    QVERIFY(sendKey(view, Qt::Key_Down, Qt::ShiftModifier));
+    const QPoint from = getViewCorner(setup).toPoint();
+    QVERIFY(sendKey(view, Qt::Key_Return));
+    QCOMPARE(mode->getKeyboardPhase(), DrawMode::KeyboardPhase::OppositeCorner);
+    QVERIFY(mode->isDrawing());
+
+    // The repeat of a held Enter does not set the other corner
+    QVERIFY(sendKey(view, Qt::Key_Return, Qt::NoModifier, true));
+    QCOMPARE(mode->getHelpText(), PDFAppOcrRegionTexts::getKeyboardOppositeCornerHelp());
+
+    QVERIFY(sendKey(view, Qt::Key_Right, Qt::ControlModifier));
+    QVERIFY(sendKey(view, Qt::Key_Up, Qt::ControlModifier));
+    QVERIFY(sendKey(view, Qt::Key_Right));
+    const QPoint to = getViewCorner(setup).toPoint();
+    QCOMPARE(to - from, QPoint(101, -100));
+    QVERIFY(mode->getBandOutcome().isDone());
+    const QRectF band = mode->getBandRect();
+    QVERIFY(!session->canUndo());
+    QVERIFY(sendKey(view, Qt::Key_Return));
+
+    QCOMPARE(int(getRegions(setup, 0).size()), 1);
+    const PDFOCRRegion byKeyboard = getRegions(setup, 0).front();
+    QVERIFY(isNear(byKeyboard.rect, band, 1.0e-9));
+    QCOMPARE(byKeyboard.type, PDFOCRRegionType::Exclude);
+    QCOMPARE(mode->getKeyboardPhase(), DrawMode::KeyboardPhase::None);
+    QCoreApplication::processEvents();
+    QCOMPARE(setup.regions->getSelectedRegion(), (PDFAppOcrRegionSelection{ 0, byKeyboard.id }));
+    session->undo();
+    QVERIFY(getRegions(setup, 0).empty());
+    QVERIFY(!session->canUndo());
+
+    QVERIFY(setup.regions->executeCommand(Command::AddExcluded, setup.regions->getPanelTarget()).isDone());
+    drag(view, from, to);
+    QCOMPARE(int(getRegions(setup, 0).size()), 1);
+    const PDFOCRRegion byPointer = getRegions(setup, 0).front();
+    QVERIFY(isNear(byKeyboard.rect, byPointer.rect, 1.0e-6));
+    QCOMPARE(byKeyboard.name, byPointer.name);
+    QCOMPARE(byKeyboard.type, byPointer.type);
+    AppToolShellFixture::settle();
+    deleteSetup(fixture, setup);
+}
+
+void AppToolOcrRegionsTest::keyboardRefusedBandStays()
+{
+    // K3: a band under the drag distance adds nothing and the chip says so; a band the rules of the regions refuse
+    // (under 4 points) keeps the phase and says its reason; the drawing goes on with both corners
+    AppToolShellFixture fixture;
+    Setup setup = createSetup(fixture, createDocument(1));
+    QWidget* view = setup.canvas->getCanvasView();
+    const pdf::PDFAppOcrRegionDrawMode* mode = setup.regions->getDrawMode();
+    QVERIFY(setup.regions->startDrawing(PDFOCRRegionType::Recognize).isDone());
+    QVERIFY(sendKey(view, Qt::Key_Return));
+    QVERIFY(sendKey(view, Qt::Key_Return));
+    QCOMPARE(mode->getKeyboardPhase(), DrawMode::KeyboardPhase::OppositeCorner);
+
+    // Wide enough, no height: under the drag distance in one direction
+    QVERIFY(sendKey(view, Qt::Key_Right, Qt::ControlModifier));
+    QVERIFY(sendKey(view, Qt::Key_Return));
+    QCOMPARE(mode->getHelpText(), QStringLiteral("The rectangle is too small. Move the opposite corner further from the first one."));
+    QCOMPARE(mode->getKeyboardPhase(), DrawMode::KeyboardPhase::OppositeCorner);
+    QVERIFY(setup.regions->getLastRefusal().isEmpty());
+
+    // At the drag distance, still under 4 points of the page
+    for (int i = 0; i < QApplication::startDragDistance(); ++i)
+    {
+        QVERIFY(sendKey(view, Qt::Key_Down));
+    }
+    QVERIFY(QApplication::startDragDistance() * getPixel(setup.canvas) < PDFOCRRegionEdits::MinimumRegionSize);
+    QCOMPARE(mode->getBandOutcome().status, pdf::PDFOCRPartStatus::Refused);
+    QCOMPARE(mode->getHelpText(), PDFOCRRegionEdits::getRegionTooSmallText());
+    QVERIFY(sendKey(view, Qt::Key_Return));
+    QCOMPARE(setup.regions->getLastRefusal(), PDFOCRRegionEdits::getRegionTooSmallText());
+    QCOMPARE(mode->getKeyboardPhase(), DrawMode::KeyboardPhase::OppositeCorner);
+    QVERIFY(getRegions(setup, 0).empty());
+    QVERIFY(!setup.workspace->getState()->getSession()->canUndo());
+
+    QVERIFY(sendKey(view, Qt::Key_Down, Qt::ControlModifier));
+    QVERIFY(sendKey(view, Qt::Key_Return));
+    QCOMPARE(int(getRegions(setup, 0).size()), 1);
+    AppToolShellFixture::settle();
+    deleteSetup(fixture, setup);
+}
+
+void AppToolOcrRegionsTest::keyboardGoesBack()
+{
+    // K4: Backspace returns to the first corner where it was set, then to the beginning, then it is not of the mode; Esc
+    // ends the mode in the middle of a band and nothing is written
+    AppToolShellFixture fixture;
+    Setup setup = createSetup(fixture, createDocument(1));
+    QWidget* view = setup.canvas->getCanvasView();
+    PDFAppOcrCanvasArbiter* arbiter = setup.workspace->getArbiter();
+    const pdf::PDFAppOcrRegionDrawMode* mode = setup.regions->getDrawMode();
+    QVERIFY(setup.regions->startDrawing(PDFOCRRegionType::Recognize).isDone());
+    QVERIFY(sendKey(view, Qt::Key_Return));
+    QVERIFY(sendKey(view, Qt::Key_Left, Qt::ShiftModifier));
+    const QPointF first = *mode->getKeyboardPoint();
+    QVERIFY(sendKey(view, Qt::Key_Return));
+    QVERIFY(sendKey(view, Qt::Key_Right, Qt::ControlModifier));
+    QVERIFY(sendKey(view, Qt::Key_Down, Qt::ControlModifier));
+
+    QVERIFY(sendKey(view, Qt::Key_Backspace));
+    QCOMPARE(mode->getKeyboardPhase(), DrawMode::KeyboardPhase::FirstCorner);
+    QCOMPARE(*mode->getKeyboardPoint(), first);
+    QVERIFY(!mode->isDrawing());
+
+    // The repeat of the held key does not leave the phase
+    QVERIFY(sendKey(view, Qt::Key_Backspace, Qt::NoModifier, true));
+    QCOMPARE(mode->getKeyboardPhase(), DrawMode::KeyboardPhase::FirstCorner);
+    QVERIFY(sendKey(view, Qt::Key_Backspace));
+    QCOMPARE(mode->getKeyboardPhase(), DrawMode::KeyboardPhase::None);
+    QCOMPARE(arbiter->getActiveMode(), setup.regions->getDrawMode());
+    QVERIFY(!sendKey(view, Qt::Key_Backspace));
+
+    QVERIFY(sendKey(view, Qt::Key_Return));
+    QVERIFY(sendKey(view, Qt::Key_Return));
+    QVERIFY(sendKey(view, Qt::Key_Down, Qt::ControlModifier));
+    QVERIFY(mode->isDrawing());
     QVERIFY(arbiter->handleEscape());
+    QVERIFY(!arbiter->getActiveMode());
+    QVERIFY(!mode->isDrawing());
+    QCOMPARE(mode->getKeyboardPhase(), DrawMode::KeyboardPhase::None);
+    QVERIFY(getRegions(setup, 0).empty());
+    deleteSetup(fixture, setup);
+}
+
+void AppToolOcrRegionsTest::keyboardAndPointer()
+{
+    // K4: the pointer over the canvas does not move the corner of the keyboard; its press drops the phase and draws its
+    // own band, which the keys do not touch
+    AppToolShellFixture fixture;
+    Setup setup = createSetup(fixture, createDocument(1));
+    QWidget* view = setup.canvas->getCanvasView();
+    const pdf::PDFAppOcrRegionDrawMode* mode = setup.regions->getDrawMode();
+    QVERIFY(setup.regions->startDrawing(PDFOCRRegionType::Recognize).isDone());
+    QVERIFY(sendKey(view, Qt::Key_Return));
+    QVERIFY(sendKey(view, Qt::Key_Return));
+    QVERIFY(sendKey(view, Qt::Key_Right, Qt::ControlModifier));
+    const QRectF band = mode->getBandRect();
+
+    const QPoint hover = toViewPoint(setup.canvas, QPointF(30, 20));
+    // Without a button Qt delivers the move only to a view with mouse tracking; with the right button always
+    for (const Qt::MouseButton button : { Qt::NoButton, Qt::RightButton })
+    {
+        QMouseEvent move(QEvent::MouseMove, QPointF(hover), view->mapToGlobal(QPointF(hover)), Qt::NoButton, button, Qt::NoModifier);
+        QCoreApplication::sendEvent(view, &move);
+        QCOMPARE(mode->getBandRect(), band);
+    }
+
+    sendMouse(view, QEvent::MouseButtonPress, toViewPoint(setup.canvas, QPointF(20, 80)));
+    QCOMPARE(mode->getKeyboardPhase(), DrawMode::KeyboardPhase::None);
+    sendMouse(view, QEvent::MouseMove, toViewPoint(setup.canvas, QPointF(70, 30)));
+    QVERIFY(isNear(mode->getBandRect(), QRectF(20, 30, 50, 50), 2.0 * getPixel(setup.canvas)));
+
+    const QRectF pointerBand = mode->getBandRect();
+    QVERIFY(sendKey(view, Qt::Key_Right, Qt::ControlModifier));
+    QVERIFY(sendKey(view, Qt::Key_Return));
+    QCOMPARE(mode->getKeyboardPhase(), DrawMode::KeyboardPhase::None);
+    QCOMPARE(mode->getBandRect(), pointerBand);
+    sendMouse(view, QEvent::MouseButtonRelease, toViewPoint(setup.canvas, QPointF(70, 30)));
+    QCOMPARE(int(getRegions(setup, 0).size()), 1);
+    QVERIFY(isNear(getRegions(setup, 0).front().rect, pointerBand, 1.0e-6));
+    AppToolShellFixture::settle();
+    deleteSetup(fixture, setup);
+}
+
+void AppToolOcrRegionsTest::keyboardKeysOfOthers()
+{
+    // K5: only the keys of the mode are taken; the others go on to their owners, also while the corner is moved
+    AppToolShellFixture fixture;
+    Setup setup = createSetup(fixture, createDocument(1));
+    QVERIFY(setRecord(setup, 0, { createRegion(1, QRectF(20, 20, 60, 50), QStringLiteral("Text block")) }));
+    QWidget* view = setup.canvas->getCanvasView();
+    PDFAppOcrCanvasArbiter* arbiter = setup.workspace->getArbiter();
+    const pdf::PDFAppOcrRegionDrawMode* mode = setup.regions->getDrawMode();
+    QVERIFY(setup.regions->startDrawing(PDFOCRRegionType::Recognize).isDone());
+    QVERIFY(sendKey(view, Qt::Key_Return));
+    const QPointF point = *mode->getKeyboardPoint();
+
+    const std::pair<int, Qt::KeyboardModifiers> others[] = { { Qt::Key_R, Qt::NoModifier }, { Qt::Key_R, Qt::ShiftModifier }, { Qt::Key_BracketLeft, Qt::NoModifier },
+                                                             { Qt::Key_BracketRight, Qt::NoModifier }, { Qt::Key_Tab, Qt::NoModifier }, { Qt::Key_Right, Qt::AltModifier },
+                                                             { Qt::Key_Right, Qt::ControlModifier | Qt::ShiftModifier }, { Qt::Key_Return, Qt::ControlModifier },
+                                                             { Qt::Key_Backspace, Qt::ControlModifier }, { Qt::Key_Delete, Qt::NoModifier }, { Qt::Key_Z, Qt::ControlModifier } };
+    for (const auto& [key, modifiers] : others)
+    {
+        QKeyEvent press(QEvent::KeyPress, key, modifiers);
+        QVERIFY2(!arbiter->isKeyWanted(&press), qPrintable(QString::number(key, 16)));
+        QVERIFY2(!arbiter->keyPress(&press), qPrintable(QString::number(key, 16)));
+    }
+    QCOMPARE(*mode->getKeyboardPoint(), point);
+    QCOMPARE(mode->getKeyboardPhase(), DrawMode::KeyboardPhase::FirstCorner);
+    QCOMPARE(arbiter->getActiveMode(), setup.regions->getDrawMode());
+    QVERIFY(!setup.regions->getSelectedRegion().isValid());
+
+    // The arrows are claimed before a shortcut of the application gets them
+    QKeyEvent override(QEvent::ShortcutOverride, Qt::Key_Right, Qt::ControlModifier);
+    override.ignore();
+    QCoreApplication::sendEvent(view, &override);
+    QVERIFY(override.isAccepted());
+
+    // The zoom is the canvas's
+    const qreal zoom = setup.canvas->getZoom();
+    QVERIFY(sendKey(view, Qt::Key_Plus));
+    QVERIFY(setup.canvas->getZoom() > zoom);
+
+    // Without the mode an arrow draws nothing: it goes on to the canvas, which scrolls
+    QVERIFY(arbiter->handleEscape());
+    QKeyEvent press(QEvent::KeyPress, Qt::Key_Right, Qt::NoModifier);
+    QVERIFY(!arbiter->isKeyWanted(&press));
+    sendKey(view, Qt::Key_Right);
+    QVERIFY(!mode->getKeyboardPoint());
+    QCOMPARE(mode->getKeyboardPhase(), DrawMode::KeyboardPhase::None);
+    deleteSetup(fixture, setup);
+}
+
+void AppToolOcrRegionsTest::keyboardAnnouncements()
+{
+    // K6: the start of a phase says what the keys do and where the corner is; the moves say the place ONCE, 400 ms after
+    // the last one; a refused band says its reason once; the end "Region added". Polite, of the canvas view. Without a
+    // client nothing is sent
+    AppToolShellFixture fixture;
+    Setup setup = createSetup(fixture, createDocument(1));
+    QWidget* view = setup.canvas->getCanvasView();
+    pdf::PDFAppOcrAnnouncer* announcer = pdf::PDFAppOcrAnnouncer::get(view);
+    QTimer* timer = setup.regions->findChild<QTimer*>(QStringLiteral("ocrRegionCornerTimer"));
+    QVERIFY(timer);
+    QVERIFY(timer->isSingleShot());
+    QCOMPARE(timer->interval(), 400);
+
+    // The client is active only inside of the block; the platform of the test has none of its own
+    if (!QAccessible::isActive())
+    {
+        QVERIFY(setup.regions->startDrawing(PDFOCRRegionType::Recognize).isDone());
+        QVERIFY(sendKey(view, Qt::Key_Return));
+        QVERIFY(sendKey(view, Qt::Key_Left));
+        QVERIFY(!timer->isActive());
+        QCoreApplication::processEvents();
+        QCOMPARE(announcer->getEventCount(), 0);
+        QVERIFY(setup.workspace->getArbiter()->handleEscape());
+    }
+
+    OcrAccessibilityClient client;
+    QVERIFY(setup.regions->startDrawing(PDFOCRRegionType::Recognize).isDone());
+    QCoreApplication::processEvents();
+    QCOMPARE(client.getAnnouncements(), QStringList{ PDFAppOcrRegionTexts::getDrawHelp(PDFOCRRegionType::Recognize) });
+    QCOMPARE(client.getLastObject(), view);
+    client.clear();
+
+    QVERIFY(sendKey(view, Qt::Key_Return));
+    QCOMPARE(client.getAnnouncements().size(), 0);
+    QCoreApplication::processEvents();
+    QCOMPARE(client.getAnnouncements(), QStringList{ QStringLiteral("Arrow keys move the first corner, with Shift or Ctrl faster. Enter sets it, Backspace goes back, Esc cancels. "
+                                                                    "50 % from the left, 50 % from the top") });
+    client.clear();
+
+    // A held arrow: nothing while it moves (the wait is started again by each move), then the last place once
+    const QRectF pane = setup.canvas->getPaneRect(Kind::Original);
+    const int percent = qRound((getViewCorner(setup).x() - 200.0 - pane.left()) / pane.width() * 100.0);
+    for (int i = 0; i < 20; ++i)
+    {
+        QVERIFY(sendKey(view, Qt::Key_Left, Qt::ShiftModifier, i > 0));
+        QVERIFY(timer->isActive());
+    }
+    QCOMPARE(client.getAnnouncements().size(), 0);
+    QTRY_VERIFY_WITH_TIMEOUT(!client.getAnnouncements().isEmpty(), getTimeLimit());
+    QVERIFY(!timer->isActive());
+    QCOMPARE(client.getAnnouncements(), QStringList{ QStringLiteral("%1 % from the left, 50 % from the top").arg(percent) });
+    client.clear();
+
+    // The first corner; Enter says its own text, not the waiting place
+    QVERIFY(sendKey(view, Qt::Key_Left));
+    QVERIFY(sendKey(view, Qt::Key_Return));
+    QVERIFY(!timer->isActive());
+    QCoreApplication::processEvents();
+    QCOMPARE(client.getAnnouncements(), QStringList{ QStringLiteral("The first corner is set. Arrow keys move the opposite corner, with Shift or Ctrl faster. Enter adds the region, "
+                                                                    "Backspace goes back, Esc cancels.") });
+    client.clear();
+
+    // A refused band: its reason with the place. At Enter the canvas itself says nothing: the refusal is a message of the
+    // host of the tool, which tells it once (O7, row 22) - this canvas has no host, UnitTestsAppToolOcrAccessibility
+    // transientMessages has the same refusal in the open tool
+    QVERIFY(sendKey(view, Qt::Key_Right, Qt::ControlModifier));
+    QVERIFY(sendKey(view, Qt::Key_Down, Qt::ShiftModifier));
+    QCOMPARE(setup.regions->getDrawMode()->getCornerText().section(QStringLiteral(". "), 1), PDFOCRRegionEdits::getRegionTooSmallText());
+    QVERIFY(sendKey(view, Qt::Key_Return));
+    AppToolShellFixture::settle();
+    QCOMPARE(setup.regions->getLastRefusal(), PDFOCRRegionEdits::getRegionTooSmallText());
+    QCOMPARE(client.getAnnouncements(), QStringList());
+    client.clear();
+
+    QVERIFY(sendKey(view, Qt::Key_Down, Qt::ControlModifier));
+    QVERIFY(sendKey(view, Qt::Key_Return));
+    AppToolShellFixture::settle();
+    QCOMPARE(client.getAnnouncements(), QStringList{ QStringLiteral("Region added") });
+    QCOMPARE(client.getAssertiveCount(), 0);
     deleteSetup(fixture, setup);
 }
 
@@ -964,7 +1521,7 @@ void AppToolOcrRegionsTest::dialogSavesRegion()
     auto releasePool = qScopeGuard([&release]() { release = true; QThreadPool::globalInstance()->waitForDone(); });
     for (int i = 0; i < threads; ++i)
     {
-        QThreadPool::globalInstance()->start([&release, &held]() { ++held; while (!release) { QThread::msleep(1); } });
+        pdf::PDFExecutionPolicy::startTask(QThreadPool::globalInstance(), [&release, &held]() { ++held; while (!release) { QThread::msleep(1); } });
     }
     QVERIFY(QTest::qWaitFor([&held, threads]() { return held == threads; }, timeout()));
     Setup setup = createSetup(fixture, createDocument(1));

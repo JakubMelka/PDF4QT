@@ -6,7 +6,7 @@ summary: Find a tool of the catalog, pin the tools you use most and see your col
 keywords: tools, catalog, find a tool, tool search, category, pinned tools, pin, unpin, star, recent tools, clear recent tools, collections, keyword
 related: /tools, /help/tool-collections, /help/search
 ---
-The page [Tools](/tools) shows every tool of PDF4QT in one place: the 46 tools in six categories, the tools you pinned, your collections and the tools you used recently.
+The page [Tools](/tools) shows every tool of PDF4QT in one place: the 48 tools in six categories, the tools you pinned, your collections and the tools you used recently.
 
 ## Find a tool
 

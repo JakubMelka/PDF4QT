@@ -379,6 +379,7 @@ void PDFAppOwnTabToolHost::showTransientMessage(const QString& text)
     if (m_view)
     {
         m_view->showTransientMessage(text, MESSAGE_TIMEOUT);
+        announceTransientMessage(m_view.data(), text);
     }
 }
 

@@ -24,6 +24,7 @@
 #define APPSETTINGSFIXTURE_H
 
 #include "appdocumentfixture.h"
+#include "ocrmodelfolderguard.h"
 
 #include <QImage>
 #include <QString>
@@ -43,8 +44,10 @@ namespace pdftest
 /// Fixture of the tests of the page Settings (step 5): the fixture of the document
 /// tab (a portable memory database, the real window shown offscreen, a temporary
 /// folder) with the helpers of the Settings page. Every function, which changes
-/// something, processes the events afterwards (the deferred deletions too).
-class AppSettingsFixture : public AppDocumentFixture
+/// something, processes the events afterwards (the deferred deletions too). The
+/// folders of the OCR models are empty folders of the fixture (the guard is the first
+/// base: it exists before the context).
+class AppSettingsFixture : private OcrModelFolderGuard, public AppDocumentFixture
 {
 public:
     explicit AppSettingsFixture(QSize size = QSize(1440, 960));

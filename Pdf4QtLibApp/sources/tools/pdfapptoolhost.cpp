@@ -29,11 +29,14 @@
 #include "pdfappdocumenttab.h"
 #include "pdfappdocumentview.h"
 #include "pdfappmainwindow.h"
+#include "pdfappocrannouncer.h"
 
 #include "pdfutils.h"
 #include "pdfcms.h"
 #include "pdfdocumenttool.h"
 #include "pdfoptionalcontent.h"
+
+#include <QAccessible>
 
 namespace pdf
 {
@@ -71,6 +74,29 @@ std::vector<PDFInteger> PDFAppToolHost::getExplicitlySelectedPages() const
 bool PDFAppToolHost::isOwnTab() const
 {
     return false;
+}
+
+void PDFAppToolHost::announceTransientMessage(QWidget* view, const QString& text)
+{
+#if QT_CONFIG(accessibility)
+    if (!QAccessible::isActive())
+    {
+        return;
+    }
+    if (PDFAppOcrAnnouncer* announcer = PDFAppOcrAnnouncer::get(view))
+    {
+        QString announcedText = text.left(MAXIMUM_ANNOUNCED_LENGTH);
+        if (announcedText.size() < text.size() && announcedText.back().isHighSurrogate())
+        {
+            // The cut goes through a character outside of the BMP
+            announcedText.chop(1);
+        }
+        announcer->announce(announcedText);
+    }
+#else
+    Q_UNUSED(view);
+    Q_UNUSED(text);
+#endif
 }
 
 PDFAppDocumentToolHost::PDFAppDocumentToolHost(PDFAppDocumentTab* tab, QObject* parent) :
@@ -200,6 +226,7 @@ void PDFAppDocumentToolHost::showTransientMessage(const QString& text)
     if (m_view && m_view->getStatusBar())
     {
         m_view->getStatusBar()->showMessage(text, MESSAGE_TIMEOUT);
+        announceTransientMessage(m_view.data(), text);
     }
 }
 

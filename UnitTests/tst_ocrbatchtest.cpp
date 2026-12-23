@@ -49,6 +49,7 @@
 #include "pdfocrbatchplanner.h"
 #include "pdfocrengine.h"
 #include "pdfocrenvironment.h"
+#include "pdfocrexportjob.h"
 #include "pdfocrheadlessrun.h"
 #include "pdfocrruntime.h"
 #include "pdfocrtextlayerwriter.h"
@@ -72,9 +73,12 @@
 #include <atomic>
 #include <filesystem>
 #include <functional>
+#include <limits>
 #include <memory>
+#include <optional>
 #include <string>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #ifdef Q_OS_WIN
@@ -93,6 +97,43 @@ class OCRBatchManagedEngineFactory : public PDFOCRTestEngineFactory
 public:
     virtual QString getIdentifier() const override { return QStringLiteral("tesseract"); }
     virtual bool usesManagedModels() const override { return true; }
+};
+
+/// Calls a function at the end of the first export job of a watched run, after the slot of the run. The job is a child of
+/// the run, made right before it starts: the connection is queued by its ChildAdded, so it comes before the end of its work
+class OCRBatchExportWatcher : public QObject
+{
+public:
+    explicit OCRBatchExportWatcher(PDFOCRHeadlessRun* run, std::function<void()> function) :
+        m_function(std::move(function))
+    {
+        run->installEventFilter(this);
+    }
+
+    virtual bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        if (event->type() == QEvent::ChildAdded)
+        {
+            QPointer<QObject> child = static_cast<QChildEvent*>(event)->child();
+            QMetaObject::invokeMethod(this, [this, child]()
+            {
+                if (PDFOCRExportJob* job = qobject_cast<PDFOCRExportJob*>(child.data()))
+                {
+                    connect(job, &PDFOCRExportJob::finished, this, [this]()
+                    {
+                        if (std::function<void()> function = std::exchange(m_function, nullptr))
+                        {
+                            function();
+                        }
+                    });
+                }
+            }, Qt::QueuedConnection);
+        }
+        return QObject::eventFilter(watched, event);
+    }
+
+private:
+    std::function<void()> m_function;
 };
 
 class OCRBatchTest : public QObject
@@ -123,6 +164,7 @@ private slots:
     void headlessWritesTheLayerAndExports();
     void headlessText();
     void headlessGatesOfTheOutputs();
+    void headlessRefusesACopyWithAnotherEncryption();
     void headlessPageErrors();
     void headlessStopAndEnd();
 
@@ -137,6 +179,7 @@ private slots:
     void addFilesRules();
     void addFilesBound();
     void folderScan();
+    void folderScanBounds();
     void folderScanSkipsLinks();
 
     // BATCHCORE: the plan (SECURITY_TODO 96)
@@ -172,6 +215,16 @@ private slots:
     void runCountsFollowTheRun();
     void runReportsWhatTheCopyLost();
     void startSurvivesItsLeaseSignal();
+    void runReportsRemovedLayers();
+    void headlessReportsRemovedAndNotWrittenPages();
+    void headlessPageWithoutContents();
+    void abandonEmitsNothing_data();
+    void abandonEmitsNothing();
+    void abandonReturnsTheLeaseLast();
+    void abandonWithoutARun();
+    void headlessAbandon();
+    void headlessStartAfterAbandon_data();
+    void headlessStartAfterAbandon();
     void outputNamesWithoutBidirectionalControls();
 
 private:
@@ -242,6 +295,7 @@ private:
     std::atomic<int> m_entered = { 0 };
     std::atomic<int> m_allowed = { 1000000 };
     std::atomic<bool> m_failWidePages = { false };
+    std::atomic<bool> m_emptyWidePages = { false };     ///< The engine finds no text on the wide pages (the pages of m_failWidePages)
 };
 
 void OCRBatchTest::settingsDefaults()
@@ -633,6 +687,7 @@ void OCRBatchTest::init()
     m_entered = 0;
     m_allowed = 1000000;
     m_failWidePages = false;
+    m_emptyWidePages = false;
     setHandler();
 }
 
@@ -670,6 +725,10 @@ void OCRBatchTest::setHandler()
 
         // Two words of a known score: scores of words, from 0 to 100 (the defaults of the raw range)
         output.confidenceLevel = PDFOCRConfidenceLevel::Word;
+        if (m_emptyWidePages.load() && input.image.width() >= 2.8 * input.image.height())
+        {
+            return output;
+        }
         PDFOCRRawBlock block;
         block.rect = QRectF(10, 10, 150, 20);
         PDFOCRRawLine line;
@@ -1185,13 +1244,27 @@ void OCRBatchTest::headlessText()
     QCOMPARE(run.start(request).reason, PDFOCRHeadlessRun::getGateText(PDFOCRHeadlessGate::CopyNotPermitted));
     QCOMPARE(m_entered.load(), 0);
 
-    // Stage O7: the text by pages is declared, not built (the package MCP replaces this part) - it never answers with
-    // the whole text instead; the permission is asked before that
+    // Stage O7: the text by pages (isTextPerPage) - the permission is asked the same way, before anything runs
     request.isTextPerPage = true;
     QCOMPARE(run.start(request).reason, PDFOCRHeadlessRun::getGateText(PDFOCRHeadlessGate::CopyNotPermitted));
-    request.facts.canCopyContent = true;
-    QCOMPARE(run.start(request).status, PDFOCRPartStatus::NotBuilt);
     QCOMPARE(m_entered.load(), 0);
+
+    // Each page has its own text in its record, in the order of the document, and the whole text stays empty: nothing
+    // is given twice
+    request.facts.canCopyContent = true;
+    finishedSpy.clear();
+    QVERIFY(run.start(request).isDone());
+    QVERIFY(finishedSpy.wait(timeout()));
+    const PDFOCRHeadlessResult perPage = finishedSpy.front().front().value<PDFOCRHeadlessResult>();
+    QVERIFY(perPage.outcome.isDone());
+    QVERIFY(perPage.text.isEmpty());
+    QVERIFY(!perPage.document);
+    QCOMPARE(perPage.pages.size(), size_t(2));
+    for (size_t i = 0; i < perPage.pages.size(); ++i)
+    {
+        QCOMPARE(perPage.pages[i].pageIndex, PDFInteger(i));
+        QCOMPARE(perPage.pages[i].text.trimmed(), QStringLiteral("recognized line"));
+    }
 }
 
 void OCRBatchTest::headlessGatesOfTheOutputs()
@@ -1234,6 +1307,60 @@ void OCRBatchTest::headlessGatesOfTheOutputs()
 
     // No text of such a document in the page records (finding D6) - the result has no text field set either
     QVERIFY(result.text.isEmpty());
+}
+
+void OCRBatchTest::headlessRefusesACopyWithAnotherEncryption()
+{
+    // The copy must keep the /Encrypt dictionary of its source (ISO 32000-2, 7.6.2), otherwise the run fails and writes
+    // nothing. No file reaches the check: the writer of the layer never touches the dictionary of a document that was
+    // read. A document made in memory does - its trailer names the PAGE as the encryption dictionary, which gets the
+    // content of the layer, so the dictionary of the copy differs. The same document with /Encrypt at an object the
+    // layer does not change is written (the check compares, it does not refuse every /Encrypt)
+    std::unique_ptr<PDFOCRRuntime> runtime = createRuntime(QStringLiteral("headless-encrypt"));
+    const QString folder = createFolder(QStringLiteral("headless-encrypt"));
+
+    const PDFDocumentPointer original = createDocument(1);
+    for (const bool isPage : { true, false })
+    {
+        PDFDocumentBuilder builder(original.data());
+        PDFObjectFactory dictionaryFactory;
+        dictionaryFactory.beginDictionary();
+        dictionaryFactory.beginDictionaryItem("Filter");
+        dictionaryFactory << WrapName("Standard");
+        dictionaryFactory.endDictionaryItem();
+        dictionaryFactory.endDictionary();
+        const PDFObjectReference dictionary = builder.addObject(dictionaryFactory.takeObject());
+        const PDFDocument document = builder.build();
+
+        PDFObjectFactory trailerFactory;
+        trailerFactory.beginDictionary();
+        trailerFactory.beginDictionaryItem("Encrypt");
+        trailerFactory << (isPage ? document.getCatalog()->getPage(0)->getPageReference() : dictionary);
+        trailerFactory.endDictionaryItem();
+        trailerFactory.endDictionary();
+        PDFObjectStorage storage = document.getStorage();
+        storage.updateTrailerDictionary(trailerFactory.takeObject());
+        const PDFDocumentPointer source(new PDFDocument(std::move(storage), PDFVersion(2, 0), QByteArray()));
+
+        PDFOCRHeadlessRequest request = createRequest(source);
+        request.documentFileName = folder + (isPage ? QStringLiteral("/page.pdf") : QStringLiteral("/other.pdf"));
+        PDFOCRHeadlessRun run(runtime.get(), nullptr);
+        QSignalSpy finishedSpy(&run, &PDFOCRHeadlessRun::finished);
+        QVERIFY(run.start(request).isDone());
+        QVERIFY(finishedSpy.wait(timeout()));
+        const PDFOCRHeadlessResult result = finishedSpy.front().front().value<PDFOCRHeadlessResult>();
+        if (isPage)
+        {
+            QCOMPARE(result.outcome.status, PDFOCRPartStatus::Failed);
+            QCOMPARE(result.outcome.reason, QStringLiteral("The copy with the text layer would not keep the encryption of the document; nothing was written."));
+            QVERIFY(QDir(folder).entryList(QDir::Files | QDir::Hidden | QDir::System).isEmpty());
+        }
+        else
+        {
+            QVERIFY2(result.outcome.isDone(), qPrintable(result.outcome.reason));
+            QCOMPARE(QDir(folder).entryList(QDir::Files), QStringList({ QStringLiteral("other.pdf") }));
+        }
+    }
 }
 
 void OCRBatchTest::headlessPageErrors()
@@ -1516,6 +1643,23 @@ void OCRBatchTest::pathKeys()
         QCOMPARE(PDFOCRBatchPlanner::getPathKey(path, &folderKeys), PDFOCRBatchJob::getPathKey(path));
     }
     QCOMPARE(folderKeys.size(), qsizetype(2));
+
+    // Many names at once (asked by several threads): the same keys in the order of the names
+    QStringList names;
+    for (int i = 0; i < 3000; ++i)
+    {
+        names << folder + QStringLiteral("/%1/File_%2.pdf").arg(i % 3 == 0 ? QStringLiteral("no-such-folder") : QStringLiteral("sub/..")).arg(i);
+    }
+    names << file;
+    folderKeys.clear();
+    const std::vector<QString> keys = PDFOCRBatchPlanner::getPathKeys(names, &folderKeys);
+    QCOMPARE(keys.size(), size_t(names.size()));
+    for (size_t i = 0; i < keys.size(); ++i)
+    {
+        QCOMPARE(keys[i], PDFOCRBatchJob::getPathKey(names[qsizetype(i)]));
+    }
+    QCOMPARE(keys.back(), key);
+    QVERIFY(PDFOCRBatchPlanner::getPathKeys(QStringList(), &folderKeys).empty());
 }
 
 void OCRBatchTest::pathKeyOfALink()
@@ -1541,7 +1685,14 @@ void OCRBatchTest::pathKeyOfALink()
     {
         QCOMPARE(PDFOCRBatchJob::getPathKey(link), PDFOCRBatchJob::getPathKey(file));
     }
-    QVERIFY(QDir().rmdir(linkedFolder));
+
+    // The keys of many names ask a link whole too (here the folder itself is the link)
+    const std::vector<QString> keys = PDFOCRBatchPlanner::getPathKeys({ linkedFolder, linkedFolder + QStringLiteral("/target.pdf") }, &folderKeys);
+    QCOMPARE(keys.size(), size_t(2));
+    QCOMPARE(keys[0], PDFOCRBatchJob::getPathKey(folder));
+    QCOMPARE(keys[1], PDFOCRBatchJob::getPathKey(file));
+    QVERIFY(removeLink(linkedFolder));
+    QVERIFY(QFileInfo::exists(file));
 }
 
 void OCRBatchTest::addFilesRules()
@@ -1605,6 +1756,11 @@ void OCRBatchTest::addFilesRules()
     QVERIFY(job.clearFiles().isDone());
     QCOMPARE(job.getListGeneration(), quint64(4));
     QVERIFY(job.getFile(0).fileName.isEmpty());
+
+    // Files of a folder that does not exist are rows too (they fail when they are read), each name once
+    result = job.addFiles({ folder + QStringLiteral("/none/x.pdf"), folder + QStringLiteral("/none/y.pdf"), folder + QStringLiteral("/none/X.pdf") });
+    QCOMPARE(result.added, 2);
+    QCOMPARE(result.duplicates, 1);
 }
 
 void OCRBatchTest::addFilesBound()
@@ -1680,6 +1836,75 @@ void OCRBatchTest::folderScan()
     QCOMPARE(spy.front().front().value<PDFOCRBatchFolderScan>().files.size(), qsizetype(2));
 }
 
+void OCRBatchTest::folderScanBounds()
+{
+    // The two bounds of the scan (PDFOCRBatchJob::MAXIMUM_FOLDER_ENTRIES and MAXIMUM_FILES) with small numbers of this
+    // row: the scan stops at the bound and says that the list is cut; a folder that holds exactly the bound is whole.
+    // Entries are counted before they are judged: a file of another kind and a folder count too
+    const QString folder = createFolder(QStringLiteral("scan-bounds"));
+    for (const QString& name : { QStringLiteral("a.pdf"), QStringLiteral("b.pdf"), QStringLiteral("c.pdf"), QStringLiteral("d.txt") })
+    {
+        QFile file(folder + QLatin1Char('/') + name);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+    }
+    QVERIFY(QDir().mkpath(folder + QStringLiteral("/sub")));
+    QFile inside(folder + QStringLiteral("/sub/e.pdf"));
+    QVERIFY(inside.open(QIODevice::WriteOnly));
+    inside.close();
+
+    // The files: 3 in the folder, 4 with the subfolder
+    using Limits = PDFOCRBatchPlanner::FolderScanLimits;
+    PDFOCRBatchFolderScan scan = PDFOCRBatchPlanner::scanFolder(folder, 0, Limits{ 1000, 3 }, nullptr);
+    QVERIFY(scan.outcome.isDone());
+    QCOMPARE(scan.files.size(), qsizetype(3));
+    QVERIFY(!scan.isTruncated);
+    scan = PDFOCRBatchPlanner::scanFolder(folder, 0, Limits{ 1000, 2 }, nullptr);
+    QVERIFY(scan.outcome.isDone());
+    QCOMPARE(scan.files.size(), qsizetype(2));
+    QVERIFY(scan.isTruncated);
+    scan = PDFOCRBatchPlanner::scanFolder(folder, 1, Limits{ 1000, 3 }, nullptr);
+    QCOMPARE(scan.files.size(), qsizetype(3));
+    QVERIFY(scan.isTruncated);
+
+    // The entries: 5 in the folder (3 PDF, a text file, a subfolder), 6 with the one of the subfolder - one count for
+    // the whole scan, not one per folder
+    scan = PDFOCRBatchPlanner::scanFolder(folder, 0, Limits{ 5, 1000 }, nullptr);
+    QCOMPARE(scan.files.size(), qsizetype(3));
+    QVERIFY(!scan.isTruncated);
+    scan = PDFOCRBatchPlanner::scanFolder(folder, 0, Limits{ 4, 1000 }, nullptr);
+    QVERIFY(scan.outcome.isDone());
+    QVERIFY(scan.files.size() >= 2 && scan.files.size() <= 3);
+    QVERIFY(scan.isTruncated);
+    scan = PDFOCRBatchPlanner::scanFolder(folder, 1, Limits{ 6, 1000 }, nullptr);
+    QCOMPARE(scan.files.size(), qsizetype(4));
+    QVERIFY(!scan.isTruncated);
+    scan = PDFOCRBatchPlanner::scanFolder(folder, 1, Limits{ 5, 1000 }, nullptr);
+    QCOMPARE(scan.files.size(), qsizetype(3));
+    QVERIFY(scan.isTruncated);
+    scan = PDFOCRBatchPlanner::scanFolder(folder, 1, Limits{ 0, 1000 }, nullptr);
+    QVERIFY(scan.files.isEmpty());
+    QVERIFY(scan.isTruncated);
+
+    // The bounds of the application; they are the bounds nobody states and nobody gets past (FX14a): a negative bound
+    // is 0, an own one over the bound of the files returns 10 000 of 10 003 files (4 of them the ones above)
+    QCOMPARE(PDFOCRBatchJob::MAXIMUM_FOLDER_ENTRIES, 100000);
+    QCOMPARE(PDFOCRBatchJob::MAXIMUM_FILES, 10000);
+    QCOMPARE(Limits().maximumEntries, 100000);
+    QCOMPARE(Limits().maximumFiles, 10000);
+    scan = PDFOCRBatchPlanner::scanFolder(folder, 1, Limits{ 1000, -1 }, nullptr);
+    QVERIFY(scan.files.isEmpty());
+    QVERIFY(scan.isTruncated);
+    for (int i = 0; i < 9999; ++i)
+    {
+        QFile file(QStringLiteral("%1/sub/%2.pdf").arg(folder).arg(i));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+    }
+    scan = PDFOCRBatchPlanner::scanFolder(folder, 1, Limits{ std::numeric_limits<int>::max(), std::numeric_limits<int>::max() }, nullptr);
+    QVERIFY(scan.outcome.isDone());
+    QCOMPARE(scan.files.size(), qsizetype(10000));
+    QVERIFY(scan.isTruncated);
+}
+
 void OCRBatchTest::folderScanSkipsLinks()
 {
     // A link out of the scanned folder is not followed: a linked folder and a linked file are counted and left out
@@ -1712,7 +1937,8 @@ void OCRBatchTest::folderScanSkipsLinks()
     QVERIFY(scan.outcome.isDone());
     QCOMPARE(scan.files, QStringList({ folder + QStringLiteral("/own.pdf") }));
     QCOMPARE(scan.skippedLinks, hasFileLink ? 2 : 1);
-    QVERIFY(QDir().rmdir(linkedFolder));
+    QVERIFY(removeLink(linkedFolder));
+    QVERIFY(outsideFile.exists());
 }
 
 void OCRBatchTest::planOutputs()
@@ -1841,7 +2067,8 @@ void OCRBatchTest::planBlocksOutputOverInputByALink()
         QVERIFY(makePlan(job, PDFOCRBatchSettings(), &plan));
         QCOMPARE(plan.block, PDFOCRBatchBlock::OutputIsInput);
     }
-    QVERIFY(QDir().rmdir(linkedFolder));
+    QVERIFY(removeLink(linkedFolder));
+    QVERIFY(QFileInfo::exists(folder + QStringLiteral("/a.pdf")));
 }
 
 void OCRBatchTest::planBlocksCollisions()
@@ -2909,6 +3136,501 @@ void OCRBatchTest::startSurvivesItsLeaseSignal()
     }
     QTRY_COMPARE_WITH_TIMEOUT(runtime->getActiveRecognitionCount(), 0, timeout());
     QTRY_COMPARE_WITH_TIMEOUT(runtime->getJobCount(), 0, timeout());
+}
+
+void OCRBatchTest::runReportsRemovedLayers()
+{
+    // R14a-3: a new recognition with "Replace the text layer from PDF4QT" that finds no text on a page removes the
+    // earlier layer of it (the page is not searchable any more) - the row of the file names the page
+    std::unique_ptr<PDFOCRRuntime> runtime = createRuntime(QStringLiteral("run-removed"));
+    const QString folder = createFolder(QStringLiteral("run-removed"));
+    QVERIFY(writeDocument(*createDocument(std::vector<QSizeF>{ QSizeF(200, 200), QSizeF(600, 200) }), folder + QStringLiteral("/a.pdf")));
+
+    PDFOCRBatchJob first(runtime.get(), nullptr);
+    QCOMPARE(first.addFiles({ folder + QStringLiteral("/a.pdf") }).added, 1);
+    PDFOCRBatchSummary summary;
+    QVERIFY(runBatch(first, PDFOCRBatchSettings(), PDFOCRBatchExisting::Keep, &summary));
+    QCOMPARE(first.getFile(0).status, PDFOCRBatchFileStatus::Done);
+    QVERIFY(first.getFile(0).removedLayerPages.empty());
+    QVERIFY2(first.getFile(0).message.isEmpty(), qPrintable(first.getFile(0).message));
+    const PDFDocumentPointer layered = readDocument(folder + QStringLiteral("/a_ocr.pdf"));
+    QVERIFY(layered);
+    QVERIFY(PDFOCRTextLayerWriter::readLayerInfo(layered.data(), 0).isPresent && PDFOCRTextLayerWriter::readLayerInfo(layered.data(), 1).isPresent);
+
+    m_emptyWidePages = true;
+    PDFOCRBatchSettings settings;
+    settings.existingText = PDFOCRExistingTextPolicy::ReplaceOwnLayer;
+    PDFOCRBatchJob second(runtime.get(), nullptr);
+    QCOMPARE(second.addFiles({ folder + QStringLiteral("/a_ocr.pdf") }).added, 1);
+    QVERIFY(runBatch(second, settings, PDFOCRBatchExisting::Keep, &summary));
+
+    const PDFOCRBatchFileRecord record = second.getFile(0);
+    QCOMPARE(record.status, PDFOCRBatchFileStatus::Done);
+    QCOMPARE(record.removedLayerPages, std::vector<PDFInteger>({ 1 }));
+    QVERIFY2(record.message.contains(QStringLiteral("Page 2 has no text layer any more")), qPrintable(record.message));
+    const PDFDocumentPointer replaced = readDocument(folder + QStringLiteral("/a_ocr_ocr.pdf"));
+    QVERIFY(replaced);
+    QVERIFY(PDFOCRTextLayerWriter::readLayerInfo(replaced.data(), 0).isPresent);
+    QVERIFY(!PDFOCRTextLayerWriter::readLayerInfo(replaced.data(), 1).isPresent);
+
+    // A new run of the list: the rows wait again, without the fact of the last run
+    PDFOCRBatchPlan plan;
+    QVERIFY(makePlan(second, settings, &plan));
+    m_allowed = 0;
+    QVERIFY(second.start(plan, PDFOCRBatchExisting::Overwrite).isDone());
+    QVERIFY(second.getFile(0).removedLayerPages.empty());
+
+    // More pages in one sentence
+    const QString pages = PDFOCRHeadlessRun::getRemovedLayerText({ 1, 2, 6 });
+    QVERIFY2(pages.startsWith(QStringLiteral("Pages ")) && pages.contains(QLatin1Char('7')), qPrintable(pages));
+    QVERIFY(PDFOCRHeadlessRun::getRemovedLayerText({ }).isEmpty());
+}
+
+void OCRBatchTest::headlessReportsRemovedAndNotWrittenPages()
+{
+    // R14a-3: the result of a run says which page lost its earlier layer and which got nothing (with the reason), also
+    // when the page is the only one of the request and the document changed by the removal alone
+    std::unique_ptr<PDFOCRRuntime> runtime = createRuntime(QStringLiteral("headless-removed"));
+    const std::vector<QSizeF> sizes = { QSizeF(200, 200), QSizeF(600, 200), QSizeF(600, 200) };
+    PDFOCRHeadlessRequest request = createRequest(createDocument(sizes));
+    request.pages = { 0, 1 };
+
+    PDFOCRHeadlessRun run(runtime.get(), nullptr);
+    QSignalSpy finishedSpy(&run, &PDFOCRHeadlessRun::finished);
+    QVERIFY(run.start(request).isDone());
+    QVERIFY(finishedSpy.wait(timeout()));
+    PDFOCRHeadlessResult result = finishedSpy.takeFirst().front().value<PDFOCRHeadlessResult>();
+    QVERIFY(result.outcome.isDone() && result.document);
+    QVERIFY(result.removedLayerPages.empty());
+    QVERIFY(result.notWrittenPages.empty());
+    const PDFDocumentPointer layered = result.document;
+
+    // Page 1 has text again, page 2 lost its layer, page 3 never had one
+    m_emptyWidePages = true;
+    request = createRequest(layered);
+    request.configuration.existingTextPolicy = PDFOCRExistingTextPolicy::ReplaceOwnLayer;
+    QVERIFY(run.start(request).isDone());
+    QVERIFY(finishedSpy.wait(timeout()));
+    result = finishedSpy.takeFirst().front().value<PDFOCRHeadlessResult>();
+    QVERIFY2(result.outcome.isDone(), qPrintable(result.outcome.reason));
+    QCOMPARE(result.removedLayerPages, std::vector<PDFInteger>({ 1 }));
+    QCOMPARE(result.notWrittenPages.size(), size_t(1));
+    QCOMPARE(result.notWrittenPages.front().pageIndex, PDFInteger(2));
+    QCOMPARE(result.notWrittenPages.front().reasonId, QStringLiteral("no-text"));
+
+    // The page alone: the document changed, no word was recognized
+    request.pages = { 1 };
+    QVERIFY(run.start(request).isDone());
+    QVERIFY(finishedSpy.wait(timeout()));
+    result = finishedSpy.takeFirst().front().value<PDFOCRHeadlessResult>();
+    QVERIFY2(result.outcome.isDone(), qPrintable(result.outcome.reason));
+    QVERIFY(result.document);
+    QCOMPARE(result.words, qint64(0));
+    QCOMPARE(result.removedLayerPages, std::vector<PDFInteger>({ 1 }));
+    QVERIFY(!PDFOCRTextLayerWriter::readLayerInfo(result.document.data(), 1).isPresent);
+}
+
+void OCRBatchTest::headlessPageWithoutContents()
+{
+    // ISO 32000-2, 7.7.3.3, Table 31: /Contents is optional, a page without it is empty. Such a page in a scan is a page
+    // without text - not a failed page, which would keep the whole file from being written (allowPageErrors is off).
+    std::unique_ptr<PDFOCRRuntime> runtime = createRuntime(QStringLiteral("headless-empty"));
+    const PDFDocumentPointer scans = createDocument(2);
+    PDFDocumentBuilder builder(scans.data());
+    builder.appendPage(QRectF(0, 0, 600, 200));
+    const PDFDocumentPointer document(new PDFDocument(builder.build()));
+    QCOMPARE(document->getCatalog()->getPageCount(), size_t(3));
+    QVERIFY(document->getObject(document->getCatalog()->getPage(2)->getContents()).isNull());
+
+    m_emptyWidePages = true;
+    PDFOCRHeadlessRun run(runtime.get(), nullptr);
+    QSignalSpy finishedSpy(&run, &PDFOCRHeadlessRun::finished);
+    const PDFOCRHeadlessRequest request = createRequest(document);
+    QVERIFY(!request.allowPageErrors);
+    QVERIFY(run.start(request).isDone());
+    QVERIFY(finishedSpy.wait(timeout()));
+    const PDFOCRHeadlessResult result = finishedSpy.front().front().value<PDFOCRHeadlessResult>();
+    QVERIFY2(result.outcome.isDone(), qPrintable(result.outcome.reason));
+    QCOMPARE(result.failedPages, 0);
+    QCOMPARE(result.recognizedPages, 3);
+    QCOMPARE(result.pages.size(), size_t(3));
+    QCOMPARE(result.pages[2].state, PDFOCRPageState::NoText);
+    QVERIFY(result.document);
+    QVERIFY(PDFOCRTextLayerWriter::readLayerInfo(result.document.data(), 1).isPresent);
+    QVERIFY(!PDFOCRTextLayerWriter::readLayerInfo(result.document.data(), 2).isPresent);
+}
+
+void OCRBatchTest::abandonEmitsNothing_data()
+{
+    QTest::addColumn<int>("state");
+    QTest::addColumn<bool>("isStopped");
+
+    // The second file of the batch is in work: read off the thread (it has no run of its own yet), recognized, its
+    // files written; and the same after a stop that has not ended yet
+    QTest::newRow("opening") << int(PDFOCRBatchFileStatus::Opening) << false;
+    QTest::newRow("recognizing") << int(PDFOCRBatchFileStatus::Recognizing) << false;
+    QTest::newRow("recognizing, stopped") << int(PDFOCRBatchFileStatus::Recognizing) << true;
+    QTest::newRow("writing") << int(PDFOCRBatchFileStatus::Writing) << false;
+}
+
+void OCRBatchTest::abandonEmitsNothing()
+{
+    // THE RETIRED OWNER (known item 3 of R14a): abandon gives the batch up at once - from its return on nothing is
+    // emitted, every lease is back, the file in work leaves nothing on the disk and the file before it keeps its output
+    QFETCH(int, state);
+    QFETCH(bool, isStopped);
+    const PDFOCRBatchFileStatus wanted = PDFOCRBatchFileStatus(state);
+
+    const QString name = QStringLiteral("abandon-%1-%2").arg(state).arg(isStopped);
+    std::unique_ptr<PDFOCRRuntime> runtime = createRuntime(name);
+    const QString folder = createFolder(name);
+    QVERIFY(writeDocument(*createDocument(1), folder + QStringLiteral("/a.pdf")));
+    QVERIFY(writeDocument(*createDocument(20), folder + QStringLiteral("/b.pdf")));
+    QVERIFY(writeDocument(*createDocument(1), folder + QStringLiteral("/c.pdf")));
+
+    PDFOCRBatchJob job(runtime.get(), nullptr);
+    QCOMPARE(job.addFiles({ folder + QStringLiteral("/a.pdf"), folder + QStringLiteral("/b.pdf"), folder + QStringLiteral("/c.pdf") }).added, 3);
+    PDFOCRBatchSettings settings;
+    settings.exportText = true;
+    PDFOCRBatchPlan plan;
+    QVERIFY(makePlan(job, settings, &plan));
+
+    // The page of the first file is recognized, the first one of the second file waits (not in the row of the write)
+    m_allowed = wanted == PDFOCRBatchFileStatus::Recognizing ? 1 : 1000000;
+    QVERIFY(job.start(plan, PDFOCRBatchExisting::Keep).isDone());
+    QElapsedTimer timer;
+    timer.start();
+    while (!(job.getFile(1).status == wanted && (wanted != PDFOCRBatchFileStatus::Recognizing || m_entered.load() >= 2)) && job.isRunning() && timer.elapsed() < timeout())
+    {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 1);
+    }
+    QCOMPARE(job.getFile(1).status, wanted);
+    if (isStopped)
+    {
+        job.stop();
+        QVERIFY(job.isRunning());
+    }
+
+    QSignalSpy finishedSpy(&job, &PDFOCRBatchJob::finished);
+    QSignalSpy fileSpy(&job, &PDFOCRBatchJob::fileChanged);
+    QSignalSpy filesSpy(&job, &PDFOCRBatchJob::filesChanged);
+
+    // The leases (the active recognitions without the jobs of the runtime) go one by one to none, each once
+    std::vector<int> leases;
+    PDFOCRRuntime* runtimePointer = runtime.get();
+    {
+        QObject context;
+        connect(runtimePointer, &PDFOCRRuntime::activeRecognitionCountChanged, &context, [&leases, runtimePointer]() { leases.push_back(runtimePointer->getActiveRecognitionCount() - runtimePointer->getJobCount()); });
+        job.abandon();
+        QCOMPARE(leases, wanted == PDFOCRBatchFileStatus::Opening ? std::vector<int>({ 0 }) : std::vector<int>({ 1, 0 }));
+
+        // A second one does nothing
+        job.abandon();
+        QCOMPARE(leases.size(), wanted == PDFOCRBatchFileStatus::Opening ? size_t(1) : size_t(2));
+    }
+    QVERIFY(!job.isRunning());
+    QCOMPARE(job.getProgress().file.phase, PDFOCRHeadlessProgress::Phase::Idle);
+
+    // Everything still in work ends: nobody hears of it
+    m_allowed = 1000000;
+    QTRY_COMPARE_WITH_TIMEOUT(runtime->getJobCount(), 0, timeout());
+    QThreadPool::globalInstance()->waitForDone();
+    for (int i = 0; i < 20; ++i)
+    {
+        QCoreApplication::processEvents();
+        QThread::msleep(2);
+    }
+    QCOMPARE(runtime->getActiveRecognitionCount(), 0);
+    QCOMPARE(finishedSpy.count(), 0);
+    QCOMPARE(fileSpy.count(), 0);
+    QCOMPARE(filesSpy.count(), 0);
+
+    // The committed file stays whole, the file in work and the file after it have no output, nothing is left half-written
+    const PDFDocumentPointer committed = readDocument(folder + QStringLiteral("/a_ocr.pdf"));
+    QVERIFY(committed);
+    QVERIFY(PDFOCRTextLayerWriter::readLayerInfo(committed.data(), 0).isPresent);
+    QVERIFY(QFileInfo::exists(folder + QStringLiteral("/a_ocr.txt")));
+    for (const QString& output : { QStringLiteral("/b_ocr.pdf"), QStringLiteral("/b_ocr.txt"), QStringLiteral("/c_ocr.pdf"), QStringLiteral("/c_ocr.txt") })
+    {
+        QVERIFY2(!QFileInfo::exists(folder + output), qPrintable(output));
+    }
+    QCOMPARE(findLeftovers(folder), QStringList());
+}
+
+void OCRBatchTest::abandonReturnsTheLeaseLast()
+{
+    // The lease emits into foreign code, which may delete the job: abandon returns it by its last statement (a job that
+    // is gone is touched by nothing - under a memory checker). And a slot of the lease may itself give the starting job
+    // up: the start ends, nothing runs and nothing is emitted.
+    std::unique_ptr<PDFOCRRuntime> runtime = createRuntime(QStringLiteral("abandon-lease"));
+    PDFOCRRuntime* runtimePointer = runtime.get();
+    const QString folder = createFolder(QStringLiteral("abandon-lease"));
+    QVERIFY(writeDocument(*createDocument(2), folder + QStringLiteral("/a.pdf")));
+
+    {
+        // R14c-4: whatever a slot of the lease looks at, the run of the file has ended already - at the return of its own
+        // lease and of the lease of the batch
+        PDFOCRBatchJob job(runtimePointer, nullptr);
+        QCOMPARE(job.addFiles({ folder + QStringLiteral("/a.pdf") }).added, 1);
+        PDFOCRBatchPlan plan;
+        QVERIFY(makePlan(job, PDFOCRBatchSettings(), &plan));
+        m_entered = 0;
+        m_allowed = 0;
+        QVERIFY(job.start(plan, PDFOCRBatchExisting::Keep).isDone());
+        QTRY_VERIFY_WITH_TIMEOUT(m_entered.load() >= 1, timeout());
+        const PDFOCRHeadlessRun* run = job.findChild<PDFOCRHeadlessRun*>();
+        QVERIFY(run && run->isRunning());
+        std::vector<int> isRunning;
+        {
+            QObject context;
+            connect(runtimePointer, &PDFOCRRuntime::activeRecognitionCountChanged, &context, [&isRunning, run]() { isRunning.push_back(run->isRunning() ? 1 : 0); });
+            job.abandon();
+        }
+        QCOMPARE(isRunning, std::vector<int>({ 0, 0 }));
+        m_allowed = 1000000;
+        QTRY_COMPARE_WITH_TIMEOUT(runtime->getActiveRecognitionCount(), 0, timeout());
+    }
+
+    for (const bool isGivenUpInStart : { false, true })
+    {
+        QPointer<PDFOCRBatchJob> job = new PDFOCRBatchJob(runtimePointer, nullptr);
+        QCOMPARE(job->addFiles({ folder + QStringLiteral("/a.pdf") }).added, 1);
+        PDFOCRBatchPlan plan;
+        QVERIFY(makePlan(*job, PDFOCRBatchSettings(), &plan));
+        QSignalSpy finishedSpy(job.data(), &PDFOCRBatchJob::finished);
+        QObject context;
+        if (isGivenUpInStart)
+        {
+            connect(runtimePointer, &PDFOCRRuntime::activeRecognitionCountChanged, &context, [&job]() { job->abandon(); });
+            QCOMPARE(job->start(plan, PDFOCRBatchExisting::Keep).status, PDFOCRPartStatus::Canceled);
+            QVERIFY(!job->isRunning());
+            QCOMPARE(runtime->getActiveRecognitionCount(), 0);
+            QTest::qWait(20);
+            QCOMPARE(finishedSpy.count(), 0);
+            delete job.data();
+        }
+        else
+        {
+            m_entered = 0;
+            m_allowed = 0;
+            QVERIFY(job->start(plan, PDFOCRBatchExisting::Keep).isDone());
+            QTRY_VERIFY_WITH_TIMEOUT(m_entered.load() >= 1, timeout());
+
+            // The first lease of abandon is the one of the run of the file: the deletion there returns the one of the
+            // batch by the destructor, which emits again (the slot deletes once)
+            bool isDeleted = false;
+            connect(runtimePointer, &PDFOCRRuntime::activeRecognitionCountChanged, &context, [&job, &isDeleted]()
+            {
+                if (!std::exchange(isDeleted, true))
+                {
+                    delete job.data();
+                }
+            });
+            job->abandon();
+            QVERIFY(!job);
+            disconnect(runtimePointer, nullptr, &context, nullptr);
+            m_allowed = 1000000;
+        }
+        QTRY_COMPARE_WITH_TIMEOUT(runtime->getActiveRecognitionCount(), 0, timeout());
+    }
+
+    // The run of the file in its start: the slot of ITS lease (the second one) gives the job up
+    QPointer<PDFOCRBatchJob> job = new PDFOCRBatchJob(runtimePointer, nullptr);
+    QCOMPARE(job->addFiles({ folder + QStringLiteral("/a.pdf") }).added, 1);
+    PDFOCRBatchPlan plan;
+    QVERIFY(makePlan(*job, PDFOCRBatchSettings(), &plan));
+    QVERIFY(job->start(plan, PDFOCRBatchExisting::Keep).isDone());
+    QSignalSpy finishedSpy(job.data(), &PDFOCRBatchJob::finished);
+    int changesAfter = 0;
+    bool isGivenUp = false;
+    {
+        QObject context;
+        connect(job.data(), &PDFOCRBatchJob::fileChanged, &context, [&changesAfter, &isGivenUp]() { changesAfter += isGivenUp ? 1 : 0; });
+        connect(runtimePointer, &PDFOCRRuntime::activeRecognitionCountChanged, &context, [&job, &isGivenUp]()
+        {
+            if (!isGivenUp)
+            {
+                isGivenUp = true;
+                job->abandon();
+            }
+        });
+        QTRY_VERIFY_WITH_TIMEOUT(isGivenUp, timeout());
+    }
+    QTRY_COMPARE_WITH_TIMEOUT(runtime->getActiveRecognitionCount(), 0, timeout());
+    QTest::qWait(20);
+    QCOMPARE(finishedSpy.count(), 0);
+    QCOMPARE(changesAfter, 0);
+    delete job.data();
+    QThreadPool::globalInstance()->waitForDone();
+    QVERIFY(!QFileInfo::exists(folder + QStringLiteral("/a_ocr.pdf")));
+    QCOMPARE(findLeftovers(folder), QStringList());
+}
+
+void OCRBatchTest::abandonWithoutARun()
+{
+    // A tab closed while only a folder is scanned, a plan is made or the pages are counted: these works tell nobody
+    // anything either, and the job takes no request any more
+    std::unique_ptr<PDFOCRRuntime> runtime = createRuntime(QStringLiteral("abandon-idle"));
+    const QString folder = createFolder(QStringLiteral("abandon-idle"));
+    QVERIFY(writeDocument(*createDocument(1), folder + QStringLiteral("/a.pdf")));
+
+    PDFOCRBatchJob job(runtime.get(), nullptr);
+    QCOMPARE(job.addFiles({ folder + QStringLiteral("/a.pdf") }).added, 1);
+    QSignalSpy scanSpy(&job, &PDFOCRBatchJob::folderScanned);
+    QSignalSpy planSpy(&job, &PDFOCRBatchJob::planReady);
+    QSignalSpy fileSpy(&job, &PDFOCRBatchJob::fileChanged);
+    QSignalSpy filesSpy(&job, &PDFOCRBatchJob::filesChanged);
+    QVERIFY(job.requestFolder(folder, 0).isDone());
+    QVERIFY(job.requestPlan(PDFOCRBatchSettings(), createConfiguration()).isDone());
+    job.abandon();
+
+    QThreadPool::globalInstance()->waitForDone();
+    QTest::qWait(20);
+    QCOMPARE(scanSpy.count(), 0);
+    QCOMPARE(planSpy.count(), 0);
+    QCOMPARE(fileSpy.count(), 0);
+
+    const QString refusal = PDFOCRRuntime::getRefusalText(PDFOCRRuntimeRefusal::ShutDown);
+    QCOMPARE(job.addFiles({ folder + QStringLiteral("/b.pdf") }).outcome.reason, refusal);
+    QCOMPARE(job.requestFolder(folder, 0).reason, refusal);
+    QCOMPARE(job.requestPlan(PDFOCRBatchSettings(), createConfiguration()).reason, refusal);
+    QCOMPARE(job.start(PDFOCRBatchPlan(), PDFOCRBatchExisting::Keep).reason, refusal);
+    QCOMPARE(job.removeFile(0).reason, refusal);
+    QCOMPARE(job.clearFiles().reason, refusal);
+    QCOMPARE(filesSpy.count(), 0);
+    QCOMPARE(job.getFileCount(), 1);
+}
+
+void OCRBatchTest::headlessAbandon()
+{
+    // The run without a review given up while it recognizes and while it was stopped: nothing is emitted, its lease is
+    // back at once, no file; the object starts a new run then
+    std::unique_ptr<PDFOCRRuntime> runtime = createRuntime(QStringLiteral("headless-abandon"));
+    const QString folder = createFolder(QStringLiteral("headless-abandon"));
+    PDFOCRHeadlessRequest request = createRequest(createDocument(2));
+    request.documentFileName = folder + QStringLiteral("/a_ocr.pdf");
+
+    PDFOCRHeadlessRun run(runtime.get(), nullptr);
+    QSignalSpy finishedSpy(&run, &PDFOCRHeadlessRun::finished);
+    run.abandon();
+    for (const bool isStopped : { false, true })
+    {
+        m_entered = 0;
+        m_allowed = 0;
+        QVERIFY(run.start(request).isDone());
+        QTRY_VERIFY_WITH_TIMEOUT(m_entered.load() >= 1, timeout());
+        if (isStopped)
+        {
+            run.stop();
+        }
+        run.abandon();
+        QVERIFY(!run.isRunning());
+        QCOMPARE(run.getProgress().phase, PDFOCRHeadlessProgress::Phase::Idle);
+        QCOMPARE(runtime->getActiveRecognitionCount(), runtime->getJobCount());
+        m_allowed = 1000000;
+        QTRY_COMPARE_WITH_TIMEOUT(runtime->getActiveRecognitionCount(), 0, timeout());
+        QTest::qWait(20);
+        QCOMPARE(finishedSpy.count(), 0);
+        QVERIFY(!QFileInfo::exists(request.documentFileName));
+    }
+
+    // Given up in the end of a run (a slot of its lease): the end emits nothing
+    bool isGivenUp = false;
+    {
+        QObject context;
+        PDFOCRRuntime* runtimePointer = runtime.get();
+        QVERIFY(run.start(request).isDone());
+        connect(runtimePointer, &PDFOCRRuntime::activeRecognitionCountChanged, &context, [&run, &isGivenUp]()
+        {
+            if (!run.isRunning())
+            {
+                isGivenUp = true;
+                run.abandon();
+            }
+        });
+        QTRY_VERIFY_WITH_TIMEOUT(isGivenUp, timeout());
+        QTest::qWait(20);
+        QCOMPARE(finishedSpy.count(), 0);
+    }
+
+    QVERIFY(QFile::remove(request.documentFileName));
+    QVERIFY(run.start(request).isDone());
+    QVERIFY(finishedSpy.wait(timeout()));
+    QVERIFY(finishedSpy.front().front().value<PDFOCRHeadlessResult>().outcome.isDone());
+    QVERIFY(readDocument(request.documentFileName));
+    QCOMPARE(findLeftovers(folder), QStringList());
+}
+
+void OCRBatchTest::headlessStartAfterAbandon_data()
+{
+    QTest::addColumn<bool>("isStopped");
+
+    // The call the first run leaves in the event loop: its next export; and also the end of its stop
+    QTest::newRow("next export") << false;
+    QTest::newRow("stop") << true;
+}
+
+void OCRBatchTest::headlessStartAfterAbandon()
+{
+    // R14c-3: the object is usable for a new start right after abandon, also in a slot at the end of an export, when a
+    // call of the first run waits in the event loop: the second run ends once, with its own result
+    QFETCH(bool, isStopped);
+    const QString name = QStringLiteral("headless-restart-%1").arg(isStopped);
+    std::unique_ptr<PDFOCRRuntime> runtime = createRuntime(name);
+    const QString folder = createFolder(name);
+    PDFOCRHeadlessRequest first = createRequest(createDocument(1));
+    first.documentFileName = folder + QStringLiteral("/a_ocr.pdf");
+    PDFOCRHeadlessExport text;
+    text.options.format = PDFOCRExportOptions::Format::Text;
+    text.fileName = folder + QStringLiteral("/a_ocr.txt");
+    first.exports = { text };
+    PDFOCRHeadlessRequest second = createRequest(createDocument(3));
+    second.documentFileName = folder + QStringLiteral("/b_ocr.pdf");
+
+    PDFOCRHeadlessRun run(runtime.get(), nullptr);
+    QSignalSpy finishedSpy(&run, &PDFOCRHeadlessRun::finished);
+    std::optional<PDFOCRPartStatus> restarted;
+    OCRBatchExportWatcher watcher(&run, [&]()
+    {
+        if (isStopped)
+        {
+            run.stop();
+        }
+        run.abandon();
+        m_entered = 0;
+        m_allowed = 0;
+        restarted = run.start(second).status;
+        if (isStopped)
+        {
+            run.stop();
+        }
+    });
+    QVERIFY(run.start(first).isDone());
+    QTRY_VERIFY_WITH_TIMEOUT(restarted.has_value(), timeout());
+    QCOMPARE(*restarted, PDFOCRPartStatus::Done);
+    if (!isStopped)
+    {
+        // The second run recognizes: nothing of it is written or ended before its pages are done
+        QTRY_VERIFY_WITH_TIMEOUT(m_entered.load() >= 1, timeout());
+        QCOMPARE(finishedSpy.count(), 0);
+        QVERIFY(run.isRunning());
+    }
+    m_allowed = 1000000;
+    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, timeout());
+    QTest::qWait(20);
+    QCOMPARE(finishedSpy.count(), 1);
+
+    // The records are the three pages of the second request, also of a stopped run (the contract of stop)
+    const PDFOCRHeadlessResult result = finishedSpy.front().front().value<PDFOCRHeadlessResult>();
+    QCOMPARE(result.outcome.status, isStopped ? PDFOCRPartStatus::Canceled : PDFOCRPartStatus::Done);
+    QCOMPARE(result.pages.size(), size_t(3));
+    QCOMPARE(result.recognizedPages, isStopped ? 0 : 3);
+    QCOMPARE(result.writtenFiles, isStopped ? QStringList() : QStringList({ second.documentFileName }));
+    QCOMPARE(QFileInfo::exists(second.documentFileName), !isStopped);
+    QVERIFY(!QFileInfo::exists(first.documentFileName));
+    QVERIFY(!QFileInfo::exists(text.fileName));
+    QCOMPARE(findLeftovers(folder), QStringList());
+    QTRY_COMPARE_WITH_TIMEOUT(runtime->getActiveRecognitionCount(), 0, timeout());
 }
 
 void OCRBatchTest::outputNamesWithoutBidirectionalControls()

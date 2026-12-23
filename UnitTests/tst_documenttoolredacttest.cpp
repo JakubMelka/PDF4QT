@@ -86,6 +86,10 @@ private Q_SLOTS:
     void areasStayInPlaceOnAnyPageSize();
     void verifierFindsInvisibleTextInForm();
 
+    // Recognize Text O7, fix wave FX14a
+    void runPageWithoutContents_data();
+    void runPageWithoutContents();
+
 private:
     /// A document of one page 200 x 200 of the content (an array of streams, when there are more)
     /// and the resources; the further objects (from 10) by \p objects
@@ -993,6 +997,64 @@ void DocumentToolRedactTest::verifierFindsInvisibleTextInForm()
     const PDFRedactionVerifier::Result result = PDFRedactionVerifier::verify(&source, getCenterArea(), copy, getBlackFill(), nullptr, nullptr);
     QVERIFY(!result.isVerified());
     QVERIFY(std::any_of(result.errors.cbegin(), result.errors.cend(), [](const PDFRedactionVerifier::Finding& finding) { return finding.message == QLatin1String("A form of the redacted copy has text."); }));
+}
+
+void DocumentToolRedactTest::runPageWithoutContents_data()
+{
+    // ISO 32000-2, 7.7.3.3, Table 31 (/Contents is optional) and 7.3.10 (a reference to an undefined object)
+    QTest::addColumn<QByteArray>("entry");
+    QTest::addColumn<bool>("isWholePage");
+
+    QTest::newRow("absent, an area") << QByteArray() << false;
+    QTest::newRow("absent, the whole page") << QByteArray() << true;
+    QTest::newRow("dangling reference, an area") << QByteArray("/Contents 99 0 R") << false;
+}
+
+void DocumentToolRedactTest::runPageWithoutContents()
+{
+    QFETCH(QByteArray, entry);
+    QFETCH(bool, isWholePage);
+
+    // An area over an empty page of a document whose other page has content: the page can be read whole (nothing is on
+    // it), so the copy is checked and created; the area shows its fill
+    mergetest::MergeTestPdf pdf = mergetest::MergeTestPdf::createPages("", 2);
+    pdf.set(4, "<< /Type /Page /Parent 2 0 R " + entry + " >>");
+    const PDFDocument document = pdf.read();
+    QCOMPARE(document.getCatalog()->getPageCount(), size_t(2));
+    QVERIFY(document.getObject(document.getCatalog()->getPage(1)->getContents()).isNull());
+
+    QVariantMap parameters;
+    parameters.insert(QStringLiteral("useMarks"), false);
+    if (isWholePage)
+    {
+        PDFDocumentToolPageSelection selection;
+        selection.pages = QStringLiteral("2");
+        parameters.insert(QStringLiteral("pages"), selection.toVariant());
+    }
+    else
+    {
+        parameters.insert(QStringLiteral("areas"), QStringLiteral("[{\"page\": 2, \"rect\": [100, 200, 50, 60]}]"));
+    }
+    const PDFDocumentToolResult result = run(document, parameters);
+    QVERIFY2(result.isSuccess(), qPrintable(result.message));
+    QCOMPARE(result.documents.size(), size_t(1));
+    const PDFDocument copy = mergetest::MergeTestPdf::readBytes(result.documents.front().writtenData);
+    QCOMPARE(copy.getCatalog()->getPageCount(), size_t(2));
+
+    // The page of the copy has the fill of the area and nothing else: black inside of the area, paper outside
+    PDFOptionalContentActivity activity(&copy, OCUsage::View, nullptr);
+    PDFFontCache fontCache(DEFAULT_FONT_CACHE_LIMIT, DEFAULT_REALIZED_FONT_CACHE_LIMIT);
+    PDFICCProfileCache iccProfileCache;
+    fontCache.setDocument(PDFModifiedDocument(const_cast<PDFDocument*>(&copy), &activity));
+    iccProfileCache.setDocument(PDFModifiedDocument(const_cast<PDFDocument*>(&copy), &activity));
+    PDFCMSGeneric cms;
+    RedactFilledPathCollector collector(copy.getCatalog()->getPage(1), &copy, &fontCache, &iccProfileCache, &cms, &activity, QTransform(), PDFMeshQualitySettings());
+    QVERIFY(collector.processContents().isEmpty());
+    QCOMPARE(collector.filledPaths.size(), size_t(1));
+    const QRectF filled = collector.filledPaths.front().boundingRect();
+    const QRectF expected = isWholePage ? QRectF(0, 0, 600, 800) : QRectF(100, 200, 50, 60);
+    QVERIFY(filled.contains(expected.adjusted(0.1, 0.1, -0.1, -0.1)));
+    QVERIFY(isWholePage || expected.adjusted(-0.1, -0.1, 0.1, 0.1).contains(filled));
 }
 
 QTEST_GUILESS_MAIN(DocumentToolRedactTest)

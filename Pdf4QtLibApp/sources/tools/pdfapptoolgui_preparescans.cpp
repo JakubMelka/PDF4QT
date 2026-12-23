@@ -25,6 +25,7 @@
 #include "pdfappcontext.h"
 #include "pdfappdocument.h"
 #include "pdfapplocale.h"
+#include "pdfappocrannouncer.h"
 #include "pdfappocrworkspace.h"
 #include "pdfapppreparecanvas.h"
 #include "pdfapppreparelist.h"
@@ -580,6 +581,8 @@ void PDFAppToolGUIPrepareScans::updateDetectionPoll()
     }
     m_detectionProgress = isDetecting ? getChainProgress() : PDFScanPreparationDetectionProgress();
 
+    updateAnnouncedWork();
+
     // R13c-10: the table view follows the one predicate (the canvas and Undo / Redo read it themselves)
     if (PDFAppPrepareTableView* table = m_tableView.data())
     {
@@ -593,6 +596,38 @@ void PDFAppToolGUIPrepareScans::updateDetectionPoll()
         // The last statement
         Q_EMIT detectionStateChanged();
     }
+}
+
+void PDFAppToolGUIPrepareScans::updateAnnouncedWork()
+{
+    PDFAppOcrAnnouncer* announcer = PDFAppOcrAnnouncer::get(m_canvasZone.data());
+    if (!announcer || !announcer->isWorkWanted())
+    {
+        return;
+    }
+
+    PDFAppOcrAnnouncer::Work work;
+    work.isRunning = m_detectionProgress.isRunning;
+    work.isStopping = m_detectionProgress.isStopping;
+    work.done = m_detectionProgress.finishedPages;
+    work.total = m_detectionProgress.totalPages;
+    work.name = tr("Detection");
+    work.startText = m_detectionProgress.totalPages == 1 ? tr("The detection has started: %Ln page.", nullptr, m_detectionProgress.totalPages) : tr("The detection has started: %Ln pages.", nullptr, m_detectionProgress.totalPages);
+    work.stopText = tr("The detection is being stopped. The detected values stay.");
+    if (!m_message.isEmpty())
+    {
+        // The next pages of the detection were refused
+        work.endText = m_message;
+    }
+    else if (m_session && m_session->getRevision() != m_detectionRevision)
+    {
+        work.endText = tr("The detection has ended, the document was changed.");
+    }
+    else
+    {
+        work.endText = m_isDetectionStopRequested ? tr("The detection was stopped. The detected values stay.") : tr("The detection has finished.");
+    }
+    announcer->updateWork(work);
 }
 
 void PDFAppToolGUIPrepareScans::onDetectionPoll()
@@ -1275,9 +1310,13 @@ void PDFAppToolGUIPrepareScans::onSessionRevisionChanged()
 
 void PDFAppToolGUIPrepareScans::onSessionPageChanged(qint64 pageIndex)
 {
-    // The counts of the forecast and the texts of the current page (constant)
+    // The counts of the forecast and the texts of the current page (constant). The end of a detection reports up to 2 000
+    // pages in one turn of the event loop: onSessionDetectionFinished follows them in the same turn and updates once
     Q_UNUSED(pageIndex);
-    updateShellState();
+    if (m_detectionChunk == 0)
+    {
+        updateShellState();
+    }
 }
 
 void PDFAppToolGUIPrepareScans::onSessionPagesChanged()

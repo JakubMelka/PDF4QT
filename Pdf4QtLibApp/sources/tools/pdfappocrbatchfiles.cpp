@@ -128,8 +128,15 @@ QVariant PDFAppOcrBatchFileModel::data(const QModelIndex& index, int role) const
     switch (role)
     {
         case Qt::DisplayRole:
-        case Qt::AccessibleTextRole:
             return getCellText(getRecord(index.row()), index.column());
+
+        case Qt::AccessibleTextRole:
+        {
+            // The dash of a missing value in words
+            const PDFOCRBatchFileRecord& record = getRecord(index.row());
+            const QString text = getCellText(record, index.column());
+            return text == PDFAppOcrBatchTexts::getNoneText() ? getMissingValueText(record, index.column()) : text;
+        }
 
         case Qt::ToolTipRole:
         {
@@ -248,6 +255,25 @@ QString PDFAppOcrBatchFileModel::getCellText(const PDFOCRBatchFileRecord& record
             break;
     }
     return QString();
+}
+
+QString PDFAppOcrBatchFileModel::getMissingValueText(const PDFOCRBatchFileRecord& record, int column)
+{
+    switch (record.status)
+    {
+        case PDFOCRBatchFileStatus::Waiting:
+        case PDFOCRBatchFileStatus::Opening:
+        case PDFOCRBatchFileStatus::Recognizing:
+        case PDFOCRBatchFileStatus::Writing:
+            return tr("not known yet");
+
+        default:
+            break;
+    }
+
+    // The file is finished, the value never comes: its pages were not counted and its time was not measured, or nothing
+    // of it was recognized
+    return column == PagesColumn || column == TimeColumn ? tr("not known") : tr("none");
 }
 
 void PDFAppOcrBatchFileModel::retranslate()
@@ -423,6 +449,21 @@ void PDFAppOcrBatchFilesView::setCurrentRow(int row)
         return;
     }
     m_table->selectionModel()->setCurrentIndex(model->index(row, 0), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+}
+
+void PDFAppOcrBatchFilesView::focusRow(int row)
+{
+    const QAbstractItemModel* model = m_table ? m_table->model() : nullptr;
+    const int count = model ? model->rowCount() : 0;
+    if (count > 0)
+    {
+        setCurrentRow(qBound(0, row, count - 1));
+        m_table->setFocus(Qt::OtherFocusReason);
+    }
+    else if (m_addFilesButton)
+    {
+        m_addFilesButton->setFocus(Qt::OtherFocusReason);
+    }
 }
 
 void PDFAppOcrBatchFilesView::getDroppedItems(const QMimeData* mimeData, QStringList* files, QStringList* folders)

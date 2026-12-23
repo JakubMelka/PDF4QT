@@ -1909,7 +1909,9 @@ void PDFOCRModelManager::startNextDownloads()
         request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::UserVerifiedRedirectPolicy);
         request.setMaximumRedirectsAllowed(MAXIMUM_DOWNLOAD_REDIRECTS);
         request.setTransferTimeout(120000);
-        request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("PDF4QT OCR model downloader"));
+        // The two headers of the application; a redirect of the reply sends the same ones
+        request.setHeader(QNetworkRequest::UserAgentHeader, QString::fromLatin1(DOWNLOAD_USER_AGENT));
+        request.setRawHeader(QByteArrayLiteral("Accept-Language"), QByteArray(DOWNLOAD_ACCEPT_LANGUAGE));
 
         QNetworkReply* reply = m_networkAccessManager->get(request);
         download->reply = reply;

@@ -24,6 +24,7 @@
 #include "pdfappleaveflow.h"
 #include "pdfapplocale.h"
 #include "pdfappocraccessiblewords.h"
+#include "pdfappocrannouncer.h"
 #include "pdfappocrfeatures.h"
 #include "pdfappocrlanguagesmenu.h"
 #include "pdfappocrpagemenu.h"
@@ -47,6 +48,7 @@
 #include "pdfthemefonts.h"
 #include "pdfthemeiconengine.h"
 
+#include <QAccessible>
 #include <QAction>
 #include <QApplication>
 #include <QDialog>
@@ -56,6 +58,7 @@
 #include <QPainter>
 #include <QPen>
 #include <QPolygonF>
+#include <QTimer>
 
 #include <array>
 #include <cmath>
@@ -201,8 +204,38 @@ QString PDFAppOcrRegionTexts::getDrawHint(PDFOCRRegionType type)
 
 QString PDFAppOcrRegionTexts::getDrawHelp(PDFOCRRegionType type)
 {
-    return type == PDFOCRRegionType::Exclude ? tr("Drag a rectangle around the area to leave out. Esc cancels.")
-                                             : tr("Drag a rectangle around the area to recognize. Esc cancels.");
+    return type == PDFOCRRegionType::Exclude ? tr("Drag a rectangle around the area to leave out, or press an arrow key to draw it by the keyboard. Esc cancels.")
+                                             : tr("Drag a rectangle around the area to recognize, or press an arrow key to draw it by the keyboard. Esc cancels.");
+}
+
+QString PDFAppOcrRegionTexts::getKeyboardFirstCornerHelp()
+{
+    return tr("Arrow keys move the first corner, with Shift or Ctrl faster. Enter sets it, Backspace goes back, Esc cancels.");
+}
+
+QString PDFAppOcrRegionTexts::getKeyboardOppositeCornerHelp()
+{
+    return tr("Arrow keys move the opposite corner, with Shift or Ctrl faster. Enter adds the region, Backspace goes back, Esc cancels.");
+}
+
+QString PDFAppOcrRegionTexts::getFirstCornerSetText()
+{
+    return tr("The first corner is set.");
+}
+
+QString PDFAppOcrRegionTexts::getBandTooSmallText()
+{
+    return tr("The rectangle is too small. Move the opposite corner further from the first one.");
+}
+
+QString PDFAppOcrRegionTexts::getCornerPlaceText(int percentFromLeft, int percentFromTop)
+{
+    return tr("%1 % from the left, %2 % from the top").arg(PDFAppLocale::formatNumber(percentFromLeft), PDFAppLocale::formatNumber(percentFromTop));
+}
+
+QString PDFAppOcrRegionTexts::getRegionAddedText()
+{
+    return tr("Region added");
 }
 
 QString PDFAppOcrRegionTexts::getNewRegionName(int number)
@@ -403,6 +436,13 @@ PDFAppOcrCanvasRegions::PDFAppOcrCanvasRegions(PDFAppOcrCanvasPart* canvas, PDFA
     m_regionProvider = std::make_unique<PDFAppOcrRegionHitProvider>(this);
     m_drawMode = std::make_unique<PDFAppOcrRegionDrawMode>(this);
     m_selectMode = std::make_unique<PDFAppOcrRegionSelectMode>(this);
+
+    // The place of a corner moved by the keyboard waits for the end of the moves
+    m_cornerTimer = new QTimer(this);
+    m_cornerTimer->setObjectName(QStringLiteral("ocrRegionCornerTimer"));
+    m_cornerTimer->setSingleShot(true);
+    m_cornerTimer->setInterval(PDFAppOcrRegionDrawMode::KEYBOARD_ANNOUNCE_DELAY);
+    connect(m_cornerTimer, &QTimer::timeout, this, &PDFAppOcrCanvasRegions::onCornerTimer);
     if (PDFAppOcrCanvasArbiter* arbiter = m_arbiter.data())
     {
         arbiter->setHitProvider(PDFAppOcrHitKind::Region, m_regionProvider.get());
@@ -1101,7 +1141,16 @@ PDFOCRPartOutcome PDFAppOcrCanvasRegions::executeCommand(Command command, const 
             {
                 return PDFOCRPartOutcome::refused(PDFOCRRegionEdits::getRefusalText(PDFOCRPageEditRefusal::NoPage, target.pageIndex));
             }
-            return startDrawing(command == Command::AddExcluded ? PDFOCRRegionType::Exclude : PDFOCRRegionType::Recognize);
+
+            // The canvas gets the focus with the mode: its keys draw the region (K1)
+            const PDFOCRPartOutcome outcome = startDrawing(command == Command::AddExcluded ? PDFOCRRegionType::Exclude : PDFOCRRegionType::Recognize);
+            PDFAppOcrCanvasPart* canvas = self ? m_canvas.data() : nullptr;
+            if (outcome.isDone() && canvas && canvas->getCanvasView())
+            {
+                // The last call: a field, which loses the focus, may write its value
+                canvas->getCanvasView()->setFocus(Qt::OtherFocusReason);
+            }
+            return outcome;
         }
 
         case Command::FromBlocks:
@@ -1210,10 +1259,42 @@ void PDFAppOcrCanvasRegions::showRefusal(const QString& reason)
         return;
     }
 
-    // As the commands of the page tell it: a transient message of the host of the tool (the last call)
+    // As the commands of the page tell it: a transient message of the host of the tool, which tells it to a screen
+    // reader too (the last call)
     if (PDFAppToolHost* host = PDFAppOcrPageCommands::getHost(getWorkspace()))
     {
         host->showTransientMessage(reason);
+    }
+}
+
+void PDFAppOcrCanvasRegions::announce(const QString& text) const
+{
+    const PDFAppOcrCanvasPart* canvas = m_canvas.data();
+    if (PDFAppOcrAnnouncer* announcer = PDFAppOcrAnnouncer::get(canvas ? canvas->getCanvasView() : nullptr))
+    {
+        announcer->announce(text);
+    }
+}
+
+void PDFAppOcrCanvasRegions::queueCornerAnnouncement()
+{
+    // Started again by every move: one announcement after the last one; nothing without a screen reader
+    if (QAccessible::isActive() && !PDFDeferredDeletion::isRetired(this))
+    {
+        m_cornerTimer->start();
+    }
+}
+
+void PDFAppOcrCanvasRegions::cancelCornerAnnouncement()
+{
+    m_cornerTimer->stop();
+}
+
+void PDFAppOcrCanvasRegions::onCornerTimer()
+{
+    if (!PDFDeferredDeletion::isRetired(this))
+    {
+        announce(m_drawMode->getCornerText());
     }
 }
 

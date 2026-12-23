@@ -244,24 +244,36 @@ public:
     /// Default of "result": the choice of the result dialog, not the first value of a kind
     static void defaultResults()
     {
+        // The context first: it registers the tools, and the default belongs to a registered tool - so the row does not
+        // depend on the rows before it (without a registered tool only the catalog answers, which no assistant sees)
+        pdftest::AppMcpFixture fixture;
+        QVERIFY(fixture.setPermissions(pdf::PDFAppMcpPermission::Allow));
+
         // The table of chapter 6 of the plan, bold values
         const std::vector<std::pair<const char*, const char*>> expected = {
             { "optimize.compress", "save_copy" }, { "optimize.structure", "keep" }, { "pages.rotate", "keep" }, { "pages.remove", "keep" },
             { "protect.remove-links", "keep" }, { "protect.sanitize", "save_copy" }, { "convert.extract-text", "return_text" },
-            { "review.statistics", "keep" },
             // Step 5 (plan 8): the four tools of the encryption save a copy by default (Preselected::Copy)
             { "protect.password", "save_copy" }, { "protect.permissions", "save_copy" }, { "protect.certificate-encrypt", "save_copy" }, { "protect.unlock", "save_copy" }
         };
         for (const auto& item : expected)
         {
             const pdf::PDFDocumentToolCatalogEntry* entry = pdf::PDFDocumentToolCatalog::findTool(QString::fromLatin1(item.first));
-            QVERIFY2(entry, item.first);
+            const std::shared_ptr<const pdf::PDFDocumentTool> tool = pdf::PDFDocumentToolRegistry::getTool(QString::fromLatin1(item.first));
+            QVERIFY2(entry && tool, item.first);
             QCOMPARE(pdf::PDFAppMcpCatalogTools::getDefaultResult(*entry), QString::fromLatin1(item.second));
             QVERIFY2(pdf::PDFAppMcpCatalogTools::getResultValues(entry->getResultKind()).contains(QString::fromLatin1(item.second)), item.first);
+            QVERIFY2(pdf::PDFAppMcpCatalogTools::getToolResultValues(*entry, tool.get()).contains(QString::fromLatin1(item.second)), item.first);
         }
 
-        pdftest::AppMcpFixture fixture;
-        QVERIFY(fixture.setPermissions(pdf::PDFAppMcpPermission::Allow));
+        // A review tool only reads (plan of step 7 of phase 2, 7.1): its data are the answer, or the file of its text -
+        // the document has no new version to keep
+        const pdf::PDFDocumentToolCatalogEntry* statistics = pdf::PDFDocumentToolCatalog::findTool(u"review.statistics");
+        const std::shared_ptr<const pdf::PDFDocumentTool> statisticsTool = pdf::PDFDocumentToolRegistry::getTool(QStringLiteral("review.statistics"));
+        QVERIFY(statistics && statisticsTool);
+        QCOMPARE(pdf::PDFAppMcpCatalogTools::getDefaultResult(*statistics), QStringLiteral("return_text"));
+        QCOMPARE(pdf::PDFAppMcpCatalogTools::getToolResultValues(*statistics, statisticsTool.get()), QStringList({ QStringLiteral("return_text"), QStringLiteral("save_file") }));
+
         pdf::PDFAppDocumentTab* tab = fixture.open(pdftest::AppDocumentSamples::simple(fixture.folder(), QStringLiteral("default.pdf"), 2));
         QVERIFY(tab);
         QTRY_VERIFY(tab->getDocument()->isReady());
@@ -1061,10 +1073,11 @@ public:
         QVERIFY(definition);
         const QJsonObject properties = QJsonDocument::fromJson(definition->inputSchema).object().value(QStringLiteral("properties")).toObject();
         // The values of the category in the order of the catalog: the new documents (open_new_tab,
-        // save_file), PDF to Images (its files, save_files, step 4), then the export (return_text,
-        // save_file)
+        // save_file), Recognize Text (the change of the document and its text, stage O7), PDF to Images
+        // (its files, save_files, step 4), then the export (return_text, save_file)
         QCOMPARE(properties.value(QStringLiteral("result")).toObject().value(QStringLiteral("enum")).toArray(),
-                 QJsonArray({ QStringLiteral("open_new_tab"), QStringLiteral("save_file"), QStringLiteral("save_files"), QStringLiteral("return_text") }));
+                 QJsonArray({ QStringLiteral("open_new_tab"), QStringLiteral("save_file"), QStringLiteral("keep"), QStringLiteral("save_copy"), QStringLiteral("overwrite"),
+                              QStringLiteral("return_text"), QStringLiteral("save_files") }));
 
         // Files = Deny and Edit = Deny do not touch it
         QVERIFY(fixture.setPermission(pdf::PDFAppMcpPermissionKind::Files, pdf::PDFAppMcpPermission::Deny));

@@ -73,6 +73,10 @@
         <file>help/tool-convert-audiobook.md</file>
         <file>help/tool-edit-content.md</file>
         <file>help/tool-edit-page-numbers.md</file>
+        <file>help/tool-convert-ocr.md</file>
+        <file>help/tool-convert-ocr-batch.md</file>
+        <file>help/tool-pages-prepare-scans.md</file>
+        <file>help/ocr-languages.md</file>
         <file>help/tools.md</file>
         <file>help/whats-new-and-updates.md</file>
         <file>help/window-and-tabs.md</file>

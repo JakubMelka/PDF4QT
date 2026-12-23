@@ -220,9 +220,13 @@ endfunction()
 
 # The Qt modules, whose definitions QT_<MODULE>_LIB a target compiles with: the
 # definitions of the target and the usage requirements of its link closure (a
-# $<LINK_ONLY:...> item passes none; other generator expressions are searched for
-# the names of targets, which may over-approximate - a reported difference is then
-# checked in build.ninja). Only the definitions tested by the listed headers count.
+# $<LINK_ONLY:...> item of a linked target passes none; in the LINK_LIBRARIES of the
+# target itself it passes them as any other item, because the policy CMP0131 is OLD
+# (cmake_minimum_required 3.16; the add_executable of the vcpkg toolchain is a function,
+# which keeps the policies of the toolchain file, so a policy set by a CMakeLists.txt
+# does not reach the target). Other generator expressions are searched for the names of
+# targets, which may over-approximate - a reported difference is then checked in
+# build.ninja). Only the definitions tested by the listed headers count.
 function(pdf4qt_pch_get_qt_definitions target out_var)
     set(pending ${target})
     set(visited "")
@@ -238,6 +242,7 @@ function(pdf4qt_pch_get_qt_definitions target out_var)
         if(aliased)
             set(item ${aliased})
         endif()
+        set(is_own_item ${start})
         if(start)
             set(start FALSE)
             get_target_property(item_definitions ${item} COMPILE_DEFINITIONS)
@@ -252,7 +257,7 @@ function(pdf4qt_pch_get_qt_definitions target out_var)
         endif()
         if(item_links)
             foreach(link IN LISTS item_links)
-                if(link MATCHES "^\\$<LINK_ONLY:")
+                if(link MATCHES "^\\$<LINK_ONLY:" AND NOT is_own_item)
                     continue()
                 endif()
                 if(link MATCHES "\\$<")

@@ -27,18 +27,22 @@
 #include "pdfappglobal.h"
 #include "pdfappocrcontributions.h"
 #include "pdfappocrrecognitioncard.h"
+#include "pdfdeferreddeletion.h"
 #include "pdffluentwidgets.h"
 #include "pdfglobal.h"
+#include "pdfocrreplacejob.h"
 #include "pdfocrreviewcursor.h"
 #include "pdfocrreviewedits.h"
 #include "pdfocrsession.h"
 
 #include <QCheckBox>
+#include <QElapsedTimer>
 #include <QObject>
 #include <QPointer>
 #include <QPushButton>
 #include <QString>
 #include <QStringList>
+#include <QTimer>
 #include <QWidget>
 
 #include <map>
@@ -70,7 +74,9 @@ struct PDF4QTLIBAPPSHARED_EXPORT PDFAppOcrFindInfo
         NotFound,           ///< The scope has no occurrence
         Replaced,           ///< Replace All replaced occurrences
         NothingReplaced,    ///< Replace All found no occurrence it may replace
-        Refused             ///< Replace All refused the replacement before the dialog (reason; R11a-9)
+        Refused,            ///< Replace All refused the replacement before the dialog (reason; R11a-9)
+        Replacing,          ///< Replace All runs (pages: the page in work of totalPages; the button Stop beside it)
+        ReplaceStopped      ///< Replace All was stopped (the button, a new revision, the panel built again)
     };
 
     Kind kind = Kind::None;
@@ -100,6 +106,7 @@ struct PDF4QTLIBAPPSHARED_EXPORT PDFAppOcrFindSessionData
     PDFAppOcrFindScope scope = PDFAppOcrFindScope::CurrentPage;
     PDFOCRReviewWord lastHit;           ///< The word Find Next showed last (its first word)
     PDFAppOcrFindInfo info;
+    bool isReplacing = false;           ///< A Replace All of the part runs (a part built again says that it ended)
 };
 
 /// One stop of Find Next: the hits of the session, whose first word is the same word, are one stop
@@ -256,9 +263,13 @@ private:
 /// and N more pages"). "Replace All" runs at the answer with the key of its dialog (the text, the
 /// replacement, the options) and on the pages it listed that may be edited at the answer - a field
 /// changed meanwhile does not cancel it, a page delivered meanwhile is not replaced (R11a-15,
-/// R11b-6) - by ONE call of PDFOCRSession::replaceAll (ONE undo step); the info line says what was
+/// R11b-6) - by one PDFOCRReplaceJob (stage O7: computed off the GUI thread, taken over at once as ONE undo
+/// step; its contract P1 - P8). While it runs both buttons are disabled with the reason; after
+/// REPLACE_PROGRESS_DELAY the info line shows the page in work with the button Stop. Stop, a new revision, a project
+/// loaded over the results and the end of the part replace nothing; a change of a field meanwhile changes nothing of
+/// it. The review goes on: a page corrected meanwhile is computed again. At the end the info line says what was
 /// replaced, what was left out, and that the occurrences were counted again when their number
-/// differs from the dialog's. Without an occurrence on an editable page no dialog opens: the info
+/// differs from the dialog's. announcementRequested gives the texts for a screen reader. Without an occurrence on an editable page no dialog opens: the info
 /// line says why. A replacement the session would make a wrong word of is refused before the dialog
 /// with the reason (getReplacementRefusal: longer than PDFOCRValidator::MaximumTextLength or not a
 /// valid text; a space while the search text has none - a hit inside one word would become ONE word
@@ -276,8 +287,9 @@ private:
 ///
 /// The state of the search is session data (PDFAppOcrFindSessionData). A part: a child of the page
 /// of the tab, closed with the panel; the workspace, its state and its cursor are held by QPointer
-/// and connected by PDFDeferredDeletion::connect. Signals: statusChanged (emitted last). GUI thread.
-class PDF4QTLIBAPPSHARED_EXPORT PDFAppOcrFindPart : public QWidget
+/// and connected by PDFDeferredDeletion::connect. The hook retire() ends a running Replace All. Signals:
+/// announcementRequested, statusChanged (emitted last). GUI thread.
+class PDF4QTLIBAPPSHARED_EXPORT PDFAppOcrFindPart : public QWidget, public PDFRetirable
 {
     Q_OBJECT
 
@@ -292,6 +304,8 @@ public:
     static constexpr int CONTEXT_AFTER = 28;        ///< Characters after a hit in a row of the dialog
     static constexpr int MAXIMUM_CONTEXT = 256;     ///< Characters of a row of the dialog at most
     static constexpr int DIALOG_WIDTH = 560;
+    static constexpr int REPLACE_POLL_INTERVAL = 100;       ///< Milliseconds between two reads of the progress of Replace All
+    static constexpr int REPLACE_PROGRESS_DELAY = 300;      ///< A shorter Replace All shows no progress
     static constexpr const char* OBJECT_NAME = "ocrFindPart";
 
     explicit PDFAppOcrFindPart(PDFAppOcrWorkspace* workspace, QWidget* parent);
@@ -318,6 +332,8 @@ public:
     PDFLabel* getNoteLabel() const { return m_noteLabel.data(); }
     PDFAppOcrFindCounter* getCounter() const { return m_counter.data(); }
     PDFAppDocumentChoiceDialog* getReplaceDialog() const { return m_replaceDialog.data(); }
+    QPushButton* getStopButton() const { return m_stopButton.data(); }
+    PDFOCRReplaceJob* getReplaceJob() const { return m_replaceJob.data(); }
 
     // ------------------------------------------------------------------ the actions
 
@@ -331,6 +347,9 @@ public:
 
     /// A Find Next or a Replace All waits for the pass
     bool isSearching() const;
+
+    /// A confirmed Replace All runs and its end is not shown yet
+    bool isReplacing() const;
 
     /// The pages of the scope now (see the class), ascending
     std::vector<PDFInteger> getScopePages(PDFAppOcrFindScope scope) const;
@@ -349,6 +368,11 @@ public:
     static QString getScopeNoteText();
     static QString getNoteText();
     static QString getEmptyTextReason();
+
+    /// Why the buttons are disabled while Replace All runs; its announcements (announcementRequested)
+    static QString getReplacingReason();
+    static QString getReplaceStartedText(qint64 pages);
+    static QString getReplaceProgressText(int percent);
     static QString getInfoText(const PDFAppOcrFindInfo& info);
     static QString getStatusText(const PDFAppOcrFindInfo& info);
     static QString getDialogTitle(qint64 occurrences, const QString& text, const QString& replacement, qint64 pages);
@@ -383,6 +407,14 @@ Q_SIGNALS:
     /// The status text has changed (WIRE: the status bar of the tool)
     void statusChanged();
 
+    /// A text for a polite announcement of the accessibility (plain text, never empty): the end of Find Next and
+    /// Replace All (the info line); of a Replace All that shows its progress also the start and at most every tenth of
+    /// its pages. The receiver sends it as it is.
+    void announcementRequested(const QString& text);
+
+protected:
+    virtual void retire() override;
+
 private:
     enum class Action
     {
@@ -404,6 +436,9 @@ private:
     void onCounterProgressed(quint64 generation);
     void onRevisionChanged();
     void onReplaceAnswered(PDFAppDocumentChoice choice);
+    void onReplaceTimer();
+    void onReplaceFinished(const pdf::PDFOCRReplaceReport& report);
+    void onStopClicked();
 
     PDFOCRDocumentState* getState() const;
     PDFOCRReviewCursor* getCursor() const;
@@ -419,6 +454,12 @@ private:
     void runFindNext();
     void runReplaceAll();
     void runReplaceConfirmed();
+
+    /// The end of a confirmed Replace All: the controls and the info line of now; emits
+    void finishReplace(const PDFAppOcrFindInfo& info);
+
+    /// Emits (last) the text of the info line as an announcement and statusChanged
+    void announceInfo();
 
     /// The pages of \p pages Replace All of \p text by \p replacement may change now (see the class);
     /// \p hasLongLine: a page was left out for a line above the bound of the alignment, as it is or
@@ -459,6 +500,18 @@ private:
     PDFAppOcrFindScope m_replaceScope = PDFAppOcrFindScope::CurrentPage;
     std::vector<PDFInteger> m_replacePages;     ///< The editable pages the dialog listed, ascending
     qint64 m_replaceOccurrences = 0;            ///< The occurrences the dialog said
+
+    // The running Replace All
+    QPointer<QWidget> m_infoRow;                ///< The info line with the button Stop
+    QPointer<QPushButton> m_stopButton;
+    QPointer<PDFOCRReplaceJob> m_replaceJob;    ///< A child
+    QPointer<QTimer> m_replaceTimer;            ///< A child; runs only while the job runs (another thread computes)
+    QElapsedTimer m_replaceTime;
+    PDFAppOcrFindInfo m_replaceInfo;            ///< What the answer of the dialog knew (its left out pages)
+    QPointer<QWidget> m_replaceFocus;           ///< Where the disabled button Replace All left the focus (nullptr = it had none)
+    int m_announcedTenths = 0;
+    bool m_isReplacing = false;
+    bool m_isReplaceShown = false;
 };
 
 /// The tool contribution of the tab Find: the part in the page of the tab, at attach and again at

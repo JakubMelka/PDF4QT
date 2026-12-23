@@ -63,6 +63,13 @@ void PDFDocumentToolGUI::retire()
 
 PDFDocumentToolGUI::~PDFDocumentToolGUI()
 {
+    // Nothing is closed here: the GUI of the tool (the derived class) is gone already, and the end of a dialog moves the
+    // focus of the application - a slot of the derived class would run on this rest of it. The shell has called
+    // endCloseQuestion before; a question of a GUI deleted without it goes with its owner (setOwner, deleted later)
+}
+
+void PDFDocumentToolGUI::endCloseQuestion()
+{
     // The generic question goes with the tool (its answer would reach nobody); the shell waiting for it
     // (requestLeave) learns it by the end of the dialog
     if (PDFMessageBox* question = m_closeQuestion.data())

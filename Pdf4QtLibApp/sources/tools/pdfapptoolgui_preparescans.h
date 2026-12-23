@@ -327,6 +327,10 @@ private:
     /// The timer runs only while the session detects; the polled values again
     void updateDetectionPoll();
 
+    /// Stage O7, for a screen reader (PDFAppOcrAnnouncer of the canvas zone): the start, the progress, the stop and the
+    /// end of a detection
+    void updateAnnouncedWork();
+
     /// The polled progress over the whole chain of the detection
     PDFScanPreparationDetectionProgress getChainProgress() const;
 

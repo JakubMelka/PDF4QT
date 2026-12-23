@@ -278,6 +278,29 @@ public:
     /// setLineText, unchanged words keep their identity and geometry).
     int replaceAll(const std::vector<PDFInteger>& pages, const QString& text, const QString& replacement, const FindOptions& options);
 
+    /// Replaces the records of the pages by \p pages as ONE undo step \p text: the pages that may be edited and
+    /// have a record; the records are moved in. \returns the pages replaced
+    /// (stage O7, the take-over of PDFOCRReplaceJob: the records were edited outside of the session. A page named
+    /// twice takes its first record; without a page to replace there is no step and no signal.)
+    std::vector<PDFInteger> replacePageRecords(std::vector<std::pair<PDFInteger, PDFOCRPageResult>> pages, const QString& text);
+
+    /// A new record of a page with everything the undo step needs of it. Made by prepareRecord in any thread (a pure
+    /// function of the record), so the take-over of many pages copies no word in the thread of the session
+    struct PreparedRecord
+    {
+        PDFInteger pageIndex = -1;
+        PDFOCRPageResult record;        ///< Becomes the record of the page
+        PDFOCRPageResult snapshot;      ///< Its copy for the redo of the step
+        qint64 byteSize = 0;            ///< getEstimatedSize of the copy
+    };
+
+    /// The record as an edited one: marked as modified, the flags of the excluded regions recomputed (as every edit)
+    static PreparedRecord prepareRecord(PDFInteger pageIndex, PDFOCRPageResult record);
+
+    /// The same take-over with prepared records: the old records are moved into the undo step, the new ones into the
+    /// pages, and the steps the history drops are freed in a thread of the pool
+    std::vector<PDFInteger> replacePreparedRecords(std::vector<PreparedRecord> pages, const QString& text);
+
     // Review navigation ----------------------------------------------------
 
     struct WordReference

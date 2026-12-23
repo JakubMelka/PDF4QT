@@ -144,7 +144,7 @@ public:
 
 /// A mode of the canvas: drawing a region, moving a word box, the perspective corners, the text
 /// line (stages O3, O4). At most ONE mode is active; the arbiter owns that rule. A mode holds the
-/// arbiter by QPointer and calls removeMode in its destructor only while the arbiter is still
+/// arbiter by QPointer and calls forgetMode in its destructor only while the arbiter is still
 /// there (the rule of the two sides of PDFAppOcrCanvasHitProvider).
 ///
 /// THE POINTER AND THE KEYS (stage O3) reach the active mode FIRST: a press it takes gives it the
@@ -197,7 +197,7 @@ public:
 /// keys, so the modes of the stages O3 and O4 never negotiate with each other.
 ///
 ///  - ONE ACTIVE MODE: setActiveMode ends the active mode first (deactivate), then starts the new
-///    one; nullptr = the plain view. A mode that goes calls removeMode.
+///    one; nullptr = the plain view. A mode that goes calls forgetMode, the hook of its owner removeMode.
 ///  - THE ORDER OF THE HIT TEST is fixed here and nowhere else: a Handle wins over a Word, a Word
 ///    over a Region, a Region over the page (a handle belongs to the selected object and lies on
 ///    top; a word lies inside of its region). hitTest asks the providers in that order and returns
@@ -233,9 +233,14 @@ public:
     bool setActiveMode(PDFAppOcrCanvasMode* mode);
     PDFAppOcrCanvasMode* getActiveMode() const { return m_activeMode; }
 
-    /// The mode is going: when it is the active one, the canvas is back in the plain view
-    /// (deactivate is NOT called - the mode is in its destructor)
+    /// The mode is going (the hook of its owner): when it is the active one, the canvas is back in the plain view.
+    /// deactivate is NOT called
     void removeMode(PDFAppOcrCanvasMode* mode);
+
+    /// The same without the signal, for the destructor of a mode: it may run inside of the destructor of the canvas
+    /// (a window closed with a mode active, nothing retired before), where a slot of activeModeChanged would read a
+    /// half destroyed canvas - its QPointer is not cleared yet. \returns the mode was the active one
+    bool forgetMode(PDFAppOcrCanvasMode* mode);
 
     /// One provider per kind (a second one replaces the first); nullptr or removeHitProvider removes
     void setHitProvider(PDFAppOcrHitKind kind, PDFAppOcrCanvasHitProvider* provider);
@@ -443,6 +448,10 @@ public:
 
     /// The view of the options (Original without options)
     PDFAppOcrPageView getView() const;
+
+    /// The keys of the canvas for a screen reader (stage O7; no frame): the hint of the active mode, else the keys of
+    /// the zoom, of the regions and of the current word. The accessible interface of the view adds it to its description
+    QString getKeysText() const;
 
     /// The kinds shown, in their order from the leading side
     std::vector<ImageKind> getShownKinds() const;

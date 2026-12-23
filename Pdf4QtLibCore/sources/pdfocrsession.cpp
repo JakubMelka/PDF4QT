@@ -26,11 +26,15 @@
 #include "pdfdocument.h"
 #include "pdfcatalog.h"
 #include "pdfconstants.h"
+#include "pdfexecutionpolicy.h"
 
 #include <QRegularExpression>
+#include <QThreadPool>
 
 #include <algorithm>
 #include <limits>
+#include <set>
+#include <utility>
 
 namespace pdf
 {
@@ -2506,6 +2510,88 @@ int PDFOCRSession::replaceAll(const std::vector<PDFInteger>& pages, const QStrin
     });
 
     return count;
+}
+
+std::vector<PDFInteger> PDFOCRSession::replacePageRecords(std::vector<std::pair<PDFInteger, PDFOCRPageResult>> pages, const QString& text)
+{
+    std::vector<PreparedRecord> records;
+    records.reserve(pages.size());
+    for (std::pair<PDFInteger, PDFOCRPageResult>& item : pages)
+    {
+        records.push_back(prepareRecord(item.first, std::move(item.second)));
+    }
+    return replacePreparedRecords(std::move(records), text);
+}
+
+PDFOCRSession::PreparedRecord PDFOCRSession::prepareRecord(PDFInteger pageIndex, PDFOCRPageResult record)
+{
+    PreparedRecord prepared;
+    prepared.pageIndex = pageIndex;
+    prepared.record = std::move(record);
+    prepared.record.pageIndex = pageIndex;
+    prepared.record.isModified = true;
+    PDFOCRPagePreparer::updateExcludedRegionFlags(prepared.record);
+    prepared.snapshot = prepared.record;
+    prepared.byteSize = getEstimatedSize(prepared.snapshot);
+    return prepared;
+}
+
+std::vector<PDFInteger> PDFOCRSession::replacePreparedRecords(std::vector<PreparedRecord> pages, const QString& text)
+{
+    // The step of edit without a copy of a word: 2 000 pages of 300 words are taken over in one turn of the event loop
+    UndoStep step;
+    step.text = text;
+    std::vector<PDFInteger> replacedPages;
+    std::set<PDFInteger> takenPages;
+    for (PreparedRecord& item : pages)
+    {
+        // A page without a record, in work or named before is left out
+        PDFOCRPageResult* page = getEditablePage(item.pageIndex);
+        if (!page || !takenPages.insert(item.pageIndex).second)
+        {
+            continue;
+        }
+
+        // A flag the step changes itself is undone with it (as in edit)
+        if (page->reviewOnly != item.record.reviewOnly)
+        {
+            step.reviewOnlyPages.push_back(item.pageIndex);
+        }
+        step.byteSize += getEstimatedSize(*page) + item.byteSize;
+        step.before.emplace_back(item.pageIndex, std::move(*page));
+        *page = std::move(item.record);
+        step.after.emplace_back(item.pageIndex, std::move(item.snapshot));
+        replacedPages.push_back(item.pageIndex);
+    }
+
+    if (replacedPages.empty())
+    {
+        return replacedPages;
+    }
+
+    // The bounds of the history (MaximumUndoSteps, the byte budget; the newest step stays). A dropped step may hold the
+    // copies of thousands of pages: a thread of the pool frees them
+    std::vector<UndoStep> droppedSteps = std::exchange(m_redoSteps, std::vector<UndoStep>());
+    m_undoSteps.push_back(std::move(step));
+    qint64 size = getUndoByteSize();
+    while (m_undoSteps.size() > 1 && (m_undoSteps.size() > MaximumUndoSteps || size > m_undoByteBudget))
+    {
+        size -= m_undoSteps.front().byteSize;
+        droppedSteps.push_back(std::move(m_undoSteps.front()));
+        m_undoSteps.erase(m_undoSteps.begin());
+    }
+    if (!droppedSteps.empty())
+    {
+        PDFExecutionPolicy::startTask(QThreadPool::globalInstance(), [droppedSteps = std::move(droppedSteps)]() mutable { droppedSteps.clear(); });
+    }
+
+    setDirty(true);
+    for (const PDFInteger pageIndex : replacedPages)
+    {
+        Q_EMIT pageChanged(pageIndex);
+    }
+    Q_EMIT undoRedoChanged();
+    return replacedPages;
 }
 
 // -------------------------------------------------------------------------

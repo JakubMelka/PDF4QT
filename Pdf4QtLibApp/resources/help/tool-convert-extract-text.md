@@ -4,7 +4,7 @@ category: tools
 order: 60
 summary: save the text of a document as a file
 keywords: extract, text, export, plain text, html, xml, txt, encoding, utf-8, latin-1, reading order, copy all text
-related: /tools/convert.extract-text, /help/tools
+related: /tools/convert.extract-text, /help/tool-convert-ocr, /help/tools
 ---
 Extract Text saves the text of the chosen pages as one file: plain text, HTML or XML. The document is not changed. Instead of a file, the text can also go to the clipboard.
 
@@ -44,7 +44,7 @@ UTF-8 holds every language and is the right choice in almost every case. Latin-1
 
 ### What is left out
 
-- Pages without text, such as scanned pages, give nothing. Recognize the text first with OCR. When none of the chosen pages has text, the tool says so and writes no file.
+- Pages without text, such as scanned pages, give nothing. Run [Recognize Text](/help/tool-convert-ocr) on them first; its text layer is then extracted as any other text. When none of the chosen pages has text, the tool says so and writes no file.
 - Text drawn as pictures or as shapes cannot be extracted.
 - A document whose author does not allow copying its content refuses the tool. The document can still be read on screen.
 

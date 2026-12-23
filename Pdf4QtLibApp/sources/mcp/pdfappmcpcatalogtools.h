@@ -27,6 +27,7 @@
 #include "pdfappmcppermissions.h"
 #include "pdfappmcptoolhandler.h"
 #include "pdfappmcptoolset.h"
+#include "pdfmcprepository.h"
 
 #include "pdfdocumenttoolcatalog.h"
 #include "pdfmcpcatalog.h"
@@ -35,6 +36,7 @@
 #include <QJsonObject>
 #include <QString>
 #include <QStringList>
+#include <QVariantMap>
 
 #include <memory>
 #include <optional>
@@ -102,9 +104,8 @@ public:
     /// not among the implemented tools of their category (getImplementedTools), so they have no action in tools/list
     /// and no section of the documentation, the host refuses a call of their action as an unknown action, and view /
     /// navigate refuses a route that opens them (the page of the tool in a document, the tab of the tool).
-    /// convert.ocr-batch and pages.prepare-scans stay here for good (owner 2026-12-22: neither is offered to an
-    /// assistant); convert.ocr only until the package MCP of stage O7 has built its action (PDFAppMcpOcrAction) - it
-    /// takes the entry out as its last step.
+    /// Exactly convert.ocr-batch and pages.prepare-scans, for good (owner 2026-12-22: neither is offered to an
+    /// assistant). Recognize Text itself is offered by an action of its own (PDFAppMcpOcrAction).
     static const QStringList& getExcludedToolIds();
     static bool isExcluded(const QString& toolId);
 
@@ -158,13 +159,48 @@ public:
     /// The handler of every category tool (owned by the host)
     static std::unique_ptr<PDFAppMcpToolHandler> createHandler();
 
-    /// THE COMMIT OF A RESULT MADE ELSEWHERE (stage O7; DECLARED by K13, BUILT by the package MCP; the one caller is
-    /// PDFAppMcpOcrAction): \p result is a finished result of the tool \p toolId - a changed document of \p snapshot -
+    /// THE GATES OF THE BRIDGE as functions (stage O7, contract B1 - B3 of PDFAppMcpOcrAction): the handler of the tools
+    /// of the catalog and the action ocr, whose run is no run of the bridge, ask the same ones. The answer of a gate
+    struct Refusal
+    {
+        QString text;                                                   ///< Empty = not refused
+        PDFMcpActivityStatus status = PDFMcpActivityStatus::Failed;
+
+        bool isRefused() const { return !text.isEmpty(); }
+    };
+
+    /// The permission of the assistant for the value of "result": refused only when it is denied (Ask asks after the run)
+    static Refusal checkResultPermission(const PDFAppMcpHost* host, const std::shared_ptr<PDFMcpCall>& call, PDFAppMcpToolResultMode mode, PDFDocumentToolInputKind inputKind);
+
+    /// The same for \p kinds (getResultPermissions and what else the call reads). A permission can change while a call
+    /// runs or waits for its question, so everything that gives a result to the assistant asks it once more BEFORE the
+    /// result is made into an answer: the bridge after the question, the action ocr at the end of its run (R14a-1)
+    static Refusal checkPermissions(const PDFAppMcpHost* host, const std::shared_ptr<PDFMcpCall>& call, PDFAppMcpToolResultMode mode, PDFAppMcpPermissionKinds kinds);
+
+    /// The property "path" for the value of "result": save_copy and save_file need a path of a file, which does not
+    /// exist, every other result refuses it. \p path is the checked path (empty, when none is needed)
+    static Refusal checkResultPath(const PDFAppMcpHost* host, PDFAppMcpToolResultMode mode, const std::optional<QString>& pathValue, QString* path);
+
+    /// The document can be given to the tool: a locked one, a display version of an XFA form, locked attachments
+    /// \param isChanging The document, or a changed copy a locked document must not give, is the result
+    static Refusal checkDocumentAccess(const PDFDocumentToolCatalogEntry* entry, const PDFAppDocument* document, bool isChanging);
+
+    /// The document can take the result now: a result, which can only be a copy, the file of an overwrite, a running
+    /// operation, a window, which quits, the unsaved work of the user in the open tool, a modal dialog
+    /// \param result What is known about the result before the run (nullptr: the row of the catalog decides)
+    static Refusal checkDocumentWork(const PDFAppMcpHost* host, const PDFDocumentTool* tool, const QVariantMap& parameters, const PDFAppDocument* document, PDFAppMcpToolResultMode mode,
+                                     bool isChangingDocument, bool isReadingOnly, const PDFDocumentToolResult* result);
+
+    /// The text of a document changed during a run, which is never repeated (keep and overwrite of commitPreparedResult)
+    static QString getDocumentChangedText();
+
+    /// THE COMMIT OF A RESULT MADE ELSEWHERE (stage O7; the one caller is PDFAppMcpOcrAction): \p result is a finished
+    /// result of the tool \p toolId - a changed document of \p snapshot (or nothing to do) -
     /// and goes the way of every run of a tool from its end on: the permission, the question with its facts, keep /
     /// save_copy / overwrite, the undo step, the activity and the answer. The run is never repeated: a document, which
-    /// has a newer version than the snapshot, refuses keep and overwrite (also after the question). \p extra are the
-    /// further members of the answer. Finishes the call. GUI thread. NOT BUILT: the call ends with
-    /// PDFAppMcpOcrAction::getNotBuiltText and nothing is written.
+    /// has a newer version than the snapshot, refuses keep and overwrite (also after the question); save_copy writes the
+    /// snapshot. \p extra are the further members of the answer. Finishes the call (at once, after the question or after
+    /// the write; the commit runs the code of the application, so everything may be deleted when it returns). GUI thread.
     static void commitPreparedResult(PDFAppMcpHost* host, const std::shared_ptr<PDFMcpCall>& call, PDFAppDocument* document, const PDFAppDocumentSnapshot& snapshot, const QString& toolId,
                                      PDFAppMcpToolResultMode mode, const QString& path, PDFDocumentToolResult result, const QJsonObject& extra);
 };

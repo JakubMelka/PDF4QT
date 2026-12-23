@@ -53,6 +53,7 @@ class QFontMetricsF;
 class QKeyEvent;
 class QMenu;
 class QPainter;
+class QTimer;
 
 namespace pdf
 {
@@ -104,6 +105,16 @@ public:
     /// Esc cancels"; the excluded region and the chip without a frame)
     static QString getDrawHint(PDFOCRRegionType type);
     static QString getDrawHelp(PDFOCRRegionType type);
+
+    /// The help chip and the announcements of a region drawn by the keyboard (stage O7, PDFAppOcrRegionDrawMode
+    /// K1 - K6; no frame): what the keys do in the two phases, the first corner set, a band too small to be meant, the
+    /// place of the corner in percent of the shown page, the region written
+    static QString getKeyboardFirstCornerHelp();
+    static QString getKeyboardOppositeCornerHelp();
+    static QString getFirstCornerSetText();
+    static QString getBandTooSmallText();
+    static QString getCornerPlaceText(int percentFromLeft, int percentFromTop);
+    static QString getRegionAddedText();
 
     /// The name of a new region of the page ("Region 3": the number after the regions of the page; no frame)
     static QString getNewRegionName(int number);
@@ -308,6 +319,17 @@ public:
     /// The number of the writes of drags since the part was made (tests)
     int getDragWriteCount() const { return m_dragWriteCount; }
 
+    /// The crop box of the page in the page space (empty without the page)
+    QRectF getPageBounds(PDFInteger pageIndex) const;
+
+    /// Says the text to a screen reader (polite, from the event loop; the canvas view)
+    void announce(const QString& text) const;
+
+    /// The place of the corner drawn by the keyboard is told PDFAppOcrRegionDrawMode::KEYBOARD_ANNOUNCE_DELAY after the
+    /// last call (never one per key repeat); the second function drops a waiting one
+    void queueCornerAnnouncement();
+    void cancelCornerAnnouncement();
+
     PDFAppOcrRegionDrawMode* getDrawMode() const { return m_drawMode.get(); }
     PDFAppOcrRegionSelectMode* getSelectMode() const { return m_selectMode.get(); }
 
@@ -386,6 +408,7 @@ private:
     void onCommandQueued();
     void onSelectionQueued();
     void onDialogAnswered(int code);
+    void onCornerTimer();
 
     /// The selection and the dialog follow the state (the region gone, the regions hidden); the overlaps are computed again
     void followState();
@@ -401,9 +424,6 @@ private:
 
     /// The page shown is \p pageIndex
     bool isShownPage(PDFInteger pageIndex) const;
-
-    /// The crop box of the page in the page space (empty without the page)
-    QRectF getPageBounds(PDFInteger pageIndex) const;
 
     /// The table of the names of the languages (made once per change of the models)
     const std::map<QString, QString>& getLanguageNameTable() const;
@@ -448,6 +468,7 @@ private:
     bool m_isSelectionQueued = false;
 
     QString m_lastRefusal;
+    QTimer* m_cornerTimer = nullptr;                ///< A child: the wait after the last move of a corner by the keyboard
 
     // What the last paint and the last move of a drag did (tests)
     mutable int m_paintedCaptionCount = 0;

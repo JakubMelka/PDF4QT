@@ -472,6 +472,11 @@ public:
     /// The generic question of askClose, which is open (nullptr = none)
     PDFMessageBox* getGenericCloseQuestion() const { return m_closeQuestion.data(); }
 
+    /// Closes the open generic question without an answer to this GUI. The destructor of the shell calls it before it
+    /// deletes the GUI without a retire (the end of the window), while the GUI is whole: the end of the dialog runs code
+    /// of the application (the focus moves, a waiting leave ends), whose slots may belong to the derived class.
+    void endCloseQuestion();
+
     // ------------------------------------------------------------- use of an interactive tool
 
     /// The tool is used interactively, its session is its use, there is no run to record (owner 2026-11-20:
@@ -757,7 +762,7 @@ private:
 
     QPointer<PDFDocumentToolShell> m_shell;
     std::map<QString, QString> m_inputErrors;
-    QPointer<PDFMessageBox> m_closeQuestion;    ///< The generic question of askClose (new, WA_DeleteOnClose; closed by the destructor)
+    QPointer<PDFMessageBox> m_closeQuestion;    ///< The generic question of askClose (new, WA_DeleteOnClose; closed by endCloseQuestion)
     QStringList m_entryInputIds;                ///< The ids of the inputs at attach (isInputListChanged)
 };
 

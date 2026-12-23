@@ -96,7 +96,7 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRLanguageManagerRequest
     QString engineId;                                   ///< Empty = the engine of the settings
     PDFOCRModelProfile profile = PDFOCRModelProfile::Fast;
     QStringList modelIds;                               ///< Models to show first (the missing ones of a callout); may be empty
-    QPointer<QObject> requester;                        ///< Who asks (the application finds its window by it); may be null
+    QPointer<QObject> requester;                        ///< Who asks (the application finds its window by it and closes the manager with it); may be null
 };
 
 class PDF4QTLIBCORESHARED_EXPORT PDFOCRLanguageManagerOpener

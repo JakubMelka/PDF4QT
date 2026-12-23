@@ -29,6 +29,14 @@
 // writes pictures of the sections.
 
 #include "appsettingsfixture.h"
+#include "ocrlanguagestestnetwork.h"
+
+#include "pdfappocrlanguagemanager.h"
+#include "pdfocrengine.h"
+#include "pdfocrmodelview.h"
+#include "pdfocrrepository.h"
+#include "pdfocrruntime.h"
+#include "pdfocrsettings.h"
 
 #include "pdfappcommandline.h"
 #include "pdfappcontext.h"
@@ -343,6 +351,15 @@ private Q_SLOTS:
     void generalMinimalWindow();
     void generalKeyboardAndAccessibility();
     void generalLanguageChange();
+    void textRecognitionRowTexts();
+    void textRecognitionModelCount();
+    void textRecognitionCanceledUpdate();
+    void textRecognitionOpensManager();
+    void textRecognitionManagerGoesWithThePage();
+    void textRecognitionRequest();
+    void textRecognitionWithoutEngine();
+    void textRecognitionSearch();
+    void textRecognitionRetiredPage();
     void reviewLanguageCommitOnActivation();
     void reviewConfirmationFocus();
     void reviewPageDestroyedWritesSilently();
@@ -2012,6 +2029,105 @@ public:
     virtual bool isEmpty() const override { return false; }
 };
 
+/// The engines of the text recognition during a row: only the test engine, or none (the engine the application was
+/// built with is taken out, so a row does not depend on the build); restores the registry
+class OcrEngineGuard
+{
+public:
+    explicit OcrEngineGuard(bool isEngineAvailable) :
+        m_factories(pdf::PDFOCREngineRegistry::getInstance()->getFactories())
+    {
+        removeAll();
+        if (isEngineAvailable)
+        {
+            pdf::PDFOCREngineRegistry::getInstance()->registerFactory(std::make_shared<pdf::PDFOCRTestEngineFactory>());
+        }
+    }
+
+    ~OcrEngineGuard()
+    {
+        removeAll();
+        for (const std::shared_ptr<pdf::PDFOCREngineFactory>& factory : m_factories)
+        {
+            pdf::PDFOCREngineRegistry::getInstance()->registerFactory(factory);
+        }
+    }
+
+    OcrEngineGuard(const OcrEngineGuard&) = delete;
+    OcrEngineGuard& operator=(const OcrEngineGuard&) = delete;
+
+    static void removeAll()
+    {
+        for (const std::shared_ptr<pdf::PDFOCREngineFactory>& factory : pdf::PDFOCREngineRegistry::getInstance()->getFactories())
+        {
+            pdf::PDFOCREngineRegistry::getInstance()->unregisterFactory(factory->getIdentifier());
+        }
+    }
+
+private:
+    std::vector<std::shared_ptr<pdf::PDFOCREngineFactory>> m_factories;
+};
+
+/// Helpers of the rows of Language models of text recognition
+class TextRecognitionTestHelper
+{
+public:
+    TextRecognitionTestHelper() = delete;
+
+    static bool writeModel(const QString& fileName)
+    {
+        QFile file(fileName);
+        return QDir().mkpath(QFileInfo(fileName).absolutePath()) && file.open(QFile::WriteOnly) && file.write(QByteArray(400, 'm')) == 400;
+    }
+
+    /// The hand-made folders of three models: the built-in Czech and English of the set Fast and a downloaded German of
+    /// the set Quality (the folders of the fixture; the layout of arch/ocr.md). Beside them the data of the detection of
+    /// the orientation, as the application ships them: a file of the engine, not a language (O7, row 17)
+    static bool writeModels(const pdftest::AppSettingsFixture& fixture)
+    {
+        const pdf::PDFOCRModelManager* manager = fixture.context->getOcrRuntime()->getModelManager();
+        return manager->getUserDirectory().endsWith(QStringLiteral("/ocr-user")) &&
+               writeModel(manager->getBuiltInDirectory() + QStringLiteral("/tesseract/fast/tessdata/ces.traineddata")) &&
+               writeModel(manager->getBuiltInDirectory() + QStringLiteral("/tesseract/fast/tessdata/eng.traineddata")) &&
+               writeModel(manager->getBuiltInDirectory() + QStringLiteral("/tesseract/fast/tessdata/osd.traineddata")) &&
+               writeModel(getUserModel(fixture));
+    }
+
+    static QString getUserModel(const pdftest::AppSettingsFixture& fixture)
+    {
+        return fixture.context->getOcrRuntime()->getModelManager()->getUserDirectory() + QStringLiteral("/tesseract/best/4.1.0/tessdata/deu.traineddata");
+    }
+
+    static bool waitFor(const std::function<bool()>& condition)
+    {
+        return QTest::qWaitFor(condition, 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
+    }
+
+    static bool waitForModels(const pdf::PDFOCRRuntime* runtime)
+    {
+        return waitFor([runtime]() { return runtime->isModelListReady() && !runtime->isModelRefreshRunning(); });
+    }
+
+    static QList<pdf::PDFAppOcrLanguageManagerDialog*> dialogs(QWidget* window)
+    {
+        return window->findChildren<pdf::PDFAppOcrLanguageManagerDialog*>(QString(), Qt::FindDirectChildrenOnly);
+    }
+};
+
+/// An opener of the language manager that only remembers what it was asked for
+class RecordingLanguageManagerOpener : public pdf::PDFOCRLanguageManagerOpener
+{
+public:
+    virtual bool openLanguageManager(const pdf::PDFOCRLanguageManagerRequest& request) override
+    {
+        requests.push_back(request);
+        return isOpened;
+    }
+
+    std::vector<pdf::PDFOCRLanguageManagerRequest> requests;
+    bool isOpened = true;
+};
+
 /// Restores the overrides of the translator of a test
 class TranslatorOverrideGuard
 {
@@ -2051,7 +2167,8 @@ void AppSettingsTest::generalRowsWriteAndApply()
     }
     QCOMPARE(anchors, QStringList({ QStringLiteral("language"), QStringLiteral("color-scheme"), QStringLiteral("recent-files"),
                                     QStringLiteral("show-sidebar-when-opening-documents"), QStringLiteral("sidebar-icon-size"),
-                                    QStringLiteral("suggest-next-tools"), QStringLiteral("tool-history"), QStringLiteral("check-for-updates") }));
+                                    QStringLiteral("suggest-next-tools"), QStringLiteral("tool-history"), QStringLiteral("text-recognition-models"),
+                                    QStringLiteral("check-for-updates") }));
     QVERIFY(fixture.findRow(QStringLiteral("language"))->getTagText().isEmpty());   // Q2: no "Restart required"
     QCOMPARE(fixture.findRow(QStringLiteral("language"))->getControl()->getComboBox()->count(), 11);
 
@@ -3167,6 +3284,415 @@ void AppSettingsTest::generalLanguageChange()
     QCOMPARE(dialog->getFacts()->getKey(0), QStringLiteral("Deleted"));
     dialog->reject();
     fixture.settle();
+}
+
+void AppSettingsTest::textRecognitionRowTexts()
+{
+    // Stage O7: the custom row below Tool history; its title is the one the assistant names in its answers, the button is
+    // the text of the frame convert-ocr-menus-languages
+    OcrEngineGuard engine(true);
+    pdftest::AppSettingsFixture fixture;
+    QVERIFY(GeneralTestHelper::recordRuns(fixture.context.get(), 3));
+    QVERIFY(TextRecognitionTestHelper::writeModels(fixture));
+    QVERIFY(fixture.openSettings(QStringLiteral("general"), QStringLiteral("text-recognition-models")));
+    pdf::PDFAppGeneralSettingsSection* section = GeneralTestHelper::section(fixture);
+    QVERIFY(section);
+    pdf::PDFAppSettingRow* row = section->getTextRecognitionRow();
+    QVERIFY(row);
+    QCOMPARE(row, fixture.findRow(QStringLiteral("text-recognition-models")));
+    QTRY_VERIFY(row->isHighlighted());
+    QCOMPARE(row->getTitle(), QStringLiteral("Language models of text recognition"));
+    QVERIFY(section->findGroup(QStringLiteral("Tools"))->getRows().contains(row));
+
+    QPushButton* button = section->getManageLanguagesButton();
+    QCOMPARE(button->text(), QString::fromUtf8("Manage OCR languages…"));
+    QCOMPARE(button->accessibleName(), QStringLiteral("Manage OCR languages"));
+    QVERIFY(button->isEnabled());
+    QVERIFY(button->toolTip().isEmpty());
+    QVERIFY(!button->icon().isNull());
+    QVERIFY(button->width() >= button->sizeHint().width());
+    QTRY_COMPARE(row->getDescription(), QString::fromUtf8("The languages Recognize Text can read · 3 models installed"));
+    QCOMPARE(button->accessibleDescription(), row->getDescription());
+
+    // Tab goes from Clear history… to the button
+    section->getClearHistoryButton()->setFocus(Qt::TabFocusReason);
+    QTest::keyClick(section->getClearHistoryButton(), Qt::Key_Tab);
+    QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget*>(button));
+
+    // The number of the models in words
+    QCOMPARE(pdf::PDFAppGeneralSettingsSection::getModelCountText(0), QStringLiteral("no models installed"));
+    QCOMPARE(pdf::PDFAppGeneralSettingsSection::getModelCountText(1), QStringLiteral("1 model installed"));
+    QCOMPARE(pdf::PDFAppGeneralSettingsSection::getModelCountText(1234), QStringLiteral("1,234 models installed"));
+}
+
+void AppSettingsTest::textRecognitionModelCount()
+{
+    // The list of the models is read once, when the row is first shown; the number is that of the languages the language
+    // manager shows under "Installed and built-in" (its row of the orientation data is no language), and it follows a
+    // removed model
+    OcrEngineGuard engine(true);
+    pdftest::AppSettingsFixture fixture;
+    QVERIFY(TextRecognitionTestHelper::writeModels(fixture));
+    pdf::PDFOCRRuntime* runtime = fixture.context->getOcrRuntime();
+
+    // A section that is not shown, and another section, read nothing: the description has no number
+    {
+        std::unique_ptr<pdf::PDFAppSettingsSection> hidden(pdf::PDFAppSettingsSectionRegistry::createSection(fixture.context.get(), QStringLiteral("general"), nullptr));
+        pdf::PDFAppGeneralSettingsSection* general = qobject_cast<pdf::PDFAppGeneralSettingsSection*>(hidden.get());
+        QVERIFY(general);
+        fixture.settle();
+        QCOMPARE(general->getTextRecognitionRow()->getDescription(), QStringLiteral("The languages Recognize Text can read"));
+        QCOMPARE(general->getShownModelCount(), -1);
+        pdf::PDFDeferredDeletion::SynchronousDeletionScope scope;
+        hidden.reset();
+    }
+    QVERIFY(fixture.openSettings(QStringLiteral("viewing")));
+    QVERIFY(!runtime->isModelListReady());
+    QVERIFY(!runtime->isModelRefreshRunning());
+
+    QSignalSpy refreshed(runtime, &pdf::PDFOCRRuntime::modelsRefreshed);
+    QVERIFY(fixture.openSettings(QStringLiteral("general")));
+    QVERIFY(TextRecognitionTestHelper::waitForModels(runtime));
+    pdf::PDFAppGeneralSettingsSection* section = GeneralTestHelper::section(fixture);
+    QTRY_COMPARE(section->getShownModelCount(), 3);
+    QCOMPARE(section->getTextRecognitionRow()->getDescription(), QString::fromUtf8("The languages Recognize Text can read · 3 models installed"));
+    QCOMPARE(refreshed.size(), 1);
+
+    // Shown again: the list is known, nothing is read again, the number is there at once
+    QVERIFY(fixture.openSettings(QStringLiteral("viewing")));
+    QVERIFY(fixture.openSettings(QStringLiteral("general")));
+    QVERIFY(!runtime->isModelRefreshRunning());
+    QCOMPARE(refreshed.size(), 1);
+    section = GeneralTestHelper::section(fixture);
+    QCOMPARE(section->getShownModelCount(), 3);
+
+    // The orientation data are read (the runtime knows them) and not counted; a hidden language stays counted, its file is
+    // installed
+    int orientationData = 0;
+    for (const pdf::PDFOCRModelInfo& model : runtime->getModelManager()->getModels())
+    {
+        orientationData += model.isOrientationData() && model.state == pdf::PDFOCRModelState::BuiltIn ? 1 : 0;
+    }
+    QCOMPARE(orientationData, 1);
+
+    // The language manager shows the same languages and the orientation data (the catalog of the application has many more
+    // models to download)
+    section->getManageLanguagesButton()->click();
+    fixture.settle();
+    QCOMPARE(TextRecognitionTestHelper::dialogs(fixture.window.data()).size(), 1);
+    QPointer<pdf::PDFAppOcrLanguageManagerDialog> dialog = TextRecognitionTestHelper::dialogs(fixture.window.data()).front();
+    QVERIFY(dialog->getModel()->rowCount() > 3);
+    QVERIFY(dialog->getStateBox()->setValue(int(pdf::PDFOCRModelViewState::InstalledAndBuiltIn)));
+    Q_EMIT dialog->getStateBox()->valueChosen(int(pdf::PDFOCRModelViewState::InstalledAndBuiltIn));
+    QCOMPARE(dialog->getModel()->rowCount(), 3 + orientationData);
+
+    // Two models at a time are never lost: a removed model lowers the number by one, the built-in ones stay
+    QCOMPARE(runtime->removeUserModels({ QStringLiteral("tesseract/best/deu") }), pdf::PDFOCRRuntimeRefusal::None);
+    QVERIFY(TextRecognitionTestHelper::waitFor([section]() { return section->getShownModelCount() == 2; }));
+    QCOMPARE(section->getTextRecognitionRow()->getDescription(), QString::fromUtf8("The languages Recognize Text can read · 2 models installed"));
+    QVERIFY(!QFileInfo::exists(TextRecognitionTestHelper::getUserModel(fixture)));
+    dialog->reject();
+    fixture.settle();
+    QVERIFY(!dialog);
+}
+
+void AppSettingsTest::textRecognitionCanceledUpdate()
+{
+    // An update of an installed model: while it is downloaded the model is not counted (it is not under the filter of the
+    // manager; the row hears of it by modelStatesChanged), after the cancel the installed file is counted again
+    OcrEngineGuard engine(true);
+    pdftest::OcrTestNetwork network;
+    pdftest::AppSettingsFixture fixture;
+    QVERIFY(TextRecognitionTestHelper::writeModels(fixture));
+    pdf::PDFOCRRuntime* runtime = fixture.context->getOcrRuntime();
+    runtime->setNetworkAccessManager(&network);
+    QVERIFY(fixture.openSettings(QStringLiteral("general")));
+    QVERIFY(TextRecognitionTestHelper::waitForModels(runtime));
+
+    // The catalog of the test has another file of the installed German
+    const QByteArray body(3000, 'g');
+    const pdf::PDFOCRCatalogEntry entry = pdftest::OcrTestNetwork::createEntry(QStringLiteral("deu"), QStringLiteral("German"), pdf::PDFOCRModelProfile::Best, body);
+    pdftest::OcrTestResponse response;
+    response.kind = pdftest::OcrTestResponse::Kind::Endless;
+    response.body = body.left(300);
+    network.setResponse(QUrl(entry.url), response);
+    pdf::PDFOCRCatalog catalog;
+    catalog.version = 1;
+    catalog.engineId = QStringLiteral("tesseract");
+    catalog.entries = { entry };
+    const_cast<pdf::PDFOCRModelManager*>(runtime->getModelManager())->setCatalog(catalog);
+    QCOMPARE(runtime->getModelManager()->getModel(entry.id)->state, pdf::PDFOCRModelState::UpdateAvailable);
+
+    // The manager does not count a model being downloaded as installed
+    pdf::PDFAppGeneralSettingsSection* section = GeneralTestHelper::section(fixture);
+    runtime->downloadModels({ entry.id });
+    QVERIFY(TextRecognitionTestHelper::waitFor([section]() { return section->getShownModelCount() == 2; }));
+
+    QCOMPARE(runtime->cancelDownloads({ entry.id }), pdf::PDFOCRRuntimeRefusal::None);
+    QVERIFY(TextRecognitionTestHelper::waitFor([section]() { return section->getShownModelCount() == 3; }));
+    QVERIFY(TextRecognitionTestHelper::waitForModels(runtime));
+    QCOMPARE(runtime->getModelManager()->getModel(entry.id)->state, pdf::PDFOCRModelState::UpdateAvailable);
+    QCOMPARE(section->getTextRecognitionRow()->getDescription(), QString::fromUtf8("The languages Recognize Text can read · 3 models installed"));
+    QCOMPARE(network.getRequestedUrls(), QStringList({ entry.url }));
+}
+
+void AppSettingsTest::textRecognitionOpensManager()
+{
+    // The button opens the manager from the event loop, in the window of its page: two windows, two dialogs; a second
+    // request of a window raises its dialog
+    OcrEngineGuard engine(true);
+    pdftest::AppSettingsFixture fixture;
+    QVERIFY(TextRecognitionTestHelper::writeModels(fixture));
+    QVERIFY(fixture.openSettings(QStringLiteral("general")));
+
+    QPointer<pdf::PDFAppMainWindow> second = new pdf::PDFAppMainWindow(fixture.context.get());
+    auto closeSecond = qScopeGuard([&second, &fixture]()
+    {
+        pdftest::AppDocumentFixture::deleteNow(second.data());
+        fixture.settle();
+    });
+    second->getNavigator()->setExternalUrlsEnabled(false);
+    second->resize(1000, 700);
+    second->show();
+    QVERIFY(QTest::qWaitForWindowExposed(second.data()));
+    second->getNavigator()->navigate(pdf::PDFAppRoutes::settings(QStringLiteral("general")), pdf::PDFAppNavigationMode::Push);
+    fixture.settle();
+    pdf::PDFAppSettingsPage* secondPage = qobject_cast<pdf::PDFAppSettingsPage*>(second->getCurrentTab()->getPage());
+    QVERIFY(secondPage);
+    pdf::PDFAppGeneralSettingsSection* secondSection = qobject_cast<pdf::PDFAppGeneralSettingsSection*>(secondPage->getSection());
+    QVERIFY(secondSection);
+
+    // The button of the first window, while the second window is the active one
+    second->activateWindow();
+    QPushButton* button = GeneralTestHelper::section(fixture)->getManageLanguagesButton();
+    button->click();
+    QVERIFY(TextRecognitionTestHelper::dialogs(fixture.window.data()).isEmpty());
+    fixture.settle();
+    QCOMPARE(TextRecognitionTestHelper::dialogs(fixture.window.data()).size(), 1);
+    QCOMPARE(TextRecognitionTestHelper::dialogs(second.data()).size(), 0);
+    QPointer<pdf::PDFAppOcrLanguageManagerDialog> first = TextRecognitionTestHelper::dialogs(fixture.window.data()).front();
+    QVERIFY(first->isVisible());
+    QVERIFY(first->getSelectedIds().isEmpty());
+
+    secondSection->getManageLanguagesButton()->click();
+    fixture.settle();
+    QCOMPARE(TextRecognitionTestHelper::dialogs(second.data()).size(), 1);
+
+    button->click();
+    fixture.settle();
+    QCOMPARE(TextRecognitionTestHelper::dialogs(fixture.window.data()).size(), 1);
+    QCOMPARE(TextRecognitionTestHelper::dialogs(fixture.window.data()).front(), first.data());
+
+    // The dialog goes with the page that asked for it; the dialog of the other window stays
+    fixture.navigate(QStringLiteral("/home"));
+    fixture.settle();
+    QVERIFY(!first);
+    QCOMPARE(TextRecognitionTestHelper::dialogs(second.data()).size(), 1);
+}
+
+void AppSettingsTest::textRecognitionManagerGoesWithThePage()
+{
+    // The page is closed by the program under the open manager while a model is downloaded and the close question is
+    // open: the manager and its question are retired with the page, nothing is asked, the download belongs to the runtime
+    // and goes on; what the runtime tells afterwards reaches nobody of them; a new page opens a new manager
+    OcrEngineGuard engine(true);
+    pdftest::OcrTestNetwork network;
+    pdftest::AppSettingsFixture fixture;
+    QVERIFY(TextRecognitionTestHelper::writeModels(fixture));
+    pdf::PDFOCRRuntime* runtime = fixture.context->getOcrRuntime();
+    runtime->setNetworkAccessManager(&network);
+    QPointer<pdf::PDFAppSettingsPage> page = fixture.openSettings(QStringLiteral("general"));
+    QVERIFY(page);
+    QVERIFY(TextRecognitionTestHelper::waitForModels(runtime));
+
+    const QByteArray body(3000, 'f');
+    const pdf::PDFOCRCatalogEntry entry = pdftest::OcrTestNetwork::createEntry(QStringLiteral("fra"), QStringLiteral("French"), pdf::PDFOCRModelProfile::Best, body);
+    pdftest::OcrTestResponse response;
+    response.kind = pdftest::OcrTestResponse::Kind::Endless;
+    response.body = body.left(300);
+    network.setResponse(QUrl(entry.url), response);
+    pdf::PDFOCRCatalog catalog;
+    catalog.version = 1;
+    catalog.engineId = QStringLiteral("tesseract");
+    catalog.entries = { entry };
+    const_cast<pdf::PDFOCRModelManager*>(runtime->getModelManager())->setCatalog(catalog);
+
+    GeneralTestHelper::section(fixture)->getManageLanguagesButton()->click();
+    fixture.settle();
+    QCOMPARE(TextRecognitionTestHelper::dialogs(fixture.window.data()).size(), 1);
+    QPointer<pdf::PDFAppOcrLanguageManagerDialog> dialog = TextRecognitionTestHelper::dialogs(fixture.window.data()).front();
+    runtime->downloadModels({ entry.id });
+    QVERIFY(runtime->isDownloading());
+    dialog->requestClose();
+    QPointer<QDialog> question = dialog->getQuestion();
+    QVERIFY(question && question->isVisible());
+
+    pdf::PDFDeferredDeletion::retire(page.data());
+    QVERIFY(dialog && pdf::PDFDeferredDeletion::isRetired(dialog.data()));
+    QVERIFY(!dialog->isVisible());
+    QVERIFY(question && pdf::PDFDeferredDeletion::isRetired(question.data()));
+    QVERIFY(!question->isVisible());
+    QVERIFY(runtime->isDownloading());
+    fixture.settle();
+    QVERIFY(!page && !dialog && !question);
+    QVERIFY(runtime->isDownloading());
+    QVERIFY(!QApplication::activeModalWidget());
+
+    // The runtime tells of the end of the download and of a new list: nobody of the closed page listens
+    QCOMPARE(runtime->cancelDownloads({ entry.id }), pdf::PDFOCRRuntimeRefusal::None);
+    QVERIFY(TextRecognitionTestHelper::waitFor([runtime]() { return !runtime->isDownloading(); }));
+    runtime->refreshModels();
+    QVERIFY(TextRecognitionTestHelper::waitForModels(runtime));
+    fixture.settle();
+
+    // A new page opens a new manager; another section of the Settings in the same tab: the manager goes with its page
+    fixture.navigate(QStringLiteral("/home"));
+    QVERIFY(fixture.openSettings(QStringLiteral("general")));
+    GeneralTestHelper::section(fixture)->getManageLanguagesButton()->click();
+    fixture.settle();
+    QCOMPARE(TextRecognitionTestHelper::dialogs(fixture.window.data()).size(), 1);
+    QVERIFY(fixture.openSettings(QStringLiteral("color-modes")));
+    fixture.settle();
+    QVERIFY(TextRecognitionTestHelper::dialogs(fixture.window.data()).isEmpty());
+}
+
+void AppSettingsTest::textRecognitionRequest()
+{
+    // The request: the engine and the set of the stored settings of Recognize Text, no models, the row as the requester;
+    // a manager that could not be opened is said in the status bar
+    OcrEngineGuard engine(true);
+    pdftest::AppSettingsFixture fixture;
+    QVERIFY(TextRecognitionTestHelper::writeModels(fixture));
+    pdf::PDFOCRRuntime* runtime = fixture.context->getOcrRuntime();
+    pdf::PDFOcrRepository repository(fixture.context->getDatabase());
+    pdf::PDFOCRSettings settings(&repository);
+    pdf::PDFOCRConfiguration configuration = settings.loadConfiguration(pdf::PDFOCRSettingsContext()).configuration;
+    // Not the default engine, and one registered in a build without Tesseract too (an unknown one is replaced on loading)
+    configuration.engineId = QString::fromLatin1(pdf::PDFOCRTestEngineFactory::IDENTIFIER);
+    configuration.profile = pdf::PDFOCRModelProfile::Best;
+    configuration.languages = QStringList({ QStringLiteral("deu") });
+    QVERIFY(settings.saveConfiguration(configuration));
+
+    pdf::PDFAppOcrLanguageManagerOpener* applicationOpener = pdf::PDFAppOcrLanguageManagerOpener::get(runtime);
+    RecordingLanguageManagerOpener opener;
+    runtime->setLanguageManagerOpener(&opener);
+    auto restoreOpener = qScopeGuard([runtime, applicationOpener]() { runtime->setLanguageManagerOpener(applicationOpener); });
+
+    QVERIFY(fixture.openSettings(QStringLiteral("general")));
+    pdf::PDFAppGeneralSettingsSection* section = GeneralTestHelper::section(fixture);
+    QSignalSpy messages(section, &pdf::PDFAppSettingsSection::statusMessageRequested);
+    QTest::mouseClick(section->getManageLanguagesButton(), Qt::LeftButton);
+    fixture.settle();
+    QCOMPARE(opener.requests.size(), size_t(1));
+    QCOMPARE(opener.requests.front().engineId, configuration.engineId);
+    QCOMPARE(opener.requests.front().profile, pdf::PDFOCRModelProfile::Best);
+    QVERIFY(opener.requests.front().modelIds.isEmpty());
+    QCOMPARE(opener.requests.front().requester.data(), static_cast<QObject*>(section->getTextRecognitionRow()));
+    QCOMPARE(messages.size(), 0);
+
+    opener.isOpened = false;
+    QTest::mouseClick(section->getManageLanguagesButton(), Qt::LeftButton);
+    fixture.settle();
+    QCOMPARE(opener.requests.size(), size_t(2));
+    QCOMPARE(messages.size(), 1);
+    QCOMPARE(messages.front().front().toString(), QStringLiteral("The language manager is not available"));
+}
+
+void AppSettingsTest::textRecognitionWithoutEngine()
+{
+    // A build without the engine: the row stays (the help and the assistant lead to it), the button is disabled with the
+    // reason, no folder is read
+    const QString reason = QStringLiteral("This build of PDF4QT cannot recognize text");
+    {
+        OcrEngineGuard engine(false);
+        pdftest::AppSettingsFixture fixture;
+        OcrEngineGuard::removeAll();    // The context registers the engine of the build
+        QVERIFY(TextRecognitionTestHelper::writeModels(fixture));
+        pdf::PDFOCRRuntime* runtime = fixture.context->getOcrRuntime();
+        QVERIFY(fixture.openSettings(QStringLiteral("general"), QStringLiteral("text-recognition-models")));
+        pdf::PDFAppGeneralSettingsSection* section = GeneralTestHelper::section(fixture);
+        pdf::PDFAppSettingRow* row = section->getTextRecognitionRow();
+        QVERIFY(row->isVisibleTo(fixture.settingsPage()));
+        QTRY_VERIFY(row->isHighlighted());
+        QCOMPARE(row->getDescription(), reason);
+        QVERIFY(!section->getManageLanguagesButton()->isEnabled());
+        QCOMPARE(section->getManageLanguagesButton()->toolTip(), reason);
+        QCOMPARE(section->getManageLanguagesButton()->accessibleDescription(), reason);
+        fixture.settle();
+        QVERIFY(!runtime->isModelListReady());
+        QVERIFY(!runtime->isModelRefreshRunning());
+
+        // A list read by somebody else gives no number to a row without the engine
+        runtime->refreshModels();
+        QVERIFY(TextRecognitionTestHelper::waitForModels(runtime));
+        fixture.settle();
+        QCOMPARE(row->getDescription(), reason);
+        QCOMPARE(section->getShownModelCount(), -1);
+    }
+
+    // An engine, but no language manager: the same
+    {
+        OcrEngineGuard engine(true);
+        pdftest::AppSettingsFixture fixture;
+        pdf::PDFOCRRuntime* runtime = fixture.context->getOcrRuntime();
+        pdf::PDFAppOcrLanguageManagerOpener* applicationOpener = pdf::PDFAppOcrLanguageManagerOpener::get(runtime);
+        runtime->setLanguageManagerOpener(nullptr);
+        auto restoreOpener = qScopeGuard([runtime, applicationOpener]() { runtime->setLanguageManagerOpener(applicationOpener); });
+        QVERIFY(fixture.openSettings(QStringLiteral("general")));
+        QCOMPARE(GeneralTestHelper::section(fixture)->getTextRecognitionRow()->getDescription(), reason);
+        QVERIFY(!GeneralTestHelper::section(fixture)->getManageLanguagesButton()->isEnabled());
+    }
+}
+
+void AppSettingsTest::textRecognitionSearch()
+{
+    // The search words of the row (/settings?q=)
+    OcrEngineGuard engine(true);
+    pdftest::AppSettingsFixture fixture;
+    for (const QString& query : { QStringLiteral("ocr"), QStringLiteral("recognize text"), QStringLiteral("language"), QStringLiteral("model"),
+                                  QStringLiteral("tesseract"), QStringLiteral("scan") })
+    {
+        pdf::PDFAppSettingsPage* page = fixture.openFilter(query);
+        QVERIFY(page && page->isFiltering());
+        pdf::PDFAppSettingRow* row = page->findRow(QStringLiteral("text-recognition-models"));
+        QVERIFY2(row && row->isVisibleTo(page), qPrintable(query));
+    }
+    pdf::PDFAppSettingsPage* page = fixture.openFilter(QStringLiteral("magnifier"));
+    QVERIFY(page);
+    pdf::PDFAppSettingRow* row = page->findRow(QStringLiteral("text-recognition-models"));
+    QVERIFY(!row || !row->isVisibleTo(page));
+}
+
+void AppSettingsTest::textRecognitionRetiredPage()
+{
+    // The page goes between the click and the event loop: nothing opens. The page goes while the list is read: the end
+    // of the reading finds nobody (ASan)
+    OcrEngineGuard engine(true);
+    pdftest::AppSettingsFixture fixture;
+    QVERIFY(TextRecognitionTestHelper::writeModels(fixture));
+    pdf::PDFOCRRuntime* runtime = fixture.context->getOcrRuntime();
+    pdf::PDFAppOcrLanguageManagerOpener* applicationOpener = pdf::PDFAppOcrLanguageManagerOpener::get(runtime);
+    RecordingLanguageManagerOpener opener;
+    runtime->setLanguageManagerOpener(&opener);
+    auto restoreOpener = qScopeGuard([runtime, applicationOpener]() { runtime->setLanguageManagerOpener(applicationOpener); });
+
+    QPointer<pdf::PDFAppSettingsPage> page = fixture.openSettings(QStringLiteral("general"));
+    QVERIFY(page);
+    QVERIFY(TextRecognitionTestHelper::waitForModels(runtime));
+    runtime->refreshModels();
+    GeneralTestHelper::section(fixture)->getManageLanguagesButton()->click();
+    QVERIFY(opener.requests.empty());
+    QVERIFY(fixture.retire(page.data()));
+    QVERIFY(TextRecognitionTestHelper::waitForModels(runtime));
+    fixture.settle();
+    QVERIFY(!page);
+    QCOMPARE(opener.requests.size(), size_t(0));
+
+    // A page that lives gets its click
+    QVERIFY(fixture.openSettings(QStringLiteral("general")));
+    GeneralTestHelper::section(fixture)->getManageLanguagesButton()->click();
+    fixture.settle();
+    QCOMPARE(opener.requests.size(), size_t(1));
 }
 
 void AppSettingsTest::reviewLanguageCommitOnActivation()

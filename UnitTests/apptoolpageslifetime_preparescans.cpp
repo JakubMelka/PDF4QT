@@ -567,7 +567,12 @@ public:
             // The discovery run (no victim) starts the detection
             return !current;
         }
-        return true;
+
+        // THE STEP ENDS WHILE THE WORK RUNS: the end of the detection comes by the event loop, which has not run since
+        // the start - the step after this one (and the end of the application of the victim "end") meets a running
+        // detection. Without the victim the tool must still be there.
+        current = gui(run);
+        return !current || (current->isOwnRunActive() && current->getSession() && current->getSession()->isDetecting());
     }
 
     /// "Prepare Pages" with the REAL question r1.7 open: the page with the text layer changed (a manual crop), the

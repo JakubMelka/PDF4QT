@@ -123,6 +123,10 @@ public:
     /// The texts of a cell of the frame (pure: from the values of the page)
     static QString getCellText(Column column, PDFInteger pageIndex, const PDFScanPreparationPageFacts& facts, const PDFScanPreparationPageSettings& settings);
 
+    /// The cell for a screen reader: its text, a cell with a dash or without a text says its state in words ("not
+    /// detected yet", "no detected skew", "not straightened", "no warnings")
+    static QString getCellAccessibleText(Column column, PDFInteger pageIndex, const PDFScanPreparationPageFacts& facts, const PDFScanPreparationPageSettings& settings);
+
     /// "1.21°" (two decimals, PDFAppLocale)
     static QString formatAngle(double angle);
 
