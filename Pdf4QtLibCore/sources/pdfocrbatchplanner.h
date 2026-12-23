@@ -33,6 +33,7 @@
 #include <QStringList>
 
 #include <optional>
+#include <vector>
 
 namespace pdf
 {
@@ -57,6 +58,17 @@ public:
     /// returned (isTruncated). The files are absolute cleaned paths sorted without case. Failed: the folder is no
     /// folder; Canceled: \p control said so (nothing is returned).
     static PDFOCRBatchFolderScan scanFolder(const QString& folder, int depth, const PDFOperationControl* control);
+
+    /// Tighter bounds of one scan. A value over the bound of the application (the default of its field) is that bound
+    /// and a value below zero is 0, so a caller can only make a scan smaller, never larger.
+    struct FolderScanLimits
+    {
+        int maximumEntries = PDFOCRBatchJob::MAXIMUM_FOLDER_ENTRIES;    ///< Entries looked at in the whole scan (not per folder)
+        int maximumFiles = PDFOCRBatchJob::MAXIMUM_FILES;               ///< Files returned
+    };
+
+    /// scanFolder with tighter bounds
+    static PDFOCRBatchFolderScan scanFolder(const QString& folder, int depth, const FolderScanLimits& limits, const PDFOperationControl* control);
 
     /// What the plan reads: plain values copied in the thread of the job
     struct PlanInput
@@ -88,9 +100,21 @@ public:
 
     /// PDFOCRBatchJob::getPathKey of \p absolute with the keys of its folders kept in \p folderKeys (one cache per call
     /// of addFiles or per plan): a file that is no link and has no "~" in its name (a short name of Windows) has the key
-    /// of its canonical folder with its name - one question to the system per folder, not per file. A link, a junction
-    /// and a name with "~" are asked whole. Empty without a folder that exists.
+    /// of its canonical folder with its name - the folder is asked once, the file only whether it is a link. A link, a
+    /// junction and a name with "~" are asked whole. Empty without a folder that exists.
     static QString getPathKey(const QString& absolute, QHash<QString, QString>* folderKeys);
+
+    /// getPathKey of every name, in their order; the files are asked by several threads (stage O7: 10 000 names of one
+    /// call of addFiles are 10 000 questions to the system, a network folder answers each of them slowly)
+    static std::vector<QString> getPathKeys(const QStringList& absolute, QHash<QString, QString>* folderKeys);
+
+private:
+    /// The key of a path that has to be asked whole (a link, a junction, a name with "~"); null = the key is the one of
+    /// its folder with its name (getFolderPathKey)
+    static std::optional<QString> getWholePathKey(const QString& absolute);
+
+    /// The key of the folder (kept in \p folderKeys) with the name of the file
+    static QString getFolderPathKey(const QString& absolute, QHash<QString, QString>* folderKeys);
 };
 
 }   // namespace pdf

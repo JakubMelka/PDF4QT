@@ -23,6 +23,8 @@
 #include "pdfapppreparetable.h"
 #include "pdfappdocumentpanels_common.h"
 #include "pdfapplocale.h"
+#include "pdfappocrannouncer.h"
+#include "pdfappocrtablesort.h"
 #include "pdfappplaintext.h"
 #include "pdfdeferreddeletion.h"
 #include "pdfthemecolors.h"
@@ -238,6 +240,7 @@ QVariant PDFAppPrepareTableModel::data(const QModelIndex& index, int role) const
         case Qt::DisplayRole:
         case Qt::ToolTipRole:
         case Qt::EditRole:
+        case Qt::AccessibleTextRole:
             break;
 
         default:
@@ -263,6 +266,51 @@ QVariant PDFAppPrepareTableModel::data(const QModelIndex& index, int role) const
         // A tooltip is plain text (R13b-1: the one helper of the application)
         const QString warnings = column == WarningsColumn ? getPageWarningsText(facts) : QString();
         return warnings.isEmpty() ? QVariant() : QVariant(PDFAppPlainText::toToolTip(warnings));
+    }
+    if (role == Qt::AccessibleTextRole)
+    {
+        return getCellAccessibleText(column, pageIndex, facts, settings);
+    }
+    return getCellText(column, pageIndex, facts, settings);
+}
+
+QString PDFAppPrepareTableModel::getCellAccessibleText(Column column, PDFInteger pageIndex, const PDFScanPreparationPageFacts& facts, const PDFScanPreparationPageSettings& settings)
+{
+    // A cell with a dash or without a text says its state in words
+    switch (column)
+    {
+        case ClassColumn:
+            if (!facts.isDetected)
+            {
+                // The detection of the page failed or refused it (too large): the class does not come (R14b-3)
+                const bool isFailed = facts.warnings & quint32(PDFScanPreparationWarning::DetectionFailed);
+                return isFailed ? tr("not detected") : tr("not detected yet");
+            }
+            break;
+
+        case DetectedSkewColumn:
+            if (!PDFAppPrepareTableSortKey::isDetectedSkewShown(facts))
+            {
+                return tr("no detected skew");
+            }
+            break;
+
+        case AppliedSkewColumn:
+            if (!settings.isDeskewOn)
+            {
+                return tr("not straightened");
+            }
+            break;
+
+        case WarningsColumn:
+            if (getPageWarningsText(facts).isEmpty())
+            {
+                return tr("no warnings");
+            }
+            break;
+
+        default:
+            break;
     }
     return getCellText(column, pageIndex, facts, settings);
 }
@@ -704,44 +752,11 @@ bool PDFAppPrepareTableTree::edit(const QModelIndex& index, EditTrigger trigger,
 
 void PDFAppPrepareTableTree::keyPressEvent(QKeyEvent* event)
 {
-    QHeaderView* headerView = header();
-    if (event->modifiers() == Qt::ControlModifier && headerView && isSortingEnabled() && state() != QAbstractItemView::EditingState)
+    // The header is not reached by the keyboard: Ctrl and the arrows sort
+    if (event->modifiers() == Qt::ControlModifier && state() != QAbstractItemView::EditingState && PDFAppOcrTableSort::sortByKey(this, event))
     {
-        // The header is not reached by the keyboard: Ctrl and the arrows sort (the column before / after in the
-        // direction of the layout)
-        const int column = headerView->sortIndicatorSection();
-        const Qt::SortOrder order = headerView->sortIndicatorOrder();
-        const bool isRightToLeft = layoutDirection() == Qt::RightToLeft;
-        switch (event->key())
-        {
-            case Qt::Key_Left:
-            case Qt::Key_Right:
-            {
-                const bool isNext = (event->key() == Qt::Key_Right) != isRightToLeft;
-                const int newColumn = std::clamp(column + (isNext ? 1 : -1), 0, PDFAppPrepareTableModel::ColumnCount - 1);
-                if (newColumn != column)
-                {
-                    headerView->setSortIndicator(newColumn, order);
-                }
-                event->accept();
-                return;
-            }
-
-            case Qt::Key_Up:
-            case Qt::Key_Down:
-            {
-                const Qt::SortOrder newOrder = event->key() == Qt::Key_Up ? Qt::AscendingOrder : Qt::DescendingOrder;
-                if (newOrder != order)
-                {
-                    headerView->setSortIndicator(column, newOrder);
-                }
-                event->accept();
-                return;
-            }
-
-            default:
-                break;
-        }
+        event->accept();
+        return;
     }
     BaseClass::keyPressEvent(event);
 }
@@ -785,6 +800,7 @@ PDFAppPrepareTableView::PDFAppPrepareTableView(PDFScanPreparationSession* sessio
     header->setSortIndicator(PDFAppPrepareTableModel::PageColumn, Qt::AscendingOrder);
     header->setSortIndicatorShown(true);
     m_tree->setSortingEnabled(true);
+    new PDFAppOcrTableSort(m_tree, Qt::NoModifier);     // Announces the sort, a child of the table
     layout->addWidget(m_tree, 1);
 
     // The note of the frame r1.2 (the toolbar button is "Copy to checked")
@@ -908,6 +924,10 @@ void PDFAppPrepareTableView::onEditResult(const QString& reason)
     {
         m_refusalLabel->setText(reason);
         m_refusalLabel->setVisible(!reason.isEmpty());
+    }
+    if (PDFAppOcrAnnouncer* announcer = PDFAppOcrAnnouncer::get(m_tree))
+    {
+        announcer->announce(reason);
     }
 }
 

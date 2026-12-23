@@ -26,8 +26,10 @@
 #include "pdfapplocale.h"
 #include "pdfappmainwindow.h"
 #include "pdfappnavigator.h"
+#include "pdfappocrannouncer.h"
 #include "pdfappocrfeatures.h"
 #include "pdfappocrlanguagemanagerdialogs.h"
+#include "pdfappocrtablesort.h"
 #include "pdfappocrworkspace.h"
 #include "pdfapppagelayout.h"
 #include "pdfappplaintext.h"
@@ -75,7 +77,7 @@ public:
     static constexpr int MODELS_WIDTH = 96;
     static constexpr int ORIGIN_WIDTH = 170;
     static constexpr int VERSION_WIDTH = 120;
-    static constexpr int SIZE_WIDTH = 80;
+    static constexpr int BYTES_WIDTH = 80;         ///< Not SIZE_WIDTH: a macro of <stdint.h> (C23) on glibc
     static constexpr int STATE_WIDTH = 230;
 
     static QVBoxLayout* createColumn(QWidget* widget, int spacing)
@@ -307,7 +309,7 @@ QString PDFAppOcrLanguageTexts::getTitle()
 
 QString PDFAppOcrLanguageTexts::getSubtitle()
 {
-    return tr("Built-in models work without the internet. Other models are downloaded from the official Tesseract repositories (tessdata_fast, tessdata_best) according to the catalog shipped with the application; every file is verified by its size and SHA-256. Documents and recognized text are never sent anywhere.");
+    return tr("Built-in models work without the internet. Other models are downloaded from the official Tesseract repositories (tessdata_fast, tessdata, tessdata_best) according to the catalog shipped with the application; every file is verified by its size and SHA-256. Documents and recognized text are never sent anywhere.");
 }
 
 QString PDFAppOcrLanguageTexts::getSearchPlaceholder()
@@ -1104,7 +1106,7 @@ PDFAppOcrLanguageManagerDialog::PDFAppOcrLanguageManagerDialog(PDFOCRRuntime* ru
     header->resizeSection(PDFAppOcrLanguageTableModel::ModelsColumn, Helper::MODELS_WIDTH);
     header->resizeSection(PDFAppOcrLanguageTableModel::OriginColumn, Helper::ORIGIN_WIDTH);
     header->resizeSection(PDFAppOcrLanguageTableModel::VersionColumn, Helper::VERSION_WIDTH);
-    header->resizeSection(PDFAppOcrLanguageTableModel::SizeColumn, Helper::SIZE_WIDTH);
+    header->resizeSection(PDFAppOcrLanguageTableModel::SizeColumn, Helper::BYTES_WIDTH);
     header->resizeSection(PDFAppOcrLanguageTableModel::StateColumn, Helper::STATE_WIDTH);
 
     // A click on a column header sorts the rows by it (the model keeps the selection and the current row on their
@@ -1113,6 +1115,11 @@ PDFAppOcrLanguageManagerDialog::PDFAppOcrLanguageManagerDialog(PDFOCRRuntime* ru
     header->setSortIndicatorShown(true);
     header->setSectionsClickable(true);
     m_view->setSortingEnabled(true);
+
+    // The header is not reached by the keyboard: Alt and the arrows sort (Ctrl and the arrows move the current row of
+    // the selection of more rows); a child of the table
+    new PDFAppOcrTableSort(m_view, Qt::AltModifier);
+    m_view->setAccessibleDescription(tr("Alt with the arrow keys sorts by another column or changes the order."));
     layout->addWidget(m_view);
 
     // The detail line of the selection (texts of the models: plain text)
@@ -1420,6 +1427,48 @@ void PDFAppOcrLanguageManagerDialog::applyRequest(const PDFOCRLanguageManagerReq
     rebuildRows();
 }
 
+void PDFAppOcrLanguageManagerDialog::setRequester(QObject* requester)
+{
+    if (PDFDeferredDeletion::isRetired(this))
+    {
+        return;
+    }
+
+    // The previous requester is forgotten by the handle (it may be in its destructor)
+    disconnect(m_requesterConnection);
+    m_requesterConnection = QMetaObject::Connection();
+    m_isRequesterDeleted = false;
+    if (requester)
+    {
+        m_requesterConnection = PDFDeferredDeletion::connect(PDFDeferredDeletion::getNotifier(requester), &PDFLifetimeNotifier::aboutToBeDeleted, this,
+                                                             &PDFAppOcrLanguageManagerDialog::onRequesterGone);
+    }
+}
+
+void PDFAppOcrLanguageManagerDialog::onRequesterGone(QObject* requester)
+{
+    // The requester (or its page, tool, tab, window) is closed: the dialog and its question go with it, nothing is asked
+    if (PDFDeferredDeletion::isRetired(requester))
+    {
+        PDFDeferredDeletion::retire(this);
+        return;
+    }
+
+    // It was deleted without a retire: this runs inside its destructor - no focus moves and no window is hidden now, the
+    // dialog is retired from the event loop
+    m_isRequesterDeleted = true;
+    QMetaObject::invokeMethod(this, &PDFAppOcrLanguageManagerDialog::onRequesterDeleted, Qt::QueuedConnection);
+}
+
+void PDFAppOcrLanguageManagerDialog::onRequesterDeleted()
+{
+    // Not when another requester has asked meanwhile
+    if (m_isRequesterDeleted)
+    {
+        PDFDeferredDeletion::retire(this);
+    }
+}
+
 void PDFAppOcrLanguageManagerDialog::refresh()
 {
     rebuildRows();
@@ -1488,6 +1537,11 @@ void PDFAppOcrLanguageManagerDialog::setError(const QString& text)
     if (m_errorRow)
     {
         m_errorRow->setVisible(!text.isEmpty());
+    }
+    if (PDFAppOcrAnnouncer* announcer = text.isEmpty() ? nullptr : PDFAppOcrAnnouncer::get(this))
+    {
+        // The row appears away from the focus
+        announcer->announce(text);
     }
 }
 
@@ -1558,6 +1612,20 @@ void PDFAppOcrLanguageManagerDialog::updateState()
         m_progressBar->setValue(isKnown ? int(std::clamp<qint64>(qint64(100) * progress.receivedBytes / progress.totalBytes, 0, 100)) : 0);
         m_progressBar->setAccessibleDescription(progressText);
     }
+
+    // Stage O7, for a screen reader: the start, the progress and the end of the downloads (a failed one is told by
+    // onDownloadFinished)
+    if (PDFAppOcrAnnouncer* announcer = PDFAppOcrAnnouncer::get(this); announcer && announcer->isWorkWanted())
+    {
+        PDFAppOcrAnnouncer::Work work;
+        work.isRunning = progress.models > 0;
+        work.done = progress.receivedBytes;
+        work.total = progress.totalBytes;
+        work.name = tr("Download");
+        work.startText = progress.models == 1 ? tr("The download of %Ln model has started.", nullptr, progress.models) : tr("The download of %Ln models has started.", nullptr, progress.models);
+        work.endText = tr("The download has ended.");
+        announcer->updateWork(work);
+    }
 }
 
 void PDFAppOcrLanguageManagerDialog::onFilterChanged()
@@ -1620,9 +1688,25 @@ void PDFAppOcrLanguageManagerDialog::onRecognitionCountChanged()
 void PDFAppOcrLanguageManagerDialog::onDownloadFinished(const QString& modelId, bool isSuccess, const QString& message)
 {
     // The state of the row says it ("Error – <reason>"); the list follows by the refresh of the runtime
-    Q_UNUSED(modelId);
-    Q_UNUSED(isSuccess);
-    Q_UNUSED(message);
+    if (!isSuccess && !PDFDeferredDeletion::isRetired(this))
+    {
+        // Stage O7: a screen reader is told of a failure (never of a download the user canceled), before the end
+        const PDFAppOcrLanguageManagerOpener* opener = PDFAppOcrLanguageManagerOpener::get(m_runtime.data());
+        PDFAppOcrAnnouncer* announcer = PDFAppOcrAnnouncer::get(this);
+        if (announcer && !(opener && opener->isCanceledDownload(modelId)))
+        {
+            QString name = modelId;
+            for (const PDFOCRModelInfo& model : m_models)
+            {
+                if (model.id == modelId)
+                {
+                    name = model.name;
+                    break;
+                }
+            }
+            announcer->announce(tr("The model %1 was not downloaded: %2").arg(name, PDFAppOcrLanguageManagerHelper::cut(message)));
+        }
+    }
     updateState();
 }
 
@@ -2147,7 +2231,14 @@ bool PDFAppOcrLanguageManagerOpener::openLanguageManager(const PDFOCRLanguageMan
         return false;
     }
 
-    QWidget* window = PDFAppOcrLanguageManagerHelper::findWindow(request.requester.data());
+    // A closed requester asks for nothing any more
+    QObject* requester = request.requester.data();
+    if (PDFDeferredDeletion::isRetired(requester))
+    {
+        return false;
+    }
+
+    QWidget* window = PDFAppOcrLanguageManagerHelper::findWindow(requester);
     if (!window)
     {
         return false;
@@ -2164,9 +2255,10 @@ bool PDFAppOcrLanguageManagerOpener::openLanguageManager(const PDFOCRLanguageMan
     }
     m_dialogs = std::move(dialogs);
 
-    // A second request raises the open one
+    // A second request raises the open one, which follows the new requester from now on
     if (PDFAppOcrLanguageManagerDialog* dialog = getDialog(window))
     {
+        dialog->setRequester(requester);
         dialog->applyRequest(request);
         dialog->raise();
         dialog->activateWindow();
@@ -2176,6 +2268,10 @@ bool PDFAppOcrLanguageManagerOpener::openLanguageManager(const PDFOCRLanguageMan
     PDFAppOcrLanguageManagerDialog* dialog = new PDFAppOcrLanguageManagerDialog(runtime, request, window);
     PDFDeferredDeletion::setOwner(dialog, this);
     m_dialogs.push_back(dialog);
+
+    // A child of the window, but it goes with who asked for it (a row of a page, a panel of a tool: with the page, the
+    // tool, the tab)
+    dialog->setRequester(requester);
 
     // Modal to its window only (R13b-10, navrh.md 398 "scrim over the whole window"): a download of minutes blocks no
     // other window, and another window opens a dialog of its own. Shown without a nested event loop; the answer retires
@@ -2209,7 +2305,7 @@ void PDFAppOcrLanguageManagerContribution::attach(QToolButton* button, PDFDocume
     Q_UNUSED(button);
     Q_UNUSED(gui);
 
-    // The opener belongs to the runtime (a child of it), not to the toolbar: it outlives the tool, as the dialog does
+    // The opener belongs to the runtime (a child of it), not to the toolbar: it outlives the tool (the dialog does not)
     if (workspace)
     {
         PDFAppOcrLanguageManagerOpener::install(workspace->getRuntime());

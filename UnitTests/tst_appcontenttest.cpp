@@ -29,6 +29,7 @@
 #include "pdfappbuiltintools.h"
 #include "pdfdocumenttoolregistry.h"
 #include "applocaleguard.h"
+#include "ocrmodelfolderguard.h"
 #include "pdfapppagelayout.h"
 #include "pdfappcontext.h"
 #include "pdfapphelpcatalog.h"
@@ -42,6 +43,8 @@
 #include "pdfapproute.h"
 #include "pdfapproutetable.h"
 #include "pdfappsearchengine.h"
+#include "pdfappsettingrow.h"
+#include "pdfappsettingssection_general.h"
 #include "pdfapptab.h"
 #include "pdfappwhatsnewpage.h"
 #include "pdfappworkspace.h"
@@ -272,6 +275,8 @@ public:
 
     /// The synchronous deletion detector of step A (the first member: on before the context and the window exist)
     pdftest::AppDeletionCheck deletionCheck;
+    /// The rows that show Settings / General do not read the OCR models of the person who runs the test
+    pdftest::OcrModelFolderGuard modelFolders;
     std::unique_ptr<pdf::PDFAppContext> context;
     QPointer<pdf::PDFAppMainWindow> window;
 
@@ -3942,8 +3947,9 @@ void AppContentTest::helpLinks()
                     }
                     if (route.getSegment(0) == QStringLiteral("settings") && !route.getFragment().isEmpty())
                     {
-                        // The anchor of a setting row exists
-                        bool isKnown = false;
+                        // The anchor of a setting row exists; a row without a setting has the anchor of its section
+                        // (that the page shows it is a row of UnitTestsAppToolOcrHelp)
+                        bool isKnown = route.getSegment(1) == QStringLiteral("general") && route.getFragment() == pdf::PDFAppGeneralSettingsSection::getTextRecognitionAnchor();
                         for (const pdf::PDFSettingDefinition* definition : registry->getSectionDefinitions(route.getSegment(1)))
                         {
                             isKnown = isKnown || definition->getAnchor() == route.getFragment();
@@ -4270,34 +4276,15 @@ void AppContentTest::helpImplementedToolsHaveTopics()
     const QStringList tools = pdf::PDFDocumentToolRegistry::getImplementedTools();
     QVERIFY(tools.contains(QStringLiteral("optimize.compress")));
 
-    // The tools released before their topic is written (stage O7 of the OCR tools: released 2026-12-22, the package HELP
-    // of the same stage writes the topics). Their pages open the page Tools until then. The list is exact: a topic that
-    // comes makes this row fail, and its tool leaves the list for the rule of all the others - at the end of the stage
-    // the list is empty and goes away.
-    const QStringList pending = { QStringLiteral("convert.ocr"), QStringLiteral("convert.ocr-batch"), QStringLiteral("pages.prepare-scans") };
-    for (const QString& toolId : pending)
-    {
-        const pdf::PDFDocumentToolCatalogEntry* tool = pdf::PDFDocumentToolCatalog::findTool(toolId);
-        QVERIFY2(tool, qPrintable(toolId));
-        QVERIFY2(tools.contains(toolId), qPrintable(toolId));
-        QVERIFY2(!catalog->findTopic(tool->getHelpTopic()), qPrintable(toolId));
-        QCOMPARE(pdf::PDFAppHelpCatalog::getToolPageTopic(toolId), QStringLiteral("tools"));
-        QVERIFY(catalog->findTopic(QStringLiteral("tools")));
-    }
-
     for (const QString& toolId : tools)
     {
-        if (pending.contains(toolId))
-        {
-            continue;
-        }
-
         const pdf::PDFDocumentToolCatalogEntry* tool = pdf::PDFDocumentToolCatalog::findTool(toolId);
         QVERIFY(tool);
         const pdf::PDFAppHelpTopic* topic = catalog->findTopic(tool->getHelpTopic());
         QVERIFY2(topic, qPrintable(toolId));
         QCOMPARE(topic->categoryId, QStringLiteral("tools"));
         QVERIFY2(topic->related.contains(QStringLiteral("/tools/") + toolId), qPrintable(toolId));
+        QCOMPARE(pdf::PDFAppHelpCatalog::getToolPageTopic(toolId), tool->getHelpTopic());
     }
 }
 

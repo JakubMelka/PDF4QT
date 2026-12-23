@@ -124,9 +124,31 @@ public:
             GUI::setResultOpener(GUI::ResultOpener());
         }
 
+        // The list of the models is read by a worker; its end (modelsRefreshed) makes the tab tell its state again:
+        // confirmStateChanged, statusTextChanged and batchStateChanged came in this step or in the next one, as the
+        // worker decided (O7, row 23: "the emission differs in the run"). The read started by the new folders ends before
+        // the tab is made, the tab then hears a read of its own, and the step ends after it.
+        if (!waitForModels(run))
+        {
+            return false;
+        }
         run.toolTab = run.window->createToolTab(toolId(), nullptr);
         Steps::settle();
-        return run.toolTab && gui(run) && gui(run)->getJob();
+        if (!gui(run) || !gui(run)->getJob())
+        {
+            return false;
+        }
+        runtime->refreshModels();
+        return waitForModels(run) && gui(run) && gui(run)->getJob();
+    }
+
+    /// The runtime has read its list of the models and every tab has heard of it
+    static bool waitForModels(ToolPagesLifetimeRun& run)
+    {
+        QPointer<pdf::PDFOCRRuntime> runtime = run.fixture->context->getOcrRuntime();
+        const bool isRead = Steps::wait(run, [runtime]() { return !runtime || (runtime->isModelListReady() && !runtime->isModelRefreshRunning()); }) && runtime;
+        Steps::settle();
+        return isRead;
     }
 
     static constexpr const char* RUN_SCENARIO = "ocrbatchrun";

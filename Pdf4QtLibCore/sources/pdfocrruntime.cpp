@@ -22,6 +22,7 @@
 
 #include "pdfocrruntime.h"
 #include "pdfocrtask.h"
+#include "pdfthreadannotations.h"
 #include "pdfutils.h"
 
 #include <QMutex>
@@ -93,6 +94,12 @@ PDFOCRRecognitionLease::~PDFOCRRecognitionLease()
     QMutexLocker lock(&m_link->mutex);
     if (PDFOCRRuntime* runtime = m_link->runtime)
     {
+        // This thread (a worker of the pool as a rule) writes the functor into the posted event, the thread of
+        // the runtime reads it when the event is delivered: the queue of posted events of Qt orders the two, which
+        // the race detectors do not see. The functor carries only the pointer; what the slot touches belongs to
+        // the thread of the runtime. The event is posted under the mutex, so before shutdown clears the pointer:
+        // an event not delivered yet is removed with its receiver (~QObject), never called on a dead runtime.
+        PDFThreadAnnotations::TransportScope transportScope;
         QMetaObject::invokeMethod(runtime, [runtime]() { runtime->onRecognitionLeaseEnded(); }, Qt::QueuedConnection);
     }
 }

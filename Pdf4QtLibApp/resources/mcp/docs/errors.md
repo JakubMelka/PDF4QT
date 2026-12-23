@@ -58,6 +58,14 @@ PDF4QT reports two kinds of errors:
 | "Another change of the page content of this document runs or waits for the user's answer …" (`edit.content`) | One change of the page content of a document runs or waits for the user at a time | Wait for the answer, then call again |
 | "PDF4QT holds the previews of other changes of the page content, which run or wait for the user's answer …" (`edit.content`) | The changes of other documents, which run or wait for the user, hold as many images of their pages as PDF4QT keeps at once | Try again later, when they have ended |
 | "… See pdf4qt://docs/tools/edit.md for the operations and their keys." (`edit.content`) | The script failed; the start of the text names the operation and its key; nothing was written | Fix the operation by the reference |
+| "PDF4QT recognizes text already …" (`convert.ocr`) | The user, a batch or another call recognizes text; one recognition of an assistant runs at a time. Nothing ran | Try again later; do not repeat the call at once |
+| "These language models are not installed: …" / "PDF4QT knows no language model …" (`convert.ocr`) | A model of a language of `languages` (or of the settings) is missing for the `profile`; nothing ran and nothing is downloaded | Tell the user to install it in PDF4QT in Settings > Language models of text recognition, or use installed languages |
+| "Nothing was written, because … pages could not be recognized (page 3: …)" / "No page could be recognized (…)" (`convert.ocr`) | Some pages failed; the text names them with their reasons | Tell the user; `allowFailedPages` `true` writes the other pages, `reduceLargePages` `true` recognizes a page, which is too large, with a lower resolution |
+| "The document changed in PDF4QT while the tool ran, so nothing was written …" (`convert.ocr`) | The user changed the document during the recognition; the pages are not recognized again by themselves | Tell the user; call again when the user has finished |
+| "A form field of the document is open for editing in PDF4QT …" (`convert.ocr`) | The text of the field may not be in the document yet, and a call does not end the editing of the user; nothing ran | Ask the user to finish the field, then call again; `return_text` works also meanwhile |
+| "The document is certified and its certification allows no change at all …" (`convert.ocr`) | The certification (P 1) allows not even a copy with a text layer; nothing ran | Use `result` `return_text` |
+| "The document declares …, and PDF4QT cannot keep that conformance …" (`convert.ocr`) | A text layer takes the declaration PDF/A or PDF/UA away, so the document itself is not changed; nothing ran | Tell the user; use `result` `save_copy` with a `path` |
+| "ocr.pages: expected an object …" (`convert.ocr`) | `pages` is an object as in the other actions of `convert`, not a text | Use `{"pages": "1-3,7"}` |
 | "The tab of the document was closed" | The user closed the document while the call ran | Tell the user |
 | "… has unsaved changes …" (`view.close`) | Closing would lose the user's changes | Ask the user to save or to close the tab |
 | "The user has unsaved work in a tool …" (`view.close`, `view.navigate`) | A tool open in the document holds unsaved work of the user (temporary measurements, a drawing, edited pages); closing or leaving it would lose it | Ask the user to finish or close the tool |
@@ -93,6 +101,7 @@ PDF4QT reports two kinds of errors:
 | Limit | Value |
 | --- | --- |
 | Pages of `text.get_text` per call | 50 (and 1000000 characters) |
+| `convert.ocr` | `return_text`: 50 pages and 1000000 characters per call; 32 languages; 100 pages with a reason in `issues`; one recognition at a time |
 | Results of `text.search` | 500 |
 | Items of `annotations.add` | 500 |
 | Pages of `render.overview` | 24 |

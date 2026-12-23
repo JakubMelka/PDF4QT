@@ -214,6 +214,10 @@ public:
     /// The accessible description of the page state
     QString getStateDescription() const;
 
+    /// The keys of the canvas for a screen reader (stage O7; no frame): the accessible interface of the canvas adds
+    /// them to its description
+    static QString getKeysText();
+
     /// The reason of the last refused drag or key (empty = none); the GUI shows it in the status bar
     const QString& getRefusalText() const { return m_refusalText; }
 

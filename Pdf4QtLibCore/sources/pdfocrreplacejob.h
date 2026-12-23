@@ -31,12 +31,15 @@
 #include <QPointer>
 #include <QString>
 
+#include <map>
+#include <set>
 #include <vector>
 
 namespace pdf
 {
 
 class PDFOCRDocumentState;
+class PDFOCRTaskRunner;
 
 /// What Replace All replaces and where: the key and the pages of its dialog
 struct PDF4QTLIBCORESHARED_EXPORT PDFOCRReplaceRequest
@@ -56,8 +59,7 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRReplaceReport
     std::vector<PDFInteger> leftOutPages;   ///< Pages that could not be edited any more at the end (P4)
 };
 
-/// REPLACE ALL OUTSIDE OF THE GUI THREAD (GUI_overhaul/k_udelani.md, item 28; stage O7). DECLARED by K13, BUILT by the
-/// package PERF. The tab Find owns one job and calls it in place of PDFOCRSession::replaceAll in
+/// REPLACE ALL OUTSIDE OF THE GUI THREAD (stage O7). The tab Find owns one job and calls it in place of PDFOCRSession::replaceAll in
 /// PDFAppOcrFindPart::runReplaceConfirmed; the dialog, its texts and its pages do not change. The synchronous
 /// replaceAll stays as it is for its other callers (the dialog of the old application, UnitTestsOCR).
 ///
@@ -74,8 +76,10 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRReplaceReport
 ///        /// Replaces the records of the pages by \p pages as ONE undo step \p text: the pages that may be edited and
 ///        /// have a record; the records are moved in. \returns the pages replaced
 ///        std::vector<PDFInteger> replacePageRecords(std::vector<std::pair<PDFInteger, PDFOCRPageResult>> pages, const QString& text);
-///    built on PDFOCRSession::edit, so the byte budget of the history (item 102), the dirty flag and the signals are
-///    the ones of every edit. The text of the step is the one of today ("Replace all").
+///    with the byte budget of the history (item 102), the dirty flag and the signals of every edit
+///    (PDFOCRSession::edit). Built: the work prepares the records with the copies the step needs (prepareRecord) and the
+///    job hands them to replacePreparedRecords, which only moves them - edit copies and frees every word of 2 000 pages
+///    in the GUI thread, 400 ms. The text of the step is the one of today ("Replace all").
 ///  - P4 AN EDIT MEANWHILE WINS NOTHING AND LOSES NOTHING: the review is not blocked. The job hears of the changed
 ///    records (the signals of the state); a page changed after its copy is computed again from its new record before the
 ///    take-over; the last check and the take-over are one turn of the event loop. Before the take-over
@@ -107,10 +111,14 @@ public:
     /// Pages copied and computed at once (P1)
     static constexpr int WINDOW_PAGES = 32;
 
-    /// Done = started, the end comes by finished; NotBuilt until the package PERF
+    /// Done = started, the end comes by finished. Refused with the reason: no document, no text to find, a run that
+    /// has not ended (also a stopped one until its report)
     PDFOCRPartOutcome start(const PDFOCRReplaceRequest& request);
 
+    /// See P5; nothing without a run and during the take-over
     void stop();
+
+    /// From start until the report
     bool isRunning() const;
 
     /// Pages computed / of the request (0 / 0 without a run)
@@ -122,7 +130,44 @@ Q_SIGNALS:
     void finished(const pdf::PDFOCRReplaceReport& report);
 
 private:
+    /// Copies the next window of the waiting pages (at most WINDOW_PAGES pages and, after the first page, WINDOW_WORDS
+    /// words: a page may hold 200 000 words) and starts its work
+    void startWindow();
+
+    /// P3, P4: the last check, the one step and the report, in one turn of the event loop
+    void takeOver();
+
+    /// Forgets the run (the work is canceled, its result dropped); emits nothing
+    void clearRun();
+
+    /// Empties m_records; the records are freed in a thread of the pool
+    void releaseRecords();
+
+    void onWindowFinished(int generation);
+    void onSessionPageChanged(qint64 pageIndex);
+    void onSessionReplaced();
+    void onStopped();
+
+    /// Words copied in one turn (P8: a turn of at most 20 ms)
+    static constexpr qint64 WINDOW_WORDS = 20000;
+
+    /// A page with its new record
+    struct Record
+    {
+        PDFOCRSession::PreparedRecord page;
+        int occurrences = 0;
+    };
+
     QPointer<PDFOCRDocumentState> m_state;
+    PDFOCRTaskRunner* m_runner = nullptr;       ///< A child
+    PDFOCRReplaceRequest m_request;             ///< Its pages ascending, each once
+    std::set<PDFInteger> m_waitingPages;        ///< Not computed yet, or changed since
+    std::set<PDFInteger> m_windowPages;         ///< In the work now and not changed since their copy
+    std::map<PDFInteger, Record> m_records;     ///< The new records of the pages with an occurrence
+    std::set<PDFInteger> m_longLinePages;       ///< Left out: PDFOCRReviewEdits::isReplacementAlignable
+    bool m_isRunning = false;
+    bool m_isStopping = false;                  ///< The report Canceled is queued
+    bool m_isTakingOver = false;                ///< The step is being made: a stop comes too late
 };
 
 }   // namespace pdf

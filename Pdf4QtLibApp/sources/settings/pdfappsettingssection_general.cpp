@@ -21,10 +21,17 @@
 // SOFTWARE.
 
 #include "pdfappsettingssection_general.h"
+#include "pdfapplocale.h"
+#include "pdfappocrengine.h"
 #include "pdfapppagelayout.h"
 #include "pdfappsettingrow.h"
 #include "pdfapptranslator.h"
 #include "pdfdatabasenotifier.h"
+#include "pdfocrmodelmanager.h"
+#include "pdfocrmodelview.h"
+#include "pdfocrrepository.h"
+#include "pdfocrruntime.h"
+#include "pdfocrsettings.h"
 #include "pdfsettingdefinitions.h"
 #include "pdfsettingsrepository.h"
 #include "pdftoolrepository.h"
@@ -38,7 +45,9 @@
 #include <QPushButton>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <limits>
+#include <vector>
 
 namespace pdf
 {
@@ -74,6 +83,19 @@ public:
             return tr("1 recorded run");
         }
         return tr("%Ln recorded runs", nullptr, toPluralCount(runs));
+    }
+
+    static bool isLanguageModel(const PDFOCRModelInfo& model) { return !model.isOrientationData(); }
+
+    /// Number of the language models the language manager shows under its filter Installed and
+    /// built-in: without the orientation data, which are no language (linear in the models, at
+    /// most PDFOCRModelView::MAXIMUM_MODELS counted)
+    static int getInstalledModelCount(const PDFOCRRuntime* runtime)
+    {
+        PDFOCRModelViewFilter filter;
+        filter.state = PDFOCRModelViewState::InstalledAndBuiltIn;
+        const std::vector<PDFOCRModelInfo> models = PDFOCRModelView::filter(runtime->getModelManager()->getModels(), filter);
+        return int(std::count_if(models.cbegin(), models.cend(), &PDFAppGeneralSettingsSectionHelper::isLanguageModel));
     }
 };
 
@@ -198,6 +220,29 @@ QString PDFAppGeneralSettingsSection::getRunCountText(qint64 runs)
     return tr("%Ln runs recorded", nullptr, PDFAppGeneralSettingsSectionHelper::toPluralCount(runs));
 }
 
+QString PDFAppGeneralSettingsSection::getTextRecognitionDescription()
+{
+    return tr("The languages Recognize Text can read");
+}
+
+QString PDFAppGeneralSettingsSection::getModelCountText(int models)
+{
+    if (models <= 0)
+    {
+        return tr("no models installed");
+    }
+    if (models == 1)
+    {
+        return tr("1 model installed");
+    }
+    return tr("%Ln models installed", nullptr, models);
+}
+
+QString PDFAppGeneralSettingsSection::getNoEngineText()
+{
+    return tr("This build of PDF4QT cannot recognize text");
+}
+
 bool PDFAppGeneralSettingsSection::openClearHistoryDialog()
 {
     if (m_clearHistoryDialog)
@@ -235,6 +280,21 @@ void PDFAppGeneralSettingsSection::refresh(const QString& topic, const QString& 
     {
         updateLanguageRow();
     }
+    if (isEverything)
+    {
+        updateTextRecognitionRow();
+    }
+}
+
+bool PDFAppGeneralSettingsSection::eventFilter(QObject* watched, QEvent* event)
+{
+    if (event->type() == QEvent::Show && watched == m_textRecognitionRow && !m_isModelListRequested)
+    {
+        // Not inside of the show of the page
+        m_isModelListRequested = true;
+        QMetaObject::invokeMethod(this, &PDFAppGeneralSettingsSection::onTextRecognitionRowShown, Qt::QueuedConnection);
+    }
+    return BaseClass::eventFilter(watched, event);
 }
 
 void PDFAppGeneralSettingsSection::finishContent()
@@ -257,6 +317,20 @@ void PDFAppGeneralSettingsSection::finishContent()
     m_toolHistoryRow->setControlWidget(m_clearHistoryButton);
     group->addRow(m_toolHistoryRow);
 
+    // Language models of text recognition (stage O7): the number of the installed models
+    // and Manage OCR languages… (the text and the icon of the languages panel of the tool)
+    m_textRecognitionRow = new PDFAppSettingRow(tr("Language models of text recognition"), getTextRecognitionDescription(), getTextRecognitionAnchor());
+    m_textRecognitionRow->setSearchKeywords({ QStringLiteral("ocr"), QStringLiteral("recognize text"), QStringLiteral("language"),
+                                              QStringLiteral("model"), QStringLiteral("tesseract"), QStringLiteral("scan") });
+    m_manageLanguagesButton = PDFAppPageWidgets::createButton(tr("Manage OCR languages…"), QStringLiteral("languages"), false, nullptr);
+    m_manageLanguagesButton->setObjectName(QStringLiteral("manageOcrLanguagesButton"));
+    m_manageLanguagesButton->setAccessibleName(tr("Manage OCR languages"));
+    // Queued: the dialog is opened from the event loop, not inside of the click
+    connect(m_manageLanguagesButton.data(), &QPushButton::clicked, this, &PDFAppGeneralSettingsSection::onManageLanguagesRequested, Qt::QueuedConnection);
+    m_textRecognitionRow->setControlWidget(m_manageLanguagesButton);
+    m_textRecognitionRow->installEventFilter(this);
+    group->addRow(m_textRecognitionRow);
+
     // Tab goes from Suggest tools to Clear history… (the row is created after the
     // generic rows, so its button is last in the focus chain otherwise)
     PDFAppSettingRow* suggestRow = findRow(QStringLiteral("suggest-next-tools"));
@@ -264,14 +338,56 @@ void PDFAppGeneralSettingsSection::finishContent()
     {
         QWidget::setTabOrder(suggestRow->getControl()->getEditor(), m_clearHistoryButton);
     }
+    QWidget::setTabOrder(m_clearHistoryButton, m_manageLanguagesButton);
 
     if (PDFAppContext* context = getContext(); context && context->getTranslator())
     {
         PDFDeferredDeletion::connect(context->getTranslator(), &PDFAppTranslator::languageChanged, this, &PDFAppGeneralSettingsSection::updateLanguageRow);
     }
+    if (PDFAppContext* context = getContext(); context && context->getOcrRuntime())
+    {
+        // The runtime belongs to the application: a foreign sender
+        PDFOCRRuntime* runtime = context->getOcrRuntime();
+        PDFDeferredDeletion::connect(runtime, &PDFOCRRuntime::modelsRefreshed, this, &PDFAppGeneralSettingsSection::updateTextRecognitionRow);
+        PDFDeferredDeletion::connect(runtime, &PDFOCRRuntime::modelStatesChanged, this, &PDFAppGeneralSettingsSection::updateTextRecognitionRow);
+    }
 
     updateToolHistory();
     updateLanguageRow();
+    updateTextRecognitionRow();
+}
+
+void PDFAppGeneralSettingsSection::updateTextRecognitionRow()
+{
+    if (!m_textRecognitionRow || !m_manageLanguagesButton)
+    {
+        return;
+    }
+
+    PDFAppContext* context = getContext();
+    const PDFOCRRuntime* runtime = context ? context->getOcrRuntime() : nullptr;
+    const bool isAvailable = runtime && runtime->hasLanguageManager() && PDFAppOcrEngine::isEngineAvailable();
+
+    m_shownModelCount = -1;
+    QString description = getNoEngineText();
+    if (isAvailable)
+    {
+        description = getTextRecognitionDescription();
+        if (runtime->isModelListReady())
+        {
+            m_shownModelCount = PDFAppGeneralSettingsSectionHelper::getInstalledModelCount(runtime);
+            description = tr("%1 · %2").arg(description, getModelCountText(m_shownModelCount));
+        }
+    }
+
+    // A running download tells its progress several times per second: only a new text lays the page out again
+    if (m_textRecognitionRow->getDescription() != description)
+    {
+        m_textRecognitionRow->setDescription(description);
+    }
+    m_manageLanguagesButton->setEnabled(isAvailable);
+    m_manageLanguagesButton->setToolTip(isAvailable ? QString() : description);
+    m_manageLanguagesButton->setAccessibleDescription(description);
 }
 
 void PDFAppGeneralSettingsSection::updateToolHistory()
@@ -330,6 +446,58 @@ void PDFAppGeneralSettingsSection::onClearHistoryDialogFinished(int result)
     if (error.isError())
     {
         Q_EMIT statusMessageRequested(tr("The tool history could not be cleared: %1").arg(error.toString()));
+    }
+}
+
+void PDFAppGeneralSettingsSection::onTextRecognitionRowShown()
+{
+    PDFAppContext* context = getContext();
+    PDFOCRRuntime* runtime = context ? context->getOcrRuntime() : nullptr;
+    if (PDFDeferredDeletion::isRetired(this) || !runtime || !PDFAppOcrEngine::isEngineAvailable())
+    {
+        return;
+    }
+
+    // The folders are read off this thread, the end is modelsRefreshed (connected in finishContent)
+    if (!runtime->isShutDown() && !runtime->isModelListReady() && !runtime->isModelRefreshRunning())
+    {
+        runtime->refreshModels();
+    }
+}
+
+void PDFAppGeneralSettingsSection::onManageLanguagesRequested()
+{
+    PDFAppContext* context = getContext();
+    PDFOCRRuntime* runtime = context ? context->getOcrRuntime() : nullptr;
+    if (PDFDeferredDeletion::isRetired(this) || !runtime || !m_textRecognitionRow || !m_manageLanguagesButton || !m_manageLanguagesButton->isEnabled())
+    {
+        return;
+    }
+
+    // The user went elsewhere between the click and this call: a page replaced by another one is hidden at once and
+    // retired only by a later event (PDFAppTab::retireReplacedPages) - its button opens nothing any more
+    if (!m_manageLanguagesButton->isVisible())
+    {
+        return;
+    }
+
+    // The engine and the set of the last settings of Recognize Text (read only), no models: nothing is selected
+    PDFDatabase* database = context->getDatabase();
+    PDFOcrRepository repository(database);
+    const PDFOCRSettings settings(database ? &repository : nullptr);
+    const PDFOCRConfiguration configuration = settings.loadConfiguration(PDFOCRSettingsContext::create(PDFAppLocale::getUiLanguage(), runtime->getModelManager())).configuration;
+
+    PDFOCRLanguageManagerRequest request;
+    request.engineId = configuration.engineId;
+    request.profile = configuration.profile;
+    request.requester = m_textRecognitionRow.data();
+
+    // The opener shows its dialog (foreign code) over the window; the dialog goes with the row, so with the page
+    QPointer<PDFAppGeneralSettingsSection> guard(this);
+    const bool isOpen = runtime->openLanguageManager(request);
+    if (!isOpen && guard && !PDFDeferredDeletion::isRetired(this))
+    {
+        Q_EMIT statusMessageRequested(tr("The language manager is not available"));
     }
 }
 

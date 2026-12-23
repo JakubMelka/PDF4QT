@@ -201,6 +201,9 @@ private slots:
     // FX13d
     void installRefusesALinkAtTheTarget();
 
+    // Fix wave FX14a
+    void requestsTellNothingOfTheUser();
+
 private:
     static int getTimeLimit();
 
@@ -1341,6 +1344,45 @@ void OCRLanguagesTest::installRefusesALinkAtTheTarget()
     QVERIFY(!QFileInfo(target + QStringLiteral(".old")).exists() && !QFileInfo(target + QStringLiteral(".old")).isJunction());
     QVERIFY(test.getDownloadLeftovers().isEmpty());
     QVERIFY(QFile::remove(target) || QDir().rmdir(target));
+}
+
+void OCRLanguagesTest::requestsTellNothingOfTheUser()
+{
+    // FX14a (row 13 of the fix wave): the headers of every request of a download are the two of the application - the
+    // User-Agent and "Accept-Language: en". A request without Accept-Language is sent by Qt with the language of the
+    // system. Nothing names the user, the language of the system, a document or a folder. A plain download, one with
+    // redirects and one that fails.
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QByteArray body = createBody(900, 'n');
+    const PDFOCRCatalogEntry plain = pdftest::OcrTestNetwork::createEntry(QStringLiteral("xna"), QStringLiteral("Test NA"), PDFOCRModelProfile::Fast, body);
+    const PDFOCRCatalogEntry redirected = pdftest::OcrTestNetwork::createEntry(QStringLiteral("xnb"), QStringLiteral("Test NB"), PDFOCRModelProfile::Fast, body);
+    const PDFOCRCatalogEntry failing = pdftest::OcrTestNetwork::createEntry(QStringLiteral("xnc"), QStringLiteral("Test NC"), PDFOCRModelProfile::Fast, body);
+    LanguagesTestRuntime test(directory.path());
+    pdftest::OcrTestResponse response;
+    response.body = body;
+    test.network.setResponse(QUrl(plain.url), response);
+    response.redirects = 2;
+    test.network.setResponse(QUrl(redirected.url), response);
+    QVERIFY(test.prepare({ plain, redirected, failing }, getTimeLimit()));
+
+    test.runtime->downloadModels({ plain.id, redirected.id, failing.id });
+    QTRY_COMPARE_WITH_TIMEOUT(test.finishedDownloads.size(), 3, getTimeLimit());
+    QCOMPARE(test.downloadSuccesses.count(true), 2);
+
+    const std::vector<QNetworkRequest>& requests = test.network.getRequests();
+    QCOMPARE(int(requests.size()), 3);
+    for (const QNetworkRequest& request : requests)
+    {
+        QStringList headers;
+        for (const QByteArray& name : request.rawHeaderList())
+        {
+            headers << QString::fromLatin1(name).toLower() + QStringLiteral(": ") + QString::fromLatin1(request.rawHeader(name));
+        }
+        headers.sort();
+        QCOMPARE(headers, QStringList({ QStringLiteral("accept-language: en"), QStringLiteral("user-agent: PDF4QT OCR model downloader") }));
+        QVERIFY(!request.url().hasQuery() && !request.url().hasFragment() && request.url().userInfo().isEmpty());
+    }
 }
 
 QTEST_MAIN(OCRLanguagesTest)

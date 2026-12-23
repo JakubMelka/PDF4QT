@@ -53,6 +53,7 @@
 
 #include "pdfconstants.h"
 #include "pdfdocumentbuilder.h"
+#include "pdfexecutionpolicy.h"
 #include "pdfocrapplyplan.h"
 #include "pdfocrdocumentstate.h"
 #include "pdfocrengine.h"
@@ -3467,7 +3468,7 @@ void AppToolOcrSettingsTest::previewDialogDeletionOrder()
     auto releasePool = qScopeGuard([&release]() { release = true; QThreadPool::globalInstance()->waitForDone(); });
     for (int i = 0; i < threads; ++i)
     {
-        QThreadPool::globalInstance()->start([&release, &held]() { ++held; while (!release) { QThread::msleep(1); } });
+        pdf::PDFExecutionPolicy::startTask(QThreadPool::globalInstance(), [&release, &held]() { ++held; while (!release) { QThread::msleep(1); } });
     }
     QVERIFY(QTest::qWaitFor([&held, threads]() { return held == threads; }, timeout()));
 

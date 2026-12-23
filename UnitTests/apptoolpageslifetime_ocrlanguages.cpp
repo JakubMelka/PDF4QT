@@ -23,10 +23,11 @@
 // The lifetime scenario of the language manager (joint stage O5 + O6 + O8, package LANG): over Recognize Text the
 // manager of the window is opened, a model of the catalog is downloaded through the network of the test (a body that
 // never ends until it is canceled), Close asks the question of frame 121 and "Continue Downloading" keeps the dialog,
-// the tool is closed under the open dialog (the dialog belongs to the window), and Close with "Cancel Downloads and
-// Close" ends the downloads and the dialog (ocrlanguages). The network of the test is a child of the runtime (it dies
-// after the model manager, which aborts its replies); the model folders are folders of the fixture. Nothing is
-// recognized, nothing reaches the network.
+// Close with "Cancel Downloads and Close" ends the downloads and the dialog; then the manager is opened and downloads
+// again and the tool is closed under the open dialog: the dialog goes with the tool that asked for it, the download of
+// the runtime goes on (ocrlanguages). The network of the test is a child of the runtime (it dies after the model
+// manager, which aborts its replies); the model folders are folders of the fixture. Nothing is recognized, nothing
+// reaches the network.
 
 #include "apptoolpageslifetime.h"
 #include "ocrlanguagestestnetwork.h"
@@ -169,14 +170,15 @@ public:
         return isAnswered && current;
     }
 
-    /// The tool is closed (its Cancel) under the open dialog: the dialog belongs to the window and stays
+    /// The tool is closed (its Cancel) under the open dialog: the dialog goes with it, the download goes on
     static bool closeTool(ToolPagesLifetimeRun& run)
     {
         pdf::PDFAppToolToolbar* toolbar = Steps::toolbar(run);
         const bool isClicked = toolbar && Steps::click(toolbar->getCancelButton());
         Steps::wait(run, [&run]() { return !Steps::shell(run); });
         Steps::settle();
-        return isClicked && dialog(run);
+        pdf::PDFOCRRuntime* currentRuntime = runtime(run);
+        return isClicked && !dialog(run) && (!currentRuntime || currentRuntime->isDownloading());
     }
 
     /// Close with "Cancel Downloads and Close": the downloads end, the dialog is retired
@@ -209,8 +211,10 @@ void ToolPagesLifetimePackages::registerOcrLanguagesScenarios(std::vector<ToolPa
         steps->push_back(&H::openManager);
         steps->push_back(&H::download);
         steps->push_back(&H::closeAndContinue);
-        steps->push_back(&H::closeTool);
         steps->push_back(&H::closeAndCancel);
+        steps->push_back(&H::openManager);
+        steps->push_back(&H::download);
+        steps->push_back(&H::closeTool);
     };
     scenarios->push_back(languages);
 }

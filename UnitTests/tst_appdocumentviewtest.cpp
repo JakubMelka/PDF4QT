@@ -29,6 +29,7 @@
 
 #include "appasyncdialogs.h"
 #include "appdocumentfixture.h"
+#include "ocrmodelfolderguard.h"
 
 #include "pdfappannotationcontroller.h"
 #include "pdfappcommand.h"
@@ -2979,6 +2980,8 @@ void AppDocumentViewTest::panelDeletion()
 
     // The window deleted with an open panel and a queued command
     {
+        // Settings / General is shown: it does not read the OCR models of the person who runs the test
+        pdftest::OcrModelFolderGuard modelFolders;
         pdftest::AppDocumentFixture fixture;
         pdf::PDFAppDocumentTab* tab = ViewTestHelper::openReady(fixture, pdftest::AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Deletion2.pdf"), 2));
         QVERIFY(tab);

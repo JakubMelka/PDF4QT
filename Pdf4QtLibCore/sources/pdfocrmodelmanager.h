@@ -384,6 +384,13 @@ public:
     /// The bound of the redirects of one download (PDFOCRRuntime::MAXIMUM_DOWNLOAD_REDIRECTS)
     static constexpr int MAXIMUM_DOWNLOAD_REDIRECTS = 5;
 
+    /// What a request of a download tells the server besides its address: the User-Agent and the
+    /// Accept-Language. The language is a constant: without the header Qt sends the language of the
+    /// system (QLocale::system), which says something about the user the download has no use for.
+    /// Nothing else is set (no name of a user, of the system, of a document or of a folder).
+    static constexpr const char* DOWNLOAD_USER_AGENT = "PDF4QT OCR model downloader";
+    static constexpr const char* DOWNLOAD_ACCEPT_LANGUAGE = "en";
+
     /// The bytes received so far stay within the bound of the download: the size of the entry of
     /// the catalog, or MAXIMUM_MODEL_BYTES for an entry without a size (\p catalogBytes <= 0)
     static bool isDownloadWithinBound(qint64 receivedBytes, qint64 catalogBytes);

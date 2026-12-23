@@ -23,6 +23,7 @@
 #include "pdfappocrcanvas.h"
 #include "pdfappocraccessiblewords.h"
 #include "pdfapplocale.h"
+#include "pdfappocrannouncer.h"
 #include "pdfappocrfeatures.h"
 #include "pdfappocrpagedelegate.h"
 #include "pdfappocrregions.h"
@@ -242,16 +243,26 @@ bool PDFAppOcrCanvasArbiter::setActiveMode(PDFAppOcrCanvasMode* mode)
 
 void PDFAppOcrCanvasArbiter::removeMode(PDFAppOcrCanvasMode* mode)
 {
+    if (forgetMode(mode))
+    {
+        Q_EMIT activeModeChanged();
+    }
+}
+
+bool PDFAppOcrCanvasArbiter::forgetMode(PDFAppOcrCanvasMode* mode)
+{
     if (mode && m_grabMode == mode)
     {
         m_grabMode = nullptr;
     }
 
-    if (mode && m_activeMode == mode)
+    if (!mode || m_activeMode != mode)
     {
-        m_activeMode = nullptr;
-        Q_EMIT activeModeChanged();
+        return false;
     }
+
+    m_activeMode = nullptr;
+    return true;
 }
 
 void PDFAppOcrCanvasArbiter::setHitProvider(PDFAppOcrHitKind kind, PDFAppOcrCanvasHitProvider* provider)
@@ -808,6 +819,9 @@ PDFAppOcrCanvasPart::PDFAppOcrCanvasPart(PDFAppOcrWorkspace* workspace, QWidget*
     m_scrollArea = scrollArea;
     m_view = view;
     setFocusProxy(view);
+
+    // One stop of Tab: the view; a press beside the page gives the focus to it as well
+    scrollArea->setFocusProxy(view);
 
     PDFOCRDocumentState* state = workspace ? workspace->getState() : nullptr;
     m_state = state;
@@ -2120,6 +2134,16 @@ QString PDFAppOcrCanvasPart::getViewDescription() const
     return isBusy() ? tr("%1, rendering…").arg(description) : description;
 }
 
+QString PDFAppOcrCanvasPart::getKeysText() const
+{
+    const PDFAppOcrCanvasArbiter* arbiter = getArbiter();
+    if (const PDFAppOcrCanvasMode* mode = arbiter ? arbiter->getActiveMode() : nullptr)
+    {
+        return mode->getHint();
+    }
+    return tr("Plus and minus zoom, 0 fits the page. R and Shift+R go through the regions, Delete removes the selected region, Enter edits the current word.");
+}
+
 void PDFAppOcrCanvasPart::updateAccessibility()
 {
     const PDFOCRDocumentState* state = m_state.data();
@@ -2365,6 +2389,13 @@ void PDFAppOcrCanvasPart::onActiveModeChanged()
         m_view->unsetCursor();
     }
     m_view->update();
+
+    // A mode with a help chip says it to a screen reader too (from the event loop); a selected region or word has the
+    // focus event of its object
+    if (PDFAppOcrAnnouncer* announcer = mode ? PDFAppOcrAnnouncer::get(m_view.data()) : nullptr)
+    {
+        announcer->announce(mode->getHelpText());
+    }
 }
 
 void PDFAppOcrCanvasPart::onScrolled()

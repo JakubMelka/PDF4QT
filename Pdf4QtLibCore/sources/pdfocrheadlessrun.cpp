@@ -21,6 +21,7 @@
 // SOFTWARE.
 
 #include "pdfocrheadlessrun.h"
+#include "pdfdocumentpageoperations.h"
 #include "pdfdocumenttool_ocr.h"
 #include "pdfdocumentwriter.h"
 #include "pdffilerename.h"
@@ -36,10 +37,14 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
+#include <QJsonObject>
 #include <QSet>
 
+#include <algorithm>
 #include <any>
+#include <map>
 #include <set>
+#include <utility>
 
 namespace pdf
 {
@@ -57,12 +62,15 @@ struct PDFOCRHeadlessWriteOutput
     bool isCertificationRemoved = false;
     bool isConformanceRemoved = false;
     QStringList lossNotes;      ///< R13a-6: the texts of the facts "certification" and "conformance" of the tool, in this order
+    std::vector<PDFInteger> removedLayerPages;                      ///< PDFOCRHeadlessResult::removedLayerPages
+    std::vector<PDFOCRHeadlessNotWrittenPage> notWrittenPages;      ///< PDFOCRHeadlessResult::notWrittenPages
 };
 
 /// What the work of Output::Text returns (the text is moved out by the owner)
 struct PDFOCRHeadlessTextOutput
 {
     mutable QString text;
+    mutable std::map<PDFInteger, QString> pageTexts;    ///< Stage O7: isTextPerPage - the text by the page index (text is empty)
     bool isCut = false;
 };
 
@@ -245,6 +253,19 @@ public:
             }
         }
 
+        // The pages that lost their earlier layer and the pages without a new one, as the tool reports them (page numbers
+        // from 1; bounded by the pages of the plan)
+        for (const QJsonValue& value : result.data.value(QStringLiteral("layerRemovedPages")).toArray())
+        {
+            output.removedLayerPages.push_back(value.toInteger() - 1);
+        }
+        std::sort(output.removedLayerPages.begin(), output.removedLayerPages.end());
+        for (const QJsonValue& value : result.data.value(QStringLiteral("notWritten")).toArray())
+        {
+            const QJsonObject page = value.toObject();
+            output.notWrittenPages.push_back({ page.value(QStringLiteral("page")).toInteger() - 1, page.value(QStringLiteral("reason")).toString() });
+        }
+
         // The copy keeps the encryption and the permissions of its source (Table 20, /Encrypt; Table 22): the same
         // /Encrypt dictionary and a handler of the same mode, or the run fails - never an open copy
         const PDFDocument* source = context.getDocument();
@@ -325,6 +346,35 @@ public:
         {
             output.text.truncate(qsizetype(PDFOCRHeadlessRun::MAXIMUM_TEXT_SIZE));
             output.isCut = true;
+        }
+        return output;
+    }
+
+    /// THE WORK OF Output::Text with isTextPerPage (stage O7): the same text of every page (PDFOCRTextExporter), one
+    /// page after another. MAXIMUM_TEXT_SIZE bounds all pages together: the page that crosses it is cut, the pages
+    /// behind it have no text
+    static std::any collectPageTexts(const std::shared_ptr<const std::vector<PDFOCRPageResult>>& pages, PDFOCRTaskControl* control)
+    {
+        PDFOCRHeadlessTextOutput output;
+        qint64 remaining = PDFOCRHeadlessRun::MAXIMUM_TEXT_SIZE;
+
+        // The record says which page it is: no separator with its number in the text
+        PDFOCRTextExporter::Options options;
+        options.pageSeparator = PDFOCRTextExporter::PageSeparator::None;
+        for (const PDFOCRPageResult& page : *pages)
+        {
+            if (control->isOperationCanceled())
+            {
+                return std::any();
+            }
+            QString text = PDFOCRTextExporter::exportText({ &page }, options, nullptr);
+            if (text.size() > remaining)
+            {
+                text.truncate(qsizetype(remaining));
+                output.isCut = true;
+            }
+            remaining -= text.size();
+            output.pageTexts[page.pageIndex] = std::move(text);
         }
         return output;
     }
@@ -478,7 +528,20 @@ QString PDFOCRHeadlessRun::getGateText(PDFOCRHeadlessGate gate)
 
 QString PDFOCRHeadlessRun::getSignaturesLostText()
 {
-    return tr("Signatures: the signatures of the document do not cover the text layer of the copy");
+    // Also told where no copy is written (the text layer kept in the open document)
+    return tr("Signatures: the signatures of the document do not cover the added text layer");
+}
+
+QString PDFOCRHeadlessRun::getRemovedLayerText(const std::vector<PDFInteger>& pageIndices)
+{
+    if (pageIndices.empty())
+    {
+        return QString();
+    }
+
+    const QString pages = PDFDocumentPageOperations::formatPageNumbers(pageIndices);
+    return pageIndices.size() == 1 ? tr("Page %1 has no text layer any more: no text was recognized there and the earlier layer was removed.").arg(pages)
+                                   : tr("Pages %1 have no text layer any more: no text was recognized there and the earlier layers were removed.").arg(pages);
 }
 
 PDFOCRHeadlessCheck PDFOCRHeadlessRun::check(const PDFOCRHeadlessRequest& request, const PDFOCRRuntime* runtime)
@@ -540,12 +603,6 @@ PDFOCRHeadlessCheck PDFOCRHeadlessRun::check(const PDFOCRHeadlessRequest& reques
     }
 
     PDFOCRHeadlessCheck check;
-    if (request.isTextPerPage)
-    {
-        // Stage O7, package MCP
-        check.outcome = PDFOCRPartOutcome::notBuilt("O7");
-        return check;
-    }
     check.outcome = PDFOCRPartOutcome::done();
     return check;
 }
@@ -580,6 +637,7 @@ PDFOCRPartOutcome PDFOCRHeadlessRun::start(const PDFOCRHeadlessRequest& request)
 
     // ONE PATH, NO SECOND RULE: a state of its own with the configuration of the request (its compression is the one of
     // the write), the facts of the request, every page of the request checked
+    ++m_runNumber;
     m_request = request;
     m_result = PDFOCRHeadlessResult();
     m_result.isSourceEncrypted = request.facts.isEncrypted;
@@ -624,12 +682,21 @@ PDFOCRPartOutcome PDFOCRHeadlessRun::start(const PDFOCRHeadlessRequest& request)
     {
         return PDFOCRPartOutcome::done();
     }
+    if (!m_isRunning)
+    {
+        // Given up by a slot of the lease (abandon): nothing runs and nothing will be emitted
+        return PDFOCRPartOutcome{ PDFOCRPartStatus::Canceled, QString() };
+    }
 
     m_isStarting = true;
     const PDFOCRPartOutcome started = m_run->start(plan);
     if (!self)
     {
         return PDFOCRPartOutcome::done();
+    }
+    if (!m_isRunning)
+    {
+        return PDFOCRPartOutcome{ PDFOCRPartStatus::Canceled, QString() };
     }
     m_isStarting = false;
 
@@ -654,7 +721,7 @@ PDFOCRPartOutcome PDFOCRHeadlessRun::start(const PDFOCRHeadlessRequest& request)
     {
         // The run ended inside of its start (the runtime went away): its report is taken from the event loop, so
         // finished never comes before start() has returned
-        QMetaObject::invokeMethod(this, &PDFOCRHeadlessRun::onRunFinishedQueued, Qt::QueuedConnection);
+        QMetaObject::invokeMethod(this, &PDFOCRHeadlessRun::onRunFinishedQueued, Qt::QueuedConnection, m_runNumber);
     }
     return PDFOCRPartOutcome::done();
 }
@@ -685,7 +752,7 @@ void PDFOCRHeadlessRun::stop()
                 m_isStarting = false;
                 if (m_pendingReport)
                 {
-                    QMetaObject::invokeMethod(this, &PDFOCRHeadlessRun::onRunFinishedQueued, Qt::QueuedConnection);
+                    QMetaObject::invokeMethod(this, &PDFOCRHeadlessRun::onRunFinishedQueued, Qt::QueuedConnection, m_runNumber);
                 }
             }
             break;
@@ -701,8 +768,61 @@ void PDFOCRHeadlessRun::stop()
                 disconnect(m_exportJob, nullptr, this, nullptr);
                 m_exportJob->cancel();
             }
-            QMetaObject::invokeMethod(this, &PDFOCRHeadlessRun::onStopQueued, Qt::QueuedConnection);
+            QMetaObject::invokeMethod(this, &PDFOCRHeadlessRun::onStopQueued, Qt::QueuedConnection, m_runNumber);
             break;
+    }
+}
+
+void PDFOCRHeadlessRun::abandon()
+{
+    ++m_abandonCount;
+    if (!m_isRunning)
+    {
+        return;
+    }
+
+    // The run first: every slot and every queued call of this object finds it ended
+    m_isRunning = false;
+    m_isStopping = false;
+    m_isStarting = false;
+    m_stage = Stage::Idle;
+    m_pendingReport.reset();
+    if (m_applyOutcome)
+    {
+        // A write that has not begun yet refuses to begin
+        m_applyOutcome->abandon();
+        m_applyOutcome.reset();
+    }
+    m_writePhase.reset();
+
+    // The holder of the files not committed removes them; a write in progress removes its own with its canceled work
+    m_commit.reset();
+    m_exportTemporaryNames.clear();
+    m_result = PDFOCRHeadlessResult();
+    m_request = PDFOCRHeadlessRequest();
+
+    // The parts are disconnected before they are given up (PDFOCRRun::abandon reports) and deleted from the event loop:
+    // one of them may be emitting further up the stack
+    QPointer<PDFOCRHeadlessRun> self(this);
+    releaseParts();
+    if (!self)
+    {
+        return;
+    }
+    if (m_state)
+    {
+        m_state->deleteLater();
+        m_state = nullptr;
+    }
+
+    // The last statement: the slots of the lease are foreign code
+    if (m_hasLease)
+    {
+        m_hasLease = false;
+        if (PDFOCRRuntime* runtime = m_runtime.data())
+        {
+            runtime->releaseRecognitionLease(this);
+        }
     }
 }
 
@@ -776,9 +896,9 @@ void PDFOCRHeadlessRun::onRunFinished(const PDFOCRRunReport& report)
     takeRunReport(report);
 }
 
-void PDFOCRHeadlessRun::onRunFinishedQueued()
+void PDFOCRHeadlessRun::onRunFinishedQueued(quint64 runNumber)
 {
-    if (!m_isRunning || m_stage != Stage::Recognizing || !m_pendingReport)
+    if (runNumber != m_runNumber || !m_isRunning || m_stage != Stage::Recognizing || !m_pendingReport)
     {
         return;
     }
@@ -788,9 +908,17 @@ void PDFOCRHeadlessRun::onRunFinishedQueued()
     takeRunReport(report);
 }
 
-void PDFOCRHeadlessRun::onStopQueued()
+void PDFOCRHeadlessRun::onNextExportQueued(quint64 runNumber)
 {
-    if (m_isRunning && m_isStopping)
+    if (runNumber == m_runNumber)
+    {
+        startNextExport();
+    }
+}
+
+void PDFOCRHeadlessRun::onStopQueued(quint64 runNumber)
+{
+    if (runNumber == m_runNumber && m_isRunning && m_isStopping)
     {
         finishCanceled();
     }
@@ -922,7 +1050,11 @@ void PDFOCRHeadlessRun::takeRunReport(const PDFOCRRunReport& report)
         disconnect(m_runner, nullptr, this, nullptr);
         connect(m_runner, &PDFOCRTaskRunner::finished, this, &PDFOCRHeadlessRun::onTextFinished);
         std::shared_ptr<const std::vector<PDFOCRPageResult>> workPages = std::move(pages);
-        m_runner->start([workPages](PDFOCRTaskControl* control) { return PDFOCRHeadlessRunHelper::collectText(workPages, control); });
+        const bool isTextPerPage = m_request.isTextPerPage;
+        m_runner->start([workPages, isTextPerPage](PDFOCRTaskControl* control)
+        {
+            return isTextPerPage ? PDFOCRHeadlessRunHelper::collectPageTexts(workPages, control) : PDFOCRHeadlessRunHelper::collectText(workPages, control);
+        });
         return;
     }
 
@@ -1019,6 +1151,8 @@ void PDFOCRHeadlessRun::onWriteFinished(int generation)
         // The certification is a signature too: its removal says it already (as the tool says it once)
         m_result.lossNotes << getSignaturesLostText();
     }
+    m_result.removedLayerPages = output->removedLayerPages;
+    m_result.notWrittenPages = output->notWrittenPages;
     m_commit = std::move(output->commit);
     if (!m_commit)
     {
@@ -1029,6 +1163,11 @@ void PDFOCRHeadlessRun::onWriteFinished(int generation)
 
 void PDFOCRHeadlessRun::startNextExport()
 {
+    if (!m_isRunning)
+    {
+        // Queued after an export: the run was given up meanwhile
+        return;
+    }
     if (m_nextExport >= m_request.exports.size())
     {
         commitAndFinish();
@@ -1096,7 +1235,7 @@ void PDFOCRHeadlessRun::onExportFinished(const PDFOCRExportReport& report)
     }
 
     // The next export from the event loop: the job that emits is not deleted under its own signal
-    QMetaObject::invokeMethod(this, &PDFOCRHeadlessRun::startNextExport, Qt::QueuedConnection);
+    QMetaObject::invokeMethod(this, &PDFOCRHeadlessRun::onNextExportQueued, Qt::QueuedConnection, m_runNumber);
 }
 
 void PDFOCRHeadlessRun::onTextFinished(int generation)
@@ -1112,6 +1251,15 @@ void PDFOCRHeadlessRun::onTextFinished(int generation)
     {
         result.text = std::move(output->text);
         result.isTextCut = output->isCut;
+        for (PDFOCRHeadlessPageRecord& record : result.pages)
+        {
+            // isTextPerPage: a page without a result has no text
+            auto it = output->pageTexts.find(record.pageIndex);
+            if (it != output->pageTexts.end())
+            {
+                record.text = std::move(it->second);
+            }
+        }
         result.outcome = PDFOCRPartOutcome::done();
     }
     else
@@ -1173,12 +1321,11 @@ void PDFOCRHeadlessRun::finishCanceled()
 void PDFOCRHeadlessRun::releaseParts()
 {
     // Nothing of the parts reaches this object any more; the run releases its own job, the works are canceled
-    if (m_run)
+    if (PDFOCRRun* run = std::exchange(m_run, nullptr))
     {
-        disconnect(m_run, nullptr, this, nullptr);
-        m_run->abandon();
-        m_run->deleteLater();
-        m_run = nullptr;
+        disconnect(run, nullptr, this, nullptr);
+        run->abandon();
+        run->deleteLater();
     }
     if (m_exportJob)
     {
@@ -1229,7 +1376,9 @@ void PDFOCRHeadlessRun::finish(PDFOCRHeadlessResult result)
     }
 
     // R13a-9: the release emits activeRecognitionCountChanged, whose slots are foreign code - this may be gone after it
+    // (or given up by abandon(), which emits nothing)
     QPointer<PDFOCRHeadlessRun> self(this);
+    const quint64 abandonCount = m_abandonCount;
     if (m_hasLease)
     {
         m_hasLease = false;
@@ -1238,7 +1387,7 @@ void PDFOCRHeadlessRun::finish(PDFOCRHeadlessResult result)
             runtime->releaseRecognitionLease(this);
         }
     }
-    if (!self)
+    if (!self || m_abandonCount != abandonCount)
     {
         return;
     }

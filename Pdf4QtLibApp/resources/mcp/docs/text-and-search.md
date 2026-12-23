@@ -20,6 +20,16 @@ Read a long document in chunks and stop as soon as you have what you need:
 {"name": "text", "arguments": {"action": "get_text", "documentId": "K3FQW2M7B4XDZR5T6YH5ZCANPE", "get_text": {"pages": "11-60", "maxCharacters": 200000}}}
 ```
 
+### Scanned pages
+
+A scanned page is a picture: `text.get_text` returns no text for it and a search finds nothing. `convert.ocr` recognizes its text. To read it only, without a change of the document:
+
+```json
+{"name": "convert", "arguments": {"action": "ocr", "documentId": "K3FQW2M7B4XDZR5T6YH5ZCANPE", "result": "return_text", "ocr": {"pages": {"pages": "1-5"}}}}
+```
+
+Here `pages` is an object (`text.get_text` takes the range as a text). With `result` `keep` the recognized text stays in the document as a searchable layer; then `text.get_text`, `text.search` and highlights work on these pages (ask the user first, it changes the document). The recognition takes seconds per page and nobody has reviewed its text: check numbers and names against the rendered page. The rules are in pdf4qt://docs/tools/convert.md.
+
 ### Text of an area
 
 `get_text_in_area` returns the text and the words inside a rectangle of one page – useful after you have looked at a rendered page and want the exact text of a table cell or a caption:

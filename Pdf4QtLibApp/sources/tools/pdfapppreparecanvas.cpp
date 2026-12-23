@@ -22,6 +22,7 @@
 
 #include "pdfapppreparecanvas.h"
 #include "pdfapplocale.h"
+#include "pdfappocrannouncer.h"
 #include "pdfapptoolgui_preparescans.h"
 #include "pdfdocument.h"
 #include "pdfocrcanvasimages.h"
@@ -35,6 +36,8 @@
 #include "pdfwidgetstyle.h"
 
 #include <QAccessible>
+#include <QAccessibleWidget>
+#include <QCoreApplication>
 #include <QFocusEvent>
 #include <QKeyEvent>
 #include <QMouseEvent>
@@ -252,12 +255,72 @@ QString PDFAppPrepareCanvasHost::getViewName(PDFAppPrepareViewKind kind)
 // PDFAppPreparePageCanvas
 // -------------------------------------------------------------------------
 
+#if QT_CONFIG(accessibility)
+
+/// The accessible interface of the page view: Qt's interface of the widget with a role and with the keys in the
+/// description. It keeps no pointer beside the widget of Qt's interface
+class PDFAppPrepareAccessibleCanvas : public QAccessibleWidgetV2
+{
+public:
+    explicit PDFAppPrepareAccessibleCanvas(PDFAppPreparePageCanvas* canvas) :
+        QAccessibleWidgetV2(canvas, QAccessible::Grouping)
+    {
+
+    }
+
+    virtual QString text(QAccessible::Text type) const override
+    {
+        const QString text = QAccessibleWidgetV2::text(type);
+        return type == QAccessible::Description && !text.isEmpty() ? PDFAppPreparePageCanvas::tr("%1. %2").arg(text, PDFAppPreparePageCanvas::getKeysText()) : text;
+    }
+
+    /// The factory of the interface (QAccessible::installFactory)
+    static QAccessibleInterface* create(const QString& className, QObject* object)
+    {
+        if (className != QLatin1String(PDFAppPreparePageCanvas::staticMetaObject.className()))
+        {
+            return nullptr;
+        }
+
+        PDFAppPreparePageCanvas* canvas = qobject_cast<PDFAppPreparePageCanvas*>(object);
+        return canvas ? new PDFAppPrepareAccessibleCanvas(canvas) : nullptr;
+    }
+};
+
+/// The registration of the factory: installed once, removed when the library is unloaded while the application runs
+class PDFAppPrepareAccessibleCanvasRegistration
+{
+public:
+    PDFAppPrepareAccessibleCanvasRegistration()
+    {
+        QAccessible::installFactory(&PDFAppPrepareAccessibleCanvas::create);
+    }
+
+    ~PDFAppPrepareAccessibleCanvasRegistration()
+    {
+        if (QCoreApplication::instance())
+        {
+            QAccessible::removeFactory(&PDFAppPrepareAccessibleCanvas::create);
+        }
+    }
+
+    PDFAppPrepareAccessibleCanvasRegistration(const PDFAppPrepareAccessibleCanvasRegistration&) = delete;
+    PDFAppPrepareAccessibleCanvasRegistration& operator=(const PDFAppPrepareAccessibleCanvasRegistration&) = delete;
+};
+
+#endif  // QT_CONFIG(accessibility)
+
 PDFAppPreparePageCanvas::PDFAppPreparePageCanvas(PDFAppToolGUIPrepareScans* gui, QWidget* parent) :
     BaseClass(parent),
     PDFRetirable(this),
     m_gui(gui),
     m_session(gui ? gui->getSession() : nullptr)
 {
+#if QT_CONFIG(accessibility)
+    static PDFAppPrepareAccessibleCanvasRegistration registration;
+    Q_UNUSED(registration);
+#endif
+
     setObjectName(QStringLiteral("preparePageCanvas"));
     setFocusPolicy(Qt::StrongFocus);
     setMouseTracking(true);
@@ -769,6 +832,12 @@ QString PDFAppPreparePageCanvas::getStateDescription() const
     return parts.join(QStringLiteral(" · "));
 }
 
+QString PDFAppPreparePageCanvas::getKeysText()
+{
+    return tr("Plus and minus zoom, 0 fits the page. The square brackets turn the page by a step, with Shift by ten steps. The arrow keys move a manual crop, with Shift they resize it. "
+              "The split line has its field in the right panel.");
+}
+
 void PDFAppPreparePageCanvas::setRefusalText(const QString& text)
 {
     if (m_refusalText == text)
@@ -777,6 +846,12 @@ void PDFAppPreparePageCanvas::setRefusalText(const QString& text)
     }
 
     m_refusalText = text;
+
+    // The status bar is not read by a screen reader (an empty text says nothing)
+    if (PDFAppOcrAnnouncer* announcer = PDFAppOcrAnnouncer::get(this))
+    {
+        announcer->announce(text);
+    }
 
     // The last statement
     Q_EMIT refusalChanged();

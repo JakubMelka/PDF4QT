@@ -4,7 +4,7 @@ category: getting-started
 order: 30
 summary: One search field for tools, commands, settings, documents and the user manual.
 keywords: search, find, ctrl+k, ctrl+enter, ctrl+f, f3, command, results, quick search, search in document, find in document, regular expression, regex, wildcards, whole words, match case
-related: /help/keyboard-shortcuts, /help/settings, /help/annotations
+related: /help/keyboard-shortcuts, /help/settings, /help/annotations, /help/tool-convert-ocr
 ---
 The pages of the Home tab have a search field *Search tools, documents, or help…* at the top right. One search looks through everything PDF4QT knows.
 
@@ -50,6 +50,8 @@ The options above the results change how the text is matched:
 **Regex** and **Wildcards** cannot be on together. A text, which is not a valid expression, is marked *The search text is not valid*.
 
 The first search of a document reads the text of all its pages; a large document shows the progress of the indexing in the panel. The next searches are fast. When a search finds more than 100,000 occurrences, only the first 100,000 are shown – search for a longer text to find the others.
+
+A scanned page is a picture and has no text to find. [Recognize Text](/help/tool-convert-ocr) adds an invisible text layer to such pages; after that the search finds their words too.
 
 **Mark as annotations…** at the bottom of the results marks the found texts as highlights or other marks, see [Annotate a document](/help/annotations).
 

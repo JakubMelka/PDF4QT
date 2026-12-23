@@ -21,8 +21,11 @@
 // SOFTWARE.
 
 #include "pdfappocrperspective.h"
+#include "pdfapplocale.h"
+#include "pdfappocrannouncer.h"
 #include "pdfappocrfeatures.h"
 #include "pdfappocrpagemenu.h"
+#include "pdfappocrregions.h"
 #include "pdfappocrworkspace.h"
 #include "pdfapptoolhost.h"
 #include "pdfapptoolpanelbuilder.h"
@@ -40,6 +43,7 @@
 #include "pdfthemecolors.h"
 #include "pdfthemeiconengine.h"
 
+#include <QAccessible>
 #include <QCheckBox>
 #include <QHBoxLayout>
 #include <QKeyEvent>
@@ -49,6 +53,7 @@
 #include <QPen>
 #include <QPolygonF>
 #include <QPushButton>
+#include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -186,6 +191,17 @@ QString PDFAppOcrPerspectiveTexts::getHelpText()
     return tr("Drag the corners of the document. Enter confirms, Escape cancels.");
 }
 
+QString PDFAppOcrPerspectiveTexts::getKeysText()
+{
+    return tr("Tab goes to the next corner, the arrow keys move it, with Shift by larger steps.");
+}
+
+QString PDFAppOcrPerspectiveTexts::getCornerText(bool isTop, bool isLeft, int percentFromLeft, int percentFromTop)
+{
+    const QString corner = isTop ? (isLeft ? tr("Top left corner") : tr("Top right corner")) : (isLeft ? tr("Bottom left corner") : tr("Bottom right corner"));
+    return tr("%1: %2").arg(corner, PDFAppOcrRegionTexts::getCornerPlaceText(percentFromLeft, percentFromTop));
+}
+
 QString PDFAppOcrPerspectiveTexts::getTagText()
 {
     return tr("Perspective corrected");
@@ -232,7 +248,7 @@ PDFAppOcrPerspectiveMode::~PDFAppOcrPerspectiveMode()
     // The rule of the two sides: the arbiter forgets the mode while it is there
     if (PDFAppOcrCanvasArbiter* arbiter = m_arbiter.data())
     {
-        arbiter->removeMode(this);
+        arbiter->forgetMode(this);
     }
 }
 
@@ -305,7 +321,32 @@ void PDFAppOcrPerspectiveMode::deactivate()
     }
     m_draggedCorner = -1;
     m_isKeyLoupe = false;
+    if (m_owner)
+    {
+        m_owner->cancelCornerAnnouncement();
+    }
     updateView();
+}
+
+QString PDFAppOcrPerspectiveMode::getFocusedCornerText() const
+{
+    const std::optional<QTransform> pageToView = getOriginalPageToView();
+    if (!pageToView || m_cropBox.isEmpty())
+    {
+        return QString();
+    }
+
+    // As the page is seen (a rotated page too): the corner among the four, its place on the page
+    const QPointF point = pageToView->map(m_corners.points[size_t(m_focusedCorner)]);
+    QPointF center;
+    for (const QPointF& corner : m_corners.points)
+    {
+        center += pageToView->map(corner) * 0.25;
+    }
+    const QRectF page = pageToView->mapRect(m_cropBox);
+    const int percentFromLeft = qBound(0, qRound((point.x() - page.left()) / page.width() * 100.0), 100);
+    const int percentFromTop = qBound(0, qRound((point.y() - page.top()) / page.height() * 100.0), 100);
+    return PDFAppOcrPerspectiveTexts::getCornerText(point.y() <= center.y(), point.x() <= center.x(), percentFromLeft, percentFromTop);
 }
 
 void PDFAppOcrPerspectiveMode::validate()
@@ -551,6 +592,7 @@ bool PDFAppOcrPerspectiveMode::keyPress(QKeyEvent* event)
     setCorner(m_focusedCorner, pageToView->inverted().map(viewPoint));
     m_isKeyLoupe = true;
     updateView();
+    m_owner->queueCornerAnnouncement();
     return true;
 }
 
@@ -638,6 +680,12 @@ PDFAppOcrPerspectiveCorners::PDFAppOcrPerspectiveCorners(PDFAppOcrCanvasPart* ca
         m_arbiter = workspace->getArbiter();
         m_state = workspace->getState();
     }
+
+    m_cornerTimer = new QTimer(this);
+    m_cornerTimer->setObjectName(QStringLiteral("ocrPerspectiveCornerTimer"));
+    m_cornerTimer->setSingleShot(true);
+    m_cornerTimer->setInterval(CORNER_ANNOUNCE_DELAY);
+    connect(m_cornerTimer, &QTimer::timeout, this, &PDFAppOcrPerspectiveCorners::announceCorner);
 
     // The mode holds the arbiter itself
     m_mode = std::make_unique<PDFAppOcrPerspectiveMode>(this);
@@ -781,7 +829,49 @@ PDFOCRPartOutcome PDFAppOcrPerspectiveCorners::startCorners(PDFInteger pageIndex
     {
         view->setFocus(Qt::OtherFocusReason);
     }
+    if (self && isActive())
+    {
+        // After the help of the mode, which the canvas tells
+        announce(PDFAppOcrPerspectiveTexts::getKeysText());
+        announceCorner();
+    }
     return PDFOCRPartOutcome::done();
+}
+
+void PDFAppOcrPerspectiveCorners::announce(const QString& text)
+{
+    if (PDFAppOcrAnnouncer* announcer = PDFAppOcrAnnouncer::get(m_canvas ? m_canvas->getCanvasView() : nullptr))
+    {
+        announcer->announce(text);
+    }
+}
+
+void PDFAppOcrPerspectiveCorners::announceCorner()
+{
+    m_cornerTimer->stop();
+    if (QAccessible::isActive() && !PDFDeferredDeletion::isRetired(this) && isActive())
+    {
+        // A shape the rule refuses is drawn red: its reason is told with the corner
+        announce(m_mode->getFocusedCornerText());
+        if (!m_mode->getValidation().isDone())
+        {
+            announce(m_mode->getValidation().reason);
+        }
+    }
+}
+
+void PDFAppOcrPerspectiveCorners::queueCornerAnnouncement()
+{
+    // Started again by every move: one announcement after the last one
+    if (QAccessible::isActive() && !PDFDeferredDeletion::isRetired(this))
+    {
+        m_cornerTimer->start();
+    }
+}
+
+void PDFAppOcrPerspectiveCorners::cancelCornerAnnouncement()
+{
+    m_cornerTimer->stop();
 }
 
 void PDFAppOcrPerspectiveCorners::endCorners()
@@ -813,6 +903,7 @@ PDFOCRPartOutcome PDFAppOcrPerspectiveCorners::writeCorners(PDFInteger pageIndex
 
 void PDFAppOcrPerspectiveCorners::showRefusal(const QString& reason)
 {
+    // The host of the tool tells its transient message to a screen reader too
     m_lastMessage = reason;
     PDFAppOcrPerspectiveHelper::showMessage(getWorkspace(), reason);
 }
@@ -841,6 +932,7 @@ bool PDFAppOcrPerspectiveCorners::eventFilter(QObject* watched, QEvent* event)
         {
             const bool isForward = keyEvent->key() == Qt::Key_Tab && !(keyEvent->modifiers() & Qt::ShiftModifier);
             m_mode->focusNextCorner(isForward);
+            announceCorner();
             return true;
         }
     }

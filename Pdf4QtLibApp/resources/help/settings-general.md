@@ -3,8 +3,8 @@ title: General settings
 category: settings
 order: 12
 summary: Language, color scheme, the history of recent files, the sidebar of documents, tool suggestions and the check for updates.
-keywords: general, language, translation, locale, color scheme, theme, dark mode, light mode, recent files, history, sidebar, icon size, tool history, suggestions, then continue with, updates, check for updates
-related: /settings/general, /help/settings, /help/recent-files, /help/whats-new-and-updates
+keywords: general, language, translation, locale, color scheme, theme, dark mode, light mode, recent files, history, sidebar, icon size, tool history, suggestions, then continue with, ocr, language models, text recognition, updates, check for updates
+related: /settings/general, /help/settings, /help/recent-files, /help/ocr-languages, /help/whats-new-and-updates
 ---
 [Settings › General](/settings/general) has the settings, which concern the whole application.
 
@@ -40,6 +40,8 @@ PDF4QT counts which tools you run after each other, so that *Then continue with*
 - **Tool history** shows how many runs are recorded. **Clear history…** asks first and then deletes the counts; your pinned tools, collections and the list of recently used tools stay.
 
 Only tool identifiers and counts are kept on this computer, never file names or the content of documents.
+
+[Language models of text recognition](/settings/general#text-recognition-models) shows how many language models [Recognize Text](/help/tool-convert-ocr) can use. **Manage OCR languages…** opens the window where you download, import and remove them, see [Languages of text recognition](/help/ocr-languages). The models are files, not a setting: *Restore defaults* does not touch them. A build of PDF4QT without text recognition shows the row with the button disabled.
 
 ## Updates
 

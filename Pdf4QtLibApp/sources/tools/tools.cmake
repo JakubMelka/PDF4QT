@@ -563,4 +563,9 @@ list(APPEND PDF4QT_LIBAPP_TOOLS_SOURCES
     # ---- WIRE
     sources/tools/pdfappocrskewhint.cpp
     sources/tools/pdfappocrskewhint.h
+    # ---- A11Y (stage O7): the polite announcements of the three tools and of the language manager
+    sources/tools/pdfappocrannouncer.cpp
+    sources/tools/pdfappocrannouncer.h
+    sources/tools/pdfappocrtablesort.cpp
+    sources/tools/pdfappocrtablesort.h
 )

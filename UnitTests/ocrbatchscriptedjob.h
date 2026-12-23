@@ -261,6 +261,13 @@ public:
         }
     }
 
+    /// The end of the tab (retire): the job is given up at once and tells nothing any more, as the real one
+    virtual void abandon() override
+    {
+        ++abandons;
+        isJobRunning = false;
+    }
+
     virtual bool isRunning() const override { return isJobRunning; }
     virtual pdf::PDFOCRBatchProgress getProgress() const override { return progress; }
 
@@ -329,6 +336,7 @@ public:
     int planRequests = 0;
     int starts = 0;
     int stops = 0;
+    int abandons = 0;
     mutable int getFileCalls = 0;
     QStringList folderRequests;
     std::vector<int> folderDepths;

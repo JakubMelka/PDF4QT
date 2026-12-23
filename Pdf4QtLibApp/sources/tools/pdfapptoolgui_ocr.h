@@ -324,6 +324,11 @@ private:
     /// The tool contributions attach to this tool (once)
     void attachTool();
 
+    /// Stage O7, for a screen reader (PDFAppOcrAnnouncer of the canvas): the start, the progress, the stop and the end of
+    /// a recognition, the start and the progress of a write (its end is the result dialog); the texts of Replace All
+    void updateAnnouncedWork();
+    void onAnnouncementRequested(const QString& text);
+
     void onWorkspaceChanged();
     void onCurrentPageChanged();
     void onViewPageChanged(pdf::PDFInteger pageIndex);
@@ -415,6 +420,16 @@ private:
     // The review (stage O3)
     QPointer<PDFAppOcrUndoTarget> m_undoTarget;     ///< A child (getOwnUndoTarget)
     QPointer<QObject> m_connectedWords;             ///< The parts of the wave connected (each once)
+    /// The work the announcer was told of last (its end text depends on it)
+    enum class AnnouncedWork
+    {
+        None,
+        Recognition,
+        Rerun,
+        Write
+    };
+    AnnouncedWork m_announcedWork = AnnouncedWork::None;
+
     QPointer<QObject> m_connectedFind;
     QPointer<QObject> m_connectedRerun;
     QPointer<QWidget> m_loadedLayerCallout;         ///< Frame 110, a child of the review slot of the panel

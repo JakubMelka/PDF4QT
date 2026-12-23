@@ -372,6 +372,9 @@ private:
     /// Says the change of the state to the shell and the zones (the last call)
     void notifyStateChanged();
 
+    /// Stage O7, for a screen reader (PDFAppOcrAnnouncer of the canvas zone): the start, the progress, the stop and the end
+    void updateAnnouncedWork();
+
     QPointer<PDFOCRBatchJob> m_job;     ///< A child
     QPointer<PDFAppOcrBatchFileModel> m_model;  ///< A child
     QPointer<QTimer> m_pollTimer;       ///< A child

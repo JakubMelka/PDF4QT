@@ -57,6 +57,9 @@ PDFAppToolSidePanel::PDFAppToolSidePanel(Side side, int spacing, QWidget* parent
     m_scrollArea->setWidgetResizable(true);
     m_scrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_scrollArea->viewport()->setAutoFillBackground(false);
+
+    // No stop of the Tab key of its own (it has no name); the control that gets the focus is scrolled into view
+    m_scrollArea->setFocusPolicy(Qt::NoFocus);
     PDFWidgetStyleProperties::set(m_scrollArea, PDFWidgetStyleProperties::OVERLAY_SCROLL_BARS);
     layout->addWidget(m_scrollArea);
 

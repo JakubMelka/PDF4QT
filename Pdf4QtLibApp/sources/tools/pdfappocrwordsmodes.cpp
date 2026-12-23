@@ -161,7 +161,7 @@ PDFAppOcrEditBoxMode::~PDFAppOcrEditBoxMode()
     // The rule of the two sides: the arbiter forgets the mode while it is there
     if (PDFAppOcrCanvasArbiter* arbiter = m_arbiter.data())
     {
-        arbiter->removeMode(this);
+        arbiter->forgetMode(this);
     }
 }
 
@@ -508,7 +508,7 @@ PDFAppOcrTextLineMode::~PDFAppOcrTextLineMode()
 {
     if (PDFAppOcrCanvasArbiter* arbiter = m_arbiter.data())
     {
-        arbiter->removeMode(this);
+        arbiter->forgetMode(this);
     }
 }
 

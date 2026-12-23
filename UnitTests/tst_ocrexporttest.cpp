@@ -151,6 +151,19 @@ public:
         return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
     }
 
+    /// A file with the content "old"
+    static bool writeOld(const QString& fileName)
+    {
+        QFile file(fileName);
+        return file.open(QIODevice::WriteOnly) && file.write("old") == 3;
+    }
+
+    static bool setReadOnly(const QString& fileName, bool isReadOnly)
+    {
+        const QFile::Permissions readOnly = QFile::ReadOwner | QFile::ReadUser | QFile::ReadGroup | QFile::ReadOther;
+        return QFile::setPermissions(fileName, isReadOnly ? readOnly : readOnly | QFile::WriteOwner | QFile::WriteUser);
+    }
+
     /// An export of the request, its report (false: refused or no report in time)
     bool exportFile(PDFOCRExportJob& job, const PDFOCRExportRequest& request, PDFOCRExportReport* report)
     {
@@ -250,6 +263,9 @@ private slots:
 
     // The control review R12c (FX12c)
     void readOnlyTargetRefused();
+    void readOnlyTargetRefusedAtTheStart();
+    void targetMadeReadOnlyRefusedAtTheRename();
+    void backupThatCannotBeRemovedIsNamed();
 
     // Fix wave FX13a
     void linkTargetRefused();
@@ -1147,6 +1163,127 @@ void OCRExportTest::readOnlyTargetRefused()
     QVERIFY(report.notice.isEmpty());
     QCOMPARE(fixture.files(), oldFiles);
     QVERIFY(OCRExportFixture::read(fixture.path(QStringLiteral("book.txt"))) != QByteArray("old"));
+}
+
+void OCRExportTest::readOnlyTargetRefusedAtTheStart()
+{
+    // The check at the START of the work: a target that is read-only from the beginning is refused before anything is
+    // formatted or written. The event loop does not run until the work has ended, so the commit (in the thread of the
+    // job) has not begun - and no temporary file is there
+    OCRExportFixture fixture(3);
+    for (PDFInteger pageIndex = 0; pageIndex < 3; ++pageIndex)
+    {
+        QVERIFY(fixture.setResult(pageIndex, { QStringLiteral("alpha") }));
+    }
+    const QString target = fixture.path(QStringLiteral("book_p002.xml"));
+    QVERIFY(OCRExportFixture::writeOld(target));
+    QVERIFY(OCRExportFixture::setReadOnly(target, true));
+    auto writableAgain = qScopeGuard([&target]() { OCRExportFixture::setReadOnly(target, false); });
+
+    PDFOCRExportRequest request = OCRExportFixture::createRequest(PDFOCRExportOptions::Format::Alto, fixture.path(QStringLiteral("book.xml")));
+    request.options.isFilePerPage = true;
+    PDFOCRExportJob job(&fixture.state, nullptr);
+    QSignalSpy spy(&job, &PDFOCRExportJob::finished);
+    QVERIFY(job.start(request).isDone());
+    QVERIFY(OCRExportFixture::waitForWorks());
+    QCOMPARE(fixture.files(), QStringList({ QStringLiteral("book_p002.xml") }));
+    QCOMPARE(job.getDone(), qint64(0));
+
+    QVERIFY(spy.wait(OCRExportFixture::timeout()));
+    const PDFOCRExportReport report = spy.front().front().value<PDFOCRExportReport>();
+    QCOMPARE(report.outcome.status, PDFOCRPartStatus::Failed);
+    QVERIFY(report.isWriteError);
+    QCOMPARE(report.failedFileName, target);
+}
+
+void OCRExportTest::targetMadeReadOnlyRefusedAtTheRename()
+{
+    // The check at the RENAME: the target of page 2 is made read-only after the work has checked and written every
+    // page and before the commit (the event loop does not run between them). Nothing is renamed - also not page 1,
+    // which comes first -, the temporary files are gone and the old files are what they were
+    OCRExportFixture fixture(3);
+    for (PDFInteger pageIndex = 0; pageIndex < 3; ++pageIndex)
+    {
+        QVERIFY(fixture.setResult(pageIndex, { QStringLiteral("alpha") }));
+    }
+    const QStringList oldFiles = { QStringLiteral("book_p001.xml"), QStringLiteral("book_p002.xml") };
+    for (const QString& name : oldFiles)
+    {
+        QVERIFY(OCRExportFixture::writeOld(fixture.path(name)));
+    }
+    const QString target = fixture.path(QStringLiteral("book_p002.xml"));
+
+    PDFOCRExportRequest request = OCRExportFixture::createRequest(PDFOCRExportOptions::Format::Alto, fixture.path(QStringLiteral("book.xml")));
+    request.options.isFilePerPage = true;
+    PDFOCRExportJob job(&fixture.state, nullptr);
+    QSignalSpy spy(&job, &PDFOCRExportJob::finished);
+    QVERIFY(job.start(request).isDone());
+    QVERIFY(OCRExportFixture::waitForWorks());
+
+    // The check at the start let it pass: the three pages are written under temporary names
+    QCOMPARE(job.getDone(), qint64(3));
+    QCOMPARE(fixture.files().size(), qsizetype(5));
+    QVERIFY(spy.isEmpty());
+
+    QVERIFY(OCRExportFixture::setReadOnly(target, true));
+    auto writableAgain = qScopeGuard([&target]() { OCRExportFixture::setReadOnly(target, false); });
+    QVERIFY(spy.wait(OCRExportFixture::timeout()));
+    const PDFOCRExportReport report = spy.front().front().value<PDFOCRExportReport>();
+    QCOMPARE(report.outcome.status, PDFOCRPartStatus::Failed);
+    QVERIFY(report.isWriteError);
+    QCOMPARE(report.failedFileName, target);
+    QCOMPARE(report.outcome.reason, QStringLiteral("The file cannot be written: %1 is read-only. Choose another folder or another name.").arg(QDir::toNativeSeparators(target)));
+    QVERIFY(report.files.isEmpty());
+    QCOMPARE(fixture.files(), oldFiles);
+    for (const QString& name : oldFiles)
+    {
+        QCOMPARE(OCRExportFixture::read(fixture.path(name)), QByteArray("old"));
+    }
+}
+
+void OCRExportTest::backupThatCannotBeRemovedIsNamed()
+{
+    // R12c-5: every file is in place, but the replaced one cannot be removed: the export is done and its notice names
+    // where the old file is kept. On Windows a program file mapped as an image can be renamed and not deleted: the old
+    // file is a copy of this test program, mapped by the row itself (no other program; nothing of it is run). Elsewhere
+    // a folder that allows the rename allows the removal too: there the notice stays empty.
+    OCRExportFixture fixture(1);
+    QVERIFY(fixture.setResult(0, { QStringLiteral("alpha") }));
+    const QString target = fixture.path(QStringLiteral("book.txt"));
+    QVERIFY(QFile::copy(QCoreApplication::applicationFilePath(), target));
+    const QByteArray oldData = OCRExportFixture::read(target);
+    QVERIFY(!oldData.isEmpty());
+
+#ifdef Q_OS_WIN
+    const std::wstring nativeName = QDir::toNativeSeparators(target).toStdWString();
+    const HANDLE file = CreateFileW(nativeName.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    QVERIFY(file != INVALID_HANDLE_VALUE);
+    const HANDLE mapping = CreateFileMappingW(file, nullptr, PAGE_READONLY | SEC_IMAGE, 0, 0, nullptr);
+    CloseHandle(file);
+    QVERIFY(mapping);
+    void* view = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0);
+    CloseHandle(mapping);
+    QVERIFY(view);
+    auto unmap = qScopeGuard([view]() { UnmapViewOfFile(view); });
+#endif
+
+    PDFOCRExportJob job(&fixture.state, nullptr);
+    PDFOCRExportReport report;
+    QVERIFY(fixture.exportFile(job, OCRExportFixture::createRequest(PDFOCRExportOptions::Format::Text, target), &report));
+    QVERIFY2(report.outcome.isDone(), qPrintable(report.outcome.reason));
+    QCOMPARE(report.files, QStringList({ target }));
+    QVERIFY(OCRExportFixture::read(target).contains("alpha"));
+
+#ifdef Q_OS_WIN
+    const QStringList files = fixture.files();
+    QCOMPARE(files.size(), qsizetype(2));
+    const QString backup = fixture.path(files[0] == QStringLiteral("book.txt") ? files[1] : files[0]);
+    QCOMPARE(report.notice, QStringLiteral("The replaced files are kept as: %1").arg(QDir::toNativeSeparators(backup)));
+    QVERIFY(OCRExportFixture::read(backup) == oldData);
+#else
+    QVERIFY(report.notice.isEmpty());
+    QCOMPARE(fixture.files(), QStringList({ QStringLiteral("book.txt") }));
+#endif
 }
 
 bool OCRExportTest::createDanglingFolderLink(const QString& aim, const QString& link)

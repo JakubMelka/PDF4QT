@@ -85,7 +85,9 @@
 #include "pdfappocrexport.h"
 #include "pdfappocrexportdialog.h"
 #include "pdfappocrproject.h"
+#include "pdfappocrregionmodes.h"
 #include "pdfappocrregions.h"
+#include "pdfappocrwordsmodes.h"
 #include "pdfcomponentbuttons.h"
 #include "pdfocrregionedits.h"
 #include "pdfdocumenttoolguiregistry.h"
@@ -102,6 +104,7 @@
 #include "pdfdocumenttoolregistry.h"
 #include "pdfdrawspacecontroller.h"
 #include "pdfdrawwidget.h"
+#include "pdfexecutionpolicy.h"
 #include "pdfocrapplyplan.h"
 #include "pdfocrdocumentstate.h"
 #include "pdfocrengine.h"
@@ -149,6 +152,7 @@
 #include <QtTest>
 
 #include <atomic>
+#include <map>
 #include <memory>
 
 using namespace pdftest;
@@ -575,6 +579,10 @@ private slots:
     // FX13d (R13a-5 through the real tool)
     void recognizeRefusedWhileModelsChange();
 
+    // The Linux runs of stage O7 (LNX)
+    void windowGoesWithAModeOfTheCanvas_data();
+    void windowGoesWithAModeOfTheCanvas();
+
 private:
     /// The words of the results of the test engine on the pages: each line "recognized line" of the handler has two
     /// words without a score of the engine - every one of them is to review (PDFOCRReview::requiresReview: no score)
@@ -991,9 +999,15 @@ void AppToolOcrTest::statusTexts()
     lastRun.lastRunMilliseconds = 95000;
     lastRun.lastRunFailedPages = 2;
     QCOMPARE(pdf::PDFAppOcrPhaseTexts::getStatusText(lastRun), QStringLiteral("Recognition finished in 95 s · 2 pages failed"));
+
+    // One page is in the singular (O7, row 20)
+    lastRun.lastRunFailedPages = 1;
+    QCOMPARE(pdf::PDFAppOcrPhaseTexts::getStatusText(lastRun), QStringLiteral("Recognition finished in 95 s · 1 page failed"));
     lastRun.wasLastRunStopped = true;
     lastRun.lastRunMilliseconds = 16000;
     QCOMPARE(pdf::PDFAppOcrPhaseTexts::getStatusText(lastRun), QStringLiteral("Stopped after 16 s"));
+    lastRun.lastRunKeptResults = 1;
+    QCOMPARE(pdf::PDFAppOcrPhaseTexts::getStatusText(lastRun), QStringLiteral("Stopped after 16 s · previous results of 1 page were kept"));
     lastRun.lastRunKeptResults = 38;
     QCOMPARE(pdf::PDFAppOcrPhaseTexts::getStatusText(lastRun), QStringLiteral("Stopped after 16 s · previous results of 38 pages were kept"));
 
@@ -1180,9 +1194,22 @@ void AppToolOcrTest::arbiterModesHitsEscape()
     log.clear();
     arbiter.removeMode(&moveBox);
     QCOMPARE(arbiter.getActiveMode(), &drawRegion);
+    QCOMPARE(spy.count(), 4);
     arbiter.removeMode(&drawRegion);
     QVERIFY(!arbiter.getActiveMode());
     QVERIFY(log.isEmpty());
+    QCOMPARE(spy.count(), 5);
+
+    // From the destructor of a mode the same without the signal
+    QVERIFY(arbiter.setActiveMode(&drawRegion));
+    log.clear();
+    QCOMPARE(spy.count(), 6);
+    QVERIFY(!arbiter.forgetMode(&moveBox));
+    QCOMPARE(arbiter.getActiveMode(), &drawRegion);
+    QVERIFY(arbiter.forgetMode(&drawRegion));
+    QVERIFY(!arbiter.getActiveMode());
+    QVERIFY(log.isEmpty());
+    QCOMPARE(spy.count(), 6);
 
     // The order of the hit test: a handle over a word over a region over the page
     AppToolOcrTestHits regions(Kind::Region, 11);
@@ -5968,6 +5995,59 @@ void AppToolOcrTest::compressionCalloutAndStatus()
     QVERIFY(!panel->getPhaseCard() || panel->getPhaseCard()->getContent().id != QStringLiteral("compressionNotConfirmed"));
 }
 
+void AppToolOcrTest::windowGoesWithAModeOfTheCanvas_data()
+{
+    QTest::addColumn<QString>("name");
+    for (const char* name : { "region-draw", "region-select", "word-box", "text-line", "perspective" })
+    {
+        QTest::newRow(name) << QString::fromLatin1(name);
+    }
+}
+
+void AppToolOcrTest::windowGoesWithAModeOfTheCanvas()
+{
+    // A window deleted with a mode of the canvas active (nothing retired before): the modes die inside of the destructor
+    // of the canvas, so the arbiter forgets them without its signal - a slot of it would read a half destroyed canvas
+    QFETCH(QString, name);
+    int changeCount = 0;
+    bool wasModeActive = false;
+    QPointer<pdf::PDFAppOcrCanvasPart> canvas;
+    {
+        AppToolShellFixture fixture;
+        QPointer<pdf::PDFAppToolGUIOcr> gui = openOcr(fixture, 2);
+        QVERIFY(gui);
+        pdf::PDFAppOcrWorkspace* workspace = gui->getWorkspace();
+        QTRY_VERIFY_WITH_TIMEOUT(workspace->getState()->getPageAnalyses().size() == 2 && !workspace->getPagePass()->isRunning(), timeout());
+        canvas = gui->getCanvasPart();
+        QVERIFY(canvas);
+
+        pdf::PDFAppOcrCanvasRegions* regions = pdf::PDFAppOcrCanvasRegions::get(workspace);
+        pdf::PDFAppOcrCanvasWords* words = pdf::PDFAppOcrCanvasWords::get(workspace);
+        const pdf::PDFAppOcrPerspectiveTool* perspective = pdf::PDFAppOcrPerspectiveTool::get(workspace);
+        QVERIFY(regions && words && perspective && perspective->getCorners());
+        const std::map<QString, pdf::PDFAppOcrCanvasMode*> modes =
+        {
+            { QStringLiteral("region-draw"), regions->getDrawMode() },
+            { QStringLiteral("region-select"), regions->getSelectMode() },
+            { QStringLiteral("word-box"), words->getEditBoxMode() },
+            { QStringLiteral("text-line"), words->getTextLineMode() },
+            { QStringLiteral("perspective"), perspective->getCorners()->getMode() }
+        };
+        pdf::PDFAppOcrCanvasMode* mode = modes.at(name);
+        QVERIFY(mode);
+
+        pdf::PDFAppOcrCanvasArbiter* arbiter = workspace->getArbiter();
+        connect(arbiter, &pdf::PDFAppOcrCanvasArbiter::activeModeChanged, this, [&changeCount]() { ++changeCount; });
+        QVERIFY(arbiter->setActiveMode(mode));
+        QCOMPARE(changeCount, 1);
+        wasModeActive = arbiter->getActiveMode() == mode;
+        changeCount = 0;
+    }
+    QVERIFY(wasModeActive);
+    QVERIFY(!canvas);
+    QCOMPARE(changeCount, 0);
+}
+
 void AppToolOcrTest::regionConflictCard()
 {
     // A5, frame 45: overlapping regions of different settings stop the run - the callout of the first page with them,
@@ -6437,7 +6517,7 @@ void AppToolOcrTest::projectAndExportMessagesReachTheHost()
         const int threads = QThreadPool::globalInstance()->maxThreadCount();
         for (int i = 0; i < threads; ++i)
         {
-            QThreadPool::globalInstance()->start([&release, &blocked]() { ++blocked; while (!release) { QThread::msleep(1); } });
+            pdf::PDFExecutionPolicy::startTask(QThreadPool::globalInstance(), [&release, &blocked]() { ++blocked; while (!release) { QThread::msleep(1); } });
         }
         auto releasePool = qScopeGuard([&release]() { release = true; QThreadPool::globalInstance()->waitForDone(); });
         QVERIFY(QTest::qWaitFor([&blocked, threads]() { return blocked == threads; }, timeout()));

@@ -25,6 +25,7 @@
 #include "pdfappmcpclientnames.h"
 #include "pdfappmcpcontenttool.h"
 #include "pdfappmcpdocumentresolver.h"
+#include "pdfappmcpocraction.h"
 #include "pdfapplocale.h"
 #include "pdfappdocument.h"
 #include "pdfdeferreddeletion.h"
@@ -671,7 +672,7 @@ void PDFAppMcpConfirmDialog::addChangeBody()
     }
     else
     {
-        const int shown = qMin<int>(int(rows.size()), MAXIMUM_ROWS);
+        const int shown = qMin<int>(int(rows.size()), PDFAppMcpOcrAction::isOcrAction(m_confirmation->actionId) ? MAXIMUM_OCR_ROWS : MAXIMUM_ROWS);
         for (int i = 0; i < shown; ++i)
         {
             layout->addWidget(createChangeRow(box, rows[i], MAXIMUM_QUOTE_LENGTH * 2));
@@ -852,6 +853,7 @@ void PDFAppMcpConfirmDialog::addSaveBody()
 
     // A tool of the catalog gives its own facts (the facts of the texts of a change of the content are shown whole
     // with its rows below)
+    const int maximumFactRows = PDFAppMcpOcrAction::isOcrAction(m_confirmation->actionId) ? facts->getRowCount() + MAXIMUM_OCR_ROWS : 8;
     for (const QJsonValue& value : m_confirmation->details.value(QStringLiteral("facts")).toArray())
     {
         const QJsonObject fact = value.toObject();
@@ -860,7 +862,7 @@ void PDFAppMcpConfirmDialog::addSaveBody()
         {
             continue;
         }
-        if (!key.isEmpty() && facts->getRowCount() < 8)
+        if (!key.isEmpty() && facts->getRowCount() < maximumFactRows)
         {
             facts->addRow(sanitize(key, 40), sanitize(fact.value(QStringLiteral("value")).toString(), 256));
         }

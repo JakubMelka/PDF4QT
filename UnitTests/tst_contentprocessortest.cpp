@@ -50,6 +50,7 @@
 // from the processor.
 
 #include "contenttestdocuments.h"
+#include "mergetestpdf.h"
 
 #include "pdfcatalog.h"
 #include "pdfcms.h"
@@ -664,6 +665,8 @@ private slots:
     void streamData_data();
     void streamData();
     void brokenContentsArray();
+    void pageWithoutContents_data();
+    void pageWithoutContents();
     void nestingLevelOfForm();
     void nestingLevelOfTile();
     void nestingLevelOfGlyph();
@@ -1414,6 +1417,45 @@ void ContentProcessorTest::brokenContentsArray()
     // Inside of the last stream the four items are counted
     QCOMPARE(before[5].streamData.size(), size_t(4));
     QCOMPARE(before[0].streamData.size(), size_t(1));
+}
+
+void ContentProcessorTest::pageWithoutContents_data()
+{
+    // ISO 32000-2, 7.7.3.3, Table 31: /Contents is optional, "If this entry is absent, the page shall be empty."; the
+    // null object as the value of an entry is the same as no entry (7.3.9), a reference to an undefined object is a
+    // reference to the null object and no error (7.3.10). The value is a stream or an array - anything else is an error
+    QTest::addColumn<QByteArray>("entry");
+    QTest::addColumn<int>("errorCount");
+
+    QTest::newRow("absent") << QByteArray() << 0;
+    QTest::newRow("dangling reference") << QByteArray("/Contents 99 0 R") << 0;
+    QTest::newRow("null") << QByteArray("/Contents null") << 0;
+    QTest::newRow("reference to null") << QByteArray("/Contents 4 0 R") << 0;
+    QTest::newRow("number") << QByteArray("/Contents 7") << 1;
+    QTest::newRow("dictionary") << QByteArray("/Contents << >>") << 1;
+}
+
+void ContentProcessorTest::pageWithoutContents()
+{
+    QFETCH(QByteArray, entry);
+    QFETCH(int, errorCount);
+
+    mergetest::MergeTestPdf pdf;
+    pdf.set(1, "<< /Type /Catalog /Pages 2 0 R >>");
+    pdf.set(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+    pdf.set(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << >> " + entry + " >>");
+    pdf.set(4, "null");
+    const PDFDocument document = pdf.read();
+    QCOMPARE(document.getCatalog()->getPageCount(), size_t(1));
+
+    ContentProcessorRun run(document);
+    QCOMPARE(run.errors.size(), errorCount);
+    for (const PDFRenderError& error : run.errors)
+    {
+        QCOMPARE(error.type, RenderErrorType::Error);
+    }
+    QVERIFY(run.processor->trace().isEmpty());
+    QVERIFY(run.processor->paths.empty());
 }
 
 void ContentProcessorTest::nestingLevelOfForm()

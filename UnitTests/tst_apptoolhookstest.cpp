@@ -51,8 +51,10 @@
 
 #include "pdfcomponentpanels.h"
 #include "pdfdocumentbuilder.h"
+#include "pdfdeferreddeletion.h"
 #include "pdfdocumentreader.h"
 #include "pdfdocumenttoolcatalog.h"
+#include "pdfdocumenttoolguiregistry.h"
 #include "pdfmessagebox.h"
 #include "pdfwidgetstyle.h"
 #include "pdfwidgetstyleproperties.h"
@@ -241,6 +243,56 @@ public:
 
 private:
     std::shared_ptr<HooksConfig> m_config;
+};
+
+/// A part of EndTestGUI (its child), which follows the focus of the application and says it to the GUI
+class EndTestPart : public QObject
+{
+    Q_OBJECT
+
+public:
+    explicit EndTestPart(QObject* parent) : QObject(parent)
+    {
+        pdf::PDFDeferredDeletion::connect(qApp, &QApplication::focusChanged, this, &EndTestPart::focusFollowed);
+    }
+
+Q_SIGNALS:
+    void focusFollowed();
+};
+
+/// A GUI with work and slots of its own, which the focus of the application reaches directly and through its part. The
+/// counters are static: a call after the destructor of this class has run must be counted without reading the object.
+class EndTestGUI : public ShellTestGUI
+{
+    Q_OBJECT
+
+public:
+    explicit EndTestGUI() : ShellTestGUI(false)
+    {
+        s_isDestroyed = false;
+        s_callsWhole = 0;
+        s_callsLate = 0;
+        pdf::PDFDeferredDeletion::connect(qApp, &QApplication::focusChanged, this, &EndTestGUI::onFocusFollowed);
+        connect(new EndTestPart(this), &EndTestPart::focusFollowed, this, &EndTestGUI::onFocusFollowed);
+    }
+    virtual ~EndTestGUI() override { s_isDestroyed = true; }
+
+    virtual bool hasUnsavedWork() const override { return true; }
+    virtual pdf::PDFAppToolCloseQuestion getCloseQuestion() const override
+    {
+        pdf::PDFAppToolCloseQuestion question;
+        question.title = QStringLiteral("Discard the work?");
+        question.text = QStringLiteral("Closing the tool loses it.");
+        question.keepText = QStringLiteral("Keep Working");
+        question.discardText = QStringLiteral("Discard");
+        return question;
+    }
+
+    void onFocusFollowed() { ++(s_isDestroyed ? s_callsLate : s_callsWhole); }
+
+    static inline bool s_isDestroyed = false;
+    static inline int s_callsWhole = 0;
+    static inline int s_callsLate = 0;
 };
 
 /// The member slots of a requester of a file dialog
@@ -450,6 +502,8 @@ private slots:
     void labelPriorityKeepsLevels();
     void imageFilter();
     void imageRequests();
+    void closeQuestionEndsBeforeTheGUI();
+    void closeQuestionOfAGUIWithoutShell();
 };
 
 using H = HooksTestHelper;
@@ -1726,6 +1780,59 @@ void AppToolHooksTest::imageRequests()
     QCOMPARE(receiver.fileLists.size(), 2);
     QVERIFY(receiver.fileLists.last().isEmpty());
     QVERIFY(pdf::PDFAppFileDialogRequest::getPendingRequests().empty());
+}
+
+void AppToolHooksTest::closeQuestionEndsBeforeTheGUI()
+{
+    // The window deleted with the close question of a tool open (the end of the application, nothing retired before): the
+    // end of the question moves the focus, which reaches the slots of the tool - only while the tool is whole, never
+    // after the destructor of its class (UBSan of the Linux run: a slot of the derived class on the base)
+    QPointer<QDialog> question;
+    QPointer<pdf::PDFDocumentToolGUI> gui;
+    {
+        AppToolShellFixture fixture;
+        QVERIFY(fixture.registerShellTool(TOOL_ROTATE));
+        pdf::PDFDocumentToolGUIRegistry::unregisterFactory(TOOL_ROTATE);
+        QVERIFY(pdf::PDFDocumentToolGUIRegistry::registerFactory(TOOL_ROTATE, std::make_shared<pdf::PDFDocumentToolGUIFactoryOf<EndTestGUI>>()));
+        pdf::PDFAppDocumentTab* tab = H::openReady(fixture, QStringLiteral("End.pdf"));
+        QVERIFY(tab);
+        PDFDocumentToolShell* shell = fixture.openTool(tab, TOOL_ROTATE);
+        QVERIFY(shell);
+        gui = shell->getGUI();
+        QVERIFY(dynamic_cast<EndTestGUI*>(gui.data()));
+
+        shell->cancel();
+        question = shell->getCloseQuestion();
+        QVERIFY(question && question->isVisible());
+        QCOMPARE(question.data(), static_cast<QDialog*>(gui->getGenericCloseQuestion()));
+        QVERIFY(AppToolShellFixture::waitFor([&question]() { return QApplication::activeWindow() == question; }));
+        EndTestGUI::s_callsWhole = 0;
+    }
+    QVERIFY(!question);
+    QVERIFY(!gui);
+    QVERIFY(EndTestGUI::s_isDestroyed);
+    QCOMPARE(EndTestGUI::s_callsLate, 0);
+    QVERIFY(EndTestGUI::s_callsWhole > 0);
+}
+
+void AppToolHooksTest::closeQuestionOfAGUIWithoutShell()
+{
+    // A GUI deleted alone (no shell ends its question before): its destructor closes nothing - the question goes with
+    // its owner from the event loop, and nothing reaches the slots of the class, which is gone
+    AppToolShellFixture fixture;
+    QPointer<QDialog> question;
+    {
+        pdf::PDFDeferredDeletion::SynchronousDeletionScope scope;
+        std::unique_ptr<EndTestGUI> gui = std::make_unique<EndTestGUI>();
+        question = gui->askClose();
+        QVERIFY(question && question->isVisible());
+        QVERIFY(AppToolShellFixture::waitFor([&question]() { return QApplication::activeWindow() == question; }));
+        gui.reset();
+    }
+    QVERIFY(EndTestGUI::s_isDestroyed);
+    AppToolShellFixture::settle();
+    QVERIFY(!question);
+    QCOMPARE(EndTestGUI::s_callsLate, 0);
 }
 
 QTEST_MAIN(AppToolHooksTest)

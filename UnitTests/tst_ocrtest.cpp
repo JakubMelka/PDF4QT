@@ -78,7 +78,9 @@
 #include <QThread>
 #include <QSemaphore>
 
+#include <map>
 #include <random>
+#include <set>
 #include <numbers>
 #include <stdexcept>
 
@@ -383,6 +385,9 @@ private slots:
     void downloadVerificationThread();
     void memoryBudgetAndEngineLimits();
     void regionRotationOverride();
+    void regionSplitUndoRestoresPage();
+    void regionOverWordsOfBlock_data();
+    void regionOverWordsOfBlock();
     void runtimeSetLease();
     void modelDependenciesAndCompatibility();
     // [tests: extensions of OCR_PLAN.md]
@@ -432,6 +437,8 @@ private:
     static PDFTextLayout extractLayout(const PDFDocument& document, PDFInteger pageIndex);
     static PDFOCRPageResult createSampleResult(PDFInteger pageIndex, const std::vector<std::pair<QString, QRectF>>& words, PDFOCRConfidenceLevel level = PDFOCRConfidenceLevel::Word);
     static PDFOCRWord makeWord(PDFOCRPageResult& result, const QString& text, const QRectF& rect, std::optional<double> confidence);
+    static PDFOCRPageResult createRegionPage(const QRectF& regionRect, int* regionId);
+    static QString getBlockTexts(const PDFOCRPageResult& page);
     static QRect findDarkBoundingBox(const QImage& image);
     static PDFDocumentPointer applyResults(const PDFDocument& document, const std::vector<PDFOCRPageResult>& results, const PDFOCRTextLayerWriter::Options& options, PDFOCRTextLayerWriter::Report* report);
 
@@ -6260,6 +6267,172 @@ void OCRTest::memoryBudgetAndEngineLimits()
     QVERIFY(!QTest::currentTestFailed());
     QCOMPARE(results[1].state, PDFOCRPageState::Error);
     QCOMPARE(results[1].error.code, PDFOCRErrorCode::InvalidEngineOutput);
+}
+
+// -------------------------------------------------------------------------
+// EDIT-09: the repeated recognition of a region cuts a block of the whole page
+// -------------------------------------------------------------------------
+
+PDFOCRPageResult OCRTest::createRegionPage(const QRectF& regionRect, int* regionId)
+{
+    // One block of the whole page, the lines "one two", "three four more", "five six" from the top (y grows upwards)
+    PDFOCRPageResult result;
+    result.pageIndex = 0;
+    result.state = PDFOCRPageState::Done;
+    PDFOCRBlock block;
+    block.id = result.allocateId();
+    const std::vector<std::pair<QString, QString>> texts = { { QStringLiteral("one"), QStringLiteral("two") }, { QStringLiteral("three"), QStringLiteral("four") }, { QStringLiteral("five"), QStringLiteral("six") } };
+    double y = 140.0;
+    for (const auto& [first, second] : texts)
+    {
+        PDFOCRLine line;
+        line.id = result.allocateId();
+        line.words.push_back(makeWord(result, first, QRectF(10, y, 40, 12), 95.0));
+        line.words.push_back(makeWord(result, second, QRectF(60, y, 40, 12), 80.0));
+        if (first == QStringLiteral("three"))
+        {
+            line.words.push_back(makeWord(result, QStringLiteral("more"), QRectF(110, y, 40, 12), 85.0));
+        }
+        line.updateGeometryFromWords();
+        block.lines.push_back(std::move(line));
+        y -= 20.0;
+    }
+    block.updateGeometryFromLines();
+    result.blocks.push_back(std::move(block));
+    result.originalBlocks = result.blocks;
+
+    PDFOCRRegion region;
+    region.id = result.allocateId();
+    region.rect = regionRect;
+    result.regions.push_back(region);
+    *regionId = region.id;
+    return result;
+}
+
+QString OCRTest::getBlockTexts(const PDFOCRPageResult& page)
+{
+    // "a b / c | d": the words of a line, the lines of a block, the blocks of the page
+    QStringList blocks;
+    for (const PDFOCRBlock& block : page.blocks)
+    {
+        QStringList lines;
+        for (const PDFOCRLine& line : block.lines)
+        {
+            QStringList words;
+            for (const PDFOCRWord& word : line.words)
+            {
+                words << word.text;
+            }
+            lines << words.join(QLatin1Char(' '));
+        }
+        blocks << lines.join(QStringLiteral(" / "));
+    }
+    return blocks.join(QStringLiteral(" | "));
+}
+
+void OCRTest::regionSplitUndoRestoresPage()
+{
+    // The region lies in the middle of the block ("three" is replaced): the block is cut in two. Undo gives the WHOLE old
+    // page again - texts, identifiers, geometry, confidences, regions, the raw recognition - and Redo the whole split
+    // page
+    int regionId = 0;
+    PDFOCRSession session(nullptr);
+    session.setPageResult(createRegionPage(QRectF(5, 118, 50, 16), &regionId));
+    QVERIFY(session.setWordText(0, session.getPage(0)->blocks[0].lines[2].words[1].id, QStringLiteral("6")));
+    const PDFOCRPageResult oldPage = *session.getPage(0);
+    QCOMPARE(getBlockTexts(oldPage), QStringLiteral("one two / three four more / five 6"));
+
+    PDFOCRPageResult candidate = createSampleResult(0, { { QStringLiteral("THREE"), QRectF(10, 120, 40, 12) } });
+    candidate.blocks[0].regionId = regionId;
+    QVERIFY(session.applyCandidate(0, candidate, PDFOCRSession::CandidateMode::ReplaceRegion, regionId));
+    const PDFOCRPageResult splitPage = *session.getPage(0);
+    QCOMPARE(getBlockTexts(splitPage), QStringLiteral("one two | THREE | four more / five 6"));
+    QVERIFY(!(splitPage == oldPage));
+
+    session.undo();
+    QCOMPARE(getBlockTexts(*session.getPage(0)), getBlockTexts(oldPage));
+    QVERIFY(*session.getPage(0) == oldPage);
+    session.redo();
+    QCOMPARE(getBlockTexts(*session.getPage(0)), getBlockTexts(splitPage));
+    QVERIFY(*session.getPage(0) == splitPage);
+    session.undo();
+    QVERIFY(*session.getPage(0) == oldPage);
+}
+
+void OCRTest::regionOverWordsOfBlock_data()
+{
+    QTest::addColumn<QRectF>("regionRect");
+    QTest::addColumn<QString>("expectedTexts");
+    QTest::addColumn<int>("keptBlock");
+
+    // The index of the block that keeps the identifier of the old block (-1: none is left)
+    QTest::newRow("firstWord") << QRectF(5, 138, 50, 16) << QStringLiteral("NEW | two / three four more / five six") << 1;
+    QTest::newRow("lastWord") << QRectF(55, 98, 50, 16) << QStringLiteral("one two / three four more / five | NEW") << 0;
+    QTest::newRow("middleOfLine") << QRectF(55, 118, 50, 16) << QStringLiteral("one two / three | NEW | more / five six") << 0;
+    QTest::newRow("everyWord") << QRectF(0, 90, 200, 70) << QStringLiteral("NEW") << -1;
+}
+
+void OCRTest::regionOverWordsOfBlock()
+{
+    // A region at the edge of a block leaves no empty block and no empty line; every identifier of the page is there
+    // once, the kept words keep theirs
+    QFETCH(QRectF, regionRect);
+    QFETCH(QString, expectedTexts);
+    QFETCH(int, keptBlock);
+
+    int regionId = 0;
+    PDFOCRSession session(nullptr);
+    session.setPageResult(createRegionPage(regionRect, &regionId));
+    const PDFOCRPageResult oldPage = *session.getPage(0);
+    std::map<QString, int> oldIds;
+    for (const PDFOCRWord* word : oldPage.getWords())
+    {
+        oldIds[word->text] = word->id;
+    }
+
+    PDFOCRPageResult candidate = createSampleResult(0, { { QStringLiteral("NEW"), regionRect.adjusted(5, 2, -5, -2) } });
+    candidate.blocks[0].regionId = regionId;
+    QVERIFY(session.applyCandidate(0, candidate, PDFOCRSession::CandidateMode::ReplaceRegion, regionId));
+    const PDFOCRPageResult* page = session.getPage(0);
+    QCOMPARE(getBlockTexts(*page), expectedTexts);
+
+    std::set<int> ids = { regionId };
+    size_t count = 1;
+    for (const PDFOCRBlock& block : page->blocks)
+    {
+        QVERIFY(!block.lines.empty());
+        ids.insert(block.id);
+        ++count;
+        QRectF blockRect;
+        for (const PDFOCRLine& line : block.lines)
+        {
+            QVERIFY(!line.words.empty());
+            ids.insert(line.id);
+            ++count;
+            for (const PDFOCRWord& word : line.words)
+            {
+                ids.insert(word.id);
+                ++count;
+                blockRect = blockRect.united(word.quad.boundingRect());
+                if (word.text != QStringLiteral("NEW"))
+                {
+                    QCOMPARE(word.id, oldIds.at(word.text));
+                }
+            }
+        }
+        // The geometry of a block is that of the words it holds
+        QCOMPARE(block.quad.boundingRect(), blockRect);
+    }
+    QCOMPARE(ids.size(), count);
+    QVERIFY(!ids.contains(0));
+    for (size_t i = 0; i < page->blocks.size(); ++i)
+    {
+        QCOMPARE(page->blocks[i].id == oldPage.blocks[0].id, int(i) == keptBlock);
+    }
+    QVERIFY(PDFOCRValidator::validate(*page).isEmpty());
+
+    session.undo();
+    QVERIFY(*session.getPage(0) == oldPage);
 }
 
 // -------------------------------------------------------------------------

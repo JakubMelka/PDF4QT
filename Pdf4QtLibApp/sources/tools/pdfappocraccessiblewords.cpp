@@ -260,9 +260,19 @@ class PDFAppOcrAccessibleCanvas : public QAccessibleWidgetV2
 {
 public:
     explicit PDFAppOcrAccessibleCanvas(PDFAppOcrCanvasView* view) :
-        QAccessibleWidgetV2(view, QAccessible::Client)
+        QAccessibleWidgetV2(view, QAccessible::Grouping)
     {
 
+    }
+
+    /// The description of the widget (what is shown) with the keys of the canvas
+    virtual QString text(QAccessible::Text type) const override
+    {
+        const QString text = QAccessibleWidgetV2::text(type);
+        const PDFAppOcrAccessibleWords* holder = type == QAccessible::Description ? getHolder() : nullptr;
+        const PDFAppOcrCanvasPart* part = holder ? holder->getPart() : nullptr;
+        const QString keys = part && part->getShownPage() >= 0 ? part->getKeysText() : QString();
+        return keys.isEmpty() ? text : (text.isEmpty() ? keys : PDFAppOcrAccessibleWords::tr("%1. %2").arg(text, keys));
     }
 
     virtual int childCount() const override

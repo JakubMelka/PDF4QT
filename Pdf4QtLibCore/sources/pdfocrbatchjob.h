@@ -199,6 +199,7 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRBatchFileRecord
     QString message;
     PDFOCRHeadlessGate gate = PDFOCRHeadlessGate::None;     ///< The gate that left an output out (the message says it)
     QStringList writtenFiles;           ///< The files of this input in place, the PDF first ("Open result", a double click of the row)
+    std::vector<PDFInteger> removedLayerPages;  ///< PDFOCRHeadlessResult::removedLayerPages (the message says it too)
 };
 
 /// What one input writes (a part of a plan)
@@ -353,9 +354,10 @@ struct PDF4QTLIBCORESHARED_EXPORT PDFOCRBatchAddResult
 ///
 /// CLOSING THE TAB (frame -close): the GUI asks; "Stop and Close" calls stop() and the tab closes
 /// when the job has stopped (finished came; at once when it does not run any more) - the tab never
-/// goes while a file is still in work. The destructor and the retire of the owner release everything without a wait and
-/// without a signal: the run of the file is abandoned (the runtime keeps its controller until the
-/// workers have ended), a commit in progress is rolled back by the work that holds it.
+/// goes while a file is still in work. The destructor and abandon() (the retire of the owner) release everything without
+/// a wait and without a signal: the run of the file is abandoned (the runtime keeps its controller until the
+/// workers have ended), a commit in progress is rolled back by the work that holds it; the files already
+/// committed stay.
 ///
 /// Bounds: MAXIMUM_FILES files; per file the bounds of PDFOCRHeadlessRun. Thread: the thread of
 /// the owner (GUI).
@@ -405,6 +407,13 @@ public:
     /// asked only for the outputs that exist.
     virtual PDFOCRPartOutcome start(const PDFOCRBatchPlan& plan, PDFOCRBatchExisting existing);
     virtual void stop();
+
+    /// The end of the owner that is retired but not deleted yet (in any state, also while only a scan, a plan or a count
+    /// runs): the file in work is abandoned (PDFOCRHeadlessRun::abandon), every work is canceled and NOTHING is emitted
+    /// any more. Final: the job refuses every later request. The lease is returned by the LAST statement: its slots are
+    /// foreign code and this object may be gone afterwards.
+    virtual void abandon();
+
     virtual bool isRunning() const;
     virtual PDFOCRBatchProgress getProgress() const;
 
@@ -452,6 +461,9 @@ private:
     void onOpenFinished(int generation);
     void onFileFinished(const pdf::PDFOCRHeadlessResult& result);
     void onNextFileQueued();
+
+    /// Why no request is taken now: a batch runs, or the job was given up (abandon); empty = requests are taken
+    QString getRequestRefusal() const;
 
     /// The list has changed: the generation grows, a plan in work is dropped, the pass of the page counts begins again
     void takeListChange();
@@ -506,6 +518,7 @@ private:
     // The run
     bool m_isRunning = false;
     bool m_isStopping = false;
+    bool m_isAbandoned = false;                     ///< abandon() was called: nothing starts and nothing is emitted any more
     bool m_hasLease = false;
     bool m_isNextQueued = false;
     PDFOCRBatchPlan m_runPlan;

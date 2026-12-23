@@ -22,6 +22,7 @@
 
 #include "pdfocrbatchplanner.h"
 #include "pdfdocumentreader.h"
+#include "pdfexecutionpolicy.h"
 #include "pdfocrexportjob.h"
 #include "pdfutils.h"
 
@@ -40,6 +41,15 @@ namespace pdf
 
 PDFOCRBatchFolderScan PDFOCRBatchPlanner::scanFolder(const QString& folder, int depth, const PDFOperationControl* control)
 {
+    return scanFolder(folder, depth, FolderScanLimits(), control);
+}
+
+PDFOCRBatchFolderScan PDFOCRBatchPlanner::scanFolder(const QString& folder, int depth, const FolderScanLimits& limits, const PDFOperationControl* control)
+{
+    // No caller gets past the bounds of the application
+    const int maximumEntries = qBound(0, limits.maximumEntries, PDFOCRBatchJob::MAXIMUM_FOLDER_ENTRIES);
+    const int maximumFiles = qBound(0, limits.maximumFiles, PDFOCRBatchJob::MAXIMUM_FILES);
+
     PDFOCRBatchFolderScan scan;
     const QFileInfo root(folder);
     if (folder.isEmpty() || !root.isDir())
@@ -55,7 +65,7 @@ PDFOCRBatchFolderScan PDFOCRBatchPlanner::scanFolder(const QString& folder, int 
     int entries = 0;
     bool isDone = false;
 
-    // Bounded by MAXIMUM_FOLDER_ENTRIES entries and MAXIMUM_FILES files
+    // Bounded by maximumEntries entries and maximumFiles files
     while (!folders.empty() && !isDone)
     {
         const auto [path, level] = folders.front();
@@ -71,7 +81,7 @@ PDFOCRBatchFolderScan PDFOCRBatchPlanner::scanFolder(const QString& folder, int 
                 return scan;
             }
 
-            if (entries >= PDFOCRBatchJob::MAXIMUM_FOLDER_ENTRIES)
+            if (entries >= maximumEntries)
             {
                 scan.isTruncated = true;
                 isDone = true;
@@ -97,7 +107,7 @@ PDFOCRBatchFolderScan PDFOCRBatchPlanner::scanFolder(const QString& folder, int 
 
             if (entry.isFile() && entry.suffix().compare(QLatin1String("pdf"), Qt::CaseInsensitive) == 0)
             {
-                if (scan.files.size() >= PDFOCRBatchJob::MAXIMUM_FILES)
+                if (scan.files.size() >= maximumFiles)
                 {
                     scan.isTruncated = true;
                     isDone = true;
@@ -262,12 +272,43 @@ std::optional<PDFOCRBatchPlan> PDFOCRBatchPlanner::createPlan(const PlanInput& i
 
 QString PDFOCRBatchPlanner::getPathKey(const QString& absolute, QHash<QString, QString>* folderKeys)
 {
+    const std::optional<QString> wholeKey = getWholePathKey(absolute);
+    return wholeKey ? *wholeKey : getFolderPathKey(absolute, folderKeys);
+}
+
+std::vector<QString> PDFOCRBatchPlanner::getPathKeys(const QStringList& absolute, QHash<QString, QString>* folderKeys)
+{
+    // The questions to the system per file in parallel, each writes the element of its name; the cache of the folders
+    // is used by this thread only
+    std::vector<std::optional<QString>> wholeKeys(size_t(absolute.size()));
+    PDFIntegerRange<size_t> range(0, wholeKeys.size());
+    PDFExecutionPolicy::execute(PDFExecutionPolicy::Scope::Unknown, range.begin(), range.end(), [&absolute, &wholeKeys](size_t i)
+    {
+        wholeKeys[i] = getWholePathKey(absolute[qsizetype(i)]);
+    });
+
+    std::vector<QString> keys;
+    keys.reserve(wholeKeys.size());
+    for (size_t i = 0; i < wholeKeys.size(); ++i)
+    {
+        keys.push_back(wholeKeys[i] ? std::move(*wholeKeys[i]) : getFolderPathKey(absolute[qsizetype(i)], folderKeys));
+    }
+    return keys;
+}
+
+std::optional<QString> PDFOCRBatchPlanner::getWholePathKey(const QString& absolute)
+{
     const QFileInfo info(absolute);
     if (info.isSymLink() || info.isJunction() || info.fileName().contains(QLatin1Char('~')))
     {
         return PDFOCRBatchJob::getPathKey(absolute);
     }
+    return std::nullopt;
+}
 
+QString PDFOCRBatchPlanner::getFolderPathKey(const QString& absolute, QHash<QString, QString>* folderKeys)
+{
+    const QFileInfo info(absolute);
     const QString folder = info.absolutePath();
     auto it = folderKeys->find(folder);
     if (it == folderKeys->end())

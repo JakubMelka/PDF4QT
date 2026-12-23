@@ -539,8 +539,11 @@ QList<PDFRenderError> PDFPageContentProcessor::processContents()
     {
         processContentStream(contents.getStream());
     }
-    else
+    else if (!contents.isNull())
     {
+        // A page without /Contents is an empty page (ISO 32000-2, 7.7.3.3, Table 31: "If this entry is absent,
+        // the page shall be empty."); a null value is an absent entry (7.3.9), also the one a reference to an
+        // undefined object stands for (7.3.10). Anything else is no content.
         m_errorList.append(PDFRenderError(RenderErrorType::Error, PDFTranslationContext::tr("Invalid page contents.")));
     }
 

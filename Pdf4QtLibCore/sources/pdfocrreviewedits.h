@@ -26,6 +26,7 @@
 #include "pdfglobal.h"
 #include "pdfocrmodel.h"
 #include "pdfocrparts.h"
+#include "pdfocrsession.h"
 
 #include <QCoreApplication>
 #include <QString>
@@ -196,6 +197,19 @@ public:
 
     /// The words of \p text separated by white space (the count of the words a line text makes)
     static qsizetype getTextWordCount(const QString& text);
+
+    /// THE BOUND OF A PHRASE REPLACEMENT (SECURITY_TODO item 100, R11a-11, R11c-2; one rule of the tab Find
+    /// before its dialog and of PDFOCRReplaceJob before each page): PDFOCRSession::replaceAll aligns every line
+    /// with a hit across its words with its new text - \returns every such line has at most
+    /// MaximumAlignedLineWords words, as it is and as the replacement makes it. \p hits are the hits of
+    /// PDFOCRSession::find on \p page (that page only, in their order). A hit inside one word aligns nothing.
+    /// Linear in the words of the page and in the hits (each line stops above the bound).
+    static bool isReplacementAlignable(const PDFOCRPageResult& page, const std::vector<PDFOCRSession::FindHit>& hits, const QString& replacement);
+
+    /// The quick answer without a search, from the lengths of the lines alone: true = isReplacementAlignable holds
+    /// whatever the hits of \p text are; false = the hits decide. A usual line (some ten words) is far below the bound,
+    /// so Find asks 2 000 pages before its dialog without a search of them
+    static bool isAnyReplacementAlignable(const PDFOCRPageResult& page, const QString& text, const QString& replacement);
 
     // ------------------------------------------------------------------ the permission CopyContent
 

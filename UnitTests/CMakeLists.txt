@@ -26,7 +26,7 @@
 # (Core, Gui), UnitTestsPchWidgets (Core, Gui, Widgets), the fixture library
 # UnitTestsAppDocumentFixture (Core, Gui, Widgets, Network - the tests of the new
 # application) and UnitTestsMcpTestClient (Core, Network). A test with a single source
-# and other modules (UnitTestsTimestamp, UnitTestsOCR) has none.
+# and other modules (UnitTestsTimestamp, UnitTestsOCR, UnitTestsOCRLanguages) has none.
 if(PDF4QT_USE_PCH)
     file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/pchdonor/pchdonor.cpp"
          CONTENT "// The donor of a precompiled header of the tests (UnitTests/CMakeLists.txt)\n")
@@ -1156,10 +1156,11 @@ set_target_properties(UnitTestsScanPreparationSession PROPERTIES
 add_test(UnitTestsScanPreparationSession "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsScanPreparationSession")
 set_tests_properties(UnitTestsScanPreparationSession PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
-# The language manager in the core: its table without widgets, the entries of the runtime (package LANG)
+# The language manager in the core: its table without widgets, the entries of the runtime (package LANG). It downloads
+# through a QNetworkAccessManager of the test (ocrlanguagestestnetwork.h). Core, Gui and Network: no donor of a
+# precompiled header (as UnitTestsOCR); $<LINK_ONLY:Qt6::Network> would not hide QT_NETWORK_LIB (policy CMP0131).
 add_executable(UnitTestsOCRLanguages tst_ocrlanguagestest.cpp)
-target_link_libraries(UnitTestsOCRLanguages PRIVATE Pdf4QtLibCore Qt6::Core Qt6::Gui Qt6::Test)
-pdf4qt_target_precompile_headers(UnitTestsOCRLanguages REUSE_FROM UnitTestsPchCore)
+target_link_libraries(UnitTestsOCRLanguages PRIVATE Pdf4QtLibCore Qt6::Core Qt6::Gui Qt6::Network Qt6::Test)
 set_target_properties(UnitTestsOCRLanguages PROPERTIES
     WIN32_EXECUTABLE OFF
     MACOSX_BUNDLE OFF
@@ -1197,17 +1198,13 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
 endif()
 
 # ---- LANG
-# Package LANG (the language manager). UnitTestsOCRLanguages downloads through a QNetworkAccessManager of the test
-# (ocrlanguagestestnetwork.h): Qt6::Network is linked without its usage requirements (no QT_NETWORK_LIB), so the
-# precompiled header of UnitTestsPchCore stays reused; the test includes the headers of Qt Network by their module path.
-# UnitTestsAppToolOcrLanguages: the dialog, its questions and its opener. The lifetime scenario ocrlanguages joins
-# UnitTestsAppToolPagesLifetime, which is defined later in this file (added at the end of the directory).
-target_link_libraries(UnitTestsOCRLanguages PRIVATE $<LINK_ONLY:Qt6::Network>)
+# Package LANG (the language manager). UnitTestsAppToolOcrLanguages: the dialog, its questions and its opener. The
+# lifetime scenario ocrlanguages joins UnitTestsAppToolPagesLifetime, which is defined later in this file (added at the
+# end of the directory). Both use a QNetworkAccessManager of the test (ocrlanguagestestnetwork.h); the donor of their
+# precompiled header, UnitTestsAppDocumentFixture, has Network too (from Pdf4QtLibApp).
 if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     add_executable(UnitTestsAppToolOcrLanguages tst_apptoolocrlanguagestest.cpp ocrlanguagestestnetwork.h)
-    # Qt6::Network without its usage requirements as for the other two programs (R13b-13): the donor of the
-    # precompiled header has no Network
-    target_link_libraries(UnitTestsAppToolOcrLanguages PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets $<LINK_ONLY:Qt6::Network> Qt6::Test)
+    target_link_libraries(UnitTestsAppToolOcrLanguages PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Test)
     pdf4qt_target_precompile_headers(UnitTestsAppToolOcrLanguages REUSE_FROM UnitTestsAppDocumentFixture)
     set_target_properties(UnitTestsAppToolOcrLanguages PROPERTIES
         WIN32_EXECUTABLE OFF
@@ -1218,7 +1215,7 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     add_test(UnitTestsAppToolOcrLanguages "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsAppToolOcrLanguages")
     set_tests_properties(UnitTestsAppToolOcrLanguages PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     cmake_language(DEFER CALL target_sources UnitTestsAppToolPagesLifetime PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/apptoolpageslifetime_ocrlanguages.cpp")
-    cmake_language(DEFER CALL target_link_libraries UnitTestsAppToolPagesLifetime PRIVATE "$<LINK_ONLY:Qt6::Network>")
+    cmake_language(DEFER CALL target_link_libraries UnitTestsAppToolPagesLifetime PRIVATE Qt6::Network)
 endif()
 # ---- BATCHCORE
 # ---- BATCHTAB
@@ -1906,6 +1903,60 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     )
     add_test(UnitTestsAppToolOcrSettings "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsAppToolOcrSettings")
     set_tests_properties(UnitTestsAppToolOcrSettings PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+    # Stage O7, package HELP: the help pages of the three OCR tools and of the language manager against the code, F1 and
+    # What's New (UnitTestsAppToolOcrHelp: tst_apptoolocrhelptest.cpp; reads the texts of the sources of the tools)
+    add_executable(UnitTestsAppToolOcrHelp
+        tst_apptoolocrhelptest.cpp
+    )
+    target_compile_definitions(UnitTestsAppToolOcrHelp PRIVATE PDF4QT_SOURCE_DIRECTORY="${CMAKE_SOURCE_DIR}")
+    target_link_libraries(UnitTestsAppToolOcrHelp PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture UnitTestsAppToolOwnTabFixture Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Test)
+    pdf4qt_target_precompile_headers(UnitTestsAppToolOcrHelp REUSE_FROM UnitTestsAppDocumentFixture)
+    set_target_properties(UnitTestsAppToolOcrHelp PROPERTIES
+        WIN32_EXECUTABLE OFF
+        MACOSX_BUNDLE OFF
+        QT_EXCLUDE_FROM_TRANSLATION ON
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+    )
+    add_test(UnitTestsAppToolOcrHelp "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsAppToolOcrHelp")
+    set_tests_properties(UnitTestsAppToolOcrHelp PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+    # Stage O7, package A11Y: what a screen reader reads of Recognize Text, Batch Recognize Text, Prepare Scanned Pages
+    # and the language manager, the order of the focus and the announcements (UnitTestsAppToolOcrAccessibility:
+    # tst_apptoolocraccessibilitytest.cpp; the network of the language tests, never a real one)
+    add_executable(UnitTestsAppToolOcrAccessibility
+        tst_apptoolocraccessibilitytest.cpp
+        ocraccessibilityclient.h
+        ocrbatchscriptedjob.h
+        ocrlanguagestestnetwork.h
+    )
+    target_link_libraries(UnitTestsAppToolOcrAccessibility PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture UnitTestsAppToolOwnTabFixture Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Test)
+    pdf4qt_target_precompile_headers(UnitTestsAppToolOcrAccessibility REUSE_FROM UnitTestsAppDocumentFixture)
+    set_target_properties(UnitTestsAppToolOcrAccessibility PROPERTIES
+        WIN32_EXECUTABLE OFF
+        MACOSX_BUNDLE OFF
+        QT_EXCLUDE_FROM_TRANSLATION ON
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+    )
+    add_test(UnitTestsAppToolOcrAccessibility "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsAppToolOcrAccessibility")
+    set_tests_properties(UnitTestsAppToolOcrAccessibility PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+    # Stage O7, package PERF: the times of the three OCR tools over 2 000 pages, 10 000 files and 4 500 pages
+    # (UnitTestsAppToolOcrPerformance: tst_apptoolocrperformancetest.cpp; skipped without PDF4QT_OCR_MEASURE=<file>)
+    add_executable(UnitTestsAppToolOcrPerformance
+        tst_apptoolocrperformancetest.cpp
+        ocrbatchscriptedjob.h
+    )
+    target_link_libraries(UnitTestsAppToolOcrPerformance PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture UnitTestsAppToolOwnTabFixture Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Test)
+    pdf4qt_target_precompile_headers(UnitTestsAppToolOcrPerformance REUSE_FROM UnitTestsAppDocumentFixture)
+    set_target_properties(UnitTestsAppToolOcrPerformance PROPERTIES
+        WIN32_EXECUTABLE OFF
+        MACOSX_BUNDLE OFF
+        QT_EXCLUDE_FROM_TRANSLATION ON
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+    )
+    add_test(UnitTestsAppToolOcrPerformance "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsAppToolOcrPerformance")
+    set_tests_properties(UnitTestsAppToolOcrPerformance PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
     # The generic lifetime test of the tools in a document tab: the scenarios of the test
     # tool, the next waves add the scenarios of their tools (step 3a of phase 2: each package

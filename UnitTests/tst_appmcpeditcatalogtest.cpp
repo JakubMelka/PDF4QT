@@ -1095,15 +1095,24 @@ void AppMcpEditCatalogTest::applyRefusedWithUnsavedWork()
 
 void AppMcpEditCatalogTest::ocrNotOfferedToAssistant()
 {
-    // Recognize Text (GUI_overhaul/ocr_tool/plan.md): released for the user in stage O7 (registered with the other
-    // tools), an assistant gets its action when the package MCP has built it - until then the ONE list
-    // PDFAppMcpCatalogTools::getExcludedToolIds keeps it out. The two other tools stay in the list (owner 2026-12-22)
+    // Batch Recognize Text and Prepare Scanned Pages are tools of the user only (owner 2026-12-22): the ONE list
+    // PDFAppMcpCatalogTools::getExcludedToolIds keeps them out. Recognize Text has left the list in stage O7: an
+    // assistant has its action convert.ocr (its rows are UnitTestsAppMcpConvertOcr)
     using H = AppMcpEditCatalogHelper;
-    const QString toolId = QStringLiteral("convert.ocr");
-    // (the joint stage O5 + O6 + O8 added its two tools to the list; their rows are UnitTestsAppToolOcrBatch and
-    // UnitTestsAppToolPrepareScans)
-    QCOMPARE(pdf::PDFAppMcpCatalogTools::getExcludedToolIds(), QStringList({ toolId, QStringLiteral("convert.ocr-batch"), QStringLiteral("pages.prepare-scans") }));
-    QVERIFY(pdf::PDFAppMcpCatalogTools::isExcluded(toolId));
+    using Category = pdf::PDFDocumentToolCategory;
+    struct Excluded
+    {
+        QString toolId;
+        Category category;
+        QString toolName;
+        QString actionName;
+        QString offeredAction;      ///< An action of the same tool that is offered
+    };
+    const std::vector<Excluded> excludedTools = {
+        { QStringLiteral("convert.ocr-batch"), Category::Convert, QStringLiteral("convert"), QStringLiteral("ocr-batch"), QStringLiteral("ocr") },
+        { QStringLiteral("pages.prepare-scans"), Category::Pages, QStringLiteral("pages"), QStringLiteral("prepare-scans"), QStringLiteral("rotate") } };
+    QCOMPARE(pdf::PDFAppMcpCatalogTools::getExcludedToolIds(), QStringList({ excludedTools[0].toolId, excludedTools[1].toolId }));
+    QVERIFY(!pdf::PDFAppMcpCatalogTools::isExcluded(QStringLiteral("convert.ocr")));
     QVERIFY(!pdf::PDFAppMcpCatalogTools::isExcluded(QStringLiteral("edit.content")));
     QVERIFY(!pdf::PDFAppMcpCatalogTools::isExcluded(QStringLiteral("convert.pdf-to-images")));
 
@@ -1111,53 +1120,54 @@ void AppMcpEditCatalogTest::ocrNotOfferedToAssistant()
     QVERIFY(fixture.setPermissions(pdf::PDFAppMcpPermission::Allow));
     pdftest::AppDocumentFixture::settle();
 
-    // The tools are implemented (the user can open them; nothing of the row registers them) ...
-    for (const QString& excludedId : pdf::PDFAppMcpCatalogTools::getExcludedToolIds())
-    {
-        QVERIFY2(pdf::PDFDocumentToolRegistry::isImplemented(excludedId), qPrintable(excludedId));
-    }
-
-    // ... and is no tool of an assistant: not among the implemented tools of its category, no action of the MCP tool
-    // of the category, whose other actions are there
-    QStringList offered;
-    for (const pdf::PDFDocumentToolCatalogEntry* entry : pdf::PDFAppMcpCatalogTools::getImplementedTools(pdf::PDFDocumentToolCategory::Convert))
-    {
-        offered << entry->getId();
-    }
-    QVERIFY(!offered.contains(toolId));
-    QVERIFY(offered.contains(QStringLiteral("convert.pdf-to-images")));
-    const std::optional<pdf::PDFAppMcpToolSpec> spec = pdf::PDFAppMcpCatalogTools::createToolSpec(pdf::PDFDocumentToolCategory::Convert);
-    QVERIFY(spec);
-    QVERIFY(!spec->findAction(u"ocr"));
-    QVERIFY(spec->findAction(u"pdf-to-images"));
-
-    // A call of the action by its name is refused before anything runs: the document stays as it is, nothing is asked
     pdf::PDFAppDocumentTab* tab = H::openD(fixture);
     QVERIFY(tab);
     const quint64 version = tab->getDocument()->getVersion();
-    const std::optional<pdf::PDFMcpCallResult> answer = fixture.callTool(QStringLiteral("convert"), QJsonObject({ { QStringLiteral("action"), QStringLiteral("ocr") } }));
-    QVERIFY(answer);
-    QVERIFY(H::isError(answer));
-    QVERIFY2(H::text(answer).startsWith(QStringLiteral("Unknown action of the tool convert")), qPrintable(H::text(answer)));
-    const QStringList words = H::text(answer).split(QLatin1Char(' '));
-    QVERIFY(words.contains(QStringLiteral("pdf-to-images")) || words.contains(QStringLiteral("pdf-to-images,")));
-    QVERIFY(!words.contains(QStringLiteral("ocr")) && !words.contains(QStringLiteral("ocr,")));
-    QCOMPARE(fixture.confirmations()->shown.size(), size_t(0));
-    QCOMPARE(tab->getDocument()->getVersion(), version);
-
-    // view / navigate does not open the tool either: neither its page in the document nor its own tab; another tool's
-    // route is no refusal of this rule
     const pdf::PDFAppPage* pageBefore = tab->getPage();
-    for (const QString& route : { pdf::PDFAppRoutes::documentTool(tab->getDocumentId(), toolId).toString(), pdf::PDFAppRoutes::toolTab(toolId, QStringLiteral("1")).toString() })
+    for (const Excluded& excluded : excludedTools)
     {
-        const std::optional<pdf::PDFMcpCallResult> navigated = fixture.callTool(QStringLiteral("view"), QJsonObject({ { QStringLiteral("action"), QStringLiteral("navigate") },
-                                                                                                                      { QStringLiteral("navigate"), QJsonObject({ { QStringLiteral("route"), route } }) } }));
-        QVERIFY(navigated);
-        QVERIFY2(H::isError(navigated), qPrintable(route));
-        QVERIFY2(H::text(navigated).contains(toolId), qPrintable(H::text(navigated)));
-        pdftest::AppDocumentFixture::settle();
-        QCOMPARE(tab->getPage(), pageBefore);
+        // The tool is implemented (the user can open it; nothing of the row registers it) and is no tool of an
+        // assistant: not among the implemented tools of its category, no action of the MCP tool of the category, whose
+        // other actions are there
+        const QString toolId = excluded.toolId;
+        QVERIFY2(pdf::PDFAppMcpCatalogTools::isExcluded(toolId), qPrintable(toolId));
+        QVERIFY2(pdf::PDFDocumentToolRegistry::isImplemented(toolId), qPrintable(toolId));
+        QStringList offered;
+        for (const pdf::PDFDocumentToolCatalogEntry* entry : pdf::PDFAppMcpCatalogTools::getImplementedTools(excluded.category))
+        {
+            offered << entry->getId();
+        }
+        QVERIFY2(!offered.contains(toolId), qPrintable(toolId));
+        QVERIFY2(offered.contains(excluded.toolName + QLatin1Char('.') + excluded.offeredAction), qPrintable(offered.join(QStringLiteral(", "))));
+        const std::optional<pdf::PDFAppMcpToolSpec> spec = pdf::PDFAppMcpCatalogTools::createToolSpec(excluded.category);
+        QVERIFY(spec);
+        QVERIFY2(!spec->findAction(excluded.actionName), qPrintable(toolId));
+        QVERIFY2(spec->findAction(excluded.offeredAction), qPrintable(excluded.offeredAction));
+
+        // A call of the action by its name is refused before anything runs: the document stays as it is, nothing is asked
+        const std::optional<pdf::PDFMcpCallResult> answer = fixture.callTool(excluded.toolName, QJsonObject({ { QStringLiteral("action"), excluded.actionName } }));
+        QVERIFY(answer);
+        QVERIFY(H::isError(answer));
+        QVERIFY2(H::text(answer).startsWith(QStringLiteral("Unknown action of the tool ") + excluded.toolName), qPrintable(H::text(answer)));
+        const QStringList words = H::text(answer).split(QLatin1Char(' '));
+        QVERIFY2(words.contains(excluded.offeredAction) || words.contains(excluded.offeredAction + QLatin1Char(',')), qPrintable(H::text(answer)));
+        QCOMPARE(fixture.confirmations()->shown.size(), size_t(0));
+        QCOMPARE(tab->getDocument()->getVersion(), version);
+
+        // view / navigate does not open the tool either: neither its page in the document nor its own tab
+        for (const QString& route : { pdf::PDFAppRoutes::documentTool(tab->getDocumentId(), toolId).toString(), pdf::PDFAppRoutes::toolTab(toolId, QStringLiteral("1")).toString() })
+        {
+            const std::optional<pdf::PDFMcpCallResult> navigated = fixture.callTool(QStringLiteral("view"), QJsonObject({ { QStringLiteral("action"), QStringLiteral("navigate") },
+                                                                                                                          { QStringLiteral("navigate"), QJsonObject({ { QStringLiteral("route"), route } }) } }));
+            QVERIFY(navigated);
+            QVERIFY2(H::isError(navigated), qPrintable(route));
+            QVERIFY2(H::text(navigated).contains(toolId), qPrintable(H::text(navigated)));
+            pdftest::AppDocumentFixture::settle();
+            QCOMPARE(tab->getPage(), pageBefore);
+        }
     }
+
+    // The route of another tool is no refusal of this rule
     const QString otherRoute = pdf::PDFAppRoutes::documentTool(tab->getDocumentId(), QStringLiteral("convert.pdf-to-images")).toString();
     const std::optional<pdf::PDFMcpCallResult> other = fixture.callTool(QStringLiteral("view"), QJsonObject({ { QStringLiteral("action"), QStringLiteral("navigate") },
                                                                                                            { QStringLiteral("navigate"), QJsonObject({ { QStringLiteral("route"), otherRoute } }) } }));

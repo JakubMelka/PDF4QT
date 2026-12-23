@@ -43,7 +43,9 @@
 
 #include "appmcpfixture.h"
 #include "apptestcertificatefolders.h"
+#include "contenttestdocuments.h"
 #include "lifetimevictimcheck.h"
+#include "ocrmodelfolderguard.h"
 
 #include "testdocumenttool.h"
 
@@ -63,9 +65,16 @@
 #include "pdfappmcppreview.h"
 #include "pdfappmcpsecretconfirmation.h"
 #include "pdfapptoolgui_encryption.h"
+#include "pdfapptoolgui_ocr.h"
 #include "pdfapptoolgui_signature.h"
 #include "pdfapptoolgui_signbyhand.h"
 #include "pdfapptoolpasswordcard.h"
+#include "pdfappundostack.h"
+#include "pdfdocumentbuilder.h"
+#include "pdfocrengine.h"
+#include "pdfocrrepository.h"
+#include "pdfocrsettings.h"
+#include "pdfoperationcontrol.h"
 #include "pdfdocumenttool_signature.h"
 #include "pdftoolparameterrepository.h"
 #include "pdffluentwidgets.h"
@@ -95,6 +104,7 @@
 #include <QToolButton>
 #include <QtTest>
 
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <vector>
@@ -775,6 +785,60 @@ public:
     static std::vector<McpLifetimeStep> scenario(const QString& name, McpLifetimeRun& run);
 };
 
+/// The engine of the scenario "ocr" (the identifier "test", registered by initTestCase): one word on every page; a
+/// recognition waits inside of its page while the gate is closed, until it is canceled
+class McpLifetimeOcrEngine
+{
+public:
+    McpLifetimeOcrEngine() = delete;
+
+    static void install()
+    {
+        const std::shared_ptr<pdf::PDFOCRTestEngineFactory> factory = std::make_shared<pdf::PDFOCRTestEngineFactory>();
+        factory->setHandler(&McpLifetimeOcrEngine::recognize);
+        pdf::PDFOCREngineRegistry::getInstance()->registerFactory(factory);
+    }
+
+    static std::atomic<bool> isGated;
+    static std::atomic<int> entered;
+
+private:
+    static pdf::PDFOCRRecognitionOutput recognize(const pdf::PDFOCRRecognitionInput& input, const pdf::PDFOperationControl* control)
+    {
+        ++entered;
+        while (isGated.load() && !pdf::PDFOperationControl::isOperationCanceled(control))
+        {
+            QThread::msleep(2);
+        }
+
+        pdf::PDFOCRRecognitionOutput output;
+        output.imageSize = input.image.size();
+        if (pdf::PDFOperationControl::isOperationCanceled(control))
+        {
+            output.canceled = true;
+            return output;
+        }
+        output.confidenceLevel = pdf::PDFOCRConfidenceLevel::Word;
+        pdf::PDFOCRRawWord word;
+        word.text = QStringLiteral("lifetime");
+        word.rect = QRectF(10, 10, 70, 20);
+        word.rawConfidence = 95.0;
+        pdf::PDFOCRRawLine line;
+        line.text = word.text;
+        line.rect = word.rect;
+        line.rawConfidence = word.rawConfidence;
+        line.words.push_back(word);
+        pdf::PDFOCRRawBlock block;
+        block.rect = line.rect;
+        block.lines.push_back(line);
+        output.blocks.push_back(block);
+        return output;
+    }
+};
+
+std::atomic<bool> McpLifetimeOcrEngine::isGated = false;
+std::atomic<int> McpLifetimeOcrEngine::entered = 0;
+
 std::vector<McpLifetimeStep> McpLifetimeHelper::scenario(const QString& name, McpLifetimeRun& run)
 {
     using H = McpLifetimeHelper;
@@ -900,6 +964,120 @@ std::vector<McpLifetimeStep> McpLifetimeHelper::scenario(const QString& name, Mc
             run.fixture->controller()->stop();
             H::settle();
             return true;
+        });
+        return steps;
+    }
+
+    if (name == QStringLiteral("ocr"))
+    {
+        // Recognize Text of an assistant (stage O7, H4 and H6 of PDFAppMcpOcrAction): the tab, the host or the
+        // application ends while a page is recognized (the engine of the test waits inside of the page), while the text
+        // layer is written, while the question waits and after a canceled run. The waits of "protect" make the sites of
+        // the steps the same in every run
+        McpLifetimeOcrEngine::isGated = false;
+        pdf::PDFOcrRepository repository(fixture.context->getDatabase());
+        pdf::PDFOCRConfiguration configuration;
+        configuration.engineId = QString::fromLatin1(pdf::PDFOCRTestEngineFactory::IDENTIFIER);
+        configuration.languages = { QStringLiteral("eng") };
+        configuration.workerCount = 1;
+        configuration.detectBlankPages = false;
+        configuration.dpi = pdf::PDFOCRConfiguration::MinimumDpi;
+        pdf::PDFDocumentBuilder builder;
+        for (int i = 0; i < 2; ++i)
+        {
+            // A page with a content that draws nothing: the engine of the test gives the words
+            using Documents = pdftest::ContentTestDocuments;
+            const pdf::PDFObjectReference page = builder.appendPage(QRectF(0, 0, 200, 200));
+            builder.mergeTo(page, Documents::createDictionaryObject({ { "Contents", Documents::addStreamObject(&builder, Documents::DictionaryEntries(), QByteArray("q Q\n")) } }));
+        }
+        pdf::PDFDocument document = builder.build();
+        const QString filePath = fixture.path(QStringLiteral("scan.pdf"));
+        if (!fixture.setPermissions(Permission::Allow) || !pdf::PDFOCRSettings(&repository).saveConfiguration(configuration) || !pdftest::AppDocumentSamples::write(document, filePath))
+        {
+            return steps;
+        }
+        run.tab = H::openReady(fixture, filePath);
+        if (!run.tab)
+        {
+            return steps;
+        }
+        run.documentId = H::documentTab(run)->getDocument()->getId();
+        H::waitFor([&fixture]() { return fixture.host() && fixture.host()->getPolicy().getPermissions() == pdf::PDFAppMcpPermissions::createAll(Permission::Allow); }, 5000);
+        if (fixture.host())
+        {
+            fixture.host()->checkToolRegistry();
+            H::settle();
+        }
+        H::waitFor([]() { return false; }, 1500);
+
+        // The call inside of its first page; the gate is open again when the function returns false
+        const auto startGated = [](McpLifetimeRun& run, const char* result)
+        {
+            McpLifetimeOcrEngine::isGated = true;
+            const int entered = McpLifetimeOcrEngine::entered.load();
+            QJsonObject arguments({ { QStringLiteral("action"), QStringLiteral("ocr") }, { QStringLiteral("result"), QString::fromLatin1(result) }, { QStringLiteral("documentId"), run.documentId } });
+            const bool isStarted = H::startCall(run, QStringLiteral("convert"), arguments) &&
+                                   H::waitFor([entered, &run]() { return McpLifetimeOcrEngine::entered.load() > entered || run.call->isFinished(); }) && !run.call->isFinished();
+            if (!isStarted)
+            {
+                McpLifetimeOcrEngine::isGated = false;
+                if (run.call && run.call->isFinished())
+                {
+                    qWarning().noquote() << QStringLiteral("the recognition has not started: ") + run.call->getResult()->getFirstText() + run.call->getResult()->errorMessage;
+                }
+            }
+            return isStarted;
+        };
+
+        steps.push_back([startGated](McpLifetimeRun& run) { return startGated(run, "keep"); });
+        steps.push_back([](McpLifetimeRun& run)
+        {
+            // The rest of the run, the text layer, the undo step and the notification
+            McpLifetimeOcrEngine::isGated = false;
+            const bool isOk = H::finishCall(run);
+            H::waitFor([]() { return false; }, 500);
+            return isOk;
+        });
+        steps.push_back([startGated](McpLifetimeRun& run)
+        {
+            // The first result has a text layer: a run over it needs the document as it was
+            pdf::PDFAppDocumentTab* tab = H::documentTab(run);
+            return tab && tab->getDocument()->getUndoStack()->undo() && startGated(run, "return_text");
+        });
+        steps.push_back([](McpLifetimeRun& run)
+        {
+            McpLifetimeOcrEngine::isGated = false;
+            return H::finishCall(run);
+        });
+        steps.push_back([startGated](McpLifetimeRun& run)
+        {
+            // Canceled by the client inside of the page
+            if (!startGated(run, "keep"))
+            {
+                return false;
+            }
+            run.call->cancel(pdf::PDFMcpCancelReason::StreamClosed);
+            const bool isOk = H::finishCall(run, true);
+            McpLifetimeOcrEngine::isGated = false;
+            H::waitFor([]() { return false; }, 500);
+            return isOk;
+        });
+        steps.push_back([](McpLifetimeRun& run)
+        {
+            // Edit = Ask: the question after the run
+            if (!H::permission(run, Kind::Edit, Permission::Ask))
+            {
+                return false;
+            }
+            const QJsonObject arguments({ { QStringLiteral("action"), QStringLiteral("ocr") }, { QStringLiteral("documentId"), run.documentId } });
+            return H::startCall(run, QStringLiteral("convert"), arguments) && H::waitDialog(run);
+        });
+        steps.push_back([](McpLifetimeRun& run)
+        {
+            pdf::PDFAppMcpConfirmDialog* confirmDialog = H::dialog(run);
+            const bool isOk = confirmDialog && H::click(confirmDialog->getAllowButton()) && H::finishCall(run);
+            H::waitFor([]() { return false; }, 500);
+            return isOk;
         });
         return steps;
     }
@@ -1501,10 +1679,13 @@ private Q_SLOTS:
 private:
     static constexpr int PART_COUNT = 4;
 
+    /// No scenario reads the OCR models of the person who runs the test
+    pdftest::OcrModelFolderGuard m_modelFolders;
+
     static QStringList getScenarios()
     {
         return { QStringLiteral("read"), QStringLiteral("edit"), QStringLiteral("files"), QStringLiteral("catalog"), QStringLiteral("stream"), QStringLiteral("ai"), QStringLiteral("protect"),
-                 QStringLiteral("sign"), QStringLiteral("signbyhand"), QStringLiteral("timestamp") };
+                 QStringLiteral("sign"), QStringLiteral("signbyhand"), QStringLiteral("timestamp"), QStringLiteral("ocr") };
     }
 
     /// Runs the scenario. In the replay mode the victim is deleted (sync) or closed
@@ -1534,6 +1715,10 @@ void AppMcpLifetimeTest::initTestCase()
     pdftest::AppTestCertificateFolders::installForProcess();
     QVERIFY(!pdftest::AppTestCertificateFolders::create(pdf::PDFCertificateManager::getCertificateDirectory(), QStringLiteral("jane_novak.pfx"), QStringLiteral("Jane Novak"),
                                                        QStringLiteral("Lifetime-7q"), 2048).isEmpty());
+
+    // Stage O7 of Recognize Text (the scenario "ocr"): the tool with its GUI and the engine of the test
+    pdf::PDFAppToolGUIOcr::registerOcrTools(true);
+    McpLifetimeOcrEngine::install();
 }
 
 void AppMcpLifetimeTest::cleanup()

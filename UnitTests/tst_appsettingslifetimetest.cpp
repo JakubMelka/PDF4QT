@@ -77,6 +77,12 @@
 #include "pdfshortcutrepository.h"
 #include "pdftrustedcertificaterepository.h"
 
+#include "pdfappocrengine.h"
+#include "pdfappocrlanguagemanager.h"
+#include "pdfocrengine.h"
+#include "pdfocrmodelmanager.h"
+#include "pdfocrruntime.h"
+
 #include "pdfcertificatestore.h"
 
 #include "pdfcomponentcards.h"
@@ -88,6 +94,9 @@
 
 #include <QApplication>
 #include <QCheckBox>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QHash>
 #include <QMetaMethod>
 #include <QPushButton>
@@ -846,6 +855,16 @@ std::vector<SettingsLifetimeStep> SettingsLifetimeHelper::scenario(const QString
         statement.execute();
         fixture.settings().setValue(K::toolsHistoryRuns(), 4);
 
+        // A downloaded model by hand in the folder of the fixture (Language models of text recognition)
+        const QString modelFile = fixture.context->getOcrRuntime()->getModelManager()->getUserDirectory() + QStringLiteral("/tesseract/best/4.1.0/tessdata/deu.traineddata");
+        QDir().mkpath(QFileInfo(modelFile).absolutePath());
+        QFile model(modelFile);
+        if (!model.open(QFile::WriteOnly) || model.write(QByteArray(400, 'm')) != 400)
+        {
+            return steps;
+        }
+        model.close();
+
         steps.push_back([](SettingsLifetimeRun& run) { return H::navigate(run, QStringLiteral("/settings/general")); });
         steps.push_back([](SettingsLifetimeRun& run) { return H::clickCheckBox(run, QStringLiteral("suggest-next-tools")); });
         steps.push_back([](SettingsLifetimeRun& run) { return H::chooseRowItem(run, QStringLiteral("color-scheme"), pdf::PDFSettingValues::colorSchemeDark()); });
@@ -863,6 +882,28 @@ std::vector<SettingsLifetimeStep> SettingsLifetimeHelper::scenario(const QString
             return general && general->getClearHistoryDialog() && H::click(general->getClearHistoryDialog()->getClearButton());
         });
         steps.push_back([](SettingsLifetimeRun& run) { return H::writeOther(run, K::toolsHistoryRuns(), 5); });
+        steps.push_back([](SettingsLifetimeRun& run)
+        {
+            // Language models of text recognition: the button opens the language manager of the window from the event
+            // loop, the row follows the models read again and a removed one, the dialog is closed
+            pdf::PDFAppGeneralSettingsSection* general = H::section<pdf::PDFAppGeneralSettingsSection>(run);
+            pdf::PDFOCRRuntime* runtime = run.fixture->context->getOcrRuntime();
+            if (!general || !H::click(general->getManageLanguagesButton()))
+            {
+                return false;
+            }
+            auto findDialog = [&run]() { return run.window ? run.window->findChild<pdf::PDFAppOcrLanguageManagerDialog*>() : nullptr; };
+            H::waitFor([&run, findDialog]() { return !H::page(run) || findDialog(); });
+            const bool isOpened = findDialog() != nullptr;
+            const bool isRemoved = runtime->removeUserModels({ QStringLiteral("tesseract/best/deu") }) == pdf::PDFOCRRuntimeRefusal::None;
+            H::waitFor([runtime]() { return !runtime->isModelRefreshRunning(); });
+            if (pdf::PDFAppOcrLanguageManagerDialog* dialog = findDialog())
+            {
+                dialog->reject();
+            }
+            H::settle();
+            return isOpened && isRemoved;
+        });
         steps.push_back([](SettingsLifetimeRun& run) { return H::openRestoreDialog(run); });
         steps.push_back([](SettingsLifetimeRun& run) { return H::finishRestoreDialog(run, true); });
         steps.push_back([](SettingsLifetimeRun& run)
@@ -1243,6 +1284,12 @@ void AppSettingsLifetimeTest::initTestCase()
     QApplication::setStyle(new pdf::PDFWidgetStyle());
     QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedStates));
     pdf::PDFThemeManager::getInstance()->setScheme(pdf::PDFThemeColors::Scheme::Light);
+
+    // A build without Tesseract (the ASan tree): the test engine keeps the button of the OCR languages enabled
+    if (!pdf::PDFAppOcrEngine::isEngineAvailable())
+    {
+        pdf::PDFOCREngineRegistry::getInstance()->registerFactory(std::make_shared<pdf::PDFOCRTestEngineFactory>());
+    }
 }
 
 void AppSettingsLifetimeTest::init()

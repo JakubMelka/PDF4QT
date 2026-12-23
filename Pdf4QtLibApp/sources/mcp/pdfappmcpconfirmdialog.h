@@ -131,6 +131,11 @@ public:
     /// Most change rows and document rows of the body (the rest is counted)
     static constexpr int MAXIMUM_ROWS = 6;
 
+    /// The same for the question of Recognize Text (contract Q of pdfappmcpocraction.h): its five rows of numbers, the
+    /// skipped and the failed pages, the pages whose text layer was removed and the losses (certification, standard,
+    /// signatures) are all shown - a loss is never only counted
+    static constexpr int MAXIMUM_OCR_ROWS = 11;
+
     /// Longest line of a fact and longest detail of a row of a change of the content (R35-1, R35-7): a text the image
     /// of a page cannot show is shown whole (PDFContentMcp::MAXIMUM_HIDDEN_TEXT_LENGTH, a layer name of the layers
     /// model) with its label

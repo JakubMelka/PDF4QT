@@ -89,6 +89,10 @@ public:
     /// The text of a cell of a record (frames 126, 131, 133)
     static QString getCellText(const PDFOCRBatchFileRecord& record, int column);
 
+    /// What a screen reader hears instead of the dash of a cell: "not known yet" only for a file that waits or is in
+    /// work, for a finished one that the value is not known or that there is none (R14b-3)
+    static QString getMissingValueText(const PDFOCRBatchFileRecord& record, int column);
+
     /// The texts of the header again (a change of the language)
     void retranslate();
 
@@ -144,6 +148,10 @@ public:
 
     /// Makes \p row the current and selected row (tests, the keyboard)
     void setCurrentRow(int row);
+
+    /// The focus after a removal (stage O7): the table with \p row (the last one, when it is gone) as its current row,
+    /// "Add Files…" of the drop zone when the list is empty
+    void focusRow(int row);
 
     /// The local files and folders of a drop: folders by the file system, the rest as names (the job takes only the
     /// names that end with ".pdf"); an address of another computer is a name (never asked on the disk). At most

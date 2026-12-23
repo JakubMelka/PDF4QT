@@ -27,6 +27,7 @@
 #include "pdfappleaveflow.h"
 #include "pdfapplocale.h"
 #include "pdfappmainwindow.h"
+#include "pdfappocrannouncer.h"
 #include "pdfappocrbatchdialogs.h"
 #include "pdfappocrbatchfiles.h"
 #include "pdfappocrbatchpanels.h"
@@ -787,9 +788,20 @@ void PDFAppToolGUIOcrBatch::removeFile(int index)
 
     QPointer<PDFAppToolGUIOcrBatch> guard(this);
     const PDFOCRPartOutcome outcome = m_job->removeFile(index);
-    if (guard && !PDFDeferredDeletion::isRetired(this) && !outcome.isDone())
+    if (!guard || PDFDeferredDeletion::isRetired(this))
+    {
+        return;
+    }
+    if (!outcome.isDone())
     {
         showMessage(outcome.reason);
+        return;
+    }
+
+    // The rows are new: the next file is the current one and the focus stays in the list (the last call)
+    if (m_filesView)
+    {
+        m_filesView->focusRow(index);
     }
 }
 
@@ -802,9 +814,20 @@ void PDFAppToolGUIOcrBatch::clearFiles()
 
     QPointer<PDFAppToolGUIOcrBatch> guard(this);
     const PDFOCRPartOutcome outcome = m_job->clearFiles();
-    if (guard && !PDFDeferredDeletion::isRetired(this) && !outcome.isDone())
+    if (!guard || PDFDeferredDeletion::isRetired(this))
+    {
+        return;
+    }
+    if (!outcome.isDone())
     {
         showMessage(outcome.reason);
+        return;
+    }
+
+    // The table is hidden: the focus goes to the drop zone (the last call)
+    if (m_filesView)
+    {
+        m_filesView->focusRow(0);
     }
 }
 
@@ -1532,12 +1555,34 @@ void PDFAppToolGUIOcrBatch::showMessage(const QString& text)
     }
 }
 
+void PDFAppToolGUIOcrBatch::updateAnnouncedWork()
+{
+    PDFAppOcrAnnouncer* announcer = PDFAppOcrAnnouncer::get(m_canvasZone.data());
+    if (!announcer || !announcer->isWorkWanted())
+    {
+        return;
+    }
+
+    PDFAppOcrAnnouncer::Work work;
+    work.isRunning = m_job && m_job->isRunning();
+    work.isStopping = m_progress.isStopping;
+    work.done = PDFAppOcrBatchTexts::getProgressPercentage(m_progress);
+    work.total = 100;
+    work.name = tr("Batch");
+    work.startText = m_progress.fileCount == 1 ? tr("The batch has started: %Ln file.", nullptr, m_progress.fileCount) : tr("The batch has started: %Ln files.", nullptr, m_progress.fileCount);
+    work.stopText = m_progress.isStopping ? PDFAppOcrBatchTexts::getRunningStatus(m_progress, QString()) : QString();
+    work.endText = m_hasSummary ? PDFAppOcrBatchTexts::getFinishedStatus(m_summary) : QString();
+    announcer->updateWork(work);
+}
+
 void PDFAppToolGUIOcrBatch::notifyStateChanged()
 {
     if (PDFDeferredDeletion::isRetired(this))
     {
         return;
     }
+
+    updateAnnouncedWork();
 
     // The shell reads the confirm button and the status; the zones read the state (their slots only show it)
     QPointer<PDFAppToolGUIOcrBatch> guard(this);
@@ -1556,7 +1601,8 @@ void PDFAppToolGUIOcrBatch::retire()
 {
     BaseClass::retire();
 
-    // Nothing waits: the job returns at once and tells nobody anything any more
+    // Nothing waits: the job is given up at once (its file, its works, its lease) and tells nobody anything any more. A
+    // stop() would let the run of the file end in the retired subtree.
     if (m_pollTimer)
     {
         m_pollTimer->stop();
@@ -1565,7 +1611,9 @@ void PDFAppToolGUIOcrBatch::retire()
     if (m_job)
     {
         m_job->disconnect(this);
-        m_job->stop();
+
+        // The last statement: the slots of the returned lease are foreign code
+        m_job->abandon();
     }
 }
 

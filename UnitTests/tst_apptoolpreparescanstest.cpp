@@ -409,6 +409,7 @@ private slots:
     void confirmAsksAboutTheTextLayer_data();
     void confirmAsksAboutTheTextLayer();
     void detectionOfManyPagesInCalls();
+    void detectionEndUpdatesTheShellOnce();
     void successorsOfTheTool();
     void writeShowsWhatWasWritten_data();
     void writeShowsWhatWasWritten();
@@ -2106,6 +2107,46 @@ void AppToolPrepareScansTest::confirmAsksAboutTheTextLayer()
     AppToolShellFixture::settle();
 }
 
+void AppToolPrepareScansTest::detectionEndUpdatesTheShellOnce()
+{
+    // Stage O7: the end of a detection reports each of its pages and then the end, in one turn of the event loop. The
+    // confirm button, the status text and the page item of the view (which walks the pages of the document) are updated
+    // by the end alone, not once per page; a page changed without a detection updates them at once
+    constexpr int PAGE_COUNT = 300;
+    AppToolShellFixture fixture;
+    QPointer<ScriptedPreparationSession> scripted;
+    QPointer<pdf::PDFDocumentToolShell> shell = openScripted(fixture, &scripted, PAGE_COUNT);
+    QPointer<pdf::PDFAppToolGUIPrepareScans> prepare = gui(shell.data());
+    QVERIFY(prepare && scripted);
+    for (int i = 0; i < PAGE_COUNT; ++i)
+    {
+        scripted->checked.insert(i);
+    }
+    scripted->forecast.outcome = pdf::PDFOCRPartOutcome::done();
+    scripted->forecast.sourcePages = PAGE_COUNT;
+    scripted->forecast.checkedPages = PAGE_COUNT;
+    QVERIFY(prepare->startDetection().isDone());
+
+    QSignalSpy statusSpy(prepare.data(), &pdf::PDFDocumentToolGUI::statusTextChanged);
+    for (int i = 0; i < PAGE_COUNT; ++i)
+    {
+        Q_EMIT scripted->pageChanged(i);
+    }
+    QCOMPARE(statusSpy.size(), qsizetype(0));
+    scripted->forecast.changedPages = PAGE_COUNT;
+    scripted->finishDetection();
+    QVERIFY(!prepare->isOwnRunActive());
+    QVERIFY(statusSpy.size() > 0);
+    QVERIFY(statusSpy.size() < PAGE_COUNT);
+
+    statusSpy.clear();
+    Q_EMIT scripted->pageChanged(0);
+    QVERIFY(statusSpy.size() > 0);
+
+    QVERIFY(fixture.retire(shell.data()));
+    AppToolShellFixture::settle();
+}
+
 void AppToolPrepareScansTest::detectionOfManyPagesInCalls()
 {
     // C6: a document of more checked pages than MAXIMUM_DETECTION_PAGES is detected with ONE click: calls of the session
@@ -3244,13 +3285,53 @@ void AppToolPrepareScansTest::canvasCtrlWheelZoomsAtThePointer()
     QVERIFY2(std::abs(after.x() - position.x()) <= 0.5 + 1.0e-9 && std::abs(after.y() - position.y()) <= 0.5 + 1.0e-9,
              qPrintable(QStringLiteral("%1 %2 / %3 %4").arg(after.x()).arg(after.y()).arg(position.x()).arg(position.y())));
 
-    // The wheel alone scrolls down by its delta
+    auto turnWheel = [canvas, position](int angle, Qt::KeyboardModifiers modifiers)
+    {
+        QWheelEvent wheel(QPointF(position), QPointF(canvas->mapToGlobal(position)), QPoint(), QPoint(0, angle), Qt::NoButton, modifiers, Qt::NoScrollPhase, false);
+        QApplication::sendEvent(canvas, &wheel);
+    };
+
+    // The wheel alone scrolls: towards the user down the page, away from the user back; how far a notch goes is a choice
+    // of the code - a notch back undoes a notch, two halves of a notch (a fine wheel) are a whole one. The zoom stays
     QScrollBar* vertical = canvas->getVerticalScrollBar();
     const int value = vertical->value();
-    QWheelEvent scrollWheel(QPointF(position), QPointF(canvas->mapToGlobal(position)), QPoint(), QPoint(0, -120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
-    QApplication::sendEvent(canvas, &scrollWheel);
-    QCOMPARE(vertical->value(), value + 120);
+    turnWheel(-120, Qt::NoModifier);
+    const int notch = vertical->value() - value;
+    QVERIFY(notch > 0);
+    turnWheel(120, Qt::NoModifier);
+    QCOMPARE(vertical->value(), value);
+    turnWheel(-60, Qt::NoModifier);
+    QVERIFY(vertical->value() > value && vertical->value() < value + notch);
+    turnWheel(-60, Qt::NoModifier);
+    QCOMPARE(vertical->value(), value + notch);
     QVERIFY(std::abs(canvas->getZoom() - 4.0 * pdf::PDFAppPreparePageCanvas::ZOOM_STEP) < 1.0e-9);
+
+    // The bounds of the scrolling: the top and the bottom of the page
+    turnWheel(120 * 1000, Qt::NoModifier);
+    QCOMPARE(vertical->value(), vertical->minimum());
+    turnWheel(-120 * 1000, Qt::NoModifier);
+    QCOMPARE(vertical->value(), vertical->maximum());
+
+    // Ctrl+wheel: a notch back returns the zoom, two halves are a whole notch; however long the wheel turns, the zoom
+    // stops at its bounds
+    turnWheel(-120, Qt::ControlModifier);
+    QVERIFY(std::abs(canvas->getZoom() - 4.0) < 1.0e-9);
+    turnWheel(60, Qt::ControlModifier);
+    QVERIFY(canvas->getZoom() > 4.0 && canvas->getZoom() < 4.0 * pdf::PDFAppPreparePageCanvas::ZOOM_STEP);
+    turnWheel(60, Qt::ControlModifier);
+    QVERIFY(std::abs(canvas->getZoom() - 4.0 * pdf::PDFAppPreparePageCanvas::ZOOM_STEP) < 1.0e-9);
+    for (int i = 0; i < 40; ++i)
+    {
+        turnWheel(120, Qt::ControlModifier);
+        QVERIFY(canvas->getZoom() <= canvas->getMaximumZoom());
+    }
+    QCOMPARE(canvas->getZoom(), canvas->getMaximumZoom());
+    for (int i = 0; i < 60; ++i)
+    {
+        turnWheel(-120, Qt::ControlModifier);
+        QVERIFY(canvas->getZoom() >= canvas->getMinimumZoom());
+    }
+    QCOMPARE(canvas->getZoom(), canvas->getMinimumZoom());
 
     QVERIFY(fixture.retire(shell.data()));
     AppToolShellFixture::settle();

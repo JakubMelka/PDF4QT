@@ -48,6 +48,8 @@
 #include <memory>
 #include <optional>
 
+class QTimer;
+
 namespace pdf
 {
 
@@ -85,6 +87,12 @@ public:
 
     /// The help chip of the mode: "Drag the corners of the document. Enter confirms, Escape cancels."
     static QString getHelpText();
+
+    /// The keys of the mode for a screen reader (stage O7; no frame, never shown)
+    static QString getKeysText();
+
+    /// "Top left corner: 12 % from the left, 5 % from the top" (as the page is seen; for a screen reader)
+    static QString getCornerText(bool isTop, bool isLeft, int percentFromLeft, int percentFromTop);
 
     /// The tag of a page row with corners (WIRE): "Perspective corrected"
     static QString getTagText();
@@ -155,6 +163,9 @@ public:
 
     /// Tab (forward) / Shift+Tab: the next / previous handle
     void focusNextCorner(bool isForward);
+
+    /// The focused corner with its place on the page as it is seen (a screen reader; empty without the Original pane)
+    QString getFocusedCornerText() const;
 
     int getDraggedCorner() const { return m_draggedCorner; }
 
@@ -276,6 +287,17 @@ public:
     void showRefusal(const QString& reason);
     const QString& getLastMessage() const { return m_lastMessage; }
 
+    /// The focused corner and its place are told to a screen reader (stage O7): at once after another corner got the
+    /// focus, CORNER_ANNOUNCE_DELAY after the last arrow key - never one per key repeat; nothing without a client
+    void announceCorner();
+    void queueCornerAnnouncement();
+    void cancelCornerAnnouncement();
+
+    /// Tells a plain text politely (PDFAppOcrAnnouncer of the view of the canvas)
+    void announce(const QString& text);
+
+    static constexpr int CORNER_ANNOUNCE_DELAY = 400;   ///< Milliseconds (as PDFAppOcrRegionDrawMode)
+
 protected:
     virtual void retire() override;
     virtual bool eventFilter(QObject* watched, QEvent* event) override;
@@ -291,6 +313,7 @@ private:
     QPointer<PDFAppOcrCanvasArbiter> m_arbiter;
     QPointer<PDFOCRDocumentState> m_state;
     std::unique_ptr<PDFAppOcrPerspectiveMode> m_mode;
+    QTimer* m_cornerTimer = nullptr;                    ///< A child
     QString m_lastMessage;
 };
 
