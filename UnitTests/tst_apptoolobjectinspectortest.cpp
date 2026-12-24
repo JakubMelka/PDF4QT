@@ -34,6 +34,7 @@
 #include "pdfappobjecttreemodel.h"
 #include "pdfapppassworddialog.h"
 #include "pdfapptoolgui_objectinspector.h"
+#include "pdfapptoolparametermodel.h"
 #include "pdfapptooltoolbar.h"
 #include "pdfdocumentbuilder.h"
 #include "pdfdocumenttool_objectinspector.h"
@@ -182,6 +183,8 @@ private slots:
     void selectionRestoredAfterChange();
     void pinnedTabKeepsItsVersion();
     void firstSelectionIsUse();
+    void settingsAreRemembered();
+    void rowsDoNotOverlap();
     void screenshots();
 
 private:
@@ -791,6 +794,70 @@ void AppToolObjectInspectorTest::firstSelectionIsUse()
     AppToolShellFixture::settle();
     QVERIFY(!shell);
     QCOMPARE(AppToolObjectInspectorTestHelper::usageCount(fixture, toolId), qint64(1));
+}
+
+void AppToolObjectInspectorTest::settingsAreRemembered()
+{
+    // The review of the manual, D7-2: the chosen view is the last value of the next opening, the object is not
+    using H = AppToolObjectInspectorTestHelper;
+    using Tool = pdf::PDFDocumentToolObjectInspector;
+    AppToolShellFixture fixture;
+    pdf::PDFAppDocumentTab* tab = nullptr;
+    QPointer<pdf::PDFDocumentToolShell> shell = H::openTool(fixture, &tab);
+    QVERIFY(shell && H::waitReady(H::gui(shell)));
+    QCOMPARE(H::gui(shell)->getView(), View::Document);
+    H::gui(shell)->setView(View::Pages);
+    QVERIFY(shell->getModel()->setValue(QString::fromLatin1(Tool::PARAMETER_OBJECT), QStringLiteral("1 0 R")).isEmpty());
+    AppToolShellFixture::settle();
+    shell->cancel();
+    QVERIFY(AppToolShellFixture::waitFor([&shell]() { return !shell || shell->getState() == pdf::PDFDocumentToolShell::State::Closed; }));
+    AppToolShellFixture::settle();
+
+    shell = fixture.openTool(tab, QString::fromLatin1(Tool::TOOL_ID));
+    QVERIFY(shell && H::waitReady(H::gui(shell)));
+    QCOMPARE(H::gui(shell)->getView(), View::Pages);
+    QCOMPARE(shell->getModel()->getValue(QString::fromLatin1(Tool::PARAMETER_OBJECT)).toString(), QStringLiteral("trailer"));
+}
+
+void AppToolObjectInspectorTest::rowsDoNotOverlap()
+{
+    // The review of the manual, D7-6: a long row of the tree wrapped into the row below it - every row is as high as its
+    // text, also after the panel or the window has another width
+    using H = AppToolObjectInspectorTestHelper;
+    AppToolShellFixture fixture;
+    pdf::PDFDocumentToolShell* shell = H::openTool(fixture);
+    H::GUI* gui = H::gui(shell);
+    QVERIFY(gui && H::waitReady(gui));
+    pdf::PDFTreeView* tree = gui->getTreeView();
+    tree->expandToDepth(3);
+    AppToolShellFixture::settle();
+    fixture.screenshot(QStringLiteral("review-object-inspector-rows"));
+
+    for (const QSize& size : { QSize(1440, 960), QSize(1000, 700), QSize(1440, 960) })
+    {
+        fixture.window->resize(size);
+        AppToolShellFixture::settle();
+        int longRows = 0;
+        int previousBottom = -1;
+        for (QModelIndex index = tree->model()->index(0, 0); index.isValid(); index = tree->indexBelow(index))
+        {
+            const QRect rect = tree->visualRect(index);
+            QVERIFY(rect.top() > previousBottom);
+            previousBottom = rect.bottom();
+
+            // The row draws its text whole in its height, or it draws one elided line
+            const QString text = index.data(Qt::DisplayRole).toString();
+            const QFontMetrics metrics(tree->font());
+            const int width = rect.width() - 16;
+            if (metrics.horizontalAdvance(text) > width)
+            {
+                ++longRows;
+                const int needed = tree->wordWrap() ? metrics.boundingRect(QRect(0, 0, width, 10000), Qt::TextWordWrap, text).height() : metrics.height();
+                QVERIFY2(rect.height() >= needed, qPrintable(QStringLiteral("%1: %2 < %3").arg(text).arg(rect.height()).arg(needed)));
+            }
+        }
+        QVERIFY(longRows > 0);
+    }
 }
 
 QTEST_MAIN(AppToolObjectInspectorTest)

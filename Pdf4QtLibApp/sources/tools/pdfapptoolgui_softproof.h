@@ -173,6 +173,9 @@ public:
 
     /// The session is the use (owner 2026-11-20): a toggle, a profile, an intent, a color, Keep Proofing On, or 10 s
     virtual bool isInteractive() const override { return true; }
+
+    /// An output intent is a profile of the document: it is not a last value (the next document has its own)
+    virtual QVariantMap getLastValues() const override;
     virtual void onParametersChanged(const QString& name) override;
     virtual void onDocumentChanged() override;
 

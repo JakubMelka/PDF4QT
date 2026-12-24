@@ -34,6 +34,8 @@
 #include "pdfcomponentrows.h"
 #include "pdfthemefonts.h"
 
+#include "pdfdocumenttool.h"
+
 #include <QBoxLayout>
 #include <QCoreApplication>
 #include <QDateTime>
@@ -130,7 +132,7 @@ public:
             PDFRecentFileRow* row = new PDFRecentFileRow(PDFAppHomeFormat::toDisplayText(assembly.name), PDFAppHomeFormat::toDisplayPath(assembly.folder), QString(), m_card);
             if (assembly.pageCount >= 0)
             {
-                row->setDetail(QCoreApplication::translate("pdf::PDFAppOpenPage", "%Ln pages", nullptr, assembly.pageCount));
+                row->setDetail(PDFDocumentToolFormat::formatPageCount(assembly.pageCount));
             }
             PDFAppHomeFormat::setTimeText(row, PDFAppHomeFormat::TimeText::Time, assembly.lastOpened, now);
             row->setObjectName(QStringLiteral("assemblyRow"));

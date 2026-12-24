@@ -3435,6 +3435,7 @@ PDFSecurityHandler::AuthorizationResult PDFPublicKeySecurityHandler::authenticat
     // system may ask for a PIN), then the passwords of the callback - only for a .pfx
     bool passwordObtained = true;
     bool isSystemStoreTried = false;
+    std::vector<bool> isEntryOpened(certificates.size(), false);
     QString password;
     while (true)
     {
@@ -3442,13 +3443,20 @@ PDFSecurityHandler::AuthorizationResult PDFPublicKeySecurityHandler::authenticat
         PDFSecureMemory::clear(password);
 
         bool isAuthorized = false;
-        for (const PDFCertificateEntry& certificateEntry : certificates)
+        bool isAnyEntryClosed = false;
+        for (size_t i = 0; i < certificates.size() && !isAuthorized; ++i)
         {
-            if (!certificateEntry.pkcs12.isEmpty() && authenticateByPkcs12(certificateEntry.pkcs12, passwordUtf8))
+            const PDFCertificateEntry& certificateEntry = certificates[i];
+            if (certificateEntry.pkcs12.isEmpty() || isEntryOpened[i])
             {
-                isAuthorized = true;
-                break;
+                // An opened one has no key of a recipient
+                continue;
             }
+
+            bool isOpened = false;
+            isAuthorized = authenticateByPkcs12(certificateEntry.pkcs12, passwordUtf8, &isOpened);
+            isEntryOpened[i] = isOpened;
+            isAnyEntryClosed = isAnyEntryClosed || !isOpened;
         }
         PDFSecureMemory::clear(passwordUtf8);
 
@@ -3463,8 +3471,9 @@ PDFSecurityHandler::AuthorizationResult PDFPublicKeySecurityHandler::authenticat
             return m_authorizationData.authorizationResult;
         }
 
-        if (!hasPrivateKey)
+        if (!hasPrivateKey || !isAnyEntryClosed)
         {
+            // Another password cannot help: no certificate of the user is a recipient
             return AuthorizationResult::Failed;
         }
 
@@ -3496,8 +3505,10 @@ bool PDFPublicKeySecurityHandler::authenticateBySystemStore(const QByteArray& ce
     return false;
 }
 
-bool PDFPublicKeySecurityHandler::authenticateByPkcs12(const QByteArray& pkcs12Data, const QByteArray& passwordUtf8)
+bool PDFPublicKeySecurityHandler::authenticateByPkcs12(const QByteArray& pkcs12Data, const QByteArray& passwordUtf8, bool* isOpened)
 {
+    *isOpened = false;
+
     // 6.3, R6-28 of step 6: a hostile .pfx of millions of iterations would block the thread for
     // minutes - refused before its password is tried
     if (!PDFCertificateManager::isPkcs12IterationCountAcceptable(pkcs12Data, passwordUtf8))
@@ -3527,6 +3538,8 @@ bool PDFPublicKeySecurityHandler::authenticateByPkcs12(const QByteArray& pkcs12D
         sk_X509_pop_free(certificatesPtr, X509_free);
     }
 
+    // Also a file without a key is opened: another password gives none
+    *isOpened = isParsed;
     if (!isParsed || !key || !certificate)
     {
         ERR_clear_error();

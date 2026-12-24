@@ -162,7 +162,7 @@ public:
                 const PDFImagePageFactory::ImageInfo info = PDFImagePageFactory::readInfo(source.imageData, source.imageFormat);
                 if (info.frameCount <= maximumPage[input])
                 {
-                    *errorMessage = Tool::tr("%1 cannot be used: %2").arg(source.name, info.frameCount <= 0 ? info.error : Tool::tr("it has %Ln pages", nullptr, info.frameCount));
+                    *errorMessage = Tool::tr("%1 cannot be used: %2").arg(source.name, info.frameCount <= 0 ? info.error : Tool::tr("it has %1").arg(PDFDocumentToolFormat::formatPageCount(info.frameCount)));
                     return std::nullopt;
                 }
                 run.sources.push_back(PDFDocumentMerger::Source::createImage(source.imageData, source.imageFormat, 0.0, source.name));
@@ -178,7 +178,7 @@ public:
                 const PDFInteger pageCount = PDFInteger(document->document->getCatalog()->getPageCount());
                 if (maximumPage[input] >= pageCount)
                 {
-                    *errorMessage = Tool::tr("Page %1 does not exist – %2 has %Ln pages.", nullptr, int(pageCount)).arg(maximumPage[input] + 1).arg(source.name);
+                    *errorMessage = Tool::tr("Page %1 does not exist – %2 has %3.").arg(maximumPage[input] + 1).arg(source.name, PDFDocumentToolFormat::formatPageCount(pageCount));
                     return std::nullopt;
                 }
                 PDFDocumentMerger::Source mergerInput = PDFDocumentMerger::Source::createDocument(document->document, source.name);
@@ -369,30 +369,30 @@ public:
         }
 
         const qint64 resultCount = qint64(run.items.size());
-        result.facts.push_back({ QStringLiteral("pages"), Tool::tr("Pages"), Tool::tr("%Ln pages (was %1)", nullptr, int(resultCount)).arg(pageCount) });
+        result.facts.push_back({ QStringLiteral("pages"), Tool::tr("Pages"), Tool::tr("%1 (was %2)").arg(PDFDocumentToolFormat::formatPageCount(resultCount)).arg(pageCount) });
         if (isOrderChanged)
         {
             result.facts.push_back({ QStringLiteral("order"), Tool::tr("Order"), Tool::tr("Pages moved") });
         }
         if (rotated > 0)
         {
-            result.facts.push_back({ QStringLiteral("rotated"), Tool::tr("Rotated"), Tool::tr("%Ln pages", nullptr, int(rotated)) });
+            result.facts.push_back({ QStringLiteral("rotated"), Tool::tr("Rotated"), PDFDocumentToolFormat::formatPageCount(rotated) });
         }
         if (cropped > 0)
         {
-            result.facts.push_back({ QStringLiteral("cropped"), Tool::tr("Cropped"), Tool::tr("%Ln pages", nullptr, int(cropped)) });
+            result.facts.push_back({ QStringLiteral("cropped"), Tool::tr("Cropped"), PDFDocumentToolFormat::formatPageCount(cropped) });
         }
         if (!clonedPages.empty())
         {
-            result.facts.push_back({ QStringLiteral("cloned"), Tool::tr("Cloned"), Tool::tr("%Ln pages", nullptr, int(clonedPages.size())) });
+            result.facts.push_back({ QStringLiteral("cloned"), Tool::tr("Cloned"), PDFDocumentToolFormat::formatPageCount(qint64(clonedPages.size())) });
         }
         if (inserted > 0)
         {
-            result.facts.push_back({ QStringLiteral("inserted"), Tool::tr("Inserted"), Tool::tr("%Ln pages", nullptr, int(inserted)) });
+            result.facts.push_back({ QStringLiteral("inserted"), Tool::tr("Inserted"), PDFDocumentToolFormat::formatPageCount(inserted) });
         }
         if (!removed.empty())
         {
-            result.facts.push_back({ QStringLiteral("removed"), Tool::tr("Removed"), Tool::tr("%Ln pages · %1", nullptr, int(removed.size())).arg(PDFDocumentPageOperations::formatPageNumbers(removed)) });
+            result.facts.push_back({ QStringLiteral("removed"), Tool::tr("Removed"), Tool::tr("%1 · %2").arg(PDFDocumentToolFormat::formatPageCount(qint64(removed.size())), PDFDocumentPageOperations::formatPageNumbers(removed)) });
         }
 
         // QB6 a, RB13: the structure tree stays (its reading order too), removed pages take it
@@ -687,7 +687,7 @@ bool PDFDocumentToolManage::createFiles(const PDFDocumentAssembly& assembly, con
     if (!duplicates.empty())
     {
         error = int(duplicates.size()) + 1 == int(names.size()) ? tr("Every file would be named %1").arg(names.front())
-                                                                : tr("%Ln files would have the same name as another file", nullptr, int(duplicates.size()));
+                                                                : tr("%1 would have the same name as another file").arg(PDFDocumentToolFormat::formatFileCount(qint64(duplicates.size())));
         return false;
     }
     return true;
@@ -970,7 +970,7 @@ PDFDocumentToolResult PDFDocumentToolManage::execute(const PDFDocumentToolContex
         Helper::addArrangementFacts(target, &document, statistics, &result);
         if (statistics.fieldsRenamed > 0)
         {
-            result.facts.push_back({ QStringLiteral("fieldsRenamed"), tr("Form fields"), tr("%Ln renamed (the names were used in the document)", nullptr, int(statistics.fieldsRenamed)) });
+            result.facts.push_back({ QStringLiteral("fieldsRenamed"), tr("Form fields"), statistics.fieldsRenamed == 1 ? tr("1 renamed (the name was used in the document)") : tr("%Ln renamed (the names were used in the document)", nullptr, int(statistics.fieldsRenamed)) });
         }
         if (statistics.signaturesRemoved > 0)
         {
@@ -1080,15 +1080,15 @@ PDFDocumentToolResult PDFDocumentToolManage::execute(const PDFDocumentToolContex
 
         // 387:17762: Pages "17 from 3 sources", Outline "5 document parts", Size
         const int sourceCount = run->usedSourceCount - int(leftOutInputs.size());
-        result.facts.push_back({ QStringLiteral("pages"), tr("Pages"), tr("%1 from %Ln sources", nullptr, sourceCount).arg(statistics.pageCount) });
+        result.facts.push_back({ QStringLiteral("pages"), tr("Pages"), (sourceCount == 1 ? tr("%1 from 1 source") : tr("%1 from %Ln sources", nullptr, sourceCount)).arg(statistics.pageCount) });
         QString outlineText;
         switch (settings.outline)
         {
             case PDFDocumentMerger::OutlineMode::DocumentParts:
-                outlineText = tr("%Ln document parts", nullptr, int(settings.parts.size()));
+                outlineText = settings.parts.size() == 1 ? tr("1 document part") : tr("%Ln document parts", nullptr, int(settings.parts.size()));
                 break;
             case PDFDocumentMerger::OutlineMode::Join:
-                outlineText = tr("%Ln document parts with their bookmarks", nullptr, int(settings.parts.size()));
+                outlineText = settings.parts.size() == 1 ? tr("1 document part with its bookmarks") : tr("%Ln document parts with their bookmarks", nullptr, int(settings.parts.size()));
                 break;
             case PDFDocumentMerger::OutlineMode::NoOutline:
                 outlineText = tr("None");
@@ -1157,13 +1157,13 @@ PDFDocumentToolResult PDFDocumentToolManage::execute(const PDFDocumentToolContex
         QStringList names;
         for (const PDFDocumentToolLeftOutInput& leftOut : result.leftOutInputs)
         {
-            names << tr("%1 · %Ln pages", nullptr, int(leftOut.pageCount)).arg(leftOut.name);
+            names << tr("%1 · %2").arg(leftOut.name, PDFDocumentToolFormat::formatPageCount(leftOut.pageCount));
         }
         result.facts.push_back({ QStringLiteral("leftOut"), tr("Left out"), names.join(QStringLiteral(", ")) });
     }
     if (statistics.fieldsRenamed > 0)
     {
-        result.facts.push_back({ QStringLiteral("fieldsRenamed"), tr("Form fields"), tr("%Ln form fields renamed", nullptr, int(statistics.fieldsRenamed)) });
+        result.facts.push_back({ QStringLiteral("fieldsRenamed"), tr("Form fields"), statistics.fieldsRenamed == 1 ? tr("1 form field renamed") : tr("%Ln form fields renamed", nullptr, int(statistics.fieldsRenamed)) });
     }
     if (statistics.signaturesRemoved > 0)
     {

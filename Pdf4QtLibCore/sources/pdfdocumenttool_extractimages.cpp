@@ -619,7 +619,7 @@ std::optional<PDFDocumentToolExtractImages::ExportPlan> PDFDocumentToolExtractIm
     if (!duplicateNames.empty())
     {
         *errorMessage = int(duplicateNames.size()) + 1 == int(names.size()) ? tr("Every file would be named %1").arg(names.front())
-                                                                            : tr("%Ln files would have the same name as another file", nullptr, int(duplicateNames.size()));
+                                                                            : tr("%1 would have the same name as another file").arg(PDFDocumentToolFormat::formatFileCount(qint64(duplicateNames.size())));
         return std::nullopt;
     }
     return plan;
@@ -905,12 +905,12 @@ PDFDocumentToolResult PDFDocumentToolExtractImages::execute(const PDFDocumentToo
     if (isStopped)
     {
         result.facts.push_back({ QStringLiteral("written"), tr("Written"), tr("%Ln %1 · %2", nullptr, writtenCount).arg(formatName, sizeText) });
-        result.facts.push_back({ QStringLiteral("notExported"), tr("Not exported"), tr("%Ln images", nullptr, int(images.size() - qMin(images.size(), size_t(writtenCount)))) });
+        result.facts.push_back({ QStringLiteral("notExported"), tr("Not exported"), PDFDocumentToolFormat::formatImageCount(qint64(images.size() - qMin(images.size(), size_t(writtenCount)))) });
     }
     else if (!result.failedFiles.empty())
     {
         result.facts.push_back({ QStringLiteral("written"), tr("Written"), tr("%Ln %1 · %2", nullptr, writtenCount).arg(formatName, sizeText) });
-        result.facts.push_back({ QStringLiteral("failed"), tr("Failed"), tr("%Ln files", nullptr, int(result.failedFiles.size())) });
+        result.facts.push_back({ QStringLiteral("failed"), tr("Failed"), PDFDocumentToolFormat::formatFileCount(qint64(result.failedFiles.size())) });
     }
     else
     {
@@ -921,7 +921,7 @@ PDFDocumentToolResult PDFDocumentToolExtractImages::execute(const PDFDocumentToo
     QStringList leftOut;
     if (!plan->excluded.empty())
     {
-        leftOut << tr("%Ln images, by your choice", nullptr, int(plan->excluded.size()));
+        leftOut << tr("%1, by your choice").arg(PDFDocumentToolFormat::formatImageCount(qint64(plan->excluded.size())));
     }
     if (!plan->duplicates.empty())
     {
@@ -929,7 +929,7 @@ PDFDocumentToolResult PDFDocumentToolExtractImages::execute(const PDFDocumentToo
     }
     if (!plan->stencils.empty())
     {
-        leftOut << tr("%Ln masks without a picture", nullptr, int(plan->stencils.size()));
+        leftOut << (plan->stencils.size() == 1 ? tr("1 mask without a picture") : tr("%Ln masks without a picture", nullptr, int(plan->stencils.size())));
     }
     if (!leftOut.isEmpty())
     {

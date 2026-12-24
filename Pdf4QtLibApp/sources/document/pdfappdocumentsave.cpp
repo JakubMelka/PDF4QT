@@ -358,8 +358,10 @@ bool PDFAppDocumentSaver::canSave() const
         return true;
     }
 
-    // An open editor of a form field is committed by the save (step 4, package D)
-    return (document->isModified() || document->hasPendingEdits()) && PDFAppDocumentFileWriter::isWritable(document->getFilePath());
+    // An open editor of a form field is committed by the save (step 4, package D). A file that
+    // cannot be written does not disable Save of the changes: the save says why and offers
+    // Save As (writeFile), a gray Save would say nothing.
+    return document->isModified() || document->hasPendingEdits();
 }
 
 bool PDFAppDocumentSaver::canSaveWhenModified() const
@@ -1231,8 +1233,8 @@ bool PDFAppDocumentFileCommandHandler::isEnabled(const QString& commandId) const
 
         // A document without changes of its own, over which an open tool holds work (zadani.md KE.3): Save asks the
         // question of the tool, which offers to apply the work first - only when Save could save the document once
-        // it is changed (not locked, no save running, no file or a writable one; R3-4: a read-only file keeps Save
-        // disabled as without the tool, Save As asks). The shell of the tool refreshes the actions, when the answer of
+        // it is changed (not locked, no save running, no file or a writable one; R3-4: the question
+        // of an unchanged document is not asked for a read-only file, Save As asks it). The shell of the tool refreshes the actions, when the answer of
         // the page changes (PDFDocumentToolShell::hasSaveQuestion).
         const PDFAppPage* page = getShownPage();
         return m_saver && m_saver->canSaveWhenModified() && page && page->hasSaveQuestion();

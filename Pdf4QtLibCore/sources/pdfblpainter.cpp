@@ -1332,6 +1332,11 @@ void PDFBLPaintEngine::drawPolygon(const QPointF* points, int pointCount, Polygo
     QPolygonF polygon;
     polygon.assign(points, points + pointCount);
     path.addPolygon(polygon);
+    if (mode != QPaintEngine::PolylineMode)
+    {
+        // A polygon has the edge from its last point to the first one, addPolygon adds an open path
+        path.closeSubpath();
+    }
 
     setPathFillMode(mode, path);
 
@@ -1344,6 +1349,10 @@ void PDFBLPaintEngine::drawPolygon(const QPoint* points, int pointCount, Polygon
     QPolygonF polygon;
     polygon.assign(points, points + pointCount);
     path.addPolygon(polygon);
+    if (mode != QPaintEngine::PolylineMode)
+    {
+        path.closeSubpath();
+    }
 
     setPathFillMode(mode, path);
 

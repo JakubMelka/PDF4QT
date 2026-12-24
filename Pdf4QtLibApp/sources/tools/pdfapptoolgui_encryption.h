@@ -154,6 +154,8 @@ public:
     QCheckBox* getOwnerSameCheck() const { return m_ownerSameCheck.data(); }
     PDFAppParagraph* getOwnerSameHint() const { return m_ownerSameHint.data(); }
     QCheckBox* getRequireOpenCheck() const { return m_requireOpenCheck.data(); }
+    PDFAppParagraph* getRequireOpenHint() const { return m_requireOpenHint.data(); }
+    PDFAppToolCallout* getOpenLostCallout() const { return m_openLostCallout.data(); }
     PDFAppToolPermissionList* getPermissionList() const { return m_permissionList.data(); }
     QWidget* getPermissionCard() const { return m_permissionCard.data(); }
     PDFIconButton* getPermissionToggle() const { return m_permissionToggle.data(); }
@@ -215,6 +217,15 @@ private:
     QWidget* createOwnerPasswordCard(QWidget* parent);
     QWidget* createOpenPasswordCard(QWidget* parent);
 
+    /// Restrict Permissions starts from the document, not only from the last values (review of the manual, D6-3
+    /// and D6-10): a restricted document gives its permissions, one that asks for a password gives Also require a
+    /// password to open. No undo step; once, before the first part is made
+    void takeStartValues();
+
+    /// The shown document asks for a password or a private key (also only for its attachments) and the result of
+    /// Restrict Permissions would not
+    bool isOpenPasswordLost() const;
+
     /// Every part shows the values and the document (no signal of the GUI)
     void updateParts();
     void dropCertificateRunValues() const;
@@ -254,6 +265,7 @@ private:
     void onCertificateStateChanged();
 
     mutable std::optional<PDFAppToolProtectionFacts> m_facts;   ///< Of the shown version (getFacts reads it, onDocumentChanged drops it)
+    bool m_isStartTaken = false;                        ///< takeStartValues has run
     bool m_isPermissionsExpanded = false;               ///< The card of the permissions of a certificate is open (433:4426)
     mutable QVariantMap m_certificateRunValues;         ///< The certificate of prepareEnvironment for the next getRunParameters (dropped at the start of the run)
 
@@ -269,6 +281,7 @@ private:
     QPointer<PDFAppParagraph> m_ownerSameHint;
     QPointer<QCheckBox> m_requireOpenCheck;
     QPointer<PDFAppParagraph> m_requireOpenHint;
+    QPointer<PDFAppToolCallout> m_openLostCallout;      ///< Instead of the hint: the result opens without the password of today
     QPointer<PDFAppToolPermissionList> m_permissionList;
     QPointer<QWidget> m_permissionCard;
     QPointer<QWidget> m_permissionHeader;

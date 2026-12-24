@@ -322,7 +322,7 @@ QString PDFAppOcrRerunCompareDialog::getDifferencesText(const PDFOCRRerunCompari
     }
     if (reviewed > 0)
     {
-        text += QStringLiteral(" · ") + tr("%Ln reviewed words would be reviewed again", nullptr, reviewed);
+        text += QStringLiteral(" · ") + (reviewed == 1 ? tr("1 reviewed word would be reviewed again") : tr("%Ln reviewed words would be reviewed again", nullptr, reviewed));
     }
     return text;
 }
@@ -877,7 +877,7 @@ void PDFAppOcrRerunPart::updateRunningCard()
 
 QString PDFAppOcrRerunPart::getSameTextStatus(int pages)
 {
-    return tr("%Ln pages were recognized with the same text", nullptr, pages);
+    return pages == 1 ? tr("1 page was recognized with the same text") : tr("%Ln pages were recognized with the same text", nullptr, pages);
 }
 
 void PDFAppOcrRerunPart::stopRerun()

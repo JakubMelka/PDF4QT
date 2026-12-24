@@ -34,7 +34,9 @@
 #include "pdfapptoolgui_softproof.h"
 #include "pdfapptoolpanelparts.h"
 #include "pdfapptoolpanelpopup.h"
+#include "pdfapptoolparametermodel.h"
 #include "pdfapptooltoolbar.h"
+#include "pdfdocumenttool_outputpreview.h"
 #include "pdfdocumenttoolshell.h"
 
 #include "pdfcomponentpanels.h"
@@ -47,6 +49,7 @@
 #include <QHeaderView>
 #include <QPainter>
 #include <QScopeGuard>
+#include <QScrollBar>
 #include <QToolButton>
 #include <QStandardItemModel>
 #include <QtTest>
@@ -106,6 +109,7 @@ private slots:
     void imageRectChangedIsQueued();
     void accessibleInks();
     void limitRowsAndGroupBands();
+    void settingsAreRemembered();
     void screenshots();
 };
 
@@ -200,6 +204,38 @@ void AppToolOutputPreviewTest::renderAndModes()
     {
         const QModelIndex index = processGroup->child(row)->index();
         QVERIFY2(gui->getInkView()->visualRect(index).width() >= gui->getInkView()->sizeHintForIndex(index).width(), qPrintable(processGroup->child(row)->text()));
+    }
+
+    // The owner 2026-12-24: the table is as high as its rows, no scroll bar beside an empty panel - with the four
+    // process inks and after more inks come (six spot inks: 7 rows more)
+    QStandardItemModel* inkModel = gui->getInkModel();
+    const auto isEveryInkShown = [gui, inkModel]()
+    {
+        QTreeView* view = gui->getInkView();
+        const QStandardItem* lastGroup = inkModel->item(inkModel->rowCount() - 1);
+        const QModelIndex lastInk = lastGroup->child(lastGroup->rowCount() - 1)->index();
+        return view->verticalScrollBar()->maximum() == 0 && !view->verticalScrollBar()->isVisible() &&
+               view->viewport()->rect().contains(view->visualRect(inkModel->item(0)->index())) &&
+               view->viewport()->rect().contains(view->visualRect(lastInk));
+    };
+    QVERIFY2(isEveryInkShown(), qPrintable(QStringLiteral("view %1, viewport %2, header %3, scroll bar %4").arg(gui->getInkView()->height()).arg(gui->getInkView()->viewport()->height()).arg(header->height()).arg(gui->getInkView()->verticalScrollBar()->maximum())));
+    const int processHeight = gui->getInkView()->height();
+    const int groupsBefore = inkModel->rowCount();
+    {
+        QStandardItem* spotGroup = new QStandardItem(QStringLiteral("Many Spot Inks"));
+        for (int i = 0; i < 6; ++i)
+        {
+            spotGroup->appendRow({ new QStandardItem(QStringLiteral("Spot %1").arg(i)), new QStandardItem(), new QStandardItem(QStringLiteral("1.00")) });
+        }
+        inkModel->appendRow({ spotGroup, new QStandardItem(), new QStandardItem() });
+        gui->getInkView()->expandAll();
+        AppToolShellFixture::settle();
+        QVERIFY(isEveryInkShown());
+        QVERIFY2(gui->getInkView()->height() > processHeight + 6 * 20, qPrintable(QString::number(gui->getInkView()->height() - processHeight)));
+        inkModel->removeRow(groupsBefore);
+        // (the view lays out removed rows by a timer, the panel after it)
+        QTRY_COMPARE(gui->getInkView()->height(), processHeight);
+        QVERIFY(isEveryInkShown());
     }
 
     // Coverage Warning: the same result, the section of the limit
@@ -452,6 +488,34 @@ void AppToolOutputPreviewTest::screenshots()
         fixture.closeMessageBoxes();
         QVERIFY2(leaks.isEmpty(), qPrintable(leaks.join(QStringLiteral(", "))));
     }
+}
+
+void AppToolOutputPreviewTest::settingsAreRemembered()
+{
+    // The review of the manual, D7-2: the choices of the tool are the last values of its next opening; the hidden inks
+    // and the page belong to the document and are not kept
+    using H = AppToolOutputPreviewTestHelper;
+    using Tool = pdf::PDFDocumentToolOutputPreview;
+    AppToolShellFixture fixture;
+    QPointer<pdf::PDFDocumentToolShell> shell = H::openRendered(fixture);
+    QVERIFY(shell);
+    pdf::PDFAppToolParameterModel* model = shell->getModel();
+    QVERIFY(model->setValue(QString::fromLatin1(Tool::PARAMETER_COVERAGE_LIMIT), 280.0).isEmpty());
+    QVERIFY(model->setValue(QString::fromLatin1(Tool::PARAMETER_SIMULATE_PAPER_COLOR), true).isEmpty());
+    QVERIFY(model->setValue(QString::fromLatin1(Tool::PARAMETER_INACTIVE_INKS), QStringLiteral("Cyan")).isEmpty());
+    QVERIFY(model->setValue(QString::fromLatin1(Tool::PARAMETER_PAGE), 2).isEmpty());
+    AppToolShellFixture::settle();
+    shell->cancel();
+    QVERIFY(AppToolShellFixture::waitFor([&shell]() { return !shell || shell->getState() == pdf::PDFDocumentToolShell::State::Closed; }));
+    AppToolShellFixture::settle();
+
+    pdf::PDFDocumentToolShell* second = H::openRendered(fixture);
+    QVERIFY(second);
+    model = second->getModel();
+    QCOMPARE(model->getValue(QString::fromLatin1(Tool::PARAMETER_COVERAGE_LIMIT)).toDouble(), 280.0);
+    QCOMPARE(model->getValue(QString::fromLatin1(Tool::PARAMETER_SIMULATE_PAPER_COLOR)).toBool(), true);
+    QCOMPARE(model->getValue(QString::fromLatin1(Tool::PARAMETER_INACTIVE_INKS)).toString(), QString());
+    QCOMPARE(model->getValue(QString::fromLatin1(Tool::PARAMETER_PAGE)).toInt(), 1);
 }
 
 QTEST_MAIN(AppToolOutputPreviewTest)

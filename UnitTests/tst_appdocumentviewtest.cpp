@@ -43,6 +43,7 @@
 #include "pdfappdocumenttoolspanel.h"
 #include "pdfappdocumentview.h"
 #include "pdfappnavigator.h"
+#include "pdfapppassworddialog.h"
 #include "pdfappsearchengine.h"
 #include "pdfappsendmail.h"
 #include "pdfapptopbar.h"
@@ -343,6 +344,8 @@ private slots:
     void toolManager();
     void textSelectionCommands();
     void textSelectionThemeColor();
+    void copyingToolsAskOwnerPassword();
+    void canvasToolsSayWhatToClick();
     void selectMenuTools();
     void handMode();
     void cursorFollowsState();
@@ -1214,6 +1217,85 @@ void AppDocumentViewTest::retiredDocumentLeavesView()
     QVERIFY(fixture.window->closeTab(tab));
     fixture.settle();
     QVERIFY(!tabGuard);
+}
+
+void AppDocumentViewTest::copyingToolsAskOwnerPassword()
+{
+    // D1-1 of the review of the manual: Extract image, Select table and Screenshot take content out of the document (bit 5
+    // of ISO 32000-2, Table 22), so they ask for the owner password as Copy of a text does. Refused: the tool is not used
+    using C = pdf::PDFAppCommands;
+    pdftest::AppDocumentFixture fixture;
+    pdf::PDFAppDocumentTab* tab = ViewTestHelper::openReady(fixture, pdftest::AppDocumentSamples::ownerPassword(fixture.folder()));
+    QVERIFY(tab);
+    pdf::PDFAppDocumentView* view = tab->getView();
+    const auto findDialog = [&fixture]() -> pdf::PDFAppPasswordDialog*
+    {
+        const QList<pdf::PDFAppPasswordDialog*> dialogs = fixture.window->findChildren<pdf::PDFAppPasswordDialog*>();
+        return !dialogs.isEmpty() && dialogs.front()->isVisible() ? dialogs.front() : nullptr;
+    };
+
+    const std::pair<QString, int> tools[] = { { C::extractImage(), pdf::PDFToolManager::ExtractImageTool },
+                                              { C::selectTable(), pdf::PDFToolManager::SelectTableTool },
+                                              { C::screenshot(), pdf::PDFToolManager::ScreenshotTool } };
+    for (const auto& [command, tool] : tools)
+    {
+        ViewTestHelper::trigger(fixture, command);
+        QVERIFY2(!view->isCanvasToolActive(tool), qPrintable(command));
+        QPointer<pdf::PDFAppPasswordDialog> dialog = findDialog();
+        QVERIFY2(dialog, qPrintable(command));
+        QVERIFY(dialog->getText().contains(QStringLiteral("copying text and images")));
+        dialog->reject();
+        fixture.settle();
+        QVERIFY(!dialog);
+        QVERIFY2(!view->isCanvasToolActive(tool), qPrintable(command));
+    }
+
+    // The owner password unlocks all of them
+    ViewTestHelper::trigger(fixture, C::selectTable());
+    QPointer<pdf::PDFAppPasswordDialog> dialog = findDialog();
+    QVERIFY(dialog);
+    QTest::keyClicks(dialog->getPasswordField(), pdftest::AppDocumentSamples::getOwnerPassword());
+    QTest::mouseClick(dialog->getUnlockButton(), Qt::LeftButton);
+    fixture.settle();
+    QVERIFY(!dialog);
+    for (const auto& [command, tool] : tools)
+    {
+        ViewTestHelper::trigger(fixture, command);
+        QVERIFY2(view->isCanvasToolActive(tool), qPrintable(command));
+        QVERIFY(!findDialog());
+    }
+}
+
+void AppDocumentViewTest::canvasToolsSayWhatToClick()
+{
+    // D1-5: the status bar says what the picked tool waits for; the table says which mouse button is for which borders
+    using C = pdf::PDFAppCommands;
+    pdftest::AppDocumentFixture fixture;
+    pdf::PDFAppDocumentTab* tab = ViewTestHelper::openReady(fixture, pdftest::AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Tools.pdf"), 1));
+    QVERIFY(tab);
+    pdf::PDFAppDocumentView* view = tab->getView();
+
+    ViewTestHelper::trigger(fixture, C::screenshot());
+    QCOMPARE(view->getStatusBar()->getMessage(), QStringLiteral("Click two opposite corners of the area to copy it as a picture. Key C shows a large cross."));
+    ViewTestHelper::trigger(fixture, C::extractImage());
+    QCOMPARE(view->getStatusBar()->getMessage(), QStringLiteral("Click an image on the page to copy it."));
+    ViewTestHelper::trigger(fixture, C::selectTable());
+    QCOMPARE(view->getStatusBar()->getMessage(), QStringLiteral("Click two opposite corners of the table."));
+
+    // Followed to the letter: two clicks select the region
+    for (const QPointF& corner : { QPointF(30, 200), QPointF(250, 380) })
+    {
+        bool isShown = false;
+        const QPoint point = pdftest::AppDocumentFixture::pageToWidget(view, 0, corner, &isShown);
+        QWidget* canvas = pdftest::AppDocumentFixture::canvasWidget(view);
+        QVERIFY(isShown && canvas);
+        QTest::mouseMove(canvas, point);
+        QMouseEvent move(QEvent::MouseMove, QPointF(point), canvas->mapToGlobal(QPointF(point)), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(canvas, &move);
+        QVERIFY(pdftest::AppDocumentFixture::clickPage(view, 0, corner));
+        fixture.settle();
+    }
+    QCOMPARE(view->getStatusBar()->getMessage(), QStringLiteral("Left click adds or removes a column border, right click a row border. Enter copies the table."));
 }
 
 void AppDocumentViewTest::selectMenuTools()

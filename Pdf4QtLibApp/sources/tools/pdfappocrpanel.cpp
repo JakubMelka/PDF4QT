@@ -216,7 +216,7 @@ void PDFAppOcrPanelPart::registerPart()
 
 QString PDFAppOcrPanelPart::getAgainText(int pages, bool isRemaining)
 {
-    return isRemaining ? PDFAppOcrResultCard::getRemainingText(pages) : tr("Recognize Again (%Ln Pages)", nullptr, pages);
+    return isRemaining ? PDFAppOcrResultCard::getRemainingText(pages) : (pages == 1 ? tr("Recognize Again (1 Page)") : tr("Recognize Again (%Ln Pages)", nullptr, pages));
 }
 
 QString PDFAppOcrPanelPart::getTabText(int tab)

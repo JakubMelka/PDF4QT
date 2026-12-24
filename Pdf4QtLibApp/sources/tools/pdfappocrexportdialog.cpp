@@ -200,8 +200,8 @@ QString PDFAppOcrExportTexts::getFactsText(const PDFOCRExportFacts& facts)
 {
     // Frame 96: "43 pages with text · 13,624 words"
     using Helper = PDFAppOcrExportDialogHelper;
-    return tr("%1 · %2").arg(tr("%Ln pages with text", nullptr, Helper::toCount(qint64(facts.textPages.size()))),
-                             tr("%Ln words", nullptr, Helper::toCount(facts.words)));
+    return tr("%1 · %2").arg(facts.textPages.size() == 1 ? tr("1 page with text") : tr("%Ln pages with text", nullptr, Helper::toCount(qint64(facts.textPages.size()))),
+                             facts.words == 1 ? tr("1 word") : tr("%Ln words", nullptr, Helper::toCount(facts.words)));
 }
 
 QString PDFAppOcrExportTexts::getLeftOutText(const PDFOCRExportFacts& facts)
@@ -308,7 +308,8 @@ QString PDFAppOcrExportTexts::getDoneTitle(const PDFOCRExportReport& report)
 {
     // Frame 102: "Text of 43 pages (13,624 words) was exported"
     using Helper = PDFAppOcrExportDialogHelper;
-    return tr("Text of %Ln pages (%1) was exported", nullptr, report.exportedPages).arg(tr("%Ln words", nullptr, Helper::toCount(report.words)));
+    return (report.exportedPages == 1 ? tr("Text of 1 page (%1) was exported") : tr("Text of %Ln pages (%1) was exported", nullptr, report.exportedPages))
+            .arg(report.words == 1 ? tr("1 word") : tr("%Ln words", nullptr, Helper::toCount(report.words)));
 }
 
 QString PDFAppOcrExportTexts::getDoneText(const PDFOCRExportReport& report)

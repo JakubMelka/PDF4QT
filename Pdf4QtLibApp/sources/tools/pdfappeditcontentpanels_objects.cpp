@@ -860,7 +860,10 @@ QString PDFAppEditContentObjectsModel::getDescription(const PDFContentNode& node
             return QString::fromLatin1(data.resourceName);
 
         case PDFContentNodeKind::Group:
-            return tr("%Ln objects", nullptr, getChildRowCount(node));
+        {
+            const int count = getChildRowCount(node);
+            return count == 1 ? tr("1 object") : tr("%Ln objects", nullptr, count);
+        }
 
         case PDFContentNodeKind::MarkedContent:
         case PDFContentNodeKind::MarkedPoint:
@@ -3015,7 +3018,7 @@ void PDFAppEditContentObjectsPanel::updateTexts()
         const int count = m_model->getObjectCount();
         if (m_model->isFiltered())
         {
-            parts << tr("%1 of %Ln objects match", nullptr, count).arg(PDFAppLocale::formatNumber(m_model->getMatchCount()));
+            parts << (count == 1 ? tr("%1 of 1 object matches") : tr("%1 of %Ln objects match", nullptr, count)).arg(PDFAppLocale::formatNumber(m_model->getMatchCount()));
         }
         else if (isClippingLevel && count > 0)
         {
@@ -3036,7 +3039,7 @@ void PDFAppEditContentObjectsPanel::updateTexts()
         }
         else
         {
-            parts << tr("%Ln objects", nullptr, count);
+            parts << (count == 1 ? tr("1 object") : tr("%Ln objects", nullptr, count));
             if (m_model->getNewObjectCount() > 0)
             {
                 parts << tr("%Ln new", nullptr, m_model->getNewObjectCount());

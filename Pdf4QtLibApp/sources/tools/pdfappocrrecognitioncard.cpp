@@ -616,7 +616,7 @@ QString PDFAppOcrRecognitionCard::getNoteText(const PDFOCRRunPlan& plan, int che
 {
     // "48 checked pages: 45 to recognize, 3 to skip (4: visible text, 5: text and scanned images,
     // 6: text layer from PDF4QT)." - at most NOTE_PAGES skipped pages are named, then "…"
-    QString text = tr("%1: %2").arg(tr("%Ln checked pages", nullptr, checkedPages), tr("%Ln to recognize", nullptr, plan.recognizeCount));
+    QString text = tr("%1: %2").arg(checkedPages == 1 ? tr("1 checked page") : tr("%Ln checked pages", nullptr, checkedPages), tr("%Ln to recognize", nullptr, plan.recognizeCount));
     if (plan.skipCount > 0)
     {
         QStringList details;
@@ -648,7 +648,7 @@ QString PDFAppOcrRecognitionCard::getNoteText(const PDFOCRRunPlan& plan, int che
     {
         // Frame convert-ocr-replace-layer: "· 1 text layer from PDF4QT will be replaced (page 6)"
         const QString pages = replacedPages.size() == 1 ? tr("page %1") : tr("pages %1");
-        text = tr("%1 · %2 (%3)").arg(text, tr("%Ln text layers from PDF4QT will be replaced", nullptr, replacedLayers), pages.arg(PDFAppLocale::formatPageNumbers(replacedPages)));
+        text = tr("%1 · %2 (%3)").arg(text, replacedLayers == 1 ? tr("1 text layer from PDF4QT will be replaced") : tr("%Ln text layers from PDF4QT will be replaced", nullptr, replacedLayers), pages.arg(PDFAppLocale::formatPageNumbers(replacedPages)));
     }
     text += QStringLiteral(".");
 

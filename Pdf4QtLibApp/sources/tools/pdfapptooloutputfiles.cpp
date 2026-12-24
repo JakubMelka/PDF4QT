@@ -93,16 +93,37 @@ public:
         const QString& getDescription() const { return description; }
     };
 
-    static std::vector<Token> getTokens()
+    static std::vector<Token> getTokens(PDFAppToolOutputFilesSection::FileContent content)
     {
-        // The tokens of the frame; the core knows more of them (K25), the panel lists these
-        return {
-            { "#", "", PDFAppToolOutputFilesSection::tr("File number · ## pads with zeros (01, 02)") },
-            { "@", "", PDFAppToolOutputFilesSection::tr("Number of the first page in the file") },
-            { "{source_base}", "file", PDFAppToolOutputFilesSection::tr("Name of the source file without .pdf") },
-            { "{group_name}", "group", PDFAppToolOutputFilesSection::tr("Bookmark title or group name") },
-            { "{date}", "clock", PDFAppToolOutputFilesSection::tr("Today’s date, %1").arg(QDate::currentDate().toString(Qt::ISODate)) },
-        };
+        using FileContent = PDFAppToolOutputFilesSection::FileContent;
+
+        // The tokens of the frame; the core knows more of them (K25), the panel lists these. A file with one page or
+        // one image has no group: {group_name} would stay empty in its name
+        QString numberText = PDFAppToolOutputFilesSection::tr("File number · ## pads with zeros (01, 02)");
+        QString pageText = PDFAppToolOutputFilesSection::tr("Number of the first page in the file");
+        switch (content)
+        {
+            case FileContent::Pages:
+                break;
+            case FileContent::Page:
+                pageText = PDFAppToolOutputFilesSection::tr("Number of the page");
+                break;
+            case FileContent::Image:
+                numberText = PDFAppToolOutputFilesSection::tr("Image number · ## pads with zeros (01, 02)");
+                pageText = PDFAppToolOutputFilesSection::tr("Number of the first page with the image");
+                break;
+        }
+
+        std::vector<Token> tokens;
+        tokens.push_back({ "#", "", numberText });
+        tokens.push_back({ "@", "", pageText });
+        tokens.push_back({ "{source_base}", "file", PDFAppToolOutputFilesSection::tr("Name of the source file without .pdf") });
+        if (content == FileContent::Pages)
+        {
+            tokens.push_back({ "{group_name}", "group", PDFAppToolOutputFilesSection::tr("Bookmark title or group name") });
+        }
+        tokens.push_back({ "{date}", "clock", PDFAppToolOutputFilesSection::tr("Today’s date, %1").arg(QDate::currentDate().toString(Qt::ISODate)) });
+        return tokens;
     }
 
     /// A control of the settings has the fixed width of the page of the settings (260): in the
@@ -135,8 +156,9 @@ protected:
     }
 };
 
-PDFAppToolOutputFilesSection::PDFAppToolOutputFilesSection(PDFDocumentToolGUI* gui) :
+PDFAppToolOutputFilesSection::PDFAppToolOutputFilesSection(FileContent content, PDFDocumentToolGUI* gui) :
     BaseClass(gui),
+    m_content(content),
     m_gui(gui)
 {
 
@@ -297,7 +319,7 @@ void PDFAppToolOutputFilesSection::onTokensClicked()
         PDFAppToolPanelPopup* panel = new PDFAppToolPanelPopup(nullptr, Helper::TOKENS_PANEL_WIDTH, m_tokensLink);
         panel->setObjectName(QStringLiteral("toolPanel-nameTokens"));
         panel->addCaption(tr("Name tokens"));
-        for (const PDFAppToolOutputFilesHelper::Token& token : Helper::getTokens())
+        for (const PDFAppToolOutputFilesHelper::Token& token : Helper::getTokens(m_content))
         {
             PDFTileRow* row = panel->addRow(QString::fromLatin1(token.token), token.getDescription(), QString::fromLatin1(token.iconName), PDFTileRow::Kind::MenuItem);
             if (!token.iconName[0])
@@ -479,7 +501,12 @@ void PDFAppToolFileConflictDialog::updateTexts()
     const QString text = m_question.conflictCount > 1 ? tr("The folder %1 already contains %Ln files with the names of this export.", nullptr, m_question.conflictCount).arg(m_question.folderName)
                                                       : tr("The folder %1 already contains a file with this name.").arg(m_question.folderName);
     setText(m_question.isProtected ? tr("%1 The file is open in PDF4QT or is the source of the export, so it cannot be overwritten.").arg(text) : text);
-    setCheckBoxText(m_question.otherCount > 0 ? tr("Do the same for the other %Ln files", nullptr, m_question.otherCount) : QString());
+    QString otherText;
+    if (m_question.otherCount > 0)
+    {
+        otherText = m_question.otherCount == 1 ? tr("Do the same for the other file") : tr("Do the same for the other %Ln files", nullptr, m_question.otherCount);
+    }
+    setCheckBoxText(otherText);
 
     m_stopButton->setText(tr("Stop Export"));
     m_skipButton->setText(tr("Skip"));

@@ -3838,6 +3838,10 @@ void AppContentTest::helpCatalog()
         QVERIFY2(catalog.findTopic(id), qPrintable(id));
     }
     QVERIFY(!catalog.findTopic(QStringLiteral("unknown")));
+
+    // The way through the manual is its first topic, the guide for a new user follows
+    QCOMPARE(catalog.getTopics().front().id, pdf::PDFAppRoutes::getManualTopic());
+    QCOMPARE(catalog.getNextTopic(pdf::PDFAppRoutes::getManualTopic())->id, QStringLiteral("getting-started"));
     QCOMPARE(catalog.getNextTopic(QStringLiteral("getting-started"))->id, QStringLiteral("window-and-tabs"));
     QVERIFY(!catalog.getNextTopic(QStringLiteral("unknown")));
     const std::vector<const pdf::PDFAppHelpTopic*> lastCategory = catalog.getCategoryTopics(pdf::PDFAppHelpCatalog::getCategories().back().id);
@@ -4211,7 +4215,8 @@ void AppContentTest::helpPageNavigation()
     QCoreApplication::processEvents();
     QCOMPARE(fixture.page<pdf::PDFAppHelpPage>()->getTopic().id, next.data(pdf::PDFAppHelpPage::TopicRole).toString());
 
-    // Related and the breadcrumb navigate; a https link opens the system
+    // Related and the breadcrumb navigate (Help is the first topic, the way through the manual); a https link opens the
+    // system
     page = fixture.page<pdf::PDFAppHelpPage>();
     page->getRelatedRows().front()->click();
     QCoreApplication::processEvents();
@@ -4220,7 +4225,7 @@ void AppContentTest::helpPageNavigation()
     page = fixture.page<pdf::PDFAppHelpPage>();
     static_cast<pdf::PDFAppWorkspaceTab*>(fixture.currentTab())->getHeader()->getBreadcrumb()->getLinks().front()->click();
     QCoreApplication::processEvents();
-    QCOMPARE(fixture.page<pdf::PDFAppHelpPage>()->getTopic().id, QStringLiteral("getting-started"));
+    QCOMPARE(fixture.page<pdf::PDFAppHelpPage>()->getTopic().id, QStringLiteral("manual"));
 
     QSignalSpy external(fixture.window->getNavigator(), &pdf::PDFAppNavigator::externalUrlOpened);
     QVERIFY(fixture.page<pdf::PDFAppHelpPage>()->openLink(QStringLiteral("https://example.com/x")));
@@ -4406,7 +4411,7 @@ void AppContentTest::helpPageContentsClicks()
     pdf::PDFAppHelpContentsView* contents = page->getContentsView();
     QAbstractItemModel* model = contents->model();
     QSignalSpy navigated(fixture.window->getNavigator(), &pdf::PDFAppNavigator::navigated);
-    const QModelIndex currentTopic = model->index(0, 0, model->index(0, 0));
+    const QModelIndex currentTopic = model->index(1, 0, model->index(0, 0));
     QCOMPARE(currentTopic.data(pdf::PDFAppHelpPage::TopicRole).toString(), QStringLiteral("getting-started"));
 
     // A click into the indentation of a category, beside its chevron, does nothing
@@ -4423,8 +4428,8 @@ void AppContentTest::helpPageContentsClicks()
     QVERIFY(navigated.isEmpty());
 
     // Enter on two topics before the old page is gone: only the first one navigates
-    const QModelIndex next = model->index(1, 0, model->index(0, 0));
-    const QModelIndex other = model->index(2, 0, model->index(0, 0));
+    const QModelIndex next = model->index(2, 0, model->index(0, 0));
+    const QModelIndex other = model->index(3, 0, model->index(0, 0));
     const QString nextId = next.data(pdf::PDFAppHelpPage::TopicRole).toString();
     QVERIFY(other.isValid());
     contents->setFocus(Qt::TabFocusReason);
@@ -4738,7 +4743,7 @@ void AppContentTest::screenshots()
         const char* route;
     };
     const Shot shots[] = { { "whatsnew", "/whats-new" }, { "whatsnew-previous", "/whats-new/1.5.2" }, { "whatsnew-notes", "/whats-new/1.6.0/notes" },
-                           { "help", "/help/ai-assistant" }, { "help-tables", "/help/keyboard-shortcuts" } };
+                           { "help", "/help/ai-assistant" }, { "help-tables", "/help/keyboard-shortcuts" }, { "help-manual", "/help/manual" } };
     for (const Shot& shot : shots)
     {
         fixture.navigate(QString::fromLatin1(shot.route));

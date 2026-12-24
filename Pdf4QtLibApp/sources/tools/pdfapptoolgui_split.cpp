@@ -598,7 +598,7 @@ void PDFAppSplitFileRowDelegate::paintItem(QPainter* painter, const QStyleOption
 PDFAppSplitToolGUI::PDFAppSplitToolGUI(QObject* parent) :
     BaseClass(parent)
 {
-    m_outputFiles = new PDFAppToolOutputFilesSection(this);
+    m_outputFiles = new PDFAppToolOutputFilesSection(PDFAppToolOutputFilesSection::FileContent::Pages, this);
     m_bookmarkModel = new PDFAppSplitBookmarkModel(this);
 }
 
@@ -641,7 +641,7 @@ QString PDFAppSplitToolGUI::getGridHeaderText() const
     }
 
     // 383:3315 "4 files will be created"
-    return m_files.empty() ? tr("No file will be created") : tr("%Ln files will be created", nullptr, int(m_files.size()));
+    return m_files.empty() ? tr("No file will be created") : tr("%1 will be created").arg(PDFDocumentToolFormat::formatFileCount(qint64(m_files.size())));
 }
 
 QString PDFAppSplitToolGUI::getGridHintText() const
@@ -1194,8 +1194,13 @@ void PDFAppSplitToolGUI::updateBookmarks()
     {
         // 383:6771 "5 of 7 bookmarks · pages before the first bookmark join the first file"
         const int checked = m_bookmarkModel ? int(m_bookmarkModel->getCheckedRows().size()) : 0;
-        m_bookmarksHint->setText(count == 0 ? tr("The document has no bookmarks. Choose another rule to split it.")
-                                            : tr("%1 of %Ln bookmarks · pages before the first bookmark join the first file", nullptr, count).arg(PDFAppLocale::formatNumber(checked)));
+        QString hint = tr("The document has no bookmarks. Choose another rule to split it.");
+        if (count > 0)
+        {
+            hint = (count == 1 ? tr("%1 of 1 bookmark · pages before the first bookmark join the first file")
+                               : tr("%1 of %Ln bookmarks · pages before the first bookmark join the first file", nullptr, count)).arg(PDFAppLocale::formatNumber(checked));
+        }
+        m_bookmarksHint->setText(hint);
     }
     if (m_bookmarkView)
     {
@@ -1319,7 +1324,7 @@ void PDFAppSplitToolGUI::updatePanels()
         }
         else
         {
-            const QString hint = m_files.empty() ? QString() : tr("%Ln files · # is replaced by the file number", nullptr, int(m_files.size()));
+            const QString hint = m_files.empty() ? QString() : tr("%1 · # is replaced by the file number").arg(PDFDocumentToolFormat::formatFileCount(qint64(m_files.size())));
             m_outputFiles->setPreview(names, hint, m_filesError);
         }
     }
@@ -1327,7 +1332,7 @@ void PDFAppSplitToolGUI::updatePanels()
     if (m_summary && m_summary->getRowCount() == 4)
     {
         const int pageCount = int(getTargetPages().size());
-        m_summary->setValue(0, tr("%Ln pages", nullptr, pageCount));
+        m_summary->setValue(0, PDFDocumentToolFormat::formatPageCount(pageCount));
         QString ruleText;
         if (const PDFDocumentToolParameterDefinition* definition = model ? PDFDocumentToolParameters::find(model->getDefinitions(), Helper::name(PDFDocumentToolSplit::PARAMETER_RULE)) : nullptr)
         {
@@ -1402,6 +1407,10 @@ void PDFAppSplitToolGUI::updateRuleParts()
 QString PDFAppSplitToolGUI::getConfirmText() const
 {
     // 383:3315 "Split into 4 Files"; 383:9088 the same text disabled (K53: with the number)
+    if (m_files.size() == 1)
+    {
+        return tr("Split into 1 File");
+    }
     return m_files.empty() ? tr("Split") : tr("Split into %Ln Files", nullptr, int(m_files.size()));
 }
 
@@ -1427,8 +1436,8 @@ QString PDFAppSplitToolGUI::getStatusText() const
     {
         return tr("%1 · %2").arg(title, m_filesError);
     }
-    return tr("%1 · %2 · %Ln pages → %3 · the open document is not changed", nullptr, int(getTargetPages().size()))
-        .arg(title, fileName, tr("%Ln files", nullptr, int(m_files.size())));
+    return tr("%1 · %2 · %3 → %4 · the open document is not changed")
+        .arg(title, fileName, PDFDocumentToolFormat::formatPageCount(qint64(getTargetPages().size())), PDFDocumentToolFormat::formatFileCount(qint64(m_files.size())));
 }
 
 QString PDFAppSplitToolGUI::getRunningCardTitle(int percentage, const QString& stepText) const
@@ -1459,7 +1468,8 @@ QString PDFAppSplitToolGUI::getRunningStatusText(const QString& stepText) const
     {
         return tr("Writing the files · Stop ends the operation");
     }
-    return tr("Writing the files · Stop ends the operation and keeps the %Ln files already written", nullptr, written);
+    return written == 1 ? tr("Writing the files · Stop ends the operation and keeps the file already written")
+                        : tr("Writing the files · Stop ends the operation and keeps the %Ln files already written", nullptr, written);
 }
 
 void PDFAppSplitToolGUI::connectRunner()
@@ -1594,7 +1604,7 @@ void PDFAppSplitToolGUI::prepareEnvironment(PDFAppToolRunEnvironment* environmen
 PDFAppExtractToolGUI::PDFAppExtractToolGUI(QObject* parent) :
     BaseClass(parent)
 {
-    m_outputFiles = new PDFAppToolOutputFilesSection(this);
+    m_outputFiles = new PDFAppToolOutputFilesSection(PDFAppToolOutputFilesSection::FileContent::Page, this);
 }
 
 PDFAppExtractToolGUI::~PDFAppExtractToolGUI() = default;
@@ -1634,7 +1644,11 @@ QString PDFAppExtractToolGUI::getGridHeaderText() const
     {
         return tr("Nothing to extract yet");
     }
-    return isFilePerPage() ? tr("%Ln new files", nullptr, count) : tr("New document · %Ln pages", nullptr, count);
+    if (isFilePerPage())
+    {
+        return count == 1 ? tr("1 new file") : tr("%Ln new files", nullptr, count);
+    }
+    return tr("New document · %1").arg(PDFDocumentToolFormat::formatPageCount(count));
 }
 
 QString PDFAppExtractToolGUI::getGridHintText() const
@@ -1882,7 +1896,7 @@ void PDFAppExtractToolGUI::updatePanels()
             {
                 names << file.fileName;
             }
-            m_outputFiles->setPreview(m_namesError.isEmpty() ? names : QStringList(), m_pageFiles.empty() ? QString() : tr("%Ln files · @ is replaced by the page number", nullptr, int(m_pageFiles.size())), m_namesError);
+            m_outputFiles->setPreview(m_namesError.isEmpty() ? names : QStringList(), m_pageFiles.empty() ? QString() : tr("%1 · @ is replaced by the page number").arg(PDFDocumentToolFormat::formatFileCount(qint64(m_pageFiles.size()))), m_namesError);
         }
     }
 
@@ -1894,7 +1908,7 @@ void PDFAppExtractToolGUI::updatePanels()
         const int count = int(pages.size());
         m_summary->setValue(0, document ? QFileInfo(document->getFilePath()).fileName() : QString());
         m_summary->setValue(1, count == 0 ? QStringLiteral("–") : tr("%1 of %2").arg(PDFAppLocale::formatNumber(count), PDFAppLocale::formatNumber(getPageCount())));
-        m_summary->setValue(2, isFilePerPage() ? tr("%Ln files", nullptr, count) : tr("New document"));
+        m_summary->setValue(2, isFilePerPage() ? PDFDocumentToolFormat::formatFileCount(count) : tr("New document"));
     }
 
     updateThumbnails();
@@ -1922,6 +1936,10 @@ QString PDFAppExtractToolGUI::getConfirmText() const
     {
         return tr("Extract Pages");
     }
+    if (count == 1)
+    {
+        return isFilePerPage() ? tr("Extract 1 File") : tr("Extract 1 Page");
+    }
     return isFilePerPage() ? tr("Extract %Ln Files", nullptr, count) : tr("Extract %Ln Pages", nullptr, count);
 }
 
@@ -1944,8 +1962,8 @@ QString PDFAppExtractToolGUI::getStatusText() const
     // 385:11029 "… → 7 files · …"
     const PDFAppDocument* document = getDocument();
     const QString fileName = document ? QFileInfo(document->getFilePath()).fileName() : QString();
-    const QString pagesText = tr("%1 of %Ln pages", nullptr, int(getPageCount())).arg(PDFAppLocale::formatNumber(count));
-    const QString resultText = isFilePerPage() ? tr("%Ln files", nullptr, count) : tr("a new document");
+    const QString pagesText = tr("%1 of %2").arg(PDFAppLocale::formatNumber(count), PDFDocumentToolFormat::formatPageCount(getPageCount()));
+    const QString resultText = isFilePerPage() ? PDFDocumentToolFormat::formatFileCount(count) : tr("a new document");
     return tr("%1 · %2 → %3 · %4 is not changed").arg(title, pagesText, resultText, fileName);
 }
 

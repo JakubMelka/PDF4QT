@@ -658,7 +658,7 @@ public:
                 const PDFImagePageFactory::ImageInfo info = PDFImagePageFactory::readInfo(source.imageData, source.imageFormat);
                 if (info.frameCount != source.pageCount)
                 {
-                    problems->push_back({ source.id, File::tr("The image %1 cannot be read as it was saved: %2").arg(source.name, info.frameCount > 0 ? File::tr("it has %Ln pages", nullptr, info.frameCount) : info.error) });
+                    problems->push_back({ source.id, File::tr("The image %1 cannot be read as it was saved: %2").arg(source.name, info.frameCount <= 0 ? info.error : (info.frameCount == 1 ? File::tr("it has 1 page") : File::tr("it has %Ln pages", nullptr, info.frameCount))) });
                     source.pageCount = info.frameCount;
                 }
             }
@@ -796,7 +796,7 @@ PDFDocumentAssemblyFile::ReadResult PDFDocumentAssemblyFile::read(const QByteArr
     for (const auto& [input, count] : removedPagesOfSource)
     {
         const PDFDocumentAssembly::Source& source = sources[size_t(input)];
-        result.problems.push_back({ source.id, tr("%Ln pages of %1 are not in the file and were moved to Removed pages.", nullptr, int(count)).arg(source.name) });
+        result.problems.push_back({ source.id, (count == 1 ? tr("1 page of %1 is not in the file and was moved to Removed pages.") : tr("%Ln pages of %1 are not in the file and were moved to Removed pages.", nullptr, int(count))).arg(source.name) });
     }
 
     // The checkpoints (RB7: not in the assembly); a duplicate id is refused as the duplicate ids of

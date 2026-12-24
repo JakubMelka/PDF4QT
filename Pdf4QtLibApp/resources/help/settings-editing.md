@@ -17,14 +17,14 @@ related: /settings/editing, /help/settings, /help/annotations, /help/forms
 
 Each open document has its own history. **0** turns Undo or Redo off. When the limit is reached, the oldest step is forgotten. A new limit applies to a document at its next change or Undo.
 
-The steps share everything, which a change did not touch, so a step usually takes little memory – about as much as the parts of the document, which it changed. The steps of one document never hold more than 512 MB; above that, the oldest steps are forgotten too.
+The steps share everything that a change did not touch, so a step usually takes little memory – about as much as the parts of the document it changed. The steps of one document never hold more than 512 MB; above that, the oldest steps are forgotten too.
 
 > [!NOTE] A forgotten saved version
 > When the version you have saved is no longer in the history, Undo cannot return to it. The document is then shown as changed, also after Undo, until you save it again.
 
 ## Author identity
 
-Every new comment, highlight or other annotation carries the name of its author. The name is stored in the document, so everyone, who opens the document, sees it.
+Every new comment, highlight or other annotation carries the name of its author. The name is stored in the document, so everyone who opens the document sees it.
 
 | Setting | Choices | Default |
 | --- | --- | --- |
@@ -32,8 +32,8 @@ Every new comment, highlight or other annotation carries the name of its author.
 | [Custom author name](/settings/editing#custom-author-name) | Your name, used when Custom name is chosen | Empty |
 
 - **Anonymous** writes *Unknown* as the author.
-- **System user name** writes the name, under which you are signed in to your computer.
-- **Custom name** writes the name you type into **Custom author name**. When it is empty, *Unknown* is written. Invisible characters, which could disguise a name, are removed.
+- **System user name** writes the name under which you are signed in to your computer.
+- **Custom name** writes the name you type into **Custom author name**. When it is empty, *Unknown* is written. Invisible characters that could disguise a name are removed.
 
 The setting concerns only new annotations; the authors of existing annotations do not change.
 
@@ -41,12 +41,12 @@ The setting concerns only new annotations; the authors of existing annotations d
 
 | Setting | What it does | Default |
 | --- | --- | --- |
-| [Highlight form fields](/settings/editing#highlight-form-fields) | Tints all fields, which can be filled, so you find them at a glance | On |
-| [Highlight required form fields](/settings/editing#highlight-required-form-fields) | Marks the fields, which must be filled, in a color of their own | On |
-| [Allow editing of read-only fields](/settings/editing#allow-editing-of-read-only-fields) | Lets you change fields, which the form marks as read only | Off |
+| [Highlight form fields](/settings/editing#highlight-form-fields) | Tints all fields that can be filled, so you find them at a glance | On |
+| [Highlight required form fields](/settings/editing#highlight-required-form-fields) | Marks the fields that must be filled in a color of their own | On |
+| [Allow editing of read-only fields](/settings/editing#allow-editing-of-read-only-fields) | Lets you change fields that the form marks as read only | Off |
 
-Turn on **Allow editing of read-only fields** only when a form locks a field, which you need to fill – for example a form, whose script would unlock the field, because PDF4QT does not run the scripts of forms. A locked document, a document, which does not allow filling its form, and an XFA form stay read only also with this setting. See [Fill in forms](/help/forms).
+Turn on **Allow editing of read-only fields** only when a form locks a field you need to fill – for example a form whose script would unlock the field, because PDF4QT does not run the scripts of forms. A locked document, a document that does not allow filling its form, and an XFA form stay read only also with this setting. See [Fill in forms](/help/forms).
 
 ## Annotations
 
-[Show markup bar when text is selected](/settings/editing#show-markup-bar-when-text-is-selected) (on by default) shows a small bar above selected text with **Highlight**, **Underline**, **Strikeout**, **Squiggly**, **Highlight and comment** and **Copy**. Turn it off, if the bar gets in your way; the marks stay in the panel Annotate and on their shortcuts. See [Annotate a document](/help/annotations).
+[Show markup bar when text is selected](/settings/editing#show-markup-bar-when-text-is-selected) (on by default) shows a small bar above selected text with **Highlight**, **Underline**, **Strikeout**, **Squiggly**, **Highlight and comment** and **Copy**. Turn it off if the bar gets in your way; the marks stay in the panel Annotate and on their shortcuts. See [Annotate a document](/help/annotations).

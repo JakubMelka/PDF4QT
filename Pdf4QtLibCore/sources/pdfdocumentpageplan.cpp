@@ -270,7 +270,8 @@ std::optional<std::vector<PDFDocumentPagePlan::Item>> PDFDocumentPagePlan::parse
         const PDFInteger pageCount = pageCounts[size_t(token->input)];
         if (token->firstPage < 1 || token->lastPage < 1 || token->firstPage > pageCount || token->lastPage > pageCount)
         {
-            error = tr("The file %1 has no page %2 (it has %Ln pages).", nullptr, int(qMin<PDFInteger>(pageCount, std::numeric_limits<int>::max())))
+            error = (pageCount == 1 ? tr("The file %1 has no page %2 (it has 1 page).")
+                                    : tr("The file %1 has no page %2 (it has %Ln pages).", nullptr, int(qMin<PDFInteger>(pageCount, std::numeric_limits<int>::max()))))
                         .arg(getInputLetters(token->input))
                         .arg(token->firstPage > pageCount || token->firstPage < 1 ? token->firstPage : token->lastPage);
             return std::nullopt;

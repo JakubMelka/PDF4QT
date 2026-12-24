@@ -332,7 +332,8 @@ public:
             {
                 if (rowCount++ == MAXIMUM_PROBLEM_ROWS)
                 {
-                    addProblemRow(layout, PDFAppToolResultDialog::tr("%Ln more files", nullptr, int(result.failedFiles.size()) - MAXIMUM_PROBLEM_ROWS), QString(), QStringLiteral("image"), QString(), PDFThemeColors::AccentRedIcon);
+                    const int moreCount = int(result.failedFiles.size()) - MAXIMUM_PROBLEM_ROWS;
+                    addProblemRow(layout, moreCount == 1 ? PDFAppToolResultDialog::tr("1 more file") : PDFAppToolResultDialog::tr("%Ln more files", nullptr, moreCount), QString(), QStringLiteral("image"), QString(), PDFThemeColors::AccentRedIcon);
                     break;
                 }
                 addProblemRow(layout, problem.fileName, problem.reason, QStringLiteral("image"), QStringLiteral("alert-circle"), PDFThemeColors::AccentRedIcon);
@@ -354,7 +355,8 @@ public:
         {
             if (rowCount++ == MAXIMUM_PROBLEM_ROWS)
             {
-                addProblemRow(layout, PDFAppToolResultDialog::tr("%Ln more pages", nullptr, int(messagesOfPage.size()) - MAXIMUM_PROBLEM_ROWS), QString(), QStringLiteral("file"), QString(), PDFThemeColors::AccentAmberIcon);
+                const int moreCount = int(messagesOfPage.size()) - MAXIMUM_PROBLEM_ROWS;
+                addProblemRow(layout, moreCount == 1 ? PDFAppToolResultDialog::tr("1 more page") : PDFAppToolResultDialog::tr("%Ln more pages", nullptr, moreCount), QString(), QStringLiteral("file"), QString(), PDFThemeColors::AccentAmberIcon);
                 break;
             }
             addProblemRow(layout, PDFAppToolResultDialog::tr("Page %1").arg(PDFAppLocale::formatNumber(qint64(pageIndex + 1))), messages.join(QStringLiteral(" · ")), QStringLiteral("file"), QStringLiteral("alert-triangle"), PDFThemeColors::AccentAmberIcon);
@@ -553,6 +555,18 @@ void PDFAppToolResultOption::mousePressEvent(QMouseEvent* event)
 
 // ---------------------------------------------------------------- rules
 
+void PDFAppToolResultInput::takeWarnings()
+{
+    warnings.clear();
+    for (const PDFDocumentToolStep& step : result.steps)
+    {
+        if (step.state == PDFDocumentToolStep::State::Warning && !step.text.isEmpty() && !warnings.contains(step.text))
+        {
+            warnings << step.text;
+        }
+    }
+}
+
 PDFAppToolResultDialog::ResultKind PDFAppToolResultDialog::getResultKind(const PDFDocumentToolResult& result)
 {
     for (const PDFDocumentToolOutputDocument& output : result.documents)
@@ -626,7 +640,7 @@ std::vector<PDFAppToolResultDialog::Choice> PDFAppToolResultDialog::getChoices(c
             return { Choice::File };
 
         case ResultKind::Files:
-            return { Choice::File, Choice::Clipboard };
+            return state.isTextOutput ? std::vector<Choice>({ Choice::File, Choice::Clipboard }) : std::vector<Choice>({ Choice::File });
 
         case ResultKind::Analysis:
         case ResultKind::WrittenFiles:
@@ -717,6 +731,10 @@ PDFAppToolResultDialog::PDFAppToolResultDialog(PDFAppContext* context, PDFAppDoc
     m_state.isOnlyCopyWritable = m_snapshot.isValid() && PDFAppDocumentFileWriter::isOnlyCopyWritable(m_snapshot);
     m_state.isCertificationRemoved = PDFAppToolResultWriter::isCertificationRemoved(m_outputTraits, &m_input.result);
     m_state.isCopyOnlyByTool = !m_input.copyOnlyText.isEmpty();
+    for (const PDFDocumentToolOutputFile& output : m_input.result.outputs)
+    {
+        m_state.isTextOutput = m_state.isTextOutput && output.mimeType.startsWith(QLatin1String("text/"));
+    }
 
     m_writer = new PDFAppToolResultWriter(this);
     connect(m_writer, &PDFAppToolResultWriter::finished, this, &PDFAppToolResultDialog::onWriterFinished);
@@ -801,7 +819,7 @@ void PDFAppToolResultDialog::createHead()
 
     // A partial result has the warning of 378:4376 (alert-triangle in amber), a stopped run of
     // more files too (403:29978)
-    const bool isWarning = m_isPartial || m_isStoppedRun || isFinishedWithErrors();
+    const bool isWarning = m_isPartial || m_isStoppedRun || isFinishedWithErrors() || m_input.isWarningResult;
     PDFIconBadge* badge = new PDFIconBadge(isWarning ? QStringLiteral("alert-triangle") : QStringLiteral("check"), Helper::HEAD_BADGE, Helper::HEAD_ICON, head);
     badge->setObjectName(QStringLiteral("toolResultBadge"));
     badge->setHue(isWarning ? PDFAccentHue::Amber : PDFAccentHue::Green);
@@ -859,6 +877,7 @@ void PDFAppToolResultDialog::createBody()
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(Helper::SECTION_GAP);
 
+    createResultWarning(layout, body);
     createFacts(layout, body);
     createOptions(layout, body);
     createContinueWith(layout, body);
@@ -866,6 +885,52 @@ void PDFAppToolResultDialog::createBody()
 
     scrollArea->setWidget(body);
     addContent(scrollArea);
+}
+
+void PDFAppToolResultDialog::createResultWarning(QVBoxLayout* layout, QWidget* parent)
+{
+    if (m_input.warnings.isEmpty())
+    {
+        return;
+    }
+
+    // D6-1 of the review of the manual: what the tool warns about is the first thing below the head, before
+    // the facts and the choices. No frame of the design, the parts of the other callouts of the dialog
+    PDFAppToolCallout* callout = new PDFAppToolCallout(PDFAccentHue::Amber, QStringLiteral("alert-triangle"), QString(), QString(), parent);
+    callout->setObjectName(QStringLiteral("resultWarning"));
+    callout->getTitleLabel()->setObjectName(QStringLiteral("resultWarningTitle"));
+    callout->getTitleLabel()->setWordWrap(true);
+    callout->getTextLabel()->setObjectName(QStringLiteral("resultWarningText"));
+
+    // The texts come with updateTexts: the label is not hidden as an empty one
+    callout->getTextLabel()->setVisible(true);
+    m_resultWarning = callout;
+    layout->addWidget(callout);
+}
+
+PDFAppToolCallout* PDFAppToolResultDialog::getResultWarning() const
+{
+    return m_resultWarning.data();
+}
+
+QString PDFAppToolResultDialog::getResultWarningText() const
+{
+    QStringList lines;
+    for (const QString& warning : m_input.warnings)
+    {
+        if (lines.size() == MAXIMUM_WARNINGS)
+        {
+            const int hiddenCount = int(qMin<qsizetype>(m_input.warnings.size() - MAXIMUM_WARNINGS, std::numeric_limits<int>::max()));
+            lines << (hiddenCount == 1 ? tr("%Ln more warning", nullptr, hiddenCount) : tr("%Ln more warnings", nullptr, hiddenCount));
+            break;
+        }
+        lines << warning;
+    }
+    if (!m_input.warningNote.isEmpty())
+    {
+        lines << m_input.warningNote;
+    }
+    return lines.join(QLatin1Char('\n'));
 }
 
 void PDFAppToolResultDialog::createFacts(QVBoxLayout* layout, QWidget* parent)
@@ -1287,14 +1352,15 @@ QString PDFAppToolResultDialog::getDefaultSubtitle() const
                 const int total = written + int(result.notWrittenFiles.size());
                 if (m_isStoppedRun)
                 {
-                    return tr("%1 of %Ln images were written to the folder %2 before you stopped the export.", nullptr, total).arg(PDFAppLocale::formatNumber(qint64(written)), folder);
+                    return (written == 1 ? tr("%1 of %2 was written to the folder %3 before you stopped the export.") : tr("%1 of %2 were written to the folder %3 before you stopped the export."))
+                            .arg(PDFAppLocale::formatNumber(qint64(written)), PDFDocumentToolFormat::formatImageCount(total), folder);
                 }
                 if (isFinishedWithErrors())
                 {
-                    return tr("%1 of %2 images were written to the folder %3; %Ln files failed.", nullptr, int(result.failedFiles.size()))
-                            .arg(PDFAppLocale::formatNumber(qint64(written)), PDFAppLocale::formatNumber(qint64(total)), folder);
+                    return (written == 1 ? tr("%1 of %2 was written to the folder %3; %4 failed.") : tr("%1 of %2 were written to the folder %3; %4 failed."))
+                            .arg(PDFAppLocale::formatNumber(qint64(written)), PDFDocumentToolFormat::formatImageCount(total), folder, PDFDocumentToolFormat::formatFileCount(qint64(result.failedFiles.size())));
                 }
-                return tr("%Ln images were written to the folder %1.", nullptr, written).arg(folder);
+                return (written == 1 ? tr("1 image was written to the folder %1.") : tr("%Ln images were written to the folder %1.", nullptr, written)).arg(folder);
             }
 
             // 383:11374 "Handbook.pdf was not changed.", 403:29978 with the settings, which stay
@@ -1341,6 +1407,18 @@ void PDFAppToolResultDialog::updateTexts()
     if (m_reportLink)
     {
         m_reportLink->setText(m_isReportCopied ? tr("Report copied") : tr("Copy report"));
+    }
+
+    if (m_resultWarning)
+    {
+        const QString warningTitle = m_input.warningTitle.isEmpty() ? tr("Check the result") : m_input.warningTitle;
+        const QString warningText = getResultWarningText();
+        m_resultWarning->setTexts(warningTitle, warningText);
+        m_resultWarning->setAccessibleName(warningTitle);
+        m_resultWarning->setAccessibleDescription(warningText);
+
+        // A screen reader reads the description of the dialog when it opens
+        setAccessibleDescription(QStringList({ subtitle, warningTitle, warningText }).join(QLatin1Char('\n')));
     }
 
     if (m_signedWarning)
@@ -1561,17 +1639,18 @@ void PDFAppToolResultDialog::updateTexts()
         }
         if (PDFTag* tag = findChild<PDFTag*>(QStringLiteral("toolResultIssuesTag")))
         {
-            tag->setText(tr("%Ln pages", nullptr, PDFAppToolResultDialogHelper::getIssuePageCount(result)));
+            tag->setText(PDFDocumentToolFormat::formatPageCount(PDFAppToolResultDialogHelper::getIssuePageCount(result)));
         }
         if (PDFAppParagraph* note = findChild<PDFAppParagraph*>(QStringLiteral("toolResultRetryNote")))
         {
-            note->setText(tr("The export settings are kept. Retry writes only the %Ln missing files; Choose Folder writes them somewhere else.", nullptr, int(result.failedFiles.size())));
+            note->setText(result.failedFiles.size() == 1 ? tr("The export settings are kept. Retry writes only the missing file; Choose Folder writes it somewhere else.")
+                                                         : tr("The export settings are kept. Retry writes only the %Ln missing files; Choose Folder writes them somewhere else.", nullptr, int(result.failedFiles.size())));
         }
     }
     if (m_retryButton)
     {
         // 339:7293 "Retry 3 Files"
-        m_retryButton->setText(tr("Retry %Ln Files", nullptr, int(m_input.result.failedFiles.size())));
+        m_retryButton->setText(m_input.result.failedFiles.size() == 1 ? tr("Retry 1 File") : tr("Retry %Ln Files", nullptr, int(m_input.result.failedFiles.size())));
     }
     if (m_chooseFolderButton)
     {
@@ -2110,20 +2189,21 @@ QString PDFAppToolResultDialog::getStatusText() const
             const int total = written + int(m_input.result.notWrittenFiles.size());
             if (m_isStoppedRun)
             {
-                return tr("%1 stopped · %2 of %Ln files written", nullptr, total).arg(toolTitle, PDFAppLocale::formatNumber(qint64(written)));
+                return tr("%1 stopped · %2 of %3 written").arg(toolTitle, PDFAppLocale::formatNumber(qint64(written)), PDFDocumentToolFormat::formatFileCount(total));
             }
             if (isFinishedWithErrors())
             {
-                return tr("%1 finished · %2 of %Ln files could not be written", nullptr, total).arg(toolTitle, PDFAppLocale::formatNumber(qint64(m_input.result.failedFiles.size())));
+                return tr("%1 finished · %2 of %3 could not be written").arg(toolTitle, PDFAppLocale::formatNumber(qint64(m_input.result.failedFiles.size())), PDFDocumentToolFormat::formatFileCount(total));
             }
-            return tr("%1 finished · %Ln files written", nullptr, written).arg(toolTitle);
+            return tr("%1 finished · %2 written").arg(toolTitle, PDFDocumentToolFormat::formatFileCount(written));
         }
         if (m_isStoppedRun)
         {
             const int total = written + int(m_input.result.notWrittenFiles.size());
-            return tr("%1 stopped · %2 of %Ln files were written to %3", nullptr, total).arg(toolTitle, PDFAppLocale::formatNumber(written), folder);
+            return (written == 1 ? tr("%1 stopped · %2 of %3 was written to %4") : tr("%1 stopped · %2 of %3 were written to %4"))
+                    .arg(toolTitle, PDFAppLocale::formatNumber(written), PDFDocumentToolFormat::formatFileCount(total), folder);
         }
-        return tr("%1 finished · %Ln files written to %2", nullptr, written).arg(toolTitle, folder);
+        return tr("%1 finished · %2 written to %3").arg(toolTitle, PDFDocumentToolFormat::formatFileCount(written), folder);
     }
     if (m_kind == ResultKind::FileOnly)
     {

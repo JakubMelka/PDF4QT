@@ -49,6 +49,7 @@
 #include <QFileInfo>
 #include <QFontDatabase>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLineEdit>
 #include <QPainterPath>
 #include <QPushButton>
@@ -57,6 +58,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace pdf
 {
@@ -94,10 +96,10 @@ public:
     static constexpr int SWATCH_GAP = 6;
     static constexpr int SPIN_WIDTH = 90;
     static constexpr int COMBO_WIDTH = 150;
-    static constexpr int ALIGNMENT_WIDTH = 195;
+    static constexpr int ALIGNMENT_WIDTH = 184;     ///< 195 in 434:4614: the handle of the right panel (owner 2026-11-28) takes 6, "Alignment" broke inside of the word
 
     /// A field row of the card (the label left, the control right) with the width of the control of
-    /// the design: Combo box 150, Spin box 90, the alignment 195 (434:4614). The common row gives every
+    /// the design: Combo box 150, Spin box 90, the alignment (434:4614). The common row gives every
     /// control its field width (140), which cut "Center" of the alignment (review RS6FIGMA).
     static QWidget* createFieldRow(const QString& label, QWidget* control, int width, QWidget* parent)
     {
@@ -341,6 +343,13 @@ void PDFAppToolDrawingElementList::rebuild()
 
     m_card->setVisible(!m_rows.empty());
     updateSelection();
+
+    const int focusedRow = std::exchange(m_focusedRow, -1);
+    if (focusedRow >= 0 && !m_rows.empty())
+    {
+        // The last call: the slots of the focus run
+        m_rows[qMin(size_t(focusedRow), m_rows.size() - 1)]->setFocus(Qt::OtherFocusReason);
+    }
 }
 
 void PDFAppToolDrawingElementList::updateSelection()
@@ -371,6 +380,28 @@ bool PDFAppToolDrawingElementList::eventFilter(QObject* watched, QEvent* event)
         {
             // The last call: the dialog runs foreign code, this list may be made again meanwhile
             m_part->editText(id);
+            return true;
+        }
+    }
+
+    // D6-9 of the review of the manual: Delete with the focus in the list (the click of a row gives it) removes the
+    // element, as Delete on the page does. The override first: the Delete of the window never takes the key
+    if (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress)
+    {
+        QKeyEvent* keyEvent = static_cast<QKeyEvent*>(event);
+        const PDFInteger id = getElementId(qobject_cast<PDFTileRow*>(watched));
+        if (keyEvent->matches(QKeySequence::Delete) && m_part && m_part->isInputEnabled() && id > 0)
+        {
+            keyEvent->accept();
+            if (event->type() == QEvent::KeyPress)
+            {
+                // The row of the focus tells the element: a selected one goes with the whole selection. The rows are
+                // made again from the event loop, the focus then goes to the row in the place of the removed one
+                const std::set<PDFInteger> selected = m_part->getSelectedElements();
+                const auto it = std::find(m_rows.cbegin(), m_rows.cend(), watched);
+                m_focusedRow = it != m_rows.cend() ? int(std::distance(m_rows.cbegin(), it)) : -1;
+                m_part->removeElements(selected.count(id) > 0 ? selected : std::set<PDFInteger>{ id });
+            }
             return true;
         }
     }
@@ -1512,6 +1543,14 @@ void PDFAppToolDrawingPart::clearAll()
     }
 }
 
+void PDFAppToolDrawingPart::removeElements(const std::set<PDFInteger>& ids)
+{
+    if (m_scene && !ids.empty())
+    {
+        m_scene->removeElementsById(std::vector<PDFInteger>(ids.cbegin(), ids.cend()));
+    }
+}
+
 std::optional<PDFAppToolDrawingPart::ElementKind> PDFAppToolDrawingPart::getElementKind(PDFInteger id) const
 {
     return m_scene ? getKindOfElement(m_scene->getElementById(id)) : std::nullopt;
@@ -1697,6 +1736,39 @@ bool PDFAppToolDrawingPart::clearSelection()
     // The last call: the scene emits its selection (the part queues its update)
     selectElements(std::set<PDFInteger>());
     return true;
+}
+
+QString PDFAppToolDrawingPart::getKindUsage(ElementKind kind)
+{
+    // What the creation tools of the engine really take (PDFCreatePCElement*): only the curve is drawn by a drag
+    switch (kind)
+    {
+        case ElementKind::Text:
+            return tr("Click two opposite corners of the text label, then type the text");
+        case ElementKind::FreehandCurve:
+            return tr("Hold the left mouse button and draw on the page");
+        case ElementKind::SvgImage:
+            return tr("Click two opposite corners of the image on the page");
+        case ElementKind::AcceptMark:
+        case ElementKind::RejectMark:
+            return tr("Click two opposite corners of the mark on the page");
+        case ElementKind::Dot:
+            return tr("Click on the page where the dot goes");
+        case ElementKind::Rectangle:
+        case ElementKind::RoundedRectangle:
+            return tr("Click two opposite corners of the rectangle on the page");
+        case ElementKind::Line:
+        case ElementKind::HorizontalLine:
+        case ElementKind::VerticalLine:
+            return tr("Click the start of the line, then its end");
+    }
+    return QString();
+}
+
+QString PDFAppToolDrawingPart::getActiveUsage() const
+{
+    const std::optional<ElementKind> kind = getActiveElementKind();
+    return kind ? getKindUsage(*kind) : QString();
 }
 
 QString PDFAppToolDrawingPart::getEscapeHint() const

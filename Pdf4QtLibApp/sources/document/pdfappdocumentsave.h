@@ -203,14 +203,14 @@ public:
     bool hasWrittenFile() const { return m_isFileWritten; }
 
     /// Save can be used now (state of the command file.save): a shown document,
-    /// which has changes or has no file yet, is not locked, its file is writable
-    /// and no save runs
+    /// which has changes or has no file yet, is not locked and no save runs. A
+    /// read-only file or a missing folder does not matter: the save of the changes
+    /// says it and offers Save As
     bool canSave() const;
 
-    /// Save could be used, once the document had changes of its own: canSave without its
-    /// condition of the changes - a shown document, not locked, no save runs, and no file yet or
-    /// a writable file. The save question of an open tool (PDFAppPage::hasSaveQuestion) enables
-    /// Save of a document without changes only with it (Edit Content, zadani.md KE.3: the question
+    /// Save could write the file, once the document had changes of its own: a shown document,
+    /// not locked, no save runs, and no file yet or a writable file. The save question of an open
+    /// tool (PDFAppPage::hasSaveQuestion) enables Save of a document without changes only with it (Edit Content, zadani.md KE.3: the question
     /// offers to apply the work of the tool and save then - for a file, which Save can never
     /// write, the user takes Save As, which asks the same question).
     bool canSaveWhenModified() const;

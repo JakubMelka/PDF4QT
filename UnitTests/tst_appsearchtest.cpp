@@ -59,6 +59,7 @@
 
 #include "pdfaccenthue.h"
 #include "pdffluentwidgets.h"
+#include "pdfmessagebox.h"
 #include "pdfstylepainter.h"
 #include "pdfthemecolors.h"
 #include "pdfthememanager.h"
@@ -412,6 +413,8 @@ private slots:
     void popupRightToLeft();
     void popupMinimalWindow();
     void popupCommand();
+    void commandsOfNow();
+    void commandNotAvailableAnyMore();
     void popupDocumentAndVideo();
 
     void engineEdgeCases();
@@ -1362,7 +1365,7 @@ void AppSearchTest::pageStates()
     page->getSearchManualButton()->click();
     SearchFixture::settle();
     QVERIFY(!navigated.isEmpty());
-    QCOMPARE(navigated.last().at(1).value<pdf::PDFAppRoute>(), pdf::PDFAppRoutes::help(pdf::PDFAppRoutes::getDefaultHelpTopic()));
+    QCOMPARE(navigated.last().at(1).value<pdf::PDFAppRoute>(), pdf::PDFAppRoute::parse(QStringLiteral("/help/manual")));
     QCOMPARE(fixture.currentTab()->getKind(), pdf::PDFAppTabKind::Help);
 
     // Empty text: the hint without the button
@@ -2576,6 +2579,108 @@ void AppSearchTest::popupMinimalWindow()
     QVERIFY(narrowPopup->geometry().bottom() < 480 - pdf::PDFAppSearchPopup::WINDOW_MARGIN);
     QVERIFY(narrowPopup->getVisibleHintCount() < popup->getVisibleHintCount());
     QCOMPARE(SearchTestHelper::countLeakPixels(SearchTestHelper::render(narrowPopup)), 0);
+}
+
+void AppSearchTest::commandsOfNow()
+{
+    // D1-2 of the review of the manual: Print and Rotate view need a document, the Home tab cannot run them - they are
+    // not offered there, the manual about them is; a command of the window is offered as before
+    SearchFixture fixture;
+    const pdf::PDFAppCommandRegistry* registry = fixture.context->getCommandRegistry();
+    QVERIFY(!fixture.window->getCommandAction(pdf::PDFAppCommands::print())->isEnabled());
+    QVERIFY(fixture.window->getCommandAction(pdf::PDFAppCommands::newTab())->isEnabled());
+
+    const std::optional<QSet<QString>> runnable = pdf::PDFAppSearchActions::getRunnableCommands(fixture.field());
+    QVERIFY(runnable);
+    QVERIFY(runnable->contains(pdf::PDFAppCommands::newTab()));
+    for (const pdf::PDFAppCommand* command : registry->getCommands())
+    {
+        QVERIFY2(runnable->contains(command->id) == fixture.window->getCommandAction(command->id)->isEnabled(), qPrintable(command->id));
+    }
+    QWidget widget;
+    QVERIFY(!pdf::PDFAppSearchActions::getRunnableCommands(&widget));
+    QVERIFY(!pdf::PDFAppSearchActions::getRunnableCommands(nullptr));
+
+    // The popup: no row of the search runs a disabled command
+    for (const QString& text : { QStringLiteral("print"), QStringLiteral("rotate"), QStringLiteral("save") })
+    {
+        fixture.type(text);
+        pdf::PDFAppSearchPopup* popup = fixture.popup();
+        QVERIFY2(popup && popup->getRowCount() > 0, qPrintable(text));
+        for (int i = 0; i < popup->getRowCount(); ++i)
+        {
+            const pdf::PDFAppSearchResult* result = popup->getRowResult(i);
+            if (result && result->action == pdf::PDFAppSearchResult::Action::RunCommand)
+            {
+                QVERIFY2(fixture.window->getCommandAction(result->commandId)->isEnabled(), qPrintable(result->commandId));
+            }
+        }
+    }
+
+    // The page of all results: the same, the topics of the manual stay
+    fixture.navigate(QStringLiteral("/search?q=print"));
+    QVERIFY(fixture.searchPage());
+    QCOMPARE(fixture.searchPage()->getResults().findResult(pdf::PDFAppSearchGroup::Commands, pdf::PDFAppCommands::print()), nullptr);
+    QVERIFY(fixture.searchPage()->getResults().getCount(pdf::PDFAppSearchGroup::Help) > 0);
+    fixture.navigate(QStringLiteral("/search?q=new tab"));
+    QVERIFY(fixture.searchPage());
+    QVERIFY(fixture.searchPage()->getResults().findResult(pdf::PDFAppSearchGroup::Commands, pdf::PDFAppCommands::newTab()));
+}
+
+void AppSearchTest::commandNotAvailableAnyMore()
+{
+    // D1-2: the command was offered and cannot run at the time of the click - a message says it, nothing is run
+    SearchFixture fixture;
+    const qsizetype tabs = fixture.window->getTabs().size();
+    QAction* action = fixture.window->getCommandAction(pdf::PDFAppCommands::newTab());
+    auto findBox = [&fixture]() { return fixture.window->findChild<pdf::PDFMessageBox*>(QStringLiteral("commandNotAvailableBox")); };
+
+    fixture.type(QStringLiteral("new tab"));
+    pdf::PDFAppSearchPopup* popup = fixture.popup();
+    int row = -1;
+    for (int i = 0; i < popup->getRowCount(); ++i)
+    {
+        row = popup->getRowResult(i)->key == pdf::PDFAppCommands::newTab() ? i : row;
+    }
+    QVERIFY(row >= 0);
+    popup->setCurrentRow(row);
+    action->setEnabled(false);
+    QTest::keyClick(fixture.field(), Qt::Key_Return);
+    SearchFixture::settle();
+    QPointer<pdf::PDFMessageBox> box = findBox();
+    QVERIFY(box && box->isVisible());
+    // The accessible name of a message box is its title
+    QCOMPARE(box->accessibleName(), QStringLiteral("%1 is not available now").arg(fixture.context->getCommandRegistry()->findCommand(pdf::PDFAppCommands::newTab())->getTitle()));
+    if (qEnvironmentVariableIsSet("PDF4QT_APP_SCREENSHOTS"))
+    {
+        QVERIFY(box->grab().save(qEnvironmentVariable("PDF4QT_APP_SCREENSHOTS") + QStringLiteral("/command-not-available.png")));
+    }
+    QCOMPARE(fixture.window->getTabs().size(), tabs);
+    box->accept();
+    SearchFixture::settle();
+    QVERIFY(!box);
+
+    // The page of all results
+    action->setEnabled(true);
+    fixture.navigate(QStringLiteral("/search?q=new tab"));
+    pdf::PDFAppSearchPage* page = fixture.searchPage();
+    QVERIFY(page);
+    const pdf::PDFAppSearchResult* found = page->getResults().findResult(pdf::PDFAppSearchGroup::Commands, pdf::PDFAppCommands::newTab());
+    QVERIFY(found);
+    const pdf::PDFAppSearchResult result = *found;
+    action->setEnabled(false);
+    page->activateResult(result);
+    SearchFixture::settle();
+    box = findBox();
+    QVERIFY(box && box->isVisible());
+    QCOMPARE(fixture.window->getTabs().size(), tabs);
+    box->accept();
+    SearchFixture::settle();
+    action->setEnabled(true);
+    page->activateResult(result);
+    SearchFixture::settle();
+    QCOMPARE(fixture.window->getTabs().size(), tabs + 1);
+    QVERIFY(!findBox());
 }
 
 void AppSearchTest::popupCommand()

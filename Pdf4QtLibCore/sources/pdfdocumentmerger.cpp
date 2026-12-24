@@ -1769,9 +1769,9 @@ QString PDFDocumentMergerRun::getRunTitle(const Run& run, const std::map<size_t,
             return title;
         }
         case Merger::Source::Kind::Image:
-            return source.name.isEmpty() ? PDFDocumentMerger::tr("%Ln images", nullptr, int(run.count)) : source.name;
+            return source.name.isEmpty() ? PDFDocumentToolFormat::formatImageCount(qint64(run.count)) : source.name;
         case Merger::Source::Kind::Blank:
-            return PDFDocumentMerger::tr("%Ln blank pages", nullptr, int(run.count));
+            return run.count == 1 ? PDFDocumentMerger::tr("1 blank page") : PDFDocumentMerger::tr("%Ln blank pages", nullptr, int(run.count));
     }
     return QString();
 }
@@ -3567,7 +3567,7 @@ PDFDocumentMerger::Result PDFDocumentMerger::insert(const PDFDocument& target, P
     const PDFInteger pageCount = PDFInteger(target.getCatalog()->getPageCount());
     if (position < 0 || position > pageCount)
     {
-        result.errorMessage = tr("The place of the insertion is outside of the document of %Ln pages.", nullptr, int(pageCount));
+        result.errorMessage = tr("The place of the insertion is outside of the document of %1.").arg(PDFDocumentToolFormat::formatPageCount(pageCount));
         return result;
     }
     if (target.getCatalog()->isXFANeedsRendering())

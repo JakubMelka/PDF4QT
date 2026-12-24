@@ -31,6 +31,7 @@
 #include "apptestcertificates.h"
 #include "apptoolshellfixture.h"
 
+#include "pdfappdocumentsearch.h"
 #include "pdfappdocumentsignatures.h"
 
 #include "pdfappdocument.h"
@@ -62,6 +63,7 @@
 #include "pdfdocumenttool_signature.h"
 #include "pdfdocumenttoolregistry.h"
 #include "pdffluentwidgets.h"
+#include "pdfform.h"
 #include "pdfmessagebox.h"
 #include "pdfsecurityhandler.h"
 #include "pdfthememanager.h"
@@ -190,7 +192,8 @@ public:
     /// A document of two pages with an empty signature field "Approval" on its first page (Q6.3),
     /// encrypted by AES-256 with an empty user password, the owner password of the samples and the
     /// permissions \p permissions (Table 22), when \p permissions is not 0
-    static QString withField(const QString& folder, const QString& name, uint32_t permissions)
+    /// \p isVisible: the field has its place on the page (/Rect 300 100 500 160)
+    static QString withField(const QString& folder, const QString& name, uint32_t permissions, bool isVisible = false)
     {
         const QString source = AppDocumentSamples::simple(folder, QStringLiteral("source-") + name, 2);
         pdf::PDFDocumentReader reader(nullptr, [](bool* ok) { *ok = false; return QString(); }, false, false);
@@ -200,7 +203,17 @@ public:
             return QString();
         }
         pdf::PDFDocumentBuilder builder(&document);
-        builder.createSignatureField(QStringLiteral("Approval"), pdf::PDFObjectReference(), document.getCatalog()->getPage(0)->getPageReference(), pdf::PDFObjectReference(), QRectF(300, 100, 200, 60));
+        const pdf::PDFObjectReference field = builder.createSignatureField(QStringLiteral("Approval"), pdf::PDFObjectReference(), document.getCatalog()->getPage(0)->getPageReference(), pdf::PDFObjectReference(), QRectF(300, 100, 200, 60));
+        if (isVisible)
+        {
+            pdf::PDFObjectFactory rectangle;
+            rectangle.beginDictionary();
+            rectangle.beginDictionaryItem("Rect");
+            rectangle << QRectF(160, 60, 120, 40);  // Inside of the page 300 x 400
+            rectangle.endDictionaryItem();
+            rectangle.endDictionary();
+            builder.mergeTo(field, rectangle.takeObject());
+        }
         if (permissions != 0)
         {
             pdf::PDFSecurityHandlerFactory::SecuritySettings settings;
@@ -411,6 +424,10 @@ private Q_SLOTS:
     void questionNoGraphics();
     void questionMultiplePages();
     void questionNoGraphicsField();
+    void drawingIntoField();
+    void invisibleFieldAsksNothing();
+    void noUsableCertificate();
+    void earlierSignaturesTruth();
     void timestampErrorKeepsPassword();
     void timestampErrorCloseForgets();
     void timestampStart();
@@ -787,7 +804,7 @@ void AppToolSignatureTest::questionNoGraphicsField()
     AppTestCertificateFolders folders;
     QVERIFY(!AppTestCertificateFolders::create(folders.getApplicationFolder(), QStringLiteral("jane_novak.pfx"), QStringLiteral("Jane Novak"), H::password(), 2048).isEmpty());
     AppToolShellFixture fixture(QSize(1440, 960));
-    PDFDocumentToolShell* shell = H::openTool(fixture, H::openDocument(fixture, H::withField(fixture.folder(), QStringLiteral("Contract.pdf"), 0)), Tool::Mode::Sign);
+    PDFDocumentToolShell* shell = H::openTool(fixture, H::openDocument(fixture, H::withField(fixture.folder(), QStringLiteral("Contract.pdf"), 0, true)), Tool::Mode::Sign);
     PDFAppToolGUISignature* gui = H::gui(shell);
     QVERIFY(gui);
     QTest::mouseClick(gui->getAppearanceRow(QStringLiteral("Approval")), Qt::LeftButton);
@@ -816,6 +833,178 @@ void AppToolSignatureTest::questionNoGraphicsField()
     const QPointer<PDFDocumentToolShell> guardedShell = shell;
     shell->getResultDialog()->confirm();
     QVERIFY(AppToolShellFixture::waitFor([guardedShell]() { return !guardedShell || !guardedShell->getResultDialog(); }, 30000));
+}
+
+void AppToolSignatureTest::drawingIntoField()
+{
+    // Q6.3, D6-4 of the review of the manual: the signature of a field prepared by the form can be drawn - Draw is
+    // enabled with the field chosen, Back of the question leads to a state in which the drawing can be made, and the
+    // signed copy has it in the field
+    AppTestCertificateFolders folders;
+    QVERIFY(!AppTestCertificateFolders::create(folders.getApplicationFolder(), QStringLiteral("jane_novak.pfx"), QStringLiteral("Jane Novak"), H::password(), 2048).isEmpty());
+    AppToolShellFixture fixture(QSize(1440, 960));
+    PDFDocumentToolShell* shell = H::openTool(fixture, H::openDocument(fixture, H::withField(fixture.folder(), QStringLiteral("Contract.pdf"), 0, true)), Tool::Mode::Sign);
+    PDFAppToolGUISignature* gui = H::gui(shell);
+    QVERIFY(gui);
+    QVERIFY(gui->getEmptyFields().front().isVisible);
+    QTest::mouseClick(gui->getAppearanceRow(QStringLiteral("Approval")), Qt::LeftButton);
+    AppToolShellFixture::settle();
+    QVERIFY(H::menuButton(shell, QStringLiteral("draw"))->isEnabled());
+    QCOMPARE(gui->getDrawingPart()->getCanvasHint()->getText(), QStringLiteral("Draw the appearance anywhere on the page with the Draw tools – it is fitted into the field Approval"));
+    QVERIFY(gui->getNoAppearanceCallout()->isVisible());
+
+    // The question, Back: the way out of it is open
+    H::typeText(gui->getPasswordCard()->getPasswordField(), H::password());
+    QVERIFY(H::waitForCheck(gui));
+    shell->confirm();
+    QVERIFY(AppToolShellFixture::waitFor([gui]() { return gui->getQuestionDialog() != nullptr; }));
+    QTest::mouseClick(gui->getQuestionDialog()->getActionButtons()[0], Qt::LeftButton);
+    AppToolShellFixture::settle();
+    QCOMPARE(shell->getState(), PDFDocumentToolShell::State::Editing);
+    QVERIFY(H::menuButton(shell, QStringLiteral("draw"))->isEnabled());
+
+    // The drawing: its elements in the right panel, no question more, the copy signed in the field
+    pdf::PDFPageDrawing::Element element;
+    element.kind = pdf::PDFPageDrawing::Kind::Rectangle;
+    element.pageIndex = 0;
+    element.rectangle = QRectF(100, 200, 80, 30);
+    gui->getDrawingPart()->setDrawing(pdf::PDFPageDrawing({ element }));
+    AppToolShellFixture::settle();
+    QVERIFY(gui->getDrawingPart()->getClearButton()->isEnabled());
+    QVERIFY(!gui->getNoAppearanceCallout()->isVisible());
+    QCOMPARE(gui->getDrawingPart()->getCanvasHint()->getText(), QStringLiteral("The drawing is fitted into the field Approval of the form · drag to move, use the handles to resize"));
+    fixture.screenshot(QStringLiteral("sign-drawing-into-field"));
+
+    shell->confirm();
+    QVERIFY(AppToolShellFixture::waitFor([shell]() { return shell->getResultDialog() && shell->getResultDialog()->isVisible(); }, 60000));
+    QVERIFY(!gui->getQuestionDialog());
+    pdf::PDFAppToolResultDialog* dialog = shell->getResultDialog();
+    dialog->getOpenCheckBox()->setChecked(false);
+    const QString signedPath = dialog->getTargetFilePath();
+    dialog->confirm();
+    QVERIFY(AppToolShellFixture::waitFor([&signedPath]() { return QFile::exists(signedPath); }));
+    pdf::PDFDocumentReader reader(nullptr, [](bool* ok) { *ok = false; return QString(); }, false, false);
+    const pdf::PDFDocument signedDocument = reader.readFromFile(signedPath);
+    QCOMPARE(reader.getReadingResult(), pdf::PDFDocumentReader::Result::OK);
+    const pdf::PDFForm form = pdf::PDFForm::parse(&signedDocument, signedDocument.getCatalog()->getFormObject());
+    const pdf::PDFFormField* field = form.getFormFields().empty() ? nullptr : form.getFormFields().front().get();
+    QVERIFY(field && !field->getWidgets().empty());
+    const pdf::PDFDictionary* widget = signedDocument.getDictionaryFromObject(signedDocument.getObjectByReference(field->getWidgets().front().getWidget()));
+    QVERIFY(widget && signedDocument.getObject(field->getValue()).isDictionary());
+    const pdf::PDFDictionary* appearance = signedDocument.getDictionaryFromObject(widget->get("AP"));
+    QVERIFY(appearance && signedDocument.getObject(appearance->get("N")).isStream());
+}
+
+void AppToolSignatureTest::invisibleFieldAsksNothing()
+{
+    // A field without a place on the page (/Rect of zero size, ISO 32000-2, 12.7.5.5) shows no drawing: its signature
+    // is invisible, so nothing asks for a drawing that would not be seen
+    AppTestCertificateFolders folders;
+    QVERIFY(!AppTestCertificateFolders::create(folders.getApplicationFolder(), QStringLiteral("jane_novak.pfx"), QStringLiteral("Jane Novak"), H::password(), 2048).isEmpty());
+    AppToolShellFixture fixture(QSize(1440, 960));
+    PDFDocumentToolShell* shell = H::openTool(fixture, H::openDocument(fixture, H::withField(fixture.folder(), QStringLiteral("Contract.pdf"), 0)), Tool::Mode::Sign);
+    PDFAppToolGUISignature* gui = H::gui(shell);
+    QVERIFY(gui);
+    QTest::mouseClick(gui->getAppearanceRow(QStringLiteral("Approval")), Qt::LeftButton);
+    AppToolShellFixture::settle();
+    QCOMPARE(shell->getModel()->getValue(QString::fromLatin1(Tool::PARAMETER_FIELD)).toString(), QStringLiteral("Approval"));
+    QVERIFY(!H::menuButton(shell, QStringLiteral("draw"))->isEnabled());
+    QVERIFY(!gui->getNoAppearanceCallout()->isVisible());
+
+    H::typeText(gui->getPasswordCard()->getPasswordField(), H::password());
+    QVERIFY(H::waitForCheck(gui));
+    shell->confirm();
+    QVERIFY(AppToolShellFixture::waitFor([shell]() { return shell->getResultDialog() && shell->getResultDialog()->isVisible(); }, 60000));
+    QVERIFY(!gui->getQuestionDialog());
+    shell->getResultDialog()->reject();
+    AppToolShellFixture::settle();
+}
+
+void AppToolSignatureTest::noUsableCertificate()
+{
+    // D6-6 of the review of the manual: the only certificate has expired - the list shows it, Create and Import are
+    // offered as with no certificate at all
+    AppTestCertificateFolders folders;
+    pdf::PDFCertificateManager::NewCertificateInfo info;
+    QDir().mkpath(folders.getApplicationFolder());
+    info.fileName = QDir(folders.getApplicationFolder()).absoluteFilePath(QStringLiteral("old.pfx"));
+    info.certCommonName = QStringLiteral("Old Certificate");
+    info.rsaKeyLength = 1024;
+    info.validityInSeconds = 1;
+    QString error;
+    QVERIFY2(pdf::PDFCertificateManager().createCertificate(info, &error), qPrintable(error));
+    const std::vector<pdf::PDFAppToolCertificateItem> created = pdf::PDFAppToolCertificateProvider(nullptr).getCertificates(pdf::PDFAppToolCertificateUsage::Signing);
+    QCOMPARE(created.size(), size_t(1));
+    QVERIFY(AppToolShellFixture::waitFor([]()
+    {
+        pdf::PDFAppToolCertificateProvider provider(nullptr);
+        const std::vector<pdf::PDFAppToolCertificateItem> items = provider.getCertificates(pdf::PDFAppToolCertificateUsage::Signing);
+        return items.size() == 1 && !items.front().isChoosable();
+    }));
+
+    AppToolShellFixture fixture(QSize(1440, 960));
+    PDFDocumentToolShell* shell = H::open(fixture, Tool::Mode::Sign);
+    PDFAppToolGUISignature* gui = H::gui(shell);
+    QVERIFY(gui);
+    QVERIFY(gui->getCertificateList()->isVisible());
+    QVERIFY(gui->getEmptyState()->isVisible());
+    QCOMPARE(gui->getEmptyTitle()->text(), QStringLiteral("No certificate here can sign"));
+    QVERIFY(gui->getEmptyState()->findChild<QPushButton*>(QStringLiteral("signatureEmptyCreate"))->isEnabled());
+    QVERIFY(gui->getEmptyState()->findChild<QPushButton*>(QStringLiteral("signatureEmptyImport"))->isEnabled());
+    QVERIFY(!gui->getPasswordFrame()->isVisible());
+    QVERIFY(!shell->getToolbar()->getConfirmButton()->isEnabled());
+    QCOMPARE(gui->getStatusText(), QStringLiteral("Create or import a certificate to sign"));
+    fixture.screenshot(QStringLiteral("sign-expired-certificate-only"));
+}
+
+void AppToolSignatureTest::earlierSignaturesTruth()
+{
+    // D6-5 of the review of the manual: "stays valid" only of a signature that is valid now and whose document gets
+    // nothing but the timestamp
+    AppTestCertificateFolders folders;
+    AppToolShellFixture fixture(QSize(1440, 960));
+    pdf::PDFAppDocumentTab* tab = H::openDocument(fixture, AppDocumentSamples::signedDocument(fixture.folder()));
+    PDFDocumentToolShell* shell = H::openTool(fixture, tab, Tool::Mode::Timestamp);
+    PDFAppToolGUISignature* gui = H::gui(shell);
+    QVERIFY(gui);
+    pdf::PDFAppDocumentSearchCommandHandler* handler = pdf::PDFAppDocumentSearchCommandHandler::findHandler(tab->getDocument());
+    QVERIFY(handler);
+    pdf::PDFAppDocumentSignatureVerifier* verifier = handler->getSignatureVerifier();
+    const auto isVerified = [verifier]() { return verifier->getVerification() && !verifier->isVerifying() && verifier->getVerification()->results.size() == 1; };
+    QVERIFY(AppToolShellFixture::waitFor(isVerified, 30000));
+    AppToolShellFixture::settle();
+
+    // Its self-signed certificate is not trusted: the signature is not valid now
+    QCOMPARE(gui->getTimestampNote()->text(), QStringLiteral("The timestamp covers the whole document including this signature. It does not make the signature valid."));
+    QVERIFY(H::rows(gui->getSummaryRows()).contains(QStringLiteral("Signatures: 1, none is valid now")));
+
+    // Trusted: valid, and it stays so
+    const std::vector<pdf::PDFSignatureVerificationResult> results = verifier->getVerification()->results;
+    for (const pdf::PDFCertificateInfo& certificate : results.front().getCertificateInfos())
+    {
+        QVERIFY(verifier->trustCertificate(certificate.getCertificateData()).isEmpty());
+    }
+    QVERIFY(AppToolShellFixture::waitFor([&isVerified, verifier]() { return isVerified() && pdf::PDFAppDocumentSignatureVerifier::getSummary(verifier->getVerification()->results, false).validCount == 1; }, 30000));
+    AppToolShellFixture::settle();
+    QCOMPARE(gui->getTimestampNote()->text(), QStringLiteral("The timestamp covers the whole document including this signature. It stays valid."));
+    QVERIFY(H::rows(gui->getSummaryRows()).contains(QStringLiteral("Signatures: 1 stays valid")));
+
+    // An unsaved change (of before the tool, which holds the document) goes into the copy after the signature
+    shell->cancel();
+    QVERIFY(AppToolShellFixture::waitFor([tab]() { return !AppToolShellFixture::getShell(tab); }));
+    pdf::PDFDocumentBuilder builder(tab->getDocument()->getDocument().data());
+    builder.setDocumentTitle(QStringLiteral("Changed"));
+    pdf::PDFDocumentPointer changed(new pdf::PDFDocument(builder.build()));
+    QVERIFY(tab->getDocument()->commit(pdf::PDFModifiedDocument(changed, nullptr, pdf::PDFModifiedDocument::None), QStringLiteral("Title"), tab->getDocument()->getVersion(), pdf::PDFAppChangeSource::User));
+    AppToolShellFixture::settle();
+    QVERIFY(tab->getDocument()->isModified());
+    gui = H::gui(H::openTool(fixture, tab, Tool::Mode::Timestamp));
+    QVERIFY(gui);
+    QVERIFY(AppToolShellFixture::waitFor(isVerified, 30000));
+    AppToolShellFixture::settle();
+    QCOMPARE(gui->getTimestampNote()->text(), QStringLiteral("The timestamp covers the whole document including this signature and your unsaved changes. The changes come after the signature, so it may no longer be valid."));
+    QVERIFY(H::rows(gui->getSummaryRows()).contains(QStringLiteral("Signatures: 1, may not stay valid")));
+    fixture.screenshot(QStringLiteral("timestamp-unsaved-changes"));
 }
 
 void AppToolSignatureTest::questionMultiplePages()
@@ -1303,11 +1492,17 @@ void AppToolSignatureTest::panelsFitTheirWidth()
     QVERIFY(pdf::PDFAppColorPicker::find(textColors));
     QVERIFY(pdf::PDFAppColorPicker::find(gui->getDrawingPart()->getStylePanel()->getPenColorRow()));
 
-    // card 434:4614: Combo box 150, Spin box 90, the alignment 195 (its "Center" whole)
+    // card 434:4614: Combo box 150, Spin box 90; the alignment 195 is as wide as the label beside it leaves (the
+    // handle of the panel, owner 2026-11-28, takes 6 of the frame - D6-11 of the review of the manual), its three
+    // choices ("Center") whole
     pdf::PDFAppToolDrawingStylePanel* style = gui->getDrawingPart()->getStylePanel();
     QCOMPARE(style->getFontCombo()->width(), 150);
     QCOMPARE(style->getFontSizeSpin()->width(), 90);
-    QCOMPARE(style->getAlignmentControl()->width(), 195);
+    QVERIFY(style->getAlignmentControl()->width() <= 195);
+    for (const QAbstractButton* choice : style->getAlignmentControl()->findChildren<QAbstractButton*>())
+    {
+        QVERIFY2(choice->fontMetrics().horizontalAdvance(choice->text()) + 16 <= choice->width(), qPrintable(choice->text()));
+    }
     QCOMPARE(style->getAngleSpin()->width(), 90);
 
     QWidget* reason = gui->getLeftHeader()->parentWidget()->findChild<QWidget*>(QStringLiteral("signatureField-") + QString::fromLatin1(Tool::PARAMETER_REASON));

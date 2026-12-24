@@ -23,8 +23,10 @@
 #include "pdfappannotatepanels.h"
 #include "pdfappcolorpicker.h"
 #include "pdfappannotatecommands.h"
+#include "pdfappannotationcontroller.h"
 #include "pdfappcommand.h"
 #include "pdfappdocument.h"
+#include "pdfappdocumentpermissions.h"
 #include "pdfappdocumentpanel.h"
 #include "pdfappdocumentpanels_common.h"
 #include "pdfappdocumentview.h"
@@ -697,7 +699,12 @@ void PDFAppInsertPanel::updateState()
     BaseClass::updateState();
 
     const PDFAppAnnotationCreator* creator = m_creator.data();
-    const bool isAllowed = creator && creator->isCreationAllowed();
+    const PDFAppDocumentView* view = getView();
+    const PDFAppAnnotationController* controller = view ? view->getAnnotationController() : nullptr;
+
+    // As the other tiles: a missing permission, which the owner password can give, asks for it at the click
+    // (PDFAppAnnotationCreator::requestTool; Page numbers: the entry of the tool)
+    const bool isAllowed = creator && controller && controller->isAnnotationEditingAvailable();
     const bool isStickyActive = creator && creator->getActiveKind() == PDFAppAnnotationToolKind::StickyNote;
     const TextAnnotationIcon activeIcon = creator ? creator->getStickyNoteIcon() : TextAnnotationIcon::Comment;
     for (const auto& item : m_stickyNoteTiles)
@@ -717,7 +724,6 @@ void PDFAppInsertPanel::updateState()
         }
     }
 
-    const PDFAppDocumentView* view = getView();
     const PDFAppOutlineEditor* outlineEditor = view ? view->getOutlineEditor() : nullptr;
     if (m_outlineItemTile)
     {
@@ -725,7 +731,9 @@ void PDFAppInsertPanel::updateState()
     }
     if (m_pageNumbersTile)
     {
-        m_pageNumbersTile->setEnabled(isAllowed);
+        const PDFAppDocument* document = view ? view->getDocument() : nullptr;
+        m_pageNumbersTile->setEnabled(document && document->isEditable() &&
+                                      PDFAppDocumentPermissions::isAvailable(document->getDocument().data(), PDFAppPermissionRequest::createTool(QStringLiteral("edit.page-numbers"))));
     }
 }
 

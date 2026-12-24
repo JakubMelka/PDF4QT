@@ -3627,6 +3627,14 @@ bool PDFTreeView::viewportEvent(QEvent* event)
     const bool isLeftButtonHeld = QGuiApplication::mouseButtons().testFlag(Qt::LeftButton);
     switch (event->type())
     {
+        case QEvent::Resize:
+            // The height of a wrapped row depends on the width of the view, QTreeView keeps the heights of a layout
+            if (wordWrap() && !uniformRowHeights() && static_cast<QResizeEvent*>(event)->size().width() != static_cast<QResizeEvent*>(event)->oldSize().width())
+            {
+                scheduleDelayedItemsLayout();
+            }
+            break;
+
         case QEvent::Hide:
         case QEvent::DragEnter:
         case QEvent::DragLeave:

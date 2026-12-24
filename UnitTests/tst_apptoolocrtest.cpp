@@ -4635,14 +4635,14 @@ void AppToolOcrTest::toReviewNumbersOfTheCursor()
     QVERIFY(reviewRow);
     QCOMPARE(reviewRow->getTitle(), QStringLiteral("2 words to review"));
 
-    // The row of page 1: "1 words · corrected" (no word to review left on it); the chip: pages 2 and 3
+    // The row of page 1: "1 word · corrected" (no word to review left on it); the chip: pages 2 and 3
     pdf::PDFAppOcrPageListPart* pageList = gui->getPageListPart();
     using Filter = pdf::PDFAppOcrPageSelectionData::ListFilter;
     QTRY_COMPARE_WITH_TIMEOUT(pageList->getModel()->getChipPages(Filter::ToReview), std::vector<pdf::PDFInteger>({ 1, 2 }), timeout());
     const pdf::PDFAppOcrPageRow row = pageList->getModel()->data(pageList->getModel()->index(0, 0), pdf::PDFAppOcrPageListModel::RowRole).value<pdf::PDFAppOcrPageRow>();
-    QCOMPARE(row.detail, QStringLiteral("1 words · corrected"));
+    QCOMPARE(row.detail, QStringLiteral("1 word · corrected"));
     const pdf::PDFAppOcrPageRow otherRow = pageList->getModel()->data(pageList->getModel()->index(1, 0), pdf::PDFAppOcrPageListModel::RowRole).value<pdf::PDFAppOcrPageRow>();
-    QCOMPARE(otherRow.detail, QStringLiteral("1 words · 1 to review"));
+    QCOMPARE(otherRow.detail, QStringLiteral("1 word · 1 to review"));
 
     // The word of page 2 confirmed: the chip and Check Pages > Pages with words to review leave it out too
     QVERIFY(cursor->setCurrentWord(1, session->getPage(1)->getWords().front()->id));
@@ -4653,7 +4653,7 @@ void AppToolOcrTest::toReviewNumbersOfTheCursor()
     QCOMPARE(workspace->getState()->getCheckedPages(), std::set<pdf::PDFInteger>({ 2 }));
 
     // "What will be written" of the pages to write (page 3, the checked one): 1 word not reviewed yet
-    QTRY_COMPARE_WITH_TIMEOUT(panel->getPhaseCard()->getReviewButton()->text(), QStringLiteral("Review 1 Words"), timeout());
+    QTRY_COMPARE_WITH_TIMEOUT(panel->getPhaseCard()->getReviewButton()->text(), QStringLiteral("Review 1 Word"), timeout());
     panel->setApplySummaryShown(true);
     AppToolShellFixture::settle();
     bool hasNotReviewedRow = false;
@@ -4662,7 +4662,7 @@ void AppToolOcrTest::toReviewNumbersOfTheCursor()
         if (summaryRow->objectName() == QStringLiteral("ocrApplyNotReviewed"))
         {
             hasNotReviewedRow = true;
-            QCOMPARE(summaryRow->getTitle(), QStringLiteral("1 words not reviewed yet"));
+            QCOMPARE(summaryRow->getTitle(), QStringLiteral("1 word not reviewed yet"));
         }
     }
     QVERIFY(hasNotReviewedRow);
@@ -5992,7 +5992,7 @@ void AppToolOcrTest::compressionCalloutAndStatus()
     workspace->invalidate();
     AppToolShellFixture::settle();
     QTRY_VERIFY_WITH_TIMEOUT(gui->isConfirmEnabled(), timeout());
-    QCOMPARE(gui->getStatusText(), QStringLiteral("Lossy compression confirmed in the preview for 1 pages"));
+    QCOMPARE(gui->getStatusText(), QStringLiteral("Lossy compression confirmed in the preview for 1 page"));
     QVERIFY(!panel->getPhaseCard() || panel->getPhaseCard()->getContent().id != QStringLiteral("compressionNotConfirmed"));
 }
 

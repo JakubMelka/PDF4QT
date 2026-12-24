@@ -341,17 +341,17 @@ void AppToolOcrHelpTest::topicSections_data()
     QTest::addColumn<QStringList>("sections");
 
     QTest::newRow("ocr") << "tool-convert-ocr"
-                         << QStringList{ "Step by step", "Choose the pages and languages", "Pages that already have text", "Settings of the recognition", "Regions and settings of one page",
+                         << QStringList{ "Step by step", "Frequent tasks", "Choose the pages and languages", "Pages that already have text", "Settings of the recognition", "Regions and settings of one page",
                                          "Review the words", "Find and replace", "Write the text layer", "Export", "OCR projects", "Keyboard", "Signed and protected documents",
-                                         "What the tool does not do", "Assistants" };
+                                         "When something does not work", "What the tool does not do", "Assistants" };
     QTest::newRow("batch") << "tool-convert-ocr-batch"
                            << QStringList{ "Step by step", "Files and folders", "Settings of the recognition", "Names of the outputs and existing files", "Files that are skipped and why", "Stop",
-                                           "What the tool does not do" };
+                                           "When something does not work", "What the tool does not do" };
     QTest::newRow("prepare") << "tool-pages-prepare-scans"
-                             << QStringList{ "Step by step", "Detection", "Deskew, split and crop", "The table", "Pages with a text layer", "Signed and protected documents",
-                                             "What the tool does not do" };
+                             << QStringList{ "Step by step", "Frequent tasks", "Detection", "Deskew, split and crop", "The table", "Pages with a text layer", "Signed and protected documents",
+                                             "When something does not work", "What the tool does not do" };
     QTest::newRow("languages") << "ocr-languages"
-                               << QStringList{ "Fast, Standard and Quality", "Download", "What is sent", "Import", "Remove, Hide / Show", "Where the files are" };
+                               << QStringList{ "Fast, Standard and Quality", "Download", "What is sent", "Import", "Remove, Hide / Show", "When something does not work", "Where the files are" };
 }
 
 void AppToolOcrHelpTest::topicSections()

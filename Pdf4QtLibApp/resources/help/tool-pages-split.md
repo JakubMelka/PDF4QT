@@ -2,64 +2,95 @@
 title: Split
 category: tools
 order: 13
-summary: rules, file names and existing files explained
-keywords: split, separate, divide, every page, every n pages, bookmarks, file size, odd, even, file names
+summary: Divide a document into more files, for example by pages, chapters or size.
+keywords: split, split pdf, separate, divide, cut into parts, every page, single pages, every n pages, chapters, bookmarks, file size, too large for e-mail, odd, even, file names
 related: /tools/pages.split, /tools/pages.extract, /help/tools
 ---
-Split separates a document into several PDF files: every page, every few pages, at chosen pages, at bookmarks or by file size. The open document is not changed.
+Split divides a document into several PDF files: a file of every page or of every few pages, a file per chapter, or files small enough for an e-mail. The open document is not changed, so the tool works with a locked document too. To take only some pages out, use [Extract Pages](/help/tool-pages-extract).
 
 ### Step by step
 
-1. Choose the rule in **Split** of the toolbar. **Files to create** lists the files with their pages and names, the preview shows a card of each file with its pages. Click a file in the list to show its card.
-2. With **Every N pages**, type the number into the field **pages per file** of the toolbar; with **By file size**, the size into the field **MB**.
-3. With **At selected pages**, click between two pages in the preview: a new file starts there, the dot below each page shows its file. Click the cut line to remove it, or edit the numbers in **Cuts**. **Clear Cuts** removes every cut. Closing the tool with cuts asks first, also when you close the tab or the window or open another tool; the other rules ask nothing.
-4. With **At bookmarks**, check the bookmarks in **Start a new file at**; **Top level** chooses the bookmarks of the top level.
-5. Choose the folder, the file name and what happens with existing files in **Output files**. The line under the name shows the first and the last name.
-6. Press **Split into Files**. The files are written one after another, the card **Writing the files** shows which one; the files already written are marked **Written**. **Stop** ends the export after the file, which is being written.
+1. Open the document, click **Tools** in its toolbar and choose **Split**. Or press **Ctrl+K**, type *split* and choose the document on the page of the tool. The middle shows a card for each file that will be created, with its pages; **Files to create** on the left lists the same files.
+2. Choose the rule in the menu **Split** of the toolbar, see [The rules](#the-rules). The tool starts with **Every N pages** and 10 pages per file; type your number into the field **pages per file** next to the menu.
+3. Check **Files to create**. Click a file in the list to show its card.
+4. In **Output files** on the right, choose the **Folder** and the **File name**, see [File names](#file-names). The box below the name shows the first and the last name you will get.
+5. Click **Split into … Files** (or press **Ctrl+Enter**). The files are written into the folder at once. The files that are done have the mark **Written**; **Stop** ends the job and keeps them.
+6. The dialog at the end lists the files. **Open Folder** shows them.
 
 ### The rules
 
-| Split | New file starts |
-| --- | --- |
-| Every page | at every page |
-| Every N pages | after the number of pages of **Pages per file** (10 by default); the last file can be shorter |
-| At selected pages | at the pages of **New file starts at pages**, such as `10, 20, 35` |
-| At bookmarks | at the page of each top-level bookmark, or of the bookmarks you check; the pages before the first bookmark join the first file |
-| By file size | when the file would be larger than **File size** (10 MB by default); a single page larger than that is a file of its own |
-| Odd and even pages | two files: the odd pages and the even pages |
+| Split | A new file starts | What to set |
+| --- | --- | --- |
+| **Every page** | At every page | Nothing |
+| **Every N pages** | After the number of pages you type; the last file can be shorter | The field **pages per file** in the toolbar, 10 by default |
+| **At selected pages** | Where you put a cut | Click between two pages, see below |
+| **At bookmarks** | At the pages of the bookmarks, for example at every chapter | Check the bookmarks in **Start a new file at** on the left |
+| **By file size** | When the file would be larger than the size you type. The sizes are estimated, so a file can be a little larger or smaller. One page that is larger alone is a file of its own | The field **MB** in the toolbar, 10 by default (0.1 to 2047) |
+| **Odd and even pages** | Two files: the odd pages and the even pages | Nothing |
 
-At most 10,000 files are created at once. **Optimize** can encode the images of the files again to make them smaller: **Prefer quality** reduces them to 200 dpi, **Minimum size** to 110 dpi with stronger JPEG compression.
+**Pages to split** on the left leaves pages out: choose for example **Range** with `5-40`, and only these pages get into the files (see [Choose pages](/help/tools#choose-pages)). It is not shown for **At bookmarks**.
 
-The size of the page thumbnails is chosen in **Thumbnails**; Split starts with **Small**, a size you choose is kept for the next time.
+#### Split at selected pages
+
+1. Choose **At selected pages** in the menu **Split**.
+2. Click the gap between two pages. A line shows the cut: a new file starts with the page after it. The color of the dot below each page shows its file.
+3. Click the line to remove the cut. **Clear Cuts** in the toolbar removes all of them.
+
+You can also type the numbers of the pages with which a new file starts into **New file starts at pages** on the right, for example `10, 20, 35`.
+
+#### Split into chapters
+
+1. Choose **At bookmarks** in the menu **Split**.
+2. The bookmarks of the top level are checked. The tool uses the outline of the document (its table of contents), not the bookmarks you have added in the sidebar. Check or uncheck others by a click or by **Space**; **Top level** goes back to the first choice. The pages before the first bookmark join the first file.
+3. Type `##_{group_name}` into **File name** to name the files after the bookmarks, for example `01_Introduction.pdf`.
 
 ### File names
 
-The file name is a pattern; the extension `.pdf` is added.
+The name is a pattern, the extension `.pdf` is added. **Name tokens** above the field lists the tokens; a click puts one into the name.
 
 | In the name | Is replaced by |
 | --- | --- |
-| `#` | the number of the file, `##` pads it with zeros (`01`, `02`, …) |
-| `@` | the number of the first page of the file |
-| `{source_base}` | the name of the document without its extension |
-| `{group_name}` | the title of the bookmark (At bookmarks) |
-| `{date}` | the date of the export |
+| `#` | The number of the file; `##` adds zeros (`01`, `02`, …) |
+| `@` | The number of the first page of the file |
+| `{source_base}` | The name of the document without `.pdf` |
+| `{group_name}` | The title of the bookmark (**At bookmarks**) |
+| `{date}` | The date of today, for example `2026-12-24` |
 
-Characters, which cannot be in a file name, are replaced by `_`. When two files would get the same name, the tool says so before anything is written: the files are marked **Duplicate name** and **Split into Files** stays disabled until the names differ.
+The default `{source_base}_#` makes `Report_1.pdf`, `Report_2.pdf` and so on from *Report.pdf*. A character that cannot be in a file name is replaced by `_`. An empty **Folder** is the folder of the document.
 
 ### Existing files
 
-| Existing files | What happens |
+**Existing files** says what happens when the folder has a file of the same name already:
+
+| Choice | What happens |
 | --- | --- |
-| Ask | At the first file, which exists, the tool asks: **Overwrite**, **Skip**, **Rename** or **Stop Export**; the answer can apply to all other files |
-| Overwrite | The existing files are replaced |
-| Skip | The existing files are kept, these files are not written |
-| Rename | The new files get ` (2)`, ` (3)`, … in their names |
+| **Ask** (default) | The tool asks at the first such file: **Overwrite**, **Skip**, **Rename** or **Stop Export**. **Do the same for the other … files** uses the answer for the rest |
+| **Overwrite** | The old files are replaced |
+| **Skip** | The old files stay, these files are not written |
+| **Rename** | The new files get ` (2)`, ` (3)`, … in their names |
 
-The open document and the other open documents are never overwritten.
+A document that is open in PDF4QT is never overwritten.
 
-### The result
+### Smaller pictures in the new files
 
-- Every file is a new document: its pages keep their content, annotations, form fields, links, page labels and the bookmarks of its pages. Attachments of the document are only in the first file.
-- Signatures are not kept, because a part of a signed document is not the signed document; the empty signature fields stay.
-- When the export finishes, **Open Folder** shows the files. A stopped export lists what was written and offers **Delete Written Files**.
-- A document protected by permissions must allow assembling it.
+**Optimize** in the toolbar is **Off** by default: the pictures are copied as they are. **Prefer quality** reduces large pictures to 200 dpi, **Minimum size** to 110 dpi with a stronger compression. **Thumbnails** changes only the size of the pages in the preview.
+
+### What the new files keep
+
+- Text, pictures, comments, form fields, links between the pages of the file, page labels and the bookmarks of its pages are kept. A link to a page in another file is removed.
+- Files attached to the document are only in the first file.
+- Digital signatures are removed, because a part of a signed document is not the signed document. The signature fields stay empty.
+- Tags for accessibility are removed, and the result says so.
+- The new files are not protected by a password.
+
+### When something does not work
+
+| What you see | What to do |
+| --- | --- |
+| *The names must differ* and the mark **Duplicate name** | More files would get the same name. Add `#` to **File name** |
+| *The document has no bookmarks* | Choose another rule |
+| *Check at least one bookmark* | No bookmark is checked in **Start a new file at**. Check one, or click **Top level** |
+| *No file will be created* | No page is chosen in **Pages to split**, or a field has a wrong value; with **At bookmarks**, no checked bookmark leads to a page |
+| *The pages would be split into more than 10,000 files* | Choose more pages per file |
+| *Discard the … cuts?* when you leave the tool | Your cuts would be lost. **Keep Splitting** returns to the tool |
+| **Owner password for …** | The author restricts printing, copying or changing the document, and the new files would not keep the restriction. See [The document does not allow it](/help/tools#the-document-does-not-allow-it) |

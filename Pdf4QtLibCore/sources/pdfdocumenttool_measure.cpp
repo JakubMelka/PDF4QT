@@ -209,7 +209,7 @@ PDFDocumentToolParameterDefinitions PDFDocumentToolMeasure::getParameters() cons
     modes.push_back({ QString::fromLatin1(MODE_ADD), QT_TR_NOOP("Add as annotations"), QT_TR_NOOP("The measurements become measurement annotations of the document") });
     definitions.push_back(Definition::createEnum(tr, QString::fromLatin1(PARAMETER_MODE), QT_TR_NOOP("Mode"), QT_TR_NOOP("What is done with the measurements"), std::move(modes), QString::fromLatin1(MODE_LIST)));
 
-    definitions.push_back(Definition::createPageSelection(tr, QString::fromLatin1(PARAMETER_PAGES), QT_TR_NOOP("Pages"), QT_TR_NOOP("Pages, whose measurement annotations and viewports are listed")));
+    definitions.push_back(Definition::createPageSelection(tr, QString::fromLatin1(PARAMETER_PAGES), QT_TR_NOOP("Pages"), QT_TR_NOOP("Pages, whose measurement annotations and viewports are listed")).setStored(false));
     definitions.push_back(Definition::createString(tr, QString::fromLatin1(PARAMETER_MEASUREMENTS), QT_TR_NOOP("Measurements"),
                                                    QT_TR_NOOP("JSON array of the measurements: [{\"page\": 1, \"kind\": \"distance\", \"points\": [[x, y], [x, y]], \"scale\": {\"paperValue\": 1, \"paperUnit\": \"mm\", \"realValue\": 50, \"realUnit\": \"mm\"}}] in points of the page, the origin at its lower left corner"),
                                                    QString()).setStructuredData(true).setMaximumLength(MAXIMUM_MEASUREMENTS_LENGTH).setStored(false));
@@ -242,9 +242,9 @@ PDFDocumentToolParameterDefinitions PDFDocumentToolMeasure::getParameters() cons
     definitions.push_back(Definition::createEnum(tr, QString::fromLatin1(PARAMETER_KIND), QT_TR_NOOP("Kind of measurement"), QT_TR_NOOP("What a drawing on the page measures"), std::move(kinds), QString::fromLatin1(DRAW_LINEAR)).setPanelOnly(true));
 
     std::vector<PDFDocumentToolParameterOption> storages;
-    storages.push_back({ QString::fromLatin1(STORAGE_TEMPORARY), QT_TR_NOOP("Temporary measurements"), QT_TR_NOOP("Drawn over the document and lost when it is closed. They always use the current scale; the document is not changed."), QStringLiteral("pin-off") });
+    storages.push_back({ QString::fromLatin1(STORAGE_TEMPORARY), QT_TR_NOOP("Temporary measurements"), QT_TR_NOOP("Drawn over the document and lost when the tool is closed. They always use the current scale; the document is not changed."), QStringLiteral("pin-off") });
     storages.push_back({ QString::fromLatin1(STORAGE_ANNOTATIONS), QT_TR_NOOP("Annotations in the document"), QT_TR_NOOP("Every measurement is added to the document as a measurement annotation. The scale used is stored in it."), QStringLiteral("message-square") });
-    definitions.push_back(Definition::createEnum(tr, QString::fromLatin1(PARAMETER_STORAGE), QT_TR_NOOP("Storage"), QT_TR_NOOP("Where new measurements are kept"), std::move(storages), QString::fromLatin1(STORAGE_TEMPORARY)).setPanelOnly(true));
+    definitions.push_back(Definition::createEnum(tr, QString::fromLatin1(PARAMETER_STORAGE), QT_TR_NOOP("Storage"), QT_TR_NOOP("Where new measurements are kept"), std::move(storages), QString::fromLatin1(STORAGE_TEMPORARY)).setStored(false).setPanelOnly(true));
     definitions.push_back(Definition::createBool(tr, QString::fromLatin1(PARAMETER_REMEMBER_SCALE), QT_TR_NOOP("Remember the scale per document"), QT_TR_NOOP("The scale of a document is remembered for it"), true).setPanelOnly(true));
     return definitions;
 }

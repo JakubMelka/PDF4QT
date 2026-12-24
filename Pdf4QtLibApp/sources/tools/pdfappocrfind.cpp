@@ -124,6 +124,16 @@ public:
         return int(qBound(qint64(0), count, qint64(std::numeric_limits<int>::max())));
     }
 
+    static QString getPagesText(qint64 pages)
+    {
+        return pages == 1 ? PDFAppOcrFindPart::tr("1 page") : PDFAppOcrFindPart::tr("%Ln pages", nullptr, toCount(pages));
+    }
+
+    static QString getOccurrencesText(qint64 occurrences)
+    {
+        return occurrences == 1 ? PDFAppOcrFindPart::tr("1 occurrence") : PDFAppOcrFindPart::tr("%Ln occurrences", nullptr, toCount(occurrences));
+    }
+
     /// The text holds white space (linear in the text)
     static bool hasSpace(const QString& text)
     {
@@ -315,7 +325,7 @@ void PDFAppOcrFindScopeBox::updateChoices()
         if (currentPage >= 0 && cursor->isReviewPage(currentPage))
         {
             const int words = PDFAppOcrFindPartHelper::toCount(cursor->getPageCounts(currentPage).words);
-            currentText = PDFAppOcrFindPart::tr("Page %1 · %Ln words", nullptr, words).arg(PDFAppLocale::formatNumber(currentPage + 1));
+            currentText = (words == 1 ? PDFAppOcrFindPart::tr("Page %1 · 1 word") : PDFAppOcrFindPart::tr("Page %1 · %Ln words", nullptr, words)).arg(PDFAppLocale::formatNumber(currentPage + 1));
         }
         else if (currentPage >= 0)
         {
@@ -327,14 +337,14 @@ void PDFAppOcrFindScopeBox::updateChoices()
         {
             checkedWithResult += cursor->isReviewPage(pageIndex) ? 1 : 0;
         }
-        checkedText = PDFAppOcrFindPart::tr("%Ln pages, %1 with a result", nullptr, int(state->getCheckedPages().size())).arg(PDFAppLocale::formatNumber(checkedWithResult));
+        checkedText = PDFAppOcrFindPart::tr("%1, %2 with a result").arg(PDFAppOcrFindPartHelper::getPagesText(qint64(state->getCheckedPages().size())), PDFAppLocale::formatNumber(checkedWithResult));
 
         int withResult = 0;
         for (const PDFInteger pageIndex : state->getResultPages())
         {
             withResult += cursor->isReviewPage(pageIndex) ? 1 : 0;
         }
-        allText = PDFAppOcrFindPart::tr("%Ln pages with a result", nullptr, withResult);
+        allText = withResult == 1 ? PDFAppOcrFindPart::tr("1 page with a result") : PDFAppOcrFindPart::tr("%Ln pages with a result", nullptr, withResult);
     }
 
     std::vector<PDFAppOcrChoice> choices;
@@ -1580,7 +1590,7 @@ QString PDFAppOcrFindPart::getReplacingReason()
 
 QString PDFAppOcrFindPart::getReplaceStartedText(qint64 pages)
 {
-    return tr("Replace All has started on %Ln pages.", nullptr, PDFAppOcrFindPartHelper::toCount(pages));
+    return tr("Replace All has started on %1.").arg(PDFAppOcrFindPartHelper::getPagesText(pages));
 }
 
 QString PDFAppOcrFindPart::getReplaceProgressText(int percent)
@@ -1599,15 +1609,14 @@ QString PDFAppOcrFindPart::getInfoText(const PDFAppOcrFindInfo& info)
             break;
 
         case Kind::Searching:
-            return tr("Searching… %1 of %Ln pages", nullptr, Helper::toCount(info.totalPages)).arg(PDFAppLocale::formatNumber(info.pages));
+            return tr("Searching… %1 of %2").arg(PDFAppLocale::formatNumber(info.pages), Helper::getPagesText(info.totalPages));
 
         case Kind::Found:
         {
             // Frame 83: "Found on page 3, word 7 of the line “This chapter summarizes…”. 2 occurrences on this page."
             const QString found = tr("Found on page %1, word %2 of the line “%3”.").arg(PDFAppLocale::formatNumber(info.pageIndex + 1), PDFAppLocale::formatNumber(info.wordNumber), info.lineStart);
-            const QString occurrences = info.scope == PDFAppOcrFindScope::CurrentPage ? tr("%Ln occurrences on this page.", nullptr, Helper::toCount(info.occurrences))
-                                                                                      : tr("%1 on %2.").arg(tr("%Ln occurrences", nullptr, Helper::toCount(info.occurrences)),
-                                                                                                            tr("%Ln pages", nullptr, Helper::toCount(info.pages)));
+            const QString occurrences = info.scope == PDFAppOcrFindScope::CurrentPage ? tr("%1 on this page.").arg(Helper::getOccurrencesText(info.occurrences))
+                                                                                      : tr("%1 on %2.").arg(Helper::getOccurrencesText(info.occurrences), Helper::getPagesText(info.pages));
             return found + QChar(' ') + occurrences;
         }
 
@@ -1644,7 +1653,7 @@ QString PDFAppOcrFindPart::getInfoText(const PDFAppOcrFindInfo& info)
             QStringList texts;
             if (info.kind == Kind::Replaced)
             {
-                texts << tr("%1 replaced on %2.").arg(tr("%Ln occurrences", nullptr, Helper::toCount(info.occurrences)), tr("%Ln pages", nullptr, Helper::toCount(info.pages)));
+                texts << tr("%1 replaced on %2.").arg(Helper::getOccurrencesText(info.occurrences), Helper::getPagesText(info.pages));
                 if (info.isRecounted)
                 {
                     texts << getRecountedText();
@@ -1685,7 +1694,7 @@ QString PDFAppOcrFindPart::getStatusText(const PDFAppOcrFindInfo& info)
         case PDFAppOcrFindInfo::Kind::NotFound:
             return tr("“%1” was not found").arg(info.text);
         case PDFAppOcrFindInfo::Kind::Replaced:
-            return tr("%Ln occurrences replaced", nullptr, PDFAppOcrFindPartHelper::toCount(info.occurrences));
+            return tr("%1 replaced").arg(PDFAppOcrFindPartHelper::getOccurrencesText(info.occurrences));
         case PDFAppOcrFindInfo::Kind::NothingReplaced:
         case PDFAppOcrFindInfo::Kind::Refused:
         case PDFAppOcrFindInfo::Kind::ReplaceStopped:
@@ -1705,9 +1714,9 @@ QString PDFAppOcrFindPart::getDialogTitle(qint64 occurrences, const QString& tex
     if (replacement.isEmpty())
     {
         // R11a-13, R11b-16: an empty replacement removes the occurrences
-        return tr("Remove %1 of “%2” on %3?").arg(tr("%Ln occurrences", nullptr, Helper::toCount(occurrences)), text, tr("%Ln pages", nullptr, Helper::toCount(pages)));
+        return tr("Remove %1 of “%2” on %3?").arg(Helper::getOccurrencesText(occurrences), text, Helper::getPagesText(pages));
     }
-    return tr("Replace %1 of “%2” with “%3” on %4?").arg(tr("%Ln occurrences", nullptr, Helper::toCount(occurrences)), text, replacement, tr("%Ln pages", nullptr, Helper::toCount(pages)));
+    return tr("Replace %1 of “%2” with “%3” on %4?").arg(Helper::getOccurrencesText(occurrences), text, replacement, Helper::getPagesText(pages));
 }
 
 QString PDFAppOcrFindPart::getDialogText()
@@ -1737,12 +1746,12 @@ QString PDFAppOcrFindPart::getRecountedText()
 
 QString PDFAppOcrFindPart::getMoreRowsText(qint64 count)
 {
-    return tr("… and %Ln more occurrences", nullptr, PDFAppOcrFindPartHelper::toCount(count));
+    return count == 1 ? tr("… and 1 more occurrence") : tr("… and %Ln more occurrences", nullptr, PDFAppOcrFindPartHelper::toCount(count));
 }
 
 QString PDFAppOcrFindPart::getMoreLeftOutText(qint64 count)
 {
-    return tr("%Ln pages with an occurrence are left out.", nullptr, PDFAppOcrFindPartHelper::toCount(count));
+    return count == 1 ? tr("1 page with an occurrence is left out.") : tr("%Ln pages with an occurrence are left out.", nullptr, PDFAppOcrFindPartHelper::toCount(count));
 }
 
 QString PDFAppOcrFindPart::getLineStart(const QString& lineText)

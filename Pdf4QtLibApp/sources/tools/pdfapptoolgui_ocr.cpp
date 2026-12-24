@@ -774,6 +774,9 @@ void PDFAppToolGUIOcr::fillResultInput(PDFAppToolResultInput* input) const
     const QJsonArray removed = input->result.data.value(QStringLiteral("conformanceRemoved")).toArray();
     if (!removed.isEmpty() && !input->result.documents.empty())
     {
+        // The reason of Only a copy says it, the warning of the core would say it twice
+        input->warnings.removeAll(PDFDocumentToolOcr::getConformanceRemovedText(input->result.data.value(QStringLiteral("conformanceRemoved")).toVariant().toStringList()));
+
         QStringList declarations;
         for (const QJsonValue& value : removed)
         {
@@ -1716,7 +1719,7 @@ QString PDFAppToolGUIOcr::getPopupStatusText()
 QString PDFAppToolGUIOcr::getReviewFinishedStatusText(qint64 reviewedWords)
 {
     // Frame 82: "Review finished: 128 words reviewed"
-    return tr("Review finished: %Ln words reviewed", nullptr, int(qBound(qint64(0), reviewedWords, qint64(std::numeric_limits<int>::max()))));
+    return reviewedWords == 1 ? tr("Review finished: 1 word reviewed") : tr("Review finished: %Ln words reviewed", nullptr, int(qBound(qint64(0), reviewedWords, qint64(std::numeric_limits<int>::max()))));
 }
 
 QString PDFAppToolGUIOcr::getFindStatusText(const QString& partText)
@@ -1734,7 +1737,8 @@ QString PDFAppToolGUIOcr::getLoadedLayerTitle()
 QString PDFAppToolGUIOcr::getLoadedLayerText(int pages)
 {
     // Frame 110
-    return tr("The text layer of %Ln pages was read from the document, so the text can be corrected without a new recognition. Without saved review data the confidence is unknown and every word is to review; Confirm all on page… confirms a page at once.", nullptr, pages);
+    return pages == 1 ? tr("The text layer of 1 page was read from the document, so the text can be corrected without a new recognition. Without saved review data the confidence is unknown and every word is to review; Confirm all on page… confirms the page at once.")
+                      : tr("The text layer of %Ln pages was read from the document, so the text can be corrected without a new recognition. Without saved review data the confidence is unknown and every word is to review; Confirm all on page… confirms a page at once.", nullptr, pages);
 }
 
 QString PDFAppToolGUIOcr::getGoToPageTitle()

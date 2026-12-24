@@ -276,6 +276,15 @@ void DocumentToolSplitTest::splitAtBookmarks()
     QVERIFY(!PDFDocumentToolSplit::createFiles(&document, parameters, &error));
     QCOMPARE(error, QStringLiteral("The bookmarks are \"top-level\" or their numbers from 1 to 4."));
 
+    // No bookmark is no "top level" (the review of the manual, D3-2); a missing parameter keeps its default
+    parameters.insert("bookmarks", QString());
+    QVERIFY(!PDFDocumentToolSplit::createFiles(&document, parameters, &error));
+    QCOMPARE(error, QStringLiteral("Check at least one bookmark."));
+    parameters.remove("bookmarks");
+    files = PDFDocumentToolSplit::createFiles(&document, parameters, &error);
+    QVERIFY2(files, qPrintable(error));
+    QCOMPARE(files->size(), size_t(3));
+
     const PDFDocument withoutOutline = MergeTestPdf::createPages("", 3).read();
     QVERIFY(!PDFDocumentToolSplit::createFiles(&withoutOutline, { { "rule", "at-bookmarks" } }, &error));
     QCOMPARE(error, QStringLiteral("The document has no bookmarks."));
@@ -363,7 +372,7 @@ void DocumentToolSplitTest::splitDuplicateNames()
     files[2].pages = { 0 };
     QString error;
     QVERIFY(!PDFDocumentToolFileOutput::createFileNames(&files, QStringLiteral("Handbook.pdf"), { { "fileName", "p@" } }, QDate(), &error));
-    QCOMPARE(error, QStringLiteral("1 files would have the same name as another file"));
+    QCOMPARE(error, QStringLiteral("1 file would have the same name as another file"));
 }
 
 void DocumentToolSplitTest::splitTooManyFiles()

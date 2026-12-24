@@ -660,7 +660,7 @@ void PDFAppToolPageRangeField::updateStatus()
     }
     const int count = PDFAppInsertToolGUIHelper::toInt(PDFInteger(m_pages.size()));
     m_status->setText(m_pages.empty() ? tr("No page selected")
-                                      : tr("%1 of %Ln pages selected", nullptr, PDFAppInsertToolGUIHelper::toInt(m_pageCount)).arg(PDFAppLocale::formatNumber(count)));
+                                      : tr("%1 of %2 selected").arg(PDFAppLocale::formatNumber(count), PDFAppInsertToolGUIHelper::pages(m_pageCount)));
     m_status->setTextColor(PDFThemeColors::TextAccent);
 }
 
@@ -4720,7 +4720,7 @@ void PDFAppAddImageToolGUI::updatePageRows()
         }
         else if (id == QLatin1String(PDFDocumentToolAddImage::SIZE_FIT_TO_IMAGE))
         {
-            row->setDescription(tr("The page is exactly as large as the image"));
+            row->setDescription(tr("The page is as large as the image with its margins"));
         }
         else if (id == QLatin1String(PDFDocumentToolAddImage::SIZE_CUSTOM))
         {

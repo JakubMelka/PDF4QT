@@ -647,8 +647,9 @@ public:
     /// the engine shows no selection - while running)
     virtual SelectionOutline getSelectionOutline(const PDFAnnotation* annotation) const override;
 
-    /// Preview result shows the copy: the view does not draw the marks of the list (their /C border,
-    /// owner 2026-11-18), the overlay fills their boxes
+    /// Preview result shows the copy: the view draws no annotation - not the marks (their /C border, owner
+    /// 2026-11-18; the overlay fills their boxes), not the comments nor the filled form fields, which the copy
+    /// does not carry over
     virtual bool isAnnotationShown(const PDFAnnotation* annotation) const override;
 
     /// A move, a resize, a nudge or a removal of a mark on the canvas: one commit of the tool

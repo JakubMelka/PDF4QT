@@ -701,7 +701,7 @@ QString PDFAppToolGUIRotatePages::getGridHeaderText() const
 {
     // 389:20437 "3 of 48 pages will be turned"
     const int pageCount = int(getPageCount());
-    return tr("%1 of %Ln pages will be turned", nullptr, pageCount).arg(PDFAppLocale::formatNumber(qint64(m_turns.size())));
+    return tr("%1 of %2 will be turned").arg(PDFAppLocale::formatNumber(qint64(m_turns.size())), PDFDocumentToolFormat::formatPageCount(pageCount));
 }
 
 QString PDFAppToolGUIRotatePages::getGridHintText() const
@@ -959,7 +959,7 @@ void PDFAppToolGUIRotatePages::describeRightPanel(PDFAppToolPanelBuilder& builde
     m_summary->addRow(tr("Other pages"), QString());
     builder.endSection();
     m_callout = builder.addCallout(PDFAccentHue::Blue, QStringLiteral("info"), tr("The pages are turned in the file"),
-                                   tr("Rotate Pages changes the document for everyone who opens it. To turn only what you see, use View ▸ Rotate – that is not saved."));
+                                   tr("Rotate Pages changes the document for everyone who opens it. To turn only what you see, use Rotate left or Rotate right in the panel View – that is not saved."));
     updateAll();
 }
 
@@ -1009,6 +1009,10 @@ QString PDFAppToolGUIRotatePages::getConfirmText() const
 {
     // btn-confirm 389:20202 "Rotate 3 Pages"; K15: without a turn "Rotate Pages" disabled
     const int count = int(m_turns.size());
+    if (count == 1)
+    {
+        return tr("Rotate 1 Page");
+    }
     return count > 0 ? tr("Rotate %Ln Pages", nullptr, count) : tr("Rotate Pages");
 }
 
@@ -1036,9 +1040,9 @@ QString PDFAppToolGUIRotatePages::getStatusText() const
     const QString title = tool ? tool->getTitle() : QString();
     if (turns.size() > 1)
     {
-        return tr("%1 · %Ln pages turned · the rotation is saved in the document", nullptr, count).arg(title);
+        return tr("%1 · %2 turned · the rotation is saved in the document").arg(title, PDFDocumentToolFormat::formatPageCount(count));
     }
-    return tr("%1 · %Ln pages turned %2 · the rotation is saved in the document", nullptr, count).arg(title, rotation);
+    return tr("%1 · %2 turned %3 · the rotation is saved in the document").arg(title, PDFDocumentToolFormat::formatPageCount(count), rotation);
 }
 
 void PDFAppToolGUIRotatePages::fillResultInput(PDFAppToolResultInput* input) const
@@ -1085,13 +1089,18 @@ QString PDFAppToolGUIRemovePages::getGridHeaderText() const
     {
         return tr("No page would stay");
     }
+    return getStayingPagesText(int(getPageCount()) - int(getTargetPages().size()));
+}
+
+QString PDFAppToolGUIRemovePages::getStayingPagesText(int count) const
+{
     const int pageCount = int(getPageCount());
-    return tr("%1 of %Ln pages stay", nullptr, pageCount).arg(PDFAppLocale::formatNumber(qint64(pageCount) - qint64(getTargetPages().size())));
+    return (count == 1 ? tr("%1 of %2 stays") : tr("%1 of %2 stay")).arg(PDFAppLocale::formatNumber(count), PDFDocumentToolFormat::formatPageCount(pageCount));
 }
 
 QString PDFAppToolGUIRemovePages::getGridHintText() const
 {
-    return tr("Click a page to mark it or keep it; Shift and Ctrl select more pages. Marked pages stay visible until you confirm.");
+    return tr("Click a page to mark it or keep it; Shift marks all pages up to the clicked one. Marked pages stay visible until you confirm.");
 }
 
 std::vector<PDFInteger> PDFAppToolGUIRemovePages::getPendingPages() const
@@ -1210,9 +1219,9 @@ void PDFAppToolGUIRemovePages::updatePanels()
     {
         // 388:21459 "4 pages · 4–6, 20", "44 pages"; every page: "48 pages", "0 pages"
         const int count = int(pages.size());
-        const QString removed = tr("%Ln pages", nullptr, count);
+        const QString removed = PDFDocumentToolFormat::formatPageCount(count);
         m_summary->setValue(0, pages.empty() || isAll ? removed : tr("%1 · %2").arg(removed, PDFAppLocale::formatPageNumbers(pages)));
-        m_summary->setValue(1, tr("%Ln pages", nullptr, int(getPageCount()) - count));
+        m_summary->setValue(1, PDFDocumentToolFormat::formatPageCount(int(getPageCount()) - count));
     }
 }
 
@@ -1227,7 +1236,11 @@ QString PDFAppToolGUIRemovePages::getConfirmText() const
 {
     // 388:20639 "Remove 4 Pages", 388:21491 "Remove Pages" disabled
     const int count = int(getTargetPages().size());
-    return count > 0 && !isEveryPageMarked() ? tr("Remove %Ln Pages", nullptr, count) : tr("Remove Pages");
+    if (count == 0 || isEveryPageMarked())
+    {
+        return tr("Remove Pages");
+    }
+    return count == 1 ? tr("Remove 1 Page") : tr("Remove %Ln Pages", nullptr, count);
 }
 
 bool PDFAppToolGUIRemovePages::isConfirmEnabled() const
@@ -1252,9 +1265,7 @@ QString PDFAppToolGUIRemovePages::getStatusText() const
     }
 
     // 388:20650 "Remove Pages · 4 pages will be removed · 44 of 48 pages stay"
-    const int pageCount = int(getPageCount());
-    return tr("%1 · %Ln pages will be removed", nullptr, count).arg(title) + QStringLiteral(" · ") +
-           tr("%1 of %Ln pages stay", nullptr, pageCount).arg(PDFAppLocale::formatNumber(qint64(pageCount - count)));
+    return tr("%1 · %2 will be removed").arg(title, PDFDocumentToolFormat::formatPageCount(count)) + QStringLiteral(" · ") + getStayingPagesText(int(getPageCount()) - count);
 }
 
 void PDFAppToolGUIRemovePages::fillResultInput(PDFAppToolResultInput* input) const

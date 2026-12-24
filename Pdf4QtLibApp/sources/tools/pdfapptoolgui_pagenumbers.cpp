@@ -1444,13 +1444,13 @@ void PDFAppPageNumbersToolGUI::updateRightPanel(const PDFDocumentToolPageNumberS
         {
             pages = !selection || !selection->pages.isEmpty() ? tr("Invalid range") : tr("No page selected");
         }
-        else if (isAll)
+        else if (isAll && count > 1)
         {
             pages = tr("All %Ln pages", nullptr, count);
         }
         else
         {
-            pages = tr("%Ln pages", nullptr, count);
+            pages = PDFDocumentToolFormat::formatPageCount(count);
         }
 
         QString position = tr("Not placed yet");
@@ -1668,7 +1668,7 @@ void PDFAppPageNumbersToolGUI::fillResultInput(PDFAppToolResultInput* input) con
     const int count = input->result.data.value(QStringLiteral("numberedCount")).toInt();
     if (count > 0)
     {
-        input->title = tr("Page numbers added to %Ln pages", nullptr, count);
+        input->title = tr("Page numbers added to %1").arg(PDFDocumentToolFormat::formatPageCount(count));
     }
     input->subtitle = tr("Nothing has been written yet – choose what to do with the result.");
     if (m_canvas)

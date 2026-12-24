@@ -391,10 +391,10 @@ void AppToolContentHelpTest::helpSectionsInOrder()
         QCOMPARE(heading.level, 3);
         headings << heading.text;
     }
-    const QStringList expected = { QStringLiteral("Step by step"), QStringLiteral("Objects and selection"), QStringLiteral("Text"),
+    const QStringList expected = { QStringLiteral("Step by step"), QStringLiteral("Frequent tasks"), QStringLiteral("Objects and selection"), QStringLiteral("Text"),
                                    QStringLiteral("Shapes and paths"), QStringLiteral("Images"), QStringLiteral("Colors and print"),
                                    QStringLiteral("Layers"), QStringLiteral("Forms, groups and patterns"), QStringLiteral("Tags and reading order"),
-                                   QStringLiteral("Large pages"), QStringLiteral("Keyboard"), QStringLiteral("What the tool does not do"),
+                                   QStringLiteral("Large pages"), QStringLiteral("Keyboard"), QStringLiteral("When something does not work"), QStringLiteral("What the tool does not do"),
                                    QStringLiteral("Good to know") };
     QCOMPARE(headings, expected);
 

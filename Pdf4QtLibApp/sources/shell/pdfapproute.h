@@ -197,8 +197,12 @@ public:
     static PDFAppRoute sponsor();
     static PDFAppRoute help(const QString& topic);
 
-    /// Topic of the manual opened by the command Help (F1)
+    /// Topic of the manual opened by the command Help (F1) on a page without a topic of its own: the guide for a new user
     static QString getDefaultHelpTopic() { return QStringLiteral("getting-started"); }
+
+    /// Topic that shows the way through the whole manual (what the user wants to do and where to read about it): the
+    /// target of the links to the manual itself
+    static QString getManualTopic() { return QStringLiteral("manual"); }
 
     /// Section of Settings (general when empty) with the anchor of a setting
     static PDFAppRoute settings(const QString& section = QString(), const QString& anchor = QString());

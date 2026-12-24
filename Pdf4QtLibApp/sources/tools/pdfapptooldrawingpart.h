@@ -109,6 +109,7 @@ private:
     QPointer<PDFAppToolCard> m_card;
     std::vector<QPointer<PDFTileRow>> m_rows;
     std::vector<QPointer<PDFTileRow>> m_captions;
+    int m_focusedRow = -1;      ///< The row of an element removed by its Delete: the next rebuild gives the focus to this place
 };
 
 /// The style of the drawing (Sign 434:5697 "Style of the text label", Sign by Hand 435:8874 "Pen and
@@ -340,7 +341,10 @@ public:
     /// Removes every element (one Undo step; the GUI asks before, 435:10500)
     void clearAll();
 
-    /// Activates the creation tool of the kind (the next click or drag on a page creates it). The SVG
+    /// Removes the elements (one Undo step); the parts follow from the event loop
+    void removeElements(const std::set<PDFInteger>& ids);
+
+    /// Activates the creation tool of the kind (getKindUsage says how it is drawn). The SVG
     /// image asks for its file first (chooseSvgImage).
     void startElement(ElementKind kind);
 
@@ -390,6 +394,13 @@ public:
     /// The title and the icon of a kind (the menus, the rows)
     static QString getKindTitle(ElementKind kind);
     static QString getKindDescription(ElementKind kind);
+
+    /// How the creation tool of the kind takes the mouse ("Click two opposite corners of the rectangle on the
+    /// page"), the hint of the canvas while it is active (D6-8 of the review of the manual)
+    static QString getKindUsage(ElementKind kind);
+
+    /// getKindUsage of the active creation tool, empty = none is active
+    QString getActiveUsage() const;
     static QString getKindIconName(ElementKind kind);
 
     /// The text of a text label (the double click, R6-24): a dialog asks for it; one Undo step

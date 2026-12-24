@@ -2621,6 +2621,13 @@ void PDFAppMainWindow::saveLastSession()
         }
     }
 
+    // A window without documents keeps the last session of before: a start only to
+    // look into the settings does not take the documents of yesterday away
+    if (documents.empty())
+    {
+        return;
+    }
+
     const PDFDatabaseError error = m_context->getWorkspaces().saveLastSession(documents);
     if (error.isError())
     {

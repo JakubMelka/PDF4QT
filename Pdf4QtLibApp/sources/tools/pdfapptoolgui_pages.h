@@ -371,6 +371,9 @@ public:
     /// Every page is marked (388:21466)
     bool isEveryPageMarked() const;
 
+    /// "44 of 48 pages stay" (388:20650), "1 of 2 pages stays"
+    QString getStayingPagesText(int count) const;
+
     QToolButton* getKeepAllButton() const { return m_keepAll.data(); }
     PDFKeyValueList* getSummary() const { return m_summary.data(); }
     PDFAppToolCallout* getAllPagesCallout() const { return m_allPagesCallout.data(); }

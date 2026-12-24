@@ -26,6 +26,7 @@
 // kept result and the export of its table.
 
 #include "apptoolshellfixture.h"
+#include "outputpreviewtestpdf.h"
 #include "pdfappdocument.h"
 #include "pdfappdocumenttab.h"
 #include "pdfapplocale.h"
@@ -111,6 +112,7 @@ private slots:
     void runKeepsResultAndExports();
     void runToolOwnsTheCollector();
     void accessibleTable();
+    void spotInksOverTheLimit();
     void screenshots();
 };
 
@@ -431,6 +433,55 @@ void AppToolInkCoverageTest::screenshots()
         fixture.closeMessageBoxes();
         QVERIFY2(leaks.isEmpty(), qPrintable(leaks.join(QStringLiteral(", "))));
     }
+}
+
+void AppToolInkCoverageTest::spotInksOverTheLimit()
+{
+    // The review of the manual, D7-4: only 26 spot inks have their separations - the panel says how many and which
+    // ones are not in the table, and its hint does not promise every spot ink
+    using H = AppToolInkCoverageTestHelper;
+    AppToolShellFixture fixture;
+    QByteArray colorSpaces;
+    for (int i = 1; i <= 28; ++i)
+    {
+        colorSpaces += "/CS" + QByteArray::number(i) + " " + OutputPreviewTestPdf::separation("Spot" + QByteArray::number(i)) + " ";
+    }
+    OutputPreviewTestPdf pdf;
+    pdf.addPage("/CS27 cs 1 scn 0 0 100 100 re f", "<< /ColorSpace << " + colorSpaces + " >> >>");
+    QFile file(fixture.path(QStringLiteral("Spots.pdf")));
+    QVERIFY(file.open(QIODevice::WriteOnly) && file.write(pdf.write()) > 0);
+    file.close();
+    pdf::PDFAppDocumentTab* tab = fixture.open(file.fileName());
+    QVERIFY(tab && AppToolShellFixture::waitFor([tab]() { return tab->getDocument()->isReady(); }));
+    pdf::PDFDocumentToolShell* shell = fixture.openTool(tab, QString::fromLatin1(H::TOOL_ID));
+    pdf::PDFAppToolGUIInkCoverage* gui = H::gui(shell);
+    QVERIFY(gui);
+
+    QStringList hints;
+    for (const pdf::PDFAppParagraph* paragraph : fixture.window->findChildren<pdf::PDFAppParagraph*>())
+    {
+        if (paragraph->isVisible())
+        {
+            hints << paragraph->text();
+        }
+    }
+    QVERIFY2(hints.contains(QStringLiteral("The four process inks and at most 26 spot inks of the document are measured. Layers are evaluated as for printing.")), qPrintable(hints.join(QLatin1Char('\n'))));
+
+    shell->getToolbar()->getConfirmButton()->click();
+    QVERIFY(AppToolShellFixture::waitFor([shell, gui]() { return shell->getState() == pdf::PDFDocumentToolShell::State::Editing && gui->getContent() != pdf::PDFAppToolGUIInkCoverage::Content::Running; }));
+    AppToolShellFixture::settle();
+    QCOMPARE(gui->getContent(), pdf::PDFAppToolGUIInkCoverage::Content::Result);
+    QCOMPARE(gui->getTableData().getSpotCount(), 26);
+    QStringList rows;
+    for (int i = 0; i < gui->getSummaryRows()->getRowCount(); ++i)
+    {
+        rows << gui->getSummaryRows()->getKey(i) + QStringLiteral(": ") + gui->getSummaryRows()->getValue(i);
+    }
+    QVERIFY2(rows.contains(QStringLiteral("Not measured: 2 spot inks")), qPrintable(rows.join(QLatin1Char('\n'))));
+    QVERIFY(gui->getCallout()->isVisible());
+    QCOMPARE(gui->getCallout()->getTitleLabel()->text(), QStringLiteral("2 spot inks are not measured"));
+    QCOMPARE(gui->getCallout()->getTextLabel()->text(), QStringLiteral("At most 26 spot inks can be measured. Not in the table: Spot27, Spot28."));
+    fixture.screenshot(QStringLiteral("review-ink-coverage-spots"));
 }
 
 QTEST_MAIN(AppToolInkCoverageTest)

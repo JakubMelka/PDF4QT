@@ -33,6 +33,7 @@
 #include "pdfdocumenttoolsearch.h"
 #include "pdfdeferreddeletion.h"
 
+#include "pdfmessagebox.h"
 #include "pdfstylepainter.h"
 #include "pdfstylepainterguard.h"
 #include "pdfthemefonts.h"
@@ -1299,6 +1300,7 @@ void PDFAppSearchController::updateSearch()
     if (!m_data)
     {
         m_data = std::make_unique<PDFAppSearchData>(PDFAppSearchData::load(findContext()));
+        m_data->runnableCommands = PDFAppSearchActions::getRunnableCommands(m_field);
         ++m_dataLoadCount;
     }
     m_data->now = m_now;
@@ -1478,10 +1480,7 @@ void PDFAppSearchController::onResultActivated(const PDFAppSearchResult& result)
             break;
 
         case PDFAppSearchResult::Action::RunCommand:
-            if (!PDFAppSearchActions::runCommand(m_field, result.commandId))
-            {
-                qWarning("The command %s of a search result cannot be run", qPrintable(result.commandId));
-            }
+            PDFAppSearchActions::runCommandOfResult(m_field, result.commandId);
             break;
 
         case PDFAppSearchResult::Action::OpenDocument:
@@ -1750,6 +1749,65 @@ bool PDFAppSearchActions::runCommand(QWidget* widget, const QString& commandId)
     // The command may close the tab or the window (deleted later)
     action->trigger();
     return true;
+}
+
+void PDFAppSearchActions::runCommandOfResult(QWidget* widget, const QString& commandId)
+{
+    // The window is asked before the command (it may delete the widget)
+    PDFAppMainWindow* window = widget ? qobject_cast<PDFAppMainWindow*>(widget->window()) : nullptr;
+    const QAction* action = window ? window->getCommandAction(commandId) : nullptr;
+    if (action && !action->isEnabled())
+    {
+        const PDFAppContext* context = window->getContext();
+        const PDFAppCommandRegistry* registry = context ? context->getCommandRegistry() : nullptr;
+        const PDFAppCommand* command = registry ? registry->findCommand(commandId) : nullptr;
+        PDFMessageBox* box = new PDFMessageBox(PDFThemeIcons::Badge::Information, tr("%1 is not available now").arg(command ? command->getTitle() : commandId),
+                                               tr("The tab in front cannot do this at the moment. The command may need an open document, a selection, or the end of the tool that is open."),
+                                               QDialogButtonBox::Ok, window);
+        box->setObjectName(QStringLiteral("commandNotAvailableBox"));
+        box->setAttribute(Qt::WA_DeleteOnClose);
+        PDFAppMainWindow::prepareDialog(box, window);
+        box->open();
+        return;
+    }
+
+    if (!runCommand(widget, commandId))
+    {
+        qWarning("The command %s of a search result cannot be run", qPrintable(commandId));
+    }
+}
+
+std::optional<QSet<QString>> PDFAppSearchActions::getRunnableCommands(const QWidget* widget)
+{
+    const PDFAppMainWindow* window = widget ? qobject_cast<const PDFAppMainWindow*>(widget->window()) : nullptr;
+    const PDFAppContext* context = window ? window->getContext() : nullptr;
+    if (!context)
+    {
+        return std::nullopt;
+    }
+
+    const PDFAppTab* tab = window->getCurrentTab();
+    for (const QWidget* parent = widget; parent; parent = parent->parentWidget())
+    {
+        if (const PDFAppTab* parentTab = qobject_cast<const PDFAppTab*>(parent))
+        {
+            tab = parentTab;
+            break;
+        }
+    }
+
+    // The tab is asked, not its actions: the actions follow the current tab, which
+    // the tab of a page being opened is not yet
+    QSet<QString> commands;
+    for (const PDFAppCommand* command : context->getCommandRegistry()->getCommands())
+    {
+        const QAction* action = command ? window->getCommandAction(command->id) : nullptr;
+        if (action && (command->scope == PDFAppCommandScope::Window ? action->isEnabled() : tab && tab->isCommandEnabled(command->id)))
+        {
+            commands.insert(command->id);
+        }
+    }
+    return commands;
 }
 
 bool PDFAppSearchActions::openDocument(QWidget* widget, const QString& filePath)

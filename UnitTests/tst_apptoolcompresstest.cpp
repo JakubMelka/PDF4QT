@@ -3078,7 +3078,7 @@ void AppToolCompressTest::startPageGeometry()
     // Read the manual: the link row of 50 in the card of padding 6
     pdf::PDFLinkRow* link = page->getManualLink();
     QCOMPARE(link->getTitle(), QStringLiteral("Read the manual"));
-    QCOMPARE(link->getSubtitle(), QStringLiteral("Compress – options and presets explained"));
+    QCOMPARE(link->getSubtitle(), QStringLiteral("Compress – Make a PDF smaller in one step."));
     QCOMPARE(link->height(), 50);
     QCOMPARE(link->width(), 326);
 

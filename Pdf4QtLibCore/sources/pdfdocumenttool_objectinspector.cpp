@@ -50,7 +50,7 @@ PDFDocumentToolParameterDefinitions PDFDocumentToolObjectInspector::getParameter
 
     PDFDocumentToolParameterDefinitions definitions;
     definitions.push_back(Definition::createString(tr, QString::fromLatin1(PARAMETER_OBJECT), QT_TR_NOOP("Object"),
-                                                   QT_TR_NOOP("The object: a reference \"12 0 R\", \"trailer\" or \"catalog\"; empty = the list of the view"), QStringLiteral("trailer"), 64));
+                                                   QT_TR_NOOP("The object: a reference \"12 0 R\", \"trailer\" or \"catalog\"; empty = the list of the view"), QStringLiteral("trailer"), 64).setStored(false));
 
     // The views in the order of the menu (482:15054); the texts of the GUI are its own
     std::vector<PDFDocumentToolParameterOption> views;
@@ -73,7 +73,7 @@ PDFDocumentToolParameterDefinitions PDFDocumentToolObjectInspector::getParameter
     definitions.push_back(Definition::createInteger(tr, QString::fromLatin1(PARAMETER_DEPTH), QT_TR_NOOP("Depth"), QT_TR_NOOP("Levels of the children of the object"), 1, 1, MAXIMUM_DEPTH));
     definitions.push_back(Definition::createBool(tr, QString::fromLatin1(PARAMETER_DECODE_STREAM), QT_TR_NOOP("Decode stream"), QT_TR_NOOP("The decoded content of a stream is returned"), false));
     definitions.push_back(Definition::createInteger(tr, QString::fromLatin1(PARAMETER_MAX_BYTES), QT_TR_NOOP("Most bytes"), QT_TR_NOOP("Most bytes of the content of a stream"), DEFAULT_MAX_BYTES, 1, MAXIMUM_BYTES));
-    definitions.push_back(Definition::createInteger(tr, QString::fromLatin1(PARAMETER_OFFSET), QT_TR_NOOP("Offset"), QT_TR_NOOP("The first item of the list"), 0, 0, (std::numeric_limits<int>::max)()));
+    definitions.push_back(Definition::createInteger(tr, QString::fromLatin1(PARAMETER_OFFSET), QT_TR_NOOP("Offset"), QT_TR_NOOP("The first item of the list"), 0, 0, (std::numeric_limits<int>::max)()).setStored(false));
     definitions.push_back(Definition::createInteger(tr, QString::fromLatin1(PARAMETER_LIMIT), QT_TR_NOOP("Limit"), QT_TR_NOOP("Most items of the list"), DEFAULT_LIMIT, 1, MAXIMUM_LIMIT));
     return definitions;
 }

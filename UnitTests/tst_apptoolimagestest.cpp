@@ -55,6 +55,7 @@
 #include "pdfdocumenttoolshell.h"
 #include "pdfappmainwindow.h"
 #include "pdfappowntabtoolhost.h"
+#include "pdfapppassworddialog.h"
 #include "pdfapptoolcropoverlay.h"
 #include "pdfapptoolpagegrid.h"
 #include "pdfapptoolpagestage.h"
@@ -91,6 +92,8 @@ private Q_SLOTS:
     void interleaveSwapAndUndo();
     void interleaveUnevenScans();
     void interleaveWithoutScans();
+    void interleavePasswordOfScan();
+    void interleaveRestrictedScan();
     void imagesFrameOfTwoImages();
     void imagesTurnDuplicateRemove();
     void imagesRunParametersAndThisTab();
@@ -175,6 +178,19 @@ public:
             result << model->data(model->index(row, 0), pdf::PDFComponentRoles::SubtitleRole).toString();
         }
         return result;
+    }
+
+    /// The open password dialog of the window (nullptr = none)
+    static pdf::PDFAppPasswordDialog* passwordDialog(QWidget* window)
+    {
+        for (pdf::PDFAppPasswordDialog* dialog : window->findChildren<pdf::PDFAppPasswordDialog*>())
+        {
+            if (dialog->isVisible())
+            {
+                return dialog;
+            }
+        }
+        return nullptr;
     }
 
     static bool isNear(double value, double expected, double tolerance = 0.5)
@@ -343,6 +359,10 @@ void AppToolImagesTest::interleaveUnevenScans()
     QCOMPARE(gui->getCanvas()->getHeaderLabel()->text(), QStringLiteral("Result · 10 pages"));
     QCOMPARE(gui->getSummary()->getValue(2), QStringLiteral("2 · left out"));
     QCOMPARE(gui->getSummary()->getValue(3), QStringLiteral("10 pages"));
+
+    // The review of the manual, D3-5: the callout says what happens with the extra pages now
+    QVERIFY(gui->getUnevenCallout()->isVisible());
+    QCOMPARE(gui->getUnevenCallout()->getTextLabel()->text(), QStringLiteral("scan_front.pdf has 7 pages, scan_back.pdf only 5. The extra pages are left out of the result. Check whether a sheet was skipped while scanning, or choose Extra pages: At the end."));
 }
 
 void AppToolImagesTest::interleaveWithoutScans()
@@ -379,6 +399,89 @@ void AppToolImagesTest::interleaveWithoutScans()
     QCOMPARE(question.text, QStringLiteral("Closing the tab removes the files you have added and their order. The files stay as they are."));
     QCOMPARE(question.keepText, QStringLiteral("Keep Interleaving"));
     QCOMPARE(question.discardText, QStringLiteral("Discard List"));
+}
+
+void AppToolImagesTest::interleavePasswordOfScan()
+{
+    // The review of the manual, D3-1: a scan protected by a password is unlocked in the tool by the common
+    // dialog, as in Merge (398:27726); Remove File of the dialog empties its slot by one undo step
+    AppToolOwnTabFixture fixture;
+    const QString front = AppDocumentSamples::simple(fixture.folder(), QStringLiteral("front.pdf"), 2);
+    pdf::PDFAppToolTab* tab = H::open(fixture, pdf::PDFDocumentToolInterleave::TOOL_ID, { front, AppDocumentSamples::userPassword(fixture.folder()) });
+    QVERIFY(tab);
+    pdf::PDFAppInterleaveToolGUI* gui = H::gui<pdf::PDFAppInterleaveToolGUI>(tab);
+    QVERIFY(gui);
+    pdf::PDFAppToolInputList* list = tab->getInputList();
+    const QString lockedId = list->getInput(1)->id;
+    QCOMPARE(list->getInput(1)->state, pdf::PDFAppToolInputState::PasswordRequired);
+    QVERIFY(!gui->isConfirmEnabled());
+
+    pdf::PDFAppToolInputRow* row = gui->getSlotRow(pdf::PDFAppInterleaveToolGUI::BackSlot);
+    QCOMPARE(row->getContent().firstLine, QStringLiteral("Protected by a password"));
+    QCOMPARE(row->getContent().linkText, QStringLiteral("Enter password…"));
+    row->getLink()->click();
+    AppToolOwnTabFixture::settle();
+    QPointer<pdf::PDFAppPasswordDialog> dialog = H::passwordDialog(fixture.window);
+    QVERIFY(dialog);
+    QCOMPARE(dialog->getInputId(), lockedId);
+
+    // A wrong password stays in the dialog, the right one reads the scan without an undo step
+    QTest::keyClicks(dialog->getPasswordField(), QStringLiteral("wrong"));
+    dialog->getUnlockButton()->click();
+    QVERIFY(AppToolOwnTabFixture::waitFor([&dialog]() { return dialog && !dialog->getErrorText().isEmpty(); }));
+    dialog->getPasswordField()->clear();
+    QTest::keyClicks(dialog->getPasswordField(), AppDocumentSamples::getUserPassword());
+    dialog->getUnlockButton()->click();
+    QVERIFY(AppToolOwnTabFixture::waitFor([list, lockedId]() { return list->findInput(lockedId)->state == pdf::PDFAppToolInputState::Ready; }));
+    AppToolOwnTabFixture::settle();
+    QVERIFY(!H::passwordDialog(fixture.window));
+    QVERIFY(gui->isConfirmEnabled());
+    QCOMPARE(H::captions(gui), QStringList({ "front 1", "back 2", "front 2", "back 1" }));
+    QCOMPARE(row->getContent().linkText, QStringLiteral("Change…"));
+    QVERIFY(!H::model(tab)->canUndo());
+
+    // Another protected scan: Remove File empties the slot, Undo brings the scan back
+    pdf::PDFAppToolTab* secondTab = H::open(fixture, pdf::PDFDocumentToolInterleave::TOOL_ID, { front, AppDocumentSamples::userPassword(fixture.folder()) });
+    pdf::PDFAppInterleaveToolGUI* secondGui = H::gui<pdf::PDFAppInterleaveToolGUI>(secondTab);
+    QVERIFY(secondGui);
+    secondGui->getSlotRow(pdf::PDFAppInterleaveToolGUI::BackSlot)->getLink()->click();
+    AppToolOwnTabFixture::settle();
+    dialog = H::passwordDialog(fixture.window);
+    QVERIFY(dialog);
+    dialog->getRemoveButton()->click();
+    AppToolOwnTabFixture::settle();
+    QCOMPARE(secondTab->getInputList()->getCount(), 1);
+    QVERIFY(secondGui->getSlotEmpty(pdf::PDFAppInterleaveToolGUI::BackSlot)->isVisible());
+    H::model(secondTab)->undo();
+    AppToolOwnTabFixture::settle();
+    QCOMPARE(secondTab->getInputList()->getCount(), 2);
+    QCOMPARE(secondTab->getInputList()->getInput(1)->state, pdf::PDFAppToolInputState::PasswordRequired);
+}
+
+void AppToolImagesTest::interleaveRestrictedScan()
+{
+    // D3-1: a scan restricted by its author needs the owner password (the result is not encrypted)
+    AppToolOwnTabFixture fixture;
+    const QString back = AppDocumentSamples::simple(fixture.folder(), QStringLiteral("back.pdf"), 2);
+    pdf::PDFAppToolTab* tab = H::open(fixture, pdf::PDFDocumentToolInterleave::TOOL_ID, { AppDocumentSamples::ownerPassword(fixture.folder()), back });
+    QVERIFY(tab);
+    pdf::PDFAppInterleaveToolGUI* gui = H::gui<pdf::PDFAppInterleaveToolGUI>(tab);
+    QVERIFY(gui);
+    pdf::PDFAppToolInputList* list = tab->getInputList();
+    const QString restrictedId = list->getInput(0)->id;
+    QCOMPARE(list->getInput(0)->state, pdf::PDFAppToolInputState::Restricted);
+
+    pdf::PDFAppToolInputRow* row = gui->getSlotRow(pdf::PDFAppInterleaveToolGUI::FrontSlot);
+    QCOMPARE(row->getContent().linkText, QStringLiteral("Enter owner password…"));
+    row->getLink()->click();
+    AppToolOwnTabFixture::settle();
+    pdf::PDFAppPasswordDialog* dialog = H::passwordDialog(fixture.window);
+    QVERIFY(dialog && dialog->isOwnerPassword());
+    QTest::keyClicks(dialog->getPasswordField(), AppDocumentSamples::getOwnerPassword());
+    dialog->getUnlockButton()->click();
+    QVERIFY(AppToolOwnTabFixture::waitFor([list, restrictedId]() { return list->findInput(restrictedId)->state == pdf::PDFAppToolInputState::Ready; }));
+    AppToolOwnTabFixture::settle();
+    QVERIFY(gui->isConfirmEnabled());
 }
 
 void AppToolImagesTest::imagesFrameOfTwoImages()

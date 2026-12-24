@@ -4,25 +4,44 @@ category: getting-started
 order: 37
 summary: Group the tools you use for one task, change the built-in collections and create your own.
 keywords: collection, collections, group of tools, set of tools, task, workflow, favorite tools, built-in collection, custom collection, reorder tools, reset to default
-related: /tools/collections, /help/search
+related: /tools/collections, /help/tools, /help/search
 ---
-A collection groups the tools you use for one task, for example *Prepare for sharing* with Compress, Remove Hidden Data and Protect with Password. Collections are shown on the [Tools](/tools) page in the side column **Collections**; a click on a collection shows its tools in their order.
+A collection groups the tools you use for one task, for example *Prepare for sharing* with Compress, Remove Hidden Data and Protect with Password. A collection does not run its tools, it only keeps them together: you open them one after another.
 
-PDF4QT has seven built-in collections: *Prepare for sharing*, *Scan to searchable PDF*, *Fix a scan*, *Sign a contract*, *Archive documents*, *Prepare for print* and *Extract content*. You can change them and create your own collections.
+## Use a collection
+
+1. Open [Tools](/tools) in the sidebar of the Home tab.
+2. Click a collection in the side column **Collections**. The page shows its tools in their order.
+3. Click a tool to open it, see [Use a tool, step by step](/help/tools#use-a-tool-step-by-step).
+4. To see all tools again, click the chip **All**.
+
+PDF4QT comes with seven collections. You can change them and create your own:
+
+| Collection | Tools |
+| --- | --- |
+| Prepare for sharing | Compress, Remove Hidden Data, Protect with Password |
+| Scan to searchable PDF | Scan to PDF ([not available yet](/help/tools#find-a-tool)), Recognize Text (OCR), Compress |
+| Fix a scan | Rotate Pages, Crop Pages, Interleave Pages, Remove Pages |
+| Sign a contract | Sign by Hand, Sign with Certificate, Add Timestamp |
+| Archive documents | Merge, Add Page Numbers, Protect with Password |
+| Prepare for print | Set Page Boxes, Output Preview, Ink Coverage, Soft Proofing |
+| Extract content | Extract Text, Extract Images, PDF to Images |
 
 ## Manage collections
 
-**Manage** at the section Collections of the Tools page opens [Manage collections](/tools/collections). The list at the left has the groups **Built-in** and **Custom**; each row says how many tools the collection has and, for a changed collection, when it was edited. Click a collection to edit it.
+**Manage** next to the title **Collections** of the Tools page opens [Manage collections](/tools/collections). The list at the left has the groups **Built-in** and **Custom**; each row says how many tools the collection has and, for a changed collection, when it was edited. Click a collection to edit it.
 
 ## Create a collection
 
 1. Click **New collection** below the list (or **New collection…** on the Tools page).
 2. Enter the **Name**. It is shown on the Tools page, so keep it short. Two collections cannot have the same name.
 3. Choose an **Icon**.
-4. Add tools in **Add a tool**: search the catalog by a name, an action or a keyword, then click a tool or its **+**. Enter adds the first result. Without a search text, **Suggested for this collection** offers tools, which fit the tools of the collection.
+4. Add tools in **Add a tool**: search the catalog by a name, an action or a keyword, then click a tool or its **+**. Enter adds the first result. Without a search text, **Suggested for this collection** offers tools that go well with those already in the collection.
 5. Click **Save collection**.
 
-**Save collection** is available, when the collection has a name and at least one tool. You can have at most 200 custom collections.
+**Save collection** is gray until the collection has a name and at least one tool. You can have at most 200 custom collections.
+
+You can also start from a tool: right-click it on the Tools page and choose **Add to Collection › New Collection…**. The same menu adds the tool to a collection you have already.
 
 ## Change the order of the tools
 

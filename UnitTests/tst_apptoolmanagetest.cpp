@@ -1547,6 +1547,20 @@ void AppToolManageTest::figmaFrames()
             QCOMPARE(emptyRows.size(), 1);
             QCOMPARE(emptyRows.front()->objectName(), QStringLiteral("manageEmptyRecent"));
             QCOMPARE(emptyRows.front()->getIconName(), QStringLiteral("grid"));
+
+            // The review of the manual, D3-8: one name everywhere, as on Open PDF ("Recent Assemblies")
+            for (const QWidget* part : { static_cast<const QWidget*>(emptyState), static_cast<const QWidget*>(emptyGui->getPanel(QStringLiteral("assembly"))) })
+            {
+                QStringList captions;
+                for (const QLabel* label : part->findChildren<QLabel*>())
+                {
+                    if (label->text().contains(QStringLiteral("assemblies"), Qt::CaseInsensitive) && label->text().startsWith(QStringLiteral("Recent")))
+                    {
+                        captions << label->text();
+                    }
+                }
+                QCOMPARE(captions, QStringList(QStringLiteral("Recent Assemblies")));
+            }
             const QList<pdf::PDFAppToolOpenDocumentRow*> documentRows = emptyState->findChildren<pdf::PDFAppToolOpenDocumentRow*>();
             QCOMPARE(documentRows.size(), 1);
             QCOMPARE(documentRows.front()->findChild<pdf::PDFIconBadge*>()->getIconName(), QStringLiteral("tab"));

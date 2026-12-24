@@ -448,7 +448,7 @@ PDFDocumentToolParameterDefinitions PDFDocumentToolImagesToPdf::getParameters() 
                                                    QString(), MAXIMUM_ADJUSTMENTS_LENGTH).setStored(false).setPanelOnly(true));
     definitions.push_back(Definition::createEnum(tr, Helper::name(PARAMETER_PAGE_SIZE), QT_TR_NOOP("Size"), QT_TR_NOOP("Size of the pages"),
                                                  {
-                                                     { QString::fromLatin1(SIZE_FIT_TO_IMAGE), QT_TR_NOOP("Fit to image"), QT_TR_NOOP("Each page is exactly as large as its image") },
+                                                     { QString::fromLatin1(SIZE_FIT_TO_IMAGE), QT_TR_NOOP("Fit to image"), QT_TR_NOOP("Each page is as large as its image with its margins") },
                                                      { QString::fromLatin1(SIZE_A4), QT_TR_NOOP("A4"), QT_TR_NOOP("210 × 297 mm") },
                                                      { QString::fromLatin1(SIZE_A3), QT_TR_NOOP("A3"), QT_TR_NOOP("297 × 420 mm") },
                                                      { QString::fromLatin1(SIZE_A5), QT_TR_NOOP("A5"), QT_TR_NOOP("148 × 210 mm") },
@@ -689,9 +689,7 @@ PDFDocumentToolResult PDFDocumentToolImagesToPdf::execute(const PDFDocumentToolC
     PDFDocumentToolResult result;
     const qint64 pageCount = merged.statistics.pageCount;
     const qint64 imageCount = qint64(inputs->size()) - qint64(merged.leftOut.size());
-    // Both numbers are counts, each one has its own %Ln
-    const QString images = tr("%Ln images", nullptr, int(qMin<qint64>(imageCount, std::numeric_limits<int>::max())));
-    result.facts.push_back({ QStringLiteral("pages"), tr("Pages"), tr("%Ln pages from %1", nullptr, int(pageCount)).arg(images) });
+    result.facts.push_back({ QStringLiteral("pages"), tr("Pages"), tr("%1 from %2").arg(PDFDocumentToolFormat::formatPageCount(pageCount), PDFDocumentToolFormat::formatImageCount(imageCount)) });
     result.facts.push_back({ QStringLiteral("size"), tr("Size"), PDFDocumentToolFormat::formatSize(writtenData.size()) });
     if (imageSettings)
     {
@@ -878,13 +876,24 @@ PDFDocumentToolResult PDFDocumentToolInterleave::execute(const PDFDocumentToolCo
     const PDFInteger pageCount = PDFInteger(plan.size());
 
     result.facts.clear();
-    result.facts.push_back({ QStringLiteral("pages"), tr("Pages"), tr("%1 · %2 front and %3 back sides").arg(pageCount).arg(frontInResult).arg(backInResult) });
+    result.facts.push_back({ QStringLiteral("pages"), tr("Pages"), (backInResult == 1 ? tr("%1 · %2 front and %3 back side") : tr("%1 · %2 front and %3 back sides")).arg(pageCount).arg(frontInResult).arg(backInResult) });
     result.facts.push_back({ QStringLiteral("backSides"), tr("Back sides"), settings.isBackReversed ? tr("Reversed order") : tr("In order") });
     if (unpaired > 0)
     {
         const bool isFrontLonger = frontCount > backCount;
         QString text;
-        if (settings.areExtrasKept)
+        if (unpaired == 1)
+        {
+            if (settings.areExtrasKept)
+            {
+                text = isFrontLonger ? tr("1 front side without a back side at the end") : tr("1 back side without a front side at the end");
+            }
+            else
+            {
+                text = isFrontLonger ? tr("1 front side without a back side left out") : tr("1 back side without a front side left out");
+            }
+        }
+        else if (settings.areExtrasKept)
         {
             text = isFrontLonger ? tr("%Ln front sides without a back side at the end", nullptr, int(unpaired)) : tr("%Ln back sides without a front side at the end", nullptr, int(unpaired));
         }

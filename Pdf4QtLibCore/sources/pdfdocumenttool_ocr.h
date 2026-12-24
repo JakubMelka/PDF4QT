@@ -172,6 +172,10 @@ public:
     /// The value of PARAMETER_MODE of a plan of the kind (MODE_APPLY for None)
     static QString getModeOf(PDFOCRToolPlan::Kind kind);
 
+    /// The warning of a result without the conformance the document declared (the result dialog says the same
+    /// by its reason of Only a copy, so it leaves this warning out)
+    static QString getConformanceRemovedText(const QStringList& declarations);
+
     /// The tool of the registry: a run of it has no plan
     PDFDocumentToolOcr() = default;
 

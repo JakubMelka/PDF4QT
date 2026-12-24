@@ -47,6 +47,7 @@
 
 #include <algorithm>
 #include <exception>
+#include <limits>
 
 namespace pdf
 {
@@ -759,6 +760,31 @@ QString PDFDocumentToolFormat::formatSize(qint64 bytes, const QLocale& locale)
 QString PDFDocumentToolFormat::formatSizeChange(qint64 before, qint64 after)
 {
     return PDFDocumentToolHelper::tr("%1 → %2").arg(formatSize(before), formatSize(after));
+}
+
+QString PDFDocumentToolFormat::formatPageCount(qint64 count)
+{
+    return count == 1 ? PDFDocumentToolHelper::tr("1 page") : PDFDocumentToolHelper::tr("%Ln pages", nullptr, toNumerus(count));
+}
+
+QString PDFDocumentToolFormat::formatFileCount(qint64 count)
+{
+    return count == 1 ? PDFDocumentToolHelper::tr("1 file") : PDFDocumentToolHelper::tr("%Ln files", nullptr, toNumerus(count));
+}
+
+QString PDFDocumentToolFormat::formatImageCount(qint64 count)
+{
+    return count == 1 ? PDFDocumentToolHelper::tr("1 image") : PDFDocumentToolHelper::tr("%Ln images", nullptr, toNumerus(count));
+}
+
+QString PDFDocumentToolFormat::formatObjectCount(qint64 count)
+{
+    return count == 1 ? PDFDocumentToolHelper::tr("1 object") : PDFDocumentToolHelper::tr("%Ln objects", nullptr, toNumerus(count));
+}
+
+int PDFDocumentToolFormat::toNumerus(qint64 count)
+{
+    return int(qBound(qint64(0), count, qint64(std::numeric_limits<int>::max())));
 }
 
 QString PDFDocumentToolFormat::formatDuration(qint64 milliseconds)

@@ -358,7 +358,7 @@ void AppToolOcrPagesTest::rowTexts_data()
     QTest::newRow("outdated") << 2 << QString() << true << int(Class::Image) << false << int(State::Done) << true << 196 << 0 << false << 0.0 << none << int(Activity::None) << true << false << true
                               << "Page 3" << "Changed since the recognition · for review and export only" << "Outdated" << "alert-triangle" << int(pdf::PDFAccentHue::Amber) << false << true;
     QTest::newRow("while applying") << 2 << QString() << true << int(Class::Image) << false << int(State::Done) << false << 1 << 0 << false << 0.0 << none << int(Activity::Applying) << true << false << true
-                                    << "Page 3" << "1 words" << "Done" << "check" << int(pdf::PDFAccentHue::Green) << false << false;
+                                    << "Page 3" << "1 word" << "Done" << "check" << int(pdf::PDFAccentHue::Green) << false << false;
 }
 
 void AppToolOcrPagesTest::rowTexts()
@@ -1225,7 +1225,7 @@ void AppToolOcrPagesTest::chipsAndFooter()
     QCOMPARE(fixture.model()->rowCount(), 1);
     QCOMPARE(fixture.model()->getPageIndex(fixture.model()->index(0, 0)), PDFInteger(5));
     QVERIFY(!fixture.part->getFooter()->isHidden());
-    QCOMPARE(fixture.part->getFooter()->text(), QStringLiteral("1 of 10 pages need attention"));
+    QCOMPARE(fixture.part->getFooter()->text(), QStringLiteral("1 of 10 pages needs attention"));
     QCOMPARE(selection->getStatusText(), QStringLiteral("Attention: 6"));
 
     // Another page needs attention: the filtered list grows (once per turn of the event loop)

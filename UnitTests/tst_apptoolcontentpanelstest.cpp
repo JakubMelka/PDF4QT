@@ -1376,7 +1376,7 @@ void AppToolContentPanelsTest::pagesTilesAndRequest()
     QVERIFY(context->execute(pdf::PDFContentCommandFactory::createDelete({ H::node(model, 0) })));
     QCOMPARE(grid->getTile(1).dotColor, std::optional<pdf::PDFAccentHue>(pdf::PDFAccentHue::Blue));
     QVERIFY(!grid->getTile(0).dotColor.has_value());
-    QCOMPARE(panel->getSubtitle()->text(), QStringLiteral("Page 2 of 3 · 1 pages edited"));
+    QCOMPARE(panel->getSubtitle()->text(), QStringLiteral("Page 2 of 3 · 1 page edited"));
 
     QSignalSpy requested(context.data(), &Context::pageRequested);
     Q_EMIT panel->getGrid()->pageClicked(2, Qt::NoModifier);
@@ -1728,7 +1728,7 @@ void AppToolContentPanelsTest::sessionReplacedReconnects()
     QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 2, H::timeout(5000));
     QCOMPARE(removed.count(), 1);
     QCOMPARE(pages->getGrid()->getModel()->getTile(0).dotColor, std::optional<pdf::PDFAccentHue>(pdf::PDFAccentHue::Blue));
-    QCOMPARE(pages->getSubtitle()->text(), QStringLiteral("Page 1 of 1 · 1 pages edited"));
+    QCOMPARE(pages->getSubtitle()->text(), QStringLiteral("Page 1 of 1 · 1 page edited"));
 
     // The lock of the new session: the row follows
     changed.clear();

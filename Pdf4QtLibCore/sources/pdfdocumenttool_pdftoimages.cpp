@@ -104,7 +104,7 @@ public:
         {
             return tr("Pages %1 to %2").arg(QLocale().toString(pages.front() + 1), QLocale().toString(pages.back() + 1));
         }
-        return tr("%Ln pages", nullptr, int(qMin<size_t>(pages.size(), size_t(std::numeric_limits<int>::max()))));
+        return PDFDocumentToolFormat::formatPageCount(qint64(pages.size()));
     }
 
     /// The text of a side of a page too large ("Page 12 would be 70,157 px high – lower the resolution")
@@ -798,7 +798,7 @@ PDFDocumentToolResult PDFDocumentToolPdfToImages::exportPages(const PDFDocumentT
     {
         // 339:7293: Written "1,589 PNG · 2.1 GB", Failed "3 files"
         result.facts.push_back({ QStringLiteral("written"), tr("Written"), tr("%Ln %1 · %2", nullptr, writtenCount).arg(formatName, sizeText) });
-        result.facts.push_back({ QStringLiteral("failed"), tr("Failed"), tr("%Ln files", nullptr, int(result.failedFiles.size())) });
+        result.facts.push_back({ QStringLiteral("failed"), tr("Failed"), PDFDocumentToolFormat::formatFileCount(qint64(result.failedFiles.size())) });
     }
     else
     {
@@ -820,7 +820,7 @@ PDFDocumentToolResult PDFDocumentToolPdfToImages::exportPages(const PDFDocumentT
         {
             issuePages.insert(problem.pageIndex);
         }
-        result.facts.push_back({ QStringLiteral("renderingIssues"), tr("Rendering issues"), tr("%Ln pages", nullptr, int(issuePages.size())) });
+        result.facts.push_back({ QStringLiteral("renderingIssues"), tr("Rendering issues"), PDFDocumentToolFormat::formatPageCount(qint64(issuePages.size())) });
     }
 
     result.data.insert(QStringLiteral("fileCount"), qint64(fileNames.size()));

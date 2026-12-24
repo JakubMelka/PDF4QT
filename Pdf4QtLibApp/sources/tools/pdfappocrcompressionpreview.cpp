@@ -649,7 +649,7 @@ QString PDFAppOcrCompressionPreviewDialog::getHintText(const PDFOCRCompressionIm
 
 QString PDFAppOcrCompressionPreviewDialog::getConfirmText(int pageCount)
 {
-    return tr("Confirm for %Ln Pages", "", pageCount);
+    return pageCount == 1 ? tr("Confirm for 1 Page") : tr("Confirm for %Ln Pages", "", pageCount);
 }
 
 QString PDFAppOcrCompressionPreviewDialog::getComputingText()
@@ -660,13 +660,13 @@ QString PDFAppOcrCompressionPreviewDialog::getComputingText()
 QString PDFAppOcrCompressionPreviewDialog::getKeptImagesText(int count)
 {
     // C-1: "2 images of this page stay as they are: An image of more than 80 megapixels, … keeps it as it is."
-    return tr("%Ln images of this page stay as they are: %1", "", count).arg(PDFOCRCompressionPreview::getKeptImagesReason());
+    return (count == 1 ? tr("1 image of this page stays as it is: %1") : tr("%Ln images of this page stay as they are: %1", "", count)).arg(PDFOCRCompressionPreview::getKeptImagesReason());
 }
 
 QString PDFAppOcrCompressionPreviewDialog::getPagesCaption(int pageCount)
 {
     // Frame 38: "43 PAGES TO WRITE"
-    return tr("%Ln PAGES TO WRITE", "", pageCount);
+    return pageCount == 1 ? tr("1 PAGE TO WRITE") : tr("%Ln PAGES TO WRITE", "", pageCount);
 }
 
 QString PDFAppOcrCompressionPreviewDialog::getPreviewComputedText()
@@ -1035,7 +1035,7 @@ void PDFAppOcrCompressionPreviewDialog::updatePages()
     if (m_pageBox)
     {
         m_pageBox->setChoices(choices);
-        m_pageBox->setAccessibleDescription(tr("%Ln pages to write", "", int(m_pages.size())));
+        m_pageBox->setAccessibleDescription(m_pages.size() == 1 ? tr("1 page to write") : tr("%Ln pages to write", "", int(m_pages.size())));
     }
 
     // The page shown stays; else the current page of the tool, else the first page to write

@@ -193,7 +193,7 @@ QString PDFAppOcrPageTexts::getSkipText(PDFOCRRunPagePlan::SkipReason reason, co
 
 QString PDFAppOcrPageTexts::getWordsText(const PDFOCRPageFacts& facts)
 {
-    QString text = tr("%Ln words", nullptr, facts.wordCount);
+    QString text = facts.wordCount == 1 ? tr("1 word") : tr("%Ln words", nullptr, facts.wordCount);
     if (facts.reviewWordCount > 0)
     {
         text = PDFAppOcrPageDelegateHelper::appendDetail(text, tr("%Ln to review", nullptr, facts.reviewWordCount));
@@ -538,7 +538,7 @@ QString PDFAppOcrPageTexts::getRegionsText(int recognizedRegions, int excludedRe
     QStringList parts;
     if (recognizedRegions > 0)
     {
-        parts << tr("%Ln regions", nullptr, recognizedRegions);
+        parts << (recognizedRegions == 1 ? tr("1 region") : tr("%Ln regions", nullptr, recognizedRegions));
     }
     if (excludedRegions > 0)
     {

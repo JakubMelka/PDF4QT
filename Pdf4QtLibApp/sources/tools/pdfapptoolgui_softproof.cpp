@@ -292,6 +292,18 @@ void PDFAppToolGUISoftProof::ensureSoftProof()
     // kept proof hides meanwhile (the tool shows the state itself). The parameters give the profile, the
     // intent and the alarm color. The state changes before the GUI follows it (its parts are being created).
     PDFAppDocumentSoftProof::State state = m_entryState;
+    if (PDFAppToolParameterModel* model = getModel(); model && state.isKept)
+    {
+        // Keep Proofing On, the tool opened again: the tool shows the choices of the kept proof (the review of the
+        // manual, D7-1: it showed its own values and changed the kept proof to them). No choice of now, no Undo step
+        model->setFollowingValue(QString::fromLatin1(PDFDocumentToolSoftProof::PARAMETER_PROFILE), state.profile);
+        model->setFollowingValue(QString::fromLatin1(PDFDocumentToolSoftProof::PARAMETER_INTENT), getIntentId(state.intent));
+        model->setFollowingValue(QString::fromLatin1(PDFDocumentToolSoftProof::PARAMETER_ALARM_COLOR), state.alarmColor);
+        if (PDFDeferredDeletion::isRetired(this) || !m_softProof)
+        {
+            return;
+        }
+    }
     state.isKept = false;
     if (!state.isProofing && !state.isGamutChecking && getAvailability() == Availability::Available)
     {
@@ -331,6 +343,18 @@ PDFSoftProofingProfiles PDFAppToolGUISoftProof::getProfiles() const
     return manager ? manager->getSoftProofingProfiles() : PDFSoftProofingProfiles();
 }
 
+QVariantMap PDFAppToolGUISoftProof::getLastValues() const
+{
+    QVariantMap values = BaseClass::getLastValues();
+    const QString name = QString::fromLatin1(PDFDocumentToolSoftProof::PARAMETER_PROFILE);
+    if (values.value(name).toString().startsWith(QLatin1String("@@OUTPUT_INTENT_PROFILE_")))
+    {
+        // PDFCMSManager: the output intents of the document by their numbers
+        values.insert(name, QString());
+    }
+    return values;
+}
+
 QString PDFAppToolGUISoftProof::getEffectiveProfileId() const
 {
     const PDFAppDocumentView* view = getView();
@@ -344,6 +368,16 @@ QString PDFAppToolGUISoftProof::getEffectiveProfileId() const
     PDFCMSSettings settings = manager->getSettings();
     const PDFAppToolParameterModel* model = getModel();
     settings.softProofingProfile = model ? model->getValue(QString::fromLatin1(PDFDocumentToolSoftProof::PARAMETER_PROFILE)).toString() : QString();
+    bool isChosenAvailable = false;
+    for (const PDFSoftProofingProfile& profile : manager->getSoftProofingProfiles())
+    {
+        isChosenAvailable = isChosenAvailable || (profile.isAvailable && profile.id == settings.softProofingProfile);
+    }
+    if (!isChosenAvailable)
+    {
+        // The last value of the tool, whose profile is not on this computer any more
+        settings.softProofingProfile.clear();
+    }
     const QString id = manager->getEffectiveSoftProofingProfile(settings);
     if (!id.isEmpty())
     {
@@ -490,14 +524,9 @@ void PDFAppToolGUISoftProof::applyParameters()
     }
 
     // The parameters of the tool into the state of the tab: one change at once (the view applies it once)
-    const PDFAppToolParameterModel* model = getModel();
     PDFAppDocumentSoftProof::State state = m_softProof->getState();
-    state.profile = model ? model->getValue(QString::fromLatin1(PDFDocumentToolSoftProof::PARAMETER_PROFILE)).toString() : QString();
-    if (state.profile.isEmpty())
-    {
-        // No profile chosen and no output intent of the document: the proof is of the profile the tool names
-        state.profile = getEffectiveProfileId();
-    }
+    // Also without a chosen profile and an output intent of the document: the proof is of the profile the tool names
+    state.profile = getEffectiveProfileId();
     state.profileTitle = getProfileTitle();
     state.intent = getModelIntent();
     state.alarmColor = getModelAlarmColor();
@@ -635,7 +664,7 @@ void PDFAppToolGUISoftProof::describeLeftPanel(PDFAppToolPanelBuilder& builder)
     // sidebar-left 497:19647: Pages, the count, the thumbnails following the canvas
     const PDFAppDocument* document = getDocument();
     const PDFInteger pageCount = document && document->getDocument() ? PDFInteger(document->getDocument()->getCatalog()->getPageCount()) : 0;
-    builder.addPanelHeader(tr("Pages"), tr("%Ln pages", "", int(pageCount)));
+    builder.addPanelHeader(tr("Pages"), PDFDocumentToolFormat::formatPageCount(pageCount));
 
     m_thumbnails = new PDFAppThumbnailsPanel(builder.getWidget());
     m_thumbnails->setObjectName(QStringLiteral("softProofThumbnails"));
@@ -945,7 +974,7 @@ void PDFAppToolGUISoftProof::updateParts()
     if (m_gamutText)
     {
         m_gamutText->setText(isGamut ? tr("Colors that the chosen profile cannot reproduce are painted in the alarm color.")
-                                     : tr("Turn Gamut Checking on to paint the colors that the chosen profile cannot reproduce."));
+                                     : tr("Turn on Gamut Check to paint the colors that the chosen profile cannot reproduce."));
     }
 
     // The canvas: the current page as the view draws it

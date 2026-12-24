@@ -116,6 +116,7 @@ public:
     PDFInteger peakPage = -1;           ///< Page of the peak coverage (from 1), -1 = none
     double peakCoverage = 0.0;          ///< % of the peak coverage
     int measuredCount = 0;              ///< Measured pages (also those with issues)
+    QStringList spotsOverLimit;         ///< Spot inks without a separation (over PDFInkMapper::MAX_SPOT_COLOR_COMPONENTS): not in the table, only of a finished run
 
     bool isEmpty() const { return inks.empty() && rows.empty(); }
     int getProcessCount() const;

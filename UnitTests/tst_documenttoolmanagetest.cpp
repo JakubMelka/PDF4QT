@@ -910,7 +910,7 @@ void DocumentToolManageTest::documentFacts()
     QVERIFY2(result.isSuccess(), qPrintable(result.message));
     QCOMPARE(facts.value(QStringLiteral("pages")), QStringLiteral("4 pages (was 3)"));
     QCOMPARE(facts.value(QStringLiteral("order")), QStringLiteral("Pages moved"));
-    QCOMPARE(facts.value(QStringLiteral("cloned")), QStringLiteral("1 pages"));
+    QCOMPARE(facts.value(QStringLiteral("cloned")), QStringLiteral("1 page"));
     QCOMPARE(facts.value(QStringLiteral("tags")), QStringLiteral("The reading order of the tags is not changed"));
     QCOMPARE(facts.value(QStringLiteral("clonedTags")), QStringLiteral("Cloned pages are not tagged"));
     QCOMPARE(facts.value(QStringLiteral("documentParts")), QStringLiteral("Document parts removed"));
@@ -928,7 +928,7 @@ void DocumentToolManageTest::documentFacts()
         return Assembly::remove(assembly, { assembly.getItems()[0].id }, &edit);
     }, &result);
     QVERIFY2(result.isSuccess(), qPrintable(result.message));
-    QCOMPARE(facts.value(QStringLiteral("removed")), QStringLiteral("1 pages · 1"));
+    QCOMPARE(facts.value(QStringLiteral("removed")), QStringLiteral("1 page · 1"));
     QCOMPARE(facts.value(QStringLiteral("removedSignature")), QStringLiteral("The signature on a removed page is gone"));
     QCOMPARE(facts.value(QStringLiteral("tags")), QStringLiteral("Removed: the structure of the whole document goes with the removed pages"));
     QVERIFY(!facts.contains(QStringLiteral("signedRevisions")));
@@ -943,7 +943,7 @@ void DocumentToolManageTest::documentFacts()
         return Assembly::clone(assembly, { assembly.getItems()[2].id }, &edit);
     }, &result);
     QVERIFY2(result.isSuccess(), qPrintable(result.message));
-    QCOMPARE(facts.value(QStringLiteral("cloned")), QStringLiteral("1 pages"));
+    QCOMPARE(facts.value(QStringLiteral("cloned")), QStringLiteral("1 page"));
     QVERIFY(!facts.contains(QStringLiteral("documentParts")));
     QVERIFY(MergeTestRead::catalog(*result.documents.front().document)->hasKey("DPartRoot"));
 
@@ -979,7 +979,7 @@ void DocumentToolManageTest::documentPartsAfterRemoval()
     QMap<QString, QString> facts;
     pdf::PDFDocumentToolResult result = runDocument(document, Assembly::remove(original, { original.getItems()[0].id }, &edit), &facts);
     QVERIFY2(result.isSuccess(), qPrintable(result.message));
-    QCOMPARE(facts.value(QStringLiteral("removed")), QStringLiteral("1 pages · 1"));
+    QCOMPARE(facts.value(QStringLiteral("removed")), QStringLiteral("1 page · 1"));
     QVERIFY(!facts.contains(QStringLiteral("documentParts")));
     const pdf::PDFDocument& removed = *result.documents.front().document;
     QCOMPARE(MergeTestRead::catalog(removed)->get("DPartRoot"), pdf::PDFObject::createReference(pdf::PDFObjectReference(70, 0)));

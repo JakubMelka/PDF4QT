@@ -27,6 +27,7 @@
 #include "pdfapptooldragsource.h"
 
 #include "pdffluentwidgets.h"
+#include "pdfglobal.h"
 
 #include <QImage>
 #include <QPixmap>
@@ -38,6 +39,9 @@
 
 namespace pdf
 {
+
+class PDFAppDocumentView;
+class PDFDocumentToolGUI;
 
 /// The image of one card of PDFAppToolImageComparison (image-area 298:3307: bg/muted, radius 6):
 /// the image fits the area (Fit, 11 px from its edges as the drawn image 298:3308) or has its
@@ -298,6 +302,39 @@ private:
     QPointer<PDFAppToolImageComparisonPane> m_afterPane;
     QPointer<PDFLabel> m_footer;
     QPointer<PDFLabel> m_footerDetail;
+};
+
+/// Show on page of a tool with a comparison in the canvas (tb-show-on-page 298:3299; the review of the manual, D5-2):
+/// the pages of the document take the place of the comparison (PDFAppDocumentView::setDocumentShownInTool), at the
+/// page of the item and with the panel Thumbnails, and an info bar over them names the page and leads back. The bar is
+/// no frame of the design. The end of the tool mode ends it by itself; the GUI hides it for another item.
+/// Ownership: a child of the GUI. GUI thread.
+class PDF4QTLIBAPPSHARED_EXPORT PDFAppToolShownPage : public QObject
+{
+    Q_OBJECT
+
+private:
+    using BaseClass = QObject;
+
+public:
+    explicit PDFAppToolShownPage(PDFDocumentToolGUI* gui);
+    virtual ~PDFAppToolShownPage() override;
+
+    /// Shows the page \p pageIndex (from 0). The panel and the view run foreign code: the tool may be closed by it,
+    /// nothing follows the call.
+    void show(PDFInteger pageIndex);
+
+    /// Shows the comparison again; nothing when the page is not shown
+    void hide();
+
+    bool isShown() const;
+
+private:
+    void onInfoBarActionTriggered(const QString& infoBarId, const QString& actionId);
+    PDFAppDocumentView* getView() const;
+
+    QPointer<PDFDocumentToolGUI> m_gui;
+    QPointer<PDFAppDocumentView> m_connectedView;
 };
 
 }   // namespace pdf

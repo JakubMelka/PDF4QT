@@ -375,6 +375,7 @@ public:
     /// tab is whole): an interactive tool, whose use has not been recorded in this opening, records it, when the
     /// user did something in it or it was visible for INTERACTIVE_USE_VISIBLE_MS (owner 2026-11-20). Nothing
     /// before enter and after close; the destructor never records (the tab is no longer whole then). No signal.
+    /// The values the user has changed are stored as the last values of the tool (PDFDocumentToolGUI::getLastValues).
     void recordInteractiveUse();
 
     /// A question of the tool waits for the answer of the user: the question of PDFDocumentToolGUI::askClose

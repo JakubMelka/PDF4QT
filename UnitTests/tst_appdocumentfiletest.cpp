@@ -355,6 +355,7 @@ private slots:
     void saveRetiredAfterWrite();
     void saveAsOpenInAnotherTab();
     void saveReadOnlyFile();
+    void saveIntoMissingFolder();
     void saveWriteFailure();
     void saveSignedIncremental();
     void saveSignedCanceled();
@@ -1088,13 +1089,14 @@ void AppDocumentFileTest::saveReadOnlyFile()
 
     QVERIFY(QFile::setPermissions(file, QFileDevice::ReadOwner | QFileDevice::ReadUser));
     QVERIFY(!pdf::PDFAppDocumentFileWriter::isWritable(file));
-    QVERIFY(!handler->isEnabled(pdf::PDFAppCommands::save()));
 
-    // save() of the close dialogs: the dialog save-error, Save As… to another file
+    // D1-3 of the review of the manual: the command Save is not gray, it leads to the dialog save-error, which says why
+    // and offers Save As… to another file
+    QVERIFY(handler->isEnabled(pdf::PDFAppCommands::save()));
     const QString target = fixture.path(QStringLiteral("Writable.pdf"));
     pdf::PDFAppFileDialogs::setSaveFileHandler([target](QWidget*, const QString&) { return target; });
     QSignalSpy finishedSpy(handler, &pdf::PDFAppDocumentFileCommandHandler::saveFinished);
-    QVERIFY(handler->save());
+    QVERIFY(tab->executeCommand(pdf::PDFAppCommands::save()));
     pdf::PDFMessageBox* dialog = FileTestHelper::findDialog(fixture, QStringLiteral("saveErrorDialog"));
     QVERIFY(dialog);
     QVERIFY(dialog->windowTitle().size() >= 0);
@@ -1108,6 +1110,37 @@ void AppDocumentFileTest::saveReadOnlyFile()
     QCOMPARE(document->getFilePath(), QFileInfo(target).canonicalFilePath());
     QVERIFY(!document->isModified());
     QFile::setPermissions(file, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadUser | QFileDevice::WriteUser);
+}
+
+void AppDocumentFileTest::saveIntoMissingFolder()
+{
+    // D1-3: the folder of the file is gone (an unplugged drive); an unchanged document has nothing to save
+    pdftest::AppDocumentFixture fixture;
+    const QString folder = fixture.path(QStringLiteral("unplugged"));
+    QVERIFY(QDir().mkpath(folder));
+    const QString file = folder + QStringLiteral("/Gone.pdf");
+    QVERIFY(QFile::copy(pdftest::AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Source.pdf"), 1), file));
+    pdf::PDFAppDocumentTab* tab = FileTestHelper::openReady(fixture, file);
+    QVERIFY(tab);
+    pdf::PDFAppDocumentFileCommandHandler* handler = FileTestHelper::handler(tab);
+    QVERIFY(QDir(folder).removeRecursively());
+    QVERIFY(!handler->isEnabled(pdf::PDFAppCommands::save()));
+    QVERIFY(FileTestHelper::modify(tab->getDocument(), QStringLiteral("Changed")));
+    fixture.closeMessageBoxes();
+
+    QVERIFY(handler->isEnabled(pdf::PDFAppCommands::save()));
+    const QString target = fixture.path(QStringLiteral("Elsewhere.pdf"));
+    pdf::PDFAppFileDialogs::setSaveFileHandler([target](QWidget*, const QString&) { return target; });
+    QSignalSpy finishedSpy(handler, &pdf::PDFAppDocumentFileCommandHandler::saveFinished);
+    QVERIFY(tab->executeCommand(pdf::PDFAppCommands::save()));
+    pdf::PDFMessageBox* dialog = FileTestHelper::findDialog(fixture, QStringLiteral("saveErrorDialog"));
+    QVERIFY(dialog);
+    FileTestHelper::click(dialog, QStringLiteral("saveAsButton"));
+    QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
+    QVERIFY(finishedSpy.at(0).at(0).toBool());
+    QVERIFY(QFileInfo::exists(target));
+    QVERIFY(!QFileInfo::exists(file));
+    QVERIFY(!tab->getDocument()->isModified());
 }
 
 void AppDocumentFileTest::saveWriteFailure()

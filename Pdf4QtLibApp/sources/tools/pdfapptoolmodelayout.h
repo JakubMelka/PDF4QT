@@ -143,8 +143,16 @@ public:
     /// The widget in the place of the left widget: the left panel of a tool, else the base
     QWidget* getLeftWidget() const;
 
-    /// The widget shown in the canvas area: the canvas page of a tool, else the base canvas
+    /// The widget shown in the canvas area: the canvas page of a tool, else the base canvas (also while
+    /// \p setBaseCanvasShown shows it)
     QWidget* getCanvasWidget() const;
+
+    /// Shows the base canvas in the place of the canvas page of the installed tool, or the page again (Show on
+    /// page of a tool with a comparison: the page of the document for a while). Nothing without a page part or a
+    /// base canvas; the next installParts and removeParts start with the page. The shown canvas may emit: the
+    /// caller watches its own life.
+    void setBaseCanvasShown(bool isShown);
+    bool isBaseCanvasShown() const { return m_isBaseCanvasShown; }
 
     /// Width of the left panel of the tool (the user may drag the splitter)
     int getLeftPanelWidth() const { return m_leftPanelWidth; }
@@ -258,6 +266,7 @@ private:
     int m_leftPanelWidth = DEFAULT_LEFT_WIDTH;
     int m_rightPanelWidth = RIGHT_PANEL_WIDTH;
     int m_canvasTopInset = 0;
+    bool m_isBaseCanvasShown = false;       ///< The base canvas in the place of the page of the tool
 
     std::vector<PDFAppInfoBarRequest> m_infoBars;
     std::vector<QPointer<PDFAppInfoBar>> m_infoBarWidgets;

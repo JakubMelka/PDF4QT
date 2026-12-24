@@ -23,6 +23,7 @@
 #ifndef PDFAPPTOOLGUI_MEASURE_H
 #define PDFAPPTOOLGUI_MEASURE_H
 
+#include "pdfappannotationcontroller.h"
 #include "pdfappdeclarativetoolgui.h"
 #include "pdfappdocumentpanels_common.h"
 #include "pdfappglobal.h"
@@ -52,6 +53,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <vector>
 
 class QPushButton;
@@ -95,6 +97,7 @@ class PDF4QTLIBAPPSHARED_EXPORT PDFAppMeasureAnnotationRead
 {
 public:
     std::vector<PDFMeasureAnnotationInfo> annotations;
+    std::set<PDFObjectReference> locked;    ///< Annotations, which the user cannot remove (Table 167: Locked, ReadOnly)
     bool isTruncated = false;   ///< The document has more (PDFMeasureAnnotationInfo::readPages)
 };
 
@@ -116,7 +119,8 @@ public:
 };
 
 /// The rows of the list of the measurements (471:5975, 471:7947): the value ("11.20 m"), "Length · page 1 · 1:50",
-/// the icon of the kind; the × of a temporary measurement, the tag Annotation of a measurement annotation (also
+/// the icon of the kind; the × of a measurement, which can be removed (owner 2026-12-24: also of a measurement
+/// annotation; a row without it says why in its tooltip), the tag Annotation of a measurement annotation (also
 /// of another producer, FM-4); the selected row has the accent tile (FM-28)
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppMeasureListModel : public QAbstractListModel
 {
@@ -136,6 +140,7 @@ public:
         QString title;
         QString description;
         QString iconName;
+        QString removalRefusal;             ///< Why the measurement cannot be removed, empty = it can (the ×, Delete)
     };
 
     explicit PDFAppMeasureListModel(QObject* parent);
@@ -162,8 +167,8 @@ private:
     int m_selectedRow = -1;
 };
 
-/// The rows of the measurements: PDFTileRowDelegate (ListItem) with Remove at the × of a temporary measurement
-/// and Delete on the current row
+/// The rows of the measurements: PDFTileRowDelegate (ListItem) with Remove at the × of a measurement, which can be
+/// removed, and Delete on the current row
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppMeasureListDelegate : public PDFTileRowDelegate
 {
     Q_OBJECT
@@ -174,7 +179,7 @@ private:
 public:
     enum MeasureActionId
     {
-        RemoveAction = LinkAction + 1   ///< The × of a temporary measurement
+        RemoveAction = LinkAction + 1   ///< The × of a measurement
     };
 
     explicit PDFAppMeasureListDelegate(QObject* parent);
@@ -206,12 +211,20 @@ public:
 /// the old read and only the result of the last request is taken; the list keeps the annotations read before until
 /// then. The export uses the annotations of the list (never a second read in the GUI thread).
 ///
+/// Removing a measurement (owner 2026-12-24): the × of its row and Delete in the list or on the page (never while a
+/// shape is being drawn) remove a temporary measurement or the measurement annotation - with its popup and replies, one
+/// step of Undo, without a question; the next row is selected. A locked annotation or document and a certification,
+/// which forbids it, have no × and the row says why; a missing permission offers the owner password. Without the
+/// drawing mode a click on a measurement on the page selects its row. While the tool is open, it is the tool editing of
+/// the annotation controller of the view, which edits no annotation: the view selects and outlines none (only the
+/// selected measurement of the list is marked on the page).
+///
 /// Ownership: the shell owns this GUI; the list model and the watcher of the read are its children; the parts of the
 /// panels are children of the widgets of the shell (QPointer here); the overlay is the shell's (QPointer); the dialogs
 /// are new + QPointer with WA_DeleteOnClose, closed by the destructor (the calibration has its own dialog, review
 /// RS7CAPP L3: an open Custom / Default scale dialog never takes a picked calibration). Every commit, dialog and
 /// emission is followed by a check of this GUI (a slot of the document may close the tab); the job holds only copies.
-class PDF4QTLIBAPPSHARED_EXPORT PDFAppToolGUIMeasure : public PDFAppDeclarativeToolGUI
+class PDF4QTLIBAPPSHARED_EXPORT PDFAppToolGUIMeasure : public PDFAppDeclarativeToolGUI, public IPDFAppAnnotationToolEditing
 {
     Q_OBJECT
 
@@ -296,11 +309,20 @@ public:
     /// the storage Annotations (when it can be written). \returns the measurement was added
     bool addMeasurement(PDFInteger pageIndex, PDFMeasureKind kind, const std::vector<QPointF>& points, PDFAppMeasureDrawKind drawKind);
 
-    /// Removes a temporary measurement (its ×, Delete)
+    /// Removes a temporary measurement
     bool removeMeasurement(quint64 id);
 
-    /// Clear of the toolbar: every temporary measurement goes (the annotations stay - they are the document's)
+    /// Removes the measurement of a row (its ×, Delete): a temporary one, or the annotation in one step of Undo of the
+    /// document; the next row is selected, when the removed row was selected or none was. A row, which cannot be
+    /// removed, says why; a missing permission offers the owner password (then false is returned).
+    bool removeRow(int row);
+
+    /// Every temporary measurement goes without a question (the annotations stay - they are the document's)
     void clearMeasurements();
+
+    /// Clear of the toolbar: one temporary measurement goes at once, more of them after a question (they have no Undo);
+    /// \returns the question, nullptr = none
+    PDFMessageBox* askClearMeasurements();
 
     /// Save as Annotations (the Primary button): the temporary measurements become measurement annotations in one
     /// step of Undo; those, which cannot be written, stay temporary (473:90376). \returns some were written
@@ -375,6 +397,19 @@ public:
 
     /// The question after Save and Close, which could not store all measurements (askIncompleteClose)
     PDFMessageBox* getIncompleteQuestion() const { return m_incompleteQuestion.data(); }
+
+    /// The question of askClearMeasurements
+    PDFMessageBox* getClearDialog() const { return m_clearDialog.data(); }
+
+    // ------------------------------------------------------------- IPDFAppAnnotationToolEditing
+
+    /// No annotation is edited on the page by the engine of the annotations: the view selects and outlines none, the
+    /// measurements are selected and removed by this GUI
+    virtual bool isAnnotationEditable(const PDFAnnotation* annotation) const override;
+    virtual PDFAnnotationManipulator::Capabilities getAnnotationCapabilities(const PDFAnnotation* annotation) const override;
+    virtual QString getEditHint(const PDFAnnotation* annotation) const override;
+    virtual SelectionOutline getSelectionOutline(const PDFAnnotation* annotation) const override;
+    virtual bool commitAnnotationEdit(const PDFModifiedDocument& modified) override;
 
     // ------------------------------------------------------------- PDFDocumentToolGUI
 
@@ -452,6 +487,22 @@ private:
     /// The items of the core of the temporary measurements (the scale of now)
     std::vector<PDFMeasureItem> createItems(const std::vector<PDFAppMeasurement>& measurements) const;
 
+    /// Selects a row; \p isPageShown the view goes to its page (not after a click on the page itself)
+    void selectListRow(int row, bool isPageShown);
+
+    /// The row, which is selected after the removal of a row: the next one, else the one before it
+    std::optional<PDFAppMeasureListModel::Row> getRowAfterRemoval(int row) const;
+
+    /// Selects the measurement of a row of the list before (found again in the list of now)
+    void selectMeasurement(const std::optional<PDFAppMeasureListModel::Row>& listRow, bool isPageShown);
+
+    /// Removes a measurement annotation (removeRow)
+    bool removeAnnotation(PDFObjectReference annotation, int row);
+
+    /// Why no annotation of the document can be removed (locked, certified, a permission no password can give),
+    /// empty = it can, maybe after the owner password
+    QString getRemovalRefusalText() const;
+
     /// Writes measurement annotations by one commit of the tool; \p failed gets the indices, which were not written
     bool writeAnnotations(const std::vector<PDFMeasureItem>& items, const QString& description, std::vector<size_t>* failed);
 
@@ -480,6 +531,9 @@ private:
     void onShowClicked();
     void onCrossClicked();
     void onClearClicked();
+    void onClearConfirmClicked();
+    void onTargetClicked(quint64 id, pdf::PDFObjectReference annotation);
+    void onRemovalRequested();
     void onExportClicked();
     void onChangeDefaultClicked();
     void onOwnerPasswordClicked();
@@ -507,6 +561,7 @@ private:
 
     std::vector<PDFAppMeasurement> m_measurements;
     std::vector<PDFMeasureAnnotationInfo> m_annotations;
+    std::set<PDFObjectReference> m_lockedAnnotations;       ///< PDFAppMeasureAnnotationRead::locked
     bool m_isAnnotationsTruncated = false;
     quint64 m_nextId = 1;
 
@@ -530,6 +585,7 @@ private:
 
     QPointer<PDFAppMeasureListModel> m_listModel;  ///< Child of the GUI
     QPointer<PDFAppMeasureOverlay> m_overlay;       ///< The shell's
+    QPointer<PDFAppAnnotationController> m_annotationController;    ///< The view's (setToolEditing)
 
     QPointer<PDFAppToolPanelPopup> m_kindPanel;
     std::map<PDFAppMeasureDrawKind, QPointer<PDFTileRow>> m_kindRows;
@@ -564,6 +620,7 @@ private:
     QPointer<PDFAppMeasureScaleDialog> m_calibrationDialog;     ///< Calibrate Scale… (its own, review RS7CAPP L3)
     QPointer<PDFAppMeasurePresetsDialog> m_presetsDialog;
     QPointer<PDFMessageBox> m_zeroLengthDialog;
+    QPointer<PDFMessageBox> m_clearDialog;
     QPointer<PDFMessageBox> m_incompleteQuestion;   ///< askIncompleteClose (its window is of the main window, it deletes itself)
     QString m_storeFailureReason;                   ///< Why the first measurement of the last write could not be stored
 };

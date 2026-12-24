@@ -934,7 +934,7 @@ const std::vector<PDFDocumentToolCatalogEntry>& PDFDocumentToolCatalog::getTools
         //: Comma separated search keywords of the tool, lower case. They are never shown, English keywords are searched too.
         QT_TRANSLATE_NOOP("pdf::PDFDocumentToolCatalog", "page boxes, media box, crop box, bleed box, trim box, art box, bleed, prepress, mediabox, cropbox, trimbox"),
         false, true, PDFDocumentToolLockedAccess::Unavailable),
-    // Stage O8 of Recognize Text (GUI_overhaul/ocr_tool/plan.md, decision 2): no card of Figma Tools Overview,
+    // Stage O8 of Recognize Text (GUI_overhaul/ocr_tool/plan.md, decision 2; Figma Tools Overview since 2026-12-24),
     // the title and the icon are those of the frames convert-prepare-scans*
     PDFDocumentToolCatalogEntry("pages.prepare-scans", PDFDocumentToolCategory::Pages, "page-size",
         QT_TRANSLATE_NOOP("pdf::PDFDocumentToolCatalog", "Prepare Scanned Pages"),
@@ -971,7 +971,7 @@ const std::vector<PDFDocumentToolCatalogEntry>& PDFDocumentToolCatalog::getTools
         //: Comma separated search keywords of the tool, lower case. They are never shown, English keywords are searched too.
         QT_TRANSLATE_NOOP("pdf::PDFDocumentToolCatalog", "ocr, recognize text, text recognition, searchable pdf, scanned, make searchable, image to text, tesseract, read text from image, selectable text, text layer, digitize"),
         false, false, PDFDocumentToolLockedAccess::Unavailable),
-    // Stage O6 of Recognize Text (GUI_overhaul/ocr_tool/plan.md, decision 2): no card of Figma Tools Overview,
+    // Stage O6 of Recognize Text (GUI_overhaul/ocr_tool/plan.md, decision 2; Figma Tools Overview since 2026-12-24),
     // the title and the icon are those of the frames convert-ocr-batch*
     PDFDocumentToolCatalogEntry("convert.ocr-batch", PDFDocumentToolCategory::Convert, "recognize",
         QT_TRANSLATE_NOOP("pdf::PDFDocumentToolCatalog", "Batch Recognize Text"),

@@ -1791,7 +1791,8 @@ public:
             withDocument.addInterval(1, pageCount);
             if (!withDocument.isCovered(1, pageCount))
             {
-                *errorMessage = PDFPageGeometry::tr("The page range %1 is outside of the document – it has %Ln pages.", nullptr, int(qMin<PDFInteger>(pageCount, std::numeric_limits<int>::max()))).arg(rangeText);
+                *errorMessage = (pageCount == 1 ? PDFPageGeometry::tr("The page range %1 is outside of the document – it has 1 page.")
+                                                : PDFPageGeometry::tr("The page range %1 is outside of the document – it has %Ln pages.", nullptr, int(qMin<PDFInteger>(pageCount, std::numeric_limits<int>::max())))).arg(rangeText);
                 return { };
             }
             rangeSelection.emplace();

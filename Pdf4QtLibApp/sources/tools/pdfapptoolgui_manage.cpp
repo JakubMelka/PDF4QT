@@ -507,7 +507,7 @@ PDFAppManageToolGUI::PDFAppManageToolGUI(QObject* parent) :
 {
     // The output files of One PDF per group / per page (396:26763): a section of this GUI,
     // described into each right panel
-    m_outputFiles = new PDFAppToolOutputFilesSection(this);
+    m_outputFiles = new PDFAppToolOutputFilesSection(PDFAppToolOutputFilesSection::FileContent::Pages, this);
 }
 
 PDFAppManageToolGUI::~PDFAppManageToolGUI()
@@ -4965,8 +4965,9 @@ void PDFAppManageToolGUI::updateRightPanel()
             {
                 names << file.fileName;
             }
-            const QString hint = output == QLatin1String(PDFDocumentToolManage::OUTPUT_PER_PAGE) ? tr("%Ln files · @ is the page number", nullptr, int(names.size()))
-                                                                                                   : tr("%Ln files · ## is the file number, {group_name} the name of the group or item", nullptr, int(names.size()));
+            const QString hint = (output == QLatin1String(PDFDocumentToolManage::OUTPUT_PER_PAGE) ? tr("%1 · @ is the page number")
+                                                                                                    : tr("%1 · ## is the file number, {group_name} the name of the group or item"))
+                                     .arg(PDFDocumentToolFormat::formatFileCount(names.size()));
             m_outputFiles->setPreview(names, hint, error);
         }
     }
@@ -5161,7 +5162,7 @@ void PDFAppManageToolGUI::updateRecentRows()
     if (m_recentRows.empty() && !recent.empty())
     {
         panel->addGroupDivider();
-        panel->addGroupCaption(tr("Recent assemblies"));
+        panel->addGroupCaption(tr("Recent Assemblies"));
     }
     for (size_t i = 0; i < recent.size(); ++i)
     {
@@ -5294,7 +5295,7 @@ void PDFAppManageToolGUI::updateEmptyState()
     {
         QVBoxLayout* layout = qobject_cast<QVBoxLayout*>(openCard->layout());
         layout->addSpacing(Helper::EMPTY_CAPTION_PADDING);
-        layout->addWidget(PDFAppPageWidgets::createLabel(tr("Recent assemblies"), QFont::DemiBold, 11, PDFThemeColors::TextTertiary, openCard));
+        layout->addWidget(PDFAppPageWidgets::createLabel(tr("Recent Assemblies"), QFont::DemiBold, 11, PDFThemeColors::TextTertiary, openCard));
         for (const PDFRecentAssembly& assembly : recent)
         {
             QStringList parts{ QDir::toNativeSeparators(assembly.folder), PDFAppLocale::formatDate(QDateTime::fromMSecsSinceEpoch(assembly.lastOpened, QTimeZone::UTC).toLocalTime().date()) };

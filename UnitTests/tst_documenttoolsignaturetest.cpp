@@ -97,6 +97,7 @@ private Q_SLOTS:
     void signDocument();
     void signIntoField();
     void signTaggedDocument();
+    void earlierSignaturesText();
     void earlierSignatures();
 
     // Step 6 of phase 2, integration P2S6INTCORE
@@ -834,6 +835,16 @@ void DocumentToolSignatureTest::signTaggedDocument()
     QCOMPARE(entries.size(), size_t(2));
     QCOMPARE(entries.back().first, pdf::PDFInteger(1));
     QVERIFY(document->getDictionaryFromObject(entries.back().second) == form);
+}
+
+void DocumentToolSignatureTest::earlierSignaturesText()
+{
+    // One signature and more of them (finding D6-11 of the review of the manual: "2 stays valid", "1 were invalid")
+    using Tool = pdf::PDFDocumentToolSignature;
+    QCOMPARE(Tool::getEarlierSignaturesText(1, 0, 0), QStringLiteral("Stays valid"));
+    QCOMPARE(Tool::getEarlierSignaturesText(3, 0, 0), QStringLiteral("Stay valid"));
+    QCOMPARE(Tool::getEarlierSignaturesText(1, 1, 1), QStringLiteral("1 stays valid · 1 reports the unsaved changes · 1 was invalid already"));
+    QCOMPARE(Tool::getEarlierSignaturesText(2, 3, 4), QStringLiteral("2 stay valid · 3 report the unsaved changes · 4 were invalid already"));
 }
 
 void DocumentToolSignatureTest::earlierSignatures()

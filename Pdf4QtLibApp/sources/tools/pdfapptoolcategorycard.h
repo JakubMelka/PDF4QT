@@ -113,9 +113,11 @@ private:
 };
 
 /// Grid of the category cards of the Tools page (all-tools 272:12888): the
-/// visible cards in their order, two in a row (gap 16, rows gap 12), each card
-/// keeps its own height and is aligned to the top of its row (Edit 173 high next
-/// to Protect & Sign 698, no masonry). One visible card takes the whole width
+/// visible cards in two columns (gap 16), the cards of a column directly below
+/// each other (gap 12, a card never waits for the card beside it). The cards are
+/// placed in pairs of their order, one into each column, the higher one below the
+/// shorter column (so Review & Inspect is left and Optimize right) - the columns
+/// end near each other. One visible card takes the whole width
 /// (530:2957: 802), a page narrower than two cards of MINIMUM_CARD_WIDTH has the
 /// cards below each other. Right-to-left mirrors the columns.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppToolCategoryGrid : public QWidget

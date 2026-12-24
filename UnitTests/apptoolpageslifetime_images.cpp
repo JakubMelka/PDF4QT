@@ -26,9 +26,11 @@
 
 #include "apptoolpageslifetime.h"
 
+#include "pdfapppassworddialog.h"
 #include "pdfapptoolgui_images.h"
 #include "pdfapptoolgui_interleave.h"
 #include "pdfapptoolinputlist.h"
+#include "pdfapptoolinputrow.h"
 #include "pdfapptoolresultdialog.h"
 #include "pdfdocumenttoolshell.h"
 
@@ -86,6 +88,29 @@ public:
     {
         pdf::PDFDocumentToolShell* shell = ToolPagesLifetimeSteps::shell(run);
         return shell ? qobject_cast<T*>(shell->getGUI()) : nullptr;
+    }
+
+    /// The password dialog opened by the link of the front scan of Interleave Pages
+    static pdf::PDFAppPasswordDialog* openInterleavePassword(const ToolPagesLifetimeRun& run)
+    {
+        pdf::PDFAppInterleaveToolGUI* current = gui<pdf::PDFAppInterleaveToolGUI>(run);
+        pdf::PDFAppToolInputRow* row = current ? current->getSlotRow(pdf::PDFAppInterleaveToolGUI::FrontSlot) : nullptr;
+        if (!row || !ToolPagesLifetimeSteps::click(row->getLink()))
+        {
+            return nullptr;
+        }
+        ToolPagesLifetimeSteps::settle();
+        if (run.window)
+        {
+            for (pdf::PDFAppPasswordDialog* dialog : run.window->findChildren<pdf::PDFAppPasswordDialog*>())
+            {
+                if (dialog->isVisible())
+                {
+                    return dialog;
+                }
+            }
+        }
+        return nullptr;
     }
 
     /// Opens and closes the first panel of the toolbar
@@ -174,6 +199,47 @@ void ToolPagesLifetimePackages::registerImageScenarios(std::vector<ToolPagesLife
         return Images::openTab(run, QString::fromLatin1(pdf::PDFDocumentToolInterleave::TOOL_ID), { front, back });
     };
     scenarios->push_back(std::move(interleave));
+
+    // Interleave Pages with a restricted scan (the review of the manual, D3-1): the owner password dialog of the link
+    // of the row canceled, then the password typed and Unlock
+    ToolPagesLifetimeScenario interleavePassword;
+    interleavePassword.name = QStringLiteral("interleavepassword");
+    interleavePassword.toolId = QString::fromLatin1(pdf::PDFDocumentToolInterleave::TOOL_ID);
+    interleavePassword.isOwnTab = true;
+    interleavePassword.addSteps = [](std::vector<ToolPagesLifetimeStep>* steps)
+    {
+        steps->push_back([](ToolPagesLifetimeRun& run)
+        {
+            const QString front = pdftest::AppDocumentSamples::ownerPassword(run.fixture->folder());
+            const QString back = pdftest::AppDocumentSamples::simple(run.fixture->folder(), QStringLiteral("interleave-back.pdf"), 2);
+            return Images::openTab(run, QString::fromLatin1(pdf::PDFDocumentToolInterleave::TOOL_ID), { front, back });
+        });
+        steps->push_back([](ToolPagesLifetimeRun& run)
+        {
+            pdf::PDFAppPasswordDialog* dialog = Images::openInterleavePassword(run);
+            if (dialog)
+            {
+                dialog->reject();
+            }
+            ToolPagesLifetimeSteps::settle();
+            return true;
+        });
+        steps->push_back([](ToolPagesLifetimeRun& run)
+        {
+            QPointer<pdf::PDFAppPasswordDialog> dialog = Images::openInterleavePassword(run);
+            if (dialog)
+            {
+                dialog->getPasswordField()->setText(pdftest::AppDocumentSamples::getOwnerPassword());
+            }
+            if (dialog)
+            {
+                ToolPagesLifetimeSteps::click(dialog->getUnlockButton());
+            }
+            ToolPagesLifetimeSteps::settle();
+            return !ToolPagesLifetimeSteps::shell(run) || Images::waitInputs(run);
+        });
+    };
+    scenarios->push_back(std::move(interleavePassword));
 
     // Images to PDF (336:1976): two images, the turn, a copy, Sort › Reverse order, Create PDF,
     // the result dialog (Open in this tab, R16)

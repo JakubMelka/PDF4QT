@@ -241,7 +241,7 @@ QWidget* PDFAppHomePage::createLearnAndSupport(QWidget* parent)
 
     const Resource resources[] = {
         { tr("Video Tutorials"), tr("Watch step-by-step guides"), "play-circle", PDFAccentHue::Violet, PDFAppRoutes::support(), "resourceVideos" },
-        { tr("User Manual"), tr("Detailed documentation"), "book-open", PDFAccentHue::Green, PDFAppRoutes::help(PDFAppRoutes::getDefaultHelpTopic()), "resourceManual" },
+        { tr("User Manual"), tr("Find out how to do anything"), "book-open", PDFAccentHue::Green, PDFAppRoutes::help(PDFAppRoutes::getManualTopic()), "resourceManual" },
         { tr("Getting Started"), tr("New to PDF4QT? Start here"), "help-circle", PDFAccentHue::Amber, PDFAppRoutes::help(PDFAppRoutes::getDefaultHelpTopic()), "resourceGettingStarted" }
     };
 

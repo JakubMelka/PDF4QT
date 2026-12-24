@@ -55,6 +55,7 @@ class PDFAppContext;
 class PDFAppDocumentTab;
 class PDFAppFileDialogRequest;
 class PDFAppTab;
+class PDFAppToolCallout;
 class PDFAppToolChooserDialog;
 class PDFDocumentToolCatalogEntry;
 class PDFDocumentToolRunner;
@@ -174,6 +175,17 @@ public:
     /// copyOnlyText = the rules of the dialog alone
     QString copyOnlyTitle;
     QString copyOnlyText;
+
+    /// The warnings of the result (review of the manual, D6-1): the amber callout above the facts, one line each.
+    /// The shell fills them by \p takeWarnings before the GUI of the tool fills the input; the GUI may leave out one
+    /// which the dialog says elsewhere, and add its title and what to do (\p warningNote, after the last warning)
+    QStringList warnings;
+    QString warningTitle;           ///< Title of the callout; empty = "Check the result"
+    QString warningNote;            ///< What the user can do about the warnings; empty = none
+    bool isWarningResult = false;   ///< The badge of the head is the amber warning instead of the green check
+
+    /// Takes the warnings from the steps of \p result (PDFDocumentToolStep::State::Warning), each text once
+    void takeWarnings();
 };
 
 /// The decision of the user in the result dialog
@@ -257,6 +269,9 @@ public:
     /// Smallest height of the scrolled part of a low window
     static constexpr int MINIMUM_BODY_HEIGHT = 96;
 
+    /// Most warnings of the result in its callout, the others are counted (the body scrolls)
+    static constexpr int MAXIMUM_WARNINGS = 50;
+
     /// Most rows of the search of Another tool…
     static constexpr int MAXIMUM_CHOOSER_ROWS = 12;
 
@@ -298,6 +313,7 @@ public:
         bool isOnlyCopyWritable = false;    ///< PDFAppDocumentFileWriter::isOnlyCopyWritable: its file is damaged
         bool isCertificationRemoved = false; ///< PDFAppToolResultWriter::isCertificationRemoved of the result: only a copy written whole (Q12, R10)
         bool isCopyOnlyByTool = false;      ///< PDFAppToolResultInput::copyOnlyText of the tool is set: only a copy
+        bool isTextOutput = true;           ///< The files of the result are texts: the clipboard is a choice (a sound is not, review of the manual, D5-1)
     };
 
     /// Kind of the dialog of a result
@@ -353,6 +369,9 @@ public:
     const QString& getPreviousToolId() const { return m_input.previousToolId; }
     PDFContinueWith* getContinueWith() const { return m_continueWith; }
     PDFTintedCard* getSignedWarning() const { return m_signedWarning; }
+
+    /// The callout of the warnings of the result (PDFAppToolResultInput::warnings), nullptr = none
+    PDFAppToolCallout* getResultWarning() const;
 
     /// A partial result (378:4376, owner answer Q5): inputs of a tool of more inputs are not
     /// in the result (PDFDocumentToolResult::leftOutInputs). The dialog says it by the badge
@@ -447,6 +466,8 @@ protected:
 private:
     void createHead();
     void createBody();
+    void createResultWarning(QVBoxLayout* layout, QWidget* parent);
+    QString getResultWarningText() const;
     void createFacts(QVBoxLayout* layout, QWidget* parent);
     void createOptions(QVBoxLayout* layout, QWidget* parent);
     void createContinueWith(QVBoxLayout* layout, QWidget* parent);
@@ -566,6 +587,7 @@ private:
     QPointer<PDFKeyValueList> m_facts;
     QPointer<PDFContinueWith> m_continueWith;
     QStringList m_continueToolIds;
+    QPointer<PDFAppToolCallout> m_resultWarning;
     QPointer<PDFTintedCard> m_signedWarning;
     QPointer<PDFTintedCard> m_partialWarning;
     QPointer<PDFTintedCard> m_writeError;

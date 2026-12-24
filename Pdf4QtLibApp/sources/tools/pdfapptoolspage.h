@@ -97,7 +97,7 @@ private:
 
 /// Page Tools /tools (Figma pdf4qt-tools 272:12821, the search 530:2957; plan of
 /// step 6 4.2, 4.3): the tool search and the filter chips with their counts, the
-/// pinned tools (Quick action tiles in the order of the pins), the 46 tools in
+/// pinned tools (Quick action tiles in the order of the pins), the 48 tools in
 /// the six category cards, the collections and the recent tools in the side
 /// column.
 ///

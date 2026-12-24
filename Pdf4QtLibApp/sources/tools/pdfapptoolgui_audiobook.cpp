@@ -3030,7 +3030,7 @@ void PDFAppToolGUIAudioBook::updateSelectedItem()
         else if (!selection.empty())
         {
             const int count = PDFAppToolGUIAudioBookHelper::toInt(selection.size());
-            tagText = tr("%Ln items", nullptr, count);
+            tagText = count == 1 ? tr("1 item") : tr("%Ln items", nullptr, count);
         }
         m_selectedTag->setText(tagText);
         m_selectedTag->setVisible(!tagText.isEmpty());
@@ -3307,7 +3307,7 @@ QString PDFAppToolGUIAudioBook::getStatusText() const
 
     // 341:9264: "Create Audio Book · Project_Report.pdf · 1,712 of 1,840 items will be read · about 4 h 20 min"
     const int itemCount = PDFAppToolGUIAudioBookHelper::toInt(m_itemModel->getItemCount());
-    return tr("%1 · %2 · %3 of %Ln items will be read · %4", nullptr, itemCount)
+    return (itemCount == 1 ? tr("%1 · %2 · %3 of 1 item will be read · %4") : tr("%1 · %2 · %3 of %Ln items will be read · %4", nullptr, itemCount))
         .arg(title, document->getTitle(), PDFAppLocale::formatNumber(qint64(m_itemModel->getReadCount())), PDFAppToolGUIAudioBookHelper::getAboutText(PDFDocumentToolAudioBook::formatLength(getEstimatedDuration())));
 }
 

@@ -978,7 +978,7 @@ PDFDocumentToolResult PDFDocumentToolOptimizeImages::runOptimization(const PDFDo
         result.facts.push_back({ QStringLiteral("converted"), tr("Converted"), tr("%1 · %2 · %3").arg(QString::number(counts.recompressed), tr("excluded %Ln", nullptr, int(counts.excluded)), tr("skipped %Ln", nullptr, int(counts.skipped + counts.kept))) });
         if (counts.problems > 0)
         {
-            result.facts.push_back({ QStringLiteral("problems"), tr("Problems"), tr("%Ln images cannot be read", nullptr, int(counts.problems)) });
+            result.facts.push_back({ QStringLiteral("problems"), tr("Problems"), tr("%1 cannot be read").arg(PDFDocumentToolFormat::formatImageCount(qint64(counts.problems))) });
         }
     }
     else
@@ -992,7 +992,7 @@ PDFDocumentToolResult PDFDocumentToolOptimizeImages::runOptimization(const PDFDo
     {
         // Plan 5 (ISO 32000-2, 8.6.6.4, 8.6.6.5): the new encoding has device colors, the colorant
         // (a plate of the print) is gone - said, never silently
-        result.facts.push_back({ QStringLiteral("spotColors"), tr("Spot colors"), tr("%Ln images with spot colors were converted", nullptr, int(spotColorImages)) });
+        result.facts.push_back({ QStringLiteral("spotColors"), tr("Spot colors"), spotColorImages == 1 ? tr("1 image with spot colors was converted") : tr("%Ln images with spot colors were converted", nullptr, int(spotColorImages)) });
     }
 
     if (counts.recompressed > 0)

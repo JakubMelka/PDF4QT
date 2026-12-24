@@ -24,6 +24,7 @@
 #include "apptestcertificatefolders.h"
 #include "apptoolowntabfixture.h"
 #include "apptoolsfixture.h"
+#include "mergetestpdf.h"
 
 #include "pdfappannotationcontroller.h"
 #include "pdfappannotationgeometrydialog.h"
@@ -40,9 +41,11 @@
 #include "pdfapptoolpanelparts.h"
 #include "pdfapptooltab.h"
 #include "pdfcatalog.h"
+#include "pdfcomponentdelegates.h"
 #include "pdfcomponentrows.h"
 #include "pdfcomponentsections.h"
 #include "pdfdocumentbuilder.h"
+#include "pdfdocumenttoolgui.h"
 #include "pdfdocumenttoolregistry.h"
 #include "pdfdocumenttoolshell.h"
 #include "pdfencoding.h"
@@ -84,9 +87,12 @@
 #include <QApplication>
 #include <QDateTime>
 #include <QDir>
+#include <QMutex>
 #include <QPainter>
 #include <QPointer>
 #include <QRandomGenerator>
+#include <QRegularExpression>
+#include <QSet>
 #include <QScreen>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -362,6 +368,111 @@ private Q_SLOTS:
     void scrollBarsBesideContent();
     void sidePanelScrollBarPlace();
     void thumbnailsBesideScrollBar();
+    void singularTexts_data();
+    void singularTexts();
+};
+
+/// The texts of a count of one with the plural noun ("1 pages", "Retry 1 Files"): English has no numerus forms of a
+/// translation, so the singular is a text of its own. It sees every text of a count by the translator (%n, %Ln) and
+/// the finished texts of the visible widgets and items (a count put in by arg).
+class SingularTextGuard : public QTranslator
+{
+public:
+    SingularTextGuard() { QCoreApplication::installTranslator(this); }
+    virtual ~SingularTextGuard() override { QCoreApplication::removeTranslator(this); }
+
+    virtual bool isEmpty() const override { return false; }
+
+    virtual QString translate(const char* context, const char* sourceText, const char* disambiguation, int n) const override
+    {
+        Q_UNUSED(disambiguation);
+        if (n == 1 && sourceText)
+        {
+            QString text = QString::fromUtf8(sourceText);
+            text.replace(QLatin1String("%Ln"), QLatin1String("1")).replace(QLatin1String("%n"), QLatin1String("1"));
+            QMutexLocker lock(&m_mutex);
+            if (isWrong(text))
+            {
+                m_texts.insert(QStringLiteral("%1: %2").arg(QString::fromUtf8(context), QString::fromUtf8(sourceText)));
+            }
+        }
+        return QString();
+    }
+
+    /// The text has a count of one with a plural noun
+    static bool isWrong(const QString& text)
+    {
+        static const QRegularExpression expression(QStringLiteral("(?<![\\d.,:–-])(?<![Pp]age )1 (?:(?:[a-z]+ ){0,3})(?:pages|files|images|documents|items|sources|bookmarks|objects|sections|annotations|"
+                                                                  "differences|names|groups|sizes|sides|parts|fields|signatures|links|scripts|destinations|classes|types|errors|masks|fonts|minutes|seconds|tools|pairs)\\b"),
+                                                   QRegularExpression::CaseInsensitiveOption);
+        return expression.match(text).hasMatch();
+    }
+
+    /// Looks at the visible widgets of the window and at the items of its views
+    void check(const QString& state)
+    {
+        for (QWidget* window : QApplication::topLevelWidgets())
+        {
+            QList<QWidget*> widgets = window->findChildren<QWidget*>();
+            widgets.prepend(window);
+            for (const QWidget* widget : widgets)
+            {
+                if (!widget->isVisible())
+                {
+                    continue;
+                }
+                QStringList texts = { widget->toolTip(), widget->accessibleName(), widget->accessibleDescription() };
+                for (const char* property : { "text", "title", "subtitle", "description" })
+                {
+                    texts << widget->property(property).toString();
+                }
+                if (const pdf::PDFKeyValueList* list = qobject_cast<const pdf::PDFKeyValueList*>(widget))
+                {
+                    for (int i = 0; i < list->getRowCount(); ++i)
+                    {
+                        texts << list->getValue(i);
+                    }
+                }
+                if (const QAbstractItemView* view = qobject_cast<const QAbstractItemView*>(widget); view && view->model())
+                {
+                    QList<int> roles = { Qt::DisplayRole, Qt::ToolTipRole, Qt::AccessibleTextRole, Qt::AccessibleDescriptionRole };
+                    for (int role = pdf::PDFComponentRoles::FirstRole; role <= pdf::PDFComponentRoles::LastRole; ++role)
+                    {
+                        roles << role;
+                    }
+                    for (int row = 0; row < qMin(20, view->model()->rowCount(view->rootIndex())); ++row)
+                    {
+                        for (const int role : roles)
+                        {
+                            texts << view->model()->index(row, 0, view->rootIndex()).data(role).toString();
+                        }
+                    }
+                }
+                for (const QString& text : texts)
+                {
+                    m_count += text.isEmpty() ? 0 : 1;
+                    if (isWrong(text))
+                    {
+                        const QMutexLocker lock(&m_mutex);
+                        m_texts.insert(QStringLiteral("[%1] %2: %3").arg(state, widget->objectName(), text));
+                    }
+                }
+            }
+        }
+    }
+
+    QStringList getTexts() const
+    {
+        const QMutexLocker lock(&m_mutex);
+        return QStringList(m_texts.cbegin(), m_texts.cend());
+    }
+
+    int getCount() const { return m_count; }
+
+private:
+    mutable QMutex m_mutex;     ///< The tools translate in the worker threads too
+    mutable QSet<QString> m_texts;
+    int m_count = 0;
 };
 
 /// The walk of scrollBarsBesideContent over the views of the application
@@ -2311,6 +2422,107 @@ void AppToolsPanelTest::thumbnailsBesideScrollBar()
         maximumColumns = qMax(maximumColumns, columns);
     }
     QCOMPARE(maximumColumns, 3);
+}
+
+void AppToolsPanelTest::singularTexts_data()
+{
+    QTest::addColumn<QString>("id");
+    for (const pdf::PDFDocumentToolCatalogEntry& tool : pdf::PDFDocumentToolCatalog::getTools())
+    {
+        QTest::newRow(qPrintable(tool.getId())) << tool.getId();
+    }
+}
+
+void AppToolsPanelTest::singularTexts()
+{
+    // The review of the manual, D3 and D5: "1 pages", "1 files", "Retry 1 Files". Every tool over one page with one
+    // image, one bookmark and one annotation (or one file of one page) - as it opens and in its result
+    QFETCH(QString, id);
+    using Fixture = pdftest::AppToolOwnTabFixture;
+
+    QVERIFY(SingularTextGuard::isWrong(QStringLiteral("Rotate Pages · 1 pages turned 90° right")));
+    QVERIFY(SingularTextGuard::isWrong(QStringLiteral("Retry 1 Files")));
+    QVERIFY(SingularTextGuard::isWrong(QStringLiteral("1 color images of 3")));
+    QVERIFY(!SingularTextGuard::isWrong(QStringLiteral("1 page, 11 pages, 1 of 3 pages, page 1 images")));
+
+    const pdftest::AppTestCertificateFolders certificateFolders;
+    Fixture fixture;
+    if (!pdf::PDFDocumentToolRegistry::isImplemented(id))
+    {
+        QSKIP("The tool has no GUI yet");
+    }
+    if (pdf::PDFOCRRuntime* runtime = fixture.context->getOcrRuntime())
+    {
+        // No model of the user
+        QCOMPARE(runtime->setModelDirectories(fixture.path(QStringLiteral("ocr-models-user")), fixture.path(QStringLiteral("ocr-models-built-in"))), pdf::PDFOCRRuntimeRefusal::None);
+    }
+
+    const QByteArray image = "/Type /XObject /Subtype /Image /Width 40 /Height 40 /BitsPerComponent 8 /ColorSpace /DeviceRGB";
+    mergetest::MergeTestPdf pdf = mergetest::MergeTestPdf::createPages("S", 1, "/Outlines 20 0 R", { { 1, "/Resources << /XObject << /Im1 10 0 R >> >> /Annots [ 22 0 R ]" } });
+    pdf.set(10, mergetest::MergeTestPdf::stream(QByteArray(40 * 40 * 3, '\x60'), image));
+    pdf.set(20, "<< /Type /Outlines /First 21 0 R /Last 21 0 R /Count 1 >>");
+    pdf.set(21, "<< /Title (Chapter) /Parent 20 0 R /Dest [ 3 0 R /Fit ] >>");
+    pdf.set(22, "<< /Type /Annot /Subtype /Square /Rect [ 100 100 200 200 ] /C [ 1 0 0 ] >>");
+    pdf.set(101, mergetest::MergeTestPdf::stream("q 200 0 0 200 50 400 cm /Im1 Do Q 1 0 0 RG 100 100 m 300 300 l S"));
+    auto write = [&](const QString& name)
+    {
+        QFile file(fixture.path(name));
+        const QByteArray bytes = pdf.write();
+        return file.open(QFile::WriteOnly) && file.write(bytes) == bytes.size() ? file.fileName() : QString();
+    };
+
+    SingularTextGuard guard;
+    const pdf::PDFDocumentToolCatalogEntry* entry = pdf::PDFDocumentToolCatalog::findTool(id);
+    QVERIFY(entry);
+    QPointer<pdf::PDFDocumentToolShell> shell;
+    if (entry->hasOwnTab())
+    {
+        QStringList files = { write(QStringLiteral("a.pdf")), write(QStringLiteral("b.pdf")) };
+        if (id == QLatin1String("convert.images-to-pdf"))
+        {
+            QImage picture(120, 160, QImage::Format_RGB32);
+            picture.fill(QColor(200, 220, 240));
+            files = { fixture.path(QStringLiteral("image.png")) };
+            QVERIFY(picture.save(files.back()));
+        }
+        QPointer<pdf::PDFAppToolInputList> list = new pdf::PDFAppToolInputList(nullptr);
+        list->addFiles(files);
+        QVERIFY(Fixture::waitFor([&list]() { return !list || (list->getLoadingCount() == 0 && list->getLoader()->getRunningCount() == 0); }));
+        const pdf::PDFAppToolTab* tab = fixture.createToolTab(id, list);
+        QVERIFY(tab);
+        shell = Fixture::getShell(tab);
+    }
+    else
+    {
+        QPointer<pdf::PDFAppDocumentTab> tab = fixture.open(write(QStringLiteral("doc.pdf")));
+        QVERIFY(Fixture::waitFor([&tab]() { return tab && tab->getDocument() && tab->getDocument()->isReady() && tab->getView() && tab->getView()->getPageCount() == 1; }));
+        shell = fixture.openTool(tab, id);
+    }
+    QVERIFY(shell && shell->getGUI());
+    QTest::qWait(300);
+    guard.check(QStringLiteral("opened"));
+
+    // One page is chosen, where the tool has pages; the result of the tools, which need nothing else
+    if (shell->getModel() && pdf::PDFDocumentToolParameters::find(shell->getModel()->getDefinitions(), QStringLiteral("pages")))
+    {
+        shell->getModel()->setValue(QStringLiteral("pages"), QStringLiteral("1"));
+        QTest::qWait(100);
+        guard.check(QStringLiteral("page 1"));
+    }
+    const bool isRun = id.startsWith(QLatin1String("pages.")) || id.startsWith(QLatin1String("optimize.")) || id.startsWith(QLatin1String("review.")) ||
+                       (id.startsWith(QLatin1String("convert.")) && !id.contains(QLatin1String("ocr")) && !id.contains(QLatin1String("scan")) && !id.contains(QLatin1String("audiobook")));
+    if (isRun && shell && shell->getState() == pdf::PDFDocumentToolShell::State::Editing && shell->getGUI()->isConfirmEnabled())
+    {
+        shell->confirm();
+        QTest::qWait(50);
+        Fixture::waitFor([&shell]() { return !shell || shell->getState() != pdf::PDFDocumentToolShell::State::Running; });
+        QTest::qWait(300);
+        guard.check(QStringLiteral("result"));
+    }
+
+    // The sweep has seen the texts of the tool (Timestamp and Certificates have few of them)
+    QVERIFY2(guard.getCount() > 20, qPrintable(QString::number(guard.getCount())));
+    QVERIFY2(guard.getTexts().isEmpty(), qPrintable(guard.getTexts().join(QLatin1Char('\n'))));
 }
 
 QTEST_MAIN(AppToolsPanelTest)

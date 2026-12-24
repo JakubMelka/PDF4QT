@@ -44,7 +44,9 @@
 #include "pdfapptoolpagestage.h"
 #include "pdfapptoolpanelparts.h"
 #include "pdfapptoolpanelpopup.h"
+#include "pdfapptoolparametermodel.h"
 #include "pdfapptooltoolbar.h"
+#include "pdfdocumenttool_softproof.h"
 #include "pdfdocumenttool_extracttext.h"
 #include "pdfdocumenttoolshell.h"
 #include "pdfsettingdefinitions.h"
@@ -214,6 +216,8 @@ private slots:
     void genericEngineFrame();
     void entryAndCloseGivesStateBack();
     void keepProofingOnAndTurnOff();
+    void keptProofShowsItsChoices();
+    void settingsAreRemembered();
     void keepProofingOnNeverRuns();
     void pagePictureWithoutProof();
     void thumbnailsWithoutProof();
@@ -537,6 +541,88 @@ void AppToolSoftProofTest::keepProofingOnAndTurnOff()
     const pdf::PDFCMSSettings settings = H::viewSettings(tab);
     QVERIFY(!settings.isSoftProofing);
     QVERIFY(!settings.isGamutChecking);
+}
+
+void AppToolSoftProofTest::keptProofShowsItsChoices()
+{
+    // The review of the manual, D7-1: Soft Proofing opened again over a kept proof showed the defaults and changed the
+    // kept proof to them - it shows the choices of the kept proof and keeps them
+    using H = AppToolSoftProofTestHelper;
+    AppToolShellFixture fixture;
+    pdf::PDFAppDocumentTab* tab = H::openProofed(fixture);
+    QVERIFY(tab);
+    pdf::PDFAppDocumentSoftProof* proof = pdf::PDFAppDocumentSoftProof::getSoftProof(tab->getView());
+    proof->setIntent(pdf::RenderingIntent::Perceptual);
+    const pdf::PDFAppDocumentSoftProof::State kept = proof->getState();
+    QCOMPARE(kept.alarmColor, H::alarmColor());
+
+    QPointer<pdf::PDFDocumentToolShell> shell = fixture.openTool(tab, QString::fromLatin1(H::TOOL_ID));
+    pdf::PDFAppToolGUISoftProof* gui = H::gui(shell);
+    QVERIFY(gui);
+    AppToolShellFixture::settle();
+    pdf::PDFAppToolParameterModel* model = shell->getModel();
+    QCOMPARE(model->getValue(QString::fromLatin1(pdf::PDFDocumentToolSoftProof::PARAMETER_PROFILE)).toString(), kept.profile);
+    QCOMPARE(model->getValue(QString::fromLatin1(pdf::PDFDocumentToolSoftProof::PARAMETER_INTENT)).toString(), QString::fromLatin1(pdf::PDFDocumentToolSoftProof::INTENT_PERCEPTUAL));
+    QCOMPARE(model->getValue(QString::fromLatin1(pdf::PDFDocumentToolSoftProof::PARAMETER_ALARM_COLOR)).value<QColor>(), H::alarmColor());
+    QVERIFY(!model->canUndo());
+    QVERIFY(proof->isProofing() && proof->isGamutChecking());
+    QCOMPARE(proof->getProfile(), kept.profile);
+    QCOMPARE(proof->getIntent(), pdf::RenderingIntent::Perceptual);
+    QCOMPARE(proof->getAlarmColor(), H::alarmColor());
+
+    // D7-5: the button is "Gamut Check"
+    proof->setGamutChecking(false);
+    AppToolShellFixture::settle();
+    QStringList texts;
+    for (const QLabel* label : fixture.window->findChildren<QLabel*>())
+    {
+        texts << (label->isVisible() ? label->text() : QString());
+    }
+    QVERIFY2(texts.contains(QStringLiteral("Turn on Gamut Check to paint the colors that the chosen profile cannot reproduce.")), qPrintable(texts.filter(QStringLiteral("Gamut")).join(QLatin1Char('\n'))));
+}
+
+void AppToolSoftProofTest::settingsAreRemembered()
+{
+    // The review of the manual, D7-2: the profile, the intent and the alarm color are the last values of the next opening
+    // (another document); an output intent is a profile of its document and is not kept
+    using H = AppToolSoftProofTestHelper;
+    using Tool = pdf::PDFDocumentToolSoftProof;
+    AppToolShellFixture fixture;
+    pdf::PDFAppDocumentTab* tab = H::openProofed(fixture);
+    QVERIFY(tab);
+    const QString profile = pdf::PDFAppDocumentSoftProof::getSoftProof(tab->getView())->getProfile();
+    pdf::PDFAppDocumentSoftProof::getSoftProof(tab->getView())->setState(pdf::PDFAppDocumentSoftProof::State());
+    auto close = [](QPointer<pdf::PDFDocumentToolShell>& shell)
+    {
+        shell->cancel();
+        const bool isClosed = AppToolShellFixture::waitFor([&shell]() { return !shell || shell->getState() == pdf::PDFDocumentToolShell::State::Closed; });
+        AppToolShellFixture::settle();
+        return isClosed;
+    };
+
+    QPointer<pdf::PDFDocumentToolShell> shell = fixture.openTool(tab, QString::fromLatin1(H::TOOL_ID));
+    QVERIFY(shell);
+    QVERIFY(shell->getModel()->setValue(QString::fromLatin1(Tool::PARAMETER_PROFILE), profile).isEmpty());
+    QVERIFY(shell->getModel()->setValue(QString::fromLatin1(Tool::PARAMETER_INTENT), QString::fromLatin1(Tool::INTENT_SATURATION)).isEmpty());
+    QVERIFY(shell->getModel()->setValue(QString::fromLatin1(Tool::PARAMETER_ALARM_COLOR), H::alarmColor()).isEmpty());
+    AppToolShellFixture::settle();
+    QVERIFY(close(shell));
+
+    pdf::PDFAppDocumentTab* second = H::openDocument(fixture);
+    QVERIFY(second);
+    shell = fixture.openTool(second, QString::fromLatin1(H::TOOL_ID));
+    QVERIFY(shell);
+    QCOMPARE(shell->getModel()->getValue(QString::fromLatin1(Tool::PARAMETER_PROFILE)).toString(), profile);
+    QCOMPARE(shell->getModel()->getValue(QString::fromLatin1(Tool::PARAMETER_INTENT)).toString(), QString::fromLatin1(Tool::INTENT_SATURATION));
+    QCOMPARE(shell->getModel()->getValue(QString::fromLatin1(Tool::PARAMETER_ALARM_COLOR)).value<QColor>(), H::alarmColor());
+
+    // The identifier of an output intent (PDFCMSManager: "@@OUTPUT_INTENT_PROFILE_n")
+    QVERIFY(shell->getModel()->setValue(QString::fromLatin1(Tool::PARAMETER_PROFILE), QStringLiteral("@@OUTPUT_INTENT_PROFILE_1")).isEmpty());
+    QVERIFY(close(shell));
+    shell = fixture.openTool(second, QString::fromLatin1(H::TOOL_ID));
+    QVERIFY(shell);
+    QCOMPARE(shell->getModel()->getValue(QString::fromLatin1(Tool::PARAMETER_PROFILE)).toString(), QString());
+    QCOMPARE(shell->getModel()->getValue(QString::fromLatin1(Tool::PARAMETER_INTENT)).toString(), QString::fromLatin1(Tool::INTENT_SATURATION));
 }
 
 void AppToolSoftProofTest::keepProofingOnNeverRuns()

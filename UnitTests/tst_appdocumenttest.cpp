@@ -2323,6 +2323,25 @@ void AppDocumentTest::lastSession()
         QVERIFY(fixture.window->closeTab(tab));
     }
     fixture.settle();
+
+    // D1-4 of the review of the manual: a window closed without documents (a start only to look into the settings)
+    // keeps the last session, at a quit and at the end of the session of the system
+    QVERIFY(fixture.window->close());
+    session = fixture.context->getWorkspaces().getLastSession();
+    QVERIFY(session);
+    QCOMPARE(session->documents.size(), size_t(2));
+    QCOMPARE(QFileInfo(session->documents[0].path), QFileInfo(firstFile));
+    fixture.window->show();
+    QVERIFY(QTest::qWaitForWindowExposed(fixture.window.data()));
+    {
+        AppDocumentSessionManager manager;
+        QCOMPARE(pdf::PDFAppSessionEnd::commitData(&manager), pdf::PDFAppSessionEnd::Outcome::NoChanges);
+        fixture.settle();
+    }
+    session = fixture.context->getWorkspaces().getLastSession();
+    QVERIFY(session);
+    QCOMPARE(session->documents.size(), size_t(2));
+
     fixture.window->activateTab(fixture.window->getHomeTab());
     fixture.window->getNavigator()->navigate(pdf::PDFAppRoutes::open());
     fixture.settle();

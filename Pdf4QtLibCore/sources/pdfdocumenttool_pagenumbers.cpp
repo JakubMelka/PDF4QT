@@ -1063,12 +1063,12 @@ PDFDocumentToolResult PDFDocumentToolPageNumbers::execute(const PDFDocumentToolC
     }
     if (!skippedPages.empty())
     {
-        result.facts.push_back({ QStringLiteral("skipped"), tr("Skipped"), tr("%Ln pages · %1", nullptr, int(skippedPages.size())).arg(PDFDocumentPageOperations::formatPageNumbers(skippedIndices)) });
+        result.facts.push_back({ QStringLiteral("skipped"), tr("Skipped"), tr("%1 · %2").arg(PDFDocumentToolFormat::formatPageCount(qint64(skippedPages.size())), PDFDocumentPageOperations::formatPageNumbers(skippedIndices)) });
         result.renderingIssues = skippedPages;
     }
     if (movedCount > 0)
     {
-        result.facts.push_back({ QStringLiteral("moved"), tr("Moved inside the page"), tr("%Ln pages", nullptr, int(movedCount)) });
+        result.facts.push_back({ QStringLiteral("moved"), tr("Moved inside the page"), PDFDocumentToolFormat::formatPageCount(qint64(movedCount)) });
     }
 
     // A family the system does not have is replaced by a similar font and said (as Edit Content, contract 3)

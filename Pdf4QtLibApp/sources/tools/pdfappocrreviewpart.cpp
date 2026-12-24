@@ -1683,7 +1683,7 @@ QString PDFAppOcrReviewPart::getTitleText(const PDFOCRReviewCounts& counts)
 QString PDFAppOcrReviewPart::getStatsText(const PDFOCRReviewCounts& counts, double threshold)
 {
     QStringList items;
-    items << tr("%Ln words", nullptr, int(qMin<qint64>(counts.words, std::numeric_limits<int>::max())));
+    items << getAddedByHandText(counts.words);
     if (counts.belowThreshold > 0)
     {
         items << tr("%1 below threshold %2").arg(PDFAppLocale::formatNumber(counts.belowThreshold), PDFAppLocale::formatNumber(qint64(std::lround(threshold))));
@@ -1918,14 +1918,14 @@ QString PDFAppOcrReviewPart::getMeanConfidenceText(const std::optional<double>& 
 QString PDFAppOcrReviewPart::getAddedByHandText(qint64 count)
 {
     // Frame 74: "0 words"
-    return tr("%Ln words", nullptr, int(qMin<qint64>(count, std::numeric_limits<int>::max())));
+    return count == 1 ? tr("1 word") : tr("%Ln words", nullptr, int(qMin<qint64>(count, std::numeric_limits<int>::max())));
 }
 
 QString PDFAppOcrReviewPart::getLinesAndBlocksText(qint64 lines, qint64 blocks)
 {
     // Frame 74: "21 lines in 10 blocks"
-    const QString linesText = tr("%Ln lines", nullptr, int(qMin<qint64>(lines, std::numeric_limits<int>::max())));
-    const QString blocksText = tr("%Ln blocks", nullptr, int(qMin<qint64>(blocks, std::numeric_limits<int>::max())));
+    const QString linesText = lines == 1 ? tr("1 line") : tr("%Ln lines", nullptr, int(qMin<qint64>(lines, std::numeric_limits<int>::max())));
+    const QString blocksText = blocks == 1 ? tr("1 block") : tr("%Ln blocks", nullptr, int(qMin<qint64>(blocks, std::numeric_limits<int>::max())));
     return tr("%1 in %2").arg(linesText, blocksText);
 }
 

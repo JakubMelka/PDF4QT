@@ -469,7 +469,7 @@ PDFDocumentToolResult PDFDocumentToolRotatePages::execute(const PDFDocumentToolC
 
     const QString rotationText = turns.size() == 1 ? getTurnText(*turns.begin()) : tr("Mixed");
     PDFDocumentToolResult result;
-    result.facts.push_back({ QStringLiteral("rotated"), tr("Rotated"), tr("%Ln pages · %1", nullptr, int(pages.size())).arg(PDFDocumentPageOperations::formatPageNumbers(pages)) });
+    result.facts.push_back({ QStringLiteral("rotated"), tr("Rotated"), tr("%1 · %2").arg(PDFDocumentToolFormat::formatPageCount(qint64(pages.size())), PDFDocumentPageOperations::formatPageNumbers(pages)) });
     result.facts.push_back({ QStringLiteral("rotation"), tr("Rotation"), rotationText });
     result.data.insert(QStringLiteral("rotatedCount"), qint64(pages.size()));
     result.data.insert(QStringLiteral("rotatedPages"), Helper::getPageNumbers(pages));
@@ -633,8 +633,8 @@ PDFDocumentToolResult PDFDocumentToolRemovePages::execute(const PDFDocumentToolC
     const size_t pageCount = output.getCatalog()->getPageCount();
 
     PDFDocumentToolResult result;
-    result.facts.push_back({ QStringLiteral("removed"), tr("Removed"), tr("%Ln pages · %1", nullptr, int(pages.size())).arg(PDFDocumentPageOperations::formatPageNumbers(pages)) });
-    result.facts.push_back({ QStringLiteral("document"), tr("Document"), tr("%Ln pages (was %1)", nullptr, int(pageCount)).arg(pageCountBefore) });
+    result.facts.push_back({ QStringLiteral("removed"), tr("Removed"), tr("%1 · %2").arg(PDFDocumentToolFormat::formatPageCount(qint64(pages.size())), PDFDocumentPageOperations::formatPageNumbers(pages)) });
+    result.facts.push_back({ QStringLiteral("document"), tr("Document"), tr("%1 (was %2)").arg(PDFDocumentToolFormat::formatPageCount(pageCount)).arg(pageCountBefore) });
     if (statistics.structureTreeRemoved)
     {
         result.facts.push_back({ QStringLiteral("tags"), tr("Tags"), tr("Removed: the structure of the whole document goes with the pages") });

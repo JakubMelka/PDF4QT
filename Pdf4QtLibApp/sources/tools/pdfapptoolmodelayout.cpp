@@ -235,6 +235,7 @@ void PDFAppToolModeLayout::installParts(const PDFAppToolModeParts& parts)
         m_toolbarStack->setCurrentWidget(parts.toolbar);
     }
 
+    m_isBaseCanvasShown = false;
     if (parts.canvasPage && m_canvasLayout)
     {
         watchPart(m_canvasPage, parts.canvasPage);
@@ -311,6 +312,7 @@ bool PDFAppToolModeLayout::removeParts()
     }
     releasePart(m_toolbar);
 
+    m_isBaseCanvasShown = false;
     if (m_canvasPage.widget && m_canvasLayout)
     {
         m_canvasLayout->removeWidget(m_canvasPage.widget);
@@ -365,7 +367,33 @@ QWidget* PDFAppToolModeLayout::getLeftWidget() const
 
 QWidget* PDFAppToolModeLayout::getCanvasWidget() const
 {
-    return m_canvasPage.widget ? m_canvasPage.widget.data() : m_baseCanvas.data();
+    return m_canvasPage.widget && !(m_isBaseCanvasShown && m_baseCanvas) ? m_canvasPage.widget.data() : m_baseCanvas.data();
+}
+
+void PDFAppToolModeLayout::setBaseCanvasShown(bool isShown)
+{
+    if (m_isBaseCanvasShown == isShown || !m_canvasLayout || !m_baseCanvas || !m_canvasPage.widget)
+    {
+        return;
+    }
+
+    m_isBaseCanvasShown = isShown;
+    QPointer<QWidget> canvas = getCanvasWidget();
+    m_canvasLayout->setCurrentWidget(canvas);
+    if (PDFDeferredDeletion::isRetired(this) || !canvas)
+    {
+        return;
+    }
+
+    // QStackedLayout raises the widget it shows: the bars over the canvas stay above it. The hidden widget has the
+    // size of an older window: it gets its place now, the caller scrolls it next
+    canvas->lower();
+    m_canvasLayout->invalidate();
+    m_canvasLayout->activate();
+    if (!PDFDeferredDeletion::isRetired(this))
+    {
+        layoutInfoBars();
+    }
 }
 
 int PDFAppToolModeLayout::getRightPanelStartWidth(const PDFAppToolModeParts& parts)

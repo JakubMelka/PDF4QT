@@ -147,7 +147,7 @@ PDFDocumentToolParameterDefinitions PDFDocumentToolOutputPreview::getParameters(
     using Analyzer = PDFOutputPreviewAnalyzer;
 
     PDFDocumentToolParameterDefinitions definitions;
-    definitions.push_back(Definition::createInteger(tr, QString::fromLatin1(PARAMETER_PAGE), QT_TR_NOOP("Page"), QT_TR_NOOP("The page (from 1)"), 1, 1, PDFDocumentToolPageSelection::MAXIMUM_PAGE_NUMBER));
+    definitions.push_back(Definition::createInteger(tr, QString::fromLatin1(PARAMETER_PAGE), QT_TR_NOOP("Page"), QT_TR_NOOP("The page (from 1)"), 1, 1, PDFDocumentToolPageSelection::MAXIMUM_PAGE_NUMBER).setStored(false));
     definitions.push_back(Definition::createInteger(tr, QString::fromLatin1(PARAMETER_RESOLUTION), QT_TR_NOOP("Resolution"), QT_TR_NOOP("Pixels of the longer side of the page"),
                                                     1920, 72, PDFOutputPreviewSettings::MAXIMUM_RESOLUTION));
 
@@ -166,7 +166,7 @@ PDFDocumentToolParameterDefinitions PDFDocumentToolOutputPreview::getParameters(
     definitions.push_back(Definition::createBool(tr, QString::fromLatin1(PARAMETER_SIMULATE_SEPARATIONS), QT_TR_NOOP("Simulate separations"), QT_TR_NOOP("The inks are mixed as on the press"), true));
     definitions.push_back(Definition::createBool(tr, QString::fromLatin1(PARAMETER_SIMULATE_PAPER_COLOR), QT_TR_NOOP("Paper color"), QT_TR_NOOP("The color of the paper is simulated"), false));
     definitions.push_back(Definition::createColor(tr, QString::fromLatin1(PARAMETER_PAPER_COLOR), QT_TR_NOOP("Color of the paper"), nullptr, QColor(Qt::white)));
-    definitions.push_back(Definition::createString(tr, QString::fromLatin1(PARAMETER_INACTIVE_INKS), QT_TR_NOOP("Hidden inks"), QT_TR_NOOP("Names of the inks, which are not drawn, separated by commas"), QString(), 4096));
+    definitions.push_back(Definition::createString(tr, QString::fromLatin1(PARAMETER_INACTIVE_INKS), QT_TR_NOOP("Hidden inks"), QT_TR_NOOP("Names of the inks, which are not drawn, separated by commas"), QString(), 4096).setStored(false));
     definitions.push_back(Definition::createBool(tr, QString::fromLatin1(PARAMETER_IMAGES), QT_TR_NOOP("Images"), nullptr, true));
     definitions.push_back(Definition::createBool(tr, QString::fromLatin1(PARAMETER_TEXT), QT_TR_NOOP("Text"), nullptr, true));
     definitions.push_back(Definition::createBool(tr, QString::fromLatin1(PARAMETER_VECTORS), QT_TR_NOOP("Vector graphics"), nullptr, true));

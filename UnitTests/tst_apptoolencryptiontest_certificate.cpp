@@ -33,6 +33,7 @@
 
 #include "pdfappcommandline.h"
 #include "pdfappdocument.h"
+#include "pdfappdocumentdialogs.h"
 #include "pdfappdocumentpanels_common.h"
 #include "pdfappdocumenttab.h"
 #include "pdfapptoolresultdialog.h"
@@ -748,6 +749,76 @@ public:
         QVERIFY(confirm->isEnabled());
     }
 
+    /// A document of two pages encrypted for the certificate of the .pfx (without a password) with every
+    /// permission; its path, empty on a failure
+    static QString encryptFor(const QString& folder, const QString& pfxPath)
+    {
+        const QString source = pdftest::AppDocumentSamples::simple(folder, QStringLiteral("source.pdf"), 2);
+        pdf::PDFDocumentReader reader(nullptr, [](bool* ok) { *ok = false; return QString(); }, false, false);
+        const pdf::PDFDocument document = reader.readFromFile(source);
+        pdf::PDFSecurityHandlerFactory::SecuritySettings settings;
+        settings.algorithm = pdf::PDFSecurityHandlerFactory::Certificate;
+        settings.permissions = 0xFFFFFFFCu;
+        settings.certificate.pkcs12 = CertificatePresetFixture::read(pfxPath);
+        settings.certificate.pkcs12fileName = QFileInfo(pfxPath).fileName();
+        QString error;
+        pdf::PDFSecurityHandlerPointer handler = pdf::PDFSecurityHandlerFactory::createSecurityHandler(settings, &error);
+        if (reader.getReadingResult() != pdf::PDFDocumentReader::Result::OK || !handler)
+        {
+            return QString();
+        }
+        pdf::PDFDocumentBuilder builder(&document);
+        builder.setSecurityHandler(handler);
+        pdf::PDFDocument encrypted = builder.build();
+        const QString filePath = QDir(folder).absoluteFilePath(QStringLiteral("For_Jane.pdf"));
+        return pdftest::AppDocumentSamples::write(encrypted, filePath) ? filePath : QString();
+    }
+
+    /// D6-7 of the review of the manual: a document encrypted for a certificate, whose private key is not in
+    /// this computer, says so - never "Bad password" or "Incorrect password", which no password can cure
+    static void foreignCertificate()
+    {
+        const QString message = QStringLiteral("The document is encrypted for a certificate, and no certificate in this computer can open it. It needs the certificate file (.pfx) with the private key of a recipient.");
+        CertificatePresetFixture folders;
+        const QString janePath = CertificatePresetFixture::create(QStringLiteral("jane_novak.pfx"), QStringLiteral("Jane Novak"), QString());
+        pdftest::AppToolShellFixture fixture(QSize(1440, 960));
+        const QString filePath = encryptFor(fixture.folder(), janePath);
+        QVERIFY(!filePath.isEmpty());
+        QVERIFY(QFile::remove(janePath));
+
+        // No certificate at all: the core message, and the application shows it
+        const auto readBy = [&filePath](const QStringList& passwords, int* askedCount, QString* error)
+        {
+            int count = 0;
+            pdf::PDFDocumentReader reader(nullptr, [&passwords, &count](bool* ok) { *ok = count < passwords.size(); return passwords.value(count++); }, true, false);
+            reader.readFromFile(filePath);
+            *askedCount = count;
+            *error = reader.getErrorMessage();
+            return reader.getReadingResult();
+        };
+        int askedCount = 0;
+        QString error;
+        QCOMPARE(readBy({ }, &askedCount, &error), pdf::PDFDocumentReader::Result::Failed);
+        QCOMPARE(error, message);
+        QCOMPARE(askedCount, 0);
+        fixture.open(filePath);
+        pdf::PDFAppOpenFailedDialog* dialog = pdftest::AppToolShellFixture::waitForWidget<pdf::PDFAppOpenFailedDialog>();
+        QVERIFY(dialog);
+        QCOMPARE(dialog->getFailures().size(), size_t(1));
+        QCOMPARE(dialog->getFailures().front().reason, message);
+        fixture.closeMessageBoxes();
+        pdftest::AppToolShellFixture::settle();
+
+        // Another certificate with a password: a wrong password asks again, the right one opens the .pfx, which is
+        // no recipient - then no password is asked for any more
+        QVERIFY(!CertificatePresetFixture::create(QStringLiteral("john_smith.pfx"), QStringLiteral("John Smith"), QStringLiteral("john-secret")).isEmpty());
+        QCOMPARE(readBy({ QStringLiteral("wrong") }, &askedCount, &error), pdf::PDFDocumentReader::Result::Canceled);
+        QCOMPARE(askedCount, 2);
+        QCOMPARE(readBy({ QStringLiteral("wrong"), QStringLiteral("john-secret"), QStringLiteral("never asked") }, &askedCount, &error), pdf::PDFDocumentReader::Result::Failed);
+        QCOMPARE(askedCount, 2);
+        QCOMPARE(error, message);
+    }
+
     /// 433:5811 (P2S5INT, item 7): a document encrypted for a certificate (7.6.5, adbe.pkcs7.s5) is
     /// opened by the private key of the .pfx of the user; the handler keeps the public certificate of
     /// that recipient (never the key), so the Now card of Remove Password says for whom it opens -
@@ -760,23 +831,8 @@ public:
 
         // The document of the core: the factory encrypts it for the certificate with every permission
         pdftest::AppToolShellFixture fixture(QSize(1440, 960));
-        const QString source = pdftest::AppDocumentSamples::simple(fixture.folder(), QStringLiteral("source.pdf"), 2);
-        pdf::PDFDocumentReader sourceReader(nullptr, [](bool* ok) { *ok = false; return QString(); }, false, false);
-        const pdf::PDFDocument document = sourceReader.readFromFile(source);
-        QCOMPARE(sourceReader.getReadingResult(), pdf::PDFDocumentReader::Result::OK);
-        pdf::PDFSecurityHandlerFactory::SecuritySettings settings;
-        settings.algorithm = pdf::PDFSecurityHandlerFactory::Certificate;
-        settings.permissions = 0xFFFFFFFCu;
-        settings.certificate.pkcs12 = CertificatePresetFixture::read(pfxPath);
-        settings.certificate.pkcs12fileName = QFileInfo(pfxPath).fileName();
-        QString error;
-        pdf::PDFSecurityHandlerPointer handler = pdf::PDFSecurityHandlerFactory::createSecurityHandler(settings, &error);
-        QVERIFY2(handler, qPrintable(error));
-        pdf::PDFDocumentBuilder builder(&document);
-        builder.setSecurityHandler(handler);
-        pdf::PDFDocument encrypted = builder.build();
-        const QString filePath = fixture.path(QStringLiteral("For_Jane.pdf"));
-        QVERIFY(pdftest::AppDocumentSamples::write(encrypted, filePath));
+        const QString filePath = encryptFor(fixture.folder(), pfxPath);
+        QVERIFY(!filePath.isEmpty());
 
         // The core: the reader opens it by the .pfx of the certificate folder; the recipient is Jane
         pdf::PDFDocumentReader reader(nullptr, [](bool* ok) { *ok = false; return QString(); }, true, false);
@@ -788,7 +844,7 @@ public:
         QVERIFY(recipient);
         QCOMPARE(recipient->getName(pdf::PDFCertificateInfo::CommonName), QStringLiteral("Jane Novak"));
         QCOMPARE(recipient->getName(pdf::PDFCertificateInfo::OrganizationName), QStringLiteral("Acme Corp"));
-        QCOMPARE(recipient->getCertificateData(), pdf::PDFCertificateManager::readCertificate(settings.certificate.pkcs12, QString())->getCertificateData());
+        QCOMPARE(recipient->getCertificateData(), pdf::PDFCertificateManager::readCertificate(CertificatePresetFixture::read(pfxPath), QString())->getCertificateData());
 
         // The application: Remove Password, the Now card of 433:5811
         pdf::PDFAppDocumentTab* tab = fixture.open(filePath);
@@ -817,6 +873,7 @@ void AppToolEncryptionPackages::registerCertificateCases(std::vector<AppToolEncr
     cases->push_back({ QStringLiteral("certificate-shell-run-refused"), &CertificateShellCases::shellRunRefused });
     cases->push_back({ QStringLiteral("certificate-language-change"), &CertificateShellCases::languageChange });
     cases->push_back({ QStringLiteral("certificate-opens-for"), &CertificateShellCases::opensFor });
+    cases->push_back({ QStringLiteral("certificate-foreign"), &CertificateShellCases::foreignCertificate });
     cases->push_back({ QStringLiteral("certificate-empty"), &CertificatePresetCases::emptyState });
     cases->push_back({ QStringLiteral("certificate-wrong-password"), &CertificatePresetCases::wrongPassword });
     cases->push_back({ QStringLiteral("certificate-run-values"), &CertificatePresetCases::runValues });

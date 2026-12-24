@@ -884,6 +884,10 @@ void AppToolAudioBookTest::runAndSave()
     fixture.screenshot(QStringLiteral("audiobook-341-11159"));
     QCOMPARE(dialog->getResultKind(), pdf::PDFAppToolResultDialog::ResultKind::Files);
     QCOMPARE(dialog->getConfirmButton()->text(), QStringLiteral("Save Audio Book"));
+
+    // The review of the manual, D5-1: a sound is no text for the clipboard - the file is the only choice
+    QVERIFY(dialog->getOption(pdf::PDFAppToolResultDialog::Choice::File));
+    QVERIFY(!dialog->getOption(pdf::PDFAppToolResultDialog::Choice::Clipboard));
     QCOMPARE(H::rowValue(dialog->getFacts(), QStringLiteral("Items read")), QStringLiteral("2 of 5"));
     QCOMPARE(H::rowValue(dialog->getFacts(), QStringLiteral("Voice")), QStringLiteral("Microsoft Zira · normal speed"));
     QCOMPARE(shell->getStatusMessage(), QStringLiteral("Create Audio Book finished · the audio book is waiting for your decision"));

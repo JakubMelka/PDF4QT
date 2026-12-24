@@ -391,7 +391,8 @@ QString PDFAppOcrOutputBlock::getEstimateText(const PDFOCRCompressionEstimate& e
     const int sampleCount = qMin(pageCount, PDFOCRCompressionPreview::EstimateSamplePages);
     const QString before = PDFAppLocale::formatDataSize(estimate.bytesBefore, 1, QLocale::DataSizeTraditionalFormat);
     const QString after = PDFAppLocale::formatDataSize(estimate.bytesAfter, 1, QLocale::DataSizeTraditionalFormat);
-    return tr("Images of %Ln pages to write: %1 → about %2", "", pageCount).arg(before, after) + QLatin1Char(' ') + tr("(estimated from %Ln pages).", "", sampleCount);
+    const QString imagesText = pageCount == 1 ? tr("Images of 1 page to write: %1 → about %2") : tr("Images of %Ln pages to write: %1 → about %2", "", pageCount);
+    return imagesText.arg(before, after) + QLatin1Char(' ') + (sampleCount == 1 ? tr("(estimated from 1 page).") : tr("(estimated from %Ln pages).", "", sampleCount));
 }
 
 QString PDFAppOcrOutputBlock::getEstimatingText()
@@ -411,7 +412,7 @@ QString PDFAppOcrOutputBlock::getPreviewWhileApplyingText()
 
 QString PDFAppOcrOutputBlock::getConfirmedText(int pageCount)
 {
-    return tr("Confirmed in the preview for %Ln pages", "", pageCount);
+    return pageCount == 1 ? tr("Confirmed in the preview for 1 page") : tr("Confirmed in the preview for %Ln pages", "", pageCount);
 }
 
 QString PDFAppOcrOutputBlock::getNotConfirmedTitle()
@@ -426,7 +427,7 @@ QString PDFAppOcrOutputBlock::getNotConfirmedStatusText()
 
 QString PDFAppOcrOutputBlock::getConfirmedStatusText(int pageCount)
 {
-    return tr("Lossy compression confirmed in the preview for %Ln pages", "", pageCount);
+    return pageCount == 1 ? tr("Lossy compression confirmed in the preview for 1 page") : tr("Lossy compression confirmed in the preview for %Ln pages", "", pageCount);
 }
 
 QString PDFAppOcrOutputBlock::getManualThresholdOnlyText()

@@ -488,6 +488,11 @@ public:
     /// Default: false - the use is the accepted result of a run (newapp_tools.md 3).
     virtual bool isInteractive() const;
 
+    /// The values, which an interactive tool leaves as its last values (it has no accepted result, whose values would be
+    /// stored): the values of the model, a parameter whose value belongs to the document (setStored(true), but e.g. an
+    /// output intent of the document as the profile) with its default. Default: the values of the model.
+    virtual QVariantMap getLastValues() const;
+
     /// The user has done something in an interactive tool, which is no change of a parameter (a measurement, a
     /// selected object, an action of a certificate): PDFDocumentToolShell::markInteractiveUse. No signal.
     void markUsed();

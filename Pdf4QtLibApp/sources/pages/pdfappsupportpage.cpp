@@ -365,7 +365,7 @@ QWidget* PDFAppSupportPage::createQuickActions(QWidget* parent)
     const QuickAction actions[] = {
         { tr("Report an issue"), tr("Found a bug? Tell us on GitHub"), "alert-circle", PDFAccentHue::Red, PDFAppProjectLinks::getNewIssue().toString(), "reportIssueTile" },
         { tr("Request a feature"), tr("Suggest an improvement"), "plus-circle", PDFAccentHue::Amber, PDFAppProjectLinks::getNewIssue().toString(), "requestFeatureTile" },
-        { tr("Read the manual"), tr("Documentation and guides"), "book-open", PDFAccentHue::Blue, PDFAppRoutes::help(PDFAppRoutes::getDefaultHelpTopic()).toString(), "manualTile" },
+        { tr("Read the manual"), tr("Documentation and guides"), "book-open", PDFAccentHue::Blue, PDFAppRoutes::help(PDFAppRoutes::getManualTopic()).toString(), "manualTile" },
         { tr("Join the discussion"), tr("Ask questions, share ideas"), "message-square", PDFAccentHue::Green, PDFAppProjectLinks::getDiscussions().toString(), "discussionTile" }
     };
 

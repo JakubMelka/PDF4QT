@@ -38,7 +38,7 @@ PDFAppOcrConfirmButton PDFAppOcrPhaseTexts::getConfirmButton(const PDFAppOcrConf
     {
         case PDFOCRPhase::Setup:
             // "Recognize 45 Pages"
-            button.text = tr("Recognize %Ln Pages", nullptr, qMax(0, facts.pagesToRecognize));
+            button.text = facts.pagesToRecognize == 1 ? tr("Recognize 1 Page") : tr("Recognize %Ln Pages", nullptr, qMax(0, facts.pagesToRecognize));
             button.iconName = QStringLiteral("play");
             button.isPrimary = true;
             button.isEnabled = facts.isEngineAvailable && facts.canStart && facts.pagesToRecognize > 0;
@@ -137,7 +137,8 @@ QString PDFAppOcrPhaseTexts::getStatusText(const PDFAppOcrConfirmFacts& facts)
             }
             if (facts.reducedResolutionPages > 0)
             {
-                return tr("%Ln pages are too large for %1 DPI – their resolution is reduced", nullptr, facts.reducedResolutionPages)
+                return (facts.reducedResolutionPages == 1 ? tr("1 page is too large for %1 DPI – its resolution is reduced")
+                                                          : tr("%Ln pages are too large for %1 DPI – their resolution is reduced", nullptr, facts.reducedResolutionPages))
                         .arg(PDFAppLocale::formatNumber(qRound64(facts.reducedRequestedDpi)));
             }
             if (!facts.replacedLayerPages.empty())
@@ -183,11 +184,13 @@ QString PDFAppOcrPhaseTexts::getStatusText(const PDFAppOcrConfirmFacts& facts)
             {
                 // Frame 50: "Recognizing 45 pages with 2 workers · closing the tab stops the recognition"
                 return tr("Recognizing %1 with %2 · closing the tab stops the recognition")
-                        .arg(tr("%Ln pages", nullptr, qMax(0, facts.totalPages)), tr("%Ln workers", nullptr, facts.workerCount));
+                        .arg(facts.totalPages == 1 ? tr("1 page") : tr("%Ln pages", nullptr, qMax(0, facts.totalPages)),
+                             facts.workerCount == 1 ? tr("1 worker") : tr("%Ln workers", nullptr, facts.workerCount));
             }
 
             // The job has not started yet (no worker count)
-            return tr("Recognizing %Ln pages · closing the tab stops the recognition", nullptr, qMax(0, facts.totalPages));
+            return facts.totalPages == 1 ? tr("Recognizing 1 page · closing the tab stops the recognition")
+                                         : tr("Recognizing %Ln pages · closing the tab stops the recognition", nullptr, qMax(0, facts.totalPages));
 
         case PDFOCRPhase::Stopping:
             if (facts.isRerunning)

@@ -225,6 +225,58 @@ public:
         return true;
     }
 
+    /// The rows of the measurement annotations (annotationsStorage has written one): the first one selected and
+    /// removed by Delete (owner 2026-12-24), then Undo brings it back
+    static bool removeStored(ToolPagesLifetimeRun& run)
+    {
+        Steps::wait(run, [&run]() { GUI* current = gui(run); return !current || (!current->isReadingAnnotations() && !current->getAnnotations().empty()); });
+        GUI* current = gui(run);
+        QPointer<pdf::PDFListView> view = current ? current->getListView() : nullptr;
+        const int row = current && !current->getAnnotations().empty() ? current->getListModel()->findAnnotation(current->getAnnotations().front().annotation) : -1;
+        if (!view || row < 0)
+        {
+            // The discovery needs the annotation, the replay may have lost the tool
+            return !current;
+        }
+        view->setCurrentIndex(view->model()->index(row, 0));
+        Steps::settle();
+        if (view)
+        {
+            Steps::key(view, Qt::Key_Delete);
+        }
+        Steps::settle();
+        pdf::PDFDocumentToolShell* shell = Steps::shell(run);
+        if (shell && shell->getUndoTarget() && shell->getUndoTarget()->canUndo())
+        {
+            shell->getUndoTarget()->undo();
+        }
+        Steps::settle();
+        return true;
+    }
+
+    /// Clear of more temporary measurements: its question (the review of the manual, D7-3) canceled, then answered
+    static bool clearQuestion(ToolPagesLifetimeRun& run)
+    {
+        for (const char* buttonName : { "measureClearCancel", "measureClearRemove" })
+        {
+            drawLinear(run);
+            drawLinear(run);
+            if (GUI* current = gui(run))
+            {
+                Steps::click(current->getClearButton());
+            }
+            Steps::settle();
+            GUI* current = gui(run);
+            QPointer<pdf::PDFMessageBox> dialog = current ? current->getClearDialog() : nullptr;
+            if (dialog)
+            {
+                Steps::click(dialog->findChild<QPushButton*>(QString::fromLatin1(buttonName)));
+            }
+            Steps::settle();
+        }
+        return true;
+    }
+
     /// Calibrate Scale…: two points, the dialog (473:6438) with a real distance, Use Scale
     static bool calibrate(ToolPagesLifetimeRun& run)
     {
@@ -591,6 +643,8 @@ public:
             steps->push_back(&H::chooseScale);
             steps->push_back(&H::saveAndUndo);
             steps->push_back(&H::annotationsStorage);
+            steps->push_back(&H::removeStored);
+            steps->push_back(&H::clearQuestion);
             steps->push_back(&H::calibrate);
             steps->push_back(&H::calibrateCanceled);
             steps->push_back(&H::zeroLength);

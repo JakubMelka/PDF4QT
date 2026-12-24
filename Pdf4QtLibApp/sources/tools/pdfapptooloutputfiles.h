@@ -64,7 +64,16 @@ private:
     using BaseClass = QObject;
 
 public:
-    explicit PDFAppToolOutputFilesSection(PDFDocumentToolGUI* gui);
+    /// What a file of the tool is: the meaning of the tokens of the file name in the panel Name tokens (the review of
+    /// the manual, D5-3 - a token without a meaning for the tool is not offered)
+    enum class FileContent
+    {
+        Pages,  ///< More pages, a group with its name (Split, Manage Pages)
+        Page,   ///< One page (Extract Pages, PDF to Images): no name of a group
+        Image   ///< One image of the document (Extract Images): its number, the first page with it, no name of a group
+    };
+
+    explicit PDFAppToolOutputFilesSection(FileContent content, PDFDocumentToolGUI* gui);
     virtual ~PDFAppToolOutputFilesSection() override;
 
     /// Adds the section to the panel of the builder
@@ -114,6 +123,7 @@ private:
     QString m_errorText;
     QString m_duplicateName;
     int m_duplicateCount = 0;
+    FileContent m_content = FileContent::Pages;
     QPointer<PDFDocumentToolGUI> m_gui;
     QPointer<QWidget> m_container;
     QPointer<QPushButton> m_browseButton;

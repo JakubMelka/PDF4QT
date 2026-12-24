@@ -456,6 +456,29 @@ PDFDocumentToolSignature::PDFDocumentToolSignature(Mode mode) :
 
 }
 
+QString PDFDocumentToolSignature::getEarlierSignaturesText(int staysValid, int showsChanges, int wasInvalid)
+{
+    if (showsChanges == 0 && wasInvalid == 0)
+    {
+        return staysValid == 1 ? tr("Stays valid") : tr("Stay valid");
+    }
+
+    QStringList parts;
+    if (staysValid > 0)
+    {
+        parts << (staysValid == 1 ? tr("%Ln stays valid", nullptr, staysValid) : tr("%Ln stay valid", nullptr, staysValid));
+    }
+    if (showsChanges > 0)
+    {
+        parts << (showsChanges == 1 ? tr("%Ln reports the unsaved changes", nullptr, showsChanges) : tr("%Ln report the unsaved changes", nullptr, showsChanges));
+    }
+    if (wasInvalid > 0)
+    {
+        parts << (wasInvalid == 1 ? tr("%Ln was invalid already", nullptr, wasInvalid) : tr("%Ln were invalid already", nullptr, wasInvalid));
+    }
+    return parts.join(QStringLiteral(" · "));
+}
+
 QString PDFDocumentToolSignature::getToolId(Mode mode)
 {
     switch (mode)
@@ -1102,29 +1125,7 @@ PDFDocumentToolResult PDFDocumentToolSignature::execute(const PDFDocumentToolCon
     {
         // 434:9276 "Stay valid", "1 stays valid", "2 were invalid already"; a signature, after which
         // the unsaved changes of the tab were written, reports them (R6-3, R6-4)
-        QString earlier;
-        if (showsChanges == 0 && wasInvalid == 0)
-        {
-            earlier = staysValid == 1 ? tr("Stays valid") : tr("Stay valid");
-        }
-        else
-        {
-            QStringList parts;
-            if (staysValid > 0)
-            {
-                parts << tr("%Ln stays valid", nullptr, staysValid);
-            }
-            if (showsChanges > 0)
-            {
-                parts << tr("%Ln reports the unsaved changes", nullptr, showsChanges);
-            }
-            if (wasInvalid > 0)
-            {
-                parts << tr("%Ln were invalid already", nullptr, wasInvalid);
-            }
-            earlier = parts.join(QStringLiteral(" · "));
-        }
-        result.facts.push_back({ QString::fromLatin1(FACT_EARLIER_SIGNATURES), tr("Earlier signatures"), earlier });
+        result.facts.push_back({ QString::fromLatin1(FACT_EARLIER_SIGNATURES), tr("Earlier signatures"), getEarlierSignaturesText(staysValid, showsChanges, wasInvalid) });
     }
     result.data.insert(QString::fromLatin1(DATA_EARLIER_SIGNATURES), earlierStates);
 

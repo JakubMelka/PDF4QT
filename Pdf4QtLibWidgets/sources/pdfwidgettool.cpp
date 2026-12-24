@@ -2209,6 +2209,17 @@ PDFScreenshotTool::PDFScreenshotTool(PDFDrawWidgetProxy* proxy, QAction* action,
     connect(m_pickTool, &PDFPickTool::rectanglePicked, this, &PDFScreenshotTool::onRectanglePicked);
 }
 
+void PDFScreenshotTool::setActiveImpl(bool active)
+{
+    // The signals of the pick tool (its own message) may delete this tool; ours is the last one shown
+    QPointer<PDFScreenshotTool> guard(this);
+    BaseClass::setActiveImpl(active);
+    if (guard && active)
+    {
+        Q_EMIT messageDisplayRequest(tr("Click two opposite corners of the area to copy it as a picture. Key C shows a large cross."), 30000);
+    }
+}
+
 void PDFScreenshotTool::onRectanglePicked(PDFInteger pageIndex, QRectF pageRectangle)
 {
     PDFWidgetSnapshot snapshot = getProxy()->getSnapshot();
@@ -2252,9 +2263,20 @@ void PDFExtractImageTool::updateActions()
     }
 }
 
+void PDFExtractImageTool::setActiveImpl(bool active)
+{
+    QPointer<PDFExtractImageTool> guard(this);
+    BaseClass::setActiveImpl(active);
+    if (guard && active)
+    {
+        Q_EMIT messageDisplayRequest(tr("Click an image on the page to copy it."), 30000);
+    }
+}
+
 void PDFExtractImageTool::onImagePicked(const QImage& image)
 {
-    if (!image.isNull())
+    // Bit 5 of ISO 32000-2, Table 22: also of a document shown while the tool was active already
+    if (!image.isNull() && getDocument() && getDocument()->getStorage().getSecurityHandler()->isAllowed(PDFSecurityHandler::Permission::CopyContent))
     {
         QApplication::clipboard()->setImage(image, QClipboard::Clipboard);
         Q_EMIT messageDisplayRequest(tr("Image of size %1 x %2 pixels was copied to the clipboard.").arg(image.width()).arg(image.height()), 5000);
@@ -2425,6 +2447,12 @@ void PDFSelectTableTool::keyPressEvent(QWidget* widget, QKeyEvent* event)
         event->key() == Qt::Key_Return ||
         event->key() == Qt::Key_Enter)
     {
+        // Bit 5 of ISO 32000-2, Table 22: also of a document shown while the tool was active already
+        if (!getDocument() || !getDocument()->getStorage().getSecurityHandler()->isAllowed(PDFSecurityHandler::Permission::CopyContent))
+        {
+            return;
+        }
+
         // Create table cells
         struct TableCell
         {
@@ -2540,6 +2568,9 @@ void PDFSelectTableTool::setActiveImpl(bool active)
     if (active)
     {
         addTool(m_pickTool);
+
+        // The last call: a slot may delete the tool
+        Q_EMIT messageDisplayRequest(tr("Click two opposite corners of the table."), 30000);
     }
     else
     {
@@ -2590,7 +2621,7 @@ void PDFSelectTableTool::onRectanglePicked(PDFInteger pageIndex, QRectF pageRect
     m_rotation = rotation;
     autodetectTableGeometry();
 
-    Q_EMIT messageDisplayRequest(tr("Table region was selected. Use left/right mouse buttons to add/remove rows/columns, then use Enter key to copy the table."), 5000);
+    Q_EMIT messageDisplayRequest(tr("Left click adds or removes a column border, right click a row border. Enter copies the table."), 60000);
 }
 
 void PDFSelectTableTool::autodetectTableGeometry()

@@ -59,7 +59,7 @@ Turn photos and scans into a PDF.
 | `margins` | number, 0–1000, default `10` | no | Margins on every side of the page, in millimeters |
 | `optimizeImages` | string, one of `off`, `prefer-quality`, `minimum-size`, default `off` | no | Images of the result - off: Off (Images are stored exactly as they are in the files) - prefer-quality: Prefer quality (Downsamples large photos, keeps more detail) - minimum-size: Minimum size (Smallest file, stronger compression) |
 | `orientation` | string, one of `auto`, `portrait`, `landscape`, default `auto` | no | Orientation of the pages - auto: Auto (Each page turns to match its image) - portrait: Portrait (Higher than wide) - landscape: Landscape (Wider than high) |
-| `pageSize` | string, one of `fit-to-image`, `a4`, `a3`, `a5`, `letter`, `legal`, `custom`, default `a4` | no | Size of the pages - fit-to-image: Fit to image (Each page is exactly as large as its image) - a4: A4 (210 × 297 mm) - a3: A3 (297 × 420 mm) - a5: A5 (148 × 210 mm) - letter: Letter (216 × 279 mm) - legal: Legal (216 × 356 mm) - custom: Custom (Width and height fields appear in the Page layout panel) |
+| `pageSize` | string, one of `fit-to-image`, `a4`, `a3`, `a5`, `letter`, `legal`, `custom`, default `a4` | no | Size of the pages - fit-to-image: Fit to image (Each page is as large as its image with its margins) - a4: A4 (210 × 297 mm) - a3: A3 (297 × 420 mm) - a5: A5 (148 × 210 mm) - letter: Letter (216 × 279 mm) - legal: Legal (216 × 356 mm) - custom: Custom (Width and height fields appear in the Page layout panel) |
 | `width` | number, 1.05833333333–5080, default `210` | no | Width of a page of the custom size, in millimeters |
 
 ### Result of `images-to-pdf`

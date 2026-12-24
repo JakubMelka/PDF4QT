@@ -72,6 +72,8 @@ private Q_SLOTS:
     void runNothingMarked();
     void runLayers();
     void runKeptTitleWarning();
+    void runKeptWordOfLine_data();
+    void runKeptWordOfLine();
     void givenParameters();
     void mappedParameters();
 
@@ -672,6 +674,56 @@ void DocumentToolRedactTest::runKeptTitleWarning()
     const PDFDocumentToolResult withoutTitle = run(document, parameters);
     QVERIFY2(withoutTitle.isSuccess(), qPrintable(withoutTitle.message));
     QCOMPARE(withoutTitle.data.value(QStringLiteral("warnings")).toArray().size(), 0);
+}
+
+void DocumentToolRedactTest::runKeptWordOfLine_data()
+{
+    QTest::addColumn<QByteArray>("area");
+    QTest::addColumn<QByteArray>("title");
+    QTest::addColumn<bool>("isMetadataKept");
+    QTest::addColumn<bool>("isWarning");
+
+    // "Public Secret 2026" in Helvetica 12 from x 20 (the widths of its metrics): Public 20 - 53, Secret 56 - 91,
+    // 2026 94 - 121
+    const QByteArray secret = "[60 95 85 115]";
+    const QByteArray year = "[98 95 118 115]";
+    QTest::newRow("redacted-word") << secret << QByteArray("Secret report") << true << true;
+    QTest::newRow("word-beside") << secret << QByteArray("Public report") << true << false;
+    QTest::newRow("redacted-year") << year << QByteArray("Report 2026") << true << true;
+
+    // The dates of the copy are no texts of the document: a redacted year neither refuses it nor warns
+    QTest::newRow("year-of-dates") << year << QByteArray("Report") << true << false;
+    QTest::newRow("year-of-dates-without-metadata") << year << QByteArray("Report") << false << false;
+}
+
+void DocumentToolRedactTest::runKeptWordOfLine()
+{
+    // A redacted word is one of the words of its line (found by D6-1 of the review of the manual: the whole line was
+    // one word, "publicsecret2026", so no warning ever came for a line of more words)
+    QFETCH(QByteArray, area);
+    QFETCH(QByteArray, title);
+    QFETCH(bool, isMetadataKept);
+    QFETCH(bool, isWarning);
+
+    std::map<int, QByteArray> objects;
+    objects[10] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>";
+    objects[20] = "<< /Type /Annot /Subtype /Redact /Rect " + area + " >>";
+    objects[21] = "<< /Title (" + title + ") /CreationDate (D:20260102030405Z) >>";
+    mergetest::MergeTestPdf pdf = createPdf({ "BT /F1 12 Tf 20 100 Td (Public Secret 2026) Tj ET" }, "<< /Font << /F1 10 0 R >> >>", objects, "/Annots [20 0 R]");
+    pdf.setTrailerEntries("/Info 21 0 R");
+    const PDFDocument document = pdf.read();
+
+    QVariantMap parameters;
+    parameters.insert(QString::fromLatin1(PDFDocumentToolRedact::PARAMETER_KEEP_METADATA), isMetadataKept);
+    const PDFDocumentToolResult result = run(document, parameters);
+    QVERIFY2(result.isSuccess(), qPrintable(result.message));
+    QCOMPARE(result.data.value(QString::fromLatin1(PDFDocumentToolRedact::DATA_WARNINGS)).toArray().size(), isWarning ? 1 : 0);
+    QCOMPARE(result.data.value(QString::fromLatin1(PDFDocumentToolRedact::DATA_REDACTED_WORD_KEPT)).toBool(), isWarning);
+
+    // "1 area on 1 page", never "1 areas"
+    const auto fact = std::find_if(result.facts.cbegin(), result.facts.cend(), [](const PDFDocumentToolFact& item) { return item.id == QLatin1String(PDFDocumentToolRedact::FACT_REMOVED); });
+    QVERIFY(fact != result.facts.cend());
+    QCOMPARE(fact->value, QStringLiteral("1 area on 1 page"));
 }
 
 void DocumentToolRedactTest::givenParameters()

@@ -702,6 +702,19 @@ void AppToolSplitTest::splitBookmarks()
     AppToolShellFixture::settle();
     QCOMPARE(bookmarks->getCheckedRows(), std::vector<int>({ 0, 1, 3 }));
 
+    // The review of the manual, D3-2: no bookmark checked - "0 of 4 bookmarks" splits nothing: the button is
+    // disabled and the status bar says why (before, the document was split at the top level)
+    for (const int row : { 0, 1, 3 })
+    {
+        QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier, view->visualRect(bookmarks->index(row)).center());
+        AppToolShellFixture::settle();
+    }
+    QVERIFY(bookmarks->getCheckedRows().empty());
+    QCOMPARE(gui->getBookmarksHint()->text(), QStringLiteral("0 of 4 bookmarks · pages before the first bookmark join the first file"));
+    QVERIFY(!gui->isConfirmEnabled());
+    QVERIFY(gui->getFiles().empty());
+    QCOMPARE(gui->getStatusText(), QStringLiteral("Split · Check at least one bookmark."));
+
     // Another rule: the page selection is back
     H::setValue(shell, pdf::PDFDocumentToolSplit::PARAMETER_RULE, QStringLiteral("every-page"));
     QVERIFY(gui->getPageSelection()->isVisible() && !gui->getBookmarksPart()->isVisible());

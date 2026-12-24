@@ -32,6 +32,7 @@
 #include "pdfapplocale.h"
 #include "pdfappmainwindow.h"
 #include "pdfapppagelayout.h"
+#include "pdfapppassworddialog.h"
 #include "pdfapptoolhost.h"
 #include "pdfapptoolgui_images.h"
 #include "pdfapptoolinputlist.h"
@@ -228,6 +229,11 @@ PDFAppInterleaveToolGUI::~PDFAppInterleaveToolGUI()
     if (m_changePanel)
     {
         m_changePanel->deleteLater();
+    }
+    if (m_passwordDialog)
+    {
+        m_passwordDialog->disconnect(this);
+        m_passwordDialog->close();
     }
 }
 
@@ -578,8 +584,51 @@ void PDFAppInterleaveToolGUI::onCanvasFilesChosen(const QStringList& files)
     }
 }
 
+void PDFAppInterleaveToolGUI::openPasswordDialog(const QString& inputId)
+{
+    if (!m_list || !m_leftPanel || m_isRunning)
+    {
+        return;
+    }
+    if (m_passwordDialog)
+    {
+        m_passwordDialog->raise();
+        return;
+    }
+
+    // The dialog deletes itself when it is closed; Remove File asks this GUI, which removes the scan by its Undo history
+    m_passwordDialog = PDFAppPasswordDialog::openDialog(m_list, inputId, m_leftPanel->window());
+    if (m_passwordDialog)
+    {
+        // A dialog of the window owned by the GUI (step A): retire of the tool closes it
+        PDFDeferredDeletion::setOwner(m_passwordDialog.data(), this);
+        connect(m_passwordDialog.data(), &PDFAppPasswordDialog::removeRequested, this, &PDFAppInterleaveToolGUI::onPasswordRemoveRequested);
+    }
+}
+
+void PDFAppInterleaveToolGUI::onPasswordRemoveRequested(const QString& inputId)
+{
+    if (!m_list || m_isRunning)
+    {
+        return;
+    }
+    QStringList ids = m_list->getInputIds();
+    if (ids.removeAll(inputId) > 0)
+    {
+        setInputIds(ids);
+    }
+}
+
 void PDFAppInterleaveToolGUI::onSlotLinkActivated(const QString& inputId)
 {
+    const PDFAppToolInput* input = m_list ? m_list->findInput(inputId) : nullptr;
+    if (input && (input->state == PDFAppToolInputState::PasswordRequired || input->state == PDFAppToolInputState::Restricted))
+    {
+        // Enter password… / Enter owner password…
+        openPasswordDialog(inputId);
+        return;
+    }
+
     // Change… (K28): the menu of the files and of the open documents at the row
     for (int slot = 0; slot < SlotCount; ++slot)
     {
@@ -629,7 +678,7 @@ void PDFAppInterleaveToolGUI::openChangePanel(Slot slot, QWidget* anchor)
             hasCaption = true;
         }
         const int pageCount = Helper::toInt(document->getPageCount());
-        PDFTileRow* row = m_changePanel->addRow(document->getTitle(), tr("%Ln pages", nullptr, pageCount), QStringLiteral("tab"), PDFTileRow::Kind::MenuItem);
+        PDFTileRow* row = m_changePanel->addRow(document->getTitle(), PDFDocumentToolFormat::formatPageCount(pageCount), QStringLiteral("tab"), PDFTileRow::Kind::MenuItem);
         row->setProperty(Helper::ROW_DOCUMENT, document->getId());
         connect(row, &PDFTileRow::clicked, this, &PDFAppInterleaveToolGUI::onChangeRowClicked);
     }
@@ -900,7 +949,7 @@ PDFAppToolInputRow::Content PDFAppInterleaveToolGUI::createRowContent(Slot slot,
         {
             sizeName = PDFAppToolMergePageModel::getSizeText(input.firstPageSize, false);
         }
-        content.firstLine = sizeName.isEmpty() ? tr("%Ln pages", nullptr, pageCount) : tr("%Ln pages", nullptr, pageCount) + QStringLiteral(" · ") + sizeName;
+        content.firstLine = sizeName.isEmpty() ? PDFDocumentToolFormat::formatPageCount(pageCount) : PDFDocumentToolFormat::formatPageCount(pageCount) + QStringLiteral(" · ") + sizeName;
         const bool isReversed = getModel() && getModel()->getValue(PDFAppInterleaveToolGUIHelper::name(PDFDocumentToolInterleave::PARAMETER_BACK_SIDES)).toString() != QLatin1String(PDFDocumentToolInterleave::BACK_SIDES_IN_ORDER);
         if (slot == BackSlot && isReversed)
         {
@@ -912,6 +961,21 @@ PDFAppToolInputRow::Content PDFAppInterleaveToolGUI::createRowContent(Slot slot,
         content.firstLine = input.reason.isEmpty() ? PDFAppToolInputList::getStateText(input.state) : input.reason;
         content.isFirstLineProblem = input.state != PDFAppToolInputState::Loading;
         content.toolTip = content.firstLine;
+
+        // The texts of Merge (398:27726); Remove File of the dialog makes the place for another scan
+        if (input.state == PDFAppToolInputState::PasswordRequired)
+        {
+            content.firstLine = PDFAppToolInputList::getStateText(input.state);
+            content.secondLine = input.isPasswordWrong ? tr("The password was wrong") : tr("The pages cannot be read yet");
+            content.linkText = m_isRunning ? QString() : tr("Enter password…");
+        }
+        else if (input.state == PDFAppToolInputState::Restricted)
+        {
+            const QString restriction = PDFAppToolMergePageModel::getRestrictionText(input.document.data());
+            content.firstLine = PDFAppToolInputList::getStateText(input.state);
+            content.secondLine = restriction.isEmpty() ? input.reason : restriction;
+            content.linkText = m_isRunning ? QString() : tr("Enter owner password…");
+        }
     }
     return content;
 }
@@ -934,7 +998,7 @@ void PDFAppInterleaveToolGUI::updateSources()
     {
         // The noun agrees with the last count (%Ln), the first one is a formatted number
         const int backPages = int(qMin<PDFInteger>(getSlotPageCount(BackSlot), std::numeric_limits<int>::max()));
-        const QString pages = tr("%1 + %Ln pages", nullptr, backPages).arg(PDFAppLocale::formatNumber(getSlotPageCount(FrontSlot)));
+        const QString pages = (backPages == 1 ? tr("%1 + 1 page") : tr("%1 + %Ln pages", nullptr, backPages)).arg(PDFAppLocale::formatNumber(getSlotPageCount(FrontSlot)));
         m_sourcesHeader->setTexts(tr("Sources"), tr("%Ln files", nullptr, count) + QStringLiteral(" · ") + pages);
     }
     else
@@ -1032,7 +1096,7 @@ void PDFAppInterleaveToolGUI::updateCanvas()
 
     const QString front = m_list && m_list->getInput(FrontSlot) ? m_list->getInput(FrontSlot)->name : QString();
     const QString back = m_list && m_list->getInput(BackSlot) ? m_list->getInput(BackSlot)->name : QString();
-    const QString header = tr("Result · %Ln pages", nullptr, int(items.size()));
+    const QString header = tr("Result · %1").arg(PDFDocumentToolFormat::formatPageCount(qint64(items.size())));
     const QString hint = tr("Blue pages come from %1, green pages from %2. Check that every sheet has its two sides next to each other.").arg(front, back);
     const QStringList captions = getTileCaptions();
     PDFAppToolMergePlan plan(std::move(items));
@@ -1058,7 +1122,17 @@ void PDFAppInterleaveToolGUI::updateCanvas()
 
 QString PDFAppInterleaveToolGUI::getSidesText() const
 {
-    return tr("%1 front and %2 back sides").arg(PDFAppLocale::formatNumber(getSlotPageCount(FrontSlot)), PDFAppLocale::formatNumber(getSlotPageCount(BackSlot)));
+    const PDFInteger back = getSlotPageCount(BackSlot);
+    return (back == 1 ? tr("%1 front and %2 back side") : tr("%1 front and %2 back sides")).arg(PDFAppLocale::formatNumber(getSlotPageCount(FrontSlot)), PDFAppLocale::formatNumber(back));
+}
+
+QString PDFAppInterleaveToolGUI::getUnpairedSidesText(bool isFront, int count) const
+{
+    if (count == 1)
+    {
+        return isFront ? tr("1 front side has no back side") : tr("1 back side has no front side");
+    }
+    return isFront ? tr("%Ln front sides have no back side", nullptr, count) : tr("%Ln back sides have no front side", nullptr, count);
 }
 
 void PDFAppInterleaveToolGUI::updateSummary()
@@ -1077,8 +1151,8 @@ void PDFAppInterleaveToolGUI::updateSummary()
     const PDFInteger unpaired = qAbs(front - back);
     const int resultCount = int(PDFDocumentPagePlan::interleave(front, back, settings).size());
 
-    m_summary->setValue(0, tr("%Ln pages", nullptr, PDFAppInterleaveToolGUIHelper::toInt(front)));
-    const QString backText = tr("%Ln pages", nullptr, PDFAppInterleaveToolGUIHelper::toInt(back));
+    m_summary->setValue(0, PDFDocumentToolFormat::formatPageCount(PDFAppInterleaveToolGUIHelper::toInt(front)));
+    const QString backText = PDFDocumentToolFormat::formatPageCount(PDFAppInterleaveToolGUIHelper::toInt(back));
     m_summary->setValue(1, settings.isBackReversed ? backText + QStringLiteral(" · ") + tr("reversed") : backText);
     if (unpaired == 0)
     {
@@ -1089,7 +1163,7 @@ void PDFAppInterleaveToolGUI::updateSummary()
         // 385:14487 "2 · at the end"; Leave out (no frame) the same way
         m_summary->setValue(2, settings.areExtrasKept ? tr("%Ln · at the end", nullptr, int(unpaired)) : tr("%Ln · left out", nullptr, int(unpaired)));
     }
-    m_summary->setValue(3, tr("%Ln pages", nullptr, resultCount));
+    m_summary->setValue(3, PDFDocumentToolFormat::formatPageCount(resultCount));
 
     if (m_howSection)
     {
@@ -1099,19 +1173,25 @@ void PDFAppInterleaveToolGUI::updateSummary()
     {
         m_summarySection->setVisible(hasScans);
     }
-    if (m_unevenCallout)
+    if (m_unevenCallout && !(hasScans && unpaired > 0))
+    {
+        m_unevenCallout->setVisible(false);
+    }
+    else if (m_unevenCallout)
     {
         // 385:14487: "2 front sides have no back side"
         const bool isFrontLonger = front > back;
         const QString frontName = m_list && m_list->getInput(FrontSlot) ? m_list->getInput(FrontSlot)->name : QString();
         const QString backName = m_list && m_list->getInput(BackSlot) ? m_list->getInput(BackSlot)->name : QString();
-        const QString title = isFrontLonger ? tr("%Ln front sides have no back side", nullptr, int(unpaired)) : tr("%Ln back sides have no front side", nullptr, int(unpaired));
+        const QString title = getUnpairedSidesText(isFrontLonger, int(unpaired));
         const QString longer = isFrontLonger ? frontName : backName;
         const QString shorter = isFrontLonger ? backName : frontName;
-        const QString text = tr("%1 has %Ln pages, %2 only %3. The extra pages are placed at the end of the result. Check whether a sheet was skipped while scanning, or choose Extra pages: Leave out.", nullptr, PDFAppInterleaveToolGUIHelper::toInt(qMax(front, back)))
+        // What happens with the extra pages now and the other choice (the longer scan has at least 2 pages here)
+        const QString text = (settings.areExtrasKept ? tr("%1 has %Ln pages, %2 only %3. The extra pages are placed at the end of the result. Check whether a sheet was skipped while scanning, or choose Extra pages: Leave out.", nullptr, PDFAppInterleaveToolGUIHelper::toInt(qMax(front, back)))
+                                                     : tr("%1 has %Ln pages, %2 only %3. The extra pages are left out of the result. Check whether a sheet was skipped while scanning, or choose Extra pages: At the end.", nullptr, PDFAppInterleaveToolGUIHelper::toInt(qMax(front, back))))
                                  .arg(longer, shorter, PDFAppLocale::formatNumber(qMin(front, back)));
         m_unevenCallout->setTexts(title, text);
-        m_unevenCallout->setVisible(hasScans && unpaired > 0);
+        m_unevenCallout->setVisible(true);
     }
 }
 
@@ -1148,13 +1228,12 @@ QString PDFAppInterleaveToolGUI::getStatusText() const
     {
         // 385:14487
         const int difference = int(qAbs(front - back));
-        const QString sides = front > back ? tr("%Ln front sides have no back side", nullptr, difference) : tr("%Ln back sides have no front side", nullptr, difference);
-        return tr("%1 · the files differ by %Ln pages – %2", nullptr, difference).arg(title, sides);
+        return tr("%1 · the files differ by %2 – %3").arg(title, PDFDocumentToolFormat::formatPageCount(difference), getUnpairedSidesText(front > back, difference));
     }
 
     // 385:13263
     const int resultCount = getTileCaptions().size();
-    return tr("%1 · %2 → %Ln pages · the source files are not changed", nullptr, resultCount).arg(title, getSidesText());
+    return tr("%1 · %2 → %3 · the source files are not changed").arg(title, getSidesText(), PDFDocumentToolFormat::formatPageCount(resultCount));
 }
 
 QString PDFAppInterleaveToolGUI::getRunningStatusText(const QString& stepText) const
@@ -1193,7 +1272,7 @@ QString PDFAppInterleaveToolGUI::getOwnTabPageText() const
 {
     // K48: "12 pages"
     const int count = getTileCaptions().size();
-    return count > 0 ? tr("%Ln pages", nullptr, count) : tr("No pages");
+    return count > 0 ? PDFDocumentToolFormat::formatPageCount(count) : tr("No pages");
 }
 
 QString PDFAppInterleaveToolGUI::getOwnTabZoomText() const

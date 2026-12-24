@@ -47,7 +47,9 @@
 #include "pdfdocumenttool_extractimages.h"
 #include "pdfdocumenttool_grayscale.h"
 #include "pdfdocumenttool_optimizeimages.h"
+#include "pdfappdocumentview.h"
 #include "pdfdocumentwriter.h"
+#include "pdfdrawwidget.h"
 #include "pdffluentwidgets.h"
 #include "pdfpainter.h"
 #include "pdfparser.h"
@@ -669,7 +671,7 @@ void AppToolOptimizeImagesTest::profileEditorBinding()
     // the global defaults stay
     const PDFDocumentImageList::Key key = PDFDocumentImageList::Key::createReference(pdf::PDFObjectReference(148, 0));
     editor.setOverrideTarget({ key });
-    QCOMPARE(editor.getScopeTag()->text(), QStringLiteral("Override · 1 images"));
+    QCOMPARE(editor.getScopeTag()->text(), QStringLiteral("Override · 1 image"));
     pdf::PDFAppSettingControl* overrideDpi = editor.getControl(QStringLiteral("bitonalTargetDpi"));
     QVERIFY(overrideDpi && overrideDpi->getSpinBox());
     overrideDpi->getSpinBox()->setValue(400);
@@ -870,6 +872,24 @@ void AppToolOptimizeImagesTest::optimizeImagesExcludeAndOverride()
     // Owner 2026-11-14: the caption is "AFTER" only - the image is the real encoding, no simulation
     QCOMPARE(gui->getComparison()->getBeforePane()->getCaptionLabel()->text(), QStringLiteral("BEFORE"));
     QCOMPARE(gui->getComparison()->getAfterPane()->getCaptionLabel()->text(), QStringLiteral("AFTER"));
+
+    // The review of the manual, D5-2: Show on page shows the page of the image in the place of the comparison, the
+    // bar over it leads back; the close of the tool leaves neither the bar nor the page of the tool
+    pdf::PDFAppDocumentView* view = tab->getView();
+    QTest::mouseClick(gui->getComparison()->getShowOnPageButton(), Qt::LeftButton);
+    AppToolShellFixture::settle();
+    QVERIFY(!gui->getComparison()->isVisible());
+    QVERIFY(view->getPdfWidget()->isVisible());
+    QVERIFY(view->isPageShown(0));
+    fixture.screenshot(QStringLiteral("show-on-page-optimize-images"));
+    const pdf::PDFAppInfoBarRequest* bar = view->findInfoBar(QStringLiteral("tool-show-on-page"));
+    QVERIFY(bar);
+    QCOMPARE(bar->actions.size(), size_t(1));
+    QCOMPARE(bar->actions.front().text, QStringLiteral("Back to the Comparison"));
+    Q_EMIT view->infoBarActionTriggered(bar->id, bar->actions.front().id);
+    AppToolShellFixture::settle();
+    QVERIFY(gui->getComparison()->isVisible());
+    QVERIFY(!view->getPdfWidget()->isVisible());
 
     // Exclude of the selected image writes "<id>:off" (one undo step) and tags the row
     H::select(list, { color });
