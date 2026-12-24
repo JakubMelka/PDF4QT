@@ -37,7 +37,7 @@ After **Keep in this tab**, **Undo** (Ctrl+Z) brings the pages back until you cl
 | Input | What it does |
 | --- | --- |
 | Click, or Space on the page with the focus | Marks the page or keeps it |
-| Shift+click | Marks all pages between the page you clicked before and this one |
+| Shift+click, or Shift+Space | Marks all pages between the page you clicked before and this one |
 | Delete | Marks the page with the focus |
 | Arrow keys | Move the focus between the pages |
 

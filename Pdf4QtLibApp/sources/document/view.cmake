@@ -24,6 +24,8 @@
 # and the commands of the view
 
 list(APPEND PDF4QT_LIBAPP_DOCUMENT_SOURCES
+    sources/document/pdfappdocumentcanvaskeys.cpp
+    sources/document/pdfappdocumentcanvaskeys.h
     sources/document/pdfappdocumentinfobar.cpp
     sources/document/pdfappdocumentinfobar.h
     sources/document/pdfappdocumentmenus.cpp

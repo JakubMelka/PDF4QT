@@ -40,7 +40,7 @@ QStringList PDFAppDocumentCommandTable::getCommands(PDFAppDocumentPackage packag
             return { C::undo(), C::redo(), C::lockDocument(), C::editCopy() };
 
         case PDFAppDocumentPackage::View:
-            return { C::copy(), C::selectAll(), C::deselect(), C::handTool(), C::selectText(), C::selectTable(), C::screenshot(), C::extractImage(),
+            return { C::shortcuts(), C::copy(), C::selectAll(), C::deselect(), C::handTool(), C::selectText(), C::selectTable(), C::screenshot(), C::extractImage(),
                      C::zoomIn(), C::zoomOut(), C::actualSize(), C::fitPage(), C::fitWidth(), C::fitHeight(),
                      C::rotateViewLeft(), C::rotateViewRight(),
                      C::layoutSinglePage(), C::layoutContinuous(), C::layoutTwoPages(), C::layoutTwoColumns(), C::firstPageRight(),
@@ -197,6 +197,49 @@ bool PDFAppDocumentCommandHandler::isChecked(const QString& commandId) const
 {
     Q_UNUSED(commandId);
     return false;
+}
+
+PDFAppCommandAvailability PDFAppDocumentCommandHandler::getAvailability(const QString& commandId) const
+{
+    if (isEnabled(commandId))
+    {
+        return PDFAppCommandAvailability::available();
+    }
+
+    const PDFAppDocument* document = getDocument();
+    if (!document || !document->isReady())
+    {
+        return PDFAppCommandAvailability::unavailable(PDFAppCommandReasons::documentLoading());
+    }
+    return getRefusal(commandId);
+}
+
+PDFAppCommandAvailability PDFAppDocumentCommandHandler::getRefusal(const QString& commandId) const
+{
+    Q_UNUSED(commandId);
+    return PDFAppCommandAvailability::unavailable(QString());
+}
+
+std::optional<PDFAppCommandAvailability> PDFAppDocumentCommandHandler::getChangeRefusal() const
+{
+    const PDFAppDocument* document = getDocument();
+    if (!document)
+    {
+        return std::nullopt;
+    }
+    if (document->areUserChangesSuspended())
+    {
+        return PDFAppCommandAvailability::neverHere();
+    }
+    if (document->isLocked() || document->isPagedXFA())
+    {
+        return PDFAppCommandAvailability::unavailable(PDFAppCommandReasons::documentLocked());
+    }
+    if (document->isBlockedByOperation())
+    {
+        return PDFAppCommandAvailability::unavailable(PDFAppCommandReasons::operationRunning());
+    }
+    return std::nullopt;
 }
 
 }   // namespace pdf

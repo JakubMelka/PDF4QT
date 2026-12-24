@@ -27,6 +27,7 @@
 // PDFObjectInspector (package P1a): the tests need it implemented.
 
 #include "apptoolshellfixture.h"
+#include "toolkeystester.h"
 
 #include "pdfappdocument.h"
 #include "pdfappdocumenttab.h"
@@ -170,6 +171,7 @@ class AppToolObjectInspectorTest : public QObject
 
 private slots:
     void initTestCase();
+    void listedKeys();
     void cleanupTestCase();
     void documentViewIsLazy();
     void referenceOpenedOnce();
@@ -858,6 +860,50 @@ void AppToolObjectInspectorTest::rowsDoNotOverlap()
         }
         QVERIFY(longRows > 0);
     }
+}
+
+void AppToolObjectInspectorTest::listedKeys()
+{
+    // The keys of the contents (tool-review-object-inspector.md, "To copy, ...") in the dialog Keyboard shortcuts, each
+    // sent to the contents
+    using H = AppToolObjectInspectorTestHelper;
+    using K = pdftest::ToolKeysTester;
+    AppToolShellFixture fixture;
+    pdf::PDFDocumentToolShell* shell = H::openTool(fixture);
+    H::GUI* gui = H::gui(shell);
+    QVERIFY(gui);
+    QVERIFY(H::waitReady(gui) && H::waitContents(gui));
+    AppToolShellFixture::settle();
+    QCOMPARE(K::getRows(shell->getKeyGroups(), QStringLiteral("In the contents")), QStringList({ "Copy the selection or everything | Ctrl+C", "Select everything | Ctrl+A" }));
+
+    pdf::PDFAppObjectContentsView* view = gui->getContentsView();
+    const QString text = view->toPlainText();
+    QVERIFY(text.startsWith(QStringLiteral("<<")));
+    QVERIFY(K::focus(view));
+    std::map<QString, K::Check> checks;
+    checks[QStringLiteral("Copy the selection or everything")] = [&](const QKeySequence& sequence)
+    {
+        // Everything without a selection, else the selection
+        QApplication::clipboard()->clear();
+        K::press(view, sequence);
+        AppToolShellFixture::settle();
+        QCOMPARE(QApplication::clipboard()->text(), text);
+
+        QTextCursor cursor(view->document());
+        cursor.setPosition(2, QTextCursor::KeepAnchor);
+        view->setTextCursor(cursor);
+        K::press(view, sequence);
+        AppToolShellFixture::settle();
+        QCOMPARE(QApplication::clipboard()->text(), QStringLiteral("<<"));
+    };
+    checks[QStringLiteral("Select everything")] = [&](const QKeySequence& sequence)
+    {
+        QVERIFY(K::focus(view));
+        K::press(view, sequence);
+        QCOMPARE(view->textCursor().selectedText().size(), view->document()->characterCount() - 1);
+    };
+    const QString error = K::run(K::withoutShellKeys(shell->getKeyGroups()), checks);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
 QTEST_MAIN(AppToolObjectInspectorTest)

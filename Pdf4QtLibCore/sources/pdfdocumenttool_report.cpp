@@ -24,6 +24,7 @@
 #include "pdfdocumenttoolparameter.h"
 #include "pdfdocumentxmlexport.h"
 #include "pdfoperationcontrol.h"
+#include "pdfprogress.h"
 
 #include <QFile>
 #include <QFileInfo>
@@ -77,6 +78,7 @@ bool PDFDocumentToolReport::isSectionIncludedByDefault(PDFDocumentReportSection 
     switch (section)
     {
         case PDFDocumentReportSection::FileHashes:
+        case PDFDocumentReportSection::ColorSpaces:
         case PDFDocumentReportSection::Inks:
         case PDFDocumentReportSection::Fonts:
             return false;
@@ -122,7 +124,7 @@ PDFDocumentToolParameterDefinitions PDFDocumentToolReport::getParameters() const
     kinds.push_back({ QString::fromLatin1(KIND_STRUCTURE_XML), QT_TR_NOOP("Structure as XML"), QT_TR_NOOP("Every object of the file as XML") });
     definitions.push_back(Definition::createEnum(tr, QString::fromLatin1(PARAMETER_KIND), QT_TR_NOOP("Kind"), QT_TR_NOOP("What is written"), std::move(kinds), QString::fromLatin1(KIND_REPORT)));
 
-    // The nine sections of 484:15472 in their order
+    // The sections in the order of the panel (484:15472, Color spaces before Inks)
     definitions.push_back(Definition::createBool(tr, Report::getSectionId(Section::BasicInformation), QT_TR_NOOP("Basic information"), QT_TR_NOOP("Title, author, dates, version, security"), isSectionIncludedByDefault(Section::BasicInformation)));
     definitions.push_back(Definition::createBool(tr, Report::getSectionId(Section::FileHashes), QT_TR_NOOP("File hashes"), QT_TR_NOOP("MD5, SHA1, SHA256, SHA384, SHA512"), isSectionIncludedByDefault(Section::FileHashes)));
     definitions.push_back(Definition::createBool(tr, Report::getSectionId(Section::Metadata), QT_TR_NOOP("Metadata (XMP)"), QT_TR_NOOP("The embedded XML metadata"), isSectionIncludedByDefault(Section::Metadata)));
@@ -130,12 +132,17 @@ PDFDocumentToolParameterDefinitions PDFDocumentToolReport::getParameters() const
     definitions.push_back(Definition::createBool(tr, Report::getSectionId(Section::NamedDestinations), QT_TR_NOOP("Named destinations"), QT_TR_NOOP("The named targets of links"), isSectionIncludedByDefault(Section::NamedDestinations)));
     definitions.push_back(Definition::createBool(tr, Report::getSectionId(Section::PageBoxes), QT_TR_NOOP("Page boxes"), QT_TR_NOOP("Media, crop, bleed, trim and art box"), isSectionIncludedByDefault(Section::PageBoxes)));
     definitions.push_back(Definition::createBool(tr, Report::getSectionId(Section::StructureTree), QT_TR_NOOP("Structure tree"), QT_TR_NOOP("Tags of the tagged document"), isSectionIncludedByDefault(Section::StructureTree)));
+    definitions.push_back(Definition::createBool(tr, Report::getSectionId(Section::ColorSpaces), QT_TR_NOOP("Color spaces"), QT_TR_NOOP("Color spaces and profiles and what uses them"), isSectionIncludedByDefault(Section::ColorSpaces)));
     definitions.push_back(Definition::createBool(tr, Report::getSectionId(Section::Inks), QT_TR_NOOP("Inks"), QT_TR_NOOP("Process and spot inks"), isSectionIncludedByDefault(Section::Inks)));
     definitions.push_back(Definition::createBool(tr, Report::getSectionId(Section::Fonts), QT_TR_NOOP("Fonts"), QT_TR_NOOP("Used fonts and how they are embedded"), isSectionIncludedByDefault(Section::Fonts)));
 
     definitions.push_back(Definition::createPageSelection(tr, QString::fromLatin1(PARAMETER_PAGES), QT_TR_NOOP("Pages"), QT_TR_NOOP("Pages of the JavaScript, the named destinations and the page boxes")));
     definitions.push_back(PDFDocumentToolTableWriter::createFormatParameter({ PDFDocumentToolTableFormat::None, PDFDocumentToolTableFormat::Text, PDFDocumentToolTableFormat::Html,
-                                                                              PDFDocumentToolTableFormat::Xml }, PDFDocumentToolTableFormat::Html));
+                                                                              PDFDocumentToolTableFormat::Xml, PDFDocumentToolTableFormat::Pdf }, PDFDocumentToolTableFormat::Html));
+    std::vector<PDFDocumentToolParameterOption> pageSizes;
+    pageSizes.push_back({ QString::fromLatin1(PAGE_SIZE_A4), QT_TR_NOOP("A4"), QT_TR_NOOP("210 × 297 mm") });
+    pageSizes.push_back({ QString::fromLatin1(PAGE_SIZE_LETTER), QT_TR_NOOP("Letter"), QT_TR_NOOP("216 × 279 mm") });
+    definitions.push_back(Definition::createEnum(tr, QString::fromLatin1(PARAMETER_PAGE_SIZE), QT_TR_NOOP("Page size"), QT_TR_NOOP("The size of the pages of the PDF"), std::move(pageSizes), QString::fromLatin1(PAGE_SIZE_A4)));
     definitions.push_back(PDFDocumentToolTableWriter::createDateFormatParameter());
     definitions.push_back(Definition::createBool(tr, QString::fromLatin1(PARAMETER_CHARACTER_MAPS), QT_TR_NOOP("Character maps"), QT_TR_NOOP("The fonts list the characters they map"), false));
     definitions.push_back(Definition::createBool(tr, QString::fromLatin1(PARAMETER_EXPORT_STREAMS), QT_TR_NOOP("Export streams"), QT_TR_NOOP("The data of the streams are written into the XML"), false));
@@ -282,7 +289,15 @@ PDFDocumentToolResult PDFDocumentToolReport::execute(const PDFDocumentToolContex
         }
     }
 
-    const QJsonObject data = PDFDocumentReport::createData(document, options, control, progress);
+    // The pages of a PDF of a long report take about as long as its data: a phase of their own
+    const PDFDocumentToolTableFormat format = PDFDocumentToolTableWriter::getFormat(parameters);
+    PDFProgressPhases phases(format == PDFDocumentToolTableFormat::Pdf ? progress : nullptr);
+    const int dataPhase = phases.addPhase(50, tr("Reading the document"), false);
+    const int pagesPhase = phases.addPhase(50, tr("Writing the pages"), true);
+    phases.start();
+    PDFProgressSink* dataProgress = format == PDFDocumentToolTableFormat::Pdf ? phases.getPhase(dataPhase) : progress;
+
+    const QJsonObject data = PDFDocumentReport::createData(document, options, control, dataProgress);
     if (PDFOperationControl::isOperationCanceled(control))
     {
         return PDFDocumentToolResult::createStopped();
@@ -292,10 +307,20 @@ PDFDocumentToolResult PDFDocumentToolReport::execute(const PDFDocumentToolContex
     result.data.insert(QLatin1String(DATA_SECTIONS), data);
     result.facts.push_back({ QStringLiteral("sections"), tr("Sections"), locale.toString(qint64(sections.size())) });
 
-    if (PDFDocumentToolTableWriter::getFormat(parameters) != PDFDocumentToolTableFormat::None)
+    if (format != PDFDocumentToolTableFormat::None)
     {
         QString errorMessage;
-        PDFDocumentToolOutputFile output = writeOutput(result.data, parameters, PDFDocumentToolTableWriter::Options(), baseName, &errorMessage);
+        PDFDocumentToolTableWriter::Options writerOptions;
+        writerOptions.formatter = m_formatter.get();
+        writerOptions.subject = PDFDocumentReport::sanitize(options.fileName);
+        writerOptions.control = control;
+        writerOptions.progress = phases.getPhase(pagesPhase);
+        PDFDocumentToolOutputFile output = writeOutput(result.data, parameters, writerOptions, baseName, &errorMessage);
+        if (PDFOperationControl::isOperationCanceled(control))
+        {
+            return PDFDocumentToolResult::createStopped();
+        }
+        phases.finish();
         if (output.suggestedFileName.isEmpty())
         {
             return PDFDocumentToolResult::createFailed(errorMessage);
@@ -322,6 +347,10 @@ PDFDocumentToolOutputFile PDFDocumentToolReport::writeOutput(const QJsonObject& 
     if (parameters.contains(QLatin1String(PARAMETER_DATE_FORMAT)))
     {
         writerOptions.dateFormat = PDFDocumentToolTableWriter::getDateFormat(parameters.value(QLatin1String(PARAMETER_DATE_FORMAT)).toString());
+    }
+    if (parameters.contains(QLatin1String(PARAMETER_PAGE_SIZE)))
+    {
+        writerOptions.pageSize = parameters.value(QLatin1String(PARAMETER_PAGE_SIZE)).toString() == QLatin1String(PAGE_SIZE_LETTER) ? QPageSize::Letter : QPageSize::A4;
     }
 
     // XML is data: the C locale and ISO 8601 also in the texts composed of values

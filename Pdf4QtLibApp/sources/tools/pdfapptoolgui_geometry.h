@@ -264,6 +264,7 @@ public:
     virtual void onParametersChanged(const QString& name) override;
     virtual void onDocumentChanged() override;
     virtual bool isConfirmEnabled() const override;
+    virtual QString getConfirmRefusalReason() const override;
     virtual QVariantMap getRunParameters() const override;
 
     /// The page of the preview (index from 0) and its change (a click on its thumbnail); the view
@@ -373,6 +374,7 @@ public:
     explicit PDFAppCropToolGUI(QObject* parent = nullptr);
     virtual ~PDFAppCropToolGUI() override;
 
+    virtual std::vector<PDFAppToolKeyGroup> getKeyGroups() const override;
     virtual QString getConfirmText() const override;
     virtual QString getStatusText() const override;
     virtual void fillResultInput(PDFAppToolResultInput* input) const override;
@@ -511,6 +513,7 @@ public:
     virtual ~PDFAppBoxesToolGUI() override;
 
     virtual QString getConfirmText() const override;
+    virtual QString getConfirmRefusalReason() const override;
     virtual QString getStatusText() const override;
     virtual void fillResultInput(PDFAppToolResultInput* input) const override;
 

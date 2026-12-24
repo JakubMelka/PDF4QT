@@ -3389,19 +3389,9 @@ void PDFAppManageToolGUI::installKeys()
         return;
     }
     m_keyWidget = getHost()->getKeyWidget();
-    QStringList actions = { QStringLiteral("addFiles"), QStringLiteral("addBlank"), QStringLiteral("selectAll"), QStringLiteral("selectNone"),
-                            QStringLiteral("rotateLeft"), QStringLiteral("rotateRight"), QStringLiteral("more"), QStringLiteral("clone"),
-                            QStringLiteral("cut"), QStringLiteral("copy"), QStringLiteral("paste"), QStringLiteral("replace"),
-                            QStringLiteral("restoreAll"), QStringLiteral("tilesLarger"), QStringLiteral("tilesSmaller"),
-                            QStringLiteral("focusNextPart"), QStringLiteral("focusPreviousPart") };
-    if (!isDocumentHost())
+    for (const auto& [name, title] : getKeyActionTitles())
     {
-        // The tab of a document keeps Ctrl+S for the document (coordinator), and has no groups
-        actions << QStringLiteral("assemblyOpen") << QStringLiteral("assemblySave") << QStringLiteral("assemblySaveAs")
-                << QStringLiteral("group") << QStringLiteral("ungroup") << QStringLiteral("rename");
-    }
-    for (const QString& name : actions)
-    {
+        Q_UNUSED(title);
         QAction* action = new QAction(m_keyWidget);
         action->setObjectName(QStringLiteral("manageKey-") + name);
         action->setShortcut(Helper::getKeys(name));
@@ -3419,6 +3409,111 @@ void PDFAppManageToolGUI::installKeys()
     m_wasDropAccepted = m_keyWidget->acceptDrops();
     m_keyWidget->setAcceptDrops(true);
     PDFDeferredDeletion::installEventFilter(m_keyWidget.data(), this);
+}
+
+std::vector<std::pair<QString, QString>> PDFAppManageToolGUI::getKeyActionTitles() const
+{
+    std::vector<std::pair<QString, QString>> actions = {
+        { QStringLiteral("addFiles"), tr("Add files") },
+        { QStringLiteral("addBlank"), tr("Add a blank page") },
+        { QStringLiteral("selectAll"), tr("Select all pages") },
+        { QStringLiteral("selectNone"), tr("Select none") },
+        { QStringLiteral("rotateRight"), tr("Turn the pages to the right") },
+        { QStringLiteral("rotateLeft"), tr("Turn the pages to the left") },
+        { QStringLiteral("cut"), tr("Cut the pages") },
+        { QStringLiteral("copy"), tr("Copy the pages") },
+        { QStringLiteral("paste"), tr("Paste pages or a picture") },
+        { QStringLiteral("clone"), tr("Clone the pages") },
+        { QStringLiteral("replace"), tr("Replace the selection") },
+        { QStringLiteral("restoreAll"), tr("Restore removed pages") },
+        { QStringLiteral("tilesLarger"), tr("Larger thumbnails") },
+        { QStringLiteral("tilesSmaller"), tr("Smaller thumbnails") },
+        { QStringLiteral("more"), tr("Open More") },
+        { QStringLiteral("focusNextPart"), tr("Go to the next part of the tool") },
+        { QStringLiteral("focusPreviousPart"), tr("Go to the previous part of the tool") },
+    };
+    if (!isDocumentHost())
+    {
+        // The tab of a document keeps Ctrl+S for the document (coordinator), and has no groups
+        actions.insert(actions.end(), {
+            { QStringLiteral("group"), tr("Group the pages") },
+            { QStringLiteral("ungroup"), tr("Ungroup") },
+            { QStringLiteral("rename"), tr("Rename the page or group") },
+            { QStringLiteral("assemblySave"), tr("Save the assembly") },
+            { QStringLiteral("assemblySaveAs"), tr("Save the assembly under another name") },
+            { QStringLiteral("assemblyOpen"), tr("Open an assembly") },
+        });
+    }
+    return actions;
+}
+
+QString PDFAppManageToolGUI::getKeyRefusalReason(const QString& name) const
+{
+    // The same conditions as isActionEnabled
+    if (!isActionEnabled(name))
+    {
+        if (!isEditable())
+        {
+            return getEditRefusalReason();
+        }
+        if (name == QLatin1String("paste"))
+        {
+            return tr("Nothing to paste");
+        }
+        if (name == QLatin1String("restoreAll"))
+        {
+            return tr("No removed pages");
+        }
+        if (m_assembly.isEmpty())
+        {
+            return tr("Add a file first");
+        }
+        if (name == QLatin1String("ungroup"))
+        {
+            return tr("Select a group first");
+        }
+        return name == QLatin1String("rename") ? tr("Select one page or group") : tr("Select a page first");
+    }
+
+    // The size of the thumbnails has three steps
+    if (name == QLatin1String("tilesLarger") && m_tileSize == PDFAppToolPageGrid::TileSize::Large)
+    {
+        return tr("The thumbnails are the largest");
+    }
+    if (name == QLatin1String("tilesSmaller") && m_tileSize == PDFAppToolPageGrid::TileSize::Small)
+    {
+        return tr("The thumbnails are the smallest");
+    }
+    return QString();
+}
+
+QString PDFAppManageToolGUI::getEditRefusalReason() const
+{
+    return getPageLimitText().isEmpty() ? PDFAppCommandReasons::operationRunning() : tr("Too many pages");
+}
+
+std::vector<PDFAppToolKeyGroup> PDFAppManageToolGUI::getKeyGroups() const
+{
+    PDFAppToolKeyGroup toolGroup = PDFAppToolKeyGroup::createToolGroup();
+    for (const auto& [name, title] : getKeyActionTitles())
+    {
+        const QString reason = getKeyRefusalReason(name);
+        toolGroup.add(title, PDFAppManageToolGUIHelper::getKeys(name)).setAvailable(reason.isEmpty(), reason);
+    }
+    if (!getEscapeModeHint().isEmpty())
+    {
+        // handleEscape; without a search the shell closes the tool
+        toolGroup.add(tr("Clear the search"), QKeySequence(Qt::Key_Escape));
+    }
+
+    // The view shown now: the thumbnails or the table
+    const QString editReason = !isEditable() ? getEditRefusalReason() : (getSelection().empty() ? tr("Select a page first") : QString());
+    PDFAppToolKeyGroup pageGroup = m_canvas && m_canvas->isDetailsShown() ? PDFAppToolMergeDetailsView::getKeyGroup(editReason) : PDFAppToolMergePageView::getKeyGroup(true, editReason);
+    if (m_assembly.isEmpty())
+    {
+        pageGroup.setUnavailable(tr("Add a file first"));
+    }
+    return { std::move(toolGroup), std::move(pageGroup) };
 }
 
 void PDFAppManageToolGUI::releaseKeyWidget()
@@ -4202,6 +4297,29 @@ bool PDFAppManageToolGUI::isConfirmEnabled() const
         return isDocumentChangeAllowed();
     }
     return true;
+}
+
+QString PDFAppManageToolGUI::getConfirmRefusalReason() const
+{
+    if (!isEditable())
+    {
+        return getEditRefusalReason();
+    }
+    if (!m_pending.empty())
+    {
+        const QString reason = m_list ? m_list->getRefusalReason(0, QString()) : QString();
+        return reason.isEmpty() ? BaseClass::getConfirmRefusalReason() : reason;
+    }
+    if (m_assembly.isEmpty())
+    {
+        return isDocumentHost() ? tr("At least one page has to stay") : tr("Add a file first");
+    }
+    if (isDocumentHost() && !isDocumentChangeAllowed())
+    {
+        const PDFAppDocument* document = getDocument();
+        return document && document->isLocked() ? PDFAppCommandReasons::documentLocked() : PDFAppCommandReasons::noPermission();
+    }
+    return BaseClass::getConfirmRefusalReason();
 }
 
 QString PDFAppManageToolGUI::getStatusText() const

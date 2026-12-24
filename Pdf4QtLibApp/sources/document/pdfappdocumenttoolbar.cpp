@@ -494,10 +494,12 @@ PDFAppDocumentToolbar::PDFAppDocumentToolbar(PDFAppDocumentView* view, QWidget* 
     m_layout->addWidget(centerGroup);
     m_layout->addStretch(1);
 
-    // toolbar-right 193:870: the Select button with its menu and the search field, 8 px apart
+    // toolbar-right 193:870: the keyboard button (shortcuts-button-document 1867:32591), the Select button with its
+    // menu and the search field, 8 px apart
     m_rightGroup = new QWidget(this);
     m_rightGroup->setObjectName(QStringLiteral("toolbarRight"));
     QHBoxLayout* rightLayout = H::createGroup(m_rightGroup, 8);
+    rightLayout->addWidget(createCommandButton(C::shortcuts(), QStringLiteral("keyboard")));
     // The button opens its menu by popup on its press (A0, QR3.5: no menu of QToolButton
     // - its instant popup would run QMenu::exec)
     PDFAppDocumentSelectButton* selectButton = new PDFAppDocumentSelectButton(this);
@@ -1496,6 +1498,11 @@ void PDFAppDocumentToolbar::applyCollapse(int level)
     if (m_zoomGroup)
     {
         m_zoomGroup->setVisible(level < H::ZoomHidden);
+    }
+    if (QToolButton* shortcutsButton = getCommandButton(PDFAppCommands::shortcuts()))
+    {
+        // It goes with the zoom, so the later steps come at the same widths as without it (Ctrl+/ stays)
+        shortcutsButton->setVisible(level < H::ZoomHidden);
     }
     if (m_annotateButton)
     {

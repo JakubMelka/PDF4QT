@@ -1205,12 +1205,36 @@ const PDFDocumentImageList::Item* PDFAppToolImageList::getMarkItemAt(const QMous
     return markRect.contains(mouseEvent->position()) ? m_model->getItem(m_proxy->mapToSource(index).row()) : nullptr;
 }
 
+PDFAppToolKeyGroup PDFAppToolImageList::getKeyGroup(const QString& toggleTitle)
+{
+    PDFAppToolKeyGroup group(tr("In the list of the images"), tr("Click an image first"), PDFAppToolKeyGroup::Place::Part);
+    group.add(KeyToggle, toggleTitle, { QKeySequence(Qt::Key_Space) });
+    group.add(KeySelectAll, tr("Select all the images"), { QKeySequence(QKeySequence::SelectAll) });
+    return group;
+}
+
+PDFAppToolKeyGroup PDFAppToolImageList::getCurrentKeyGroup(const QString& toggleTitle) const
+{
+    PDFAppToolKeyGroup group = getKeyGroup(toggleTitle);
+    if (m_proxy->rowCount() == 0)
+    {
+        group.setUnavailable(tr("No images in the list"));
+    }
+    else if (getSelectedKeys().empty())
+    {
+        group.keys.front().setAvailable(false, tr("Select an image first"));
+    }
+    return group;
+}
+
 bool PDFAppToolImageList::eventFilter(QObject* watched, QEvent* event)
 {
     if (watched == m_view && event->type() == QEvent::KeyPress)
     {
-        const QKeyEvent* keyEvent = static_cast<const QKeyEvent*>(event);
-        if (keyEvent->key() == Qt::Key_Space && keyEvent->modifiers() == Qt::NoModifier)
+        // The titles are not read here; Ctrl+A is the key of the item view
+        const PDFAppToolKeyGroup group = getKeyGroup(QString());
+        const PDFAppToolKey* key = group.findKey(static_cast<const QKeyEvent*>(event));
+        if (key && key->id == KeyToggle)
         {
             toggleMarks(getSelectedKeys());
             return true;

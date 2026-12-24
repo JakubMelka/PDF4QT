@@ -23,6 +23,7 @@
 #ifndef PDFAPPOWNTABTOOLHOST_H
 #define PDFAPPOWNTABTOOLHOST_H
 
+#include "pdfappcommandavailability.h"
 #include "pdfappglobal.h"
 #include "pdfapptoolhost.h"
 #include "pdfapptoolmodelayout.h"
@@ -161,6 +162,10 @@ public:
     virtual bool isCommandChecked(const QString& commandId) const override;
     virtual void requestCommand(const QString& commandId) override;
     virtual QString getCommandToolTip(const QString& commandId) const override;
+
+    /// isCommandEnabled with the reason (the dialog Keyboard shortcuts): a command, which the own tab of a tool never
+    /// has, is NeverHere
+    PDFAppCommandAvailability getCommandAvailability(const QString& commandId) const;
     virtual PDFAppToolRunEnvironment createEnvironment() const override;
     virtual PDFInteger getCurrentPage() const override;
     virtual std::vector<PDFInteger> getSelectedPages() const override;

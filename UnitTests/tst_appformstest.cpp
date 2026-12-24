@@ -748,6 +748,15 @@ void AppFormsTest::checkBoxRadio()
     QCOMPARE(H::value(tab, QStringLiteral("choice")), QStringLiteral("A"));
     QVERIFY(H::execute(tab, pdf::PDFAppCommands::redo()));
     QCOMPARE(H::value(tab, QStringLiteral("choice")), QStringLiteral("B"));
+
+    // The arrows go between the buttons: the key is used by the form, nothing else (a selected annotation) gets it
+    QVERIFY(H::click(tab, QStringLiteral("agree")));
+    pdf::PDFWidgetFormManager* manager = H::formManager(tab);
+    QVERIFY(manager && manager->getFocusedWidget().isValid());
+    QKeyEvent arrow(QEvent::KeyPress, Qt::Key_Down, Qt::NoModifier);
+    arrow.ignore();
+    manager->keyPressEvent(H::canvas(tab), &arrow);
+    QVERIFY(arrow.isAccepted());
 }
 
 void AppFormsTest::comboAndListBox()

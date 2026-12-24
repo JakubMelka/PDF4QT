@@ -50,6 +50,9 @@ public:
     virtual bool isEnabled(const QString& commandId) const override;
     virtual bool isChecked(const QString& commandId) const override;
 
+protected:
+    virtual PDFAppCommandAvailability getRefusal(const QString& commandId) const override;
+
 private:
     /// The steps of the lock in the flow of the tab (PDFAppLeaveFlow::getStep)
     enum class LockStep

@@ -21,6 +21,7 @@
 // SOFTWARE.
 
 #include "pdfappocrregionmodes.h"
+#include "pdfappocrkeys.h"
 #include "pdfappocrregions.h"
 #include "pdfpainterutils.h"
 #include "pdfstylepainter.h"
@@ -44,12 +45,6 @@ public:
     /// The fill of an accepted band (the page shows through)
     static constexpr int BAND_FILL_ALPHA = 30;
 
-    /// Delete without other modifiers than the keypad
-    static bool isDelete(const QKeyEvent* event)
-    {
-        return event && event->key() == Qt::Key_Delete && (event->modifiers() & ~Qt::KeypadModifier) == Qt::NoModifier;
-    }
-
     /// The arms of the crosshair of the keyboard and its line (pixels); a wider line in the color of the surface under
     /// it keeps it visible on a dark page
     static constexpr qreal CROSSHAIR_SIZE = 12.0;
@@ -61,16 +56,16 @@ public:
     static QPointF getArrowStep(const QKeyEvent* event)
     {
         qreal step = 0.0;
-        const Qt::KeyboardModifiers modifiers = event->modifiers() & ~Qt::KeypadModifier;
-        if (modifiers == Qt::NoModifier)
+        const std::optional<PDFAppOcrKeys::KeyId> key = PDFAppOcrKeys::findKey(PDFAppOcrKeys::Part::RegionDraw, event);
+        if (key == PDFAppOcrKeys::Move)
         {
             step = PDFAppOcrRegionDrawMode::KEYBOARD_STEP;
         }
-        else if (modifiers == Qt::ShiftModifier)
+        else if (key == PDFAppOcrKeys::MoveMore)
         {
             step = PDFAppOcrRegionDrawMode::KEYBOARD_LARGE_STEP;
         }
-        else if (modifiers == Qt::ControlModifier)
+        else if (key == PDFAppOcrKeys::MoveFar)
         {
             step = PDFAppOcrRegionDrawMode::KEYBOARD_JUMP;
         }
@@ -94,13 +89,12 @@ public:
     /// Enter or Space, which set a corner; Backspace, which goes back (without modifiers but the keypad)
     static bool isConfirmKey(const QKeyEvent* event)
     {
-        const bool isKey = event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter || event->key() == Qt::Key_Space;
-        return isKey && (event->modifiers() & ~Qt::KeypadModifier) == Qt::NoModifier;
+        return PDFAppOcrKeys::findKey(PDFAppOcrKeys::Part::RegionDraw, event) == PDFAppOcrKeys::SetCorner;
     }
 
     static bool isBackKey(const QKeyEvent* event)
     {
-        return event->key() == Qt::Key_Backspace && (event->modifiers() & ~Qt::KeypadModifier) == Qt::NoModifier;
+        return PDFAppOcrKeys::findKey(PDFAppOcrKeys::Part::RegionDraw, event) == PDFAppOcrKeys::PreviousStep;
     }
 
     /// The point inside of the bounds
@@ -697,7 +691,7 @@ void PDFAppOcrRegionSelectMode::cancelPointer()
 
 bool PDFAppOcrRegionSelectMode::isKeyWanted(const QKeyEvent* event) const
 {
-    return m_regions && m_regions->getSelectedRegion().isValid() && PDFAppOcrRegionModesHelper::isDelete(event);
+    return m_regions && m_regions->getSelectedRegion().isValid() && PDFAppOcrKeys::findKey(PDFAppOcrKeys::Part::Page, event) == PDFAppOcrKeys::RemoveRegion;
 }
 
 bool PDFAppOcrRegionSelectMode::keyPress(QKeyEvent* event)

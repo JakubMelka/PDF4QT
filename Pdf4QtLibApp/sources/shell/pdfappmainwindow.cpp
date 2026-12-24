@@ -900,6 +900,22 @@ void PDFAppMainWindow::updateShortcuts()
         }
     }
 
+    m_activeShortcuts = registry->getActiveShortcuts(userShortcuts);
+    applyShortcuts();
+}
+
+void PDFAppMainWindow::applyShortcuts()
+{
+    const PDFAppCommandRegistry* registry = m_context ? m_context->getCommandRegistry() : nullptr;
+    if (!registry)
+    {
+        return;
+    }
+
+    // The fixed keys of an open tool win: an action of the window with the same key would make both stop working
+    const PDFAppTab* tab = getCurrentTab();
+    m_toolShortcuts = tab ? tab->getToolShortcuts() : QList<QKeySequence>();
+
     for (const auto& item : m_actions)
     {
         const PDFAppCommand* command = registry->findCommand(item.first);
@@ -907,7 +923,13 @@ void PDFAppMainWindow::updateShortcuts()
         {
             // Canvas and Panel keys are actions of the canvas / of the panel
             const bool isLocal = command->scope == PDFAppCommandScope::Canvas || command->scope == PDFAppCommandScope::Panel;
-            item.second->setShortcuts(isLocal ? QList<QKeySequence>() : registry->getShortcuts(item.first, userShortcuts));
+            const auto it = m_activeShortcuts.find(item.first);
+            QList<QKeySequence> shortcuts = !isLocal && it != m_activeShortcuts.end() ? it->second : QList<QKeySequence>();
+            for (const QKeySequence& toolShortcut : m_toolShortcuts)
+            {
+                shortcuts.removeAll(toolShortcut);
+            }
+            item.second->setShortcuts(shortcuts);
         }
     }
 }
@@ -923,6 +945,11 @@ void PDFAppMainWindow::updateCommandStates()
     // The commands of the documents follow the current tab (a tab without a
     // document disables them); the commands of the window are always enabled
     PDFAppTab* tab = getCurrentTab();
+    if (m_toolShortcuts != (tab ? tab->getToolShortcuts() : QList<QKeySequence>()))
+    {
+        // A tool was opened or closed, or another tab is shown
+        applyShortcuts();
+    }
     for (const auto& item : m_actions)
     {
         const PDFAppCommand* command = registry->findCommand(item.first);

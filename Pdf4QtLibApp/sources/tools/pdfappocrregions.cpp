@@ -26,6 +26,7 @@
 #include "pdfappocraccessiblewords.h"
 #include "pdfappocrannouncer.h"
 #include "pdfappocrfeatures.h"
+#include "pdfappocrkeys.h"
 #include "pdfappocrlanguagesmenu.h"
 #include "pdfappocrpagemenu.h"
 #include "pdfappocrpagesettings.h"
@@ -716,17 +717,12 @@ QString PDFAppOcrCanvasRegions::getStatusText() const
 int PDFAppOcrCanvasRegions::getWalkStep(const QKeyEvent* event)
 {
     // R and Shift+R; the keypad does not matter, any other modifier is a shortcut of the application
-    if (!event || event->key() != Qt::Key_R)
-    {
-        return 0;
-    }
-
-    const Qt::KeyboardModifiers modifiers = event->modifiers() & ~Qt::KeypadModifier;
-    if (modifiers == Qt::NoModifier)
+    const std::optional<PDFAppOcrKeys::KeyId> key = PDFAppOcrKeys::findKey(PDFAppOcrKeys::Part::Page, event);
+    if (key == PDFAppOcrKeys::NextRegion)
     {
         return 1;
     }
-    return modifiers == Qt::ShiftModifier ? -1 : 0;
+    return key == PDFAppOcrKeys::PreviousRegion ? -1 : 0;
 }
 
 bool PDFAppOcrCanvasRegions::canWalkRegions() const

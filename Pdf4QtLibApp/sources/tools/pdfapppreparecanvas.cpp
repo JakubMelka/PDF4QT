@@ -23,6 +23,7 @@
 #include "pdfapppreparecanvas.h"
 #include "pdfapplocale.h"
 #include "pdfappocrannouncer.h"
+#include "pdfappocrkeys.h"
 #include "pdfapptoolgui_preparescans.h"
 #include "pdfdocument.h"
 #include "pdfocrcanvasimages.h"
@@ -1467,21 +1468,23 @@ void PDFAppPreparePageCanvas::keyPressEvent(QKeyEvent* event)
 
     // B-1: "+" / "−" zoom, "0" fits the page (the view changes, the page does not: also during the detection; not with
     // Ctrl or Alt - those are shortcuts of the application)
+    // Without Shift, which some keyboards need for a digit or a "+" ("=" is the key "+" without it)
     const Qt::KeyboardModifiers modifiers = event->modifiers() & ~(Qt::ShiftModifier | Qt::KeypadModifier);
+    const PDFAppToolKeyGroup group = PDFAppOcrKeys::getKeyGroup(PDFAppOcrKeys::Part::PreparePage);
     if (m_dragPart == Part::None && modifiers == Qt::NoModifier)
     {
-        switch (event->key())
+        const PDFAppToolKey* zoomKey = group.findKey(QKeySequence(event->key() == Qt::Key_Equal ? Qt::Key_Plus : Qt::Key(event->key())));
+        switch (zoomKey ? zoomKey->id : -1)
         {
-            case Qt::Key_Plus:
-            case Qt::Key_Equal:
+            case PDFAppOcrKeys::ZoomIn:
                 event->accept();
                 zoomIn();
                 return;
-            case Qt::Key_Minus:
+            case PDFAppOcrKeys::ZoomOut:
                 event->accept();
                 zoomOut();
                 return;
-            case Qt::Key_0:
+            case PDFAppOcrKeys::FitPage:
                 event->accept();
                 fitPage();
                 return;
@@ -1497,7 +1500,8 @@ void PDFAppPreparePageCanvas::keyPressEvent(QKeyEvent* event)
         return;
     }
 
-    // "[" and "]" turn the page by a step, with Shift by ten steps ("{" and "}" are the same keys with Shift)
+    // "[" and "]" turn the page by a step, with Shift by ten steps ("{" and "}" are the same keys with Shift; some
+    // keyboards write them with other modifiers: the characters decide)
     const bool isShift = event->modifiers().testFlag(Qt::ShiftModifier);
     int steps = 0;
     switch (event->key())
@@ -1532,6 +1536,12 @@ void PDFAppPreparePageCanvas::keyPressEvent(QKeyEvent* event)
     }
 
     // The arrows move a manual crop by a point, with Shift they resize it (the right panel has its fields too)
+    const PDFAppToolKey* cropKey = group.findKey(event);
+    if (!cropKey || (cropKey->id != PDFAppOcrKeys::Move && cropKey->id != PDFAppOcrKeys::Resize))
+    {
+        BaseClass::keyPressEvent(event);
+        return;
+    }
     QPointF delta;
     switch (event->key())
     {
@@ -1548,8 +1558,7 @@ void PDFAppPreparePageCanvas::keyPressEvent(QKeyEvent* event)
             delta = QPointF(0.0, 1.0);
             break;
         default:
-            BaseClass::keyPressEvent(event);
-            return;
+            break;
     }
 
     if (m_settings.cropMode != PDFScanPreparationPageSettings::CropMode::Manual || !m_settings.manualCrop.isValid())
@@ -1561,7 +1570,7 @@ void PDFAppPreparePageCanvas::keyPressEvent(QKeyEvent* event)
     event->accept();
     PDFScanPreparationPageSettings settings = m_settings;
     const QRectF bounds(QPointF(0.0, 0.0), getPageSize());
-    settings.manualCrop = PDFAppPreparePageCanvasHelper::getDraggedRect(isShift ? Part::BottomRight : Part::Inside, m_settings.manualCrop, delta, bounds);
+    settings.manualCrop = PDFAppPreparePageCanvasHelper::getDraggedRect(cropKey->id == PDFAppOcrKeys::Resize ? Part::BottomRight : Part::Inside, m_settings.manualCrop, delta, bounds);
     settings.isCropEdited = true;
     if (settings != m_settings)
     {

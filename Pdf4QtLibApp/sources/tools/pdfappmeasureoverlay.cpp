@@ -350,13 +350,6 @@ public:
         }
         return distance;
     }
-
-    /// Return and the Enter of the numeric keypad (it has the modifier of the keypad) without another modifier:
-    /// Ctrl+Enter stays the key of the shell (the main action of the tool)
-    static bool isCloseKey(const QKeyEvent* event)
-    {
-        return (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) && (event->modifiers() & ~Qt::KeypadModifier) == Qt::NoModifier;
-    }
 };
 
 PDFAppMeasureOverlay::PDFAppMeasureOverlay(PDFWidget* pdfWidget, QWidget* canvasArea) :
@@ -1159,7 +1152,6 @@ void PDFAppMeasureOverlay::drawShape(QPainter* painter, const PDFAppMeasureShape
     painter->setPen(pen);
     painter->setBrush(Qt::NoBrush);
 
-    const qreal pixelsPerPoint = std::hypot(matrix.m11(), matrix.m12());
     switch (shape.kind)
     {
         case PDFMeasureKind::Distance:
@@ -1228,7 +1220,7 @@ void PDFAppMeasureOverlay::drawShape(QPainter* painter, const PDFAppMeasureShape
 
     if (!shape.text.isEmpty())
     {
-        drawLabel(painter, shape.text, getLabelRect(shape, matrix, isPreview).center(), pixelsPerPoint, isPreview);
+        drawLabel(painter, shape.text, getLabelRect(shape, matrix, isPreview).center(), isPreview);
     }
 }
 
@@ -1247,9 +1239,8 @@ QRectF PDFAppMeasureOverlay::getLabelRect(const PDFAppMeasureShape& shape, const
     }
 
     // A shape has its label on the centroid of its corners (471:5975)
-    const qreal pixelsPerPoint = std::hypot(matrix.m11(), matrix.m12());
     QPointF position = H::getCenter(std::vector<QPointF>(polygon.cbegin(), polygon.cend()));
-    QRectF box = getLabelBox(shape.text, position, pixelsPerPoint);
+    QRectF box = getLabelBox(shape.text, position);
     const bool isShapeDrawing = isPreview && isShapeInput();
 
     if (shape.kind == PDFMeasureKind::Distance && polygon.size() >= 2 && !isShapeDrawing)
@@ -1296,31 +1287,32 @@ QRectF PDFAppMeasureOverlay::getLabelRect(const PDFAppMeasureShape& shape, const
     return box;
 }
 
-QRectF PDFAppMeasureOverlay::getLabelBox(const QString& text, const QPointF& position, qreal pixelsPerPoint) const
+QRectF PDFAppMeasureOverlay::getLabelBox(const QString& text, const QPointF& position) const
 {
     using H = PDFAppMeasureOverlayHelper;
 
-    const QFontMetricsF metrics(getLabelFont(pixelsPerPoint));
+    const QFontMetricsF metrics(getLabelFont());
     QRectF box(0.0, 0.0, metrics.horizontalAdvance(text) + 2.0 * H::LABEL_PADDING, metrics.height() + H::LABEL_PADDING);
     box.moveCenter(position);
     return box;
 }
 
-QFont PDFAppMeasureOverlay::getLabelFont(qreal pixelsPerPoint) const
+QFont PDFAppMeasureOverlay::getLabelFont() const
 {
-    // The size is in points of the page at the zoom of the view (the matrix of the page), at least 6 pixels
+    // In pixels, so that the metrics and every painter (its device may have another resolution) agree
     QFont font = m_style.font;
     const qreal pointSize = font.pointSizeF() > 0.0 ? font.pointSizeF() : 10.0;
-    font.setPixelSize(qMax(6, qRound(pointSize * (std::isfinite(pixelsPerPoint) && pixelsPerPoint > 0.0 ? pixelsPerPoint : 1.0))));
+    const int logicalDpi = m_pdfWidget ? m_pdfWidget->logicalDpiY() : 96;
+    font.setPixelSize(qMax(6, qRound(pointSize * qMax(1, logicalDpi) / 72.0)));
     return font;
 }
 
-void PDFAppMeasureOverlay::drawLabel(QPainter* painter, const QString& text, const QPointF& position, qreal pixelsPerPoint, bool isAccent) const
+void PDFAppMeasureOverlay::drawLabel(QPainter* painter, const QString& text, const QPointF& position, bool isAccent) const
 {
     // The label of the panel Labels (its font, its colors); a label of the drawing is the accent box
     PDFPainterStateGuard guard(painter);
-    painter->setFont(getLabelFont(pixelsPerPoint));
-    const QRectF box = getLabelBox(text, position, pixelsPerPoint);
+    painter->setFont(getLabelFont());
+    const QRectF box = getLabelBox(text, position);
 
     const PDFThemeManager* manager = PDFThemeManager::getInstance();
     painter->setPen(Qt::NoPen);
@@ -1334,35 +1326,81 @@ void PDFAppMeasureOverlay::shortcutOverrideEvent(QWidget* widget, QKeyEvent* eve
 {
     Q_UNUSED(widget);
 
-    // C toggles the big cross while measuring (the old pick tool); Esc stays the key of the shell
-    if (m_input && event->key() == Qt::Key_C && event->modifiers() == Qt::NoModifier)
-    {
-        event->accept();
-    }
-
-    // Enter closes the shape being drawn; without one it stays the key of the others
-    if (isShapeInput() && !m_points.empty() && PDFAppMeasureOverlayHelper::isCloseKey(event))
-    {
-        event->accept();
-    }
-
-    if (isRemovalKey(event))
+    // Esc and Ctrl+Enter stay the keys of the shell
+    if (getActiveKey(event))
     {
         event->accept();
     }
 }
 
-bool PDFAppMeasureOverlay::isRemovalKey(const QKeyEvent* event) const
+PDFAppToolKeyGroup PDFAppMeasureOverlay::getKeyGroup()
 {
-    return m_isRemovalAvailable && m_points.empty() && event->key() == Qt::Key_Delete && (event->modifiers() & ~Qt::KeypadModifier) == Qt::NoModifier;
+    PDFAppToolKeyGroup group(tr("On the page"), tr("Click the page first"), PDFAppToolKeyGroup::Place::Canvas);
+    group.add(KeyCloseShape, tr("Close the shape"), { QKeySequence(Qt::Key_Return), QKeySequence(Qt::Key_Enter) });
+    group.add(KeyCross, tr("Show or hide the large cross"), { QKeySequence(Qt::Key_C) });
+    group.add(KeyRemove, tr("Remove the selected measurement"), { QKeySequence(Qt::Key_Delete) });
+    return group;
+}
+
+PDFAppToolKeyGroup PDFAppMeasureOverlay::getCurrentKeyGroup() const
+{
+    PDFAppToolKeyGroup group = getKeyGroup();
+    for (PDFAppToolKey& key : group.keys)
+    {
+        switch (key.id)
+        {
+            case KeyCloseShape:
+                key.setAvailable(canCloseShape(), isShapeInput() ? tr("Click at least 3 corners") : tr("Choose Perimeter or Area first"));
+                break;
+            case KeyCross:
+                key.setAvailable(m_input.has_value(), tr("Choose what to measure first"));
+                break;
+            case KeyRemove:
+                key.setAvailable(m_isRemovalAvailable && m_points.empty(), m_points.empty() ? tr("Select a measurement first") : tr("Finish the drawing first"));
+                break;
+            default:
+                break;
+        }
+    }
+    return group;
+}
+
+std::optional<PDFAppMeasureOverlay::KeyId> PDFAppMeasureOverlay::getActiveKey(const QKeyEvent* event) const
+{
+    const PDFAppToolKeyGroup group = getKeyGroup();
+    const PDFAppToolKey* key = group.findKey(event);
+    if (!key)
+    {
+        return std::nullopt;
+    }
+
+    bool isActive = false;
+    switch (key->id)
+    {
+        case KeyCloseShape:
+            // Without a shape being drawn Enter stays the key of the others
+            isActive = isShapeInput() && !m_points.empty();
+            break;
+        case KeyCross:
+            isActive = m_input.has_value();
+            break;
+        case KeyRemove:
+            isActive = m_isRemovalAvailable && m_points.empty();
+            break;
+        default:
+            break;
+    }
+    return isActive ? std::make_optional(KeyId(key->id)) : std::nullopt;
 }
 
 void PDFAppMeasureOverlay::keyPressEvent(QWidget* widget, QKeyEvent* event)
 {
     Q_UNUSED(widget);
 
-    if (m_input && event->key() == Qt::Key_C && event->modifiers() == Qt::NoModifier)
+    const std::optional<KeyId> key = getActiveKey(event);
+    if (key == KeyCross)
     {
+        // The big cross while measuring (the old pick tool)
         m_isCrossShown = !m_isCrossShown;
         event->accept();
         updateCanvas();
@@ -1372,7 +1410,7 @@ void PDFAppMeasureOverlay::keyPressEvent(QWidget* widget, QKeyEvent* event)
         return;
     }
 
-    if (isShapeInput() && !m_points.empty() && PDFAppMeasureOverlayHelper::isCloseKey(event))
+    if (key == KeyCloseShape)
     {
         // Owner 2026-12-24: Enter joins the last corner with the first one, the place of the cursor is no corner. With
         // too few corners the key does nothing (the status text says what is missing); the annotations and the forms
@@ -1386,7 +1424,7 @@ void PDFAppMeasureOverlay::keyPressEvent(QWidget* widget, QKeyEvent* event)
         return;
     }
 
-    if (isRemovalKey(event))
+    if (key == KeyRemove)
     {
         // Owner 2026-12-24: Delete removes the selected measurement (queued by the receiver, the last call)
         event->accept();

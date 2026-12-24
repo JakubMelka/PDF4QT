@@ -2,11 +2,24 @@
 title: Keyboard shortcuts
 category: getting-started
 order: 40
-summary: Shortcuts of the window, of the navigation and of the documents, the mouse on the pages, and how to change a shortcut.
-keywords: keyboard, shortcut, keys, hotkey, ctrl, alt, mouse, wheel, middle button, change shortcut, assign keys, list of shortcuts
+summary: The list of the shortcuts that work now, the shortcuts of the window, of the navigation and of the documents, the mouse on the pages, and how to change a shortcut.
+keywords: keyboard, shortcut, keys, hotkey, ctrl, alt, mouse, wheel, middle button, change shortcut, assign keys, list of shortcuts, cheat sheet, gray shortcut, blue dot
 related: /settings/shortcuts, /help/window-and-tabs, /help/tools
 ---
 The tables show the default shortcuts. You can change each of them, see [Change a shortcut](#change-a-shortcut). The shortcuts of Window, File and Navigation work in the whole window. While a tool is open, the keys of the tool come first, see [Keys in every tool](/help/tools#keys-in-every-tool).
+
+## The shortcuts that work now
+
+In a document or in a tool, click the button with the keyboard in the toolbar or press **Ctrl+/** (a very narrow window hides the button, the keys always work). The dialog **Keyboard shortcuts** lists the shortcuts of what you have open, with the keys you have set. In a tool its own keys come first.
+
+- A **gray** row does not work at this moment. The reason is next to its keys, for example *Nothing to redo* or *Select an annotation first*. A shortcut that never works in the open document or tool is not listed.
+- A **blue dot** marks a shortcut you have changed; hold the pointer over it to read the default one. An action whose shortcut you have removed is not listed.
+- When a tool uses the same keys as another command, the list shows them only at the action they really run.
+- What you do on the page has its keys in the list too: a selected annotation, a drawing tool, a marked table or the full screen. For example, the arrow keys move a selected annotation, so they do not scroll the page then.
+- **Search actions or shortcuts…** finds an action by its name or by whole keys: *ctrl s* or *Ctrl+S* finds the shortcuts with both keys, *F1* does not find F11.
+- **Change shortcuts…** opens [Settings › Shortcuts](/settings/shortcuts). The keys of a tool itself are fixed and cannot be changed.
+
+**Up** and **Down** move between the rows, **Esc** or **Close** closes the dialog.
 
 ## Window
 
@@ -32,6 +45,7 @@ The tables show the default shortcuts. You can change each of them, see [Change 
 | Forward | Alt+Right |
 | Search | Ctrl+K |
 | Help | F1 |
+| Keyboard shortcuts (in a document or a tool) | Ctrl+/ |
 
 The back and forward buttons of the mouse go back and forward as well.
 
@@ -141,7 +155,7 @@ This key works in the Outline panel of the sidebar (F2 on the page opens the pro
 
 ## Change a shortcut
 
-1. Open [Settings › Shortcuts](/settings/shortcuts). The field **Search actions or shortcuts…** finds a command by its name or by its keys.
+1. Open [Settings › Shortcuts](/settings/shortcuts). The field **Search actions or shortcuts…** finds a command by its name or by whole keys (*F1* does not find F11).
 2. Click the shortcut of the command (or **Add shortcut**), or select the row and press **F2**, **Enter** or **Space**, then press the new combination of keys. **Esc** cancels the recording.
 3. When another command already uses the combination, PDF4QT asks *Assign … to “…”?* and shows which command uses the keys now: **Assign Shortcut** gives the keys to the new command and removes them from the other one, **Cancel** keeps both as they were. A key of the page and a key of a panel of the sidebar (F2) do not get in the way of each other.
 4. The menu of a row (right click) has **Remove shortcut** and **Reset to Default**. **Restore defaults** of the section gives every command its default shortcut again.

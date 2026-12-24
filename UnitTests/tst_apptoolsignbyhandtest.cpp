@@ -29,6 +29,7 @@
 #include "appasyncdialogs.h"
 #include "apptestcertificatefolders.h"
 #include "apptoolshellfixture.h"
+#include "toolkeystester.h"
 
 #include "pdfappdocument.h"
 #include "pdfappdocumentpanels_common.h"
@@ -181,6 +182,7 @@ class AppToolSignByHandTest : public QObject
 
 private Q_SLOTS:
     void initTestCase();
+    void listedKeys();
     void registered();
     void startState();
     void drawingIsParameterWithUndo();
@@ -1546,6 +1548,85 @@ void AppToolSignByHandTest::screenshots()
         fixture.closeMessageBoxes();
         QVERIFY2(leaks.isEmpty(), qPrintable(leaks.join(QStringLiteral(", "))));
     }
+}
+
+void AppToolSignByHandTest::listedKeys()
+{
+    // The keys of the manual (tool-protect-sign-by-hand.md, Change what you have drawn) in the dialog Keyboard shortcuts:
+    // the state with its reason, and each key does what its title says
+    using K = pdftest::ToolKeysTester;
+    const QString toolGroup = QStringLiteral("In the tool");
+    const QString pageGroup = QStringLiteral("On the page");
+    const QString listGroup = QStringLiteral("In the list of the elements");
+    AppToolShellFixture fixture(QSize(1440, 960));
+    PDFDocumentToolShell* shell = H::open(fixture);
+    PDFAppToolGUISignByHand* gui = H::gui(shell);
+    QVERIFY(gui);
+    PDFAppToolDrawingPart* part = gui->getDrawingPart();
+    const auto rows = [shell](const QString& group) { return K::getRows(shell->getKeyGroups(), group); };
+
+    // Clear the selection has a standard key only on Linux
+    const bool hasDeselect = !QKeySequence(QKeySequence::Deselect).isEmpty();
+
+    // Without an element Ctrl+A stays Select all of the document
+    QCOMPARE(rows(toolGroup), QStringList({ "Apply to Pages | Ctrl+Enter | Nothing drawn yet", "Close the tool | Esc" }));
+    QCOMPARE(rows(pageGroup).mid(0, 2), QStringList({ "Select all the elements | Ctrl+A | Nothing drawn yet", "Remove the selected elements | Del | Nothing drawn yet" }));
+    QCOMPARE(rows(pageGroup).size(), hasDeselect ? 3 : 2);
+    QCOMPARE(rows(listGroup), QStringList({ "Remove the element | Del | Nothing drawn yet" }));
+    QCOMPARE(shell->getKeyGroups()[1].place, pdf::PDFAppToolKeyGroup::Place::Part);
+
+    part->setDrawing(H::drawing());
+    AppToolShellFixture::settle();
+    QCOMPARE(rows(toolGroup), QStringList({ "Apply to Pages | Ctrl+Enter", "Close the tool | Esc" }));
+    QCOMPARE(rows(pageGroup).mid(0, 2), QStringList({ "Select all the elements | Ctrl+A", "Remove the selected elements | Del | Select an element first" }));
+    QCOMPARE(rows(listGroup), QStringList({ "Remove the element | Del" }));
+    QCOMPARE(shell->getKeyGroups()[1].place, pdf::PDFAppToolKeyGroup::Place::Canvas);
+
+    QWidget* canvas = AppToolShellFixture::canvasWidget(fixture.currentDocumentTab()->getView());
+    QVERIFY(canvas);
+    std::map<QString, K::Check> checks;
+    checks[QStringLiteral("Select all the elements")] = [&](const QKeySequence& sequence)
+    {
+        QVERIFY(K::focus(canvas));
+        QVERIFY(part->getSelectedElements().empty());
+        K::press(canvas, sequence);
+        AppToolShellFixture::settle();
+        QCOMPARE(part->getSelectedElements().size(), size_t(3));
+        QCOMPARE(rows(pageGroup)[1], QStringLiteral("Remove the selected elements | Del"));
+        QCOMPARE(rows(toolGroup)[1], QStringLiteral("One step back | Esc"));
+    };
+    checks[QStringLiteral("Remove the selected elements")] = [&](const QKeySequence& sequence)
+    {
+        QVERIFY(K::focus(canvas));
+        QCOMPARE(part->getSelectedElements().size(), size_t(3));
+        K::press(canvas, sequence);
+        AppToolShellFixture::settle();
+        QVERIFY(part->isEmpty());
+        part->setDrawing(H::drawing());
+        AppToolShellFixture::settle();
+    };
+    if (hasDeselect)
+    {
+        checks[QStringLiteral("Clear the selection")] = [&](const QKeySequence& sequence)
+        {
+            QVERIFY(K::focus(canvas));
+            K::press(canvas, QKeySequence(QKeySequence::SelectAll));
+            K::press(canvas, sequence);
+            AppToolShellFixture::settle();
+            QVERIFY(part->getSelectedElements().empty());
+        };
+    }
+    checks[QStringLiteral("Remove the element")] = [&](const QKeySequence& sequence)
+    {
+        QTest::mouseClick(part->getElementList()->getRows()[1].data(), Qt::LeftButton);
+        AppToolShellFixture::settle();
+        QVERIFY(QApplication::focusWidget());
+        K::press(QApplication::focusWidget(), sequence);
+        AppToolShellFixture::settle();
+        QCOMPARE(H::rowTitles(part->getElementList()).size(), qsizetype(2));
+    };
+    const QString error = K::run(K::withoutShellKeys(shell->getKeyGroups()), checks);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
 QTEST_MAIN(AppToolSignByHandTest)

@@ -220,6 +220,9 @@ protected:
     virtual bool focusNextPrevChild(bool next) override;
     virtual void changeEvent(QEvent* event) override;
 
+    /// A request of an assistant comes unasked: it is always announced
+    virtual bool isAlert() const override { return true; }
+
 private:
     void build();
     void updateTexts();

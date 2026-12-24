@@ -26,6 +26,7 @@
 #include "pdfappnotesoutlinecommands.h"
 #include "pdfappcontext.h"
 #include "pdfappdocument.h"
+#include "pdfappdocumentcanvaskeys.h"
 #include "pdfappdocumentcommands.h"
 #include "pdfappdocumentdialogs.h"
 #include "pdfappdocumentloader.h"
@@ -39,6 +40,7 @@
 #include "pdfappdocumentview.h"
 #include "pdfappdocumentviewcommands.h"
 #include "pdfappmainwindow.h"
+#include "pdfapptooldocumentpage.h"
 #include "pdfappviewstate.h"
 #include "pdfrecentrepository.h"
 
@@ -713,8 +715,87 @@ bool PDFAppDocumentTab::isCommandEnabled(const QString& commandId) const
         }
     }
 
+    if (isHiddenViewCommand(commandId))
+    {
+        return false;
+    }
+
     PDFAppDocumentCommandHandler* handler = findHandler(commandId);
     return handler && handler->isEnabled(commandId);
+}
+
+bool PDFAppDocumentTab::isHiddenViewCommand(const QString& commandId) const
+{
+    using C = PDFAppCommands;
+
+    // The page area covers the view and its toolbar (Document properties); a tool has the view as its canvas and
+    // answers itself, the state screen has no document yet
+    if (!m_stack || !m_pageArea || m_stack->currentWidget() != m_pageArea || getToolShell())
+    {
+        return false;
+    }
+
+    PDFAppDocumentPackage package = PDFAppDocumentPackage::Model;
+    if (!PDFAppDocumentCommandTable::findPackage(commandId, &package))
+    {
+        return false;
+    }
+    switch (package)
+    {
+        case PDFAppDocumentPackage::View:
+            // The dialog Keyboard shortcuts, and the settings of the application
+            return commandId != C::shortcuts() && commandId != C::showAnnotations() && commandId != C::colorModeNormal() && commandId != C::colorModeInverted() &&
+                   commandId != C::colorModeGrayscale() && commandId != C::colorModeHighContrast() && commandId != C::colorModeBitonal() && commandId != C::colorModeCustom();
+
+        case PDFAppDocumentPackage::Panels:
+        case PDFAppDocumentPackage::Search:
+        case PDFAppDocumentPackage::Annotate:
+        case PDFAppDocumentPackage::AnnotationEdit:
+        case PDFAppDocumentPackage::NotesOutline:
+            return true;
+
+        case PDFAppDocumentPackage::Model:
+        case PDFAppDocumentPackage::File:
+        case PDFAppDocumentPackage::Properties:
+            break;
+    }
+    return false;
+}
+
+PDFAppCommandAvailability PDFAppDocumentTab::getCommandAvailability(const QString& commandId) const
+{
+    // The shown page first, as isCommandEnabled
+    if (const PDFAppPage* page = getPage())
+    {
+        if (const std::optional<PDFAppCommandAvailability> availability = page->getDocumentCommandAvailability(commandId))
+        {
+            return *availability;
+        }
+    }
+    if (isHiddenViewCommand(commandId))
+    {
+        return PDFAppCommandAvailability::neverHere();
+    }
+
+    const PDFAppDocumentCommandHandler* handler = findHandler(commandId);
+    return handler ? handler->getAvailability(commandId) : PDFAppCommandAvailability::neverHere();
+}
+
+QList<QKeySequence> PDFAppDocumentTab::getToolShortcuts() const
+{
+    return m_view ? m_view->getToolShortcuts() : QList<QKeySequence>();
+}
+
+PDFDocumentToolShell* PDFAppDocumentTab::getToolShell() const
+{
+    const PDFAppToolDocumentPage* page = qobject_cast<const PDFAppToolDocumentPage*>(getPage());
+    return page ? page->getShell() : nullptr;
+}
+
+std::vector<PDFAppToolKeyGroup> PDFAppDocumentTab::getCanvasKeyGroups() const
+{
+    // Another page of the tab (the properties of the document) covers the view
+    return isViewShown() && !getToolShell() ? PDFAppDocumentCanvasKeys::getKeyGroups(m_view) : std::vector<PDFAppToolKeyGroup>();
 }
 
 bool PDFAppDocumentTab::isCommandChecked(const QString& commandId) const
@@ -777,6 +858,9 @@ QVBoxLayout* PDFAppDocumentTab::getPageLayout() const
 void PDFAppDocumentTab::onPageChanged()
 {
     updateStack();
+
+    // The commands of the view stop below another page and come back with it (isHiddenViewCommand). The last call.
+    Q_EMIT commandStatesChanged();
 }
 
 void PDFAppDocumentTab::updateStack()

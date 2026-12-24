@@ -727,6 +727,37 @@ bool PDFAppToolGUIBitonal::isConfirmEnabled() const
     return isPageSource() ? getItemCount() > 0 : (m_imageList && !m_convertibleImages.empty());
 }
 
+QString PDFAppToolGUIBitonal::getConfirmRefusalReason() const
+{
+    if (m_isDetecting)
+    {
+        return tr("Detecting blank pages");
+    }
+    if (!isPageSource() && m_imageList && m_convertibleImages.empty())
+    {
+        return tr("No image to convert");
+    }
+    return BaseClass::getConfirmRefusalReason();
+}
+
+std::vector<PDFAppToolKeyGroup> PDFAppToolGUIBitonal::getKeyGroups() const
+{
+    std::vector<PDFAppToolKeyGroup> groups = { PDFAppToolKeyGroup::createToolGroup() };
+    if (isPageSource())
+    {
+        groups.push_back(getEditingKeyGroup(PDFAppToolPageGridView::getKeyGroup(tr("Select the page"), QString(), tr("Select all pages up to this one"), tr("Select the page too or take it out"))));
+    }
+    else if (m_imageListWidget)
+    {
+        groups.push_back(getEditingKeyGroup(m_imageListWidget->getCurrentKeyGroup(tr("Leave the images unchanged, or convert them"))));
+    }
+    if (m_comparison)
+    {
+        groups.push_back(m_comparison->getKeyGroup());
+    }
+    return groups;
+}
+
 QString PDFAppToolGUIBitonal::getStatusText() const
 {
     if (m_isDetecting)

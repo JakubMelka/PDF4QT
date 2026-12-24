@@ -29,6 +29,7 @@
 // row starts a recognition.
 
 #include "apptoolowntabfixture.h"
+#include "toolkeystester.h"
 #include "ocrbatchscriptedjob.h"
 
 #include "pdfappcontext.h"
@@ -138,6 +139,7 @@ class AppToolOcrBatchTest : public QObject
 
 private slots:
     void initTestCase();
+    void confirmReasons();
     void cleanupTestCase();
     void cleanup();
 
@@ -2586,6 +2588,43 @@ void AppToolOcrBatchTest::elidedNameKeepsSurrogatePairs()
         const QString elided = pdf::PDFAppOcrBatchTexts::elideName(name, length);
         QVERIFY2(elided.size() <= length, qPrintable(QString::number(length)));
         QVERIFY2(elided.isValidUtf16(), qPrintable(QString::number(length)));
+    }
+}
+
+void AppToolOcrBatchTest::confirmReasons()
+{
+    // The dialog Keyboard shortcuts: the batch has only Ctrl+Enter and Esc; the row says the step the user misses
+    using K = pdftest::ToolKeysTester;
+    AppToolOwnTabFixture fixture;
+    ScriptedTab batch;
+    QVERIFY(openScripted(fixture, &batch));
+    pdf::PDFDocumentToolShell* shell = AppToolOwnTabFixture::getShell(batch.tab);
+    const auto row = [shell]() { return K::getRows(shell->getKeyGroups(), QStringLiteral("In the tool")).front(); };
+    QCOMPARE(K::getGroupTitles(shell->getKeyGroups()), QStringList({ "In the tool" }));
+    QCOMPARE(row(), QStringLiteral("Start Batch | Ctrl+Enter | Add a file first"));
+
+    batch.gui->addFiles(fileNames(2));
+    processQueued();
+    QCOMPARE(batch.job->planRequests, 1);
+    QVERIFY(batch.gui->isConfirmEnabled());
+    QCOMPARE(row(), QStringLiteral("Start Batch | Ctrl+Enter"));
+
+    const std::vector<std::pair<pdf::PDFOCRBatchBlock, QString>> blocks = { { pdf::PDFOCRBatchBlock::NoOutput, QStringLiteral("Choose what to write first") },
+                                                                            { pdf::PDFOCRBatchBlock::InvalidFolder, QStringLiteral("Choose the folder first") },
+                                                                            { pdf::PDFOCRBatchBlock::MissingModels, QStringLiteral("Install the language models first") },
+                                                                            { pdf::PDFOCRBatchBlock::OutputsCollide, QStringLiteral("Not ready yet") } };
+    int fileCount = 2;
+    for (const auto& [block, reason] : blocks)
+    {
+        // Another list asks for a plan of its own
+        batch.gui->addFiles(fileNames(++fileCount));
+        processQueued();
+        pdf::PDFOCRBatchPlan plan = batch.job->createPlan();
+        plan.outcome = pdf::PDFOCRPartOutcome::refused(pdf::PDFOCRBatchJob::getBlockText(block));
+        plan.block = block;
+        batch.job->deliverPlan(plan);
+        QCOMPARE(batch.gui->getBlock(), block);
+        QCOMPARE(row(), QStringLiteral("Start Batch | Ctrl+Enter | ") + reason);
     }
 }
 

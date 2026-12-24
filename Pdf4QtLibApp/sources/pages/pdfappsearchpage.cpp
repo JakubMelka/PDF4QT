@@ -29,6 +29,7 @@
 #include "pdfdatabasenotifier.h"
 #include "pdfrecentrepository.h"
 #include "pdfshortcutrepository.h"
+#include "pdfsupportvideocatalog.h"
 
 #include "pdfdocumenttoolsearch.h"
 
@@ -211,18 +212,27 @@ QWidget* PDFAppSearchPage::createSideColumn(QWidget* parent)
     searchedLayout->setSpacing(12);
     searchedLayout->addWidget(new PDFAppSectionHeader(tr("What is searched"), searched));
     PDFAppCard* searchedCard = new PDFAppCard(QMargins(17, 15, 17, 15), 8, searched);
-    PDFAppParagraph* what = new PDFAppParagraph(PDFThemeFonts::getFont(QFont::Normal, 12), 17, PDFThemeColors::TextSecondary, searchedCard);
-    what->setObjectName(QStringLiteral("searchWhatText"));
-    what->setText(tr("Tools, commands of the menus and toolbars, settings, the documents you opened or pinned, and the user manual and video tutorials."));
+    m_whatText = new PDFAppParagraph(PDFThemeFonts::getFont(QFont::Normal, 12), 17, PDFThemeColors::TextSecondary, searchedCard);
+    m_whatText->setObjectName(QStringLiteral("searchWhatText"));
+    updateWhatText(false);
     PDFAppParagraph* inside = new PDFAppParagraph(PDFThemeFonts::getFont(QFont::Normal, 12), 17, PDFThemeColors::TextMuted, searchedCard);
     inside->setObjectName(QStringLiteral("searchInsideText"));
     inside->setText(tr("To find text inside a document, open it and press Ctrl+F."));
-    searchedCard->getLayout()->addWidget(what);
+    searchedCard->getLayout()->addWidget(m_whatText);
     searchedCard->getLayout()->addWidget(inside);
     searchedLayout->addWidget(searchedCard);
     layout->addWidget(searched);
     layout->addStretch(1);
     return side;
+}
+
+void PDFAppSearchPage::updateWhatText(bool areVideosSearched)
+{
+    if (m_whatText)
+    {
+        m_whatText->setText(areVideosSearched ? tr("Tools, commands of the menus and toolbars, settings, the documents you opened or pinned, and the user manual and video tutorials.")
+                                              : tr("Tools, commands of the menus and toolbars, settings, the documents you opened or pinned, and the user manual."));
+    }
 }
 
 QWidget* PDFAppSearchPage::createEmptyState(QWidget* parent)
@@ -297,7 +307,7 @@ QKeySequence PDFAppSearchPage::getSearchShortcut() const
     {
         shortcuts = context->getShortcuts().getShortcuts();
     }
-    return context->getCommandRegistry()->getShortcut(PDFAppCommands::search(), shortcuts);
+    return context->getCommandRegistry()->getActiveShortcut(PDFAppCommands::search(), shortcuts);
 }
 
 bool PDFAppSearchPage::setRoute(const PDFAppRoute& route)
@@ -376,6 +386,7 @@ void PDFAppSearchPage::refresh()
     searchData.now = m_now;
     m_results = m_engine.search(m_searchText, searchData);
 
+    updateWhatText(searchData.includeVideos);
     rebuildResults();
     updateChips();
 
@@ -699,9 +710,7 @@ void PDFAppSearchPage::performScheduledRefresh()
 
 void PDFAppSearchPage::onDatabaseChanged(const QString& topic, const QString& key)
 {
-    Q_UNUSED(key);
-
-    if (topic == PDFRecentRepository::getFileTopic() || topic == PDFShortcutRepository::getTopic())
+    if (topic == PDFRecentRepository::getFileTopic() || topic == PDFShortcutRepository::getTopic() || PDFSupportVideoCatalog::isOfferChange(topic, key))
     {
         scheduleRefresh();
     }
@@ -809,6 +818,7 @@ void PDFAppSearchPage::changeEvent(QEvent* event)
         m_content = nullptr;
         m_chipGroup = nullptr;
         m_sideColumn = nullptr;
+        m_whatText = nullptr;
         m_resultsCard = nullptr;
         m_resultsContent = nullptr;
         m_emptyState = nullptr;

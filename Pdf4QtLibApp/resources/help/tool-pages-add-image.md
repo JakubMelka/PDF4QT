@@ -13,7 +13,7 @@ Add Image as Page inserts pictures into the open document as new pages, for exam
 1. Open the document that should get the pages, click **Tools** in its toolbar and choose **Add Image as Page**. Or press **Ctrl+K**, type *add image* and choose the document on the page of the tool.
 2. Click **Choose Images…** and choose one or more files (Ctrl+Alt+I). You can also drop them on the tool, or paste a copied picture by **Ctrl+V**. **Add Images** in the toolbar adds more of them later.
 3. Check the new pages in the middle. When a picture lies on its side, click it and then **Rotate Left** or **Rotate Right** (the round arrows in the toolbar).
-4. Choose the place. The pages of your document are on the left, under **Insert position**; the blue line shows where the new pages go. The tool starts after the page you were on. Click between two other pages to move the line, or choose **At the beginning** or **At the end** in **Position** of the toolbar.
+4. Choose the place. The pages of your document are on the left, under **Insert position**; the blue line shows where the new pages go. The tool starts after the page you were on. Click between two other pages to move the line (then the arrow keys move it by a page or by a row, **Page Up** and **Page Down** by a screen, **Home** and **End** to the beginning and to the end), or choose **At the beginning** or **At the end** in **Position** of the toolbar.
 5. When the size of the pages does not suit you, change **Page** in the toolbar; **Page layout** on the right sets the margins and the place of the picture, see [The settings](#the-settings).
 6. Check **Summary** on the right and click **Add … Pages** (or press **Ctrl+Enter**). The document has not changed until now.
 7. Choose what to do with the result: keep it in this tab, save it as a copy or overwrite the original file, see [Choose what to do with the result](/help/tools#choose-what-to-do-with-the-result). After **Keep in this tab**, save the document by **Ctrl+S**.
@@ -41,7 +41,7 @@ The page always follows the picture: a wide photo gets a page that lies on its s
 
 ### The list of the images
 
-**Images** on the left shows each picture with its size and the number of its new page. Drag a picture to change the order, or press **Alt+Up** and **Alt+Down**. **Delete** or the trash button in the toolbar takes the selected picture out. Every page of a TIFF file becomes a page.
+**Images** on the left shows each picture with its size and the number of its new page. Drag a picture to change the order, or press **Alt+Up** and **Alt+Down**. **Delete**, **Backspace** or the trash button in the toolbar takes the selected picture out. Every page of a TIFF file becomes a page.
 
 Above the preview, **Fit** shows each new page whole and **100 %** in its real size.
 

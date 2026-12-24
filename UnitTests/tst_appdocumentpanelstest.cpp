@@ -28,6 +28,7 @@
 #include "pdfappcontext.h"
 #include "pdfappdocument.h"
 #include "pdfappdocumentloader.h"
+#include "pdfappdocumentpage.h"
 #include "pdfappdocumentregistry.h"
 #include "pdfappmainwindow.h"
 #include "pdfappdocumentpanel.h"
@@ -56,6 +57,7 @@
 #include "pdfdocumenttool_manage.h"
 #include "pdfdocumenttoolshell.h"
 #include "pdfappundostack.h"
+#include "pdfappviewstate.h"
 #include "pdfbookmarkrepository.h"
 #include "pdfdatabasestatement.h"
 #include "pdfsettingdefinitions.h"
@@ -65,6 +67,7 @@
 #include "pdfcomponentpanels.h"
 #include "pdfdocumentbuilder.h"
 #include "pdfdocumentreader.h"
+#include "pdfdocumenttooltablewriter.h"
 #include "pdfdrawspacecontroller.h"
 #include "pdfdrawwidget.h"
 #include "pdfoptionalcontent.h"
@@ -108,6 +111,19 @@ private slots:
     void sidebarHeaderApi();
     void sidebarIconSize();
     void sidebarRequestedBeforeReady();
+    void documentPanel_data();
+    void documentPanel();
+    void documentPanelUnavailable_data();
+    void documentPanelUnavailable();
+    void documentPanelSetting();
+    void documentPanelReopened();
+    void documentPanelOnce();
+    void documentPanelHiddenSidebar();
+    void documentPanelBeforeReady_data();
+    void documentPanelBeforeReady();
+    void documentPanelBeforeDocument();
+    void documentPanelOfMemoryDocuments();
+    void documentPanelInTool();
     void sidebarThemeAndDirection();
     void sidebarMinimalWindow();
     void thumbnails();
@@ -263,6 +279,46 @@ public:
             }
         }
         return nullptr;
+    }
+
+    /// A copy \p fileName of the file \p source with /PageMode and /ViewerPreferences /NonFullScreenPageMode of the
+    /// catalog (ISO 32000-2, Tables 29 and 147), an empty text = the entry is missing; encrypted by the user password
+    /// of the samples, when \p isEncrypted
+    static QString withPageMode(const QString& source, const QString& fileName, const QByteArray& pageMode, const QByteArray& nonFullScreenPageMode = QByteArray(), bool isEncrypted = false)
+    {
+        pdf::PDFDocumentReader reader(nullptr, [](bool* ok) { *ok = false; return QString(); }, false, false);
+        const pdf::PDFDocument document = reader.readFromFile(source);
+        if (source.isEmpty() || reader.getReadingResult() != pdf::PDFDocumentReader::Result::OK)
+        {
+            return QString();
+        }
+
+        pdf::PDFDocumentBuilder builder(&document);
+        if (!pageMode.isEmpty())
+        {
+            builder.mergeTo(builder.getCatalogReference(), dictionary({ { "PageMode", name(pageMode.constData()) } }));
+        }
+        if (!nonFullScreenPageMode.isEmpty())
+        {
+            builder.mergeTo(builder.getCatalogReference(), dictionary({ { "ViewerPreferences", dictionary({ { "NonFullScreenPageMode", name(nonFullScreenPageMode.constData()) } }) } }));
+        }
+        if (isEncrypted)
+        {
+            pdf::PDFSecurityHandlerFactory::SecuritySettings settings;
+            settings.algorithm = pdf::PDFSecurityHandlerFactory::AES_256;
+            settings.userPassword = pdftest::AppDocumentSamples::getUserPassword();
+            settings.ownerPassword = pdftest::AppDocumentSamples::getOwnerPassword();
+            settings.permissions = 0xFFFFFFFCu;
+            builder.setSecurityHandler(pdf::PDFSecurityHandlerFactory::createSecurityHandler(settings));
+        }
+        return write(builder, QFileInfo(source).absolutePath(), fileName);
+    }
+
+    /// The view state of the file in Recent
+    static pdf::PDFAppViewState storedState(pdftest::AppDocumentFixture& fixture, const QString& path)
+    {
+        const std::optional<pdf::PDFRecentFile> file = fixture.context->getRecent().getFile(QFileInfo(path).canonicalFilePath());
+        return file ? pdf::PDFAppViewState::fromText(file->viewState) : pdf::PDFAppViewState();
     }
 
     static pdf::PDFObject xyz(pdf::PDFObjectReference page, double top)
@@ -899,6 +955,355 @@ void AppDocumentPanelsTest::sidebarRequestedBeforeReady()
     pdftest::AppDocumentFixture::deleteNow(document2);
     pdftest::AppDocumentFixture::settle();
     QVERIFY(!view2->getSidebar()->isTabVisible(QStringLiteral("thumbnails")));
+}
+
+void AppDocumentPanelsTest::documentPanel_data()
+{
+    QTest::addColumn<QByteArray>("pageMode");
+    QTest::addColumn<QByteArray>("nonFullScreenPageMode");
+    QTest::addColumn<QString>("panelId");
+
+    const QByteArray missing;
+    const QString outline = QStringLiteral("outline");
+    const QString thumbnails = QStringLiteral("thumbnails");
+    const QString layers = QStringLiteral("layers");
+    const QString attachments = QStringLiteral("attachments");
+
+    // ISO 32000-2, Table 29: /PageMode. UseNone is the default of the format, it says nothing: the default panel
+    QTest::newRow("missing") << missing << missing << thumbnails;
+    QTest::newRow("UseNone") << QByteArray("UseNone") << missing << thumbnails;
+    QTest::newRow("UseOutlines") << QByteArray("UseOutlines") << missing << outline;
+    QTest::newRow("UseThumbs") << QByteArray("UseThumbs") << missing << thumbnails;
+    QTest::newRow("UseOC") << QByteArray("UseOC") << missing << layers;
+    QTest::newRow("UseAttachments") << QByteArray("UseAttachments") << missing << attachments;
+    QTest::newRow("unknown") << QByteArray("UseBookmarks") << missing << thumbnails;
+
+    // Table 147: /NonFullScreenPageMode decides for FullScreen (it has no UseAttachments), else it is ignored
+    QTest::newRow("FullScreen") << QByteArray("FullScreen") << missing << thumbnails;
+    QTest::newRow("FullScreen-UseNone") << QByteArray("FullScreen") << QByteArray("UseNone") << thumbnails;
+    QTest::newRow("FullScreen-UseOutlines") << QByteArray("FullScreen") << QByteArray("UseOutlines") << outline;
+    QTest::newRow("FullScreen-UseThumbs") << QByteArray("FullScreen") << QByteArray("UseThumbs") << thumbnails;
+    QTest::newRow("FullScreen-UseOC") << QByteArray("FullScreen") << QByteArray("UseOC") << layers;
+    QTest::newRow("FullScreen-UseAttachments") << QByteArray("FullScreen") << QByteArray("UseAttachments") << thumbnails;
+    QTest::newRow("UseOutlines-UseOC") << QByteArray("UseOutlines") << QByteArray("UseOC") << outline;
+    QTest::newRow("missing-UseOutlines") << missing << QByteArray("UseOutlines") << thumbnails;
+}
+
+void AppDocumentPanelsTest::documentPanel()
+{
+    QFETCH(QByteArray, pageMode);
+    QFETCH(QByteArray, nonFullScreenPageMode);
+    QFETCH(QString, panelId);
+
+    // Every panel has content, so only the wish of the document decides
+    pdftest::AppDocumentFixture fixture;
+    const QString file = PanelsTestHelper::withPageMode(pdftest::AppDocumentSamples::allPanels(fixture.folder()), QStringLiteral("page-mode.pdf"), pageMode, nonFullScreenPageMode);
+    QVERIFY(!file.isEmpty());
+    pdf::PDFAppDocumentTab* tab = fixture.open(file);
+    QVERIFY(tab && tab->getDocument()->isReady());
+    pdf::PDFAppDocumentSidebar* sidebar = PanelsTestHelper::sidebar(tab);
+    for (const QString& id : { QStringLiteral("outline"), QStringLiteral("thumbnails"), QStringLiteral("layers"), QStringLiteral("attachments") })
+    {
+        QVERIFY2(sidebar->isTabVisible(id), qPrintable(id));
+        QCOMPARE(sidebar->getTabButton(id)->isChecked(), id == panelId);
+    }
+    QCOMPARE(sidebar->getCurrentPanelId(), panelId);
+    QCOMPARE(sidebar->getHeaderTitle(), sidebar->getTabButton(panelId)->toolTip());
+    QVERIFY(sidebar->findPanel(panelId)->isVisible());
+
+    // The full screen is never turned on by a document
+    QVERIFY(!tab->getView()->isFullScreen());
+    QVERIFY(!fixture.window->isFullScreenMode());
+    QVERIFY(sidebar->isVisible());
+}
+
+void AppDocumentPanelsTest::documentPanelUnavailable_data()
+{
+    QTest::addColumn<QByteArray>("pageMode");
+    QTest::addColumn<QByteArray>("nonFullScreenPageMode");
+    QTest::addColumn<QString>("panelId");
+
+    QTest::newRow("outline") << QByteArray("UseOutlines") << QByteArray() << QStringLiteral("outline");
+    QTest::newRow("layers") << QByteArray("UseOC") << QByteArray() << QStringLiteral("layers");
+    QTest::newRow("attachments") << QByteArray("UseAttachments") << QByteArray() << QStringLiteral("attachments");
+    QTest::newRow("fullScreen") << QByteArray("FullScreen") << QByteArray("UseOutlines") << QStringLiteral("outline");
+}
+
+void AppDocumentPanelsTest::documentPanelUnavailable()
+{
+    QFETCH(QByteArray, pageMode);
+    QFETCH(QByteArray, nonFullScreenPageMode);
+    QFETCH(QString, panelId);
+
+    // The document has none of the panels it asks for (its /Outlines has no item): no empty panel, the thumbnails
+    pdftest::AppDocumentFixture fixture;
+    pdf::PDFDocumentBuilder builder;
+    builder.appendPage(QRectF(0, 0, 300, 400));
+    builder.setOutline(builder.addObject(PanelsTestHelper::dictionary({ { "Type", PanelsTestHelper::name("Outlines") }, { "Count", pdf::PDFObject::createInteger(0) } })));
+    const QString file = PanelsTestHelper::withPageMode(PanelsTestHelper::write(builder, fixture.folder(), QStringLiteral("empty.pdf")), QStringLiteral("page-mode.pdf"), pageMode, nonFullScreenPageMode);
+    pdf::PDFAppDocumentTab* tab = fixture.open(file);
+    QVERIFY(tab && tab->getDocument()->isReady());
+    pdf::PDFAppDocumentSidebar* sidebar = PanelsTestHelper::sidebar(tab);
+    QVERIFY(!sidebar->isTabVisible(panelId));
+    QCOMPARE(sidebar->getCurrentPanelId(), QStringLiteral("thumbnails"));
+    QVERIFY(sidebar->findPanel(QStringLiteral("thumbnails"))->isVisible());
+}
+
+void AppDocumentPanelsTest::documentPanelSetting()
+{
+    pdftest::AppDocumentFixture fixture;
+    const QString source = pdftest::AppDocumentSamples::outline(fixture.folder());
+
+    // Off: Thumbnails for every document
+    QVERIFY(!fixture.context->getSettings().setValue(pdf::PDFSettingKeys::viewingUseDocumentPanel(), false).isError());
+    pdf::PDFAppDocumentTab* first = fixture.open(PanelsTestHelper::withPageMode(source, QStringLiteral("first.pdf"), "UseOutlines"));
+    QVERIFY(first && first->getDocument()->isReady());
+    QCOMPARE(first->getView()->getCurrentPanelId(), QStringLiteral("thumbnails"));
+
+    // On again: the documents opened after the change, the open one keeps its panel
+    QVERIFY(!fixture.context->getSettings().setValue(pdf::PDFSettingKeys::viewingUseDocumentPanel(), true).isError());
+    fixture.settle();
+    QCOMPARE(first->getView()->getCurrentPanelId(), QStringLiteral("thumbnails"));
+    pdf::PDFAppDocumentTab* second = fixture.open(PanelsTestHelper::withPageMode(source, QStringLiteral("second.pdf"), "UseOutlines"));
+    QVERIFY(second && second->getDocument()->isReady());
+    QCOMPARE(second->getView()->getCurrentPanelId(), QStringLiteral("outline"));
+}
+
+void AppDocumentPanelsTest::documentPanelReopened()
+{
+    pdftest::AppDocumentFixture fixture;
+    const QString file = PanelsTestHelper::withPageMode(pdftest::AppDocumentSamples::outline(fixture.folder()), QStringLiteral("reopened.pdf"), "UseOutlines");
+    pdf::PDFAppDocumentTab* tab = fixture.open(file);
+    QVERIFY(tab && tab->getDocument()->isReady());
+    QCOMPARE(tab->getView()->getCurrentPanelId(), QStringLiteral("outline"));
+
+    // The user switches to Thumbnails: the next opening restores them (Recent), the document asks no more
+    PanelsTestHelper::sidebar(tab)->getTabButton(QStringLiteral("thumbnails"))->click();
+    QVERIFY(fixture.window->closeTab(tab));
+    fixture.settle();
+    QCOMPARE(PanelsTestHelper::storedState(fixture, file).panelId, std::make_optional(QStringLiteral("thumbnails")));
+    tab = fixture.open(file);
+    QVERIFY(tab && tab->getDocument()->isReady());
+    QCOMPARE(tab->getView()->getCurrentPanelId(), QStringLiteral("thumbnails"));
+
+    // The stored panel has no content any more: the thumbnails as before, the document was opened already
+    QVERIFY(fixture.window->closeTab(tab));
+    fixture.settle();
+    pdf::PDFAppViewState state = PanelsTestHelper::storedState(fixture, file);
+    state.panelId = QStringLiteral("layers");
+    QVERIFY(!fixture.context->getRecent().setViewState(QFileInfo(file).canonicalFilePath(), state.toText()).isError());
+    tab = fixture.open(file);
+    QVERIFY(tab && tab->getDocument()->isReady());
+    QVERIFY(!PanelsTestHelper::sidebar(tab)->isTabVisible(QStringLiteral("layers")));
+    QCOMPARE(tab->getView()->getCurrentPanelId(), QStringLiteral("thumbnails"));
+}
+
+void AppDocumentPanelsTest::documentPanelOnce()
+{
+    pdftest::AppDocumentFixture fixture;
+    const QString source = pdftest::AppDocumentSamples::outline(fixture.folder());
+    const QString file = PanelsTestHelper::withPageMode(source, QStringLiteral("once.pdf"), "UseOutlines");
+    pdf::PDFAppDocumentTab* tab = fixture.open(file);
+    QVERIFY(tab && tab->getDocument()->isReady());
+    pdf::PDFAppDocumentSidebar* sidebar = PanelsTestHelper::sidebar(tab);
+    QCOMPARE(sidebar->getCurrentPanelId(), QStringLiteral("outline"));
+    sidebar->getTabButton(QStringLiteral("bookmarks"))->click();
+    QCOMPARE(sidebar->getCurrentPanelId(), QStringLiteral("bookmarks"));
+
+    // A reload of the file (automatic refresh) keeps the panel of the user
+    const quint64 version = tab->getDocument()->getVersion();
+    QVERIFY(QFile::remove(file));
+    QCOMPARE(PanelsTestHelper::withPageMode(source, QStringLiteral("once.pdf"), "UseOutlines"), file);
+    QVERIFY(tab->getLoader()->reload());
+    QTRY_VERIFY(!tab->getLoader()->isRunning());
+    fixture.settle();
+    QVERIFY(tab->getDocument()->getVersion() != version);
+    QCOMPARE(sidebar->getCurrentPanelId(), QStringLiteral("bookmarks"));
+
+    // Another page of the tab and Back keep it too
+    fixture.window->getNavigator()->navigate(pdf::PDFAppRoutes::documentProperties(tab->getDocumentId(), QStringLiteral("fonts")), pdf::PDFAppNavigationMode::Push, tab);
+    fixture.settle();
+    QVERIFY(!tab->isViewShown());
+    QVERIFY(fixture.window->getNavigator()->goBack(tab));
+    fixture.settle();
+    QVERIFY(tab->isViewShown());
+    QCOMPARE(sidebar->getCurrentPanelId(), QStringLiteral("bookmarks"));
+
+    // A new content of the document without the shown panel: the thumbnails as before, not the wish
+    sidebar->getTabButton(QStringLiteral("outline"))->click();
+    QCOMPARE(sidebar->getCurrentPanelId(), QStringLiteral("outline"));
+    QVERIFY(PanelsTestHelper::replaceDocument(tab, PanelsTestHelper::withPageMode(pdftest::AppDocumentSamples::layers(fixture.folder()), QStringLiteral("other.pdf"), "UseOC")));
+    fixture.settle();
+    QVERIFY(sidebar->isTabVisible(QStringLiteral("layers")));
+    QCOMPARE(sidebar->getCurrentPanelId(), QStringLiteral("thumbnails"));
+}
+
+void AppDocumentPanelsTest::documentPanelHiddenSidebar()
+{
+    pdftest::AppDocumentFixture fixture;
+    const QString source = pdftest::AppDocumentSamples::outline(fixture.folder());
+
+    // Settings › General, Show sidebar when opening documents is off: the document chooses the panel, not the sidebar
+    QVERIFY(!fixture.context->getSettings().setValue(pdf::PDFSettingKeys::viewingShowSidebar(), false).isError());
+    pdf::PDFAppDocumentTab* hidden = fixture.open(PanelsTestHelper::withPageMode(source, QStringLiteral("hidden.pdf"), "UseOutlines"));
+    QVERIFY(hidden && hidden->getDocument()->isReady());
+    QVERIFY(!hidden->getView()->isSidebarVisible());
+    QVERIFY(!hidden->getView()->getSidebar()->isVisible());
+
+    // F4 shows the sidebar with the panel of the document
+    fixture.window->getCommandAction(pdf::PDFAppCommands::toggleSidebar())->trigger();
+    fixture.settle();
+    QVERIFY(hidden->getView()->getSidebar()->isVisible());
+    QCOMPARE(hidden->getView()->getCurrentPanelId(), QStringLiteral("outline"));
+
+    // The sidebar hidden in one document (F4) stays hidden at its next opening
+    QVERIFY(!fixture.context->getSettings().setValue(pdf::PDFSettingKeys::viewingShowSidebar(), true).isError());
+    const QString file = PanelsTestHelper::withPageMode(source, QStringLiteral("toggled.pdf"), "UseOutlines");
+    pdf::PDFAppDocumentTab* tab = fixture.open(file);
+    QVERIFY(tab && tab->getDocument()->isReady());
+    QVERIFY(tab->getView()->getSidebar()->isVisible());
+    QCOMPARE(tab->getView()->getCurrentPanelId(), QStringLiteral("outline"));
+    fixture.window->getCommandAction(pdf::PDFAppCommands::toggleSidebar())->trigger();
+    fixture.settle();
+    QVERIFY(!tab->getView()->isSidebarVisible());
+    QVERIFY(fixture.window->closeTab(tab));
+    fixture.settle();
+    tab = fixture.open(file);
+    QVERIFY(tab && tab->getDocument()->isReady());
+    QVERIFY(!tab->getView()->isSidebarVisible());
+    QVERIFY(!tab->getView()->getSidebar()->isVisible());
+
+    // It stays hidden, when the tab comes back from another page: the panel in the route of the history is the current one
+    pdf::PDFAppDocumentPage* page = qobject_cast<pdf::PDFAppDocumentPage*>(tab->getPage());
+    QVERIFY(page);
+    page->updateRoute();
+    QCOMPARE(tab->getHistory().getCurrentEntry()->route.getQueryValue(QStringLiteral("panel")), QStringLiteral("outline"));
+    fixture.window->getNavigator()->navigate(pdf::PDFAppRoutes::documentProperties(tab->getDocumentId(), QStringLiteral("fonts")), pdf::PDFAppNavigationMode::Push, tab);
+    fixture.settle();
+    QVERIFY(!tab->isViewShown());
+    QVERIFY(fixture.window->getNavigator()->goBack(tab));
+    fixture.settle();
+    QVERIFY(tab->isViewShown());
+    QVERIFY(!tab->getView()->isSidebarVisible());
+    QCOMPARE(tab->getView()->getCurrentPanelId(), QStringLiteral("outline"));
+
+    // Also when the route of the history has another panel: the panel is chosen, the sidebar stays hidden (F4 shows it)
+    fixture.window->getNavigator()->navigate(pdf::PDFAppRoutes::document(tab->getDocumentId(), 1), pdf::PDFAppNavigationMode::Push, tab);
+    fixture.settle();
+    PanelsTestHelper::sidebar(tab)->getTabButton(QStringLiteral("bookmarks"))->click();
+    QCOMPARE(tab->getView()->getCurrentPanelId(), QStringLiteral("bookmarks"));
+    tab->getView()->setSidebarVisible(false);
+    page = qobject_cast<pdf::PDFAppDocumentPage*>(tab->getPage());
+    QVERIFY(page);
+    page->updateRoute();
+    QVERIFY(fixture.window->getNavigator()->goBack(tab));
+    fixture.settle();
+    QCOMPARE(tab->getView()->getCurrentPanelId(), QStringLiteral("outline"));
+    QVERIFY(!tab->getView()->isSidebarVisible());
+    fixture.window->getCommandAction(pdf::PDFAppCommands::toggleSidebar())->trigger();
+    fixture.settle();
+    QVERIFY(tab->getView()->getSidebar()->findPanel(QStringLiteral("outline"))->isVisible());
+}
+
+void AppDocumentPanelsTest::documentPanelBeforeReady_data()
+{
+    QTest::addColumn<QString>("requestedPanelId");
+    QTest::addColumn<QString>("panelId");
+
+    QTest::newRow("nothing") << QString() << QStringLiteral("outline");
+    QTest::newRow("bookmarks") << QStringLiteral("bookmarks") << QStringLiteral("bookmarks");
+    // The panel asked for has no content: the rule of sidebarRequestedBeforeReady
+    QTest::newRow("without-content") << QStringLiteral("layers") << QStringLiteral("thumbnails");
+}
+
+void AppDocumentPanelsTest::documentPanelBeforeReady()
+{
+    QFETCH(QString, requestedPanelId);
+    QFETCH(QString, panelId);
+
+    // The document waits for its password: nothing is known about it, the user (a command, a route) may ask for a panel
+    pdftest::AppDocumentFixture fixture;
+    const QString file = PanelsTestHelper::withPageMode(pdftest::AppDocumentSamples::outline(fixture.folder()), QStringLiteral("password.pdf"), "UseOutlines", QByteArray(), true);
+    pdf::PDFAppDocumentTab* tab = fixture.open(file);
+    QVERIFY(tab);
+    QCOMPARE(tab->getDocument()->getState(), pdf::PDFAppDocumentState::PasswordRequired);
+    QCOMPARE(tab->getView()->getCurrentPanelId(), QString());
+    if (!requestedPanelId.isEmpty())
+    {
+        QVERIFY(tab->getView()->showPanel(requestedPanelId));
+    }
+
+    QVERIFY(tab->getLoader()->setPassword(pdftest::AppDocumentSamples::getUserPassword()));
+    QTRY_VERIFY_WITH_TIMEOUT(tab->getDocument()->isReady(), 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
+    fixture.settle();
+    QCOMPARE(tab->getView()->getCurrentPanelId(), panelId);
+}
+
+void AppDocumentPanelsTest::documentPanelBeforeDocument()
+{
+    // A view, which shows a panel before it gets its document, keeps the panel (a standalone view, deleted at the end
+    // of the function on purpose, as in sidebarRequestedBeforeReady)
+    pdftest::AppDocumentFixture fixture;
+    const QString file = PanelsTestHelper::withPageMode(pdftest::AppDocumentSamples::outline(fixture.folder()), QStringLiteral("view.pdf"), "UseOutlines");
+    std::unique_ptr<pdf::PDFAppDocumentView, pdftest::AppDocumentFixture::DeleteNow> view(new pdf::PDFAppDocumentView(fixture.context.get()));
+    QVERIFY(view->showPanel(QStringLiteral("bookmarks")));
+    pdf::PDFAppDocument* document = new pdf::PDFAppDocument(fixture.context.get(), view.get());
+    view->setDocument(document);
+    QVERIFY(PanelsTestHelper::load(document, file));
+    fixture.settle();
+    QVERIFY(view->getSidebar()->isTabVisible(QStringLiteral("outline")));
+    QCOMPARE(view->getCurrentPanelId(), QStringLiteral("bookmarks"));
+}
+
+void AppDocumentPanelsTest::documentPanelOfMemoryDocuments()
+{
+    pdftest::AppDocumentFixture fixture;
+
+    // Document Report as PDF: its outline is open with the document (PDFDocumentToolTablePdfWriter)
+    pdf::PDFDocumentToolTableSection report;
+    report.name = QStringLiteral("report");
+    report.title = QStringLiteral("Document Report");
+    report.addSection(QStringLiteral("overview"), QStringLiteral("Overview"))->addParagraph(QStringLiteral("One paragraph."));
+    const pdf::PDFDocumentToolTableWriter::Result result = pdf::PDFDocumentToolTableWriter::write(report, pdf::PDFDocumentToolTableFormat::Pdf, pdf::PDFDocumentToolTableWriter::Options());
+    QVERIFY2(!result.data.isEmpty(), qPrintable(result.errorMessage));
+    QPointer<pdf::PDFAppDocumentTab> tab = fixture.window->openDocumentFromMemory(result.data, QStringLiteral("report.pdf"), QString());
+    QVERIFY(tab);
+    QTRY_VERIFY_WITH_TIMEOUT(tab && tab->getDocument()->isReady(), 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
+    fixture.settle();
+    QCOMPARE(tab->getView()->getCurrentPanelId(), QStringLiteral("outline"));
+    QVERIFY(tab->getView()->getSidebar()->findPanel(QStringLiteral("outline"))->isVisible());
+
+    // Edit a Copy opens a new document, which asks again
+    PanelsTestHelper::sidebar(tab)->getTabButton(QStringLiteral("thumbnails"))->click();
+    pdf::PDFAppDocumentTab* copy = fixture.window->openDocumentCopy(tab->getDocument());
+    QVERIFY(copy);
+    fixture.settle();
+    QVERIFY(copy->getDocument()->isReady());
+    QCOMPARE(copy->getView()->getCurrentPanelId(), QStringLiteral("outline"));
+    QCOMPARE(tab->getView()->getCurrentPanelId(), QStringLiteral("thumbnails"));
+}
+
+void AppDocumentPanelsTest::documentPanelInTool()
+{
+    // The document opened by the start page of a tool: the view below the tool has the panel of the document
+    pdftest::AppDocumentFixture fixture;
+    pdf::PDFAppOpenRequest request;
+    request.filePath = PanelsTestHelper::withPageMode(pdftest::AppDocumentSamples::outline(fixture.folder()), QStringLiteral("tool.pdf"), "UseOutlines");
+    request.toolId = QStringLiteral("pages.extract");
+    fixture.window->openDocuments(std::vector<pdf::PDFAppOpenRequest>({ request }));
+    QTRY_VERIFY_WITH_TIMEOUT(fixture.currentDocumentTab() && fixture.currentDocumentTab()->getDocument()->isReady(), 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
+    fixture.settle();
+    pdf::PDFAppDocumentTab* tab = fixture.currentDocumentTab();
+    pdf::PDFAppToolDocumentPage* toolPage = qobject_cast<pdf::PDFAppToolDocumentPage*>(tab->getPage());
+    QVERIFY(toolPage);
+    QTRY_VERIFY(tab->getView()->isToolModeActive());
+    QCOMPARE(tab->getView()->getCurrentPanelId(), QStringLiteral("outline"));
+
+    toolPage->getShell()->cancel();
+    fixture.settle();
+    QTRY_VERIFY(!tab->getView()->isToolModeActive());
+    QCOMPARE(tab->getView()->getCurrentPanelId(), QStringLiteral("outline"));
+    QVERIFY(tab->getView()->getSidebar()->isVisible());
 }
 
 void AppDocumentPanelsTest::sidebarThemeAndDirection()

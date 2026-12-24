@@ -24,6 +24,7 @@
 #define PDFAPPPAGE_H
 
 #include "pdfappglobal.h"
+#include "pdfappcommandavailability.h"
 #include "pdfappcontext.h"
 #include "pdfapproute.h"
 
@@ -35,6 +36,7 @@
 #include <QVariantMap>
 #include <QWidget>
 
+#include <optional>
 #include <vector>
 
 class QBoxLayout;
@@ -261,6 +263,10 @@ public:
     /// now; the handler of the document is not asked then. false = the command is not the page's (\p isEnabled is
     /// not written). No side effects: read at every refresh of the actions of the window. Default: false.
     virtual bool isDocumentCommandHandled(const QString& commandId, bool* isEnabled) const;
+
+    /// isDocumentCommandHandled with the reason of a disabled command (the dialog Keyboard shortcuts): std::nullopt =
+    /// the command is not the page's. The two never disagree. Default: std::nullopt.
+    virtual std::optional<PDFAppCommandAvailability> getDocumentCommandAvailability(const QString& commandId) const;
 
     /// Executes a command, for which isDocumentCommandHandled has said enabled. \returns the command was taken; the
     /// handler of the document does not execute it in either case. The page, its tab or the window may be deleted

@@ -214,16 +214,25 @@ void PDFAppToolInputRow::resizeEvent(QResizeEvent* event)
     updateChildren();
 }
 
+PDFAppToolKeyGroup PDFAppToolInputRow::getKeyGroup()
+{
+    PDFAppToolKeyGroup group(tr("In the list of the files"), tr("Click a file first"), PDFAppToolKeyGroup::Place::Part);
+    group.add(KeyMove, tr("Move the file up or down"), PDFAppToolKey::getVerticalArrows(Qt::AltModifier));
+    group.add(KeyRemove, tr("Remove the file from the list"), { QKeySequence(Qt::Key_Delete), QKeySequence(Qt::Key_Backspace) });
+    return group;
+}
+
 void PDFAppToolInputRow::keyPressEvent(QKeyEvent* event)
 {
-    const Qt::KeyboardModifiers modifiers = event->modifiers();
-    if ((event->key() == Qt::Key_Delete || event->key() == Qt::Key_Backspace) && modifiers == Qt::NoModifier && m_isDraggable)
+    const PDFAppToolKeyGroup group = getKeyGroup();
+    const PDFAppToolKey* key = m_isDraggable ? group.findKey(event) : nullptr;
+    if (key && key->id == KeyRemove)
     {
         event->accept();
         Q_EMIT removeRequested(m_content.inputId);
         return;
     }
-    if (modifiers == Qt::AltModifier && (event->key() == Qt::Key_Up || event->key() == Qt::Key_Down) && m_isDraggable)
+    if (key && key->id == KeyMove)
     {
         event->accept();
         Q_EMIT moveRequested(m_content.inputId, event->key() == Qt::Key_Up ? -1 : 1);
@@ -262,11 +271,7 @@ bool PDFAppToolInputRow::event(QEvent* event)
     // Delete and Alt + Up / Down belong to the row (before the shortcuts of the window)
     if (event->type() == QEvent::ShortcutOverride && m_isDraggable)
     {
-        const QKeyEvent* keyEvent = static_cast<const QKeyEvent*>(event);
-        const Qt::KeyboardModifiers modifiers = keyEvent->modifiers() & ~Qt::KeypadModifier;
-        const bool isDelete = (keyEvent->key() == Qt::Key_Delete || keyEvent->key() == Qt::Key_Backspace) && modifiers == Qt::NoModifier;
-        const bool isMove = modifiers == Qt::AltModifier && (keyEvent->key() == Qt::Key_Up || keyEvent->key() == Qt::Key_Down);
-        if (isDelete || isMove)
+        if (getKeyGroup().findKey(static_cast<const QKeyEvent*>(event)))
         {
             event->accept();
             return true;

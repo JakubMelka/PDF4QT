@@ -2304,7 +2304,7 @@ QKeySequence PDFAppEditContentTextEditor::getCommandKey(const PDFAppEditContentC
                 userShortcuts.clear();
             }
         }
-        return commandRegistry->getShortcut(command->id, userShortcuts);
+        return commandRegistry->getActiveShortcut(command->id, userShortcuts);
     }
 
     // Without the application (a test of the context alone): the standard keys

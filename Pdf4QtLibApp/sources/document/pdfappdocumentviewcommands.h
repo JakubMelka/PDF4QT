@@ -48,6 +48,13 @@ public:
     virtual bool isEnabled(const QString& commandId) const override;
     virtual bool isChecked(const QString& commandId) const override;
 
+    /// The command acts on the canvas of the document (its zoom, its layout, its page, its pointer mode): an open
+    /// tool with its own canvas hides that canvas, so the command does nothing the user could see
+    static bool isCanvasCommand(const QString& commandId);
+
+protected:
+    virtual PDFAppCommandAvailability getRefusal(const QString& commandId) const override;
+
 private:
     /// Operation of the proxy of the command, -1 if the command has none
     static int getProxyOperation(const QString& commandId);

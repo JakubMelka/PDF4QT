@@ -2650,6 +2650,43 @@ bool PDFAppMergeToolGUI::isConfirmEnabled() const
            getUsableInputIds().size() >= PDFDocumentToolMerge::MINIMUM_INPUT_COUNT && isEditable();
 }
 
+QString PDFAppMergeToolGUI::getConfirmRefusalReason() const
+{
+    // K22; also when all pages of a file were removed
+    const QString tooFewText = tr("Add at least two files first");
+    const QString reason = m_list ? m_list->getRefusalReason(PDFDocumentToolMerge::MINIMUM_INPUT_COUNT, tooFewText) : QString();
+    return reason.isEmpty() ? tooFewText : reason;
+}
+
+std::vector<PDFAppToolKeyGroup> PDFAppMergeToolGUI::getKeyGroups() const
+{
+    using Helper = PDFAppMergeToolGUIHelper;
+
+    const bool isEditableNow = isEditable();
+    const QString running = PDFAppCommandReasons::operationRunning();
+    const QString pasteReason = isEditableNow ? PDFAppToolInputList::getPasteRefusalReason() : running;
+    PDFAppToolKeyGroup toolGroup = PDFAppToolKeyGroup::createToolGroup();
+    toolGroup.add(tr("Add files"), Helper::getAddFilesKeys()).setAvailable(isEditableNow, running);
+    toolGroup.add(tr("Paste a picture"), Helper::getPasteKeys()).setAvailable(pasteReason.isEmpty(), pasteReason);
+
+    // The view shown now: the thumbnails or the table; both select all rows by the key of the item views
+    const QString editReason = !isEditableNow ? running : (getSelectedRows().empty() ? tr("Select a page first") : QString());
+    PDFAppToolKeyGroup pageGroup = m_canvas && m_canvas->isDetailsShown() ? PDFAppToolMergeDetailsView::getKeyGroup(editReason) : PDFAppToolMergePageView::getKeyGroup(true, editReason);
+    pageGroup.add(tr("Select all pages"), QKeySequence(QKeySequence::SelectAll));
+    PDFAppToolKeyGroup listGroup = PDFAppToolInputRow::getKeyGroup();
+    if (!m_list || m_list->getCount() == 0)
+    {
+        const QString noFile = tr("Add a file first");
+        pageGroup.setUnavailable(noFile);
+        listGroup.setUnavailable(noFile);
+    }
+    else if (!isEditableNow)
+    {
+        listGroup.setUnavailable(running);
+    }
+    return { std::move(toolGroup), std::move(pageGroup), std::move(listGroup) };
+}
+
 QString PDFAppMergeToolGUI::getStatusText() const
 {
     const PDFDocumentToolCatalogEntry* tool = getTool();

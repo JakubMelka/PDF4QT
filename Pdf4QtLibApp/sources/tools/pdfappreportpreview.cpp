@@ -28,8 +28,13 @@
 #include "pdfstylepainter.h"
 #include "pdfthemefonts.h"
 #include "pdfthememanager.h"
+#include "pdftooltip.h"
 
+#include <QAccessible>
+#include <QAccessibleWidget>
+#include <QCoreApplication>
 #include <QFontMetrics>
+#include <QHelpEvent>
 #include <QPaintEvent>
 #include <QPainter>
 #include <QStyle>
@@ -52,11 +57,16 @@ public:
     static constexpr int GAP = 12;
     static constexpr int CODE_PADDING = 12;
     static constexpr int INDENT = 16;
+    static constexpr int CIRCLE_SIZE = 12;      ///< The circle of a color
+    static constexpr int CIRCLE_GAP = 6;        ///< Between the circle and its text
+    static constexpr int COLOR_GAP = 12;        ///< Between two colors of a cell
+    static constexpr int TABLE_TITLE_GAP = 6;   ///< Between the title of a table and the table
     static constexpr int MINIMUM_COLUMN = 40;
     static constexpr int MEASURED_ROWS = 50;    ///< The rows measured for the widths of the columns
 
     static QFont titleFont() { return PDFThemeFonts::getFont(PDFThemeFonts::Role::DialogTitle); }
     static QFont headingFont() { return PDFThemeFonts::getFont(PDFThemeFonts::Role::BodySemiBold); }
+    static QFont tableTitleFont() { return PDFThemeFonts::getFont(PDFThemeFonts::Role::SmallSemiBold); }
     static QFont paragraphFont() { return PDFThemeFonts::getFont(PDFThemeFonts::Role::CaptionRegular); }
     static QFont cellFont() { return PDFThemeFonts::getFont(PDFThemeFonts::Role::Small); }
     static QFont headFont() { return PDFThemeFonts::getFont(PDFThemeFonts::Role::Caption); }
@@ -68,6 +78,145 @@ public:
         return type == PDFDocumentToolTableValueType::Integer || type == PDFDocumentToolTableValueType::Real;
     }
 
+    /// Makes the columns as wide as \p available together: a column, which wants no more than its equal share of the room,
+    /// keeps its width (a type, a number, a page), the wide ones divide the rest among them
+    static void shrinkWidths(std::vector<int>* widths, int available)
+    {
+        std::vector<bool> isKept(widths->size(), false);
+        int room = available;
+        int count = int(widths->size());
+        bool isChanged = true;
+        while (isChanged && count > 0)
+        {
+            isChanged = false;
+            const int share = room / count;
+            for (size_t i = 0; i < widths->size(); ++i)
+            {
+                if (!isKept[i] && (*widths)[i] <= share)
+                {
+                    isKept[i] = true;
+                    isChanged = true;
+                    room -= (*widths)[i];
+                    --count;
+                }
+            }
+        }
+
+        for (size_t i = 0; i < widths->size(); ++i)
+        {
+            if (!isKept[i])
+            {
+                // The rest of the division goes to the last ones: no pixel of the card is lost
+                (*widths)[i] = qMax(MINIMUM_COLUMN / 2, room / count);
+                room -= (*widths)[i];
+                --count;
+            }
+        }
+    }
+
+    /// Longest text of a cell, which is laid out on its line (a longer one is cut anyway)
+    static constexpr int MAXIMUM_LINE_TEXT = 4096;
+
+    /// The room, in which a text is not elided: the measured widths are rounded, a text of exactly its width would be
+    static int textWidth(const QString& text, const QFontMetrics& metrics)
+    {
+        constexpr int ROUNDING = 2;
+        return metrics.horizontalAdvance(text.left(MAXIMUM_LINE_TEXT)) + ROUNDING;
+    }
+
+    /// The width of one color of a cell: the circle with its text
+    static int colorWidth(const PDFOutputColorItem& item, const QFontMetrics& metrics)
+    {
+        return (item.color.isValid() ? CIRCLE_SIZE + CIRCLE_GAP : 0) + textWidth(item.getText(), metrics);
+    }
+
+    /// The text as it is drawn in the room of its cell
+    static QString shownText(const QString& text, const QFontMetrics& metrics, int room)
+    {
+        return metrics.elidedText(text.left(MAXIMUM_LINE_TEXT), Qt::ElideRight, room);
+    }
+
+    /// The width of the colors of a cell: the circles with their texts
+    static int colorsWidth(const PDFOutputColorItems& items, const QFontMetrics& metrics)
+    {
+        int width = 0;
+        for (const PDFOutputColorItem& item : items)
+        {
+            width += (width > 0 ? COLOR_GAP : 0) + colorWidth(item, metrics);
+        }
+        return width;
+    }
+
+    /// The number of the colors of a cell, which are not drawn: "+2"
+    static QString moreText(qsizetype count)
+    {
+        return tr("+%1", "Number of the colors of a cell of the preview, which have no room").arg(PDFAppToolValueFormatter().formatInteger(count));
+    }
+
+    /// The number of the colors drawn in the room of a cell: all of them, or as many whole ones as fit with the number of
+    /// the others behind them, at least one (its text is elided then)
+    static qsizetype shownColors(const PDFOutputColorItems& items, const QFontMetrics& metrics, int room)
+    {
+        if (colorsWidth(items, metrics) <= room)
+        {
+            return items.size();
+        }
+
+        qsizetype count = 0;
+        int width = 0;
+        while (count + 1 < items.size())
+        {
+            width += (count > 0 ? COLOR_GAP : 0) + colorWidth(items[count], metrics);
+            if (width + COLOR_GAP + metrics.horizontalAdvance(moreText(items.size() - count - 1)) > room)
+            {
+                break;
+            }
+            ++count;
+        }
+        return qMax<qsizetype>(count, 1);
+    }
+
+    /// The colors of a cell: a filled circle with a thin line around it, so white and yellow are seen on a light card
+    /// and black on a dark one, then the text with the value of the color; colors without a room are a number ("+2"), a
+    /// circle never stands without its text
+    static void paintColors(QPainter* painter, const QRect& cell, Qt::LayoutDirection direction, const PDFOutputColorItems& items, const QFont& font, const QColor& textColor)
+    {
+        if (items.empty())
+        {
+            return;
+        }
+
+        const QFontMetrics metrics(font);
+        const int alignment = QStyle::visualAlignment(direction, Qt::AlignLeft | Qt::AlignVCenter) | Qt::TextSingleLine;
+        const qsizetype shownCount = shownColors(items, metrics, cell.width());
+        const QString more = shownCount < items.size() ? moreText(items.size() - shownCount) : QString();
+        const int moreWidth = more.isEmpty() ? 0 : COLOR_GAP + metrics.horizontalAdvance(more);
+        int x = cell.left();
+        for (qsizetype i = 0; i < shownCount; ++i)
+        {
+            const PDFOutputColorItem& item = items[i];
+            if (item.color.isValid())
+            {
+                const QRect circle = QStyle::visualRect(direction, cell, QRect(x, cell.top() + (cell.height() - CIRCLE_SIZE) / 2, CIRCLE_SIZE, CIRCLE_SIZE));
+                PDFPainterStateGuard guard(painter);
+                painter->setPen(QPen(PDFStylePainter::color(PDFThemeColors::IconMuted), 1.0));
+                painter->setBrush(item.color);
+                painter->drawEllipse(QRectF(circle).adjusted(0.5, 0.5, -0.5, -0.5));
+                x += CIRCLE_SIZE + CIRCLE_GAP;
+            }
+
+            const int room = qMax(0, cell.right() + 1 - moreWidth - x);
+            const QString text = shownText(item.getText(), metrics, room);
+            PDFStylePainter::text(painter, QRectF(QStyle::visualRect(direction, cell, QRect(x, cell.top(), room, cell.height()))), alignment, text, font, textColor);
+            x += metrics.horizontalAdvance(text) + COLOR_GAP;
+        }
+        if (!more.isEmpty())
+        {
+            const QRect moreRect(x, cell.top(), qMax(0, cell.right() + 1 - x), cell.height());
+            PDFStylePainter::text(painter, QRectF(QStyle::visualRect(direction, cell, moreRect)), alignment, more, font, PDFStylePainter::color(PDFThemeColors::TextTertiary));
+        }
+    }
+
     /// The height of a wrapped text
     static int textHeight(const QString& text, const QFont& font, int width)
     {
@@ -75,9 +224,69 @@ public:
     }
 };
 
+#if QT_CONFIG(accessibility)
+
+/// The accessible interface of the preview: a document, whose value is the whole text of the report - the cells of its
+/// tables are painted, a cut one has its whole text there. It keeps no pointer beside the widget of Qt's interface
+class PDFAppReportPreviewAccessible : public QAccessibleWidgetV2
+{
+public:
+    explicit PDFAppReportPreviewAccessible(PDFAppReportPreview* preview) :
+        QAccessibleWidgetV2(preview, QAccessible::Document)
+    {
+
+    }
+
+    virtual QString text(QAccessible::Text type) const override
+    {
+        const PDFAppReportPreview* preview = qobject_cast<const PDFAppReportPreview*>(object());
+        return type == QAccessible::Value && preview ? preview->getPlainText() : QAccessibleWidgetV2::text(type);
+    }
+
+    /// The factory of the interface (QAccessible::installFactory)
+    static QAccessibleInterface* create(const QString& className, QObject* object)
+    {
+        if (className != QLatin1String(PDFAppReportPreview::staticMetaObject.className()))
+        {
+            return nullptr;
+        }
+
+        PDFAppReportPreview* preview = qobject_cast<PDFAppReportPreview*>(object);
+        return preview ? new PDFAppReportPreviewAccessible(preview) : nullptr;
+    }
+};
+
+/// The registration of the factory: installed once, removed when the library is unloaded while the application runs
+class PDFAppReportPreviewAccessibleRegistration
+{
+public:
+    PDFAppReportPreviewAccessibleRegistration()
+    {
+        QAccessible::installFactory(&PDFAppReportPreviewAccessible::create);
+    }
+
+    ~PDFAppReportPreviewAccessibleRegistration()
+    {
+        if (QCoreApplication::instance())
+        {
+            QAccessible::removeFactory(&PDFAppReportPreviewAccessible::create);
+        }
+    }
+
+    PDFAppReportPreviewAccessibleRegistration(const PDFAppReportPreviewAccessibleRegistration&) = delete;
+    PDFAppReportPreviewAccessibleRegistration& operator=(const PDFAppReportPreviewAccessibleRegistration&) = delete;
+};
+
+#endif  // QT_CONFIG(accessibility)
+
 PDFAppReportPreview::PDFAppReportPreview(QWidget* parent) :
     BaseClass(parent)
 {
+#if QT_CONFIG(accessibility)
+    static PDFAppReportPreviewAccessibleRegistration registration;
+    Q_UNUSED(registration);
+#endif
+
     setObjectName(QStringLiteral("reportPreview"));
     setAccessibleName(tr("Preview of the report"));
     PDFDeferredDeletion::connect(PDFThemeManager::getInstance(), &PDFThemeManager::themeChanged, this, &PDFAppReportPreview::onThemeChanged);
@@ -150,25 +359,120 @@ QStringList PDFAppReportPreview::getBlockTexts() const
 
 QString PDFAppReportPreview::getCellText(const QVariant& value, const PDFDocumentToolTableColumn& column) const
 {
-    if (!value.isValid() || value.isNull())
-    {
-        return QString();
-    }
-
     static const PDFAppToolValueFormatter formatter;
-    switch (column.type)
+    return PDFDocumentToolTableWriter::getCellText(value, column, &formatter, m_dateFormat);
+}
+
+QString PDFAppReportPreview::getPlainText() const
+{
+    QStringList lines;
+    for (const Block& block : m_blocks)
     {
-        case PDFDocumentToolTableValueType::Integer:
-            return formatter.formatInteger(value.toLongLong());
-        case PDFDocumentToolTableValueType::Real:
-            return formatter.formatReal(value.toDouble(), column.decimals);
-        case PDFDocumentToolTableValueType::DateTime:
-            return formatter.formatDateTime(value.toDateTime(), m_dateFormat);
-        case PDFDocumentToolTableValueType::Text:
-        case PDFDocumentToolTableValueType::DocumentText:
-            break;
+        if (block.kind != Block::Kind::Table || !block.table)
+        {
+            lines << block.text;
+            continue;
+        }
+
+        // A cell without its column is no information for a listener; an empty one says nothing
+        for (int row = 0; row < block.shownRows; ++row)
+        {
+            const std::vector<QVariant>& values = block.table->rows[row];
+            QStringList cells;
+            for (size_t i = 0; i < block.table->columns.size() && i < values.size(); ++i)
+            {
+                const QString text = getCellText(values[i], block.table->columns[i]);
+                if (!text.isEmpty())
+                {
+                    cells << tr("%1: %2", "A cell of a table: the title of its column and its value").arg(block.table->columns[i].title, text);
+                }
+            }
+            lines << cells.join(QStringLiteral("; "));
+        }
     }
-    return value.toString();
+    return lines.join(QLatin1Char('\n'));
+}
+
+QRect PDFAppReportPreview::getCellRect(const Block& block, int row, size_t column) const
+{
+    int x = PADDING + block.indent + 1;
+    for (size_t i = 0; i < column; ++i)
+    {
+        x += block.columnWidths[i];
+    }
+    const int top = block.top + 1 + (row + 1) * ROW_HEIGHT;
+    const int cellWidth = qMax(1, block.columnWidths[column] - 2 * PDFAppReportPreviewHelper::CELL_PADDING);
+    return QStyle::visualRect(layoutDirection(), rect(), QRect(x + PDFAppReportPreviewHelper::CELL_PADDING, top, cellWidth, ROW_HEIGHT));
+}
+
+PDFAppReportPreview::CutCell PDFAppReportPreview::getCutCellAt(const QPoint& position) const
+{
+    using Helper = PDFAppReportPreviewHelper;
+
+    CutCell result;
+    for (const Block& block : m_blocks)
+    {
+        if (block.kind != Block::Kind::Table || !block.table || position.y() < block.top || position.y() >= block.top + block.height)
+        {
+            continue;
+        }
+
+        const int row = qMin((position.y() - block.top - 1) / ROW_HEIGHT - 1, block.shownRows - 1);
+        for (size_t column = 0; column < block.columnWidths.size() && column < block.table->columns.size(); ++column)
+        {
+            const PDFDocumentToolTableColumn& definition = block.table->columns[column];
+            const QRect cell = getCellRect(block, row, column);
+            if (!cell.contains(position))
+            {
+                continue;
+            }
+
+            // The same decisions as those of paintTable
+            bool isCut = false;
+            QString text;
+            if (row < 0)
+            {
+                isCut = Helper::shownText(definition.title, QFontMetrics(Helper::headFont()), cell.width()) != definition.title;
+            }
+            else if (const std::vector<QVariant>& values = block.table->rows[row]; column < values.size())
+            {
+                const QFontMetrics metrics(Helper::cellFont());
+                text = getCellText(values[column], definition);
+                isCut = definition.type == PDFDocumentToolTableValueType::Color ? Helper::colorsWidth(PDFDocumentToolTable::getColors(values[column]), metrics) > cell.width()
+                                                                                : Helper::shownText(text, metrics, cell.width()) != text;
+            }
+            if (isCut)
+            {
+                result.title = definition.title;
+                result.text = text;
+            }
+            return result;
+        }
+    }
+    return result;
+}
+
+bool PDFAppReportPreview::event(QEvent* event)
+{
+    if (event->type() == QEvent::ToolTip)
+    {
+        // A cut cell shows its whole text below the title of its column
+        constexpr int MAXIMUM_TOOLTIP = 1000;
+        const QHelpEvent* helpEvent = static_cast<const QHelpEvent*>(event);
+        const CutCell cell = getCutCellAt(helpEvent->pos());
+        if (cell.title.isEmpty() && cell.text.isEmpty())
+        {
+            PDFToolTip::hideText();
+            event->ignore();
+        }
+        else
+        {
+            const QString text = cell.text.size() > MAXIMUM_TOOLTIP ? cell.text.left(MAXIMUM_TOOLTIP) + QStringLiteral("…") : cell.text;
+            PDFToolTip::showText(helpEvent->globalPos(), cell.title, QString(), text, this);
+        }
+        return true;
+    }
+    return BaseClass::event(event);
 }
 
 QSize PDFAppReportPreview::sizeHint() const
@@ -244,8 +548,29 @@ void PDFAppReportPreview::addSectionBlocks(const PDFDocumentToolTableSection& se
     // The nested sections are indented from the third level (the structure tree, 484:17763)
     const int indent = qMax(0, depth - 1) * Helper::INDENT;
     const int blockWidth = qMax(60, width - indent);
+
+    // The tables of a section with more of them are told apart by their titles ("Page 1", "Pages 2-3"); the title of the
+    // only table repeats the title of its section
+    int tableCount = 0;
     for (const PDFDocumentToolTableItem& item : section.items)
     {
+        tableCount += item.kind == PDFDocumentToolTableItem::Kind::Table ? 1 : 0;
+    }
+
+    for (const PDFDocumentToolTableItem& item : section.items)
+    {
+        if (tableCount > 1 && item.kind == PDFDocumentToolTableItem::Kind::Table && !item.table.title.isEmpty())
+        {
+            Block title;
+            title.kind = Block::Kind::TableTitle;
+            title.top = *y;
+            title.indent = indent;
+            title.text = item.table.title;
+            title.height = Helper::textHeight(title.text, Helper::tableTitleFont(), blockWidth);
+            *y += title.height + Helper::TABLE_TITLE_GAP;
+            m_blocks.push_back(std::move(title));
+        }
+
         Block block;
         block.top = *y;
         block.indent = indent;
@@ -287,13 +612,16 @@ void PDFAppReportPreview::addSectionBlocks(const PDFDocumentToolTableSection& se
                 const QFontMetrics headMetrics(Helper::headFont());
                 for (int column = 0; column < columnCount; ++column)
                 {
-                    widths[column] = qMax(widths[column], headMetrics.horizontalAdvance(item.table.columns[column].title) + 2 * Helper::CELL_PADDING);
+                    widths[column] = qMax(widths[column], Helper::textWidth(item.table.columns[column].title, headMetrics) + 2 * Helper::CELL_PADDING);
                     for (int row = 0; row < qMin(block.shownRows, int(Helper::MEASURED_ROWS)); ++row)
                     {
                         const std::vector<QVariant>& cells = item.table.rows[row];
                         if (column < int(cells.size()))
                         {
-                            widths[column] = qMax(widths[column], qMin(400, cellMetrics.horizontalAdvance(getCellText(cells[column], item.table.columns[column]))) + 2 * Helper::CELL_PADDING);
+                            const PDFDocumentToolTableColumn& definition = item.table.columns[column];
+                            const int cellWidth = definition.type == PDFDocumentToolTableValueType::Color ? Helper::colorsWidth(PDFDocumentToolTable::getColors(cells[column]), cellMetrics)
+                                                                                                           : Helper::textWidth(getCellText(cells[column], definition), cellMetrics);
+                            widths[column] = qMax(widths[column], cellWidth + 2 * Helper::CELL_PADDING);
                         }
                     }
                 }
@@ -306,8 +634,8 @@ void PDFAppReportPreview::addSectionBlocks(const PDFDocumentToolTableSection& se
                 if (total > 0 && total != available)
                 {
                     // The last text column takes the rest (484:15472 Value, 484:17261 Name), so the numbers stay
-                    // beside their heads; a table of numbers only gives it to its last column. Or all shrink in
-                    // proportion.
+                    // beside their heads; a table of numbers only gives it to its last column. Or the wide
+                    // columns shrink.
                     if (total < available)
                     {
                         int restColumn = columnCount - 1;
@@ -323,10 +651,7 @@ void PDFAppReportPreview::addSectionBlocks(const PDFDocumentToolTableSection& se
                     }
                     else
                     {
-                        for (int& value : widths)
-                        {
-                            value = qMax(Helper::MINIMUM_COLUMN / 2, value * available / total);
-                        }
+                        Helper::shrinkWidths(&widths, available);
                     }
                 }
                 block.columnWidths = std::move(widths);
@@ -432,6 +757,12 @@ void PDFAppReportPreview::paintBlock(QPainter* painter, const Block& block) cons
             painter->drawText(rect, alignment, block.text);
             break;
 
+        case Block::Kind::TableTitle:
+            painter->setFont(Helper::tableTitleFont());
+            painter->setPen(PDFStylePainter::color(PDFThemeColors::TextSecondary));
+            painter->drawText(rect, alignment, block.text);
+            break;
+
         case Block::Kind::Paragraph:
             painter->setFont(Helper::paragraphFont());
             painter->setPen(PDFStylePainter::color(PDFThemeColors::TextTertiary));
@@ -500,26 +831,29 @@ void PDFAppReportPreview::paintTable(QPainter* painter, const Block& block) cons
             PDFStylePainter::fillRect(painter, QRectF(divider), PDFThemeColors::BorderDivider);
         }
 
-        int x = logical.left() + 1;
         for (size_t column = 0; column < columns.size() && column < block.columnWidths.size(); ++column)
         {
-            const int cellWidth = block.columnWidths[column];
-            const QRect cell = QStyle::visualRect(direction, area, QRect(x + Helper::CELL_PADDING, top, qMax(1, cellWidth - 2 * Helper::CELL_PADDING), ROW_HEIGHT));
+            const QRect cell = getCellRect(block, row, column);
             // 484:17261: the head of a numeric column is right-aligned above its values ("Left", "Top", …)
             const bool isNumber = Helper::isNumeric(columns[column].type);
             const int alignment = QStyle::visualAlignment(direction, (isNumber ? Qt::AlignRight : Qt::AlignLeft) | Qt::AlignVCenter) | Qt::TextSingleLine;
             if (row < 0)
             {
-                PDFStylePainter::text(painter, QRectF(cell), alignment, columns[column].title, headFont, headColor);
+                const QString shown = Helper::shownText(columns[column].title, QFontMetrics(headFont), cell.width());
+                PDFStylePainter::text(painter, QRectF(cell), alignment, shown, headFont, headColor);
             }
             else
             {
                 const std::vector<QVariant>& values = block.table->rows[row];
+                if (columns[column].type == PDFDocumentToolTableValueType::Color)
+                {
+                    Helper::paintColors(painter, cell, direction, column < values.size() ? PDFDocumentToolTable::getColors(values[column]) : PDFOutputColorItems(), cellFont, cellColor);
+                    continue;
+                }
                 const QString text = column < values.size() ? getCellText(values[column], columns[column]) : QString();
-                const QString shown = QFontMetrics(cellFont).elidedText(text.left(4096), Qt::ElideRight, cell.width());
+                const QString shown = Helper::shownText(text, QFontMetrics(cellFont), cell.width());
                 PDFStylePainter::text(painter, QRectF(cell), alignment, shown, cellFont, cellColor);
             }
-            x += cellWidth;
         }
     }
 

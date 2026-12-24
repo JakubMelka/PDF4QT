@@ -23,21 +23,26 @@
 #include "pdfappeditcontentkeyboard.h"
 
 #include "pdfappcommand.h"
+#include "pdfappcommandavailability.h"
 #include "pdfappeditcontentcontext.h"
+#include "pdfappeditcontentitems.h"
 #include "pdfappeditcontentregistry.h"
+#include "pdfappeditcontentselection.h"
+#include "pdfappeditcontenttextedit.h"
+#include "pdfappeditcontenttools.h"
 #include "pdfappeditcontentview.h"
 #include "pdfapptoolgui_content.h"
+#include "pdfapptoolhost.h"
 #include "pdfapptooltoolbar.h"
-
-#include "pdfcomponentbuttons.h"
-#include "pdfcomponentpanels.h"
-#include "pdfcomponentsections.h"
-#include "pdffluentwidgets.h"
 
 #include <QAction>
 #include <QApplication>
-#include <QHBoxLayout>
-#include <QVBoxLayout>
+#include <QKeyEvent>
+
+#include <functional>
+#include <limits>
+#include <map>
+#include <optional>
 
 namespace pdf
 {
@@ -82,7 +87,8 @@ public:
     }
 };
 
-/// View > Keyboard Shortcuts and Ctrl+/ (zadani.md KE.22): the card Keyboard of the right panel
+/// View > Keyboard Shortcuts (zadani.md KE.22): the dialog Keyboard shortcuts of the application. No key of its own:
+/// Ctrl+/ is the command help.shortcuts of the window, PDFAppEditContentMenus::getShownKey shows its key in the menu.
 class PDFAppEditContentKeyboardShortcutsEntry : public PDFAppEditContentDescribedActionEntry
 {
 public:
@@ -92,7 +98,6 @@ public:
     PDFAppEditContentKeyboardShortcutsEntry() :
         PDFAppEditContentDescribedActionEntry({ .id = PDFAppEditContentActionIds::VIEW_KEYBOARD, .translate = &PDFAppEditContentKeyboard::tr,
                                                 .title = QT_TRANSLATE_NOOP("pdf::PDFAppEditContentKeyboard", "Keyboard Shortcuts"), .iconName = "keyboard",
-                                                .keys ={ D::key(Qt::CTRL | Qt::Key_Slash, PDFAppEditContentKeyScope::Tool) },
                                                 .placements = { D::placement(PDFAppEditContentMenuIds::VIEW, PDFAppEditContentMenuIds::GROUP_SETTINGS, 200) } })
     {
     }
@@ -102,9 +107,12 @@ public:
 
     virtual void trigger(PDFAppEditContentContext* context) const override
     {
-        // The key and the row open the card; the key closes it again (the link Close of the card too)
-        const QString cardId = QString::fromLatin1(PDFAppEditContentCardIds::KEYBOARD);
-        context->setCardRequested(cardId, !context->isCardRequested(cardId));
+        // A request of the host (from the event loop); without a host (a test of the context alone) nothing
+        PDFDocumentToolGUI* gui = context->getGUI();
+        if (PDFAppToolHost* host = gui ? gui->getHost() : nullptr)
+        {
+            host->requestCommand(PDFAppCommands::shortcuts());
+        }
     }
 };
 
@@ -276,23 +284,179 @@ public:
     }
 };
 
-/// The card Keyboard: shown while it is requested
-class PDFAppEditContentKeyboardCardEntry : public PDFAppEditContentCardEntry
-{
-public:
-    virtual QString getId() const override { return QString::fromLatin1(PDFAppEditContentCardIds::KEYBOARD); }
-    virtual bool isShown(const PDFAppEditContentContext* context) const override { return context && context->isCardRequested(getId()); }
-    virtual PDFAppEditContentCard* createCard(PDFAppEditContentContext* context, QWidget* parent) const override { return new PDFAppEditContentKeyboardCard(context, parent); }
-
-    /// The list of the keys and its Close link work in Preview, during a run and on a read-only page (R7-8)
-    virtual bool isChangingModel() const override { return false; }
-};
-
 /// What the keyboard needs besides the entries
 class PDFAppEditContentKeyboardHelper
 {
 public:
     PDFAppEditContentKeyboardHelper() = delete;
+
+    /// Ids of the keys of the regions
+    enum RegionKey
+    {
+        NextRegion,
+        PreviousRegion
+    };
+
+    /// The rows of the key table, the tools in the order of the buttons of the toolbar (the shapes at the menu Shape)
+    static std::vector<PDFAppEditContentKeyRow> getRowsOfToolbar(const PDFAppEditContentRegistry& registry)
+    {
+        std::multimap<int, PDFAppEditContentKeyRow> rows;
+        for (PDFAppEditContentKeyRow& row : PDFAppEditContentKeyTable::getRows(registry))
+        {
+            const PDFAppEditContentToolEntry* tool = row.actionId.isEmpty() ? registry.findTool(row.toolId) : nullptr;
+            const bool isShape = tool && tool->getPlace() == PDFAppEditContentToolEntry::Place::ShapeMenu;
+            const int order = tool ? (isShape ? int(PDFAppEditContentToolEntry::SHAPE_MENU_ORDER) : tool->getOrder()) : std::numeric_limits<int>::max();
+            rows.emplace(order, std::move(row));
+        }
+
+        std::vector<PDFAppEditContentKeyRow> result;
+        for (auto& [order, row] : rows)
+        {
+            result.push_back(std::move(row));
+        }
+        return result;
+    }
+
+    /// The edited root has an object
+    static bool hasObject(const PDFAppEditContentContext* context)
+    {
+        const PDFContentContainerPointer container = context->getContainer();
+        const PDFContentNodePointer root = container ? container->getNode(context->getEditedRoot().node) : PDFContentNodePointer();
+        return root && !root->getChildren().empty();
+    }
+
+    /// The letters write characters now
+    static bool isTyping(const PDFAppEditContentContext* context)
+    {
+        const PDFAppEditContentTextEditor* editor = PDFAppEditContentTextEditor::get(context);
+        return editor && (editor->isTyping() || editor->isNewTextPending());
+    }
+
+    /// Why the selection cannot be changed: nothing is selected, or only locked objects
+    static QString getSelectionReason(const PDFAppEditContentContext* context)
+    {
+        const PDFAppEditContentSelection* selection = context->getSelection();
+        return !selection || selection->isEmpty() ? PDFAppEditContentKeyboard::tr("Select an object first") : PDFAppEditContentKeyboard::tr("The selected object is locked");
+    }
+
+    /// Adds the row of an action entry with its state of now
+    static void addAction(PDFAppToolKeyGroup& group, const PDFAppEditContentContext* context, const PDFAppEditContentKeyRow& row)
+    {
+        const PDFAppEditContentActionEntry* entry = context->getRegistry()->findAction(row.actionId);
+        if (entry)
+        {
+            const bool isAvailable = entry->isVisible(context) && entry->isEnabled(context);
+            group.add(entry->getTitle(context), row.sequence).setAvailable(isAvailable, isAvailable ? QString() : PDFAppEditContentKeyboard::getRefusalReason(context, *entry));
+        }
+    }
+
+    /// The keys of a text, which is being typed (PDFAppEditContentTextEditor::keyPress)
+    static std::vector<PDFAppToolKey> getTypingPageKeys()
+    {
+        using K = PDFAppEditContentKeyboard;
+        PDFAppToolKeyGroup group;
+        group.add(-1, K::tr("Move the caret"), PDFAppToolKey::getArrows());
+        group.add(-1, K::tr("Move the caret by a word"), PDFAppToolKey::getHorizontalArrows(Qt::ControlModifier));
+        group.add(-1, K::tr("Start or end of the line"), { QKeySequence(Qt::Key_Home), QKeySequence(Qt::Key_End) });
+        group.add(-1, K::tr("Start or end of the text"), { QKeySequence(Qt::Key_PageUp), QKeySequence(Qt::Key_PageDown) });
+        group.add(-1, K::tr("Select characters"), PDFAppToolKey::getArrows(Qt::ShiftModifier));
+        group.add(-1, K::tr("Start a new line"), { QKeySequence(Qt::Key_Return), QKeySequence(Qt::Key_Enter) });
+        return group.keys;
+    }
+
+    /// The keys, which the tool Select handles on the canvas
+    static PDFAppToolKeyGroup getPageGroup(const PDFAppEditContentContext* context)
+    {
+        using K = PDFAppEditContentKeyboard;
+
+        PDFAppToolKeyGroup group(K::tr("On the page"), K::tr("Click the page first"), PDFAppToolKeyGroup::Place::Canvas);
+        const PDFAppEditContentToolController* controller = context->getToolController();
+        const PDFAppEditContentTool* tool = controller ? controller->getActiveTool() : nullptr;
+        const PDFAppEditContentSelection* selection = context->getSelection();
+        const int count = selection ? int(selection->getCount()) : 0;
+
+        // The walk works in every tool but in a mode, which walks its own parts
+        QString editingReason = K::getEditingRefusalReason(context);
+        if (editingReason.isEmpty() && isTyping(context))
+        {
+            editingReason = K::tr("Finish typing first");
+        }
+        QString walkReason = editingReason;
+        if (walkReason.isEmpty() && tool && tool->hasOwnTabWalk())
+        {
+            walkReason = K::tr("Choose the tool Select first");
+        }
+        if (walkReason.isEmpty() && !hasObject(context))
+        {
+            walkReason = K::tr("No objects on the page");
+        }
+        group.add(K::tr("Next object"), QKeySequence(Qt::Key_Tab)).setAvailable(walkReason.isEmpty(), walkReason);
+        group.add(K::tr("Previous object"), QKeySequence(Qt::SHIFT | Qt::Key_Tab)).setAvailable(walkReason.isEmpty(), walkReason);
+
+        QString toolReason = editingReason;
+        if (toolReason.isEmpty() && controller && controller->getActiveToolId() != QLatin1String(PDFAppEditContentToolIds::SELECT))
+        {
+            toolReason = K::tr("Choose the tool Select first");
+        }
+        QString moveReason = toolReason;
+        if (moveReason.isEmpty() && context->getChangeableSelection().empty())
+        {
+            moveReason = getSelectionReason(context);
+        }
+        group.add(-1, K::tr("Move by 1 pt"), PDFAppToolKey::getArrows()).setAvailable(moveReason.isEmpty(), moveReason);
+        group.add(-1, K::tr("Move by 10 pt"), PDFAppToolKey::getArrows(Qt::ShiftModifier)).setAvailable(moveReason.isEmpty(), moveReason);
+
+        QString editReason = toolReason;
+        if (editReason.isEmpty() && count != 1)
+        {
+            editReason = count == 0 ? K::tr("Select an object first") : K::tr("Select one object");
+        }
+        group.add(-1, K::tr("Edit the object"), { QKeySequence(Qt::Key_Return), QKeySequence(Qt::Key_Enter) }).setAvailable(editReason.isEmpty(), editReason);
+
+        // Esc with nothing to finish leaves the tool: the shell lists it then (Close the tool, Stop during a run)
+        const PDFDocumentToolGUI* gui = context->getGUI();
+        if (!context->isRunning() && gui && !gui->getEscapeModeHint().isEmpty())
+        {
+            group.add(K::tr("Finish · deselect"), QKeySequence(Qt::Key_Escape));
+        }
+        // Also while a text is typed (PDFAppEditContentView::contextMenuEvent)
+        const QString menuReason = K::getEditingRefusalReason(context);
+        group.add(K::tr("Open the menu of the selection"), QKeySequence(Qt::SHIFT | Qt::Key_F10)).setAvailable(menuReason.isEmpty(), menuReason);
+
+        // The own keys of the active tool first; the tool takes them before the work of Select by the same key. While a
+        // text is typed, its keys come in the place of those of the tool
+        const PDFAppEditContentTextEditor* editor = PDFAppEditContentTextEditor::get(context);
+        const bool isInText = editor && editor->isTyping() && context->isEditingAllowed();
+        std::vector<PDFAppToolKey> ownKeys = isInText ? getTypingPageKeys() : (tool ? tool->getPageKeys() : std::vector<PDFAppToolKey>());
+        if (isInText)
+        {
+            // A click on the page would end the typing
+            group.note.clear();
+        }
+        for (PDFAppToolKey& ownKey : ownKeys)
+        {
+            if (!isInText && !editingReason.isEmpty())
+            {
+                ownKey.setAvailable(false, editingReason);
+            }
+            for (const QKeySequence& sequence : ownKey.sequences)
+            {
+                for (PDFAppToolKey& key : group.keys)
+                {
+                    key.sequences.removeAll(sequence);
+                }
+            }
+        }
+        for (PDFAppToolKey& key : group.keys)
+        {
+            if (!key.sequences.isEmpty())
+            {
+                ownKeys.push_back(std::move(key));
+            }
+        }
+        group.keys = std::move(ownKeys);
+        return group;
+    }
 
     /// The property of an installed action, which names its action entry
     static constexpr const char* ACTION_ID_PROPERTY = "pdf4qtEditContentActionId";
@@ -382,21 +546,17 @@ void PDFAppEditContentKeyboard::install(QWidget* keyWidget)
     }
 
     // F6 / Shift+F6: the regions of the window (zadani_gui.md 4.23); no command of the application uses them
-    QAction* next = new QAction(this);
-    next->setObjectName(QStringLiteral("editContentNextRegion"));
-    next->setShortcut(QKeySequence(Qt::Key_F6));
-    next->setShortcutContext(Qt::WidgetWithChildrenShortcut);
-    connect(next, &QAction::triggered, this, &PDFAppEditContentKeyboard::onNextRegion);
-    keyWidget->addAction(next);
-    m_actions.push_back(next);
-
-    QAction* previous = new QAction(this);
-    previous->setObjectName(QStringLiteral("editContentPreviousRegion"));
-    previous->setShortcut(QKeySequence(Qt::SHIFT | Qt::Key_F6));
-    previous->setShortcutContext(Qt::WidgetWithChildrenShortcut);
-    connect(previous, &QAction::triggered, this, &PDFAppEditContentKeyboard::onPreviousRegion);
-    keyWidget->addAction(previous);
-    m_actions.push_back(previous);
+    for (const PDFAppToolKey& key : getRegionKeys())
+    {
+        const bool isNext = key.id == PDFAppEditContentKeyboardHelper::NextRegion;
+        QAction* action = new QAction(this);
+        action->setObjectName(isNext ? QStringLiteral("editContentNextRegion") : QStringLiteral("editContentPreviousRegion"));
+        action->setShortcuts(key.sequences);
+        action->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+        connect(action, &QAction::triggered, this, isNext ? &PDFAppEditContentKeyboard::onNextRegion : &PDFAppEditContentKeyboard::onPreviousRegion);
+        keyWidget->addAction(action);
+        m_actions.push_back(action);
+    }
 }
 
 void PDFAppEditContentKeyboard::uninstall()
@@ -452,78 +612,203 @@ void PDFAppEditContentKeyboard::registerParts(PDFAppEditContentRegistry* registr
         registry->addAction(std::make_unique<PDFAppEditContentPageCommandEntry>(commandId));
     }
     registry->addAction(std::make_unique<PDFAppEditContentGoToPageEntry>());
-
-    registry->addCard(std::make_unique<PDFAppEditContentKeyboardCardEntry>());
 }
 
-std::vector<std::pair<QString, QString>> PDFAppEditContentKeyboard::getKeyRows(const PDFAppEditContentRegistry& registry)
+QString PDFAppEditContentKeyboard::getEditingRefusalReason(const PDFAppEditContentContext* context)
 {
-    std::vector<std::pair<QString, QString>> rows;
-
-    // The keys of the canvas, which the tool Select handles (edit-content-v2-keyboard); hidden without the tool
-    if (registry.findTool(QString::fromLatin1(PDFAppEditContentToolIds::SELECT)))
+    if (!context || context->isEditingAllowed())
     {
-        rows.emplace_back(tr("Tab"), tr("Next object"));
-        rows.emplace_back(tr("Shift+Tab"), tr("Previous object"));
-        rows.emplace_back(tr("Arrows"), tr("Move by 1 pt"));
-        rows.emplace_back(tr("Shift+Arrows"), tr("Move by 10 pt"));
-        rows.emplace_back(tr("Enter"), tr("Edit the object"));
-        rows.emplace_back(tr("Esc"), tr("Finish · deselect"));
-        if (registry.findAction(QString::fromLatin1(PDFAppEditContentActionIds::DELETE_SELECTION)))
+        return QString();
+    }
+    if (context->isPreviewActive())
+    {
+        return tr("Turn off Preview first");
+    }
+    const PDFContentContainerPointer container = context->getContainer();
+    return !container || container->isReadOnly() ? tr("Page not editable") : PDFAppCommandReasons::operationRunning();
+}
+
+QString PDFAppEditContentKeyboard::getRefusalReason(const PDFAppEditContentContext* context, const PDFAppEditContentActionEntry& entry)
+{
+    using Ids = PDFAppEditContentActionIds;
+    using C = PDFAppCommands;
+
+    if (!context)
+    {
+        return QString();
+    }
+
+    const QString id = entry.getId();
+    const bool isPageCommand = id == getCommandActionId(C::firstPage()) || id == getCommandActionId(C::previousPage()) ||
+                               id == getCommandActionId(C::nextPage()) || id == getCommandActionId(C::lastPage()) || id == getCommandActionId(C::goToPage());
+
+    // Copy and the change of the page work in Preview and on a read-only page too, not during a run
+    const QString editingReason = getEditingRefusalReason(context);
+    if (isPageCommand || id == QLatin1String(Ids::COPY))
+    {
+        if (context->isRunning())
         {
-            rows.emplace_back(tr("Delete"), tr("Delete"));
+            return PDFAppCommandReasons::operationRunning();
+        }
+    }
+    else if (!editingReason.isEmpty())
+    {
+        return editingReason;
+    }
+
+    if (id == getCommandActionId(C::goToPage()))
+    {
+        return tr("The document has one page");
+    }
+    if (isPageCommand)
+    {
+        const bool isBackward = id == getCommandActionId(C::firstPage()) || id == getCommandActionId(C::previousPage());
+        return isBackward ? tr("This is the first page") : tr("This is the last page");
+    }
+    if (id == QLatin1String(Ids::GROUP))
+    {
+        return tr("Select two or more objects");
+    }
+    if (id == QLatin1String(Ids::UNGROUP))
+    {
+        return tr("Select a group first");
+    }
+    if (id == QLatin1String(Ids::PASTE) || id == QLatin1String(Ids::PASTE_IN_PLACE))
+    {
+        return tr("Nothing to paste");
+    }
+    if (id == QLatin1String(Ids::SELECT_ALL))
+    {
+        return tr("No objects on the page");
+    }
+    if ((id == QLatin1String(Ids::ORDER_BRING_TO_FRONT) || id == QLatin1String(Ids::ORDER_BRING_FORWARD)) && !context->getChangeableSelection().empty())
+    {
+        return tr("Already in front");
+    }
+    if ((id == QLatin1String(Ids::ORDER_SEND_BACKWARD) || id == QLatin1String(Ids::ORDER_SEND_TO_BACK)) && !context->getChangeableSelection().empty())
+    {
+        return tr("Already at the back");
+    }
+    return PDFAppEditContentKeyboardHelper::getSelectionReason(context);
+}
+
+QString PDFAppEditContentKeyboard::getCommandRefusalReason(const PDFAppEditContentContext* context, const QString& commandId)
+{
+    if (!context)
+    {
+        return QString();
+    }
+
+    // The active tool answers a command before the action entries (the characters of typing, the points of a path)
+    const PDFAppEditContentToolController* controller = context->getToolController();
+    const PDFAppEditContentTool* tool = controller ? controller->getActiveTool() : nullptr;
+    if (tool && tool->getApplicationCommandState(commandId) != PDFAppToolCommandState::NotHandled)
+    {
+        const QString editingReason = getEditingRefusalReason(context);
+        if (!editingReason.isEmpty())
+        {
+            return editingReason;
+        }
+        const bool isPaste = commandId == PDFAppCommands::paste() || commandId == PDFAppCommands::pasteInPlace();
+        return isPaste ? tr("Nothing to paste") : tr("Nothing is selected");
+    }
+
+    const PDFAppEditContentActionEntry* entry = context->getRegistry()->findActionByApplicationCommand(commandId);
+    return entry ? getRefusalReason(context, *entry) : QString();
+}
+
+QString PDFAppEditContentKeyboard::getCommandKeyReason(const PDFAppEditContentContext* context, const QString& commandId, const QKeySequence& sequence)
+{
+    if (!context || sequence.count() != 1 || !PDFAppEditContentKeyboardHelper::isTyping(context))
+    {
+        return QString();
+    }
+
+    // The characters of the typed text answer Select all, Copy, Cut, Paste and Delete themselves
+    const PDFAppEditContentToolController* controller = context->getToolController();
+    const PDFAppEditContentTool* tool = controller ? controller->getActiveTool() : nullptr;
+    if (tool && tool->getApplicationCommandState(commandId) != PDFAppToolCommandState::NotHandled)
+    {
+        return QString();
+    }
+
+    // The key as the item of the typing gets it (PDFAppEditContentTypingItem::isTypingKey); before the first character of
+    // a new text only the characters are typed
+    const QKeyCombination combination = sequence[0];
+    const QString text = combination.key() >= Qt::Key_Space && combination.key() < Qt::Key_Escape ? QString(QChar(ushort(combination.key()))) : QString();
+    const QKeyEvent event(QEvent::KeyPress, combination.key(), combination.keyboardModifiers(), text);
+    const PDFAppEditContentTextEditor* editor = PDFAppEditContentTextEditor::get(context);
+    const bool isTaken = PDFAppEditContentTypingItem::isTypingKey(&event) && (editor->isTyping() || !text.isEmpty());
+    return isTaken ? tr("Finish typing first") : QString();
+}
+
+std::vector<PDFAppToolKey> PDFAppEditContentKeyboard::getRegionKeys()
+{
+    PDFAppToolKeyGroup group;
+    group.add(PDFAppEditContentKeyboardHelper::NextRegion, tr("Next pane"), { QKeySequence(Qt::Key_F6) });
+    group.add(PDFAppEditContentKeyboardHelper::PreviousRegion, tr("Previous pane"), { QKeySequence(Qt::SHIFT | Qt::Key_F6) });
+    return group.keys;
+}
+
+std::vector<PDFAppToolKeyGroup> PDFAppEditContentKeyboard::getKeyGroups(const PDFAppEditContentContext* context)
+{
+    using Helper = PDFAppEditContentKeyboardHelper;
+
+    const PDFAppEditContentRegistry* registry = context ? context->getRegistry() : nullptr;
+    if (!registry)
+    {
+        return std::vector<PDFAppToolKeyGroup>();
+    }
+
+    PDFAppToolKeyGroup tools(tr("Tools"), tr("Click the page first"), PDFAppToolKeyGroup::Place::Canvas);
+    PDFAppToolKeyGroup arrange(tr("Arrange"), QString(), PDFAppToolKeyGroup::Place::Tool);
+    PDFAppToolKeyGroup toolGroup = PDFAppToolKeyGroup::createToolGroup();
+    toolGroup.keys = getRegionKeys();
+
+    QString toolReason = getEditingRefusalReason(context);
+    if (toolReason.isEmpty() && Helper::isTyping(context))
+    {
+        toolReason = tr("Finish typing first");
+    }
+    for (const PDFAppEditContentKeyRow& row : Helper::getRowsOfToolbar(*registry))
+    {
+        if (row.actionId.isEmpty())
+        {
+            tools.add(row.title, row.sequence).setAvailable(toolReason.isEmpty(), toolReason);
+            continue;
+        }
+
+        // The rows of the menu View (Rulers, Grid) act on the display, the others arrange the objects
+        const PDFAppEditContentActionEntry* entry = registry->findAction(row.actionId);
+        const bool isViewAction = entry && PDFAppEditContentRegistry::findPlacement(entry->getPlacements(), QString::fromLatin1(PDFAppEditContentMenuIds::VIEW)).has_value();
+        const bool isCanvasKey = row.scope == PDFAppEditContentKeyScope::Canvas;
+        Helper::addAction(isCanvasKey ? tools : (isViewAction ? toolGroup : arrange), context, row);
+        if (entry && isCanvasKey && Helper::isTyping(context))
+        {
+            // The letter of the action is typed (Preview)
+            tools.keys.back().setAvailable(false, tr("Finish typing first"));
         }
     }
 
-    // The shortcuts of the actions (the scope Tool), then the letters of the tools and the keys of the actions of the
-    // canvas (P of Preview)
-    const std::vector<PDFAppEditContentKeyRow> keyRows = PDFAppEditContentKeyTable::getRows(registry);
-    for (const PDFAppEditContentKeyRow& row : keyRows)
+    std::vector<PDFAppToolKeyGroup> groups;
+    groups.push_back(std::move(tools));
+    if (registry->findTool(QString::fromLatin1(PDFAppEditContentToolIds::SELECT)))
     {
-        if (row.scope == PDFAppEditContentKeyScope::Tool && !row.actionId.isEmpty())
-        {
-            rows.emplace_back(row.sequence.toString(QKeySequence::NativeText), row.title);
-        }
+        groups.push_back(Helper::getPageGroup(context));
     }
-
-    if (registry.findAction(QString::fromLatin1(PDFAppEditContentActionIds::FIND)))
-    {
-        // The command of the application (Ctrl+F), which the entry of Find answers
-        rows.emplace_back(QKeySequence(QKeySequence::Find).toString(QKeySequence::NativeText), tr("Find and Replace"));
-    }
-
-    QStringList toolKeys;
-    for (const PDFAppEditContentKeyRow& row : keyRows)
-    {
-        if (!row.toolId.isEmpty() && !row.sequence.isEmpty())
-        {
-            toolKeys << row.sequence.toString(QKeySequence::NativeText);
-        }
-    }
-    if (!toolKeys.isEmpty())
-    {
-        rows.emplace_back(toolKeys.join(QLatin1Char(' ')), tr("Tools"));
-    }
-
-    for (const PDFAppEditContentKeyRow& row : keyRows)
-    {
-        if (row.scope == PDFAppEditContentKeyScope::Canvas && !row.actionId.isEmpty())
-        {
-            rows.emplace_back(row.sequence.toString(QKeySequence::NativeText), row.title);
-        }
-    }
+    groups.push_back(std::move(arrange));
+    groups.push_back(std::move(toolGroup));
 
     // Stage E5 (FX32): the keys of the views of the tabs (the tab Structure), in the order of the tabs
-    for (const PDFAppEditContentTabEntry* tab : registry.getTabs())
+    for (const PDFAppEditContentTabEntry* tab : registry->getTabs())
     {
-        for (const std::pair<QKeySequence, QString>& row : tab->getKeyRows())
+        if (std::optional<PDFAppToolKeyGroup> group = tab->getKeyGroup(context))
         {
-            rows.emplace_back(row.first.toString(QKeySequence::NativeText), row.second);
+            groups.push_back(std::move(*group));
         }
     }
-
-    rows.emplace_back(QKeySequence(Qt::Key_F6).toString(QKeySequence::NativeText), tr("Next pane"));
-    return rows;
+    std::erase_if(groups, std::mem_fn(&PDFAppToolKeyGroup::isEmpty));
+    return groups;
 }
 
 std::vector<QWidget*> PDFAppEditContentKeyboard::getRegions() const
@@ -602,73 +887,6 @@ void PDFAppEditContentKeyboard::moveToRegion(int step)
         {
             return;
         }
-    }
-}
-
-// ---------------------------------------------------------------- PDFAppEditContentKeyboardCard
-
-PDFAppEditContentKeyboardCard::PDFAppEditContentKeyboardCard(PDFAppEditContentContext* context, QWidget* parent) :
-    BaseClass(context, QString::fromLatin1(PDFAppEditContentCardIds::KEYBOARD), parent)
-{
-    setObjectName(QStringLiteral("editContentKeyboardCard"));
-
-    // edit-content-v2-keyboard: the section Keyboard with the link Close, the sentence, the rows of the keys
-    PDFExpanderCard* section = addSection(tr("Keyboard"));
-
-    QWidget* content = new QWidget(section);
-    QVBoxLayout* layout = new QVBoxLayout(content);
-    layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(8);
-
-    QHBoxLayout* headLayout = new QHBoxLayout();
-    headLayout->setContentsMargins(0, 0, 0, 0);
-    PDFLabel* description = new PDFLabel(tr("Opened by Ctrl+/ or by View › Keyboard Shortcuts. Everything on the page can be reached without a mouse. "
-                                            "The cards of the selection come back when this list is closed."), content);
-    description->setObjectName(QStringLiteral("editContentKeyboardDescription"));
-    description->setWordWrap(true);
-    headLayout->addWidget(description, 1);
-    PDFTextLink* close = new PDFTextLink(tr("Close"), content);
-    close->setObjectName(QStringLiteral("editContentKeyboardClose"));
-    connect(close, &QAbstractButton::clicked, this, &PDFAppEditContentKeyboardCard::onCloseClicked);
-    headLayout->addWidget(close, 0, Qt::AlignTop);
-    layout->addLayout(headLayout);
-
-    PDFKeyValueList* list = new PDFKeyValueList(content);
-    list->setObjectName(QStringLiteral("editContentKeyboardList"));
-    layout->addWidget(list);
-    m_list = list;
-
-    if (section)
-    {
-        section->setContentWidget(content);
-    }
-    updateCard();
-}
-
-PDFAppEditContentKeyboardCard::~PDFAppEditContentKeyboardCard() = default;
-
-void PDFAppEditContentKeyboardCard::updateCard()
-{
-    PDFKeyValueList* list = m_list.data();
-    const PDFAppEditContentContext* context = getContext();
-    if (!list || !context)
-    {
-        return;
-    }
-
-    list->clear();
-    for (const std::pair<QString, QString>& row : PDFAppEditContentKeyboard::getKeyRows(*context->getRegistry()))
-    {
-        list->addRow(row.first, row.second);
-    }
-}
-
-void PDFAppEditContentKeyboardCard::onCloseClicked()
-{
-    // The stack retires this card from the event loop (cardsChanged): the last call
-    if (PDFAppEditContentContext* context = getContext())
-    {
-        context->setCardRequested(QString::fromLatin1(PDFAppEditContentCardIds::KEYBOARD), false);
     }
 }
 

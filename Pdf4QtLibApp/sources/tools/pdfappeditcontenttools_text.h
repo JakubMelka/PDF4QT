@@ -99,6 +99,7 @@ public:
     virtual void mouseMove(QMouseEvent* event, const QPointF& scenePoint) override;
     virtual void mouseRelease(QMouseEvent* event, const QPointF& scenePoint) override;
     virtual bool keyPress(QKeyEvent* event) override;
+    virtual std::vector<PDFAppToolKey> getPageKeys() const override;
     virtual bool cancel() override;
     virtual bool isDragActive() const override;
     virtual QString getStatusText() const override;

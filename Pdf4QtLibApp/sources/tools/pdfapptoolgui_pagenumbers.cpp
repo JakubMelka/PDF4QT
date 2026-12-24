@@ -1558,6 +1558,52 @@ bool PDFAppPageNumbersToolGUI::isConfirmEnabled() const
     return BaseClass::isConfirmEnabled() && m_isPlaced && !isDrawing() && m_errors.empty() && !getTargetPages().empty();
 }
 
+QString PDFAppPageNumbersToolGUI::getConfirmRefusalReason() const
+{
+    if (isDrawing())
+    {
+        return tr("End the drawing first");
+    }
+    if (!m_isPlaced)
+    {
+        return tr("Choose a position first");
+    }
+    if (hasRangeError() || getTargetPages().empty())
+    {
+        return tr("Choose a page first");
+    }
+    return m_errors.empty() ? BaseClass::getConfirmRefusalReason() : tr("Check the values");
+}
+
+std::vector<PDFAppToolKeyGroup> PDFAppPageNumbersToolGUI::getKeyGroups() const
+{
+    using Mode = PDFAppPageNumberOverlay::Mode;
+
+    PDFAppToolKeyGroup toolGroup = PDFAppToolKeyGroup::createToolGroup();
+    PDFAppToolKeyGroup boxGroup = PDFAppPageNumberOverlay::getKeyGroup(Mode::Placed);
+    PDFAppToolKeyGroup drawGroup = PDFAppPageNumberOverlay::getKeyGroup(Mode::Drawing);
+    if (m_isRunning || m_isDeciding)
+    {
+        boxGroup.setUnavailable(PDFAppCommandReasons::operationRunning());
+        drawGroup.setUnavailable(PDFAppCommandReasons::operationRunning());
+    }
+    else if (isDrawing())
+    {
+        // Esc: the first corner is a drag, which the shell cancels, then handleEscape; else the shell closes the tool
+        toolGroup.add(m_overlay->isToolDragActive() ? tr("Forget the first corner") : tr("End the drawing"), QKeySequence(Qt::Key_Escape));
+        boxGroup.setUnavailable(tr("End the drawing first"));
+    }
+    else
+    {
+        if (!m_isPlaced)
+        {
+            boxGroup.setUnavailable(tr("Choose a position first"));
+        }
+        drawGroup.setUnavailable(tr("Click Draw on the page first"));
+    }
+    return { std::move(toolGroup), std::move(boxGroup), std::move(drawGroup) };
+}
+
 void PDFAppPageNumbersToolGUI::onParametersChanged(const QString& name)
 {
     BaseClass::onParametersChanged(name);

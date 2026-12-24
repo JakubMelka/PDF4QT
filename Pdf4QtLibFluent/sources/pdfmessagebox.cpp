@@ -413,6 +413,7 @@ void PDFMessageBox::addContent(QWidget* widget)
 
     // Before the row of the buttons (the last item of the layout, unless the
     // application has removed it)
+    m_hasOwnContent = true;
     widget->setParent(this);
     const int actionsIndex = m_actionsLayout ? m_mainLayout->indexOf(m_actionsLayout.data()) : -1;
     m_mainLayout->insertWidget(actionsIndex >= 0 ? actionsIndex : m_mainLayout->count(), widget);
@@ -467,16 +468,22 @@ QPushButton* PDFMessageBox::addActionButton(const QString& text, ActionPosition 
     return button;
 }
 
-void PDFMessageBox::addActionWidget(QWidget* widget)
+void PDFMessageBox::addActionWidget(QWidget* widget, ActionPosition position)
 {
     if (!widget || !m_actionsLayout)
     {
         return;
     }
 
+    widget->setParent(this);
+    if (position == ActionPosition::Trailing)
+    {
+        m_actionsLayout->addWidget(widget);
+        return;
+    }
+
     // Before the stretch (after the check box, the leading buttons and the
     // widgets added before)
-    widget->setParent(this);
     int stretchIndex = m_actionsLayout->count();
     for (int i = 0; i < m_actionsLayout->count(); ++i)
     {
@@ -912,9 +919,35 @@ void PDFMessageBox::showEvent(QShowEvent* event)
     QDialog::showEvent(event);
 
 #if QT_CONFIG(accessibility)
-    QAccessibleEvent alertEvent(this, QAccessible::Alert);
-    QAccessible::updateAccessibility(&alertEvent);
+    // On Windows Qt plays the sound SystemAsterisk with this event
+    if (isAlert())
+    {
+        QAccessibleEvent alertEvent(this, QAccessible::Alert);
+        QAccessible::updateAccessibility(&alertEvent);
+    }
 #endif
+}
+
+bool PDFMessageBox::isAlert() const
+{
+    if (!isBadgeVisible())
+    {
+        return false;
+    }
+
+    switch (getBadge())
+    {
+        case PDFThemeIcons::Badge::Warning:
+        case PDFThemeIcons::Badge::Critical:
+            return true;
+
+        case PDFThemeIcons::Badge::Information:
+        case PDFThemeIcons::Badge::Question:
+            return !m_hasOwnContent;
+
+        default:
+            return false;
+    }
 }
 
 void PDFMessageBox::keyPressEvent(QKeyEvent* event)

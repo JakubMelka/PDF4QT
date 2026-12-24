@@ -41,6 +41,7 @@
 #include "pdfappeditcontentcontext.h"
 #include "pdfappeditcontentfind.h"
 #include "pdfappeditcontentkeyboard.h"
+#include "pdfappeditcontentmenus.h"
 #include "pdfappeditcontentnotices.h"
 #include "pdfappeditcontentpanels_layers.h"
 #include "pdfappeditcontentpanels_objects.h"
@@ -55,6 +56,7 @@
 #include "pdfappeditcontentview.h"
 #include "pdfapplocale.h"
 #include "pdfappmainwindow.h"
+#include "pdfappshortcutsdialog.h"
 #include "pdfapptoolgui_content.h"
 #include "pdfapptoolhost.h"
 #include "pdfapptoolpanelparts.h"
@@ -611,7 +613,7 @@ private Q_SLOTS:
 
     // rows over the real parts of the other packages
     void toolButtonsFromRegistry();
-    void keyboardCard();
+    void keyboardShortcutsOpenDialog();
     void viewPanel();
     void previewKeyOnCanvas();
 
@@ -754,17 +756,29 @@ void AppToolContentTest::noticeWidgetShowsCurrent()
 
 void AppToolContentTest::keyRowsOfRegistry()
 {
-    // The rows of the card Keyboard (edit-content-v2-keyboard): the shortcuts of the action entries, Preview, F6;
-    // the keys of the tool Select only when it is registered ("hidden, not disabled")
+    // The keys of the tool for the dialog Keyboard shortcuts come from its registry: with the entries of this package
+    // only Preview on the canvas and F6 / Shift+F6; the group On the page only when the tool Select is registered
+    // ("hidden, not disabled"). Keyboard Shortcuts has no key of its own (Ctrl+/ is a command of the application).
+    using H = ContentToolHelper;
     using K = pdf::PDFAppEditContentKeyboard;
+    using Place = pdf::PDFAppToolKeyGroup::Place;
     Registry registry;
     K::registerParts(&registry);
-    const std::vector<std::pair<QString, QString>> rows = K::getKeyRows(registry);
-    const QString slash = QKeySequence(Qt::CTRL | Qt::Key_Slash).toString(QKeySequence::NativeText);
-    QVERIFY(rows.size() == 3);
-    QCOMPARE(rows[0], std::make_pair(slash, QStringLiteral("Keyboard Shortcuts")));
-    QCOMPARE(rows[1], std::make_pair(QStringLiteral("P"), QStringLiteral("Preview")));
-    QCOMPARE(rows[2], std::make_pair(QStringLiteral("F6"), QStringLiteral("Next pane")));
+    QObject owner;
+    Context* context = new Context(pdf::PDFDocumentPointer(new pdf::PDFDocument(H::createDocument(1))), nullptr, &registry, &owner);
+    const std::vector<pdf::PDFAppToolKeyGroup> groups = K::getKeyGroups(context);
+    QCOMPARE(groups.size(), size_t(2));
+    QCOMPARE(groups[0].title, QStringLiteral("Tools"));
+    QCOMPARE(groups[0].place, Place::Canvas);
+    QCOMPARE(groups[0].keys.size(), size_t(1));
+    QCOMPARE(groups[0].keys[0].title, QStringLiteral("Preview"));
+    QCOMPARE(groups[0].keys[0].sequences, QList<QKeySequence>({ QKeySequence(Qt::Key_P) }));
+    QVERIFY(groups[1].isToolGroup());
+    QCOMPARE(groups[1].keys.size(), size_t(2));
+    QCOMPARE(groups[1].keys[0].title, QStringLiteral("Next pane"));
+    QCOMPARE(groups[1].keys[0].sequences, QList<QKeySequence>({ QKeySequence(Qt::Key_F6) }));
+    QCOMPARE(groups[1].keys[1].title, QStringLiteral("Previous pane"));
+    QCOMPARE(groups[1].keys[1].sequences, QList<QKeySequence>({ QKeySequence(Qt::SHIFT | Qt::Key_F6) }));
 
     // The entries of P14 in the registry of the application and the keys pass the rules of the key table
     const Registry& application = Registry::getInstance();
@@ -772,7 +786,6 @@ void AppToolContentTest::keyRowsOfRegistry()
     {
         QVERIFY2(application.findAction(QString::fromLatin1(id)), id);
     }
-    QVERIFY(application.findCard(QString::fromLatin1(pdf::PDFAppEditContentCardIds::KEYBOARD)));
     for (const QString& command : { pdf::PDFAppCommands::zoomIn(), pdf::PDFAppCommands::fitPage(), pdf::PDFAppCommands::nextPage(), pdf::PDFAppCommands::goToPage() })
     {
         const pdf::PDFAppEditContentActionEntry* entry = application.findActionByApplicationCommand(command);
@@ -828,30 +841,33 @@ void AppToolContentTest::keyboardShortcutsAndRegions()
     pdf::PDFAppEditContentKeyboard* keyboard = opened.gui->getKeyboard();
     QVERIFY(keyboard);
     QWidget* keyWidget = opened.shell->getHost()->getKeyWidget();
-    QAction* cardAction = nullptr;
+    QAction* rulersAction = nullptr;
     QAction* nextRegion = nullptr;
     for (QAction* action : keyboard->getActions())
     {
         QVERIFY(keyWidget->actions().contains(action));
         QCOMPARE(action->shortcutContext(), Qt::WidgetWithChildrenShortcut);
-        if (action->shortcut() == QKeySequence(Qt::CTRL | Qt::Key_Slash))
+        // Ctrl+/ belongs to the window (help.shortcuts): two actions with it would both stop working
+        QVERIFY(action->shortcut() != QKeySequence(Qt::CTRL | Qt::Key_Slash));
+        if (action->shortcut() == QKeySequence(Qt::CTRL | Qt::Key_R))
         {
-            cardAction = action;
+            rulersAction = action;
         }
         if (action->shortcut() == QKeySequence(Qt::Key_F6))
         {
             nextRegion = action;
         }
     }
-    QVERIFY(cardAction && nextRegion);
+    QVERIFY(rulersAction && nextRegion);
 
-    // Ctrl+/ requests the card Keyboard - from the event loop
-    const QString cardId = QString::fromLatin1(pdf::PDFAppEditContentCardIds::KEYBOARD);
-    cardAction->trigger();
-    QVERIFY(!opened.context->isCardRequested(cardId));
-    QTRY_VERIFY_WITH_TIMEOUT(opened.context->isCardRequested(cardId), H::timeout(5000));
-    cardAction->trigger();
-    QTRY_VERIFY_WITH_TIMEOUT(!opened.context->isCardRequested(cardId), H::timeout(5000));
+    // Ctrl+R switches the rulers - from the event loop
+    const QString rulers = QString::fromLatin1(pdf::PDFAppEditContentOptions::SHOW_RULERS);
+    const bool isShown = opened.context->getOptions()->getValue(rulers).toBool();
+    rulersAction->trigger();
+    QCOMPARE(opened.context->getOptions()->getValue(rulers).toBool(), isShown);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.context->getOptions()->getValue(rulers).toBool(), !isShown, H::timeout(5000));
+    rulersAction->trigger();
+    QTRY_COMPARE_WITH_TIMEOUT(opened.context->getOptions()->getValue(rulers).toBool(), isShown, H::timeout(5000));
 
     // F6: toolbar -> left panel -> canvas -> right panel -> toolbar
     const std::vector<QWidget*> regions = keyboard->getRegions();
@@ -2739,34 +2755,25 @@ void AppToolContentTest::toolButtonsFromRegistry()
     H::close(opened);
 }
 
-void AppToolContentTest::keyboardCard()
+void AppToolContentTest::keyboardShortcutsOpenDialog()
 {
-    // KE.22, edit-content-v2-keyboard: Ctrl+/ shows the card Keyboard with the rows of the keys; Close hides it
+    // View > Keyboard Shortcuts opens the dialog of the application about the tool; the row shows the key of its command
     using H = ContentToolHelper;
-    if (!H::isCardsReal())
-    {
-        QSKIP("needs P13 (the card stack and the card base)");
-    }
     pdftest::AppToolShellFixture fixture;
     QVERIFY(fixture.window);
     ContentToolOpened opened = H::open(fixture, H::createDocument(1), QStringLiteral("card.pdf"));
     QVERIFY(opened.isValid());
-    const QString cardId = QString::fromLatin1(pdf::PDFAppEditContentCardIds::KEYBOARD);
-    QVERIFY(opened.context->triggerAction(QString::fromLatin1(pdf::PDFAppEditContentActionIds::VIEW_KEYBOARD)));
-    QTRY_VERIFY_WITH_TIMEOUT(opened.gui->getCardStack()->getCard(cardId) != nullptr, H::timeout(5000));
-    pdf::PDFAppEditContentKeyboardCard* card = qobject_cast<pdf::PDFAppEditContentKeyboardCard*>(opened.gui->getCardStack()->getCard(cardId));
-    QVERIFY(card && card->getList());
-    const std::vector<std::pair<QString, QString>> rows = pdf::PDFAppEditContentKeyboard::getKeyRows(Registry::getInstance());
-    QCOMPARE(card->getList()->getRowCount(), int(rows.size()));
-    for (int i = 0; i < int(rows.size()); ++i)
-    {
-        QCOMPARE(card->getList()->getKey(i), rows[size_t(i)].first);
-        QCOMPARE(card->getList()->getValue(i), rows[size_t(i)].second);
-    }
+    const QString actionId = QString::fromLatin1(pdf::PDFAppEditContentActionIds::VIEW_KEYBOARD);
+    QCOMPARE(pdf::PDFAppEditContentMenus::getShownKey(Registry::getInstance().findAction(actionId), opened.context), QKeySequence(Qt::CTRL | Qt::Key_Slash));
 
-    QTest::mouseClick(card->findChild<QAbstractButton*>(QStringLiteral("editContentKeyboardClose")), Qt::LeftButton);
-    QVERIFY(!opened.context->isCardRequested(cardId));
-    QTRY_VERIFY_WITH_TIMEOUT(!opened.gui->getCardStack()->getCard(cardId), H::timeout(5000));
+    QVERIFY(opened.context->triggerAction(actionId));
+    QTRY_VERIFY_WITH_TIMEOUT(fixture.window->findChild<pdf::PDFAppShortcutsDialog*>() != nullptr, H::timeout(5000));
+    QPointer<pdf::PDFAppShortcutsDialog> dialog = fixture.window->findChild<pdf::PDFAppShortcutsDialog*>();
+    QVERIFY(dialog->isVisible());
+    QVERIFY(dialog->getList().isTool);
+    QCOMPARE(dialog->getList().title, QStringLiteral("Edit Content"));
+    dialog->reject();
+    QTRY_VERIFY_WITH_TIMEOUT(!dialog, H::timeout(5000));
     H::close(opened);
 }
 

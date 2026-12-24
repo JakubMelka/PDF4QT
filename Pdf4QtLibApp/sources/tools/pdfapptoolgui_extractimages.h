@@ -217,6 +217,8 @@ public:
 
     virtual QWidget* createCanvasPage(QWidget* parent) override;
     virtual bool isConfirmEnabled() const override;
+    virtual QString getConfirmRefusalReason() const override;
+    virtual std::vector<PDFAppToolKeyGroup> getKeyGroups() const override;
     virtual QString getConfirmText() const override;
     virtual QString getStatusDetailText() const override;
     virtual bool isFileSizeInStatusText() const override { return false; }  ///< 341:7516

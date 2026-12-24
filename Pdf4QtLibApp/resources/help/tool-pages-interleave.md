@@ -18,7 +18,7 @@ Interleave Pages puts together a two-sided document that you scanned on a one-si
 1. Open [Tools](/tools) in the sidebar of the Home tab and click **Interleave Pages**. Or press **Ctrl+K** and type *interleave*.
 2. Under **Choose documents**, click the open document with the front sides, then the one with the back sides, or add the files by **Add files…** or by dropping them. The first one is marked **Front sides**, the second one **Back sides**. Click **Open Interleave Pages with 2 Documents**; the tool opens in its own tab.
 3. Check **Sources** on the left. When the two files are the wrong way round, click **Swap**. **Change…** takes another file or an open document instead.
-4. Check the first pages in the middle. A blue dot is a front side, a green dot a back side, and the text says the page of the scan, for example *front 1*, *back 6*. Both sides of a sheet have to be next to each other. If the back sides come in the wrong order, change **Back sides** in the toolbar.
+4. Check the first pages in the middle (after a click the arrow keys go to another page). A blue dot is a front side, a green dot a back side, and the text says the page of the scan, for example *front 1*, *back 6*. Both sides of a sheet have to be next to each other. If the back sides come in the wrong order, change **Back sides** in the toolbar.
 5. Click **Create PDF** (or press **Ctrl+Enter**).
 6. Choose **Open in a new tab** – the new document is not saved yet – or **Save as a file**, see [Choose what to do with the result](/help/tools#choose-what-to-do-with-the-result). Your two files are not changed.
 

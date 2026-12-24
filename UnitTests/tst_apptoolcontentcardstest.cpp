@@ -489,11 +489,6 @@ void AppToolContentCardsTest::cardsOfTheState()
     QCOMPARE(setup.stack->getCardIds(), QStringList({ CardIds::SELECTION, CardIds::FILL_AND_STROKE, CardIds::TRANSPARENCY, CardIds::POSITION_AND_SIZE, CardIds::ARRANGE }));
     QVERIFY(H::isInFixedOrder(setup.stack->getCardIds()));
 
-    setup.context->setCardRequested(QLatin1String(CardIds::KEYBOARD), true);
-    QVERIFY(setup.settle());
-    QCOMPARE(setup.stack->getCardIds(), QStringList({ CardIds::SELECTION }));
-    setup.context->setCardRequested(QLatin1String(CardIds::KEYBOARD), false);
-
     setup.context->setPreviewActive(true);
     QVERIFY(setup.settle());
     QCOMPARE(setup.stack->getCardIds(), QStringList({ CardIds::PREVIEW }));
@@ -1756,12 +1751,14 @@ void AppToolContentCardsTest::lineWidthInTheSpaceOfThePage()
     QVERIFY(setup.find<pdf::PDFLabel>("editContentFillAndStrokeNote")->text().startsWith(QStringLiteral("The matrix of an object scales its line differently")));
 }
 
-/// A card of the display of a test registry (as P14's Keyboard, whose Close link must work in Preview and during a run)
+/// A card of the display of a test registry (an id of its own, no entry of the application has it)
 class ContentCardsDisplayCard : public pdf::PDFAppEditContentCard
 {
 public:
+    static constexpr const char* ID = "test-display";
+
     explicit ContentCardsDisplayCard(pdf::PDFAppEditContentContext* context, QWidget* parent) :
-        pdf::PDFAppEditContentCard(context, QLatin1String(pdf::PDFAppEditContentCardIds::KEYBOARD), parent)
+        pdf::PDFAppEditContentCard(context, QLatin1String(ID), parent)
     {
     }
 
@@ -1772,7 +1769,7 @@ public:
 class ContentCardsDisplayEntry : public pdf::PDFAppEditContentCardEntry
 {
 public:
-    virtual QString getId() const override { return QLatin1String(pdf::PDFAppEditContentCardIds::KEYBOARD); }
+    virtual QString getId() const override { return QLatin1String(ContentCardsDisplayCard::ID); }
     virtual bool isShown(const pdf::PDFAppEditContentContext* context) const override { return context && context->isCardRequested(getId()); }
     virtual bool isChangingModel() const override { return false; }
     virtual pdf::PDFAppEditContentCard* createCard(pdf::PDFAppEditContentContext* context, QWidget* parent) const override { return new ContentCardsDisplayCard(context, parent); }
@@ -1782,7 +1779,7 @@ void AppToolContentCardsTest::displayCardsStayUsable()
 {
     // R7-8: during a run (Apply Changes) the cards, which change the model, are disabled; the cards of the display and
     // of the state of the session stay usable - Selection, Locked object with Unlock (QE.8, no command), a card of the
-    // display like Keyboard (the entry says isChangingModel false); in Preview the Preview card and Keyboard too
+    // display (the entry says isChangingModel false); in Preview the Preview card and the card of the display too
     using H = ContentCardsHelper;
     ContentCardsSetup setup(H::createDocument());
     setup.registry.addCard(std::make_unique<ContentCardsDisplayEntry>());
@@ -1804,10 +1801,11 @@ void AppToolContentCardsTest::displayCardsStayUsable()
     QVERIFY(setup.settle());
     QVERIFY(setup.stack->getCard(QLatin1String(CardIds::ARRANGE))->isEnabled());
 
-    setup.context->setCardRequested(QLatin1String(CardIds::KEYBOARD), true);
+    const QString displayId = QString::fromLatin1(ContentCardsDisplayCard::ID);
+    setup.context->setCardRequested(displayId, true);
     setup.context->setPreviewActive(true);
     QVERIFY(setup.settle());
-    QVERIFY(setup.stack->getCard(QLatin1String(CardIds::KEYBOARD)) && setup.stack->getCard(QLatin1String(CardIds::KEYBOARD))->isEnabled());
+    QVERIFY(setup.stack->getCard(displayId) && setup.stack->getCard(displayId)->isEnabled());
     QVERIFY(setup.stack->getCard(QLatin1String(CardIds::PREVIEW))->isEnabled());
 }
 

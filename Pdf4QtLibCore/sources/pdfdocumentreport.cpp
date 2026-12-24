@@ -23,6 +23,7 @@
 #include "pdfdocumentreport.h"
 #include "pdfcms.h"
 #include "pdfconstants.h"
+#include "pdfdocumentcolorspacelist.h"
 #include "pdfdocumenttoolparameter.h"
 #include "pdfencoding.h"
 #include "pdfexception.h"
@@ -728,6 +729,145 @@ public:
         return data;
     }
 
+    /// The kinds of the color spaces in the data and in the texts
+    static QString getColorSpaceKindId(PDFDocumentColorSpaceKind kind)
+    {
+        switch (kind)
+        {
+            case PDFDocumentColorSpaceKind::DeviceGray:
+                return QStringLiteral("deviceGray");
+            case PDFDocumentColorSpaceKind::DeviceRGB:
+                return QStringLiteral("deviceRGB");
+            case PDFDocumentColorSpaceKind::DeviceCMYK:
+                return QStringLiteral("deviceCMYK");
+            case PDFDocumentColorSpaceKind::CalGray:
+                return QStringLiteral("calGray");
+            case PDFDocumentColorSpaceKind::CalRGB:
+                return QStringLiteral("calRGB");
+            case PDFDocumentColorSpaceKind::Lab:
+                return QStringLiteral("lab");
+            case PDFDocumentColorSpaceKind::IccBased:
+                return QStringLiteral("iccBased");
+            case PDFDocumentColorSpaceKind::Indexed:
+                return QStringLiteral("indexed");
+            case PDFDocumentColorSpaceKind::Separation:
+                return QStringLiteral("separation");
+            case PDFDocumentColorSpaceKind::DeviceN:
+                return QStringLiteral("deviceN");
+            case PDFDocumentColorSpaceKind::NChannel:
+                return QStringLiteral("nChannel");
+            case PDFDocumentColorSpaceKind::Pattern:
+                return QStringLiteral("pattern");
+            case PDFDocumentColorSpaceKind::Jpeg2000:
+                return QStringLiteral("jpeg2000");
+            case PDFDocumentColorSpaceKind::OutputCondition:
+                return QStringLiteral("outputCondition");
+            case PDFDocumentColorSpaceKind::Unknown:
+                break;
+        }
+        return QStringLiteral("unknown");
+    }
+
+    /// The uses of a color space: the id in the data
+    static std::vector<std::pair<PDFDocumentColorSpace::Use, QString>> getColorSpaceUses()
+    {
+        using Space = PDFDocumentColorSpace;
+        return { { Space::UseImage, QStringLiteral("images") }, { Space::UseContent, QStringLiteral("content") }, { Space::UseShading, QStringLiteral("shadings") },
+                 { Space::UseTransparencyGroup, QStringLiteral("transparencyGroups") }, { Space::UseDefaultGray, QStringLiteral("defaultGray") }, { Space::UseDefaultRGB, QStringLiteral("defaultRGB") },
+                 { Space::UseDefaultCMYK, QStringLiteral("defaultCMYK") }, { Space::UseOutputIntent, QStringLiteral("outputIntent") }, { Space::UseResourceOnly, QStringLiteral("resourcesOnly") } };
+    }
+
+    /// The description of a color space and of the spaces inside of it (their depth is bounded by the reader)
+    static QJsonObject toJson(const PDFDocumentColorSpace& space)
+    {
+        QJsonObject item;
+        item.insert(QStringLiteral("type"), getColorSpaceKindId(space.kind));
+        if (space.componentCount > 0)
+        {
+            item.insert(QStringLiteral("components"), space.componentCount);
+        }
+        if (space.profile)
+        {
+            QJsonObject profile;
+            profile.insert(QStringLiteral("valid"), space.profile->isValid);
+            if (space.profile->isValid)
+            {
+                profile.insert(QStringLiteral("description"), Report::sanitize(space.profile->description));
+                profile.insert(QStringLiteral("colorModel"), Report::sanitize(space.profile->colorModel));
+                profile.insert(QStringLiteral("version"), space.profile->version);
+                profile.insert(QStringLiteral("srgb"), space.profile->isSRGB);
+            }
+            item.insert(QStringLiteral("profile"), profile);
+        }
+        if (space.whitePoint)
+        {
+            item.insert(QStringLiteral("whitePoint"), QJsonArray({ round((*space.whitePoint)[0], 4), round((*space.whitePoint)[1], 4), round((*space.whitePoint)[2], 4) }));
+        }
+        if (space.base)
+        {
+            item.insert(space.kind == PDFDocumentColorSpaceKind::Indexed || space.kind == PDFDocumentColorSpaceKind::Pattern ? QStringLiteral("base") : QStringLiteral("alternate"), toJson(*space.base));
+        }
+        if (space.colorCount > 0)
+        {
+            item.insert(QStringLiteral("colors"), space.colorCount);
+        }
+        if (!space.colorants.empty())
+        {
+            QJsonArray colorants;
+            for (const PDFDocumentColorSpace::Colorant& colorant : space.colorants)
+            {
+                QJsonObject colorantItem;
+                colorantItem.insert(QStringLiteral("name"), Report::sanitize(colorant.name));
+                if (colorant.color.isValid())
+                {
+                    colorantItem.insert(QStringLiteral("color"), colorant.color.name(QColor::HexRgb).toUpper());
+                }
+                colorants.append(colorantItem);
+            }
+            item.insert(QStringLiteral("colorants"), colorants);
+        }
+        if (!space.model.isEmpty())
+        {
+            item.insert(QStringLiteral("model"), space.model);
+        }
+        return item;
+    }
+
+    static QJsonObject createColorSpacesData(const PDFDocument* document, const PDFOperationControl* control)
+    {
+        const PDFDocumentColorSpaceList list = PDFDocumentColorSpaceList::read(document, control);
+        QJsonArray spaces;
+        for (const PDFDocumentColorSpace& space : list.spaces)
+        {
+            QJsonObject item = toJson(space);
+            QJsonArray uses;
+            for (const auto& use : getColorSpaceUses())
+            {
+                if (space.uses & use.first)
+                {
+                    uses.append(use.second);
+                }
+            }
+            item.insert(QStringLiteral("uses"), uses);
+            if (!space.outputIntents.isEmpty())
+            {
+                QJsonArray outputIntents;
+                for (const QString& outputIntent : space.outputIntents)
+                {
+                    outputIntents.append(Report::sanitize(outputIntent));
+                }
+                item.insert(QStringLiteral("outputIntents"), outputIntents);
+            }
+            item.insert(QStringLiteral("pages"), PDFDocumentToolPageSelection::createRangeText(space.pageIndices));
+            spaces.append(item);
+        }
+
+        QJsonObject data;
+        data.insert(QStringLiteral("spaces"), spaces);
+        data.insert(QStringLiteral("limitReached"), list.isLimitReached);
+        return data;
+    }
+
     static QJsonObject createFontsData(const PDFDocument* document, const std::vector<PDFInteger>& pageIndices, bool isCharacterMapIncluded, const PDFOperationControl* control)
     {
         bool isLimitReached = false;
@@ -813,8 +953,20 @@ public:
             case ValueType::Text:
             case ValueType::DocumentText:
                 return value.isString() ? QVariant(value.toString()) : QVariant();
+            case ValueType::Color:
+            {
+                const QColor color = getColor(value);
+                return color.isValid() ? Table::createColorCell({ { color, QString() } }) : QVariant();
+            }
         }
         return QVariant();
+    }
+
+    /// A color of the data ("#009FE3"), invalid for anything else
+    static QColor getColor(const QJsonValue& value)
+    {
+        const QString text = value.toString();
+        return text.size() == 7 && text.startsWith(QLatin1Char('#')) ? QColor::fromString(text) : QColor();
     }
 
     static QString getStandardInfoTitle(const QString& key)
@@ -1173,7 +1325,11 @@ public:
             const QJsonObject group = value.toObject();
             Table table;
             table.name = QStringLiteral("pages");
-            table.title = Report::tr("Pages %1").arg(group.value(QStringLiteral("pages")).toString());
+
+            // "3" is one page, "1-2, 5" are more of them
+            const QString pages = group.value(QStringLiteral("pages")).toString();
+            const bool isOnePage = std::all_of(pages.cbegin(), pages.cend(), [](QChar character) { return character.isDigit(); });
+            table.title = isOnePage ? Report::tr("Page %1").arg(pages) : Report::tr("Pages %1").arg(pages);
             const double userUnit = group.value(QStringLiteral("userUnit")).toDouble(1.0);
             if (!qFuzzyCompare(userUnit, 1.0))
             {
@@ -1244,18 +1400,178 @@ public:
         Table table;
         table.name = QStringLiteral("inks");
         table.title = Report::tr("Inks");
+
+        // The row begins with the circle of the ink and its value (owner 2026-12-24)
+        table.addColumn(QStringLiteral("color"), Report::tr("Color"), ValueType::Color);
         table.addColumn(QStringLiteral("number"), Report::tr("No."), ValueType::Integer);
         table.addColumn(QStringLiteral("name"), Report::tr("Name"), ValueType::DocumentText);
         table.addColumn(QStringLiteral("kind"), Report::tr("Kind"), ValueType::Text);
-        table.addColumn(QStringLiteral("color"), Report::tr("Color"), ValueType::Text);
         qint64 number = 0;
         for (const QJsonValue& value : data.value(QStringLiteral("inks")).toArray())
         {
             const QJsonObject ink = value.toObject();
-            table.addRow({ ++number, ink.value(QStringLiteral("name")).toString(), ink.value(QStringLiteral("spot")).toBool() ? Report::tr("Spot") : Report::tr("Process"),
-                           ink.value(QStringLiteral("color")).toString() });
+            table.addRow({ cell(ink.value(QStringLiteral("color")), ValueType::Color), ++number, ink.value(QStringLiteral("name")).toString(),
+                           ink.value(QStringLiteral("spot")).toBool() ? Report::tr("Spot") : Report::tr("Process") });
         }
         section->addTable(std::move(table));
+    }
+
+    /// The name of the type of a color space; the names of ISO 32000 are not translated
+    static QString getColorSpaceTypeText(const QString& id)
+    {
+        const std::pair<PDFDocumentColorSpaceKind, QString> names[] = {
+            { PDFDocumentColorSpaceKind::DeviceGray, QStringLiteral("DeviceGray") }, { PDFDocumentColorSpaceKind::DeviceRGB, QStringLiteral("DeviceRGB") },
+            { PDFDocumentColorSpaceKind::DeviceCMYK, QStringLiteral("DeviceCMYK") }, { PDFDocumentColorSpaceKind::CalGray, QStringLiteral("CalGray") },
+            { PDFDocumentColorSpaceKind::CalRGB, QStringLiteral("CalRGB") }, { PDFDocumentColorSpaceKind::Lab, QStringLiteral("Lab") },
+            { PDFDocumentColorSpaceKind::IccBased, Report::tr("ICC based") }, { PDFDocumentColorSpaceKind::Indexed, QStringLiteral("Indexed") },
+            { PDFDocumentColorSpaceKind::Separation, QStringLiteral("Separation") }, { PDFDocumentColorSpaceKind::DeviceN, QStringLiteral("DeviceN") },
+            { PDFDocumentColorSpaceKind::NChannel, QStringLiteral("NChannel") }, { PDFDocumentColorSpaceKind::Pattern, QStringLiteral("Pattern") },
+            { PDFDocumentColorSpaceKind::Jpeg2000, QStringLiteral("JPEG 2000") }, { PDFDocumentColorSpaceKind::OutputCondition, Report::tr("No profile") } };
+        for (const auto& name : names)
+        {
+            if (getColorSpaceKindId(name.first) == id)
+            {
+                return name.second;
+            }
+        }
+        return Report::tr("Unknown or damaged");
+    }
+
+    /// A color space inside of another one: "DeviceCMYK", "ICC based – sRGB IEC61966-2.1", "Separation – Gold"
+    static QString getColorSpaceShortText(const QJsonObject& space)
+    {
+        const QString type = getColorSpaceTypeText(space.value(QStringLiteral("type")).toString());
+        QStringList names;
+        const QString description = space.value(QStringLiteral("profile")).toObject().value(QStringLiteral("description")).toString();
+        if (!description.isEmpty())
+        {
+            names << description;
+        }
+        for (const QJsonValue& colorant : space.value(QStringLiteral("colorants")).toArray())
+        {
+            names << colorant.toObject().value(QStringLiteral("name")).toString();
+        }
+        return names.isEmpty() ? type : Report::tr("%1 – %2").arg(type, names.join(QStringLiteral(", ")));
+    }
+
+    /// What a color space is: the profile, the base, the alternate space, the white point
+    static QString getColorSpaceDetails(const QJsonObject& space, const Context& context)
+    {
+        QStringList details;
+        if (space.contains(QStringLiteral("profile")))
+        {
+            const QJsonObject profile = space.value(QStringLiteral("profile")).toObject();
+            if (!profile.value(QStringLiteral("valid")).toBool())
+            {
+                details << Report::tr("The profile cannot be read");
+            }
+            else
+            {
+                const QString description = profile.value(QStringLiteral("description")).toString();
+                const QString model = profile.value(QStringLiteral("colorModel")).toString();
+                const QString version = profile.value(QStringLiteral("version")).toString();
+                details << (description.isEmpty() ? Report::tr("Profile without a name") : description);
+                details << (profile.value(QStringLiteral("srgb")).toBool() ? Report::tr("%1 profile, version %2, sRGB").arg(model, version) : Report::tr("%1 profile, version %2").arg(model, version));
+            }
+        }
+        if (space.contains(QStringLiteral("colors")))
+        {
+            details << Report::tr("Colors: %1").arg(context.integer(space.value(QStringLiteral("colors")).toInt()));
+        }
+        if (space.contains(QStringLiteral("base")))
+        {
+            details << Report::tr("Base: %1").arg(getColorSpaceShortText(space.value(QStringLiteral("base")).toObject()));
+        }
+        if (space.contains(QStringLiteral("alternate")))
+        {
+            details << Report::tr("Alternate: %1").arg(getColorSpaceShortText(space.value(QStringLiteral("alternate")).toObject()));
+        }
+        const QJsonArray whitePoint = space.value(QStringLiteral("whitePoint")).toArray();
+        if (whitePoint.size() == 3)
+        {
+            details << Report::tr("White point: %1 / %2 / %3").arg(context.real(whitePoint.at(0).toDouble(), 4), context.real(whitePoint.at(1).toDouble(), 4), context.real(whitePoint.at(2).toDouble(), 4));
+        }
+        if (space.value(QStringLiteral("type")).toString() == getColorSpaceKindId(PDFDocumentColorSpaceKind::Jpeg2000))
+        {
+            const QString model = space.value(QStringLiteral("model")).toString();
+            details << (model.isEmpty() ? Report::tr("The space is stored in the image") : Report::tr("%1, stored in the image").arg(model));
+        }
+        const int colorants = int(space.value(QStringLiteral("colorants")).toArray().size());
+        const int components = space.value(QStringLiteral("components")).toInt();
+        if (colorants > 0 && components > colorants)
+        {
+            details << Report::tr("Only the first %1 colorants are listed").arg(context.integer(colorants));
+        }
+        return details.join(QStringLiteral("; "));
+    }
+
+    static QString getColorSpaceUsesText(const QJsonObject& space)
+    {
+        const std::pair<const char*, QString> names[] = { { "images", Report::tr("Images") }, { "content", Report::tr("Page content") }, { "shadings", Report::tr("Shadings") },
+                                                          { "transparencyGroups", Report::tr("Transparency groups") }, { "defaultGray", Report::tr("Default for DeviceGray") },
+                                                          { "defaultRGB", Report::tr("Default for DeviceRGB") }, { "defaultCMYK", Report::tr("Default for DeviceCMYK") },
+                                                          { "resourcesOnly", Report::tr("Nothing (only in the resources)") } };
+        const QJsonArray uses = space.value(QStringLiteral("uses")).toArray();
+        QStringList texts;
+        for (const auto& name : names)
+        {
+            if (uses.contains(QJsonValue(QLatin1String(name.first))))
+            {
+                texts << name.second;
+            }
+        }
+        if (uses.contains(QJsonValue(QStringLiteral("outputIntent"))))
+        {
+            QStringList intents;
+            for (const QJsonValue& intent : space.value(QStringLiteral("outputIntents")).toArray())
+            {
+                intents << intent.toString();
+            }
+            texts << (intents.isEmpty() ? Report::tr("Output intent") : Report::tr("Output intent (%1)").arg(intents.join(QStringLiteral(", "))));
+        }
+        return texts.join(QStringLiteral(", "));
+    }
+
+    static void createColorSpacesModel(const QJsonObject& data, const Context& context, PDFDocumentToolTableSection* section)
+    {
+        const QJsonArray spaces = data.value(QStringLiteral("spaces")).toArray();
+        if (spaces.isEmpty())
+        {
+            section->addParagraph(Report::tr("The document uses no color space."));
+        }
+        else
+        {
+            Table table;
+            table.name = QStringLiteral("spaces");
+            table.title = Report::tr("Color spaces");
+            table.addColumn(QStringLiteral("type"), Report::tr("Type"), ValueType::Text);
+            table.addColumn(QStringLiteral("components"), Report::tr("Components"), ValueType::Integer);
+            table.addColumn(QStringLiteral("details"), Report::tr("Details"), ValueType::DocumentText);
+            table.addColumn(QStringLiteral("colorants"), Report::tr("Colorants"), ValueType::Color);
+            table.addColumn(QStringLiteral("uses"), Report::tr("Used by"), ValueType::DocumentText);
+            table.addColumn(QStringLiteral("pages"), Report::tr("Pages"), ValueType::Text);
+            for (const QJsonValue& value : spaces)
+            {
+                const QJsonObject space = value.toObject();
+                PDFOutputColorItems colorants;
+                for (const QJsonValue& colorantValue : space.value(QStringLiteral("colorants")).toArray())
+                {
+                    const QJsonObject colorant = colorantValue.toObject();
+                    colorants.push_back({ getColor(colorant.value(QStringLiteral("color"))), colorant.value(QStringLiteral("name")).toString() });
+                }
+
+                // An output intent of the document belongs to no page
+                const QString pages = space.value(QStringLiteral("pages")).toString();
+                table.addRow({ getColorSpaceTypeText(space.value(QStringLiteral("type")).toString()), cell(space.value(QStringLiteral("components")), ValueType::Integer),
+                               getColorSpaceDetails(space, context), Table::createColorCell(std::move(colorants)), getColorSpaceUsesText(space),
+                               pages.isEmpty() ? Report::tr("Whole document") : pages });
+            }
+            section->addTable(std::move(table));
+        }
+        if (data.value(QStringLiteral("limitReached")).toBool())
+        {
+            section->addParagraph(Report::tr("Not all color spaces could be read: the document has too many of them, its resources are nested too deeply, or the content of a page is damaged or too large."));
+        }
     }
 
     static QString getFontTypeText(const QString& id)
@@ -2100,6 +2416,9 @@ QJsonObject PDFDocumentReport::createData(const PDFDocument* document, const Opt
             case PDFDocumentReportSection::StructureTree:
                 data = Helper::createStructureTreeData(document, control);
                 break;
+            case PDFDocumentReportSection::ColorSpaces:
+                data = Helper::createColorSpacesData(document, control);
+                break;
             case PDFDocumentReportSection::Inks:
                 data = Helper::createInksData(document, control);
                 break;
@@ -2141,6 +2460,7 @@ PDFDocumentToolTableSection PDFDocumentReport::createModel(const QJsonObject& da
                                                                          { PDFDocumentReportSection::NamedDestinations, QT_TRANSLATE_NOOP("pdf::PDFDocumentReport", "Named destinations") },
                                                                          { PDFDocumentReportSection::PageBoxes, QT_TRANSLATE_NOOP("pdf::PDFDocumentReport", "Page boxes") },
                                                                          { PDFDocumentReportSection::StructureTree, QT_TRANSLATE_NOOP("pdf::PDFDocumentReport", "Structure tree") },
+                                                                         { PDFDocumentReportSection::ColorSpaces, QT_TRANSLATE_NOOP("pdf::PDFDocumentReport", "Color spaces") },
                                                                          { PDFDocumentReportSection::Inks, QT_TRANSLATE_NOOP("pdf::PDFDocumentReport", "Inks") },
                                                                          { PDFDocumentReportSection::Fonts, QT_TRANSLATE_NOOP("pdf::PDFDocumentReport", "Fonts") } };
     for (const auto& title : titles)
@@ -2177,6 +2497,9 @@ PDFDocumentToolTableSection PDFDocumentReport::createModel(const QJsonObject& da
             case PDFDocumentReportSection::StructureTree:
                 Helper::createStructureTreeModel(sectionData, context, section);
                 break;
+            case PDFDocumentReportSection::ColorSpaces:
+                Helper::createColorSpacesModel(sectionData, context, section);
+                break;
             case PDFDocumentReportSection::Inks:
                 Helper::createInksModel(sectionData, section);
                 break;
@@ -2188,7 +2511,7 @@ PDFDocumentToolTableSection PDFDocumentReport::createModel(const QJsonObject& da
     return report;
 }
 
-QString PDFDocumentReport::getEmptySectionReason(const PDFDocument* document, PDFDocumentReportSection section, bool hasOriginalData)
+QString PDFDocumentReport::getEmptySectionReason(const PDFDocument* document, PDFDocumentReportSection section, bool hasOriginalData, const PDFOperationControl* control)
 {
     if (!document)
     {
@@ -2212,6 +2535,9 @@ QString PDFDocumentReport::getEmptySectionReason(const PDFDocument* document, PD
 
         case PDFDocumentReportSection::StructureTree:
             return document->getDictionaryFromObject(catalog->getStructureTreeRoot()) ? QString() : tr("The document has no structure tree.");
+
+        case PDFDocumentReportSection::ColorSpaces:
+            return PDFDocumentColorSpaceList::hasColorSpace(document, control) ? QString() : tr("The document uses no color space.");
 
         case PDFDocumentReportSection::BasicInformation:
         case PDFDocumentReportSection::JavaScript:
@@ -2298,6 +2624,8 @@ QString PDFDocumentReport::getSectionId(PDFDocumentReportSection section)
             return QStringLiteral("pageBoxes");
         case PDFDocumentReportSection::StructureTree:
             return QStringLiteral("structureTree");
+        case PDFDocumentReportSection::ColorSpaces:
+            return QStringLiteral("colorSpaces");
         case PDFDocumentReportSection::Inks:
             return QStringLiteral("inks");
         case PDFDocumentReportSection::Fonts:
@@ -2322,7 +2650,7 @@ std::vector<PDFDocumentReportSection> PDFDocumentReport::getSections()
 {
     return { PDFDocumentReportSection::BasicInformation, PDFDocumentReportSection::FileHashes, PDFDocumentReportSection::Metadata,
              PDFDocumentReportSection::JavaScript, PDFDocumentReportSection::NamedDestinations, PDFDocumentReportSection::PageBoxes,
-             PDFDocumentReportSection::StructureTree, PDFDocumentReportSection::Inks, PDFDocumentReportSection::Fonts };
+             PDFDocumentReportSection::StructureTree, PDFDocumentReportSection::ColorSpaces, PDFDocumentReportSection::Inks, PDFDocumentReportSection::Fonts };
 }
 
 }   // namespace pdf

@@ -30,6 +30,7 @@
 
 #include "appasyncdialogs.h"
 #include "apptoolshellfixture.h"
+#include "toolkeystester.h"
 
 #include "pdfappannotationcontroller.h"
 #include "pdfappannotationoperations.h"
@@ -532,6 +533,7 @@ class AppToolRedactTest : public QObject
 
 private Q_SLOTS:
     void initTestCase();
+    void listedKeys();
     void registered();
     void startFrame();
     void areaMarkFrame();
@@ -3456,6 +3458,90 @@ void AppToolRedactTest::previewWithoutCommentsAndFields()
     QTest::mouseClick(H::segment(gui, 0), Qt::LeftButton);
     QVERIFY2(AppToolShellFixture::waitFor(isGreen), qPrintable(H::canvasPixel(view, 0, comment).name()));
     QVERIFY2(AppToolShellFixture::waitFor(isBlue), qPrintable(H::canvasPixel(view, 0, field).name()));
+}
+
+void AppToolRedactTest::listedKeys()
+{
+    // The keys of the manual (tool-protect-redact.md, Change the marks) in the dialog Keyboard shortcuts: the state with
+    // its reason, and each key does what its title says
+    using K = pdftest::ToolKeysTester;
+    const QString toolGroup = QStringLiteral("In the tool");
+    const QString pageGroup = QStringLiteral("On the page");
+    const QString listGroup = QStringLiteral("In the list of the marks");
+    const QStringList pageKeys = { "Move the selected area by 1 point | Arrows", "Move the selected area by 10 points | Shift+Arrows", "Remove the selected mark | Del" };
+    const auto withReason = [&pageKeys](const QString& reason)
+    {
+        QStringList rows;
+        for (const QString& key : pageKeys)
+        {
+            rows << key + QStringLiteral(" | ") + reason;
+        }
+        return rows;
+    };
+
+    AppToolShellFixture fixture;
+    pdf::PDFAppDocumentTab* tab = H::openReady(fixture);
+    PDFDocumentToolShell* shell = fixture.openTool(tab, H::TOOL_ID);
+    PDFAppToolGUIRedact* gui = H::gui(shell);
+    QVERIFY(gui);
+    const auto rows = [shell](const QString& group) { return K::getRows(shell->getKeyGroups(), group); };
+    const auto place = [shell]() { return shell->getKeyGroups()[1].place; };
+
+    // Without a selected mark the arrows are the commands Next line and Previous line of the page
+    QCOMPARE(rows(toolGroup).front(), QStringLiteral("Create Redacted Copy | Ctrl+Enter | Nothing is marked yet"));
+    QCOMPARE(rows(pageGroup), withReason(QStringLiteral("Select a mark first")));
+    QCOMPARE(rows(listGroup), QStringList({ "Remove the mark | Del | Nothing is marked yet" }));
+    QCOMPARE(place(), pdf::PDFAppToolKeyGroup::Place::Part);
+
+    QVERIFY(gui->addAreaMark(0, QRectF(320, 600, 100, 60)));
+    QVERIFY(gui->addAreaMark(0, QRectF(320, 480, 100, 60)));
+    AppToolShellFixture::settle();
+    pdf::PDFAppDocument* document = tab->getDocument();
+    const pdf::PDFObjectReference mark = H::annotations(document).front().reference;
+    gui->selectMark(mark);
+    AppToolShellFixture::settle();
+    QCOMPARE(rows(toolGroup), QStringList({ "Create Redacted Copy | Ctrl+Enter", "One step back | Esc" }));
+    QCOMPARE(rows(pageGroup), pageKeys);
+    QCOMPARE(rows(listGroup), QStringList({ "Remove the mark | Del" }));
+    QCOMPARE(place(), pdf::PDFAppToolKeyGroup::Place::Canvas);
+
+    // The point of the page goes up: the arrow Up adds to y
+    const auto move = [&](const QKeySequence& sequence, qreal step)
+    {
+        const std::map<Qt::Key, QPointF> directions = { { Qt::Key_Left, QPointF(-1, 0) }, { Qt::Key_Right, QPointF(1, 0) }, { Qt::Key_Up, QPointF(0, 1) }, { Qt::Key_Down, QPointF(0, -1) } };
+        const QRectF expected = H::quadBounds(H::annotations(document).front()).translated(directions.at(sequence[0].key()) * step);
+        QWidget* canvas = H::focusCanvas(tab);
+        QVERIFY(canvas);
+        K::press(canvas, sequence);
+        AppToolShellFixture::settle();
+        const QRectF bounds = H::quadBounds(H::annotations(document).front());
+        QVERIFY(H::isNear(bounds.left(), expected.left(), 0.001) && H::isNear(bounds.top(), expected.top(), 0.001) && H::isNear(bounds.width(), expected.width(), 0.001));
+    };
+    std::map<QString, K::Check> checks;
+    checks[QStringLiteral("Move the selected area by 1 point")] = [&](const QKeySequence& sequence) { move(sequence, 1.0); };
+    checks[QStringLiteral("Move the selected area by 10 points")] = [&](const QKeySequence& sequence) { move(sequence, 10.0); };
+    checks[QStringLiteral("Remove the selected mark")] = [&](const QKeySequence& sequence)
+    {
+        QWidget* canvas = H::focusCanvas(tab);
+        QVERIFY(canvas);
+        K::press(canvas, sequence);
+        AppToolShellFixture::settle();
+        QCOMPARE(H::annotations(document).size(), size_t(1));
+        QVERIFY(H::annotations(document).front().reference != mark);
+        QCOMPARE(rows(pageGroup), withReason(QStringLiteral("Select a mark first")));
+    };
+    checks[QStringLiteral("Remove the mark")] = [&](const QKeySequence& sequence)
+    {
+        pdf::PDFListView* view = gui->getMarksView();
+        QVERIFY(K::focus(view));
+        view->setCurrentIndex(gui->getMarkModel()->index(1));
+        AppToolShellFixture::settle();
+        K::press(view, sequence);
+        AppToolShellFixture::settle();
+        QVERIFY(H::annotations(document).empty());
+    };
+    const QString error = K::run(K::withoutShellKeys(shell->getKeyGroups()), checks);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
 QTEST_MAIN(AppToolRedactTest)

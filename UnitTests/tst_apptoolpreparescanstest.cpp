@@ -30,6 +30,7 @@
 // right panel, the status texts and the deletion order. No row reads a model or a file outside of its temporary folder.
 
 #include "apptoolshellfixture.h"
+#include "toolkeystester.h"
 
 #include "pdfappcontext.h"
 #include "pdfappdocument.h"
@@ -371,6 +372,7 @@ class AppToolPrepareScansTest : public QObject
 
 private slots:
     void initTestCase();
+    void listedKeys();
     void cleanupTestCase();
     void cleanup();
 
@@ -3215,7 +3217,7 @@ void AppToolPrepareScansTest::canvasZoomKeysAndCommands()
 
     // Actual Size of the application: 100 % (a point is 1/72 inch at 96 dpi)
     QCOMPARE(prepare->getDocumentCommandState(pdf::PDFAppCommands::actualSize()), pdf::PDFAppToolCommandState::Enabled);
-    QCOMPARE(prepare->getDocumentCommandState(pdf::PDFAppCommands::fitWidth()), pdf::PDFAppToolCommandState::Disabled);
+    QCOMPARE(prepare->getDocumentCommandState(pdf::PDFAppCommands::fitWidth()), pdf::PDFAppToolCommandState::NeverHere);     // Not listed in Keyboard shortcuts
     QVERIFY(prepare->handleDocumentCommand(pdf::PDFAppCommands::actualSize()));
     QCOMPARE(canvas->getZoom(), 1.0);
     QCOMPARE(canvas->getZoomText(), QStringLiteral("100 %"));
@@ -3379,6 +3381,148 @@ void AppToolPrepareScansTest::canvasDragAtZoomWritesThePageRectangle()
         QCOMPARE(canvas->getCropRect(), QRectF(0.0, 0.0, 595.0, 842.0));
     }
 
+    QVERIFY(fixture.retire(shell.data()));
+    AppToolShellFixture::settle();
+}
+
+void AppToolPrepareScansTest::listedKeys()
+{
+    // The keys of the manual (tool-pages-prepare-scans.md) in the dialog Keyboard shortcuts: the page view, the table (its
+    // keys are sent in UnitTestsAppToolPrepareViews), the list of the pages; the state with its reason
+    using K = pdftest::ToolKeysTester;
+    using Settings = pdf::PDFScanPreparationPageSettings;
+    using C = pdf::PDFAppCommands;
+    const QString toolGroup = QStringLiteral("In the tool");
+    const QString pageGroup = QStringLiteral("On the page");
+    const QString tableGroup = QStringLiteral("In the table");
+    const QString listGroup = QStringLiteral("In the list of the pages");
+    AppToolShellFixture fixture;
+    QPointer<ScriptedPreparationSession> scripted;
+    QPointer<pdf::PDFDocumentToolShell> shell = openScripted(fixture, &scripted);
+    QPointer<pdf::PDFAppToolGUIPrepareScans> prepare = gui(shell.data());
+    QVERIFY(prepare && scripted);
+    const auto rows = [&shell](const QString& group) { return K::getRows(shell->getKeyGroups(), group); };
+
+    QCOMPARE(K::getGroupTitles(shell->getKeyGroups()), QStringList({ toolGroup, pageGroup, listGroup }));
+    const QStringList cropKeys = { "Move the manual crop by 1 pt | Arrows", "Change the size of the manual crop | Shift+Arrows" };
+    QCOMPARE(rows(pageGroup), QStringList({ QStringLiteral("Zoom in | +"), QStringLiteral("Zoom out | -"), QStringLiteral("Fit the page | 0"), QStringLiteral("Turn the page by 0.05° | [ or ]"),
+                                            QStringLiteral("Turn the page by 0.5° | Shift+[ or Shift+]"), cropKeys[0] + QStringLiteral(" | Choose the crop Manual first"),
+                                            cropKeys[1] + QStringLiteral(" | Choose the crop Manual first") }));
+    QCOMPARE(rows(listGroup), QStringList({ "Check or uncheck the page | Space" }));
+
+    Settings settings = scripted->settings[0];
+    settings.cropMode = Settings::CropMode::Manual;
+    settings.manualCrop = QRectF(100.0, 100.0, 200.0, 300.0);
+    QVERIFY(scripted->setPageSettings(0, settings).isDone());
+    AppToolShellFixture::settle();
+    QCOMPARE(rows(pageGroup).mid(5), cropKeys);
+
+    pdf::PDFAppPreparePageCanvas* canvas = prepare->getPageCanvas();
+    const auto press = [canvas](const QKeySequence& sequence)
+    {
+        QVERIFY(K::focus(canvas));
+        K::press(canvas, sequence);
+        AppToolShellFixture::settle();
+    };
+    const auto turn = [&](const QKeySequence& sequence, double step)
+    {
+        const double angle = scripted->settings[0].isDeskewOn ? scripted->settings[0].deskewAngle : 0.0;
+        press(sequence);
+        const double expected = angle + (sequence[0].key() == Qt::Key_BracketRight ? step : -step);
+        QVERIFY(scripted->settings[0].isDeskewOn && std::abs(scripted->settings[0].deskewAngle - expected) < 1.0e-9);
+    };
+    const auto getStep = [](const QKeySequence& sequence)
+    {
+        // The page space of a preparation has its origin at the top
+        const std::map<Qt::Key, QPointF> steps = { { Qt::Key_Left, QPointF(-1, 0) }, { Qt::Key_Right, QPointF(1, 0) }, { Qt::Key_Up, QPointF(0, -1) }, { Qt::Key_Down, QPointF(0, 1) } };
+        return steps.at(sequence[0].key());
+    };
+    std::map<QString, K::Check> checks;
+    checks[QStringLiteral("Zoom in")] = [&](const QKeySequence& sequence)
+    {
+        const qreal zoom = canvas->getZoom();
+        press(sequence);
+        QVERIFY(canvas->getZoom() > zoom);
+    };
+    checks[QStringLiteral("Zoom out")] = [&](const QKeySequence& sequence)
+    {
+        const qreal zoom = canvas->getZoom();
+        press(sequence);
+        QVERIFY(canvas->getZoom() < zoom);
+    };
+    checks[QStringLiteral("Fit the page")] = [&](const QKeySequence& sequence)
+    {
+        QVERIFY(!canvas->isFitPage());
+        press(sequence);
+        QVERIFY(canvas->isFitPage());
+    };
+    checks[QStringLiteral("Turn the page by 0.05°")] = [&](const QKeySequence& sequence) { turn(sequence, 0.05); };
+    checks[QStringLiteral("Turn the page by 0.5°")] = [&](const QKeySequence& sequence) { turn(sequence, 0.5); };
+    checks[QStringLiteral("Move the manual crop by 1 pt")] = [&](const QKeySequence& sequence)
+    {
+        const QRectF crop = scripted->settings[0].manualCrop;
+        press(sequence);
+        QCOMPARE(scripted->settings[0].manualCrop, crop.translated(getStep(sequence)));
+    };
+    checks[QStringLiteral("Change the size of the manual crop")] = [&](const QKeySequence& sequence)
+    {
+        const QRectF crop = scripted->settings[0].manualCrop;
+        press(sequence);
+        QCOMPARE(scripted->settings[0].manualCrop, QRectF(crop.topLeft(), crop.bottomRight() + getStep(sequence)));
+    };
+    QAbstractItemView* pageList = fixture.window->findChild<QAbstractItemView*>(QStringLiteral("preparePagesList"));
+    QVERIFY(pageList);
+    checks[QStringLiteral("Check or uncheck the page")] = [&](const QKeySequence& sequence)
+    {
+        QVERIFY(K::focus(pageList));
+        const bool isChecked = scripted->isPageChecked(0);
+        K::press(pageList, sequence);
+        AppToolShellFixture::settle();
+        QCOMPARE(scripted->isPageChecked(0), !isChecked);
+    };
+    const QString error = K::run(K::withoutShellKeys(shell->getKeyGroups()), checks);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    // Fit page of the application: its key is installed on the hidden canvas of the document, so the page view has its own
+    press(QKeySequence(Qt::Key_Plus));
+    QVERIFY(!canvas->isFitPage());
+    press(QKeySequence(Qt::Key_P));
+    QVERIFY(canvas->isFitPage());
+
+    // A shortcut changed in the settings while the tool is open works at once, the old key no longer
+    QVERIFY(!fixture.context->getShortcuts().setShortcut(C::fitPage(), QStringLiteral("Ctrl+Alt+J")).isError());
+    AppToolShellFixture::settle();
+    press(QKeySequence(Qt::Key_Plus));
+    QVERIFY(!canvas->isFitPage());
+    press(QKeySequence(Qt::Key_P));
+    QVERIFY(!canvas->isFitPage());
+    press(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_J));
+    QVERIFY(canvas->isFitPage());
+
+    // The table: its own keys, the zoom of the page waits
+    prepare->getCanvasHost()->setCurrentKind(pdf::PDFAppPrepareViewKind::Table);
+    AppToolShellFixture::settle();
+    QCOMPARE(K::getGroupTitles(shell->getKeyGroups()), QStringList({ toolGroup, tableGroup, listGroup }));
+    QCOMPARE(rows(tableGroup), QStringList({ "Change the applied skew | F2", "Sort by another column | Ctrl+Left or Ctrl+Right", "Sort in ascending order | Ctrl+Up", "Sort in descending order | Ctrl+Down" }));
+    QCOMPARE(prepare->getDocumentCommandState(C::zoomIn()), pdf::PDFAppToolCommandState::Disabled);
+    QCOMPARE(prepare->getDocumentCommandReason(C::zoomIn()), QStringLiteral("Return to the page view first"));
+    prepare->getCanvasHost()->setCurrentKind(pdf::PDFAppPrepareViewKind::Page);
+
+    // The detection locks the values, not the view and not the check boxes
+    for (int i = 0; i < scripted->getPageCount(); ++i)
+    {
+        scripted->checked.insert(i);
+    }
+    QVERIFY(prepare->startDetection().isDone());
+    AppToolShellFixture::settle();
+    QCOMPARE(rows(pageGroup)[2], QStringLiteral("Fit the page | 0"));
+    QCOMPARE(rows(listGroup), QStringList({ "Check or uncheck the page | Space" }));
+    for (const QString& row : rows(pageGroup).mid(3) + rows(toolGroup).mid(0, 1))
+    {
+        QVERIFY2(row.endsWith(QStringLiteral(" | Operation running")), qPrintable(row));
+    }
+    scripted->finishDetection();
+    AppToolShellFixture::settle();
     QVERIFY(fixture.retire(shell.data()));
     AppToolShellFixture::settle();
 }

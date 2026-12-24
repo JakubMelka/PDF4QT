@@ -3713,6 +3713,7 @@ const std::vector<ToolPagesLifetimeScenario>& ToolPagesLifetimePackages::getScen
         registerPrepareScansScenarios(&result);
         registerPrepareViewsScenarios(&result);
         registerOcrLanguagesScenarios(&result);
+        registerShortcutsScenarios(&result);
         return result;
     }();
     return scenarios;

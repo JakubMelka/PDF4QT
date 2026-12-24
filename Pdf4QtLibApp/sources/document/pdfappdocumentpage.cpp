@@ -23,6 +23,7 @@
 #include "pdfappdocumentpage.h"
 #include "pdfappdocument.h"
 #include "pdfappdocumentsearch.h"
+#include "pdfappdocumentsidebar.h"
 #include "pdfappdocumentsoftproof.h"
 #include "pdfappdocumenttab.h"
 #include "pdfappdocumentview.h"
@@ -128,11 +129,19 @@ void PDFAppDocumentPage::applyRoute()
         view->goToPage(PDFInteger(page - 1));
     }
 
-    // ?panel= shows the panel of the sidebar (an unknown panel is ignored)
+    // ?panel= chooses the panel of the sidebar (an unknown panel is ignored). The sidebar the user has hidden stays
+    // hidden: every route of the history has a panel, so Back and Forward would open it (PDFAppDocumentView::showPanel)
     const QString panel = route.getQueryValue(QStringLiteral("panel"));
-    if (guard && !PDFDeferredDeletion::isRetired(this) && m_tab && !panel.isEmpty())
+    if (guard && !PDFDeferredDeletion::isRetired(this) && m_tab && !panel.isEmpty() && panel != view->getCurrentPanelId())
     {
-        view->showPanel(panel);
+        if (view->isSidebarVisible())
+        {
+            view->showPanel(panel);
+        }
+        else if (view->getSidebar() && !view->isToolLeftPanelShown())
+        {
+            view->getSidebar()->showPanel(panel);
+        }
     }
 
     // ?q= - PACKAGE D: the search of the text in the document

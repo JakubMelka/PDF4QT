@@ -26,6 +26,7 @@
 // colors with their swap.
 
 #include "apptoolowntabfixture.h"
+#include "toolkeystester.h"
 
 #include "pdfappcomparedifferencemodel.h"
 #include "pdfappcompareview.h"
@@ -72,6 +73,7 @@ class AppToolCompareTest : public QObject
 
 private slots:
     void initTestCase();
+    void listedKeys();
     void registration();
     void choiceOfTheDocuments();
     void openTabsAndUsedDocument();
@@ -1300,6 +1302,66 @@ void AppToolCompareTest::figmaZoomInStatusBar()
     QCOMPARE(view->getCurrentPageIndex(), page);
     QVERIFY(statusBar->getZoomText() != before);
     QCOMPARE(statusBar->getZoomText(), QStringLiteral("%1 %").arg(qRound64(view->getZoom() * 100.0)));
+}
+
+void AppToolCompareTest::listedKeys()
+{
+    // The table of the keys of the manual (tool-review-compare.md) in the dialog Keyboard shortcuts, each sent to the tab
+    using H = CompareTestHelper;
+    using K = pdftest::ToolKeysTester;
+    const QString group = QStringLiteral("In the tool");
+    AppToolOwnTabFixture fixture;
+    pdf::PDFAppToolTab* empty = H::open(fixture, { });
+    QVERIFY(empty);
+    QCOMPARE(K::getRows(AppToolOwnTabFixture::getShell(empty)->getKeyGroups(), group),
+             QStringList({ "Compare | Ctrl+Enter | Choose two documents first", "Compare the documents | F5 | Choose two documents first", "Next difference | F6 | Compare the documents first",
+                           "Previous difference | Shift+F6 | Compare the documents first", "Close the tool | Esc" }));
+
+    const QString original = H::rectangles(fixture.folder(), QStringLiteral("v1.pdf"), { QRectF(20, 20, 50, 50) });
+    const QString revised = H::rectangles(fixture.folder(), QStringLiteral("v2.pdf"), { QRectF(200, 200, 50, 50), QRectF(10, 10, 20, 20) });
+    pdf::PDFAppToolTab* tab = H::open(fixture, { original, revised });
+    pdf::PDFAppToolGUICompare* gui = H::gui(tab);
+    QVERIFY(gui);
+    pdf::PDFDocumentToolShell* shell = AppToolOwnTabFixture::getShell(tab);
+    const auto row = [&](int index) { return K::getRows(shell->getKeyGroups(), group)[index]; };
+    QCOMPARE(row(1), QStringLiteral("Compare the documents | F5"));
+
+    QWidget* canvas = gui->getCompareView();
+    QVERIFY(canvas);
+    canvas->setFocusPolicy(Qt::StrongFocus);
+    std::map<QString, K::Check> checks;
+    checks[QStringLiteral("Compare the documents")] = [&](const QKeySequence& sequence)
+    {
+        QVERIFY(K::focus(canvas));
+        QVERIFY(gui->getResultState() != pdf::PDFAppToolResultState::Current);
+        K::press(canvas, sequence);
+        QVERIFY(AppToolOwnTabFixture::waitFor([&]() { return gui->getResultState() == pdf::PDFAppToolResultState::Current && shell->getState() == pdf::PDFDocumentToolShell::State::Editing; }, 60000));
+        AppToolOwnTabFixture::settle();
+        QVERIFY(gui->getShownResult().getDifferencesCount() >= 2);
+        QCOMPARE(row(1), QStringLiteral("Compare the documents | F5 | The result is up to date"));
+        QCOMPARE(row(3), QStringLiteral("Previous difference | Shift+F6 | Select a difference first"));
+    };
+    checks[QStringLiteral("Next difference")] = [&](const QKeySequence& sequence)
+    {
+        QVERIFY(K::focus(canvas));
+        QCOMPARE(row(2), QStringLiteral("Next difference | F6"));
+        K::press(canvas, sequence);
+        QCOMPARE(gui->getSelectedDifference(), std::optional<size_t>(0));
+        QCOMPARE(row(3), QStringLiteral("Previous difference | Shift+F6 | This is the first difference"));
+        K::press(canvas, sequence);
+        QCOMPARE(gui->getSelectedDifference(), std::optional<size_t>(1));
+    };
+    checks[QStringLiteral("Previous difference")] = [&](const QKeySequence& sequence)
+    {
+        QVERIFY(K::focus(canvas));
+        QCOMPARE(row(3), QStringLiteral("Previous difference | Shift+F6"));
+        K::press(canvas, sequence);
+        QCOMPARE(gui->getSelectedDifference(), std::optional<size_t>(0));
+        gui->selectDifference(gui->getShownResult().getDifferencesCount() - 1);
+        QCOMPARE(row(2), QStringLiteral("Next difference | F6 | This is the last difference"));
+    };
+    const QString error = K::run(K::withoutShellKeys(shell->getKeyGroups()), checks);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
 QTEST_MAIN(AppToolCompareTest)

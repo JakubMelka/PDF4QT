@@ -194,6 +194,12 @@ public:
     virtual PDFAppToolCommandState getDocumentCommandState(const QString& commandId) const override;
     virtual bool handleDocumentCommand(const QString& commandId) override;
 
+    // ---- the dialog Keyboard shortcuts: the keys of the registry and why a key or a command does nothing now
+    virtual std::vector<PDFAppToolKeyGroup> getKeyGroups() const override;                              ///< PDFAppEditContentKeyboard::getKeyGroups
+    virtual QString getDocumentCommandReason(const QString& commandId) const override;                  ///< PDFAppEditContentKeyboard::getCommandRefusalReason
+    virtual QString getCommandKeyReason(const QString& commandId, const QKeySequence& sequence) const override;     ///< PDFAppEditContentKeyboard::getCommandKeyReason
+    virtual QString getConfirmRefusalReason() const override;                                         ///< "No changes to apply"
+
     virtual PDFAppToolSaveQuestion getSaveQuestion() const override;                                    ///< The frame -save-prompt
 
     /// The automatic refresh does not reload the document while the session holds work (zadani_gui.md 4.21;

@@ -349,8 +349,21 @@ void PDFAppToolImageComparisonView::wheelEvent(QWheelEvent* event)
     moveBy(QPointF(dx, dy));
 }
 
+PDFAppToolKeyGroup PDFAppToolImageComparisonView::getKeyGroup()
+{
+    PDFAppToolKeyGroup group(tr("On the pictures"), tr("Click a picture first"), PDFAppToolKeyGroup::Place::Part);
+    group.add(-1, tr("Show another part of the picture"), PDFAppToolKey::getArrows());
+    return group;
+}
+
 void PDFAppToolImageComparisonView::keyPressEvent(QKeyEvent* event)
 {
+    if (!isMovable() || !getKeyGroup().findKey(event))
+    {
+        BaseClass::keyPressEvent(event);
+        return;
+    }
+
     QPointF delta;
     switch (event->key())
     {
@@ -367,14 +380,7 @@ void PDFAppToolImageComparisonView::keyPressEvent(QKeyEvent* event)
             delta = QPointF(0, ARROW_STEP);
             break;
         default:
-            BaseClass::keyPressEvent(event);
-            return;
-    }
-
-    if (!isMovable() || event->modifiers() != Qt::NoModifier)
-    {
-        BaseClass::keyPressEvent(event);
-        return;
+            break;
     }
     event->accept();
     moveBy(delta);
@@ -634,6 +640,19 @@ void PDFAppToolImageComparison::updateViews()
     const bool isFit = m_zoom == Zoom::Fit;
     m_beforePane->getView()->setFit(isFit);
     m_afterPane->getView()->setFit(isFit);
+}
+
+PDFAppToolKeyGroup PDFAppToolImageComparison::getKeyGroup() const
+{
+    PDFAppToolKeyGroup group = PDFAppToolImageComparisonView::getKeyGroup();
+    const PDFAppToolImageComparisonView* before = m_beforePane->getView();
+    const PDFAppToolImageComparisonView* after = m_afterPane->getView();
+    if (!before->isMovable() && !after->isMovable())
+    {
+        const bool hasImage = !before->getImage().isNull() || !after->getImage().isNull();
+        group.setUnavailable(!hasImage ? tr("No picture yet") : (m_zoom == Zoom::Fit ? tr("Choose 100 % first") : tr("The whole picture is visible")));
+    }
+    return group;
 }
 
 void PDFAppToolImageComparison::updateTexts()

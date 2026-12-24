@@ -22,6 +22,7 @@
 
 #include "pdfappocrwordsmodes.h"
 #include "pdfapplocale.h"
+#include "pdfappocrkeys.h"
 #include "pdfappocrsnippet.h"
 #include "pdfappocrwords.h"
 #include "pdfappocrwordmarks.h"
@@ -405,25 +406,19 @@ void PDFAppOcrEditBoxMode::cancelPointer()
 
 bool PDFAppOcrEditBoxMode::isKeyWanted(const QKeyEvent* event) const
 {
-    const Qt::KeyboardModifiers modifiers = event->modifiers() & ~(Qt::KeypadModifier | Qt::ShiftModifier | Qt::ControlModifier);
-    if (modifiers != Qt::NoModifier)
-    {
-        return false;
-    }
-
     // Enter ends the mode, the arrows move (Ctrl: resize) the box
-    const bool isPlain = (event->modifiers() & ~Qt::KeypadModifier) == Qt::NoModifier;
-    return ((event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) && isPlain) || !PDFAppOcrWordsModesHelper::getArrowStep(event->key()).isNull();
+    return PDFAppOcrKeys::findKey(PDFAppOcrKeys::Part::EditBox, event).has_value();
 }
 
 bool PDFAppOcrEditBoxMode::keyPress(QKeyEvent* event)
 {
-    if (!m_words || !isKeyWanted(event))
+    const std::optional<PDFAppOcrKeys::KeyId> key = PDFAppOcrKeys::findKey(PDFAppOcrKeys::Part::EditBox, event);
+    if (!m_words || !key)
     {
         return false;
     }
 
-    if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)
+    if (key == PDFAppOcrKeys::Finish)
     {
         // Enter confirms: the box is written already, the mode ends (the last call)
         m_words->endMode();
@@ -439,11 +434,11 @@ bool PDFAppOcrEditBoxMode::keyPress(QKeyEvent* event)
         return true;
     }
 
-    const qreal pixels = (event->modifiers() & Qt::ShiftModifier) ? 10.0 : 1.0;
+    const qreal pixels = key == PDFAppOcrKeys::MoveMore || key == PDFAppOcrKeys::ResizeMore ? 10.0 : 1.0;
     const QPointF viewStep = PDFAppOcrWordsModesHelper::getArrowStep(event->key()) * pixels;
     const QRectF bounds = m_words->getPageBounds(m_pageIndex);
     PDFOCRQuad quad;
-    if (event->modifiers() & Qt::ControlModifier)
+    if (key == PDFAppOcrKeys::Resize || key == PDFAppOcrKeys::ResizeMore)
     {
         // Right / Up grow the box in the frame of the word, Left / Down shrink it; the corner stays on the page
         QPointF along;

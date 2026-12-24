@@ -1213,6 +1213,23 @@ bool PDFAppInterleaveToolGUI::isConfirmEnabled() const
     return BaseClass::isConfirmEnabled() && hasBothScans() && !getTileCaptions().isEmpty();
 }
 
+QString PDFAppInterleaveToolGUI::getConfirmRefusalReason() const
+{
+    const QString reason = m_list ? m_list->getRefusalReason(SlotCount, tr("Add the two scans first")) : QString();
+    return reason.isEmpty() ? BaseClass::getConfirmRefusalReason() : reason;
+}
+
+std::vector<PDFAppToolKeyGroup> PDFAppInterleaveToolGUI::getKeyGroups() const
+{
+    // The grid shows the pages of the result, nothing is chosen in it
+    PDFAppToolKeyGroup pageGroup = PDFAppToolPageGridView::getKeyGroup(QString(), QString());
+    if (!m_canvas || m_canvas->isEmpty())
+    {
+        pageGroup.setUnavailable(tr("Add the two scans first"));
+    }
+    return { PDFAppToolKeyGroup::createToolGroup(), std::move(pageGroup) };
+}
+
 QString PDFAppInterleaveToolGUI::getStatusText() const
 {
     const QString title = getTool() ? getTool()->getTitle() : tr("Interleave Pages");

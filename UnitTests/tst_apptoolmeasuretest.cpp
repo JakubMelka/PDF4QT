@@ -26,6 +26,7 @@
 
 #include "appasyncdialogs.h"
 #include "apptoolshellfixture.h"
+#include "toolkeystester.h"
 
 #include "pdfannotation.h"
 #include "pdfappannotationcontroller.h"
@@ -522,6 +523,9 @@ private slots:
     void onlySelectedMeasurementIsMarked();
     void calloutTitlesAreWhole();
     void scaleTilesAreWhole();
+
+    // The dialog Keyboard shortcuts
+    void listedKeys();
 };
 
 void AppToolMeasureTest::registered()
@@ -1969,6 +1973,20 @@ void AppToolMeasureTest::fixLabelsBeside()
     slanted.points = { QPointF(100, 100), QPointF(172, 172) };
     QVERIFY((overlay->getLabelRect(slanted, matrix, false).center() - QPointF(136.0, 864.0)).manhattanLength() < 0.01);
 
+    // The size of a label is in points of the screen, the same at every zoom of the page (owner 2026-12-24): 10 pt with
+    // 96 pixels per inch are 13 pixels, the line of a font is at most twice as high; 20 pt make it larger
+    const QTransform small(0.1, 0.0, 0.0, -0.1, 0.0, 1000.0);
+    const QTransform large(8.0, 0.0, 0.0, -8.0, 0.0, 9000.0);
+    const QSizeF size = overlay->getLabelRect(slanted, matrix, false).size();
+    QVERIFY(size.height() >= 13.0 && size.height() <= 2 * 13.0 + 3.0);
+    QCOMPARE(overlay->getLabelRect(slanted, small, false).size(), size);
+    QCOMPARE(overlay->getLabelRect(slanted, large, false).size(), size);
+    shell->getModel()->setValue(QString::fromLatin1(pdf::PDFDocumentToolMeasure::PARAMETER_FONT_SIZE), 20.0);
+    AppToolShellFixture::settle();
+    QVERIFY(overlay->getLabelRect(slanted, large, false).height() > size.height() * 1.5);
+    shell->getModel()->setValue(QString::fromLatin1(pdf::PDFDocumentToolMeasure::PARAMETER_FONT_SIZE), 10.0);
+    AppToolShellFixture::settle();
+
     // The live label of an area of 3 corners in square inches: half of a square of 72 pt = 0.50 sq. in
     shell->getModel()->setValue(QString::fromLatin1(pdf::PDFDocumentToolMeasure::PARAMETER_AREA_UNIT), QStringLiteral("sqin"));
     gui->setDrawKind(PDFAppMeasureDrawKind::Area);
@@ -3335,6 +3353,92 @@ void AppToolMeasureTest::scaleTilesAreWhole()
     }
     QVERIFY(textCount >= 5);
     QVERIFY(iconCount >= 2);
+}
+
+void AppToolMeasureTest::listedKeys()
+{
+    // The keys of the manual (tool-review-measure.md, Keyboard and mouse) are listed with their state, and each of them
+    // does what its title says
+    using K = pdftest::ToolKeysTester;
+    const QString toolGroup = QStringLiteral("In the tool");
+    const QString pageGroup = QStringLiteral("On the page");
+    const QString listGroup = QStringLiteral("In the list of the measurements");
+    MeasureShapeDrawing drawing;
+    QVERIFY(drawing.open(0, 1.0, PDFAppMeasureDrawKind::Perimeter));
+    const auto rows = [&drawing](const QString& group) { return K::getRows(drawing.shell->getKeyGroups(), group); };
+
+    // The drawing is on, nothing is drawn: Esc ends the drawing, it does not close the tool
+    QCOMPARE(rows(toolGroup), QStringList({ "Save as Annotations | Ctrl+Enter | No temporary measurement", "One step back | Esc" }));
+    QCOMPARE(rows(pageGroup), QStringList({ "Close the shape | Enter | Click at least 3 corners", "Show or hide the large cross | C", "Remove the selected measurement | Del | Select a measurement first" }));
+    QCOMPARE(rows(listGroup), QStringList({ "Remove the measurement | Del | Nothing measured yet" }));
+
+    // A distance has no shape to close; without a drawing there is no cross and Esc leaves the tool
+    drawing.gui->setDrawKind(PDFAppMeasureDrawKind::Linear);
+    QCOMPARE(rows(pageGroup).front(), QStringLiteral("Close the shape | Enter | Choose Perimeter or Area first"));
+    QVERIFY(K::focus(drawing.canvas));
+    QTest::keyClick(drawing.canvas, Qt::Key_Escape);
+    AppToolShellFixture::settle();
+    QCOMPARE(rows(pageGroup)[1], QStringLiteral("Show or hide the large cross | C | Choose what to measure first"));
+    QCOMPARE(rows(toolGroup)[1], QStringLiteral("Close the tool | Esc"));
+
+    // Three corners: the shape can be closed, a selected measurement is not removed from the page meanwhile
+    drawing.gui->setDrawKind(PDFAppMeasureDrawKind::Perimeter);
+    const auto drawCorners = [&drawing]()
+    {
+        drawing.click(drawing.first());
+        drawing.click(drawing.second());
+        drawing.click(drawing.third());
+    };
+    drawCorners();
+    QCOMPARE(rows(pageGroup), QStringList({ "Close the shape | Enter", "Show or hide the large cross | C", "Remove the selected measurement | Del | Finish the drawing first" }));
+
+    const auto count = [&drawing]() { return drawing.gui->getMeasurements().size(); };
+    std::map<QString, K::Check> checks;
+    checks[QStringLiteral("Close the shape")] = [&](const QKeySequence& sequence)
+    {
+        const size_t before = count();
+        if (drawing.overlay->getPoints().empty())
+        {
+            drawCorners();
+        }
+        K::press(drawing.canvas, sequence);
+        AppToolShellFixture::settle();
+        QCOMPARE(count(), before + 1);
+    };
+    checks[QStringLiteral("Show or hide the large cross")] = [&](const QKeySequence& sequence)
+    {
+        const bool isShown = drawing.overlay->isCrossShown();
+        K::press(drawing.canvas, sequence);
+        QCOMPARE(drawing.overlay->isCrossShown(), !isShown);
+        K::press(drawing.canvas, sequence);
+        QCOMPARE(drawing.overlay->isCrossShown(), isShown);
+    };
+    checks[QStringLiteral("Remove the selected measurement")] = [&](const QKeySequence& sequence)
+    {
+        const size_t before = count();
+        drawing.gui->selectRow(0);
+        AppToolShellFixture::settle();
+        QCOMPARE(rows(pageGroup).back(), QStringLiteral("Remove the selected measurement | Del"));
+        QVERIFY(K::focus(drawing.canvas));
+        K::press(drawing.canvas, sequence);
+        AppToolShellFixture::settle();
+        QCOMPARE(count(), before - 1);
+    };
+    checks[QStringLiteral("Remove the measurement")] = [&](const QKeySequence& sequence)
+    {
+        const size_t before = count();
+        QCOMPARE(rows(listGroup), QStringList({ "Remove the measurement | Del" }));
+        pdf::PDFListView* view = drawing.gui->getListView();
+        QVERIFY(K::focus(view));
+        view->setCurrentIndex(view->model()->index(0, 0));
+        AppToolShellFixture::settle();
+        K::press(view, sequence);
+        AppToolShellFixture::settle();
+        QCOMPARE(count(), before - 1);
+    };
+    const QString error = K::run(K::withoutShellKeys(drawing.shell->getKeyGroups()), checks);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    QCOMPARE(count(), size_t(0));
 }
 
 QTEST_MAIN(AppToolMeasureTest)

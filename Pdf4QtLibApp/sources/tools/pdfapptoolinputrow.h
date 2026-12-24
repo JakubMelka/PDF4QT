@@ -25,6 +25,7 @@
 
 #include "pdfappglobal.h"
 #include "pdfapptooldragsource.h"
+#include "pdfapptoolkeys.h"
 
 #include "pdfaccenthue.h"
 #include "pdfcomponentrows.h"
@@ -109,6 +110,10 @@ public:
     explicit PDFAppToolInputRow(QWidget* parent);
     virtual ~PDFAppToolInputRow() override;
 
+    /// The keys of a row of the files: its handler and the list of the dialog Keyboard shortcuts of every tool, whose
+    /// rows can be moved and removed (setDraggable)
+    static PDFAppToolKeyGroup getKeyGroup();
+
     const Content& getContent() const { return m_content; }
     void setContent(const Content& content);
 
@@ -166,6 +171,13 @@ protected:
     virtual void mouseReleaseEvent(QMouseEvent* event) override;
 
 private:
+    /// Ids of the keys of getKeyGroup
+    enum Key
+    {
+        KeyMove,
+        KeyRemove
+    };
+
     void updateChildren();
     void onLinkClicked();
     int getTextLeft() const;

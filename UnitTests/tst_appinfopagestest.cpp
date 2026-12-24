@@ -52,6 +52,8 @@
 #include "pdfdatabasenotifier.h"
 #include "pdfdatabasestatement.h"
 #include "pdfdocumenttoolcatalog.h"
+#include "pdfsettingdefinitions.h"
+#include "pdfsettingsrepository.h"
 #include "pdfsupportvideocatalog.h"
 #include "pdftoolrepository.h"
 #include "pdfwhatsnew.h"
@@ -150,6 +152,14 @@ public:
     {
         navigator()->navigate(pdf::PDFAppRoute::parse(text), pdf::PDFAppNavigationMode::Push);
         settle();
+    }
+
+    /// Developer mode: the video tutorials are offered only while it is on
+    bool setDeveloperMode(bool isOn)
+    {
+        const bool isOk = !context->getSettings().setValue(pdf::PDFSettingKeys::advancedDeveloperMode(), isOn).isError();
+        settle();
+        return isOk;
     }
 
     template<typename Page>
@@ -655,6 +665,10 @@ private slots:
     void videoCatalogSearch();
     void supportFilters_data();
     void supportFilters();
+    void supportVideosNotOffered_data();
+    void supportVideosNotOffered();
+    void supportDeveloperModeChanged();
+    void supportOfferReadAgain();
     void supportRouteInHistory();
     void supportForYou();
     void supportEmptyTexts();
@@ -995,12 +1009,12 @@ void AppInfoPagesTest::buildInfoWithoutStorage()
         const QList<pdf::PDFAppBuildInfoRow> rows = pdf::PDFAppAboutInfo::getBuildRows(&context);
         QCOMPARE(rows.back().value, QStringLiteral("None"));
 
-        // Support reads no used tools and keeps For you empty
+        // Support reads no used tools and, without the settings, offers no video
         pdf::PDFAppSupportPage support(&context);
         QVERIFY(support.getUsedToolIds().isEmpty());
         support.setFilter(QStringLiteral("for-you"), QString());
         QCOMPARE(support.getVisibleVideoCards().size(), 0);
-        QCOMPARE(support.getEmptyText()->text(), QStringLiteral("Tutorials for the tools you use appear here. You have not used any tool yet."));
+        QCOMPARE(support.getEmptyText()->text(), QStringLiteral("The video tutorials are being prepared."));
     }
     qunsetenv("PDF4QT_APP_DATA_DIRECTORY");
 
@@ -1014,7 +1028,8 @@ void AppInfoPagesTest::buildInfoWithoutStorage()
     pdf::PDFAppSupportPage support(nullptr);
     support.refreshUsedTools();
     QVERIFY(support.getUsedToolIds().isEmpty());
-    QCOMPARE(support.getVisibleVideoCards().size(), 12);
+    QCOMPARE(support.getVisibleVideoCards().size(), 0);
+    QCOMPARE(support.getEmptyText()->text(), QStringLiteral("The video tutorials are being prepared."));
 }
 
 void AppInfoPagesTest::buildInfoStorageStateChanged()
@@ -1421,6 +1436,7 @@ void AppInfoPagesTest::languageChange()
     // About, Support and Sponsor show every text in the new language; the state of
     // the page (filter, search text, scroll, focus, build information) is kept
     InfoFixture fixture;
+    QVERIFY(fixture.setDeveloperMode(true));
     fixture.window->resize(1200, 700);
     fixture.window->activateWindow();
     QVERIFY(QTest::qWaitForWindowActive(fixture.window.data()));
@@ -1811,6 +1827,7 @@ void AppInfoPagesTest::supportFilters()
     QFETCH(bool, isEmptyTextShown);
 
     InfoFixture fixture;
+    QVERIFY(fixture.setDeveloperMode(true));
     fixture.navigate(route);
     pdf::PDFAppSupportPage* page = fixture.page<pdf::PDFAppSupportPage>();
     QVERIFY(page);
@@ -1836,9 +1853,205 @@ void AppInfoPagesTest::supportFilters()
     QCOMPARE(page->getChips().size(), 9);
 }
 
+void AppInfoPagesTest::supportVideosNotOffered_data()
+{
+    QTest::addColumn<QString>("route");
+    QTest::addColumn<QString>("checkedChip");
+
+    QTest::newRow("all") << "/support" << "chip-all";
+    QTest::newRow("topic") << "/support?topic=pages" << "chip-pages";
+    QTest::newRow("for you") << "/support?topic=for-you" << "chip-for-you";
+    QTest::newRow("search of a video") << "/support?q=sign" << "chip-all";
+    QTest::newRow("search nothing") << "/support?q=nothing-here" << "chip-all";
+    QTest::newRow("topic and search") << "/support?topic=security&q=sign" << "chip-security";
+}
+
+void AppInfoPagesTest::supportVideosNotOffered()
+{
+    // Developer mode is off by default: the card Video tutorials is whole, only the
+    // videos are missing; one neutral line in their place with any filter
+    QFETCH(QString, route);
+    QFETCH(QString, checkedChip);
+    const QString line = QStringLiteral("The video tutorials are being prepared.");
+
+    InfoFixture fixture;
+    fixture.navigate(route);
+    pdf::PDFAppSupportPage* page = fixture.page<pdf::PDFAppSupportPage>();
+    QVERIFY(page);
+    QCOMPARE(page->getRoute().toString(), route);
+    QCOMPARE(page->getHeaderSubtitle(), QStringLiteral("Get help, watch video tutorials and join the community."));
+
+    QWidget* tutorials = page->findChild<QWidget*>(QStringLiteral("tutorials"));
+    QVERIFY(tutorials && tutorials->isVisible());
+    const QStringList texts = InfoTestHelper::texts(tutorials);
+    QVERIFY(texts.contains(QStringLiteral("Video tutorials")));
+    QVERIFY(texts.contains(QStringLiteral("Short videos organized by topic. The tags on each card open related tutorials.")));
+    QVERIFY(page->getSearchField()->isVisible() && page->getSearchField()->isEnabled());
+    QCOMPARE(page->getSearchField()->text(), pdf::PDFAppRoute::parse(route).getQueryValue(QStringLiteral("q")));
+    QVERIFY(page->getChannelButton()->isVisible() && page->getChannelButton()->isEnabled());
+
+    // Every chip, without a count (a count would promise videos)
+    QCOMPARE(page->getChips().size(), 9);
+    for (QPushButton* chip : page->getChips())
+    {
+        QVERIFY(chip->isVisible() && chip->isEnabled());
+        QCOMPARE(chip->property(pdf::PDFWidgetStyleProperties::CHIP_COUNT).toInt(), -1);
+        QCOMPARE(chip->isChecked(), chip->objectName() == checkedChip);
+    }
+
+    QVERIFY(page->getVisibleVideoCards().isEmpty());
+    QVERIFY(!page->getVideoGrid()->isVisible());
+    QVERIFY(page->getEmptyText()->isVisible());
+    QCOMPARE(page->getEmptyText()->text(), line);
+
+    // The chips and the search field work (the route follows them), the line stays
+    QTest::mouseClick(page->getChip(QStringLiteral("review")), Qt::LeftButton);
+    page->getSearchField()->clear();
+    QTest::keyClicks(page->getSearchField(), QStringLiteral("measure"));
+    InfoFixture::settle();
+    QCOMPARE(fixture.page<pdf::PDFAppSupportPage>(), page);
+    QCOMPARE(fixture.currentTab()->getHistory().getCurrentEntry()->route.toString(), QStringLiteral("/support?topic=review&q=measure"));
+    QVERIFY(page->getVisibleVideoCards().isEmpty());
+    QCOMPARE(page->getEmptyText()->text(), line);
+
+    // The use of a tool, which a video shows, offers nothing either
+    QVERIFY(!fixture.context->getTools().recordUsage(QStringLiteral("pages.merge")).isError());
+    InfoFixture::settle();
+    page->setFilter(QStringLiteral("for-you"), QString());
+    QCOMPARE(page->getUsedToolIds().size(), 1);
+    QCOMPARE(page->getChip(QStringLiteral("for-you"))->property(pdf::PDFWidgetStyleProperties::CHIP_COUNT).toInt(), -1);
+    QVERIFY(page->getVisibleVideoCards().isEmpty());
+    QCOMPARE(page->getEmptyText()->text(), line);
+
+    // Also in the smallest window the line fits into the card
+    fixture.window->resize(720, 480);
+    InfoFixture::settle();
+    QCOMPARE(fixture.homeTab()->getPageScrollArea()->horizontalScrollBar()->maximum(), 0);
+    QVERIFY(tutorials->rect().contains(InfoTestHelper::rectIn(page->getEmptyText(), tutorials)));
+}
+
+void AppInfoPagesTest::supportDeveloperModeChanged()
+{
+    // A change of Developer mode changes the open page at once; the chip, the search
+    // text, the scroll position and the focus stay
+    InfoFixture fixture;
+    fixture.window->resize(800, 480);
+    fixture.window->activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(fixture.window.data()));
+    fixture.navigate(QStringLiteral("/support?topic=pages&q=rot"));
+    QPointer<pdf::PDFAppSupportPage> page = fixture.page<pdf::PDFAppSupportPage>();
+    QVERIFY(page);
+    QPointer<pdf::PDFLineEdit> field = page->getSearchField();
+    field->setFocus(Qt::TabFocusReason);
+    field->setCursorPosition(1);
+    page->setScrollPosition(60);
+    InfoFixture::settle();
+    QCOMPARE(page->getScrollPosition(), 60);
+    QVERIFY(!page->isVideoOffered());
+
+    auto checkState = [&fixture, &page, &field](bool isOffered)
+    {
+        QCOMPARE(fixture.page<pdf::PDFAppSupportPage>(), page.data());
+        QCOMPARE(page->isVideoOffered(), isOffered);
+        QCOMPARE(page->getVisibleVideoCards().size(), isOffered ? 1 : 0);
+        QCOMPARE(page->getVideoGrid()->isVisible(), isOffered);
+        QCOMPARE(page->getEmptyText()->isVisible(), !isOffered);
+        QCOMPARE(page->getEmptyText()->text(), isOffered ? QString() : QStringLiteral("The video tutorials are being prepared."));
+        QCOMPARE(page->getChip(QString())->property(pdf::PDFWidgetStyleProperties::CHIP_COUNT).toInt(), isOffered ? 12 : -1);
+        QCOMPARE(page->getChip(QStringLiteral("pages"))->property(pdf::PDFWidgetStyleProperties::CHIP_COUNT).toInt(), isOffered ? 2 : -1);
+        QCOMPARE(page->getChip(QStringLiteral("forms"))->property(pdf::PDFWidgetStyleProperties::CHIP_COUNT).toInt(), isOffered ? 1 : -1);
+        QCOMPARE(page->getChip(QStringLiteral("for-you"))->property(pdf::PDFWidgetStyleProperties::CHIP_COUNT).toInt(), isOffered ? 0 : -1);
+
+        QCOMPARE(page->getTopic(), QStringLiteral("pages"));
+        QVERIFY(page->getChip(QStringLiteral("pages"))->isChecked());
+        QCOMPARE(page->getSearchText(), QStringLiteral("rot"));
+        QVERIFY(field);
+        QCOMPARE(page->getSearchField(), field.data());
+        QCOMPARE(field->text(), QStringLiteral("rot"));
+        QCOMPARE(field->cursorPosition(), 1);
+        QCOMPARE(fixture.currentTab()->getHistory().getCurrentEntry()->route.toString(), QStringLiteral("/support?topic=pages&q=rot"));
+        QCOMPARE(page->getScrollPosition(), 60);
+        QCOMPARE(QApplication::focusWidget(), field.data());
+    };
+
+    checkState(false);
+    QVERIFY(!QTest::currentTestFailed());
+    QVERIFY(fixture.setDeveloperMode(true));
+    checkState(true);
+    QVERIFY(!QTest::currentTestFailed());
+
+    // Another connection (another window or instance) switches it off
+    pdf::PDFAppContext* context = fixture.context.get();
+    QThread* thread = QThread::create([context]() { (void)context->getSettings().setValue(pdf::PDFSettingKeys::advancedDeveloperMode(), false); });
+    thread->start();
+    thread->wait();
+    delete thread;
+    QTRY_VERIFY_WITH_TIMEOUT(!page->isVideoOffered(), 10000);
+    InfoFixture::settle();
+    checkState(false);
+    QVERIFY(!QTest::currentTestFailed());
+
+    // Restore defaults of the section
+    QVERIFY(fixture.setDeveloperMode(true));
+    checkState(true);
+    QVERIFY(!QTest::currentTestFailed());
+    QVERIFY(!fixture.context->getSettings().restoreDefaults(QStringLiteral("advanced")).isError());
+    InfoFixture::settle();
+    checkState(false);
+    QVERIFY(!QTest::currentTestFailed());
+
+    // Another setting of the section changes nothing
+    QVERIFY(!fixture.context->getSettings().setValue(pdf::PDFSettingKeys::advancedShowTextBlocks(), true).isError());
+    InfoFixture::settle();
+    checkState(false);
+    QVERIFY(!QTest::currentTestFailed());
+
+    // The focus of a card, which goes away, goes to the chip of the filter
+    QVERIFY(fixture.setDeveloperMode(true));
+    page->getVisibleVideoCards().front()->setFocus(Qt::TabFocusReason);
+    QVERIFY(page->getVideoGrid()->isAncestorOf(QApplication::focusWidget()));
+    const int cardScroll = page->getScrollPosition();
+    QVERIFY(fixture.setDeveloperMode(false));
+    QCOMPARE(QApplication::focusWidget(), page->getChip(QStringLiteral("pages")));
+    QCOMPARE(page->getScrollPosition(), qMin(cardScroll, page->getScrollArea()->verticalScrollBar()->maximum()));
+}
+
+void AppInfoPagesTest::supportOfferReadAgain()
+{
+    // Everything changed (a gap of the change log, another database): the page reads the setting again
+    InfoFixture fixture;
+    fixture.navigate(QStringLiteral("/support"));
+    pdf::PDFAppSupportPage* page = fixture.page<pdf::PDFAppSupportPage>();
+    QVERIFY(page);
+    pdf::PDFDatabaseNotifier* notifier = fixture.context->getNotifier();
+    QVERIFY(notifier);
+    notifier->setPollInterval(3600 * 1000);
+
+    // Written by a statement without a transaction of the application: no notification
+    pdf::PDFDatabase* database = fixture.context->getDatabase();
+    bool isWritten = false;
+    QThread* thread = QThread::create([database, &isWritten]()
+    {
+        pdf::PDFDatabaseStatement statement(database->getConnection(), "INSERT INTO setting(key, value, modified) VALUES(?1, 1, 1)");
+        statement.bindText(1, pdf::PDFSettingKeys::advancedDeveloperMode());
+        isWritten = statement.execute();
+    });
+    thread->start();
+    thread->wait();
+    delete thread;
+    QVERIFY(isWritten);
+    InfoFixture::settle();
+    QVERIFY(page->getVisibleVideoCards().isEmpty());
+
+    Q_EMIT notifier->everythingChanged();
+    QCOMPARE(page->getVisibleVideoCards().size(), 12);
+    QVERIFY(!page->getEmptyText()->isVisible());
+}
+
 void AppInfoPagesTest::supportRouteInHistory()
 {
     InfoFixture fixture;
+    QVERIFY(fixture.setDeveloperMode(true));
     fixture.navigate(QStringLiteral("/home"));
     fixture.navigate(QStringLiteral("/support"));
     QPointer<pdf::PDFAppSupportPage> page = fixture.page<pdf::PDFAppSupportPage>();
@@ -1893,6 +2106,7 @@ void AppInfoPagesTest::supportRouteInHistory()
 void AppInfoPagesTest::supportForYou()
 {
     InfoFixture fixture;
+    QVERIFY(fixture.setDeveloperMode(true));
     fixture.navigate(QStringLiteral("/support?topic=for-you"));
     pdf::PDFAppSupportPage* page = fixture.page<pdf::PDFAppSupportPage>();
     QVERIFY(page);
@@ -1953,6 +2167,7 @@ void AppInfoPagesTest::supportForYou()
 void AppInfoPagesTest::supportEmptyTexts()
 {
     InfoFixture fixture;
+    QVERIFY(fixture.setDeveloperMode(true));
     fixture.navigate(QStringLiteral("/support?topic=for-you"));
     pdf::PDFAppSupportPage* page = fixture.page<pdf::PDFAppSupportPage>();
     QVERIFY(page);
@@ -1992,6 +2207,7 @@ void AppInfoPagesTest::supportEmptyTexts()
 void AppInfoPagesTest::supportNotificationTopics()
 {
     InfoFixture fixture;
+    QVERIFY(fixture.setDeveloperMode(true));
     fixture.navigate(QStringLiteral("/support"));
     pdf::PDFAppSupportPage* page = fixture.page<pdf::PDFAppSupportPage>();
     QVERIFY(page);
@@ -2114,6 +2330,7 @@ void AppInfoPagesTest::supportSanitizeRouteLength()
 void AppInfoPagesTest::supportTagsAndLinks()
 {
     InfoFixture fixture;
+    QVERIFY(fixture.setDeveloperMode(true));
     fixture.navigate(QStringLiteral("/support?topic=forms"));
     pdf::PDFAppSupportPage* page = fixture.page<pdf::PDFAppSupportPage>();
     QVERIFY(page);
@@ -2165,6 +2382,7 @@ void AppInfoPagesTest::supportRandomQueries()
 {
     // Random search texts (also invisible and right-to-left characters) never crash
     InfoFixture fixture;
+    QVERIFY(fixture.setDeveloperMode(true));
     fixture.navigate(QStringLiteral("/support"));
     QPointer<pdf::PDFAppSupportPage> page = fixture.page<pdf::PDFAppSupportPage>();
     QVERIFY(page);
@@ -2197,7 +2415,13 @@ void AppInfoPagesTest::infoPagePartsDeleted()
 {
     // Parts of the pages deleted by the application: the pages forget them and
     // keep working with the rest
-    pdf::PDFAppSupportPage support(nullptr);
+    // (a context without a window: the parts are deleted synchronously on purpose)
+    pdf::PDFAppContext context(pdf::PDFAppCommandLine::parse({ QStringLiteral("PDF4QT"), QStringLiteral("--portable") }, QDir::currentPath()));
+    pdf::PDFDatabaseOptions options;
+    options.memoryName = QStringLiteral("/pdf4qt-infopages-parts-%1").arg(QCoreApplication::applicationPid());
+    context.open(options);
+    QVERIFY(!context.getSettings().setValue(pdf::PDFSettingKeys::advancedDeveloperMode(), true).isError());
+    pdf::PDFAppSupportPage support(&context);
     QVERIFY(!support.getChip(QStringLiteral("bogus")));
     QVERIFY(!support.getVideoCard(QStringLiteral("bogus")));
     delete support.getQuickActions().front();
@@ -2363,6 +2587,7 @@ void AppInfoPagesTest::geometrySupport()
 {
     // pdf4qt-support 116:2419: four tiles of 282.5 (gap 12), the tutorials card
     InfoFixture fixture;
+    QVERIFY(fixture.setDeveloperMode(true));
     fixture.hideBanner();
     fixture.window->resize(1440, 1038);
     fixture.navigate(QStringLiteral("/support"));
@@ -2460,6 +2685,7 @@ void AppInfoPagesTest::pixels()
     using Role = pdf::PDFAccentHueColors::Role;
 
     InfoFixture fixture;
+    QVERIFY(fixture.setDeveloperMode(true));
     fixture.window->resize(1440, 1172);
     pdf::PDFThemeManager::getInstance()->setScheme(isDark ? Color::Scheme::Dark : Color::Scheme::Light);
 
@@ -2511,6 +2737,22 @@ void AppInfoPagesTest::pixels()
     QVERIFY(Helper::isClose(Helper::pixel(image, Helper::rectIn(tutorials, support).topLeft() + QPoint(500, 8)), Helper::token(Color::BgSurface)));
     QPushButton* all = support->getChip(QString());
     QVERIFY(!Helper::isClose(Helper::pixel(image, Helper::rectIn(all, support).topLeft() + QPoint(4, 16)), Helper::token(Color::BgAccent)));
+
+    // Without the videos: the neutral line is text/tertiary on the surface of the card
+    QVERIFY(fixture.setDeveloperMode(false));
+    image = Helper::render(support, devicePixelRatio);
+    QCOMPARE(Helper::countLeakPixels(image), 0);
+    const QRect lineRect = Helper::rectIn(support->getEmptyText(), support);
+    int textPixels = 0;
+    for (int y = lineRect.top(); y < lineRect.bottom(); ++y)
+    {
+        for (int x = lineRect.left(); x < lineRect.right(); ++x)
+        {
+            textPixels += Helper::isClose(Helper::pixel(image, QPoint(x, y)), Helper::token(Color::TextTertiary), 24) ? 1 : 0;
+        }
+    }
+    QVERIFY(textPixels > 20);
+    QVERIFY(Helper::isClose(Helper::pixel(image, lineRect.topLeft() + QPoint(4, 4)), Helper::token(Color::BgSurface)));
 }
 
 void AppInfoPagesTest::themeChange()
@@ -2533,6 +2775,7 @@ void AppInfoPagesTest::themeChange()
 void AppInfoPagesTest::rightToLeft()
 {
     InfoFixture fixture;
+    QVERIFY(fixture.setDeveloperMode(true));
     QApplication::setLayoutDirection(Qt::RightToLeft);
     fixture.navigate(QStringLiteral("/about"));
     pdf::PDFAppAboutPage* about = fixture.page<pdf::PDFAppAboutPage>();
@@ -2586,6 +2829,7 @@ void AppInfoPagesTest::rightToLeft()
 void AppInfoPagesTest::minimalWindow()
 {
     InfoFixture fixture;
+    QVERIFY(fixture.setDeveloperMode(true));
     fixture.window->resize(720, 480);
     InfoFixture::settle();
 
@@ -2680,6 +2924,7 @@ void AppInfoPagesTest::keyboard()
 void AppInfoPagesTest::accessibleNames()
 {
     InfoFixture fixture;
+    QVERIFY(fixture.setDeveloperMode(true));
     for (const QString& route : { QStringLiteral("/about"), QStringLiteral("/support"), QStringLiteral("/sponsor") })
     {
         fixture.navigate(route);
@@ -3637,6 +3882,10 @@ void AppInfoPagesTest::columnsScrollBarAtThreshold()
 void AppInfoPagesTest::pagesShrinkAndGrow_data()
 {
     QTest::addColumn<QString>("route");
+    QTest::addColumn<bool>("isDeveloperMode");
+
+    // The page Support with the videos and (below) without them
+    QTest::newRow("/support with videos") << QStringLiteral("/support") << true;
 
     QStringList routes = { QStringLiteral("/home"), QStringLiteral("/open"), QStringLiteral("/recent"), QStringLiteral("/about"),
                            QStringLiteral("/support"), QStringLiteral("/sponsor"), QStringLiteral("/whats-new"), QStringLiteral("/whats-new/1.6.0/notes"),
@@ -3649,7 +3898,7 @@ void AppInfoPagesTest::pagesShrinkAndGrow_data()
     }
     for (const QString& route : routes)
     {
-        QTest::newRow(qPrintable(route)) << route;
+        QTest::newRow(qPrintable(route)) << route << false;
     }
 }
 
@@ -3660,9 +3909,11 @@ void AppInfoPagesTest::pagesShrinkAndGrow()
     // horizontal scroll bar at any width of at least the minimal window, the
     // helpers arranged by their widths, the same arrangement at the same width
     QFETCH(QString, route);
+    QFETCH(bool, isDeveloperMode);
 
     // The banner of the portable mode stays (its buttons go below its text in a narrow page)
     InfoFixture fixture;
+    QVERIFY(fixture.setDeveloperMode(isDeveloperMode));
     fixture.navigate(route);
     QPointer<pdf::PDFAppPage> page = fixture.currentPage();
     QVERIFY(page);
@@ -3992,8 +4243,14 @@ void AppInfoPagesTest::screenshots()
         QString route;
         QString name;
         QSize size;
+        bool isDeveloperMode = true;
     };
-    const Shot shots[] = { { QStringLiteral("/about"), QStringLiteral("about"), QSize(1440, 1067) },
+    const Shot shots[] = { { QStringLiteral("/support"), QStringLiteral("support-no-videos"), QSize(1440, 1038), false },
+                           { QStringLiteral("/support?topic=pages&q=rotate"), QStringLiteral("support-no-videos-narrow"), QSize(800, 900), false },
+                           { QStringLiteral("/support"), QStringLiteral("support-narrow"), QSize(800, 900) },
+                           { QStringLiteral("/whats-new/2.0.0.0"), QStringLiteral("whats-new"), QSize(1440, 1900) },
+                           { QStringLiteral("/whats-new/2.0.0.0"), QStringLiteral("whats-new-narrow"), QSize(800, 1900) },
+ { QStringLiteral("/about"), QStringLiteral("about"), QSize(1440, 1067) },
                            { QStringLiteral("/support"), QStringLiteral("support"), QSize(1440, 1038) },
                            { QStringLiteral("/support?topic=for-you"), QStringLiteral("support-for-you"), QSize(1440, 1038) },
                            { QStringLiteral("/sponsor"), QStringLiteral("sponsor"), QSize(1440, 1172) },
@@ -4003,6 +4260,7 @@ void AppInfoPagesTest::screenshots()
 
     for (const Shot& shot : shots)
     {
+        QVERIFY(fixture.setDeveloperMode(shot.isDeveloperMode));
         fixture.window->resize(shot.size);
         fixture.navigate(shot.route);
         QVERIFY(fixture.currentPage());

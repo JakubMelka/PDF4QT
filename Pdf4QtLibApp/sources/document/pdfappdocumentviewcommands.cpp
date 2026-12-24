@@ -26,7 +26,9 @@
 #include "pdfappcontext.h"
 #include "pdfappdocument.h"
 #include "pdfappdocumentview.h"
+#include "pdfappdocumenttab.h"
 #include "pdfappmainwindow.h"
+#include "pdfappshortcutsdialog.h"
 #include "pdfsettingdefinitions.h"
 
 #include "pdfdrawspacecontroller.h"
@@ -124,6 +126,13 @@ int PDFAppDocumentViewCommandHandler::getCanvasTool(const QString& commandId)
 void PDFAppDocumentViewCommandHandler::execute(const QString& commandId)
 {
     using C = PDFAppCommands;
+
+    if (commandId == C::shortcuts())
+    {
+        // The dialog of the window about the content of this tab
+        PDFAppShortcutsDialog::open(getTab());
+        return;
+    }
 
     PDFAppDocumentView* view = getView();
     PDFDrawWidgetProxy* proxy = view ? view->getProxy() : nullptr;
@@ -226,9 +235,44 @@ void PDFAppDocumentViewCommandHandler::execute(const QString& commandId)
     }
 }
 
+bool PDFAppDocumentViewCommandHandler::isCanvasCommand(const QString& commandId)
+{
+    using C = PDFAppCommands;
+    return getProxyOperation(commandId) >= 0 || getViewLayout(commandId) >= 0 || getCanvasTool(commandId) >= 0 || commandId == C::actualSize() ||
+           commandId == C::firstPageRight() || commandId == C::copy() || commandId == C::selectAll() || commandId == C::deselect() || commandId == C::goToPage() ||
+           commandId == C::addBookmark() || commandId == C::nextBookmark() || commandId == C::previousBookmark() || commandId == C::findNext() || commandId == C::findPrevious();
+}
+
+PDFAppCommandAvailability PDFAppDocumentViewCommandHandler::getRefusal(const QString& commandId) const
+{
+    using C = PDFAppCommands;
+
+    // The Go to panel and the full screen: never while a tool with its own toolbar is open (isEnabled)
+    const PDFAppDocumentView* view = getView();
+    if (!view || (commandId == C::goToPage() && view->isToolToolbarShown()) || commandId == C::fullScreen())
+    {
+        return PDFAppCommandAvailability::neverHere();
+    }
+    if (commandId == C::copy())
+    {
+        return PDFAppCommandAvailability::unavailable(tr("Select text or an annotation first"));
+    }
+    if (commandId == C::deselect())
+    {
+        return PDFAppCommandAvailability::unavailable(tr("Nothing is selected"));
+    }
+    return PDFAppCommandAvailability::unavailable(view->getPageCount() > 0 ? QString() : PDFAppCommandReasons::noPages());
+}
+
 bool PDFAppDocumentViewCommandHandler::isEnabled(const QString& commandId) const
 {
     using C = PDFAppCommands;
+
+    // The list of the shortcuts needs no ready document
+    if (commandId == C::shortcuts())
+    {
+        return getTab() != nullptr;
+    }
 
     if (!BaseClass::isEnabled(commandId))
     {

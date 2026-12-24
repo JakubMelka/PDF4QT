@@ -30,6 +30,7 @@
 #include "apptestcertificatefolders.h"
 #include "apptestcertificates.h"
 #include "apptoolshellfixture.h"
+#include "toolkeystester.h"
 
 #include "pdfappdocumentsearch.h"
 #include "pdfappdocumentsignatures.h"
@@ -413,6 +414,7 @@ class AppToolSignatureTest : public QObject
 
 private Q_SLOTS:
     void initTestCase();
+    void listedKeys();
     void cleanupTestCase();
     void registered();
     void signStart();
@@ -1976,6 +1978,61 @@ void AppToolSignatureTest::leaveAsksAboutDrawing()
     shell->cancel();
     AppToolShellFixture::settle();
     QVERIFY(!shell);
+}
+
+void AppToolSignatureTest::listedKeys()
+{
+    // The dialog Keyboard shortcuts in Sign with Certificate: the keys of the drawing (they are sent in
+    // UnitTestsAppToolSignByHand listedKeys, the part is the same) while the signature is visible, and why the signature
+    // cannot be saved yet. Add Timestamp has no drawing
+    using K = pdftest::ToolKeysTester;
+    const QString toolGroup = QStringLiteral("In the tool");
+    const QString pageGroup = QStringLiteral("On the page");
+    const QString listGroup = QStringLiteral("In the list of the elements");
+    {
+        // The certificates of the folders of the test only: one is chosen by the tool and waits for its password
+        AppTestCertificateFolders folders;
+        QVERIFY(!AppTestCertificateFolders::create(folders.getApplicationFolder(), QStringLiteral("jane_novak.pfx"), QStringLiteral("Jane Novak"), H::password(), 2048).isEmpty());
+        AppToolShellFixture fixture;
+        PDFDocumentToolShell* shell = H::open(fixture, Tool::Mode::Sign);
+        QVERIFY(H::gui(shell));
+        QCOMPARE(K::getRows(shell->getKeyGroups(), toolGroup), QStringList({ "Save Signed Copy | Ctrl+Enter | Enter the password first", "Close the tool | Esc" }));
+    }
+    {
+        AppTestCertificateFolders folders;
+        AppToolShellFixture fixture;
+        PDFDocumentToolShell* shell = H::open(fixture, Tool::Mode::Sign);
+        PDFAppToolGUISignature* gui = H::gui(shell);
+        QVERIFY(gui);
+        const auto rows = [shell](const QString& group) { return K::getRows(shell->getKeyGroups(), group); };
+        QCOMPARE(rows(toolGroup), QStringList({ "Save Signed Copy | Ctrl+Enter | Choose a certificate first", "Close the tool | Esc" }));
+        QCOMPARE(rows(pageGroup).front(), QStringLiteral("Select all the elements | Ctrl+A | Nothing drawn yet"));
+
+        pdf::PDFPageDrawing::Element line;
+        line.kind = pdf::PDFPageDrawing::Kind::Line;
+        line.pageIndex = 0;
+        line.points = { QPointF(300, 130), QPointF(500, 130) };
+        gui->getDrawingPart()->setDrawing(pdf::PDFPageDrawing({ line }));
+        AppToolShellFixture::settle();
+        QCOMPARE(rows(pageGroup).front(), QStringLiteral("Select all the elements | Ctrl+A"));
+        QCOMPARE(shell->getKeyGroups()[1].place, pdf::PDFAppToolKeyGroup::Place::Canvas);
+
+        // An invisible signature hides the drawing: Ctrl+A is Select all of the document again
+        QTest::mouseClick(gui->getAppearanceRow(QString::fromLatin1(Tool::APPEARANCE_INVISIBLE)), Qt::LeftButton);
+        AppToolShellFixture::settle();
+        QCOMPARE(rows(pageGroup).front(), QStringLiteral("Select all the elements | Ctrl+A | Choose Visible first"));
+        QCOMPARE(rows(listGroup).front(), QStringLiteral("Remove the element | Del | Choose Visible first"));
+        QCOMPARE(shell->getKeyGroups()[1].place, pdf::PDFAppToolKeyGroup::Place::Part);
+    }
+
+    AppToolShellFixture fixture;
+    PDFDocumentToolShell* shell = H::open(fixture, Tool::Mode::Timestamp);
+    PDFAppToolGUISignature* gui = H::gui(shell);
+    QVERIFY(gui);
+    gui->getAuthorityPart()->setUrl(QStringLiteral("no address"));
+    AppToolShellFixture::settle();
+    QCOMPARE(K::getGroupTitles(shell->getKeyGroups()), QStringList({ toolGroup }));
+    QCOMPARE(K::getRows(shell->getKeyGroups(), toolGroup), QStringList({ "Save Timestamped Copy | Ctrl+Enter | The address is not valid", "Close the tool | Esc" }));
 }
 
 QTEST_MAIN(AppToolSignatureTest)

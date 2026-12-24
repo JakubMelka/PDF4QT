@@ -21,6 +21,7 @@
 // SOFTWARE.
 
 #include "pdfapptoolgui_ocrbatch.h"
+#include "pdfappcommandavailability.h"
 #include "pdfappcontext.h"
 #include "pdfappdocumentdialogs.h"
 #include "pdfappfiledrop.h"
@@ -1441,6 +1442,49 @@ bool PDFAppToolGUIOcrBatch::isConfirmEnabled() const
     // the start; the status text says it)
     return m_job && m_job->getFileCount() > 0 && !m_job->isRunning() && !m_isStartRequested && !m_overwriteQuestion && !m_isFolderScanned &&
            getBlock() == PDFOCRBatchBlock::None && !isResultCurrent();
+}
+
+QString PDFAppToolGUIOcrBatch::getConfirmRefusalReason() const
+{
+    // The status bar says the same in a sentence (getStatusText)
+    if (!m_job)
+    {
+        return BaseClass::getConfirmRefusalReason();
+    }
+    if (m_job->isRunning() || m_isStartRequested)
+    {
+        return PDFAppCommandReasons::operationRunning();
+    }
+    if (m_isFolderScanned)
+    {
+        return tr("The folder is being read");
+    }
+    if (m_job->getFileCount() <= 0)
+    {
+        return tr("Add a file first");
+    }
+    if (isResultCurrent())
+    {
+        return tr("The batch is finished");
+    }
+    switch (getBlock())
+    {
+        case PDFOCRBatchBlock::NoOutput:
+            return tr("Choose what to write first");
+        case PDFOCRBatchBlock::InvalidSuffix:
+            return tr("Correct the suffix first");
+        case PDFOCRBatchBlock::InvalidFolder:
+            return tr("Choose the folder first");
+        case PDFOCRBatchBlock::NoLanguage:
+            return tr("Check a language first");
+        case PDFOCRBatchBlock::EngineUnavailable:
+            return tr("The OCR engine is not available");
+        case PDFOCRBatchBlock::MissingModels:
+            return tr("Install the language models first");
+        default:
+            break;
+    }
+    return BaseClass::getConfirmRefusalReason();
 }
 
 QString PDFAppToolGUIOcrBatch::getStatusText() const

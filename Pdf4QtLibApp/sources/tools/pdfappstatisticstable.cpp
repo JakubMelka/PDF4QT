@@ -439,27 +439,44 @@ void PDFAppStatisticsTable::mousePressEvent(QMouseEvent* event)
     BaseClass::mousePressEvent(event);
 }
 
+PDFAppToolKeyGroup PDFAppStatisticsTable::getKeyGroup()
+{
+    PDFAppToolKeyGroup group(tr("In the table"), tr("Click a row first"), PDFAppToolKeyGroup::Place::Part);
+    group.add(KeyPrevious, tr("Previous row"), { QKeySequence(Qt::Key_Up) });
+    group.add(KeyNext, tr("Next row"), { QKeySequence(Qt::Key_Down) });
+    group.add(KeyFirst, tr("First row"), { QKeySequence(Qt::Key_Home) });
+    group.add(KeyLast, tr("Last row"), { QKeySequence(Qt::Key_End) });
+    return group;
+}
+
 void PDFAppStatisticsTable::keyPressEvent(QKeyEvent* event)
 {
+    const PDFAppToolKeyGroup group = getKeyGroup();
+    const PDFAppToolKey* key = group.findKey(event);
+    if (!key)
+    {
+        BaseClass::keyPressEvent(event);
+        return;
+    }
+
     const int count = int(m_rows.size());
     int row = m_selectedRow;
-    switch (event->key())
+    switch (key->id)
     {
-        case Qt::Key_Up:
+        case KeyPrevious:
             row = qMax(0, row - 1);
             break;
-        case Qt::Key_Down:
+        case KeyNext:
             row = qMin(count - 1, row + 1);
             break;
-        case Qt::Key_Home:
+        case KeyFirst:
             row = 0;
             break;
-        case Qt::Key_End:
+        case KeyLast:
             row = count - 1;
             break;
         default:
-            BaseClass::keyPressEvent(event);
-            return;
+            break;
     }
 
     event->accept();

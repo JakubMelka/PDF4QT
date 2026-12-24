@@ -28,6 +28,7 @@
 // (PDFDocumentToolStatistics::writeOutput, package P1a).
 
 #include "apptoolshellfixture.h"
+#include "toolkeystester.h"
 
 #include "pdfappdocument.h"
 #include "pdfappdocumenttab.h"
@@ -205,6 +206,7 @@ class AppToolStatisticsTest : public QObject
 
 private slots:
     void initTestCase();
+    void listedKeys();
     void cleanupTestCase();
     void byFunctionFrame();
     void byTypeWithoutRecalculation();
@@ -588,6 +590,45 @@ void AppToolStatisticsTest::screenshots()
         fixture.closeMessageBoxes();
         QVERIFY2(leaks.isEmpty(), qPrintable(leaks.join(QStringLiteral(", "))));
     }
+}
+
+void AppToolStatisticsTest::listedKeys()
+{
+    // The keys of the table (tool-review-statistics.md, step 3) in the dialog Keyboard shortcuts, each sent to the table
+    using H = AppToolStatisticsTestHelper;
+    using K = pdftest::ToolKeysTester;
+    const QString group = QStringLiteral("In the table");
+    StatisticsTestRegistration registration;
+    AppToolShellFixture fixture;
+    pdf::PDFDocumentToolShell* shell = H::openTool(fixture);
+    pdf::PDFAppToolGUIStatistics* gui = H::gui(shell);
+    QVERIFY(gui);
+    QVERIFY(H::waitForStatistics(gui));
+    AppToolShellFixture::settle();
+    QCOMPARE(K::getRows(shell->getKeyGroups(), group), QStringList({ "Previous row | Up", "Next row | Down", "First row | Home", "Last row | End" }));
+
+    pdf::PDFAppStatisticsTable* table = gui->getTable();
+    const int lastRow = int(table->getRows().size()) - 1;
+    QVERIFY(lastRow > 5);
+    QVERIFY(K::focus(table));
+    const auto check = [&](int row)
+    {
+        return [table, row](const QKeySequence& sequence)
+        {
+            table->setSelectedRow(4);
+            K::press(table, sequence);
+            QCOMPARE(table->getSelectedRow(), row);
+        };
+    };
+    const std::map<QString, K::Check> checks = { { QStringLiteral("Previous row"), check(3) }, { QStringLiteral("Next row"), check(5) },
+                                                 { QStringLiteral("First row"), check(0) }, { QStringLiteral("Last row"), check(lastRow) } };
+    const QString error = K::run(K::withoutShellKeys(shell->getKeyGroups()), checks);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    // A key with a modifier is another key
+    table->setSelectedRow(4);
+    QTest::keyClick(table, Qt::Key_Home, Qt::ControlModifier);
+    QCOMPARE(table->getSelectedRow(), 4);
 }
 
 QTEST_MAIN(AppToolStatisticsTest)

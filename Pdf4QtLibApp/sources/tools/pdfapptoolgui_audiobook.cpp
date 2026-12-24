@@ -1962,24 +1962,72 @@ bool PDFAppToolGUIAudioBook::eventFilter(QObject* watched, QEvent* event)
         // The keys of the list: the edit runs from the event loop, after the view has finished its
         // event (the edit emits signals, whose slots may delete the view)
         const QKeyEvent* keyEvent = static_cast<const QKeyEvent*>(event);
-        const Qt::KeyboardModifiers modifiers = keyEvent->modifiers() & (Qt::ShiftModifier | Qt::AltModifier | Qt::ControlModifier);
-        if (keyEvent->key() == Qt::Key_Delete && modifiers == Qt::NoModifier)
+        const PDFAppToolKeyGroup keyGroup = getKeyGroup();
+        const PDFAppToolKey* key = keyGroup.findKey(keyEvent);
+        switch (key ? key->id : -1)
         {
-            QMetaObject::invokeMethod(this, &PDFAppToolGUIAudioBook::onDeleteShortcut, Qt::QueuedConnection);
-            return true;
-        }
-        if (keyEvent->key() == Qt::Key_Delete && modifiers == Qt::ShiftModifier)
-        {
-            QMetaObject::invokeMethod(this, &PDFAppToolGUIAudioBook::onShiftDeleteShortcut, Qt::QueuedConnection);
-            return true;
-        }
-        if ((keyEvent->key() == Qt::Key_Up || keyEvent->key() == Qt::Key_Down) && modifiers == Qt::AltModifier)
-        {
-            QMetaObject::invokeMethod(this, keyEvent->key() == Qt::Key_Up ? &PDFAppToolGUIAudioBook::moveSelectionUp : &PDFAppToolGUIAudioBook::moveSelectionDown, Qt::QueuedConnection);
-            return true;
+            case KeySkip:
+                QMetaObject::invokeMethod(this, &PDFAppToolGUIAudioBook::onDeleteShortcut, Qt::QueuedConnection);
+                return true;
+
+            case KeyRead:
+                QMetaObject::invokeMethod(this, &PDFAppToolGUIAudioBook::onShiftDeleteShortcut, Qt::QueuedConnection);
+                return true;
+
+            case KeyMove:
+                QMetaObject::invokeMethod(this, keyEvent->key() == Qt::Key_Up ? &PDFAppToolGUIAudioBook::moveSelectionUp : &PDFAppToolGUIAudioBook::moveSelectionDown, Qt::QueuedConnection);
+                return true;
+
+            default:
+                // Ctrl+A is the key of the item view
+                break;
         }
     }
     return BaseClass::eventFilter(watched, event);
+}
+
+PDFAppToolKeyGroup PDFAppToolGUIAudioBook::getKeyGroup()
+{
+    PDFAppToolKeyGroup group(tr("In the text stream"), tr("Click an item of the list first"), PDFAppToolKeyGroup::Place::Part);
+    group.add(KeySkip, tr("Skip the selected items"), { QKeySequence(Qt::Key_Delete) });
+    group.add(KeyRead, tr("Read the skipped items again"), { QKeySequence(Qt::SHIFT | Qt::Key_Delete) });
+    group.add(KeyMove, tr("Move the items up or down"), PDFAppToolKey::getVerticalArrows(Qt::AltModifier));
+    group.add(KeySelectAll, tr("Select all the items"), { QKeySequence(QKeySequence::SelectAll) });
+    return group;
+}
+
+std::vector<PDFAppToolKeyGroup> PDFAppToolGUIAudioBook::getKeyGroups() const
+{
+    PDFAppToolKeyGroup toolGroup = PDFAppToolKeyGroup::createToolGroup();
+    const PDFAppAudioBookOverlay* overlay = getOverlay();
+    if (overlay && overlay->isRectangleMode())
+    {
+        // handleEscape; without Select by rectangle the shell closes the tool
+        toolGroup.add(tr("End the selection by rectangle"), QKeySequence(Qt::Key_Escape));
+    }
+
+    PDFAppToolKeyGroup listGroup = getKeyGroup();
+    const PDFDocumentToolShell* shell = getShell();
+    if (shell && shell->getState() != PDFDocumentToolShell::State::Editing)
+    {
+        listGroup.setUnavailable(PDFAppCommandReasons::operationRunning());
+    }
+    else if (!m_itemModel || m_itemModel->isBuilding() || isBuildingStream())
+    {
+        listGroup.setUnavailable(tr("The text is being read"));
+    }
+    else if (m_itemModel->getItemCount() == 0)
+    {
+        listGroup.setUnavailable(tr("No text in the document"));
+    }
+    else if (m_itemModel->getSelection().empty())
+    {
+        for (PDFAppToolKey& key : listGroup.keys)
+        {
+            key.setAvailable(key.id == KeySelectAll, tr("Select an item first"));
+        }
+    }
+    return { std::move(toolGroup), std::move(listGroup) };
 }
 
 // --------------------------------------------------------- list, overlay, popovers
@@ -3268,6 +3316,19 @@ bool PDFAppToolGUIAudioBook::isConfirmEnabled() const
 {
     // A voice, a stream with a read item (341:11665 disables Create Audio Book)
     return BaseClass::isConfirmEnabled() && !m_voices.empty() && m_itemModel && !m_itemModel->isBuilding() && !isBuildingStream() && m_itemModel->getReadCount() > 0;
+}
+
+QString PDFAppToolGUIAudioBook::getConfirmRefusalReason() const
+{
+    if (m_voices.empty())
+    {
+        return tr("No voice is installed");
+    }
+    if (!m_itemModel || m_itemModel->isBuilding() || isBuildingStream())
+    {
+        return tr("The text is being read");
+    }
+    return m_itemModel->getReadCount() == 0 ? tr("Every item is skipped") : BaseClass::getConfirmRefusalReason();
 }
 
 QString PDFAppToolGUIAudioBook::getStatusText() const

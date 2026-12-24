@@ -54,8 +54,8 @@ namespace pdf
 class PDFAppCancelFlag;
 
 /// The GUI of Document Report (plan of step 7 of phase 2, 4.4; Figma 484:15472 … 484:20937): the toolbar Kind
-/// (Report / Structure as XML, 484:15916), Format (Text / HTML / XML, 484:16401), Dates (Short / Long / ISO / RFC
-/// 2822, 497:20544), Close and Create Report / Export XML; the left panel the nine sections (a check box writes
+/// (Report / Structure as XML, 484:15916), Format (Text / HTML / XML, 484:16401, and PDF), Dates (Short / Long / ISO / RFC
+/// 2822, 497:20544), Close and Create Report / Export XML; the left panel the sections (a check box writes
 /// the parameter, a click on the row shows its section in the preview; a section the document has nothing of is
 /// Disabled with its reason - PDFDocumentReport::getEmptySectionReason, FD-8) and the page selection; for XML the
 /// description and the callout "The file can be large" (484:18196); the canvas the preview (PDFAppReportPreview)
@@ -63,7 +63,8 @@ class PDFAppCancelFlag;
 /// a PDFAppCancelFlag; the model is built in the GUI thread by createModel with PDFAppToolValueFormatter), a new
 /// request after a short rest cancels the old job; the XML preview the first lines of PDFDocumentXmlExport; the
 /// right panel Output (and the four XML options). Create Report runs the core tool: its file opens the dialog of
-/// the export (484:18811, R7-13 FileOnly with "Open the report when it is saved"); the tool keeps its result
+/// the export (484:18811, R7-13 FileOnly with "Open the report when it is saved"; a PDF opens in a new tab, as the
+/// report of Compare Documents); the tool keeps its result
 /// (Create Report Disabled until the document or a setting changes, R7-2). JavaScript, XMP and the data of the
 /// streams are an extraction (Q7.2): the run asks bit 5 by getRunPermissions (the owner password offered).
 ///
@@ -111,7 +112,7 @@ public:
     /// Registers the core tool and this GUI (PDFAppBuiltinTools::registerAll)
     static void registerReportTools();
 
-    /// The opener of the saved reports (nullptr = the program of the system)
+    /// The opener of the saved reports but PDF (nullptr = the program of the system)
     static void setFileOpener(FileOpener opener);
 
     virtual QWidget* createCanvasPage(QWidget* parent) override;
@@ -119,12 +120,14 @@ public:
     virtual QString getConfirmText() const override;
     virtual QString getConfirmIconName() const override;
     virtual bool isConfirmEnabled() const override;
+    virtual QString getConfirmRefusalReason() const override;
     virtual QString getStatusText() const override;
     virtual bool hasOwnStatusItems() const override { return true; }    ///< K7.27: no page, no zoom item
     virtual QString getRunningStatusText(const QString& stepText) const override;
     virtual QString getRunningTitle(int percentage) const override;
     virtual std::vector<PDFSecurityHandler::Permission> getRunPermissions() const override;
     virtual QVariantMap getRunParameters() const override;
+    virtual void prepareEnvironment(PDFAppToolRunEnvironment* environment) const override;
     virtual void fillResultInput(PDFAppToolResultInput* input) const override;
     virtual bool isResultKeptInTool() const override { return true; }
     virtual void onResultKept(const PDFDocumentToolResult& result) override;

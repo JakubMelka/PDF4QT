@@ -115,9 +115,6 @@ public:
     /// Width of the panels View and Shape (edit-content-v2-menus-view, -menus-shape)
     static constexpr int VIEW_PANEL_WIDTH = 260;
 
-    /// The place of Shape among the tool buttons (the order of the tool entries of the toolbar)
-    static constexpr int SHAPE_ORDER = 400;
-
     /// The objects of the content (as the facts of the writer count them): a text object, a path, an image, a use of
     /// a form, a shading, an opaque part. Groups and marked content hold objects, state runs and marked points are no
     /// objects. Bounded by the nodes of the container (one visit each, an explicit stack: the tree is no graph).
@@ -478,8 +475,7 @@ QWidget* PDFAppToolGUIContent::createToolActions(QWidget* parent)
     const std::vector<const PDFAppEditContentToolEntry*> shapes = registry->getTools(PDFAppEditContentToolEntry::Place::ShapeMenu);
     for (const PDFAppEditContentToolEntry* tool : registry->getTools(PDFAppEditContentToolEntry::Place::Toolbar))
     {
-        // Shape lies at the order 400 among the tool buttons (Select 100, Text 200, Image 300, Shape 400, Pen 500)
-        if (!hasShapeMenu && !shapes.empty() && tool->getOrder() > H::SHAPE_ORDER)
+        if (!hasShapeMenu && !shapes.empty() && tool->getOrder() > PDFAppEditContentToolEntry::SHAPE_MENU_ORDER)
         {
             addShapeMenu(&builder, shapes);
             hasShapeMenu = true;
@@ -1180,6 +1176,26 @@ bool PDFAppToolGUIContent::handleDocumentCommand(const QString& commandId)
 {
     // The work runs from the event loop (the context queues it): nothing of the GUI is used after the call
     return m_context && m_context->handleApplicationCommand(commandId);
+}
+
+std::vector<PDFAppToolKeyGroup> PDFAppToolGUIContent::getKeyGroups() const
+{
+    return PDFAppEditContentKeyboard::getKeyGroups(m_context.data());
+}
+
+QString PDFAppToolGUIContent::getDocumentCommandReason(const QString& commandId) const
+{
+    return PDFAppEditContentKeyboard::getCommandRefusalReason(m_context.data(), commandId);
+}
+
+QString PDFAppToolGUIContent::getCommandKeyReason(const QString& commandId, const QKeySequence& sequence) const
+{
+    return PDFAppEditContentKeyboard::getCommandKeyReason(m_context.data(), commandId, sequence);
+}
+
+QString PDFAppToolGUIContent::getConfirmRefusalReason() const
+{
+    return tr("No changes to apply");
 }
 
 PDFAppToolSaveQuestion PDFAppToolGUIContent::getSaveQuestion() const

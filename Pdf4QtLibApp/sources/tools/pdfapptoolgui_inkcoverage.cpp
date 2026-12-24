@@ -964,6 +964,11 @@ bool PDFAppToolGUIInkCoverage::isConfirmEnabled() const
     return BaseClass::isConfirmEnabled() && !getSelectedPages(&error).empty();
 }
 
+QString PDFAppToolGUIInkCoverage::getConfirmRefusalReason() const
+{
+    return tr("The pages are not valid");
+}
+
 bool PDFAppToolGUIInkCoverage::isResultKeptInTool() const
 {
     return true;

@@ -28,6 +28,7 @@
 // The engine of the tool is a fake one; nothing is ever played.
 
 #include "apptoolshellfixture.h"
+#include "toolpagekeystester.h"
 
 #include "pdfappaudiobookoverlay.h"
 #include "pdfappdocument.h"
@@ -336,6 +337,10 @@ private slots:
 
     // Owner 2026-11-20: leaving the tool with edited texts asks
     void leaveAsksAboutEditedText();
+
+    // The fixed keys in the dialog Keyboard shortcuts
+    void listedKeys();
+    void confirmReasons();
 };
 
 void AppToolAudioBookTest::initTestCase()
@@ -746,6 +751,108 @@ void AppToolAudioBookTest::escapeCancelsRectangleFirst()
     QVERIFY(!audio->getCanvas()->getRectangleHint()->isVisible());
     QVERIFY(audio->getItemModel()->getSelection().empty());
     QVERIFY(audio->getShell() && audio->getShell()->getState() == PDFDocumentToolShell::State::Editing);
+}
+
+void AppToolAudioBookTest::listedKeys()
+{
+    // The manual, tool-convert-audiobook.md: Delete skips the selected items, Shift+Delete reads them again, Alt+Up /
+    // Alt+Down change the order, Ctrl+A selects all items of the list
+    using H = AudioBookGuiHelper;
+    using K = pdftest::ToolKeysTester;
+    using P = pdftest::ToolPageKeysTester;
+    AppToolShellFixture fixture(QSize(1440, 960));
+    PDFDocumentToolShell* shell = nullptr;
+    PDFAppToolGUIAudioBook* audio = H::openTool(fixture, &shell);
+    QVERIFY(audio);
+    const QString toolGroup = QStringLiteral("In the tool");
+    const QString listGroup = QStringLiteral("In the text stream");
+    const QStringList editRows = { QStringLiteral("Skip the selected items | Del"), QStringLiteral("Read the skipped items again | Shift+Del"), QStringLiteral("Move the items up or down | Alt+Up or Alt+Down") };
+    const QStringList allRow = { QStringLiteral("Select all the items | Ctrl+A") };
+
+    audio->selectItems({});
+    std::vector<pdf::PDFAppToolKeyGroup> groups = shell->getKeyGroups();
+    QCOMPARE(K::getGroupTitles(groups), QStringList({ toolGroup, listGroup }));
+    QCOMPARE(K::getRows(groups, listGroup), P::getRowsWithReason(editRows, QStringLiteral("Select an item first")) + allRow);
+    const size_t second = size_t(H::findItem(audio, QStringLiteral("Second paragraph")));
+    audio->selectItems({ second });
+    groups = shell->getKeyGroups();
+    QCOMPARE(K::getRows(groups, listGroup), editRows + allRow);
+    QCOMPARE(K::getRows(groups, toolGroup).back(), QStringLiteral("Close the tool | Esc"));
+
+    QWidget* list = audio->getListView();
+    pdf::PDFAppAudioBookItemModel* model = audio->getItemModel();
+    const auto press = [&](const std::set<size_t>& items, const QKeySequence& sequence)
+    {
+        audio->selectItems(items);
+        QVERIFY(K::focus(list));
+        P::press(list, sequence);
+    };
+    const auto undo = [shell]()
+    {
+        shell->getModel()->undo();
+        AppToolShellFixture::settle();
+    };
+    P::Checks checks;
+    checks[QStringLiteral("Skip the selected items")] = [&](const QKeySequence& sequence)
+    {
+        press({ second }, sequence);
+        QCOMPARE(model->getReadCount(), size_t(2));
+        QVERIFY(model->getItemState(second) == pdf::PDFAppAudioBookOverlay::State::Skipped);
+        undo();
+        QCOMPARE(model->getReadCount(), size_t(3));
+    };
+    checks[QStringLiteral("Read the skipped items again")] = [&](const QKeySequence& sequence)
+    {
+        audio->selectItems({ second });
+        audio->skipSelected();
+        AppToolShellFixture::settle();
+        QCOMPARE(model->getReadCount(), size_t(2));
+        press({ second }, sequence);
+        QCOMPARE(model->getReadCount(), size_t(3));
+    };
+    checks[QStringLiteral("Move the items up or down")] = [&](const QKeySequence& sequence)
+    {
+        press({ second }, sequence);
+        QCOMPARE(H::findItem(audio, QStringLiteral("Second paragraph")), qint64(second) + (sequence[0].key() == Qt::Key_Up ? -1 : 1));
+        undo();
+        QCOMPARE(H::findItem(audio, QStringLiteral("Second paragraph")), qint64(second));
+    };
+    checks[QStringLiteral("Select all the items")] = [&](const QKeySequence& sequence)
+    {
+        press({ second }, sequence);
+        QCOMPARE(model->getSelection(), std::set<size_t>({ 0, 1, 2, 3, 4 }));
+    };
+    const QString error = K::run(K::withoutShellKeys(groups), checks);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    // Select by rectangle: what Esc does now (escapeCancelsRectangleFirst presses it)
+    audio->selectByRectangleMode();
+    QCOMPARE(K::getRows(shell->getKeyGroups(), toolGroup).back(), QStringLiteral("End the selection by rectangle | Esc"));
+}
+
+void AppToolAudioBookTest::confirmReasons()
+{
+    // Why Ctrl+Enter does nothing: every item is skipped, no voice is installed
+    using H = AudioBookGuiHelper;
+    using K = pdftest::ToolKeysTester;
+    const QString toolGroup = QStringLiteral("In the tool");
+    {
+        AppToolShellFixture fixture(QSize(1440, 960));
+        PDFDocumentToolShell* shell = nullptr;
+        PDFAppToolGUIAudioBook* audio = H::openTool(fixture, &shell);
+        QVERIFY(audio);
+        QCOMPARE(K::getRows(shell->getKeyGroups(), toolGroup).front().count(QStringLiteral(" | ")), 1);
+        audio->selectItems({ 0, 1, 2, 3, 4 });
+        audio->skipSelected();
+        AppToolShellFixture::settle();
+        QVERIFY(K::getRows(shell->getKeyGroups(), toolGroup).front().endsWith(QStringLiteral(" | Every item is skipped")));
+    }
+    {
+        AppToolShellFixture fixture(QSize(1440, 960));
+        PDFDocumentToolShell* shell = nullptr;
+        QVERIFY(H::openTool(fixture, &shell, false));
+        QVERIFY(K::getRows(shell->getKeyGroups(), toolGroup).front().endsWith(QStringLiteral(" | No voice is installed")));
+    }
 }
 
 void AppToolAudioBookTest::noVoice()

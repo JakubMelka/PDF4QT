@@ -24,6 +24,7 @@
 #include "pdfapptoolgui_ocrbatch.h"
 #include "pdfapptoolgui_preparescans.h"
 #include "pdfappcommand.h"
+#include "pdfappcommandavailability.h"
 #include "pdfappdocument.h"
 #include "pdfappdocumentview.h"
 #include "pdfapplocale.h"
@@ -34,9 +35,12 @@
 #include "pdfappocrexport.h"
 #include "pdfappocrfeatures.h"
 #include "pdfappocrfind.h"
+#include "pdfappocrkeys.h"
 #include "pdfappocrlanguagemanager.h"
 #include "pdfappocrpagesettings.h"
+#include "pdfappocrperspective.h"
 #include "pdfappocrproject.h"
+#include "pdfappocrregionmodes.h"
 #include "pdfappocrregions.h"
 #include "pdfappocrpagedelegate.h"
 #include "pdfappocrpagelist.h"
@@ -52,6 +56,7 @@
 #include "pdfappocrundo.h"
 #include "pdfappocrviewmenu.h"
 #include "pdfappocrwords.h"
+#include "pdfappocrwordsmodes.h"
 #include "pdfappocrworkspace.h"
 #include "pdfapptoolhost.h"
 #include "pdfapptoolresultdialog.h"
@@ -648,9 +653,229 @@ PDFAppToolCommandState PDFAppToolGUIOcr::getDocumentCommandState(const QString& 
     }
     if (commandId == PDFAppCommands::fitWidth() || commandId == PDFAppCommands::fitHeight())
     {
-        return PDFAppToolCommandState::Disabled;
+        // The canvas has no such zoom: it never works in this tool
+        return PDFAppToolCommandState::NeverHere;
     }
     return PDFAppToolCommandState::NotHandled;
+}
+
+QString PDFAppToolGUIOcr::getDocumentCommandReason(const QString& commandId) const
+{
+    using C = PDFAppCommands;
+    const PDFInteger pageCount = m_workspace && !m_workspace->isShutDown() ? m_workspace->getState()->getPageCount() : 0;
+    if (pageCount <= 0)
+    {
+        return PDFAppCommandReasons::noPages();
+    }
+    if (commandId == C::firstPage() || commandId == C::previousPage())
+    {
+        return tr("This is the first page");
+    }
+    if (commandId == C::lastPage() || commandId == C::nextPage())
+    {
+        return tr("This is the last page");
+    }
+    if (commandId == C::goToPage())
+    {
+        return tr("Only one page");
+    }
+    if (commandId == C::find())
+    {
+        return tr("Recognize the pages first");
+    }
+    if (commandId == C::zoomIn())
+    {
+        return tr("Largest zoom");
+    }
+    if (commandId == C::zoomOut())
+    {
+        return tr("Smallest zoom");
+    }
+    return BaseClass::getDocumentCommandReason(commandId);
+}
+
+QString PDFAppToolGUIOcr::getConfirmRefusalReason() const
+{
+    if (!m_workspace || m_workspace->isShutDown())
+    {
+        return BaseClass::getConfirmRefusalReason();
+    }
+
+    // The status bar says the same in a sentence (PDFAppOcrPhaseTexts::getStatusText)
+    const PDFAppOcrConfirmFacts facts = m_workspace->getConfirmFacts();
+    if (facts.phase == PDFOCRPhase::Result)
+    {
+        return tr("Nothing to write");
+    }
+    if (facts.phase != PDFOCRPhase::Setup)
+    {
+        return PDFAppCommandReasons::operationRunning();
+    }
+    if (!facts.isEngineAvailable)
+    {
+        return tr("The OCR engine is not available");
+    }
+    if (facts.hasNoLanguage)
+    {
+        return tr("Check a language first");
+    }
+    if (!facts.missingLanguageNames.isEmpty())
+    {
+        return tr("Install the language models first");
+    }
+    if (facts.regionConflictPage >= 0)
+    {
+        return tr("Regions overlap");
+    }
+    if (facts.pagesToRecognize <= 0)
+    {
+        return tr("No page to recognize");
+    }
+    return BaseClass::getConfirmRefusalReason();
+}
+
+std::vector<PDFAppToolKeyGroup> PDFAppToolGUIOcr::getCanvasKeyGroups() const
+{
+    using K = PDFAppOcrKeys;
+    std::vector<PDFAppToolKeyGroup> groups;
+    const PDFAppOcrCanvasArbiter* arbiter = m_workspace->getArbiter();
+    if (!m_canvasPart || !arbiter)
+    {
+        return groups;
+    }
+
+    // The mode gets the keys first; what it does not take stays with the page (the selection of a region is no mode for
+    // the user: its Delete stands in the keys of the page)
+    std::optional<K::Part> modePart;
+    if (const PDFAppOcrCanvasMode* mode = arbiter->getActiveMode())
+    {
+        const QString modeId = mode->getId();
+        if (modeId == QLatin1String(PDFAppOcrRegionDrawMode::MODE_ID))
+        {
+            modePart = K::Part::RegionDraw;
+        }
+        else if (modeId == QLatin1String(PDFAppOcrEditBoxMode::MODE_ID))
+        {
+            modePart = K::Part::EditBox;
+        }
+        else if (modeId == QLatin1String(PDFAppOcrPerspectiveMode::MODE_ID))
+        {
+            modePart = K::Part::Perspective;
+        }
+    }
+
+    PDFAppToolKeyGroup modeGroup;
+    if (modePart)
+    {
+        modeGroup = K::getKeyGroup(*modePart);
+        for (PDFAppToolKey& key : modeGroup.keys)
+        {
+            if (key.id == K::PreviousStep)
+            {
+                const QKeyCombination combination = key.sequences.front()[0];
+                const QKeyEvent event(QEvent::KeyPress, combination.key(), combination.keyboardModifiers());
+                key.setAvailable(arbiter->isKeyWanted(&event), tr("Press an arrow key first"));
+            }
+        }
+    }
+
+    // Each key of the page is asked the way the canvas asks before it gives the key away
+    PDFAppToolKeyGroup pageGroup = K::getKeyGroup(K::Part::Page);
+    std::vector<PDFAppToolKey> pageKeys;
+    for (PDFAppToolKey key : pageGroup.keys)
+    {
+        QList<QKeySequence> sequences;
+        bool isWanted = false;
+        for (const QKeySequence& sequence : key.sequences)
+        {
+            if (modeGroup.findKey(sequence))
+            {
+                continue;
+            }
+            sequences << sequence;
+            const QKeyEvent event(QEvent::KeyPress, sequence[0].key(), sequence[0].keyboardModifiers());
+            isWanted = isWanted || arbiter->isKeyWanted(&event);
+        }
+        if (sequences.isEmpty())
+        {
+            continue;
+        }
+
+        key.sequences = sequences;
+        switch (key.id)
+        {
+            case K::ZoomIn:
+            case K::ZoomOut:
+            {
+                const QString commandId = key.id == K::ZoomIn ? PDFAppCommands::zoomIn() : PDFAppCommands::zoomOut();
+                key.setAvailable(getDocumentCommandState(commandId) == PDFAppToolCommandState::Enabled, getDocumentCommandReason(commandId));
+                break;
+            }
+
+            case K::OpenWord:
+                key.setAvailable(isWanted, tr("Choose a word first"));
+                break;
+
+            case K::NextRegion:
+            case K::PreviousRegion:
+                key.setAvailable(isWanted, modePart ? tr("Finish the current step first") : tr("No region on the page"));
+                break;
+
+            case K::RemoveRegion:
+                key.setAvailable(isWanted, tr("Select a region first"));
+                break;
+
+            default:
+                break;
+        }
+        pageKeys.push_back(std::move(key));
+    }
+    pageGroup.keys = std::move(pageKeys);
+
+    if (modePart)
+    {
+        groups.push_back(std::move(modeGroup));
+    }
+    groups.push_back(std::move(pageGroup));
+    return groups;
+}
+
+PDFAppToolKeyGroup PDFAppToolGUIOcr::getReviewKeyGroup() const
+{
+    PDFAppToolKeyGroup group = PDFAppOcrKeys::getKeyGroup(PDFAppOcrKeys::Part::Review);
+    const PDFAppOcrPanelPart* panel = m_panelPart.data();
+    const PDFOCRReviewCursor* cursor = m_workspace->getReviewCursor();
+    if (!panel || !panel->getTabRow() || !panel->getTabRow()->isTabEnabled(PDFAppOcrPanelPart::TabReview))
+    {
+        group.setUnavailable(tr("Recognize the pages first"));
+    }
+    else if (panel->getCurrentTab() != PDFAppOcrPanelPart::TabReview)
+    {
+        group.setUnavailable(tr("Open the tab Review first"));
+    }
+    else if (!cursor || !cursor->getCurrentWord().isValid())
+    {
+        group.setUnavailable(tr("Choose a word first"));
+    }
+    return group;
+}
+
+std::vector<PDFAppToolKeyGroup> PDFAppToolGUIOcr::getKeyGroups() const
+{
+    std::vector<PDFAppToolKeyGroup> groups = { PDFAppToolKeyGroup::createToolGroup() };
+    if (!m_workspace || m_workspace->isShutDown() || PDFDeferredDeletion::isRetired(this))
+    {
+        return groups;
+    }
+
+    for (PDFAppToolKeyGroup& group : getCanvasKeyGroups())
+    {
+        groups.push_back(std::move(group));
+    }
+    groups.push_back(getEditingKeyGroup(getReviewKeyGroup()));
+    groups.push_back(getEditingKeyGroup(PDFAppOcrKeys::getKeyGroup(PDFAppOcrKeys::Part::PageList)));
+    groups.push_back(getEditingKeyGroup(PDFAppOcrKeys::getKeyGroup(PDFAppOcrKeys::Part::Languages)));
+    return groups;
 }
 
 bool PDFAppToolGUIOcr::handleDocumentCommand(const QString& commandId)
@@ -1886,6 +2111,41 @@ void PDFAppToolGUIOcr::installPageKeys(QWidget* part)
     // The ShortcutOverride of a key, which the focused control does not take itself, goes up its parents to the part
     // (QApplication::notify propagates key events to the window); the part is a foreign object
     PDFDeferredDeletion::installEventFilter(part, this);
+    createPageKeyActions(part);
+    followShortcuts();
+}
+
+void PDFAppToolGUIOcr::onShortcutsChanged()
+{
+    // The keys changed in Settings work at once also in an open tool
+    QWidget* parts[] = { m_toolbarPart.data(), m_pageListPart.data(), m_panelPart.data(), m_canvasPart.data() };
+    for (QWidget* part : parts)
+    {
+        if (!part || !part->property("ocrPageKeys").toBool() || PDFDeferredDeletion::isRetired(part))
+        {
+            continue;
+        }
+        for (QAction* action : part->actions())
+        {
+            if (action->objectName().startsWith(QLatin1String("ocrPageKey:")))
+            {
+                part->removeAction(action);
+                action->setObjectName(QString());
+                action->deleteLater();
+            }
+        }
+        createPageKeyActions(part);
+    }
+}
+
+void PDFAppToolGUIOcr::createPageKeyActions(QWidget* part)
+{
+    const PDFAppContext* context = getContext();
+    const PDFAppCommandRegistry* registry = context ? context->getCommandRegistry() : nullptr;
+    if (!registry)
+    {
+        return;
+    }
 
     PDFAppCommandRegistry::UserShortcuts userShortcuts;
     if (context->getDatabase())
@@ -1898,16 +2158,20 @@ void PDFAppToolGUIOcr::installPageKeys(QWidget* part)
         }
     }
 
-    // Bounded by the four commands and their shortcuts; ONE shortcut per action (the key is known when it is handed to a
+    // Bounded by the commands and their shortcuts; ONE shortcut per action (the key is known when it is handed to a
     // control); the actions are children of the part (closed with it)
-    for (const QString& commandId : getPageCommands())
+    QStringList commandIds = getPageCommands();
+    if (part == m_canvasPart.data())
     {
-        for (const QKeySequence& sequence : registry->getShortcuts(commandId, userShortcuts))
+        commandIds << PDFAppCommands::fitPage();
+    }
+    const std::map<QString, QList<QKeySequence>> activeShortcuts = registry->getActiveShortcuts(userShortcuts);
+    for (const QString& commandId : commandIds)
+    {
+        // Only the keys, which really run the command (a key of the user can belong to another one)
+        const auto it = activeShortcuts.find(commandId);
+        for (const QKeySequence& sequence : it != activeShortcuts.end() ? it->second : QList<QKeySequence>())
         {
-            if (sequence.isEmpty())
-            {
-                continue;
-            }
             QAction* action = new QAction(part);
             action->setObjectName(QStringLiteral("ocrPageKey:") + commandId);
             action->setData(commandId);

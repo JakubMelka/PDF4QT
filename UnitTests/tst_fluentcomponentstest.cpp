@@ -720,6 +720,8 @@ private slots:
     void pageElementPixels();
     void pageElementWidgets();
     void recentStates();
+    void messageBoxAlert_data();
+    void messageBoxAlert();
     void messageBoxCustomContent();
     void messageBoxInitialFocus();
 
@@ -17758,6 +17760,9 @@ void FluentComponentsTest::messageBoxInitialFocus()
         QLabel* countdown = new QLabel(QStringLiteral("Denied automatically in 1:52"));
         box->addActionWidget(countdown);
         box->addActionWidget(nullptr);
+        box->addActionWidget(nullptr, Position::Trailing);
+        QLabel* trailing = new QLabel(QStringLiteral("More"));
+        box->addActionWidget(trailing, Position::Trailing);
         QWidget* head = new QWidget();
         head->setMinimumSize(100, 30);
         box->setHeadWidget(head);
@@ -17773,6 +17778,10 @@ void FluentComponentsTest::messageBoxInitialFocus()
         QVERIFY(!qobject_cast<QAbstractButton*>(box->focusWidget()));
         QVERIFY(countdown->geometry().right() < deny->geometry().left());
         QVERIFY(deny->geometry().right() < allow->geometry().left());
+        // A widget of the trailing side stands in the order of the calls, next to the buttons
+        QCOMPARE(trailing->parentWidget(), static_cast<QWidget*>(box.data()));
+        QVERIFY(allow->geometry().right() < trailing->geometry().left());
+        QVERIFY(trailing->geometry().left() - allow->geometry().right() < 40);
         QVERIFY(head->isVisible());
 
         // The input of the delay is dropped
@@ -17820,6 +17829,52 @@ void FluentComponentsTest::messageBoxInitialFocus()
         QVERIFY(!box->isBadgeVisible());
         delete box.data();
     }
+}
+
+void FluentComponentsTest::messageBoxAlert_data()
+{
+    using Badge = pdf::PDFThemeIcons::Badge;
+
+    QTest::addColumn<int>("badge");
+    QTest::addColumn<bool>("isBadgeVisible");
+    QTest::addColumn<bool>("hasContent");
+    QTest::addColumn<bool>("isAlert");
+
+    // A message is announced, a form (own content) and a result are not (the owner 2026-12-24: the dialog of the
+    // properties of an annotation played the sound of a message)
+    QTest::newRow("information") << int(Badge::Information) << true << false << true;
+    QTest::newRow("question") << int(Badge::Question) << true << false << true;
+    QTest::newRow("warning") << int(Badge::Warning) << true << false << true;
+    QTest::newRow("warning with facts") << int(Badge::Warning) << true << true << true;
+    QTest::newRow("error with facts") << int(Badge::Critical) << true << true << true;
+    QTest::newRow("form with information") << int(Badge::Information) << true << true << false;
+    QTest::newRow("form with question") << int(Badge::Question) << true << true << false;
+    QTest::newRow("form without badge") << int(Badge::Warning) << false << true << false;
+    QTest::newRow("neutral dialog") << int(Badge::Neutral) << true << true << false;
+    QTest::newRow("result") << int(Badge::Success) << true << true << false;
+}
+
+void FluentComponentsTest::messageBoxAlert()
+{
+    QFETCH(int, badge);
+    QFETCH(bool, isBadgeVisible);
+    QFETCH(bool, hasContent);
+    QFETCH(bool, isAlert);
+
+    pdf::PDFMessageBox box(static_cast<pdf::PDFThemeIcons::Badge>(badge), QStringLiteral("Title"), QStringLiteral("Text"), QDialogButtonBox::Ok);
+    box.setBadgeVisible(isBadgeVisible);
+    if (hasContent)
+    {
+        box.addContent(new pdf::PDFLineEdit(QStringLiteral("Value")));
+    }
+
+    const QAccessible::UpdateHandler previousHandler = QAccessible::installUpdateHandler(&FluentComponentsTest::collectAccessibleEvent);
+    s_accessibleEvents.clear();
+    box.open();
+    const int alertCount = countAccessibleEvents(&box, QAccessible::Alert);
+    QAccessible::installUpdateHandler(previousHandler);
+    QVERIFY(box.isVisible());
+    QCOMPARE(alertCount, isAlert ? 1 : 0);
 }
 
 void FluentComponentsTest::messageBoxCustomContent()

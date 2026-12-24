@@ -185,6 +185,9 @@ public:
     virtual ~PDFAppToolRedactMarkDelegate() override;
 
     virtual QList<Action> getActions(const QStyleOptionViewItem& option, const QModelIndex& index) const override;
+
+    /// The keys of the list for the dialog Keyboard shortcuts (getActions reads the same table)
+    static PDFAppToolKeyGroup getKeyGroup();
 };
 
 /// The canvas of Redact Content in the view of the document (437:10393, 437:10982, 437:11317,
@@ -586,6 +589,11 @@ public:
     virtual QWidget* createOverlay(QWidget* canvasArea) override;
     virtual QString getConfirmText() const override;
     virtual bool isConfirmEnabled() const override;
+    virtual QString getConfirmRefusalReason() const override;
+
+    /// The keys of a mark on the page (the engine of the annotations handles them, PDFWidgetAnnotationManager) and
+    /// of the list of the marks
+    virtual std::vector<PDFAppToolKeyGroup> getKeyGroups() const override;
     virtual QString getStatusText() const override;
     virtual QString getRunningTitle(int percentage) const override;
     virtual QString getRunningStatusText(const QString& stepText) const override;

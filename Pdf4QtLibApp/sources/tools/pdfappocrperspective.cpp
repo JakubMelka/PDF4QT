@@ -24,6 +24,7 @@
 #include "pdfapplocale.h"
 #include "pdfappocrannouncer.h"
 #include "pdfappocrfeatures.h"
+#include "pdfappocrkeys.h"
 #include "pdfappocrpagemenu.h"
 #include "pdfappocrregions.h"
 #include "pdfappocrworkspace.h"
@@ -557,13 +558,9 @@ void PDFAppOcrPerspectiveMode::cancelPointer()
 
 bool PDFAppOcrPerspectiveMode::isKeyWanted(const QKeyEvent* event) const
 {
-    const Qt::KeyboardModifiers modifiers = event->modifiers() & ~Qt::KeypadModifier;
-    const bool isEnter = event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter;
-    if (isEnter)
-    {
-        return modifiers == Qt::NoModifier;
-    }
-    return (modifiers == Qt::NoModifier || modifiers == Qt::ShiftModifier) && !PDFAppOcrPerspectiveHelper::getArrowStep(event->key()).isNull();
+    // Tab is no key of the mode: it goes from handle to handle by the filter of the view (PDFAppOcrPerspectiveCorners)
+    const std::optional<PDFAppOcrKeys::KeyId> key = PDFAppOcrKeys::findKey(PDFAppOcrKeys::Part::Perspective, event);
+    return key == PDFAppOcrKeys::Finish || key == PDFAppOcrKeys::Move || key == PDFAppOcrKeys::MoveMore;
 }
 
 bool PDFAppOcrPerspectiveMode::keyPress(QKeyEvent* event)
@@ -573,7 +570,8 @@ bool PDFAppOcrPerspectiveMode::keyPress(QKeyEvent* event)
         return false;
     }
 
-    if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)
+    const std::optional<PDFAppOcrKeys::KeyId> key = PDFAppOcrKeys::findKey(PDFAppOcrKeys::Part::Perspective, event);
+    if (key == PDFAppOcrKeys::Finish)
     {
         // The last call: the write, the end of the mode
         confirm();
@@ -587,7 +585,7 @@ bool PDFAppOcrPerspectiveMode::keyPress(QKeyEvent* event)
         return true;
     }
 
-    const qreal pixels = (event->modifiers() & Qt::ShiftModifier) ? 10.0 : 1.0;
+    const qreal pixels = key == PDFAppOcrKeys::MoveMore ? 10.0 : 1.0;
     const QPointF viewPoint = pageToView->map(m_corners.points[size_t(m_focusedCorner)]) + PDFAppOcrPerspectiveHelper::getArrowStep(event->key()) * pixels;
     setCorner(m_focusedCorner, pageToView->inverted().map(viewPoint));
     m_isKeyLoupe = true;
@@ -926,12 +924,10 @@ bool PDFAppOcrPerspectiveCorners::eventFilter(QObject* watched, QEvent* event)
     const PDFAppOcrCanvasPart* canvas = m_canvas.data();
     if (event->type() == QEvent::KeyPress && canvas && watched == canvas->getCanvasView() && isActive() && !PDFDeferredDeletion::isRetired(this))
     {
-        const QKeyEvent* keyEvent = static_cast<const QKeyEvent*>(event);
-        const bool hasCommandModifier = keyEvent->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
-        if (!hasCommandModifier && (keyEvent->key() == Qt::Key_Tab || keyEvent->key() == Qt::Key_Backtab))
+        const std::optional<PDFAppOcrKeys::KeyId> key = PDFAppOcrKeys::findKey(PDFAppOcrKeys::Part::Perspective, static_cast<const QKeyEvent*>(event));
+        if (key == PDFAppOcrKeys::NextCorner || key == PDFAppOcrKeys::PreviousCorner)
         {
-            const bool isForward = keyEvent->key() == Qt::Key_Tab && !(keyEvent->modifiers() & Qt::ShiftModifier);
-            m_mode->focusNextCorner(isForward);
+            m_mode->focusNextCorner(key == PDFAppOcrKeys::NextCorner);
             announceCorner();
             return true;
         }

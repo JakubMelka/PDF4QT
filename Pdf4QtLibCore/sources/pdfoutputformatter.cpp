@@ -57,12 +57,26 @@ public:
     /// Get result string in unicode.
     virtual QString getString() const = 0;
 
+    /// Writes a table column with colors (PDFOutputFormatter::writeTableColorColumn): the texts for reading
+    virtual void writeTableColorColumn(QString name, const PDFOutputColorItems& items, Qt::Alignment alignment);
+
     /// Ends current line (for formatters, that support it)
     virtual void endl() { }
 
     /// A text without the indentation of the structure (only the text style has any)
     virtual void setPlainText(bool isPlainText) { Q_UNUSED(isPlainText); }
 };
+
+void PDFOutputFormatterImpl::writeTableColorColumn(QString name, const PDFOutputColorItems& items, Qt::Alignment alignment)
+{
+    QStringList texts;
+    for (const PDFOutputColorItem& item : items)
+    {
+        texts << item.getText();
+    }
+    beginElement(PDFOutputFormatter::Element::TableColumn, name, texts.join(QStringLiteral(", ")), alignment);
+    endElement();
+}
 
 class PDFTextOutputFormatterImpl : public PDFOutputFormatterImpl
 {
@@ -104,6 +118,7 @@ public:
     virtual void beginElement(PDFOutputFormatter::Element type, QString name, QString description, Qt::Alignment alignment, int reference) override;
     virtual void endElement() override;
     virtual QString getString() const override;
+    virtual void writeTableColorColumn(QString name, const PDFOutputColorItems& items, Qt::Alignment alignment) override;
 
 private:
     QString m_string;
@@ -123,6 +138,7 @@ public:
     virtual void endElement() override;
     virtual QString getString() const override;
     virtual void endl() override;
+    virtual void writeTableColorColumn(QString name, const PDFOutputColorItems& items, Qt::Alignment alignment) override;
 
 private:
     QString m_string;
@@ -530,6 +546,37 @@ void PDFHtmlOutputFormatterImpl::endl()
     m_streamWriter.writeEndElement();
 }
 
+void PDFHtmlOutputFormatterImpl::writeTableColorColumn(QString name, const PDFOutputColorItems& items, Qt::Alignment alignment)
+{
+    Q_UNUSED(name);
+    m_streamWriter.writeStartElement("td");
+    m_streamWriter.writeAttribute("align", alignment.testFlag(Qt::AlignRight) ? "right" : "left");
+    for (qsizetype i = 0; i < items.size(); ++i)
+    {
+        if (i > 0)
+        {
+            m_streamWriter.writeEmptyElement("br");
+        }
+
+        const PDFOutputColorItem& item = items[i];
+        if (item.color.isValid())
+        {
+            // The circle is an empty box, whose thick border is the color: browsers print borders, but no
+            // background. The gray line around keeps white and yellow visible on any page. An empty text closes
+            // the start tag: a tag "<span/>" would stay open in a file read as HTML.
+            m_streamWriter.writeStartElement("span");
+            m_streamWriter.writeAttribute("style", "display:inline-block;border:1px solid #808080;border-radius:50%;line-height:0;vertical-align:middle;margin-right:0.4em");
+            m_streamWriter.writeStartElement("span");
+            m_streamWriter.writeAttribute("style", QString("display:inline-block;width:0;height:0;border:0.4em solid %1;border-radius:50%").arg(item.getColorText()));
+            m_streamWriter.writeCharacters(QString());
+            m_streamWriter.writeEndElement();
+            m_streamWriter.writeEndElement();
+        }
+        m_streamWriter.writeCharacters(item.getText());
+    }
+    m_streamWriter.writeEndElement();
+}
+
 PDFXmlOutputFormatterImpl::PDFXmlOutputFormatterImpl() :
     m_string(),
     m_streamWriter(&m_string),
@@ -634,6 +681,44 @@ QString PDFXmlOutputFormatterImpl::getString() const
     return m_string;
 }
 
+void PDFXmlOutputFormatterImpl::writeTableColorColumn(QString name, const PDFOutputColorItems& items, Qt::Alignment alignment)
+{
+    Q_UNUSED(alignment);
+    if (items.empty() || (items.size() == 1 && items.front().text.isEmpty()))
+    {
+        m_streamWriter.writeTextElement(m_namespace, name, items.empty() ? QString() : items.front().getColorText());
+        return;
+    }
+
+    m_streamWriter.writeStartElement(m_namespace, name);
+    for (const PDFOutputColorItem& item : items)
+    {
+        m_streamWriter.writeStartElement(m_namespace, "item");
+        if (item.color.isValid())
+        {
+            m_streamWriter.writeAttribute(m_namespace, "color", item.getColorText());
+        }
+        m_streamWriter.writeCharacters(item.text);
+        m_streamWriter.writeEndElement();
+    }
+    m_streamWriter.writeEndElement();
+}
+
+QString PDFOutputColorItem::getColorText() const
+{
+    return color.isValid() ? color.name(QColor::HexRgb).toUpper() : QString();
+}
+
+QString PDFOutputColorItem::getText() const
+{
+    const QString colorText = getColorText();
+    if (text.isEmpty())
+    {
+        return colorText;
+    }
+    return colorText.isEmpty() ? text : QString("%1 (%2)").arg(text, colorText);
+}
+
 PDFOutputFormatter::PDFOutputFormatter(Style style) :
     m_impl(nullptr)
 {
@@ -668,6 +753,11 @@ void PDFOutputFormatter::beginElement(PDFOutputFormatter::Element type, QString 
 void PDFOutputFormatter::endElement()
 {
     m_impl->endElement();
+}
+
+void PDFOutputFormatter::writeTableColorColumn(QString name, const PDFOutputColorItems& items, Qt::Alignment alignment)
+{
+    m_impl->writeTableColorColumn(name, items, alignment);
 }
 
 void PDFOutputFormatter::endl()

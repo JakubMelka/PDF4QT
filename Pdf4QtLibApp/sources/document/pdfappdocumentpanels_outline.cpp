@@ -1826,7 +1826,7 @@ void PDFAppOutlinePanel::updateRenameShortcut()
             userShortcuts.clear();
         }
     }
-    m_renameAction->setShortcut(registry->getShortcut(PDFAppCommands::outlineRename(), userShortcuts));
+    m_renameAction->setShortcut(registry->getActiveShortcut(PDFAppCommands::outlineRename(), userShortcuts));
 }
 
 void PDFAppOutlinePanel::onDatabaseChanged(const QString& topic, const QString& key)

@@ -278,6 +278,11 @@ bool PDFAppToolDocumentPage::isDocumentCommandHandled(const QString& commandId, 
     return true;
 }
 
+std::optional<PDFAppCommandAvailability> PDFAppToolDocumentPage::getDocumentCommandAvailability(const QString& commandId) const
+{
+    return m_shell ? m_shell->getDocumentCommandAvailability(commandId) : std::nullopt;
+}
+
 bool PDFAppToolDocumentPage::handleDocumentCommand(const QString& commandId)
 {
     // The last call: the tool may close itself, the tab or the window

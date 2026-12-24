@@ -477,7 +477,7 @@ std::optional<QTransform> PDFAppEditContentCardTools::getLeafMatrix(const PDFCon
 
 bool PDFAppEditContentCardTools::isSelectionStateShown(const PDFAppEditContentContext* context)
 {
-    return context && !context->isPreviewActive() && !context->isCardRequested(QLatin1String(PDFAppEditContentCardIds::KEYBOARD));
+    return context && !context->isPreviewActive();
 }
 
 QRectF PDFAppEditContentCardTools::getPageBox(const PDFAppEditContentContext* context)

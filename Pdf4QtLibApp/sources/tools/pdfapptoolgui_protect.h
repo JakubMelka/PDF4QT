@@ -135,6 +135,7 @@ public:
     virtual QWidget* createCanvasPage(QWidget* parent) override;
     virtual QVariantMap getPreviewParameters() const override;
     virtual bool isConfirmEnabled() const override;
+    virtual QString getConfirmRefusalReason() const override;
     virtual QString getStatusText() const override;
     virtual QString getRunningTitle(int percentage) const override;
     virtual QString getRunningStatusText(const QString& stepText) const override;
@@ -389,6 +390,7 @@ public:
     virtual QVariantMap getPreviewParameters() const override;
     virtual QString getConfirmText() const override;
     virtual bool isConfirmEnabled() const override;
+    virtual QString getConfirmRefusalReason() const override;
     virtual QString getStatusText() const override;
     virtual void fillResultInput(PDFAppToolResultInput* input) const override;
     virtual void onParametersChanged(const QString& name) override;

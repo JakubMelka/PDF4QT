@@ -26,6 +26,7 @@
 // question, Stop, the run to the result dialog.
 
 #include "apptoolshellfixture.h"
+#include "toolkeystester.h"
 
 #include "pdfappdocument.h"
 #include "pdfappdocumenttab.h"
@@ -184,6 +185,7 @@ class AppToolBitonalTest : public QObject
 
 private slots:
     void initTestCase();
+    void listedKeys();
     void registered();
     void toolbarTexts();
     void modesAndUndo();
@@ -1190,6 +1192,83 @@ void AppToolBitonalTest::screenshots()
         QTest::mouseClick(imagesGui->getQuestion()->findChild<QPushButton*>(QStringLiteral("bitonalPartialDiscard")), Qt::LeftButton);
         AppToolShellFixture::settle();
     }
+}
+
+void AppToolBitonalTest::listedKeys()
+{
+    // The keys of the manual (tool-optimize-bitonal.md, Different modes for some pages) in the dialog Keyboard shortcuts:
+    // the keys of the grid of the pages, with the source Images those of the list of the images (its arrows and the
+    // pictures are tested in the shared parts: UnitTestsAppToolPages, UnitTestsAppToolOptimizeImages)
+    using H = BitonalGuiHelper;
+    using K = pdftest::ToolKeysTester;
+    AppToolShellFixture fixture;
+    {
+        pdf::PDFAppDocumentTab* tab = H::openReady(fixture, H::writeDocument(fixture.path(QStringLiteral("Scan.pdf"))));
+        QVERIFY(tab);
+        PDFDocumentToolShell* shell = fixture.openTool(tab, H::TOOL_ID);
+        PDFAppToolGUIBitonal* gui = H::gui(shell);
+        QVERIFY(gui && gui->getPageGrid());
+        AppToolShellFixture::settle();
+        QCOMPARE(K::getGroupTitles(shell->getKeyGroups()), QStringList({ "In the tool", "On the pages", "On the pictures" }));
+        QCOMPARE(K::getRows(shell->getKeyGroups(), QStringLiteral("On the pages")), QStringList({ "Go to another page | Arrows", "Select the page | Space", "Select all pages up to this one | Shift+Space",
+                                                                                                                 "Select the page too or take it out | Ctrl+Space" }));
+
+        QAbstractItemView* view = gui->getPageGrid()->findChild<pdf::PDFAppToolPageGridView*>();
+        QVERIFY(view);
+        gui->selectItems({ });
+        QVERIFY(K::focus(view));
+        view->selectionModel()->setCurrentIndex(view->model()->index(1, 0), QItemSelectionModel::NoUpdate);
+        K::press(view, QKeySequence(Qt::Key_Space));
+        AppToolShellFixture::settle();
+        QCOMPARE(gui->getSelectedItems(), std::vector<int>({ 1 }));
+
+        const auto pressAt = [view](int row, Qt::KeyboardModifier modifier)
+        {
+            view->selectionModel()->setCurrentIndex(view->model()->index(row, 0), QItemSelectionModel::NoUpdate);
+            K::press(view, QKeySequence(modifier | Qt::Key_Space));
+            AppToolShellFixture::settle();
+        };
+        pressAt(2, Qt::ControlModifier);
+        QCOMPARE(gui->getSelectedItems(), std::vector<int>({ 1, 2 }));
+        pressAt(1, Qt::ControlModifier);
+        QCOMPARE(gui->getSelectedItems(), std::vector<int>({ 2 }));
+        pressAt(0, Qt::NoModifier);
+        QCOMPARE(gui->getSelectedItems(), std::vector<int>({ 0 }));
+        pressAt(2, Qt::ShiftModifier);
+        QCOMPARE(gui->getSelectedItems(), std::vector<int>({ 0, 1, 2 }));
+    }
+
+    using Mode = pdf::PDFBitonalDocumentCreator::ItemMode;
+    pdf::PDFAppDocumentTab* tab = H::openReady(fixture, H::writeImageDocument(fixture.path(QStringLiteral("Photos.pdf")), false));
+    QVERIFY(tab);
+    PDFDocumentToolShell* shell = H::openImagesSource(fixture, tab);
+    QVERIFY(shell);
+    PDFAppToolGUIBitonal* gui = H::gui(shell);
+    pdf::PDFAppToolImageList* list = gui->getImageList();
+    QVERIFY(list);
+    gui->selectItems({ 0 });
+    AppToolShellFixture::settle();
+    const QString toggleTitle = QStringLiteral("Leave the images unchanged, or convert them");
+    QCOMPARE(K::getRows(shell->getKeyGroups(), QStringLiteral("In the list of the images")), QStringList({ toggleTitle + QStringLiteral(" | Space"), QStringLiteral("Select all the images | Ctrl+A") }));
+
+    std::map<QString, K::Check> checks;
+    checks[toggleTitle] = [&](const QKeySequence& sequence)
+    {
+        QVERIFY(K::focus(list->getView()));
+        K::press(list->getView(), sequence);
+        QVERIFY(AppToolShellFixture::waitFor([gui]() { return gui->getItemMode(0) == Mode::Original; }));
+        K::press(list->getView(), sequence);
+        QVERIFY(AppToolShellFixture::waitFor([gui]() { return gui->getItemMode(0) == Mode::Algorithm; }));
+    };
+    checks[QStringLiteral("Select all the images")] = [&](const QKeySequence& sequence)
+    {
+        QVERIFY(K::focus(list->getView()));
+        K::press(list->getView(), sequence);
+        AppToolShellFixture::settle();
+        QCOMPARE(gui->getSelectedItems(), std::vector<int>({ 0, 1 }));
+    };
+    const QString error = K::run(K::withoutShellKeys(shell->getKeyGroups()), checks, QStringList(), QStringList(QStringLiteral("On the pictures")));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
 QTEST_MAIN(AppToolBitonalTest)

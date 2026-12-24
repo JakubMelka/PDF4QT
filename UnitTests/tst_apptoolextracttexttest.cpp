@@ -22,6 +22,7 @@
 
 #include "apptoolshellfixture.h"
 #include "appmcpfixture.h"
+#include "toolkeystester.h"
 
 #include "pdfappdocument.h"
 #include "pdfappdocumentpanels_thumbnails.h"
@@ -226,6 +227,7 @@ private slots:
     void nothingToDoInfoBar();
     void permissionRefused();
     void documentWithoutPages();
+    void confirmReason();
     void languageChange();
     void themesAndDirection();
     void deletionWhilePreviewPending();
@@ -647,6 +649,27 @@ void AppToolExtractTextTest::documentWithoutPages()
     QVERIFY(!picture->isFit());
     QVERIFY(!picture->grab().toImage().isNull());
     QVERIFY(!picture->getPaperRect().isValid());
+}
+
+void AppToolExtractTextTest::confirmReason()
+{
+    // The dialog Keyboard shortcuts says why Ctrl+Enter does nothing: no page is chosen
+    using H = ExtractTextGuiHelper;
+    using K = pdftest::ToolKeysTester;
+    AppToolShellFixture fixture(QSize(1440, 960));
+    pdf::PDFAppDocumentTab* tab = H::openReady(fixture, H::writeDocument(fixture.path(QStringLiteral("Report.pdf")), { QStringLiteral("One"), QStringLiteral("Two") }));
+    QVERIFY(tab);
+    PDFDocumentToolShell* shell = fixture.openTool(tab, H::TOOL_ID);
+    QVERIFY(H::gui(shell));
+    AppToolShellFixture::settle();
+    const QString toolGroup = QStringLiteral("In the tool");
+    QCOMPARE(K::getGroupTitles(shell->getKeyGroups()), QStringList(toolGroup));
+    QCOMPARE(K::getRows(shell->getKeyGroups(), toolGroup).front().count(QStringLiteral(" | ")), 1);
+    pdf::PDFDocumentToolPageSelection noPage;
+    noPage.isNone = true;
+    shell->getModel()->setValue(QStringLiteral("pages"), noPage.toVariant());
+    AppToolShellFixture::settle();
+    QVERIFY(K::getRows(shell->getKeyGroups(), toolGroup).front().endsWith(QStringLiteral(" | Choose a page first")));
 }
 
 void AppToolExtractTextTest::languageChange()

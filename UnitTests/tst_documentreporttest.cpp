@@ -526,6 +526,16 @@ void DocumentReportTest::pageBoxesUserUnit()
     QVERIFY(qAbs(groups[0].trimBox.height() - 50.8) < 1e-6);
     QCOMPARE(groups[1].pageIndices, std::vector<pdf::PDFInteger>({ 2 }));
     QVERIFY(qAbs(groups[1].mediaBox.width() - 595.0 * 25.4 / 72.0) < 1e-6);
+
+    // The titles of the tables: one page is "Page 3", more of them "Pages 1-2" (with the unit of the pages)
+    pdf::PDFDocumentReport::Options options;
+    options.sections = { pdf::PDFDocumentReportSection::PageBoxes };
+    options.pageIndices = { 0, 1, 2 };
+    const pdf::PDFDocumentToolTableSection report = pdf::PDFDocumentReport::createReport(&document, options, nullptr, nullptr, nullptr, nullptr);
+    QCOMPARE(report.sections.size(), size_t(1));
+    QCOMPARE(report.sections[0].items.size(), size_t(2));
+    QCOMPARE(report.sections[0].items[0].table.title, QStringLiteral("Pages 1-2 (user unit 2.0000 pt)"));
+    QCOMPARE(report.sections[0].items[1].table.title, QStringLiteral("Page 3"));
 }
 
 void DocumentReportTest::structureTree()

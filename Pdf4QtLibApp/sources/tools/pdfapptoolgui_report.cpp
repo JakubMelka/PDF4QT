@@ -22,9 +22,12 @@
 
 #include "pdfapptoolgui_report.h"
 #include "pdfappdocument.h"
+#include "pdfappdocumentpanels_common.h"
 #include "pdfappdocumentsearchindex.h"
 #include "pdfapplocale.h"
+#include "pdfappmainwindow.h"
 #include "pdfapppagelayout.h"
+#include "pdfappprint.h"
 #include "pdfappreportpreview.h"
 #include "pdfappstatisticstable.h"
 #include "pdfapptoolpanelparts.h"
@@ -152,7 +155,7 @@ public:
 
     static QString name(const char* parameter) { return QString::fromLatin1(parameter); }
 
-    /// The title of the format of the values (484:16401 "Text", "HTML", "XML")
+    /// The title of the format of the values (484:16401 "Text", "HTML", "XML"; "PDF")
     static QString getFormatTitle(const QVariantMap& values)
     {
         switch (PDFDocumentToolTableWriter::getFormat(values))
@@ -163,6 +166,8 @@ public:
                 return tr("HTML");
             case PDFDocumentToolTableFormat::Xml:
                 return tr("XML");
+            case PDFDocumentToolTableFormat::Pdf:
+                return tr("PDF");
             default:
                 break;
         }
@@ -245,6 +250,8 @@ QString PDFAppToolGUIReport::getSectionTitle(PDFDocumentReportSection section)
             return Helper::tr("Page boxes");
         case PDFDocumentReportSection::StructureTree:
             return Helper::tr("Structure tree");
+        case PDFDocumentReportSection::ColorSpaces:
+            return Helper::tr("Color spaces");
         case PDFDocumentReportSection::Inks:
             return Helper::tr("Inks");
         case PDFDocumentReportSection::Fonts:
@@ -272,6 +279,8 @@ QString PDFAppToolGUIReport::getSectionIconName(PDFDocumentReportSection section
             return QStringLiteral("boxes-show");
         case PDFDocumentReportSection::StructureTree:
             return QStringLiteral("tree");
+        case PDFDocumentReportSection::ColorSpaces:
+            return QStringLiteral("colorspace");
         case PDFDocumentReportSection::Inks:
             return QStringLiteral("droplet");
         case PDFDocumentReportSection::Fonts:
@@ -353,7 +362,7 @@ void PDFAppToolGUIReport::describeToolbar(PDFAppToolPanelBuilder& builder)
         if (PDFTileRow* row = m_kindMenu->getRow(Helper::name(Tool::KIND_REPORT)))
         {
             row->setIconName(QStringLiteral("report"));
-            row->setDescription(tr("Chosen sections as readable text, HTML or XML"));
+            row->setDescription(tr("Chosen sections as text, HTML, XML or PDF"));
         }
         if (PDFTileRow* row = m_kindMenu->getRow(Helper::name(Tool::KIND_STRUCTURE_XML)))
         {
@@ -372,6 +381,7 @@ void PDFAppToolGUIReport::describeToolbar(PDFAppToolPanelBuilder& builder)
             { PDFDocumentToolTableWriter::FORMAT_TEXT, QT_TR_NOOP("Text"), QT_TR_NOOP("Plain text with aligned tables"), "txt" },
             { PDFDocumentToolTableWriter::FORMAT_HTML, QT_TR_NOOP("HTML"), QT_TR_NOOP("For reading in a web browser"), "html" },
             { PDFDocumentToolTableWriter::FORMAT_XML, QT_TR_NOOP("XML"), QT_TR_NOOP("For processing by other programs"), "xml" },
+            { PDFDocumentToolTableWriter::FORMAT_PDF, QT_TR_NOOP("PDF"), QT_TR_NOOP("For printing, sending and keeping"), "file" },
         };
         for (const Row& item : rows)
         {
@@ -584,6 +594,15 @@ bool PDFAppToolGUIReport::isConfirmEnabled() const
     return !getIncludedSections().empty() && (!m_pageSelection || m_pageSelection->isValid());
 }
 
+QString PDFAppToolGUIReport::getConfirmRefusalReason() const
+{
+    if (!isStructureXml() && getIncludedSections().empty())
+    {
+        return tr("Check a section first");
+    }
+    return m_pageSelection && !m_pageSelection->isValid() ? tr("The pages are not valid") : BaseClass::getConfirmRefusalReason();
+}
+
 QString PDFAppToolGUIReport::getStatusText() const
 {
     const PDFDocumentToolShell* shell = getShell();
@@ -650,7 +669,20 @@ QVariantMap PDFAppToolGUIReport::getRunParameters() const
             parameters.insert(PDFAppToolGUIReportHelper::sectionName(section), false);
         }
     }
+
+    // The pages of a PDF have the usual paper of the region of the user, as a new printer job
+    const bool isLetter = PDFAppPrinters::getLocaleDefaultPageSize().id() == QPageSize::Letter;
+    parameters.insert(QString::fromLatin1(PDFDocumentToolReport::PARAMETER_PAGE_SIZE), QString::fromLatin1(isLetter ? PDFDocumentToolReport::PAGE_SIZE_LETTER : PDFDocumentToolReport::PAGE_SIZE_A4));
     return parameters;
+}
+
+void PDFAppToolGUIReport::prepareEnvironment(PDFAppToolRunEnvironment* environment) const
+{
+    BaseClass::prepareEnvironment(environment);
+
+    // The numbers and dates of the file are those of the preview (O17); an assistant runs the registered tool, whose
+    // files are in the C locale. The formatter only reads the locale of the user interface, which any thread may do
+    environment->runTool = std::make_shared<PDFDocumentToolReport>(std::make_shared<PDFAppToolValueFormatter>());
 }
 
 void PDFAppToolGUIReport::fillResultInput(PDFAppToolResultInput* input) const
@@ -681,7 +713,10 @@ void PDFAppToolGUIReport::fillResultInput(PDFAppToolResultInput* input) const
         input->title = tr("The report is ready");
         input->statusText = tr("The report is ready to be saved.");
         input->fileConfirmText = tr("Save Report");
-        input->fileOpenText = tr("Open the report when it is saved");
+
+        // A PDF opens in PDF4QT as the report of Compare Documents (492:107143), the other files in their programs
+        const bool isPdf = PDFDocumentToolTableWriter::getFormat(values) == PDFDocumentToolTableFormat::Pdf;
+        input->fileOpenText = isPdf ? tr("Open the report in a new tab") : tr("Open the report when it is saved");
         facts.push_back({ QStringLiteral("sections"), tr("Sections"), tr("%1 of %2").arg(getIncludedSections().size()).arg(PDFDocumentReport::getSections().size()) });
         facts.push_back({ QStringLiteral("format"), tr("Format"), PDFAppToolGUIReportHelper::getFormatTitle(values) });
         facts.push_back({ QStringLiteral("size"), tr("Size"), sizeText });
@@ -713,10 +748,16 @@ QString PDFAppToolGUIReport::getStaleText() const
 
 void PDFAppToolGUIReport::onExportDecided(const PDFAppToolResultOutcome& outcome)
 {
-    // 484:18811 "Open the report when it is saved": the program of the system for the file (the last statement)
+    // 484:18811 "Open the report when it is saved": the program of the system for the file, a PDF as a document in a
+    // new tab (the last statement)
     if (outcome.action == PDFAppToolResultOutcome::Action::FileSaved && outcome.isFileOpenRequested && !outcome.filePath.isEmpty())
     {
-        if (s_fileOpener)
+        PDFAppMainWindow* window = m_message ? PDFAppPanelWidgets::findMainWindow(m_message.data()) : nullptr;
+        if (window && QFileInfo(outcome.filePath).suffix().compare(PDFDocumentToolTableWriter::getExtension(PDFDocumentToolTableFormat::Pdf), Qt::CaseInsensitive) == 0)
+        {
+            window->openDocuments(QStringList{ outcome.filePath }, 0);
+        }
+        else if (s_fileOpener)
         {
             s_fileOpener(outcome.filePath);
         }
@@ -768,7 +809,7 @@ PDFAppToolGUIReport::PreviewResult PDFAppToolGUIReport::previewJob(PreviewReques
         }
         for (const PDFDocumentReportSection section : PDFDocumentReport::getSections())
         {
-            facts.emptyReasons[section] = PDFDocumentReport::getEmptySectionReason(document, section, !request.options.originalData.isEmpty());
+            facts.emptyReasons[section] = PDFDocumentReport::getEmptySectionReason(document, section, !request.options.originalData.isEmpty(), cancel.get());
         }
         const PDFJavaScriptScanner scanner(document);
         const PDFJavaScriptScanner::Result scripts = scanner.scanDocument(allPages, PDFJavaScriptScanner::Options(PDFJavaScriptScanner::ScanMask | PDFJavaScriptScanner::AllPages), cancel.get());
@@ -891,7 +932,11 @@ void PDFAppToolGUIReport::startPreview()
     bool isValid = true;
     request.options.pageIndices = getPageIndices(&isValid);
     request.options.isCharacterMapIncluded = model->getValue(Helper::name(Tool::PARAMETER_CHARACTER_MAPS)).toBool();
-    request.options.fileName = document->getTitle();
+
+    // The same facts of the file as the run has (PDFDocumentToolRunner::createContext), so the preview and the saved
+    // report say the same: a document without a file has no name of it, a repaired one says so (FD-7)
+    request.options.fileName = QFileInfo(document->getFilePath()).fileName();
+    request.options.isRepaired = document->getRestoration() != PDFAppDocumentRestoration::None;
     if (!document->isModified() && !document->getFilePath().isEmpty())
     {
         // FD-2: the hashes are of the file; unsaved changes have no file yet
@@ -1075,6 +1120,8 @@ QString PDFAppToolGUIReport::getSectionDescription(PDFDocumentReportSection sect
             return tr("Media, crop, bleed, trim and art box");
         case PDFDocumentReportSection::StructureTree:
             return tr("Tags of the tagged document");
+        case PDFDocumentReportSection::ColorSpaces:
+            return tr("Color spaces and profiles and what uses them");
         case PDFDocumentReportSection::Inks:
             return m_facts && m_facts->processInkCount >= 0 ? tr("%1 process, %2 spot").arg(m_facts->processInkCount).arg(m_facts->spotInkCount) : tr("Process and spot inks");
         case PDFDocumentReportSection::Fonts:

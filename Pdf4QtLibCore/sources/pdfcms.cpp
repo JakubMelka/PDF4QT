@@ -34,7 +34,9 @@
 #include <QSet>
 
 #include <array>
+#include <cmath>
 #include <deque>
+#include <limits>
 #include <tuple>
 
 #include "pdfdbgheap.h"
@@ -1567,6 +1569,50 @@ public:
 #endif
         return QDir::cleanPath(fileDirectory).compare(QDir::cleanPath(directory), caseSensitivity) == 0;
     }
+
+    /// The profile is an RGB matrix profile with the primaries of sRGB adapted to the white point D50 of the
+    /// profile connection space (ISO 15076-1, IEC 61966-2-1) and its transfer curves. A profile made of
+    /// tables only (ICC sRGB v4 preference) has no primaries: its description decides.
+    static bool isSRGBProfile(cmsHPROFILE profile, const QString& description)
+    {
+        if (cmsGetColorSpace(profile) != cmsSigRgbData)
+        {
+            return false;
+        }
+
+        struct Channel { cmsTagSignature colorant; cmsTagSignature curve; double x; double y; double z; };
+        const Channel channels[] = { { cmsSigRedColorantTag, cmsSigRedTRCTag, 0.4361, 0.2225, 0.0139 },
+                                     { cmsSigGreenColorantTag, cmsSigGreenTRCTag, 0.3851, 0.7169, 0.0971 },
+                                     { cmsSigBlueColorantTag, cmsSigBlueTRCTag, 0.1431, 0.0606, 0.7141 } };
+        for (const Channel& channel : channels)
+        {
+            const cmsCIEXYZ* colorant = static_cast<const cmsCIEXYZ*>(cmsReadTag(profile, channel.colorant));
+            const cmsToneCurve* curve = static_cast<const cmsToneCurve*>(cmsReadTag(profile, channel.curve));
+            if (!colorant || !curve)
+            {
+                return description.contains(QLatin1String("sRGB"), Qt::CaseInsensitive);
+            }
+
+            constexpr double COLORANT_TOLERANCE = 0.003;
+            if (qAbs(colorant->X - channel.x) > COLORANT_TOLERANCE || qAbs(colorant->Y - channel.y) > COLORANT_TOLERANCE || qAbs(colorant->Z - channel.z) > COLORANT_TOLERANCE)
+            {
+                return false;
+            }
+
+            // The transfer function of IEC 61966-2-1: ((V + 0.055) / 1.055) ^ 2.4; a pure gamma 2.2 is
+            // darker near the black
+            for (const double value : { 0.1, 0.5 })
+            {
+                constexpr double CURVE_TOLERANCE = 0.0025;
+                const double expected = std::pow((value + 0.055) / 1.055, 2.4);
+                if (qAbs(double(cmsEvalToneCurveFloat(curve, cmsFloat32Number(value))) - expected) > CURVE_TOLERANCE)
+                {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
 };
 
 PDFCMSGeneric::PDFCMSGeneric(const PDFColorConvertor& colorConvertor) :
@@ -1960,6 +2006,57 @@ void PDFCMSManager::setDocument(const PDFDocument* document)
         lock = std::nullopt;
         Q_EMIT colorManagementSystemChanged();
     }
+}
+
+PDFICCProfileInfo PDFCMSManager::getICCProfileInfo(const QByteArray& data)
+{
+    PDFICCProfileInfo info;
+    if (data.isEmpty() || data.size() > (std::numeric_limits<int>::max)())
+    {
+        return info;
+    }
+
+    cmsHPROFILE profile = cmsOpenProfileFromMem(data.data(), cmsUInt32Number(data.size()));
+    if (!profile)
+    {
+        return info;
+    }
+
+    const cmsColorSpaceSignature colorSpace = cmsGetColorSpace(profile);
+    info.isValid = true;
+    info.description = getInfoFromProfile(profile, cmsInfoDescription).trimmed();
+    info.componentCount = int(cmsChannelsOf(colorSpace));
+    info.version = QString::number(double(cmsGetProfileVersion(profile)), 'f', 1);
+    switch (colorSpace)
+    {
+        case cmsSigGrayData:
+            info.colorModel = QStringLiteral("Gray");
+            break;
+        case cmsSigRgbData:
+            info.colorModel = QStringLiteral("RGB");
+            break;
+        case cmsSigCmykData:
+            info.colorModel = QStringLiteral("CMYK");
+            break;
+        case cmsSigLabData:
+            info.colorModel = QStringLiteral("Lab");
+            break;
+        default:
+        {
+            // The signature of the header: four characters ("2CLR", "XYZ ")
+            const quint32 signature = quint32(colorSpace);
+            for (int shift = 24; shift >= 0; shift -= 8)
+            {
+                const char character = char((signature >> shift) & 0xFF);
+                info.colorModel += character > 0x20 && character < 0x7F ? QLatin1Char(character) : QLatin1Char(' ');
+            }
+            info.colorModel = info.colorModel.trimmed();
+            break;
+        }
+    }
+    info.isSRGB = PDFCMSManagerHelper::isSRGBProfile(profile, info.description);
+    cmsCloseProfile(profile);
+    return info;
 }
 
 QString PDFCMSManager::getSystemName(PDFCMSSettings::System system)

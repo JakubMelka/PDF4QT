@@ -480,9 +480,9 @@ bool PDFAppPageNumberOverlay::event(QEvent* event)
     {
         case QEvent::ShortcutOverride:
         {
-            // C switches the large cross of a drawing (as Measure); Esc stays the key of the shell
-            QKeyEvent* keyEvent = static_cast<QKeyEvent*>(event);
-            if (m_mode == Mode::Drawing && !m_isInactive && keyEvent->key() == Qt::Key_C && keyEvent->modifiers() == Qt::NoModifier)
+            // The keys of the box and of a drawing (C, as Measure) before the shortcuts of the window; Esc stays the key
+            // of the shell
+            if (!m_isInactive && getKeyGroup(m_mode).findKey(static_cast<const QKeyEvent*>(event)))
             {
                 event->accept();
                 return true;
@@ -763,38 +763,58 @@ void PDFAppPageNumberOverlay::mouseReleaseEvent(QMouseEvent* event)
     }
 }
 
+PDFAppToolKeyGroup PDFAppPageNumberOverlay::getKeyGroup(Mode mode)
+{
+    switch (mode)
+    {
+        case Mode::Placed:
+        {
+            PDFAppToolKeyGroup group(tr("On the box"), tr("Click the box first"), PDFAppToolKeyGroup::Place::Part);
+            group.add(KeyMove, tr("Move the box"), PDFAppToolKey::getArrows());
+            group.add(KeyMoveMore, tr("Move the box by ten times larger steps"), PDFAppToolKey::getArrows(Qt::ControlModifier));
+            group.add(KeyResize, tr("Change the width and the height"), PDFAppToolKey::getArrows(Qt::ShiftModifier));
+            group.add(KeyResizeMore, tr("Change the size by larger steps"), PDFAppToolKey::getArrows(Qt::ControlModifier | Qt::ShiftModifier));
+            return group;
+        }
+
+        case Mode::Drawing:
+        {
+            // startDrawing gives the overlay the focus
+            PDFAppToolKeyGroup group(tr("While you draw on the page"), QString(), PDFAppToolKeyGroup::Place::Part);
+            group.add(KeyCross, tr("Show or hide the large cross"), { QKeySequence(Qt::Key_C) });
+            return group;
+        }
+
+        case Mode::Empty:
+            break;
+    }
+    return PDFAppToolKeyGroup();
+}
+
 void PDFAppPageNumberOverlay::keyPressEvent(QKeyEvent* event)
 {
-    if (m_isInactive)
+    const PDFAppToolKeyGroup keyGroup = getKeyGroup(m_mode);
+    const PDFAppToolKey* key = m_isInactive ? nullptr : keyGroup.findKey(event);
+    if (!key)
     {
         BaseClass::keyPressEvent(event);
         return;
     }
 
-    if (m_mode == Mode::Drawing)
+    if (key->id == KeyCross)
     {
-        if (event->key() == Qt::Key_C && event->modifiers() == Qt::NoModifier)
-        {
-            m_isCrossShown = !m_isCrossShown;
-            event->accept();
-            update();
+        m_isCrossShown = !m_isCrossShown;
+        event->accept();
+        update();
 
-            // The last statement: a slot may delete the overlay
-            Q_EMIT drawingChanged();
-            return;
-        }
-        BaseClass::keyPressEvent(event);
-        return;
-    }
-
-    if (m_mode != Mode::Placed)
-    {
-        BaseClass::keyPressEvent(event);
+        // The last statement: a slot may delete the overlay
+        Q_EMIT drawingChanged();
         return;
     }
 
     // The arrows in the picture of the page (not mirrored); Shift changes the size
-    const qreal step = event->modifiers().testFlag(Qt::ControlModifier) ? 10.0 : 1.0;
+    const qreal step = key->id == KeyMoveMore || key->id == KeyResizeMore ? 10.0 : 1.0;
+    const bool isResize = key->id == KeyResize || key->id == KeyResizeMore;
     QPointF delta;
     switch (event->key())
     {
@@ -811,12 +831,11 @@ void PDFAppPageNumberOverlay::keyPressEvent(QKeyEvent* event)
             delta = QPointF(0.0, step);
             break;
         default:
-            BaseClass::keyPressEvent(event);
-            return;
+            break;
     }
 
     event->accept();
-    const QRectF rect = getDraggedRect(event->modifiers().testFlag(Qt::ShiftModifier) ? Part::BottomRight : Part::Inside, m_rect, delta);
+    const QRectF rect = getDraggedRect(isResize ? Part::BottomRight : Part::Inside, m_rect, delta);
     if (rect != m_rect)
     {
         m_rect = rect;

@@ -1449,6 +1449,9 @@ void PDFFormFieldAbstractButtonEditor::keyPressEvent(QWidget* widget, QKeyEvent*
         case Qt::Key_Up:
         case Qt::Key_Down:
         {
+            // The key is used here, a selected annotation does not move by it. The event is accepted
+            // first: the loss of the focus commits the value and may delete this editor.
+            event->accept();
             performKeypadNavigation(widget, event);
             break;
         }

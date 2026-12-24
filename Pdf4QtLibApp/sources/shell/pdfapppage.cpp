@@ -206,6 +206,12 @@ bool PDFAppPage::isDocumentCommandHandled(const QString& commandId, bool* isEnab
     return false;
 }
 
+std::optional<PDFAppCommandAvailability> PDFAppPage::getDocumentCommandAvailability(const QString& commandId) const
+{
+    Q_UNUSED(commandId);
+    return std::nullopt;
+}
+
 bool PDFAppPage::handleDocumentCommand(const QString& commandId)
 {
     Q_UNUSED(commandId);

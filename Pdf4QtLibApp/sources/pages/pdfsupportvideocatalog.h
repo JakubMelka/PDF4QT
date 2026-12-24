@@ -38,6 +38,8 @@
 namespace pdf
 {
 
+class PDFAppContext;
+
 /// Topic of a video tutorial (filter chip of the Support page 117:2513). The
 /// identifier of a topic is the value of the route /support?topic=.
 enum class PDFSupportVideoTopic
@@ -127,11 +129,21 @@ private:
 /// Static catalog of the video tutorials of the Support page. In phase 1 it is a
 /// mockup after Figma 116:2419 (owner decision 20. 10. 2026): twelve sample
 /// videos, each linking the YouTube channel. Real videos are added to the same
-/// table, the code of the page does not change. Every function is thread safe.
+/// table, the code of the page does not change. The samples are offered only in
+/// Developer mode (owner 2026-12-24): whoever offers a video asks \p isOffered.
+/// Every function is thread safe.
 class PDF4QTLIBAPPSHARED_EXPORT PDFSupportVideoCatalog
 {
 public:
     PDFSupportVideoCatalog() = delete;
+
+    /// The videos are offered to the user (the page Support, the search): only while
+    /// Developer mode is on. Read from the settings at each call; without a context
+    /// or its database no video is offered.
+    static bool isOffered(const PDFAppContext* context);
+
+    /// The changed row of the database (PDFDatabaseNotifier::changed) decides \p isOffered
+    static bool isOfferChange(const QString& topic, const QString& key);
 
     /// Translation context of the texts of the catalog
     static constexpr const char* TRANSLATION_CONTEXT = "pdf::PDFSupportVideoCatalog";

@@ -24,6 +24,7 @@
 #define PDFDOCUMENTTOOLGUI_H
 
 #include "pdfappglobal.h"
+#include "pdfapptoolkeys.h"
 #include "pdfapptoolresultdialog.h"
 #include "pdfdeferreddeletion.h"
 #include "pdfdocumenttoolrunner.h"
@@ -166,7 +167,10 @@ enum class PDFAppToolCommandState
 {
     NotHandled, ///< The command is not the tool's: the handler of the document decides and executes it, as without a tool
     Enabled,    ///< The tool takes the command now (PDFDocumentToolGUI::handleDocumentCommand)
-    Disabled    ///< The command is the tool's, but it cannot run now: its action and shortcut are disabled
+    Disabled,   ///< The command is the tool's, but it cannot run now: its action and shortcut are disabled, the dialog
+                ///< Keyboard shortcuts has it gray with the reason of PDFDocumentToolGUI::getDocumentCommandReason
+    NeverHere   ///< The command never works while this tool is open (it would act on the hidden canvas of the document):
+                ///< its action and shortcut are disabled, the dialog Keyboard shortcuts does not list it
 };
 
 /// What differs between the tools in the shell (plan of the first batch, chapter 2.1):
@@ -567,6 +571,41 @@ public:
     /// says by updateDocumentCommands, when an answer may have changed for a reason of its own. Default: NotHandled.
     virtual PDFAppToolCommandState getDocumentCommandState(const QString& commandId) const;
 
+    /// Why a command, for which getDocumentCommandState is Disabled now, cannot run: a short translated text for the
+    /// dialog Keyboard shortcuts ("Select an object first"), empty = the general reason (the default). Not asked
+    /// outside of the state Editing ("Operation running" then).
+    virtual QString getDocumentCommandReason(const QString& commandId) const;
+
+    /// Why the key of a command does not run it now, though the command itself could run: a text is typed on the canvas
+    /// and the key writes a character ("Finish typing first"). For the dialog Keyboard shortcuts; empty = the key runs
+    /// its command (the default). The keys, which the tool uses otherwise, belong to getKeyGroups.
+    virtual QString getCommandKeyReason(const QString& commandId, const QKeySequence& sequence) const;
+
+    // ------------------------------------------------------------- fixed keys (the dialog Keyboard shortcuts)
+
+    /// The fixed keys of the tool for the dialog Keyboard shortcuts, in the order of the groups (pdfapptoolkeys.h: how
+    /// a group is written, one table for the handler and for the list). The shell adds Ctrl+Enter and Esc to the
+    /// group In the tool (PDFAppToolKeyGroup::createToolGroup), a tool lists Esc itself only when Esc does more on its
+    /// canvas. Rules:
+    /// - every key, which the tool handles, is here, or in the reviewed table of the gate UnitTests/tool_keys.py;
+    /// - a title is in the words of the manual, a key does what its title says when the place of the group has the
+    ///   focus (the test of the tool sends each of them to it by UnitTests/toolkeystester.h);
+    /// - a key, which does nothing at this moment, stays in the list: PDFAppToolKey::setAvailable(false, reason), or
+    ///   PDFAppToolKeyGroup::setUnavailable for a whole group (its tab is not open). A key, which never works in this
+    ///   host or mode, is left out;
+    /// - the sequences of the groups of the place Tool never depend on the state: the window gives up the same
+    ///   shortcuts of its commands, it reads them once, when the tool is entered.
+    /// Called by the shell after attach, in the thread of the user interface, without side effects. Default: none.
+    virtual std::vector<PDFAppToolKeyGroup> getKeyGroups() const;
+
+    /// For getKeyGroups of a tool, whose content is disabled while it runs and while its result is decided: the group
+    /// is unavailable then ("Operation running"). \returns the group.
+    PDFAppToolKeyGroup getEditingKeyGroup(PDFAppToolKeyGroup group) const;
+
+    /// Why the confirm button cannot be pressed (isConfirmEnabled is false in the state Editing) for the row Ctrl+Enter
+    /// of the dialog Keyboard shortcuts: a short translated text ("No changes to apply"). Default: "Not ready yet".
+    virtual QString getConfirmRefusalReason() const;
+
     /// Executes a command of the document, for which getDocumentCommandState is Enabled now (the shortcut of the
     /// application, its menu, the status bar): the zoom of its canvas, its page, its clipboard. \returns the tool
     /// has taken the command (what PDFAppTab::executeCommand returns); the handler of the document does not
@@ -762,7 +801,17 @@ protected:
     /// waits for nothing. A tool overrides it for its own outside work and calls BaseClass::retire() first.
     virtual void retire() override;
 
+    /// A tool with actions of its own for the commands of the application (the pages in Recognize Text) calls it, when
+    /// it creates them: onShortcutsChanged comes then after every change of the shortcuts in Settings, also of another
+    /// window. More calls are one connection.
+    void followShortcuts();
+
+    /// The user has changed a shortcut: the actions get the new keys (followShortcuts). Default: nothing.
+    virtual void onShortcutsChanged();
+
 private:
+    void onDatabaseChanged(const QString& topic);
+
     /// The buttons of the generic question of askClose: the answer is the last call (the shell and this GUI go)
     void onCloseQuestionDiscardClicked();
     void onCloseQuestionActionClicked();

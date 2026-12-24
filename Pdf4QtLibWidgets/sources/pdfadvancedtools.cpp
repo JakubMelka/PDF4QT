@@ -861,6 +861,12 @@ void PDFCreateLineTypeTool::onRectanglePicked(PDFInteger pageIndex, QRectF pageR
     finishDefinition();
 }
 
+bool PDFCreateLineTypeTool::hasEnoughPoints() const
+{
+    constexpr size_t MINIMUM_POINTS = 3;
+    return m_pickTool && m_pickTool->getPickedPoints().size() >= MINIMUM_POINTS;
+}
+
 void PDFCreateLineTypeTool::finishDefinition()
 {
     const std::vector<QPointF>& pickedPoints = m_pickTool->getPickedPoints();
@@ -1125,7 +1131,11 @@ void PDFCreateLineTypeTool::keyPressEvent(QWidget* widget, QKeyEvent* event)
         {
             if (event->key() == Qt::Key_Enter || event->key() == Qt::Key_Return)
             {
-                finishDefinition();
+                // Too few points are no shape yet: they stay, the user clicks the next one
+                if (hasEnoughPoints())
+                {
+                    finishDefinition();
+                }
                 event->accept();
             }
             else

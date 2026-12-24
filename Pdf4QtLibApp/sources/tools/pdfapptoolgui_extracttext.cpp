@@ -1209,6 +1209,12 @@ bool PDFAppToolGUIExtractText::isConfirmEnabled() const
     return selection && !selection->getPageIndices(document->getDocument().data(), &errorMessage).empty();
 }
 
+QString PDFAppToolGUIExtractText::getConfirmRefusalReason() const
+{
+    // Valid values without a page
+    return BaseClass::isConfirmEnabled() ? tr("Choose a page first") : BaseClass::getConfirmRefusalReason();
+}
+
 QString PDFAppToolGUIExtractText::getStatusText() const
 {
     const PDFDocumentToolCatalogEntry* tool = getTool();

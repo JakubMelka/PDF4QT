@@ -283,6 +283,12 @@ public:
     virtual PDFAppToolCommandState getDocumentCommandState(const QString& commandId) const override;
     virtual bool handleDocumentCommand(const QString& commandId) override;
 
+    /// The keys of the page (of its active mode first), of the tab Review, of the page list and of the languages
+    /// (PDFAppOcrKeys), with their state now
+    virtual std::vector<PDFAppToolKeyGroup> getKeyGroups() const override;
+    virtual QString getConfirmRefusalReason() const override;
+    virtual QString getDocumentCommandReason(const QString& commandId) const override;
+
     virtual bool isOwnRunActive() const override;
     virtual void stopOwnRun() override;
     virtual QString getStopText() const override;
@@ -376,7 +382,17 @@ private:
     /// THE PAGE KEYS ANYWHERE IN THE TOOL (B2): the key actions of the page commands on a part of the tool (the canvas,
     /// the page list, the right panel, the toolbar; once per part), with the context Qt::WidgetWithChildrenShortcut.
     /// A key pressed while a control that uses it has the focus (isPageKeyControl) is handed to that control.
+    /// The canvas has also the key of Fit page: the application installs it only on the canvas of the document, which
+    /// the canvas of the tool hides.
     void installPageKeys(QWidget* part);
+
+    /// The key actions of the part by the shortcuts of the user now (installPageKeys, onShortcutsChanged)
+    void createPageKeyActions(QWidget* part);
+    virtual void onShortcutsChanged() override;
+
+    /// The keys of the canvas with their state: the active mode, then the keys of the page the mode leaves
+    std::vector<PDFAppToolKeyGroup> getCanvasKeyGroups() const;
+    PDFAppToolKeyGroup getReviewKeyGroup() const;
 
     /// The focused widget \p focus (or one of its parents inside of \p part) uses the keys of the pages itself: a text
     /// field, a spin box, a list or a tree, a combo box, a slider

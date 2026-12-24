@@ -220,6 +220,8 @@ public:
     virtual QString getConfirmText() const override;
     virtual QString getConfirmIconName() const override;
     virtual bool isConfirmEnabled() const override;
+    virtual QString getConfirmRefusalReason() const override;
+    virtual std::vector<PDFAppToolKeyGroup> getKeyGroups() const override;
     virtual QString getStatusText() const override;
     virtual QVariantMap getRunParameters() const override;
     virtual void onParametersChanged(const QString& name) override;
@@ -269,6 +271,16 @@ protected:
     virtual bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
+    /// Ids of the keys of getKeyGroup
+    enum KeyId
+    {
+        KeyStep,
+        KeyLargeStep
+    };
+
+    /// The keys of the fields Pages, W and H: their handler (eventFilter) and the list of getKeyGroups
+    static PDFAppToolKeyGroup getKeyGroup();
+
     /// A field of a value: Pages, W, H
     enum class Field
     {

@@ -1188,7 +1188,7 @@ const std::vector<PDFDocumentToolCatalogEntry>& PDFDocumentToolCatalog::getTools
         QT_TRANSLATE_NOOP("pdf::PDFDocumentToolCatalog", "Structure, scripts, destinations as a report"),
         "report",
         //: Comma separated search keywords of the tool, lower case. They are never shown, English keywords are searched too.
-        QT_TRANSLATE_NOOP("pdf::PDFDocumentToolCatalog", "report, document info, javascript, scripts, named destinations, structure tree, tags, tagged pdf, xmp, metadata, xml export, analyze, audit"),
+        QT_TRANSLATE_NOOP("pdf::PDFDocumentToolCatalog", "report, document info, javascript, scripts, named destinations, structure tree, tags, tagged pdf, xmp, metadata, xml export, color spaces, icc profile, analyze, audit"),
         false, true, PDFDocumentToolLockedAccess::Available)
     };
 

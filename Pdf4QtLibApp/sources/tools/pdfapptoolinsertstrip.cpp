@@ -516,16 +516,34 @@ void PDFAppInsertPositionStrip::mouseDoubleClickEvent(QMouseEvent* event)
     event->accept();
 }
 
+PDFAppToolKeyGroup PDFAppInsertPositionStrip::getKeyGroup()
+{
+    PDFAppToolKeyGroup group(tr("In Insert position"), tr("Click between two pages first"), PDFAppToolKeyGroup::Place::Part);
+    group.add(KeyMoveByPage, tr("Move the line by a page"), PDFAppToolKey::getHorizontalArrows());
+    group.add(KeyMoveByRow, tr("Move the line by a row"), PDFAppToolKey::getVerticalArrows());
+    group.add(KeyMoveByScreen, tr("Move the line by a screen"), { QKeySequence(Qt::Key_PageUp), QKeySequence(Qt::Key_PageDown) });
+    group.add(KeyMoveToStart, tr("Move the line to the beginning"), { QKeySequence(Qt::Key_Home) });
+    group.add(KeyMoveToEnd, tr("Move the line to the end"), { QKeySequence(Qt::Key_End) });
+    return group;
+}
+
 void PDFAppInsertPositionStrip::keyPressEvent(QKeyEvent* event)
 {
+    const PDFAppToolKeyGroup keyGroup = getKeyGroup();
+    const PDFAppToolKey* key = keyGroup.findKey(event);
+    if (!key)
+    {
+        BaseClass::keyPressEvent(event);
+        return;
+    }
+
     const int pageCount = getPageCount();
     const int columnCount = m_geometry.columnCount;
     const int current = m_replacedPages.empty() ? m_gap : int(m_replacedPages.front());
     int gap = -1;
-    switch (event->key())
+    switch (key->id)
     {
-        case Qt::Key_Left:
-        case Qt::Key_Right:
+        case KeyMoveByPage:
         {
             // The pages run from the right edge for right-to-left: Left moves forward there
             const bool isForward = (event->key() == Qt::Key_Right) != (layoutDirection() == Qt::RightToLeft);
@@ -533,35 +551,36 @@ void PDFAppInsertPositionStrip::keyPressEvent(QKeyEvent* event)
             break;
         }
 
-        case Qt::Key_Up:
-            // The first row has no row above it
-            gap = current >= columnCount ? current - columnCount : current;
+        case KeyMoveByRow:
+            if (event->key() == Qt::Key_Up)
+            {
+                // The first row has no row above it
+                gap = current >= columnCount ? current - columnCount : current;
+            }
+            else
+            {
+                // Behind the last page, when the last row is shorter
+                gap = getGapRow(current, columnCount) + 1 < getRowCount() ? qMin(current + columnCount, pageCount) : current;
+            }
             break;
 
-        case Qt::Key_Down:
-            // Behind the last page, when the last row is shorter
-            gap = getGapRow(current, columnCount) + 1 < getRowCount() ? qMin(current + columnCount, pageCount) : current;
-            break;
-
-        case Qt::Key_PageUp:
-        case Qt::Key_PageDown:
+        case KeyMoveByScreen:
         {
             const int count = qMax(1, m_geometry.viewportHeight / getRowPitch()) * columnCount;
             gap = qBound(0, current + (event->key() == Qt::Key_PageDown ? count : -count), pageCount);
             break;
         }
 
-        case Qt::Key_Home:
+        case KeyMoveToStart:
             gap = 0;
             break;
 
-        case Qt::Key_End:
+        case KeyMoveToEnd:
             gap = pageCount;
             break;
 
         default:
-            BaseClass::keyPressEvent(event);
-            return;
+            break;
     }
 
     event->accept();

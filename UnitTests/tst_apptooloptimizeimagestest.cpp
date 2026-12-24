@@ -26,6 +26,7 @@
 // 341:7516) and of ISO 32000-2 (the resolution of an image drawn by its matrix, 8.9.4).
 
 #include "apptoolshellfixture.h"
+#include "toolkeystester.h"
 
 #include "pdfappdocument.h"
 #include "pdfappdocumenttab.h"
@@ -316,6 +317,8 @@ class AppToolOptimizeImagesTest : public QObject
 
 private slots:
     void initTestCase();
+    void listedKeys_data();
+    void listedKeys();
     void comparisonLayout();
     void comparisonZoomAndSync();
     void comparisonDragCanceled();
@@ -1359,6 +1362,108 @@ void AppToolOptimizeImagesTest::screenshots()
             QCOMPARE(AppToolShellFixture::countLeakPixels(extractFixture.screenshot(QStringLiteral("convert-extract-images-341-7516") + suffix)), 0);
         }
     }
+}
+
+void AppToolOptimizeImagesTest::listedKeys_data()
+{
+    QTest::addColumn<QString>("toolId");
+    QTest::addColumn<QString>("toggleTitle");
+    QTest::newRow("images") << QStringLiteral("optimize.images") << QStringLiteral("Exclude the images, or bring them back");
+    QTest::newRow("grayscale") << QStringLiteral("optimize.grayscale") << QStringLiteral("Keep the images in color, or convert them");
+}
+
+void AppToolOptimizeImagesTest::listedKeys()
+{
+    // The keys of the manual (tool-optimize-images.md, tool-optimize-grayscale.md) in the dialog Keyboard shortcuts: the
+    // state with its reason, and each key does what its title says
+    using H = OptimizeImagesGuiHelper;
+    using K = pdftest::ToolKeysTester;
+    QFETCH(QString, toolId);
+    QFETCH(QString, toggleTitle);
+    const QString listGroup = QStringLiteral("In the list of the images");
+    const QString pictureGroup = QStringLiteral("On the pictures");
+
+    // The picture is larger than its card at 100 %
+    AppToolShellFixture fixture(QSize(1440, 960));
+    OptimizeImagesGuiDocument document;
+    const pdf::PDFObjectReference large = document.addColorImage(2400, 1800);
+    const pdf::PDFObjectReference small = document.addColorImage(300, 200);
+    document.addPage({ { large, "300 0 0 200 10 10" }, { small, "50 0 0 30 10 300" } });
+    const QString filePath = fixture.path(QStringLiteral("images.pdf"));
+    QVERIFY(document.write(filePath));
+    pdf::PDFAppDocumentTab* tab = H::openReady(fixture, filePath);
+    QVERIFY(tab);
+    PDFDocumentToolShell* shell = fixture.openTool(tab, toolId);
+    PDFAppToolGUIOptimizeImages* gui = H::gui<PDFAppToolGUIOptimizeImages>(shell);
+    QVERIFY(gui && H::waitMeasured(gui));
+    AppToolShellFixture::settle();
+    PDFAppToolImageList* list = gui->findChild<PDFAppToolImageList*>();
+    list = list ? list : tab->getView()->findChild<PDFAppToolImageList*>();
+    QVERIFY(list);
+    const auto rows = [shell](const QString& group) { return K::getRows(shell->getKeyGroups(), group); };
+
+    // Nothing is selected
+    list->getView()->selectionModel()->clearSelection();
+    AppToolShellFixture::settle();
+    QCOMPARE(rows(listGroup), QStringList({ toggleTitle + QStringLiteral(" | Space | Select an image first"), QStringLiteral("Select all the images | Ctrl+A") }));
+
+    H::select(list, { large });
+    PDFAppToolImageComparison* comparison = gui->getComparison();
+    QVERIFY(AppToolShellFixture::waitFor([comparison]() { return !comparison->getBeforeImage().isNull() && !comparison->getAfterImage().isNull(); }, 60000));
+    comparison->setZoom(PDFAppToolImageComparison::Zoom::Fit);
+    AppToolShellFixture::settle();
+    QCOMPARE(rows(pictureGroup), QStringList({ "Show another part of the picture | Arrows | Choose 100 % first" }));
+    comparison->setZoom(PDFAppToolImageComparison::Zoom::ActualSize);
+    AppToolShellFixture::settle();
+    QCOMPARE(rows(pictureGroup), QStringList({ "Show another part of the picture | Arrows" }));
+    QCOMPARE(rows(listGroup), QStringList({ toggleTitle + QStringLiteral(" | Space"), QStringLiteral("Select all the images | Ctrl+A") }));
+
+    std::map<QString, K::Check> checks;
+    checks[toggleTitle] = [&](const QKeySequence& sequence)
+    {
+        QVERIFY(K::focus(list->getView()));
+        K::press(list->getView(), sequence);
+        QVERIFY(AppToolShellFixture::waitFor([gui]() { return gui->getExcludedKeys().size() == 1; }));
+        K::press(list->getView(), sequence);
+        QVERIFY(AppToolShellFixture::waitFor([gui]() { return gui->getExcludedKeys().empty(); }));
+    };
+    checks[QStringLiteral("Select all the images")] = [&](const QKeySequence& sequence)
+    {
+        H::select(list, { large });
+        QCOMPARE(list->getSelectedKeys().size(), size_t(1));
+        QVERIFY(K::focus(list->getView()));
+        K::press(list->getView(), sequence);
+        AppToolShellFixture::settle();
+        QCOMPARE(list->getSelectedKeys().size(), size_t(2));
+        H::select(list, { large });
+        QVERIFY(AppToolShellFixture::waitFor([comparison]() { return !comparison->getBeforeImage().isNull() && !comparison->getAfterImage().isNull(); }, 60000));
+    };
+    checks[QStringLiteral("Show another part of the picture")] = [&](const QKeySequence& sequence)
+    {
+        pdf::PDFAppToolImageComparisonView* view = comparison->getBeforePane()->getView();
+        view->setCenter(QPointF(0.5, 0.5));
+        QVERIFY(view->isMovable());
+        QVERIFY(K::focus(view));
+        K::press(view, sequence);
+        const QPointF shift = view->getCenter() - QPointF(0.5, 0.5);
+        switch (sequence[0].key())
+        {
+            case Qt::Key_Left:
+                QVERIFY(shift.x() < 0.0 && shift.y() == 0.0);
+                break;
+            case Qt::Key_Right:
+                QVERIFY(shift.x() > 0.0 && shift.y() == 0.0);
+                break;
+            case Qt::Key_Up:
+                QVERIFY(shift.y() < 0.0 && shift.x() == 0.0);
+                break;
+            default:
+                QVERIFY(shift.y() > 0.0 && shift.x() == 0.0);
+                break;
+        }
+    };
+    const QString error = K::run(K::withoutShellKeys(shell->getKeyGroups()), checks);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
 QTEST_MAIN(AppToolOptimizeImagesTest)

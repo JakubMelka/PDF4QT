@@ -49,11 +49,16 @@ The bookmarks stored in a PDF file are its *outline*, the table of contents in t
 | Input | What it does |
 | --- | --- |
 | Click, Ctrl+click, Shift+click a page | Selects the page, more pages, a row of pages |
+| Arrow keys, Page Up, Page Down, Home, End | Select the next page in this direction, a page a screen up or down, the first or the last page; with Shift they select more |
+| Ctrl+arrow keys, Ctrl+Space | Move the focus only, select the page with the focus or take it out of the selection |
+| Ctrl+A | Selects all pages |
 | Alt+arrow keys on pages | Move the selected pages by one place |
 | Alt+Up, Alt+Down on a file on the left | Move the file |
-| Delete | Takes the selected pages, or the selected file, out |
+| Delete, Backspace | Takes the selected pages, or the selected file, out |
 | Ctrl+I, Ctrl+V | Add files, paste a picture |
 | Esc during a drag | The pages stay where they were |
+
+The keys belong to the part you clicked last: click a page, a row of **Details** or a file first.
 
 ### What happens to the files
 

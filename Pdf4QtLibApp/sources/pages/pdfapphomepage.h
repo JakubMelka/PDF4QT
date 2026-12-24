@@ -107,6 +107,10 @@ private:
     void refreshRecentTools();
     void updateFileStatus(PDFRecentFileRow* row);
 
+    /// The second line of the card Video Tutorials: what the page Support shows now (PDFSupportVideoCatalog::isOffered)
+    void updateVideoCard();
+
+    void onSettingChanged(const QString& topic, const QString& key);
     void onTileClicked();
     void onRecentFileClicked();
     void onRecentToolClicked();
@@ -120,6 +124,7 @@ private:
     QPointer<PDFAppEmptyState> m_recentFilesEmpty;
     QPointer<PDFAppDropZone> m_dropZone;
     QList<QPointer<PDFResourceCard>> m_resourceCards;
+    QPointer<PDFResourceCard> m_videoCard;
     QPointer<QWidget> m_supportCard;
     QList<QPointer<PDFLinkRow>> m_supportRows;
     QPointer<QWidget> m_recentToolsCard;

@@ -36,7 +36,9 @@
 #include "pdfsettingdefinitions.h"
 #include "pdfsettingsrepository.h"
 
+#include "pdfcatalog.h"
 #include "pdfdeferreddeletion.h"
+#include "pdfdocument.h"
 #include "pdfthemefonts.h"
 #include "pdfthemeiconengine.h"
 #include "pdfthememanager.h"
@@ -97,6 +99,45 @@ public:
             *tabSize = 32;
             *iconSize = 18;
         }
+    }
+
+    /// Id of the panel, which the catalog asks for (ISO 32000-2, Table 29 /PageMode); empty for UseNone,
+    /// a missing and an unknown value - UseNone is the default of the format, not a wish of the author
+    static QString getPanelIdOfPageMode(const PDFCatalog* catalog)
+    {
+        switch (catalog->getPageMode())
+        {
+            case PageMode::UseOutlines:
+                return PDFAppDocumentPanelIds::outline();
+            case PageMode::UseThumbnails:
+                return PDFAppDocumentPanelIds::thumbnails();
+            case PageMode::UseOptionalContent:
+                return PDFAppDocumentPanelIds::layers();
+            case PageMode::UseAttachments:
+                return PDFAppDocumentPanelIds::attachments();
+            case PageMode::Fullscreen:
+                return getPanelIdOfPageMode(catalog->getViewerPreferences()->getNonFullScreenPageMode());
+            case PageMode::UseNone:
+                break;
+        }
+        return QString();
+    }
+
+    /// The same of /NonFullScreenPageMode (Table 147, used only with FullScreen)
+    static QString getPanelIdOfPageMode(PDFViewerPreferences::NonFullScreenPageMode mode)
+    {
+        switch (mode)
+        {
+            case PDFViewerPreferences::NonFullScreenPageMode::UseOutline:
+                return PDFAppDocumentPanelIds::outline();
+            case PDFViewerPreferences::NonFullScreenPageMode::UseThumbnails:
+                return PDFAppDocumentPanelIds::thumbnails();
+            case PDFViewerPreferences::NonFullScreenPageMode::UseOptionalContent:
+                return PDFAppDocumentPanelIds::layers();
+            case PDFViewerPreferences::NonFullScreenPageMode::UseNone:
+                break;
+        }
+        return QString();
     }
 };
 
@@ -233,6 +274,9 @@ void PDFAppDocumentSidebar::setDocument(PDFAppDocument* document)
     }
 
     m_document = document;
+
+    // A sidebar, which shows (or waits for) a panel already, keeps it
+    m_isDocumentPanelPending = document && m_currentPanelId.isEmpty() && m_requestedPanelId.isEmpty();
     if (document)
     {
         PDFDeferredDeletion::connect(document, &PDFAppDocument::stateChanged, this, &PDFAppDocumentSidebar::onDocumentStateChanged);
@@ -270,6 +314,10 @@ bool PDFAppDocumentSidebar::showPanel(const QString& panelId)
     {
         return false;
     }
+
+    // Somebody asks for a panel (the user, the stored state of the view): the wish of the document is
+    // void, also when the asked panel has no content
+    m_isDocumentPanelPending = false;
 
     const bool isReady = m_document && m_document->isReady();
     if (!isReady)
@@ -518,10 +566,16 @@ void PDFAppDocumentSidebar::onDocumentStateChanged()
         return;
     }
 
-    // The panel requested before the document was ready, otherwise the shown or
-    // the default panel
+    // The panel requested before the document was ready, the panel the new document asks
+    // for (once - a reload and a later change of the document keep the shown panel),
+    // otherwise the shown or the default panel
     QString panelId = m_requestedPanelId;
     m_requestedPanelId.clear();
+    if (m_isDocumentPanelPending)
+    {
+        m_isDocumentPanelPending = false;
+        panelId = getDocumentPanelId();
+    }
     if (panelId.isEmpty() || !isPanelAvailable(panelId))
     {
         panelId = m_currentPanelId;
@@ -597,6 +651,18 @@ void PDFAppDocumentSidebar::showFirstAvailablePanel()
 QString PDFAppDocumentSidebar::getDefaultPanelId() const
 {
     return PDFAppDocumentPanelIds::thumbnails();
+}
+
+QString PDFAppDocumentSidebar::getDocumentPanelId() const
+{
+    // The setting is read when the document is shown: a change applies to documents opened later
+    PDFAppContext* context = m_view ? m_view->getContext() : nullptr;
+    const PDFDocumentPointer document = m_document ? m_document->getDocument() : PDFDocumentPointer();
+    if (!document || (context && !context->getSettings().getBool(PDFSettingKeys::viewingUseDocumentPanel())))
+    {
+        return QString();
+    }
+    return PDFAppDocumentSidebarHelper::getPanelIdOfPageMode(document->getCatalog());
 }
 
 bool PDFAppDocumentSidebar::isPanelAvailable(const QString& panelId) const

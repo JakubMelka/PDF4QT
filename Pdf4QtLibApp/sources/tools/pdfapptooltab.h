@@ -93,9 +93,13 @@ public:
     /// (setCloseConfirmed, PDFAppMainWindow::closeTab). The tab may be deleted meanwhile (the caller guards it).
     virtual PDFAppLeaveResult requestTabClose() override;
 
-    /// Undo and Redo of the tab act on the tool (the parameter model)
+    /// Undo and Redo of the tab act on the tool (the parameter model), Show sidebar on its left panel, Keyboard
+    /// shortcuts opens the dialog about the tool; no other command works in the own tab of a tool
     virtual bool executeCommand(const QString& commandId) override;
     virtual bool isCommandEnabled(const QString& commandId) const override;
+    virtual PDFAppCommandAvailability getCommandAvailability(const QString& commandId) const override;
+    virtual QList<QKeySequence> getToolShortcuts() const override;
+    virtual PDFDocumentToolShell* getToolShell() const override { return getShell(); }
 
     /// The dot of the tab (K16): something is lost by the close
     bool isTabUnsaved() const;

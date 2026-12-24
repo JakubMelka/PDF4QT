@@ -197,6 +197,22 @@ bool PDFAppAnnotateCommandHandler::isEnabled(const QString& commandId) const
     return m_creator && PDFAppAnnotationTools::getKind(commandId) != PDFAppAnnotationToolKind::None;
 }
 
+PDFAppCommandAvailability PDFAppAnnotateCommandHandler::getRefusal(const QString& commandId) const
+{
+    if (const std::optional<PDFAppCommandAvailability> refusal = getChangeRefusal())
+    {
+        return *refusal;
+    }
+
+    const PDFAppDocumentView* view = getView();
+    const PDFAppAnnotationController* controller = view ? view->getAnnotationController() : nullptr;
+    if (!controller || !controller->isAnnotationEditingAvailable())
+    {
+        return PDFAppCommandAvailability::unavailable(PDFAppCommandReasons::noPermission());
+    }
+    return PDFAppCommandAvailability::unavailable(commandId == PDFAppCommands::annotateMarkResults() ? PDFAppCommandReasons::searchFirst() : QString());
+}
+
 bool PDFAppAnnotateCommandHandler::isChecked(const QString& commandId) const
 {
     const PDFAppAnnotationToolKind kind = PDFAppAnnotationTools::getKind(commandId);

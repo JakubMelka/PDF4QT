@@ -47,7 +47,7 @@ namespace pdf
 class PDFOperationControl;
 class PDFProgressSink;
 
-/// The sections of Document Report (484:15472, 9 sections; plan of step 7 of phase 2, 4.4)
+/// The sections of Document Report (484:15472; plan of step 7 of phase 2, 4.4; Color spaces is not in the frames)
 enum class PDFDocumentReportSection
 {
     BasicInformation,   ///< "basicInformation": Info, version, Tagged, Trapped, form, pages, size, custom keys, encryption, permissions, PDF/A and PDF/UA declarations
@@ -57,6 +57,7 @@ enum class PDFDocumentReportSection
     NamedDestinations,  ///< "namedDestinations": /Dests and the name tree /Names /Dests; an unresolved page is "unresolved" (B189)
     PageBoxes,          ///< "pageBoxes": the boxes of the pages in mm with the effective /UserUnit, the unit in the header
     StructureTree,      ///< "structureTree": PDFStructureTree
+    ColorSpaces,        ///< "colorSpaces": PDFDocumentColorSpaceList - each different color space with what uses it (owner 2026-12-24)
     Inks,               ///< "inks": PDFInkMapper (process and spot inks)
     Fonts               ///< "fonts": the fonts of every resource (PDFResourceWalk), substitutes, optional character maps (K7.24)
 };
@@ -265,11 +266,13 @@ public:
 
     /// Why the section of the document would be empty (484:20505, FD-8: the tile of the section is Disabled
     /// with the reason), an empty text when it has content. JavaScript, Inks and Fonts are not checked (their
-    /// scan is a run): an empty text.
+    /// scan is a run): an empty text. Color spaces reads the pages up to the first color space
+    /// (PDFDocumentColorSpaceList::hasColorSpace) - not for the thread of the user interface.
     /// \param document The document
     /// \param section The section
     /// \param hasOriginalData The data of the file are known (FileHashes; a document with unsaved changes has none, FD-2)
-    static QString getEmptySectionReason(const PDFDocument* document, PDFDocumentReportSection section, bool hasOriginalData);
+    /// \param control Cancellation of Color spaces (optional; a canceled answer is thrown away by the caller)
+    static QString getEmptySectionReason(const PDFDocument* document, PDFDocumentReportSection section, bool hasOriginalData, const PDFOperationControl* control = nullptr);
 
     /// A text of a document for one line: control characters and line separators replaced by spaces, at
     /// most MAXIMUM_VALUE_LENGTH characters followed by an ellipsis (the one rule of the Properties page)

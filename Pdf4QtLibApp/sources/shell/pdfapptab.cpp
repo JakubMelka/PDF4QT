@@ -195,6 +195,26 @@ bool PDFAppTab::isCommandChecked(const QString& commandId) const
     return false;
 }
 
+PDFAppCommandAvailability PDFAppTab::getCommandAvailability(const QString& commandId) const
+{
+    return isCommandEnabled(commandId) ? PDFAppCommandAvailability::available() : PDFAppCommandAvailability::neverHere();
+}
+
+QList<QKeySequence> PDFAppTab::getToolShortcuts() const
+{
+    return QList<QKeySequence>();
+}
+
+PDFDocumentToolShell* PDFAppTab::getToolShell() const
+{
+    return nullptr;
+}
+
+std::vector<PDFAppToolKeyGroup> PDFAppTab::getCanvasKeyGroups() const
+{
+    return std::vector<PDFAppToolKeyGroup>();
+}
+
 void PDFAppTab::onPageChanged()
 {
 

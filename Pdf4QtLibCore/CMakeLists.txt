@@ -137,6 +137,8 @@ add_library(Pdf4QtLibCore SHARED
     sources/pdfdocumenttool_manage.h
     # Step 4 of phase 2 (plan 9.1, 9.2): the list of the images (skeleton), P1 Optimize Images,
     # Grayscale, PDF to Images, Extract Images, P3 Black & White, P4 Audio Book and its audio
+    sources/pdfdocumentcolorspacelist.cpp
+    sources/pdfdocumentcolorspacelist.h
     sources/pdfdocumentimagelist.cpp
     sources/pdfdocumentimagelist.h
     sources/pdfdocumenttool_optimizeimages.cpp
@@ -178,6 +180,8 @@ add_library(Pdf4QtLibCore SHARED
     # statistics and inspector, P1b report and XML, P3a ink coverage and output preview, P3b soft proof
     sources/pdfdocumenttooltablewriter.cpp
     sources/pdfdocumenttooltablewriter.h
+    sources/pdfdocumenttooltablepdfwriter.cpp
+    sources/pdfdocumenttooltablepdfwriter.h
     sources/pdfresourcewalk.cpp
     sources/pdfresourcewalk.h
     sources/pdfdocumenttool_statistics.cpp

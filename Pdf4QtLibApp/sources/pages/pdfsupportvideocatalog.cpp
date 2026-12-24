@@ -21,6 +21,9 @@
 // SOFTWARE.
 
 #include "pdfsupportvideocatalog.h"
+#include "pdfappcontext.h"
+#include "pdfsettingdefinitions.h"
+#include "pdfsettingsrepository.h"
 
 #include <QCoreApplication>
 
@@ -140,6 +143,16 @@ QStringList PDFSupportVideo::getToolIds() const
 QString PDFSupportVideo::getThumbnailPath() const
 {
     return m_thumbnail ? QString::fromLatin1(m_thumbnail) : QString();
+}
+
+bool PDFSupportVideoCatalog::isOffered(const PDFAppContext* context)
+{
+    return context && context->getDatabase() && context->getSettings().getBool(PDFSettingKeys::advancedDeveloperMode());
+}
+
+bool PDFSupportVideoCatalog::isOfferChange(const QString& topic, const QString& key)
+{
+    return topic == PDFSettingsRepository::getTopic() && key == PDFSettingKeys::advancedDeveloperMode();
 }
 
 const std::vector<PDFSupportVideo>& PDFSupportVideoCatalog::getVideos()

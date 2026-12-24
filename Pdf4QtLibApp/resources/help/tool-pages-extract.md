@@ -38,6 +38,7 @@ With this output, the panel **Output files** appears on the right:
 | Click a thumbnail on the left | Adds the page or takes it out |
 | Shift+click a thumbnail | Adds all pages between the one you clicked before and this one |
 | Delete on a page in the preview | Takes the page out (click the page first) |
+| Arrow keys in the preview | Go to another page |
 
 ### What the new files keep
 

@@ -651,6 +651,17 @@ void PDFAppPageMarkingToolGUI::onGridDeleteRequested(int page)
     }
 }
 
+PDFAppToolKeyGroup PDFAppPageMarkingToolGUI::getGridKeyGroup(const QString& clickTitle, const QString& deleteTitle, const QString& rangeTitle) const
+{
+    PDFAppToolKeyGroup group = PDFAppToolPageGridView::getKeyGroup(clickTitle, deleteTitle, rangeTitle);
+    const PDFDocumentToolShell* shell = getShell();
+    if (shell && shell->getState() != PDFDocumentToolShell::State::Editing)
+    {
+        group.setUnavailable(PDFAppCommandReasons::operationRunning());
+    }
+    return group;
+}
+
 void PDFAppPageMarkingToolGUI::onPendingLink(const QModelIndex& index)
 {
     const PDFDocumentToolShell* shell = getShell();
@@ -1021,6 +1032,16 @@ bool PDFAppToolGUIRotatePages::isConfirmEnabled() const
     return BaseClass::isConfirmEnabled() && !m_turns.empty();
 }
 
+QString PDFAppToolGUIRotatePages::getConfirmRefusalReason() const
+{
+    return m_turns.empty() ? tr("Rotate a page first") : BaseClass::getConfirmRefusalReason();
+}
+
+std::vector<PDFAppToolKeyGroup> PDFAppToolGUIRotatePages::getKeyGroups() const
+{
+    return { PDFAppToolKeyGroup::createToolGroup(), getGridKeyGroup(tr("Select the page or take it out"), QString(), tr("Select all pages up to this one")) };
+}
+
 QString PDFAppToolGUIRotatePages::getStatusText() const
 {
     if (m_turns.empty())
@@ -1246,6 +1267,20 @@ QString PDFAppToolGUIRemovePages::getConfirmText() const
 bool PDFAppToolGUIRemovePages::isConfirmEnabled() const
 {
     return BaseClass::isConfirmEnabled() && !getTargetPages().empty() && !isEveryPageMarked();
+}
+
+QString PDFAppToolGUIRemovePages::getConfirmRefusalReason() const
+{
+    if (isEveryPageMarked())
+    {
+        return tr("At least one page has to stay");
+    }
+    return getTargetPages().empty() ? tr("Mark a page first") : BaseClass::getConfirmRefusalReason();
+}
+
+std::vector<PDFAppToolKeyGroup> PDFAppToolGUIRemovePages::getKeyGroups() const
+{
+    return { PDFAppToolKeyGroup::createToolGroup(), getGridKeyGroup(tr("Mark the page or keep it"), tr("Mark the page"), tr("Mark all pages up to this one")) };
 }
 
 QString PDFAppToolGUIRemovePages::getStatusText() const

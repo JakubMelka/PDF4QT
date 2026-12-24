@@ -27,7 +27,7 @@ Extract Images takes the pictures out of a document and saves them as image file
 
 - **Pages** in the toolbar limits the list to **All pages**, the **Current page** or a **Page range** such as `1-12, 17, 24-`. Type the range and click **Apply**.
 - **Include all** and **Exclude all** check or uncheck all images of these pages.
-- **Ctrl** and **Shift** select more images in the list; **Space** leaves the selected ones out or puts them back.
+- **Ctrl** and **Shift** select more images in the list, **Ctrl+A** all of them; **Space** leaves the selected ones out or puts them back.
 - **All** and **To export** above the list show all images, or only those that will be saved.
 
 ### Which images are in the list

@@ -67,6 +67,11 @@ public:
     virtual void execute(const QString& commandId) override;
     virtual bool isEnabled(const QString& commandId) const override;
 
+protected:
+    virtual PDFAppCommandAvailability getRefusal(const QString& commandId) const override;
+
+public:
+
     /// The annotation bar of the view (nullptr while the view is destroyed)
     PDFAppAnnotationBar* getAnnotationBar() const;
 

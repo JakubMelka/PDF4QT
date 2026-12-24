@@ -366,6 +366,23 @@ void PDFWidgetAnnotationManager::shortcutOverrideEvent(QWidget* widget, QKeyEven
         return;
     }
 
+    // The arrows move the selection, or its point edited from the keyboard (keyPressEvent): the
+    // application may scroll the page by actions with the shortcuts Up and Down. A selection, which
+    // cannot be moved, leaves them the arrows. Insert and Delete add and remove the point, the
+    // application deletes the whole annotation by an action with the shortcut Delete.
+    const Qt::KeyboardModifiers modifiers = event->modifiers() & ~Qt::KeypadModifier;
+    const bool isArrowKey = event->key() == Qt::Key_Left || event->key() == Qt::Key_Right || event->key() == Qt::Key_Up || event->key() == Qt::Key_Down;
+    const bool isPointKey = (event->key() == Qt::Key_Insert || event->key() == Qt::Key_Delete) && modifiers == Qt::NoModifier;
+    if (m_document && m_interaction.type == Interaction::None && hasSelection() && (isPointKey || (isArrowKey && (modifiers == Qt::NoModifier || modifiers == Qt::ShiftModifier))))
+    {
+        const SelectionKeyState keyState = getSelectionKeyState();
+        if (isPointKey ? keyState.isPointActive : keyState.isMovable)
+        {
+            event->accept();
+            return;
+        }
+    }
+
     // An open tool of the application lets no annotation leave or enter the document through the
     // clipboard and edits one annotation at a time (setEditFilter): no shortcut of them is claimed
     if (!m_document || isToolActive() || m_editFilter)
@@ -376,13 +393,13 @@ void PDFWidgetAnnotationManager::shortcutOverrideEvent(QWidget* widget, QKeyEven
     // Jakub Melka: the application defines actions with the standard shortcuts
     // (copy text, select all text). We must claim the key sequences here, otherwise
     // the actions would consume the shortcuts before the key press reaches us.
-    if ((event->matches(QKeySequence::Copy) || event->matches(QKeySequence::Cut)) && hasSelection())
+    if ((isCommandKey(event, KeyCommand::Copy) || isCommandKey(event, KeyCommand::Cut)) && hasSelection())
     {
         event->accept();
         return;
     }
 
-    if (event->matches(QKeySequence::Paste) && canPasteAnnotations())
+    if (isCommandKey(event, KeyCommand::Paste) && canPasteAnnotations())
     {
         event->accept();
         return;
@@ -400,11 +417,77 @@ void PDFWidgetAnnotationManager::shortcutOverrideEvent(QWidget* widget, QKeyEven
     // it would be taken away from the selection of the text for nothing. With the
     // text selection tool active (it lets the annotations be selected), it selects
     // the text, unless some annotation is selected.
-    if (event->matches(QKeySequence::SelectAll) && hasSelectableAnnotation() && (!isTextToolActive() || hasSelection()))
+    if (isCommandKey(event, KeyCommand::SelectAll) && hasSelectableAnnotation() && (!isTextToolActive() || hasSelection()))
     {
         event->accept();
         return;
     }
+}
+
+void PDFWidgetAnnotationManager::setKeySequences(KeyCommand command, const QList<QKeySequence>& keys)
+{
+    m_keySequences.at(size_t(command)) = keys;
+}
+
+bool PDFWidgetAnnotationManager::isCommandKey(const QKeyEvent* event, KeyCommand command) const
+{
+    const std::optional<QList<QKeySequence>>& keys = m_keySequences.at(size_t(command));
+    switch (command)
+    {
+        case KeyCommand::Copy:
+            return PDFWidgetUtils::isCommandKey(event, keys, QKeySequence::Copy);
+
+        case KeyCommand::Cut:
+            return PDFWidgetUtils::isCommandKey(event, keys, QKeySequence::Cut);
+
+        case KeyCommand::Paste:
+            return PDFWidgetUtils::isCommandKey(event, keys, QKeySequence::Paste);
+
+        case KeyCommand::SelectAll:
+            return PDFWidgetUtils::isCommandKey(event, keys, QKeySequence::SelectAll);
+
+        case KeyCommand::Delete:
+            // Without the keys of the application Delete with any modifier
+            return keys ? PDFWidgetUtils::isCommandKey(event, keys, QKeySequence::Delete) : event->key() == Qt::Key_Delete;
+
+        case KeyCommand::Properties:
+        {
+            const bool isEnterKey = event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter;
+            if (!keys)
+            {
+                return isEnterKey || event->key() == Qt::Key_F2;
+            }
+            return (isEnterKey && (event->modifiers() & ~Qt::KeypadModifier) == Qt::NoModifier) || PDFWidgetUtils::isCommandKey(event, keys, QKeySequence::UnknownKey);
+        }
+
+        case KeyCommand::Last:
+            break;
+    }
+
+    Q_ASSERT(false);
+    return false;
+}
+
+PDFWidgetAnnotationManager::SelectionKeyState PDFWidgetAnnotationManager::getSelectionKeyState() const
+{
+    SelectionKeyState state;
+    if (!m_document || !hasSelection())
+    {
+        return state;
+    }
+
+    const PointEditInfo info = getPointEditInfo();
+    state.hasPoints = info.isValid();
+    if (state.hasPoints && m_activePoint >= 0 && size_t(m_activePoint) < info.points.points.size())
+    {
+        const size_t pointIndex = size_t(m_activePoint);
+        const size_t segmentCount = info.points.isClosed ? info.points.points.size() : info.points.points.size() - 1;
+        state.isPointActive = true;
+        state.canInsertPoint = info.points.canInsertPoint() && pointIndex < segmentCount;
+        state.canRemovePoint = info.points.canRemovePoint(pointIndex);
+    }
+    state.isMovable = state.isPointActive || getSelectionCapabilities().testFlag(PDFAnnotationManipulator::Move);
+    return state;
 }
 
 bool PDFWidgetAnnotationManager::isClickableLink(const PageAnnotation& annotation, QPoint widgetPos) const
@@ -2239,21 +2322,21 @@ void PDFWidgetAnnotationManager::keyPressEvent(QWidget* widget, QKeyEvent* event
 
     if (!isToolActive() && !m_editFilter)
     {
-        if (event->matches(QKeySequence::Copy) && hasSelection())
+        if (isCommandKey(event, KeyCommand::Copy) && hasSelection())
         {
             copySelectedAnnotations();
             event->accept();
             return;
         }
 
-        if (event->matches(QKeySequence::Cut) && hasSelection())
+        if (isCommandKey(event, KeyCommand::Cut) && hasSelection())
         {
             cutSelectedAnnotations();
             event->accept();
             return;
         }
 
-        if (event->matches(QKeySequence::Paste) && canPasteAnnotations())
+        if (isCommandKey(event, KeyCommand::Paste) && canPasteAnnotations())
         {
             QWidget* deviceWidget = m_proxy->getWidget()->getDrawWidget()->getWidget();
             const QPoint widgetPosition = deviceWidget->mapFromGlobal(QCursor::pos());
@@ -2262,7 +2345,7 @@ void PDFWidgetAnnotationManager::keyPressEvent(QWidget* widget, QKeyEvent* event
             return;
         }
 
-        if (event->matches(QKeySequence::SelectAll) && hasSelectableAnnotation() && (!isTextToolActive() || hasSelection()))
+        if (isCommandKey(event, KeyCommand::SelectAll) && hasSelectableAnnotation() && (!isTextToolActive() || hasSelection()))
         {
             selectAllAnnotations();
             event->accept();
@@ -2270,7 +2353,7 @@ void PDFWidgetAnnotationManager::keyPressEvent(QWidget* widget, QKeyEvent* event
         }
 
         // Properties of the selected annotation
-        const bool isEditKey = event->key() == Qt::Key_F2 || event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter;
+        const bool isEditKey = isCommandKey(event, KeyCommand::Properties);
         if (isEditKey && m_selection.size() == 1 && m_isUserInterfaceDelegated)
         {
             // The properties are shown also in the read only mode (read only)
@@ -2356,7 +2439,7 @@ void PDFWidgetAnnotationManager::keyPressEvent(QWidget* widget, QKeyEvent* event
         }
     }
 
-    if (event->key() != Qt::Key_Delete)
+    if (!isCommandKey(event, KeyCommand::Delete))
     {
         return;
     }

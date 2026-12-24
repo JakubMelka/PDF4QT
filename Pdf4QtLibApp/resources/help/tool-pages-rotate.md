@@ -42,7 +42,7 @@ You do not need the tool for a page or two: select them in **Thumbnails** of the
 | Input | What it does |
 | --- | --- |
 | Click, or Space on the page with the focus | Selects the page or takes it out |
-| Shift+click | Adds all pages between the page you clicked before and this one |
+| Shift+click, or Shift+Space | Adds all pages between the page you clicked before and this one |
 | Arrow keys | Move the focus between the pages |
 
 ### What happens to the file

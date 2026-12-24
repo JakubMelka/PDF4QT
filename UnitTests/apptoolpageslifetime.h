@@ -258,6 +258,10 @@ public:
     /// of the test, the question of the close during the download, the tool closed under the open dialog, the dialog
     /// closed with its downloads (ocrlanguages): apptoolpageslifetime_ocrlanguages.cpp
     static void registerOcrLanguagesScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
+
+    /// The dialog Keyboard shortcuts over a tool - searched, a shortcut changed under it, the tool closed under it
+    /// (shortcuts): apptoolpageslifetime_shortcuts.cpp
+    static void registerShortcutsScenarios(std::vector<ToolPagesLifetimeScenario>* scenarios);
 };
 
 /// The steps and the inputs of the test for the scenarios of the packages: every input is sent

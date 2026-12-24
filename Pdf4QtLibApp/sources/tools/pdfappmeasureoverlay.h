@@ -25,6 +25,7 @@
 
 #include "pdfappglobal.h"
 #include "pdfapptooldragsource.h"
+#include "pdfapptoolkeys.h"
 
 #include "pdfdocumentdrawinterface.h"
 #include "pdfmeasure.h"
@@ -289,6 +290,11 @@ public:
     /// The point aligned by a horizontal / vertical drawing to its first point (R7-12 a)
     QPointF adjustPoint(PDFInteger pageIndex, const QPointF& pagePoint) const;
 
+    /// The keys on the page for the dialog Keyboard shortcuts (the handler reads the same table) and the same with
+    /// the state of the overlay
+    static PDFAppToolKeyGroup getKeyGroup();
+    PDFAppToolKeyGroup getCurrentKeyGroup() const;
+
     // IPDFAppToolDragSource: the points of an unfinished drawing
     virtual bool isToolDragActive() const override { return !m_points.empty(); }
     virtual void cancelToolDrag() override { restart(); }
@@ -338,8 +344,16 @@ Q_SIGNALS:
     void removalRequested();
 
 private:
-    /// Delete removes the selected measurement now
-    bool isRemovalKey(const QKeyEvent* event) const;
+    /// Ids of the keys of getKeyGroup
+    enum KeyId
+    {
+        KeyCloseShape,
+        KeyCross,
+        KeyRemove
+    };
+
+    /// The key of the event, which does something now; std::nullopt = the event belongs to the others
+    std::optional<KeyId> getActiveKey(const QKeyEvent* event) const;
 
     struct Pick
     {
@@ -381,13 +395,14 @@ private:
 
     void drawPageGraphics(QPainter* painter, PDFInteger pageIndex, const QTransform& matrix) const;
     void drawShape(QPainter* painter, const PDFAppMeasureShape& shape, const QTransform& matrix, bool isPreview) const;
-    void drawLabel(QPainter* painter, const QString& text, const QPointF& position, qreal pixelsPerPoint, bool isAccent) const;
+    void drawLabel(QPainter* painter, const QString& text, const QPointF& position, bool isAccent) const;
 
     /// The box of a label of \p text at \p position (its center) in the font of drawLabel
-    QRectF getLabelBox(const QString& text, const QPointF& position, qreal pixelsPerPoint) const;
+    QRectF getLabelBox(const QString& text, const QPointF& position) const;
 
-    /// The font of the labels at the zoom of the page (\p pixelsPerPoint)
-    QFont getLabelFont(qreal pixelsPerPoint) const;
+    /// The font of the labels: its size is in points of the screen, the same at every zoom (owner 2026-12-24), so
+    /// that a label is neither huge on a small page nor unreadable on a large drawing
+    QFont getLabelFont() const;
 
     /// The marks of the snapping while drawing (471:5731, 471:6681): the snapped point, the close target of a shape
     void drawSnapMarks(QPainter* painter) const;

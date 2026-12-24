@@ -165,6 +165,8 @@ public:
     virtual QString getConfirmText() const override;
     virtual QString getConfirmIconName() const override;
     virtual bool isConfirmEnabled() const override;
+    virtual QString getConfirmRefusalReason() const override;
+    virtual std::vector<PDFAppToolKeyGroup> getKeyGroups() const override;
     virtual QString getStatusDetailText() const override;
     virtual bool isFileSizeInStatusText() const override { return false; }  ///< 297:3135, 308:6911
     virtual QString getRunningTitle(int percentage) const override;

@@ -243,6 +243,9 @@ public:
 
     Type getType() const { return m_type; }
 
+    /// True, if the picked points make a polyline or a polygon, so that Enter finishes it
+    bool hasEnoughPoints() const;
+
 private:
     bool canHaveOrthogonalMode() const;
     bool isOrthogonalMode() const;

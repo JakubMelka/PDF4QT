@@ -666,16 +666,11 @@ void PDFAppNavigator::showCurrentEntry(PDFAppTab* tab, bool restoreViewState)
         request.description = m_routeTable.describe(route);
         request.searchText = m_routeTable.getSearchText(route);
         request.canGoBack = canGoBack;
-        if (m_context && m_context->getDatabase())
+        if (m_context)
         {
-            const PDFAppCommandRegistry::UserShortcuts shortcuts = m_context->getShortcuts().getShortcuts();
-            request.backShortcut = m_context->getCommandRegistry()->getShortcut(PDFAppCommands::back(), shortcuts);
-            request.searchShortcut = m_context->getCommandRegistry()->getShortcut(PDFAppCommands::search(), shortcuts);
-        }
-        else if (m_context)
-        {
-            request.backShortcut = m_context->getCommandRegistry()->getShortcut(PDFAppCommands::back(), PDFAppCommandRegistry::UserShortcuts());
-            request.searchShortcut = m_context->getCommandRegistry()->getShortcut(PDFAppCommands::search(), PDFAppCommandRegistry::UserShortcuts());
+            const PDFAppCommandRegistry::UserShortcuts shortcuts = m_context->getDatabase() ? m_context->getShortcuts().getShortcuts() : PDFAppCommandRegistry::UserShortcuts();
+            request.backShortcut = m_context->getCommandRegistry()->getActiveShortcut(PDFAppCommands::back(), shortcuts);
+            request.searchShortcut = m_context->getCommandRegistry()->getActiveShortcut(PDFAppCommands::search(), shortcuts);
         }
 
         PDFPageNotFoundPage* notFoundPage = new PDFPageNotFoundPage(m_context, tab);

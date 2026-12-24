@@ -175,8 +175,8 @@ private:
 
 /// Filter of the table of the shortcuts: the search field of the group (Search
 /// actions or shortcuts…) matches the title of the command (translated and
-/// English) and the text of its shortcut (the notation of the platform and the
-/// portable one), without case
+/// English) or whole keys of its shortcut ("Ctrl+S", "ctrl s"; F1 is not F11),
+/// without case - PDFAppShortcutMatcher, as the dialog Keyboard shortcuts
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppShortcutsFilterModel : public QSortFilterProxyModel
 {
     Q_OBJECT

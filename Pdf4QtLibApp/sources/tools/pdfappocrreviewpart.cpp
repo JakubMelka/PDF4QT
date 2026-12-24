@@ -23,6 +23,7 @@
 #include "pdfappocrreviewpart.h"
 #include "pdfappdocumentpanels_common.h"
 #include "pdfapplocale.h"
+#include "pdfappocrkeys.h"
 #include "pdfappocrpagemenu.h"
 #include "pdfappocrrecognitioncard.h"
 #include "pdfappocrreviewcommands.h"
@@ -94,15 +95,9 @@ public:
         return value;
     }
 
-    /// The key without its modifiers of the keypad
-    static int getModifiers(const QKeyEvent* event)
+    static bool isPlainEscape(const QKeyEvent* event)
     {
-        return int(event->modifiers() & ~Qt::KeypadModifier);
-    }
-
-    static bool isEnter(const QKeyEvent* event)
-    {
-        return event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter;
+        return event->key() == Qt::Key_Escape && (event->modifiers() & ~Qt::KeypadModifier) == Qt::NoModifier;
     }
 };
 
@@ -1542,90 +1537,82 @@ void PDFAppOcrReviewPart::onDetailsToggled(bool isExpanded)
 
 bool PDFAppOcrReviewPart::isReviewKey(QObject* watched, const QKeyEvent* event) const
 {
-    using Helper = PDFAppOcrReviewPartHelper;
-
-    const int modifiers = Helper::getModifiers(event);
     const bool isField = watched == m_textField.data() || watched == m_lineField.data();
     const bool isTree = watched == m_tree.data();
-    if (Helper::isEnter(event))
+    if (const std::optional<PDFAppOcrKeys::KeyId> key = PDFAppOcrKeys::findKey(PDFAppOcrKeys::Part::Review, event))
     {
-        // A plain Enter on a button is the button's own
-        return modifiers == int(Qt::ShiftModifier) || (modifiers == int(Qt::NoModifier) && (isField || isTree));
+        switch (*key)
+        {
+            case PDFAppOcrKeys::ConfirmWord:
+                // A plain Enter on a button is the button's own
+                return isField || isTree;
+
+            case PDFAppOcrKeys::SkipWord:
+            case PDFAppOcrKeys::NotText:
+                // Frame 60 lists them for the field Text; in the field Line they edit the line (a word to the right, the
+                // next word deleted - R11b-12)
+                return watched != m_lineField.data();
+
+            default:
+                return true;
+        }
     }
-    if (modifiers == int(Qt::ControlModifier) && (event->key() == Qt::Key_Right || event->key() == Qt::Key_Delete))
-    {
-        // Frame 60 lists them for the field Text; in the field Line they edit the line (a word to the right, the next
-        // word deleted - R11b-12)
-        return watched != m_lineField.data();
-    }
-    if (modifiers == int(Qt::AltModifier) && event->key() == Qt::Key_M)
-    {
-        return true;
-    }
-    if (modifiers == int(Qt::NoModifier) && event->key() == Qt::Key_F2)
-    {
-        return true;
-    }
-    return modifiers == int(Qt::NoModifier) && event->key() == Qt::Key_Escape && isField;
+    return PDFAppOcrReviewPartHelper::isPlainEscape(event) && isField;
 }
 
 bool PDFAppOcrReviewPart::handleKey(QObject* watched, const QKeyEvent* event)
 {
-    using Helper = PDFAppOcrReviewPartHelper;
-
     if (!isReviewKey(watched, event) || !getCursor())
     {
         return false;
     }
 
-    const int modifiers = Helper::getModifiers(event);
-    if (Helper::isEnter(event))
+    const std::optional<PDFAppOcrKeys::KeyId> key = PDFAppOcrKeys::findKey(PDFAppOcrKeys::Part::Review, event);
+    if (!key)
     {
-        if (modifiers == int(Qt::ShiftModifier))
+        // Esc of a field: the typed text back on purpose, the tree takes the focus (frame 60: "Esc back to the tree")
+        PDFAppOcrReviewField* field = watched == m_textField.data() ? m_textField.data() : m_lineField.data();
+        field->setText(watched == m_textField.data() ? m_fieldWordText : m_fieldLineText);
+        field->setModified(false);
+        if (m_tree)
         {
-            executeCommand(PDFOCRReviewCommand::Previous);
-        }
-        else if (watched == m_lineField.data())
-        {
-            commitLine();
-        }
-        else
-        {
-            executeCommand(PDFOCRReviewCommand::ConfirmAndNext);
+            m_tree->setFocus(Qt::OtherFocusReason);
         }
         return true;
     }
 
-    switch (event->key())
+    switch (*key)
     {
-        case Qt::Key_Right:
+        case PDFAppOcrKeys::ConfirmWord:
+            if (watched == m_lineField.data())
+            {
+                commitLine();
+            }
+            else
+            {
+                executeCommand(PDFOCRReviewCommand::ConfirmAndNext);
+            }
+            return true;
+
+        case PDFAppOcrKeys::PreviousWord:
+            executeCommand(PDFOCRReviewCommand::Previous);
+            return true;
+
+        case PDFAppOcrKeys::SkipWord:
             executeCommand(PDFOCRReviewCommand::Skip);
             return true;
 
-        case Qt::Key_Delete:
+        case PDFAppOcrKeys::NotText:
             executeCommand(PDFOCRReviewCommand::NotText);
             return true;
 
-        case Qt::Key_M:
+        case PDFAppOcrKeys::OpenMore:
             openMore();
             return true;
 
-        case Qt::Key_F2:
+        case PDFAppOcrKeys::FocusText:
             focusTextField();
             return true;
-
-        case Qt::Key_Escape:
-        {
-            // The typed text back on purpose, the tree takes the focus (frame 60: "Esc back to the tree")
-            PDFAppOcrReviewField* field = watched == m_textField.data() ? m_textField.data() : m_lineField.data();
-            field->setText(watched == m_textField.data() ? m_fieldWordText : m_fieldLineText);
-            field->setModified(false);
-            if (m_tree)
-            {
-                m_tree->setFocus(Qt::OtherFocusReason);
-            }
-            return true;
-        }
 
         default:
             break;

@@ -2,11 +2,11 @@
 title: Viewing settings
 category: settings
 order: 13
-summary: How pages are drawn, how the mouse wheel scrolls them, the magnifier and the text of printed pages.
-keywords: viewing, display, rendering, antialiasing, smooth, text, pictures, images, annotations, crop box, layers, optional content, logical pixels, zoom, display scaling, dpi, scrolling, mouse wheel, speed, magnifier, loupe, print, real text
+summary: How pages are drawn, how the mouse wheel scrolls them, the magnifier, the text of printed pages and the panel a document opens with.
+keywords: viewing, display, rendering, antialiasing, smooth, text, pictures, images, annotations, crop box, layers, optional content, logical pixels, zoom, display scaling, dpi, scrolling, mouse wheel, speed, magnifier, loupe, print, real text, sidebar, panel, outline, initial view, page mode
 related: /settings/viewing, /help/settings, /help/read-documents, /help/color-modes
 ---
-[Settings › Viewing](/settings/viewing) decides how the pages of documents are drawn on the screen. A change applies at once to every open document; the documents themselves are not changed.
+[Settings › Viewing](/settings/viewing) decides how the pages of documents are drawn on the screen. A change applies at once to every open document (only the setting in the group [Documents](#documents) waits for the next document you open); the documents themselves are not changed.
 
 ## Page display
 
@@ -51,3 +51,9 @@ The magnifier is a round glass that enlarges the pages under the pointer. Turn i
 ## Printing and export
 
 [Draw text as real text](/settings/viewing#draw-text-as-real-text) (off by default) prints the text of the pages as text, not as drawn shapes. The text then stays selectable in the files of printers that keep text, for example a PDF printer. A font embedded in the document is used when it can be; otherwise a similar font of your system replaces it, so some letters can look different from the screen. It does not change the pages on the screen.
+
+## Documents
+
+The author of a document can choose the panel of the sidebar it opens with: **Outline**, **Thumbnails**, **Layers** or **Attachments**. [Open the panel that the document asks for](/settings/viewing#open-the-panel-that-the-document-asks-for) (on by default) follows this choice when you open the document for the first time. A document that does not ask for a panel, or that has nothing in the panel it asks for, opens with **Thumbnails**. Turn the setting off to open every document with **Thumbnails**.
+
+What you choose yourself is more important: a document you have already opened comes back with the panel you left it with, as long as it is in the list of [Recent files](/help/recent-files). The document chooses only the panel. Whether the sidebar is shown at all depends on **Show sidebar when opening documents** in [Settings › General](/settings/general#show-sidebar-when-opening-documents) and on **F4**.

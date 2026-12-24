@@ -31,6 +31,7 @@
 #include "appasyncdialogs.h"
 #include "apptoolowntabfixture.h"
 #include "appmcpfixture.h"
+#include "toolpagekeystester.h"
 
 #include "pdfappcommand.h"
 #include "pdfappdocument.h"
@@ -137,6 +138,9 @@ private Q_SLOTS:
     void deleteTabInEveryState();
     void mcpMergeOverHttp();
     void cardTilesKeepTheirSlot();
+
+    // The fixed keys in the dialog Keyboard shortcuts
+    void listedKeys();
 };
 
 /// Helpers of the test
@@ -838,6 +842,99 @@ void AppToolMergeTest::keysOfThePages()
     QCOMPARE(gui->getSelectedRows(), std::vector<int>{ 1 });
     QTest::keyClick(details, Qt::Key_Delete);
     QCOMPARE(H::pages(gui), QStringList({ QStringLiteral("A4") }));
+}
+
+void AppToolMergeTest::listedKeys()
+{
+    // The manual, tool-pages-merge.md: the keys of the pages (the thumbnails and Details), of a file on the left, Ctrl+I
+    // and Ctrl+V. The dialog lists the keys of the view shown now, and each does what it says
+    using K = pdftest::ToolKeysTester;
+    using P = pdftest::ToolPageKeysTester;
+    AppToolOwnTabFixture fixture;
+    const QString toolGroup = QStringLiteral("In the tool");
+    const QString pageGroup = QStringLiteral("On the pages");
+    const QString tableGroup = QStringLiteral("In the table");
+    const QString fileGroup = QStringLiteral("In the list of the files");
+    const QStringList toolRows = { QStringLiteral("Add files | Ctrl+I"), QStringLiteral("Paste a picture | Ctrl+V") };
+    const QStringList navigationRows = { QStringLiteral("Select the next page in this direction | Arrows"), QStringLiteral("Select the first or the last page | Home or End"),
+                                         QStringLiteral("Select a page a screen up or down | PgUp or PgDown"), QStringLiteral("Select more pages | Shift+Arrows"),
+                                         QStringLiteral("Select to the start or end | Shift+Home or Shift+End"), QStringLiteral("Move only the focus | Ctrl+Arrows"),
+                                         QStringLiteral("Select the page with the focus or take it out | Ctrl+Space") };
+    const QStringList editRows = { QStringLiteral("Move the pages one place | Alt+Arrows"), QStringLiteral("Remove the pages | Del or Backspace") };
+    const QStringList allRow = { QStringLiteral("Select all pages | Ctrl+A") };
+
+    // No file
+    QApplication::clipboard()->clear();
+    pdf::PDFAppToolTab* emptyTab = H::open(fixture, QStringList());
+    QVERIFY(emptyTab);
+    std::vector<pdf::PDFAppToolKeyGroup> groups = AppToolOwnTabFixture::getShell(emptyTab)->getKeyGroups();
+    const QString noFile = QStringLiteral("Add a file first");
+    QCOMPARE(K::getGroupTitles(groups), QStringList({ toolGroup, pageGroup, fileGroup }));
+    QVERIFY(K::getRows(groups, toolGroup).front().endsWith(QStringLiteral(" | Add at least two files first")));
+    QCOMPARE(K::getRows(groups, toolGroup).mid(1, 2), QStringList({ toolRows[0], toolRows[1] + QStringLiteral(" | The clipboard has no image") }));
+    QCOMPARE(K::getRows(groups, pageGroup), P::getRowsWithReason(navigationRows + editRows + allRow, noFile));
+    QCOMPARE(K::getRows(groups, fileGroup), P::getFileRows(noFile));
+
+    // Three files, no selected page
+    pdf::PDFAppToolTab* tab = H::open(fixture, { AppDocumentSamples::simple(fixture.folder(), QStringLiteral("a.pdf"), 60), AppDocumentSamples::simple(fixture.folder(), QStringLiteral("b.pdf"), 2),
+                                                 AppDocumentSamples::simple(fixture.folder(), QStringLiteral("c.pdf"), 2) });
+    QVERIFY(tab);
+    PDFAppMergeToolGUI* gui = H::gui(tab);
+    QVERIFY(gui);
+    const pdf::PDFDocumentToolShell* shell = AppToolOwnTabFixture::getShell(tab);
+    QImage image(30, 20, QImage::Format_RGB32);
+    image.fill(Qt::red);
+    QApplication::clipboard()->setImage(image);
+    gui->selectRows({});
+    AppToolOwnTabFixture::settle();
+    groups = shell->getKeyGroups();
+    QCOMPARE(K::getRows(groups, toolGroup).front().count(QStringLiteral(" | ")), 1);
+    QCOMPARE(K::getRows(groups, toolGroup).mid(1, 2), toolRows);
+    QCOMPARE(K::getRows(groups, pageGroup), navigationRows + P::getRowsWithReason(editRows, QStringLiteral("Select a page first")) + allRow);
+    QCOMPARE(K::getRows(groups, fileGroup), P::getFileRows());
+    gui->selectRows({ 3 });
+    AppToolOwnTabFixture::settle();
+    groups = shell->getKeyGroups();
+    QCOMPARE(K::getRows(groups, pageGroup), navigationRows + editRows + allRow);
+
+    P::Checks checks;
+    pdf::PDFAppToolMergePageView* view = gui->getCanvas()->getPageView();
+    const pdf::PDFAppToolInputList* list = tab->getInputList();
+    const auto getPages = [gui]() { return H::pages(gui); };
+    const auto undo = [tab]() { H::model(tab)->undo(); };
+    const auto addAllCheck = [&checks, gui](QAbstractItemView* itemView)
+    {
+        checks[QStringLiteral("Select all pages")] = [gui, itemView](const QKeySequence& sequence)
+        {
+            P::click(itemView, 5);
+            QCOMPARE(gui->getSelectedRows(), std::vector<int>({ 5 }));
+            P::press(itemView, sequence);
+            QCOMPARE(gui->getSelectedRows().size(), size_t(64));
+        };
+    };
+    P::addEditableChecks(checks, view, 19, getPages, undo);
+    addAllCheck(view);
+    P::addFileRowChecks(checks, gui->getFilesPanel(), list, undo);
+    P::addSourceCheck(checks, QStringLiteral("Add files"), pdf::PDFAppToolInputKind::File, AppDocumentSamples::simple(fixture.folder(), QStringLiteral("d.pdf"), 1), list, view, undo);
+    P::addSourceCheck(checks, QStringLiteral("Paste a picture"), pdf::PDFAppToolInputKind::Clipboard, QString(), list, view, undo);
+    QString error = K::run(K::withoutShellKeys(groups), checks);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    // Details: the keys of the table in place of those of the thumbnails
+    gui->setDetailsShown(true);
+    gui->selectRows({ 3 });
+    AppToolOwnTabFixture::settle();
+    groups = shell->getKeyGroups();
+    QCOMPARE(K::getGroupTitles(groups), QStringList({ toolGroup, tableGroup, fileGroup }));
+    QCOMPARE(K::getRows(groups, tableGroup),
+             QStringList({ QStringLiteral("Select the row above or below | Up or Down"), QStringLiteral("Select the first or the last row | Home or End"), QStringLiteral("Select more rows | Shift+Up or Shift+Down"),
+                           QStringLiteral("Move only the focus | Ctrl+Up or Ctrl+Down"), QStringLiteral("Select the row with the focus or take it out | Ctrl+Space"),
+                           QStringLiteral("Move the pages one place | Alt+Up or Alt+Down"), editRows[1], allRow[0] }));
+    checks.clear();
+    P::addTableChecks(checks, gui->getCanvas()->getDetailsView(), 9, getPages, undo);
+    addAllCheck(gui->getCanvas()->getDetailsView());
+    error = K::run(K::withoutShellKeys(groups), checks, QStringList(), QStringList({ toolGroup, fileGroup }));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
 void AppToolMergeTest::dragOfPages()

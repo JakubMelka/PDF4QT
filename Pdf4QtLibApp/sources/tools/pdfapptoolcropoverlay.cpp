@@ -385,16 +385,29 @@ void PDFAppCropOverlay::mouseReleaseEvent(QMouseEvent* event)
     }
 }
 
+PDFAppToolKeyGroup PDFAppCropOverlay::getKeyGroup()
+{
+    PDFAppToolKeyGroup group(tr("On the box"), tr("Click the box first"), PDFAppToolKeyGroup::Place::Part);
+    group.add(KeyMove, tr("Move the box"), PDFAppToolKey::getArrows());
+    group.add(KeyMoveMore, tr("Move the box by ten times larger steps"), PDFAppToolKey::getArrows(Qt::ControlModifier));
+    group.add(KeyResize, tr("Change the width and the height"), PDFAppToolKey::getArrows(Qt::ShiftModifier));
+    group.add(KeyResizeMore, tr("Change the size by larger steps"), PDFAppToolKey::getArrows(Qt::ControlModifier | Qt::ShiftModifier));
+    return group;
+}
+
 void PDFAppCropOverlay::keyPressEvent(QKeyEvent* event)
 {
-    if (m_isInactive)
+    const PDFAppToolKeyGroup group = getKeyGroup();
+    const PDFAppToolKey* key = m_isInactive ? nullptr : group.findKey(event);
+    if (!key)
     {
         BaseClass::keyPressEvent(event);
         return;
     }
 
     // The arrows in the picture of the page (not mirrored); Shift changes the size
-    const qreal step = event->modifiers().testFlag(Qt::ControlModifier) ? 10.0 : 1.0;
+    const qreal step = key->id == KeyMoveMore || key->id == KeyResizeMore ? 10.0 : 1.0;
+    const bool isResize = key->id == KeyResize || key->id == KeyResizeMore;
     QPointF delta;
     switch (event->key())
     {
@@ -416,7 +429,7 @@ void PDFAppCropOverlay::keyPressEvent(QKeyEvent* event)
     }
 
     event->accept();
-    const QRectF rect = getDraggedRect(event->modifiers().testFlag(Qt::ShiftModifier) ? Part::BottomRight : Part::Inside, m_rect, delta);
+    const QRectF rect = getDraggedRect(isResize ? Part::BottomRight : Part::Inside, m_rect, delta);
     if (rect != m_rect)
     {
         m_rect = rect;

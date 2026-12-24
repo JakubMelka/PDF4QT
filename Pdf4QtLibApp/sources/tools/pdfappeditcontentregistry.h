@@ -24,6 +24,7 @@
 #define PDFAPPEDITCONTENTREGISTRY_H
 
 #include "pdfappglobal.h"
+#include "pdfapptoolkeys.h"
 
 #include <QKeySequence>
 #include <QPointF>
@@ -159,7 +160,6 @@ public:
     static constexpr const char* GRID_AND_UNITS = "grid-and-units";     ///< E3, P32 (nothing selected and requested)
     static constexpr const char* ANNOTATIONS = "annotations";           ///< E1, P13 (nothing selected, the underlay is on)
     static constexpr const char* PREVIEW = "preview";                   ///< E1, P13 (Preview is on)
-    static constexpr const char* KEYBOARD = "keyboard";                 ///< E1, P14 (requested by Ctrl+/ or View > Keyboard Shortcuts)
 
     /// The order of the card of the identifier (from the top; 100 apart), -1 for an unknown one
     static int getOrder(const QString& cardId);
@@ -239,7 +239,7 @@ public:
 
     // Stage E1, P14 (pdfappeditcontentkeyboard.cpp)
     static constexpr const char* PREVIEW = "preview";                               ///< The key P of the canvas
-    static constexpr const char* VIEW_KEYBOARD = "view.keyboard";                   ///< Ctrl+/: the card Keyboard
+    static constexpr const char* VIEW_KEYBOARD = "view.keyboard";                   ///< The dialog Keyboard shortcuts of the application (its command help.shortcuts has the key)
     static constexpr const char* CLEAR_PAGE = "clear-page";
 
     // Stage E2: P23 (clipboard, Find), P22 (text). The clipboard actions answer the application
@@ -350,6 +350,10 @@ public:
         ShapeMenu,  ///< A row of the menu Shape; the button Shape shows the shape used last
         Mode        ///< No button: the tool is entered from another tool, a card or a double click (typing, nodes, crop, eyedropper, shading)
     };
+
+    /// The place of the menu Shape among the orders of the tool buttons (Select 100, Text 200, Image 300, Shape 400,
+    /// Pen 500): the toolbar and the list of the keys
+    static constexpr int SHAPE_MENU_ORDER = 400;
 
     PDFAppEditContentToolEntry() = default;
     virtual ~PDFAppEditContentToolEntry();
@@ -582,9 +586,10 @@ public:
     virtual bool isNodesDropTargetAt(const PDFAppEditContentContext* context, const QPoint& globalPosition) const;
 
     /// Stage E5 (FX32, R27-3): the keys the panel of the tab handles itself while its view has the focus - they are no
-    /// shortcuts of the tool (PDFAppEditContentKeyTable) and act nowhere else; the card Keyboard lists them after the
-    /// keys of the canvas (PDFAppEditContentKeyboard::getKeyRows): the key and its translated description. Default: none.
-    virtual std::vector<std::pair<QKeySequence, QString>> getKeyRows() const;
+    /// shortcuts of the tool (PDFAppEditContentKeyTable) and act nowhere else; the dialog Keyboard shortcuts lists them
+    /// as a group of their own (PDFAppEditContentKeyboard::getKeyGroups), unavailable while the tab is not shown.
+    /// Default: none.
+    virtual std::optional<PDFAppToolKeyGroup> getKeyGroup(const PDFAppEditContentContext* context) const;
 };
 
 /// A service of a package: an object, which lives as long as the tool and belongs to no tab
@@ -1033,7 +1038,7 @@ public:
 };
 
 /// The table of the keys of the tool (zadani_gui.md 4.20): the keys of the tool entries and of
-/// the action entries of a registry. The card Keyboard (P14) shows it; the test of the skeleton
+/// the action entries of a registry. The dialog Keyboard shortcuts shows it (P14); the test of the skeleton
 /// checks it against the commands of the application.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentKeyTable
 {

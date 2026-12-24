@@ -192,8 +192,9 @@ public:
     std::vector<PDFRecentFile> recentFiles;
     std::shared_ptr<const PDFAppHelpCatalog> helpCatalog;
 
-    /// Video tutorials of PDFSupportVideoCatalog are searched (group Help)
-    bool includeVideos = true;
+    /// Video tutorials of PDFSupportVideoCatalog are searched (group Help); \p load
+    /// asks PDFSupportVideoCatalog::isOffered
+    bool includeVideos = false;
 
     /// Current time for "Opened yesterday" (invalid = the clock of the system)
     QDateTime now;

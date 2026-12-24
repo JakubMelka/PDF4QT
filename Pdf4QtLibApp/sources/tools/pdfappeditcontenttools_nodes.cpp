@@ -26,6 +26,7 @@
 
 #include "pdfappcommand.h"
 #include "pdfappeditcontentcontext.h"
+#include "pdfappeditcontentkeyboard.h"
 #include "pdfappeditcontentregistry.h"
 #include "pdfappeditcontentscene.h"
 #include "pdfappeditcontentselection.h"
@@ -1069,6 +1070,24 @@ void PDFAppEditContentNodeTool::handleApplicationCommand(const QString& commandI
 bool PDFAppEditContentNodeTool::hasOwnTabWalk() const
 {
     return m_target.isValid();
+}
+
+std::vector<PDFAppToolKey> PDFAppEditContentNodeTool::getPageKeys() const
+{
+    using K = PDFAppEditContentKeyboard;
+
+    PDFAppToolKeyGroup group;
+    if (m_target.isValid())
+    {
+        const bool isSelected = !m_selectedNodes.empty();
+        const QString reason = isSelected ? QString() : K::tr("Select a node first");
+        group.add(K::tr("Next node"), QKeySequence(Qt::Key_Tab));
+        group.add(K::tr("Previous node"), QKeySequence(Qt::SHIFT | Qt::Key_Tab));
+        group.add(-1, K::tr("Move the nodes by 1 pt"), PDFAppToolKey::getArrows()).setAvailable(isSelected, reason);
+        group.add(-1, K::tr("Move the nodes by 10 pt"), PDFAppToolKey::getArrows(Qt::ShiftModifier)).setAvailable(isSelected, reason);
+        group.add(-1, K::tr("Remove the nodes"), { QKeySequence(Qt::Key_Delete), QKeySequence(Qt::Key_Backspace) }).setAvailable(isSelected, reason);
+    }
+    return group.keys;
 }
 
 bool PDFAppEditContentNodeTool::cancel()

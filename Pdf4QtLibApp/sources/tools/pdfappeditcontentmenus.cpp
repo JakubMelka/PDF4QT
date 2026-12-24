@@ -1049,8 +1049,9 @@ QKeySequence PDFAppEditContentMenus::getShownKey(const PDFAppEditContentActionEn
     // An entry, which answers a command of the application, shows the key of the command as the user has it now (a
     // rebinding in Settings, read from the database at each opening of a menu; the view of the tool turns the same key
     // into the command, PDFAppEditContentView::loadCommandKeys); the default key without a stored one, none when the
-    // user removed it
-    const QStringList commandIds = entry->getApplicationCommandIds();
+    // user removed it. Keyboard Shortcuts of the menu View asks the window for its command (it answers none)
+    const bool isShortcutsEntry = entry->getId() == QLatin1String(PDFAppEditContentActionIds::VIEW_KEYBOARD);
+    const QStringList commandIds = isShortcutsEntry ? QStringList(PDFAppCommands::shortcuts()) : entry->getApplicationCommandIds();
     const PDFDocumentToolGUI* gui = context ? context->getGUI() : nullptr;
     const PDFAppContext* appContext = gui ? gui->getContext() : nullptr;
     const PDFAppCommandRegistry* commandRegistry = appContext ? appContext->getCommandRegistry() : nullptr;
@@ -1067,7 +1068,7 @@ QKeySequence PDFAppEditContentMenus::getShownKey(const PDFAppEditContentActionEn
                 userShortcuts.clear();
             }
         }
-        return commandRegistry->getShortcut(command->id, userShortcuts);
+        return commandRegistry->getActiveShortcut(command->id, userShortcuts);
     }
     if (!commandIds.isEmpty() && commandIds.front() == PDFAppCommands::deleteSelection())
     {

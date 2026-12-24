@@ -24,6 +24,7 @@
 #define PDFAPPTOOLDRAWINGPART_H
 
 #include "pdfappglobal.h"
+#include "pdfapptoolkeys.h"
 #include "pdfapptoolundotarget.h"
 
 #include "pdfdeferreddeletion.h"
@@ -455,6 +456,10 @@ public:
     /// input interface of the widget (it keeps drawing the elements) - the run has taken the drawing
     void setInputEnabled(bool isEnabled);
     bool isInputEnabled() const { return m_isInputEnabled; }
+
+    /// The keys of the drawing for the dialog Keyboard shortcuts (PDFDocumentToolGUI::getKeyGroups): on the page (the
+    /// scene of the elements handles them, PDFPageContentScene::keyPressEvent) and in the list of the elements
+    std::vector<PDFAppToolKeyGroup> getKeyGroups() const;
 
     /// The bytes of the accept and reject marks (the scene shows them as images; the core writes its
     /// own marks, PDFPageDrawing::Kind)
