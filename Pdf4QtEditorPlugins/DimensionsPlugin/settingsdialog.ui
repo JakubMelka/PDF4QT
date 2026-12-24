@@ -6,8 +6,8 @@
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>460</width>
-    <height>420</height>
+    <width>640</width>
+    <height>623</height>
    </rect>
   </property>
   <property name="windowTitle">
@@ -89,6 +89,8 @@
       </item>
       <item row="2" column="0" colspan="3">
        <widget class="QLabel" name="scaleDescriptionLabel">
+       <property name="alignment"><set>Qt::AlignLeft|Qt::AlignTop</set></property>
+       <property name="minimumSize"><size><width>0</width><height>90</height></size></property>
         <property name="text">
          <string>The default scale is used for documents, which were not calibrated yet and which do not define their own scale.</string>
         </property>
