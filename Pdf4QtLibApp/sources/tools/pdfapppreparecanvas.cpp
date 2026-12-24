@@ -1209,6 +1209,9 @@ void PDFAppPreparePageCanvas::paintEvent(QPaintEvent* event)
         return;
     }
 
+    // The page ends before the scroll bars: nothing of it lies below them
+    painter.setClipRect(getViewportRect());
+
     const QTransform pageToWidget = getPageToWidget();
     const Qt::LayoutDirection direction = layoutDirection();
 

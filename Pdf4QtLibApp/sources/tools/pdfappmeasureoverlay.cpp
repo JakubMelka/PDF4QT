@@ -40,6 +40,7 @@
 #include <QEvent>
 #include <QFontMetricsF>
 #include <QKeyEvent>
+#include <QLineF>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -330,6 +331,13 @@ public:
         }
         return count > 0 ? center / qreal(count) : center;
     }
+
+    /// Return and the Enter of the numeric keypad (it has the modifier of the keypad) without another modifier:
+    /// Ctrl+Enter stays the key of the shell (the main action of the tool)
+    static bool isCloseKey(const QKeyEvent* event)
+    {
+        return (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) && (event->modifiers() & ~Qt::KeypadModifier) == Qt::NoModifier;
+    }
 };
 
 PDFAppMeasureOverlay::PDFAppMeasureOverlay(PDFWidget* pdfWidget, QWidget* canvasArea) :
@@ -350,6 +358,7 @@ PDFAppMeasureOverlay::PDFAppMeasureOverlay(PDFWidget* pdfWidget, QWidget* canvas
     {
         m_snapper.setSnapPointPixelSize(PDFWidgetUtils::scaleDPI_x(m_drawWidget.data(), 10));
         m_snapper.setSnapPointTolerance(m_snapper.getSnapPointPixelSize());
+        m_closeDistance = PDFWidgetUtils::scaleDPI_x(m_drawWidget.data(), CLOSE_DISTANCE);
     }
     if (m_proxy)
     {
@@ -415,6 +424,7 @@ void PDFAppMeasureOverlay::setInput(std::optional<PDFAppMeasureDrawKind> input)
     m_points.clear();
     m_page = -1;
     m_cursor = input ? std::optional<QCursor>(QCursor(Qt::CrossCursor)) : std::nullopt;
+    m_snapper.clearReferencePoint();
     buildSnapData();
     updateCanvas();
     updateCallout();
@@ -564,18 +574,48 @@ QString PDFAppMeasureOverlay::getPreviewText() const
 QString PDFAppMeasureOverlay::getPreviewLabelText() const
 {
     const QString value = getPreviewText();
-    if (value.isEmpty() || !m_input || (*m_input != PDFAppMeasureDrawKind::Perimeter && *m_input != PDFAppMeasureDrawKind::Area))
+    if (value.isEmpty() || !canCloseShape())
     {
         return value;
     }
 
-    // 471:6681 "Click the first point to close · A = 22.25 sq. m": a shape of at least 3 corners can be closed
-    const PDFMeasureKind kind = PDFAppMeasureText::getKind(*m_input);
-    if (!PDFMeasureGeometry::normalizePoints(kind, getPreviewPoints(), PDFAppMeasureOverlayHelper::MAXIMUM_POINTS))
+    // 471:6681 "Click the first point to close · A = 22.25 sq. m": a shape of at least 3 picked corners can be closed;
+    // the text names the key too (owner 2026-12-24, a deliberate deviation from the frame)
+    return tr("Click the first point or press Enter to close · %1").arg(value);
+}
+
+bool PDFAppMeasureOverlay::isShapeInput() const
+{
+    return m_input && (*m_input == PDFAppMeasureDrawKind::Perimeter || *m_input == PDFAppMeasureDrawKind::Area);
+}
+
+bool PDFAppMeasureOverlay::canCloseShape() const
+{
+    return isShapeInput() && m_page >= 0 && PDFMeasureGeometry::normalizePoints(PDFAppMeasureText::getKind(*m_input), m_points, PDFAppMeasureOverlayHelper::MAXIMUM_POINTS).has_value();
+}
+
+bool PDFAppMeasureOverlay::isCloseSnapped() const
+{
+    if (!m_hasMousePosition || !canCloseShape())
     {
-        return value;
+        return false;
     }
-    return tr("Click the first point to close · %1").arg(value);
+
+    // The place of the corner by the page as it is shown now: no snap data to be rebuilt after a click, a scroll or a zoom
+    const std::optional<QPointF> firstPoint = mapToDevice(m_page, m_points.front());
+    return firstPoint && QLineF(*firstPoint, m_mousePosition).length() <= m_closeDistance;
+}
+
+QPointF PDFAppMeasureOverlay::getSnappedPosition() const
+{
+    if (isCloseSnapped())
+    {
+        if (const std::optional<QPointF> firstPoint = mapToDevice(m_page, m_points.front()))
+        {
+            return *firstPoint;
+        }
+    }
+    return m_snapper.getSnappedPoint();
 }
 
 QPointF PDFAppMeasureOverlay::adjustPoint(PDFInteger pageIndex, const QPointF& pagePoint) const
@@ -618,6 +658,13 @@ std::vector<QPointF> PDFAppMeasureOverlay::getPreviewPoints() const
     std::vector<QPointF> points = m_points;
     if (!m_input || m_page < 0 || !m_hasMousePosition)
     {
+        return points;
+    }
+
+    if (isCloseSnapped())
+    {
+        // Exactly the first corner (the way over the device rounds): the preview is the closed shape
+        points.push_back(points.front());
         return points;
     }
 
@@ -682,6 +729,13 @@ void PDFAppMeasureOverlay::addPoint(PDFInteger pageIndex, const QPointF& pagePoi
             // A second click on the same point (a double click) adds nothing
             return;
         }
+        if (isShapeInput() && point == m_points.front())
+        {
+            // The first corner closes the shape, it is never a new corner of it; a shape, which cannot be closed yet,
+            // stays as it is
+            closeShape();
+            return;
+        }
     }
 
     const bool isRectangle = *m_input == PDFAppMeasureDrawKind::RectanglePerimeter || *m_input == PDFAppMeasureDrawKind::RectangleArea;
@@ -692,51 +746,65 @@ void PDFAppMeasureOverlay::addPoint(PDFInteger pageIndex, const QPointF& pagePoi
     }
     else
     {
-        if (int(m_points.size()) > PDFAppMeasureOverlayHelper::MAXIMUM_POINTS)
+        if (int(m_points.size()) >= PDFAppMeasureOverlayHelper::MAXIMUM_POINTS)
         {
+            // A shape of the most corners can still be closed
             return;
         }
         m_points.push_back(point);
     }
 
-    // A shape is closed by its first point: the snapper offers it
-    if ((*m_input == PDFAppMeasureDrawKind::Perimeter || *m_input == PDFAppMeasureDrawKind::Area) && !m_points.empty())
-    {
-        m_snapper.setCustomSnapPoints({ m_points.front() });
-    }
-
     if (isComplete(m_points))
     {
-        Pick pick;
-        pick.pageIndex = m_page;
-        pick.isCalibration = *m_input == PDFAppMeasureDrawKind::Calibrate;
-        pick.kind = PDFAppMeasureText::getKind(*m_input);
-        const std::optional<std::vector<QPointF>> normalized = PDFMeasureGeometry::normalizePoints(pick.kind, m_points, PDFAppMeasureOverlayHelper::MAXIMUM_POINTS);
-        if (normalized || pick.isCalibration)
-        {
-            pick.isValid = true;
-            pick.points = normalized ? *normalized : m_points;
-        }
-
-        m_points.clear();
-        m_page = -1;
-        m_snapper.setCustomSnapPoints({});
-        m_snapper.clearReferencePoint();
-
-        if (pick.isValid)
-        {
-            // The measurement is made from the event loop, never inside of the dispatch of the input
-            m_pick = std::move(pick);
-            if (!m_isPickQueued)
-            {
-                m_isPickQueued = true;
-                QMetaObject::invokeMethod(this, &PDFAppMeasureOverlay::emitPick, Qt::QueuedConnection);
-            }
-        }
+        finishDrawing();
+        return;
     }
-    else
+
+    // The snap data are built again: the projections of the last point on the lines of the page belong to them
+    m_snapper.setReferencePoint(m_page, m_points.back());
+    buildSnapData();
+    updateCanvas();
+    updateCallout();
+}
+
+bool PDFAppMeasureOverlay::closeShape()
+{
+    if (!canCloseShape())
     {
-        m_snapper.setReferencePoint(m_page, m_points.back());
+        return false;
+    }
+    m_points.push_back(m_points.front());
+    finishDrawing();
+    return true;
+}
+
+void PDFAppMeasureOverlay::finishDrawing()
+{
+    Pick pick;
+    pick.pageIndex = m_page;
+    pick.isCalibration = *m_input == PDFAppMeasureDrawKind::Calibrate;
+    pick.kind = PDFAppMeasureText::getKind(*m_input);
+    const std::optional<std::vector<QPointF>> normalized = PDFMeasureGeometry::normalizePoints(pick.kind, m_points, PDFAppMeasureOverlayHelper::MAXIMUM_POINTS);
+    if (normalized || pick.isCalibration)
+    {
+        pick.isValid = true;
+        pick.points = normalized ? *normalized : m_points;
+    }
+
+    m_points.clear();
+    m_page = -1;
+    m_snapper.clearReferencePoint();
+    buildSnapData();
+
+    if (pick.isValid)
+    {
+        // The measurement is made from the event loop, never inside of the dispatch of the input
+        m_pick = std::move(pick);
+        if (!m_isPickQueued)
+        {
+            m_isPickQueued = true;
+            QMetaObject::invokeMethod(this, &PDFAppMeasureOverlay::emitPick, Qt::QueuedConnection);
+        }
     }
     updateCanvas();
     updateCallout();
@@ -747,8 +815,8 @@ void PDFAppMeasureOverlay::restart()
     const bool hadPoints = !m_points.empty();
     m_points.clear();
     m_page = -1;
-    m_snapper.setCustomSnapPoints({});
     m_snapper.clearReferencePoint();
+    buildSnapData();
     updateCanvas();
     updateCallout();
     if (hadPoints)
@@ -819,6 +887,22 @@ std::optional<QPointF> PDFAppMeasureOverlay::mapToPage(PDFInteger pageIndex, con
     return item->pageToDeviceMatrix.inverted().map(position);
 }
 
+std::optional<QPointF> PDFAppMeasureOverlay::mapToDevice(PDFInteger pageIndex, const QPointF& pagePoint) const
+{
+    if (!m_proxy)
+    {
+        return std::nullopt;
+    }
+
+    const PDFWidgetSnapshot snapshot = m_proxy->getSnapshot();
+    const PDFWidgetSnapshot::SnapshotItem* item = snapshot.getPageSnapshot(pageIndex);
+    if (!item)
+    {
+        return std::nullopt;
+    }
+    return item->pageToDeviceMatrix.map(pagePoint);
+}
+
 void PDFAppMeasureOverlay::drawPage(QPainter* painter,
                                     pdf::PDFInteger pageIndex,
                                     const PDFPrecompiledPage* compiledPage,
@@ -861,7 +945,7 @@ void PDFAppMeasureOverlay::drawPostRendering(QPainter* painter, QRect rect) cons
         if (m_isCrossShown && m_hasMousePosition)
         {
             // The big cross (C, 471:5731): through the snapped point over the whole canvas
-            const QPointF point = m_snapper.getSnappedPoint();
+            const QPointF point = getSnappedPosition();
             painter->setPen(QPen(manager->getColor(PDFThemeColors::TextPrimary), 1.0));
             painter->drawLine(QPointF(rect.left(), point.y()), QPointF(rect.right(), point.y()));
             painter->drawLine(QPointF(point.x(), rect.top()), QPointF(point.x(), rect.bottom()));
@@ -880,20 +964,18 @@ std::vector<QRectF> PDFAppMeasureOverlay::getSnapMarks() const
     }
 
     // 471:6681 first-point: the first corner of a shape, which closes it (a ring)
-    const bool isShape = *m_input == PDFAppMeasureDrawKind::Perimeter || *m_input == PDFAppMeasureDrawKind::Area;
-    if (isShape && m_points.size() >= 2 && m_proxy)
+    if (isShapeInput() && m_points.size() >= 2)
     {
-        const PDFWidgetSnapshot snapshot = m_proxy->getSnapshot();
-        if (const PDFWidgetSnapshot::SnapshotItem* item = snapshot.getPageSnapshot(m_page))
+        if (const std::optional<QPointF> firstPoint = mapToDevice(m_page, m_points.front()))
         {
             QRectF ring(0.0, 0.0, H::CLOSE_MARK_SIZE, H::CLOSE_MARK_SIZE);
-            ring.moveCenter(item->pageToDeviceMatrix.map(m_points.front()));
+            ring.moveCenter(*firstPoint);
             marks.push_back(ring);
         }
     }
 
-    // 471:5731 snap-point: the point, which the cursor snaps to (a square)
-    if (m_hasMousePosition && m_snapper.isSnapped())
+    // 471:5731 snap-point: the point, which the cursor snaps to (a square); the first corner has its ring
+    if (m_hasMousePosition && !isCloseSnapped() && m_snapper.isSnapped())
     {
         QRectF square(0.0, 0.0, H::SNAP_MARK_SIZE, H::SNAP_MARK_SIZE);
         square.moveCenter(m_snapper.getSnappedPoint());
@@ -911,11 +993,13 @@ void PDFAppMeasureOverlay::drawSnapMarks(QPainter* painter) const
     PDFPainterStateGuard guard(painter);
     painter->setRenderHint(QPainter::Antialiasing, true);
     painter->setPen(QPen(manager->getColor(PDFThemeColors::BorderFocus), 1.5));
+    const bool isClosing = isCloseSnapped();
     for (const QRectF& mark : getSnapMarks())
     {
         if (qFuzzyCompare(mark.width(), H::CLOSE_MARK_SIZE))
         {
-            painter->setBrush(Qt::NoBrush);
+            // An empty ring is the first corner, a filled one says that a click closes the shape now
+            painter->setBrush(isClosing ? QBrush(manager->getColor(PDFThemeColors::BgAccent)) : QBrush(Qt::NoBrush));
             painter->drawEllipse(mark);
         }
         else
@@ -1092,7 +1176,7 @@ QRectF PDFAppMeasureOverlay::getLabelRect(const PDFAppMeasureShape& shape, const
     const qreal pixelsPerPoint = std::hypot(matrix.m11(), matrix.m12());
     QPointF position = H::getCenter(std::vector<QPointF>(polygon.cbegin(), polygon.cend()));
     QRectF box = getLabelBox(shape.text, position, pixelsPerPoint);
-    const bool isShapeDrawing = isPreview && m_input && (*m_input == PDFAppMeasureDrawKind::Perimeter || *m_input == PDFAppMeasureDrawKind::Area);
+    const bool isShapeDrawing = isPreview && isShapeInput();
 
     if (shape.kind == PDFMeasureKind::Distance && polygon.size() >= 2 && !isShapeDrawing)
     {
@@ -1181,6 +1265,12 @@ void PDFAppMeasureOverlay::shortcutOverrideEvent(QWidget* widget, QKeyEvent* eve
     {
         event->accept();
     }
+
+    // Enter closes the shape being drawn; without one it stays the key of the others
+    if (isShapeInput() && !m_points.empty() && PDFAppMeasureOverlayHelper::isCloseKey(event))
+    {
+        event->accept();
+    }
 }
 
 void PDFAppMeasureOverlay::keyPressEvent(QWidget* widget, QKeyEvent* event)
@@ -1195,6 +1285,20 @@ void PDFAppMeasureOverlay::keyPressEvent(QWidget* widget, QKeyEvent* event)
 
         // The toolbar follows (queued by the receiver, the last call)
         Q_EMIT drawingChanged();
+        return;
+    }
+
+    if (isShapeInput() && !m_points.empty() && PDFAppMeasureOverlayHelper::isCloseKey(event))
+    {
+        // Owner 2026-12-24: Enter joins the last corner with the first one, the place of the cursor is no corner. With
+        // too few corners the key does nothing (the status text says what is missing); the annotations and the forms
+        // under the drawing do not get it.
+        event->accept();
+        if (closeShape())
+        {
+            // The status text (queued by the receiver, the last call)
+            Q_EMIT drawingChanged();
+        }
     }
 }
 
@@ -1229,6 +1333,16 @@ void PDFAppMeasureOverlay::mousePressEvent(QWidget* widget, QMouseEvent* event)
     m_mousePosition = event->position();
     m_hasMousePosition = true;
     m_snapper.updateSnappedPoint(m_mousePosition);
+    if (isCloseSnapped())
+    {
+        // A click beside the first corner closes the shape by exactly this corner
+        event->accept();
+        closeShape();
+
+        // The status text (queued by the receiver, the last call)
+        Q_EMIT drawingChanged();
+        return;
+    }
     const QPointF snappedPoint = m_snapper.getSnappedPoint();
 
     QPointF pagePoint;

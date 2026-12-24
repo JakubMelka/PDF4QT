@@ -312,11 +312,10 @@ PDFAppPageSizePreview::PDFAppPageSizePreview(QWidget* parent) :
     barLayout->addWidget(m_zoom);
     layout->addWidget(bar);
 
-    // stage 337:2135: the rest of the canvas; 100 % scrolls
+    // stage 337:2135: the rest of the canvas; 100 % scrolls, the scroll bars have their own strip beside the page
     m_scrollArea = new QScrollArea(this);
     m_scrollArea->setObjectName(QStringLiteral("toolPageSizeArea"));
     m_scrollArea->setFrameShape(QFrame::NoFrame);
-    m_scrollArea->setProperty("overlayScrollBars", true);
     m_scrollArea->setWidgetResizable(true);
     m_scrollArea->viewport()->setAutoFillBackground(false);
     m_stage = new PDFAppPageSizeStage(m_scrollArea);

@@ -130,7 +130,6 @@ public:
         scrollArea->setWidgetResizable(true);
         scrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         scrollArea->setFixedHeight(LIST_HEIGHT);
-        PDFWidgetStyleProperties::set(scrollArea, PDFWidgetStyleProperties::OVERLAY_SCROLL_BARS);
         m_list = new QWidget(scrollArea);
         m_listLayout = new QVBoxLayout(m_list);
         m_listLayout->setContentsMargins(0, 0, 0, 0);

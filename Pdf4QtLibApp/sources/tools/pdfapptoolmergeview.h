@@ -170,6 +170,10 @@ public:
     void setEditable(bool isEditable);
     bool isEditable() const { return m_isEditable; }
 
+    /// The parent gives the view the place of the scroll bar in its padding (PDFAppToolReachingItem): the cards end
+    /// before it, whether the bar is shown or not. Else the bar gets its own strip of the view.
+    void setScrollBarInPadding();
+
     /// The rows selected in their order
     std::vector<int> getSelectedRows() const;
 
@@ -279,6 +283,10 @@ private:
     static bool isAboveLayout(int contentY, const GroupLayout& layout);
 
     void layoutGroups();
+    void updateScrollBarPadding();
+
+    /// Lays the cards out in a viewport of the width into m_layouts and m_contentHeight
+    void createLayouts(int width);
     void onGroupsChanged();
     void onAutoScroll();
     void onActionButtonClicked();
@@ -309,8 +317,8 @@ private:
     /// Row of the tile at the point of the content (-1 for none)
     int findRowAt(const QPoint& contentPoint) const;
 
-    /// Height of the callout of the group for the inner width
-    int getCalloutHeight(int group) const;
+    /// Height of the callout of the group in a viewport of the width
+    int getCalloutHeight(int group, int width) const;
 
     void selectRange(int anchorRow, int row, bool isAdded);
     void setCurrentRow(int row, QItemSelectionModel::SelectionFlags flags);
@@ -336,6 +344,7 @@ private:
     int m_hoverRow = -1;
     int m_autoScrollDelta = 0;
     bool m_isEditable = true;
+    bool m_isScrollBarInPadding = false;
     bool m_areActionsEnabled = true;
     bool m_isActionQueued = false;
     bool m_isContentHeightQueued = false;

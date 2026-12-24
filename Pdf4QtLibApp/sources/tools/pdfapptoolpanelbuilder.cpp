@@ -672,13 +672,7 @@ PDFAppToolPageSelectionBinder::PDFAppToolPageSelectionBinder(PDFDocumentToolGUI*
     writeValue(false);
 }
 
-PDFAppToolPageSelectionBinder::~PDFAppToolPageSelectionBinder()
-{
-    if (m_gui)
-    {
-        m_gui->setInputError(m_parameter, QString());
-    }
-}
+PDFAppToolPageSelectionBinder::~PDFAppToolPageSelectionBinder() = default;
 
 QString PDFAppToolPageSelectionBinder::createRangeText(const QList<int>& pages)
 {
@@ -1359,6 +1353,10 @@ PDFPageSelection* PDFAppToolPanelBuilder::addPageSelection(const QString& parame
     selection->setObjectName(QStringLiteral("toolPages-") + parameter);
     selection->setLabel(label);
     addWidget(selection);
+
+    // The binder says the input error of the parameter anew: an error of a replaced selection (a range with an error is
+    // no value of the model, so the new selection shows the last valid one) ends here, never with the deletion of the old
+    // binder, which comes later and would take the error of the new one
     new PDFAppToolPageSelectionBinder(m_gui, parameter, selection, selection);
     return selection;
 }

@@ -486,6 +486,9 @@ private:
     bool isActionEnabled(const QString& name) const;
     void closePanels();
     void installKeys();
+
+    /// The key widget gets back what it had: its drops, no filter of this GUI (once)
+    void releaseKeyWidget();
     void showDialog(PDFAppManageDialog* dialog);
     void focusNextPart();
     void focusPreviousPart();

@@ -56,6 +56,7 @@
 #include <QGuiApplication>
 #include <QPainter>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QToolButton>
 #include <QtTest>
 
@@ -470,6 +471,21 @@ void AppToolExtractTextTest::pagePictureSizes()
     QVERIFY(!picture->isFit());
     QCOMPARE(picture->getActualSize(), (QSizeF(595, 842) * (picture->logicalDpiX() / 72.0)).toSize());
     QCOMPARE(picture->width(), qMax(picture->getActualSize().width() + 28, page->getPictureArea()->viewport()->width()));
+
+    // A page, which is only higher than the area: the vertical scroll bar takes its strip beside the picture, the picture
+    // follows, so no horizontal scroll bar comes
+    fixture.window->resize(2600, 700);
+    AppToolShellFixture::settle();
+    const QScrollArea* area = page->getPictureArea();
+    QVERIFY(area->width() - 12 > picture->getActualSize().width() + 28 && area->height() < picture->getActualSize().height());
+    QVERIFY(area->verticalScrollBar()->isVisible());
+    QVERIFY(!area->horizontalScrollBar()->isVisible());
+    QCOMPARE(area->viewport()->width(), area->width() - 12);
+    QCOMPARE(picture->width(), area->viewport()->width());
+    page->getZoomControl()->setCurrentIndex(0);
+    AppToolShellFixture::settle();
+    QVERIFY(!area->verticalScrollBar()->isVisible());
+    QCOMPARE(picture->size(), area->size());
 }
 
 void AppToolExtractTextTest::runningTexts()

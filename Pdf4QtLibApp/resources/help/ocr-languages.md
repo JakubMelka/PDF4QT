@@ -15,8 +15,8 @@ The window **Manage OCR languages** opens from the languages of [Recognize Text]
 | Models | What they are |
 | --- | --- |
 | Fast | The smallest and fastest; built in for the languages above |
-| Standard | Larger, slower by about a quarter; have to be downloaded |
-| Quality | The slowest, by about a half; have to be downloaded, not always better |
+| Standard | Larger and slower; have to be downloaded |
+| Quality | The largest and slowest; have to be downloaded, not always better |
 
 Start with Fast. Try Quality when a clean scan is still read with many errors. Each set has its own models: a language downloaded for Quality is not there for Fast. A run never takes the models of another set by itself.
 

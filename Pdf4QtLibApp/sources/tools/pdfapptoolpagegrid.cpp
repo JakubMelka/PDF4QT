@@ -29,6 +29,7 @@
 #include "pdfapppagelayout.h"
 #include "pdfapptoolmergemodel.h"
 #include "pdfapptoolmergeview.h"
+#include "pdfapptoolpanelparts.h"
 #include "pdfapptoolpanelpopup.h"
 #include "pdfsettingdefinitions.h"
 #include "pdfsettingsrepository.h"
@@ -636,6 +637,7 @@ PDFAppToolPageGrid::PDFAppToolPageGrid(const QSize& slotSize, QWidget* parent) :
     m_groupView->setObjectName(QStringLiteral("toolPageGridGroupView"));
     m_groupView->setAccessibleName(tr("Pages"));
     m_groupView->setEditable(false);
+    m_groupView->setScrollBarInPadding();
     m_groupView->setMaximumHeight(1);
     PDFAppToolPageTileDelegate* groupDelegate = new PDFAppToolPageTileDelegate(m_groupView);
     groupDelegate->setBackgroundColor(PDFThemeColors::BgSurface);
@@ -673,7 +675,8 @@ void PDFAppToolPageGrid::updateLayout()
 {
     // The order of the stage: the bar, then the hint above the tiles (383:5715) or the tiles
     // and the hint below them (389:20890, 385:9405); the spacing of the grid lies around its
-    // tiles, so the margins and the gaps lose it (the texts get it back as their padding)
+    // tiles, so the margins and the gaps lose it (the texts get it back as their padding). The
+    // cards of the groups keep the width of the stage, their scroll bar lies in its padding.
     while (QLayoutItem* item = m_layout->takeAt(0))
     {
         // The widgets stay children of the grid, the spacers die
@@ -693,13 +696,15 @@ void PDFAppToolPageGrid::updateLayout()
         m_layout->addWidget(m_hint);
         m_layout->addSpacing(m_hintGap - spacing);
         m_layout->addWidget(m_view, 1);
-        m_layout->addWidget(m_groupPage, 1);
+        m_layout->addItem(new PDFAppToolReachingItem(m_groupPage));
+        m_layout->setStretch(m_layout->count() - 1, 1);
     }
     else
     {
         m_layout->addSpacing(BAR_GAP - spacing);
         m_layout->addWidget(m_view, 1);
-        m_layout->addWidget(m_groupPage, 1);
+        m_layout->addItem(new PDFAppToolReachingItem(m_groupPage));
+        m_layout->setStretch(m_layout->count() - 1, 1);
         m_layout->addSpacing(m_hintGap - spacing);
         m_layout->addWidget(m_hint);
     }

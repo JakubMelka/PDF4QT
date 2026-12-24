@@ -118,7 +118,7 @@ Facts needed to run them:
 | `UnitTestsAppSettingsLifetime` | [tst_appsettingslifetimetest.cpp](../UnitTests/tst_appsettingslifetimetest.cpp) | Lifetime sweep of Settings. |
 | `UnitTestsAppTools` | [tst_apptoolstest.cpp](../UnitTests/tst_apptoolstest.cpp) | Tools catalog page and the routes of the tools. |
 | `UnitTestsAppToolCollections` | [tst_apptoolcollectionstest.cpp](../UnitTests/tst_apptoolcollectionstest.cpp) | Collections editor. |
-| `UnitTestsAppToolsPanel` | [tst_apptoolspaneltest.cpp](../UnitTests/tst_apptoolspaneltest.cpp) | Tools panel of the document toolbar. |
+| `UnitTestsAppToolsPanel` | [tst_apptoolspaneltest.cpp](../UnitTests/tst_apptoolspaneltest.cpp) | Tools panel of the document toolbar; the guard of the scroll bars (`AppScrollBarGuard`): no bar covers content in any tool, panel, dialog or page. |
 | `UnitTestsAppToolView` | [tst_apptoolviewtest.cpp](../UnitTests/tst_apptoolviewtest.cpp) | Tool mode of the document view. |
 | `UnitTestsAppToolsLifetime` | [tst_apptoolslifetimetest.cpp](../UnitTests/tst_apptoolslifetimetest.cpp) | Lifetime sweep of the Tools pages and panel. |
 | `UnitTestsDocumentTool` | [tst_documenttooltest.cpp](../UnitTests/tst_documenttooltest.cpp) | Core of the tools: catalog, parameters, schema, registry, suggestions, the test tool. |

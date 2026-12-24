@@ -67,6 +67,8 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
         appasyncdialogs.h
         appdocumentfixture.cpp
         appdocumentfixture.h
+        appscrollbarguard.cpp
+        appscrollbarguard.h
     )
     target_link_libraries(UnitTestsAppDocumentFixture PUBLIC Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Test)
     set_target_properties(UnitTestsAppDocumentFixture PROPERTIES QT_EXCLUDE_FROM_TRANSLATION ON)
@@ -1681,6 +1683,8 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
         add_test(UnitTests${PDF4QT_TOOLS_TEST} "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTests${PDF4QT_TOOLS_TEST}")
         set_tests_properties(UnitTests${PDF4QT_TOOLS_TEST} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     endforeach()
+    # scrollBarsBesideContent opens every tool, also the tools with an own tab
+    target_link_libraries(UnitTestsAppToolsPanel PRIVATE UnitTestsAppToolShellFixture UnitTestsAppToolOwnTabFixture)
     # Check 9 of the lifetime victims (lifetimevictimcheck.h), as UnitTestsAppSettingsLifetime
     find_package(Qt6 QUIET COMPONENTS CorePrivate)
     if(TARGET Qt6::CorePrivate)

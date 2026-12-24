@@ -934,8 +934,10 @@ QString PDFAppToolGUIMeasure::getStatusTextWithoutEscape() const
         {
             case PDFAppMeasureDrawKind::Perimeter:
             case PDFAppMeasureDrawKind::Area:
-                // 471:6681
-                text = tr("%1: click the next corner, or the first point to close the shape. Right-click starts over.").arg(title);
+                // 471:6681 "… click the next corner, or the first point to close the shape…"; the key and the missing
+                // corners are a deliberate deviation (owner 2026-12-24)
+                text = overlay->canCloseShape() ? tr("%1: click the next corner. Press Enter or click the first point to close the shape. Right-click starts over.").arg(title)
+                                                : tr("%1: click the next corner. A shape needs at least 3 corners. Right-click starts over.").arg(title);
                 break;
             case PDFAppMeasureDrawKind::RectanglePerimeter:
             case PDFAppMeasureDrawKind::RectangleArea:
@@ -1544,9 +1546,9 @@ void PDFAppToolGUIMeasure::describeToolbar(PDFAppToolPanelBuilder& builder)
         { tr("LENGTH"), { { PDFAppMeasureDrawKind::Horizontal, tr("Two points, measured horizontally") },
                           { PDFAppMeasureDrawKind::Vertical, tr("Two points, measured vertically") },
                           { PDFAppMeasureDrawKind::Linear, tr("Distance between two points") } } },
-        { tr("PERIMETER AND AREA"), { { PDFAppMeasureDrawKind::Perimeter, tr("Click the corners, finish on the first point") },
+        { tr("PERIMETER AND AREA"), { { PDFAppMeasureDrawKind::Perimeter, tr("Click the corners, then the first point or Enter") },
                                       { PDFAppMeasureDrawKind::RectanglePerimeter, tr("Two opposite corners") },
-                                      { PDFAppMeasureDrawKind::Area, tr("Click the corners, finish on the first point") },
+                                      { PDFAppMeasureDrawKind::Area, tr("Click the corners, then the first point or Enter") },
                                       { PDFAppMeasureDrawKind::RectangleArea, tr("Two opposite corners") } } },
         { tr("ANGLE"), { { PDFAppMeasureDrawKind::Angle, tr("Three points, the second one is the vertex") } } }
     };

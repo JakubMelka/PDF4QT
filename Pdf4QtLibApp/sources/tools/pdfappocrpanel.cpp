@@ -22,6 +22,7 @@
 
 #include "pdfappocrpanel.h"
 #include "pdfaccenthue.h"
+#include "pdfappdocumentpanels_common.h"
 #include "pdfappocrfeatures.h"
 #include "pdfappocrimagesection.h"
 #include "pdfappocroutputsection.h"
@@ -50,6 +51,7 @@
 #include "pdfthemeiconengine.h"
 #include "pdfwidgetstyleproperties.h"
 
+#include <QEvent>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QStackedWidget>
@@ -86,7 +88,9 @@ PDFAppOcrPanelPart::PDFAppOcrPanelPart(PDFAppOcrWorkspace* workspace, QWidget* p
     {
         tabRow->addTab(getTabIconName(tab), getTabText(tab));
     }
-    layout->addWidget(tabRow);
+    m_tabRowLayout = new QHBoxLayout();
+    m_tabRowLayout->addWidget(tabRow);
+    layout->addLayout(m_tabRowLayout);
     m_tabRow = tabRow;
     PDFAppOcrFeatures::apply(tabRow, PDFAppOcrFeature::PanelTabs);
 
@@ -97,7 +101,7 @@ PDFAppOcrPanelPart::PDFAppOcrPanelPart(PDFAppOcrWorkspace* workspace, QWidget* p
     scrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     scrollArea->setFocusPolicy(Qt::NoFocus);    // No stop of Tab without a name: its controls have the focus
     scrollArea->viewport()->setAutoFillBackground(false);
-    PDFWidgetStyleProperties::set(scrollArea, PDFWidgetStyleProperties::OVERLAY_SCROLL_BARS);
+    new PDFAppScrollBarPlace(scrollArea, PDFAppPanelWidgets::SCROLL_BAR_EXTENT);
     layout->addWidget(scrollArea, 1);
 
     QStackedWidget* tabStack = new QStackedWidget(scrollArea);
@@ -135,6 +139,10 @@ PDFAppOcrPanelPart::PDFAppOcrPanelPart(PDFAppOcrWorkspace* workspace, QWidget* p
     scrollArea->setWidget(tabStack);
     m_tabStack = tabStack;
 
+    // The scroll bar lies in the trailing padding of the side panel, the cards end where the tab row ends
+    setProperty(PDFAppToolSidePanel::OWN_SCROLL_BAR, true);
+    updateScrollBarPadding();
+
     tabRow->setCurrentIndex(TabSettings);
     tabStack->setCurrentIndex(TabSettings);
 
@@ -164,6 +172,30 @@ PDFAppOcrPanelPart::PDFAppOcrPanelPart(PDFAppOcrWorkspace* workspace, QWidget* p
 PDFAppOcrPanelPart::~PDFAppOcrPanelPart()
 {
 
+}
+
+void PDFAppOcrPanelPart::updateScrollBarPadding()
+{
+    // The margins are not mirrored by Qt
+    const bool isRightToLeft = layoutDirection() == Qt::RightToLeft;
+    const QMargins margins(isRightToLeft ? PDFAppPanelWidgets::SCROLL_BAR_EXTENT : 0, 0, isRightToLeft ? 0 : PDFAppPanelWidgets::SCROLL_BAR_EXTENT, 0);
+    if (m_tabRowLayout)
+    {
+        m_tabRowLayout->setContentsMargins(margins);
+    }
+    if (m_tabStack)
+    {
+        m_tabStack->setContentsMargins(margins);
+    }
+}
+
+void PDFAppOcrPanelPart::changeEvent(QEvent* event)
+{
+    BaseClass::changeEvent(event);
+    if (event->type() == QEvent::LayoutDirectionChange)
+    {
+        updateScrollBarPadding();
+    }
 }
 
 void PDFAppOcrPanelPart::registerPart()

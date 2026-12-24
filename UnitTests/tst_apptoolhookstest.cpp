@@ -1784,9 +1784,10 @@ void AppToolHooksTest::imageRequests()
 
 void AppToolHooksTest::closeQuestionEndsBeforeTheGUI()
 {
-    // The window deleted with the close question of a tool open (the end of the application, nothing retired before): the
-    // end of the question moves the focus, which reaches the slots of the tool - only while the tool is whole, never
-    // after the destructor of its class (UBSan of the Linux run: a slot of the derived class on the base)
+    // The tab deleted with the close question of a tool open and nothing retired before (the end of the window retires
+    // its tabs first, so the test deletes them itself): the end of the question moves the focus, which reaches the
+    // slots of the tool - only while the tool is whole, never after the destructor of its class (UBSan of the Linux
+    // run: a slot of the derived class on the base)
     QPointer<QDialog> question;
     QPointer<pdf::PDFDocumentToolGUI> gui;
     {
@@ -1807,6 +1808,7 @@ void AppToolHooksTest::closeQuestionEndsBeforeTheGUI()
         QCOMPARE(question.data(), static_cast<QDialog*>(gui->getGenericCloseQuestion()));
         QVERIFY(AppToolShellFixture::waitFor([&question]() { return QApplication::activeWindow() == question; }));
         EndTestGUI::s_callsWhole = 0;
+        pdftest::AppDeletionCheck::deleteTabsNow(fixture.window);
     }
     QVERIFY(!question);
     QVERIFY(!gui);

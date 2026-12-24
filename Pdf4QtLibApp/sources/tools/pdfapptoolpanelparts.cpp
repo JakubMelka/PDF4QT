@@ -22,6 +22,7 @@
 
 #include "pdfapptoolpanelparts.h"
 
+#include "pdfappdocumentpanels_common.h"
 #include "pdfapppagelayout.h"
 #include "pdfapptoolmodelayout.h"
 
@@ -38,10 +39,72 @@
 #include <QFontMetrics>
 #include <QHBoxLayout>
 #include <QPainter>
+#include <QScrollBar>
 #include <QVBoxLayout>
 
 namespace pdf
 {
+
+PDFAppScrollBarPlace::PDFAppScrollBarPlace(QScrollArea* area, int padding) :
+    BaseClass(area),
+    m_area(area),
+    m_maximumExcess(qMax(0, padding - REQUIRED_PADDING))
+{
+    PDFWidgetStyleProperties::set(area, PDFWidgetStyleProperties::OVERLAY_SCROLL_BARS);
+
+    // The width of the content beyond the area is the range of the horizontal scroll bar (also of one, which is never
+    // shown). From the event loop: the range changes inside of the layout of the area, which the property lays out again.
+    connect(area->horizontalScrollBar(), &QScrollBar::rangeChanged, this, &PDFAppScrollBarPlace::update, Qt::QueuedConnection);
+}
+
+void PDFAppScrollBarPlace::update()
+{
+    // In its own strip the vertical scroll bar takes its width of the area: a content only so much wider fits below it,
+    // so the place never changes there and back
+    const QScrollBar* horizontalBar = m_area->horizontalScrollBar();
+    const QScrollBar* verticalBar = m_area->verticalScrollBar();
+    const bool isOverlay = PDFWidgetStyleProperties::isSet(m_area, PDFWidgetStyleProperties::OVERLAY_SCROLL_BARS);
+    const int stripWidth = !isOverlay && verticalBar->isVisible() ? verticalBar->width() : 0;
+    const bool isFitting = horizontalBar->maximum() - horizontalBar->minimum() <= stripWidth + m_maximumExcess;
+    if (isFitting != isOverlay)
+    {
+        // The last call: the area is laid out again
+        PDFWidgetStyleProperties::set(m_area, PDFWidgetStyleProperties::OVERLAY_SCROLL_BARS, isFitting);
+    }
+}
+
+PDFAppToolReachingItem::PDFAppToolReachingItem(QWidget* widget) :
+    QWidgetItem(widget)
+{
+
+}
+
+QSize PDFAppToolReachingItem::sizeHint() const
+{
+    return getCellSize(QWidgetItem::sizeHint());
+}
+
+QSize PDFAppToolReachingItem::minimumSize() const
+{
+    return getCellSize(QWidgetItem::minimumSize());
+}
+
+int PDFAppToolReachingItem::heightForWidth(int width) const
+{
+    return QWidgetItem::heightForWidth(width + PDFAppPanelWidgets::SCROLL_BAR_EXTENT);
+}
+
+void PDFAppToolReachingItem::setGeometry(const QRect& rect)
+{
+    const int reach = PDFAppPanelWidgets::SCROLL_BAR_EXTENT;
+    const bool isRightToLeft = wid && wid->parentWidget() && wid->parentWidget()->layoutDirection() == Qt::RightToLeft;
+    QWidgetItem::setGeometry(rect.adjusted(isRightToLeft ? -reach : 0, 0, isRightToLeft ? 0 : reach, 0));
+}
+
+QSize PDFAppToolReachingItem::getCellSize(const QSize& size)
+{
+    return QSize(qMax(0, size.width() - PDFAppPanelWidgets::SCROLL_BAR_EXTENT), size.height());
+}
 
 PDFAppToolSidePanel::PDFAppToolSidePanel(Side side, int spacing, QWidget* parent) :
     BaseClass(parent),
@@ -60,7 +123,7 @@ PDFAppToolSidePanel::PDFAppToolSidePanel(Side side, int spacing, QWidget* parent
 
     // No stop of the Tab key of its own (it has no name); the control that gets the focus is scrolled into view
     m_scrollArea->setFocusPolicy(Qt::NoFocus);
-    PDFWidgetStyleProperties::set(m_scrollArea, PDFWidgetStyleProperties::OVERLAY_SCROLL_BARS);
+    new PDFAppScrollBarPlace(m_scrollArea, side == Side::Right ? RIGHT_PADDING_TRAILING : LEFT_PADDING_TRAILING);
     layout->addWidget(m_scrollArea);
 
     m_body = new QWidget(m_scrollArea);
@@ -94,7 +157,15 @@ void PDFAppToolSidePanel::setContent(QWidget* content)
 
     m_content = content;
     const bool isFilling = content && content->sizePolicy().verticalStretch() > 0;
-    if (content)
+    if (content && content->property(OWN_SCROLL_BAR).toBool() && m_side == Side::Right)
+    {
+        // The cards of the shell around it keep the padding of the panel
+        content->setParent(m_body);
+        m_bodyLayout->insertItem(m_bodyLayout->count() - 1, new PDFAppToolReachingItem(content));
+        m_bodyLayout->setStretch(m_bodyLayout->count() - 2, isFilling ? 1 : 0);
+        content->show();
+    }
+    else if (content)
     {
         // Above the stretch at the end; a card of the progress lies above the content
         m_bodyLayout->insertWidget(m_bodyLayout->count() - 1, content, isFilling ? 1 : 0);

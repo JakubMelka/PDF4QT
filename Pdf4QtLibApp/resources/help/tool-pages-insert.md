@@ -12,7 +12,7 @@ Insert Pages adds pages of other PDF files, images or blank pages to the open do
 
 1. Open the document and choose **Insert Pages** in Tools. Without a source the tool shows **Choose what to insert**.
 2. Add the sources with **Add**: **PDF files…** (Ctrl+I), **Images…** (Ctrl+Alt+I), **Blank pages** (Ctrl+Shift+I), **Paste image** (Ctrl+V), or a document open in another tab. A tab with unsaved changes gives its unsaved state.
-3. Choose the place in **Position**: before or after the current page, at the beginning, at the end, or **Replace selected pages** (available when pages are selected in Thumbnails). You can also click between two pages in the strip **Insert position**.
+3. Choose the place in **Position**: before or after the current page, at the beginning, at the end, or **Replace selected pages** (available when pages are selected in Thumbnails). You can also click between two pages in the panel **Insert position**: it shows all pages of the document, scroll it to a place farther away. With the keyboard the arrows move the line by a page or by a row, Page Up and Page Down by the rows in view, Home and End to the beginning and to the end. Files dropped between two pages are inserted there; hold them at the upper or the lower edge to scroll.
 4. For each PDF source choose **All pages** or **Page range** in the right panel.
 5. Press **Insert N Pages**. The result can stay in this tab, be saved as a copy or overwrite the original file.
 

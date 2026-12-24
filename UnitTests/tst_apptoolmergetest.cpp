@@ -120,6 +120,7 @@ private Q_SLOTS:
     void restrictedFileTexts();
     void passwordOfFile();
     void detailsView();
+    void detailsRowsBesideScrollBar();
     void outlineAndOptimizeMenus();
     void tileSizeOfPreview();
     void dropAndShortcutsAddFiles();
@@ -1315,6 +1316,29 @@ void AppToolMergeTest::detailsView()
     gui->getCanvas()->getViewSwitch()->setCurrentIndex(0);
     AppToolOwnTabFixture::settle();
     QCOMPARE(H::status(tab), QStringLiteral("Merge · 2 files · 3 pages · nothing is written until you choose Create PDF"));
+}
+
+void AppToolMergeTest::detailsRowsBesideScrollBar()
+{
+    // Owner 2026-12-24: the frame of the current row ends before the vertical scroll bar, it does not reach below it
+    // (the same view is Details of Manage Pages)
+    AppToolOwnTabFixture fixture;
+    pdf::PDFAppToolTab* tab = H::open(fixture, { AppDocumentSamples::simple(fixture.folder(), QStringLiteral("a.pdf"), 80), AppDocumentSamples::simple(fixture.folder(), QStringLiteral("b.pdf"), 40) });
+    QVERIFY(tab);
+    PDFAppMergeToolGUI* gui = H::gui(tab);
+    gui->setDetailsShown(true);
+    AppToolOwnTabFixture::settle();
+    gui->selectRows({ 0 });
+    AppToolOwnTabFixture::settle();
+
+    pdf::PDFAppToolMergeDetailsView* details = gui->getCanvas()->getDetailsView();
+    const QScrollBar* scrollBar = details->verticalScrollBar();
+    QVERIFY(scrollBar->isVisible());
+    const int barLeft = scrollBar->mapTo(details, QPoint(0, 0)).x();
+    // The rows are painted into the viewport only
+    const int rowsRight = details->viewport()->geometry().right();
+    QVERIFY2(rowsRight < barLeft, qPrintable(QStringLiteral("rows %1, scroll bar %2").arg(rowsRight).arg(barLeft)));
+    fixture.screenshot(QStringLiteral("pages-merge-details-scroll-bar"));
 }
 
 void AppToolMergeTest::outlineAndOptimizeMenus()

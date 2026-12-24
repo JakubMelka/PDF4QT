@@ -35,13 +35,19 @@
 #include "pdfappdocumentdialogs.h"
 #include "pdfappdocumentstatusbar.h"
 #include "pdfapphelpcatalog.h"
+#include "pdfappdocumentregistry.h"
 #include "pdfappdocumenttab.h"
+#include "pdfappdocumentview.h"
 #include "pdfapphistory.h"
 #include "pdfappleaveflow.h"
 #include "pdfappmainwindow.h"
+#include "pdfappnavigator.h"
 #include "pdfappowntabtoolhost.h"
 #include "pdfapppagenotfound.h"
 #include "pdfapproute.h"
+#include "pdfappsettingcontrol.h"
+#include "pdfappsettingrow.h"
+#include "pdfappsettingspage.h"
 #include "pdfapptoolinputlist.h"
 #include "pdfapptoolmodelayout.h"
 #include "pdfapptooltab.h"
@@ -52,14 +58,21 @@
 #include "pdfcatalog.h"
 #include "pdfcomponentpanels.h"
 #include "pdfdeferreddeletion.h"
+#include "pdfdocumentbuilder.h"
 #include "pdfdocumentreader.h"
 #include "pdfdocumenttoolregistry.h"
 #include "pdfmcpcall.h"
+#include "pdfrecentrepository.h"
+#include "pdfsettingdefinitions.h"
 #include "pdfthememanager.h"
 #include "pdfwidgetstyle.h"
+#include "pdfworkspacerepository.h"
 
 #include <QApplication>
 #include <QFile>
+#include <QFileInfo>
+#include <QKeyEvent>
+#include <QSlider>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QJsonArray>
@@ -108,6 +121,8 @@ private Q_SLOTS:
     void previewCacheOfGeneration();
     void deleteTabInEveryState_data();
     void deleteTabInEveryState();
+    void windowEndRetiresTabs();
+    void windowEndKeepsSession();
     void themesAndRightToLeft();
     void leftPanelWidthKeptOverResize();
     void mcpNewDocumentOverHttp();
@@ -967,6 +982,178 @@ void AppToolOwnTabTest::deleteTabInEveryState()
     tool->setHold(false);
     QVERIFY(fixture.window->getToolTabs().isEmpty());
     QVERIFY(!documentTab->getDocument()->isBlockedByOperation());
+}
+
+void AppToolOwnTabTest::windowEndRetiresTabs()
+{
+    // The end of the application (main.cpp: the window deleted at the loop level 0, then the flush) with tabs of every
+    // kind: the Settings with a value waiting for its timer, a document read at its second page, a document with the
+    // open question of its close, a tool in the middle of its run, the Help, a new tab. Every tab is retired, while the
+    // window is whole and before the first destructor of any of them runs; the question is closed and not asked again,
+    // the run is canceled, the value goes to the settings and the page to the recent files, nothing stays undeleted
+    AppToolOwnTabFixture fixture;
+    std::shared_ptr<OwnTabTestTool> tool = fixture.registerOwnTabTool(QStringLiteral("pages.merge"));
+    QVERIFY(tool);
+
+    pdf::PDFAppDocumentTab* readTab = fixture.open(pdftest::AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Read.pdf"), 3));
+    QVERIFY(readTab && readTab->getDocument()->isReady());
+    const QString readPath = readTab->getDocument()->getFilePath();
+    readTab->getView()->goToPage(1);
+    AppToolOwnTabFixture::settle();
+    QCOMPARE(readTab->getView()->getDisplayedPageIndex(), pdf::PDFInteger(1));
+
+    pdf::PDFAppDocumentTab* changedTab = fixture.open(pdftest::AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Changed.pdf"), 2));
+    QVERIFY(changedTab && changedTab->getDocument()->isReady());
+    pdf::PDFDocumentBuilder builder(changedTab->getDocument()->getDocument().data());
+    builder.setDocumentTitle(QStringLiteral("Changed"));
+    pdf::PDFDocumentPointer changed(new pdf::PDFDocument(builder.build()));
+    QVERIFY(changedTab->getDocument()->commit(pdf::PDFModifiedDocument(changed, nullptr, pdf::PDFModifiedDocument::None), QStringLiteral("Title"),
+                                              changedTab->getDocument()->getVersion(), pdf::PDFAppChangeSource::User));
+
+    QPointer<pdf::PDFAppToolTab> toolTab = fixture.createToolTab(QStringLiteral("pages.merge"), H::createList({ readTab }));
+    QVERIFY(toolTab);
+    QPointer<pdf::PDFDocumentToolShell> shell = AppToolOwnTabFixture::getShell(toolTab);
+    QPointer<pdf::PDFDocumentToolGUI> gui = shell->getGUI();
+    QPointer<pdf::PDFDocumentToolRunner> runner = shell->getRunner();
+    QVERIFY(gui && runner);
+    tool->setHold(true);
+    shell->confirm();
+    QVERIFY(AppToolOwnTabFixture::waitFor([&tool]() { return tool->getHeldCount() == 1; }));
+
+    fixture.window->getNavigator()->navigate(pdf::PDFAppRoutes::help(pdf::PDFAppRoutes::getDefaultHelpTopic()), pdf::PDFAppNavigationMode::NewTab);
+    AppToolOwnTabFixture::settle();
+    QVERIFY(fixture.window->openNewTab());
+    AppToolOwnTabFixture::settle();
+
+    fixture.navigate(QStringLiteral("/settings/color-modes"));
+    fixture.window->activateTab(fixture.window->getHomeTab());
+    AppToolOwnTabFixture::settle();
+    pdf::PDFAppSettingsPage* settingsPage = fixture.page<pdf::PDFAppSettingsPage>();
+    QVERIFY(settingsPage);
+    pdf::PDFAppSettingRow* row = settingsPage->findRow(QStringLiteral("black-and-white-threshold"));
+    QVERIFY(row && row->getControl() && row->getControl()->getSlider());
+    const int threshold = row->getControl()->getSlider()->value();
+
+    QCOMPARE(fixture.window->requestCloseTab(changedTab), pdf::PDFAppLeaveResult::Pending);
+    QPointer<pdf::PDFAppCloseUnsavedDialog> question = pdftest::AppDocumentFixture::findDialog<pdf::PDFAppCloseUnsavedDialog>();
+    QVERIFY(question);
+
+    // The key moves the slider, its value waits for its timer
+    QKeyEvent press(QEvent::KeyPress, Qt::Key_Right, Qt::NoModifier);
+    QCoreApplication::sendEvent(row->getControl()->getSlider(), &press);
+    QVERIFY(row->getControl()->hasPendingValue());
+    QCOMPARE(row->getControl()->getSlider()->value(), threshold + 1);
+
+    // The tabs: how many were retired and what was still shown, when the first widget of any of them was destroyed
+    const QList<pdf::PDFAppTab*> tabs = fixture.window->getTabs();
+    QCOMPARE(tabs.size(), qsizetype(6));
+    std::vector<QPointer<QObject>> guards;
+    QObject context;
+    int retiredCount = 0;
+    int retiredWithWindow = 0;
+    int retiredAtFirstEnd = -1;
+    bool isQuestionShownAtFirstEnd = true;
+    for (pdf::PDFAppTab* tab : tabs)
+    {
+        guards.emplace_back(tab);
+        connect(pdf::PDFDeferredDeletion::getNotifier(tab), &pdf::PDFLifetimeNotifier::aboutToBeDeleted, &context, [&, tab]()
+        {
+            if (pdf::PDFDeferredDeletion::isRetired(tab))
+            {
+                ++retiredCount;
+                retiredWithWindow += qobject_cast<pdf::PDFAppMainWindow*>(tab->window()) && tab->getPage() ? 1 : 0;
+            }
+        });
+        const auto onEnd = [&]()
+        {
+            if (retiredAtFirstEnd < 0)
+            {
+                retiredAtFirstEnd = retiredCount;
+                isQuestionShownAtFirstEnd = question && question->isVisible();
+            }
+        };
+        connect(tab, &QObject::destroyed, &context, onEnd);
+        for (QWidget* widget : tab->findChildren<QWidget*>())
+        {
+            connect(widget, &QObject::destroyed, &context, onEnd);
+        }
+    }
+
+    pdftest::NestedEventLoopGuard loopGuard;
+    pdftest::AppDocumentFixture::deleteNow(fixture.window.data());
+    QCOMPARE(retiredAtFirstEnd, 6);
+    QCOMPARE(retiredCount, 6);
+    QCOMPARE(retiredWithWindow, 6);
+    QVERIFY(!isQuestionShownAtFirstEnd);
+    pdf::PDFDeferredDeletion::flush();
+
+    // Before any event loop runs: main.cpp closes the context now
+    QVERIFY(!fixture.window);
+    for (const QPointer<QObject>& guard : guards)
+    {
+        QVERIFY(!guard);
+    }
+    QVERIFY(!shell);
+    QVERIFY(!gui);
+    QVERIFY(!runner);
+    QVERIFY(!question);
+    for (const QWidget* widget : QApplication::topLevelWidgets())
+    {
+        QVERIFY2(!widget->isVisible(), widget->metaObject()->className());
+    }
+    QCOMPARE(fixture.context->getSettings().getInteger(pdf::PDFSettingKeys::colorModesBitonalThreshold()), qint64(threshold + 1));
+    const std::optional<pdf::PDFRecentFile> recent = fixture.context->getRecent().getFile(readPath);
+    QVERIFY(recent);
+    QCOMPARE(recent->lastPage, 2);
+    QVERIFY(fixture.context->getDocumentRegistry()->getDocuments().empty());
+
+    // The held run sees its cancellation, although the tool is never released
+    QVERIFY(AppToolOwnTabFixture::waitFor([&tool]() { return tool->getHeldCount() == 0; }));
+    tool->setHold(false);
+}
+
+void AppToolOwnTabTest::windowEndKeepsSession()
+{
+    // The last session is written, when the user closes the window (closeEvent); the tabs retired later at the end of
+    // the window are still its documents, and the recent files keep the page of each of them - also of a document with
+    // a tool open over it
+    AppToolOwnTabFixture fixture;
+    QVERIFY(fixture.registerShellTool(QStringLiteral("pages.rotate")));
+    QVERIFY(fixture.registerOwnTabTool(QStringLiteral("pages.merge")));
+    pdf::PDFAppDocumentTab* first = fixture.open(pdftest::AppDocumentSamples::simple(fixture.folder(), QStringLiteral("First.pdf"), 4));
+    QVERIFY(first && first->getDocument()->isReady());
+    first->getView()->goToPage(2);
+    AppToolOwnTabFixture::settle();
+    QVERIFY(fixture.openTool(first, QStringLiteral("pages.rotate")));
+    pdf::PDFAppDocumentTab* second = fixture.open(pdftest::AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Second.pdf"), 2));
+    QVERIFY(second && second->getDocument()->isReady());
+    const QString firstPath = first->getDocument()->getFilePath();
+    const QString secondPath = second->getDocument()->getFilePath();
+    QVERIFY(fixture.createToolTab(QStringLiteral("pages.merge")));
+
+    QVERIFY(fixture.window->close());
+    QVERIFY(!fixture.window->isVisible());
+    pdftest::AppDocumentFixture::deleteNow(fixture.window.data());
+    pdf::PDFDeferredDeletion::flush();
+    QVERIFY(!fixture.window);
+
+    const std::optional<pdf::PDFWorkspace> session = fixture.context->getWorkspaces().getLastSession();
+    QVERIFY(session);
+    QCOMPARE(session->documents.size(), size_t(2));
+    QCOMPARE(QFileInfo(session->documents[0].path), QFileInfo(firstPath));
+    QCOMPARE(session->documents[0].page, 3);
+    QCOMPARE(QFileInfo(session->documents[1].path), QFileInfo(secondPath));
+    QCOMPARE(session->documents[1].page, 1);
+
+    QCOMPARE(fixture.context->getRecent().getFileCount(), 2);
+    const std::optional<pdf::PDFRecentFile> firstRecent = fixture.context->getRecent().getFile(firstPath);
+    const std::optional<pdf::PDFRecentFile> secondRecent = fixture.context->getRecent().getFile(secondPath);
+    QVERIFY(firstRecent && secondRecent);
+    QCOMPARE(firstRecent->lastPage, 3);
+    QVERIFY(!firstRecent->reachedEnd);
+    QCOMPARE(firstRecent->openCount, qint64(1));
+    QCOMPARE(secondRecent->lastPage, 1);
+    QCOMPARE(secondRecent->openCount, qint64(1));
 }
 
 void AppToolOwnTabTest::themesAndRightToLeft()

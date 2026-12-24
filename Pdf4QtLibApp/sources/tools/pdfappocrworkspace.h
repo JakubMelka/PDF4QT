@@ -65,8 +65,8 @@ class PDFOCRRuntime;
 ///
 /// THE ORDER OF THE END: the destructor deletes the run, the page pass and the arbiter BEFORE the
 /// state (which Qt deletes last of the children, after this body) - they hold the state by a plain
-/// pointer, and at the synchronous end of the application (the window deleted in main) no retire
-/// hook runs first. A part created later and working on the state is deleted here too, before it.
+/// pointer, and in a tab deleted with its parent (not the end of the window, which retires its
+/// tabs) no retire hook runs first. A part created later and working on the state is deleted here too, before it.
 ///
 /// What it does:
 ///  - THE DOCUMENT OF THE TAB BECOMES THE HELD REVISION (setDocument): a new version of the tab

@@ -91,7 +91,8 @@ public:
     explicit PDFAppThumbnailsModel(QObject* parent);
     virtual ~PDFAppThumbnailsModel() override;
 
-    /// Sets the document; the rows are reset, when the number of pages changes
+    /// Sets the document; the rows are reset, when the number of pages changes. A new version of the document
+    /// (another pointer) makes every picture again, the same one keeps them.
     void setDocument(PDFDocumentPointer document, const QString& documentId);
 
     /// The document of the pages (nullptr = none)

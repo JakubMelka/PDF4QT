@@ -48,7 +48,9 @@
 #include "pdfappmanagecanvas.h"
 #include "pdfappmanagedialogs.h"
 #include "pdfappmanagepanels.h"
+#include "pdfappnavigator.h"
 #include "pdfapppassworddialog.h"
+#include "pdfapproute.h"
 #include "pdfapptoolgui_insert.h"
 #include "pdfapptoolgui_manage.h"
 #include "pdfapptoolhost.h"
@@ -154,6 +156,8 @@ private slots:
     void emptyStateOpenDocumentRow();
     void escapeHintOfSearchAndDrag();
     void canvasSelectionFromEventLoop();
+    void dropsOfTheNextTool_data();
+    void dropsOfTheNextTool();
 };
 
 /// Helpers of the test
@@ -2818,6 +2822,42 @@ void AppToolManageTest::canvasSelectionFromEventLoop()
     AppToolOwnTabFixture::settle();
     QCOMPARE(spy.count(), 1);
     QCOMPARE(gui->getSelection(), pdf::PDFDocumentAssembly::Selection({ gui->getAssembly().getItems()[1].id, gui->getAssembly().getItems()[3].id }));
+}
+
+void AppToolManageTest::dropsOfTheNextTool_data()
+{
+    QTest::addColumn<QString>("first");
+    QTest::addColumn<QString>("second");
+    QTest::newRow("insert-image") << QStringLiteral("pages.insert") << QStringLiteral("pages.add-image");
+    QTest::newRow("insert-manage") << QStringLiteral("pages.insert") << H::toolId();
+    QTest::newRow("manage-insert") << H::toolId() << QStringLiteral("pages.insert");
+}
+
+void AppToolManageTest::dropsOfTheNextTool()
+{
+    // Two tools that take files dropped anywhere in the tab, one opened straight from the other: the view of the document
+    // takes drops while the second one is open, and as before the first one when it is left (the first GUI is retired
+    // from the event loop, after the second one has opened)
+    QFETCH(QString, first);
+    QFETCH(QString, second);
+    AppToolOwnTabFixture fixture;
+    pdf::PDFAppDocumentTab* documentTab = fixture.open(AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Invoice.pdf"), 3));
+    QVERIFY(documentTab);
+    const pdf::PDFAppDocumentView* view = documentTab->getView();
+    QVERIFY(!view->acceptDrops());
+    QVERIFY(fixture.openTool(documentTab, first));
+    AppToolOwnTabFixture::settle();
+    QVERIFY(view->acceptDrops());
+    const pdf::PDFDocumentToolShell* shell = fixture.openTool(documentTab, second);
+    QVERIFY(shell);
+    AppToolOwnTabFixture::settle();
+    QCOMPARE(AppToolOwnTabFixture::getShell(documentTab), shell);
+    QVERIFY(view->acceptDrops());
+
+    fixture.window->getNavigator()->navigate(pdf::PDFAppRoutes::document(documentTab->getDocumentId()));
+    AppToolOwnTabFixture::settle();
+    QVERIFY(!AppToolOwnTabFixture::getShell(documentTab));
+    QVERIFY(!view->acceptDrops());
 }
 
 QTEST_MAIN(AppToolManageTest)

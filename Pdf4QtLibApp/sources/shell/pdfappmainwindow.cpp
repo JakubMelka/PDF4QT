@@ -254,6 +254,15 @@ PDFAppMainWindow::~PDFAppMainWindow()
         }
     }
     m_tabIds.clear();
+
+    // Every tab goes as a closed one, all of them before the first destructor: inert at once, its hooks and pending
+    // writes run and its dialogs close while every object of the window and of the application is whole. A destructor
+    // of a base class or of a part reaches nobody then. (A copy: a hook runs code of the application.)
+    const QList<QPointer<PDFAppTab>> tabs = m_tabs;
+    for (const QPointer<PDFAppTab>& tab : tabs)
+    {
+        PDFDeferredDeletion::retire(tab.data());
+    }
     delete m_stack.data();
     delete m_frame.data();
 }

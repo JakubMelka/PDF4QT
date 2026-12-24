@@ -302,6 +302,141 @@ public:
         AppToolShellFixture::settle();
         return canvas;
     }
+
+    /// A document of one page A4 with /Rotate \p rotate (Table 31)
+    static QString writeRotated(const QString& filePath, int rotate)
+    {
+        pdf::PDFDocumentBuilder builder;
+        const pdf::PDFObjectReference page = builder.appendPage(QRectF(0, 0, 595, 842));
+        pdf::PDFObjectFactory update;
+        update.beginDictionary();
+        update.beginDictionaryItem("Rotate");
+        update << pdf::PDFInteger(rotate);
+        update.endDictionaryItem();
+        update.endDictionary();
+        builder.mergeTo(page, update.takeObject());
+        pdf::PDFDocument document = builder.build();
+        return AppDocumentSamples::write(document, filePath) ? filePath : QString();
+    }
+};
+
+/// A shape drawn by the mouse on a page shown with a known number of pixels per point: the places of the clicks are
+/// pixels of the canvas, so the expected values are computed from them by hand
+class MeasureShapeDrawing
+{
+public:
+    /// Opens a page A4 with /Rotate \p rotate, \p pixelsPerPoint pixels per point; lengths in inches, areas in square
+    /// inches, real size (1:1)
+    bool open(int rotate, qreal pixelsPerPoint, PDFAppMeasureDrawKind kind)
+    {
+        shell = MeasureGUITestHelper::open(fixture, MeasureGUITestHelper::writeRotated(fixture.path(QStringLiteral("Shape.pdf")), rotate), &tab);
+        gui = MeasureGUITestHelper::gui(shell);
+        overlay = gui ? gui->getOverlay() : nullptr;
+        canvas = tab ? AppToolShellFixture::canvasWidget(tab->getView()) : nullptr;
+        if (!overlay || !canvas)
+        {
+            return false;
+        }
+        shell->getModel()->setValue(QString::fromLatin1(pdf::PDFDocumentToolMeasure::PARAMETER_LENGTH_UNIT), QStringLiteral("in"));
+        shell->getModel()->setValue(QString::fromLatin1(pdf::PDFDocumentToolMeasure::PARAMETER_AREA_UNIT), QStringLiteral("sqin"));
+        gui->setDrawKind(kind);
+        if (!zoom(pixelsPerPoint))
+        {
+            return false;
+        }
+
+        // The compiled page has come and with it the snap points of the page (the center is one of them, on a page with
+        // /Rotate 90 too)
+        const QPoint center = device(PAGE_CENTER);
+        const bool isReady = AppToolShellFixture::waitFor([this, center]()
+        {
+            const pdf::PDFWidgetSnapshot snapshot = tab->getView()->getProxy()->getSnapshot();
+            const pdf::PDFWidgetSnapshot::SnapshotItem* item = snapshot.getPageSnapshot(0);
+            move(center);
+            return item && item->compiledPage && overlay->getSnapMarks().size() == 1;
+        });
+        move(QPoint(1, 1));
+        AppToolShellFixture::settle();
+        return isReady;
+    }
+
+    /// The zoom of \p pixelsPerPoint pixels per point, the center of the page in the middle of the canvas
+    bool zoom(qreal pixelsPerPoint)
+    {
+        pdf::PDFDrawWidgetProxy* proxy = tab->getView()->getProxy();
+        proxy->zoom(proxy->getZoom() * pixelsPerPoint / scale());
+        AppToolShellFixture::settle();
+        proxy->scrollByPixels(canvas->rect().center() - device(PAGE_CENTER));
+        AppToolShellFixture::settle();
+        return qAbs(scale() / pixelsPerPoint - 1.0) < 0.0005;
+    }
+
+    QTransform matrix() const
+    {
+        const pdf::PDFWidgetSnapshot snapshot = tab->getView()->getProxy()->getSnapshot();
+        const pdf::PDFWidgetSnapshot::SnapshotItem* item = snapshot.getPageSnapshot(0);
+        return item ? item->pageToDeviceMatrix : QTransform();
+    }
+
+    qreal scale() const { return std::hypot(matrix().m11(), matrix().m12()); }
+    QPoint device(const QPointF& pagePoint) const { return matrix().map(pagePoint).toPoint(); }
+
+    void move(const QPoint& position)
+    {
+        QMouseEvent event(QEvent::MouseMove, position, canvas->mapToGlobal(position), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(canvas, &event);
+    }
+
+    /// A move of the mouse to the place and a click there, as the user does it
+    void click(const QPoint& position)
+    {
+        move(position);
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::NoModifier, position);
+    }
+
+    /// The first corner of the triangle of this many pixels: no snap point of the page (its corners, its center, the
+    /// middles of its edges) is near to a corner of the triangle
+    QPoint first() const { return canvas->rect().center() + QPoint(-90, -100); }
+    QPoint second() const { return first() + QPoint(180, 0); }
+    QPoint third() const { return first() + QPoint(180, 135); }
+
+    /// The value of the triangle 180 x 135 x 225 pixels (a right angle, 3 : 4 : 5): the perimeter 540 px, the area
+    /// 12150 px²; 72 points are an inch
+    static QString triangleText(PDFAppMeasureDrawKind kind, qreal pixelsPerPoint)
+    {
+        return kind == PDFAppMeasureDrawKind::Perimeter ? QStringLiteral("p = %1 in").arg(540.0 / pixelsPerPoint / 72.0, 0, 'f', 2)
+                                                        : QStringLiteral("A = %1 sq. in").arg(12150.0 / (pixelsPerPoint * pixelsPerPoint) / (72.0 * 72.0), 0, 'f', 2);
+    }
+
+    /// The titles of the list of the measurements
+    QStringList values() const
+    {
+        QStringList texts;
+        for (const pdf::PDFAppMeasureListModel::Row& row : gui->getListModel()->getRows())
+        {
+            texts << row.title;
+        }
+        return texts;
+    }
+
+    /// What the overlay draws over the canvas
+    QImage drawn() const
+    {
+        QImage image(canvas->size(), QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        QPainter painter(&image);
+        overlay->drawPostRendering(&painter, image.rect());
+        return image;
+    }
+
+    static constexpr QPointF PAGE_CENTER = QPointF(297.5, 421.0);
+
+    AppToolShellFixture fixture;
+    pdf::PDFAppDocumentTab* tab = nullptr;
+    PDFDocumentToolShell* shell = nullptr;
+    PDFAppToolGUIMeasure* gui = nullptr;
+    pdf::PDFAppMeasureOverlay* overlay = nullptr;
+    QWidget* canvas = nullptr;
 };
 
 using H = MeasureGUITestHelper;
@@ -347,6 +482,18 @@ private slots:
     void fixLabelsBeside();
     void fixPanelFields();
     void scaleDialogFieldsNotCut();
+
+    // Closing a shape by its first corner and by Enter (MC1, owner 2026-12-24)
+    void closeBesideFirstPoint_data();
+    void closeBesideFirstPoint();
+    void closeBeforeOtherSnapPoints();
+    void closeByEnter_data();
+    void closeByEnter();
+    void enterWithoutShapeToClose();
+    void closeDegenerateShapes();
+    void closeRingStates();
+    void closeTexts();
+    void projectionOfLastPoint();
 
     // Step A (PA2b): deferred deletion of the overlay and of the question
     void retireOverlayLeavesCanvasAtOnce();
@@ -1769,8 +1916,8 @@ void AppToolMeasureTest::fixLabelsBeside()
 {
     // Review RS7CFIGMA L3, L4: the label of a horizontal line lies above it (471:6681: 2 above), of the line being drawn
     // below it (471:5731: 6 below), of a vertical line at its right (471:6681: 8 right, centered), of a slanted line on
-    // its middle (471:5975); the live label of a shape "Click the first point to close · A = …" lies 8 above the middle
-    // of its first edge (471:6681)
+    // its middle (471:5975); the live label of a shape "Click the first point or press Enter to close · A = …" lies 8
+    // above the middle of its first edge (471:6681)
     AppToolShellFixture fixture;
     PDFDocumentToolShell* shell = H::openSimple(fixture);
     PDFAppToolGUIMeasure* gui = H::gui(shell);
@@ -1806,7 +1953,8 @@ void AppToolMeasureTest::fixLabelsBeside()
     overlay->addPoint(0, QPointF(172, 100));
     QCOMPARE(overlay->getPreviewLabelText(), overlay->getPreviewText());
     overlay->addPoint(0, QPointF(172, 172));
-    QCOMPARE(overlay->getPreviewLabelText(), QStringLiteral("Click the first point to close · A = 0.50 sq. in"));
+    // 471:6681 without the key; the text with Enter is a deliberate deviation (owner 2026-12-24)
+    QCOMPARE(overlay->getPreviewLabelText(), QStringLiteral("Click the first point or press Enter to close · A = 0.50 sq. in"));
 
     pdf::PDFAppMeasureShape shape;
     shape.kind = PDFMeasureKind::Area;
@@ -1912,6 +2060,363 @@ void AppToolMeasureTest::fixPanelFields()
     const int rowsHeight = 2 * (view->sizeHintForRow(0) + 2 * view->spacing());
     QVERIFY2(view->height() >= rowsHeight && view->height() <= rowsHeight + 24, qPrintable(QString::number(view->height())));
     QCOMPARE(hint->mapTo(window, QPoint(0, 0)).y() - view->mapTo(window, QPoint(0, view->height())).y(), 10);
+}
+
+void AppToolMeasureTest::closeBesideFirstPoint_data()
+{
+    QTest::addColumn<int>("kind");
+    QTest::addColumn<int>("rotate");
+    QTest::addColumn<qreal>("pixelsPerPoint");
+
+    for (const PDFAppMeasureDrawKind kind : { PDFAppMeasureDrawKind::Perimeter, PDFAppMeasureDrawKind::Area })
+    {
+        const char* name = kind == PDFAppMeasureDrawKind::Perimeter ? "perimeter" : "area";
+        for (const int rotate : { 0, 90 })
+        {
+            for (const qreal pixelsPerPoint : { 1.0, 2.0 })
+            {
+                QTest::addRow("%s rotate %d zoom %d", name, rotate, int(pixelsPerPoint)) << int(kind) << rotate << pixelsPerPoint;
+            }
+        }
+    }
+}
+
+void AppToolMeasureTest::closeBesideFirstPoint()
+{
+    // Owner 2026-12-24: "one never hits the first point with the mouse, it should snap". A click 12.7 pixels beside the
+    // first corner (outside of its ring of 14 across and of the 10 of the other snap points) closes the shape by
+    // exactly this corner, right after the click of the third corner - no scroll and no zoom in between; a click 14.9
+    // pixels beside it is a new corner
+    QFETCH(int, kind);
+    QFETCH(int, rotate);
+    QFETCH(qreal, pixelsPerPoint);
+    const PDFAppMeasureDrawKind drawKind = PDFAppMeasureDrawKind(kind);
+
+    MeasureShapeDrawing drawing;
+    QVERIFY(drawing.open(rotate, pixelsPerPoint, drawKind));
+    const QPoint inside = drawing.first() + QPoint(9, -9);
+    const QPoint outside = drawing.first() + QPoint(11, -10);
+
+    drawing.click(drawing.first());
+    drawing.click(drawing.second());
+    drawing.click(drawing.third());
+    QCOMPARE(drawing.overlay->getPoints().size(), size_t(3));
+    const QPointF firstCorner = drawing.overlay->getPoints().front();
+    QCOMPARE(drawing.device(firstCorner), drawing.first());
+
+    // While snapped, the preview is the closed shape
+    const QString text = MeasureShapeDrawing::triangleText(drawKind, pixelsPerPoint);
+    drawing.move(outside);
+    QVERIFY(!drawing.overlay->isCloseSnapped());
+    QVERIFY(drawing.overlay->getPreviewText() != text);
+    drawing.move(inside);
+    QVERIFY(drawing.overlay->isCloseSnapped());
+    QCOMPARE(drawing.overlay->getPreviewText(), text);
+
+    drawing.click(outside);
+    AppToolShellFixture::settle();
+    QCOMPARE(drawing.overlay->getPoints().size(), size_t(4));
+    QCOMPARE(drawing.device(drawing.overlay->getPoints().back()), outside);
+    QVERIFY(drawing.values().isEmpty());
+
+    // The same triangle without the fourth corner
+    QTest::mouseClick(drawing.canvas, Qt::RightButton, Qt::NoModifier, outside);
+    QVERIFY(drawing.overlay->getPoints().empty());
+    drawing.click(drawing.first());
+    drawing.click(drawing.second());
+    drawing.click(drawing.third());
+    drawing.click(inside);
+    AppToolShellFixture::settle();
+    QVERIFY(drawing.overlay->getPoints().empty());
+    QCOMPARE(drawing.values(), QStringList({ text }));
+
+    // Exactly the first corner: a closed polyline of a perimeter repeats it, an area has its 3 corners
+    const std::vector<QPointF>& points = drawing.gui->getMeasurements().front().points;
+    QCOMPARE(points.size(), drawKind == PDFAppMeasureDrawKind::Perimeter ? size_t(4) : size_t(3));
+    QVERIFY(points.front().x() == firstCorner.x() && points.front().y() == firstCorner.y());
+}
+
+void AppToolMeasureTest::closeBeforeOtherSnapPoints()
+{
+    // The first corner 12 pixels beside the center of the page (a snap point): a click 4 pixels from the center and 8
+    // from the first corner takes the center, while the shape cannot be closed, and closes the shape afterwards
+    MeasureShapeDrawing drawing;
+    QVERIFY(drawing.open(0, 1.0, PDFAppMeasureDrawKind::Area));
+    const QPoint center = drawing.device(MeasureShapeDrawing::PAGE_CENTER);
+    const QPoint first = center + QPoint(12, 0);
+    const QPoint between = center + QPoint(4, 0);
+    drawing.click(first);
+    drawing.click(first + QPoint(100, 0));
+    QCOMPARE(drawing.overlay->getPoints().size(), size_t(2));
+
+    // Two corners: the first one does not attract, also after the snap data have been built again (a zoom)
+    const QPoint besideFirst = first + QPoint(4, 0);
+    for (int i = 0; i < 2; ++i)
+    {
+        drawing.move(between);
+        QVERIFY(!drawing.overlay->isCloseSnapped());
+        QCOMPARE(drawing.overlay->getSnapMarks().size(), size_t(2));
+        QCOMPARE(drawing.overlay->getSnapMarks().back().center().toPoint(), center);
+        drawing.move(besideFirst);
+        QCOMPARE(drawing.overlay->getSnapMarks().size(), size_t(1));
+
+        QVERIFY(drawing.zoom(2.0));
+        QVERIFY(drawing.zoom(1.0));
+        QCOMPARE(drawing.device(MeasureShapeDrawing::PAGE_CENTER), center);
+    }
+
+    drawing.click(first + QPoint(100, 100));
+    QCOMPARE(drawing.overlay->getPoints().size(), size_t(3));
+    const QPointF firstCorner = drawing.overlay->getPoints().front();
+    drawing.move(between);
+    QCOMPARE(drawing.overlay->getSnapMarks().size(), size_t(1));
+    QCOMPARE(drawing.overlay->getSnapMarks().front().center().toPoint(), first);
+    drawing.click(between);
+    AppToolShellFixture::settle();
+
+    // 100 x 100 / 2 pt² = 0.96 sq. in
+    QCOMPARE(drawing.values(), QStringList({ QStringLiteral("A = 0.96 sq. in") }));
+    QCOMPARE(drawing.gui->getMeasurements().front().points.size(), size_t(3));
+    QCOMPARE(drawing.gui->getMeasurements().front().points.front(), firstCorner);
+}
+
+void AppToolMeasureTest::closeByEnter_data()
+{
+    QTest::addColumn<int>("kind");
+    QTest::addColumn<int>("key");
+    QTest::addColumn<int>("modifiers");
+
+    // The Enter of the numeric keypad comes with the modifier of the keypad
+    QTest::newRow("perimeter Return") << int(PDFAppMeasureDrawKind::Perimeter) << int(Qt::Key_Return) << int(Qt::NoModifier);
+    QTest::newRow("area Return") << int(PDFAppMeasureDrawKind::Area) << int(Qt::Key_Return) << int(Qt::NoModifier);
+    QTest::newRow("perimeter keypad") << int(PDFAppMeasureDrawKind::Perimeter) << int(Qt::Key_Enter) << int(Qt::KeypadModifier);
+    QTest::newRow("area keypad") << int(PDFAppMeasureDrawKind::Area) << int(Qt::Key_Enter) << int(Qt::KeypadModifier);
+}
+
+void AppToolMeasureTest::closeByEnter()
+{
+    // Owner 2026-12-24: the key joins the last corner with the first one, wherever the mouse is - its place is no
+    // corner. The clicks on the canvas give it the focus (it was on a button of the toolbar), so the key comes there
+    QFETCH(int, kind);
+    QFETCH(int, key);
+    QFETCH(int, modifiers);
+    const PDFAppMeasureDrawKind drawKind = PDFAppMeasureDrawKind(kind);
+
+    MeasureShapeDrawing drawing;
+    QVERIFY(drawing.open(0, 1.0, drawKind));
+    QVERIFY(H::focusCanvas(drawing.tab));
+    drawing.gui->getKindButton()->setFocus();
+    QVERIFY(!drawing.canvas->hasFocus());
+
+    drawing.click(drawing.first());
+    drawing.click(drawing.second());
+    drawing.click(drawing.third());
+    QVERIFY(drawing.canvas->hasFocus());
+    drawing.move(drawing.first() + QPoint(40, 170));
+
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key(key), Qt::KeyboardModifiers(modifiers));
+
+    // The measurement comes from the event loop, as by the click
+    QVERIFY(drawing.overlay->getPoints().empty());
+    QVERIFY(drawing.values().isEmpty());
+    AppToolShellFixture::settle();
+    QCOMPARE(drawing.values(), QStringList({ MeasureShapeDrawing::triangleText(drawKind, 1.0) }));
+    QCOMPARE(drawing.gui->getMeasurements().front().points.size(), drawKind == PDFAppMeasureDrawKind::Perimeter ? size_t(4) : size_t(3));
+
+    // The drawing mode goes on, another Enter makes nothing
+    QVERIFY(drawing.gui->isDrawing());
+    QTest::keyClick(drawing.canvas, Qt::Key(key), Qt::KeyboardModifiers(modifiers));
+    AppToolShellFixture::settle();
+    QCOMPARE(drawing.values().size(), 1);
+}
+
+void AppToolMeasureTest::enterWithoutShapeToClose()
+{
+    // With too few corners Enter changes nothing in the drawing and nobody under it gets the key; without a drawing and
+    // with the kinds of a fixed number of points the overlay leaves the key to the others (it keeps its meaning)
+    MeasureShapeDrawing drawing;
+    QVERIFY(drawing.open(0, 1.0, PDFAppMeasureDrawKind::Area));
+    QVERIFY(H::focusCanvas(drawing.tab));
+
+    auto isTaken = [&drawing](Qt::KeyboardModifiers modifiers)
+    {
+        QKeyEvent shortcutOverride(QEvent::ShortcutOverride, Qt::Key_Return, modifiers);
+        shortcutOverride.ignore();
+        drawing.overlay->shortcutOverrideEvent(drawing.canvas, &shortcutOverride);
+        QKeyEvent press(QEvent::KeyPress, Qt::Key_Return, modifiers);
+        press.ignore();
+        drawing.overlay->keyPressEvent(drawing.canvas, &press);
+        return shortcutOverride.isAccepted() == press.isAccepted() ? int(press.isAccepted()) : -1;
+    };
+
+    QCOMPARE(isTaken(Qt::NoModifier), 0);
+    const std::array<QPoint, 2> corners = { drawing.first(), drawing.second() };
+    for (size_t i = 0; i < corners.size(); ++i)
+    {
+        drawing.click(corners[i]);
+        const std::vector<QPointF> points = drawing.overlay->getPoints();
+        QCOMPARE(points.size(), i + 1);
+        QTest::keyClick(drawing.canvas, Qt::Key_Return);
+        QTest::keyClick(drawing.canvas, Qt::Key_Enter, Qt::KeypadModifier);
+        AppToolShellFixture::settle();
+        QCOMPARE(drawing.overlay->getPoints(), points);
+        QCOMPARE(isTaken(Qt::NoModifier), 1);
+    }
+
+    // Ctrl+Enter is the key of the shell, also for a shape, which can be closed
+    drawing.click(drawing.third());
+    QVERIFY(drawing.overlay->canCloseShape());
+    QCOMPARE(isTaken(Qt::ControlModifier), 0);
+    QCOMPARE(drawing.overlay->getPoints().size(), size_t(3));
+
+    const std::array<std::pair<PDFAppMeasureDrawKind, size_t>, 2> kinds = { std::make_pair(PDFAppMeasureDrawKind::Linear, size_t(1)), std::make_pair(PDFAppMeasureDrawKind::Angle, size_t(2)) };
+    for (const auto& [kind, count] : kinds)
+    {
+        drawing.gui->setDrawKind(kind);
+        AppToolShellFixture::settle();
+        for (size_t i = 0; i < count; ++i)
+        {
+            drawing.click(corners[i]);
+        }
+        QCOMPARE(isTaken(Qt::NoModifier), 0);
+        QTest::keyClick(drawing.canvas, Qt::Key_Return);
+        AppToolShellFixture::settle();
+        QCOMPARE(drawing.overlay->getPoints().size(), count);
+    }
+    QVERIFY(drawing.values().isEmpty());
+}
+
+void AppToolMeasureTest::closeDegenerateShapes()
+{
+    // A click on the first of two corners adds nothing: neither a measurement of nothing nor a corner in the first one
+    MeasureShapeDrawing drawing;
+    QVERIFY(drawing.open(0, 1.0, PDFAppMeasureDrawKind::Perimeter));
+    drawing.click(drawing.first());
+    drawing.click(drawing.first() + QPoint(90, 0));
+    drawing.click(drawing.first());
+    AppToolShellFixture::settle();
+    QCOMPARE(drawing.overlay->getPoints().size(), size_t(2));
+    QVERIFY(drawing.values().isEmpty());
+
+    // Three different corners in one line are a shape (PDFMeasureGeometry::normalizePoints): there and back 360 pt
+    drawing.click(drawing.second());
+    drawing.click(drawing.first() + QPoint(-5, 5));
+    AppToolShellFixture::settle();
+    QCOMPARE(drawing.values(), QStringList({ QStringLiteral("p = 5.00 in") }));
+
+    // The most corners of a shape: one more is refused, the shape is closed still (a zigzag of 200 corners)
+    const int maximum = pdf::PDFDocumentToolMeasure::MAXIMUM_POINT_COUNT;
+    for (int i = 0; i <= maximum; ++i)
+    {
+        drawing.overlay->addPoint(0, QPointF(100.0 + i, i % 2 == 0 ? 100.0 : 200.0));
+    }
+    QCOMPARE(drawing.overlay->getPoints().size(), size_t(maximum));
+    QVERIFY(drawing.overlay->closeShape());
+    AppToolShellFixture::settle();
+    QCOMPARE(drawing.gui->getMeasurements().size(), size_t(2));
+    QCOMPARE(drawing.gui->getMeasurements().back().points.size(), size_t(maximum + 1));
+}
+
+void AppToolMeasureTest::closeRingStates()
+{
+    // The ring of the first corner (471:6681, 14 across) is empty, while a click there closes nothing, and filled with
+    // bg/accent, while a click closes the shape; the square of the snapped point does not cover it. Both themes.
+    for (const pdf::PDFThemeColors::Scheme scheme : { pdf::PDFThemeColors::Scheme::Light, pdf::PDFThemeColors::Scheme::Dark })
+    {
+        MeasureShapeDrawing drawing;
+        pdf::PDFThemeManager::getInstance()->setScheme(scheme);   // after the context, which applies its theme
+        QVERIFY(drawing.open(0, 1.0, PDFAppMeasureDrawKind::Area));
+        drawing.click(drawing.first());
+        drawing.click(drawing.second());
+        drawing.click(drawing.third());
+
+        // Between the dot of the corner (a radius of 3) and the line of the ring (7), outside of the shape
+        const QPoint inRing = drawing.first() + QPoint(-5, -1);
+        const QPoint onRing = drawing.first() + QPoint(-7, 0);
+        drawing.move(drawing.first() + QPoint(40, 170));
+        QCOMPARE(drawing.overlay->getSnapMarks().size(), size_t(1));
+        const QImage open = drawing.drawn();
+        QCOMPARE(qAlpha(open.pixel(inRing)), 0);
+        QVERIFY(qAlpha(open.pixel(onRing)) > 0);
+
+        drawing.move(drawing.first() + QPoint(5, 5));
+        QCOMPARE(drawing.overlay->getSnapMarks().size(), size_t(1));
+        QCOMPARE(drawing.overlay->getSnapMarks().front().size(), QSizeF(14, 14));
+        const QImage closing = drawing.drawn();
+        QCOMPARE(closing.pixelColor(inRing), pdf::PDFThemeManager::getInstance()->getColor(pdf::PDFThemeColors::BgAccent));
+        QVERIFY(qAlpha(closing.pixel(onRing)) > 0);
+    }
+    pdf::PDFThemeManager::getInstance()->setScheme(pdf::PDFThemeColors::Scheme::Light);
+}
+
+void AppToolMeasureTest::closeTexts()
+{
+    // The texts name the key (owner 2026-12-24, a deliberate deviation from 471:6681 and 471:6294, which know only the
+    // first point); with too few corners the status text says how many a shape needs
+    MeasureShapeDrawing drawing;
+    QVERIFY(drawing.open(0, 1.0, PDFAppMeasureDrawKind::Area));
+    const QString missing = QStringLiteral("Area: click the next corner. A shape needs at least 3 corners. Right-click starts over.");
+    const QString closing = QStringLiteral("Area: click the next corner. Press Enter or click the first point to close the shape. Right-click starts over.");
+
+    drawing.click(drawing.first());
+    AppToolShellFixture::settle();
+    QVERIFY(drawing.tab->getView()->getToolMessage().startsWith(missing));
+
+    // Two corners and the cursor have a value, but nothing closes them yet
+    drawing.click(drawing.second());
+    drawing.move(drawing.third());
+    AppToolShellFixture::settle();
+    QVERIFY(drawing.tab->getView()->getToolMessage().startsWith(missing + QStringLiteral(" A = 2.34 sq. in")));
+    QCOMPARE(drawing.overlay->getPreviewLabelText(), QStringLiteral("A = 2.34 sq. in"));
+
+    drawing.click(drawing.third());
+    drawing.move(drawing.first());
+    AppToolShellFixture::settle();
+    QVERIFY(drawing.tab->getView()->getToolMessage().startsWith(closing + QStringLiteral(" A = 2.34 sq. in")));
+    QCOMPARE(drawing.overlay->getPreviewLabelText(), QStringLiteral("Click the first point or press Enter to close · A = 2.34 sq. in"));
+
+    for (const PDFAppMeasureDrawKind kind : { PDFAppMeasureDrawKind::Perimeter, PDFAppMeasureDrawKind::Area })
+    {
+        QCOMPARE(drawing.gui->getKindRow(kind)->getDescription(), QStringLiteral("Click the corners, then the first point or Enter"));
+    }
+}
+
+void AppToolMeasureTest::projectionOfLastPoint()
+{
+    // The projection of the last point on a line of the page (its left edge) is a snap point right after the click,
+    // without a scroll or a zoom, as in the pick tool of the view; it goes with the drawing
+    MeasureShapeDrawing drawing;
+    QVERIFY(drawing.open(0, 1.0, PDFAppMeasureDrawKind::Linear));
+    const QPoint point = drawing.first();
+    const QPoint projection(drawing.device(QPointF(0.0, 0.0)).x(), point.y());
+    const QPoint beside = projection + QPoint(4, 4);
+
+    drawing.move(beside);
+    QVERIFY(drawing.overlay->getSnapMarks().empty());
+    drawing.click(point);
+    drawing.move(beside);
+    QCOMPARE(drawing.overlay->getSnapMarks().size(), size_t(1));
+    QVERIFY((drawing.overlay->getSnapMarks().front().center() - QPointF(projection)).manhattanLength() <= 1.0);
+
+    // The right button starts over; another kind starts over too
+    QTest::mouseClick(drawing.canvas, Qt::RightButton, Qt::NoModifier, beside);
+    QVERIFY(drawing.overlay->getSnapMarks().empty());
+    drawing.click(point);
+    drawing.move(beside);
+    QCOMPARE(drawing.overlay->getSnapMarks().size(), size_t(1));
+    drawing.gui->setDrawKind(PDFAppMeasureDrawKind::Angle);
+    QVERIFY(drawing.overlay->getPoints().empty());
+    drawing.move(beside);
+    QVERIFY(drawing.overlay->getSnapMarks().empty());
+
+    // The end of a measurement
+    drawing.gui->setDrawKind(PDFAppMeasureDrawKind::Linear);
+    drawing.click(point);
+    drawing.click(point + QPoint(50, 60));
+    AppToolShellFixture::settle();
+    QCOMPARE(drawing.values().size(), 1);
+    drawing.move(beside);
+    QVERIFY(drawing.overlay->getSnapMarks().empty());
 }
 
 void AppToolMeasureTest::retireOverlayLeavesCanvasAtOnce()

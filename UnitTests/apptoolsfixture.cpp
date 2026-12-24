@@ -21,6 +21,7 @@
 // SOFTWARE.
 
 #include "apptoolsfixture.h"
+#include "appscrollbarguard.h"
 
 #include "pdfappnavigator.h"
 #include "pdfapppagenotfound.h"
@@ -266,6 +267,9 @@ pdf::PDFAppDocumentTab* AppToolsFixture::openDocument(int pageCount)
 
 QImage AppToolsFixture::screenshot(const QString& name) const
 {
+    // Every state worth a picture: no scroll bar covers content (without the folder of the pictures too)
+    AppScrollBarGuard::verify(window);
+
     const QString folder = qEnvironmentVariable("PDF4QT_APP_SCREENSHOTS");
     if (folder.isEmpty() || !window)
     {

@@ -20,7 +20,34 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
+#include "appscrollbarguard.h"
+#include "apptestcertificatefolders.h"
+#include "apptoolowntabfixture.h"
 #include "apptoolsfixture.h"
+
+#include "pdfappannotationcontroller.h"
+#include "pdfappannotationgeometrydialog.h"
+#include "pdfappannotationpropertiesdialog.h"
+#include "pdfappcommentpopup.h"
+#include "pdfappdocumentpanel.h"
+#include "pdfappdocumentpanels_common.h"
+#include "pdfappdocumentpanels_thumbnails.h"
+#include "pdfappeditcontentview.h"
+#include "pdfappocrcanvas.h"
+#include "pdfapppreparecanvas.h"
+#include "pdfappsettingssection.h"
+#include "pdfapptoolinputlist.h"
+#include "pdfapptoolpanelparts.h"
+#include "pdfapptooltab.h"
+#include "pdfcatalog.h"
+#include "pdfcomponentrows.h"
+#include "pdfcomponentsections.h"
+#include "pdfdocumentbuilder.h"
+#include "pdfdocumenttoolregistry.h"
+#include "pdfdocumenttoolshell.h"
+#include "pdfencoding.h"
+#include "pdfocrruntime.h"
+#include "pdfoutline.h"
 
 #include "pdfappcommand.h"
 #include "pdfappcontext.h"
@@ -61,6 +88,11 @@
 #include <QPointer>
 #include <QRandomGenerator>
 #include <QScreen>
+#include <QScrollArea>
+#include <QScrollBar>
+#include <QSignalSpy>
+#include <QStandardItemModel>
+#include <QVBoxLayout>
 #include <QTimeZone>
 #include <QToolButton>
 #include <QTranslator>
@@ -326,6 +358,102 @@ private Q_SLOTS:
     void languageChange();
     void panelReopenFocus();
     void panelRecentTimesFollowClock();
+    void scrollBarsBesideContent_data();
+    void scrollBarsBesideContent();
+    void sidePanelScrollBarPlace();
+    void thumbnailsBesideScrollBar();
+};
+
+/// The walk of scrollBarsBesideContent over the views of the application
+class ScrollBarWalk
+{
+public:
+    explicit ScrollBarWalk(pdf::PDFAppMainWindow* window) :
+        m_window(window)
+    {
+
+    }
+
+    /// The tools with a scrolled canvas show it at 100 % and larger
+    static void zoomIn(QWidget* window)
+    {
+        for (const char* name : { "toolPreviewZoom", "imagesPreviewZoom", "audioBookCanvasZoom", "addImageZoomSwitch", "imageComparisonZoom" })
+        {
+            for (pdf::PDFSegmentedControl* control : window->findChildren<pdf::PDFSegmentedControl*>(QString::fromLatin1(name)))
+            {
+                control->setCurrentIndex(1);
+            }
+        }
+        if (pdf::PDFAppOcrCanvasPart* canvas = window->findChild<pdf::PDFAppOcrCanvasPart*>())
+        {
+            canvas->setZoom(4.0);
+        }
+        if (pdf::PDFAppPreparePageCanvas* canvas = window->findChild<pdf::PDFAppPreparePageCanvas*>())
+        {
+            canvas->setZoom(4.0);
+        }
+        pdftest::AppDocumentFixture::settle();
+    }
+
+    /// Looks at the window in the sizes: large, low (the panels scroll) and the smallest one
+    void check(const QString& state)
+    {
+        for (const QSize& size : { QSize(1440, 960), QSize(1280, 520), QSize(720, 480) })
+        {
+            if (!m_window)
+            {
+                return;
+            }
+            m_window->resize(size);
+            pdftest::AppDocumentFixture::settle();
+            const QString folder = qEnvironmentVariable("PDF4QT_APP_SCREENSHOTS");
+            if (!folder.isEmpty())
+            {
+                QDir().mkpath(folder);
+                const QString name = QStringLiteral("scroll-bars-%1-%2-%3.png").arg(QString::fromUtf8(QTest::currentDataTag()), state).arg(size.width());
+                m_window->grab().save(QDir(folder).absoluteFilePath(QString(name).replace(QLatin1Char('/'), QLatin1Char('-'))));
+            }
+            if (size.width() == 1440)
+            {
+                // The panels of the tools have the width of their frames: a wider content is cut. Left of the batch is
+                // known: its longest check box needs 5 px more than the panel.
+                const bool isBatch = m_window->findChild<QWidget*>(QStringLiteral("ocrBatchSkipExisting")) != nullptr;
+                for (const QScrollArea* area : m_window->findChildren<QScrollArea*>(QStringLiteral("toolPanelScrollArea")))
+                {
+                    const bool isLeft = area->parentWidget()->objectName() == QLatin1String("toolLeftPanel");
+                    const int excess = area->widget()->width() - area->viewport()->width();
+                    if (area->isVisible() && excess > (isLeft ? (isBatch ? 5 : 1) : 6))
+                    {
+                        m_covered << QStringLiteral("[%1] the content of %2 is %3 px wider than the panel").arg(state, area->parentWidget()->objectName()).arg(excess);
+                    }
+                }
+            }
+            for (const QString& covered : pdftest::AppScrollBarGuard::getCoveredWhileScrolled(m_window, &m_count))
+            {
+                m_covered << QStringLiteral("[%1, %2 x %3] %4").arg(state).arg(size.width()).arg(size.height()).arg(covered);
+            }
+        }
+    }
+
+    /// Looks at the open dialog \p dialog as it is
+    void checkDialog(const QString& state, QWidget* dialog)
+    {
+        pdftest::AppDocumentFixture::settle();
+        for (const QString& covered : pdftest::AppScrollBarGuard::getCoveredWhileScrolled(dialog, &m_count))
+        {
+            m_covered << QStringLiteral("[%1] %2").arg(state, covered);
+        }
+    }
+
+    const QStringList& getCovered() const { return m_covered; }
+
+    /// Number of the visible scroll bars seen
+    int getCount() const { return m_count; }
+
+private:
+    QPointer<pdf::PDFAppMainWindow> m_window;
+    QStringList m_covered;
+    int m_count = 0;
 };
 
 void AppToolsPanelTest::initTestCase()
@@ -1825,6 +1953,364 @@ void AppToolsPanelTest::panelReopenFocus()
     QCOMPARE(toolbar->getOpenPanel(), panel.data());
     QVERIFY(H::isFocused(panel->getSearchField()));
     QVERIFY(closeByEscape(panel));
+}
+
+void AppToolsPanelTest::scrollBarsBesideContent_data()
+{
+    QTest::addColumn<QString>("kind");
+    QTest::addColumn<QString>("id");
+    QTest::addColumn<bool>("isRightToLeft");
+
+    // Every tool of the catalog in both directions
+    for (const pdf::PDFDocumentToolCatalogEntry& tool : pdf::PDFDocumentToolCatalog::getTools())
+    {
+        QTest::addRow("tool %s", qPrintable(tool.getId())) << QStringLiteral("tool") << tool.getId() << false;
+        QTest::addRow("tool %s rtl", qPrintable(tool.getId())) << QStringLiteral("tool") << tool.getId() << true;
+    }
+
+    // The panels of the document (the outline, the notes and the search with more rows than fit), the dialogs
+    for (const char* id : { "outline", "notes", "all" })
+    {
+        QTest::addRow("panels %s", id) << QStringLiteral("panels") << QString::fromLatin1(id) << false;
+        QTest::addRow("panels %s rtl", id) << QStringLiteral("panels") << QString::fromLatin1(id) << true;
+    }
+    QTest::newRow("dialogs") << QStringLiteral("dialogs") << QString() << false;
+    QTest::newRow("dialogs rtl") << QStringLiteral("dialogs") << QString() << true;
+
+    // The pages of the application, Settings by its sections
+    for (const char* route : { "/", "/open", "/recent", "/tools", "/tools/collections/new", "/ai", "/whats-new", "/about", "/support", "/sponsor", "/help/shortcuts" })
+    {
+        QTest::addRow("page %s", route) << QStringLiteral("page") << QString::fromLatin1(route) << false;
+    }
+    for (const QString& section : pdf::PDFAppSettingsSectionRegistry::getSectionIds())
+    {
+        QTest::addRow("page settings %s", qPrintable(section)) << QStringLiteral("page") << QStringLiteral("/settings/") + section << false;
+    }
+}
+
+void AppToolsPanelTest::scrollBarsBesideContent()
+{
+    // Owner 2026-12-24: a visible scroll bar never covers content - no row, no frame of a selected row, no card, field,
+    // text, thumbnail or page (AppScrollBarGuard); the views are opened with so much content that they scroll
+    QFETCH(QString, kind);
+    QFETCH(QString, id);
+    QFETCH(bool, isRightToLeft);
+    using H = ToolsPanelTestHelper;
+    using Fixture = pdftest::AppToolOwnTabFixture;
+
+    QApplication::setLayoutDirection(isRightToLeft ? Qt::RightToLeft : Qt::LeftToRight);
+    pdf::PDFThemeManager::getInstance()->setScheme(isRightToLeft ? pdf::PDFThemeColors::Scheme::Dark : pdf::PDFThemeColors::Scheme::Light);
+    const pdftest::AppTestCertificateFolders certificateFolders;
+    Fixture fixture;
+    ScrollBarWalk walk(fixture.window);
+    const int timeout = 20000 * pdftest::AppDocumentFixture::getTimeoutFactor();
+    auto isReady = [](const pdf::PDFAppDocumentTab* tab) { return tab && tab->getDocument() && tab->getDocument()->isReady() && tab->getView() && tab->getView()->getPageCount() > 0; };
+
+    if (kind == QLatin1String("tool"))
+    {
+        if (!pdf::PDFDocumentToolRegistry::isImplemented(id))
+        {
+            QSKIP("The tool has no GUI yet");
+        }
+        if (pdf::PDFOCRRuntime* runtime = fixture.context->getOcrRuntime())
+        {
+            // No model of the user
+            QCOMPARE(runtime->setModelDirectories(fixture.path(QStringLiteral("ocr-models-user")), fixture.path(QStringLiteral("ocr-models-built-in"))), pdf::PDFOCRRuntimeRefusal::None);
+        }
+
+        const pdf::PDFDocumentToolCatalogEntry* entry = pdf::PDFDocumentToolCatalog::findTool(id);
+        QVERIFY(entry);
+        QPointer<pdf::PDFDocumentToolShell> shell;
+        if (entry->hasOwnTab())
+        {
+            QStringList files = { pdftest::AppDocumentSamples::simple(fixture.folder(), QStringLiteral("a.pdf"), 60), pdftest::AppDocumentSamples::simple(fixture.folder(), QStringLiteral("b.pdf"), 40) };
+            if (id == QLatin1String("convert.images-to-pdf"))
+            {
+                files.clear();
+                for (int i = 0; i < 30; ++i)
+                {
+                    QImage image(1200, 1600, QImage::Format_RGB32);
+                    image.fill(QColor(200, 220, 240));
+                    files << fixture.path(QStringLiteral("image-%1.png").arg(i));
+                    QVERIFY(image.save(files.back()));
+                }
+            }
+            QPointer<pdf::PDFAppToolInputList> list = new pdf::PDFAppToolInputList(nullptr);
+            list->addFiles(files);
+            QVERIFY(Fixture::waitFor([&list]() { return !list || (list->getLoadingCount() == 0 && list->getLoader()->getRunningCount() == 0); }));
+            const pdf::PDFAppToolTab* tab = fixture.createToolTab(id, list);
+            QVERIFY(tab);
+            shell = Fixture::getShell(tab);
+        }
+        else
+        {
+            QPointer<pdf::PDFAppDocumentTab> tab = fixture.open(pdftest::AppDocumentSamples::simple(fixture.folder(), QStringLiteral("doc.pdf"), 60));
+            QVERIFY(QTest::qWaitFor([&]() { return isReady(tab); }, timeout));
+            shell = fixture.openTool(tab, id);
+        }
+        QVERIFY(shell && shell->getGUI());
+        QTest::qWait(200);
+        walk.check(QStringLiteral("opened"));
+        ScrollBarWalk::zoomIn(fixture.window);
+        walk.check(QStringLiteral("100"));
+        QVERIFY(shell);
+
+        if (const pdf::PDFAppPreparePageCanvas* canvas = fixture.window->findChild<pdf::PDFAppPreparePageCanvas*>())
+        {
+            // The canvas has scroll bars of its own and the color of the paper: only the edge of the page tells, where the
+            // page ends. At the start of one bar the edge would cross the other one.
+            const QList<QScrollBar*> bars = canvas->findChildren<QScrollBar*>(Qt::FindDirectChildrenOnly);
+            QCOMPARE(bars.size(), qsizetype(2));
+            for (QScrollBar* bar : bars)
+            {
+                QVERIFY(bar->isVisible());
+                for (QScrollBar* other : bars)
+                {
+                    other->setValue(other == bar ? other->minimum() : (other->minimum() + other->maximum()) / 2);
+                }
+                pdftest::AppDocumentFixture::settle();
+                walk.checkDialog(QStringLiteral("edge of the page"), fixture.window);
+            }
+        }
+
+        if (pdf::PDFAppEditContentView* view = fixture.window->findChild<pdf::PDFAppEditContentView*>())
+        {
+            // Every object is selected: the panel has all cards of a selection of more objects
+            view->setFocus();
+            QTest::keyClick(view->viewport(), Qt::Key_A, Qt::ControlModifier);
+            pdftest::AppDocumentFixture::settle();
+            QVERIFY(fixture.window->findChild<QToolButton*>(QStringLiteral("editContentArrange_group")));
+            walk.check(QStringLiteral("selected"));
+        }
+    }
+    else if (kind == QLatin1String("panels"))
+    {
+        QString fileName;
+        if (id == QLatin1String("outline"))
+        {
+            pdf::PDFDocumentBuilder builder;
+            builder.appendPage(QRectF(0, 0, 595, 842));
+            pdf::PDFOutlineItem root;
+            for (int i = 0; i < 80; ++i)
+            {
+                QSharedPointer<pdf::PDFOutlineItem> item(new pdf::PDFOutlineItem());
+                item->setTitle(QStringLiteral("Chapter %1 with a long title, which does not fit the panel of the document").arg(i));
+                root.addChild(item);
+            }
+            builder.setOutline(&root);
+            pdf::PDFDocument document = builder.build();
+            fileName = fixture.path(QStringLiteral("outline.pdf"));
+            QVERIFY(pdftest::AppDocumentSamples::write(document, fileName));
+        }
+        else
+        {
+            fileName = id == QLatin1String("notes") ? pdftest::AppDocumentSamples::annotatedLarge(fixture.folder(), 40, 3) : pdftest::AppDocumentSamples::allPanels(fixture.folder());
+        }
+        QPointer<pdf::PDFAppDocumentTab> tab = fixture.open(fileName);
+        QVERIFY(QTest::qWaitFor([&]() { return isReady(tab); }, timeout));
+
+        using Ids = pdf::PDFAppDocumentPanelIds;
+        for (const QString& panel : { Ids::outline(), Ids::thumbnails(), Ids::layers(), Ids::attachments(), Ids::bookmarks(), Ids::notes(), Ids::search(), Ids::signatures(), Ids::speech() })
+        {
+            fixture.window->resize(1440, 960);
+            if (tab->getView()->showPanel(panel))
+            {
+                QTest::qWait(100);
+                walk.check(panel);
+            }
+        }
+    }
+    else if (kind == QLatin1String("dialogs"))
+    {
+        QPointer<pdf::PDFAppDocumentTab> tab = fixture.open(pdftest::AppDocumentSamples::annotations(fixture.folder()));
+        QVERIFY(QTest::qWaitFor([&]() { return isReady(tab); }, timeout));
+        fixture.window->resize(1024, 560);
+        pdftest::AppDocumentFixture::settle();
+
+        // The dialogs, which scroll in a low window
+        pdf::PDFAppAnnotationController* controller = tab->getView()->getAnnotationController();
+        const pdf::PDFDocumentPointer document = tab->getDocument()->getDocument();
+        pdf::PDFDocumentDataLoaderDecorator loader(document.data());
+        pdf::PDFObjectReference square;
+        pdf::PDFObjectReference note;
+        for (const pdf::PDFObjectReference& reference : document->getCatalog()->getPage(0)->getAnnotations())
+        {
+            const QString subject = loader.readTextStringFromDictionary(document->getObjectByReference(reference).getDictionary(), "Subj", QString());
+            square = subject == QLatin1String("square") ? reference : square;
+            note = subject == QLatin1String("text") ? reference : note;
+        }
+        QVERIFY(square.isValid() && note.isValid());
+
+        QPointer<QDialog> dialog = pdf::PDFAppAnnotationPropertiesDialog::open(controller, square, fixture.window);
+        QVERIFY(dialog);
+        walk.checkDialog(QStringLiteral("annotation properties"), dialog);
+        QVERIFY(walk.getCount() > 0);
+        dialog->reject();
+        pdftest::AppDocumentFixture::settle();
+
+        dialog = pdf::PDFAppAnnotationGeometryDialog::open(controller, square, fixture.window);
+        QVERIFY(dialog);
+        fixture.window->resize(1024, 480);
+        walk.checkDialog(QStringLiteral("annotation geometry"), dialog);
+        dialog->reject();
+        pdftest::AppDocumentFixture::settle();
+
+        const int count = walk.getCount();
+        controller->requestComment(note, false);
+        pdftest::AppDocumentFixture::settle();
+        fixture.window->resize(1024, 420);
+        walk.checkDialog(QStringLiteral("comment popup"), fixture.window);
+        QVERIFY(walk.getCount() > count);
+
+        // A thread, which scrolls: its texts end before the scroll bar also when a line does not reach it
+        pdf::PDFAppCommentPopup* popup = tab->getView()->getCommentPopup();
+        QVERIFY(popup && popup->getMode() == pdf::PDFAppCommentPopup::Mode::Thread);
+        for (int i = 0; i < 6; ++i)
+        {
+            popup->setReplyText(QStringLiteral("A reply of more lines, which makes the thread higher than the window: ").repeated(4));
+            QVERIFY(popup->sendReply());
+            pdftest::AppDocumentFixture::settle();
+        }
+        const QScrollArea* thread = popup->findChild<QScrollArea*>(QStringLiteral("commentPopupThread"));
+        QVERIFY(thread && thread->verticalScrollBar()->isVisible());
+        const QScrollBar* bar = thread->verticalScrollBar();
+        const QRect barRect(bar->mapTo(thread->window(), QPoint(0, 0)), bar->size());
+        const QList<QLabel*> labels = thread->widget()->findChildren<QLabel*>();
+        QVERIFY(labels.size() >= 6);
+        for (const QLabel* label : labels)
+        {
+            const QRect rect(label->mapTo(label->window(), QPoint(0, 0)), label->size());
+            QVERIFY2(!label->isVisible() || (isRightToLeft ? rect.left() > barRect.right() - 3 : rect.right() < barRect.left() + 3), qPrintable(label->text()));
+        }
+        walk.checkDialog(QStringLiteral("comment thread"), fixture.window);
+    }
+    else
+    {
+        if (id.startsWith(QLatin1String("/help")))
+        {
+            fixture.window->showHelp();
+            pdftest::AppDocumentFixture::settle();
+        }
+        else
+        {
+            fixture.navigate(id);
+        }
+        QVERIFY(!fixture.notFoundPage());
+        walk.check(QStringLiteral("page"));
+    }
+
+    // The panels and the pages scroll in the low window (some tools fit it)
+    QVERIFY(kind == QLatin1String("tool") || walk.getCount() > 0);
+    QVERIFY2(walk.getCovered().isEmpty(), qPrintable(walk.getCovered().join(QLatin1Char('\n'))));
+}
+
+void AppToolsPanelTest::sidePanelScrollBarPlace()
+{
+    // The scroll bar of a side panel lies in its padding: the content keeps its place, when the bar comes. A content wider
+    // than the panel has no padding at the edge: the bar has its own strip and nothing changes there and back.
+    pdf::PDFAppToolSidePanel panel(pdf::PDFAppToolSidePanel::Side::Right, 12, nullptr);
+    panel.resize(320, 400);
+    QWidget* content = new QWidget(panel.getContentParent());
+    content->setFixedHeight(200);
+    panel.setContent(content);
+    panel.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&panel));
+    pdftest::AppDocumentFixture::settle();
+    QScrollArea* area = panel.getScrollArea();
+    const QRect place(17, 14, 287, 200);
+    QVERIFY(!area->verticalScrollBar()->isVisible());
+    QCOMPARE(content->geometry(), place);
+
+    content->setFixedHeight(900);
+    pdftest::AppDocumentFixture::settle();
+    QVERIFY(area->verticalScrollBar()->isVisible());
+    QCOMPARE(content->geometry(), QRect(place.topLeft(), QSize(place.width(), 900)));
+    QCOMPARE(area->viewport()->width(), 320);
+
+    // 6 px wider: 10 px of the padding are left, enough for the bar; one more is not
+    content->setMinimumWidth(287 + 6);
+    pdftest::AppDocumentFixture::settle();
+    QCOMPARE(area->viewport()->width(), 320);
+    content->setMinimumWidth(287 + 7);
+    pdftest::AppDocumentFixture::settle();
+    QCOMPARE(area->viewport()->width(), 320 - 12);
+    QCOMPARE(area->verticalScrollBar()->mapTo(area, QPoint(0, 0)).x(), 320 - 12);
+    QSignalSpy spy(area->horizontalScrollBar(), &QScrollBar::rangeChanged);
+    QTest::qWait(50);
+    QCOMPARE(spy.count(), 0);
+
+    content->setMinimumWidth(0);
+    pdftest::AppDocumentFixture::settle();
+    QCOMPARE(area->viewport()->width(), 320);
+    QCOMPARE(content->geometry().width(), place.width());
+
+    // A content with its own scroll bar (the pinned tabs of Recognize Text) reaches into the padding by the bar, a card
+    // of the shell above it does not; mirrored in a right-to-left window
+    QWidget* own = new QWidget();
+    own->setProperty(pdf::PDFAppToolSidePanel::OWN_SCROLL_BAR, true);
+    QSizePolicy policy(QSizePolicy::Preferred, QSizePolicy::Expanding);
+    policy.setVerticalStretch(1);
+    own->setSizePolicy(policy);
+    panel.setContent(own);
+    QWidget* card = new QWidget(panel.getContentParent());
+    card->setFixedHeight(40);
+    panel.getBodyLayout()->insertWidget(0, card);
+    card->show();
+    pdftest::AppDocumentFixture::settle();
+    QCOMPARE(card->geometry(), QRect(17, 14, 287, 40));
+    QCOMPARE(own->geometry(), QRect(17, 14 + 40 + 12, 287 + 12, 400 - 14 - 40 - 12 - 16));
+    QVERIFY(own->isVisible());
+    panel.setLayoutDirection(Qt::RightToLeft);
+    pdftest::AppDocumentFixture::settle();
+    QCOMPARE(card->geometry().left(), 17);
+    QCOMPARE(own->geometry().left(), 17 - 12);
+    QCOMPARE(own->geometry().right(), card->geometry().right());
+}
+
+void AppToolsPanelTest::thumbnailsBesideScrollBar()
+{
+    // The thumbnails of a panel with its own padding (Extract Pages): whatever the width, no tile reaches below the
+    // drawn part of the scroll bar or touches it (the bar is 12 px wide and draws nothing in its outer 3 px: 10 px stay
+    // free, PDFAppScrollBarPlace::REQUIRED_PADDING)
+    QStandardItemModel model(60, 1);
+    pdf::PDFAppThumbnailListView view(nullptr);
+    pdf::PDFAppPanelWidgets::prepareView(&view);
+    view.setSidePadding(0);
+    view.setModel(&model);
+    pdf::PDFComponentPainter::ThumbnailItem item;
+    item.pageSize = QSize(108, 148);
+    pdf::PDFThumbnailDelegate* delegate = new pdf::PDFThumbnailDelegate(&view);
+    delegate->setPageSize(item.pageSize);
+    view.setItemDelegate(delegate);
+    view.setItemSize(pdf::PDFComponentPainter::getThumbnailItemSize(item));
+    view.resize(300, 500);
+    view.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&view));
+
+    // From the least width with a place for a column (its gap is 8) and the bar
+    int maximumColumns = 0;
+    for (int width = view.getItemSize().width() + 8 + 12; width <= 440; ++width)
+    {
+        view.resize(width, 500);
+        pdftest::AppDocumentFixture::settle();
+        const QScrollBar* scrollBar = view.verticalScrollBar();
+        QVERIFY(scrollBar->isVisible());
+        const int barLeft = scrollBar->mapTo(&view, QPoint(0, 0)).x() + scrollBar->width() - pdf::PDFAppScrollBarPlace::REQUIRED_PADDING;
+        int columns = 0;
+        for (int row = 0; row < model.rowCount(); ++row)
+        {
+            const QRect tile = view.visualRect(model.index(row, 0));
+            QCOMPARE(tile.width(), view.getItemSize().width());
+            if (tile.top() == view.visualRect(model.index(0, 0)).top())
+            {
+                ++columns;
+                const int tileRight = view.viewport()->mapTo(&view, tile.topRight()).x();
+                QVERIFY2(tileRight < barLeft, qPrintable(QStringLiteral("width %1: tile %2, scroll bar %3").arg(width).arg(tileRight).arg(barLeft)));
+            }
+        }
+        maximumColumns = qMax(maximumColumns, columns);
+    }
+    QCOMPARE(maximumColumns, 3);
 }
 
 QTEST_MAIN(AppToolsPanelTest)

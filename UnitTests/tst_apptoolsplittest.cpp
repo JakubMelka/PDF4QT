@@ -184,6 +184,8 @@ private Q_SLOTS:
     void fileSinkStopEndsQuestion_data();
     void fileSinkStopEndsQuestion();
     void extractFrame();
+    void extractClickKeepsThumbnails();
+    void extractShowsNewDocument();
     void extractPerPage();
     void themesDirectionAndScreenshots();
     void pageListTexts();
@@ -1330,6 +1332,76 @@ void AppToolSplitTest::extractFrame()
     QVERIFY(dialog);
     QCOMPARE(dialog->getResultKind(), pdf::PDFAppToolResultDialog::ResultKind::NewDocument);
     dialog->reject();
+}
+
+void AppToolSplitTest::extractClickKeepsThumbnails()
+{
+    // Owner 2026-12-24: a click on a page of "Pages to extract" made every thumbnail again - the document is the same,
+    // so the pictures stay; a new version of the document makes them again
+    using H = SplitGuiHelper;
+    AppToolShellFixture fixture(QSize(1440, 960));
+    pdf::PDFAppDocumentTab* tab = H::openReady(fixture, H::writePages(fixture.path(QStringLiteral("Handbook.pdf")), 12));
+    PDFDocumentToolShell* shell = fixture.openTool(tab, H::EXTRACT_ID);
+    pdf::PDFAppExtractToolGUI* gui = H::gui<pdf::PDFAppExtractToolGUI>(shell);
+    QVERIFY(gui);
+    pdf::PDFAppThumbnailListView* view = gui->getThumbnailView();
+    QVERIFY(view && view->isVisible());
+    pdf::PDFAppThumbnailsModel* model = qobject_cast<pdf::PDFAppThumbnailsModel*>(view->model());
+    QVERIFY(model);
+    QVERIFY(AppToolShellFixture::waitFor([model]() { return model->hasPicture(0) && model->hasPicture(1); }));
+
+    const QString key = model->getKey(0);
+    for (const int page : { 1, 0, 1 })
+    {
+        const size_t count = gui->getTargetPages().size();
+        QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier, view->visualRect(model->index(page)).center());
+        AppToolShellFixture::settle();
+        QVERIFY(gui->getTargetPages().size() != count);
+        QCOMPARE(model->getKey(0), key);
+        QVERIFY(model->hasPicture(0) && model->hasPicture(1));
+    }
+
+    const pdf::PDFDocumentPointer document = tab->getDocument()->getDocument();
+    pdf::PDFAppThumbnailsModel other(nullptr);
+    other.setDocument(document, QStringLiteral("id"));
+    const QString otherKey = other.getKey(0);
+    other.setDocument(document, QStringLiteral("id"));
+    QCOMPARE(other.getKey(0), otherKey);
+    other.setDocument(pdf::PDFDocumentPointer(new pdf::PDFDocument(*document)), QStringLiteral("id"));
+    QVERIFY(other.getKey(0) != otherKey);
+}
+
+void AppToolSplitTest::extractShowsNewDocument()
+{
+    // Owner 2026-12-24: after a finished Extract Pages the new document with the extracted pages is the current tab; it
+    // lies after the tab of its source, whose tool is closed
+    using H = SplitGuiHelper;
+    AppToolShellFixture fixture(QSize(1440, 960));
+    pdf::PDFAppDocumentTab* tab = H::openReady(fixture, H::writePages(fixture.path(QStringLiteral("Handbook.pdf")), 12));
+    QVERIFY(H::openReady(fixture, H::writePages(fixture.path(QStringLiteral("Other.pdf")), 2)));
+    fixture.window->activateTab(tab);
+    QPointer<PDFDocumentToolShell> shell = fixture.openTool(tab, H::EXTRACT_ID);
+    QVERIFY(shell);
+    pdf::PDFDocumentToolPageSelection selection;
+    selection.pages = QStringLiteral("3-4, 7");
+    H::setValue(shell, pdf::PDFDocumentToolExtract::PARAMETER_PAGES, selection.toVariant());
+    const int sourceIndex = int(fixture.window->getTabs().indexOf(tab));
+
+    shell->confirm();
+    QVERIFY(AppToolShellFixture::waitForState(shell, PDFDocumentToolShell::State::Deciding));
+    pdf::PDFAppToolResultDialog* dialog = shell->getResultDialog();
+    QVERIFY(dialog);
+    QCOMPARE(dialog->getSelectedChoice(), pdf::PDFAppToolResultDialog::Choice::NewTab);
+    dialog->confirm();
+    QVERIFY(AppToolShellFixture::waitFor([&shell]() { return shell.isNull(); }));
+    AppToolShellFixture::settle();
+
+    pdf::PDFAppDocumentTab* newTab = qobject_cast<pdf::PDFAppDocumentTab*>(fixture.window->getCurrentTab());
+    QVERIFY(newTab);
+    QVERIFY2(newTab != tab, "the source document is the current tab");
+    QCOMPARE(int(fixture.window->getTabs().indexOf(newTab)), sourceIndex + 1);
+    QVERIFY(AppToolShellFixture::waitFor([newTab]() { return newTab->getDocument() && newTab->getDocument()->isReady(); }));
+    QCOMPARE(newTab->getDocument()->getPageCount(), pdf::PDFInteger(3));
 }
 
 void AppToolSplitTest::extractPerPage()

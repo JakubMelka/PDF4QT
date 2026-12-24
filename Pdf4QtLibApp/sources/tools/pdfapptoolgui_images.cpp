@@ -776,11 +776,11 @@ PDFAppImagesToPdfCanvas::PDFAppImagesToPdfCanvas(QWidget* parent) :
     barLayout->addWidget(m_zoom);
     layout->addWidget(bar);
 
-    // stage 336:2234: the page and its caption 12 below it, centered; 100 % scrolls
+    // stage 336:2234: the page and its caption 12 below it, centered; 100 % scrolls, the scroll bars have their own strip
+    // beside the page
     m_scrollArea = new QScrollArea(this);
     m_scrollArea->setObjectName(QStringLiteral("imagesStageArea"));
     m_scrollArea->setFrameShape(QFrame::NoFrame);
-    m_scrollArea->setProperty("overlayScrollBars", true);
     m_scrollArea->setWidgetResizable(true);
     m_scrollArea->viewport()->setAutoFillBackground(false);
     m_stage = new QWidget(m_scrollArea);

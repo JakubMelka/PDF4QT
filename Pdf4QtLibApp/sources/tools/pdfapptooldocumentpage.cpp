@@ -580,6 +580,7 @@ void PDFAppToolDocumentPage::onCloseRequested(const PDFAppToolCloseRequest& requ
     // twice next to each other (O25)
     const bool isContinuedElsewhere = !requestCopy.continueToolId.isEmpty() && !requestCopy.continueDocumentId.isEmpty();
     const PDFAppRoute continueRoute = isContinuedElsewhere ? PDFAppRoutes::documentTool(requestCopy.continueDocumentId, requestCopy.continueToolId) : PDFAppRoute();
+    const QPointer<PDFAppMainWindow> window = qobject_cast<PDFAppMainWindow*>(tab->window());
     const PDFAppHistory& history = tab->getHistory();
     const PDFAppHistoryEntry* previousEntry = history.getEntry(history.getCurrentIndex() - 1);
     if (previousEntry && previousEntry->route.getSegments() == route.getSegments())
@@ -599,6 +600,18 @@ void PDFAppToolDocumentPage::onCloseRequested(const PDFAppToolCloseRequest& requ
     if (isContinuedElsewhere && tab && !PDFDeferredDeletion::isRetired(tab.data()))
     {
         Q_EMIT tab->navigationRequested(continueRoute, PDFAppNavigationMode::Push);
+        return;
+    }
+
+    // The result was opened in a tab of its own (the new document of Extract Pages, a saved copy): it is the current
+    // tab - the navigation of this tab to its document has just activated this one (owner 2026-12-24)
+    const bool isResultInOtherTab = requestCopy.reason == PDFAppToolCloseRequest::Reason::Accepted && !requestCopy.continueDocumentId.isEmpty() && requestCopy.continueDocumentId != documentId;
+    if (isResultInOtherTab && window)
+    {
+        if (PDFAppTab* resultTab = window->findDocumentTab(requestCopy.continueDocumentId))
+        {
+            window->activateTab(resultTab);
+        }
     }
 }
 

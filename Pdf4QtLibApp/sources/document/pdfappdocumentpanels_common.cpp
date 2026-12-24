@@ -104,6 +104,10 @@ PDFAppPanelListView::~PDFAppPanelListView() = default;
 void PDFAppPanelListView::setContentPaddings(const QMargins& margins)
 {
     setViewportMargins(margins);
+
+    // The scroll bar may lie only in an empty padding: with a smaller one it has its own strip beside the rows
+    const int freeWidth = qMin(margins.left(), margins.right()) + spacing();
+    PDFWidgetStyleProperties::set(this, PDFWidgetStyleProperties::OVERLAY_SCROLL_BARS, freeWidth >= PDFAppPanelWidgets::SCROLL_BAR_EXTENT);
 }
 
 PDFAppItemViewSignalRelay::PDFAppItemViewSignalRelay(QAbstractItemView* view, QObject* parent) :
@@ -232,7 +236,6 @@ void PDFAppPanelWidgets::prepareView(QAbstractItemView* view)
     view->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     view->setEditTriggers(QAbstractItemView::NoEditTriggers);
     view->setAttribute(Qt::WA_MacShowFocusRect, false);
-    PDFWidgetStyleProperties::set(view, PDFWidgetStyleProperties::OVERLAY_SCROLL_BARS);
 
     // The rows lie on the background of the sidebar (sidebar-content 195:2470)
     view->viewport()->setAutoFillBackground(false);

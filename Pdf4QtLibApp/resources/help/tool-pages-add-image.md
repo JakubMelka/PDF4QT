@@ -13,7 +13,7 @@ Add Image as Page inserts pictures as new pages of the open document, each place
 1. Open the document and choose **Add Image as Page** in Tools. Without an image the tool shows **Add the images** with **Choose Images…**.
 2. Add the images with **Add Images**: **Image files…** or **Paste from clipboard** (Ctrl+V). The list **Images** shows each one with its pixels, its size and the page it becomes.
 3. Turn an image with the buttons turn left and turn right; the page follows the turned image.
-4. Choose the place in **Position**: before or after the current page, at the beginning or at the end, or click between two pages in the strip below the images.
+4. Choose the place in **Position**: before or after the current page, at the beginning or at the end, or click between two pages below the images, where all pages of the document are shown and scroll.
 5. Choose the size of the new pages in **Page**: **Same as page N** (the page next to the place), **Fit to image** (the size of the image by its resolution), A4, A3, Letter or **Custom**.
 6. Set the **Page layout** in the right panel and press **Add N Pages**. The result can stay in this tab, be saved as a copy or overwrite the original file.
 

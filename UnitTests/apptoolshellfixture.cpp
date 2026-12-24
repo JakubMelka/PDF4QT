@@ -21,6 +21,7 @@
 // SOFTWARE.
 
 #include "apptoolshellfixture.h"
+#include "appscrollbarguard.h"
 
 #include "pdfappdocumenttab.h"
 #include "pdfappnavigator.h"
@@ -426,6 +427,8 @@ int AppToolShellFixture::countLeakPixels(const QImage& image)
 
 void AppToolShellFixture::screenshotDialog(QWidget* dialog, const QString& name)
 {
+    AppScrollBarGuard::verify(dialog);
+
     const QString folder = qEnvironmentVariable("PDF4QT_APP_SCREENSHOTS");
     if (folder.isEmpty() || !dialog)
     {

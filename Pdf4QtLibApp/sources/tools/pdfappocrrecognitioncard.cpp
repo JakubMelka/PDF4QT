@@ -512,10 +512,10 @@ void PDFAppOcrRecognitionCard::registerContribution()
 
 std::vector<PDFAppOcrChoice> PDFAppOcrRecognitionCard::getModelChoices()
 {
-    // Frame convert-ocr-menus-quality
+    // Frame convert-ocr-menus-quality; without its "about ¼ / ½ slower", which nobody measured (owner 2026-12-24)
     return { PDFAppOcrChoice{ int(PDFOCRModelProfile::Fast), tr("Fast"), tr("Built-in models · fastest"), QStringLiteral("zap"), QString() },
-             PDFAppOcrChoice{ int(PDFOCRModelProfile::Standard), tr("Standard"), tr("Larger models · download needed · about ¼ slower"), QStringLiteral("models-standard"), QString() },
-             PDFAppOcrChoice{ int(PDFOCRModelProfile::Best), tr("Quality"), tr("Largest models · download needed · about ½ slower, not always better"), QStringLiteral("award"), QString() } };
+             PDFAppOcrChoice{ int(PDFOCRModelProfile::Standard), tr("Standard"), tr("Larger models · download needed · slower"), QStringLiteral("models-standard"), QString() },
+             PDFAppOcrChoice{ int(PDFOCRModelProfile::Best), tr("Quality"), tr("Largest models · download needed · slowest, not always better"), QStringLiteral("award"), QString() } };
 }
 
 std::vector<PDFAppOcrChoice> PDFAppOcrRecognitionCard::getLayoutChoices(bool isAll)

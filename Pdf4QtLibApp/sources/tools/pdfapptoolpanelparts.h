@@ -30,6 +30,7 @@
 #include "pdfcomponentbadges.h"
 #include "pdffluentwidgets.h"
 
+#include <QLayoutItem>
 #include <QPointer>
 #include <QProgressBar>
 #include <QScrollArea>
@@ -41,10 +42,53 @@ class QVBoxLayout;
 namespace pdf
 {
 
+/// The scroll bars of an area over the free padding of its content (the property overlayScrollBars), as long as the
+/// content fits the width of the area. The padding of a wider content is cut at the edge: when too little of it is left,
+/// the scroll bars get their own strip, they never cover content (owner 2026-12-24). A child of the area.
+class PDF4QTLIBAPPSHARED_EXPORT PDFAppScrollBarPlace : public QObject
+{
+    Q_OBJECT
+
+private:
+    using BaseClass = QObject;
+
+public:
+    /// \param area The area
+    /// \param padding Free padding of its content at the trailing edge, at least REQUIRED_PADDING
+    explicit PDFAppScrollBarPlace(QScrollArea* area, int padding);
+
+    /// The scroll bar is 12 px wide, but it draws nothing in its outer 3 px
+    static constexpr int REQUIRED_PADDING = 10;
+
+private:
+    void update();
+
+    QScrollArea* m_area = nullptr;  ///< The parent
+    int m_maximumExcess = 0;        ///< The content may be so much wider than the area
+};
+
+/// The item of a widget with a scroll bar of its own in a layout with a trailing padding of at least the extent of the
+/// bar: the widget is wider than its cell by the bar, which so lies in the padding and the content ends with the cell
+class PDF4QTLIBAPPSHARED_EXPORT PDFAppToolReachingItem : public QWidgetItem
+{
+public:
+    explicit PDFAppToolReachingItem(QWidget* widget);
+
+    virtual QSize sizeHint() const override;
+    virtual QSize minimumSize() const override;
+    virtual int heightForWidth(int width) const override;
+    virtual void setGeometry(const QRect& rect) override;
+
+private:
+    static QSize getCellSize(const QSize& size);
+};
+
 /// Frame of the panels of a tool (sidebar-right 291:1177 and the panels of Rotate, Remove,
 /// Links, Sanitize, Extract in the place of the sidebar): bg/sidebar with the line
 /// border/default towards the canvas, the paddings of the frames (right 14 / 16 / 16 /
-/// 16 + the border, left 14 / 10 / 12 / 10). A long content scrolls by an overlay bar.
+/// 16 + the border, left 14 / 10 / 12 / 10). A long content scrolls by a bar, which lies
+/// in the trailing padding, so the content keeps its place, or beside a content wider
+/// than the panel (PDFAppScrollBarPlace).
 /// The content comes from the GUI of the tool; the shell replaces it after a change
 /// of the language, the frame stays in the view.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppToolSidePanel : public QWidget
@@ -72,6 +116,11 @@ public:
     static constexpr int LEFT_PADDING_TOP = 14;
     static constexpr int LEFT_PADDING_TRAILING = 11;    ///< Padding 10 + the border
     static constexpr int LEFT_PADDING_BOTTOM = 12;
+
+    /// Dynamic property (bool) of a content of the right panel with a scroll area of its own (the pinned tabs of
+    /// Recognize Text): the content reaches into the trailing padding of the panel by the width of a scroll bar and
+    /// keeps this width free at its trailing edge, so its scroll bar lies in the padding, too
+    static constexpr const char* OWN_SCROLL_BAR = "toolPanelOwnScrollBar";
 
     /// \param side The side of the canvas
     /// \param spacing Gap of the items of the body

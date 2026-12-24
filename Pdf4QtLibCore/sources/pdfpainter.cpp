@@ -455,7 +455,10 @@ PDFPrecompiledPageGenerator::PDFPrecompiledPageGenerator(PDFPrecompiledPage* pre
     m_precompiledPage(precompiledPage)
 {
     m_precompiledPage->setPaperColor(cms->getPaperColor());
-    m_precompiledPage->getSnapInfo()->addPageMediaBox(page->getRotatedMediaBox());
+
+    // The snap points are in the space of the page as the path of the content; the matrix of the page to the device holds
+    // the rotation of the page, so the box is not rotated here
+    m_precompiledPage->getSnapInfo()->addPageMediaBox(page->getMediaBox());
 }
 
 void PDFPrecompiledPageGenerator::performPathPainting(const QPainterPath& path, bool stroke, bool fill, bool text, Qt::FillRule fillRule)

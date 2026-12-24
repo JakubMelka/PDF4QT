@@ -587,8 +587,9 @@ private:
 ///    of Insert, "turns" of Add Image). A change of the user is one undo step of both; Undo and
 ///    Redo set the inputs of the list (a removed input is parked, R12 of step 2);
 ///  - the run gets the usable inputs only (prepareEnvironment, getRunParameters);
-///  - the left panel: "Insert position" with the strip (PDFAppInsertPositionStrip) and its hint;
-///    a click, a key or a drop of files on the strip sets the place (position, page);
+///  - the left panel: "Insert position" with the strip of all pages (PDFAppInsertPositionStrip) and its hint;
+///    a click, a key or a drop of files on the strip sets the place (position, page). The strip fills the height of
+///    the panel and scrolls (owner 2026-12-24), below a short document the hint follows directly;
 ///  - the toolbar: Add (the menu of the tool), Position (Before page N, After page N - N is the
 ///    current page -, At the beginning, At the end, Replace selected pages of Insert, K36),
 ///    the keys of the frames on the key widget of the host, a drop of files anywhere in the tab;
@@ -597,7 +598,8 @@ private:
 /// Ownership (checklist point 1): the shell owns this GUI; this GUI owns the list (a child QObject)
 /// and the parts are owned by the shell (held here by QPointer, made again after a change of the
 /// language). The password dialog is new + QPointer (WA_DeleteOnClose). The actions and the drop
-/// filter of the key widget live while this GUI does (the destructor takes them back).
+/// filter of the key widget live while this GUI does (retire, or endCloseQuestion of the shell, which
+/// deletes the GUI without a retire, takes them back - never the destructor).
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppInsertToolGUIBase : public PDFAppDeclarativeToolGUI
 {
     Q_OBJECT
@@ -618,6 +620,7 @@ public:
 
     // ------------------------------------------------------------ parts and flow
 
+    virtual void endCloseQuestion() override;
     virtual void setContentEnabled(bool isEnabled) override;
     virtual PDFAppToolInputRules getInputRules() const override;
     virtual QVariantMap getRunParameters() const override;
@@ -712,6 +715,9 @@ protected:
     virtual void describeLeftPanel(PDFAppToolPanelBuilder& builder) override;
     virtual bool eventFilter(QObject* watched, QEvent* event) override;
 
+    /// The hook of PDFDeferredDeletion::retire: the key widget gets its drops back
+    virtual void retire() override;
+
     /// The rows of the menu Add (the panel exists); the actions of the toolbar after Position
     virtual void describeAddMenu(PDFAppToolPanelPopup* panel) = 0;
     virtual void describeActionsBeforePosition(PDFAppToolPanelBuilder& builder);
@@ -719,6 +725,9 @@ protected:
 
     /// The parts above the strip in the left panel (Add Image: Images)
     virtual void describeLeftPanelTop(PDFAppToolPanelBuilder& builder);
+
+    /// Rows of the pages that the strip always shows (in a lower window the whole left panel scrolls)
+    virtual int getMinimumStripRowCount() const { return 1; }
 
     /// Texts of the toolbar and of the menus
     virtual QString getAddButtonText() const = 0;
@@ -787,7 +796,6 @@ protected:
     QPointer<PDFAppToolCallout> m_attentionCallout;
     QPointer<PDFKeyValueList> m_summary;
     QPointer<QWidget> m_keyWidget;
-    std::vector<QPointer<QAction>> m_keyActions;
     QString m_currentInput;
     bool m_isRunning = false;
     bool m_isDeciding = false;
@@ -815,6 +823,10 @@ private:
     void initializeValues();
     void readValues();
     void installKeys();
+
+    /// The key widget gets back what it had: its drops, no filter of this GUI (once)
+    void releaseKeyWidget();
+
     void addResults(const std::vector<PDFAppToolInputList::AddResult>& results, int gap, const QStringList& refusedTexts);
     QVariantMap createGapValues(int gap) const;
 
@@ -977,7 +989,8 @@ private:
 ///    Right and Remove of the selected image, Position (no Replace, no descriptions, K36), Page
 ///    (Same as page N, Fit to image, A4, A3, Letter, Custom);
 ///  - the left panel: Images (the rows of the list: pixels, size, "New page 13 · A4 landscape"),
-///    then the strip of the position;
+///    then the strip of the position. Both scroll on their own and divide the height: one that needs less than half
+///    of it gives the rest to the other one;
 ///  - the canvas: the new pages with their images (PDFAppImagePagePreview of package D), Fit /
 ///    100 %;
 ///  - the right panel: Page layout (Width and Height of Custom, Margins, Image, Anchor - the
@@ -1045,6 +1058,7 @@ protected:
     virtual void describeActionsAfterPosition(PDFAppToolPanelBuilder& builder) override;
     virtual QString getAddButtonText() const override;
     virtual QString getAddButtonToolTip() const override;
+    virtual int getMinimumStripRowCount() const override { return 2; }
     virtual bool hasReplace() const override { return false; }
     virtual bool hasPositionDescriptions() const override { return false; }
     virtual QString getSourceValuesParameter() const override;

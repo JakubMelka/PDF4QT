@@ -803,11 +803,11 @@ PDFAppAudioBookCanvas::PDFAppAudioBookCanvas(QWidget* parent) :
     legendLayout->addStretch(1);
     layout->addWidget(legend);
 
-    // stage 341:9502: the page in a scroll area, the overlay over the picture
+    // stage 341:9502: the page in a scroll area, the overlay over the picture; the scroll bars of 100 % have their own
+    // strip beside the page
     m_pictureArea = new QScrollArea(m_content);
     m_pictureArea->setObjectName(QStringLiteral("audioBookStage"));
     m_pictureArea->setFrameShape(QFrame::NoFrame);
-    m_pictureArea->setProperty("overlayScrollBars", true);
     m_pictureArea->viewport()->setAutoFillBackground(false);
     m_picture = new PDFAppToolPagePicture(m_pictureArea);
     m_pictureArea->setWidget(m_picture);
@@ -932,18 +932,10 @@ void PDFAppAudioBookCanvas::paintEvent(QPaintEvent* event)
 
 void PDFAppAudioBookCanvas::onZoomChanged(int index)
 {
-    if (!m_picture || !m_pictureArea)
+    // Fit fills the stage, 100 % has at least the size of the page and scrolls (PDFAppToolPagePicture::setFit)
+    if (m_picture)
     {
-        return;
-    }
-
-    // Fit fills the stage, 100 % has the size of the page and scrolls
-    const bool isFit = index == 0;
-    m_picture->setFit(isFit);
-    m_pictureArea->setWidgetResizable(isFit);
-    if (!isFit)
-    {
-        m_picture->resize(m_picture->sizeHint().expandedTo(m_pictureArea->viewport()->size()));
+        m_picture->setFit(index == 0);
     }
 }
 
@@ -1364,11 +1356,11 @@ void PDFAppToolGUIAudioBook::describeLeftPanel(PDFAppToolPanelBuilder& builder)
     m_listView->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_listView->setAccessibleName(tr("Text stream"));
 
-    // item-list 341:9400: the rows lie on the panel itself, no frame and no background of a card
+    // item-list 341:9400: the rows lie on the panel itself, no frame and no background of a card; the scroll bar has its
+    // own strip beside them
     m_listView->setFrameShape(QFrame::NoFrame);
     m_listView->viewport()->setAutoFillBackground(false);
     m_listView->setAutoFillBackground(false);
-    m_listView->setProperty("overlayScrollBars", true);
     connect(m_listView->selectionModel(), &QItemSelectionModel::selectionChanged, this, &PDFAppToolGUIAudioBook::onListSelectionChanged);
     connect(m_listView.data(), &QListView::clicked, this, &PDFAppToolGUIAudioBook::onListActivated);
 

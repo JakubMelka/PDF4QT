@@ -82,12 +82,11 @@ public:
     /// Width of a segment of Fit / 100 % (871:135917)
     static constexpr int ZOOM_SEGMENT_WIDTH = 60;
 
-    /// A scroll area of a pane: no frame, the scroll bars over the content
+    /// A scroll area of a pane: no frame, the scroll bars in their own strip beside the content
     static QScrollArea* createScrollArea(QWidget* parent)
     {
         QScrollArea* area = new QScrollArea(parent);
         area->setFrameShape(QFrame::NoFrame);
-        area->setProperty("overlayScrollBars", true);
         area->viewport()->setAutoFillBackground(false);
         return area;
     }
@@ -376,6 +375,11 @@ void PDFAppToolPagePicture::setFit(bool isFit)
     {
         m_isFit = isFit;
         invalidate();
+
+        // At 100 % the size of the page is the least size of the picture: a resizable scroll area gives it at least the
+        // viewport and shows only the scroll bars the page needs, also after a change of the page
+        const QSizePolicy::Policy policy = isFit ? QSizePolicy::Expanding : QSizePolicy::MinimumExpanding;
+        setSizePolicy(policy, policy);
         updateGeometry();
     }
 }
@@ -721,18 +725,10 @@ void PDFAppToolTextPreviewPage::paintEvent(QPaintEvent* event)
 
 void PDFAppToolTextPreviewPage::onZoomChanged(int index)
 {
-    if (!m_picture || !m_pictureArea)
+    // Fit fills the area, 100 % has at least the size of the page and scrolls (PDFAppToolPagePicture::setFit)
+    if (m_picture)
     {
-        return;
-    }
-
-    // Fit fills the area, 100 % has its size and scrolls
-    const bool isFit = index == 0;
-    m_picture->setFit(isFit);
-    m_pictureArea->setWidgetResizable(isFit);
-    if (!isFit)
-    {
-        m_picture->resize(m_picture->sizeHint().expandedTo(m_pictureArea->viewport()->size()));
+        m_picture->setFit(index == 0);
     }
 }
 

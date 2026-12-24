@@ -190,7 +190,16 @@ public:
     /// and the objects retired before or left for later by the deletion are flushed. Then the queued work of the
     /// application runs outside of any scope, so the detector sees a synchronous deletion there (RB-L1), and what
     /// it retired is flushed too. The reports go back to their state before the fixture.
+    /// The destructor of the window retires its tabs first; with PDF4QT_END_WITHOUT_RETIRE=1 the tabs are deleted
+    /// without a retire before it (deleteTabsNow) in every fixture and every row "-end-" of the sweeps (a diagnosis;
+    /// a test that deletes the window itself always goes through the retire).
     void closeWindow(QWidget* window);
+
+    /// The hard deletion of the tabs of the window without a retire: nothing is shut down before their destructors, as
+    /// a deletion with a parent does it. Since the window retires its tabs at its end, only this tests what the
+    /// destructors of a tab, its pages and its tool do on their own; the window stays, without its tabs, only to be
+    /// deleted.
+    static void deleteTabsNow(pdf::PDFAppMainWindow* window);
 
 private:
     /// The reports back to their state before the fixture (once)

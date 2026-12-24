@@ -62,6 +62,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
+#include <QStackedWidget>
 #include <QTest>
 #include <QThread>
 
@@ -910,8 +911,34 @@ AppDeletionCheck::~AppDeletionCheck()
     restore();
 }
 
+void AppDeletionCheck::deleteTabsNow(pdf::PDFAppMainWindow* window)
+{
+    if (!window)
+    {
+        return;
+    }
+
+    // The tabs and the navigator tell the window nothing any more, as in the destructor of the window
+    if (pdf::PDFAppNavigator* navigator = window->getNavigator())
+    {
+        navigator->detachWindow();
+    }
+    for (pdf::PDFAppTab* tab : window->getTabs())
+    {
+        tab->disconnect(window);
+    }
+
+    pdf::PDFDeferredDeletion::SynchronousDeletionScope scope;
+    delete window->findChild<QStackedWidget*>(QStringLiteral("tabContent"), Qt::FindDirectChildrenOnly);
+}
+
 void AppDeletionCheck::closeWindow(QWidget* window)
 {
+    if (qEnvironmentVariableIntValue("PDF4QT_END_WITHOUT_RETIRE") != 0)
+    {
+        deleteTabsNow(qobject_cast<pdf::PDFAppMainWindow*>(window));
+    }
+
     {
         // The deliberate synchronous deletion of the end of the application (main.cpp)
         pdf::PDFDeferredDeletion::SynchronousDeletionScope scope;
