@@ -1383,6 +1383,20 @@ void PDFAppToolGUIOutputPreview::onDisplayedPageChanged(PDFInteger pageIndex)
     }
 }
 
+std::vector<PDFAppToolKeyGroup> PDFAppToolGUIOutputPreview::getKeyGroups() const
+{
+    PDFAppToolKeyGroup group = PDFAppOutputPreviewCanvas::getKeyGroup();
+    const PDFAppDocument* document = getDocument();
+    const PDFInteger pageCount = document ? document->getPageCount() : 0;
+    const PDFInteger pageIndex = getPageIndex();
+    for (PDFAppToolKey& key : group.keys)
+    {
+        const bool isPrevious = key.id == PDFAppOutputPreviewCanvas::KeyPreviousPage;
+        key.setAvailable(pageIndex >= 0 && (isPrevious ? pageIndex > 0 : pageIndex + 1 < pageCount), isPrevious ? tr("This is the first page") : tr("This is the last page"));
+    }
+    return { PDFAppToolKeyGroup::createToolGroup(), std::move(group) };
+}
+
 void PDFAppToolGUIOutputPreview::onPageStepRequested(int step)
 {
     // The navigation is the last call (the view emits its page)

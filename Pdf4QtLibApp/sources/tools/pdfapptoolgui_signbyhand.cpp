@@ -47,6 +47,9 @@
 #include <QPushButton>
 #include <QVBoxLayout>
 
+#include <algorithm>
+#include <iterator>
+
 namespace pdf
 {
 
@@ -300,6 +303,21 @@ bool PDFAppToolGUISignByHand::isConfirmEnabled() const
 {
     // 435:8908: Disabled without a drawing
     return BaseClass::isConfirmEnabled() && m_drawingPart && !m_drawingPart->isEmpty();
+}
+
+QString PDFAppToolGUISignByHand::getConfirmRefusalReason() const
+{
+    return !m_drawingPart || m_drawingPart->isEmpty() ? tr("Nothing drawn yet") : BaseClass::getConfirmRefusalReason();
+}
+
+std::vector<PDFAppToolKeyGroup> PDFAppToolGUISignByHand::getKeyGroups() const
+{
+    std::vector<PDFAppToolKeyGroup> groups = { PDFAppToolKeyGroup::createToolGroup() };
+    if (m_drawingPart)
+    {
+        std::ranges::move(m_drawingPart->getKeyGroups(), std::back_inserter(groups));
+    }
+    return groups;
 }
 
 QString PDFAppToolGUISignByHand::getStatusText() const

@@ -357,6 +357,70 @@ bool PDFAppAnnotationEditCommandHandler::isEnabled(const QString& commandId) con
     return count >= 1;
 }
 
+PDFAppCommandAvailability PDFAppAnnotationEditCommandHandler::getRefusal(const QString& commandId) const
+{
+    using C = PDFAppCommands;
+    using H = PDFAppAnnotationEditCommandHandlerHelper;
+
+    const PDFAppDocumentView* view = getView();
+    const PDFAppAnnotationController* controller = view ? view->getAnnotationController() : nullptr;
+    if (!controller || !controller->getAnnotationManager())
+    {
+        return PDFAppCommandAvailability::unavailable(QString());
+    }
+    if (commandId == C::annotationSelectAll())
+    {
+        return PDFAppCommandAvailability::unavailable(PDFAppCommandReasons::noPages());
+    }
+
+    // An open tool: only Delete of a tool, which edits its own annotations (isEnabled)
+    const bool isToolDelete = view->isToolModeActive() && commandId == C::deleteSelection() && controller->isToolEditingAllowed();
+    if (view->isToolModeActive() && !isToolDelete)
+    {
+        return PDFAppCommandAvailability::neverHere();
+    }
+
+    if (!isToolDelete && H::isModifying(commandId))
+    {
+        if (const std::optional<PDFAppCommandAvailability> refusal = getChangeRefusal())
+        {
+            return *refusal;
+        }
+        if (!controller->isAnnotationEditingAllowed())
+        {
+            return PDFAppCommandAvailability::unavailable(PDFAppCommandReasons::noPermission());
+        }
+    }
+    if (commandId == C::paste() || commandId == C::pasteInPlace())
+    {
+        return PDFAppCommandAvailability::unavailable(tr("No annotation copied"));
+    }
+
+    // The number of the selected annotations, which the command needs; with enough of them only locked ones are selected
+    const size_t count = controller->getSelectedAnnotations().size();
+    if (commandId == C::annotationProperties())
+    {
+        // The narrowest place of the dialog of the shortcuts: a shorter text than the commands below
+        return PDFAppCommandAvailability::unavailable(tr("Select one first"));
+    }
+    const bool isSingle = commandId == C::annotationComment() || commandId == C::annotationReply() || commandId == C::annotationGeometry();
+    if (isSingle && count != 1)
+    {
+        return PDFAppCommandAvailability::unavailable(tr("Select one annotation"));
+    }
+
+    PDFWidgetAnnotationManager::Alignment alignment = PDFWidgetAnnotationManager::Alignment::Left;
+    if (H::getAlignment(commandId, &alignment) && count < 2)
+    {
+        return PDFAppCommandAvailability::unavailable(tr("Select two or more annotations"));
+    }
+    if ((commandId == C::annotationDistributeHorizontally() || commandId == C::annotationDistributeVertically()) && count < 3)
+    {
+        return PDFAppCommandAvailability::unavailable(tr("Select three or more annotations"));
+    }
+    return PDFAppCommandAvailability::unavailable(count == 0 ? tr("Select an annotation first") : tr("The annotation is locked"));
+}
+
 void PDFAppAnnotationEditCommandHandler::onCommentRequested(PDFObjectReference annotation, bool compose)
 {
     // A request of a comment of an existing annotation (compose = the focus goes

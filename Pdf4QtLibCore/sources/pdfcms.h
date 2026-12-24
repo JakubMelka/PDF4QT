@@ -416,6 +416,18 @@ public:
 
 using PDFSoftProofingProfiles = std::vector<PDFSoftProofingProfile>;
 
+/// What an ICC profile says about itself (the header and the tags of ISO 15076-1). A value.
+class PDF4QTLIBCORESHARED_EXPORT PDFICCProfileInfo
+{
+public:
+    bool isValid = false;       ///< The data are a profile, which can be read (the other values are empty otherwise)
+    QString description;        ///< The description (the tag "desc"), may be empty
+    QString colorModel;         ///< The color space of the data of the profile: "Gray", "RGB", "CMYK", "Lab", else the signature of the header ("2CLR")
+    int componentCount = 0;     ///< Its number of components
+    QString version;            ///< The version of the format ("2.1", "4.3")
+    bool isSRGB = false;        ///< An RGB profile with the primaries and the transfer curves of sRGB (IEC 61966-2-1), whatever its description says
+};
+
 /// Manager, that manages current color management system and also list
 /// of usable input and output color profiles. It has color profiles
 /// for outout device, and color profiles for input (gray/RGB/CMYK).
@@ -467,6 +479,11 @@ public:
     /// Get translated name for color management system
     /// \param system System
     static QString getSystemName(PDFCMSSettings::System system);
+
+    /// Reads what an ICC profile says about itself (an untrusted input: a damaged profile is not valid).
+    /// Reentrant, no state of a manager is used.
+    /// \param data The data of the profile
+    static PDFICCProfileInfo getICCProfileInfo(const QByteArray& data);
 
     /// Most output intents of a document, which are read (ISO 32000-2, 14.11.5; a document has one per
     /// standard it conforms to - a hostile array of thousands of intents is not decoded beyond this count)

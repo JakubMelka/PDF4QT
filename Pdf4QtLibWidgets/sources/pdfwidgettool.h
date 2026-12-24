@@ -31,7 +31,11 @@
 
 #include <QDialog>
 #include <QCursor>
+#include <QKeySequence>
+#include <QList>
 #include <QPointer>
+
+#include <optional>
 
 class QCheckBox;
 class QLineEdit;
@@ -623,6 +627,12 @@ public:
     virtual void mousePressEvent(QWidget* widget, QMouseEvent* event) override;
     virtual void mouseMoveEvent(QWidget* widget, QMouseEvent* event) override;
 
+    /// The user has drawn the rectangle of the table: the keys of Copy and Enter copy it
+    bool isTablePicked() const;
+
+    /// Sets the keys of Copy (PDFToolManager::setCopyKeySequences)
+    void setCopyKeySequences(const QList<QKeySequence>& keys) { m_copyKeySequences = keys; }
+
 protected:
     virtual void setActiveImpl(bool active) override;
 
@@ -631,8 +641,6 @@ private:
     void setPageIndex(PDFInteger newPageIndex);
     void setTextLayout(PDFTextLayout&& newTextLayout);
     void autodetectTableGeometry();
-
-    bool isTablePicked() const;
 
     void onRectanglePicked(PDFInteger pageIndex, QRectF pageRectangle);
 
@@ -644,6 +652,7 @@ private:
     std::vector<PDFReal> m_horizontalBreaks;
     std::vector<PDFReal> m_verticalBreaks;
     PageRotation m_rotation;
+    std::optional<QList<QKeySequence>> m_copyKeySequences;  ///< nullopt = the standard keys of the platform
 };
 
 /// Tool that makes screenshot of page area and copies it to the clipboard,
@@ -790,6 +799,15 @@ public:
 
     /// Returns text selection tool
     PDFSelectTextTool* getSelectTextTool() const;
+
+    /// The table selection tool is active and the user has drawn the rectangle of the table: the keys
+    /// of Copy and Enter copy it
+    bool isTablePicked() const;
+
+    /// Sets the keys, by which the table selection tool copies the table (besides Enter): an application,
+    /// whose user can change the shortcuts, gives the keys its command Copy really has (empty = none).
+    /// Without a call the standard keys of the platform.
+    void setCopyKeySequences(const QList<QKeySequence>& keys);
 
     /// Handles shortcut override event
     virtual void shortcutOverrideEvent(QWidget* widget, QKeyEvent* event) override;

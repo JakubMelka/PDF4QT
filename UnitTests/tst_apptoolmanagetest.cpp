@@ -33,6 +33,7 @@
 #include "appasyncdialogs.h"
 #include "apptoolowntabfixture.h"
 #include "testdocumenttool.h"
+#include "toolpagekeystester.h"
 
 #include "pdfappcommand.h"
 #include "pdfappcontext.h"
@@ -51,6 +52,7 @@
 #include "pdfappnavigator.h"
 #include "pdfapppassworddialog.h"
 #include "pdfapproute.h"
+#include "pdfappshortcutsdialog.h"
 #include "pdfapptoolgui_insert.h"
 #include "pdfapptoolgui_manage.h"
 #include "pdfapptoolhost.h"
@@ -97,6 +99,8 @@
 #include <QMimeData>
 #include <QPushButton>
 #include <QRegularExpression>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QSemaphore>
 #include <QStyle>
 #include <QThreadPool>
@@ -158,6 +162,13 @@ private slots:
     void canvasSelectionFromEventLoop();
     void dropsOfTheNextTool_data();
     void dropsOfTheNextTool();
+
+    // The fixed keys in the dialog Keyboard shortcuts
+    void listedKeysReasons();
+    void listedKeysOfTheTool();
+    void listedKeysOfThePages();
+    void listedKeysOfDocumentHost();
+    void listedKeysPictures();
 };
 
 /// Helpers of the test
@@ -276,6 +287,39 @@ public:
     {
         const pdf::PDFAppManagePageModel* model = gui->getCanvas()->getPageModel();
         return model->data(model->index(row, 0), pdf::PDFComponentRoles::SubtitleRole).toString();
+    }
+
+    /// The ids of all items in their order
+    static QStringList itemIds(const pdf::PDFAppManageToolGUI* gui)
+    {
+        QStringList ids;
+        for (const pdf::PDFDocumentAssembly::Item& item : gui->getAssembly().getItems())
+        {
+            ids << item.id;
+        }
+        return ids;
+    }
+
+    /// The rows of the group In the tool of the dialog Keyboard shortcuts, without Ctrl+Enter and Close the tool. \p isOwnTab adds
+    /// the keys of the groups and of the assembly file; the reasons by the title of the key
+    static QStringList keyRows(bool isOwnTab, const std::map<QString, QString>& reasons)
+    {
+        QStringList rows = { QStringLiteral("Add files | Ctrl+I"), QStringLiteral("Add a blank page | Ctrl+Shift+I"), QStringLiteral("Select all pages | Ctrl+A"), QStringLiteral("Select none | Ctrl+Shift+A"),
+                             QStringLiteral("Turn the pages to the right | F4"), QStringLiteral("Turn the pages to the left | Shift+F4"), QStringLiteral("Cut the pages | Ctrl+X"), QStringLiteral("Copy the pages | Ctrl+C"),
+                             QStringLiteral("Paste pages or a picture | Ctrl+V"), QStringLiteral("Clone the pages | Ctrl+L"), QStringLiteral("Replace the selection | Ctrl+Alt+R"),
+                             QStringLiteral("Restore removed pages | Ctrl+Shift+R"), QStringLiteral("Larger thumbnails | Ctrl++"), QStringLiteral("Smaller thumbnails | Ctrl+-"), QStringLiteral("Open More | Alt+M"),
+                             QStringLiteral("Go to the next part of the tool | F6"), QStringLiteral("Go to the previous part of the tool | Shift+F6") };
+        if (isOwnTab)
+        {
+            rows << QStringLiteral("Group the pages | Ctrl+G") << QStringLiteral("Ungroup | Ctrl+Shift+G") << QStringLiteral("Rename the page or group | F2") << QStringLiteral("Save the assembly | Ctrl+S")
+                 << QStringLiteral("Save the assembly under another name | Ctrl+Shift+S") << QStringLiteral("Open an assembly | Ctrl+Shift+O");
+        }
+        for (QString& row : rows)
+        {
+            const auto it = reasons.find(row.section(QStringLiteral(" | "), 0, 0));
+            row += it != reasons.cend() ? QStringLiteral(" | ") + it->second : QString();
+        }
+        return rows;
     }
 
     /// The ids of the items at the indices
@@ -2486,6 +2530,427 @@ void AppToolManageTest::figmaTextsOfTheFixWave()
     QVERIFY(isIn(gui->getResultPanel()));
     gui->getKeyAction(QStringLiteral("focusPreviousPart"))->trigger();
     QCOMPARE(QApplication::focusWidget(), pages);
+}
+
+void AppToolManageTest::listedKeysReasons()
+{
+    // The keys of the manual (tool-pages-manage.md) in an own tab with the reason, why a key does nothing now
+    using K = pdftest::ToolKeysTester;
+    AppToolOwnTabFixture fixture;
+    const QString toolGroup = QStringLiteral("In the tool");
+    const QString selectPage = QStringLiteral("Select a page first");
+    const QString addFile = QStringLiteral("Add a file first");
+    const auto getRows = [&toolGroup](const pdf::PDFAppToolTab* tab) { return K::getRows(K::withoutShellKeys(AppToolOwnTabFixture::getShell(tab)->getKeyGroups()), toolGroup); };
+    const auto getConfirmRow = [&toolGroup](const pdf::PDFAppToolTab* tab) { return K::getRows(AppToolOwnTabFixture::getShell(tab)->getKeyGroups(), toolGroup).front(); };
+
+    // An empty assembly
+    QGuiApplication::clipboard()->clear();
+    pdf::PDFAppToolTab* emptyTab = H::open(fixture, QStringList());
+    QVERIFY(H::gui(emptyTab));
+    std::map<QString, QString> reasons;
+    for (const char* title : { "Select all pages", "Select none", "Turn the pages to the right", "Turn the pages to the left", "Cut the pages", "Copy the pages", "Clone the pages", "Replace the selection", "Open More",
+                               "Group the pages", "Ungroup", "Rename the page or group", "Save the assembly", "Save the assembly under another name" })
+    {
+        reasons[QString::fromLatin1(title)] = addFile;
+    }
+    reasons[QStringLiteral("Paste pages or a picture")] = QStringLiteral("Nothing to paste");
+    reasons[QStringLiteral("Restore removed pages")] = QStringLiteral("No removed pages");
+    const QString smallest = QStringLiteral("The thumbnails are the smallest");     // Small is the default (owner 2026-11-09)
+    reasons[QStringLiteral("Smaller thumbnails")] = smallest;
+    QCOMPARE(getRows(emptyTab), H::keyRows(true, reasons));
+    QVERIFY(getConfirmRow(emptyTab).endsWith(QStringLiteral(" | ") + addFile));
+
+    // Pages, none of them selected
+    pdf::PDFAppToolTab* tab = H::open(fixture, { AppDocumentSamples::simple(fixture.folder(), QStringLiteral("a.pdf"), 5) });
+    pdf::PDFAppManageToolGUI* gui = H::gui(tab);
+    QVERIFY(gui);
+    QVERIFY(H::waitPages(gui, 5));
+    gui->selectNone();
+    AppToolOwnTabFixture::settle();
+    reasons.clear();
+    for (const char* title : { "Turn the pages to the right", "Turn the pages to the left", "Cut the pages", "Copy the pages", "Clone the pages", "Replace the selection", "Group the pages" })
+    {
+        reasons[QString::fromLatin1(title)] = selectPage;
+    }
+    reasons[QStringLiteral("Paste pages or a picture")] = QStringLiteral("Nothing to paste");
+    reasons[QStringLiteral("Restore removed pages")] = QStringLiteral("No removed pages");
+    reasons[QStringLiteral("Smaller thumbnails")] = smallest;
+    reasons[QStringLiteral("Ungroup")] = QStringLiteral("Select a group first");
+    reasons[QStringLiteral("Rename the page or group")] = QStringLiteral("Select one page or group");
+    QCOMPARE(getRows(tab), H::keyRows(true, reasons));
+    QCOMPARE(getConfirmRow(tab).count(QStringLiteral(" | ")), 1);
+    const QStringList pageRows = K::getRows(AppToolOwnTabFixture::getShell(tab)->getKeyGroups(), QStringLiteral("On the pages"));
+    QVERIFY(pageRows.contains(QStringLiteral("Remove the pages | Del or Backspace | ") + selectPage));
+    QVERIFY(pageRows.contains(QStringLiteral("Select more pages | Shift+Arrows")));
+
+    // A group selected, copied, with a removed page and the largest thumbnails: everything but Larger works
+    gui->setSelection(H::items(gui, { 4 }));
+    gui->removeSelection();
+    gui->setSelection(H::items(gui, { 0, 1 }));
+    gui->group();
+    AppToolOwnTabFixture::settle();
+    gui->setSelection(H::items(gui, { 0 }));
+    gui->copy();
+    gui->getKeyAction(QStringLiteral("tilesLarger"))->trigger();
+    gui->getKeyAction(QStringLiteral("tilesLarger"))->trigger();
+    AppToolOwnTabFixture::settle();
+    QCOMPARE(getRows(tab), H::keyRows(true, { { QStringLiteral("Larger thumbnails"), QStringLiteral("The thumbnails are the largest") } }));
+}
+
+void AppToolManageTest::listedKeysOfTheTool()
+{
+    // Every key of the group In the tool of an own tab does what its title says
+    using K = pdftest::ToolKeysTester;
+    using P = pdftest::ToolPageKeysTester;
+    using D = pdftest::AppAsyncDialogs;
+    AppToolOwnTabFixture fixture;
+    pdf::PDFAppToolTab* tab = H::open(fixture, { AppDocumentSamples::simple(fixture.folder(), QStringLiteral("a.pdf"), 30), AppDocumentSamples::simple(fixture.folder(), QStringLiteral("b.pdf"), 6) });
+    pdf::PDFAppManageToolGUI* gui = H::gui(tab);
+    QVERIFY(gui);
+    QVERIFY(H::waitPages(gui, 36));
+    AppToolOwnTabFixture::settle();
+    pdf::PDFAppToolParameterModel* model = H::model(gui);
+    pdf::PDFAppToolMergePageView* view = gui->getCanvas()->getPageView();
+    const int row = 7;
+    const QStringList ids = H::itemIds(gui);
+    const auto undo = [&]()
+    {
+        model->undo();
+        AppToolOwnTabFixture::settle();
+    };
+
+    P::Checks checks;
+
+    // A change of the selected page: the step of Undo and the count of the items
+    const auto addEditCheck = [&](const char* title, const char* stepText, int itemCount)
+    {
+        checks[QString::fromLatin1(title)] = [&, stepText, itemCount](const QKeySequence& sequence)
+        {
+            P::click(view, row);
+            P::press(view, sequence);
+            QCOMPARE(model->getUndoText(), QString::fromLatin1(stepText));
+            QCOMPARE(int(gui->getAssembly().getItems().size()), itemCount);
+            undo();
+            QCOMPARE(H::itemIds(gui), ids);
+        };
+    };
+    addEditCheck("Cut the pages", "Cut", 35);
+    addEditCheck("Clone the pages", "Clone", 37);
+    const auto addTurnCheck = [&](const char* title, const char* caption)
+    {
+        checks[QString::fromLatin1(title)] = [&, caption](const QKeySequence& sequence)
+        {
+            P::click(view, row);
+            P::press(view, sequence);
+            QCOMPARE(H::caption(gui, row), QString::fromUtf8(caption));
+            undo();
+        };
+    };
+    addTurnCheck("Turn the pages to the right", "rotated 90°");
+    addTurnCheck("Turn the pages to the left", "rotated 270°");
+    checks[QStringLiteral("Add a blank page")] = [&](const QKeySequence& sequence)
+    {
+        P::click(view, row);
+        P::press(view, sequence);
+        QCOMPARE(int(gui->getAssembly().getItems().size()), 37);
+        QCOMPARE(H::itemIds(gui).mid(0, row + 1), ids.mid(0, row + 1));
+        QCOMPARE(H::itemIds(gui).mid(row + 2), ids.mid(row + 1));
+        undo();
+        QCOMPARE(H::itemIds(gui), ids);
+    };
+    checks[QStringLiteral("Add files")] = [&](const QKeySequence& sequence)
+    {
+        P::click(view, row);
+        P::press(view, sequence);
+        QVERIFY2(D::findFileRequest(), qPrintable(D::describeOpen().join(QLatin1Char('|'))));
+        QVERIFY(D::answerFiles({ AppDocumentSamples::simple(fixture.folder(), QStringLiteral("c.pdf"), 2) }));
+        QVERIFY(H::waitPages(gui, 38));
+        AppToolOwnTabFixture::settle();
+        undo();
+        QCOMPARE(H::itemIds(gui), ids);
+    };
+    checks[QStringLiteral("Select all pages")] = [&](const QKeySequence& sequence)
+    {
+        P::click(view, row);
+        P::press(view, sequence);
+        QCOMPARE(gui->getSelection().size(), size_t(36));
+    };
+    checks[QStringLiteral("Select none")] = [&](const QKeySequence& sequence)
+    {
+        P::click(view, row);
+        P::press(view, sequence);
+        QVERIFY(gui->getSelection().empty());
+    };
+    checks[QStringLiteral("Copy the pages")] = [&](const QKeySequence& sequence)
+    {
+        QGuiApplication::clipboard()->clear();
+        P::click(view, row);
+        P::press(view, sequence);
+        QVERIFY(QGuiApplication::clipboard()->mimeData()->hasFormat(QString::fromLatin1(pdf::PDFAppManageToolGUI::CLIPBOARD_MIME_TYPE)));
+        QCOMPARE(H::itemIds(gui), ids);
+    };
+    checks[QStringLiteral("Paste pages or a picture")] = [&](const QKeySequence& sequence)
+    {
+        // A page after the selected one, then a picture
+        gui->setSelection(H::items(gui, { 0 }));
+        gui->copy();
+        P::click(view, row);
+        P::press(view, sequence);
+        QCOMPARE(int(gui->getAssembly().getItems().size()), 37);
+        QCOMPARE(gui->getAssembly().getItems()[row + 1].pages.front().plan.pageIndex, pdf::PDFInteger(0));
+        undo();
+        QImage image(30, 20, QImage::Format_RGB32);
+        image.fill(Qt::red);
+        QGuiApplication::clipboard()->setImage(image);
+        P::click(view, row);
+        P::press(view, sequence);
+        QVERIFY(H::waitPages(gui, 37));
+        AppToolOwnTabFixture::settle();
+        undo();
+        QCOMPARE(H::itemIds(gui), ids);
+    };
+    checks[QStringLiteral("Replace the selection")] = [&](const QKeySequence& sequence)
+    {
+        P::click(view, row);
+        P::press(view, sequence);
+        QVERIFY2(!D::isNothingOpen(), "the file is not asked");
+        QVERIFY(D::findFileRequest() && D::cancelFile());
+        QVERIFY(D::isNothingOpen());
+    };
+    checks[QStringLiteral("Restore removed pages")] = [&](const QKeySequence& sequence)
+    {
+        gui->setSelection(H::items(gui, { row }));
+        gui->removeSelection();
+        AppToolOwnTabFixture::settle();
+        QVERIFY(K::focus(view));
+        P::press(view, sequence);
+        QCOMPARE(model->getUndoText(), QStringLiteral("Restore all"));
+        QCOMPARE(H::itemIds(gui), ids);
+        undo();
+        undo();
+    };
+    const auto addTileCheck = [&](const QString& title, const QString& opposite, bool isLarger)
+    {
+        checks[title] = [&, opposite, isLarger](const QKeySequence& sequence)
+        {
+            gui->getKeyAction(opposite)->trigger();
+            gui->getKeyAction(opposite)->trigger();
+            AppToolOwnTabFixture::settle();
+            const int width = view->getTileSize(0).width();
+            QVERIFY(K::focus(view));
+            P::press(view, sequence);
+            QVERIFY(isLarger ? view->getTileSize(0).width() > width : view->getTileSize(0).width() < width);
+        };
+    };
+    addTileCheck(QStringLiteral("Larger thumbnails"), QStringLiteral("tilesSmaller"), true);
+    addTileCheck(QStringLiteral("Smaller thumbnails"), QStringLiteral("tilesLarger"), false);
+    checks[QStringLiteral("Open More")] = [&](const QKeySequence& sequence)
+    {
+        QVERIFY(K::focus(view));
+        P::press(view, sequence);
+        pdf::PDFAppToolPanelPopup* panel = gui->getPanel(QStringLiteral("more"));
+        QVERIFY(panel && panel->isVisible());
+        panel->hide();
+        AppToolOwnTabFixture::settle();
+    };
+    const auto addPartCheck = [&](const QString& title, const QWidget* part, const QKeySequence& back)
+    {
+        checks[title] = [&, part, back](const QKeySequence& sequence)
+        {
+            // There and back
+            QVERIFY(K::focus(view));
+            P::press(view, sequence);
+            QWidget* focus = QApplication::focusWidget();
+            QVERIFY2(focus && part->isAncestorOf(focus), focus ? focus->metaObject()->className() : "no focus");
+            P::press(focus, back);
+            QCOMPARE(QApplication::focusWidget(), view);
+        };
+    };
+    // The right panel has nothing to focus here, so the toolbar comes after the pages
+    addPartCheck(QStringLiteral("Go to the next part of the tool"), gui->getAction(QStringLiteral("add"))->parentWidget(), QKeySequence(Qt::SHIFT | Qt::Key_F6));
+    addPartCheck(QStringLiteral("Go to the previous part of the tool"), gui->getSourcesPanel(), QKeySequence(Qt::Key_F6));
+    checks[QStringLiteral("Group the pages")] = [&](const QKeySequence& sequence)
+    {
+        P::click(view, row);
+        P::press(view, QKeySequence(Qt::SHIFT | Qt::Key_Right));
+        P::press(view, sequence);
+        QCOMPARE(int(gui->getAssembly().getItems().size()), 35);
+        QCOMPARE(int(gui->getAssembly().getItems()[row].pages.size()), 2);
+        undo();
+        QCOMPARE(H::itemIds(gui), ids);
+    };
+    checks[QStringLiteral("Ungroup")] = [&](const QKeySequence& sequence)
+    {
+        gui->setSelection(H::items(gui, { row, row + 1 }));
+        gui->group();
+        AppToolOwnTabFixture::settle();
+        gui->setSelection(H::items(gui, { row }));
+        QVERIFY(K::focus(view));
+        P::press(view, sequence);
+        QCOMPARE(int(gui->getAssembly().getItems().size()), 36);
+        undo();
+        undo();
+        QCOMPARE(H::itemIds(gui), ids);
+    };
+    checks[QStringLiteral("Rename the page or group")] = [&](const QKeySequence& sequence)
+    {
+        P::click(view, row);
+        P::press(view, sequence);
+        QVERIFY(qobject_cast<pdf::PDFAppManageTextDialog*>(gui->getDialog()) && gui->getDialog()->isVisible());
+        gui->getDialog()->reject();
+        AppToolOwnTabFixture::settle();
+        QVERIFY(D::isNothingOpen());
+    };
+    const auto addFileDialogCheck = [&](const QString& title, pdf::PDFAppFileDialogRequest::Mode mode)
+    {
+        checks[title] = [&, mode](const QKeySequence& sequence)
+        {
+            QVERIFY(K::focus(view));
+            P::press(view, sequence);
+            const pdf::PDFAppFileDialogRequest* request = D::findFileRequest();
+            QVERIFY2(request, qPrintable(D::describeOpen().join(QLatin1Char('|'))));
+            QCOMPARE(int(request->getSettings().mode), int(mode));
+            QVERIFY(D::cancelFile());
+            QVERIFY2(D::isNothingOpen(), qPrintable(D::describeOpen().join(QLatin1Char('|'))));
+        };
+    };
+    addFileDialogCheck(QStringLiteral("Save the assembly"), pdf::PDFAppFileDialogRequest::Mode::SaveFile);
+    addFileDialogCheck(QStringLiteral("Save the assembly under another name"), pdf::PDFAppFileDialogRequest::Mode::SaveFile);
+    addFileDialogCheck(QStringLiteral("Open an assembly"), pdf::PDFAppFileDialogRequest::Mode::OpenFile);
+
+    const QString pageGroup = QStringLiteral("On the pages");
+    const pdf::PDFDocumentToolShell* shell = AppToolOwnTabFixture::getShell(tab);
+    QString error = K::run(K::withoutShellKeys(shell->getKeyGroups()), checks, QStringList(), QStringList(pageGroup));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    // A search: Esc clears it first, the tool stays
+    pdf::PDFAppManageCanvas* canvas = gui->getCanvas();
+    canvas->getSearchField()->setFocus();
+    QTest::keyClicks(canvas->getSearchField(), QStringLiteral("b.pdf"));
+    QVERIFY(AppToolOwnTabFixture::waitFor([canvas]() { return canvas->isFiltered(); }));
+    AppToolOwnTabFixture::settle();
+    std::vector<pdf::PDFAppToolKeyGroup> groups = shell->getKeyGroups();
+    QCOMPARE(K::getRows(groups, QStringLiteral("In the tool")).back(), QStringLiteral("Clear the search | Esc"));
+    QVERIFY(K::focus(view));
+    P::press(view, QKeySequence(Qt::Key_Escape));
+    QVERIFY(!canvas->isFiltered());
+    QCOMPARE(K::getRows(shell->getKeyGroups(), QStringLiteral("In the tool")).back(), QStringLiteral("Close the tool | Esc"));
+}
+
+void AppToolManageTest::listedKeysOfThePages()
+{
+    // The keys of the thumbnails and of Details in the tool, as in Merge (UnitTestsAppToolMerge listedKeys has the
+    // lists of the rows)
+    using K = pdftest::ToolKeysTester;
+    using P = pdftest::ToolPageKeysTester;
+    AppToolOwnTabFixture fixture;
+    pdf::PDFAppToolTab* tab = H::open(fixture, { AppDocumentSamples::simple(fixture.folder(), QStringLiteral("a.pdf"), 60) });
+    pdf::PDFAppManageToolGUI* gui = H::gui(tab);
+    QVERIFY(gui);
+    QVERIFY(H::waitPages(gui, 60));
+    gui->setSelection(H::items(gui, { 3 }));
+    AppToolOwnTabFixture::settle();
+    const auto getPages = [gui]() { return H::itemIds(gui); };
+    const auto undo = [gui]() { H::model(gui)->undo(); };
+    const QStringList toolGroup = { QStringLiteral("In the tool") };
+    const pdf::PDFDocumentToolShell* shell = AppToolOwnTabFixture::getShell(tab);
+
+    P::Checks checks;
+    P::addEditableChecks(checks, gui->getCanvas()->getPageView(), 24, getPages, undo);
+    std::vector<pdf::PDFAppToolKeyGroup> groups = shell->getKeyGroups();
+    QCOMPARE(K::getGroupTitles(groups), QStringList({ toolGroup[0], QStringLiteral("On the pages") }));
+    QString error = K::run(groups, checks, QStringList(), toolGroup);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    gui->getCanvas()->setDetailsShown(true);
+    AppToolOwnTabFixture::settle();
+    checks.clear();
+    P::addTableChecks(checks, gui->getCanvas()->getDetailsView(), 9, getPages, undo);
+    groups = shell->getKeyGroups();
+    QCOMPARE(K::getGroupTitles(groups), QStringList({ toolGroup[0], QStringLiteral("In the table") }));
+    error = K::run(groups, checks, QStringList(), toolGroup);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void AppToolManageTest::listedKeysOfDocumentHost()
+{
+    // In the tab of a document: no groups and no assembly file, Ctrl+S belongs to the document ("only in a tab of its
+    // own" of the manual); a document keeps at least one page
+    using K = pdftest::ToolKeysTester;
+    using P = pdftest::ToolPageKeysTester;
+    AppToolOwnTabFixture fixture;
+    pdf::PDFAppDocumentTab* documentTab = fixture.open(AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Invoice.pdf"), 3));
+    QVERIFY(documentTab);
+    pdf::PDFDocumentToolShell* shell = fixture.openTool(documentTab, H::toolId());
+    pdf::PDFAppManageToolGUI* gui = shell ? qobject_cast<pdf::PDFAppManageToolGUI*>(shell->getGUI()) : nullptr;
+    QVERIFY(gui && gui->isDocumentHost());
+    AppToolOwnTabFixture::settle();
+    gui->setSelection(H::items(gui, { 1 }));
+    gui->copy();
+    AppToolOwnTabFixture::settle();
+    const QString toolGroup = QStringLiteral("In the tool");
+    QCOMPARE(K::getRows(K::withoutShellKeys(shell->getKeyGroups()), toolGroup),
+             H::keyRows(false, { { QStringLiteral("Restore removed pages"), QStringLiteral("No removed pages") }, { QStringLiteral("Smaller thumbnails"), QStringLiteral("The thumbnails are the smallest") } }));
+    pdf::PDFAppToolMergePageView* view = gui->getCanvas()->getPageView();
+    QVERIFY(K::focus(view));
+    P::press(view, QKeySequence(Qt::Key_F4));
+    QCOMPARE(H::caption(gui, 1), QStringLiteral("rotated 90°"));
+
+    gui->selectAll();
+    gui->removeSelection();
+    AppToolOwnTabFixture::settle();
+    QVERIFY(K::getRows(shell->getKeyGroups(), toolGroup).front().endsWith(QStringLiteral(" | At least one page has to stay")));
+}
+
+void AppToolManageTest::listedKeysPictures()
+{
+    // Pictures of the dialog Keyboard shortcuts with the long lists of the tools (PDF4QT_APP_SCREENSHOTS = a folder)
+    if (qEnvironmentVariableIsEmpty("PDF4QT_APP_SCREENSHOTS"))
+    {
+        QSKIP("PDF4QT_APP_SCREENSHOTS is not set");
+    }
+    AppToolOwnTabFixture fixture;
+    const QString document = AppDocumentSamples::simple(fixture.folder(), QStringLiteral("a.pdf"), 12);
+    const auto shoot = [](pdf::PDFAppTab* tab, const QString& name)
+    {
+        for (const auto& [scheme, suffix] : { std::make_pair(pdf::PDFThemeColors::Scheme::Dark, QStringLiteral("-dark")), std::make_pair(pdf::PDFThemeColors::Scheme::Light, QString()) })
+        {
+            pdf::PDFThemeManager::getInstance()->setScheme(scheme);
+            QPointer<pdf::PDFAppShortcutsDialog> dialog = pdf::PDFAppShortcutsDialog::open(tab);
+            AppToolOwnTabFixture::settle();
+            QVERIFY(dialog && dialog->isVisible());
+            AppToolOwnTabFixture::screenshotDialog(dialog, name + suffix);
+            QScrollBar* scrollBar = nullptr;
+            for (QScrollArea* area : dialog->findChildren<QScrollArea*>())
+            {
+                scrollBar = area->verticalScrollBar()->maximum() > 0 ? area->verticalScrollBar() : scrollBar;
+            }
+            if (scrollBar)
+            {
+                scrollBar->setValue(scrollBar->pageStep() - 40);
+                AppToolOwnTabFixture::settle();
+                AppToolOwnTabFixture::screenshotDialog(dialog, name + QStringLiteral("-2") + suffix);
+            }
+            dialog->reject();
+            AppToolOwnTabFixture::settle();
+        }
+    };
+
+    pdf::PDFAppToolTab* tab = H::open(fixture, { document });
+    QVERIFY(H::waitPages(H::gui(tab), 12));
+    H::gui(tab)->selectNone();
+    AppToolOwnTabFixture::settle();
+    shoot(tab, QStringLiteral("keys-manage"));
+    shoot(fixture.createToolTab(QStringLiteral("pages.merge")), QStringLiteral("keys-merge"));
+    shoot(fixture.createToolTab(QStringLiteral("convert.images-to-pdf")), QStringLiteral("keys-images-to-pdf"));
+    pdf::PDFAppDocumentTab* documentTab = fixture.open(document);
+    QVERIFY(documentTab);
+    for (const char* toolId : { "pages.insert", "pages.split", "pages.crop", "edit.page-numbers", "convert.audiobook" })
+    {
+        QVERIFY(fixture.openTool(documentTab, QString::fromLatin1(toolId)));
+        AppToolOwnTabFixture::settle();
+        shoot(documentTab, QStringLiteral("keys-") + QString::fromLatin1(toolId).section(QLatin1Char('.'), 1));
+    }
 }
 
 void AppToolManageTest::renameUnchangedGivesNoName()

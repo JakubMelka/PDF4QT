@@ -28,7 +28,10 @@
 #include "pdfsecurityhandler.h"
 
 #include <QBuffer>
+#include <QClipboard>
 #include <QFileInfo>
+#include <QGuiApplication>
+#include <QMimeData>
 #include <QSet>
 
 namespace pdf
@@ -248,6 +251,26 @@ int PDFAppToolInputList::getAttentionCount() const
 bool PDFAppToolInputList::isRunnable(int minimumCount) const
 {
     return getLoadingCount() == 0 && getAttentionCount() == 0 && getUsableCount() >= minimumCount;
+}
+
+QString PDFAppToolInputList::getRefusalReason(int minimumCount, const QString& tooFewText) const
+{
+    if (getLoadingCount() > 0)
+    {
+        return tr("Files loading");
+    }
+    if (getAttentionCount() > 0)
+    {
+        return tr("A file cannot be used");
+    }
+    return getUsableCount() < minimumCount ? tooFewText : QString();
+}
+
+QString PDFAppToolInputList::getPasteRefusalReason()
+{
+    const QClipboard* clipboard = QGuiApplication::clipboard();
+    const QMimeData* mimeData = clipboard ? clipboard->mimeData() : nullptr;
+    return mimeData && mimeData->hasImage() ? QString() : tr("The clipboard has no image");
 }
 
 PDFInteger PDFAppToolInputList::getTotalPageCount() const

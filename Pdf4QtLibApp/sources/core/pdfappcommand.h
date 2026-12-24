@@ -138,6 +138,18 @@ public:
     /// the user has not changed it, the alternate shortcuts
     QList<QKeySequence> getShortcuts(const QString& id, const UserShortcuts& userShortcuts) const;
 
+    /// The keys, which really run a command: every command with its keys (getShortcuts) without
+    /// those, which another command has taken. Two actions with one key would both stop working
+    /// (Qt calls the shortcut ambiguous); Settings never stores such a pair, but a new version can
+    /// bring a default shortcut, which the user has given to another command already: the key the
+    /// user assigned wins over a default one, else the command registered first. A key of the canvas
+    /// and a key of a panel do not collide (isScopeConflict). A command without a key is not in the map.
+    /// The actions of the window and of the canvas, the tooltips and the dialog Keyboard shortcuts read it.
+    std::map<QString, QList<QKeySequence>> getActiveShortcuts(const UserShortcuts& userShortcuts) const;
+
+    /// The first key of getActiveShortcuts of the command (for a menu, a tooltip), empty = none
+    QKeySequence getActiveShortcut(const QString& id, const UserShortcuts& userShortcuts) const;
+
     /// Conflicts of the effective shortcuts (and of the alternate keys) of all
     /// commands. A key of the canvas and a key of a panel of the sidebar do not
     /// conflict (they work in different widgets, isScopeConflict).
@@ -179,6 +191,9 @@ public:
     static bool isScopeConflict(PDFAppCommandScope first, PDFAppCommandScope second);
 
 private:
+    /// The user has set the shortcut of the command (a stored valid text, also an empty one)
+    static bool isUserShortcut(const QString& id, const UserShortcuts& userShortcuts);
+
     std::deque<PDFAppCommand> m_commands;
     std::map<QString, size_t> m_index;
 };
@@ -204,6 +219,10 @@ public:
     static QString forward() { return QStringLiteral("navigation.forward"); }
     static QString search() { return QStringLiteral("navigation.search"); }
     static QString help() { return QStringLiteral("navigation.help"); }
+
+    /// The dialog Keyboard shortcuts of the content of the current tab (a document, a tool in it, the own tab of a
+    /// tool): scope Document - the pages of Home have no shortcuts of their own to show, F1 opens their manual
+    static QString shortcuts() { return QStringLiteral("help.shortcuts"); }
 
     // Document tab (step 3): file
     static QString save() { return QStringLiteral("file.save"); }

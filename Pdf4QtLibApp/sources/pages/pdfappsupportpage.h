@@ -53,6 +53,11 @@ namespace pdf
 /// chip is always shown; without such videos the page explains, why the list is
 /// empty. The used tools are read from the database, when the page is shown and
 /// after a change notification of tool_usage (also from another instance).
+///
+/// The videos are shown only while PDFSupportVideoCatalog::isOffered (Developer
+/// mode); otherwise the card is whole, one neutral line takes their place with
+/// any filter and the chips have no counts. A change of the setting changes an
+/// open page at once and keeps the filter, the scroll position and the focus.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppSupportPage : public PDFAppContentPage
 {
     Q_OBJECT
@@ -94,6 +99,9 @@ public:
     /// Reads the used tools from the database and updates For you
     void refreshUsedTools();
 
+    /// The page shows the videos of the catalog (as PDFSupportVideoCatalog::isOffered said last)
+    bool isVideoOffered() const { return m_isVideoOffered; }
+
     /// Parts of the page (tests)
     QList<PDFQuickActionTile*> getQuickActions() const;
     PDFLineEdit* getSearchField() const { return m_searchField; }
@@ -121,9 +129,14 @@ private:
 
     QWidget* createQuickActions(QWidget* parent);
     QWidget* createTutorials(QWidget* parent);
-    QPushButton* createChip(const QString& topic, const QString& text, int count, QWidget* parent);
+    QPushButton* createChip(const QString& topic, const QString& text, QWidget* parent);
+
+    /// Reads, whether the videos are offered, and shows or hides them
+    void refreshVideoOffer();
 
     void applyFilter();
+
+    /// Counts of the chips (none, while the videos are not offered)
     void updateChips();
     void updateRouteInHistory();
 
@@ -139,6 +152,7 @@ private:
     QString m_topic;
     QString m_searchText;
     QSet<QString> m_usedToolIds;
+    bool m_isVideoOffered = false;
 
     QPointer<PDFAppGrid> m_quickActionGrid;
     QList<QPointer<PDFQuickActionTile>> m_quickActions;

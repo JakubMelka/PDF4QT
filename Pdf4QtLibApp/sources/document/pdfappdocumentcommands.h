@@ -23,6 +23,7 @@
 #ifndef PDFAPPDOCUMENTCOMMANDS_H
 #define PDFAPPDOCUMENTCOMMANDS_H
 
+#include "pdfappcommandavailability.h"
 #include "pdfappglobal.h"
 #include "pdfdeferreddeletion.h"
 
@@ -32,6 +33,7 @@
 #include <QStringList>
 
 #include <array>
+#include <optional>
 
 namespace pdf
 {
@@ -134,6 +136,11 @@ public:
     /// The command is checked (default: false)
     virtual bool isChecked(const QString& commandId) const;
 
+    /// What isEnabled says and, for a disabled command, whether it can run later in this
+    /// content and why it cannot run now (the dialog Keyboard shortcuts). isEnabled alone
+    /// decides what runs: the two never disagree. No side effects.
+    PDFAppCommandAvailability getAvailability(const QString& commandId) const;
+
 Q_SIGNALS:
     /// The enabled or checked state of the commands may have changed
     void stateChanged();
@@ -143,6 +150,15 @@ protected:
     /// parented to the window without their answers (setOwner) and ends a running command. Emits none of the
     /// handler's signals, opens no dialog, waits for nothing. An override calls BaseClass::retire() first.
     virtual void retire() override;
+
+    /// Why a command of the handler, which isEnabled refuses, does not run (the document is
+    /// ready): the first true reason, in the order of isEnabled. Never Available. Default: the
+    /// general reason.
+    virtual PDFAppCommandAvailability getRefusal(const QString& commandId) const;
+
+    /// Why the document cannot be changed by the user now - an open tool (NeverHere), the lock or the
+    /// display version of an XFA form, a running operation; std::nullopt = none of them
+    std::optional<PDFAppCommandAvailability> getChangeRefusal() const;
 
 private:
     PDFAppDocumentPackage m_package;

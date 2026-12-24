@@ -25,6 +25,7 @@
 #include "pdfappeditcontenttools_shapes.h"
 
 #include "pdfappeditcontentcontext.h"
+#include "pdfappeditcontentkeyboard.h"
 #include "pdfappeditcontentregistry.h"
 #include "pdfappeditcontentscene.h"
 #include "pdfappeditcontenttools.h"
@@ -346,6 +347,13 @@ public:
             return true;
         }
         return false;
+    }
+
+    virtual std::vector<PDFAppToolKey> getPageKeys() const override
+    {
+        PDFAppToolKeyGroup group;
+        group.add(-1, PDFAppEditContentKeyboard::tr("Place the shape in the middle of the view"), { QKeySequence(Qt::Key_Return), QKeySequence(Qt::Key_Enter) });
+        return group.keys;
     }
 
     virtual bool cancel() override
@@ -867,6 +875,16 @@ public:
             default:
                 return false;
         }
+    }
+
+    virtual std::vector<PDFAppToolKey> getPageKeys() const override
+    {
+        using K = PDFAppEditContentKeyboard;
+        const QString reason = m_nodes.empty() ? K::tr("Draw a path first") : QString();
+        PDFAppToolKeyGroup group;
+        group.add(-1, K::tr("Finish the path"), { QKeySequence(Qt::Key_Return), QKeySequence(Qt::Key_Enter) }).setAvailable(!m_nodes.empty(), reason);
+        group.add(K::tr("Remove the last node"), QKeySequence(Qt::Key_Backspace)).setAvailable(!m_nodes.empty(), reason);
+        return group.keys;
     }
 
     virtual bool cancel() override

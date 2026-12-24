@@ -135,6 +135,8 @@ public:
     virtual PDFAppToolProgressPlace getProgressPlace() const override;
     virtual void setContentEnabled(bool isEnabled) override;
     virtual bool isConfirmEnabled() const override;
+    virtual QString getConfirmRefusalReason() const override;
+    virtual std::vector<PDFAppToolKeyGroup> getKeyGroups() const override;
     virtual QString getRunningStatusText(const QString& stepText) const override;
     virtual QString getRunningTitle(int percentage) const override;
     virtual void onParametersChanged(const QString& name) override;

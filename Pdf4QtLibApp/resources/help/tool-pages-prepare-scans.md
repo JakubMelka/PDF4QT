@@ -50,6 +50,7 @@ The line at the bottom of the right panel counts the pages to be straightened, s
 - **Crop** is off at first. **Automatic to content** cuts to the detected content, **Manual** to the green rectangle you drag on the page by its handles, **Same size on all pages** gives all pages one size, for odd and even pages separately if you want. **Margin** is the free space around the content, 5 mm at first.
 - A split page cannot be cropped by hand.
 - The arrows move a manual crop by 1 pt, with Shift they change its size. Undo takes back at most 100 steps.
+- On the page, `+` and `-` zoom in and out, `0` or `P` fits the page. In the list at the left, Space checks or unchecks the page.
 
 ### The table
 

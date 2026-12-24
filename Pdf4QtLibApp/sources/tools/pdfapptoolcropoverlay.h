@@ -25,6 +25,7 @@
 
 #include "pdfappglobal.h"
 #include "pdfapptooldragsource.h"
+#include "pdfapptoolkeys.h"
 
 #include <QPointer>
 #include <QRectF>
@@ -83,6 +84,10 @@ public:
     explicit PDFAppCropOverlay(PDFAppToolPageStage* stage);
     virtual ~PDFAppCropOverlay() override;
 
+    /// The keys of the box: its handler and the list of the dialog Keyboard shortcuts of every tool with the box (the
+    /// GUI makes the group unavailable, while the box is inactive)
+    static PDFAppToolKeyGroup getKeyGroup();
+
     /// The area, which the box never leaves (the page; the image)
     void setBounds(const QRectF& bounds);
     const QRectF& getBounds() const { return m_bounds; }
@@ -138,6 +143,15 @@ protected:
     virtual void focusOutEvent(QFocusEvent* event) override;
 
 private:
+    /// Ids of the keys of getKeyGroup
+    enum Key
+    {
+        KeyMove,
+        KeyMoveMore,
+        KeyResize,
+        KeyResizeMore
+    };
+
     /// The box after a drag of \p part by \p delta (units of the page) from \p start
     QRectF getDraggedRect(Part part, const QRectF& start, const QPointF& delta) const;
     void updateCursor(Part part);

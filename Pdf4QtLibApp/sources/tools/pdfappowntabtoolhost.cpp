@@ -28,6 +28,7 @@
 #include "pdfappdocumenttab.h"
 #include "pdfappdocumentview.h"
 #include "pdfappmainwindow.h"
+#include "pdfappshortcutsdialog.h"
 #include "pdfapptoolmodelayout.h"
 #include "pdfapptooltab.h"
 #include "pdfapptoolundotarget.h"
@@ -279,6 +280,12 @@ PDFAppOwnTabToolHost::PDFAppOwnTabToolHost(PDFAppToolTab* tab, PDFAppToolTabView
         PDFDeferredDeletion::connect(m_view.data(), &PDFAppToolTabView::toolModeChanged, this, &PDFAppOwnTabToolHost::onToolModeChanged);
         PDFDeferredDeletion::connect(m_view.data(), &PDFAppToolTabView::undoStateChanged, this, &PDFAppToolHost::commandStatesChanged);
     }
+
+    // The actions of the window (Ctrl+Z, F4) follow the tool as its toolbar does
+    if (m_tab)
+    {
+        connect(this, &PDFAppToolHost::commandStatesChanged, m_tab.data(), &PDFAppTab::commandStatesChanged);
+    }
 }
 
 PDFAppOwnTabToolHost::~PDFAppOwnTabToolHost() = default;
@@ -414,8 +421,33 @@ void PDFAppOwnTabToolHost::restoreViewState()
 {
 }
 
+PDFAppCommandAvailability PDFAppOwnTabToolHost::getCommandAvailability(const QString& commandId) const
+{
+    if (isCommandEnabled(commandId))
+    {
+        return PDFAppCommandAvailability::available();
+    }
+
+    const bool isUndo = commandId == PDFAppCommands::undo();
+    const PDFAppToolUndoTarget* target = m_view ? m_view->getUndoTarget() : nullptr;
+    if (!target || (!isUndo && commandId != PDFAppCommands::redo()))
+    {
+        return PDFAppCommandAvailability::neverHere();
+    }
+    if (m_isBusy)
+    {
+        return PDFAppCommandAvailability::unavailable(PDFAppCommandReasons::operationRunning());
+    }
+    return PDFAppCommandAvailability::unavailable(isUndo ? PDFAppCommandReasons::nothingToUndo() : PDFAppCommandReasons::nothingToRedo());
+}
+
 bool PDFAppOwnTabToolHost::isCommandEnabled(const QString& commandId) const
 {
+    if (commandId == PDFAppCommands::shortcuts())
+    {
+        return m_tab != nullptr;
+    }
+
     // The sidebar button shows and hides the left panel of the tool, as in the tool mode of a
     // document (378:1049, 337:1976 and the running state 378:3038 have it enabled)
     if (commandId == PDFAppCommands::toggleSidebar())
@@ -457,6 +489,13 @@ void PDFAppOwnTabToolHost::requestCommand(const QString& commandId)
 {
     if (!isCommandEnabled(commandId))
     {
+        return;
+    }
+
+    if (commandId == PDFAppCommands::shortcuts())
+    {
+        // The dialog of the window about this tool
+        PDFAppShortcutsDialog::open(m_tab.data());
         return;
     }
 

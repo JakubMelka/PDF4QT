@@ -22,6 +22,7 @@
 
 #include "pdfappshortcutsmodel.h"
 #include "pdfappcontext.h"
+#include "pdfappshortcutlist.h"
 #include "pdfshortcutrepository.h"
 
 #include <QCoreApplication>
@@ -521,24 +522,11 @@ bool PDFAppShortcutsFilterModel::filterAcceptsRow(int sourceRow, const QModelInd
         return false;
     }
 
-    QStringList texts = { index.data(Qt::DisplayRole).toString() };
+    // The title, the English title and the id of a command (a translated user interface); the shortcut by whole keys, as
+    // the dialog Keyboard shortcuts compares it
+    const QStringList texts = QStringList(index.data(Qt::DisplayRole).toString()) + index.data(PDFAppShortcutsModel::SearchTextRole).toStringList();
     const QKeySequence shortcut = index.data(PDFComponentRoles::ShortcutRole).value<QKeySequence>();
-    if (!shortcut.isEmpty())
-    {
-        texts << shortcut.toString(QKeySequence::NativeText) << shortcut.toString(QKeySequence::PortableText);
-    }
-
-    // The English title and the id of a command (a translated user interface)
-    texts << index.data(PDFAppShortcutsModel::SearchTextRole).toStringList();
-
-    for (const QString& text : texts)
-    {
-        if (text.contains(m_filterText, Qt::CaseInsensitive))
-        {
-            return true;
-        }
-    }
-    return false;
+    return PDFAppShortcutMatcher(m_filterText).matches(texts, { shortcut });
 }
 
 }   // namespace pdf

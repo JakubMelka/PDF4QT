@@ -69,6 +69,7 @@ PDFAppSupportPage::PDFAppSupportPage(PDFAppContext* context, QWidget* parent) :
     // support-grid 116:2460: quick actions and the tutorials, gap 24
     QVBoxLayout* layout = PDFAppPageWidgets::createColumn(this, 24);
     layout->addStretch(1);
+    m_isVideoOffered = PDFSupportVideoCatalog::isOffered(context);
     buildContent();
 
     if (context && context->getNotifier())
@@ -78,6 +79,7 @@ PDFAppSupportPage::PDFAppSupportPage(PDFAppContext* context, QWidget* parent) :
     }
 
     refreshUsedTools();
+    updateChips();
     applyFilter();
 }
 
@@ -272,6 +274,34 @@ void PDFAppSupportPage::refreshUsedTools()
     applyFilter();
 }
 
+void PDFAppSupportPage::refreshVideoOffer()
+{
+    const bool isVideoOffered = PDFSupportVideoCatalog::isOffered(getContext());
+    if (isVideoOffered == m_isVideoOffered)
+    {
+        return;
+    }
+
+    m_isVideoOffered = isVideoOffered;
+
+    // The focus of a card, which goes away, goes to the chip of the filter before the
+    // cards are hidden (Qt would give it to the next widget and scroll the page to it)
+    const QWidget* focusWidget = window()->focusWidget();
+    QPushButton* chip = getChip(m_topic);
+    if (!isVideoOffered && chip && focusWidget && m_videoGrid && m_videoGrid->isAncestorOf(focusWidget))
+    {
+        QPointer<PDFAppSupportPage> guard(this);
+        chip->setFocus(Qt::OtherFocusReason);
+        if (!guard || PDFDeferredDeletion::isRetired(this))
+        {
+            return;
+        }
+    }
+
+    updateChips();
+    applyFilter();
+}
+
 QList<PDFQuickActionTile*> PDFAppSupportPage::getQuickActions() const
 {
     QList<PDFQuickActionTile*> tiles;
@@ -429,11 +459,11 @@ QWidget* PDFAppSupportPage::createTutorials(QWidget* parent)
     PDFAppFlowLayout* topicsLayout = new PDFAppFlowLayout(topics, 8, 8);
     m_chipGroup = new QButtonGroup(this);
     m_chipGroup->setExclusive(true);
-    topicsLayout->addWidget(createChip(QString::fromLatin1(ALL_TOPIC), tr("All"), int(PDFSupportVideoCatalog::getVideos().size()), topics));
-    topicsLayout->addWidget(createChip(QString::fromLatin1(PDFSupportVideoCatalog::FOR_YOU_TOPIC), tr("For you"), 0, topics));
+    topicsLayout->addWidget(createChip(QString::fromLatin1(ALL_TOPIC), tr("All"), topics));
+    topicsLayout->addWidget(createChip(QString::fromLatin1(PDFSupportVideoCatalog::FOR_YOU_TOPIC), tr("For you"), topics));
     for (const PDFSupportVideoTopic topic : PDFSupportVideoCatalog::getTopics())
     {
-        topicsLayout->addWidget(createChip(PDFSupportVideoCatalog::getTopicId(topic), PDFSupportVideoCatalog::getTopicTitle(topic), PDFSupportVideoCatalog::getVideoCount(topic), topics));
+        topicsLayout->addWidget(createChip(PDFSupportVideoCatalog::getTopicId(topic), PDFSupportVideoCatalog::getTopicTitle(topic), topics));
     }
     connect(m_chipGroup, &QButtonGroup::buttonClicked, this, &PDFAppSupportPage::onChipClicked);
     cardLayout->addWidget(topics);
@@ -465,7 +495,7 @@ QWidget* PDFAppSupportPage::createTutorials(QWidget* parent)
     }
     cardLayout->addWidget(m_videoGrid);
 
-    // Empty list (For you without used tools, a search without a result)
+    // Empty list (videos not offered, For you without used tools, a search without a result)
     m_emptyText = new PDFAppParagraph(PDFThemeFonts::getFont(PDFThemeFonts::Role::Body), 20, PDFThemeColors::TextTertiary, card);
     m_emptyText->setObjectName(QStringLiteral("emptyText"));
     m_emptyText->setAlignment(Qt::AlignHCenter);
@@ -476,12 +506,12 @@ QWidget* PDFAppSupportPage::createTutorials(QWidget* parent)
     return card;
 }
 
-QPushButton* PDFAppSupportPage::createChip(const QString& topic, const QString& text, int count, QWidget* parent)
+QPushButton* PDFAppSupportPage::createChip(const QString& topic, const QString& text, QWidget* parent)
 {
     QPushButton* chip = new QPushButton(PDFAppPageWidgets::escapeMnemonic(text), parent);
     chip->setObjectName(topic.isEmpty() ? QStringLiteral("chip-all") : QStringLiteral("chip-%1").arg(topic));
     chip->setProperty(PDFWidgetStyleProperties::CHIP, true);
-    chip->setProperty(PDFWidgetStyleProperties::CHIP_COUNT, qMax(0, count));
+    chip->setProperty(PDFWidgetStyleProperties::CHIP_COUNT, -1); // set by updateChips
     chip->setCheckable(true);
     chip->setAutoDefault(false);
     chip->setAccessibleName(text);
@@ -498,7 +528,7 @@ void PDFAppSupportPage::applyFilter()
     int visibleCount = 0;
     for (const PDFSupportVideo& video : PDFSupportVideoCatalog::getVideos())
     {
-        bool isVisible = PDFSupportVideoCatalog::matchesSearch(video, m_searchText);
+        bool isVisible = m_isVideoOffered && PDFSupportVideoCatalog::matchesSearch(video, m_searchText);
         if (isForYou)
         {
             isVisible = isVisible && PDFSupportVideoCatalog::isForYou(video, m_usedToolIds);
@@ -526,7 +556,12 @@ void PDFAppSupportPage::applyFilter()
         QString text;
         if (visibleCount == 0)
         {
-            if (isForYou && m_usedToolIds.isEmpty())
+            if (!m_isVideoOffered)
+            {
+                // Not a result of the filter: the same with every chip and search text
+                text = tr("The video tutorials are being prepared.");
+            }
+            else if (isForYou && m_usedToolIds.isEmpty())
             {
                 text = tr("Tutorials for the tools you use appear here. You have not used any tool yet.");
             }
@@ -555,12 +590,25 @@ void PDFAppSupportPage::applyFilter()
 
 void PDFAppSupportPage::updateChips()
 {
-    if (QPushButton* chip = getChip(QString::fromLatin1(PDFSupportVideoCatalog::FOR_YOU_TOPIC)))
+    for (const auto& [topicId, chip] : m_chips)
     {
-        int count = 0;
-        for (const PDFSupportVideo& video : PDFSupportVideoCatalog::getVideos())
+        if (!chip)
         {
-            count += PDFSupportVideoCatalog::isForYou(video, m_usedToolIds) ? 1 : 0;
+            continue;
+        }
+
+        // Videos, which are not offered, have no counts (-1 hides the count)
+        int count = -1;
+        if (m_isVideoOffered)
+        {
+            const bool isForYou = topicId == QLatin1String(PDFSupportVideoCatalog::FOR_YOU_TOPIC);
+            const std::optional<PDFSupportVideoTopic> topic = PDFSupportVideoCatalog::findTopic(topicId);
+            count = 0;
+            for (const PDFSupportVideo& video : PDFSupportVideoCatalog::getVideos())
+            {
+                const bool isCounted = isForYou ? PDFSupportVideoCatalog::isForYou(video, m_usedToolIds) : !topic || video.getTopic() == *topic;
+                count += isCounted ? 1 : 0;
+            }
         }
 
         if (chip->property(PDFWidgetStyleProperties::CHIP_COUNT).toInt() != count)
@@ -641,17 +689,25 @@ void PDFAppSupportPage::onQuickActionClicked()
 
 void PDFAppSupportPage::onDatabaseChanged(const QString& topic, const QString& key)
 {
-    Q_UNUSED(key);
-
     if (topic == PDFToolRepository::getUsageTopic())
     {
         refreshUsedTools();
+    }
+    else if (PDFSupportVideoCatalog::isOfferChange(topic, key))
+    {
+        refreshVideoOffer();
     }
 }
 
 void PDFAppSupportPage::onEverythingChanged()
 {
+    // A hidden card moves the focus: a slot of the application may close the page
+    QPointer<PDFAppSupportPage> guard(this);
     refreshUsedTools();
+    if (guard && !PDFDeferredDeletion::isRetired(this))
+    {
+        refreshVideoOffer();
+    }
 }
 
 PDFAppPage* PDFAppSupportPageFactory::createPage(PDFAppContext* context, QWidget* parent) const

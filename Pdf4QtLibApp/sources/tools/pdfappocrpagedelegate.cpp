@@ -22,6 +22,7 @@
 
 #include "pdfappocrpagedelegate.h"
 #include "pdfapplocale.h"
+#include "pdfappocrkeys.h"
 #include "pdfappocrpagelist.h"
 #include "pdfappocrperspective.h"
 #include "pdfcomponentpainter.h"
@@ -814,8 +815,9 @@ PDFAppOcrPageListView::~PDFAppOcrPageListView()
 void PDFAppOcrPageListView::keyPressEvent(QKeyEvent* event)
 {
     // Space (without a modifier: Ctrl+Space toggles the selection, as an item view does) checks or
-    // unchecks the selected rows
-    if ((event->key() == Qt::Key_Space || event->key() == Qt::Key_Select) && (event->modifiers() & ~Qt::KeypadModifier) == Qt::NoModifier)
+    // unchecks the selected rows; Select is the Space of a remote control
+    const bool isSelectKey = event->key() == Qt::Key_Select && (event->modifiers() & ~Qt::KeypadModifier) == Qt::NoModifier;
+    if (isSelectKey || PDFAppOcrKeys::findKey(PDFAppOcrKeys::Part::PageList, event) == PDFAppOcrKeys::CheckPages)
     {
         event->accept();
 

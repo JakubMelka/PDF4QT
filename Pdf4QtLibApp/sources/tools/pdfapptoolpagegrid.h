@@ -26,6 +26,7 @@
 #include "pdfappglobal.h"
 #include "pdfappdocumentpanels_thumbnails.h"
 #include "pdfapptoolgroupedpagemodel.h"
+#include "pdfapptoolkeys.h"
 
 #include "pdfaccenthue.h"
 #include "pdfcomponentdelegates.h"
@@ -162,6 +163,14 @@ public:
     explicit PDFAppToolPageGridView(QWidget* parent);
     virtual ~PDFAppToolPageGridView() override;
 
+    /// The keys of the grid: its handler and the list of the dialog Keyboard shortcuts of every tool with the grid
+    /// \param clickTitle What a click (Space) does in the tool, translated ("Mark the page or keep it"), empty = nothing
+    ///        (the key is not listed: Extract Pages, Interleave Pages)
+    /// \param deleteTitle What Delete does in the tool, empty = nothing (the key is not listed)
+    /// \param rangeTitle What a click with Shift (Shift + Space) does in the tool, empty = the same as a click
+    /// \param toggleTitle What a click with Ctrl (Ctrl + Space) does in the tool, empty = the same as a click
+    static PDFAppToolKeyGroup getKeyGroup(const QString& clickTitle, const QString& deleteTitle, const QString& rangeTitle = QString(), const QString& toggleTitle = QString());
+
     /// Height of the content (the tiles with the spacing of the view)
     int getContentHeight() const;
 
@@ -197,6 +206,14 @@ protected:
     virtual void keyPressEvent(QKeyEvent* event) override;
 
 private:
+    /// Ids of the keys of getKeyGroup (the arrows are those of the item view)
+    enum Key
+    {
+        KeyNavigate,
+        KeyClick,
+        KeyDelete
+    };
+
     void queueClick(int pageIndex, Qt::KeyboardModifiers modifiers, bool isDelete);
     void emitQueued();
     void emitContentHeight();

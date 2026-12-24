@@ -296,6 +296,18 @@ bool PDFAppDocumentSearchCommandHandler::isEnabled(const QString& commandId) con
     return handles(commandId);
 }
 
+PDFAppCommandAvailability PDFAppDocumentSearchCommandHandler::getRefusal(const QString& commandId) const
+{
+    if (commandId == PDFAppCommands::findNext() || commandId == PDFAppCommands::findPrevious())
+    {
+        return PDFAppCommandAvailability::unavailable(PDFAppCommandReasons::searchFirst());
+    }
+
+    // Find and Read aloud: refused only by an open tool, whose parts replace the sidebar (isEnabled)
+    const PDFAppDocumentView* view = getView();
+    return view && view->isToolLeftPanelShown() ? PDFAppCommandAvailability::neverHere() : PDFAppCommandAvailability::unavailable(QString());
+}
+
 bool PDFAppDocumentSearchCommandHandler::isChecked(const QString& commandId) const
 {
     if (commandId == PDFAppCommands::readAloud())

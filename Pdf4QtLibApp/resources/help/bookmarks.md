@@ -10,7 +10,7 @@ The sidebar at the left of a document has a row of icons at its top. Each icon s
 
 **Thumbnails**, **Speech**, **Bookmarks** and **Search results** are always there. The other icons are shown only when the document has something for their panel: a document without an outline has no **Outline** icon.
 
-[Settings › General](/settings/general#show-sidebar-when-opening-documents) decides whether a new document opens with the sidebar (**Show sidebar when opening documents**) and how large its icons are (**Sidebar icon size**).
+[Settings › General](/settings/general#show-sidebar-when-opening-documents) decides whether a new document opens with the sidebar (**Show sidebar when opening documents**) and how large its icons are (**Sidebar icon size**). Which panel it shows first is explained in [Viewing settings](/help/settings-viewing#documents).
 
 ## Thumbnails
 

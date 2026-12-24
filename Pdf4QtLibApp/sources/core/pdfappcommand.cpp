@@ -225,13 +225,7 @@ QList<QKeySequence> PDFAppCommandRegistry::getShortcuts(const QString& id, const
 
     // The alternate keys belong to the default shortcut (a valid shortcut of the
     // user, also an empty one, replaces all keys of the command)
-    bool isUserShortcut = false;
-    auto it = userShortcuts.find(id);
-    if (it != userShortcuts.end())
-    {
-        fromStoredText(it->second, &isUserShortcut);
-    }
-    if (!isUserShortcut)
+    if (!isUserShortcut(id, userShortcuts))
     {
         for (const QKeySequence& alternate : command->alternateShortcuts)
         {
@@ -242,6 +236,67 @@ QList<QKeySequence> PDFAppCommandRegistry::getShortcuts(const QString& id, const
         }
     }
     return shortcuts;
+}
+
+bool PDFAppCommandRegistry::isUserShortcut(const QString& id, const UserShortcuts& userShortcuts)
+{
+    bool isValid = false;
+    auto it = userShortcuts.find(id);
+    if (it != userShortcuts.end())
+    {
+        fromStoredText(it->second, &isValid);
+    }
+    return isValid;
+}
+
+std::map<QString, QList<QKeySequence>> PDFAppCommandRegistry::getActiveShortcuts(const UserShortcuts& userShortcuts) const
+{
+    struct ActiveKey
+    {
+        QKeySequence shortcut;
+        PDFAppCommandScope scope = PDFAppCommandScope::Window;
+    };
+
+    std::map<QString, QList<QKeySequence>> result;
+    std::vector<ActiveKey> activeKeys;
+
+    // The shortcuts of the user first, then the default ones of the commands, which he has not changed
+    for (const bool isUserPass : { true, false })
+    {
+        for (const PDFAppCommand& command : m_commands)
+        {
+            if (isUserShortcut(command.id, userShortcuts) != isUserPass)
+            {
+                continue;
+            }
+
+            for (const QKeySequence& shortcut : getShortcuts(command.id, userShortcuts))
+            {
+                bool isTaken = false;
+                for (const ActiveKey& key : activeKeys)
+                {
+                    if (isScopeConflict(key.scope, command.scope) && isConflict(key.shortcut, shortcut))
+                    {
+                        isTaken = true;
+                        break;
+                    }
+                }
+                if (!isTaken)
+                {
+                    result[command.id] << shortcut;
+                    activeKeys.push_back(ActiveKey{ shortcut, command.scope });
+                }
+            }
+        }
+    }
+    return result;
+}
+
+QKeySequence PDFAppCommandRegistry::getActiveShortcut(const QString& id, const UserShortcuts& userShortcuts) const
+{
+    const std::map<QString, QList<QKeySequence>> activeShortcuts = getActiveShortcuts(userShortcuts);
+    const auto it = activeShortcuts.find(id);
+    return it != activeShortcuts.end() ? it->second.front() : QKeySequence();
 }
 
 bool PDFAppCommandRegistry::isScopeConflict(PDFAppCommandScope first, PDFAppCommandScope second)
@@ -409,6 +464,9 @@ void PDFAppCommands::registerNavigationCommands(PDFAppCommandRegistry* registry)
         QKeySequence(Qt::CTRL | Qt::Key_K), { QStringLiteral("find"), QStringLiteral("tools"), QStringLiteral("commands"), QStringLiteral("settings"), QStringLiteral("help") });
     add(registry, help(), QT_TRANSLATE_NOOP("pdf::PDFAppCommands", "Help"), group, QStringLiteral("help-circle"),
         QKeySequence(Qt::Key_F1), { QStringLiteral("user manual"), QStringLiteral("documentation"), QStringLiteral("guide") });
+    add(registry, shortcuts(), QT_TRANSLATE_NOOP("pdf::PDFAppCommands", "Keyboard shortcuts"), group, QStringLiteral("keyboard"),
+        QKeySequence(Qt::CTRL | Qt::Key_Slash), { QStringLiteral("keys"), QStringLiteral("hotkeys"), QStringLiteral("key bindings"), QStringLiteral("list of shortcuts") },
+        PDFAppCommandScope::Document);
 }
 
 void PDFAppCommands::registerDocumentCommands(PDFAppCommandRegistry* registry)

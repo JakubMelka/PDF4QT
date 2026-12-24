@@ -508,17 +508,46 @@ void PDFAppToolPageGridView::mouseReleaseEvent(QMouseEvent* event)
     }
 }
 
+PDFAppToolKeyGroup PDFAppToolPageGridView::getKeyGroup(const QString& clickTitle, const QString& deleteTitle, const QString& rangeTitle, const QString& toggleTitle)
+{
+    PDFAppToolKeyGroup group(tr("On the pages"), tr("Click a page first"), PDFAppToolKeyGroup::Place::Part);
+    group.add(KeyNavigate, tr("Go to another page"), PDFAppToolKey::getArrows());
+    if (!clickTitle.isEmpty())
+    {
+        group.add(KeyClick, clickTitle, { QKeySequence(Qt::Key_Space) });
+    }
+
+    // The same click with a modifier (keyPressEvent gives it to the tool)
+    if (!rangeTitle.isEmpty())
+    {
+        group.add(KeyClick, rangeTitle, { QKeySequence(Qt::SHIFT | Qt::Key_Space) });
+    }
+    if (!toggleTitle.isEmpty())
+    {
+        group.add(KeyClick, toggleTitle, { QKeySequence(Qt::CTRL | Qt::Key_Space) });
+    }
+    if (!deleteTitle.isEmpty())
+    {
+        group.add(KeyDelete, deleteTitle, { QKeySequence(Qt::Key_Delete) });
+    }
+    return group;
+}
+
 void PDFAppToolPageGridView::keyPressEvent(QKeyEvent* event)
 {
+    // The key without its modifiers: Space with Ctrl or Shift is the click with them (the titles are not read here)
+    const PDFAppToolKeyGroup group = getKeyGroup(QStringLiteral("Click"), QStringLiteral("Delete"));
+    const PDFAppToolKey* key = group.findKey(QKeySequence(Qt::Key(event->key())));
+    const Qt::KeyboardModifiers modifiers = event->modifiers() & ~Qt::KeypadModifier;
     const QModelIndex current = currentIndex();
-    const bool isSpace = event->key() == Qt::Key_Space || event->key() == Qt::Key_Select;
-    if (current.isValid() && isSpace && (event->modifiers() & ~(Qt::ShiftModifier | Qt::ControlModifier | Qt::KeypadModifier)) == Qt::NoModifier)
+    const bool isClick = (key && key->id == KeyClick) || event->key() == Qt::Key_Select;
+    if (current.isValid() && isClick && (modifiers & ~(Qt::ShiftModifier | Qt::ControlModifier)) == Qt::NoModifier)
     {
         queueClick(current.row(), event->modifiers(), false);
         event->accept();
         return;
     }
-    if (current.isValid() && event->key() == Qt::Key_Delete && event->modifiers() == Qt::NoModifier)
+    if (current.isValid() && key && key->id == KeyDelete && modifiers == Qt::NoModifier)
     {
         queueClick(current.row(), Qt::NoModifier, true);
         event->accept();

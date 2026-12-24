@@ -185,6 +185,7 @@ public:
     virtual PDFAppToolCommandState getApplicationCommandState(const QString& commandId) const override;
     virtual void handleApplicationCommand(const QString& commandId) override;
     virtual bool hasOwnTabWalk() const override;
+    virtual std::vector<PDFAppToolKey> getPageKeys() const override;
 
     /// The edited path node (not valid: none)
     const PDFContentNodeReference& getTarget() const { return m_target; }

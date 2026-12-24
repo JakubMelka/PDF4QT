@@ -22,10 +22,12 @@
 
 #include "pdfapptoolgui_preparescans.h"
 #include "pdfappcommand.h"
+#include "pdfappcommandavailability.h"
 #include "pdfappcontext.h"
 #include "pdfappdocument.h"
 #include "pdfapplocale.h"
 #include "pdfappocrannouncer.h"
+#include "pdfappocrkeys.h"
 #include "pdfappocrworkspace.h"
 #include "pdfapppreparecanvas.h"
 #include "pdfapppreparelist.h"
@@ -45,6 +47,7 @@
 #include "pdfocrsettings.h"
 #include "pdfscanpreparationsession.h"
 
+#include <QAction>
 #include <QPushButton>
 #include <QTimer>
 #include <QWidget>
@@ -770,6 +773,7 @@ QWidget* PDFAppToolGUIPrepareScans::createCanvasPage(QWidget* parent)
     PDFAppPreparePageCanvas* canvas = new PDFAppPreparePageCanvas(this, host);
     host->setView(PDFAppPrepareViewKind::Page, canvas);
     m_pageCanvas = canvas;
+    installCanvasKeys(canvas);
 
     // ---- WIRE: the views of PREPVIEWS - the table (r1.2) and the result (r1.3) over the session, children of the host
     // (so in the subtree the shell owns and retires with the tool); the current page both ways, their status texts
@@ -1156,7 +1160,12 @@ PDFAppToolCommandState PDFAppToolGUIPrepareScans::getDocumentCommandState(const 
     const PDFAppPreparePageCanvas* canvas = m_pageCanvas.data();
     const PDFAppPrepareCanvasHost* host = m_canvasZone.data();
     const bool isPageShown = canvas && host && !PDFDeferredDeletion::isRetired(canvas) && host->getCurrentKind() == PDFAppPrepareViewKind::Page && canvas->getShownPage() >= 0;
-    if (!isPageShown || commandId == PDFAppCommands::fitWidth() || commandId == PDFAppCommands::fitHeight())
+    if (commandId == PDFAppCommands::fitWidth() || commandId == PDFAppCommands::fitHeight())
+    {
+        // The page view has no such zoom: it never works in this tool
+        return PDFAppToolCommandState::NeverHere;
+    }
+    if (!isPageShown)
     {
         return PDFAppToolCommandState::Disabled;
     }
@@ -1199,6 +1208,159 @@ bool PDFAppToolGUIPrepareScans::handleDocumentCommand(const QString& commandId)
         canvas->fitPage();
     }
     return true;
+}
+
+QString PDFAppToolGUIPrepareScans::getDocumentCommandReason(const QString& commandId) const
+{
+    const PDFAppPrepareCanvasHost* host = m_canvasZone.data();
+    if (!m_session || m_session->getPageCount() <= 0)
+    {
+        return PDFAppCommandReasons::noPages();
+    }
+    if (host && host->getCurrentKind() != PDFAppPrepareViewKind::Page)
+    {
+        return tr("Return to the page view first");
+    }
+    if (commandId == PDFAppCommands::zoomIn())
+    {
+        return tr("Largest zoom");
+    }
+    if (commandId == PDFAppCommands::zoomOut())
+    {
+        return tr("Smallest zoom");
+    }
+    return BaseClass::getDocumentCommandReason(commandId);
+}
+
+QString PDFAppToolGUIPrepareScans::getConfirmRefusalReason() const
+{
+    // The status bar says the same in a sentence (getConfirmDisabledReason)
+    if (isOwnRunActive())
+    {
+        return PDFAppCommandReasons::operationRunning();
+    }
+    if (m_session && m_session->getForecast().outcome.isDone() && !m_session->getForecast().canPrepare())
+    {
+        return tr("No page would change");
+    }
+    return BaseClass::getConfirmRefusalReason();
+}
+
+std::vector<PDFAppToolKeyGroup> PDFAppToolGUIPrepareScans::getKeyGroups() const
+{
+    using K = PDFAppOcrKeys;
+    std::vector<PDFAppToolKeyGroup> groups = { PDFAppToolKeyGroup::createToolGroup() };
+    const PDFAppPrepareCanvasHost* host = m_canvasZone.data();
+    if (!m_session || !host || PDFDeferredDeletion::isRetired(this))
+    {
+        return groups;
+    }
+
+    if (host->getCurrentKind() == PDFAppPrepareViewKind::Table)
+    {
+        // The detection locks the values of the table, not its order
+        PDFAppToolKeyGroup group = K::getKeyGroup(K::Part::PrepareTable);
+        for (PDFAppToolKey& key : group.keys)
+        {
+            key.setAvailable(key.id != K::EditSkew || !isOwnRunActive(), PDFAppCommandReasons::operationRunning());
+        }
+        groups.push_back(std::move(group));
+    }
+    else if (host->getCurrentKind() == PDFAppPrepareViewKind::Page)
+    {
+        const bool hasPage = m_pageCanvas && m_pageCanvas->getShownPage() >= 0;
+        const PDFScanPreparationPageSettings settings = hasPage ? m_session->getPageSettings(m_pageCanvas->getShownPage()) : PDFScanPreparationPageSettings();
+        const bool isManualCrop = settings.cropMode == PDFScanPreparationPageSettings::CropMode::Manual && settings.manualCrop.isValid();
+        PDFAppToolKeyGroup group = K::getKeyGroup(K::Part::PreparePage);
+        for (PDFAppToolKey& key : group.keys)
+        {
+            switch (key.id)
+            {
+                case K::ZoomIn:
+                case K::ZoomOut:
+                {
+                    const QString commandId = key.id == K::ZoomIn ? PDFAppCommands::zoomIn() : PDFAppCommands::zoomOut();
+                    key.setAvailable(getDocumentCommandState(commandId) == PDFAppToolCommandState::Enabled, getDocumentCommandReason(commandId));
+                    break;
+                }
+
+                case K::FitPage:
+                    break;
+
+                case K::Move:
+                case K::Resize:
+                    key.setAvailable(isManualCrop && !isOwnRunActive(), isOwnRunActive() ? PDFAppCommandReasons::operationRunning() : tr("Choose the crop Manual first"));
+                    break;
+
+                default:
+                    key.setAvailable(!isOwnRunActive(), PDFAppCommandReasons::operationRunning());
+                    break;
+            }
+        }
+        if (!hasPage)
+        {
+            group.setUnavailable(PDFAppCommandReasons::noPages());
+        }
+        groups.push_back(std::move(group));
+    }
+    groups.push_back(getEditingKeyGroup(K::getKeyGroup(K::Part::PrepareList)));
+    return groups;
+}
+
+QList<QKeySequence> PDFAppToolGUIPrepareScans::getFitPageShortcuts() const
+{
+    const PDFAppContext* context = getContext();
+    const PDFAppCommandRegistry* registry = context ? context->getCommandRegistry() : nullptr;
+    if (!registry)
+    {
+        return QList<QKeySequence>();
+    }
+
+    PDFAppCommandRegistry::UserShortcuts userShortcuts;
+    if (context->getDatabase())
+    {
+        PDFDatabaseError error;
+        userShortcuts = context->getShortcuts().getShortcuts(&error);
+        if (error.isError())
+        {
+            userShortcuts.clear();
+        }
+    }
+
+    const std::map<QString, QList<QKeySequence>> activeShortcuts = registry->getActiveShortcuts(userShortcuts);
+    const auto it = activeShortcuts.find(PDFAppCommands::fitPage());
+    return it != activeShortcuts.end() ? it->second : QList<QKeySequence>();
+}
+
+void PDFAppToolGUIPrepareScans::onShortcutsChanged()
+{
+    // The key changed in Settings works at once also in an open tool
+    if (QAction* action = m_pageCanvas ? m_pageCanvas->findChild<QAction*>(QStringLiteral("preparePageKey:") + PDFAppCommands::fitPage(), Qt::FindDirectChildrenOnly) : nullptr)
+    {
+        action->setShortcuts(getFitPageShortcuts());
+    }
+}
+
+void PDFAppToolGUIPrepareScans::installCanvasKeys(QWidget* canvas)
+{
+    followShortcuts();
+
+    // A child of the page view (closed with it)
+    QAction* action = new QAction(canvas);
+    action->setObjectName(QStringLiteral("preparePageKey:") + PDFAppCommands::fitPage());
+    action->setShortcuts(getFitPageShortcuts());
+    action->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+    canvas->addAction(action);
+    PDFDeferredDeletion::connect(action, &QAction::triggered, this, &PDFAppToolGUIPrepareScans::onFitPageTriggered);
+}
+
+void PDFAppToolGUIPrepareScans::onFitPageTriggered()
+{
+    // As the command of the application: the page view zooms itself (the last call)
+    if (!PDFDeferredDeletion::isRetired(this))
+    {
+        handleDocumentCommand(PDFAppCommands::fitPage());
+    }
 }
 
 QString PDFAppToolGUIPrepareScans::getOwnTabPageText() const

@@ -314,9 +314,16 @@ QList<PDFRowDelegate::Action> PDFAppMeasureListDelegate::getActions(const QStyle
     remove.id = RemoveAction;
     remove.rect = PDFComponentPainter::getTileRowEndIconRect(QRectF(option.rect), getContent(index), getItemState(option, index));
     remove.text = tr("Remove the measurement");
-    remove.shortcut = QKeySequence(Qt::Key_Delete);
+    remove.shortcut = getKeyGroup().keys.front().sequences.front();
     actions.append(remove);
     return actions;
+}
+
+PDFAppToolKeyGroup PDFAppMeasureListDelegate::getKeyGroup()
+{
+    PDFAppToolKeyGroup group(tr("In the list of the measurements"), tr("Click a measurement first"), PDFAppToolKeyGroup::Place::Part);
+    group.add(RemoveAction, tr("Remove the measurement"), { QKeySequence(Qt::Key_Delete) });
+    return group;
 }
 
 // ------------------------------------------------------------------ PDFAppMeasureListView
@@ -1569,6 +1576,31 @@ bool PDFAppToolGUIMeasure::isConfirmEnabled() const
 {
     // 471:5975: Default while temporary measurements exist and they can be written (473:90704 Disabled)
     return BaseClass::isConfirmEnabled() && !m_measurements.empty() && canWriteAnnotations();
+}
+
+QString PDFAppToolGUIMeasure::getConfirmRefusalReason() const
+{
+    if (!canWriteAnnotations())
+    {
+        return tr("Annotations not allowed");
+    }
+    return m_measurements.empty() ? tr("No temporary measurement") : BaseClass::getConfirmRefusalReason();
+}
+
+std::vector<PDFAppToolKeyGroup> PDFAppToolGUIMeasure::getKeyGroups() const
+{
+    std::vector<PDFAppToolKeyGroup> groups = { PDFAppToolKeyGroup::createToolGroup() };
+    if (const PDFAppMeasureOverlay* overlay = m_overlay.data())
+    {
+        groups.push_back(overlay->getCurrentKeyGroup());
+    }
+    PDFAppToolKeyGroup listGroup = PDFAppMeasureListDelegate::getKeyGroup();
+    if (!m_listModel || m_listModel->rowCount() == 0)
+    {
+        listGroup.setUnavailable(tr("Nothing measured yet"));
+    }
+    groups.push_back(getEditingKeyGroup(std::move(listGroup)));
+    return groups;
 }
 
 bool PDFAppToolGUIMeasure::hasUnsavedWork() const

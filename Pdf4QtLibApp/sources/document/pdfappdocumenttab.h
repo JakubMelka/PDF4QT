@@ -150,6 +150,10 @@ public:
     virtual bool executeCommand(const QString& commandId) override;
     virtual bool isCommandEnabled(const QString& commandId) const override;
     virtual bool isCommandChecked(const QString& commandId) const override;
+    virtual PDFAppCommandAvailability getCommandAvailability(const QString& commandId) const override;
+    virtual QList<QKeySequence> getToolShortcuts() const override;
+    virtual PDFDocumentToolShell* getToolShell() const override;
+    virtual std::vector<PDFAppToolKeyGroup> getCanvasKeyGroups() const override;
 
     /// Starts the save of the document by package E. \returns false, when the
     /// document cannot be saved now (then no signal saveFinished comes).
@@ -183,6 +187,11 @@ private:
     void onLockChanged();
     void onHandlerStateChanged();
     void onCurrentPageChanged();
+
+    /// The command acts on the view of the document, which another page of the tab covers now (Document properties):
+    /// its action and shortcut are off - Ctrl++ would zoom a page the user does not see - and the dialog Keyboard
+    /// shortcuts does not list it. executeCommand of the application itself (an assistant) still runs it.
+    bool isHiddenViewCommand(const QString& commandId) const;
     void onPasswordEntered(const QString& password);
     void onStateScreenCloseRequested();
     void onUnlockRequested();

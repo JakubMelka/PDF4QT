@@ -26,6 +26,7 @@
 #include "pdfappcontext.h"
 #include "pdfappdocument.h"
 #include "pdfappdocumentpanels_attachments.h"
+#include "pdfappdocumentpermissions.h"
 #include "pdfappdocumentregistry.h"
 #include "pdfappdocumenttab.h"
 #include "pdfappfiledrop.h"
@@ -1256,6 +1257,39 @@ bool PDFAppDocumentFileCommandHandler::isEnabled(const QString& commandId) const
         return !document->getFilePath().isEmpty();
     }
     return false;
+}
+
+PDFAppCommandAvailability PDFAppDocumentFileCommandHandler::getRefusal(const QString& commandId) const
+{
+    const PDFAppDocument* document = getDocument();
+    const PDFAppCommandAvailability running = PDFAppCommandAvailability::unavailable(PDFAppCommandReasons::operationRunning());
+    if (commandId == PDFAppCommands::save())
+    {
+        if (document->isLocked() || document->isPagedXFA())
+        {
+            return PDFAppCommandAvailability::unavailable(PDFAppCommandReasons::documentLocked());
+        }
+        return m_saver && m_saver->isRunning() ? running : PDFAppCommandAvailability::unavailable(tr("No changes to save"));
+    }
+    if (commandId == PDFAppCommands::print())
+    {
+        if (document->getPageCount() == 0)
+        {
+            return PDFAppCommandAvailability::unavailable(PDFAppCommandReasons::noPages());
+        }
+        const bool isPermitted = PDFAppDocumentPermissions::isAvailable(document->getDocument().data(), PDFAppPermissionRequest::create(PDFAppPermissionAction::Print));
+        return isPermitted ? running : PDFAppCommandAvailability::unavailable(PDFAppCommandReasons::noPermission());
+    }
+    if (commandId == PDFAppCommands::sendMail())
+    {
+        // No e-mail application of the system
+        return m_sendMail && m_sendMail->isAvailable() ? running : PDFAppCommandAvailability::neverHere();
+    }
+    if (commandId == PDFAppCommands::autoRefresh())
+    {
+        return PDFAppCommandAvailability::unavailable(PDFAppCommandReasons::saveDocumentFirst());
+    }
+    return running;
 }
 
 bool PDFAppDocumentFileCommandHandler::isChecked(const QString& commandId) const

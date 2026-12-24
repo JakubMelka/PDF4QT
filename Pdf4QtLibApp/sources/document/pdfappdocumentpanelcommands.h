@@ -51,6 +51,11 @@ public:
     virtual void execute(const QString& commandId) override;
     virtual bool isEnabled(const QString& commandId) const override;
 
+protected:
+    virtual PDFAppCommandAvailability getRefusal(const QString& commandId) const override;
+
+public:
+
     /// Rotates the pages by 90 degrees (right = clockwise) as one undo step;
     /// false, when the document cannot be changed
     bool rotatePages(const std::vector<PDFInteger>& pages, bool isRight);

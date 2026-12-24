@@ -416,6 +416,8 @@ public:
     virtual QString getConfirmText() const override;
     virtual QString getConfirmIconName() const override;
     virtual bool isConfirmEnabled() const override;
+    virtual QString getConfirmRefusalReason() const override;
+    virtual std::vector<PDFAppToolKeyGroup> getKeyGroups() const override;
     virtual QString getStatusText() const override;
 
     /// Esc (owner 2026-11-17): the crop mode ends without Apply Crop (336:3159); the tool stays (a drag
@@ -579,6 +581,10 @@ private:
     void onListDestroyed();
     void onImageRowClicked(const QString& inputId);
     void onImageLinkActivated(const QString& inputId);
+
+    /// Delete on a row: the selected images with a selected row, else the image of the row; not in the crop mode
+    /// (336:3159: only the button Crop is active)
+    void onImageRemoveRequested(const QString& inputId);
     void onAddFilesRowClicked();
     void onPasteRowClicked();
     void onSortRowClicked();

@@ -303,6 +303,11 @@ public:
     /// change the selection and end the mode; zadani_gui.md 4.20, no trap of the keyboard). Default: false.
     virtual bool hasOwnTabWalk() const;
 
+    /// The keys keyPress takes for a work of this tool (Enter finishes the path of the pen) with their state of now,
+    /// for the dialog Keyboard shortcuts (PDFAppEditContentKeyboard::getKeyGroups): they stand in the group On the
+    /// page in place of what the tool Select does by the same keys. No side effects. Default: none.
+    virtual std::vector<PDFAppToolKey> getPageKeys() const;
+
 protected:
     /// Asks the scene to repaint the preview of the tool and the controller to tell the changed
     /// status text, mode label and cursor (PDFAppEditContentToolController::stateChanged, from

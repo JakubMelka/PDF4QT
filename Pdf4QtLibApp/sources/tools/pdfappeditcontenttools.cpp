@@ -99,6 +99,11 @@ bool PDFAppEditContentTool::hasOwnTabWalk() const
     return false;
 }
 
+std::vector<PDFAppToolKey> PDFAppEditContentTool::getPageKeys() const
+{
+    return std::vector<PDFAppToolKey>();
+}
+
 PDFAppEditContentTool::~PDFAppEditContentTool() = default;
 
 // ---------------------------------------------------------------- snapping (stage E3, real code of the skeleton)

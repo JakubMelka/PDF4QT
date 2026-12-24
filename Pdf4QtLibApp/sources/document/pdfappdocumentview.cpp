@@ -1505,17 +1505,52 @@ void PDFAppDocumentView::updateCanvasShortcuts()
     }
     m_userShortcuts = std::move(userShortcuts);
 
+    // Two actions with one key would both stop working: the keys, which really run their command
+    // (getActiveShortcuts), without the fixed keys of an open tool
+    const std::map<QString, QList<QKeySequence>> activeShortcuts = registry->getActiveShortcuts(m_userShortcuts);
     for (const auto& item : m_canvasActions)
     {
         if (item.second)
         {
-            item.second->setShortcuts(registry->getShortcuts(item.first, m_userShortcuts));
+            const auto it = activeShortcuts.find(item.first);
+            QList<QKeySequence> shortcuts = it != activeShortcuts.end() ? it->second : QList<QKeySequence>();
+            for (const QKeySequence& toolShortcut : m_toolShortcuts)
+            {
+                shortcuts.removeAll(toolShortcut);
+            }
+            item.second->setShortcuts(shortcuts);
         }
     }
+    updateEngineKeys();
 
     if (m_toolbar)
     {
         m_toolbar->updateCommandToolTips();
+    }
+}
+
+void PDFAppDocumentView::updateEngineKeys()
+{
+    using C = PDFAppCommands;
+    using KeyCommand = PDFWidgetAnnotationManager::KeyCommand;
+
+    // With a selected annotation the engine handles these commands before the actions: by the keys, which the commands
+    // really have. A key the user gave to another command or removed does nothing in the engine.
+    const std::pair<KeyCommand, QString> commands[] = { { KeyCommand::Copy, C::copy() }, { KeyCommand::Cut, C::cut() },
+                                                        { KeyCommand::Paste, C::paste() }, { KeyCommand::SelectAll, C::selectAll() },
+                                                        { KeyCommand::Delete, C::deleteSelection() }, { KeyCommand::Properties, C::annotationProperties() } };
+    for (const auto& [keyCommand, commandId] : commands)
+    {
+        const QAction* action = getCanvasAction(commandId);
+        const QList<QKeySequence> shortcuts = action ? action->shortcuts() : QList<QKeySequence>();
+        if (m_annotationManager)
+        {
+            m_annotationManager->setKeySequences(keyCommand, shortcuts);
+        }
+        if (m_toolManager && keyCommand == KeyCommand::Copy)
+        {
+            m_toolManager->setCopyKeySequences(shortcuts);
+        }
     }
 }
 
@@ -1562,7 +1597,10 @@ QString PDFAppDocumentView::formatCommandToolTip(const PDFAppCommandRegistry* re
     }
 
     const QString title = titleOverride.isEmpty() ? command->getTitle() : titleOverride;
-    const QKeySequence shortcut = registry->getShortcut(commandId, userShortcuts);
+    // Only a key, which really runs the command, is shown
+    const std::map<QString, QList<QKeySequence>> activeShortcuts = registry->getActiveShortcuts(userShortcuts);
+    const auto it = activeShortcuts.find(commandId);
+    const QKeySequence shortcut = it != activeShortcuts.end() ? it->second.front() : QKeySequence();
     if (shortcut.isEmpty())
     {
         return isEmptyWithoutShortcut ? QString() : title;
@@ -1767,6 +1805,7 @@ bool PDFAppDocumentView::enterToolMode(const PDFAppToolModeParts& parts)
     const QPointer<QWidget> rightPanelPart = parts.rightPanel;
     const QPointer<PDFAppToolUndoTarget> undoTargetPart = parts.undoTarget;
     const int rightPanelStartWidth = parts.rightPanelStartWidth;
+    const QList<QKeySequence> toolShortcuts = parts.shortcuts;
 
     m_wasFullScreen = m_isFullScreen;
     if (m_isFullScreen)
@@ -1839,6 +1878,8 @@ bool PDFAppDocumentView::enterToolMode(const PDFAppToolModeParts& parts)
     m_toolPageText.clear();
     m_toolZoomText.clear();
     m_hasToolStatusItems = false;
+    m_toolShortcuts = toolShortcuts;
+    updateCanvasShortcuts();
     installToolParts(livingParts);
 
     // The keys of the mode are bound to the view: a focus outside of it or in a hidden part
@@ -1885,6 +1926,8 @@ void PDFAppDocumentView::leaveToolMode()
     m_toolPageText.clear();
     m_toolZoomText.clear();
     m_hasToolStatusItems = false;
+    m_toolShortcuts.clear();
+    updateCanvasShortcuts();
 
     if (m_toolUndoTarget)
     {

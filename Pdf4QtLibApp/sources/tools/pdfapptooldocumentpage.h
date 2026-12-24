@@ -110,6 +110,7 @@ public:
     /// handleDocumentCommand; zadani_gui.md 4.20, way 2)
     virtual bool isDocumentCommandHandled(const QString& commandId, bool* isEnabled) const override;
     virtual bool handleDocumentCommand(const QString& commandId) override;
+    virtual std::optional<PDFAppCommandAvailability> getDocumentCommandAvailability(const QString& commandId) const override;
 
     /// The save question of the open tool (PDFDocumentToolShell::hasSaveQuestion / requestSaveQuestion; zadani.md KE.3)
     virtual bool hasSaveQuestion() const override;

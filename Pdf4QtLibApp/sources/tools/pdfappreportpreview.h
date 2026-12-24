@@ -39,7 +39,9 @@ namespace pdf
 /// a text, never markup). The widget is the white card of the canvas; its height is the height of its content
 /// (the GUI puts it into a scroll area). A large report is laid out once and drawn lazily - only the blocks in
 /// the rectangle of the paint event; a table shows at most MAXIMUM_TABLE_ROWS rows and a block of code at most
-/// MAXIMUM_CODE_LINES lines with a note "… follow in the saved report" (the saved report is whole). Numbers and
+/// MAXIMUM_CODE_LINES lines with a note "… follow in the saved report" (the saved report is whole). The colors of a
+/// cell (the inks, the colorants) are circles with their values. A cell without a room for its text ends by "…" (the
+/// colors by their number, "+2"); the tooltip and the accessible value have the whole text. Numbers and
 /// dates of the cells by PDFAppToolValueFormatter (PDFAppLocale, O17). GUI thread only.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppReportPreview : public QWidget
 {
@@ -82,12 +84,28 @@ public:
     /// The text of a cell (a number or a date by the formatter of the application)
     QString getCellText(const QVariant& value, const PDFDocumentToolTableColumn& column) const;
 
+    /// The whole text of the preview for a screen reader (the value of its accessible interface): a row of a table is a
+    /// line "<column>: <value>; …"
+    QString getPlainText() const;
+
+    /// A cell of a table, whose text is cut in the preview (the tooltip has it whole)
+    class CutCell
+    {
+    public:
+        QString title;      ///< The title of its column, empty = no cut cell
+        QString text;       ///< Its whole text (empty for a cut title of a column)
+    };
+
+    /// The cut cell at the position (a tooltip, tests)
+    CutCell getCutCellAt(const QPoint& position) const;
+
     virtual QSize sizeHint() const override;
     virtual QSize minimumSizeHint() const override;
     virtual bool hasHeightForWidth() const override { return true; }
     virtual int heightForWidth(int width) const override;
 
 protected:
+    virtual bool event(QEvent* event) override;
     virtual void paintEvent(QPaintEvent* event) override;
     virtual void resizeEvent(QResizeEvent* event) override;
 
@@ -99,6 +117,7 @@ private:
         {
             Title,      ///< The title of the report (Semi Bold 16)
             Heading,    ///< The title of a section (Semi Bold 13)
+            TableTitle, ///< The title of a table, when its section has more tables (Semi Bold 12; owner 2026-12-24)
             Paragraph,  ///< A paragraph (Regular 11, text/tertiary)
             Code,       ///< A block of code (bg/subtle, Regular 12)
             Table       ///< A table (a card with its head)
@@ -119,6 +138,9 @@ private:
     void addSectionBlocks(const PDFDocumentToolTableSection& section, int depth, int width, int* y);
     void paintBlock(QPainter* painter, const Block& block) const;
     void paintTable(QPainter* painter, const Block& block) const;
+
+    /// The place of the text of a cell (row -1 = the head)
+    QRect getCellRect(const Block& block, int row, size_t column) const;
     void onThemeChanged();
 
     PDFDocumentToolTableSection m_report;

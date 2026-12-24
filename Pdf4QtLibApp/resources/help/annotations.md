@@ -56,14 +56,14 @@ The color row of the panel **Annotate** chooses the color; the line above it say
 | **Text box** | Drag a rectangle. In the window **New text box** type the text and choose its font, size, color, alignment and border; the page shows the result at once. **Add** (or **Ctrl+Enter**) adds the text box, **Esc** cancels it |
 | **Comment, Note, Help, Key, Insert, Paragraph, New paragraph** | Sticky notes; they differ only by the icon. Click the place and write the comment into the small window. **Post** (or **Ctrl+Enter**) adds the note, **Esc** adds nothing |
 | **Line** | Click the start and the end. For an arrow, add the arrowhead in [Properties](/help/edit-annotations#properties): **Line end** |
-| **Polyline, Polygon** | Click the points, press **Enter** after the last one. A polygon closes itself |
+| **Polyline, Polygon** | Click at least three points, press **Enter** after the last one. A polygon closes itself |
 | **Rectangle, Ellipse** | Drag a rectangle |
 | **Freehand** | Draw with the mouse |
 | **Stamp** | Click a stamp (for example *Approved*, *Draft*, *Final* or *Confidential*), then click on the page |
 
 **Rectangle**, **Ellipse** and **Polygon** can have a fill: choose **Fill** instead of **Stroke** in the bar of the tool, then its color.
 
-While you draw, the pointer snaps to the edges and the corners of the page and to other annotations; the blue points show where. A right click starts the shape again. The key **C** hides or shows the large cross under the pointer.
+While you draw, the pointer snaps to the edges and the corners of the page and to other annotations; the blue points show where. A right click starts the shape again. The key **C** hides or shows the large cross under the pointer. With a line, a polyline or a polygon, the key **O** turns on or off drawing only horizontal and vertical lines.
 
 Two tiles of **Insert** lead elsewhere: **Page numbers** opens the tool [Add Page Numbers](/help/tool-edit-page-numbers), **Outline item** adds an item of the outline for the place you see, see [Edit notes and the outline](/help/notes-and-outline).
 

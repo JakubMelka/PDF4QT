@@ -22,6 +22,7 @@
 
 #include "pdfapptoolgui_compare.h"
 
+#include "pdfappcommandavailability.h"
 #include "pdfappcomparedifferencemodel.h"
 #include "pdfappcontext.h"
 #include "pdfappdocument.h"
@@ -2318,6 +2319,56 @@ bool PDFAppToolGUICompare::isConfirmEnabled() const
            m_rangeErrors[0].isEmpty() && m_rangeErrors[1].isEmpty();
 }
 
+QString PDFAppToolGUICompare::getConfirmRefusalReason() const
+{
+    if (!isSlotComparable(OriginalSlot) || !isSlotComparable(RevisedSlot))
+    {
+        return tr("Choose two documents first");
+    }
+    return !m_rangeErrors[0].isEmpty() || !m_rangeErrors[1].isEmpty() ? tr("The pages are not valid") : BaseClass::getConfirmRefusalReason();
+}
+
+PDFAppToolKeyGroup PDFAppToolGUICompare::getKeyGroup()
+{
+    PDFAppToolKeyGroup group = PDFAppToolKeyGroup::createToolGroup();
+    group.add(KeyCompare, tr("Compare the documents"), { QKeySequence(Qt::Key_F5) });
+    group.add(KeyNextDifference, tr("Next difference"), { QKeySequence(Qt::Key_F6) });
+    group.add(KeyPreviousDifference, tr("Previous difference"), { QKeySequence(Qt::SHIFT | Qt::Key_F6) });
+    return group;
+}
+
+std::vector<PDFAppToolKeyGroup> PDFAppToolGUICompare::getKeyGroups() const
+{
+    PDFAppToolKeyGroup group = getKeyGroup();
+    const size_t count = m_hasResult ? m_shownResult.getDifferencesCount() : 0;
+    const QString noDifferenceReason = m_hasResult ? tr("No differences") : tr("Compare the documents first");
+    for (PDFAppToolKey& key : group.keys)
+    {
+        if (m_isRunning)
+        {
+            key.setAvailable(false, PDFAppCommandReasons::operationRunning());
+            continue;
+        }
+        switch (key.id)
+        {
+            case KeyCompare:
+                // The conditions of onConfirmKey
+                key.setAvailable(isConfirmEnabled() && getResultState() != PDFAppToolResultState::Current,
+                                 isConfirmEnabled() ? tr("The result is up to date") : getConfirmRefusalReason());
+                break;
+            case KeyNextDifference:
+                key.setAvailable(canGoToNextDifference(), count == 0 ? noDifferenceReason : tr("This is the last difference"));
+                break;
+            case KeyPreviousDifference:
+                key.setAvailable(canGoToPreviousDifference(), count == 0 ? noDifferenceReason : (m_selected ? tr("This is the first difference") : tr("Select a difference first")));
+                break;
+            default:
+                break;
+        }
+    }
+    return { getEditingKeyGroup(std::move(group)) };
+}
+
 QString PDFAppToolGUICompare::getCancelText() const
 {
     // The own tab: Close (492:18424)
@@ -2817,18 +2868,19 @@ void PDFAppToolGUICompare::createKeyActions()
     m_keyWidget = host->getKeyWidget();
     struct KeyAction
     {
-        QKeySequence key;
+        KeyId id;
         void (PDFAppToolGUICompare::*slot)();
         const char* name;
     };
-    const std::array<KeyAction, 3> actions = { KeyAction{ QKeySequence(Qt::Key_F5), &PDFAppToolGUICompare::onConfirmKey, "compareStartAction" },
-                                               KeyAction{ QKeySequence(Qt::Key_F6), &PDFAppToolGUICompare::onNextClicked, "compareNextAction" },
-                                               KeyAction{ QKeySequence(Qt::SHIFT | Qt::Key_F6), &PDFAppToolGUICompare::onPreviousClicked, "comparePreviousAction" } };
+    const std::array<KeyAction, 3> actions = { KeyAction{ KeyCompare, &PDFAppToolGUICompare::onConfirmKey, "compareStartAction" },
+                                               KeyAction{ KeyNextDifference, &PDFAppToolGUICompare::onNextClicked, "compareNextAction" },
+                                               KeyAction{ KeyPreviousDifference, &PDFAppToolGUICompare::onPreviousClicked, "comparePreviousAction" } };
+    const PDFAppToolKeyGroup keyGroup = getKeyGroup();
     for (const KeyAction& keyAction : actions)
     {
         QAction* action = new QAction(m_keyWidget);
         action->setObjectName(QString::fromLatin1(keyAction.name));
-        action->setShortcut(keyAction.key);
+        action->setShortcuts(std::ranges::find(keyGroup.keys, int(keyAction.id), &PDFAppToolKey::id)->sequences);
         action->setShortcutContext(Qt::WidgetWithChildrenShortcut);
         connect(action, &QAction::triggered, this, keyAction.slot);
         m_keyWidget->addAction(action);

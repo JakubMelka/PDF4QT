@@ -30,13 +30,15 @@ Split divides a document into several PDF files: a file of every page or of ever
 
 **Pages to split** on the left leaves pages out: choose for example **Range** with `5-40`, and only these pages get into the files (see [Choose pages](/help/tools#choose-pages)). It is not shown for **At bookmarks**.
 
+The middle shows the files with their pages. Click a page and go on with the arrow keys, **Page Up**, **Page Down**, **Home** and **End**.
+
 #### Split at selected pages
 
 1. Choose **At selected pages** in the menu **Split**.
 2. Click the gap between two pages. A line shows the cut: a new file starts with the page after it. The color of the dot below each page shows its file.
 3. Click the line to remove the cut. **Clear Cuts** in the toolbar removes all of them.
 
-You can also type the numbers of the pages with which a new file starts into **New file starts at pages** on the right, for example `10, 20, 35`.
+Without the mouse: the arrow keys go to another page, **Space** sets or removes the cut before it (click a page first). You can also type the numbers of the pages with which a new file starts into **New file starts at pages** on the right, for example `10, 20, 35`.
 
 #### Split into chapters
 

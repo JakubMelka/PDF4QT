@@ -24,14 +24,13 @@
 #define PDFAPPEDITCONTENTKEYBOARD_H
 
 #include "pdfappglobal.h"
-#include "pdfappeditcontentcards.h"
+#include "pdfapptoolkeys.h"
 #include "pdfdeferreddeletion.h"
 
 #include <QObject>
 #include <QPointer>
 #include <QString>
 
-#include <utility>
 #include <vector>
 
 class QAction;
@@ -40,13 +39,13 @@ class QWidget;
 namespace pdf
 {
 
+class PDFAppEditContentActionEntry;
 class PDFAppEditContentContext;
 class PDFAppEditContentRegistry;
-class PDFKeyValueList;
 
 // Edit Content, stage E1, package P14 (GUI of the tool, shell, keys). Plan: zadani_gui.md 4.20
-// (keys: way 3, the list of the keys), 4.23 (F6 between the regions), KE.22, KE.23; the frame
-// edit-content-v2-keyboard.
+// (keys: way 3), 4.23 (F6 between the regions), KE.23. The list of the keys is the dialog Keyboard shortcuts
+// of the application (PDFAppShortcutsDialog), it replaced the card Keyboard of KE.22.
 
 /// The shortcuts of the tool with a modifier (zadani_gui.md 4.20, way 3) and the walk between
 /// the regions of the window.
@@ -62,7 +61,7 @@ class PDFKeyValueList;
 ///   controller. The commands of the application (way 2) are PDFDocumentToolGUI::
 ///   handleDocumentCommand of the GUI of the tool.
 /// - This file also registers the action entries of P14 (Preview, Keyboard Shortcuts, Clear
-///   Page) and the entry of the card Keyboard - registerParts.
+///   Page) - registerParts.
 ///
 /// Threads and ownership: a child of the GUI of the tool (it lives as long as the tool), GUI
 /// thread. The key widget is foreign (the view of the document): held by a QPointer; its
@@ -90,10 +89,31 @@ public:
     /// The entries of this file for the registry (see the class)
     static void registerParts(PDFAppEditContentRegistry* registry);
 
-    /// The rows of the card Keyboard for the registry (edit-content-v2-keyboard; P14's own files and tests): the
-    /// keys of the canvas of the tool Select (when it is registered), the shortcuts of the action entries, the
-    /// letters of the tools, Preview and F6 - (key text, description), translated
-    static std::vector<std::pair<QString, QString>> getKeyRows(const PDFAppEditContentRegistry& registry);
+    /// The keys of the tool for the dialog Keyboard shortcuts (PDFDocumentToolGUI::getKeyGroups; frame
+    /// shortcuts-dialog-tool-many): Tools (the letters of the tool entries and the keys of the canvas of the action
+    /// entries), On the page (the keys of the tool Select, when it is registered), Arrange (the shortcuts of the action
+    /// entries), In the tool (F6 and the shortcuts of the menu View) and the groups of the tab entries - of the registry
+    /// of the context, with what can run now. The sequences of Arrange and of In the tool do not depend on the state.
+    static std::vector<PDFAppToolKeyGroup> getKeyGroups(const PDFAppEditContentContext* context);
+
+    /// The keys of the walk between the regions (F6, Shift+F6): the actions of install and the group In the tool
+    static std::vector<PDFAppToolKey> getRegionKeys();
+
+    /// Why the page cannot be edited now (Preview, a read-only page, a run), empty = it can
+    static QString getEditingRefusalReason(const PDFAppEditContentContext* context);
+
+    /// Why the action entry, which is hidden or disabled now, cannot run (the gray rows of the dialog Keyboard
+    /// shortcuts), empty = no special reason
+    static QString getRefusalReason(const PDFAppEditContentContext* context, const PDFAppEditContentActionEntry& entry);
+
+    /// The same for a command of the application, which the active tool or an action entry answers
+    /// (PDFDocumentToolGUI::getDocumentCommandReason)
+    static QString getCommandRefusalReason(const PDFAppEditContentContext* context, const QString& commandId);
+
+    /// Why the key of a command does not run it now: while a text is typed, a key without Ctrl writes its character and
+    /// Home, End, Page Up and Page Down move the caret (PDFDocumentToolGUI::getCommandKeyReason). Empty = it runs it,
+    /// as Ctrl+C or Delete, which the typing answers itself.
+    static QString getCommandKeyReason(const PDFAppEditContentContext* context, const QString& commandId, const QKeySequence& sequence);
 
     /// The identifiers of the action entries of this file, which answer the commands of the application
     /// (zadani_gui.md 4.20, way 2): "command." + the identifier of the command (tests)
@@ -117,33 +137,6 @@ private:
     QPointer<PDFAppEditContentContext> m_context;
     QPointer<QWidget> m_keyWidget;
     std::vector<QPointer<QAction>> m_actions;
-};
-
-/// The card Keyboard of the right panel (edit-content-v2-keyboard; zadani.md KE.22: Ctrl+/ or View > Keyboard
-/// Shortcuts): the list of the keys of the tool (PDFAppEditContentKeyboard::getKeyRows) and the link Close. Shown
-/// while the card is requested (PDFAppEditContentContext::isCardRequested); the cards of the selection stay.
-///
-/// Threads and ownership: a part - a card of the stack (PDFAppEditContentCard). GUI thread.
-class PDF4QTLIBAPPSHARED_EXPORT PDFAppEditContentKeyboardCard : public PDFAppEditContentCard
-{
-    Q_OBJECT
-
-private:
-    using BaseClass = PDFAppEditContentCard;
-
-public:
-    explicit PDFAppEditContentKeyboardCard(PDFAppEditContentContext* context, QWidget* parent);
-    virtual ~PDFAppEditContentKeyboardCard() override;
-
-    virtual void updateCard() override;
-
-    /// The list of the keys (tests)
-    PDFKeyValueList* getList() const { return m_list.data(); }
-
-private:
-    void onCloseClicked();
-
-    QPointer<PDFKeyValueList> m_list;
 };
 
 }   // namespace pdf

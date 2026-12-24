@@ -94,6 +94,7 @@ public:
     virtual QString getInitialSidebarPanel() const override;
     virtual QString getConfirmIconName() const override;
     virtual bool isConfirmEnabled() const override;
+    virtual QString getConfirmRefusalReason() const override;
     virtual QString getStatusDetailText() const override;
     virtual void onParametersChanged(const QString& name) override;
     virtual void onRunNotAccepted(const PDFDocumentToolResult& result) override;

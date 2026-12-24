@@ -77,8 +77,9 @@ The settings are the same for all pages. **Original size** and **Fit to image** 
 | Ctrl+Alt+I | Adds image files |
 | Ctrl+V | Pastes the picture from the clipboard |
 | Alt+Up, Alt+Down | Moves the image in the list |
-| Delete | Removes the image from the list |
-| Arrows, with Ctrl by ten pixels | Move the crop frame; with Shift they change its size |
+| Delete, Backspace | Removes the selected images from the list |
+| Arrows, with Ctrl by ten pixels | Move the crop frame; with Shift they change its size (click the frame first) |
+| Esc in the crop | Leaves the crop without a change |
 
 **Undo** and **Redo** in the toolbar go through every change of the images and of the settings.
 

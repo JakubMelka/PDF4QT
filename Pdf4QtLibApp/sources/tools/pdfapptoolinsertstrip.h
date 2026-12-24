@@ -25,6 +25,7 @@
 
 #include "pdfappglobal.h"
 #include "pdfappdocumentpanels_thumbnails.h"
+#include "pdfapptoolkeys.h"
 
 #include "pdfdocument.h"
 
@@ -103,6 +104,9 @@ public:
     explicit PDFAppInsertPositionStrip(QWidget* parent);
     virtual ~PDFAppInsertPositionStrip() override;
 
+    /// The keys of the strip: its handler and the list of the dialog Keyboard shortcuts of the tools with it
+    static PDFAppToolKeyGroup getKeyGroup();
+
     /// The document and its view (the pictures follow the settings of its canvas and the
     /// states of its layers)
     void setDocument(PDFDocumentPointer document, const QString& documentId, PDFAppDocumentView* view);
@@ -180,6 +184,16 @@ protected:
     virtual void changeEvent(QEvent* event) override;
 
 private:
+    /// Ids of the keys of getKeyGroup
+    enum KeyId
+    {
+        KeyMoveByPage,
+        KeyMoveByRow,
+        KeyMoveByScreen,
+        KeyMoveToStart,
+        KeyMoveToEnd
+    };
+
     /// What the places of the tiles follow from
     struct Geometry
     {

@@ -31,6 +31,7 @@
 #include "pdfappdocumentsave.h"
 #include "pdfappdocumenttab.h"
 #include "pdfappdocumentview.h"
+#include "pdfappdocumentviewcommands.h"
 #include "pdfappmainwindow.h"
 #include "pdfapppage.h"
 #include "pdfapppagelayout.h"
@@ -61,6 +62,7 @@
 #include <QTimer>
 
 #include <algorithm>
+#include <functional>
 
 namespace pdf
 {
@@ -724,6 +726,7 @@ bool PDFDocumentToolShell::enter()
     parts.rightPanel = m_rightPanel;
     parts.undoTarget = getUndoTarget();
     parts.rightPanelStartWidth = m_gui->getRightPanelStartWidth();
+    parts.shortcuts = getFixedShortcuts();
 
     m_host->saveViewState();
 
@@ -1179,7 +1182,127 @@ PDFAppToolCommandState PDFDocumentToolShell::getGUICommandState(const QString& c
     {
         return PDFAppToolCommandState::NotHandled;
     }
-    return m_gui->getDocumentCommandState(commandId);
+
+    const PDFAppToolCommandState state = m_gui->getDocumentCommandState(commandId);
+    if (state == PDFAppToolCommandState::NotHandled && PDFAppDocumentViewCommandHandler::isCanvasCommand(commandId))
+    {
+        // The canvas page of the tool hides the canvas of the document: a command acting on it would change what the
+        // user does not see (Rotate view in Edit Content turned the hidden page)
+        const PDFAppDocumentView* view = m_host ? m_host->getView() : nullptr;
+        if (view && view->isToolCanvasPageShown())
+        {
+            return PDFAppToolCommandState::NeverHere;
+        }
+    }
+    return state;
+}
+
+std::optional<PDFAppCommandAvailability> PDFDocumentToolShell::getDocumentCommandAvailability(const QString& commandId) const
+{
+    switch (getDocumentCommandState(commandId))
+    {
+        case PDFAppToolCommandState::Enabled:
+            return PDFAppCommandAvailability::available();
+
+        case PDFAppToolCommandState::NeverHere:
+            return PDFAppCommandAvailability::neverHere();
+
+        case PDFAppToolCommandState::Disabled:
+            return PDFAppCommandAvailability::unavailable(m_state != State::Editing ? PDFAppCommandReasons::operationRunning() : m_gui->getDocumentCommandReason(commandId));
+
+        case PDFAppToolCommandState::NotHandled:
+            break;
+    }
+    return std::nullopt;
+}
+
+std::vector<PDFAppToolKeyGroup> PDFDocumentToolShell::getKeyGroups() const
+{
+    if (!m_gui || m_state == State::Created || m_state == State::Closed || PDFDeferredDeletion::isRetired(this))
+    {
+        return std::vector<PDFAppToolKeyGroup>();
+    }
+
+    std::vector<PDFAppToolKeyGroup> groups = m_gui->getKeyGroups();
+    auto toolGroup = std::find_if(groups.begin(), groups.end(), std::mem_fn(&PDFAppToolKeyGroup::isToolGroup));
+    if (toolGroup == groups.end())
+    {
+        toolGroup = groups.insert(groups.begin(), PDFAppToolKeyGroup::createToolGroup());
+    }
+
+    // Ctrl+Enter: the text of the confirm button; gray under the conditions, under which confirm does nothing
+    const bool isRunning = m_state == State::Running || isOwnRunActive();
+    if (m_gui->isConfirmShown())
+    {
+        PDFAppToolKey confirmKey;
+        confirmKey.title = m_gui->getConfirmText();
+        confirmKey.sequences = { QKeySequence(Qt::CTRL | Qt::Key_Return), QKeySequence(Qt::CTRL | Qt::Key_Enter) };
+        if (isRunning || m_state != State::Editing)
+        {
+            confirmKey.setAvailable(false, PDFAppCommandReasons::operationRunning());
+        }
+        else if (m_isPermissionRefused)
+        {
+            confirmKey.setAvailable(false, PDFAppCommandReasons::noPermission());
+        }
+        else if (m_resultState == PDFAppToolResultState::Current)
+        {
+            confirmKey.setAvailable(false, tr("The result is up to date"));
+        }
+        else if (!m_gui->isConfirmEnabled())
+        {
+            confirmKey.setAvailable(false, m_gui->getConfirmRefusalReason());
+        }
+        toolGroup->keys.insert(toolGroup->keys.begin(), std::move(confirmKey));
+    }
+
+    // Esc last, unless the tool says itself what it does
+    const QKeySequence escape(Qt::Key_Escape);
+    bool isEscapeListed = false;
+    for (const PDFAppToolKeyGroup& group : groups)
+    {
+        isEscapeListed = isEscapeListed || group.findKey(escape);
+    }
+    if (!isEscapeListed)
+    {
+        // The order of onEscape: a drawing, a mode or a selection of the tool ends first, the tool stays open
+        const bool isStepBack = m_state == State::Editing && !m_gui->getEscapeModeHint().isEmpty();
+        toolGroup->add(isStepBack ? tr("One step back") : (isRunning ? tr("Stop") : tr("Close the tool")), escape);
+    }
+    return groups;
+}
+
+QString PDFDocumentToolShell::getCommandKeyReason(const QString& commandId, const QKeySequence& sequence) const
+{
+    return m_gui && m_state == State::Editing && !PDFDeferredDeletion::isRetired(this) ? m_gui->getCommandKeyReason(commandId, sequence) : QString();
+}
+
+QList<QKeySequence> PDFDocumentToolShell::getFixedShortcuts() const
+{
+    QList<QKeySequence> sequences = { QKeySequence(Qt::Key_Escape), QKeySequence(Qt::CTRL | Qt::Key_Return), QKeySequence(Qt::CTRL | Qt::Key_Enter) };
+    if (!m_gui)
+    {
+        return sequences;
+    }
+
+    for (const PDFAppToolKeyGroup& group : m_gui->getKeyGroups())
+    {
+        if (group.place != PDFAppToolKeyGroup::Place::Tool)
+        {
+            continue;
+        }
+        for (const PDFAppToolKey& key : group.keys)
+        {
+            for (const QKeySequence& sequence : key.sequences)
+            {
+                if (!sequences.contains(sequence))
+                {
+                    sequences << sequence;
+                }
+            }
+        }
+    }
+    return sequences;
 }
 
 PDFAppToolCommandState PDFDocumentToolShell::getDocumentCommandState(const QString& commandId) const

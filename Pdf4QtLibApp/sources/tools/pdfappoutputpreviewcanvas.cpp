@@ -232,20 +232,23 @@ void PDFAppOutputPreviewCanvas::paintEvent(QPaintEvent* event)
     painter.fillRect(rect(), PDFThemeManager::getInstance()->getColor(PDFThemeColors::BgTrack));
 }
 
+PDFAppToolKeyGroup PDFAppOutputPreviewCanvas::getKeyGroup()
+{
+    PDFAppToolKeyGroup group(tr("On the page"), tr("Click the page first"), PDFAppToolKeyGroup::Place::Canvas);
+    group.add(KeyPreviousPage, tr("Previous page"), { QKeySequence(Qt::Key_PageUp) });
+    group.add(KeyNextPage, tr("Next page"), { QKeySequence(Qt::Key_PageDown) });
+    return group;
+}
+
 void PDFAppOutputPreviewCanvas::keyPressEvent(QKeyEvent* event)
 {
-    switch (event->key())
+    const PDFAppToolKeyGroup group = getKeyGroup();
+    if (const PDFAppToolKey* key = group.findKey(event))
     {
-        case Qt::Key_PageUp:
-            event->accept();
-            Q_EMIT pageStepRequested(-1);
-            return;
-        case Qt::Key_PageDown:
-            event->accept();
-            Q_EMIT pageStepRequested(1);
-            return;
-        default:
-            break;
+        // The last call
+        event->accept();
+        Q_EMIT pageStepRequested(key->id == KeyPreviousPage ? -1 : 1);
+        return;
     }
     BaseClass::keyPressEvent(event);
 }

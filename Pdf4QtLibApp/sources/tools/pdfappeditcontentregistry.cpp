@@ -130,9 +130,10 @@ bool PDFAppEditContentTabEntry::isNodesDropTargetAt(const PDFAppEditContentConte
     return false;
 }
 
-std::vector<std::pair<QKeySequence, QString>> PDFAppEditContentTabEntry::getKeyRows() const
+std::optional<PDFAppToolKeyGroup> PDFAppEditContentTabEntry::getKeyGroup(const PDFAppEditContentContext* context) const
 {
-    return { };
+    Q_UNUSED(context);
+    return std::nullopt;
 }
 
 PDFAppEditContentServiceEntry::~PDFAppEditContentServiceEntry() = default;
@@ -400,10 +401,10 @@ int PDFAppEditContentCardIds::getOrder(const QString& cardId)
     // of the reading order with the cards of a tag and of the artifacts (each of the three stands alone, see
     // PDFAppEditContentCardEntry::isExclusive). The orders are 100 apart from the top: the numbers of the cards
     // behind a new one grew with stage E5 - nobody may store an order.
-    static constexpr std::array<const char*, 27> ORDER = {
+    static constexpr std::array<const char*, 26> ORDER = {
         SELECTION, LOCKED_OBJECT, TAG_ACTIONS, ANNOTATIONS, GLYPH, NODE, CLIPPING, IMAGE, PLACING, CROP, SHARED_CONTENT, SHADING, TEXT,
         FILL_AND_STROKE, TILING_PATTERN, TRANSPARENCY, PRINT_PRODUCTION, POSITION_AND_SIZE, LAYER_AND_TAG, ARRANGE, LAYER, TAG, ARTIFACT,
-        READING_ORDER, GRID_AND_UNITS, PREVIEW, KEYBOARD
+        READING_ORDER, GRID_AND_UNITS, PREVIEW
     };
 
     for (size_t i = 0; i < ORDER.size(); ++i)

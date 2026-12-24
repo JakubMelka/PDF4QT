@@ -56,6 +56,11 @@ public:
     virtual void execute(const QString& commandId) override;
     virtual bool isEnabled(const QString& commandId) const override;
 
+protected:
+    virtual PDFAppCommandAvailability getRefusal(const QString& commandId) const override;
+
+public:
+
     PDFAppDocumentActionHandler* getActionHandler() const;
     PDFAppRenderingIssues* getRenderingIssues() const;
     PDFAppDeveloperOverlay* getDeveloperOverlay() const;

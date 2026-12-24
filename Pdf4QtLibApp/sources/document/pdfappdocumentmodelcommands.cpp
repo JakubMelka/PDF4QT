@@ -289,6 +289,34 @@ bool PDFAppDocumentModelCommandHandler::isEnabled(const QString& commandId) cons
     return false;
 }
 
+PDFAppCommandAvailability PDFAppDocumentModelCommandHandler::getRefusal(const QString& commandId) const
+{
+    const PDFAppDocument* document = getDocument();
+    const PDFAppDocumentView* view = getView();
+    if (commandId != PDFAppCommands::undo() && commandId != PDFAppCommands::redo())
+    {
+        return PDFAppCommandAvailability::unavailable(QString());
+    }
+
+    if (view && view->isToolModeActive())
+    {
+        // The history of the tool; a tool without one has no Undo at all
+        if (!view->getToolUndoTarget())
+        {
+            return PDFAppCommandAvailability::neverHere();
+        }
+        if (document->isBlockedByOperation())
+        {
+            return PDFAppCommandAvailability::unavailable(PDFAppCommandReasons::operationRunning());
+        }
+    }
+    else if (const std::optional<PDFAppCommandAvailability> refusal = getChangeRefusal())
+    {
+        return *refusal;
+    }
+    return PDFAppCommandAvailability::unavailable(commandId == PDFAppCommands::undo() ? PDFAppCommandReasons::nothingToUndo() : PDFAppCommandReasons::nothingToRedo());
+}
+
 bool PDFAppDocumentModelCommandHandler::isChecked(const QString& commandId) const
 {
     const PDFAppDocument* document = getDocument();

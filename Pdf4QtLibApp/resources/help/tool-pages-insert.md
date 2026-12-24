@@ -74,6 +74,9 @@ The old pages are removed as by [Remove Pages](/help/tool-pages-remove#what-else
 | Ctrl+V | **Paste image** |
 | Drop files between two pages in **Insert position** | Adds them and moves the line there. Hold them at the upper or lower edge to scroll |
 | Arrow keys in **Insert position** | Move the line by a page or by a row; Page Up and Page Down by a screen, Home and End to the beginning and to the end |
+| The same keys on the pages of the sources | Go to another page, by a screen, to the first or the last page |
+
+The keys belong to the part you clicked last: click between two pages, or a page of a source, first.
 
 ### What happens to the document
 

@@ -60,6 +60,11 @@ public:
     virtual bool isEnabled(const QString& commandId) const override;
     virtual bool isChecked(const QString& commandId) const override;
 
+protected:
+    virtual PDFAppCommandAvailability getRefusal(const QString& commandId) const override;
+
+public:
+
     PDFAppAnnotationCreator* getCreator() const;
     PDFAppMarkResults* getMarkResults() const;
 

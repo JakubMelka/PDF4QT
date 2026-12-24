@@ -204,6 +204,33 @@ bool PDFAppNotesOutlineCommandHandler::isEnabled(const QString& commandId) const
     return false;
 }
 
+PDFAppCommandAvailability PDFAppNotesOutlineCommandHandler::getRefusal(const QString& commandId) const
+{
+    using C = PDFAppCommands;
+
+    if (const std::optional<PDFAppCommandAvailability> refusal = getChangeRefusal())
+    {
+        return *refusal;
+    }
+
+    const PDFAppOutlineEditor* editor = getEditor();
+    if (!editor || !editor->isEditingAllowed())
+    {
+        // The outline of a restricted document (its items are read only as the document is)
+        return PDFAppCommandAvailability::unavailable(PDFAppCommandReasons::noPermission());
+    }
+    if (commandId != C::outlineKeepZoomAll() && !editor->hasCurrentItem())
+    {
+        return PDFAppCommandAvailability::unavailable(tr("Select an outline item first"));
+    }
+    if (commandId == C::outlineKeepZoom() || commandId == C::outlineKeepZoomAll())
+    {
+        return PDFAppCommandAvailability::unavailable(tr("The target has no zoom"));
+    }
+    const bool isMove = commandId == C::outlineMoveUp() || commandId == C::outlineMoveDown() || commandId == C::outlineIndent() || commandId == C::outlineOutdent();
+    return PDFAppCommandAvailability::unavailable(isMove ? tr("The item cannot move there") : QString());
+}
+
 bool PDFAppNotesOutlineCommandHandler::isChecked(const QString& commandId) const
 {
     const PDFAppOutlineEditor* editor = getEditor();

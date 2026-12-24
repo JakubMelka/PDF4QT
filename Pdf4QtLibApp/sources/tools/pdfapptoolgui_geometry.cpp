@@ -956,6 +956,15 @@ bool PDFAppPageGeometryToolGUI::isConfirmEnabled() const
     return BaseClass::isConfirmEnabled() && m_valuesError.isEmpty() && !getTargetPages().empty();
 }
 
+QString PDFAppPageGeometryToolGUI::getConfirmRefusalReason() const
+{
+    if (getTargetPages().empty())
+    {
+        return tr("Choose a page first");
+    }
+    return m_valuesError.isEmpty() ? BaseClass::getConfirmRefusalReason() : tr("Check the values");
+}
+
 void PDFAppPageGeometryToolGUI::onParametersChanged(const QString& name)
 {
     BaseClass::onParametersChanged(name);
@@ -1138,6 +1147,21 @@ void PDFAppCropToolGUI::onCanvasCreated()
     m_overlay = new PDFAppCropOverlay(stage);
     connect(m_overlay.data(), &PDFAppCropOverlay::rectChanged, this, &PDFAppCropToolGUI::onOverlayRectChanged);
     connect(m_overlay.data(), &PDFAppCropOverlay::rectChosen, this, &PDFAppCropToolGUI::onOverlayRectChosen);
+}
+
+std::vector<PDFAppToolKeyGroup> PDFAppCropToolGUI::getKeyGroups() const
+{
+    PDFAppToolKeyGroup boxGroup = PDFAppCropOverlay::getKeyGroup();
+    if (getMode() == QLatin1String(PDFDocumentToolCropPages::MODE_REMOVE))
+    {
+        // 405:32319: the dashed crop, which is removed, takes no input
+        boxGroup.setUnavailable(tr("Turn Remove Crop off first"));
+    }
+    else if (isDeciding())
+    {
+        boxGroup.setUnavailable(PDFAppCommandReasons::operationRunning());
+    }
+    return { PDFAppToolKeyGroup::createToolGroup(), std::move(boxGroup) };
 }
 
 QRectF PDFAppCropToolGUI::getPreviewCropRect() const
@@ -2206,6 +2230,11 @@ QString PDFAppBoxesToolGUI::getConfirmText() const
         return tr("Set Boxes on 1 Page");
     }
     return count > 0 ? tr("Set Boxes on %Ln Pages", nullptr, count) : tr("Set Boxes");
+}
+
+QString PDFAppBoxesToolGUI::getConfirmRefusalReason() const
+{
+    return !getTargetPages().empty() && getWriteTo().empty() ? tr("Check a box in Write to first") : BaseClass::getConfirmRefusalReason();
 }
 
 QString PDFAppBoxesToolGUI::getStatusText() const

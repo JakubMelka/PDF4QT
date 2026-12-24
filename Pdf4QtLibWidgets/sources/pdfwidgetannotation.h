@@ -29,6 +29,8 @@
 #include "pdfsnapper.h"
 #include "pdfannotationmanipulator.h"
 
+#include <QKeySequence>
+#include <QList>
 #include <QPixmap>
 #include <QPointer>
 #include <QUuid>
@@ -498,6 +500,41 @@ public:
     /// Returns the index of the point of the selected annotation,
     /// which is edited from the keyboard, or -1
     int getActivePoint() const { return m_activePoint; }
+
+    /// Commands, whose keys the manager handles itself on the page (keyPressEvent)
+    enum class KeyCommand
+    {
+        Copy,
+        Cut,
+        Paste,
+        SelectAll,
+        Delete,
+        Properties,
+        Last
+    };
+
+    /// Sets the keys of the command: an application, whose user can change the shortcuts, gives the
+    /// manager the keys the command really has, so a key the user has given to another command or has
+    /// removed does nothing here. Without a call the command has the standard keys of the platform
+    /// (Properties: F2 and Enter). The fixed keys of the selection (the arrows, the keys of a point,
+    /// Escape, the menu key and Enter without modifiers for Properties) are not changed by it.
+    /// \param command Command
+    /// \param keys Keys of the command, empty = it has none
+    void setKeySequences(KeyCommand command, const QList<QKeySequence>& keys);
+
+    /// What the fixed keys of the selection do now
+    struct SelectionKeyState
+    {
+        bool isMovable = false;         ///< The arrows move the selection (or its active point)
+        bool hasPoints = false;         ///< Alt + Left / Right select a point of the annotation
+        bool isPointActive = false;     ///< A point is selected: the arrows move it, Insert adds a point behind it, Delete removes it
+        bool canInsertPoint = false;    ///< Insert adds a point now
+        bool canRemovePoint = false;    ///< Delete removes the point now
+    };
+
+    /// Returns what the fixed keys of the selection do now (the application shows them in its list
+    /// of shortcuts)
+    SelectionKeyState getSelectionKeyState() const;
 
     /// Moves a single point of the annotation (end point of a line, vertex of
     /// a polygon or of a polyline, point of the callout line of a free text).
@@ -1202,6 +1239,10 @@ private:
     /// (then they are moved), or from another document (then they are copied).
     QUuid m_dragSourceId;
 
+    /// The key event is a key of the command (setKeySequences, else the standard ones)
+    bool isCommandKey(const QKeyEvent* event, KeyCommand command) const;
+
+    std::array<std::optional<QList<QKeySequence>>, size_t(KeyCommand::Last)> m_keySequences;    ///< setKeySequences
     bool m_isReadOnly = false;
     bool m_isUserInterfaceDelegated = false;
     bool m_isDesignSelectionLook = false;

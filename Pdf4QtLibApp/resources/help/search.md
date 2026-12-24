@@ -18,7 +18,7 @@ The field of the first one, *Search tools, documents, or help…*, is at the top
 | Commands | Commands of the window with their shortcuts, for example *New tab*. A click runs the command. Commands of a document, for example *Print…*, are not listed here: use the toolbar in the tab of the document. All shortcuts are in [Settings › Shortcuts](/settings/shortcuts) |
 | Settings | Single settings; a result opens its section and scrolls to the setting |
 | Documents | Your recent and pinned documents, by their names and folders – not by the text inside them |
-| Help | Topics and sections of this manual and the video tutorials |
+| Help | Topics and sections of this manual |
 
 ## Use the search
 

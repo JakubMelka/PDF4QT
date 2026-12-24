@@ -45,6 +45,10 @@ set(PDF4QT_LIBAPP_SHELL_SOURCES
     sources/shell/pdfapproutetable.h
     sources/shell/pdfappsessionend.cpp
     sources/shell/pdfappsessionend.h
+    sources/shell/pdfappshortcutlist.cpp
+    sources/shell/pdfappshortcutlist.h
+    sources/shell/pdfappshortcutsdialog.cpp
+    sources/shell/pdfappshortcutsdialog.h
     sources/shell/pdfapptab.cpp
     sources/shell/pdfapptab.h
     sources/shell/pdfapptopbar.cpp

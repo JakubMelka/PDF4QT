@@ -31,14 +31,15 @@ namespace pdf
 {
 
 /// The tool Document Report (review.report, Figma 484:15472 …; plan of step 7 of phase 2, 4.4, R7-5): a report
-/// of the chosen sections of PDFDocumentReport (Text, HTML, XML) or the structure of the document as XML
+/// of the chosen sections of PDFDocumentReport (Text, HTML, XML, PDF) or the structure of the document as XML
 /// (PDFDocumentXmlExport). An analysis: the run writes the file of the export into the result (one output,
 /// the result dialog saves it - 484:18811, FileOnly controls; R7-13), MCP returns the data and the text.
 ///
 /// Parameters: "kind" (report, structure-xml), a Bool per section (the ids of
 /// PDFDocumentReport::getSectionId: basicInformation, fileHashes, metadata, javascript, namedDestinations,
-/// pageBoxes, structureTree, inks, fonts), "pages" (PageSelection: JavaScript, named destinations, page boxes),
-/// "format" (none, text, html, xml; default html), "dateFormat" (short, long, iso, rfc2822; PDFAppLocale in the
+/// pageBoxes, structureTree, colorSpaces, inks, fonts), "pages" (PageSelection: JavaScript, named destinations, page
+/// boxes), "format" (none, text, html, xml, pdf; default html), "pageSize" (a4, letter: the pages of the PDF; the
+/// GUI gives the size of the region of the user), "dateFormat" (short, long, iso, rfc2822; PDFAppLocale in the
 /// GUI, the C locale in PdfTool and MCP - R7-14), "characterMaps" (Bool), the XML options "exportStreams",
 /// "streamsAsText", "indent", "alwaysBinaryStrings" (484:18196).
 ///
@@ -56,11 +57,17 @@ class PDF4QTLIBCORESHARED_EXPORT PDFDocumentToolReport : public PDFDocumentTool
 public:
     static constexpr const char* TOOL_ID = "review.report";
 
+    /// \param formatter The numbers and dates of the files for reading (Text, HTML, PDF) of the runs; used by the
+    ///        thread of the run. nullptr = the C locale (PdfTool, MCP); the GUI gives the formats of the user
+    ///        (PDFAppToolValueFormatter), so the file says what its preview does. XML never uses it.
+    explicit PDFDocumentToolReport(std::shared_ptr<const PDFDocumentToolValueFormatter> formatter = nullptr) : m_formatter(std::move(formatter)) { }
+
     /// Names of the parameters (the sections are named by PDFDocumentReport::getSectionId)
     static constexpr const char* PARAMETER_KIND = "kind";
     static constexpr const char* PARAMETER_PAGES = "pages";
     static constexpr const char* PARAMETER_FORMAT = PDFDocumentToolTableWriter::PARAMETER_FORMAT;
     static constexpr const char* PARAMETER_DATE_FORMAT = "dateFormat";
+    static constexpr const char* PARAMETER_PAGE_SIZE = "pageSize";
     static constexpr const char* PARAMETER_CHARACTER_MAPS = "characterMaps";
     static constexpr const char* PARAMETER_EXPORT_STREAMS = "exportStreams";
     static constexpr const char* PARAMETER_STREAMS_AS_TEXT = "streamsAsText";
@@ -70,6 +77,10 @@ public:
     /// Identifiers of the kinds (484:15916)
     static constexpr const char* KIND_REPORT = "report";
     static constexpr const char* KIND_STRUCTURE_XML = "structure-xml";
+
+    /// Identifiers of the sizes of the pages of the PDF
+    static constexpr const char* PAGE_SIZE_A4 = "a4";
+    static constexpr const char* PAGE_SIZE_LETTER = "letter";
 
     /// Keys of the data of the result: "kind" (report, structure-xml), "sections" (a report: the data of
     /// PDFDocumentReport::createData, { sectionId: data }), "text" (Structure as XML: the beginning of the
@@ -83,7 +94,7 @@ public:
     /// Longest preview of Structure as XML in the data (characters)
     static constexpr int PREVIEW_MAXIMUM_LENGTH = 64 * 1024;
 
-    /// The sections, which are included by default (484:15472: 6 of 9)
+    /// The sections, which are included by default (484:15472; not the hashes, the color spaces, the inks and the fonts)
     static bool isSectionIncludedByDefault(PDFDocumentReportSection section);
 
     /// The sections included by the normalized parameters
@@ -94,16 +105,16 @@ public:
     virtual std::vector<PDFSecurityHandler::Permission> getRequiredPermissions(const QVariantMap& parameters) const override;
     virtual std::vector<PDFDocumentToolParameterError> validate(const PDFDocumentToolContext& context, const QVariantMap& parameters) const override;
 
-    /// A report: the data of the sections and - with a format - its file (one output, written in the C
-    /// locale: the GUI writes its export with its own formatter by writeOutput from the data, never by a
-    /// new run). Structure as XML: the XML streamed into a temporary file (never the whole file in the
+    /// A report: the data of the sections and - with a format - its file (one output, written by the formatter
+    /// of the constructor). Structure as XML: the XML streamed into a temporary file (never the whole file in the
     /// memory, plan 4.4), its output and the preview in the data.
     virtual PDFDocumentToolResult execute(const PDFDocumentToolContext& context, const QVariantMap& parameters, const PDFOperationControl* control, PDFProgressSink* progress) const override;
 
     /// The file of an export of the data of a result (the preview of the GUI exports what it shows): the
-    /// report of the data in the format of \p parameters with the date format of \p parameters (when it
-    /// has one, else of \p options); XML in the C locale and ISO 8601 always. Structure as XML has no
-    /// such file (its XML is written by the run from the document): an error.
+    /// report of the data in the format of \p parameters with the date format and the size of the pages of
+    /// \p parameters (when it has them, else of \p options); XML in the C locale and ISO 8601 always. Structure as
+    /// XML has no such file (its XML is written by the run from the document): an error. A PDF of a long report
+    /// takes seconds: in a worker, with the cancellation of \p options.
     static PDFDocumentToolOutputFile writeOutput(const QJsonObject& data, const QVariantMap& parameters, const PDFDocumentToolTableWriter::Options& options, const QString& baseName, QString* errorMessage);
 
     /// The model of the report of the data of a result (the preview of the GUI; the dates of Basic
@@ -112,6 +123,9 @@ public:
 
     /// The suggested name of the file of the result without its extension ("Project_Report - report")
     static QString getBaseName(const QString& fileName, const QVariantMap& parameters);
+
+private:
+    std::shared_ptr<const PDFDocumentToolValueFormatter> m_formatter;
 };
 
 }   // namespace pdf

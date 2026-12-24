@@ -31,7 +31,7 @@ Hints of the tool: changes PDF4QT or documents, destructive.
 | `result` | What happens | Needs |
 | --- | --- | --- |
 | `return_text` (the default) | The data of the tool, and with a `format` the text of its file: the text is the content block, at most 1 MiB (`truncated` says that it was cut, `size` has the bytes of the whole file). With `format` `none` the data only. The XML of `review.compare` (`output` `xml`) and the CSV of `review.measure` (`mode` `csv`) are such a text too | Read documents |
-| `save_file` | The file of the `format` is written to `path`, a new file with the extension of the format (csv, txt, html, xml); the data come with it. A file at `path` is never replaced. Structure as XML (`review.report` with `kind` `structure-xml`) is always a file; the other kinds need a format – `save_file` with `format` `none` is an error and writes nothing. `review.compare` writes its XML (`.xml`) or its report (`.pdf`), `review.measure` its CSV (`.csv`) | Read documents, Open and save files |
+| `save_file` | The file of the `format` is written to `path`, a new file with the extension of the format (csv, txt, html, xml, pdf); the data come with it. A file at `path` is never replaced. Structure as XML (`review.report` with `kind` `structure-xml`) is always a file; the other kinds need a format – `save_file` with `format` `none` is an error and writes nothing. `review.compare` writes its XML (`.xml`) or its report (`.pdf`), `review.measure` its CSV (`.csv`) | Read documents, Open and save files |
 | `open_new_tab` | Only the report of `review.compare` (`output` `report`; its default): the new PDF opens unsaved in a new tab of PDF4QT, `documentId` of the result is the new document | Read documents, Edit documents |
 | `keep` | Only the annotations of `review.measure` (`mode` `add`; its default): they are added in the tab as one step of Undo, after the user has confirmed them | Read documents, Edit documents |
 | `save_copy` | Only the annotations of `review.measure`: a copy with them is written to `path` (`.pdf`), the tab is unchanged | Read documents, Open and save files |
@@ -585,11 +585,12 @@ Structure, scripts, destinations as a report.
 | `alwaysBinaryStrings` | boolean, default `false` | no | Every string is written as hexadecimal |
 | `basicInformation` | boolean, default `true` | no | Title, author, dates, version, security |
 | `characterMaps` | boolean, default `false` | no | The fonts list the characters they map |
+| `colorSpaces` | boolean, default `false` | no | Color spaces and profiles and what uses them |
 | `dateFormat` | string, one of `short`, `long`, `iso`, `rfc2822`, default `short` | no | How the dates of the report are written - short: Short dates (The short format of the language) - long: Long dates (The long format of the language) - iso: ISO 8601 (Year-month-day with the offset from UTC) - rfc2822: RFC 2822 (The format of e-mail messages) |
 | `exportStreams` | boolean, default `false` | no | The data of the streams are written into the XML |
 | `fileHashes` | boolean, default `false` | no | MD5, SHA1, SHA256, SHA384, SHA512 |
 | `fonts` | boolean, default `false` | no | Used fonts and how they are embedded |
-| `format` | string, one of `none`, `text`, `html`, `xml`, default `html` | no | Format of the exported file - none: No file (Only the data of the result, no file is written) - text: Text (Plain text with aligned columns) - html: HTML (A web page with tables) - xml: XML (Structured data for other programs) |
+| `format` | string, one of `none`, `text`, `html`, `xml`, `pdf`, default `html` | no | Format of the exported file - none: No file (Only the data of the result, no file is written) - text: Text (Plain text with aligned columns) - html: HTML (A web page with tables) - xml: XML (Structured data for other programs) - pdf: PDF (A document with pages, tables and bookmarks) |
 | `indent` | boolean, default `true` | no | The XML is indented |
 | `inks` | boolean, default `false` | no | Process and spot inks |
 | `javascript` | boolean, default `true` | no | The scripts of the document, as a text |
@@ -597,6 +598,7 @@ Structure, scripts, destinations as a report.
 | `metadata` | boolean, default `true` | no | The embedded XML metadata |
 | `namedDestinations` | boolean, default `true` | no | The named targets of links |
 | `pageBoxes` | boolean, default `true` | no | Media, crop, bleed, trim and art box |
+| `pageSize` | string, one of `a4`, `letter`, default `a4` | no | The size of the pages of the PDF - a4: A4 (210 × 297 mm) - letter: Letter (216 × 279 mm) |
 | `pages` | object | no | Pages of the JavaScript, the named destinations and the page boxes |
 | `pages.filters` | array of strings (one of `even`, `odd`, `portrait`, `landscape`) | no | Even / odd pages and portrait / landscape pages; filters of one kind are joined, the two kinds narrow each other |
 | `pages.pages` | string, at most 4096 characters | no | Pages numbered from 1, such as "1-3, 5, 8-"; empty = all pages |
@@ -632,7 +634,9 @@ Structure, scripts, destinations as a report.
 
 A report of the chosen sections (`kind` `report`), or every object of the file as XML (`kind` `structure-xml`).
 
-- A report: data.kind and data.sections, one object per chosen section – basicInformation (version, the entries of Info, tagged by /MarkInfo /Marked of ISO 32000-2, 14.7.1, the structure tree, trapped, the form, pageCount, the size of the first page in mm, the file, the encryption with the eight permissions of Table 22, the declared PDF/A and PDF/UA), fileHashes (MD5 to SHA512 of the file; none for a document with unsaved changes), metadata (the XMP as a text), javascript (scripts with their context, name, trigger, page, object and code), namedDestinations (an unresolved page is named so), pageBoxes (the boxes in mm with /UserUnit), structureTree, inks and fonts (embedded, subset, substitute; with `characterMaps` the characters of each font). With a `format` the text of the report comes with them; `return_text` text is the easiest to read, `xml` the easiest to parse.
+- A report: data.kind and data.sections, one object per chosen section – basicInformation (version, the entries of Info, tagged by /MarkInfo /Marked of ISO 32000-2, 14.7.1, the structure tree, trapped, the form, pageCount, the size of the first page in mm, the file, the encryption with the eight permissions of Table 22, the declared PDF/A and PDF/UA), fileHashes (MD5 to SHA512 of the file; none for a document with unsaved changes), metadata (the XMP as a text), javascript (scripts with their context, name, trigger, page, object and code), namedDestinations (an unresolved page is named so), pageBoxes (the boxes in mm with /UserUnit), structureTree, colorSpaces, inks (each with its color "#RRGGBB") and fonts (embedded, subset, substitute; with `characterMaps` the characters of each font). With a `format` the text of the report comes with them; `return_text` text is the easiest to read, `xml` the easiest to parse.
+- colorSpaces has one entry per different color space, the same space of more objects is one entry: type (the family of ISO 32000-2, 8.6: deviceGray, deviceRGB, deviceCMYK, calGray, calRGB, lab, iccBased, indexed, separation, deviceN, nChannel, pattern; jpeg2000 for an image with its color space inside, outputCondition for an output intent without a profile, unknown for a damaged space), components, profile (description, colorModel, version, srgb), whitePoint, colors with the base of an indexed space, colorants with the alternate space of a spot color, outputIntents, uses (images, content, shadings, transparencyGroups, defaultGray, defaultRGB, defaultCMYK, outputIntent; resourcesOnly = nothing is painted with it) and pages. The device spaces set by operators only (rg, k, g) are there too.
+- `pdf` is a document to print, to send or to keep: pages of `pageSize` with the tables, page numbers and bookmarks. It is written by `save_file` only (`.pdf`) – `return_text` with it is an error, nothing runs. A PDF of more than 5000 pages ends there and says so; the other formats have all of it.
 - The scripts are only shown, never run: the actions of the catalog, the pages, the annotations, the form fields, the outline and the name tree, every action of a chain /Next once (ISO 32000-2, 12.6.2; a cycle of /Next is read once), and the scripts of an XFA form.
 - `pages` limits the JavaScript, the named destinations and the page boxes; the other sections describe the whole document. `dateFormat` sets the dates of the text (XML has ISO 8601 always); the numbers are in the C locale.
 - The default report has the sections `javascript` and `metadata`, which need bit 5 of Table 22: for a document, which does not allow copying, set them false.
@@ -650,6 +654,12 @@ The scripts of the document only, as data:
 
 ```json
 {"name": "review", "arguments": {"action": "report", "report": {"format": "none", "basicInformation": false, "metadata": false, "namedDestinations": false, "pageBoxes": false, "structureTree": false}}}
+```
+
+The color spaces, the inks and the fonts as a PDF for the print shop:
+
+```json
+{"name": "review", "arguments": {"action": "report", "result": "save_file", "path": "C:\\Users\\Jane\\Documents\\Brochure_report.pdf", "report": {"format": "pdf", "colorSpaces": true, "inks": true, "fonts": true, "javascript": false, "metadata": false, "namedDestinations": false, "structureTree": false}}}
 ```
 
 The structure of the file as XML into a file:

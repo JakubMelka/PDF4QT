@@ -106,6 +106,11 @@ bool PDFAppDocumentPropertiesCommandHandler::isEnabled(const QString& commandId)
     return false;
 }
 
+PDFAppCommandAvailability PDFAppDocumentPropertiesCommandHandler::getRefusal(const QString& commandId) const
+{
+    return PDFAppCommandAvailability::unavailable(commandId == PDFAppCommands::renderingIssues() ? tr("No rendering issues") : QString());
+}
+
 void PDFAppDocumentPropertiesCommandHandler::showProperties(const QString& section)
 {
     PDFAppDocumentTab* tab = getTab();

@@ -206,6 +206,10 @@ protected:
     virtual void onPendingLinkActivated(PDFInteger page) = 0;
     virtual void onDeleteRequested(PDFInteger page);
 
+    /// The keys of the grid for the dialog Keyboard shortcuts (PDFAppToolPageGridView::getKeyGroup with its titles);
+    /// the grid is disabled while the tool runs (setContentEnabled)
+    PDFAppToolKeyGroup getGridKeyGroup(const QString& clickTitle, const QString& deleteTitle, const QString& rangeTitle = QString()) const;
+
     /// The panels of the tool show the current state (the summary, the toolbar)
     virtual void updatePanels();
 
@@ -295,6 +299,8 @@ public:
 
     virtual QString getConfirmText() const override;
     virtual bool isConfirmEnabled() const override;
+    virtual QString getConfirmRefusalReason() const override;
+    virtual std::vector<PDFAppToolKeyGroup> getKeyGroups() const override;
     virtual QString getStatusText() const override;
     virtual void fillResultInput(PDFAppToolResultInput* input) const override;
     virtual void onParametersChanged(const QString& name) override;
@@ -381,6 +387,8 @@ public:
 
     virtual QString getConfirmText() const override;
     virtual bool isConfirmEnabled() const override;
+    virtual QString getConfirmRefusalReason() const override;
+    virtual std::vector<PDFAppToolKeyGroup> getKeyGroups() const override;
     virtual QString getStatusText() const override;
     virtual void fillResultInput(PDFAppToolResultInput* input) const override;
 

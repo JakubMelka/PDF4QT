@@ -94,21 +94,6 @@ public:
         return qMax(1, (bounds.height() + metrics.lineSpacing() - 1) / qMax(1, metrics.lineSpacing()));
     }
 
-    /// The keys of the changes of the pages (Delete, Alt + an arrow): the view takes them before
-    /// the shortcuts of the window (Alt + Left / Right are Back / Forward of the history)
-    static bool isEditKey(const QKeyEvent* event, bool isHorizontalMove)
-    {
-        const int key = event->key();
-        const Qt::KeyboardModifiers modifiers = event->modifiers() & ~Qt::KeypadModifier;
-        if ((key == Qt::Key_Delete || key == Qt::Key_Backspace) && modifiers == Qt::NoModifier)
-        {
-            return true;
-        }
-        const bool isVertical = key == Qt::Key_Up || key == Qt::Key_Down;
-        const bool isHorizontal = key == Qt::Key_Left || key == Qt::Key_Right;
-        return modifiers == Qt::AltModifier && (isVertical || (isHorizontalMove && isHorizontal));
-    }
-
     /// The rows of a selection model (column 0), sorted
     static std::vector<int> getSelectedRows(const QItemSelectionModel* selectionModel)
     {
@@ -1254,13 +1239,40 @@ void PDFAppToolMergePageView::cancelToolDrag()
     Q_EMIT dragStateChanged();
 }
 
+PDFAppToolKeyGroup PDFAppToolMergePageView::getKeyGroup(bool isEditable, const QString& editReason)
+{
+    PDFAppToolKeyGroup group(tr("On the pages"), tr("Click a page first"), PDFAppToolKeyGroup::Place::Part);
+    const QList<QKeySequence> homeAndEnd = { QKeySequence(Qt::Key_Home), QKeySequence(Qt::Key_End) };
+    const QList<QKeySequence> screens = { QKeySequence(Qt::Key_PageUp), QKeySequence(Qt::Key_PageDown) };
+    if (!isEditable)
+    {
+        group.add(KeyNavigate, tr("Go to another page"), PDFAppToolKey::getArrows());
+        group.add(KeyNavigate, tr("Go to the first or the last page"), homeAndEnd);
+        group.add(KeyNavigate, tr("Go up or down by a screen"), screens);
+        return group;
+    }
+
+    group.add(KeyNavigate, tr("Select the next page in this direction"), PDFAppToolKey::getArrows());
+    group.add(KeyNavigate, tr("Select the first or the last page"), homeAndEnd);
+    group.add(KeyNavigate, tr("Select a page a screen up or down"), screens);
+    group.add(KeyNavigate, tr("Select more pages"), PDFAppToolKey::getArrows(Qt::ShiftModifier));
+    group.add(KeyNavigate, tr("Select to the start or end"), { QKeySequence(Qt::SHIFT | Qt::Key_Home), QKeySequence(Qt::SHIFT | Qt::Key_End) });
+    group.add(KeyNavigate, tr("Move only the focus"), PDFAppToolKey::getArrows(Qt::ControlModifier));
+    group.add(KeyToggle, tr("Select the page with the focus or take it out"), { QKeySequence(Qt::CTRL | Qt::Key_Space) });
+    group.add(KeyMove, tr("Move the pages one place"), PDFAppToolKey::getArrows(Qt::AltModifier)).setAvailable(editReason.isEmpty(), editReason);
+    group.add(KeyRemove, tr("Remove the pages"), { QKeySequence(Qt::Key_Delete), QKeySequence(Qt::Key_Backspace) }).setAvailable(editReason.isEmpty(), editReason);
+    return group;
+}
+
 void PDFAppToolMergePageView::keyPressEvent(QKeyEvent* event)
 {
     const Qt::KeyboardModifiers modifiers = event->modifiers();
     const int key = event->key();
+    const PDFAppToolKeyGroup keyGroup = getKeyGroup(m_isEditable);
+    const PDFAppToolKey* toolKey = keyGroup.findKey(event);
 
     // Delete removes the selected pages, Alt + an arrow moves them (in the order of the flow)
-    if (m_isEditable && (key == Qt::Key_Delete || key == Qt::Key_Backspace) && modifiers == Qt::NoModifier)
+    if (toolKey && toolKey->id == KeyRemove)
     {
         event->accept();
         if (!getSelectedRows().empty())
@@ -1269,7 +1281,7 @@ void PDFAppToolMergePageView::keyPressEvent(QKeyEvent* event)
         }
         return;
     }
-    if (m_isEditable && modifiers == Qt::AltModifier && (key == Qt::Key_Up || key == Qt::Key_Down || key == Qt::Key_Left || key == Qt::Key_Right))
+    if (toolKey && toolKey->id == KeyMove)
     {
         event->accept();
         const bool isRightToLeft = layoutDirection() == Qt::RightToLeft;
@@ -1288,7 +1300,7 @@ void PDFAppToolMergePageView::keyPressEvent(QKeyEvent* event)
     }
 
     // The arrows: the current page, Shift extends the range from the anchor, Ctrl moves only
-    // the current page
+    // the current page (each key with each of them, the list has the usual ones)
     CursorAction action = MoveNext;
     bool isNavigation = true;
     switch (key)
@@ -1328,7 +1340,7 @@ void PDFAppToolMergePageView::keyPressEvent(QKeyEvent* event)
         }
         return;
     }
-    if (key == Qt::Key_Space && modifiers == Qt::ControlModifier && currentIndex().isValid())
+    if (toolKey && toolKey->id == KeyToggle && currentIndex().isValid())
     {
         event->accept();
         m_anchorRow = currentIndex().row();
@@ -1341,7 +1353,8 @@ void PDFAppToolMergePageView::keyPressEvent(QKeyEvent* event)
 
 bool PDFAppToolMergePageView::event(QEvent* event)
 {
-    if (event->type() == QEvent::ShortcutOverride && m_isEditable && PDFAppToolMergeViewHelper::isEditKey(static_cast<QKeyEvent*>(event), true))
+    // The keys of the view before the shortcuts of the window (Alt + Left / Right are Back / Forward of the history)
+    if (event->type() == QEvent::ShortcutOverride && getKeyGroup(m_isEditable).findKey(static_cast<const QKeyEvent*>(event)))
     {
         event->accept();
         return true;
@@ -1763,9 +1776,10 @@ void PDFAppToolMergeDetailsView::mouseReleaseEvent(QMouseEvent* event)
     if (!isDragging)
     {
         BaseClass::mouseReleaseEvent(event);
-        if (selectionModel() && model() && pressedRow >= 0 && pressedRow < model()->rowCount() && getSelectedRows().size() > 1)
+        if (selectionModel() && model() && pressedRow >= 0 && pressedRow < model()->rowCount())
         {
-            // A click on a row of a selection of more rows selects it alone
+            // A click on a row of the selection selects it alone, and the keys go on from it (the focus may be at
+            // another row by Ctrl + an arrow)
             const QModelIndex index = model()->index(pressedRow, 0);
             selectionModel()->setCurrentIndex(index, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
         }
@@ -1786,11 +1800,25 @@ void PDFAppToolMergeDetailsView::mouseReleaseEvent(QMouseEvent* event)
     }
 }
 
+PDFAppToolKeyGroup PDFAppToolMergeDetailsView::getKeyGroup(const QString& editReason)
+{
+    PDFAppToolKeyGroup group(tr("In the table"), tr("Click a row first"), PDFAppToolKeyGroup::Place::Part);
+    group.add(KeyNavigate, tr("Select the row above or below"), PDFAppToolKey::getVerticalArrows());
+    group.add(KeyNavigate, tr("Select the first or the last row"), { QKeySequence(Qt::Key_Home), QKeySequence(Qt::Key_End) });
+    group.add(KeyNavigate, tr("Select more rows"), PDFAppToolKey::getVerticalArrows(Qt::ShiftModifier));
+    group.add(KeyNavigate, tr("Move only the focus"), PDFAppToolKey::getVerticalArrows(Qt::ControlModifier));
+    group.add(KeyNavigate, tr("Select the row with the focus or take it out"), { QKeySequence(Qt::CTRL | Qt::Key_Space) });
+    group.add(KeyMove, tr("Move the pages one place"), PDFAppToolKey::getVerticalArrows(Qt::AltModifier)).setAvailable(editReason.isEmpty(), editReason);
+    group.add(KeyRemove, tr("Remove the pages"), { QKeySequence(Qt::Key_Delete), QKeySequence(Qt::Key_Backspace) }).setAvailable(editReason.isEmpty(), editReason);
+    return group;
+}
+
 void PDFAppToolMergeDetailsView::keyPressEvent(QKeyEvent* event)
 {
-    const Qt::KeyboardModifiers modifiers = event->modifiers();
     const int key = event->key();
-    if (m_isEditable && (key == Qt::Key_Delete || key == Qt::Key_Backspace) && modifiers == Qt::NoModifier)
+    const PDFAppToolKeyGroup keyGroup = getKeyGroup();
+    const PDFAppToolKey* toolKey = m_isEditable ? keyGroup.findKey(event) : nullptr;
+    if (toolKey && toolKey->id == KeyRemove)
     {
         event->accept();
         if (!getSelectedRows().empty())
@@ -1799,7 +1827,7 @@ void PDFAppToolMergeDetailsView::keyPressEvent(QKeyEvent* event)
         }
         return;
     }
-    if (m_isEditable && modifiers == Qt::AltModifier && (key == Qt::Key_Up || key == Qt::Key_Down))
+    if (toolKey && toolKey->id == KeyMove)
     {
         event->accept();
         if (!getSelectedRows().empty())
@@ -1834,7 +1862,7 @@ void PDFAppToolMergeDetailsView::cancelToolDrag()
 
 bool PDFAppToolMergeDetailsView::event(QEvent* event)
 {
-    if (event->type() == QEvent::ShortcutOverride && m_isEditable && PDFAppToolMergeViewHelper::isEditKey(static_cast<QKeyEvent*>(event), false))
+    if (event->type() == QEvent::ShortcutOverride && m_isEditable && getKeyGroup().findKey(static_cast<const QKeyEvent*>(event)))
     {
         event->accept();
         return true;

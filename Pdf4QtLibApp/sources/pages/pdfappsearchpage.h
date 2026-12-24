@@ -52,7 +52,7 @@ class PDFAppCard;
 /// current entry of the history), the card of the results (each group at most
 /// ALL_GROUP_ROWS rows with Show all (n), a filtered group all its results), the
 /// side column Keyboard and What is searched. The page reads the database (Recent,
-/// shortcuts) when its route is set and after every change notification; the
+/// shortcuts, Developer mode) when its route is set and after every change notification; the
 /// results never become stale. Keyboard: the arrows move between the results,
 /// Enter / Space opens the result, Esc clears the search field of the header.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppSearchPage : public PDFAppContentPage
@@ -123,6 +123,8 @@ private:
     /// Builds the content of the card of the results
     void rebuildResults();
     void updateChips();
+    /// Text of What is searched (the video tutorials only while they are offered)
+    void updateWhatText(bool areVideosSearched);
     void updateCurrentRow();
     /// Returns false, if the page has been deleted by a slot of routeReplaced
     bool updateRouteInHistory();
@@ -149,6 +151,7 @@ private:
 
     QPointer<QWidget> m_content;
     QPointer<QWidget> m_sideColumn;
+    QPointer<PDFAppParagraph> m_whatText;
     QPointer<QButtonGroup> m_chipGroup;
     std::map<int, QPointer<QPushButton>> m_chips;
     QPointer<PDFAppCard> m_resultsCard;

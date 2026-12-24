@@ -33,6 +33,7 @@
 #include <QLayout>
 #include <QPainter>
 #include <QPixmap>
+#include <QKeyEvent>
 #include <QGroupBox>
 #include <QMessageBox>
 #include <QApplication>
@@ -382,6 +383,30 @@ void PDFWidgetUtils::checkMenuAccessibility(QMenu* menu)
     {
         QMessageBox::warning(nullptr, "Accesibility Check", errors.join("<br>"));
     }
+}
+
+bool PDFWidgetUtils::isCommandKey(const QKeyEvent* event, const std::optional<QList<QKeySequence>>& keys, QKeySequence::StandardKey standardKey)
+{
+    if (!keys)
+    {
+        return event->matches(standardKey);
+    }
+
+    const Qt::Key eventKey = event->key() == Qt::Key_Return ? Qt::Key_Enter : Qt::Key(event->key());
+    const Qt::KeyboardModifiers eventModifiers = event->modifiers() & ~Qt::KeypadModifier;
+    for (const QKeySequence& sequence : *keys)
+    {
+        if (sequence.count() == 1)
+        {
+            const QKeyCombination combination = sequence[0];
+            const Qt::Key key = combination.key() == Qt::Key_Return ? Qt::Key_Enter : combination.key();
+            if (key == eventKey && combination.keyboardModifiers() == eventModifiers)
+            {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 } // namespace pdf

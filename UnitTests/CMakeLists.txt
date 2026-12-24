@@ -1726,6 +1726,22 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     add_test(UnitTestsAppToolHooks "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsAppToolHooks")
     set_tests_properties(UnitTestsAppToolHooks PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+    # The dialog Keyboard shortcuts: the list of the shortcuts of a document and of a tool against the real keys, the
+    # dialog and its buttons; the precompiled header of the root fixture
+    add_executable(UnitTestsAppShortcuts
+        tst_appshortcutstest.cpp
+    )
+    target_link_libraries(UnitTestsAppShortcuts PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture UnitTestsAppToolOwnTabFixture Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Test)
+    pdf4qt_target_precompile_headers(UnitTestsAppShortcuts REUSE_FROM UnitTestsAppDocumentFixture)
+    set_target_properties(UnitTestsAppShortcuts PROPERTIES
+        WIN32_EXECUTABLE OFF
+        MACOSX_BUNDLE OFF
+        QT_EXCLUDE_FROM_TRANSLATION ON
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+    )
+    add_test(UnitTestsAppShortcuts "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsAppShortcuts")
+    set_tests_properties(UnitTestsAppShortcuts PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
     # Edit Content, stage E1 (zadani.md 11.3): the real code of the skeleton (AppToolContentSkeleton) and one program
     # per package - P11 the canvas (AppToolContentCanvas), P12 the tabs (AppToolContentPanels), P13 the cards
     # (AppToolContentCards), P14 the GUI of the tool (AppToolContent); the precompiled header of the root fixture
@@ -2009,6 +2025,7 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
         apptoolpageslifetime_ocrbatch.cpp
         apptoolpageslifetime_preparescans.cpp
         apptoolpageslifetime_prepareviews.cpp
+        apptoolpageslifetime_shortcuts.cpp
     )
     target_link_libraries(UnitTestsAppToolPagesLifetime PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture UnitTestsAppToolOwnTabFixture Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Test)
     pdf4qt_target_precompile_headers(UnitTestsAppToolPagesLifetime REUSE_FROM UnitTestsAppDocumentFixture)
@@ -2611,8 +2628,8 @@ set_tests_properties(UnitTestsTimestampClient PROPERTIES ENVIRONMENT "QT_QPA_PLA
 
 # Step 7a + 7b of phase 2 (plan 8, 9.2 with R7-17), the core: the skeleton the writer of the exports
 # (TableWriter), package P1a statistics and inspector, P1b the report, P3a ink coverage and output preview,
-# P3b soft proof
-foreach(PDF4QT_STEP7_CORE_TEST TableWriter ObjectStatistics ObjectInspector DocumentReport InkCoverage OutputPreview SoftProof)
+# P3b soft proof; the color spaces and the PDF of the report (owner 2026-12-24)
+foreach(PDF4QT_STEP7_CORE_TEST TableWriter TablePdfWriter ObjectStatistics ObjectInspector DocumentReport DocumentColorSpaces InkCoverage OutputPreview SoftProof)
     string(TOLOWER "${PDF4QT_STEP7_CORE_TEST}" PDF4QT_STEP7_CORE_TEST_FILE)
     add_executable(UnitTests${PDF4QT_STEP7_CORE_TEST}
         tst_${PDF4QT_STEP7_CORE_TEST_FILE}test.cpp
@@ -2674,7 +2691,7 @@ if(TARGET PdfTool)
 endif()
 
 # P4: the text of the test documents is drawn by the bundled Inter font (the offscreen platform has none)
-foreach(PDF4QT_STEP4_FONT_TEST DocumentTextFlow DocumentToolAudioBook)
+foreach(PDF4QT_STEP4_FONT_TEST DocumentTextFlow DocumentToolAudioBook TablePdfWriter)
     target_compile_definitions(UnitTests${PDF4QT_STEP4_FONT_TEST} PRIVATE PDF4QT_TEST_FONT_DIRECTORY="${CMAKE_SOURCE_DIR}/Pdf4QtLibFluent/resources/fonts")
 endforeach()
 
@@ -2870,6 +2887,24 @@ if(TARGET Qt6::WidgetsPrivate)
     endforeach()
 endif()
 
+# No test asks a real server (testnetworkguard.cpp): the guard is a part of every test above with the application or with
+# Qt Network, so a new test cannot forget it. Only the object and the library file are added - Qt6::Network itself would
+# change the definitions of a test and part it from its precompiled header (CMP0131)
+add_library(UnitTestsNetworkGuard OBJECT testnetworkguard.cpp)
+target_link_libraries(UnitTestsNetworkGuard PRIVATE Qt6::Core Qt6::Network)
+set_target_properties(UnitTestsNetworkGuard PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF QT_EXCLUDE_FROM_TRANSLATION ON)
+get_property(PDF4QT_TEST_TARGETS DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+foreach(PDF4QT_TEST_TARGET IN LISTS PDF4QT_TEST_TARGETS)
+    get_target_property(PDF4QT_TEST_TARGET_TYPE ${PDF4QT_TEST_TARGET} TYPE)
+    if(PDF4QT_TEST_TARGET_TYPE STREQUAL "EXECUTABLE")
+        get_target_property(PDF4QT_TEST_TARGET_LIBRARIES ${PDF4QT_TEST_TARGET} LINK_LIBRARIES)
+        if(PDF4QT_TEST_TARGET_LIBRARIES MATCHES "Pdf4QtLibApp|Qt6::Network")
+            target_sources(${PDF4QT_TEST_TARGET} PRIVATE $<TARGET_OBJECTS:UnitTestsNetworkGuard>)
+            target_link_libraries(${PDF4QT_TEST_TARGET} PRIVATE $<TARGET_LINKER_FILE:Qt6::Network>)
+        endif()
+    endif()
+endforeach()
+
 # A0 gate: no entry into a nested event loop in Pdf4QtLibApp / Pdf4QtLibFluent (the sources are scanned, nothing is
 # built); without a Python interpreter the test is not added
 find_package(Python3 COMPONENTS Interpreter QUIET)
@@ -2877,6 +2912,11 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME NestedEventLoops COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/nested_event_loops.py" --root "${PROJECT_SOURCE_DIR}" --strict)
     # The detection itself: every form of the probe snippets (nested_event_loops_probe, never compiled) is reported
     add_test(NAME NestedEventLoopsSelfTest COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/nested_event_loops.py" --self-test)
+
+    # Each key in a handler of a tool (Pdf4QtLibApp/sources/tools) is in the list of the dialog Keyboard shortcuts or
+    # reviewed with a reason; the detection itself by the snippets tool_keys_probe (never compiled)
+    add_test(NAME ToolKeys COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tool_keys.py" --root "${PROJECT_SOURCE_DIR}" --strict)
+    add_test(NAME ToolKeysSelfTest COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tool_keys.py" --self-test)
 else()
-    message(STATUS "Python 3 not found: the tests NestedEventLoops and NestedEventLoopsSelfTest (nested_event_loops.py) are skipped")
+    message(STATUS "Python 3 not found: the tests NestedEventLoops, NestedEventLoopsSelfTest (nested_event_loops.py), ToolKeys and ToolKeysSelfTest (tool_keys.py) are skipped")
 endif()

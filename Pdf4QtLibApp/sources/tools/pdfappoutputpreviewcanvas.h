@@ -24,6 +24,7 @@
 #define PDFAPPOUTPUTPREVIEWCANVAS_H
 
 #include "pdfappglobal.h"
+#include "pdfapptoolkeys.h"
 #include "pdfapptoolpanelparts.h"
 
 #include "pdffluentwidgets.h"
@@ -119,6 +120,16 @@ public:
     PDFLabel* getTitleLabel() const { return m_title.data(); }
     PDFAppToolCallout* getErrorCallout() const { return m_error.data(); }
     PDFAppOutputPreviewPicture* getPicture() const { return m_picture.data(); }
+
+    /// The keys of the canvas for the dialog Keyboard shortcuts; the handler reads the same table
+    static PDFAppToolKeyGroup getKeyGroup();
+
+    /// Ids of the keys of getKeyGroup
+    enum KeyId
+    {
+        KeyPreviousPage,
+        KeyNextPage
+    };
 
 Q_SIGNALS:
     /// The pointer is over a pixel of the picture (invalid = outside)

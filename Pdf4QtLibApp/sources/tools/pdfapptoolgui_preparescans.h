@@ -260,6 +260,12 @@ public:
     virtual PDFAppToolCommandState getDocumentCommandState(const QString& commandId) const override;
     virtual bool handleDocumentCommand(const QString& commandId) override;
 
+    /// The keys of the page view while it is shown, of the table while it is shown and of the page list
+    /// (PDFAppOcrKeys), with their state now
+    virtual std::vector<PDFAppToolKeyGroup> getKeyGroups() const override;
+    virtual QString getConfirmRefusalReason() const override;
+    virtual QString getDocumentCommandReason(const QString& commandId) const override;
+
     /// B-1: the status bar shows the page of the tool ("Page 3 of 48") and the zoom of the page view ("151 %"; no zoom
     /// item in the table and the result view) - the items of the hidden view of the tab would say nothing true
     virtual QString getOwnTabPageText() const override;
@@ -297,7 +303,16 @@ private:
     void onDetectionPoll();
     void onCanvasRefusalChanged();
     void onCanvasZoomChanged();
+    void onFitPageTriggered();
     void onViewKindChanged();
+
+    /// The page view gets the key of Fit page (the user's own shortcut first): the application installs it only on the
+    /// canvas of the document, which the views of the tool hide
+    void installCanvasKeys(QWidget* canvas);
+    virtual void onShortcutsChanged() override;
+
+    /// The keys of Fit page as the user has them now
+    QList<QKeySequence> getFitPageShortcuts() const;
     void onUndoRefused(const QString& reason);
 
     // The views (WIRE)

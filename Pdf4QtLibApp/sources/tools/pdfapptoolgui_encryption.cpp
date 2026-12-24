@@ -1779,6 +1779,21 @@ bool PDFAppToolGUIEncryption::isConfirmEnabled() const
     return false;
 }
 
+QString PDFAppToolGUIEncryption::getConfirmRefusalReason() const
+{
+    switch (getMode())
+    {
+        case Mode::Password:
+        case Mode::Permissions:
+            return tr("Enter the password first");
+        case Mode::Certificate:
+            return tr("Choose a certificate first");
+        case Mode::Unlock:
+            return tr("Nothing to remove");
+    }
+    return BaseClass::getConfirmRefusalReason();
+}
+
 QString PDFAppToolGUIEncryption::getStatusText() const
 {
     using Tool = PDFDocumentToolEncryption;

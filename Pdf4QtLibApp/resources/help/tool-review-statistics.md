@@ -12,7 +12,7 @@ Document Statistics shows what takes up the space in a PDF file: images, fonts, 
 
 1. Open the document, click **Tools** in its toolbar and choose **Document Statistics**. Or press **Ctrl+K**, type *statistics* and choose the document on the page of the tool. The statistics are computed at once.
 2. Look at the colored bar and the table in the middle. The first row takes the most space.
-3. Click a row, or move by the arrow keys, to see its details at the right: the share, the count, the size and the average size.
+3. Click a row, or move by the arrow keys (**Home** and **End** go to the first and the last row), to see its details at the right: the share, the count, the size and the average size.
 4. Choose what to do, see the next table.
 5. Click **Close**.
 

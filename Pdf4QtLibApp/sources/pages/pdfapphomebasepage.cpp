@@ -815,7 +815,7 @@ QString PDFAppHomeBasePage::getBrowseShortcutText() const
     {
         userShortcuts = context->getShortcuts().getShortcuts();
     }
-    return registry->getShortcut(PDFAppCommands::open(), userShortcuts).toString(QKeySequence::NativeText);
+    return registry->getActiveShortcut(PDFAppCommands::open(), userShortcuts).toString(QKeySequence::NativeText);
 }
 
 bool PDFAppHomeBasePage::isTopicRelevant(const QString& topic) const

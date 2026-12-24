@@ -139,8 +139,9 @@ QKeySequence PDFAppAnnotationMenus::getShortcut(const QString& commandId) const
     const PDFAppMainWindow* window = m_view ? qobject_cast<const PDFAppMainWindow*>(m_view->window()) : nullptr;
     const QAction* canvasAction = m_view ? m_view->getCanvasAction(commandId) : nullptr;
     const QAction* action = canvasAction ? canvasAction : (window ? window->getCommandAction(commandId) : nullptr);
-    if (action && !action->shortcut().isEmpty())
+    if (action)
     {
+        // Also none: the user removed the shortcut, or its key runs another command
         return action->shortcut();
     }
     const PDFAppContext* context = m_view ? m_view->getContext() : nullptr;

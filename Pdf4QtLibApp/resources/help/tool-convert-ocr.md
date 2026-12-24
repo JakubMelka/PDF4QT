@@ -134,7 +134,8 @@ Results that were not written or saved are lost when the tool closes; it asks be
 
 | Keys | What they do |
 | --- | --- |
-| + and −, 0 | Zoom in and out, fit the page |
+| + and −, 0 or P | Zoom in and out, fit the page |
+| Space in the list of the pages | Checks or unchecks the selected pages; Ctrl+A selects all |
 | Ctrl+F | The tab Find |
 | Enter or F2 on the page | The field of the current word; Esc closes it |
 | Enter | Confirm and Next |
@@ -147,6 +148,8 @@ Results that were not written or saved are lost when the tool closes; it asks be
 | Delete | Removes the selected region |
 
 A region can be drawn without a mouse. Choose **Add region** or **Add excluded region** and press an arrow key: a crosshair appears in the middle of the visible part of the page. The arrows move it by 1 pixel of the view, with Shift by 10 and with Ctrl by 100. Enter or Space sets the first corner and then the opposite one, which adds the region. Backspace goes one step back, Esc ends the drawing without a region.
+
+In **Edit box** the arrows move the box of the word by 1 pixel of the view, with Shift by 10; with Ctrl they change its size, with Ctrl and Shift by 10 pixels. Enter ends the change. While you set the corners of a photographed page, Tab goes to the next corner and Shift+Tab to the previous one, the arrows move it, with Shift by 10 pixels.
 
 ### Signed and protected documents
 

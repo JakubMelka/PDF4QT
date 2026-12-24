@@ -22,6 +22,7 @@
 
 #include "pdfapptoolgui_images.h"
 
+#include "pdfappcommandavailability.h"
 #include "pdfappdocumenttoolbar.h"
 #include "pdfappfiledrop.h"
 #include "pdfapphomewidgets.h"
@@ -2115,6 +2116,20 @@ void PDFAppImagesToPdfToolGUI::onImageLinkActivated(const QString& inputId)
     applyChange(ids, m_adjustments);
 }
 
+void PDFAppImagesToPdfToolGUI::onImageRemoveRequested(const QString& inputId)
+{
+    if (m_isCropping)
+    {
+        return;
+    }
+    if (getSelectedImages().contains(inputId))
+    {
+        removeSelected();
+        return;
+    }
+    onImageLinkActivated(inputId);
+}
+
 void PDFAppImagesToPdfToolGUI::onAddFilesRowClicked()
 {
     if (PDFAppToolPanelPopup* panel = getPanel(QStringLiteral("add")))
@@ -2404,6 +2419,7 @@ void PDFAppImagesToPdfToolGUI::describeLeftPanel(PDFAppToolPanelBuilder& builder
     m_imagesPanel->setObjectName(QStringLiteral("imagesPanel"));
     connect(m_imagesPanel.data(), &PDFAppToolInputFilesPanel::rowClicked, this, &PDFAppImagesToPdfToolGUI::onImageRowClicked);
     connect(m_imagesPanel.data(), &PDFAppToolInputFilesPanel::linkActivated, this, &PDFAppImagesToPdfToolGUI::onImageLinkActivated);
+    connect(m_imagesPanel.data(), &PDFAppToolInputFilesPanel::removeRequested, this, &PDFAppImagesToPdfToolGUI::onImageRemoveRequested);
     connect(m_imagesPanel.data(), &PDFAppToolInputFilesPanel::moveRequested, this, &PDFAppImagesToPdfToolGUI::moveImage);
     builder.addWidget(m_imagesPanel);
     builder.setFillsPanel(m_imagesPanel);
@@ -2890,6 +2906,61 @@ bool PDFAppImagesToPdfToolGUI::isConfirmEnabled() const
     // Every image can be read (a file, which cannot, is removed by the user), at least one; the
     // crop is applied or left first (336:3159: Create PDF Disabled)
     return BaseClass::isConfirmEnabled() && m_list && m_list->isRunnable(1) && !m_isCropping;
+}
+
+QString PDFAppImagesToPdfToolGUI::getConfirmRefusalReason() const
+{
+    if (m_isCropping)
+    {
+        return tr("Apply or leave the crop first");
+    }
+    const QString reason = m_list ? m_list->getRefusalReason(1, tr("Add an image first")) : QString();
+    return reason.isEmpty() ? BaseClass::getConfirmRefusalReason() : reason;
+}
+
+std::vector<PDFAppToolKeyGroup> PDFAppImagesToPdfToolGUI::getKeyGroups() const
+{
+    using Helper = PDFAppImagesToPdfToolGUIHelper;
+
+    const bool isEditableNow = isEditable();
+    const QString running = PDFAppCommandReasons::operationRunning();
+    const QString pasteReason = isEditableNow ? PDFAppToolInputList::getPasteRefusalReason() : running;
+    PDFAppToolKeyGroup toolGroup = PDFAppToolKeyGroup::createToolGroup();
+    toolGroup.add(tr("Add image files"), Helper::getAddFilesKeys()).setAvailable(isEditableNow, running);
+    toolGroup.add(tr("Paste a picture"), Helper::getPasteKeys()).setAvailable(pasteReason.isEmpty(), pasteReason);
+    if (m_isCropping)
+    {
+        // handleEscape; without the crop mode the shell closes the tool
+        toolGroup.add(tr("Leave the crop without a change"), QKeySequence(Qt::Key_Escape));
+    }
+
+    // The rows of the images; Delete does nothing in the crop mode (onImageRemoveRequested)
+    PDFAppToolKeyGroup listGroup = PDFAppToolInputRow::getKeyGroup();
+    if (!m_list || m_list->getCount() == 0)
+    {
+        listGroup.setUnavailable(tr("Add an image first"));
+    }
+    else if (!isEditableNow)
+    {
+        listGroup.setUnavailable(running);
+    }
+    else if (m_isCropping)
+    {
+        for (PDFAppToolKey& key : listGroup.keys)
+        {
+            if (key.sequences.contains(QKeySequence(Qt::Key_Delete)))
+            {
+                key.setAvailable(false, tr("Leave the crop first"));
+            }
+        }
+    }
+
+    PDFAppToolKeyGroup boxGroup = PDFAppCropOverlay::getKeyGroup();
+    if (!m_isCropping)
+    {
+        boxGroup.setUnavailable(tr("Click Crop first"));
+    }
+    return { std::move(toolGroup), std::move(listGroup), std::move(boxGroup) };
 }
 
 bool PDFAppImagesToPdfToolGUI::handleEscape()

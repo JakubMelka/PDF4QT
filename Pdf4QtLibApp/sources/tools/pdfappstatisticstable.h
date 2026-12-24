@@ -24,6 +24,7 @@
 #define PDFAPPSTATISTICSTABLE_H
 
 #include "pdfappglobal.h"
+#include "pdfapptoolkeys.h"
 #include "pdfthemecolors.h"
 
 #include <QJsonObject>
@@ -161,6 +162,9 @@ public:
     virtual QSize sizeHint() const override;
     virtual QSize minimumSizeHint() const override;
 
+    /// The keys of the table for the dialog Keyboard shortcuts; the handler reads the same table
+    static PDFAppToolKeyGroup getKeyGroup();
+
 Q_SIGNALS:
     /// The chosen row has changed (-1 = none); emitted last
     void selectedRowChanged(int row);
@@ -171,6 +175,15 @@ protected:
     virtual void keyPressEvent(QKeyEvent* event) override;
 
 private:
+    /// Ids of the keys of getKeyGroup
+    enum KeyId
+    {
+        KeyPrevious,
+        KeyNext,
+        KeyFirst,
+        KeyLast
+    };
+
     void onThemeChanged();
     int getTableTop() const;
     int getRowAt(const QPoint& position) const;

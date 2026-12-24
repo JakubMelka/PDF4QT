@@ -247,7 +247,8 @@ void PDFAppAnnotationBar::retranslate()
         const QString name = command->getTitle();
         const QAction* canvasAction = m_view ? m_view->getCanvasAction(item.first) : nullptr;
         const QAction* action = canvasAction ? canvasAction : (window ? window->getCommandAction(item.first) : nullptr);
-        const QKeySequence shortcut = action && !action->shortcut().isEmpty() ? action->shortcut() : command->defaultShortcut;
+        // A shortcut removed by the user is not replaced by the default one
+        const QKeySequence shortcut = action ? action->shortcut() : command->defaultShortcut;
         button->setAccessibleName(name);
         button->setToolTip(shortcut.isEmpty() ? name : tr("%1 (%2)").arg(name, shortcut.toString(QKeySequence::NativeText)));
     }

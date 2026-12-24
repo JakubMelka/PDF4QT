@@ -27,6 +27,7 @@
 
 #include "apptoolowntabfixture.h"
 #include "appmcpfixture.h"
+#include "toolpagekeystester.h"
 
 #include "pdfappcommand.h"
 #include "pdfappdocument.h"
@@ -264,6 +265,7 @@ private slots:
     void customSize();
     void fieldLimits();
     void fieldKeys();
+    void listedKeys();
     void pendingTextIsRun();
     void sameSizeAsOpenDocument();
     void createReplacesTab();
@@ -708,6 +710,52 @@ void AppToolBlankTest::fieldKeys()
     {
         QVERIFY(widget->focusPolicy() & Qt::TabFocus);
     }
+}
+
+void AppToolBlankTest::listedKeys()
+{
+    // The manual, tool-convert-blank.md, in the dialog Keyboard shortcuts: Up / Down change the number of a field by
+    // one, Page Up / Page Down by ten - in each of the three fields
+    using H = BlankGuiHelper;
+    using K = pdftest::ToolKeysTester;
+    using P = pdftest::ToolPageKeysTester;
+    AppToolOwnTabFixture fixture(QSize(1440, 960));
+    pdf::PDFAppToolTab* tab = H::openBlank(fixture);
+    PDFAppBlankToolGUI* gui = H::gui(tab);
+    QVERIFY(gui);
+    const PDFDocumentToolShell* shell = AppToolOwnTabFixture::getShell(tab);
+    const QString toolGroup = QStringLiteral("In the tool");
+    const QString fieldGroup = QStringLiteral("In the fields of numbers");
+    const std::vector<pdf::PDFAppToolKeyGroup> groups = shell->getKeyGroups();
+    QCOMPARE(K::getGroupTitles(groups), QStringList({ toolGroup, fieldGroup }));
+    QCOMPARE(groups[1].note, QStringLiteral("Click a field first"));
+    QCOMPARE(K::getRows(groups, fieldGroup), QStringList({ QStringLiteral("Change the number by one | Up or Down"), QStringLiteral("Change the number by ten | PgUp or PgDown") }));
+    QCOMPARE(K::getRows(groups, toolGroup).front().count(QStringLiteral(" | ")), 1);
+
+    QVERIFY(H::chooseSize(gui, QStringLiteral("custom")));
+    P::Checks checks;
+    const auto addCheck = [&](const QString& title, int step)
+    {
+        checks[title] = [gui, step](const QKeySequence& sequence)
+        {
+            const bool isUp = sequence[0].key() == Qt::Key_Up || sequence[0].key() == Qt::Key_PageUp;
+            for (QLineEdit* field : std::initializer_list<QLineEdit*>{ gui->getPagesField(), gui->getWidthField(), gui->getHeightField() })
+            {
+                H::typeIntoField(field, QStringLiteral("100"));
+                QVERIFY(K::focus(field));
+                P::press(field, sequence);
+                QCOMPARE(field->text(), QString::number(isUp ? 100 + step : 100 - step));
+            }
+        };
+    };
+    addCheck(QStringLiteral("Change the number by one"), 1);
+    addCheck(QStringLiteral("Change the number by ten"), 10);
+    const QString error = K::run(K::withoutShellKeys(groups), checks);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    // A page without a width
+    H::typeIntoField(gui->getWidthField(), QStringLiteral("0"));
+    QVERIFY(K::getRows(shell->getKeyGroups(), toolGroup).front().endsWith(QStringLiteral(" | Check the number of pages and the size")));
 }
 
 void AppToolBlankTest::pendingTextIsRun()

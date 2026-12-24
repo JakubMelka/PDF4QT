@@ -154,6 +154,8 @@ public:
     virtual QString getConfirmText() const override;
     virtual QString getConfirmIconName() const override;
     virtual bool isConfirmEnabled() const override;
+    virtual QString getConfirmRefusalReason() const override;
+    virtual std::vector<PDFAppToolKeyGroup> getKeyGroups() const override;
     virtual QString getStatusText() const override;
     virtual QString getRunningStatusText(const QString& stepText) const override;
     virtual void fillResultInput(PDFAppToolResultInput* input) const override;

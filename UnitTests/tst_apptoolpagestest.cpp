@@ -27,6 +27,7 @@
 #include "apptoolshellfixture.h"
 #include "appmcpfixture.h"
 #include "mergetestpdf.h"
+#include "toolpagekeystester.h"
 
 #include "pdfappdocument.h"
 #include "pdfappdocumentpanels_thumbnails.h"
@@ -417,6 +418,10 @@ private slots:
     void removeEveryPage();
     void removeKeepAndDelete();
     void removeRunKeepsInTab();
+
+    // The fixed keys in the dialog Keyboard shortcuts
+    void rotateKeys();
+    void removeKeys();
 
     void gridOneChangeForManyTiles();
     void themesAndDirection();
@@ -1253,6 +1258,132 @@ void AppToolPagesTest::removeKeepAndDelete()
     shell->getModel()->redo();
     AppToolShellFixture::settle();
     QVERIFY(gui->getTargetPages().empty());
+}
+
+void AppToolPagesTest::rotateKeys()
+{
+    // The manual, tool-pages-rotate.md: Space on the page with the focus selects the page or takes it out, the arrow
+    // keys move the focus between the pages, Ctrl+Enter is the button of the toolbar. The dialog Keyboard shortcuts
+    // says the same, and why a key does nothing now
+    using H = PagesGuiHelper;
+    using K = pdftest::ToolKeysTester;
+    AppToolShellFixture fixture(QSize(1440, 960));
+    pdf::PDFAppDocumentTab* tab = H::openReady(fixture, H::writePages(fixture.path(QStringLiteral("doc.pdf")), 48));
+    PDFDocumentToolShell* shell = fixture.openTool(tab, H::ROTATE_ID);
+    PDFAppToolGUIRotatePages* gui = H::gui<PDFAppToolGUIRotatePages>(shell);
+    QVERIFY(gui);
+    AppToolShellFixture::settle();
+    H::setPages(shell, QStringLiteral("2"));
+
+    const QStringList pageRows = { QStringLiteral("Go to another page | Arrows"), QStringLiteral("Select the page or take it out | Space"), QStringLiteral("Select all pages up to this one | Shift+Space") };
+    std::vector<pdf::PDFAppToolKeyGroup> groups = shell->getKeyGroups();
+    QCOMPARE(K::getGroupTitles(groups), QStringList({ QStringLiteral("In the tool"), QStringLiteral("On the pages") }));
+    QCOMPARE(groups[1].note, QStringLiteral("Click a page first"));
+    QVERIFY(K::getRows(groups, QStringLiteral("In the tool")).front().endsWith(QStringLiteral(" | Rotate a page first")));
+    QCOMPARE(K::getRows(groups, QStringLiteral("On the pages")), pageRows);
+
+    const QAbstractItemModel* model = gui->getGrid()->getModel();
+    pdf::PDFAppToolPageGridView* view = gui->getGrid()->getView();
+    pdftest::ToolPageKeysTester::Checks checks;
+    pdftest::ToolPageKeysTester::addGridChecks(checks, view, 20);
+    checks[QStringLiteral("Select the page or take it out")] = [&](const QKeySequence& sequence)
+    {
+        QVERIFY(K::focus(view));
+        view->setCurrentIndex(model->index(20, 0));
+        pdftest::ToolPageKeysTester::press(view, sequence);
+        QCOMPARE(gui->getTargetPages(), std::vector<pdf::PDFInteger>({ 1, 20 }));
+        pdftest::ToolPageKeysTester::press(view, sequence);
+        QCOMPARE(gui->getTargetPages(), std::vector<pdf::PDFInteger>({ 1 }));
+    };
+    checks[QStringLiteral("Select all pages up to this one")] = [&](const QKeySequence& sequence)
+    {
+        // From the page chosen before, as the click with Shift
+        QVERIFY(K::focus(view));
+        view->setCurrentIndex(model->index(18, 0));
+        pdftest::ToolPageKeysTester::press(view, QKeySequence(Qt::Key_Space));
+        view->setCurrentIndex(model->index(21, 0));
+        pdftest::ToolPageKeysTester::press(view, sequence);
+        QCOMPARE(gui->getTargetPages(), std::vector<pdf::PDFInteger>({ 1, 18, 19, 20, 21 }));
+        H::setPages(shell, QStringLiteral("2"));
+    };
+    const QString error = K::run(K::withoutShellKeys(groups), checks);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    // A turned page: Ctrl+Enter works; at the question of the result nothing more is chosen
+    gui->rotateRight();
+    AppToolShellFixture::settle();
+    QCOMPARE(K::getRows(shell->getKeyGroups(), QStringLiteral("In the tool")).front().count(QStringLiteral(" | ")), 1);
+    shell->confirm();
+    QVERIFY(AppToolShellFixture::waitForState(shell, PDFDocumentToolShell::State::Deciding));
+    QCOMPARE(K::getRows(shell->getKeyGroups(), QStringLiteral("On the pages")),
+             QStringList({ pageRows[0] + QStringLiteral(" | Operation running"), pageRows[1] + QStringLiteral(" | Operation running"), pageRows[2] + QStringLiteral(" | Operation running") }));
+}
+
+void AppToolPagesTest::removeKeys()
+{
+    // The manual, tool-pages-remove.md: Space marks the page with the focus or keeps it, Delete marks it, the arrow
+    // keys move the focus
+    using H = PagesGuiHelper;
+    using K = pdftest::ToolKeysTester;
+    AppToolShellFixture fixture(QSize(1440, 960));
+    pdf::PDFAppDocumentTab* tab = H::openReady(fixture, H::writePages(fixture.path(QStringLiteral("doc.pdf")), 48));
+    PDFDocumentToolShell* shell = fixture.openTool(tab, H::REMOVE_ID);
+    PDFAppToolGUIRemovePages* gui = H::gui<PDFAppToolGUIRemovePages>(shell);
+    QVERIFY(gui);
+    AppToolShellFixture::settle();
+    H::setPages(shell, QStringLiteral("2"));
+
+    std::vector<pdf::PDFAppToolKeyGroup> groups = shell->getKeyGroups();
+    QCOMPARE(K::getGroupTitles(groups), QStringList({ QStringLiteral("In the tool"), QStringLiteral("On the pages") }));
+    QCOMPARE(K::getRows(groups, QStringLiteral("On the pages")),
+             QStringList({ QStringLiteral("Go to another page | Arrows"), QStringLiteral("Mark the page or keep it | Space"), QStringLiteral("Mark all pages up to this one | Shift+Space"),
+                           QStringLiteral("Mark the page | Del") }));
+    QCOMPARE(K::getRows(groups, QStringLiteral("In the tool")).front().count(QStringLiteral(" | ")), 1);
+
+    const QAbstractItemModel* model = gui->getGrid()->getModel();
+    pdf::PDFAppToolPageGridView* view = gui->getGrid()->getView();
+    pdftest::ToolPageKeysTester::Checks checks;
+    pdftest::ToolPageKeysTester::addGridChecks(checks, view, 20);
+    checks[QStringLiteral("Mark the page or keep it")] = [&](const QKeySequence& sequence)
+    {
+        QVERIFY(K::focus(view));
+        view->setCurrentIndex(model->index(20, 0));
+        pdftest::ToolPageKeysTester::press(view, sequence);
+        QCOMPARE(gui->getTargetPages(), std::vector<pdf::PDFInteger>({ 1, 20 }));
+        pdftest::ToolPageKeysTester::press(view, sequence);
+        QCOMPARE(gui->getTargetPages(), std::vector<pdf::PDFInteger>({ 1 }));
+    };
+    checks[QStringLiteral("Mark all pages up to this one")] = [&](const QKeySequence& sequence)
+    {
+        QVERIFY(K::focus(view));
+        view->setCurrentIndex(model->index(22, 0));
+        pdftest::ToolPageKeysTester::press(view, QKeySequence(Qt::Key_Space));
+        view->setCurrentIndex(model->index(19, 0));
+        pdftest::ToolPageKeysTester::press(view, sequence);
+        QCOMPARE(gui->getTargetPages(), std::vector<pdf::PDFInteger>({ 1, 19, 20, 21, 22 }));
+        H::setPages(shell, QStringLiteral("2"));
+    };
+    checks[QStringLiteral("Mark the page")] = [&](const QKeySequence& sequence)
+    {
+        // The second Delete keeps the mark
+        QVERIFY(K::focus(view));
+        view->setCurrentIndex(model->index(30, 0));
+        pdftest::ToolPageKeysTester::press(view, sequence);
+        pdftest::ToolPageKeysTester::press(view, sequence);
+        QCOMPARE(gui->getTargetPages(), std::vector<pdf::PDFInteger>({ 1, 30 }));
+        shell->getModel()->undo();
+        AppToolShellFixture::settle();
+        QCOMPARE(gui->getTargetPages(), std::vector<pdf::PDFInteger>({ 1 }));
+    };
+    const QString error = K::run(K::withoutShellKeys(groups), checks);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    // Why Ctrl+Enter does nothing: no page is marked, every page is marked
+    gui->getKeepAllButton()->click();
+    AppToolShellFixture::settle();
+    QVERIFY(K::getRows(shell->getKeyGroups(), QStringLiteral("In the tool")).front().endsWith(QStringLiteral(" | Mark a page first")));
+    H::setPages(shell, QStringLiteral("1-48"));
+    QVERIFY(K::getRows(shell->getKeyGroups(), QStringLiteral("In the tool")).front().endsWith(QStringLiteral(" | At least one page has to stay")));
 }
 
 void AppToolPagesTest::removeRunKeepsInTab()

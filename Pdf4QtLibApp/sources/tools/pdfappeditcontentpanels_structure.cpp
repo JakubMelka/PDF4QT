@@ -28,6 +28,7 @@
 
 #include "pdfappdocumentpanels_common.h"
 #include "pdfappeditcontentcards_tag.h"
+#include "pdfappeditcontentkeyboard.h"
 #include "pdfappeditcontentpanels_objects.h"
 #include "pdfappeditcontentregistry.h"
 #include "pdfappeditcontentselection.h"
@@ -2415,7 +2416,7 @@ void PDFAppEditContentStructureTab::retire()
     }
     m_isDragStatusShown = false;
     m_isKeyStatusShown = false;
-    m_queuedKey = 0;
+    m_queuedKey = NoKey;
     m_contextMenuElement = -1;
 }
 
@@ -2485,13 +2486,9 @@ bool PDFAppEditContentStructureTab::handleKeyEvent(QEvent* event)
     // The keys of the tree (the decision of the coordinator, R27-3): Delete, Alt+Up, Alt+Down, Alt+Shift+Left,
     // Alt+Shift+Right - own keys of the tree while it has the focus (no shortcut of the tool or of the window takes them
     // here); Enter / Return stay the view's own (activated)
-    QKeyEvent* keyEvent = static_cast<QKeyEvent*>(event);
-    const int key = keyEvent->key();
-    const Qt::KeyboardModifiers modifiers = keyEvent->modifiers() & ~Qt::KeypadModifier;
-    const bool isDelete = key == Qt::Key_Delete && modifiers == Qt::NoModifier;
-    const bool isVertical = (key == Qt::Key_Up || key == Qt::Key_Down) && modifiers == Qt::AltModifier;
-    const bool isLevel = (key == Qt::Key_Left || key == Qt::Key_Right) && modifiers == (Qt::AltModifier | Qt::ShiftModifier);
-    if (!isDelete && !isVertical && !isLevel)
+    const PDFAppToolKeyGroup group = getKeyGroup();
+    const PDFAppToolKey* key = group.findKey(static_cast<const QKeyEvent*>(event));
+    if (!key)
     {
         return false;
     }
@@ -2500,9 +2497,8 @@ bool PDFAppEditContentStructureTab::handleKeyEvent(QEvent* event)
     if (event->type() == QEvent::KeyPress && !PDFDeferredDeletion::isRetired(this))
     {
         // The work from the event loop (a command; its slots may rebuild this panel)
-        const bool isQueued = m_queuedKey != 0;
-        m_queuedKey = key;
-        m_queuedModifiers = modifiers;
+        const bool isQueued = m_queuedKey != NoKey;
+        m_queuedKey = key->id;
         if (!isQueued)
         {
             QMetaObject::invokeMethod(this, &PDFAppEditContentStructureTab::onQueuedKey, Qt::QueuedConnection);
@@ -2513,15 +2509,15 @@ bool PDFAppEditContentStructureTab::handleKeyEvent(QEvent* event)
 
 void PDFAppEditContentStructureTab::onQueuedKey()
 {
-    const int key = std::exchange(m_queuedKey, 0);
-    if (!key || !m_context || PDFDeferredDeletion::isRetired(this))
+    const int key = std::exchange(m_queuedKey, NoKey);
+    if (key == NoKey || !m_context || PDFDeferredDeletion::isRetired(this))
     {
         return;
     }
 
     switch (key)
     {
-        case Qt::Key_Delete:
+        case KeyRemove:
             // Remove Tag of the selected tags (the action of the card Tag; nothing without a selected tag) - the last call
             if (m_context->getStructureSelection().isElements())
             {
@@ -2529,19 +2525,19 @@ void PDFAppEditContentStructureTab::onQueuedKey()
             }
             break;
 
-        case Qt::Key_Up:
+        case KeyMoveUp:
             runKeyMove(KeyMove::Up);
             break;
 
-        case Qt::Key_Down:
+        case KeyMoveDown:
             runKeyMove(KeyMove::Down);
             break;
 
-        case Qt::Key_Left:
+        case KeyMoveOut:
             runKeyMove(KeyMove::Out);
             break;
 
-        case Qt::Key_Right:
+        case KeyMoveIn:
             runKeyMove(KeyMove::In);
             break;
 
@@ -2729,13 +2725,15 @@ bool PDFAppEditContentStructureTab::getKeyMove(const PDFContentStructureModel& m
     return false;
 }
 
-std::vector<std::pair<QKeySequence, QString>> PDFAppEditContentStructureTab::getKeyRows()
+PDFAppToolKeyGroup PDFAppEditContentStructureTab::getKeyGroup()
 {
-    return { { QKeySequence(Qt::Key_Delete), tr("Remove the selected tags in the Structure tab") },
-             { QKeySequence(Qt::ALT | Qt::Key_Up), tr("Move the tag up in the Structure tab") },
-             { QKeySequence(Qt::ALT | Qt::Key_Down), tr("Move the tag down in the Structure tab") },
-             { QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_Left), tr("Move the tag out of its parent in the Structure tab") },
-             { QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_Right), tr("Move the tag into the tag above it in the Structure tab") } };
+    PDFAppToolKeyGroup group(tr("In the Structure tab"), tr("Click a tag first"), PDFAppToolKeyGroup::Place::Part);
+    group.add(KeyRemove, tr("Remove the selected tags"), { QKeySequence(Qt::Key_Delete) });
+    group.add(KeyMoveUp, tr("Move the tag up"), { QKeySequence(Qt::ALT | Qt::Key_Up) });
+    group.add(KeyMoveDown, tr("Move the tag down"), { QKeySequence(Qt::ALT | Qt::Key_Down) });
+    group.add(KeyMoveOut, tr("Move the tag out of its parent"), { QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_Left) });
+    group.add(KeyMoveIn, tr("Move the tag into the tag above it"), { QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_Right) });
+    return group;
 }
 
 bool PDFAppEditContentStructureTab::isDragOfTool(const QObject* source) const
@@ -3356,9 +3354,24 @@ public:
         return PDFAppEditContentStructureTab::isTreeAt(context, globalPosition);
     }
 
-    virtual std::vector<std::pair<QKeySequence, QString>> getKeyRows() const override
+    virtual std::optional<PDFAppToolKeyGroup> getKeyGroup(const PDFAppEditContentContext* context) const override
     {
-        return PDFAppEditContentStructureTab::getKeyRows();
+        PDFAppToolKeyGroup group = PDFAppEditContentStructureTab::getKeyGroup();
+        const PDFAppEditContentOptions* options = context ? context->getOptions() : nullptr;
+        const QString editingReason = PDFAppEditContentKeyboard::getEditingRefusalReason(context);
+        if (!editingReason.isEmpty())
+        {
+            group.setUnavailable(editingReason);
+        }
+        else if (!options || options->getValue(QString::fromLatin1(PDFAppEditContentOptions::LEFT_TAB)).toString() != getId())
+        {
+            group.setUnavailable(PDFAppEditContentStructureTab::tr("Open the tab first"));
+        }
+        else if (!context->getStructureSelection().isElements())
+        {
+            group.setUnavailable(PDFAppEditContentStructureTab::tr("Select a tag first"));
+        }
+        return group;
     }
 };
 

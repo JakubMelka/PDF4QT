@@ -102,6 +102,7 @@ public:
     static QString magnifierSize() { return QStringLiteral("magnifier.size"); }
     static QString magnifierZoom() { return QStringLiteral("magnifier.zoom"); }
     static QString renderingRealText() { return QStringLiteral("rendering.realText"); }
+    static QString viewingUseDocumentPanel() { return QStringLiteral("viewing.useDocumentPanel"); }
 
     // Settings › Color modes
     static QString viewingColorMode() { return QStringLiteral("viewing.colorMode"); }

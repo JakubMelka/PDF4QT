@@ -371,6 +371,8 @@ public:
     virtual QString getConfirmText() const override;
     virtual QString getConfirmIconName() const override;
     virtual bool isConfirmEnabled() const override;
+    virtual QString getConfirmRefusalReason() const override;
+    virtual std::vector<PDFAppToolKeyGroup> getKeyGroups() const override;
     virtual QString getStatusText() const override;
     virtual QString getRunningStatusText(const QString& stepText) const override;
     virtual QString getRunningCardTitle(int percentage, const QString& stepText) const override;
@@ -728,6 +730,17 @@ private:
     QPointer<PDFAppPasswordDialog> m_passwordDialog;
     QPointer<PDFAppToolPanelPopup> m_changePanel;
     Slot m_changeSlot = OriginalSlot;
+    /// Ids of the keys of getKeyGroup
+    enum KeyId
+    {
+        KeyCompare,
+        KeyNextDifference,
+        KeyPreviousDifference
+    };
+
+    /// The keys working everywhere in the tab: the actions of createKeyActions and the list of getKeyGroups
+    static PDFAppToolKeyGroup getKeyGroup();
+
     QPointer<QWidget> m_keyWidget;
     std::vector<QPointer<QAction>> m_keyActions;
     bool m_wasDropAccepted = false;

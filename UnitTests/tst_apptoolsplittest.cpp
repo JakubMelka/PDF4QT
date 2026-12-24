@@ -28,6 +28,7 @@
 
 #include "apptoolshellfixture.h"
 #include "mergetestpdf.h"
+#include "toolpagekeystester.h"
 
 #include "pdfappcontext.h"
 #include "pdfappdocument.h"
@@ -189,6 +190,11 @@ private Q_SLOTS:
     void extractPerPage();
     void themesDirectionAndScreenshots();
     void pageListTexts();
+
+    // The fixed keys in the dialog Keyboard shortcuts
+    void splitKeys();
+    void splitBookmarkKeys();
+    void extractKeys();
 };
 
 void AppToolSplitTest::initTestCase()
@@ -1507,6 +1513,177 @@ void AppToolSplitTest::themesDirectionAndScreenshots()
     }
     QApplication::setLayoutDirection(Qt::LeftToRight);
     pdf::PDFThemeManager::getInstance()->setTheme(QStringLiteral("light"));
+}
+
+void AppToolSplitTest::splitKeys()
+{
+    // The manual, tool-pages-split.md: At selected pages - Space on a page sets or removes the cut before it; the
+    // cards of the files of the other rules only show the pages
+    using H = SplitGuiHelper;
+    using K = pdftest::ToolKeysTester;
+    using P = pdftest::ToolPageKeysTester;
+    AppToolShellFixture fixture(QSize(1440, 960));
+    pdf::PDFAppDocumentTab* tab = H::openReady(fixture, H::writePages(fixture.path(QStringLiteral("Handbook.pdf")), 96));
+    PDFDocumentToolShell* shell = fixture.openTool(tab, H::SPLIT_ID);
+    pdf::PDFAppSplitToolGUI* gui = H::gui<pdf::PDFAppSplitToolGUI>(shell);
+    QVERIFY(gui);
+    const QString toolGroup = QStringLiteral("In the tool");
+    const QString pageGroup = QStringLiteral("On the pages");
+    const QString bookmarkGroup = QStringLiteral("In the list of the bookmarks");
+
+    // Every N pages: the cards. One file of all pages, so the arrows go from line to line
+    H::setValue(shell, pdf::PDFDocumentToolSplit::PARAMETER_RULE, QStringLiteral("every-n-pages"));
+    H::setValue(shell, pdf::PDFDocumentToolSplit::PARAMETER_PAGES_PER_FILE, 95);
+    std::vector<pdf::PDFAppToolKeyGroup> groups = shell->getKeyGroups();
+    QCOMPARE(K::getGroupTitles(groups), QStringList({ toolGroup, pageGroup, bookmarkGroup }));
+    QCOMPARE(K::getRows(groups, pageGroup),
+             QStringList({ QStringLiteral("Go to another page | Arrows"), QStringLiteral("Go to the first or the last page | Home or End"), QStringLiteral("Go up or down by a screen | PgUp or PgDown"),
+                           QStringLiteral("Set or remove the cut | Space | Only for At selected pages") }));
+    QCOMPARE(K::getRows(groups, bookmarkGroup), QStringList(QStringLiteral("Check or uncheck the bookmark | Space | Only for At bookmarks")));
+    QCOMPARE(K::getRows(groups, toolGroup).front().count(QStringLiteral(" | ")), 1);
+
+    pdf::PDFAppToolPageGrid* grid = gui->getGrid();
+    P::Checks checks;
+    P::addViewChecks(checks, grid->getGroupView(), 43);
+    checks[QStringLiteral("Set or remove the cut")] = [&](const QKeySequence& sequence)
+    {
+        // Gray: the rule makes the files
+        P::press(grid->getGroupView(), sequence);
+        QCOMPARE(gui->getFiles().size(), size_t(2));
+    };
+    QString error = K::run(K::withoutShellKeys(groups), checks, QStringList(), QStringList(bookmarkGroup));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    // At selected pages: the grid of all pages
+    H::setValue(shell, pdf::PDFDocumentToolSplit::PARAMETER_RULE, QStringLiteral("at-pages"));
+    H::setValue(shell, pdf::PDFDocumentToolSplit::PARAMETER_CUTS, QStringLiteral("60"));
+    groups = shell->getKeyGroups();
+    QCOMPARE(K::getRows(groups, pageGroup), QStringList({ QStringLiteral("Go to another page | Arrows"), QStringLiteral("Set or remove the cut | Space") }));
+    pdf::PDFAppToolPageGridView* view = grid->getView();
+    checks.clear();
+    P::addGridChecks(checks, view, 20);
+    checks[QStringLiteral("Set or remove the cut")] = [&](const QKeySequence& sequence)
+    {
+        QVERIFY(K::focus(view));
+        view->setCurrentIndex(view->model()->index(9, 0));
+        P::press(view, sequence);
+        QCOMPARE(shell->getModel()->getValue(QStringLiteral("cuts")).toString(), QStringLiteral("10, 60"));
+        P::press(view, sequence);
+        QCOMPARE(shell->getModel()->getValue(QStringLiteral("cuts")).toString(), QStringLiteral("60"));
+    };
+    error = K::run(K::withoutShellKeys(groups), checks, QStringList(), QStringList(bookmarkGroup));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    // No cut: no file, Ctrl+Enter does nothing
+    H::setValue(shell, pdf::PDFDocumentToolSplit::PARAMETER_CUTS, QString());
+    QVERIFY(K::getRows(shell->getKeyGroups(), toolGroup).front().endsWith(QStringLiteral(" | No file will be created")));
+
+    // At bookmarks of a document without an outline: no card and no bookmark
+    H::setValue(shell, pdf::PDFDocumentToolSplit::PARAMETER_RULE, QStringLiteral("at-bookmarks"));
+    groups = shell->getKeyGroups();
+    QCOMPARE(K::getRows(groups, pageGroup).front(), QStringLiteral("Go to another page | Arrows | No file will be created"));
+    QCOMPARE(K::getRows(groups, bookmarkGroup), QStringList(QStringLiteral("Check or uncheck the bookmark | Space | The document has no bookmarks")));
+}
+
+void AppToolSplitTest::splitBookmarkKeys()
+{
+    // The manual, tool-pages-split.md: check or uncheck a bookmark by a click or by Space
+    using H = SplitGuiHelper;
+    using K = pdftest::ToolKeysTester;
+    AppToolShellFixture fixture(QSize(1440, 960));
+    MergeTestPdf pdf = MergeTestPdf::createPages("", 20, "/Outlines 30 0 R");
+    pdf.set(30, "<< /Type /Outlines /First 31 0 R /Last 32 0 R >>");
+    pdf.set(31, "<< /Title (Introduction) /Parent 30 0 R /Next 32 0 R /Dest [" + MergeTestPdf::page(1) + " /Fit] >>");
+    pdf.set(32, "<< /Title (Installation) /Parent 30 0 R /Prev 31 0 R /Dest [" + MergeTestPdf::page(7) + " /Fit] >>");
+    const QString filePath = fixture.path(QStringLiteral("Handbook.pdf"));
+    QFile file(filePath);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(pdf.write());
+    file.close();
+    pdf::PDFAppDocumentTab* tab = H::openReady(fixture, filePath);
+    PDFDocumentToolShell* shell = fixture.openTool(tab, H::SPLIT_ID);
+    pdf::PDFAppSplitToolGUI* gui = H::gui<pdf::PDFAppSplitToolGUI>(shell);
+    QVERIFY(gui);
+    H::setValue(shell, pdf::PDFDocumentToolSplit::PARAMETER_RULE, QStringLiteral("at-bookmarks"));
+    H::setValue(shell, pdf::PDFDocumentToolSplit::PARAMETER_BOOKMARKS, QStringLiteral("1, 2"));
+    const QString bookmarkGroup = QStringLiteral("In the list of the bookmarks");
+    std::vector<pdf::PDFAppToolKeyGroup> groups = shell->getKeyGroups();
+    QCOMPARE(K::getRows(groups, bookmarkGroup), QStringList(QStringLiteral("Check or uncheck the bookmark | Space")));
+
+    // "Go to the list by Tab": Tab reaches it from the part before it
+    QListView* view = gui->getBookmarkView();
+    QVERIFY(view->focusPolicy() & Qt::TabFocus);
+    pdftest::ToolPageKeysTester::Checks checks;
+    checks[QStringLiteral("Check or uncheck the bookmark")] = [&](const QKeySequence& sequence)
+    {
+        QVERIFY(K::focus(view));
+        view->setCurrentIndex(view->model()->index(1, 0));
+        pdftest::ToolPageKeysTester::press(view, sequence);
+        QCOMPARE(gui->getBookmarkModel()->getCheckedRows(), std::vector<int>({ 0 }));
+        pdftest::ToolPageKeysTester::press(view, sequence);
+        QCOMPARE(gui->getBookmarkModel()->getCheckedRows(), std::vector<int>({ 0, 1 }));
+    };
+    const QString error = K::run(K::withoutShellKeys(groups), checks, QStringList(), QStringList(QStringLiteral("On the pages")));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    // Every bookmark unchecked: what Ctrl+Enter waits for
+    for (const int row : { 0, 1 })
+    {
+        view->setCurrentIndex(view->model()->index(row, 0));
+        pdftest::ToolPageKeysTester::press(view, QKeySequence(Qt::Key_Space));
+    }
+    QVERIFY(K::getRows(shell->getKeyGroups(), QStringLiteral("In the tool")).front().endsWith(QStringLiteral(" | Check a bookmark first")));
+}
+
+void AppToolSplitTest::extractKeys()
+{
+    // The manual, tool-pages-extract.md: Delete on a page in the preview takes the page out; the arrows go to another
+    // page. Space does nothing there, so it is not listed
+    using H = SplitGuiHelper;
+    using K = pdftest::ToolKeysTester;
+    using P = pdftest::ToolPageKeysTester;
+    AppToolShellFixture fixture(QSize(1440, 960));
+    pdf::PDFAppDocumentTab* tab = H::openReady(fixture, H::writePages(fixture.path(QStringLiteral("Handbook.pdf")), 48));
+    PDFDocumentToolShell* shell = fixture.openTool(tab, H::EXTRACT_ID);
+    pdf::PDFAppExtractToolGUI* gui = H::gui<pdf::PDFAppExtractToolGUI>(shell);
+    QVERIFY(gui);
+    const auto setPages = [shell](const QString& pages)
+    {
+        pdf::PDFDocumentToolPageSelection selection;
+        selection.pages = pages;
+        selection.isNone = pages.isEmpty();
+        H::setValue(shell, pdf::PDFDocumentToolExtract::PARAMETER_PAGES, selection.toVariant());
+    };
+    setPages(QStringLiteral("1-40"));
+    const QString pageGroup = QStringLiteral("On the pages");
+    const std::vector<pdf::PDFAppToolKeyGroup> groups = shell->getKeyGroups();
+    QCOMPARE(K::getGroupTitles(groups), QStringList({ QStringLiteral("In the tool"), pageGroup }));
+    QCOMPARE(K::getRows(groups, pageGroup), QStringList({ QStringLiteral("Go to another page | Arrows"), QStringLiteral("Take the page out | Del") }));
+
+    pdf::PDFAppToolPageGridView* view = gui->getGrid()->getView();
+    P::Checks checks;
+    P::addGridChecks(checks, view, 20);
+    checks[QStringLiteral("Take the page out")] = [&](const QKeySequence& sequence)
+    {
+        QVERIFY(K::focus(view));
+        view->setCurrentIndex(view->model()->index(20, 0));
+        P::press(view, sequence);
+        const std::vector<pdf::PDFInteger> pages = gui->getTargetPages();
+        QCOMPARE(pages.size(), size_t(39));
+        QVERIFY(std::find(pages.cbegin(), pages.cend(), pdf::PDFInteger(20)) == pages.cend());
+    };
+    const QString error = K::run(K::withoutShellKeys(groups), checks);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    // Space takes no page out and adds none
+    P::press(view, QKeySequence(Qt::Key_Space));
+    QCOMPARE(gui->getTargetPages().size(), size_t(39));
+
+    // No page: nothing to go through and nothing to extract
+    setPages(QString());
+    QVERIFY(gui->getTargetPages().empty());
+    QVERIFY(K::getRows(shell->getKeyGroups(), QStringLiteral("In the tool")).front().endsWith(QStringLiteral(" | Choose a page first")));
+    QCOMPARE(K::getRows(shell->getKeyGroups(), pageGroup), QStringList({ QStringLiteral("Go to another page | Arrows | Choose a page first"), QStringLiteral("Take the page out | Del | Choose a page first") }));
 }
 
 void AppToolSplitTest::pageListTexts()

@@ -186,6 +186,9 @@ public:
     virtual ~PDFAppMeasureListDelegate() override;
 
     virtual QList<Action> getActions(const QStyleOptionViewItem& option, const QModelIndex& index) const override;
+
+    /// The keys of the list for the dialog Keyboard shortcuts (getActions reads the same table)
+    static PDFAppToolKeyGroup getKeyGroup();
 };
 
 /// The GUI of Measure (review.measure, Figma 471:5490 … 473:91785; plan of step 7 of phase 2, 2.2, 4.8 with
@@ -418,6 +421,8 @@ public:
     virtual QString getConfirmIconName() const override;
     virtual QString getCancelText() const override;
     virtual bool isConfirmEnabled() const override;
+    virtual QString getConfirmRefusalReason() const override;
+    virtual std::vector<PDFAppToolKeyGroup> getKeyGroups() const override;
     virtual bool confirmWithoutRun() override;
     virtual QString getStatusText() const override;
     virtual void fillResultInput(PDFAppToolResultInput* input) const override;

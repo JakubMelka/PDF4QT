@@ -24,6 +24,7 @@
 #include "pdfapplocale.h"
 #include "pdfappleaveflow.h"
 #include "pdfappocrfeatures.h"
+#include "pdfappocrkeys.h"
 #include "pdfappocrpagemenu.h"
 #include "pdfappocrreviewpart.h"
 #include "pdfappocrsnippet.h"
@@ -91,15 +92,10 @@ public:
         return PDFAppLocale::formatNumber(qRound(qBound(0.0, *confidence.normalized, 100.0)));
     }
 
-    /// A key is the key without other modifiers than \p modifiers (the keypad is ignored)
-    static bool isKey(const QKeyEvent* event, int key, Qt::KeyboardModifiers modifiers)
+    /// Esc without a modifier (the keypad is ignored)
+    static bool isPlainEscape(const QKeyEvent* event)
     {
-        return event->key() == key && (event->modifiers() & ~Qt::KeypadModifier) == modifiers;
-    }
-
-    static bool isEnter(const QKeyEvent* event, Qt::KeyboardModifiers modifiers)
-    {
-        return isKey(event, Qt::Key_Return, modifiers) || isKey(event, Qt::Key_Enter, modifiers);
+        return event->key() == Qt::Key_Escape && (event->modifiers() & ~Qt::KeypadModifier) == Qt::NoModifier;
     }
 
     /// A button of a command: enabled by its guard; disabled, its tooltip and its description say why
@@ -628,26 +624,27 @@ bool PDFAppOcrWordPopup::handleKey(QKeyEvent* event, bool isOverride)
     using H = PDFAppOcrWordsHelper;
 
     // Frame convert-ocr-review-popup: Enter Confirm and Next · Shift+Enter Previous · Ctrl+Right Skip ·
-    // Ctrl+Delete Not Text · Esc Close
+    // Ctrl+Delete Not Text · Esc Close - the keys of the tab Review, whose F2 and Alt+M the popup does not have
     PDFOCRReviewCommand command = PDFOCRReviewCommand::ConfirmAndNext;
     bool isClose = false;
-    if (H::isEnter(event, Qt::NoModifier))
+    const std::optional<PDFAppOcrKeys::KeyId> key = PDFAppOcrKeys::findKey(PDFAppOcrKeys::Part::Review, event);
+    if (key == PDFAppOcrKeys::ConfirmWord)
     {
         command = PDFOCRReviewCommand::ConfirmAndNext;
     }
-    else if (H::isEnter(event, Qt::ShiftModifier))
+    else if (key == PDFAppOcrKeys::PreviousWord)
     {
         command = PDFOCRReviewCommand::Previous;
     }
-    else if (H::isKey(event, Qt::Key_Right, Qt::ControlModifier))
+    else if (key == PDFAppOcrKeys::SkipWord)
     {
         command = PDFOCRReviewCommand::Skip;
     }
-    else if (H::isKey(event, Qt::Key_Delete, Qt::ControlModifier))
+    else if (key == PDFAppOcrKeys::NotText)
     {
         command = PDFOCRReviewCommand::NotText;
     }
-    else if (H::isKey(event, Qt::Key_Escape, Qt::NoModifier))
+    else if (H::isPlainEscape(event))
     {
         isClose = true;
     }
@@ -1771,11 +1768,11 @@ bool PDFAppOcrCanvasWords::isKeyWanted(const QKeyEvent* event) const
     using H = PDFAppOcrWordsHelper;
 
     // Esc of an open popup; Enter or F2 open the popup at the current word of the shown page
-    if (H::isKey(event, Qt::Key_Escape, Qt::NoModifier))
+    if (H::isPlainEscape(event))
     {
         return isPopupOpen();
     }
-    if (H::isEnter(event, Qt::NoModifier) || H::isKey(event, Qt::Key_F2, Qt::NoModifier))
+    if (PDFAppOcrKeys::findKey(PDFAppOcrKeys::Part::Page, event) == PDFAppOcrKeys::OpenWord)
     {
         const PDFAppOcrCanvasPart* canvas = m_canvas.data();
         return canvas && !canvas->getCurrentWordRect().isEmpty() && PDFAppOcrFeatures::isBuilt(PDFAppOcrFeature::ReviewTab);
@@ -1791,7 +1788,7 @@ bool PDFAppOcrCanvasWords::handleKey(QKeyEvent* event)
     }
 
     // The last calls; Esc drops a typed text of the popup on purpose (no notice)
-    if (PDFAppOcrWordsHelper::isKey(event, Qt::Key_Escape, Qt::NoModifier))
+    if (PDFAppOcrWordsHelper::isPlainEscape(event))
     {
         if (PDFAppOcrWordPopup* popup = m_popup.data())
         {

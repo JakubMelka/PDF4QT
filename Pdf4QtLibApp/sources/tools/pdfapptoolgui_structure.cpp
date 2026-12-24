@@ -146,6 +146,11 @@ bool PDFAppToolGUIStructure::isConfirmEnabled() const
     return BaseClass::isConfirmEnabled() && getCheckedStepCount() > 0;
 }
 
+QString PDFAppToolGUIStructure::getConfirmRefusalReason() const
+{
+    return getCheckedStepCount() > 0 ? BaseClass::getConfirmRefusalReason() : tr("Check a step first");
+}
+
 QString PDFAppToolGUIStructure::getStatusDetailText() const
 {
     // 302:4182: "Optimize Structure · Project_Report.pdf · 48,210 objects · 24.8 MB"

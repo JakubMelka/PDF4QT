@@ -115,18 +115,18 @@ When a file of the assembly has changed or is not found, a dialog lists it:
 
 | Key | What it does |
 | --- | --- |
-| Arrow keys, Home, End | Select the next page in this direction, the first or the last one; with Shift they select more |
-| Ctrl+arrow keys, Ctrl+Space | Move the focus only, add the page with the focus to the selection |
+| Arrow keys, Page Up, Page Down, Home, End | Select the next page in this direction, a page a screen up or down, the first or the last one; with Shift they select more |
+| Ctrl+arrow keys, Ctrl+Space | Move the focus only, select the page with the focus or take it out of the selection |
 | Alt+arrow keys | Move the selected pages by one place |
 | Ctrl+A, Ctrl+Shift+A | Select all, select none |
 | F4, Shift+F4 | Turn right, turn left |
-| Delete | Remove |
+| Delete, Backspace | Remove |
 | Ctrl+Shift+R | Restore all removed pages |
 | Ctrl+L | Clone |
 | Ctrl+X, Ctrl+C, Ctrl+V | Cut, copy, paste; Ctrl+V also pastes a picture |
 | Ctrl+Alt+R | Replace selection… |
 | Ctrl+I, Ctrl+Shift+I | Add files, add a blank page |
-| Ctrl+G, Ctrl+Shift+G, F2 | Group, ungroup, rename (only in a tab of its own) |
+| Ctrl+G, Ctrl+Shift+G, F2 | Group, ungroup, rename the page or the group (only in a tab of its own) |
 | Ctrl++, Ctrl+- | Larger, smaller thumbnails |
 | Alt+M | Open **More** |
 | F6, Shift+F6 | Move between the toolbar, the panels and the pages |

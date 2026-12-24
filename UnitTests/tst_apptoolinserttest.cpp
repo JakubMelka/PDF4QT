@@ -28,6 +28,7 @@
 #include "appasyncdialogs.h"
 #include "appscrollbarguard.h"
 #include "apptoolshellfixture.h"
+#include "toolpagekeystester.h"
 
 #include "pdfappdocument.h"
 #include "pdfappdocumenttab.h"
@@ -419,6 +420,11 @@ private Q_SLOTS:
     void deletedWithToolOpen();
     void endWithPasswordDialog_data();
     void endWithPasswordDialog();
+
+    // The fixed keys in the dialog Keyboard shortcuts
+    void insertKeys();
+    void addImageKeys();
+
     void screenshots();
     void screenshotsOfStrip_data();
     void screenshotsOfStrip();
@@ -2321,6 +2327,161 @@ void AppToolInsertTest::endWithPasswordDialog()
     QVERIFY(!InsertEndTestGUI::s_isDialogShownAtEnd);
     AppToolShellFixture::settle();
     QCOMPARE(InsertEndTestGUI::s_lateCallCount, 0);
+}
+
+void AppToolInsertTest::insertKeys()
+{
+    // The manual, tool-pages-insert.md: Ctrl+I PDF files, Ctrl+Alt+I images, Ctrl+Shift+I blank pages, Ctrl+V the
+    // picture of the clipboard; the arrows in Insert position move the line by a page or by a row, Page Up / Page Down by
+    // a screen, Home and End to the beginning and to the end; the pages of the sources are gone through by the keys
+    using K = pdftest::ToolKeysTester;
+    using P = pdftest::ToolPageKeysTester;
+    AppToolShellFixture fixture(QSize(1440, 960));
+    pdf::PDFAppDocumentTab* tab = H::openReady(fixture, H::writeA4(fixture.path(QStringLiteral("Handbook.pdf")), 96), 24);
+    QVERIFY(tab);
+    PDFDocumentToolShell* shell = fixture.openTool(tab, H::INSERT_ID);
+    PDFAppInsertToolGUI* gui = H::gui<PDFAppInsertToolGUI>(shell);
+    QVERIFY(gui);
+    const QString toolGroup = QStringLiteral("In the tool");
+    const QString stripGroup = QStringLiteral("In Insert position");
+    const QString pageGroup = QStringLiteral("On the pages");
+
+    // No source and no picture in the clipboard
+    QApplication::clipboard()->clear();
+    std::vector<pdf::PDFAppToolKeyGroup> groups = shell->getKeyGroups();
+    QCOMPARE(K::getGroupTitles(groups), QStringList({ toolGroup, stripGroup, pageGroup }));
+    QCOMPARE(groups[1].note, QStringLiteral("Click between two pages first"));
+    const QString noSource = QStringLiteral("Choose what to insert first");
+    QVERIFY(K::getRows(groups, toolGroup).front().endsWith(QStringLiteral(" | ") + noSource));
+    const QStringList toolRows = { QStringLiteral("Add PDF files | Ctrl+I"), QStringLiteral("Add images | Ctrl+Alt+I"), QStringLiteral("Add a blank page | Ctrl+Shift+I"), QStringLiteral("Paste an image | Ctrl+V") };
+    QCOMPARE(K::getRows(groups, toolGroup).mid(1, 4), QStringList({ toolRows[0], toolRows[1], toolRows[2], toolRows[3] + QStringLiteral(" | The clipboard has no image") }));
+    const QStringList stripRows = { QStringLiteral("Move the line by a page | Left or Right"), QStringLiteral("Move the line by a row | Up or Down"), QStringLiteral("Move the line by a screen | PgUp or PgDown"),
+                                    QStringLiteral("Move the line to the beginning | Home"), QStringLiteral("Move the line to the end | End") };
+    QCOMPARE(K::getRows(groups, stripGroup), stripRows);
+    const QStringList pageRows = { QStringLiteral("Go to another page | Arrows"), QStringLiteral("Go to the first or the last page | Home or End"), QStringLiteral("Go up or down by a screen | PgUp or PgDown") };
+    QCOMPARE(K::getRows(groups, pageGroup), P::getRowsWithReason(pageRows, noSource));
+
+    // A source of many pages and a picture in the clipboard: every key works
+    gui->addFiles({ H::writeA4(fixture.path(QStringLiteral("Annex.pdf")), 96) });
+    const pdf::PDFAppToolInputList* list = gui->getSourceList();
+    QVERIFY(H::waitLoaded(list));
+    QImage image(30, 20, QImage::Format_RGB32);
+    image.fill(Qt::red);
+    QApplication::clipboard()->setImage(image);
+    groups = shell->getKeyGroups();
+    QCOMPARE(K::getRows(groups, toolGroup).front().count(QStringLiteral(" | ")), 1);
+    QCOMPARE(K::getRows(groups, toolGroup).mid(1, 4), toolRows);
+    QCOMPARE(K::getRows(groups, pageGroup), pageRows);
+
+    P::Checks checks;
+    pdf::PDFAppToolMergePageView* view = gui->getCanvas()->getPageView();
+    P::addViewChecks(checks, view, 43);
+
+    const auto undo = [shell]() { shell->getModel()->undo(); };
+    P::addSourceCheck(checks, QStringLiteral("Add PDF files"), pdf::PDFAppToolInputKind::File, H::writeA4(fixture.path(QStringLiteral("More.pdf")), 2), list, view, undo);
+    P::addSourceCheck(checks, QStringLiteral("Add images"), pdf::PDFAppToolInputKind::Image, H::png(fixture.folder(), QStringLiteral("photo.png"), QSize(60, 40)), list, view, undo);
+    P::addSourceCheck(checks, QStringLiteral("Paste an image"), pdf::PDFAppToolInputKind::Clipboard, QString(), list, view, undo);
+    checks[QStringLiteral("Add a blank page")] = [&](const QKeySequence& sequence)
+    {
+        const int rowCount = view->model()->rowCount();
+        QVERIFY(K::focus(view));
+        P::press(view, sequence);
+        QCOMPARE(view->model()->rowCount(), rowCount + 1);
+        QVERIFY(gui->getCanvas()->getModel()->getRow(rowCount)->caption.startsWith(QStringLiteral("blank")));
+        undo();
+        AppToolShellFixture::settle();
+        QCOMPARE(view->model()->rowCount(), rowCount);
+    };
+
+    pdf::PDFAppInsertPositionStrip* strip = gui->getStrip();
+    int columnCount = 1;
+    while (H::inContent(strip, columnCount).top() == H::inContent(strip, 0).top())
+    {
+        ++columnCount;
+    }
+    const auto addStripCheck = [&](const QString& title, const std::function<int(Qt::Key)>& getGap)
+    {
+        checks[title] = [&, getGap](const QKeySequence& sequence)
+        {
+            H::setAfter(shell, 48);
+            QCOMPARE(strip->getGap(), 48);
+            QVERIFY(K::focus(strip));
+            P::press(strip, sequence);
+            QCOMPARE(strip->getGap(), getGap(sequence[0].key()));
+        };
+    };
+    addStripCheck(stripRows[0].section(QStringLiteral(" | "), 0, 0), [](Qt::Key key) { return key == Qt::Key_Left ? 47 : 49; });
+    addStripCheck(stripRows[1].section(QStringLiteral(" | "), 0, 0), [&](Qt::Key key) { return key == Qt::Key_Up ? 48 - columnCount : 48 + columnCount; });
+    addStripCheck(stripRows[3].section(QStringLiteral(" | "), 0, 0), [](Qt::Key) { return 0; });
+    addStripCheck(stripRows[4].section(QStringLiteral(" | "), 0, 0), [](Qt::Key) { return 96; });
+    addStripCheck(stripRows[2].section(QStringLiteral(" | "), 0, 0), [&](Qt::Key key)
+    {
+        // The rows, which fit the height of the strip
+        const int pitch = H::inContent(strip, columnCount).top() - H::inContent(strip, 0).top();
+        const int count = strip->viewport()->height() / pitch * columnCount;
+        return key == Qt::Key_PageUp ? 48 - count : 48 + count;
+    });
+    const QString error = K::run(K::withoutShellKeys(groups), checks);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    // At the question of the result nothing is added and the line stays
+    shell->confirm();
+    QVERIFY(AppToolShellFixture::waitForState(shell, PDFDocumentToolShell::State::Deciding));
+    const QString running = QStringLiteral("Operation running");
+    QCOMPARE(K::getRows(shell->getKeyGroups(), toolGroup).mid(1, 4), P::getRowsWithReason(toolRows, running));
+    QCOMPARE(K::getRows(shell->getKeyGroups(), stripGroup), P::getRowsWithReason(stripRows, running));
+}
+
+void AppToolInsertTest::addImageKeys()
+{
+    // The manual, tool-pages-add-image.md: Ctrl+Alt+I chooses images, Ctrl+V pastes a picture, Alt+Up / Alt+Down move
+    // the picture in the list, Delete takes it out; the line of Insert position as in Insert Pages (insertKeys)
+    using K = pdftest::ToolKeysTester;
+    using P = pdftest::ToolPageKeysTester;
+    AppToolShellFixture fixture(QSize(1440, 960));
+    pdf::PDFAppDocumentTab* tab = H::openReady(fixture, H::writeA4(fixture.path(QStringLiteral("Handbook.pdf")), 48), 12);
+    QVERIFY(tab);
+    PDFDocumentToolShell* shell = fixture.openTool(tab, H::ADD_IMAGE_ID);
+    PDFAppAddImageToolGUI* gui = H::gui<PDFAppAddImageToolGUI>(shell);
+    QVERIFY(gui);
+    const QString toolGroup = QStringLiteral("In the tool");
+    const QString stripGroup = QStringLiteral("In Insert position");
+    const QString fileGroup = QStringLiteral("In the list of the files");
+
+    QApplication::clipboard()->clear();
+    std::vector<pdf::PDFAppToolKeyGroup> groups = shell->getKeyGroups();
+    QCOMPARE(K::getGroupTitles(groups), QStringList({ toolGroup, stripGroup, fileGroup }));
+    const QStringList toolRows = { QStringLiteral("Add images | Ctrl+Alt+I"), QStringLiteral("Paste an image | Ctrl+V") };
+    QCOMPARE(K::getRows(groups, toolGroup).mid(1, 2), QStringList({ toolRows[0], toolRows[1] + QStringLiteral(" | The clipboard has no image") }));
+    QCOMPARE(K::getRows(groups, fileGroup), P::getFileRows(QStringLiteral("Add an image first")));
+
+    QStringList files;
+    for (const char* name : { "a.png", "b.png", "c.png" })
+    {
+        files << H::png(fixture.folder(), QString::fromLatin1(name), QSize(60, 40));
+    }
+    gui->addFiles(files);
+    const pdf::PDFAppToolInputList* list = gui->getSourceList();
+    QVERIFY(H::waitLoaded(list));
+    QImage image(30, 20, QImage::Format_RGB32);
+    image.fill(Qt::red);
+    QApplication::clipboard()->setImage(image);
+    groups = shell->getKeyGroups();
+    QCOMPARE(K::getRows(groups, toolGroup).mid(1, 2), toolRows);
+    QCOMPARE(K::getRows(groups, fileGroup), P::getFileRows());
+
+    P::Checks checks;
+    const auto undo = [shell]() { shell->getModel()->undo(); };
+    P::addFileRowChecks(checks, gui->getImagesPanel(), list, undo);
+    P::addSourceCheck(checks, QStringLiteral("Add images"), pdf::PDFAppToolInputKind::Image, H::png(fixture.folder(), QStringLiteral("d.png"), QSize(60, 40)), list, gui->getCanvas(), undo);
+    P::addSourceCheck(checks, QStringLiteral("Paste an image"), pdf::PDFAppToolInputKind::Clipboard, QString(), list, gui->getCanvas(), undo);
+    const QString error = K::run(K::withoutShellKeys(groups), checks, QStringList(), QStringList(stripGroup));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    // A file, which is no image, stops the run
+    gui->addFiles({ H::writeA4(fixture.path(QStringLiteral("notes.pdf")), 1) });
+    QVERIFY(H::waitLoaded(list));
+    QVERIFY(K::getRows(shell->getKeyGroups(), toolGroup).front().endsWith(QStringLiteral(" | A file cannot be used")));
 }
 
 void AppToolInsertTest::screenshots()

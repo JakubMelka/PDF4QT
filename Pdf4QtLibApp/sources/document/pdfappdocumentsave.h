@@ -410,6 +410,11 @@ public:
     virtual bool isEnabled(const QString& commandId) const override;
     virtual bool isChecked(const QString& commandId) const override;
 
+protected:
+    virtual PDFAppCommandAvailability getRefusal(const QString& commandId) const override;
+
+public:
+
     /// Saves the document (as the command Save, PDFAppDocumentSaver::save): the
     /// result comes by \p saveFinished. \returns false, when nothing can be saved
     /// (then no signal comes). Never asks the shown page (the close of a tab, the save choice of the question of a

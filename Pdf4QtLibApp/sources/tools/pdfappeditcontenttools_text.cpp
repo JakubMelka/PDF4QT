@@ -25,6 +25,7 @@
 #include "pdfappeditcontenttools_text.h"
 
 #include "pdfappeditcontentcontext.h"
+#include "pdfappeditcontentkeyboard.h"
 #include "pdfappeditcontentregistry.h"
 #include "pdfappeditcontentscene.h"
 #include "pdfappeditcontentselection.h"
@@ -473,6 +474,16 @@ bool PDFAppEditContentTextTool::keyPress(QKeyEvent* event)
         }
     }
     return false;
+}
+
+std::vector<PDFAppToolKey> PDFAppEditContentTextTool::getPageKeys() const
+{
+    using K = PDFAppEditContentKeyboard;
+    const int count = int(getContext()->getSelection()->getCount());
+    PDFAppToolKeyGroup group;
+    group.add(-1, count == 0 ? K::tr("Start a new text") : K::tr("Edit the object"), { QKeySequence(Qt::Key_Return), QKeySequence(Qt::Key_Enter) })
+         .setAvailable(count <= 1, count <= 1 ? QString() : K::tr("Select one object"));
+    return group.keys;
 }
 
 bool PDFAppEditContentTextTool::cancel()

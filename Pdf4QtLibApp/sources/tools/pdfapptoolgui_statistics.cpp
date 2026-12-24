@@ -123,6 +123,16 @@ QString PDFAppToolGUIStatistics::getFormatTitle(PDFDocumentToolTableFormat forma
     return QString();
 }
 
+std::vector<PDFAppToolKeyGroup> PDFAppToolGUIStatistics::getKeyGroups() const
+{
+    PDFAppToolKeyGroup group = PDFAppStatisticsTable::getKeyGroup();
+    if (!m_table || m_table->getRows().empty())
+    {
+        group.setUnavailable(tr("No statistics yet"));
+    }
+    return { PDFAppToolKeyGroup::createToolGroup(), std::move(group) };
+}
+
 QString PDFAppToolGUIStatistics::getCancelText() const
 {
     // 480:14243: the tool has only Close (no run to cancel)

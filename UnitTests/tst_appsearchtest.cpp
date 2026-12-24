@@ -198,6 +198,14 @@ public:
         settle();
     }
 
+    /// Developer mode: the video tutorials are offered only while it is on
+    bool setDeveloperMode(bool isOn)
+    {
+        const bool isOk = !context->getSettings().setValue(pdf::PDFSettingKeys::advancedDeveloperMode(), isOn).isError();
+        settle();
+        return isOk;
+    }
+
     /// Records the files as opened (Recent)
     void addRecent(const QStringList& paths)
     {
@@ -294,15 +302,33 @@ public:
         return qEnvironmentVariable("LD_PRELOAD").contains(QLatin1String("vgpreload")) ? 50 : 1;
     }
 
-    /// Search data of the static catalogs and the registries
+    /// Search data of the static catalogs (the video tutorials too, as in Developer mode) and the registries
     static pdf::PDFAppSearchData createData(const pdf::PDFAppCommandRegistry* commands, const pdf::PDFSettingRegistry* settings)
     {
         pdf::PDFAppSearchData data;
         data.commandRegistry = commands;
         data.settingRegistry = settings;
         data.helpCatalog = pdf::PDFAppSearchData::getDefaultHelpCatalog();
+        data.includeVideos = true;
         data.now = QDateTime(QDate(2026, 10, 21), QTime(12, 0));
         return data;
+    }
+
+    /// Keys of the video tutorials between the results (in any group)
+    static QStringList videoKeys(const pdf::PDFAppSearchResults& results)
+    {
+        QStringList list;
+        for (const pdf::PDFAppSearchGroupResults& group : results.groups)
+        {
+            for (const pdf::PDFAppSearchResult& result : group.results)
+            {
+                if (result.key.startsWith(QStringLiteral("video:")) || result.action == pdf::PDFAppSearchResult::Action::OpenUrl)
+                {
+                    list << result.key;
+                }
+            }
+        }
+        return list;
     }
 
     static pdf::PDFRecentFile createFile(const QString& path, qint64 lastOpened, bool pinned = false)
@@ -416,6 +442,7 @@ private slots:
     void commandsOfNow();
     void commandNotAvailableAnyMore();
     void popupDocumentAndVideo();
+    void videosOnlyInDeveloperMode();
 
     void engineEdgeCases();
     void pageDirect();
@@ -940,14 +967,16 @@ void AppSearchTest::engineGroups()
     data.includeVideos = false;
     QVERIFY(!engine.search(video.getTitle(), data).findResult(pdf::PDFAppSearchGroup::Help, QStringLiteral("video:%1").arg(video.getId())));
 
-    // Without the registries and the manual only the tools and the videos remain
+    // Without the registries and the manual only the tools remain
     pdf::PDFAppSearchData empty;
     const pdf::PDFAppSearchResults emptyResults = engine.search(QStringLiteral("tab"), empty);
     QCOMPARE(emptyResults.getCount(pdf::PDFAppSearchGroup::Commands), 0);
     QCOMPARE(emptyResults.getCount(pdf::PDFAppSearchGroup::Settings), 0);
+    QCOMPARE(SearchTestHelper::videoKeys(engine.search(video.getTitle(), empty)), QStringList());
 
-    // A null context loads the static catalogs only
+    // A null context loads the static catalogs only, without the video tutorials
     const pdf::PDFAppSearchData loaded = pdf::PDFAppSearchData::load(nullptr);
+    QVERIFY(!loaded.includeVideos);
     QVERIFY(!loaded.commandRegistry);
     QVERIFY(loaded.helpCatalog);
     QVERIFY(loaded.recentFiles.empty());
@@ -1528,6 +1557,10 @@ void AppSearchTest::pageActivation()
         const std::vector<pdf::PDFRecentFile> files = fixture.context->getRecent().getFiles();
         QVERIFY(!files.empty());
         key = files.front().path;
+    }
+    if (key.startsWith(QStringLiteral("video:")))
+    {
+        QVERIFY(fixture.setDeveloperMode(true));
     }
 
     fixture.navigate(pdf::PDFAppRoutes::search(text).toString());
@@ -2769,6 +2802,7 @@ void AppSearchTest::popupDocumentAndVideo()
     QVERIFY(!QApplication::activeModalWidget());
 
     // A video is an external address of the navigator
+    QVERIFY(fixture.setDeveloperMode(true));
     QSignalSpy external(fixture.navigator(), &pdf::PDFAppNavigator::externalUrlOpened);
     fixture.type(pdf::PDFSupportVideoCatalog::getVideos().front().getTitle());
     popup = fixture.popup();
@@ -2785,6 +2819,44 @@ void AppSearchTest::popupDocumentAndVideo()
     SearchFixture::settle();
     QCOMPARE(external.size(), 1);
     QCOMPARE(external.front().at(0).toUrl().scheme(), QStringLiteral("https"));
+}
+
+void AppSearchTest::videosOnlyInDeveloperMode()
+{
+    // The video tutorials do not exist yet: the search offers them only in Developer
+    // mode, on its page and in the popup; an open page and an open popup follow the change
+    const pdf::PDFSupportVideo& video = pdf::PDFSupportVideoCatalog::getVideos().front();
+    const QStringList expectedKeys = { QStringLiteral("video:%1").arg(video.getId()) };
+
+    SearchFixture fixture;
+    fixture.navigate(pdf::PDFAppRoutes::search(video.getTitle()).toString());
+    pdf::PDFAppSearchPage* page = fixture.searchPage();
+    QVERIFY(page);
+    pdf::PDFAppParagraph* what = page->findChild<pdf::PDFAppParagraph*>(QStringLiteral("searchWhatText"));
+    QVERIFY(what);
+    QCOMPARE(SearchTestHelper::videoKeys(page->getResults()), QStringList());
+    QVERIFY(what->text().endsWith(QStringLiteral("and the user manual.")));
+    const QStringList helpKeys = SearchTestHelper::keys(page->getResults(), pdf::PDFAppSearchGroup::Help);
+    QVERIFY(!helpKeys.isEmpty());
+
+    // On: the open page searches again, the rest of the results stays
+    QVERIFY(fixture.setDeveloperMode(true));
+    QCOMPARE(fixture.searchPage(), page);
+    QCOMPARE(SearchTestHelper::videoKeys(page->getResults()), expectedKeys);
+    QVERIFY(what->text().endsWith(QStringLiteral("and the user manual and video tutorials.")));
+    QStringList allHelpKeys = SearchTestHelper::keys(page->getResults(), pdf::PDFAppSearchGroup::Help);
+    QCOMPARE(allHelpKeys.removeAll(expectedKeys.front()), 1);
+    QCOMPARE(allHelpKeys, helpKeys);
+
+    // The open popup follows the setting too
+    fixture.type(video.getTitle());
+    QVERIFY(fixture.controller()->isPopupOpen());
+    QCOMPARE(SearchTestHelper::videoKeys(fixture.popup()->getResults()), expectedKeys);
+    QVERIFY(fixture.setDeveloperMode(false));
+    QVERIFY(fixture.controller()->isPopupOpen());
+    QCOMPARE(SearchTestHelper::videoKeys(fixture.popup()->getResults()), QStringList());
+    QCOMPARE(SearchTestHelper::videoKeys(page->getResults()), QStringList());
+    QVERIFY(what->text().endsWith(QStringLiteral("and the user manual.")));
 }
 
 void AppSearchTest::engineEdgeCases()

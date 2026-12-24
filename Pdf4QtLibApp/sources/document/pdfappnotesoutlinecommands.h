@@ -56,6 +56,11 @@ public:
     virtual bool isEnabled(const QString& commandId) const override;
     virtual bool isChecked(const QString& commandId) const override;
 
+protected:
+    virtual PDFAppCommandAvailability getRefusal(const QString& commandId) const override;
+
+public:
+
     /// Targets of Set Target in the order of the submenu: Whole Page, Page Width,
     /// Page Height (the current view), Area…, Position… (picked on a page), Visible
     /// Content, its width and height (the current view)

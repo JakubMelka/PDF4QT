@@ -27,7 +27,11 @@
 #include "pdfglobal.h"
 
 #include <QIcon>
+#include <QKeySequence>
+#include <QList>
 #include <QWidget>
+
+#include <optional>
 
 namespace pdf
 {
@@ -103,6 +107,14 @@ public:
     /// Checks menu accessibility for the specified menu.
     /// \param menu The menu to be checked for accessibility.
     static void checkMenuAccessibility(QMenu* menu);
+
+    /// The key event is a key of a command: one of the keys the application has set for it (only the
+    /// sequences of one combination; the keypad and Return / Enter are no other keys), without them a
+    /// standard key of the platform.
+    /// \param event Key event
+    /// \param keys Keys of the command set by the application (nullopt = the standard ones)
+    /// \param standardKey Standard key of the command
+    static bool isCommandKey(const QKeyEvent* event, const std::optional<QList<QKeySequence>>& keys, QKeySequence::StandardKey standardKey);
 };
 
 } // namespace pdf

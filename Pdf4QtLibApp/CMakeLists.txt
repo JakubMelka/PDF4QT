@@ -73,6 +73,8 @@ set(PDF4QT_LIBAPP_STORAGE_SOURCES
 set(PDF4QT_LIBAPP_CORE_SOURCES
     sources/core/pdfappcommand.cpp
     sources/core/pdfappcommand.h
+    sources/core/pdfappcommandavailability.cpp
+    sources/core/pdfappcommandavailability.h
     sources/core/pdfappcommandline.cpp
     sources/core/pdfappcommandline.h
     sources/core/pdfappannotationstylestorage.cpp

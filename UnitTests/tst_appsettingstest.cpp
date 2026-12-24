@@ -309,6 +309,7 @@ private Q_SLOTS:
     void otherInstanceChange();
     void pendingValueWrittenOnLeave();
     void restoreDefaultsDialog();
+    void documentPanelRow();
     void anchorHighlight();
     void filterQuery();
     void filterHostileTexts();
@@ -823,6 +824,54 @@ void AppSettingsTest::restoreDefaultsDialog()
     // Storage has no Restore defaults
     page = fixture.openSettings(pdf::PDFSettingDefinitions::sectionStorage());
     QVERIFY(!page->openRestoreDefaultsDialog());
+}
+
+void AppSettingsTest::documentPanelRow()
+{
+    // Settings › Viewing, the panel of /PageMode (owner 2026-12-24): on at first; its effect on the documents is
+    // tested by UnitTestsAppDocumentPanels (documentPanelSetting)
+    const QString key = pdf::PDFSettingKeys::viewingUseDocumentPanel();
+    const QString anchor = QStringLiteral("open-the-panel-that-the-document-asks-for");
+    pdftest::AppSettingsFixture fixture;
+    QVERIFY(fixture.settings().getBool(key));
+    pdf::PDFAppSettingsPage* page = fixture.openSettings(QStringLiteral("viewing"), anchor);
+    QVERIFY(page);
+    pdf::PDFAppSettingRow* row = fixture.findRow(anchor);
+    QVERIFY(row && row->isVisible());
+    QVERIFY(row->isHighlighted());
+    QCOMPARE(row->getTitle(), QStringLiteral("Open the panel that the document asks for"));
+    QCOMPARE(row->getDescription(), QStringLiteral("For example the outline. When off, a document opened for the first time shows Thumbnails."));
+    QCOMPARE(row->getControl()->getShownValue(), QVariant(true));
+    fixture.screenshot(QStringLiteral("settings-document-panel-light"));
+    pdf::PDFThemeManager::getInstance()->setScheme(pdf::PDFThemeColors::Scheme::Dark);
+    fixture.settle();
+    fixture.screenshot(QStringLiteral("settings-document-panel-dark"));
+    pdf::PDFThemeManager::getInstance()->setScheme(pdf::PDFThemeColors::Scheme::Light);
+
+    // A click stores the change
+    QVERIFY(pdftest::AppSettingsFixture::setControlValue(row, false));
+    QVERIFY(!fixture.settings().getBool(key));
+    QCOMPARE(fixture.settings().getChangedKeys(QStringLiteral("viewing")), QStringList({ key }));
+
+    // Restore defaults resets it
+    QVERIFY(page->openRestoreDefaultsDialog());
+    pdf::PDFAppRestoreDefaultsDialog* dialog = page->getRestoreDialog();
+    QCOMPARE(dialog->getFacts()->getRowCount(), 1);
+    QCOMPARE(dialog->getFacts()->getKey(0), QStringLiteral("Open the panel that the document asks for"));
+    QCOMPARE(dialog->getFacts()->getValue(0), QString::fromUtf8("Off → On"));
+    QTest::mouseClick(dialog->getRestoreButton(), Qt::LeftButton);
+    fixture.settle();
+    QVERIFY(fixture.settings().getBool(key));
+    QTRY_COMPARE(fixture.findRow(anchor)->getControl()->getShownValue(), QVariant(true));
+
+    // The search of Settings finds it by its title, its note and its keywords
+    for (const QString& query : { QStringLiteral("document asks for"), QStringLiteral("outline"), QStringLiteral("page mode"), QStringLiteral("sidebar") })
+    {
+        page = fixture.openFilter(query);
+        QVERIFY(page);
+        row = page->findRow(anchor);
+        QVERIFY2(row && !row->isHidden(), qPrintable(query));
+    }
 }
 
 void AppSettingsTest::anchorHighlight()

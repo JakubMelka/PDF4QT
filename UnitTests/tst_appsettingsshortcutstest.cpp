@@ -770,6 +770,21 @@ void AppSettingsShortcutsTest::shortcutSearch()
     fixture.settle();
     QVERIFY(ShortcutsTestHelper::viewIndex(section, pdf::PDFAppCommands::open()).isValid());
 
+    // Whole keys, not the letters of a text (the comparison of the dialog Keyboard shortcuts): "Ctrl+S" has nothing to
+    // do with Ctrl+Shift+H, F1 is not F11; the keys also with spaces
+    for (const QString& text : { QStringLiteral("Ctrl+S"), QStringLiteral("ctrl s") })
+    {
+        section->getSearchField()->setText(text);
+        fixture.settle();
+        QCOMPARE(section->getFilterModel()->rowCount(), 2);
+        QVERIFY(ShortcutsTestHelper::viewIndex(section, pdf::PDFAppCommands::save()).isValid());
+        QVERIFY(ShortcutsTestHelper::viewIndex(section, pdf::PDFAppCommands::saveAs()).isValid());
+    }
+    section->getSearchField()->setText(QStringLiteral("F1"));
+    fixture.settle();
+    QCOMPARE(section->getFilterModel()->rowCount(), 1);
+    QVERIFY(ShortcutsTestHelper::viewIndex(section, pdf::PDFAppCommands::help()).isValid());
+
     // No match: the empty text instead of the list
     section->getSearchField()->setText(QStringLiteral("qqqqzzzz"));
     fixture.settle();

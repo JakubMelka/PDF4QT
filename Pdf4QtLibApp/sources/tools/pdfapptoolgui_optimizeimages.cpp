@@ -749,6 +749,35 @@ bool PDFAppToolGUIOptimizeImages::isConfirmEnabled() const
     return BaseClass::isConfirmEnabled() && m_measureState != MeasureState::NotReduced && m_measureState != MeasureState::Failed;
 }
 
+QString PDFAppToolGUIOptimizeImages::getConfirmRefusalReason() const
+{
+    switch (m_measureState)
+    {
+        case MeasureState::NotReduced:
+            return tr("No image would change");
+        case MeasureState::Failed:
+            return tr("Cannot be measured");
+        default:
+            break;
+    }
+    return BaseClass::getConfirmRefusalReason();
+}
+
+std::vector<PDFAppToolKeyGroup> PDFAppToolGUIOptimizeImages::getKeyGroups() const
+{
+    std::vector<PDFAppToolKeyGroup> groups = { PDFAppToolKeyGroup::createToolGroup() };
+    if (m_imageList)
+    {
+        const QString toggleTitle = isGrayscale() ? tr("Keep the images in color, or convert them") : tr("Exclude the images, or bring them back");
+        groups.push_back(getEditingKeyGroup(m_imageList->getCurrentKeyGroup(toggleTitle)));
+    }
+    if (m_comparison)
+    {
+        groups.push_back(m_comparison->getKeyGroup());
+    }
+    return groups;
+}
+
 QString PDFAppToolGUIOptimizeImages::getStatusDetailText() const
 {
     if (!m_list)

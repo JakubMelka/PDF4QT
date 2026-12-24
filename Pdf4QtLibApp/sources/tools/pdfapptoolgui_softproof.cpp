@@ -715,6 +715,11 @@ bool PDFAppToolGUISoftProof::isConfirmEnabled() const
     return !m_isKeepRequested && m_softProof && m_softProof->isProofing() && getAvailability() == Availability::Available && BaseClass::isConfirmEnabled();
 }
 
+QString PDFAppToolGUISoftProof::getConfirmRefusalReason() const
+{
+    return m_softProof && !m_softProof->isProofing() ? tr("Proofing is off") : BaseClass::getConfirmRefusalReason();
+}
+
 bool PDFAppToolGUISoftProof::confirmWithoutRun()
 {
     markUsed();

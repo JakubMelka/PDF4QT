@@ -355,6 +355,8 @@ public:
     virtual QWidget* createCanvasPage(QWidget* parent) override;
     virtual QString getStatusText() const override;
     virtual bool isConfirmEnabled() const override;
+    virtual QString getConfirmRefusalReason() const override;
+    virtual std::vector<PDFAppToolKeyGroup> getKeyGroups() const override;
     virtual QString getRunningStatusText(const QString& stepText) const override;
     virtual QString getRunningCardTitle(int percentage, const QString& stepText) const override;
     virtual QString getRunningCardStepText(const QString& stepText) const override;
@@ -552,6 +554,18 @@ private:
     void onOpenSpeechSettings();
     void onDeleteShortcut();
     void onShiftDeleteShortcut();
+
+    /// Ids of the keys of getKeyGroup
+    enum KeyId
+    {
+        KeySkip,
+        KeyRead,
+        KeyMove,
+        KeySelectAll
+    };
+
+    /// The keys of the list of the text stream: its handler (eventFilter) and the list of getKeyGroups
+    static PDFAppToolKeyGroup getKeyGroup();
 
     /// The kinds of readSpecial of the parameters (the defaults of the items of a new stream)
     QStringList getReadSpecial() const;

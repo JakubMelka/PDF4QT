@@ -28,6 +28,7 @@
 // only the failed file.
 
 #include "apptoolshellfixture.h"
+#include "toolpagekeystester.h"
 
 #include "pdfappdocument.h"
 #include "pdfappdocumenttab.h"
@@ -99,12 +100,16 @@ public:
         return AppDocumentSamples::write(document, filePath) ? filePath : QString();
     }
 
-    /// One A4 page with one inline image of 2 × 2 gray pixels (an image for Extract Images)
-    static QString writeImagePage(const QString& filePath)
+    /// One A4 page with inline images of 2 × 2 gray pixels (images for Extract Images)
+    static QString writeImagePage(const QString& filePath, int imageCount = 1)
     {
         pdf::PDFDocumentBuilder builder;
         const pdf::PDFObjectReference page = builder.appendPage(QRectF(0, 0, 595.28, 841.89));
-        const QByteArray content = QByteArray("q 100 0 0 100 100 100 cm BI /W 2 /H 2 /BPC 8 /CS /G ID ") + QByteArray("\x10\x40\x80\xF0", 4) + QByteArray(" EI Q");
+        QByteArray content;
+        for (int i = 0; i < imageCount; ++i)
+        {
+            content += "q 100 0 0 100 100 " + QByteArray::number(100 + 150 * i) + " cm BI /W 2 /H 2 /BPC 8 /CS /G ID " + char(0x10 + i) + QByteArray("\x40\x80\xF0", 3) + " EI Q ";
+        }
         pdf::PDFDictionaryBuilder dictionary;
         dictionary.addEntry(pdf::PDFInplaceOrMemoryString("Length"), pdf::PDFObject::createInteger(content.size()));
         const pdf::PDFObjectReference contents = builder.addObject(pdf::PDFObject::createStream(pdf::PDFStream(std::move(dictionary), QByteArray(content))));
@@ -182,6 +187,10 @@ private slots:
     void undoOfThePageRange();
     void copyImageWaitsForTheNewList();
     void estimateKeyAndCancellation();
+
+    // The fixed keys in the dialog Keyboard shortcuts
+    void extractImagesKeys();
+    void pdfToImagesReason();
     void screenshots();
 };
 
@@ -750,6 +759,87 @@ void AppToolExportTest::undoOfThePageRange()
     shell->getToolbar()->getRedoButton()->click();
     AppToolShellFixture::settle();
     QCOMPARE(gui->getPagesMode(), Mode::Range);
+}
+
+void AppToolExportTest::extractImagesKeys()
+{
+    // The manual, tool-convert-extract-images.md: Space leaves the selected images out or puts them back, Ctrl+A
+    // selects all images
+    using H = ExportGuiHelper;
+    using K = pdftest::ToolKeysTester;
+    using P = pdftest::ToolPageKeysTester;
+    AppToolShellFixture fixture(QSize(1440, 960));
+    pdf::PDFAppDocumentTab* tab = H::openReady(fixture, H::writeImagePage(fixture.path(QStringLiteral("Scan.pdf")), 3));
+    QVERIFY(tab);
+    PDFDocumentToolShell* shell = fixture.openTool(tab, QStringLiteral("convert.extract-images"));
+    pdf::PDFAppToolGUIExtractImages* gui = shell ? qobject_cast<pdf::PDFAppToolGUIExtractImages*>(shell->getGUI()) : nullptr;
+    QVERIFY(gui);
+    const auto wait = [gui]() { return AppToolShellFixture::waitFor([gui]() { return gui->getImageList() && !gui->isComputing() && gui->getPlan().has_value(); }, 60000); };
+    QVERIFY(wait());
+    AppToolShellFixture::settle();
+    pdf::PDFAppToolImageList* list = gui->getImageListWidget();
+    QAbstractItemView* view = list->getView();
+    QCOMPARE(view->model()->rowCount(), 3);
+
+    const QString toolGroup = QStringLiteral("In the tool");
+    const QString listGroup = QStringLiteral("In the list of the images");
+    const QString toggleRow = QStringLiteral("Leave the images out or put them back | Space");
+    const QString allRow = QStringLiteral("Select all the images | Ctrl+A");
+    list->setSelectedKeys({});
+    AppToolShellFixture::settle();
+    QCOMPARE(K::getGroupTitles(shell->getKeyGroups()), QStringList({ toolGroup, listGroup }));
+    QCOMPARE(K::getRows(shell->getKeyGroups(), listGroup), QStringList({ toggleRow + QStringLiteral(" | Select an image first"), allRow }));
+
+    P::click(view, 1);
+    const std::vector<pdf::PDFAppToolKeyGroup> groups = shell->getKeyGroups();
+    QCOMPARE(K::getRows(groups, listGroup), QStringList({ toggleRow, allRow }));
+    QCOMPARE(K::getRows(groups, toolGroup).front().count(QStringLiteral(" | ")), 1);
+    P::Checks checks;
+    checks[QStringLiteral("Leave the images out or put them back")] = [&](const QKeySequence& sequence)
+    {
+        P::click(view, 1);
+        const std::vector<pdf::PDFDocumentImageList::Key> keys = list->getSelectedKeys();
+        P::press(view, sequence);
+        QVERIFY(wait());
+        QCOMPARE(gui->getExcludedKeys(), keys);
+        P::press(view, sequence);
+        QVERIFY(wait());
+        QVERIFY(gui->getExcludedKeys().empty());
+    };
+    checks[QStringLiteral("Select all the images")] = [&](const QKeySequence& sequence)
+    {
+        P::click(view, 1);
+        QCOMPARE(list->getSelectedKeys().size(), size_t(1));
+        P::press(view, sequence);
+        QCOMPARE(list->getSelectedKeys().size(), size_t(3));
+    };
+    const QString error = K::run(K::withoutShellKeys(groups), checks);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    // Every image is left out: nothing to export
+    gui->excludeAll();
+    QVERIFY(wait());
+    AppToolShellFixture::settle();
+    QVERIFY(K::getRows(shell->getKeyGroups(), toolGroup).front().endsWith(QStringLiteral(" | No image has a check mark")));
+}
+
+void AppToolExportTest::pdfToImagesReason()
+{
+    using H = ExportGuiHelper;
+    using K = pdftest::ToolKeysTester;
+    AppToolShellFixture fixture(QSize(1440, 960));
+    pdf::PDFAppDocumentTab* tab = H::openReady(fixture, H::writeReport(fixture.path(QStringLiteral("Report.pdf")), 2, false));
+    QVERIFY(tab);
+    PDFDocumentToolShell* shell = fixture.openTool(tab, H::TOOL_ID);
+    QVERIFY(H::gui(shell));
+    AppToolShellFixture::settle();
+    const QString toolGroup = QStringLiteral("In the tool");
+    QCOMPARE(K::getRows(shell->getKeyGroups(), toolGroup).front().count(QStringLiteral(" | ")), 1);
+    pdf::PDFDocumentToolPageSelection noPage;
+    noPage.isNone = true;
+    shell->getModel()->setValue(QStringLiteral("pages"), noPage.toVariant());
+    AppToolShellFixture::settle();
+    QVERIFY(K::getRows(shell->getKeyGroups(), toolGroup).front().endsWith(QStringLiteral(" | Choose a page first")));
 }
 
 void AppToolExportTest::copyImageWaitsForTheNewList()

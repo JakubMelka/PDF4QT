@@ -288,6 +288,7 @@ PDFAppSearchData PDFAppSearchData::load(const PDFAppContext* context)
 
     data.commandRegistry = context->getCommandRegistry();
     data.settingRegistry = context->getSettingRegistry();
+    data.includeVideos = PDFSupportVideoCatalog::isOffered(context);
     if (context->getDatabase())
     {
         PDFDatabaseError error;
@@ -396,6 +397,8 @@ void PDFAppCommandSearchProvider::search(const PDFSearchQuery& query, const PDFA
         return;
     }
 
+    // The keys, which really run the commands (a key the user gave to another command is not its default owner's)
+    const std::map<QString, QList<QKeySequence>> activeShortcuts = data.commandRegistry->getActiveShortcuts(data.userShortcuts);
     int order = 0;
     for (const PDFAppCommand* command : data.commandRegistry->getCommands())
     {
@@ -424,7 +427,8 @@ void PDFAppCommandSearchProvider::search(const PDFSearchQuery& query, const PDFA
         result.key = command->id;
         result.title = title;
         result.subtitle = groupTitle;
-        result.meta = data.commandRegistry->getShortcut(command->id, data.userShortcuts).toString(QKeySequence::NativeText);
+        const auto shortcut = activeShortcuts.find(command->id);
+        result.meta = shortcut != activeShortcuts.end() ? shortcut->second.front().toString(QKeySequence::NativeText) : QString();
         result.iconName = command->iconName.isEmpty() ? QStringLiteral("zap") : command->iconName;
         result.action = PDFAppSearchResult::Action::RunCommand;
         result.commandId = command->id;

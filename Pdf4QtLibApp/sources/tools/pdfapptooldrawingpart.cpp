@@ -22,6 +22,7 @@
 
 #include "pdfapptooldrawingpart.h"
 #include "pdfappcolorpicker.h"
+#include "pdfappcommandavailability.h"
 #include "pdfappcontext.h"
 #include "pdfappdocumentpanels_common.h"
 #include "pdfapppagelayout.h"
@@ -1769,6 +1770,37 @@ QString PDFAppToolDrawingPart::getActiveUsage() const
 {
     const std::optional<ElementKind> kind = getActiveElementKind();
     return kind ? getKindUsage(*kind) : QString();
+}
+
+std::vector<PDFAppToolKeyGroup> PDFAppToolDrawingPart::getKeyGroups() const
+{
+    // Without an element the scene takes no key: Ctrl+A stays Select all of the document
+    const bool isDrawingEmpty = isEmpty();
+    PDFAppToolKeyGroup pageGroup(tr("On the page"), tr("Click the page first"), isDrawingEmpty ? PDFAppToolKeyGroup::Place::Part : PDFAppToolKeyGroup::Place::Canvas);
+    PDFAppToolKeyGroup listGroup(tr("In the list of the elements"), tr("Click an element first"), PDFAppToolKeyGroup::Place::Part);
+    pageGroup.add(tr("Select all the elements"), QKeySequence(QKeySequence::SelectAll));
+    pageGroup.add(tr("Remove the selected elements"), QKeySequence(Qt::Key_Delete));
+    if (const QKeySequence deselect(QKeySequence::Deselect); !deselect.isEmpty())
+    {
+        // A standard key of Linux only
+        pageGroup.add(tr("Clear the selection"), deselect);
+    }
+    listGroup.add(tr("Remove the element"), QKeySequence(Qt::Key_Delete));
+
+    if (!m_isInputEnabled || isDrawingEmpty)
+    {
+        const QString reason = m_isInputEnabled ? tr("Nothing drawn yet") : PDFAppCommandReasons::operationRunning();
+        pageGroup.setUnavailable(reason);
+        listGroup.setUnavailable(reason);
+    }
+    else if (getSelectedElements().empty())
+    {
+        for (size_t i = 1; i < pageGroup.keys.size(); ++i)
+        {
+            pageGroup.keys[i].setAvailable(false, tr("Select an element first"));
+        }
+    }
+    return { std::move(pageGroup), std::move(listGroup) };
 }
 
 QString PDFAppToolDrawingPart::getEscapeHint() const

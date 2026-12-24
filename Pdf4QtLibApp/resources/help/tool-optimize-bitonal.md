@@ -46,7 +46,7 @@ A change of the source forgets the modes you gave to the pages or images.
 
 ### Different modes for some pages
 
-1. Select pages (or images) in the left panel. **Ctrl** and **Shift** select more, **Ctrl** and a click on a selected page takes it out.
+1. Select pages (or images) in the left panel. **Ctrl** and **Shift** select more, **Ctrl** and a click on a selected page takes it out. With the keyboard, the arrows go to another page and **Space** selects it; **Shift+Space** selects all pages up to it, **Ctrl+Space** selects it too or takes it out.
 2. Click **Mode** in the toolbar, or right-click the selection, and choose a mode. The page shows it as a label.
 
 With nothing selected, the mode applies to the whole document.
@@ -58,7 +58,7 @@ With nothing selected, the mode applies to the whole document.
 | **Leave unchanged** | The page is not touched at all |
 | **Fill with black** / **Fill with white** | The page is replaced by a black or a white area |
 
-In the list of images, **Space** switches the selected images between converted and unchanged. The list shows the largest image first; **Sort** changes it.
+In the list of images, **Ctrl+A** selects all of them and **Space** switches the selected images between converted and unchanged. The list shows the largest image first; **Sort** changes it.
 
 ### Clean blank pages
 

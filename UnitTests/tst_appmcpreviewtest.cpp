@@ -45,6 +45,7 @@
 #include "pdfappdocumentview.h"
 #include "pdfappmcpchange.h"
 #include "pdfappmcppermissions.h"
+#include "pdfdocumentreader.h"
 #include "pdfdocumenttool_compare.h"
 #include "pdfdocumenttool_measure.h"
 #include "pdfmcpschema.h"
@@ -73,6 +74,7 @@ private slots:
     void statistics();
     void objectInspector();
     void report();
+    void reportPdf();
     void reportLimits();
     void inkCoverageAndOutputPreview();
     void softProof();
@@ -505,6 +507,14 @@ void AppMcpReviewTest::report()
     QVERIFY2(result->getFirstText().contains(QStringLiteral("35.3")), qPrintable(result->getFirstText()));
     QVERIFY(!reportResult.value(QStringLiteral("data")).toObject().value(QStringLiteral("sections")).toObject().contains(QStringLiteral("javascript")));
 
+    // An assistant reads numbers of the C locale, no "2,345 bytes" of the reports of the user (2026-12-24)
+    const QByteArray longFile = createScripts(1, 2000);
+    pdf::PDFAppDocumentTab* longTab = open(fixture, QStringLiteral("Long.pdf"), longFile);
+    QVERIFY(longTab);
+    result = call(fixture, longTab, QStringLiteral("report"), onlyBasic);
+    QVERIFY(result);
+    QVERIFY2(!result->isError && result->getFirstText().contains(QStringLiteral(" %1 bytes").arg(longFile.size())), qPrintable(result->getFirstText()));
+
     // Structure as XML: always a file (7.5 of ISO 32000-2 as XML), saved by save_file as .xml only
     const QString xmlPath = fixture.path(QStringLiteral("Structure.xml"));
     result = call(fixture, tab, QStringLiteral("report"), QJsonObject({ { QStringLiteral("kind"), QStringLiteral("structure-xml") } }),
@@ -519,6 +529,46 @@ void AppMcpReviewTest::report()
     const QByteArray xml = AppMcpStep4::readFile(xmlPath);
     QVERIFY(xml.startsWith("<?xml"));
     QVERIFY(xml.contains("Catalog"));
+}
+
+void AppMcpReviewTest::reportPdf()
+{
+    // The format pdf (owner 2026-12-24): a file only - return_text is refused before the run and names the way; the color
+    // space of the page ("1 0 0 0 k … f": DeviceCMYK of 4 components) is in the data; Structure as XML ignores the format
+    AppMcpFixture fixture;
+    QVERIFY(start(fixture));
+    pdf::PDFAppDocumentTab* tab = open(fixture, QStringLiteral("Cyan.pdf"), createCyanQuarter());
+    QVERIFY(tab);
+    const QJsonObject parameters({ { QStringLiteral("basicInformation"), true }, { QStringLiteral("metadata"), false }, { QStringLiteral("javascript"), false },
+                                   { QStringLiteral("namedDestinations"), false }, { QStringLiteral("pageBoxes"), false }, { QStringLiteral("structureTree"), false },
+                                   { QStringLiteral("colorSpaces"), true }, { QStringLiteral("format"), QStringLiteral("pdf") }, { QStringLiteral("pageSize"), QStringLiteral("letter") } });
+
+    std::optional<pdf::PDFMcpCallResult> result = call(fixture, tab, QStringLiteral("report"), parameters);
+    QVERIFY(result);
+    QVERIFY(result->isError);
+    QVERIFY2(result->getFirstText().contains(QStringLiteral("format pdf")) && result->getFirstText().contains(QStringLiteral("save_file")), qPrintable(result->getFirstText()));
+
+    const QString path = fixture.path(QStringLiteral("Report.pdf"));
+    result = call(fixture, tab, QStringLiteral("report"), parameters, QJsonObject({ { QStringLiteral("result"), QStringLiteral("save_file") }, { QStringLiteral("path"), path } }));
+    QVERIFY(result);
+    QVERIFY2(!result->isError, qPrintable(result->getFirstText()));
+    const QJsonObject sections = content(*result, QStringLiteral("report")).value(QStringLiteral("data")).toObject().value(QStringLiteral("sections")).toObject();
+    const QJsonArray spaces = sections.value(QStringLiteral("colorSpaces")).toObject().value(QStringLiteral("spaces")).toArray();
+    QCOMPARE(spaces.size(), 1);
+    QCOMPARE(spaces.at(0).toObject().value(QStringLiteral("type")).toString(), QStringLiteral("deviceCMYK"));
+    QCOMPARE(spaces.at(0).toObject().value(QStringLiteral("components")).toInteger(), qint64(4));
+    QCOMPARE(spaces.at(0).toObject().value(QStringLiteral("pages")).toString(), QStringLiteral("1"));
+
+    // The file is a PDF of Letter pages (8.5 x 11 in)
+    const QByteArray data = AppMcpStep4::readFile(path);
+    pdf::PDFDocumentReader reader(nullptr, nullptr, false, false);
+    const pdf::PDFDocument report = reader.readFromBuffer(data);
+    QCOMPARE(reader.getReadingResult(), pdf::PDFDocumentReader::Result::OK);
+    QVERIFY(qAbs(report.getCatalog()->getPage(0)->getMediaBox().width() - 612.0) < 1.0);
+
+    result = call(fixture, tab, QStringLiteral("report"), QJsonObject({ { QStringLiteral("kind"), QStringLiteral("structure-xml") }, { QStringLiteral("format"), QStringLiteral("pdf") } }));
+    QVERIFY(result);
+    QVERIFY2(!result->isError, qPrintable(result->getFirstText()));
 }
 
 void AppMcpReviewTest::reportLimits()

@@ -74,7 +74,7 @@ The temporary measurements always use the scale you have set now: when you chang
 | **Lengths** | m at first; also pt, in, mm, cm, ft, yd, km, mi |
 | **Areas** | sq. m at first; also sq. pt, sq. in, sq. mm, sq. cm, sq. ft, sq. yd, ha, acre, sq. km, sq. mi |
 | **Angles** | ° (degrees) at first; also rad and gon |
-| **Font**, **Size**, **Bold**, **Italic** | The labels on the page, 10 pt at first (4 to 144 pt). Saved annotations use the standard font of annotations |
+| **Font**, **Size**, **Bold**, **Italic** | The labels, 10 pt at first (4 to 144 pt). While you measure, they are equally large at every zoom. In the saved annotations the size is the size on the paper, so choose a smaller one for a small page; they use the standard font of annotations |
 | **Text color**, **Background color** and their **Opacity** | The colors of the lines, the labels and the filled areas, on the page and in the saved annotations. Black at first; the background has the opacity 10 % |
 
 The tool remembers the kind of measurement, the units and the labels for the next time. The scale belongs to the document.

@@ -213,6 +213,14 @@ public:
     /// (378:2613 "Create PDF is available when every file in the list can be read")
     bool isRunnable(int minimumCount = 2) const;
 
+    /// Why the inputs cannot run (isRunnable is false), a short text for the dialog Keyboard shortcuts
+    /// (PDFDocumentToolGUI::getConfirmRefusalReason); empty = they can. \p tooFewText is the text of too few inputs
+    /// in the words of the tool ("Add an image first")
+    QString getRefusalReason(int minimumCount, const QString& tooFewText) const;
+
+    /// The same for the paste of an image (addImage of the clipboard, Ctrl+V of the tools with the list)
+    static QString getPasteRefusalReason();
+
     /// Sum of the pages of the usable inputs and of their sizes (the header of Files,
     /// "3 files · 16 pages · 18.6 MB")
     PDFInteger getTotalPageCount() const;

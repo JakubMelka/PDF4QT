@@ -32,6 +32,8 @@
 #include "pdfapppagelayout.h"
 #include "pdfappsettingcontrol.h"
 #include "pdfapptoolhost.h"
+#include "pdfapptoolmergemodel.h"
+#include "pdfapptoolmergeview.h"
 #include "pdfapptooloutputfiles.h"
 #include "pdfapptoolpanelbuilder.h"
 #include "pdfapptoolpanelparts.h"
@@ -1272,6 +1274,53 @@ void PDFAppSplitToolGUI::onFileRowClicked(const QModelIndex& index)
     }
 }
 
+PDFAppToolKeyGroup PDFAppSplitToolGUI::getKeyGroup()
+{
+    // A click on a bookmark checks or unchecks it, so the way to the list is Tab
+    PDFAppToolKeyGroup group(tr("In the list of the bookmarks"), tr("Go to the list by Tab"), PDFAppToolKeyGroup::Place::Part);
+    group.add(tr("Check or uncheck the bookmark"), QKeySequence(Qt::Key_Space));
+    return group;
+}
+
+std::vector<PDFAppToolKeyGroup> PDFAppSplitToolGUI::getKeyGroups() const
+{
+    const QString rule = getRule();
+
+    // At selected pages: the grid of all pages, Space is the click of the gap before the page; the other rules show a
+    // card per file, whose pages come from the rule
+    const QString cutTitle = tr("Set or remove the cut");
+    PDFAppToolKeyGroup pageGroup;
+    if (rule == QLatin1String(PDFDocumentToolSplit::RULE_AT_PAGES))
+    {
+        pageGroup = getGridKeyGroup(cutTitle, QString());
+    }
+    else
+    {
+        pageGroup = PDFAppToolMergePageView::getKeyGroup(false);
+        if (m_files.empty())
+        {
+            pageGroup.setUnavailable(tr("No file will be created"));
+        }
+        pageGroup.add(cutTitle, QKeySequence(Qt::Key_Space)).setAvailable(false, tr("Only for At selected pages"));
+    }
+
+    PDFAppToolKeyGroup bookmarkGroup = getKeyGroup();
+    const PDFDocumentToolShell* shell = getShell();
+    if (rule != QLatin1String(PDFDocumentToolSplit::RULE_AT_BOOKMARKS))
+    {
+        bookmarkGroup.setUnavailable(tr("Only for At bookmarks"));
+    }
+    else if (!m_bookmarkModel || m_bookmarkModel->rowCount() == 0)
+    {
+        bookmarkGroup.setUnavailable(tr("The document has no bookmarks"));
+    }
+    else if (shell && shell->getState() != PDFDocumentToolShell::State::Editing)
+    {
+        bookmarkGroup.setUnavailable(PDFAppCommandReasons::operationRunning());
+    }
+    return { PDFAppToolKeyGroup::createToolGroup(), std::move(pageGroup), std::move(bookmarkGroup) };
+}
+
 bool PDFAppSplitToolGUI::eventFilter(QObject* watched, QEvent* event)
 {
     // Space toggles the current bookmark (the check box of the row); the type first, then the
@@ -1280,7 +1329,8 @@ bool PDFAppSplitToolGUI::eventFilter(QObject* watched, QEvent* event)
     {
         const QKeyEvent* keyEvent = static_cast<const QKeyEvent*>(event);
         const QModelIndex current = m_bookmarkView->currentIndex();
-        if ((keyEvent->key() == Qt::Key_Space || keyEvent->key() == Qt::Key_Select) && keyEvent->modifiers() == Qt::NoModifier && current.isValid())
+        const bool isToggle = getKeyGroup().findKey(keyEvent) || (keyEvent->key() == Qt::Key_Select && keyEvent->modifiers() == Qt::NoModifier);
+        if (isToggle && current.isValid())
         {
             onBookmarkClicked(current);
             return true;
@@ -1418,6 +1468,16 @@ bool PDFAppSplitToolGUI::isConfirmEnabled() const
 {
     // 383:9088: equal names disable the Primary button
     return BaseClass::isConfirmEnabled() && !m_files.empty() && m_filesError.isEmpty();
+}
+
+QString PDFAppSplitToolGUI::getConfirmRefusalReason() const
+{
+    if (m_files.empty())
+    {
+        const bool isAtBookmarks = getRule() == QLatin1String(PDFDocumentToolSplit::RULE_AT_BOOKMARKS);
+        return isAtBookmarks && m_bookmarkModel && m_bookmarkModel->rowCount() > 0 ? tr("Check a bookmark first") : tr("No file will be created");
+    }
+    return m_filesError.isEmpty() ? BaseClass::getConfirmRefusalReason() : tr("Check the file names");
 }
 
 QString PDFAppSplitToolGUI::getStatusText() const
@@ -1946,6 +2006,26 @@ QString PDFAppExtractToolGUI::getConfirmText() const
 bool PDFAppExtractToolGUI::isConfirmEnabled() const
 {
     return BaseClass::isConfirmEnabled() && !getTargetPages().empty() && m_namesError.isEmpty();
+}
+
+QString PDFAppExtractToolGUI::getConfirmRefusalReason() const
+{
+    if (getTargetPages().empty())
+    {
+        return tr("Choose a page first");
+    }
+    return m_namesError.isEmpty() ? BaseClass::getConfirmRefusalReason() : tr("Check the file names");
+}
+
+std::vector<PDFAppToolKeyGroup> PDFAppExtractToolGUI::getKeyGroups() const
+{
+    // The grid shows the pages of the result: Space does nothing there (clickPage), the pages are added in the thumbnails
+    PDFAppToolKeyGroup pageGroup = getGridKeyGroup(QString(), tr("Take the page out"));
+    if (getTargetPages().empty())
+    {
+        pageGroup.setUnavailable(tr("Choose a page first"));
+    }
+    return { PDFAppToolKeyGroup::createToolGroup(), std::move(pageGroup) };
 }
 
 QString PDFAppExtractToolGUI::getStatusText() const

@@ -163,6 +163,12 @@ public:
     explicit PDFAppToolMergePageView(QWidget* parent);
     virtual ~PDFAppToolMergePageView() override;
 
+    /// The keys of the view: its handler and the list of the dialog Keyboard shortcuts of every tool with it
+    /// \param isEditable The pages can be selected, moved and removed in the tool (Merge, Manage Pages); false = the view
+    ///        only shows them (Split, Insert Pages)
+    /// \param editReason Why the selected pages cannot be moved and removed now (PDFAppToolKey::reason), empty = they can
+    static PDFAppToolKeyGroup getKeyGroup(bool isEditable, const QString& editReason = QString());
+
     /// The delegate of the tiles (the slot of its size gives the tiles)
     void setTileDelegate(PDFPageTileDelegate* delegate);
 
@@ -256,6 +262,15 @@ protected:
     virtual void scrollContentsBy(int dx, int dy) override;
 
 private:
+    /// Ids of the keys of getKeyGroup
+    enum KeyId
+    {
+        KeyNavigate,
+        KeyToggle,
+        KeyMove,
+        KeyRemove
+    };
+
     /// Layout of a group (in the coordinates of the content, left to right)
     struct GroupLayout
     {
@@ -369,6 +384,10 @@ public:
     explicit PDFAppToolMergeDetailsView(QWidget* parent);
     virtual ~PDFAppToolMergeDetailsView() override;
 
+    /// The keys of the table: its handler and the list of the dialog Keyboard shortcuts (those of the selection are the
+    /// keys of the tree view of Qt); \p editReason as of PDFAppToolMergePageView::getKeyGroup
+    static PDFAppToolKeyGroup getKeyGroup(const QString& editReason = QString());
+
     void setEditable(bool isEditable);
 
     /// The widths of the columns of 408:32003
@@ -407,6 +426,14 @@ protected:
     virtual bool event(QEvent* event) override;
 
 private:
+    /// Ids of the keys of getKeyGroup
+    enum KeyId
+    {
+        KeyNavigate,
+        KeyMove,
+        KeyRemove
+    };
+
     std::vector<int> getSelectedRows() const;
 
     PDFAppToolMergeDragGesture m_gesture;

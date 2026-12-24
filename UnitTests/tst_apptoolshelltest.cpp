@@ -7935,9 +7935,9 @@ void AppToolShellTest::shellMinimalWindow()
     shell->cancel();
     AppToolShellFixture::settle();
 
-    // The segments of Compress at 720 x 480 (four of 91 in 364 + the Primary button with
-    // its text are 730): the Primary button has only its icon, its text in the tooltip and
-    // for assistive technologies, Cancel stays, the four segments whole
+    // The segments of Compress at 720 x 480 (four of 91 in 364): without the title, Undo and Redo everything fits - the
+    // Primary button keeps its text, Cancel stays, the four segments whole (changed expectation, 2026-12-24: the hidden
+    // title was still measured, so the text of the Primary button went, although it had its place)
     fixture.window->resize(720, 480);
     pdf::PDFDocumentToolShell* segmentsShell = fixture.openTool(tab, TOOL_COMPRESS);
     QVERIFY(segmentsShell);
@@ -7948,8 +7948,9 @@ void AppToolShellTest::shellMinimalWindow()
     QCOMPARE(segments->width(), 364);
     QVERIFY(segmentsBar->getCancelButton()->isVisible());
     QVERIFY(H::rectIn(segments, segmentsBar).right() < H::rectIn(segmentsBar->getCancelButton(), segmentsBar).left());
-    QCOMPARE(segmentsBar->getConfirmButton()->text(), QString());
-    QCOMPARE(segmentsBar->getConfirmButton()->toolTip(), compressTitle);
+    QVERIFY(!segmentsBar->getTitleLabel()->isVisible());
+    QCOMPARE(segmentsBar->getConfirmButton()->text(), compressTitle);
+    QCOMPARE(segmentsBar->getConfirmButton()->width(), segmentsBar->getConfirmButton()->sizeHint().width());
     QCOMPARE(segmentsBar->getConfirmButton()->accessibleName(), compressTitle);
     QCOMPARE(segmentsBar->getConfirmText(), compressTitle);
     QCOMPARE(H::rectIn(segmentsBar->getConfirmButton(), segmentsBar).right() + 1, 708);
@@ -7973,6 +7974,10 @@ void AppToolShellTest::shellMinimalWindow()
     pdf::PDFAppToolToolbar* narrowBar = narrow->getToolbar();
     ShellTestGUI* narrowGui = AppToolShellFixture::getGUI(narrow);
     QVERIFY(!narrowBar->getCancelButton()->isVisible());
+    // The Primary button has only its icon there, its text in the tooltip and for assistive technologies
+    QCOMPARE(narrowBar->getConfirmButton()->text(), QString());
+    QCOMPARE(narrowBar->getConfirmButton()->toolTip(), narrowBar->getConfirmText());
+    QCOMPARE(narrowBar->getConfirmButton()->accessibleName(), narrowBar->getConfirmText());
     QCOMPARE(H::rectIn(narrowBar->getConfirmButton(), narrowBar).right() + 1, 708);
     QWidget* const actions[] = { narrowGui->segments->getSegmentedControl(), narrowGui->flagsMenu->getButton(), narrowGui->selectAllAction, narrowGui->enumMenu->getButton() };
     int lastRight = 0;

@@ -878,6 +878,24 @@ bool PDFAppBlankToolGUI::isConfirmEnabled() const
     return BaseClass::isConfirmEnabled() && !getEffectivePageSize().isEmpty() && getEffectivePageCount() > 0;
 }
 
+QString PDFAppBlankToolGUI::getConfirmRefusalReason() const
+{
+    return tr("Check the number of pages and the size");
+}
+
+std::vector<PDFAppToolKeyGroup> PDFAppBlankToolGUI::getKeyGroups() const
+{
+    return { PDFAppToolKeyGroup::createToolGroup(), getKeyGroup() };
+}
+
+PDFAppToolKeyGroup PDFAppBlankToolGUI::getKeyGroup()
+{
+    PDFAppToolKeyGroup group(tr("In the fields of numbers"), tr("Click a field first"), PDFAppToolKeyGroup::Place::Part);
+    group.add(KeyStep, tr("Change the number by one"), PDFAppToolKey::getVerticalArrows());
+    group.add(KeyLargeStep, tr("Change the number by ten"), { QKeySequence(Qt::Key_PageUp), QKeySequence(Qt::Key_PageDown) });
+    return group;
+}
+
 QString PDFAppBlankToolGUI::getStatusText() const
 {
     using Helper = PDFAppBlankToolGUIHelper;
@@ -1012,27 +1030,12 @@ bool PDFAppBlankToolGUI::eventFilter(QObject* watched, QEvent* event)
     if (event->type() == QEvent::KeyPress && (watched == m_pagesField.data() || watched == m_widthField.data() || watched == m_heightField.data()))
     {
         const QKeyEvent* keyEvent = static_cast<const QKeyEvent*>(event);
-        int steps = 0;
-        switch (keyEvent->key())
+        const PDFAppToolKeyGroup keyGroup = getKeyGroup();
+        if (const PDFAppToolKey* key = keyGroup.findKey(keyEvent))
         {
-            case Qt::Key_Up:
-                steps = 1;
-                break;
-            case Qt::Key_Down:
-                steps = -1;
-                break;
-            case Qt::Key_PageUp:
-                steps = PDFAppBlankToolGUIHelper::PAGE_STEP;
-                break;
-            case Qt::Key_PageDown:
-                steps = -PDFAppBlankToolGUIHelper::PAGE_STEP;
-                break;
-            default:
-                break;
-        }
-        if (steps != 0 && keyEvent->modifiers() == Qt::NoModifier)
-        {
-            stepField(getFieldOf(watched), steps);
+            const bool isUp = keyEvent->key() == Qt::Key_Up || keyEvent->key() == Qt::Key_PageUp;
+            const int steps = key->id == KeyLargeStep ? PDFAppBlankToolGUIHelper::PAGE_STEP : 1;
+            stepField(getFieldOf(watched), isUp ? steps : -steps);
             return true;
         }
     }

@@ -556,13 +556,16 @@ void PDFAppEditContentView::loadCommandKeys()
         }
     }
 
+    // The keys, which really run a command (a key the user gave to another command runs that one)
+    const std::map<QString, QList<QKeySequence>> activeShortcuts = registry->getActiveShortcuts(userShortcuts);
     for (const PDFAppCommand* command : registry->getCommands())
     {
-        if (command->scope != PDFAppCommandScope::Canvas)
+        const auto it = activeShortcuts.find(command->id);
+        if (command->scope != PDFAppCommandScope::Canvas || it == activeShortcuts.end())
         {
             continue;
         }
-        for (const QKeySequence& shortcut : registry->getShortcuts(command->id, userShortcuts))
+        for (const QKeySequence& shortcut : it->second)
         {
             if (!shortcut.isEmpty())
             {

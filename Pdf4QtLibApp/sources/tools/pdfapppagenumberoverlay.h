@@ -25,6 +25,7 @@
 
 #include "pdfappglobal.h"
 #include "pdfapptooldragsource.h"
+#include "pdfapptoolkeys.h"
 
 #include "pdfcontentappender.h"
 
@@ -110,6 +111,10 @@ public:
     /// \param stage The stage, over whose page the box lies (the parent)
     explicit PDFAppPageNumberOverlay(PDFAppToolPageStage* stage);
     virtual ~PDFAppPageNumberOverlay() override;
+
+    /// The keys of the overlay in the mode (its handler and the list of the dialog Keyboard shortcuts): of the placed
+    /// box, of a drawing; Empty has none
+    static PDFAppToolKeyGroup getKeyGroup(Mode mode);
 
     Mode getMode() const { return m_mode; }
 
@@ -219,6 +224,16 @@ protected:
     virtual void focusOutEvent(QFocusEvent* event) override;
 
 private:
+    /// Ids of the keys of getKeyGroup
+    enum KeyId
+    {
+        KeyMove,
+        KeyMoveMore,
+        KeyResize,
+        KeyResizeMore,
+        KeyCross
+    };
+
     /// The box after a drag of \p part by \p delta (units of the page) from \p start
     QRectF getDraggedRect(Part part, const QRectF& start, const QPointF& delta) const;
 

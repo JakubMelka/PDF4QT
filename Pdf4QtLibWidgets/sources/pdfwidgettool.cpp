@@ -1364,6 +1364,20 @@ PDFSelectTextTool* PDFToolManager::getSelectTextTool() const
     return qobject_cast<PDFSelectTextTool*>(m_predefinedTools[SelectTextTool]);
 }
 
+bool PDFToolManager::isTablePicked() const
+{
+    const PDFSelectTableTool* selectTableTool = qobject_cast<const PDFSelectTableTool*>(m_predefinedTools[SelectTableTool]);
+    return selectTableTool && selectTableTool->isActive() && selectTableTool->isTablePicked();
+}
+
+void PDFToolManager::setCopyKeySequences(const QList<QKeySequence>& keys)
+{
+    if (PDFSelectTableTool* selectTableTool = qobject_cast<PDFSelectTableTool*>(m_predefinedTools[SelectTableTool]))
+    {
+        selectTableTool->setCopyKeySequences(keys);
+    }
+}
+
 void PDFToolManager::shortcutOverrideEvent(QWidget* widget, QKeyEvent* event)
 {
     event->ignore();
@@ -2432,7 +2446,7 @@ void PDFSelectTableTool::shortcutOverrideEvent(QWidget* widget, QKeyEvent* event
 {
     Q_UNUSED(widget);
 
-    if (event == QKeySequence::Copy)
+    if (isTablePicked() && PDFWidgetUtils::isCommandKey(event, m_copyKeySequences, QKeySequence::Copy))
     {
         event->accept();
         return;
@@ -2441,9 +2455,15 @@ void PDFSelectTableTool::shortcutOverrideEvent(QWidget* widget, QKeyEvent* event
 
 void PDFSelectTableTool::keyPressEvent(QWidget* widget, QKeyEvent* event)
 {
-    Q_UNUSED(widget);
+    // Without the rectangle of a table there is nothing to copy (the clipboard stays, the tool
+    // goes on); the keys belong to the picking of the rectangle
+    if (!isTablePicked())
+    {
+        BaseClass::keyPressEvent(widget, event);
+        return;
+    }
 
-    if (event == QKeySequence::Copy ||
+    if (PDFWidgetUtils::isCommandKey(event, m_copyKeySequences, QKeySequence::Copy) ||
         event->key() == Qt::Key_Return ||
         event->key() == Qt::Key_Enter)
     {

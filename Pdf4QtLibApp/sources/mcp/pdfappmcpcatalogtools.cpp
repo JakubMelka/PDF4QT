@@ -274,7 +274,19 @@ public:
         {
             return getNoFileText();
         }
+        if (mode == PDFAppMcpToolResultMode::ReturnText && isMakingPdf(tool, parameters))
+        {
+            // Before the run: a PDF is no text, the run would be thrown away
+            return QStringLiteral("result: format pdf writes a PDF file, which is no text; use result save_file with the path of a .pdf file, or format none for the data and text, html or xml for a text.");
+        }
         return QString();
+    }
+
+    /// The run with the normalized \p parameters makes a PDF of a report (Document Report)
+    static bool isMakingPdf(const PDFDocumentTool* tool, const QVariantMap& parameters)
+    {
+        const bool isReport = parameters.value(QString::fromLatin1(PDFDocumentToolReport::PARAMETER_KIND)).toString() == QLatin1String(PDFDocumentToolReport::KIND_REPORT);
+        return dynamic_cast<const PDFDocumentToolReport*>(tool) && isReport && PDFDocumentToolTableWriter::getFormat(parameters) == PDFDocumentToolTableFormat::Pdf;
     }
 
     /// The run of a review tool with the \p parameters only reads its document: it may read the snapshot of a

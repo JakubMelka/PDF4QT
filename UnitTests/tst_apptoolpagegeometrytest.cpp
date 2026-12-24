@@ -26,6 +26,7 @@
 // the frames and of the specification (A4 = 210 x 297 mm).
 
 #include "apptoolshellfixture.h"
+#include "toolpagekeystester.h"
 
 #include "pdfappdocument.h"
 #include "pdfappdocumentstatusbar.h"
@@ -206,6 +207,10 @@ private Q_SLOTS:
     void boxMenusHaveSwatches();
     void canvasTextsAtThePage();
     void thumbnailsShowPreviewPage();
+
+    // The fixed keys in the dialog Keyboard shortcuts
+    void cropKeys();
+    void confirmReasons();
 };
 
 void AppToolPageGeometryTest::initTestCase()
@@ -1077,6 +1082,79 @@ void AppToolPageGeometryTest::canvasTextsAtThePage()
         QVERIFY2(isFrameSize(sheet.height(), 595.0), qPrintable(QString::number(sheet.height())));
         QCOMPARE(H::inWindow(gui->getLegend()).top(), qRound(sheet.bottom()) + 10);
         QCOMPARE(H::inWindow(canvas->getCaptionLabel(0)).top(), H::inWindow(gui->getLegend()).bottom() + 1 + 10);
+    }
+}
+
+void AppToolPageGeometryTest::cropKeys()
+{
+    // The manual, tool-pages-crop.md: the arrow keys move the box by a small step (1 point), with Shift they change the
+    // width and the height, Ctrl makes ten times larger steps
+    using H = GeometryGuiHelper;
+    using K = pdftest::ToolKeysTester;
+    using P = pdftest::ToolPageKeysTester;
+    AppToolShellFixture fixture(QSize(1440, 960));
+    PDFDocumentToolShell* shell = H::openHandbook(fixture, H::CROP_ID);
+    pdf::PDFAppCropToolGUI* gui = H::gui<pdf::PDFAppCropToolGUI>(shell);
+    QVERIFY(gui);
+    H::setValue(shell, "margin", 30.0);
+    const QString boxGroup = QStringLiteral("On the box");
+    const std::vector<pdf::PDFAppToolKeyGroup> groups = shell->getKeyGroups();
+    QCOMPARE(K::getGroupTitles(groups), QStringList({ QStringLiteral("In the tool"), boxGroup }));
+    QCOMPARE(groups[1].note, QStringLiteral("Click the box first"));
+    QCOMPARE(K::getRows(groups, boxGroup), P::getBoxRows());
+    QCOMPARE(K::getRows(groups, QStringLiteral("In the tool")).front().count(QStringLiteral(" | ")), 1);
+
+    P::Checks checks;
+    P::addBoxChecks(checks, [gui]() -> QWidget* { return gui->getOverlay(); }, [gui]() { return gui->getOverlay()->getRect(); });
+    const QString error = K::run(K::withoutShellKeys(groups), checks);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    // Remove Crop: the box shows what is removed and takes no key
+    gui->getRemoveButton()->click();
+    AppToolShellFixture::settle();
+    QCOMPARE(K::getRows(shell->getKeyGroups(), boxGroup), P::getBoxRows(QStringLiteral("Turn Remove Crop off first")));
+    const QVariantMap values = shell->getModel()->getValues();
+    P::press(gui->getOverlay(), QKeySequence(Qt::Key_Right));
+    QCOMPARE(shell->getModel()->getValues(), values);
+}
+
+void AppToolPageGeometryTest::confirmReasons()
+{
+    // Why Ctrl+Enter does nothing: the tools with nothing but it in the list
+    using H = GeometryGuiHelper;
+    using K = pdftest::ToolKeysTester;
+    const QString toolGroup = QStringLiteral("In the tool");
+    pdf::PDFDocumentToolPageSelection noPage;
+    noPage.isNone = true;
+    {
+        AppToolShellFixture fixture(QSize(1440, 960));
+        PDFDocumentToolShell* shell = H::openHandbook(fixture, H::CROP_ID);
+        QVERIFY(shell);
+        shell->getModel()->setValues({ { QStringLiteral("mode"), QStringLiteral("custom-box") }, { QStringLiteral("left"), 20.0 }, { QStringLiteral("width"), 250.0 } });
+        AppToolShellFixture::settle();
+        QVERIFY(K::getRows(shell->getKeyGroups(), toolGroup).front().endsWith(QStringLiteral(" | Check the values")));
+    }
+    {
+        AppToolShellFixture fixture(QSize(1440, 960));
+        PDFDocumentToolShell* shell = H::openHandbook(fixture, H::RESIZE_ID);
+        QVERIFY(shell);
+        QCOMPARE(K::getGroupTitles(shell->getKeyGroups()), QStringList(toolGroup));
+        QCOMPARE(K::getRows(shell->getKeyGroups(), toolGroup).front().count(QStringLiteral(" | ")), 1);
+        H::setValue(shell, "pages", noPage.toVariant());
+        QVERIFY(K::getRows(shell->getKeyGroups(), toolGroup).front().endsWith(QStringLiteral(" | Choose a page first")));
+    }
+    {
+        AppToolShellFixture fixture(QSize(1440, 960));
+        PDFDocumentToolShell* shell = H::openHandbook(fixture, H::BOXES_ID);
+        pdf::PDFAppBoxesToolGUI* gui = H::gui<pdf::PDFAppBoxesToolGUI>(shell);
+        QVERIFY(gui);
+        QCOMPARE(K::getGroupTitles(shell->getKeyGroups()), QStringList(toolGroup));
+        for (const pdf::PDFPageGeometry::Box box : gui->getWriteTo())
+        {
+            gui->toggleWriteTo(box);
+        }
+        AppToolShellFixture::settle();
+        QVERIFY(K::getRows(shell->getKeyGroups(), toolGroup).front().endsWith(QStringLiteral(" | Check a box in Write to first")));
     }
 }
 

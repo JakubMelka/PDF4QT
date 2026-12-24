@@ -22,6 +22,7 @@
 
 #include "pdfapptoolgui_protect.h"
 
+#include "pdfappcommandavailability.h"
 #include "pdfappdocument.h"
 #include "pdfappdocumentpermissions.h"
 #include "pdfappdocumentpanels_common.h"
@@ -759,6 +760,19 @@ bool PDFAppToolGUISanitize::isConfirmEnabled() const
     // of the document refuse, is chosen and no owner password can allow it (a document, which
     // can be unlocked, asks for the password at the Primary button, owner 2026-11-08)
     return BaseClass::isConfirmEnabled() && m_scan.has_value() && !getRemovedKinds().empty() && (getPermissionRefusal().isEmpty() || isUnlockOffered());
+}
+
+QString PDFAppToolGUISanitize::getConfirmRefusalReason() const
+{
+    if (!m_scan)
+    {
+        return BaseClass::getConfirmRefusalReason();
+    }
+    if (getPresentKinds().empty())
+    {
+        return tr("No hidden data found");
+    }
+    return getRemovedKinds().empty() ? tr("Choose what to remove first") : PDFAppCommandReasons::noPermission();
 }
 
 QString PDFAppToolGUISanitize::getStatusText() const
@@ -1774,6 +1788,15 @@ QString PDFAppToolGUIRemoveLinks::getConfirmText() const
 bool PDFAppToolGUIRemoveLinks::isConfirmEnabled() const
 {
     return BaseClass::isConfirmEnabled() && m_isListed && getRemovedCount() > 0;
+}
+
+QString PDFAppToolGUIRemoveLinks::getConfirmRefusalReason() const
+{
+    if (!m_isListed)
+    {
+        return BaseClass::getConfirmRefusalReason();
+    }
+    return m_links.empty() ? tr("No external links found") : tr("Select a link first");
 }
 
 QString PDFAppToolGUIRemoveLinks::getStatusText() const

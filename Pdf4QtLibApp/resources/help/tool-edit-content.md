@@ -61,7 +61,7 @@ The parts of the tool:
 ### Text
 
 - **Text** (T): click to type a line, or drag to draw a block that wraps. Esc finishes the text. After the click you can choose the font, the size and the color in the cards of the right panel, before you type or while you type.
-- Double-click a text to type in it. The arrows, Home, End, Ctrl+C, Ctrl+X and Ctrl+V work as in any editor. Enter starts a new line and the rest of the line moves; a block with **Wrap text** wraps its lines to its width, other text keeps its line breaks.
+- Double-click a text to type in it. The arrows, Home, End, Ctrl+C, Ctrl+X and Ctrl+V work as in any editor; Page Up and Page Down go to the start and the end of the text. Enter starts a new line and the rest of the line moves; a block with **Wrap text** wraps its lines to its width, other text keeps its line breaks.
 - A PDF does not know paragraphs: often each line, or even a part of a line, is an object of its own, so a longer text does not flow into the next line. Join the lines first: select them and choose **Merge Texts** in the menu of the right mouse button, then turn on **Wrap text** in the card **Text**. **Split Text at the Caret** in the same menu divides the text you type in.
 - The card **Text** sets the font, the size, the colors, the spacing, the horizontal scale, the rise, the rendering mode and the alignment of the selected text. While you type, it changes only the selected characters.
 - **Find** (Ctrl+F) opens the search and the replacement above the page. Type the text; Enter goes to the next match, Shift+Enter to the previous one. *Match case* and *Whole words* narrow the search, *This page* and *All pages* set where it looks. *Replace* changes the match shown, **Replace All** all of them in one press. A replacement keeps the font and the position of its line; the rest of the line moves. Matches in locked texts, in texts that cannot be typed in and inside forms are kept, and the panel says how many.
@@ -154,7 +154,6 @@ Every page opens, however large it is. A page with very many objects or path seg
 | Ctrl+Alt+L | Lock or unlock in the editor |
 | Ctrl+Shift+D | Duplicate |
 | P | Preview |
-| Ctrl+/ | Keyboard Shortcuts |
 | Ctrl+R | Rulers |
 | Ctrl+' | Grid |
 
@@ -164,7 +163,7 @@ Every page opens, however large it is. A page with very many objects or path seg
 - Shift+F10 or the menu key opens the menu of the selection. Ctrl+F opens **Find**, Ctrl+G asks for a page, Ctrl+Enter applies the changes. F6 moves to the next pane and Shift+F6 to the previous one.
 - In the **Structure** tab, Delete removes the selected tags, Alt+Up and Alt+Down move a tag, Alt+Shift+Left moves it out of its parent and Alt+Shift+Right into the tag above it.
 
-Ctrl+/ shows the list of the keys in the tool (the card **Keyboard**); F1 opens this topic.
+Ctrl+/ shows the list of the keys in the tool that work now (the dialog [Keyboard shortcuts](/help/keyboard-shortcuts#the-shortcuts-that-work-now), also by the button with the keyboard in the toolbar); F1 opens this topic.
 
 ### When something does not work
 

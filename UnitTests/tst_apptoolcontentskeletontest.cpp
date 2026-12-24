@@ -1139,7 +1139,7 @@ void AppToolContentSkeletonTest::registryCardsInTableOrder()
     const QStringList table = { C::SELECTION, C::LOCKED_OBJECT, C::TAG_ACTIONS, C::ANNOTATIONS, C::GLYPH, C::NODE, C::CLIPPING, C::IMAGE, C::PLACING, C::CROP,
                                 C::SHARED_CONTENT, C::SHADING, C::TEXT, C::FILL_AND_STROKE, C::TILING_PATTERN, C::TRANSPARENCY, C::PRINT_PRODUCTION,
                                 C::POSITION_AND_SIZE, C::LAYER_AND_TAG, C::ARRANGE, C::LAYER, C::TAG, C::ARTIFACT, C::READING_ORDER, C::GRID_AND_UNITS,
-                                C::PREVIEW, C::KEYBOARD };
+                                C::PREVIEW };
     int previous = 0;
     for (const QString& cardId : table)
     {
@@ -2224,15 +2224,15 @@ void AppToolContentSkeletonTest::contextCardsAndRequests()
 
     // Requested cards and the node of Locked object
     QSignalSpy cards(context.data(), &Context::cardsChanged);
-    const QString keyboard = QString::fromLatin1(C::KEYBOARD);
-    context->setCardRequested(keyboard, true);
-    QVERIFY(context->isCardRequested(keyboard));
+    const QString grid = QString::fromLatin1(C::GRID_AND_UNITS);
+    context->setCardRequested(grid, true);
+    QVERIFY(context->isCardRequested(grid));
     QCOMPARE(cards.size(), 1);
-    context->setCardRequested(keyboard, true);
+    context->setCardRequested(grid, true);
     context->setCardRequested(QString(), true);
     QCOMPARE(cards.size(), 1);
-    context->setCardRequested(keyboard, false);
-    QVERIFY(!context->isCardRequested(keyboard));
+    context->setCardRequested(grid, false);
+    QVERIFY(!context->isCardRequested(grid));
     QCOMPARE(cards.size(), 2);
     context->setLockedClickNode(node);
     QVERIFY(context->getLockedClickNode() == node);
@@ -3058,7 +3058,7 @@ void AppToolContentSkeletonTest::stackShowsTheCardsOfTheTool()
     {
         QVERIFY(registry.addCard(std::make_unique<ContentSkeletonShownCardEntry>(QString::fromLatin1(cardId), false)));
     }
-    QVERIFY(registry.addCard(std::make_unique<ContentSkeletonShownCardEntry>(QString::fromLatin1(C::KEYBOARD), true)));
+    QVERIFY(registry.addCard(std::make_unique<ContentSkeletonShownCardEntry>(QString::fromLatin1(C::GRID_AND_UNITS), true)));
 
     QPointer<Context> context = new Context(H::createDocument(1), pdf::PDFCMSPointer(), &registry, nullptr);
     auto cleanup = qScopeGuard([&context]() { ContentSkeletonHelper::finish(context); });
@@ -3083,9 +3083,9 @@ void AppToolContentSkeletonTest::stackShowsTheCardsOfTheTool()
     QCOMPARE(shown(), QStringList({ C::SELECTION, C::FILL_AND_STROKE, C::POSITION_AND_SIZE }));
 
     // A requested card is shown in the mode too, and goes with its request
-    context->setCardRequested(QString::fromLatin1(C::KEYBOARD), true);
-    QCOMPARE(shown(), QStringList({ C::SELECTION, C::FILL_AND_STROKE, C::POSITION_AND_SIZE, C::KEYBOARD }));
-    context->setCardRequested(QString::fromLatin1(C::KEYBOARD), false);
+    context->setCardRequested(QString::fromLatin1(C::GRID_AND_UNITS), true);
+    QCOMPARE(shown(), QStringList({ C::SELECTION, C::FILL_AND_STROKE, C::POSITION_AND_SIZE, C::GRID_AND_UNITS }));
+    context->setCardRequested(QString::fromLatin1(C::GRID_AND_UNITS), false);
     QCOMPARE(shown(), QStringList({ C::SELECTION, C::FILL_AND_STROKE, C::POSITION_AND_SIZE }));
 
     // Another mode
@@ -3314,7 +3314,7 @@ void AppToolContentSkeletonTest::stackShowsExclusiveCardsAlone()
         QVERIFY(registry.addCard(std::make_unique<ContentSkeletonShownCardEntry>(QString::fromLatin1(cardId), false)));
     }
     QVERIFY(registry.addCard(std::make_unique<ContentSkeletonExclusiveCardEntry>(QString::fromLatin1(C::ARTIFACT))));
-    QVERIFY(registry.addCard(std::make_unique<ContentSkeletonShownCardEntry>(QString::fromLatin1(C::KEYBOARD), true)));
+    QVERIFY(registry.addCard(std::make_unique<ContentSkeletonShownCardEntry>(QString::fromLatin1(C::GRID_AND_UNITS), true)));
 
     QPointer<Context> context = new Context(H::createDocument(1), pdf::PDFCMSPointer(), &registry, nullptr);
     auto cleanup = qScopeGuard([&context]() { ContentSkeletonHelper::finish(context); });
@@ -3335,9 +3335,9 @@ void AppToolContentSkeletonTest::stackShowsExclusiveCardsAlone()
     QCOMPARE(shown(), QStringList({ C::ARTIFACT, C::PREVIEW }));
 
     // A requested card is shown beside it, and goes with its request
-    context->setCardRequested(QString::fromLatin1(C::KEYBOARD), true);
-    QCOMPARE(shown(), QStringList({ C::ARTIFACT, C::PREVIEW, C::KEYBOARD }));
-    context->setCardRequested(QString::fromLatin1(C::KEYBOARD), false);
+    context->setCardRequested(QString::fromLatin1(C::GRID_AND_UNITS), true);
+    QCOMPARE(shown(), QStringList({ C::ARTIFACT, C::GRID_AND_UNITS, C::PREVIEW }));
+    context->setCardRequested(QString::fromLatin1(C::GRID_AND_UNITS), false);
     QCOMPARE(shown(), QStringList({ C::ARTIFACT, C::PREVIEW }));
 
     // The structure selection gone: the cards of the selection again

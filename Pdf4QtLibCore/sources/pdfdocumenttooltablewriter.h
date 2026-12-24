@@ -26,9 +26,11 @@
 #include "pdfglobal.h"
 #include "pdfdocumenttool.h"
 #include "pdfdocumenttoolparameter.h"
+#include "pdfoutputformatter.h"
 
 #include <QCoreApplication>
 #include <QDateTime>
+#include <QPageSize>
 #include <QString>
 #include <QVariant>
 
@@ -36,6 +38,8 @@
 
 namespace pdf
 {
+class PDFOperationControl;
+class PDFProgressSink;
 
 // The one writer of the exports of the analysis tools of step 7 of phase 2 (plan
 // GUI_overhaul/newapp_tools_step7.md 4.1, 9.3, R7-14): Document Statistics, Ink Coverage, Document
@@ -51,7 +55,8 @@ enum class PDFDocumentToolTableFormat
     Text,   ///< Plain text with aligned columns ("text", .txt)
     Html,   ///< XHTML ("html", .html)
     Xml,    ///< XML of the namespace of PDF4QT ("xml", .xml)
-    Csv     ///< One table by RFC 4180 ("csv", .csv)
+    Csv,    ///< One table by RFC 4180 ("csv", .csv)
+    Pdf     ///< A document to read, print and keep ("pdf", .pdf): PDFDocumentToolTablePdfWriter
 };
 
 /// How a date and a time are written (Document Report, the parameter "dateFormat": 497:20544)
@@ -70,7 +75,8 @@ enum class PDFDocumentToolTableValueType
     DocumentText,   ///< A text taken from the document (a name of a font or an ink, a title): in CSV a leading = + - @ tab or CR is escaped by an apostrophe (formula injection, B182)
     Integer,        ///< A whole number (qint64)
     Real,           ///< A real number with PDFDocumentToolTableColumn::decimals places
-    DateTime        ///< A date and a time (QDateTime) by the date format of the options
+    DateTime,       ///< A date and a time (QDateTime) by the date format of the options
+    Color           ///< Colors with their texts (PDFOutputColorItems, PDFDocumentToolTable::createColorCell): a circle where the format can draw it, always the value of the color
 };
 
 /// Formatter of the numbers and dates of the files for reading (Text, HTML), R7-14: the core has no
@@ -116,7 +122,7 @@ public:
 };
 
 /// A table of an export: columns and rows of cells. A cell is a QVariant of the type of its column
-/// (QString, qint64, double, QDateTime); an invalid QVariant is an empty cell; a row shorter than the
+/// (QString, qint64, double, QDateTime, PDFOutputColorItems); an invalid QVariant is an empty cell; a row shorter than the
 /// columns has empty cells at its end, the cells beyond the columns are not written.
 class PDF4QTLIBCORESHARED_EXPORT PDFDocumentToolTable
 {
@@ -131,6 +137,12 @@ public:
 
     /// Adds a row
     void addRow(std::vector<QVariant> cells) { rows.push_back(std::move(cells)); }
+
+    /// A cell of a column of the type Color
+    static QVariant createColorCell(PDFOutputColorItems items) { return QVariant::fromValue(std::move(items)); }
+
+    /// The colors of a cell (empty for another value)
+    static PDFOutputColorItems getColors(const QVariant& cell) { return cell.metaType() == QMetaType::fromType<PDFOutputColorItems>() ? cell.value<PDFOutputColorItems>() : PDFOutputColorItems(); }
 };
 
 /// An item of a section: a paragraph, a block of code (a JavaScript of the report: its lines and spaces
@@ -186,10 +198,11 @@ public:
 ///    view), RFC 4180 - a header row of the titles, the separator of the options (';' by default),
 ///    a field with the separator, a quote, CR or LF quoted with its quotes doubled, CRLF after each
 ///    row, UTF-8 without a BOM; numbers in the C locale with a dot, dates by ISO 8601; a text of the
-///    document starting by = + - @ tab or CR gets a leading apostrophe (formula injection, B182).
+///    document starting by = + - @ tab or CR gets a leading apostrophe (formula injection, B182);
+///  - PDF: a paginated document for reading and printing (PDFDocumentToolTablePdfWriter, which says how).
 /// Every text of HTML and XML has the characters not allowed in XML 1.0 (controls other than tab,
 /// CR, LF; U+FFFE, U+FFFF; a lone surrogate) replaced by U+FFFD, so the file is always well-formed.
-/// The output is UTF-8. Reentrant: only its arguments.
+/// The output (but PDF) is UTF-8. Reentrant: only its arguments.
 class PDF4QTLIBCORESHARED_EXPORT PDFDocumentToolTableWriter
 {
     Q_DECLARE_TR_FUNCTIONS(pdf::PDFDocumentToolTableWriter)
@@ -209,6 +222,7 @@ public:
     static constexpr const char* FORMAT_HTML = "html";
     static constexpr const char* FORMAT_XML = "xml";
     static constexpr const char* FORMAT_CSV = "csv";
+    static constexpr const char* FORMAT_PDF = "pdf";
 
     /// Identifiers of the date formats (the values of the parameter "dateFormat" of the report)
     static constexpr const char* DATE_FORMAT_SHORT = "short";
@@ -220,16 +234,23 @@ public:
     class Options
     {
     public:
-        const PDFDocumentToolValueFormatter* formatter = nullptr;               ///< Numbers and dates of Text and HTML (nullptr = the C locale); owned by the caller for the time of the call
-        PDFDocumentToolDateFormat dateFormat = PDFDocumentToolDateFormat::Iso;  ///< Dates of Text and HTML
+        const PDFDocumentToolValueFormatter* formatter = nullptr;               ///< Numbers and dates of Text, HTML and PDF (nullptr = the C locale); owned by the caller for the time of the call
+        PDFDocumentToolDateFormat dateFormat = PDFDocumentToolDateFormat::Iso;  ///< Dates of Text, HTML and PDF
         QChar csvSeparator = QLatin1Char(';');                                  ///< Separator of CSV (';' of the frames, ',' or a tab; another character than a quote, CR or LF)
+
+        // PDF only
+        QPageSize::PageSizeId pageSize = QPageSize::A4;                         ///< The size of the pages (portrait)
+        QString subject;                                                        ///< What the document is about, below its title and at the bottom of the pages (the name of a file); empty = none
+        QDateTime creationTime;                                                 ///< The date below the title and of the metadata; invalid = now
+        const PDFOperationControl* control = nullptr;                           ///< Cancellation (a canceled write is a failure)
+        PDFProgressSink* progress = nullptr;                                    ///< The progress of the pages
     };
 
     /// The result of a write
     class Result
     {
     public:
-        QByteArray data;        ///< The bytes of the file (UTF-8)
+        QByteArray data;        ///< The bytes of the file (UTF-8, a PDF file)
         QString errorMessage;   ///< Translated reason of a failure (empty = success)
 
         bool isSuccess() const { return errorMessage.isEmpty(); }
@@ -248,7 +269,7 @@ public:
     static QByteArray writeCsv(const PDFDocumentToolTable& table, QChar separator);
 
     /// An output file of the result (PDFDocumentToolResult::outputs) of the document: "<baseName>.<ext>",
-    /// its type ("text/plain", "text/html", "text/xml", "text/csv") and its bytes. An empty
+    /// its type ("text/plain", "text/html", "text/xml", "text/csv", "application/pdf") and its bytes. An empty
     /// suggestedFileName and the reason in \p errorMessage on a failure.
     /// \param document The root section
     /// \param format The format (not None)
@@ -264,6 +285,13 @@ public:
 
     /// The text with the characters not allowed in XML 1.0 replaced by U+FFFD
     static QString toXmlText(const QString& text);
+
+    /// The text of a cell for reading: a number and a date by \p formatter (nullptr = the C locale), the colors as
+    /// "PANTONE 300 C (#005EB8)" separated by commas
+    static QString getCellText(const QVariant& value, const PDFDocumentToolTableColumn& column, const PDFDocumentToolValueFormatter* formatter, PDFDocumentToolDateFormat dateFormat);
+
+    /// The column has numbers (they are aligned to the right)
+    static bool isNumeric(const PDFDocumentToolTableColumn& column) { return column.type == PDFDocumentToolTableValueType::Integer || column.type == PDFDocumentToolTableValueType::Real; }
 
     /// The text of a field of CSV: the formula escape of a text of the document, the quotes of RFC 4180
     /// \param text The text of the cell

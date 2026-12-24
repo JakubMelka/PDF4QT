@@ -310,6 +310,36 @@ bool PDFAppToolGUICompress::isConfirmEnabled() const
     return BaseClass::isConfirmEnabled() && m_measureState != MeasureState::NotReduced && m_measureState != MeasureState::Failed;
 }
 
+QString PDFAppToolGUICompress::getConfirmRefusalReason() const
+{
+    switch (m_measureState)
+    {
+        case MeasureState::NotReduced:
+            return tr("The file does not get smaller");
+        case MeasureState::Failed:
+            return tr("Cannot be measured");
+        default:
+            break;
+    }
+    return BaseClass::getConfirmRefusalReason();
+}
+
+std::vector<PDFAppToolKeyGroup> PDFAppToolGUICompress::getKeyGroups() const
+{
+    std::vector<PDFAppToolKeyGroup> groups = { PDFAppToolKeyGroup::createToolGroup() };
+    if (m_overlay)
+    {
+        // Without a result there is no line and no handle
+        PDFAppToolKeyGroup lineGroup = PDFAppToolBeforeAfterOverlay::getKeyGroup();
+        if (!m_overlay->hasResult())
+        {
+            lineGroup.setUnavailable(m_isRunning ? PDFAppCommandReasons::operationRunning() : tr("No result to compare yet"));
+        }
+        groups.push_back(std::move(lineGroup));
+    }
+    return groups;
+}
+
 QString PDFAppToolGUICompress::getRunningStatusText(const QString& stepText) const
 {
     if (stepText.isEmpty())

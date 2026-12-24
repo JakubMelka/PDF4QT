@@ -181,6 +181,8 @@ public:
     virtual void setContentEnabled(bool isEnabled) override;
     virtual QString getConfirmText() const override;
     virtual bool isConfirmEnabled() const override;
+    virtual QString getConfirmRefusalReason() const override;
+    virtual std::vector<PDFAppToolKeyGroup> getKeyGroups() const override;
     virtual QString getStatusText() const override;
     virtual std::vector<PDFSecurityHandler::Permission> getRunPermissions() const override;
     virtual bool handlesPermissionRefusal() const override;

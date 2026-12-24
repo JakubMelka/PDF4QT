@@ -25,6 +25,7 @@
 #include "pdfapplocale.h"
 #include "pdfappocrannouncer.h"
 #include "pdfappocrfeatures.h"
+#include "pdfappocrkeys.h"
 #include "pdfappocrpagedelegate.h"
 #include "pdfappocrregions.h"
 #include "pdfappocrskewhint.h"
@@ -1564,20 +1565,22 @@ void PDFAppOcrCanvasPart::handleViewKey(QKeyEvent* event)
         return;
     }
 
-    switch (event->key())
+    // Without Shift, which some keyboards need for a digit or a "+" ("=" is the key "+" without it)
+    const PDFAppToolKeyGroup group = PDFAppOcrKeys::getKeyGroup(PDFAppOcrKeys::Part::Page);
+    const PDFAppToolKey* key = group.findKey(QKeySequence(event->key() == Qt::Key_Equal ? Qt::Key_Plus : Qt::Key(event->key())));
+    switch (key ? key->id : -1)
     {
-        case Qt::Key_Plus:
-        case Qt::Key_Equal:
+        case PDFAppOcrKeys::ZoomIn:
             event->accept();
             zoomIn();
             return;
 
-        case Qt::Key_Minus:
+        case PDFAppOcrKeys::ZoomOut:
             event->accept();
             zoomOut();
             return;
 
-        case Qt::Key_0:
+        case PDFAppOcrKeys::FitPage:
             event->accept();
             fitPage();
             return;

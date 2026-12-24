@@ -104,6 +104,8 @@ public:
     virtual void setContentEnabled(bool isEnabled) override;
     virtual QString getConfirmText() const override;
     virtual bool isConfirmEnabled() const override;
+    virtual QString getConfirmRefusalReason() const override;
+    virtual std::vector<PDFAppToolKeyGroup> getKeyGroups() const override;
     virtual QString getStatusText() const override;
     virtual void fillResultInput(PDFAppToolResultInput* input) const override;
     virtual void onParametersChanged(const QString& name) override;

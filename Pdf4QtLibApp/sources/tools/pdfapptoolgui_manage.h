@@ -46,6 +46,7 @@
 
 #include <map>
 #include <set>
+#include <utility>
 #include <vector>
 
 class QAction;
@@ -167,6 +168,8 @@ public:
     virtual QString getConfirmText() const override;
     virtual QString getConfirmIconName() const override;
     virtual bool isConfirmEnabled() const override;
+    virtual QString getConfirmRefusalReason() const override;
+    virtual std::vector<PDFAppToolKeyGroup> getKeyGroups() const override;
     virtual QString getStatusText() const override;
     virtual bool handleEscape() override;
     virtual QString getEscapeModeHint() const override;
@@ -486,6 +489,16 @@ private:
     bool isActionEnabled(const QString& name) const;
     void closePanels();
     void installKeys();
+
+    /// The names and the titles of the actions with a key working everywhere in the tool (installKeys and the list of
+    /// the dialog Keyboard shortcuts), in the order of the list; the keys are PDFAppManageToolGUIHelper::getKeys
+    std::vector<std::pair<QString, QString>> getKeyActionTitles() const;
+
+    /// Why the action of the key does nothing now, a short text; empty = it runs
+    QString getKeyRefusalReason(const QString& name) const;
+
+    /// Why nothing can be arranged (isEditable is false)
+    QString getEditRefusalReason() const;
 
     /// The key widget gets back what it had: its drops, no filter of this GUI (once)
     void releaseKeyWidget();

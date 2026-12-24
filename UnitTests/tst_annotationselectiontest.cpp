@@ -44,6 +44,7 @@
 #include <QTextEdit>
 #include <QLabel>
 
+#include <array>
 #include <map>
 #include <set>
 #include <functional>
@@ -66,6 +67,9 @@ private slots:
     void escapeClearsSelection();
     void selectAllShortcut();
     void arrowKeysNudgeSelection();
+    void arrowKeysClaimedFromShortcuts();
+    void keysOfApplication();
+    void pointKeysClaimedFromShortcuts();
     void editFilterKeepsSelectionOnPage();
     void clipboardRoundTrip();
     void cutRemovesAnnotations();
@@ -584,6 +588,127 @@ void AnnotationSelectionTest::arrowKeysNudgeSelection()
 
     // The second square is untouched
     QVERIFY(SelectionFixture::fuzzyCompare(fixture.rectangle(squares.second), QRectF(150, 150, 40, 40)));
+}
+
+void AnnotationSelectionTest::arrowKeysClaimedFromShortcuts()
+{
+    // The new application scrolls the page by actions with the shortcuts Up and Down: the arrows, which move the
+    // selection, are claimed before them, also while a tool edits the selection (setEditFilter; Redact Content). Without
+    // a selection, with a locked annotation and with Ctrl or Alt they stay shortcuts.
+    const auto isClaimed = [](SelectionFixture& fixture, Qt::Key key, Qt::KeyboardModifiers modifiers)
+    {
+        QKeyEvent shortcutOverride(QEvent::ShortcutOverride, key, modifiers);
+        shortcutOverride.ignore();
+        fixture.annotations.shortcutOverrideEvent(&fixture.widget, &shortcutOverride);
+        return shortcutOverride.isAccepted();
+    };
+    const std::array<Qt::Key, 4> arrows = { Qt::Key_Left, Qt::Key_Right, Qt::Key_Up, Qt::Key_Down };
+
+    TwoSquares squares;
+    MoveResizeEditFilter filter;
+    for (const bool hasFilter : { false, true })
+    {
+        SelectionFixture fixture(squares.document);
+        if (hasFilter)
+        {
+            fixture.annotations.setEditFilter(&filter);
+        }
+        for (const Qt::Key key : arrows)
+        {
+            QVERIFY(!isClaimed(fixture, key, Qt::NoModifier));
+        }
+        fixture.annotations.setSelectedAnnotations({ squares.first });
+        for (const Qt::Key key : arrows)
+        {
+            QVERIFY(isClaimed(fixture, key, Qt::NoModifier));
+            QVERIFY(isClaimed(fixture, key, Qt::ShiftModifier));
+            QVERIFY(isClaimed(fixture, key, Qt::KeypadModifier));
+            QVERIFY(!isClaimed(fixture, key, Qt::ControlModifier));
+        }
+        QVERIFY(!isClaimed(fixture, Qt::Key_Up, Qt::AltModifier));
+        QVERIFY(!isClaimed(fixture, Qt::Key_PageDown, Qt::NoModifier));
+    }
+
+    PDFDocumentBuilder builder(&squares.document);
+    SelectionFixture::setEntry(builder, squares.first, "F", PDFObject::createInteger(PDFAnnotation::Locked));
+    PDFDocument lockedDocument = builder.build();
+    SelectionFixture fixture(lockedDocument);
+    fixture.annotations.setSelectedAnnotations({ squares.first });
+    QVERIFY(fixture.annotations.hasSelection());
+    QVERIFY(!isClaimed(fixture, Qt::Key_Up, Qt::NoModifier));
+}
+
+void AnnotationSelectionTest::keysOfApplication()
+{
+    // An application, whose commands have keys of the user (setKeySequences): only these keys act on the selection, the
+    // others stay with the shortcuts of the application. Without the keys everything is as in the old applications.
+    using KeyCommand = PDFWidgetAnnotationManager::KeyCommand;
+    const auto isClaimed = [](SelectionFixture& fixture, Qt::Key key, Qt::KeyboardModifiers modifiers)
+    {
+        QKeyEvent shortcutOverride(QEvent::ShortcutOverride, key, modifiers);
+        shortcutOverride.ignore();
+        fixture.annotations.shortcutOverrideEvent(&fixture.widget, &shortcutOverride);
+        return shortcutOverride.isAccepted();
+    };
+    TwoSquares squares;
+    SelectionFixture fixture(squares.document);
+    fixture.annotations.setSelectedAnnotations({ squares.first });
+    QVERIFY(isClaimed(fixture, Qt::Key_C, Qt::ControlModifier));
+
+    fixture.annotations.setKeySequences(KeyCommand::Copy, { QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Y) });
+    fixture.annotations.setKeySequences(KeyCommand::Cut, { });
+    fixture.annotations.setKeySequences(KeyCommand::SelectAll, { QKeySequence(Qt::Key_F7) });
+    fixture.annotations.setKeySequences(KeyCommand::Delete, { QKeySequence(Qt::Key_F8) });
+    QVERIFY(!isClaimed(fixture, Qt::Key_C, Qt::ControlModifier));
+    QVERIFY(!isClaimed(fixture, Qt::Key_X, Qt::ControlModifier));
+    QVERIFY(isClaimed(fixture, Qt::Key_Y, Qt::ControlModifier | Qt::AltModifier));
+
+    QApplication::clipboard()->clear(QClipboard::Clipboard);
+    fixture.key(Qt::Key_C, Qt::ControlModifier);
+    fixture.key(Qt::Key_X, Qt::ControlModifier);
+    fixture.key(Qt::Key_Delete);
+    QVERIFY(!fixture.annotations.canPasteAnnotations());
+    QCOMPARE(fixture.modificationCount, 0);
+    fixture.key(Qt::Key_Y, Qt::ControlModifier | Qt::AltModifier);
+    QVERIFY(fixture.annotations.canPasteAnnotations());
+    fixture.key(Qt::Key_A, Qt::ControlModifier);
+    QCOMPARE(fixture.annotations.getSelectedAnnotations().size(), size_t(1));
+    fixture.key(Qt::Key_F7);
+    QCOMPARE(fixture.annotations.getSelectedAnnotations().size(), size_t(2));
+    fixture.key(Qt::Key_F8);
+    QCOMPARE(fixture.modificationCount, 1);
+    QVERIFY(fixture.pageAnnotations().empty());
+}
+
+void AnnotationSelectionTest::pointKeysClaimedFromShortcuts()
+{
+    // Delete and Insert belong to the point selected by the keyboard (Alt + arrow): an application with the shortcut
+    // Delete would remove the whole annotation. Without such a point they stay shortcuts.
+    PDFDocumentBuilder builder;
+    const PDFObjectReference page = builder.appendPage(QRectF(0, 0, 300, 300));
+    const QPolygonF square = { QPointF(50, 50), QPointF(150, 50), QPointF(150, 150), QPointF(50, 150) };
+    const PDFObjectReference polygon = builder.createAnnotationPolygon(page, square, 1.0, Qt::yellow, Qt::black, "Title", "Subject", "Contents");
+    SelectionFixture fixture(builder.build());
+    const auto isClaimed = [&fixture](Qt::Key key)
+    {
+        QKeyEvent shortcutOverride(QEvent::ShortcutOverride, key, Qt::NoModifier);
+        shortcutOverride.ignore();
+        fixture.annotations.shortcutOverrideEvent(&fixture.widget, &shortcutOverride);
+        return shortcutOverride.isAccepted();
+    };
+    fixture.annotations.setSelectedAnnotations({ polygon });
+    QVERIFY(fixture.annotations.getSelectionKeyState().hasPoints);
+    QVERIFY(!fixture.annotations.getSelectionKeyState().isPointActive);
+    QVERIFY(!isClaimed(Qt::Key_Delete));
+    QVERIFY(!isClaimed(Qt::Key_Insert));
+
+    QVERIFY(fixture.key(Qt::Key_Right, Qt::AltModifier));
+    QVERIFY(fixture.annotations.getSelectionKeyState().isPointActive);
+    QVERIFY(isClaimed(Qt::Key_Delete));
+    QVERIFY(isClaimed(Qt::Key_Insert));
+    QVERIFY(fixture.key(Qt::Key_Delete));
+    QCOMPARE(fixture.pageAnnotations().size(), size_t(1));
+    QCOMPARE(fixture.numbers(polygon, "Vertices").size(), size_t(6));
 }
 
 void AnnotationSelectionTest::editFilterKeepsSelectionOnPage()

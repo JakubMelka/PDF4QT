@@ -169,6 +169,7 @@ public:
     virtual QString getConfirmText() const override;
     virtual QString getConfirmIconName() const override;
     virtual bool isConfirmEnabled() const override;
+    virtual QString getConfirmRefusalReason() const override;
     virtual bool confirmWithoutRun() override;
 
     /// The session is the use (owner 2026-11-20): a toggle, a profile, an intent, a color, Keep Proofing On, or 10 s

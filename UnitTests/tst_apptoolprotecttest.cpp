@@ -25,6 +25,7 @@
 // values are the texts and numbers of the frames; the documents are written by hand.
 
 #include "apptoolshellfixture.h"
+#include "toolkeystester.h"
 #include "appmcpfixture.h"
 
 #include "pdfappdocument.h"
@@ -227,6 +228,8 @@ class AppToolProtectTest : public QObject
 
 private slots:
     void initTestCase();
+    void confirmReasons_data();
+    void confirmReasons();
     void registered();
     void sanitizeFrame();
     void sanitizePresets();
@@ -882,6 +885,51 @@ void AppToolProtectTest::mcpSanitizePermissions()
     QVERIFY(result);
     QVERIFY2(!result->isError, qPrintable(result->getFirstText()));
     QVERIFY(QFile::exists(copy));
+}
+
+void AppToolProtectTest::confirmReasons_data()
+{
+    // Tools, whose only keys are Ctrl+Enter and Esc: why Ctrl+Enter does nothing in a document without anything special
+    QTest::addColumn<QString>("toolId");
+    QTest::addColumn<QString>("parameter");
+    QTest::addColumn<QVariant>("value");
+    QTest::addColumn<QString>("row");
+    const QVariant none;
+    QTest::newRow("password") << QStringLiteral("protect.password") << QString() << none << QStringLiteral("Protect Document | Ctrl+Enter | Enter the password first");
+    QTest::newRow("permissions") << QStringLiteral("protect.permissions") << QString() << none << QStringLiteral("Apply Restrictions | Ctrl+Enter | Enter the password first");
+    QTest::newRow("unlock") << QStringLiteral("protect.unlock") << QString() << none << QStringLiteral("Remove Protection | Ctrl+Enter | Nothing to remove");
+    QTest::newRow("links") << QStringLiteral("protect.remove-links") << QString() << none << QStringLiteral("Remove Links | Ctrl+Enter | No external links found");
+    QTest::newRow("sanitize") << QStringLiteral("protect.sanitize") << QString() << none << QStringLiteral("Remove Hidden Data | Ctrl+Enter | No hidden data found");
+    QTest::newRow("structure") << QStringLiteral("optimize.structure") << QString() << none << QStringLiteral("Optimize Structure | Ctrl+Enter");
+    QTest::newRow("report") << QStringLiteral("review.report") << QString() << none << QStringLiteral("Create Report | Ctrl+Enter");
+    QTest::newRow("ink-coverage-pages") << QStringLiteral("review.ink-coverage") << QStringLiteral("pages") << QVariant(QStringLiteral("9-99")) << QStringLiteral("Calculate Coverage | Ctrl+Enter | The pages are not valid");
+}
+
+void AppToolProtectTest::confirmReasons()
+{
+    using H = ProtectAppHelper;
+    using K = pdftest::ToolKeysTester;
+    QFETCH(QString, toolId);
+    QFETCH(QString, parameter);
+    QFETCH(QVariant, value);
+    QFETCH(QString, row);
+    AppToolShellFixture fixture;
+    const std::map<int, QByteArray> objects = { { 1, "<< /Type /Catalog /Pages 2 0 R >>" }, { 2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>" }, { 3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>" } };
+    pdf::PDFAppDocumentTab* tab = H::openReady(fixture, H::write(fixture.path(QStringLiteral("Empty.pdf")), H::build(objects)));
+    QVERIFY(tab);
+    PDFDocumentToolShell* shell = fixture.openTool(tab, toolId);
+    QVERIFY(shell);
+    if (!parameter.isEmpty())
+    {
+        shell->getModel()->setValue(parameter, value);
+    }
+    const auto getRows = [shell]() { return K::getRows(shell->getKeyGroups(), QStringLiteral("In the tool")); };
+    AppToolShellFixture::waitFor([&]() { return getRows().front() == row; }, 10000);
+    QCOMPARE(getRows(), QStringList({ row, QStringLiteral("Close the tool | Esc") }));
+    QCOMPARE(shell->getKeyGroups().size(), size_t(1));
+
+    // The list and the button say the same
+    QCOMPARE(shell->getGUI()->isConfirmEnabled(), row.count(QLatin1Char('|')) == 1);
 }
 
 QTEST_MAIN(AppToolProtectTest)

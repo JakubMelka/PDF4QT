@@ -153,10 +153,12 @@ public:
     /// Returns the buttons of the own row in the order of the row
     QList<QPushButton*> getActionButtons() const;
 
-    /// Adds a widget to the leading side of the own row of the buttons, before
-    /// the stretch (the countdown of a confirmation of an assistant, 958:28030);
-    /// the widget becomes a child of the message box. Null is ignored.
-    void addActionWidget(QWidget* widget);
+    /// Adds a widget to the own row of the buttons: to its leading side, before
+    /// the stretch (the countdown of a confirmation of an assistant, 958:28030),
+    /// or to its trailing side in the order of the calls (the link before Close of
+    /// the dialog Keyboard shortcuts); the widget becomes a child of the message
+    /// box. Null is ignored.
+    void addActionWidget(QWidget* widget, ActionPosition position = ActionPosition::Leading);
 
     /// Replaces the head (the badge, the title and the text) by an own widget (the
     /// head of a confirmation of an assistant: its monogram, the title, the origin
@@ -230,6 +232,12 @@ protected:
     virtual void paintEvent(QPaintEvent* event) override;
     virtual bool eventFilter(QObject* watched, QEvent* event) override;
 
+    /// The dialog is announced as an alert when it is shown (QAccessible::Alert; Qt plays the sound of a message
+    /// of the system with it): a warning and an error always, an information and a question only without own
+    /// content (\p addContent), because such a dialog is a form; the result of an action, a neutral dialog and a
+    /// dialog without the badge never
+    virtual bool isAlert() const;
+
 private:
     /// No default button: the push buttons lose the default and auto default
     /// state, the message box itself takes the focus
@@ -286,6 +294,7 @@ private:
     int m_inputDelay = 0;
     bool m_isNoDefaultButton = false;
     bool m_hasOwnHead = false;
+    bool m_hasOwnContent = false;
     bool m_isBadgeVisibleBeforeHead = true;
 };
 

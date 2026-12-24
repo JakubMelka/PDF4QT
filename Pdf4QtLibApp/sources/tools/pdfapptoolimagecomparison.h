@@ -25,6 +25,7 @@
 
 #include "pdfappglobal.h"
 #include "pdfapptooldragsource.h"
+#include "pdfapptoolkeys.h"
 
 #include "pdffluentwidgets.h"
 #include "pdfglobal.h"
@@ -91,6 +92,9 @@ public:
 
     /// Moves the image by \p delta logical pixels (a positive x shows more of the right part)
     void moveBy(const QPointF& delta);
+
+    /// The keys of a picture for the dialog Keyboard shortcuts; the handler reads the same table
+    static PDFAppToolKeyGroup getKeyGroup();
 
     // IPDFAppToolDragSource: Esc during a drag of the image moves it back (centerMoved the last call)
     virtual bool isToolDragActive() const override { return m_isDragging; }
@@ -250,6 +254,9 @@ public:
 
     /// The button Show on page (tb-show-on-page 298:3299); hidden = no button
     void setShowOnPageVisible(bool isVisible);
+
+    /// The keys of the pictures with their state: gray while no picture is larger than its card
+    PDFAppToolKeyGroup getKeyGroup() const;
 
     /// Parts (tests)
     PDFLabel* getTitleLabel() const { return m_title; }

@@ -28,6 +28,7 @@
 
 #include "apptoolshellfixture.h"
 #include "contenttestdocuments.h"
+#include "toolpagekeystester.h"
 #include "contenttestfonts.h"
 
 #include "pdfappannotatepanels.h"
@@ -393,6 +394,7 @@ private Q_SLOTS:
     void customFormat();
     void positionPanel();
     void mirrorAndDistance();
+    void listedKeys();
     void drawing();
     void dragAndKeys();
     void alignmentToggles();
@@ -727,6 +729,85 @@ void AppToolPageNumbersTest::mirrorAndDistance()
     QVERIFY(!panel->getDistanceSpinBox()->isEnabled());
     QCOMPARE(panel->getTitleLabel()->text(), QStringLiteral("Custom"));
     panel->close();
+}
+
+void AppToolPageNumbersTest::listedKeys()
+{
+    // The manual, edit-page-numbers.md, in the dialog Keyboard shortcuts: with the box focused the arrows move it by 1 pt and
+    // with Shift change its size, with Ctrl the step is 10 pt; C shows the large cross while drawing, Esc takes the first
+    // corner back, then ends the drawing
+    using H = PageNumbersGuiHelper;
+    using K = pdftest::ToolKeysTester;
+    using P = pdftest::ToolPageKeysTester;
+    AppToolShellFixture fixture(QSize(1440, 960));
+    PDFDocumentToolShell* shell = H::open(fixture, 4);
+    GUI* gui = H::gui(shell);
+    QVERIFY(gui);
+    const QString toolGroup = QStringLiteral("In the tool");
+    const QString boxGroup = QStringLiteral("On the box");
+    const QString drawGroup = QStringLiteral("While you draw on the page");
+    const QString crossRow = QStringLiteral("Show or hide the large cross | C");
+
+    // No position yet
+    std::vector<pdf::PDFAppToolKeyGroup> groups = shell->getKeyGroups();
+    const QString noPosition = QStringLiteral("Choose a position first");
+    QCOMPARE(K::getGroupTitles(groups), QStringList({ toolGroup, boxGroup, drawGroup }));
+    QVERIFY(K::getRows(groups, toolGroup).front().endsWith(QStringLiteral(" | ") + noPosition));
+    QCOMPARE(K::getRows(groups, toolGroup).back(), QStringLiteral("Close the tool | Esc"));
+    QCOMPARE(K::getRows(groups, boxGroup), P::getBoxRows(noPosition));
+    QCOMPARE(K::getRows(groups, drawGroup), QStringList(crossRow + QStringLiteral(" | Click Draw on the page first")));
+
+    // The box of a preset
+    gui->choosePosition(QStringLiteral("bottom-center"));
+    AppToolShellFixture::settle();
+    groups = shell->getKeyGroups();
+    QCOMPARE(K::getRows(groups, toolGroup).front().count(QStringLiteral(" | ")), 1);
+    QCOMPARE(K::getRows(groups, boxGroup), P::getBoxRows());
+    P::Checks checks;
+    P::addBoxChecks(checks, [gui]() -> QWidget* { return gui->getOverlay(); }, [gui]() { return gui->getOverlay()->getRect(); });
+    QString error = K::run(K::withoutShellKeys(groups), checks, QStringList(), QStringList(drawGroup));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    // The drawing: C and Esc
+    gui->startDrawing();
+    AppToolShellFixture::settle();
+    groups = shell->getKeyGroups();
+    QVERIFY(K::getRows(groups, toolGroup).front().endsWith(QStringLiteral(" | End the drawing first")));
+    QCOMPARE(K::getRows(groups, toolGroup).back(), QStringLiteral("End the drawing | Esc"));
+    QCOMPARE(K::getRows(groups, boxGroup), P::getBoxRows(QStringLiteral("End the drawing first")));
+    QCOMPARE(K::getRows(groups, drawGroup), QStringList(crossRow));
+    Overlay* overlay = gui->getOverlay();
+    checks.clear();
+    checks[QStringLiteral("Show or hide the large cross")] = [overlay](const QKeySequence& sequence)
+    {
+        const bool isShown = overlay->isCrossShown();
+        QVERIFY(K::focus(overlay));
+        P::press(overlay, sequence);
+        QCOMPARE(overlay->isCrossShown(), !isShown);
+        P::press(overlay, sequence);
+        QCOMPARE(overlay->isCrossShown(), isShown);
+    };
+    error = K::run(groups, checks, QStringList(), QStringList({ toolGroup, boxGroup }));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    // With the first corner Esc takes it back, the next one ends the drawing; the tool stays
+    QTest::mouseClick(overlay, Qt::LeftButton, Qt::NoModifier, H::toStage(gui, QPointF(100.0, 700.0)));
+    AppToolShellFixture::settle();
+    QVERIFY(overlay->getFirstCorner().has_value());
+    QCOMPARE(K::getRows(shell->getKeyGroups(), toolGroup).back(), QStringLiteral("Forget the first corner | Esc"));
+    P::press(overlay, QKeySequence(Qt::Key_Escape));
+    QVERIFY(!overlay->getFirstCorner().has_value() && gui->isDrawing());
+    QCOMPARE(K::getRows(shell->getKeyGroups(), toolGroup).back(), QStringLiteral("End the drawing | Esc"));
+    P::press(overlay, QKeySequence(Qt::Key_Escape));
+    QVERIFY(!gui->isDrawing());
+    QCOMPARE(shell->getState(), PDFDocumentToolShell::State::Editing);
+
+    // No page to number
+    gui->choosePosition(QStringLiteral("bottom-center"));
+    pdf::PDFDocumentToolPageSelection noPage;
+    noPage.isNone = true;
+    H::setValue(shell, Tool::PARAMETER_PAGES, noPage.toVariant());
+    QVERIFY(K::getRows(shell->getKeyGroups(), toolGroup).front().endsWith(QStringLiteral(" | Choose a page first")));
 }
 
 void AppToolPageNumbersTest::drawing()

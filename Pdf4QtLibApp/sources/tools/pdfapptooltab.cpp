@@ -238,6 +238,20 @@ bool PDFAppToolTab::isCommandEnabled(const QString& commandId) const
     return host && host->isCommandEnabled(commandId);
 }
 
+PDFAppCommandAvailability PDFAppToolTab::getCommandAvailability(const QString& commandId) const
+{
+    const PDFAppToolTabPage* page = getToolPage();
+    const PDFAppOwnTabToolHost* host = page ? page->getHost() : nullptr;
+    return host ? host->getCommandAvailability(commandId) : PDFAppCommandAvailability::neverHere();
+}
+
+QList<QKeySequence> PDFAppToolTab::getToolShortcuts() const
+{
+    const PDFDocumentToolShell* shell = getShell();
+    const bool isOpen = shell && shell->getState() != PDFDocumentToolShell::State::Created && shell->getState() != PDFDocumentToolShell::State::Closed;
+    return isOpen ? shell->getFixedShortcuts() : QList<QKeySequence>();
+}
+
 bool PDFAppToolTab::isTabUnsaved() const
 {
     return !getLossText().isEmpty();

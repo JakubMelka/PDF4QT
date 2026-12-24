@@ -28,6 +28,7 @@
 // (PDF4QT_OCR_USER_DIRECTORY and PDF4QT_OCR_DATA_DIRECTORY point into it).
 
 #include "apptoolshellfixture.h"
+#include "toolkeystester.h"
 
 #include "pdfappcommandline.h"
 #include "pdfappcontext.h"
@@ -151,6 +152,7 @@
 #include <QTranslator>
 #include <QtTest>
 
+#include <array>
 #include <atomic>
 #include <map>
 #include <memory>
@@ -442,6 +444,9 @@ class AppToolOcrTest : public QObject
 
 private slots:
     void initTestCase();
+    void listedKeysOfThePage();
+    void listedKeysOfTheModes();
+    void listedKeysOfTheReview();
     void cleanupTestCase();
     void init();
     void cleanup();
@@ -3365,7 +3370,7 @@ void AppToolOcrTest::zoomCommandsAndStatus()
     QCOMPARE(gui->getDocumentCommandState(pdf::PDFAppCommands::zoomIn()), CommandState::Enabled);
     QCOMPARE(gui->getDocumentCommandState(pdf::PDFAppCommands::fitPage()), CommandState::Enabled);
     QCOMPARE(gui->getDocumentCommandState(pdf::PDFAppCommands::actualSize()), CommandState::Enabled);
-    QCOMPARE(gui->getDocumentCommandState(pdf::PDFAppCommands::fitWidth()), CommandState::Disabled);
+    QCOMPARE(gui->getDocumentCommandState(pdf::PDFAppCommands::fitWidth()), CommandState::NeverHere);     // Not listed in Keyboard shortcuts
     QCOMPARE(gui->getDocumentCommandState(pdf::PDFAppCommands::undo()), CommandState::NotHandled);
     QCOMPARE(shell->getDocumentCommandState(pdf::PDFAppCommands::zoomIn()), CommandState::Enabled);
 
@@ -5692,6 +5697,25 @@ void AppToolOcrTest::printablePageKeyKeepsItsText()
     nextAction->trigger();
     QCOMPARE(otherList->currentRow(), 2);
     QCOMPARE(workspace->getCurrentPage(), pdf::PDFInteger(1));
+
+    // Changed in the settings while the tool is open: the new key works at once, the old one no longer; a removed
+    // shortcut leaves the page without a key
+    QVERIFY(!fixture.context->getShortcuts().setShortcut(pdf::PDFAppCommands::nextPage(), QStringLiteral("Ctrl+Alt+J")).isError());
+    AppToolShellFixture::settle();
+    view->setFocus(Qt::TabFocusReason);
+    QTRY_VERIFY_WITH_TIMEOUT(view->hasFocus(), timeout());
+    QTest::keyClick(view, Qt::Key_G);
+    QCOMPARE(workspace->getCurrentPage(), pdf::PDFInteger(1));
+    QTest::keyClick(view, Qt::Key_J, Qt::ControlModifier | Qt::AltModifier);
+    QCOMPARE(workspace->getCurrentPage(), pdf::PDFInteger(2));
+    QVERIFY(!fixture.context->getShortcuts().setShortcut(pdf::PDFAppCommands::previousPage(), QString()).isError());
+    AppToolShellFixture::settle();
+    QTest::keyClick(view, Qt::Key_PageUp);
+    QCOMPARE(workspace->getCurrentPage(), pdf::PDFInteger(2));
+    QVERIFY(!fixture.context->getShortcuts().resetShortcut(pdf::PDFAppCommands::previousPage()).isError());
+    AppToolShellFixture::settle();
+    QTest::keyClick(view, Qt::Key_PageUp);
+    QCOMPARE(workspace->getCurrentPage(), pdf::PDFInteger(1));
 }
 
 // -------------------------------------------------------------------------
@@ -6692,6 +6716,348 @@ void AppToolOcrTest::recognizeRefusedWhileModelsChange()
     QTRY_VERIFY_WITH_TIMEOUT(runtime->getActiveRecognitionCount() == 0, timeout());
     QVERIFY(fixture.retire(shell));
     AppToolShellFixture::settle();
+}
+
+// -------------------------------------------------------------------------
+// The dialog Keyboard shortcuts (tool-convert-ocr.md, Keyboard)
+// -------------------------------------------------------------------------
+
+void AppToolOcrTest::listedKeysOfThePage()
+{
+    // The keys of the page and of the list of the pages: their state with its reason, each sent to the real tool; the
+    // keys of the application on the page (P, the pages) too
+    using K = pdftest::ToolKeysTester;
+    const QString toolGroup = QStringLiteral("In the tool");
+    const QString pageGroup = QStringLiteral("On the page");
+    const QString reviewGroup = QStringLiteral("In the tab Review");
+    const QString listGroup = QStringLiteral("In the list of the pages");
+    const QString languageGroup = QStringLiteral("In the list of the languages");
+    AppToolShellFixture fixture;
+    PDFDocumentToolShell* shell = nullptr;
+    pdf::PDFAppToolGUIOcr* gui = openOcr(fixture, 3, nullptr, &shell);
+    QVERIFY(gui);
+    pdf::PDFAppOcrWorkspace* workspace = gui->getWorkspace();
+    pdf::PDFOCRDocumentState* state = workspace->getState();
+    QTRY_VERIFY_WITH_TIMEOUT(state->getPageAnalyses().size() == 3 && !workspace->getPagePass()->isRunning(), timeout());
+    useTestEngine(workspace);
+    AppToolShellFixture::settle();
+    const auto rows = [shell](const QString& group) { return K::getRows(shell->getKeyGroups(), group); };
+
+    QCOMPARE(K::getGroupTitles(shell->getKeyGroups()), QStringList({ toolGroup, pageGroup, reviewGroup, listGroup, languageGroup }));
+    QCOMPARE(rows(toolGroup), QStringList({ "Recognize 3 Pages | Ctrl+Enter", "Close the tool | Esc" }));
+    QCOMPARE(rows(pageGroup), QStringList({ "Zoom in | +", "Zoom out | -", "Fit the page | 0", "Open the field of the word | Enter or F2 | Choose a word first",
+                                            "Next region | R | No region on the page", "Previous region | Shift+R | No region on the page",
+                                            "Remove the selected region | Del | Select a region first" }));
+    for (const QString& row : rows(reviewGroup))
+    {
+        QVERIFY2(row.endsWith(QStringLiteral(" | Recognize the pages first")), qPrintable(row));
+    }
+    QCOMPARE(rows(listGroup), QStringList({ "Check or uncheck the selected pages | Space", "Select all the pages | Ctrl+A" }));
+    QCOMPARE(rows(languageGroup), QStringList({ "Move the checked language up or down | Alt+Up or Alt+Down" }));
+
+    // The reasons of the commands, which the tool answers
+    using C = pdf::PDFAppCommands;
+    QCOMPARE(gui->getDocumentCommandReason(C::previousPage()), QStringLiteral("This is the first page"));
+    QCOMPARE(gui->getDocumentCommandReason(C::nextPage()), QStringLiteral("This is the last page"));
+    QCOMPARE(gui->getDocumentCommandReason(C::find()), QStringLiteral("Recognize the pages first"));
+
+    pdf::PDFOCRRegionEdits edits(state);
+    int firstId = 0;
+    int secondId = 0;
+    pdf::PDFOCRRegion region;
+    region.name = QStringLiteral("First");
+    region.rect = QRectF(20, 20, 100, 60);
+    QVERIFY(edits.addRegion(0, region, &firstId).isDone());
+    region.name = QStringLiteral("Second");
+    region.rect = QRectF(20, 200, 100, 60);
+    QVERIFY(edits.addRegion(0, region, &secondId).isDone());
+
+    // A third one: of two regions the next one is the previous one too
+    region.name = QStringLiteral("Third");
+    region.rect = QRectF(20, 300, 100, 60);
+    QVERIFY(edits.addRegion(0, region, nullptr).isDone());
+    AppToolShellFixture::settle();
+    pdf::PDFAppOcrCanvasRegions* regions = pdf::PDFAppOcrCanvasRegions::get(workspace);
+    QVERIFY(regions);
+    QVERIFY(regions->selectRegion(0, firstId));
+    AppToolShellFixture::settle();
+    QCOMPARE(rows(pageGroup).mid(4), QStringList({ "Next region | R", "Previous region | Shift+R", "Remove the selected region | Del" }));
+    QCOMPARE(rows(toolGroup).back(), QStringLiteral("One step back | Esc"));
+
+    pdf::PDFAppOcrCanvasPart* canvas = gui->getCanvasPart();
+    QWidget* view = canvas->getCanvasView();
+    const auto press = [view](const QKeySequence& sequence)
+    {
+        QVERIFY(K::focus(view));
+        K::press(view, sequence);
+        AppToolShellFixture::settle();
+    };
+    std::map<QString, K::Check> checks;
+    checks[QStringLiteral("Zoom in")] = [&](const QKeySequence& sequence)
+    {
+        const qreal zoom = canvas->getZoom();
+        press(sequence);
+        QVERIFY(canvas->getZoom() > zoom);
+    };
+    checks[QStringLiteral("Zoom out")] = [&](const QKeySequence& sequence)
+    {
+        const qreal zoom = canvas->getZoom();
+        press(sequence);
+        QVERIFY(canvas->getZoom() < zoom);
+    };
+    checks[QStringLiteral("Fit the page")] = [&](const QKeySequence& sequence)
+    {
+        QVERIFY(!canvas->isFitPage());
+        press(sequence);
+        QVERIFY(canvas->isFitPage());
+    };
+    checks[QStringLiteral("Open the field of the word")] = [](const QKeySequence&) { };     // listedKeysOfTheReview, with words
+    checks[QStringLiteral("Next region")] = [&](const QKeySequence& sequence)
+    {
+        QVERIFY(regions->selectRegion(0, firstId));
+        press(sequence);
+        QCOMPARE(regions->getSelectedRegion().regionId, secondId);
+    };
+    checks[QStringLiteral("Previous region")] = [&](const QKeySequence& sequence)
+    {
+        QVERIFY(regions->selectRegion(0, secondId));
+        press(sequence);
+        QCOMPARE(regions->getSelectedRegion().regionId, firstId);
+    };
+    checks[QStringLiteral("Remove the selected region")] = [&](const QKeySequence& sequence)
+    {
+        QVERIFY(regions->selectRegion(0, firstId));
+        press(sequence);
+        QVERIFY(!regions->selectRegion(0, firstId));
+        QVERIFY(regions->selectRegion(0, secondId));
+    };
+    pdf::PDFListView* pageList = gui->getPageListPart()->getView();
+    const auto countChecked = [&]()
+    {
+        int count = 0;
+        for (int row = 0; row < pageList->model()->rowCount(); ++row)
+        {
+            count += pageList->model()->index(row, 0).data(Qt::CheckStateRole).toInt() == int(Qt::Checked) ? 1 : 0;
+        }
+        return count;
+    };
+    checks[QStringLiteral("Check or uncheck the selected pages")] = [&](const QKeySequence& sequence)
+    {
+        QVERIFY(K::focus(pageList));
+        pageList->selectionModel()->setCurrentIndex(pageList->model()->index(1, 0), QItemSelectionModel::ClearAndSelect);
+        const int count = countChecked();
+        K::press(pageList, sequence);
+        QTRY_COMPARE_WITH_TIMEOUT(countChecked(), count - 1, timeout());
+        K::press(pageList, sequence);
+        QTRY_COMPARE_WITH_TIMEOUT(countChecked(), count, timeout());
+    };
+    checks[QStringLiteral("Select all the pages")] = [&](const QKeySequence& sequence)
+    {
+        QVERIFY(K::focus(pageList));
+        K::press(pageList, sequence);
+        QCOMPARE(pageList->selectionModel()->selectedRows().size(), qsizetype(3));
+    };
+    const QString error = K::run(K::withoutShellKeys(shell->getKeyGroups()), checks, QStringList(), QStringList({ reviewGroup, languageGroup }));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    // Fit page of the application: its key is installed on the hidden canvas of the document, so the tool has its own
+    QCOMPARE(gui->getDocumentCommandState(C::fitPage()), pdf::PDFAppToolCommandState::Enabled);
+    press(QKeySequence(Qt::Key_Plus));
+    QVERIFY(!canvas->isFitPage());
+    press(QKeySequence(Qt::Key_P));
+    QVERIFY(canvas->isFitPage());
+
+    // No page is checked
+    QVERIFY(K::focus(pageList));
+    pageList->selectAll();
+    K::press(pageList, QKeySequence(Qt::Key_Space));
+    QTRY_COMPARE_WITH_TIMEOUT(countChecked(), 0, timeout());
+    AppToolShellFixture::settle();
+    QCOMPARE(rows(toolGroup).front(), QStringLiteral("Recognize 0 Pages | Ctrl+Enter | No page to recognize"));
+}
+
+void AppToolOcrTest::listedKeysOfTheModes()
+{
+    // A mode of the page has its keys first; a key of the page, which the mode takes, is not listed twice (the keys of
+    // the modes are sent in UnitTestsAppToolOcrRegions, UnitTestsAppToolOcrWords and UnitTestsAppToolOcrPageSettings)
+    using K = pdftest::ToolKeysTester;
+    const QString toolGroup = QStringLiteral("In the tool");
+    const QString pageGroup = QStringLiteral("On the page");
+    AppToolShellFixture fixture;
+    PDFDocumentToolShell* shell = nullptr;
+    pdf::PDFAppToolGUIOcr* gui = openOcr(fixture, 2, nullptr, &shell);
+    QVERIFY(gui);
+    pdf::PDFAppOcrWorkspace* workspace = gui->getWorkspace();
+    pdf::PDFOCRDocumentState* state = workspace->getState();
+    QTRY_VERIFY_WITH_TIMEOUT(state->getPageAnalyses().size() == 2 && !workspace->getPagePass()->isRunning(), timeout());
+    useTestEngine(workspace);
+    QVERIFY(recognize(shell, workspace));
+    AppToolShellFixture::settle();
+    const auto rows = [shell](const QString& group) { return K::getRows(shell->getKeyGroups(), group); };
+    const auto place = [shell](size_t index) { return shell->getKeyGroups()[index].place; };
+    QWidget* view = gui->getCanvasPart()->getCanvasView();
+    QVERIFY(K::focus(view));
+
+    // Drawing of a region
+    pdf::PDFAppOcrCanvasRegions* regions = pdf::PDFAppOcrCanvasRegions::get(workspace);
+    QVERIFY(regions->startDrawing(pdf::PDFOCRRegionType::Recognize).isDone());
+    AppToolShellFixture::settle();
+    const QString drawGroup = QStringLiteral("Drawing a region");
+    QCOMPARE(K::getGroupTitles(shell->getKeyGroups()).mid(0, 3), QStringList({ toolGroup, drawGroup, pageGroup }));
+    QCOMPARE(place(1), pdf::PDFAppToolKeyGroup::Place::Canvas);
+    QStringList drawKeys = { "Move the corner by 1 pixel | Arrows", "Move the corner by 10 pixels | Shift+Arrows", "Move the corner by 100 pixels | Ctrl+Arrows",
+                             "Set the corner | Enter or Space", "Return to the previous corner | Backspace" };
+    QCOMPARE(rows(drawGroup).mid(0, 4), drawKeys.mid(0, 4));
+    QCOMPARE(rows(drawGroup).back(), drawKeys.back() + QStringLiteral(" | Press an arrow key first"));
+    QCOMPARE(rows(pageGroup), QStringList({ "Zoom in | +", "Zoom out | -", "Fit the page | 0", "Open the field of the word | F2 | Choose a word first",
+                                            "Next region | R | Finish the current step first", "Previous region | Shift+R | Finish the current step first",
+                                            "Remove the selected region | Del | Select a region first" }));
+    QCOMPARE(rows(toolGroup).back(), QStringLiteral("One step back | Esc"));
+    QTest::keyClick(view, Qt::Key_Right);
+    AppToolShellFixture::settle();
+    QCOMPARE(rows(drawGroup), drawKeys);
+    QVERIFY(workspace->getArbiter()->setActiveMode(nullptr));
+
+    // The box of a word
+    pdf::PDFAppOcrCanvasWords* words = pdf::PDFAppOcrCanvasWords::get(workspace);
+    QVERIFY(words);
+    const int wordId = state->getSession()->getPage(0)->getWords().front()->id;
+    QVERIFY(words->startEditBox(0, wordId).isDone());
+    AppToolShellFixture::settle();
+    const QString boxGroup = QStringLiteral("Changing the box of a word");
+    QCOMPARE(K::getGroupTitles(shell->getKeyGroups()).mid(0, 3), QStringList({ toolGroup, boxGroup, pageGroup }));
+    QCOMPARE(rows(boxGroup), QStringList({ "Move the box by 1 pixel | Arrows", "Move the box by 10 pixels | Shift+Arrows", "Change the size by 1 pixel | Ctrl+Arrows",
+                                           "Change the size by 10 pixels | Ctrl+Shift+Arrows", "Finish | Enter" }));
+    QVERIFY(workspace->getArbiter()->setActiveMode(nullptr));
+
+    // The corners of a photographed page
+    pdf::PDFAppOcrPerspectiveCorners* corners = pdf::PDFAppOcrPerspectiveCorners::get(workspace);
+    QVERIFY(corners);
+    QVERIFY(corners->startCorners(0).isDone());
+    AppToolShellFixture::settle();
+    const QString cornerGroup = QStringLiteral("Setting the corners");
+    QCOMPARE(K::getGroupTitles(shell->getKeyGroups()).mid(0, 3), QStringList({ toolGroup, cornerGroup, pageGroup }));
+    QCOMPARE(rows(cornerGroup), QStringList({ "Move the corner by 1 pixel | Arrows", "Move the corner by 10 pixels | Shift+Arrows", "Next corner | Tab", "Previous corner | Shift+Tab",
+                                              "Confirm the corners | Enter" }));
+}
+
+void AppToolOcrTest::listedKeysOfTheReview()
+{
+    // The keys of the tab Review and of the field of a word: gray with the step the user misses, then each does what its
+    // title says (every key of the tab is sent in UnitTestsAppToolOcrReview keysOfTheReview too)
+    using K = pdftest::ToolKeysTester;
+    const QString pageGroup = QStringLiteral("On the page");
+    const QString reviewGroup = QStringLiteral("In the tab Review");
+    const QStringList reviewKeys = { "Confirm and Next | Enter", "Previous | Shift+Enter", "Skip | Ctrl+Right", "Not Text | Ctrl+Del", "Go to the field Text | F2", "Open the menu More | Alt+M" };
+    AppToolShellFixture fixture;
+    PDFDocumentToolShell* shell = nullptr;
+    pdf::PDFAppToolGUIOcr* gui = openOcr(fixture, 2, nullptr, &shell);
+    QVERIFY(gui);
+    pdf::PDFAppOcrWorkspace* workspace = gui->getWorkspace();
+    pdf::PDFOCRDocumentState* state = workspace->getState();
+    QTRY_VERIFY_WITH_TIMEOUT(state->getPageAnalyses().size() == 2 && !workspace->getPagePass()->isRunning(), timeout());
+    useTestEngine(workspace);
+    QVERIFY(recognize(shell, workspace));
+    AppToolShellFixture::settle();
+    const auto rows = [shell](const QString& group) { return K::getRows(shell->getKeyGroups(), group); };
+    const auto withReason = [&reviewKeys](const QString& reason)
+    {
+        QStringList result;
+        for (const QString& key : reviewKeys)
+        {
+            result << key + QStringLiteral(" | ") + reason;
+        }
+        return result;
+    };
+
+    pdf::PDFAppOcrPanelPart* panel = gui->getPanelPart();
+    QVERIFY(panel->setCurrentTab(pdf::PDFAppOcrPanelPart::TabSettings));
+    QCOMPARE(rows(reviewGroup), withReason(QStringLiteral("Open the tab Review first")));
+    QVERIFY(panel->setCurrentTab(pdf::PDFAppOcrPanelPart::TabReview));
+    pdf::PDFOCRReviewCursor* cursor = workspace->getReviewCursor();
+    const std::array<int, 2> wordIds = { state->getSession()->getPage(0)->getWords().front()->id, state->getSession()->getPage(1)->getWords().front()->id };
+    QVERIFY(cursor->setCurrentWord(0, wordIds[0]));
+    AppToolShellFixture::settle();
+    QCOMPARE(rows(reviewGroup), reviewKeys);
+    QCOMPARE(rows(pageGroup)[3], QStringLiteral("Open the field of the word | Enter or F2"));
+
+    // The field of the word on the page
+    QWidget* view = gui->getCanvasPart()->getCanvasView();
+    pdf::PDFAppOcrCanvasWords* canvasWords = pdf::PDFAppOcrCanvasWords::get(workspace);
+    for (const Qt::Key key : { Qt::Key_Return, Qt::Key_Enter, Qt::Key_F2 })
+    {
+        QVERIFY(K::focus(view));
+        QTest::keyClick(view, key);
+        QTRY_VERIFY_WITH_TIMEOUT(canvasWords->isPopupOpen(), timeout());
+        QTest::keyClick(QApplication::focusWidget(), Qt::Key_Escape);
+        QTRY_VERIFY_WITH_TIMEOUT(!canvasWords->isPopupOpen(), timeout());
+        AppToolShellFixture::settle();
+    }
+
+    pdf::PDFAppOcrReviewPart* part = panel->getTabPage(pdf::PDFAppOcrPanelPart::TabReview)->findChild<pdf::PDFAppOcrReviewPart*>(QLatin1String(pdf::PDFAppOcrReviewPart::PART_NAME));
+    QVERIFY(part);
+    pdf::PDFTreeView* tree = part->getTree();
+
+    // A word on each of the two pages, both not reviewed yet
+    const auto prepare = [&](int pageIndex)
+    {
+        while (state->getSession()->canUndo())
+        {
+            state->getSession()->undo();
+        }
+        QVERIFY(cursor->setCurrentWord(pageIndex, wordIds[size_t(pageIndex)]));
+        AppToolShellFixture::settle();
+        QVERIFY(K::focus(tree));
+    };
+    const auto getState = [&](int pageIndex) { return state->getSession()->getPage(pageIndex)->findWord(wordIds[size_t(pageIndex)])->reviewState; };
+    std::map<QString, K::Check> checks;
+    checks[QStringLiteral("Confirm and Next")] = [&](const QKeySequence& sequence)
+    {
+        prepare(0);
+        K::press(tree, sequence);
+        AppToolShellFixture::settle();
+        QCOMPARE(getState(0), pdf::PDFOCRReviewState::Confirmed);
+        QCOMPARE(cursor->getCurrentWord().pageIndex, pdf::PDFInteger(1));
+    };
+    checks[QStringLiteral("Previous")] = [&](const QKeySequence& sequence)
+    {
+        prepare(1);
+        K::press(tree, sequence);
+        AppToolShellFixture::settle();
+        QCOMPARE(cursor->getCurrentWord().pageIndex, pdf::PDFInteger(0));
+    };
+    checks[QStringLiteral("Skip")] = [&](const QKeySequence& sequence)
+    {
+        prepare(0);
+        K::press(tree, sequence);
+        AppToolShellFixture::settle();
+        QCOMPARE(getState(0), pdf::PDFOCRReviewState::Unreviewed);
+        QCOMPARE(cursor->getCurrentWord().pageIndex, pdf::PDFInteger(1));
+    };
+    checks[QStringLiteral("Not Text")] = [&](const QKeySequence& sequence)
+    {
+        prepare(0);
+        K::press(tree, sequence);
+        AppToolShellFixture::settle();
+        QCOMPARE(getState(0), pdf::PDFOCRReviewState::Discarded);
+    };
+    checks[QStringLiteral("Go to the field Text")] = [&](const QKeySequence& sequence)
+    {
+        prepare(0);
+        K::press(tree, sequence);
+        QVERIFY(part->getTextField()->hasFocus());
+    };
+    checks[QStringLiteral("Open the menu More")] = [&](const QKeySequence& sequence)
+    {
+        prepare(0);
+        K::press(tree, sequence);
+        QVERIFY(workspace->getMenu());
+        workspace->closeMenu();
+        AppToolShellFixture::settle();
+    };
+    const QString error = K::run(K::withoutShellKeys(shell->getKeyGroups()), checks, QStringList(),
+                                 QStringList({ pageGroup, QStringLiteral("In the list of the pages"), QStringLiteral("In the list of the languages") }));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
 QTEST_MAIN(AppToolOcrTest)

@@ -64,6 +64,7 @@ When the author does not allow copying, **Select table**, **Screenshot** and **E
 | Tools | The tools you use with the document, see [Find and use the tools](/help/tools) |
 | Page | The current page and the arrows to the previous and the next page |
 | Zoom | The zoom of the pages with the buttons **−** and **+** |
+| Keyboard | The list of the shortcuts that work now (Ctrl+/), see [Keyboard shortcuts](/help/keyboard-shortcuts#the-shortcuts-that-work-now) |
 | Select (the hand) | What the mouse does on the pages: **Hand** (Ctrl+H, on macOS Control+H), **Select text**, **Select table**, **Screenshot** or **Extract image** |
 | Search in document… | Searching the text of the document (Ctrl+F), see [Search in a document](/help/search#search-in-a-document) |
 
@@ -71,7 +72,7 @@ Hold the pointer over a button to read its name and its shortcut. Links and form
 
 While a panel of the toolbar is open, moving the pointer over another menu button opens its panel at once, as in a menu bar; **Left** and **Right** switch to the neighboring panel. A click on the button of the open panel, or **Esc**, closes it.
 
-In a narrow window the menu buttons show only their icons, and the zoom, **Annotate** and **Insert** and the page arrows are hidden one after another. Their keyboard shortcuts keep working; make the window wider to see the buttons again.
+In a narrow window the menu buttons show only their icons, and the zoom with the button of the keyboard, **Annotate** and **Insert** and the page arrows are hidden one after another. Their keyboard shortcuts keep working; make the window wider to see the buttons again.
 
 ## The View panel
 
@@ -91,7 +92,7 @@ In a narrow window the menu buttons show only their icons, and the zoom, **Annot
 
 ## The sidebar
 
-The icons at the top of the sidebar switch its panels: the outline, the thumbnails of the pages, layers, attachments, **Speech** ([read aloud](/help/read-aloud)), the signatures, your bookmarks, the notes and the search results. An icon is shown only when the document has something for it, see [Bookmarks and the sidebar](/help/bookmarks). Drag the edge of the sidebar to change its width. Whether a new document opens with the sidebar, and the size of its icons, are set in [Settings › General](/settings/general#show-sidebar-when-opening-documents).
+The icons at the top of the sidebar switch its panels: the outline, the thumbnails of the pages, layers, attachments, **Speech** ([read aloud](/help/read-aloud)), the signatures, your bookmarks, the notes and the search results. An icon is shown only when the document has something for it, see [Bookmarks and the sidebar](/help/bookmarks). Drag the edge of the sidebar to change its width. A document opened for the first time shows the panel its author has chosen, for example the outline, otherwise **Thumbnails**; you can turn this off in [Settings › Viewing](/settings/viewing#open-the-panel-that-the-document-asks-for). Whether a new document opens with the sidebar, and the size of its icons, are set in [Settings › General](/settings/general#show-sidebar-when-opening-documents).
 
 ## The status bar
 

@@ -22,6 +22,8 @@
 
 #include "pdfdocumenttoolgui.h"
 
+#include "pdfappcommandavailability.h"
+#include "pdfappcontext.h"
 #include "pdfappdocument.h"
 #include "pdfappmainwindow.h"
 #include "pdfapppage.h"
@@ -32,6 +34,8 @@
 #include "pdfapptoolparametermodel.h"
 #include "pdfapptooltoolbar.h"
 #include "pdfdocumenttoolshell.h"
+#include "pdfdatabasenotifier.h"
+#include "pdfshortcutrepository.h"
 
 #include "pdfdocumenttoolcatalog.h"
 #include "pdfdocumenttooltablewriter.h"
@@ -700,6 +704,38 @@ void PDFDocumentToolGUI::updateDocumentCommands()
     Q_EMIT documentCommandStatesChanged();
 }
 
+QString PDFDocumentToolGUI::getDocumentCommandReason(const QString& commandId) const
+{
+    Q_UNUSED(commandId);
+    return QString();
+}
+
+QString PDFDocumentToolGUI::getCommandKeyReason(const QString& commandId, const QKeySequence& sequence) const
+{
+    Q_UNUSED(commandId);
+    Q_UNUSED(sequence);
+    return QString();
+}
+
+std::vector<PDFAppToolKeyGroup> PDFDocumentToolGUI::getKeyGroups() const
+{
+    return std::vector<PDFAppToolKeyGroup>();
+}
+
+PDFAppToolKeyGroup PDFDocumentToolGUI::getEditingKeyGroup(PDFAppToolKeyGroup group) const
+{
+    if (m_shell && m_shell->getState() != PDFDocumentToolShell::State::Editing)
+    {
+        group.setUnavailable(PDFAppCommandReasons::operationRunning());
+    }
+    return group;
+}
+
+QString PDFDocumentToolGUI::getConfirmRefusalReason() const
+{
+    return tr("Not ready yet");
+}
+
 PDFAppToolSaveQuestion PDFDocumentToolGUI::getSaveQuestion() const
 {
     return PDFAppToolSaveQuestion();
@@ -904,6 +940,29 @@ void PDFDocumentToolGUI::updateStatusText()
 void PDFDocumentToolGUI::updateOwnTabState()
 {
     Q_EMIT ownTabStateChanged();
+}
+
+void PDFDocumentToolGUI::followShortcuts()
+{
+    const PDFAppContext* context = getContext();
+    if (PDFDatabaseNotifier* notifier = context ? context->getNotifier() : nullptr)
+    {
+        PDFDeferredDeletion::connect(notifier, &PDFDatabaseNotifier::changed, this, &PDFDocumentToolGUI::onDatabaseChanged, Qt::UniqueConnection);
+        PDFDeferredDeletion::connect(notifier, &PDFDatabaseNotifier::everythingChanged, this, &PDFDocumentToolGUI::onShortcutsChanged, Qt::UniqueConnection);
+    }
+}
+
+void PDFDocumentToolGUI::onShortcutsChanged()
+{
+
+}
+
+void PDFDocumentToolGUI::onDatabaseChanged(const QString& topic)
+{
+    if (topic == PDFShortcutRepository::getTopic() && !PDFDeferredDeletion::isRetired(this))
+    {
+        onShortcutsChanged();
+    }
 }
 
 PDFDocumentToolGUIFactory::~PDFDocumentToolGUIFactory() = default;

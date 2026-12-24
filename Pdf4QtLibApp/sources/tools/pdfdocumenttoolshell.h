@@ -33,6 +33,8 @@
 #include "pdfapptoolresultdialog.h"
 #include "pdfapptooltoolbar.h"
 #include "pdfdocumenttoolgui.h"
+#include "pdfappcommandavailability.h"
+#include "pdfapptoolkeys.h"
 #include "pdfdocumenttool.h"
 #include "pdfdocumenttoolrunner.h"
 
@@ -401,7 +403,28 @@ public:
     /// decision) and while the GUI says so. No side effects. The actions of the window follow the state of the
     /// shell by themselves (refreshDocumentCommands), a change inside of the GUI by
     /// PDFDocumentToolGUI::updateDocumentCommands.
+    /// A command of the canvas of the document, which the GUI does not handle, is NeverHere while the canvas page of
+    /// the tool hides that canvas (PDFAppDocumentViewCommandHandler::isCanvasCommand: the zoom, the page layouts,
+    /// Rotate view, Hand, the bookmarks would change a page the user does not see).
     PDFAppToolCommandState getDocumentCommandState(const QString& commandId) const;
+
+    /// getDocumentCommandState with the reason for the dialog Keyboard shortcuts; std::nullopt = the command is not
+    /// the tool's (NotHandled), the handler of the document answers
+    std::optional<PDFAppCommandAvailability> getDocumentCommandAvailability(const QString& commandId) const;
+
+    /// The fixed keys of the open tool for the dialog Keyboard shortcuts: the groups of the GUI
+    /// (PDFDocumentToolGUI::getKeyGroups) with the keys of the shell in the group In the tool - Ctrl+Enter with the
+    /// text of the confirm button and Esc (Stop during a run). Empty before enter and after close.
+    std::vector<PDFAppToolKeyGroup> getKeyGroups() const;
+
+    /// Why the key of a command of the application does not run it now (PDFDocumentToolGUI::getCommandKeyReason), empty
+    /// = it runs it
+    QString getCommandKeyReason(const QString& commandId, const QKeySequence& sequence) const;
+
+    /// The sequences, which work everywhere in the open tool (the groups of the place Tool and the actions of the
+    /// shell): the window and the canvas of the document give up the same shortcuts of their commands while the tool
+    /// is open - two actions with one key would both stop working. The same list during the whole life of the tool.
+    QList<QKeySequence> getFixedShortcuts() const;
 
     /// Gives the command to the GUI (PDFDocumentToolGUI::handleDocumentCommand), when its state is Enabled.
     /// \returns true = the tool has taken it. The GUI may close the tool or the tab: the last call of the caller.

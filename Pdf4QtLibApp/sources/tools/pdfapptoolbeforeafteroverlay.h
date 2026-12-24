@@ -25,6 +25,7 @@
 
 #include "pdfappglobal.h"
 #include "pdfapptooldragsource.h"
+#include "pdfapptoolkeys.h"
 
 #include "pdfcms.h"
 #include "pdfdeferreddeletion.h"
@@ -100,6 +101,10 @@ public:
     explicit PDFAppToolBeforeAfterOverlay(PDFWidget* pdfWidget, QWidget* canvasArea);
     virtual ~PDFAppToolBeforeAfterOverlay() override;
 
+    /// The keys of the handle: its handler and the list of the dialog Keyboard shortcuts of every tool with the line
+    /// (the GUI makes the group unavailable without a result)
+    static PDFAppToolKeyGroup getKeyGroup();
+
     /// Text of the chip BEFORE, empty = no chip
     void setBeforeText(const QString& text);
     const QString& getBeforeText() const { return m_beforeText; }
@@ -166,6 +171,15 @@ protected:
 
 private:
     friend class PDFAppToolBeforeAfterLink;
+
+    /// Ids of the keys of getKeyGroup
+    enum Key
+    {
+        KeyMove,
+        KeyMoveByPixel,
+        KeyShowAfter,
+        KeyShowBefore
+    };
 
     struct PageGeometry
     {

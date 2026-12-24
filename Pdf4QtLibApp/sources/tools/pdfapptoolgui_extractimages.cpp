@@ -781,6 +781,29 @@ bool PDFAppToolGUIExtractImages::isConfirmEnabled() const
     return BaseClass::isConfirmEnabled() && !m_isComputing && m_plan.has_value() && !m_plan->images.empty();
 }
 
+QString PDFAppToolGUIExtractImages::getConfirmRefusalReason() const
+{
+    if (m_isComputing)
+    {
+        return tr("Images loading");
+    }
+    if (m_plan && m_plan->images.empty())
+    {
+        return tr("No image has a check mark");
+    }
+    return BaseClass::getConfirmRefusalReason();
+}
+
+std::vector<PDFAppToolKeyGroup> PDFAppToolGUIExtractImages::getKeyGroups() const
+{
+    std::vector<PDFAppToolKeyGroup> groups = { PDFAppToolKeyGroup::createToolGroup() };
+    if (m_imageList)
+    {
+        groups.push_back(m_imageList->getCurrentKeyGroup(tr("Leave the images out or put them back")));
+    }
+    return groups;
+}
+
 QString PDFAppToolGUIExtractImages::getConfirmText() const
 {
     return tr("Export Images");

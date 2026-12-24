@@ -21,7 +21,10 @@
 // SOFTWARE.
 
 #include "pdfapphomepage.h"
+#include "pdfappcontext.h"
 #include "pdfapproute.h"
+#include "pdfdatabasenotifier.h"
+#include "pdfsupportvideocatalog.h"
 #include "pdftoolrepository.h"
 #include "pdfapptoolpresentation.h"
 
@@ -29,6 +32,7 @@
 
 #include "pdfcomponentcards.h"
 #include "pdfcomponentrows.h"
+#include "pdfdeferreddeletion.h"
 #include "pdfthemefonts.h"
 
 #include <QBoxLayout>
@@ -82,6 +86,12 @@ PDFAppHomePage::PDFAppHomePage(PDFAppContext* context, QWidget* parent) :
     m_columns->getColumnLayout(2)->addWidget(createRecentTools(tools));
     layout->addWidget(m_columns);
     layout->addStretch(1);
+
+    updateVideoCard();
+    if (context && context->getNotifier())
+    {
+        PDFDeferredDeletion::connect(context->getNotifier(), &PDFDatabaseNotifier::changed, this, &PDFAppHomePage::onSettingChanged);
+    }
 }
 
 PDFAppHomePage::~PDFAppHomePage() = default;
@@ -240,7 +250,7 @@ QWidget* PDFAppHomePage::createLearnAndSupport(QWidget* parent)
     };
 
     const Resource resources[] = {
-        { tr("Video Tutorials"), tr("Watch step-by-step guides"), "play-circle", PDFAccentHue::Violet, PDFAppRoutes::support(), "resourceVideos" },
+        { tr("Video Tutorials"), QString(), "play-circle", PDFAccentHue::Violet, PDFAppRoutes::support(), "resourceVideos" },
         { tr("User Manual"), tr("Find out how to do anything"), "book-open", PDFAccentHue::Green, PDFAppRoutes::help(PDFAppRoutes::getManualTopic()), "resourceManual" },
         { tr("Getting Started"), tr("New to PDF4QT? Start here"), "help-circle", PDFAccentHue::Amber, PDFAppRoutes::help(PDFAppRoutes::getDefaultHelpTopic()), "resourceGettingStarted" }
     };
@@ -253,6 +263,7 @@ QWidget* PDFAppHomePage::createLearnAndSupport(QWidget* parent)
         cardsLayout->addWidget(card, 1);
         m_resourceCards << card;
     }
+    m_videoCard = m_resourceCards.front();
     learnLayout->addWidget(cards);
     layout->addWidget(learn);
 
@@ -393,6 +404,24 @@ void PDFAppHomePage::refresh()
 {
     refreshRecentFiles();
     refreshRecentTools();
+    updateVideoCard();
+}
+
+void PDFAppHomePage::updateVideoCard()
+{
+    if (m_videoCard)
+    {
+        //: Card Video Tutorials of Home, while there are no videos yet
+        m_videoCard->setDescription(PDFSupportVideoCatalog::isOffered(getContext()) ? tr("Watch step-by-step guides") : tr("Being prepared"));
+    }
+}
+
+void PDFAppHomePage::onSettingChanged(const QString& topic, const QString& key)
+{
+    if (PDFSupportVideoCatalog::isOfferChange(topic, key))
+    {
+        updateVideoCard();
+    }
 }
 
 bool PDFAppHomePage::isTopicRelevant(const QString& topic) const

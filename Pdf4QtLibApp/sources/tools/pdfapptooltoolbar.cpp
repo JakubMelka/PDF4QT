@@ -66,6 +66,7 @@ public:
         TitleHidden,
         ActionsIconsOnly,
         TutorialHidden,
+        ShortcutsHidden,
         UndoRedoHidden,
         ConfirmIconOnly,
         CancelHidden,
@@ -150,6 +151,12 @@ PDFAppToolToolbar::PDFAppToolToolbar(PDFAppToolHost* host, const PDFDocumentTool
     rightLayout->setContentsMargins(0, 0, 0, 0);
     rightLayout->setSpacing(RIGHT_GAP);
 
+    // The dialog Keyboard shortcuts of the tool (shortcuts-dialog-tool 1867:34195)
+    m_shortcutsButton = PDFAppDocumentToolbar::createToolbarButton(C::shortcuts(), QStringLiteral("keyboard"), m_rightGroup);
+    m_shortcutsButton->setProperty(H::COMMAND_PROPERTY, C::shortcuts());
+    connect(m_shortcutsButton.data(), &QToolButton::clicked, this, &PDFAppToolToolbar::onCommandClicked);
+    rightLayout->addWidget(m_shortcutsButton);
+
     // Disabled with its place kept, until the tool has a real video (owner answer Q5)
     m_tutorialButton = PDFAppDocumentToolbar::createToolbarMenuButton(QStringLiteral("toolTutorial"), QStringLiteral("play-circle"), m_rightGroup);
     m_tutorialButton->setCheckable(false);
@@ -219,6 +226,7 @@ void PDFAppToolToolbar::retranslate()
     m_sidebarButton->setAccessibleName(tr("Sidebar"));
     m_undoButton->setAccessibleName(tr("Undo"));
     m_redoButton->setAccessibleName(tr("Redo"));
+    m_shortcutsButton->setAccessibleName(tr("Keyboard shortcuts"));
 
     updateCommands();
 }
@@ -230,7 +238,7 @@ void PDFAppToolToolbar::updateCommands()
         return;
     }
 
-    for (QToolButton* button : { m_sidebarButton.data(), m_undoButton.data(), m_redoButton.data() })
+    for (QToolButton* button : { m_sidebarButton.data(), m_undoButton.data(), m_redoButton.data(), m_shortcutsButton.data() })
     {
         if (button)
         {
@@ -581,13 +589,19 @@ void PDFAppToolToolbar::updateCollapse()
 
     m_isUpdatingCollapse = true;
 
-    // Everything shown first. The step before the levels (the owner's decision of zadani.md chapter 10): the texts
-    // of the buttons with NARROW_FIRST_PROPERTY go, and the levels are tried only when that is not enough - with
-    // those texts hidden for good (monotonic). The levels keep their numbers; without such a button the step
-    // changes nothing and the first level, which fits, is the same as it was before the step existed.
+    // Everything shown first, then Tutorial as an icon (the owner's decision of 2026-12-24: before a button of the tool
+    // loses its text). The step between the levels 1 and 2 (his decision of zadani.md chapter 10): the texts of the
+    // buttons with NARROW_FIRST_PROPERTY go, and the further levels are tried only when that is not enough - with
+    // those texts hidden for good (monotonic). Without such a button the step changes nothing.
     int level = H::Full;
     applyCollapse(level, false);
-    const bool isPriorityCollapsed = !isFitting();
+    bool isPriorityCollapsed = false;
+    if (!isFitting())
+    {
+        level = H::TutorialIconOnly;
+        applyCollapse(level, false);
+        isPriorityCollapsed = !isFitting();
+    }
     if (isPriorityCollapsed)
     {
         // The first level, at which the content fits into the width of the toolbar
@@ -618,7 +632,7 @@ void PDFAppToolToolbar::invalidateGroupSizes()
 {
     // The items of the layout keep the sizes of the groups until the event loop: each
     // level is measured with the sizes of its own buttons
-    for (QWidget* group : { m_leftGroup.data(), m_rightGroup.data(), m_actions.data() })
+    for (QWidget* group : { m_titleGroup.data(), m_leftGroup.data(), m_rightGroup.data(), m_actions.data() })
     {
         if (group)
         {
@@ -640,6 +654,7 @@ void PDFAppToolToolbar::applyCollapse(int level, bool isPriorityCollapsed)
     m_tutorialButton->setToolButtonStyle(level >= H::TutorialIconOnly ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon);
     m_tutorialButton->setIconSize(level >= H::TutorialIconOnly ? QSize(20, 20) : QSize(18, 18));
     m_tutorialButton->setVisible(level < H::TutorialHidden);
+    m_shortcutsButton->setVisible(level < H::ShortcutsHidden);
     m_titleLabel->setVisible(level < H::TitleHidden);
     if (m_advancedTag)
     {
@@ -665,7 +680,7 @@ void PDFAppToolToolbar::applyCollapse(int level, bool isPriorityCollapsed)
         {
             // An icon-only button of the design (Toolbar button 190:538, Sign by Hand 435:8712) has the
             // icon 20 at every level, the others lose their texts in a narrow toolbar - a button with
-            // NARROW_FIRST_PROPERTY before all the others (the step before the levels, updateCollapse)
+            // NARROW_FIRST_PROPERTY before all the others (the step after the level 1, updateCollapse)
             const bool isIconOnly = level >= H::ActionsIconsOnly || PDFWidgetStyleProperties::isSet(button, PDFWidgetStyleProperties::ICON_ONLY) ||
                                     (isPriorityCollapsed && button->property(NARROW_FIRST_PROPERTY).toBool());
             button->setToolButtonStyle(isIconOnly ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon);

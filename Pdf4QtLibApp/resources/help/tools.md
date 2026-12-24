@@ -51,7 +51,7 @@ A right click on a tool (or **Shift+F10** or the menu key) opens its menu:
 
 The side column **Collections** lists the built-in collections and yours. A click on a collection shows its tools in the order of the collection; **Edit** changes it. **Manage** opens the list of the collections, **New collection…** creates one. See [Tool collections](/help/tool-collections).
 
-**Recent tools** lists the five tools you used last, with the time of the last use. **Clear** removes the list (after a question) from this page, Home, the panel **Tools** of documents and the tutorials *For you* of [Support](/support). Your pinned tools, your collections and the suggestions of the next tools are kept. **Clear** is shown only when the list is not empty.
+**Recent tools** lists the five tools you used last, with the time of the last use. **Clear** removes the list (after a question) from this page, Home and the panel **Tools** of documents. Your pinned tools, your collections and the suggestions of the next tools are kept. **Clear** is shown only when the list is not empty.
 
 With the keyboard, **Tab** moves between the parts of the page: the search field, the chips, the pinned tools, all tools, the collections and the recent tools. The arrow keys, **Home** and **End** move inside a part, **Enter** opens the tool.
 
@@ -104,7 +104,7 @@ A file that needs your attention says why:
 
 ## What you see in a tool
 
-- **The toolbar.** From the left: the button that shows or hides the left panel (F4), the name of the tool, **Undo** and **Redo**, the settings and commands of the tool, **Cancel** and the blue button that confirms. A setting with a list opens it by a click; **Esc** closes the list. In a narrow window the buttons show only their icons; hold the pointer over an icon to read its name. **Tutorial** is gray, there is no video yet.
+- **The toolbar.** From the left: the button that shows or hides the left panel (F4), the name of the tool, **Undo** and **Redo**, the settings and commands of the tool, **Cancel** and the blue button that confirms. A setting with a list opens it by a click; **Esc** closes the list. In a narrow window the buttons show only their icons; hold the pointer over an icon to read its name. The button with the keyboard lists the keys of the tool (Ctrl+/). **Tutorial** is gray, there is no video yet.
 - **The left panel.** Many tools keep the sidebar of the document there, so you can look for a page in **Thumbnails** or in **Outline**. Other tools show their own panel: the pages to work with, the list of files.
 - **The middle.** The document, or a preview of the result. Tools for pages show all pages as thumbnails; **Thumbnails** or **Size** in the toolbar makes them **Small**, **Medium** or **Large**, and the size is remembered for all these tools.
 - **The right panel.** The settings that did not fit in the toolbar, a summary of what will happen, and notes about your document.
@@ -235,6 +235,7 @@ To change or remove the restrictions for good, use [Restrict Permissions](/help/
 | Ctrl+Z, Ctrl+Y | Undo and Redo of your steps in the tool |
 | F4 | Shows or hides the left panel (in Manage Pages it turns the selected pages) |
 | F1 | Opens this manual at the topic of the tool |
+| Ctrl+/ | Lists the keys that work now, see [Keyboard shortcuts](/help/keyboard-shortcuts#the-shortcuts-that-work-now) |
 | Space | In a preview of pages: the same as a click on the page with the keyboard focus; the arrow keys move between the pages |
 | Alt+Up, Alt+Down | In a list of files: moves the file |
 | Delete | In a list of files or pages: takes the file or the page out |

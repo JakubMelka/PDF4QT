@@ -25,6 +25,7 @@
 
 #include "pdfappeditcontentcontext.h"
 #include "pdfappglobal.h"
+#include "pdfapptoolkeys.h"
 #include "pdfcontentstructure.h"
 #include "pdfcontenttagging.h"
 #include "pdfdeferreddeletion.h"
@@ -225,7 +226,7 @@ struct PDFContentChange;
 //    its last children - one MoveTag each, from the event loop; a move, which is not possible, says why in the status
 //    bar (KEY_STATUS_PART). Alt+Left / Alt+Right are Back / Forward of the application, so the two moves across the
 //    levels take Shift as well. The keys act only while the tree has the focus (QComboBox opens its list by Alt+Down,
-//    so they are no shortcuts of the whole tool); the card Keyboard lists them (PDFAppEditContentTabEntry::getKeyRows) -
+//    so they are no shortcuts of the whole tool); the dialog Keyboard shortcuts lists them (PDFAppEditContentTabEntry::getKeyGroup) -
 //    rows tabKeysMoveTag, tabKeysDeleteAndEnter, tabKeyRowsListed.
 //  - The tag count of the subtitle is counted once per model (tabSubtitleCountedOnce).
 
@@ -687,8 +688,20 @@ public:
         In          ///< Alt+Shift+Right: into the previous sibling tag, as its last children
     };
 
-    /// The keys of the tree (frame-less; the card Keyboard lists them): Delete, Enter, the four moves
-    static std::vector<std::pair<QKeySequence, QString>> getKeyRows();
+    /// Ids of the keys of the tree (getKeyGroup)
+    enum Key
+    {
+        NoKey,
+        KeyRemove,
+        KeyMoveUp,
+        KeyMoveDown,
+        KeyMoveOut,
+        KeyMoveIn
+    };
+
+    /// The keys of the tree (frame-less): its handler and the group In the Structure tab of the dialog Keyboard
+    /// shortcuts - Delete and the four moves
+    static PDFAppToolKeyGroup getKeyGroup();
 
     /// The MoveTag of a key move of \p elements (one parent; their order among its children is kept): \returns false
     /// with the translated reason, when the move is not possible. \p ordered gets the elements in the order of the
@@ -774,8 +787,7 @@ private:
     bool m_isSyncing = false;
     bool m_isDragStatusShown = false;
     bool m_isKeyStatusShown = false;
-    int m_queuedKey = 0;                                        ///< The key of the tree queued for the event loop (Qt::Key; 0 = none)
-    Qt::KeyboardModifiers m_queuedModifiers;
+    int m_queuedKey = NoKey;                                    ///< The key of the tree queued for the event loop (Key)
     PDFContentStructureElementId m_contextMenuElement = -1;
     QPoint m_contextMenuPosition;
 };

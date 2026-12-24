@@ -28,6 +28,7 @@
 // preview (one rule with the core), Open in this tab (R16).
 
 #include "apptoolowntabfixture.h"
+#include "toolpagekeystester.h"
 
 #include "pdfappimagepagepreview.h"
 #include "pdfapptooldocumentchooser.h"
@@ -66,6 +67,7 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QClipboard>
 #include <QColorSpace>
 #include <QImage>
 #include <QPushButton>
@@ -111,6 +113,11 @@ private Q_SLOTS:
     void imagesSaveAsFileNotOpenedKeepsTab();
     void imagesCancelAfterRun();
     void imagesCaptionAtThePage();
+
+    // The fixed keys in the dialog Keyboard shortcuts
+    void imagesKeys();
+    void imagesDeleteInTheList();
+    void interleaveKeys();
 };
 
 /// Helpers of the test
@@ -894,6 +901,166 @@ void AppToolImagesTest::imagesSelectionOfMoreImages()
     AppToolOwnTabFixture::settle();
     clickRow(0, Qt::NoModifier);
     QCOMPARE(gui->getSelectedImages(), QStringList({ ids[0] }));
+}
+
+void AppToolImagesTest::imagesKeys()
+{
+    // The manual, tool-convert-images-to-pdf.md: Ctrl+Alt+I adds image files, Ctrl+V pastes the picture, Alt+Up /
+    // Alt+Down move the image in the list, Delete removes it; in the crop the arrows move the frame, with Shift they
+    // change its size, with Ctrl by ten pixels, Esc leaves the crop
+    using K = pdftest::ToolKeysTester;
+    using P = pdftest::ToolPageKeysTester;
+    AppToolOwnTabFixture fixture;
+    const QString toolGroup = QStringLiteral("In the tool");
+    const QString fileGroup = QStringLiteral("In the list of the files");
+    const QString boxGroup = QStringLiteral("On the box");
+    const QStringList toolRows = { QStringLiteral("Add image files | Ctrl+Alt+I"), QStringLiteral("Paste a picture | Ctrl+V") };
+
+    // No image
+    QApplication::clipboard()->clear();
+    pdf::PDFAppToolTab* emptyTab = H::open(fixture, pdf::PDFDocumentToolImagesToPdf::TOOL_ID, QStringList());
+    QVERIFY(emptyTab);
+    std::vector<pdf::PDFAppToolKeyGroup> groups = AppToolOwnTabFixture::getShell(emptyTab)->getKeyGroups();
+    QCOMPARE(K::getGroupTitles(groups), QStringList({ toolGroup, fileGroup, boxGroup }));
+    QVERIFY(K::getRows(groups, toolGroup).front().endsWith(QStringLiteral(" | Add an image first")));
+    QCOMPARE(K::getRows(groups, toolGroup).mid(1, 2), QStringList({ toolRows[0], toolRows[1] + QStringLiteral(" | The clipboard has no image") }));
+    QCOMPARE(K::getRows(groups, fileGroup), P::getFileRows(QStringLiteral("Add an image first")));
+    QCOMPARE(K::getRows(groups, boxGroup), P::getBoxRows(QStringLiteral("Click Crop first")));
+
+    // Three images and a picture in the clipboard
+    QStringList files;
+    for (const char* name : { "a.png", "b.png", "c.png" })
+    {
+        files << H::png(fixture.folder(), QString::fromLatin1(name), QSize(400, 300), 300);
+    }
+    pdf::PDFAppToolTab* tab = H::open(fixture, pdf::PDFDocumentToolImagesToPdf::TOOL_ID, files);
+    QVERIFY(tab);
+    pdf::PDFAppImagesToPdfToolGUI* gui = H::gui<pdf::PDFAppImagesToPdfToolGUI>(tab);
+    QVERIFY(gui);
+    const pdf::PDFDocumentToolShell* shell = AppToolOwnTabFixture::getShell(tab);
+    QImage image(30, 20, QImage::Format_RGB32);
+    image.fill(Qt::red);
+    QApplication::clipboard()->setImage(image);
+    groups = shell->getKeyGroups();
+    QCOMPARE(K::getRows(groups, toolGroup).mid(1, 2), toolRows);
+    QCOMPARE(K::getRows(groups, toolGroup).back(), QStringLiteral("Close the tool | Esc"));
+    QCOMPARE(K::getRows(groups, fileGroup), P::getFileRows());
+
+    P::Checks checks;
+    const pdf::PDFAppToolInputList* list = tab->getInputList();
+    const auto undo = [tab]() { H::model(tab)->undo(); };
+    P::addFileRowChecks(checks, gui->getImagesPanel(), list, undo);
+    P::addSourceCheck(checks, QStringLiteral("Add image files"), pdf::PDFAppToolInputKind::Image, H::png(fixture.folder(), QStringLiteral("d.png"), QSize(40, 30), 300), list, gui->getCanvas(), undo);
+    P::addSourceCheck(checks, QStringLiteral("Paste a picture"), pdf::PDFAppToolInputKind::Clipboard, QString(), list, gui->getCanvas(), undo);
+    QString error = K::run(K::withoutShellKeys(groups), checks, QStringList(), QStringList(boxGroup));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    // The crop: its box and Esc; an image is not removed under it
+    gui->setCropping(true);
+    AppToolOwnTabFixture::settle();
+    gui->getCropPanel()->getMarginField()->setValue(50);
+    AppToolOwnTabFixture::settle();
+    groups = shell->getKeyGroups();
+    QVERIFY(K::getRows(groups, toolGroup).front().endsWith(QStringLiteral(" | Apply or leave the crop first")));
+    QCOMPARE(K::getRows(groups, toolGroup).back(), QStringLiteral("Leave the crop without a change | Esc"));
+    QCOMPARE(K::getRows(groups, fileGroup), QStringList({ P::getFileRows()[0], P::getFileRows()[1] + QStringLiteral(" | Leave the crop first") }));
+    QCOMPARE(K::getRows(groups, boxGroup), P::getBoxRows());
+
+    QWidget* row = gui->getImagesPanel()->getRows()[1];
+    QVERIFY(K::focus(row));
+    P::press(row, QKeySequence(Qt::Key_Delete));
+    QCOMPARE(list->getCount(), 3);
+    QVERIFY(gui->isCropping());
+
+    checks.clear();
+    P::addBoxChecks(checks, [gui]() -> QWidget* { return gui->getCropOverlay(); }, [gui]() { return gui->getCropOverlay()->getRect(); });
+    const QString leaveCrop = QStringLiteral("Leave the crop without a change");
+    checks[leaveCrop] = [gui](const QKeySequence& sequence)
+    {
+        QVERIFY(K::focus(gui->getCropOverlay()));
+        P::press(gui->getCropOverlay(), sequence);
+        QVERIFY(!gui->isCropping());
+        QVERIFY(gui->getAdjustment(gui->getSelectedImage()).crop.isNull());
+    };
+    std::erase_if(groups.front().keys, [&](const pdf::PDFAppToolKey& key) { return key.title != leaveCrop; });
+    error = K::run(groups, checks, QStringList(leaveCrop), QStringList(fileGroup));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void AppToolImagesTest::imagesDeleteInTheList()
+{
+    // The manual, "Delete | Removes the image from the list": in the list of the images Delete did nothing. A selected
+    // image takes the other selected ones with it (as Remove of the toolbar), another one goes alone; one undo step
+    using K = pdftest::ToolKeysTester;
+    AppToolOwnTabFixture fixture;
+    QStringList files;
+    for (const char* name : { "a.png", "b.png", "c.png", "d.png" })
+    {
+        files << H::png(fixture.folder(), QString::fromLatin1(name), QSize(40, 30), 300);
+    }
+    pdf::PDFAppToolTab* tab = H::open(fixture, pdf::PDFDocumentToolImagesToPdf::TOOL_ID, files);
+    QVERIFY(tab);
+    pdf::PDFAppImagesToPdfToolGUI* gui = H::gui<pdf::PDFAppImagesToPdfToolGUI>(tab);
+    QVERIFY(gui);
+    const pdf::PDFAppToolInputList* list = tab->getInputList();
+    const QStringList ids = list->getInputIds();
+    const auto clickRow = [&](int index, Qt::KeyboardModifiers modifiers)
+    {
+        pdf::PDFAppToolInputRow* row = gui->getImagesPanel()->getRows()[size_t(index)];
+        QTest::mouseClick(row, Qt::LeftButton, modifiers, row->rect().center());
+        AppToolOwnTabFixture::settle();
+    };
+    const auto pressDelete = [&](int index)
+    {
+        QWidget* row = gui->getImagesPanel()->getRows()[size_t(index)];
+        QVERIFY(K::focus(row));
+        pdftest::ToolPageKeysTester::press(row, QKeySequence(Qt::Key_Delete));
+    };
+
+    clickRow(0, Qt::NoModifier);
+    clickRow(2, Qt::ControlModifier);
+    pressDelete(2);
+    QCOMPARE(list->getInputIds(), QStringList({ ids[1], ids[3] }));
+    H::model(tab)->undo();
+    AppToolOwnTabFixture::settle();
+    QCOMPARE(list->getInputIds(), ids);
+
+    // The image with the focus is not selected: it goes, the selected one stays
+    clickRow(0, Qt::NoModifier);
+    pressDelete(3);
+    QCOMPARE(list->getInputIds(), QStringList({ ids[0], ids[1], ids[2] }));
+    QCOMPARE(gui->getSelectedImages(), QStringList(ids[0]));
+}
+
+void AppToolImagesTest::interleaveKeys()
+{
+    // The manual, tool-pages-interleave.md: the arrow keys go through the pages of the result; nothing is chosen there,
+    // so Space and Delete are not listed
+    using K = pdftest::ToolKeysTester;
+    using P = pdftest::ToolPageKeysTester;
+    AppToolOwnTabFixture fixture;
+    const QString front = AppDocumentSamples::simple(fixture.folder(), QStringLiteral("scan_front.pdf"), 24);
+    const QString back = AppDocumentSamples::simple(fixture.folder(), QStringLiteral("scan_back.pdf"), 24);
+    pdf::PDFAppToolTab* oneScan = H::open(fixture, pdf::PDFDocumentToolInterleave::TOOL_ID, { front });
+    QVERIFY(oneScan);
+    const QString toolGroup = QStringLiteral("In the tool");
+    const QString pageGroup = QStringLiteral("On the pages");
+    std::vector<pdf::PDFAppToolKeyGroup> groups = AppToolOwnTabFixture::getShell(oneScan)->getKeyGroups();
+    QCOMPARE(K::getGroupTitles(groups), QStringList({ toolGroup, pageGroup }));
+    QVERIFY(K::getRows(groups, toolGroup).front().endsWith(QStringLiteral(" | Add the two scans first")));
+    QCOMPARE(K::getRows(groups, pageGroup), QStringList(QStringLiteral("Go to another page | Arrows | Add the two scans first")));
+
+    pdf::PDFAppToolTab* tab = H::open(fixture, pdf::PDFDocumentToolInterleave::TOOL_ID, { front, back });
+    QVERIFY(tab);
+    pdf::PDFAppInterleaveToolGUI* gui = H::gui<pdf::PDFAppInterleaveToolGUI>(tab);
+    QVERIFY(gui);
+    groups = AppToolOwnTabFixture::getShell(tab)->getKeyGroups();
+    QCOMPARE(K::getRows(groups, toolGroup).front().count(QStringLiteral(" | ")), 1);
+    QCOMPARE(K::getRows(groups, pageGroup), QStringList(QStringLiteral("Go to another page | Arrows")));
+    P::Checks checks;
+    P::addGridChecks(checks, gui->getCanvas()->getView(), 20);
+    const QString error = K::run(K::withoutShellKeys(groups), checks);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
 }
 
 void AppToolImagesTest::imagesRename()

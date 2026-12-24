@@ -26,6 +26,7 @@
 // the legend of the map Ink Coverage (the scale of the core) and the presets of the paper.
 
 #include "apptoolshellfixture.h"
+#include "toolkeystester.h"
 #include "pdfappdocument.h"
 #include "pdfappdocumenttab.h"
 #include "pdfapplocale.h"
@@ -102,6 +103,7 @@ class AppToolOutputPreviewTest : public QObject
 
 private slots:
     void initTestCase();
+    void listedKeys();
     void legendOfTheScale();
     void paperPresets();
     void renderAndModes();
@@ -516,6 +518,45 @@ void AppToolOutputPreviewTest::settingsAreRemembered()
     QCOMPARE(model->getValue(QString::fromLatin1(Tool::PARAMETER_SIMULATE_PAPER_COLOR)).toBool(), true);
     QCOMPARE(model->getValue(QString::fromLatin1(Tool::PARAMETER_INACTIVE_INKS)).toString(), QString());
     QCOMPARE(model->getValue(QString::fromLatin1(Tool::PARAMETER_PAGE)).toInt(), 1);
+}
+
+void AppToolOutputPreviewTest::listedKeys()
+{
+    // The keys of the picture (tool-review-output-preview.md, step 6) in the dialog Keyboard shortcuts, each sent to the
+    // picture; at the first page and at the last one a key says why it does nothing
+    using H = AppToolOutputPreviewTestHelper;
+    using K = pdftest::ToolKeysTester;
+    const QString group = QStringLiteral("On the page");
+    AppToolShellFixture fixture;
+    pdf::PDFDocumentToolShell* shell = H::openRendered(fixture);
+    pdf::PDFAppToolGUIOutputPreview* gui = H::gui(shell);
+    QVERIFY(gui);
+    const auto waitPage = [gui](int pageIndex) { return AppToolShellFixture::waitFor([gui, pageIndex]() { return gui->getResult() && gui->getResult()->pageIndex == pageIndex && !gui->isRenderingPending(); }); };
+    const auto rows = [&]() { return K::getRows(shell->getKeyGroups(), group); };
+    QCOMPARE(rows(), QStringList({ "Previous page | PgUp | This is the first page", "Next page | PgDown" }));
+
+    QWidget* canvas = gui->getCanvas();
+    QVERIFY(K::focus(canvas));
+    QTest::keyClick(canvas, Qt::Key_PageDown);
+    QVERIFY(waitPage(1));
+    QCOMPARE(rows(), QStringList({ "Previous page | PgUp", "Next page | PgDown" }));
+
+    std::map<QString, K::Check> checks;
+    checks[QStringLiteral("Previous page")] = [&](const QKeySequence& sequence)
+    {
+        K::press(canvas, sequence);
+        QVERIFY(waitPage(0));
+        QTest::keyClick(canvas, Qt::Key_PageDown);
+        QVERIFY(waitPage(1));
+    };
+    checks[QStringLiteral("Next page")] = [&](const QKeySequence& sequence)
+    {
+        K::press(canvas, sequence);
+        QVERIFY(waitPage(2));
+    };
+    const QString error = K::run(K::withoutShellKeys(shell->getKeyGroups()), checks);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    QCOMPARE(rows(), QStringList({ "Previous page | PgUp", "Next page | PgDown | This is the last page" }));
 }
 
 QTEST_MAIN(AppToolOutputPreviewTest)

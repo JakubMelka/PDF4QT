@@ -277,6 +277,8 @@ public:
 
     virtual QString getConfirmText() const override;
     virtual bool isConfirmEnabled() const override;
+    virtual QString getConfirmRefusalReason() const override;
+    virtual std::vector<PDFAppToolKeyGroup> getKeyGroups() const override;
     virtual QString getStatusText() const override;
     virtual QString getRunningStatusText(const QString& stepText) const override;
     virtual QString getRunningCardTitle(int percentage, const QString& stepText) const override;
@@ -319,6 +321,9 @@ protected:
     virtual void onShellStateChanged(pdf::PDFDocumentToolShell::State state) override;
 
 private:
+    /// The keys of the checklist of the bookmarks: its handler (eventFilter) and the list of getKeyGroups
+    static PDFAppToolKeyGroup getKeyGroup();
+
     QString getRule() const;
 
     /// The template gives one name to every file (383:9088)
@@ -421,6 +426,8 @@ public:
 
     virtual QString getConfirmText() const override;
     virtual bool isConfirmEnabled() const override;
+    virtual QString getConfirmRefusalReason() const override;
+    virtual std::vector<PDFAppToolKeyGroup> getKeyGroups() const override;
     virtual QString getStatusText() const override;
     virtual void fillResultInput(PDFAppToolResultInput* input) const override;
     virtual void prepareEnvironment(PDFAppToolRunEnvironment* environment) const override;

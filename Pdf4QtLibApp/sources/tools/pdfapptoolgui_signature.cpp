@@ -1196,6 +1196,44 @@ bool PDFAppToolGUISignature::isConfirmEnabled() const
     return m_passwordCard && !m_passwordCard->isEmpty() && m_passwordState != PasswordState::Invalid;
 }
 
+QString PDFAppToolGUISignature::getConfirmRefusalReason() const
+{
+    // The order of isConfirmEnabled
+    if (!getCertificationRefusal().isEmpty())
+    {
+        return tr("Certified document");
+    }
+    if (isTimestampRequested() && (!m_authorityPart || !m_authorityPart->isUrlValid()))
+    {
+        return tr("The address is not valid");
+    }
+    if (getMode() == Mode::Sign)
+    {
+        const PDFAppToolCertificateItem* item = m_certificateList ? m_certificateList->getChosenItem() : nullptr;
+        return !item || !item->isChoosable() ? tr("Choose a certificate first") : tr("Enter the password first");
+    }
+    return BaseClass::getConfirmRefusalReason();
+}
+
+std::vector<PDFAppToolKeyGroup> PDFAppToolGUISignature::getKeyGroups() const
+{
+    std::vector<PDFAppToolKeyGroup> groups = { PDFAppToolKeyGroup::createToolGroup() };
+    if (getMode() == Mode::Sign && m_drawingPart)
+    {
+        for (PDFAppToolKeyGroup& group : m_drawingPart->getKeyGroups())
+        {
+            if (!isVisibleAppearance())
+            {
+                // 434:6626: an invisible signature has no drawing, its list is hidden
+                group.place = PDFAppToolKeyGroup::Place::Part;
+                group.setUnavailable(tr("Choose Visible first"));
+            }
+            groups.push_back(std::move(group));
+        }
+    }
+    return groups;
+}
+
 QString PDFAppToolGUISignature::getStatusText() const
 {
     const QString refusal = getCertificationRefusal();

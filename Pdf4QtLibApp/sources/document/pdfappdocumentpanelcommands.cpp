@@ -113,6 +113,19 @@ bool PDFAppDocumentPanelCommandHandler::isEnabled(const QString& commandId) cons
     return false;
 }
 
+PDFAppCommandAvailability PDFAppDocumentPanelCommandHandler::getRefusal(const QString& commandId) const
+{
+    if (commandId == PDFAppCommands::rotatePagesLeft() || commandId == PDFAppCommands::rotatePagesRight())
+    {
+        if (const std::optional<PDFAppCommandAvailability> refusal = getChangeRefusal())
+        {
+            return *refusal;
+        }
+        return PDFAppCommandAvailability::unavailable(getDocument()->getPageCount() > 0 ? PDFAppCommandReasons::noPermission() : PDFAppCommandReasons::noPages());
+    }
+    return PDFAppCommandAvailability::unavailable(PDFAppCommandReasons::saveDocumentFirst());
+}
+
 bool PDFAppDocumentPanelCommandHandler::rotatePages(const std::vector<PDFInteger>& pages, bool isRight)
 {
     PDFAppDocument* document = getDocument();

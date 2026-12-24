@@ -1672,22 +1672,39 @@ void AppToolContentStructureTest::tabKeysDeleteAndEnter()
 
 void AppToolContentStructureTest::tabKeyRowsListed()
 {
-    // R27-3: the keys of the tree are in the list of the card Keyboard; none of them is a shortcut of the application or
-    // a key of the key table of the tool - Alt+Left / Alt+Right are Back / Forward, so the moves across the levels take
-    // Shift too
-    ContentStructureGuiSetup setup(ContentStructureGuiDocuments::createTagged());
-    const std::vector<std::pair<QString, QString>> rows = PDFAppEditContentKeyboard::getKeyRows(setup.registry);
+    // R27-3: the keys of the tree are a group of their own in the dialog Keyboard shortcuts (frame
+    // shortcuts-dialog-tool-many); none of them is a shortcut of the application or a key of the key table of the tool -
+    // Alt+Left / Alt+Right are Back / Forward, so the moves across the levels take Shift too
+    const PDFAppToolKeyGroup group = PDFAppEditContentStructureTab::getKeyGroup();
+    QCOMPARE(group.title, QStringLiteral("In the Structure tab"));
+    QCOMPARE(group.place, PDFAppToolKeyGroup::Place::Part);
     const std::vector<std::pair<QKeySequence, QString>> keys = {
-        { QKeySequence(Qt::Key_Delete), QStringLiteral("Remove the selected tags in the Structure tab") },
-        { QKeySequence(Qt::ALT | Qt::Key_Up), QStringLiteral("Move the tag up in the Structure tab") },
-        { QKeySequence(Qt::ALT | Qt::Key_Down), QStringLiteral("Move the tag down in the Structure tab") },
-        { QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_Left), QStringLiteral("Move the tag out of its parent in the Structure tab") },
-        { QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_Right), QStringLiteral("Move the tag into the tag above it in the Structure tab") } };
-    for (const auto& [key, text] : keys)
+        { QKeySequence(Qt::Key_Delete), QStringLiteral("Remove the selected tags") },
+        { QKeySequence(Qt::ALT | Qt::Key_Up), QStringLiteral("Move the tag up") },
+        { QKeySequence(Qt::ALT | Qt::Key_Down), QStringLiteral("Move the tag down") },
+        { QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_Left), QStringLiteral("Move the tag out of its parent") },
+        { QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_Right), QStringLiteral("Move the tag into the tag above it") } };
+    QCOMPARE(group.keys.size(), keys.size());
+    for (size_t i = 0; i < keys.size(); ++i)
     {
-        const std::pair<QString, QString> row(key.toString(QKeySequence::NativeText), text);
-        QVERIFY2(std::find(rows.cbegin(), rows.cend(), row) != rows.cend(), qPrintable(row.first));
+        QCOMPARE(group.keys[i].sequences, QList<QKeySequence>({ keys[i].first }));
+        QCOMPARE(group.keys[i].title, keys[i].second);
     }
+
+    // The reasons of the frame: another tab is open, no tag is selected; with a selected tag the keys work
+    ContentStructureGuiSetup setup(ContentStructureGuiDocuments::createTagged());
+    QVERIFY(setup.open(0, true));
+    const PDFAppEditContentTabEntry* tab = setup.registry.findTab(QLatin1String(PDFAppEditContentTabEntry::TAB_STRUCTURE));
+    QVERIFY(tab);
+    const QString option = QString::fromLatin1(PDFAppEditContentOptions::LEFT_TAB);
+    setup.context->getOptions()->setValue(option, QStringLiteral("objects"));
+    QCOMPARE(tab->getKeyGroup(setup.context)->keys.front().reason, QStringLiteral("Open the tab first"));
+    setup.context->getOptions()->setValue(option, tab->getId());
+    setup.context->setStructureSelection(PDFAppEditContentStructureSelection());
+    QCOMPARE(tab->getKeyGroup(setup.context)->keys.front().reason, QStringLiteral("Select a tag first"));
+    setup.context->setStructureSelection(PDFAppEditContentStructureSelection::createElements({ setup.element("P", "Document") }));
+    QVERIFY(tab->getKeyGroup(setup.context)->keys.front().isAvailable);
+    setup.settle();
 
     std::vector<QKeySequence> shortcuts;
     PDFAppCommandRegistry commands;

@@ -609,28 +609,45 @@ void PDFAppToolBeforeAfterOverlay::paintEvent(QPaintEvent* event)
     }
 }
 
+PDFAppToolKeyGroup PDFAppToolBeforeAfterOverlay::getKeyGroup()
+{
+    // The handle has the focus only by Tab (Qt::TabFocus)
+    PDFAppToolKeyGroup group(tr("On the blue line"), tr("Go to its handle by Tab"), PDFAppToolKeyGroup::Place::Part);
+    group.add(KeyMove, tr("Move the line"), PDFAppToolKey::getHorizontalArrows());
+    group.add(KeyMoveByPixel, tr("Move the line by one pixel"), PDFAppToolKey::getHorizontalArrows(Qt::ShiftModifier));
+    group.add(KeyShowAfter, tr("Show the whole page after"), { QKeySequence(Qt::Key_Home) });
+    group.add(KeyShowBefore, tr("Show the whole page before"), { QKeySequence(Qt::Key_End) });
+    return group;
+}
+
 void PDFAppToolBeforeAfterOverlay::keyPressEvent(QKeyEvent* event)
 {
-    // Never mirrored: the original is always at the left of the line
-    const int step = event->modifiers().testFlag(Qt::ShiftModifier) ? 1 : KEY_STEP;
-    const int width = m_canvasArea ? m_canvasArea->width() : 0;
-    switch (event->key())
+    const PDFAppToolKeyGroup group = getKeyGroup();
+    const PDFAppToolKey* key = group.findKey(event);
+    if (!key)
     {
-        case Qt::Key_Left:
-            setLinePosition(getLinePosition() - step);
+        BaseClass::keyPressEvent(event);
+        return;
+    }
+
+    // Never mirrored: the original is always at the left of the line
+    const int direction = event->key() == Qt::Key_Left ? -1 : 1;
+    switch (key->id)
+    {
+        case KeyMove:
+            setLinePosition(getLinePosition() + direction * KEY_STEP);
             break;
-        case Qt::Key_Right:
-            setLinePosition(getLinePosition() + step);
+        case KeyMoveByPixel:
+            setLinePosition(getLinePosition() + direction);
             break;
-        case Qt::Key_Home:
+        case KeyShowAfter:
             setLinePosition(0);
             break;
-        case Qt::Key_End:
-            setLinePosition(width);
+        case KeyShowBefore:
+            setLinePosition(m_canvasArea ? m_canvasArea->width() : 0);
             break;
         default:
-            BaseClass::keyPressEvent(event);
-            return;
+            break;
     }
     event->accept();
 }

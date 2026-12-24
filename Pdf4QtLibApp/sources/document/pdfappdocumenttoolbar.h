@@ -181,12 +181,13 @@ public:
 /// Toolbar of the document view (Figma toolbar 193:785, 52 px, bg/subtle with the
 /// border at the bottom): the sidebar, save, undo and redo buttons and the menu
 /// buttons File / View / Annotate / Insert / Go to / Tools at the leading side,
-/// the page navigation and the zoom in the center, the Select menu button and the
-/// search field at the trailing side. The buttons run the commands of the tab
-/// (PDFAppDocumentView::requestCommand), the menu buttons open the panels below
-/// them. In a narrow window the menu buttons lose their texts, the search field
-/// gets narrower and the zoom, Annotate / Insert and the page navigation are hidden
-/// in this order (the commands stay in the panels and on the keyboard).
+/// the page navigation and the zoom in the center, the button of the dialog Keyboard
+/// shortcuts, the Select menu button and the search field at the trailing side. The
+/// buttons run the commands of the tab (PDFAppDocumentView::requestCommand), the menu
+/// buttons open the panels below them. In a narrow window the menu buttons lose their
+/// texts, the search field gets narrower and the zoom with the keyboard button,
+/// Annotate / Insert and the page navigation are hidden in this order (the commands
+/// stay in the panels and on the keyboard).
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppDocumentToolbar : public QWidget
 {
     Q_OBJECT

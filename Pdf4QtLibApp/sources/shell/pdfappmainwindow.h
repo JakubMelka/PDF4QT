@@ -403,7 +403,13 @@ private:
     int findTabIndex(quint64 id) const;
     void createCommands();
     void updateActionIcons();
+
+    /// Reads the shortcuts of the user and sets them to the actions (applyShortcuts)
     void updateShortcuts();
+
+    /// Sets the active shortcuts (PDFAppCommandRegistry::getActiveShortcuts) without the fixed keys of the open tool
+    /// of the current tab (PDFAppTab::getToolShortcuts) to the actions
+    void applyShortcuts();
     void updateWindowFilter();
 
     /// Buttons back / forward of the mouse: a press navigates, the release and
@@ -547,6 +553,8 @@ private:
     QList<QPointer<PDFAppTab>> m_tabs;
     std::map<QObject*, quint64> m_tabIds;
     std::map<QString, QPointer<QAction>> m_actions;
+    std::map<QString, QList<QKeySequence>> m_activeShortcuts;   ///< The keys of the commands (updateShortcuts)
+    QList<QKeySequence> m_toolShortcuts;                        ///< The fixed keys, which the actions have given up (applyShortcuts)
     QStringList m_requestedFiles;
     QStringList m_forwardedErrors;
     bool m_isClosing = false;

@@ -46,6 +46,8 @@ list(APPEND PDF4QT_LIBAPP_TOOLS_SOURCES
     sources/tools/pdfapptoolspage.h
     sources/tools/pdfapptoolcategorycard.cpp
     sources/tools/pdfapptoolcategorycard.h
+    sources/tools/pdfapptoolkeys.cpp
+    sources/tools/pdfapptoolkeys.h
     sources/tools/pdfapptoolmenu.cpp
     sources/tools/pdfapptoolmenu.h
     # Package B - the collections page
@@ -526,6 +528,8 @@ list(APPEND PDF4QT_LIBAPP_TOOLS_SOURCES
     sources/tools/pdfapptoolgui_preparescans.cpp
     sources/tools/pdfapptoolgui_preparescans.h
     # ---- LANG
+    sources/tools/pdfappocrkeys.cpp
+    sources/tools/pdfappocrkeys.h
     sources/tools/pdfappocrlanguagemanager.cpp
     sources/tools/pdfappocrlanguagemanager.h
     sources/tools/pdfappocrlanguagemanagerdialogs.cpp

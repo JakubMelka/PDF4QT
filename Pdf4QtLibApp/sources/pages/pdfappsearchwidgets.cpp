@@ -29,6 +29,7 @@
 #include "pdfdatabasenotifier.h"
 #include "pdfrecentrepository.h"
 #include "pdfshortcutrepository.h"
+#include "pdfsupportvideocatalog.h"
 
 #include "pdfdocumenttoolsearch.h"
 #include "pdfdeferreddeletion.h"
@@ -1516,9 +1517,7 @@ void PDFAppSearchController::onCurrentRowChanged(int row)
 
 void PDFAppSearchController::onDatabaseChanged(const QString& topic, const QString& key)
 {
-    Q_UNUSED(key);
-
-    if (topic == PDFRecentRepository::getFileTopic() || topic == PDFShortcutRepository::getTopic())
+    if (topic == PDFRecentRepository::getFileTopic() || topic == PDFShortcutRepository::getTopic() || PDFSupportVideoCatalog::isOfferChange(topic, key))
     {
         onEverythingChanged();
     }

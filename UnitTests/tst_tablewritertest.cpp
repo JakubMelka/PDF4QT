@@ -132,6 +132,7 @@ private slots:
     void sectionDepth();
     void outputFile();
     void formatParameter();
+    void colorCells();
 };
 
 void TableWriterTest::csvRfc4180()
@@ -395,13 +396,84 @@ void TableWriterTest::formatParameter()
     QCOMPARE(definition.getDefaultValue().toString(), QStringLiteral("none"));
 
     for (const PDFDocumentToolTableFormat format : { PDFDocumentToolTableFormat::None, PDFDocumentToolTableFormat::Text, PDFDocumentToolTableFormat::Html,
-                                                     PDFDocumentToolTableFormat::Xml, PDFDocumentToolTableFormat::Csv })
+                                                     PDFDocumentToolTableFormat::Xml, PDFDocumentToolTableFormat::Csv, PDFDocumentToolTableFormat::Pdf })
     {
         QCOMPARE(PDFDocumentToolTableWriter::getFormat(PDFDocumentToolTableWriter::getFormatId(format)), format);
     }
     QCOMPARE(PDFDocumentToolTableWriter::getFormat(QStringLiteral("CSV")), PDFDocumentToolTableFormat::None);
     QCOMPARE(PDFDocumentToolTableWriter::getDateFormat(QStringLiteral("rfc2822")), PDFDocumentToolDateFormat::Rfc2822);
     QCOMPARE(PDFDocumentToolTableWriter::getDateFormat(QStringLiteral("unknown")), PDFDocumentToolDateFormat::Iso);
+}
+
+void TableWriterTest::colorCells()
+{
+    // The color of an ink (owner 2026-12-24) is data of the table: HTML has a circle of the color and its value, the text
+    // and CSV the value only, XML the value (one color) or an item with an attribute for each named color. A name of an
+    // ink is a text of the document: never markup, never a formula of a spreadsheet
+    using H = TableWriterTestHelper;
+    PDFDocumentToolTable table;
+    table.name = QStringLiteral("inks");
+    table.addColumn(QStringLiteral("color"), QStringLiteral("Color"), PDFDocumentToolTableValueType::Color);
+    table.addColumn(QStringLiteral("name"), QStringLiteral("Name"), PDFDocumentToolTableValueType::DocumentText);
+    table.addRow({ PDFDocumentToolTable::createColorCell({ { QColor(0x00, 0x9F, 0xE3), QString() } }), QStringLiteral("Cyan") });
+    table.addRow({ PDFDocumentToolTable::createColorCell({ { QColor(0xE6, 0x00, 0x7E), QStringLiteral("=A&<b>") }, { QColor(), QStringLiteral("All") } }), QStringLiteral("Two") });
+    table.addRow({ QVariant(), QStringLiteral("Empty") });
+    PDFDocumentToolTableSection document;
+    document.name = QStringLiteral("report");
+    document.addTable(std::move(table));
+
+    QCOMPARE(H::write(document, PDFDocumentToolTableFormat::Csv), QByteArray("Color;Name\r\n#009FE3;Cyan\r\n'=A&<b> (#E6007E), All;Two\r\n;Empty\r\n"));
+
+    const QString text = QString::fromUtf8(H::write(document, PDFDocumentToolTableFormat::Text));
+    QVERIFY2(text.contains(QStringLiteral(" #009FE3 ")) && text.contains(QStringLiteral(" =A&<b> (#E6007E), All ")), qPrintable(text));
+
+    // HTML: the circles are drawn by the styles of the file (no picture, no other file), a color, which is not known,
+    // has none
+    const QByteArray html = H::write(document, PDFDocumentToolTableFormat::Html);
+    QString error;
+    const QStringList htmlTexts = H::readTexts(html, &error);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    QVERIFY(htmlTexts.contains(QStringLiteral("#009FE3")));
+    QVERIFY(htmlTexts.contains(QStringLiteral("=A&<b> (#E6007E)")));
+    QVERIFY(htmlTexts.contains(QStringLiteral("All")));
+    QStringList circles;
+    QXmlStreamReader reader(html);
+    while (!reader.atEnd())
+    {
+        if (reader.readNext() == QXmlStreamReader::StartElement && reader.name() == QLatin1String("span"))
+        {
+            const QString style = reader.attributes().value(QLatin1String("style")).toString();
+            QVERIFY(style.contains(QStringLiteral("border-radius:50%")));
+            const QRegularExpressionMatch match = QRegularExpression(QStringLiteral("solid (#[0-9A-Fa-f]{6})")).match(style);
+            QVERIFY2(match.hasMatch(), qPrintable(style));
+            circles << match.captured(1).toUpper();
+        }
+        QVERIFY(reader.name() != QLatin1String("img"));
+    }
+
+    // The gray outline and the color of each circle
+    QCOMPARE(circles, QStringList({ "#808080", "#009FE3", "#808080", "#E6007E" }));
+    QVERIFY(!html.contains("/></span>") && !html.contains("<span/>"));
+
+    // XML: the elements of the colors
+    QStringList items;
+    QXmlStreamReader xml(H::write(document, PDFDocumentToolTableFormat::Xml));
+    while (!xml.atEnd())
+    {
+        if (xml.readNext() == QXmlStreamReader::StartElement && (xml.name() == QLatin1String("color") || xml.name() == QLatin1String("item")))
+        {
+            QString color;
+            for (const QXmlStreamAttribute& attribute : xml.attributes())
+            {
+                color = attribute.name() == QLatin1String("color") ? attribute.value().toString() : color;
+            }
+            const QString name = xml.name().toString();
+            const QXmlStreamReader::TokenType next = xml.readNext();
+            items << QStringLiteral("%1[%2]%3").arg(name, color, next == QXmlStreamReader::Characters ? xml.text().toString().trimmed() : QString());
+        }
+    }
+    QVERIFY2(!xml.hasError(), qPrintable(xml.errorString()));
+    QCOMPARE(items, QStringList({ "color[]Color", "color[]#009FE3", "color[]", "item[#E6007E]=A&<b>", "item[]All", "color[]" }));
 }
 
 QTEST_GUILESS_MAIN(TableWriterTest)

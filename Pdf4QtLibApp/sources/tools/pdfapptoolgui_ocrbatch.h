@@ -286,6 +286,7 @@ public:
     virtual QString getConfirmText() const override;
     virtual QString getConfirmIconName() const override;
     virtual bool isConfirmEnabled() const override;
+    virtual QString getConfirmRefusalReason() const override;
     virtual QString getStatusText() const override;
     virtual QString getOwnTabTitle() const override;
     virtual QString getOwnTabIconName() const override;

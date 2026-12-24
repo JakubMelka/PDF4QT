@@ -1508,7 +1508,7 @@ void AppToolHooksTest::builderButtons()
             QCOMPARE(button->sizeHint(), QSize(36, 36));
 
             // Below the last level the content does not fit any more and the layout squeezes it
-            QVERIFY2(level == 7 || button->size() == QSize(36, 36), qPrintable(place));
+            QVERIFY2(level == 8 || button->size() == QSize(36, 36), qPrintable(place));
         }
         if (!toolbar->isPriorityCollapsed())
         {
@@ -1571,9 +1571,9 @@ void AppToolHooksTest::builderButtons()
 
 void AppToolHooksTest::labelPriority()
 {
-    // The owner's decision (zadani.md chapter 10): in a narrow window the labels of Find, View, Preview and Clear
-    // Page go first - before Tutorial loses its text (level 1), before the title goes (level 2) and before the
-    // other actions lose theirs (level 3). The step is no level.
+    // The owner's decisions (zadani.md chapter 10, 2026-12-24): in a narrow window Tutorial becomes an icon first
+    // (level 1), then the labels of Find, View, Preview and Clear Page go - before the title goes (level 2) and before
+    // the other actions lose theirs (level 3). The step of the labels is no level.
     AppToolShellFixture fixture;
     std::map<QString, QToolButton*> buttons;
     std::unique_ptr<QWidget, AppToolShellFixture::DeleteNow> holder(new QWidget());
@@ -1597,9 +1597,25 @@ void AppToolHooksTest::labelPriority()
         }
     }
 
-    // One pixel less: only the four labels go
+    // One pixel less: only Tutorial loses its text, every button of the tool keeps its own; so down to that width
     QVERIFY(H::setWidth(toolbar, fullWidth - 1));
-    QCOMPARE(toolbar->getCollapseLevel(), 0);
+    const int tutorialWidth = toolbar->layout()->sizeHint().width();
+    QVERIFY(tutorialWidth < fullWidth);
+    for (const int width : { fullWidth - 1, tutorialWidth })
+    {
+        H::setWidth(toolbar, width);
+        QCOMPARE(toolbar->getCollapseLevel(), 1);
+        QVERIFY(!toolbar->isPriorityCollapsed());
+        QVERIFY(H::isIconOnly(toolbar->getTutorialButton()));
+        for (const auto& [name, button] : buttons)
+        {
+            QVERIFY2(!H::isIconOnly(button), qPrintable(name));
+        }
+    }
+
+    // One pixel less again: the four labels go
+    H::setWidth(toolbar, tutorialWidth - 1);
+    QCOMPARE(toolbar->getCollapseLevel(), 1);
     QVERIFY(toolbar->isPriorityCollapsed());
     for (const QString& name : priorityNames)
     {
@@ -1608,30 +1624,30 @@ void AppToolHooksTest::labelPriority()
         QVERIFY(buttons[name]->isVisible());
     }
     QVERIFY(!H::isIconOnly(arrange));
-    QVERIFY(!H::isIconOnly(toolbar->getTutorialButton()));
+    QVERIFY(H::isIconOnly(toolbar->getTutorialButton()));
     QVERIFY(toolbar->getTitleLabel()->isVisible());
     QVERIFY(toolbar->getUndoButton()->isVisible());
+    QVERIFY(toolbar->getShortcutsButton()->isVisible());
 
     // The toolbar is narrower by the four texts now, and stays so down to that width
     const int priorityWidth = toolbar->layout()->sizeHint().width();
-    QVERIFY2(priorityWidth < fullWidth, qPrintable(QStringLiteral("%1 %2").arg(priorityWidth).arg(fullWidth)));
+    QVERIFY2(priorityWidth < tutorialWidth, qPrintable(QStringLiteral("%1 %2").arg(priorityWidth).arg(tutorialWidth)));
     H::setWidth(toolbar, priorityWidth);
-    QCOMPARE(toolbar->getCollapseLevel(), 0);
+    QCOMPARE(toolbar->getCollapseLevel(), 1);
     QVERIFY(toolbar->isPriorityCollapsed());
     QVERIFY(!H::isIconOnly(arrange));
 
-    // Then the levels come as they are numbered: 1 - Tutorial without its text; the other action keeps its text
+    // Then the levels come as they are numbered: 2 - the title goes; the other action keeps its text
     H::setWidth(toolbar, priorityWidth - 1);
-    QCOMPARE(toolbar->getCollapseLevel(), 1);
+    QCOMPARE(toolbar->getCollapseLevel(), 2);
     QVERIFY(toolbar->isPriorityCollapsed());
-    QVERIFY(H::isIconOnly(toolbar->getTutorialButton()));
-    QVERIFY(toolbar->getTitleLabel()->isVisible());
+    QVERIFY(!toolbar->getTitleLabel()->isVisible());
     QVERIFY(!H::isIconOnly(arrange));
     QVERIFY(H::isIconOnly(buttons[QStringLiteral("find")]));
 
     // Narrower and narrower: the level never falls, the four labels never come back, the other action loses its
-    // text at the level 3
-    int lastLevel = 1;
+    // text at the level 3, Tutorial (it does nothing) goes at the level 4, the keyboard button at the level 5
+    int lastLevel = 2;
     for (int width = priorityWidth - 1; width >= 40; width -= 5)
     {
         H::setWidth(toolbar, width);
@@ -1644,9 +1660,11 @@ void AppToolHooksTest::labelPriority()
         }
         QCOMPARE(H::isIconOnly(arrange), level >= 3);
         QCOMPARE(toolbar->getTitleLabel()->isVisible(), level < 2);
+        QCOMPARE(toolbar->getTutorialButton()->isVisible(), level < 4);
+        QCOMPARE(toolbar->getShortcutsButton()->isVisible(), level < 5);
         lastLevel = level;
     }
-    QCOMPARE(lastLevel, 7);
+    QCOMPARE(lastLevel, 8);
 
     // Wide again: everything is back
     H::setWidth(toolbar, fullWidth);
@@ -1681,11 +1699,11 @@ void AppToolHooksTest::labelPriorityKeepsLevels()
         QVERIFY2(!H::isIconOnly(button), qPrintable(name));
     }
 
-    // The getter is never true at the level 0 and always above it
+    // The step comes after the level 1: never true at the levels 0 and 1, always above them
     for (int width = fullWidth + 3; width >= 40; width -= 3)
     {
         H::setWidth(toolbar, width);
-        QCOMPARE(toolbar->isPriorityCollapsed(), toolbar->getCollapseLevel() > 0);
+        QCOMPARE(toolbar->isPriorityCollapsed(), toolbar->getCollapseLevel() > 1);
         QCOMPARE(toolbar->getCollapseLevel() > 0, width < fullWidth);
     }
 }

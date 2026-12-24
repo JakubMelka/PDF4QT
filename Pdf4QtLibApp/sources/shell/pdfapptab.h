@@ -28,8 +28,10 @@
 #include "pdfappleaveflow.h"
 #include "pdfapppage.h"
 #include "pdfapproutetable.h"
+#include "pdfapptoolkeys.h"
 #include "pdfappworkspace.h"
 
+#include <QKeySequence>
 #include <QPointer>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -39,6 +41,8 @@
 
 namespace pdf
 {
+
+class PDFDocumentToolShell;
 
 /// Content of a tab of the main window: its kind, its history and its current
 /// page. The navigator creates the pages and gives them to the tab (setPage);
@@ -117,6 +121,22 @@ public:
     /// State of a command of the tab for the actions of the window (default: false)
     virtual bool isCommandEnabled(const QString& commandId) const;
     virtual bool isCommandChecked(const QString& commandId) const;
+
+    /// isCommandEnabled with the reason of a disabled command and with the commands, which never work in the content
+    /// of the tab (the dialog Keyboard shortcuts). The two never disagree. Default: NeverHere for a disabled command.
+    virtual PDFAppCommandAvailability getCommandAvailability(const QString& commandId) const;
+
+    /// The fixed keys of an open tool, which work everywhere in the tab (PDFDocumentToolShell::getFixedShortcuts):
+    /// the actions of the window give the same shortcuts up while the tab is the current one. Default: none.
+    virtual QList<QKeySequence> getToolShortcuts() const;
+
+    /// The shell of the tool shown in the tab (a tool of the document, the tool of an own tab), nullptr = none is
+    /// open. Default: none.
+    virtual PDFDocumentToolShell* getToolShell() const;
+
+    /// The fixed keys, which the page of the tab takes now without an open tool (a selected annotation, an active
+    /// pointer mode): the dialog Keyboard shortcuts lists them after the shortcuts of the page. Default: none.
+    virtual std::vector<PDFAppToolKeyGroup> getCanvasKeyGroups() const;
 
 Q_SIGNALS:
     /// A part of the tab, which is not a page (sidebar, search, banner, footer), asks for a route

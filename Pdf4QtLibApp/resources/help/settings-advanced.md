@@ -69,7 +69,7 @@ These options help to find out why a page is drawn slowly, or why its text is se
 
 | Setting | What it does | Default |
 | --- | --- | --- |
-| [Developer mode](/settings/advanced#developer-mode) | Makes the three options below available; it shows nothing by itself | Off |
+| [Developer mode](/settings/advanced#developer-mode) | Makes the three options below available, and shows samples of the planned video tutorials on the page [Support](/support) and in the search | Off |
 | [Display page compile/draw time](/settings/advanced#display-page-compile-draw-time) | Writes on each page how long it took to compile and to draw it | Off |
 | [Display text blocks](/settings/advanced#display-text-blocks) | Frames the blocks of text that PDF4QT has found on the pages | Off |
 | [Display text lines](/settings/advanced#display-text-lines) | Frames the lines of text that PDF4QT has found on the pages | Off |

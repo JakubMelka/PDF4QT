@@ -63,6 +63,8 @@
 #include "pdfdatabasenotifier.h"
 #include "pdfdatabasestatement.h"
 #include "pdfrecentrepository.h"
+#include "pdfsettingdefinitions.h"
+#include "pdfsettingsrepository.h"
 #include "pdftoolrepository.h"
 #include "pdfworkspacerepository.h"
 
@@ -1073,10 +1075,30 @@ void AppHomeTest::homeContent()
     QVERIFY(!page->getDropZone()->getBrowseButton());
 
     // Learn & Resources and Support
-    const QList<pdf::PDFResourceCard*> cards = page->getResourceCards();
+    QList<pdf::PDFResourceCard*> cards = page->getResourceCards();
     QCOMPARE(cards.size(), 3);
     QCOMPARE(cards[0]->getTitle(), QStringLiteral("Video Tutorials"));
     QCOMPARE(cards[0]->getHue(), pdf::PDFAccentHue::Violet);
+
+    // Support offers the videos only in Developer mode (owner 2026-12-24): without it the card says so, an open page
+    // follows the change of the mode at once
+    QCOMPARE(cards[0]->getDescription(), QStringLiteral("Being prepared"));
+    QVERIFY(!fixture.context->getSettings().setValue(pdf::PDFSettingKeys::advancedDeveloperMode(), true).isError());
+    HomeFixture::settle();
+    QCOMPARE(page->getResourceCards()[0], cards[0]);
+    QCOMPARE(cards[0]->getDescription(), QStringLiteral("Watch step-by-step guides"));
+    fixture.navigator()->navigate(pdf::PDFAppRoutes::settings());
+    HomeFixture::settle();
+    fixture.navigator()->navigate(pdf::PDFAppRoutes::home());
+    HomeFixture::settle();
+    page = fixture.page<pdf::PDFAppHomePage>();
+    QVERIFY(page);
+    QCOMPARE(page->getResourceCards()[0]->getDescription(), QStringLiteral("Watch step-by-step guides"));
+    QVERIFY(!fixture.context->getSettings().setValue(pdf::PDFSettingKeys::advancedDeveloperMode(), false).isError());
+    HomeFixture::settle();
+    cards = page->getResourceCards();
+    QCOMPARE(cards.size(), 3);
+    QCOMPARE(cards[0]->getDescription(), QStringLiteral("Being prepared"));
     QCOMPARE(cards[1]->getTitle(), QStringLiteral("User Manual"));
     QCOMPARE(cards[1]->getHue(), pdf::PDFAccentHue::Green);
     QCOMPARE(cards[2]->getTitle(), QStringLiteral("Getting Started"));

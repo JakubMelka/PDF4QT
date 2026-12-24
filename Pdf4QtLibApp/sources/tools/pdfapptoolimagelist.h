@@ -27,6 +27,7 @@
 
 #include "pdfappdocumentpanels_common.h"
 #include "pdfapppagelayout.h"
+#include "pdfapptoolkeys.h"
 #include "pdfcms.h"
 #include "pdffluentwidgets.h"
 #include "pdfcomponentdelegates.h"
@@ -432,6 +433,13 @@ public:
     /// A decoding of the thumbnails runs (tests)
     bool isThumbnailDecodingBusy() const;
 
+    /// The keys of the list for the dialog Keyboard shortcuts (PDFDocumentToolGUI::getKeyGroups); the handler reads
+    /// the same table. \p toggleTitle is what Space does with the selected images (the words of the tool).
+    static PDFAppToolKeyGroup getKeyGroup(const QString& toggleTitle);
+
+    /// The same with the state of this list: gray without an image or without a selection
+    PDFAppToolKeyGroup getCurrentKeyGroup(const QString& toggleTitle) const;
+
 Q_SIGNALS:
     /// The selected rows have changed (from the event loop, once for the changes of one event: the
     /// selection model of Qt finishes its change first)
@@ -448,6 +456,13 @@ protected:
     virtual void changeEvent(QEvent* event) override;
 
 private:
+    /// Ids of the keys of getKeyGroup
+    enum KeyId
+    {
+        KeyToggle,
+        KeySelectAll
+    };
+
     void updateTexts();
     void updateEmptyState();
     void onChipToggled(int id, bool isChecked);

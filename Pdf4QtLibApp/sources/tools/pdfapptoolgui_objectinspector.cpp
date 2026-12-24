@@ -159,6 +159,18 @@ void PDFAppObjectContentsView::keyPressEvent(QKeyEvent* event)
     BaseClass::keyPressEvent(event);
 }
 
+std::vector<PDFAppToolKeyGroup> PDFAppToolGUIObjectInspector::getKeyGroups() const
+{
+    PDFAppToolKeyGroup group(tr("In the contents"), tr("Click the contents first"), PDFAppToolKeyGroup::Place::Part);
+    group.add(tr("Copy the selection or everything"), QKeySequence(QKeySequence::Copy));
+    group.add(tr("Select everything"), QKeySequence(QKeySequence::SelectAll));
+    if (!m_contentsView || !m_contentsStack || m_contentsStack->currentWidget() != m_contentsView.data())
+    {
+        group.setUnavailable(tr("No text is shown"));
+    }
+    return { PDFAppToolKeyGroup::createToolGroup(), std::move(group) };
+}
+
 void PDFAppObjectContentsView::contextMenuEvent(QContextMenuEvent* event)
 {
     // A menu of its own: the copy goes through requestCopy (the standard menu would copy by itself)

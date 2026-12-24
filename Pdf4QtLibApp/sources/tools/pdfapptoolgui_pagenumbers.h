@@ -241,6 +241,8 @@ public:
     virtual void onDocumentChanged() override;
     virtual void onRunStateChanged(bool isRunning) override;
     virtual bool isConfirmEnabled() const override;
+    virtual QString getConfirmRefusalReason() const override;
+    virtual std::vector<PDFAppToolKeyGroup> getKeyGroups() const override;
     virtual QVariantMap getRunParameters() const override;
     virtual QString getConfirmText() const override;
     virtual QString getStatusText() const override;

@@ -72,9 +72,13 @@
 #include <QFile>
 #include <QPainter>
 #include <QRandomGenerator>
+#include <QRegularExpression>
 #include <QScrollBar>
 #include <QSignalSpy>
 #include <QStandardItemModel>
+#include <QNetworkAccessManager>
+#include <QNetworkProxy>
+#include <QNetworkReply>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
@@ -324,6 +328,7 @@ private slots:
     void whatsNewCatalog();
     void whatsNewTranslation();
     void whatsNewBundledFiles();
+    void whatsNewHighlightsAreShort();
     void whatsNewParserEdges();
     void whatsNewCatalogLimits();
 
@@ -335,6 +340,7 @@ private slots:
     void updateReplies();
     void updateOncePerDay();
     void updateTwoInstances();
+    void noTestAsksServer();
     void updateCheckerDeleted();
     void updateSlowServer();
     void updateReplyErrors_data();
@@ -2213,6 +2219,49 @@ void AppContentTest::whatsNewBundledFiles()
     }
 }
 
+void AppContentTest::whatsNewHighlightsAreShort()
+{
+    // The highlights of 2.0.0.0 are read by users (owner 2026-12-24): a heading, an icon
+    // and at most two sentences of 260 characters together, no paragraphs of details
+    const QString text = readSourceFile(QStringLiteral("Pdf4QtLibApp/resources/whatsnew/2.0.0.0.md")).remove(QLatin1Char('\r'));
+    const qsizetype begin = text.indexOf(QStringLiteral("\n## Highlights\n"));
+    const qsizetype end = text.indexOf(QStringLiteral("\n## New tools\n"));
+    QVERIFY(begin >= 0 && end > begin);
+    QStringList blocks = text.mid(begin, end - begin).split(QStringLiteral("\n### "));
+    blocks.removeFirst();
+    QVERIFY(!blocks.isEmpty());
+
+    static const QRegularExpression iconLine(QStringLiteral("^icon: [a-z0-9-]+ · hue: [a-z]+$"));
+    static const QRegularExpression sentenceEnd(QStringLiteral("[.!?…](?=\\s|$)"));
+    QStringList titles;
+    for (const QString& block : blocks)
+    {
+        const QStringList lines = block.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+        QVERIFY2(lines.size() == 3, qPrintable(block));
+        titles << lines[0];
+        QVERIFY2(!lines[0].trimmed().isEmpty(), qPrintable(block));
+        QVERIFY2(iconLine.match(lines[1]).hasMatch(), qPrintable(block));
+
+        const QString description = lines[2].trimmed();
+        QVERIFY2(description.size() <= 260, qPrintable(QStringLiteral("%1: %2 characters").arg(lines[0]).arg(description.size())));
+        const qsizetype sentences = description.count(sentenceEnd);
+        QVERIFY2(sentences >= 1 && sentences <= 2, qPrintable(QStringLiteral("%1: %2 sentences").arg(lines[0]).arg(sentences)));
+        QVERIFY2(description.endsWith(QLatin1Char('.')), qPrintable(lines[0]));
+    }
+
+    // The application shows exactly these highlights
+    const pdf::PDFWhatsNewCatalog catalog = pdf::PDFWhatsNewCatalog::load();
+    const pdf::PDFWhatsNewRelease* release = catalog.findRelease(QVersionNumber({ 2, 0, 0, 0 }));
+    QVERIFY(release);
+    QStringList shownTitles;
+    for (const pdf::PDFWhatsNewHighlight& highlight : release->highlights)
+    {
+        shownTitles << highlight.title;
+        QVERIFY2(!highlight.iconName.isEmpty(), qPrintable(highlight.title));
+    }
+    QCOMPARE(shownTitles, titles);
+}
+
 void AppContentTest::whatsNewParserEdges()
 {
     // A hue outside of the enumeration has the name of the neutral hue
@@ -2570,6 +2619,24 @@ void AppContentTest::updateSlowServer()
     {
         delete socket.data();
     }
+}
+
+void AppContentTest::noTestAsksServer()
+{
+    // The guard of all the tests (testnetworkguard.cpp): the address of the releases is never asked, the request ends at
+    // once; a server of a test on the loopback is reached without a proxy
+    const QNetworkProxy proxy = QNetworkProxyFactory::proxyForQuery(QNetworkProxyQuery(pdf::PDFUpdateChecker::getDefaultUrl())).front();
+    QCOMPARE(proxy.type(), QNetworkProxy::HttpProxy);
+    QCOMPARE(proxy.hostName(), QStringLiteral("127.0.0.1"));
+    for (const char* address : { "http://127.0.0.1:8080/latest", "http://localhost/latest", "http://[::1]/latest" })
+    {
+        QCOMPARE(QNetworkProxyFactory::proxyForQuery(QNetworkProxyQuery(QUrl(QString::fromLatin1(address)))).front().type(), QNetworkProxy::NoProxy);
+    }
+
+    QNetworkAccessManager manager;
+    std::unique_ptr<QNetworkReply> reply(manager.get(QNetworkRequest(pdf::PDFUpdateChecker::getDefaultUrl())));
+    QTRY_VERIFY_WITH_TIMEOUT(reply->isFinished(), 20000 * pdftest::AppDocumentFixture::getTimeoutFactor());
+    QCOMPARE(reply->error(), QNetworkReply::ProxyConnectionRefusedError);
 }
 
 void AppContentTest::updateCheckerDeleted()
@@ -3377,12 +3444,16 @@ void AppContentTest::whatsNewDeletedDuringCheck()
         QTRY_VERIFY_WITH_TIMEOUT(!fixture.checker()->isChecking(), 5000);
     }
 
-    // The window is deleted while the check runs, then the context
+    // The window is deleted while the check runs, then the context. The server has the request, but it does not answer:
+    // only the end of the check closes the connection.
+    server.reply.isAnswered = false;
     {
         ContentFixture fixture;
         fixture.checker()->setUrl(server.getUrl());
+        const qsizetype requests = server.requests.size();
         fixture.navigate(QStringLiteral("/whats-new"));
-        QTRY_VERIFY(fixture.checker()->isChecking());
+        QTRY_VERIFY(server.requests.size() > requests);
+        QVERIFY(fixture.checker()->isChecking());
         pdftest::AppDocumentFixture::deleteNow(fixture.window.data());
         QCoreApplication::processEvents();
         QVERIFY(fixture.checker()->isChecking());
@@ -3391,6 +3462,7 @@ void AppContentTest::whatsNewDeletedDuringCheck()
         QTRY_VERIFY(server.closedConnections > closed);
         QCoreApplication::processEvents();
     }
+    server.reply.isAnswered = true;
 
     // A slot of the status deletes the page (a navigation)
     {

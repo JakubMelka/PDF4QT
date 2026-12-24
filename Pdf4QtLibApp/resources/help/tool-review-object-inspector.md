@@ -48,7 +48,7 @@ In the view **Document** an object is opened only once. At other places its refe
 - An image is shown as a picture. The right panel adds its size, bits per component, color space and filter (the way it is compressed).
 - The row **Stored** at the right appears when the object is packed together with others in an *object stream*, which makes a file smaller.
 
-To copy, select a part of the contents and press **Ctrl+C**, or right-click and choose **Copy**. Without a selection the whole shown content is copied. **Select All** selects everything.
+To copy, select a part of the contents and press **Ctrl+C**, or right-click and choose **Copy**. Without a selection the whole shown content is copied. **Select All** (**Ctrl+A**) selects everything.
 
 ### Compare two objects
 

@@ -39,7 +39,7 @@ A right click on the list offers the same commands.
 
 ### Select many items at once
 
-Click an item in the list or on the page; hold **Ctrl** to add more, or **Shift** in the list to select a whole row of them. The menu **Select** in the toolbar finds items for you:
+Click an item in the list or on the page; hold **Ctrl** to add more, or **Shift** in the list to select a whole row of them; **Ctrl+A** in the list selects all. The menu **Select** in the toolbar finds items for you:
 
 | Choice | What it selects | Example |
 | --- | --- | --- |

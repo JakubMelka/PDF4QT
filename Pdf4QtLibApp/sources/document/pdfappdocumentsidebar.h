@@ -58,8 +58,14 @@ class PDFAppHeaderText;
 /// without content for the document is hidden (PDFAppDocumentPanelFactory::isAvailable,
 /// Sidebar tab 190:619); the shown panel losing its content is replaced by the
 /// thumbnails. A panel requested before the document is ready (?panel= of the
-/// route) is shown, when it becomes ready. Without a request the thumbnails are
-/// shown (pdf4qt-document 193:756).
+/// route) is shown, when it becomes ready. Without a request the panel, which the
+/// document asks for, is shown (getDocumentPanelId), otherwise the thumbnails
+/// (pdf4qt-document 193:756).
+///
+/// The wish of the document (owner 2026-12-24) is used once, when the document becomes
+/// ready, and only when nobody has asked for a panel before: a click of the user or the
+/// panel stored in Recent (PDFAppViewState) wins, also when that panel has no content any
+/// more. The wish chooses the panel only, a hidden sidebar stays hidden.
 ///
 /// The width (owner 2026-11-20, pdf4qt-document-search 198:4520): the tab metrics
 /// stay, the sidebar grows instead - its minimum width is the width of the visible
@@ -169,6 +175,11 @@ private:
     bool isPanelAvailable(const QString& panelId) const;
     QString getDefaultPanelId() const;
 
+    /// Id of the panel, which the ready document asks for by its /PageMode (ISO 32000-2, Table 29);
+    /// FullScreen asks by /NonFullScreenPageMode (Table 147), the full screen is never turned on.
+    /// Empty, when the document asks for none or the setting viewing.useDocumentPanel is off.
+    QString getDocumentPanelId() const;
+
     QPointer<PDFAppDocumentView> m_view;
     QPointer<PDFAppDocument> m_document;
     QPointer<QWidget> m_tabsBar;
@@ -184,6 +195,7 @@ private:
     std::map<QString, QPointer<QWidget>> m_headerWidgets;
     QString m_currentPanelId;
     QString m_requestedPanelId;    ///< Panel requested, before the document was ready
+    bool m_isDocumentPanelPending = false;  ///< The panel of /PageMode may be shown, when the document becomes ready
     int m_tabSize = 32;            ///< Size of a tab (viewing.sidebarIconSize)
 };
 

@@ -22,6 +22,7 @@
 
 #include "pdfdocumenttooltablewriter.h"
 #include "pdfdocumenttextexporter.h"
+#include "pdfdocumenttooltablepdfwriter.h"
 #include "pdfoutputformatter.h"
 
 #include <QLocale>
@@ -94,25 +95,34 @@ public:
             return PDFDocumentToolValueFormatter::formatData(value, column.type, decimals);
         }
 
-        const PDFDocumentToolValueFormatter* formatter = options.formatter ? options.formatter : PDFDocumentToolValueFormatter::getCLocale();
-        switch (column.type)
+        return PDFDocumentToolTableWriter::getCellText(value, column, options.formatter, options.dateFormat);
+    }
+
+    /// The colors of a cell with the texts, which HTML and XML allow
+    static PDFOutputColorItems getColors(const QVariant& value, bool isMarkup)
+    {
+        PDFOutputColorItems items = PDFDocumentToolTable::getColors(value);
+        for (PDFOutputColorItem& item : items)
         {
-            case PDFDocumentToolTableValueType::Text:
-            case PDFDocumentToolTableValueType::DocumentText:
-                return value.toString();
-            case PDFDocumentToolTableValueType::Integer:
-                return formatter->formatInteger(value.toLongLong());
-            case PDFDocumentToolTableValueType::Real:
-                return formatter->formatReal(value.toDouble(), decimals);
-            case PDFDocumentToolTableValueType::DateTime:
-                return formatter->formatDateTime(value.toDateTime(), options.dateFormat);
+            item.text = toText(item.text, isMarkup);
         }
-        return QString();
+        return items;
+    }
+
+    /// The texts of the colors for reading
+    static QString getColorsText(const QVariant& value)
+    {
+        QStringList texts;
+        for (const PDFOutputColorItem& item : PDFDocumentToolTable::getColors(value))
+        {
+            texts << item.getText();
+        }
+        return texts.join(QStringLiteral(", "));
     }
 
     static Qt::Alignment getAlignment(const PDFDocumentToolTableColumn& column)
     {
-        return column.type == PDFDocumentToolTableValueType::Integer || column.type == PDFDocumentToolTableValueType::Real ? Qt::AlignRight : Qt::AlignLeft;
+        return PDFDocumentToolTableWriter::isNumeric(column) ? Qt::AlignRight : Qt::AlignLeft;
     }
 
     /// Writes the items of a section by the formatter (Text, HTML, XML); the texts of HTML and XML
@@ -170,6 +180,11 @@ public:
             for (size_t i = 0; i < table.columns.size(); ++i)
             {
                 const PDFDocumentToolTableColumn& column = table.columns[i];
+                if (column.type == PDFDocumentToolTableValueType::Color)
+                {
+                    formatter.writeTableColorColumn(PDFDocumentToolTableWriter::toXmlName(column.name), i < row.size() ? getColors(row[i], isMarkup) : PDFOutputColorItems(), getAlignment(column));
+                    continue;
+                }
                 const QString text = i < row.size() ? getCellText(row[i], column, options, isData) : QString();
                 formatter.writeTableColumn(PDFDocumentToolTableWriter::toXmlName(column.name), toText(text, isMarkup), getAlignment(column));
             }
@@ -260,6 +275,8 @@ QString PDFDocumentToolValueFormatter::formatData(const QVariant& value, PDFDocu
         }
         case PDFDocumentToolTableValueType::DateTime:
             return PDFDocumentToolTableWriterHelper::formatDate(value.toDateTime(), PDFDocumentToolDateFormat::Iso);
+        case PDFDocumentToolTableValueType::Color:
+            return PDFDocumentToolTableWriterHelper::getColorsText(value);
     }
     return QString();
 }
@@ -359,6 +376,9 @@ PDFDocumentToolTableWriter::Result PDFDocumentToolTableWriter::write(const PDFDo
             return result;
         }
 
+        case PDFDocumentToolTableFormat::Pdf:
+            return PDFDocumentToolTablePdfWriter::write(document, options);
+
         case PDFDocumentToolTableFormat::Text:
             style = PDFOutputFormatter::Style::Text;
             break;
@@ -403,7 +423,8 @@ QByteArray PDFDocumentToolTableWriter::writeCsv(const PDFDocumentToolTable& tabl
         {
             const PDFDocumentToolTableColumn& column = table.columns[i];
             const QString value = i < row.size() ? PDFDocumentToolValueFormatter::formatData(row[i], column.type, column.decimals) : QString();
-            fields << toCsvField(value, column.type == PDFDocumentToolTableValueType::DocumentText, separator);
+            const bool isDocumentText = column.type == PDFDocumentToolTableValueType::DocumentText || column.type == PDFDocumentToolTableValueType::Color;
+            fields << toCsvField(value, isDocumentText, separator);
         }
         text += fields.join(separator) + lineEnd;
     }
@@ -482,6 +503,31 @@ QString PDFDocumentToolTableWriter::toXmlText(const QString& text)
     return result;
 }
 
+QString PDFDocumentToolTableWriter::getCellText(const QVariant& value, const PDFDocumentToolTableColumn& column, const PDFDocumentToolValueFormatter* formatter, PDFDocumentToolDateFormat dateFormat)
+{
+    if (!value.isValid() || value.isNull())
+    {
+        return QString();
+    }
+
+    const PDFDocumentToolValueFormatter* valueFormatter = formatter ? formatter : PDFDocumentToolValueFormatter::getCLocale();
+    switch (column.type)
+    {
+        case PDFDocumentToolTableValueType::Text:
+        case PDFDocumentToolTableValueType::DocumentText:
+            return value.toString();
+        case PDFDocumentToolTableValueType::Integer:
+            return valueFormatter->formatInteger(value.toLongLong());
+        case PDFDocumentToolTableValueType::Real:
+            return valueFormatter->formatReal(value.toDouble(), qBound(0, column.decimals, 10));
+        case PDFDocumentToolTableValueType::DateTime:
+            return valueFormatter->formatDateTime(value.toDateTime(), dateFormat);
+        case PDFDocumentToolTableValueType::Color:
+            return PDFDocumentToolTableWriterHelper::getColorsText(value);
+    }
+    return QString();
+}
+
 QString PDFDocumentToolTableWriter::toCsvField(const QString& text, bool isDocumentText, QChar separator)
 {
     QString field = text;
@@ -509,7 +555,8 @@ QString PDFDocumentToolTableWriter::toCsvField(const QString& text, bool isDocum
 
 PDFDocumentToolTableFormat PDFDocumentToolTableWriter::getFormat(const QString& id)
 {
-    for (const PDFDocumentToolTableFormat format : { PDFDocumentToolTableFormat::Text, PDFDocumentToolTableFormat::Html, PDFDocumentToolTableFormat::Xml, PDFDocumentToolTableFormat::Csv })
+    for (const PDFDocumentToolTableFormat format : { PDFDocumentToolTableFormat::Text, PDFDocumentToolTableFormat::Html, PDFDocumentToolTableFormat::Xml, PDFDocumentToolTableFormat::Csv,
+                                                      PDFDocumentToolTableFormat::Pdf })
     {
         if (id == getFormatId(format))
         {
@@ -538,6 +585,8 @@ QString PDFDocumentToolTableWriter::getFormatId(PDFDocumentToolTableFormat forma
             return QString::fromLatin1(FORMAT_XML);
         case PDFDocumentToolTableFormat::Csv:
             return QString::fromLatin1(FORMAT_CSV);
+        case PDFDocumentToolTableFormat::Pdf:
+            return QString::fromLatin1(FORMAT_PDF);
     }
     return QString::fromLatin1(FORMAT_NONE);
 }
@@ -556,6 +605,8 @@ QString PDFDocumentToolTableWriter::getExtension(PDFDocumentToolTableFormat form
             return QStringLiteral("xml");
         case PDFDocumentToolTableFormat::Csv:
             return QStringLiteral("csv");
+        case PDFDocumentToolTableFormat::Pdf:
+            return QStringLiteral("pdf");
     }
     return QString();
 }
@@ -574,6 +625,8 @@ QString PDFDocumentToolTableWriter::getMimeType(PDFDocumentToolTableFormat forma
             return QStringLiteral("text/xml");
         case PDFDocumentToolTableFormat::Csv:
             return QStringLiteral("text/csv");
+        case PDFDocumentToolTableFormat::Pdf:
+            return QStringLiteral("application/pdf");
     }
     return QString();
 }
@@ -616,6 +669,9 @@ PDFDocumentToolParameterDefinition PDFDocumentToolTableWriter::createFormatParam
                 break;
             case PDFDocumentToolTableFormat::Csv:
                 options.push_back({ getFormatId(format), QT_TR_NOOP("CSV"), QT_TR_NOOP("One table for a spreadsheet, separated by semicolons, UTF-8") });
+                break;
+            case PDFDocumentToolTableFormat::Pdf:
+                options.push_back({ getFormatId(format), QT_TR_NOOP("PDF"), QT_TR_NOOP("A document with pages, tables and bookmarks") });
                 break;
         }
     }

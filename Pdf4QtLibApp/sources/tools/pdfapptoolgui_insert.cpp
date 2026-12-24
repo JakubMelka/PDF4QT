@@ -3063,6 +3063,37 @@ bool PDFAppInsertToolGUIBase::isConfirmEnabled() const
            getInsertedPageCount() > 0 && (!isReplace || !getReplacedPages().empty());
 }
 
+QString PDFAppInsertToolGUIBase::getConfirmRefusalReason() const
+{
+    const QString reason = m_list ? m_list->getRefusalReason(0, QString()) : QString();
+    if (!reason.isEmpty())
+    {
+        return reason;
+    }
+
+    // A source, but no page of it: its page range is not valid, or no page to replace
+    return getModelInputIds().isEmpty() ? tr("Choose what to insert first") : tr("Check the pages to insert");
+}
+
+std::vector<PDFAppToolKeyGroup> PDFAppInsertToolGUIBase::getKeyGroups() const
+{
+    const QString running = PDFAppCommandReasons::operationRunning();
+    PDFAppToolKeyGroup toolGroup = PDFAppToolKeyGroup::createToolGroup();
+    for (const KeyAction& keyAction : getKeyActions())
+    {
+        const bool isPaste = keyAction.slot == &PDFAppInsertToolGUIBase::pasteImage;
+        const QString reason = !isEditable() ? running : (isPaste ? PDFAppToolInputList::getPasteRefusalReason() : QString());
+        toolGroup.add(keyAction.title, keyAction.keys).setAvailable(reason.isEmpty(), reason);
+    }
+
+    PDFAppToolKeyGroup stripGroup = PDFAppInsertPositionStrip::getKeyGroup();
+    if (!isEditable())
+    {
+        stripGroup.setUnavailable(running);
+    }
+    return { std::move(toolGroup), std::move(stripGroup) };
+}
+
 bool PDFAppInsertToolGUIBase::hasUnsavedWork() const
 {
     // A source of the list or a page to insert (the blank pages are no source of the list)
@@ -3127,11 +3158,23 @@ std::vector<PDFAppInsertToolGUIBase::KeyAction> PDFAppInsertToolGUI::getKeyActio
 
     // 388:16725: PDF files… Ctrl+I, Images… Ctrl+Alt+I, Blank pages Ctrl+Shift+I, Paste image Ctrl+V
     return {
-        { QStringLiteral("pdf"), Helper::getPdfKeys(), &PDFAppInsertToolGUIBase::addFilesFromDialog },
-        { QStringLiteral("images"), Helper::getImageKeys(), &PDFAppInsertToolGUIBase::addFilesFromDialog },
-        { QStringLiteral("blank"), Helper::getBlankKeys(), static_cast<void (PDFAppInsertToolGUIBase::*)()>(&PDFAppInsertToolGUI::addBlankPages) },
-        { QStringLiteral("paste"), Helper::getPasteKeys(), &PDFAppInsertToolGUIBase::pasteImage },
+        { QStringLiteral("pdf"), tr("Add PDF files"), Helper::getPdfKeys(), &PDFAppInsertToolGUIBase::addFilesFromDialog },
+        { QStringLiteral("images"), tr("Add images"), Helper::getImageKeys(), &PDFAppInsertToolGUIBase::addFilesFromDialog },
+        { QStringLiteral("blank"), tr("Add a blank page"), Helper::getBlankKeys(), static_cast<void (PDFAppInsertToolGUIBase::*)()>(&PDFAppInsertToolGUI::addBlankPages) },
+        { QStringLiteral("paste"), tr("Paste an image"), Helper::getPasteKeys(), &PDFAppInsertToolGUIBase::pasteImage },
     };
+}
+
+std::vector<PDFAppToolKeyGroup> PDFAppInsertToolGUI::getKeyGroups() const
+{
+    std::vector<PDFAppToolKeyGroup> groups = BaseClass::getKeyGroups();
+    PDFAppToolKeyGroup pageGroup = PDFAppToolMergePageView::getKeyGroup(false);
+    if (getModelInputIds().isEmpty())
+    {
+        pageGroup.setUnavailable(tr("Choose what to insert first"));
+    }
+    groups.push_back(std::move(pageGroup));
+    return groups;
 }
 
 void PDFAppInsertToolGUI::describeAddMenu(PDFAppToolPanelPopup* panel)
@@ -4209,9 +4252,25 @@ std::vector<PDFAppInsertToolGUIBase::KeyAction> PDFAppAddImageToolGUI::getKeyAct
 
     // 388:19607: Image files… Ctrl+Alt+I, Paste from clipboard Ctrl+V
     return {
-        { QStringLiteral("images"), Helper::getImageKeys(), &PDFAppInsertToolGUIBase::addFilesFromDialog },
-        { QStringLiteral("paste"), Helper::getPasteKeys(), &PDFAppInsertToolGUIBase::pasteImage },
+        { QStringLiteral("images"), tr("Add images"), Helper::getImageKeys(), &PDFAppInsertToolGUIBase::addFilesFromDialog },
+        { QStringLiteral("paste"), tr("Paste an image"), Helper::getPasteKeys(), &PDFAppInsertToolGUIBase::pasteImage },
     };
+}
+
+std::vector<PDFAppToolKeyGroup> PDFAppAddImageToolGUI::getKeyGroups() const
+{
+    std::vector<PDFAppToolKeyGroup> groups = BaseClass::getKeyGroups();
+    PDFAppToolKeyGroup listGroup = PDFAppToolInputRow::getKeyGroup();
+    if (!getSourceList() || getSourceList()->getCount() == 0)
+    {
+        listGroup.setUnavailable(tr("Add an image first"));
+    }
+    else if (!isEditable())
+    {
+        listGroup.setUnavailable(PDFAppCommandReasons::operationRunning());
+    }
+    groups.push_back(std::move(listGroup));
+    return groups;
 }
 
 void PDFAppAddImageToolGUI::describeAddMenu(PDFAppToolPanelPopup* panel)

@@ -25,11 +25,34 @@
 
 #include "pdfglobal.h"
 
+#include <QColor>
+#include <QList>
 #include <QString>
 
 namespace pdf
 {
 class PDFOutputFormatterImpl;
+
+/// A color of an output with its text (an ink, a colorant): a circle of the color in the formats, which can draw
+/// (HTML, PDF, the preview of the application), always with the value of the color as a text, so nobody
+/// depends on seeing it
+class PDF4QTLIBCORESHARED_EXPORT PDFOutputColorItem
+{
+public:
+    QColor color;       ///< The color; invalid = not known (no circle, no value)
+    QString text;       ///< What has the color (the name of a colorant); empty = the value itself is the text
+
+    bool operator==(const PDFOutputColorItem&) const = default;
+
+    /// The value of the color ("#009FE3"), empty for a color not known
+    QString getColorText() const;
+
+    /// The text for reading: "#009FE3", with a text "PANTONE 300 C (#005EB8)", without a color only the text
+    QString getText() const;
+};
+
+/// The colors of one cell in their order (a QList: it is a value of QVariant)
+using PDFOutputColorItems = QList<PDFOutputColorItem>;
 
 /// Output formatter for text output in various format (text, xml, html...)
 /// to the output console. Text output is in form of a structure tree,
@@ -89,6 +112,12 @@ public:
     inline void endTableRow() { endElement(); }
     inline void writeTableHeaderColumn(QString name, QString description, Qt::Alignment alignment = Qt::AlignLeft) { beginElement(Element::TableHeaderColumn, name, description, alignment); endElement(); }
     inline void writeTableColumn(QString name, QString description, Qt::Alignment alignment = Qt::AlignLeft) { beginElement(Element::TableColumn, name, description, alignment); endElement(); }
+
+    /// Writes a table column with colors: Text the texts for reading separated by commas; HTML a circle before each text
+    /// (drawn by borders, which browsers print - they leave out the backgrounds); XML the value of the color, for
+    /// colors with their own texts an element "item" with the attribute "color" for each of them
+    void writeTableColorColumn(QString name, const PDFOutputColorItems& items, Qt::Alignment alignment = Qt::AlignLeft);
+
     inline void writeText(QString name, QString description, int reference = 0) { beginElement(Element::Text, name, description, Qt::AlignLeft, reference); endElement(); }
     inline void writePreformatted(QString name, QString text) { beginElement(Element::Preformatted, name, text); endElement(); }
     inline void beginHeader(QString name, QString description, int reference = 0) { beginElement(Element::Header, name, description, Qt::AlignLeft, reference); }

@@ -27,6 +27,7 @@
 
 #include "pdfappeditcontentcards.h"
 #include "pdfappeditcontentcontext.h"
+#include "pdfappeditcontentkeyboard.h"
 #include "pdfappeditcontentregistry.h"
 #include "pdfappeditcontentscene.h"
 #include "pdfappeditcontentselection.h"
@@ -1362,6 +1363,13 @@ public:
             return true;
         }
         return false;
+    }
+
+    virtual std::vector<PDFAppToolKey> getPageKeys() const override
+    {
+        PDFAppToolKeyGroup group;
+        group.add(-1, PDFAppEditContentKeyboard::tr("Apply the crop"), { QKeySequence(Qt::Key_Return), QKeySequence(Qt::Key_Enter) });
+        return group.keys;
     }
 
     virtual bool cancel() override

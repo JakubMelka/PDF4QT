@@ -30,6 +30,8 @@
 #include "pdfdeferreddeletion.h"
 #include "pdfglobal.h"
 
+#include <QKeySequence>
+#include <QList>
 #include <QPointer>
 #include <QSharedPointer>
 #include <QSplitter>
@@ -177,6 +179,7 @@ public:
     QWidget* rightPanel = nullptr;              ///< Right panel next to the splitter (sidebar-right 291:1177), no handle before it
     PDFAppToolUndoTarget* undoTarget = nullptr; ///< What Undo and Redo act on during the mode; null = they are disabled
     int rightPanelStartWidth = 0;               ///< The width the right panel starts with (PDFDocumentToolGUI::getRightPanelStartWidth); below TOOL_RIGHT_PANEL_WIDTH (0) = that width
+    QList<QKeySequence> shortcuts;              ///< The fixed keys of the tool, which work everywhere in it (PDFDocumentToolShell::getFixedShortcuts): the canvas and the window give up the same shortcuts of their commands during the mode
 };
 
 /// View of a document (step 3 plan 1.1, package B): the toolbar (52 px), the
@@ -358,6 +361,9 @@ public:
     /// Action of a Canvas command on the canvas (nullptr for another command)
     QAction* getCanvasAction(const QString& commandId) const;
 
+    /// Shortcuts of the user, by which the canvas has its keys (PDFAppCommandRegistry::UserShortcuts)
+    const std::map<QString, QString>& getUserShortcuts() const { return m_userShortcuts; }
+
     /// Tooltip of a button of a command: its title and the shortcut of the user
     /// ("Fit page (P)"); without a shortcut the title, or nothing when
     /// \p isEmptyWithoutShortcut (a tile shows its title itself). The shortcuts of
@@ -516,6 +522,9 @@ public:
     /// Target of Undo and Redo of the mode (nullptr out of the mode and for a deleted target)
     PDFAppToolUndoTarget* getToolUndoTarget() const;
 
+    /// The fixed keys of the tool of the mode (PDFAppToolModeParts::shortcuts), empty out of the mode
+    const QList<QKeySequence>& getToolShortcuts() const { return m_toolShortcuts; }
+
     /// A part of the tool is shown in the place of the toolbar / of the sidebar. The commands
     /// with their user interface in that place are disabled (Go to, Find without the field).
     bool isToolToolbarShown() const;
@@ -673,6 +682,9 @@ private:
     void applyPageLayout();
     void createCanvasActions();
     void updateCanvasShortcuts();
+
+    /// Gives the engine of the annotations and the table selection the keys of the canvas actions
+    void updateEngineKeys();
     void updateStatusMessage();
     void layoutInfoBars();
     void connectTab();
@@ -713,6 +725,7 @@ private:
     PDFAppOutlineEditor* m_outlineEditor = nullptr;
     QPointer<PDFAppCommentPopup> m_commentPopup;
     std::map<QString, QPointer<QAction>> m_canvasActions;
+    QList<QKeySequence> m_toolShortcuts;          ///< getToolShortcuts
     std::map<QString, QString> m_userShortcuts;   ///< Shortcuts of the user (PDFAppCommandRegistry::UserShortcuts, updateCanvasShortcuts)
     std::vector<PDFInteger> m_selectedPages;
     PDFInteger m_chosenPageIndex = -1;          ///< The page chosen by the user in the thumbnails (setSelectedPages)

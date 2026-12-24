@@ -630,6 +630,10 @@ public:
     virtual void onDocumentChanged() override;
     virtual void retranslate() override;
     virtual bool isConfirmEnabled() const override;
+    virtual QString getConfirmRefusalReason() const override;
+
+    /// The keys of getKeyActions and of the strip; a tool adds the groups of its canvas and of its lists
+    virtual std::vector<PDFAppToolKeyGroup> getKeyGroups() const override;
 
     /// A source has been added to the list of the tool (owner 2026-11-20: the list lives only in the tool; it
     /// starts empty in the tab of the document)
@@ -800,10 +804,11 @@ protected:
     bool m_isRunning = false;
     bool m_isDeciding = false;
 
-    /// A key of the frames on the key widget: the sequence and the slot
+    /// A key of the frames on the key widget: what it does (the dialog Keyboard shortcuts), the sequence and the slot
     struct KeyAction
     {
         QString name;
+        QString title;
         QKeySequence keys;
         void (PDFAppInsertToolGUIBase::*slot)() = nullptr;
     };
@@ -888,6 +893,7 @@ public:
     virtual QWidget* createCanvasPage(QWidget* parent) override;
     virtual QString getConfirmText() const override;
     virtual bool isConfirmEnabled() const override;
+    virtual std::vector<PDFAppToolKeyGroup> getKeyGroups() const override;
     virtual QString getStatusText() const override;
     virtual void fillResultInput(PDFAppToolResultInput* input) const override;
     virtual PDFInteger getInsertedPageCount() const override;
@@ -1012,6 +1018,7 @@ public:
     explicit PDFAppAddImageToolGUI(QObject* parent = nullptr);
     virtual ~PDFAppAddImageToolGUI() override;
 
+    virtual std::vector<PDFAppToolKeyGroup> getKeyGroups() const override;
     virtual QWidget* createCanvasPage(QWidget* parent) override;
     virtual QString getConfirmText() const override;
     virtual QString getStatusText() const override;

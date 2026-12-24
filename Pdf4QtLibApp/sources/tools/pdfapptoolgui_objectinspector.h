@@ -190,6 +190,7 @@ public:
 
     virtual QWidget* createCanvasPage(QWidget* parent) override;
     virtual bool isConfirmShown() const override { return false; }
+    virtual std::vector<PDFAppToolKeyGroup> getKeyGroups() const override;
 
     /// The session is the use (owner 2026-11-20): a selected object, a view, a tab, a pin, or 10 s shown
     virtual bool isInteractive() const override { return true; }
