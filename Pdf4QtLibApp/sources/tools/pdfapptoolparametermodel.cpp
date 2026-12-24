@@ -331,12 +331,17 @@ void PDFAppToolParameterModel::applyValues(const QVariantMap& values)
 
 PDFDatabaseError PDFAppToolParameterModel::storeLastValues()
 {
+    return storeLastValues(m_values);
+}
+
+PDFDatabaseError PDFAppToolParameterModel::storeLastValues(const QVariantMap& values)
+{
     if (!m_context || !m_context->getDatabase())
     {
         return PDFDatabaseError();
     }
 
-    return PDFToolParameterRepository(m_context->getDatabase()).setValues(m_toolId, m_definitions, m_values);
+    return PDFToolParameterRepository(m_context->getDatabase()).setValues(m_toolId, m_definitions, values);
 }
 
 void PDFAppToolParameterModel::updateDefinitionTexts(PDFDocumentToolParameterDefinitions definitions)

@@ -335,6 +335,7 @@ private Q_SLOTS:
 
     void fileDropTakesImages();
     void chooserMultiple();
+    void chooserOneDocument();
     void startPageMultiple();
 
     void deletionWhileLoading();
@@ -1167,6 +1168,28 @@ void AppToolInputsTest::fileDropTakesImages()
     QCOMPARE(inputs.files, QStringList({ QFileInfo(pdfPath).absoluteFilePath(), QFileInfo(imagePath).absoluteFilePath() }));
     QCOMPARE(inputs.refused.size(), size_t(1));
     QCOMPARE(inputs.refused.front().refusal, pdf::PDFAppFileDrop::Refusal::NotPdfOrImage);
+}
+
+void AppToolInputsTest::chooserOneDocument()
+{
+    // The review of the manual, D3-7: a tool that takes one document or more says "1 Document" for one of them
+    AppDocumentFixture fixture;
+    pdf::PDFAppDocumentTab* first = fixture.open(AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Report.pdf"), 1));
+    QVERIFY(first && first->getDocument()->isReady());
+
+    PDFAppToolInputList list(nullptr);
+    QPointer<pdf::PDFAppToolInputChooser> chooser = new pdf::PDFAppToolInputChooser(fixture.context.get(), QStringLiteral("pages.manage"), &list, fixture.window);
+    chooser->resize(802, 400);
+    const std::vector<pdf::PDFAppToolDocumentRow*> rows = chooser->getDocumentRows();
+    QCOMPARE(rows.size(), size_t(1));
+    rows[0]->click();
+    AppDocumentFixture::settle();
+    QCOMPARE(list.getCount(), 1);
+    QCOMPARE(chooser->getSummaryLabel()->text(), QStringLiteral("1 document · 1 page"));
+    QVERIFY(chooser->getOpenToolButton()->isEnabled());
+    QCOMPARE(chooser->getOpenToolButton()->text(), QStringLiteral("Open Manage Pages with 1 Document"));
+
+    delete chooser.data();
 }
 
 void AppToolInputsTest::chooserMultiple()

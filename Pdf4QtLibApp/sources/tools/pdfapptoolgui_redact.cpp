@@ -1423,7 +1423,10 @@ IAnnotationEditFilter::SelectionOutline PDFAppToolGUIRedact::getSelectionOutline
 
 bool PDFAppToolGUIRedact::isAnnotationShown(const PDFAnnotation* annotation) const
 {
-    return !(m_isPreview && annotation && annotation->getType() == AnnotationType::Redact && findMark(annotation->getSelfReference()));
+    // Preview result shows the copy: it carries over no annotation at all (PDFRedact), neither the marks nor the
+    // comments and the filled form fields
+    Q_UNUSED(annotation);
+    return !m_isPreview;
 }
 
 bool PDFAppToolGUIRedact::commitAnnotationEdit(const PDFModifiedDocument& modified)
@@ -3114,6 +3117,26 @@ void PDFAppToolGUIRedact::fillResultInput(PDFAppToolResultInput* input) const
     input->fileConfirmText = tr("Save Redacted Copy");
     input->fileOpenText = tr("Open the redacted copy in a new tab");
     input->statusText = tr("Redacted copy created – save it");
+
+    if (input->warnings.isEmpty())
+    {
+        return;
+    }
+
+    // D6-1 of the review of the manual: the check has found something the user must know before the copy goes out
+    input->isWarningResult = true;
+    input->statusText = tr("Redacted copy created – read the warning before you save it");
+    if (input->result.data.value(QString::fromLatin1(PDFDocumentToolRedact::DATA_REDACTED_WORD_KEPT)).toBool())
+    {
+        input->subtitle = tr("The marked content is gone from the pages of the copy, but the parts you kept were not redacted.");
+        input->warningTitle = tr("The copy still contains a redacted word");
+        input->warningNote = tr("To remove it, choose Discard result, uncheck the part in Keep on the toolbar and create the copy again.");
+    }
+    else
+    {
+        input->warningTitle = tr("Check the copy before you share it");
+        input->warningNote = tr("Open the copy and look at the pages named above. To remove what is visible there, choose Discard result, mark it and create the copy again.");
+    }
 }
 
 void PDFAppToolGUIRedact::onParametersChanged(const QString& name)

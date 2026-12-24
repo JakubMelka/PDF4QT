@@ -246,7 +246,7 @@ void PDFAppEditContentPagesPanel::updateTexts()
         const size_t edited = session->getDirtyPages().size();
         if (edited > 0)
         {
-            parts << tr("%Ln pages edited", nullptr, int(edited));
+            parts << (edited == 1 ? tr("1 page edited") : tr("%Ln pages edited", nullptr, int(edited)));
         }
     }
     if (m_subtitle)

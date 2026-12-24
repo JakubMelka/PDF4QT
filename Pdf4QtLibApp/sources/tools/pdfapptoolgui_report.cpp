@@ -614,7 +614,8 @@ QString PDFAppToolGUIReport::getStatusText() const
     {
         return tr("%1: %2").arg(getSectionTitle(m_currentSection), m_facts->emptyReasons.at(m_currentSection));
     }
-    return tr("The report will have %Ln sections. Create Report puts it together and asks for the file.", nullptr, int(sections.size()));
+    return sections.size() == 1 ? tr("The report will have 1 section. Create Report puts it together and asks for the file.")
+                                : tr("The report will have %Ln sections. Create Report puts it together and asks for the file.", nullptr, int(sections.size()));
 }
 
 QString PDFAppToolGUIReport::getRunningStatusText(const QString& stepText) const
@@ -1059,8 +1060,16 @@ QString PDFAppToolGUIReport::getSectionDescription(PDFDocumentReportSection sect
         case PDFDocumentReportSection::Metadata:
             return tr("The embedded XML metadata");
         case PDFDocumentReportSection::JavaScript:
+            if (m_facts && m_facts->scriptCount == 1)
+            {
+                return tr("1 script in the document");
+            }
             return m_facts && m_facts->scriptCount >= 0 ? tr("%Ln scripts in the document", nullptr, m_facts->scriptCount) : tr("The scripts of the document, as a text");
         case PDFDocumentReportSection::NamedDestinations:
+            if (m_facts && m_facts->destinationCount == 1)
+            {
+                return tr("1 destination");
+            }
             return m_facts && m_facts->destinationCount >= 0 ? tr("%Ln destinations", nullptr, m_facts->destinationCount) : tr("The named targets of links");
         case PDFDocumentReportSection::PageBoxes:
             return tr("Media, crop, bleed, trim and art box");
@@ -1153,7 +1162,7 @@ QString PDFAppToolGUIReport::getPagesText() const
     {
         return tr("All %1").arg(PDFAppLocale::formatNumber(count));
     }
-    return tr("%Ln pages", nullptr, int(qMin<qint64>(count, (std::numeric_limits<int>::max)())));
+    return PDFDocumentToolFormat::formatPageCount(count);
 }
 
 void PDFAppToolGUIReport::updateRightPanel()

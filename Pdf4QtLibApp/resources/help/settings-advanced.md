@@ -6,7 +6,19 @@ summary: The rendering engine, threads, memory caches, the quality of shadings a
 keywords: advanced, performance, speed, slow, memory, ram, rendering engine, renderer, blend2d, qpainter, threads, multithreading, cpu, prefetch, cache, compiled pages, thumbnails, fonts, shading, gradient, mesh, color tolerance, developer, debug, text blocks, text lines, render time
 related: /settings/advanced, /help/settings, /help/settings-viewing, /help/document-properties
 ---
-[Settings › Advanced](/settings/advanced) tunes the engine, which draws the pages. The defaults suit almost every computer and document. Change them when pages are drawn too slowly, when PDF4QT takes too much memory, or when a page does not look right and you want to find out why.
+[Settings › Advanced](/settings/advanced) tunes the engine that draws the pages. The defaults suit almost every computer and document. Change them when pages are drawn too slowly, when PDF4QT takes too much memory, or when a page does not look right and you want to find out why.
+
+## What to try first
+
+| Problem | Try |
+| --- | --- |
+| Scrolling is slow | A larger **Compiled page cache size**; **Multithreading (maximum threads)** in **Multithreading strategy** |
+| PDF4QT takes too much memory | A smaller **Compiled page cache size**; fewer open documents |
+| Other programs are slow while PDF4QT draws | **Single thread** in **Multithreading strategy** |
+| A page looks wrong | **QPainter** in **Rendering engine**, then compare |
+| A gradient has visible stripes | A lower **Color tolerance** |
+
+When a change does not help, take it back by **Restore defaults**.
 
 ## Rendering engine
 
@@ -16,7 +28,7 @@ related: /settings/advanced, /help/settings, /help/settings-viewing, /help/docum
 | [Multithreading strategy](/settings/advanced#multithreading-strategy) | How many processor cores prepare the pages: Single thread, Multithreading (load balanced) or Multithreading (maximum threads) | Multithreading (load balanced) |
 | [Prefetch pages](/settings/advanced#prefetch-pages) | Prepares the next pages in advance, so scrolling does not wait for them | On |
 
-**Blend2D** is a fast, high-quality drawing engine; *multithreaded* draws a page with more processor cores at once. **QPainter** is the drawing engine of the Qt framework. Try QPainter or Blend2D – single thread, when a page looks wrong with the default engine; if the page then looks right, please report the document.
+**Blend2D** is a fast, high-quality drawing engine; *multithreaded* draws a page with more processor cores at once. **QPainter** is the drawing engine of the Qt framework. Try QPainter or Blend2D – single thread when a page looks wrong with the default engine; if the page then looks right, please report the document.
 
 **Multithreading strategy** applies to the whole application:
 
@@ -37,7 +49,7 @@ Pages are first *compiled* – translated into a list of drawing steps – and t
 | [Cached font limit](/settings/advanced#cached-font-limit) | The number of fonts kept ready | 32 | 8 – 1024 |
 | [Cached instanced font limit](/settings/advanced#cached-instanced-font-limit) | The number of fonts kept ready in a particular size | 128 | 16 – 4096 |
 
-Larger caches make scrolling back and forth faster, but they take more memory. Lower them, when your computer has little memory or when you keep many large documents open. A compiled page, which does not fit into the whole compiled page cache, is reported as a rendering issue, which asks you to increase the cache. A thumbnail cache below 16 MB acts as 16 MB.
+Larger caches make scrolling back and forth faster, but they take more memory. Lower them when your computer has little memory or when you keep many large documents open. A compiled page that does not fit into the whole compiled page cache is reported as a rendering issue that asks you to increase the cache. A thumbnail cache below 16 MB acts as 16 MB.
 
 ## Shading
 
@@ -53,13 +65,13 @@ Smaller values give smoother gradients and slower drawing. When a gradient shows
 
 ## Developer
 
-These options help to find out, why a page is drawn slowly, or why its text is selected, searched or read aloud in an unexpected order.
+These options help to find out why a page is drawn slowly, or why its text is selected, searched or read aloud in an unexpected order.
 
 | Setting | What it does | Default |
 | --- | --- | --- |
 | [Developer mode](/settings/advanced#developer-mode) | Makes the three options below available; it shows nothing by itself | Off |
-| [Display page compile/draw time](/settings/advanced#display-page-compile-draw-time) | Writes on each page, how long it took to compile and to draw it | Off |
-| [Display text blocks](/settings/advanced#display-text-blocks) | Frames the blocks of text, which PDF4QT has found on the pages | Off |
-| [Display text lines](/settings/advanced#display-text-lines) | Frames the lines of text, which PDF4QT has found on the pages | Off |
+| [Display page compile/draw time](/settings/advanced#display-page-compile-draw-time) | Writes on each page how long it took to compile and to draw it | Off |
+| [Display text blocks](/settings/advanced#display-text-blocks) | Frames the blocks of text that PDF4QT has found on the pages | Off |
+| [Display text lines](/settings/advanced#display-text-lines) | Frames the lines of text that PDF4QT has found on the pages | Off |
 
 The three options can be changed only when **Developer mode** is on, and they work only while it is on. The frames and times are drawn only on the screen, never into the document or in print. See also *Rendering issues* in [Document properties, links and rendering issues](/help/document-properties).

@@ -319,7 +319,8 @@ public:
     PDFAppDocumentTab* openDocumentFromMemoryAt(QByteArray bytes, const QString& title, const QString& originFilePath, int index);
 
     /// Stores the documents of the window as the last session (Restore last
-    /// session of Home / Open): the files with their current pages
+    /// session of Home / Open): the files with their current pages. A window without
+    /// a file keeps the last session stored before
     void saveLastSession();
 
     /// Stores the geometry of the visible window (PDFAppWindowGeometry, the state

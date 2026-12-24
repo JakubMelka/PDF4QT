@@ -402,6 +402,7 @@ private slots:
     void rotateMixedAndReset();
     void rotateWithoutTurnsDisabled();
     void rotateEveryPageListed();
+    void onePageTexts();
     void rotateRunKeepsInTab();
     void certifiedDocumentOnlyCopy_data();
     void certifiedDocumentOnlyCopy();
@@ -552,6 +553,9 @@ void AppToolPagesTest::rotateFrame()
     // Summary 389:20891 (owner D3: "3 · 9–10, 15"), the callout 389:20904
     QCOMPARE(H::values(gui->getSummary()), QStringList({ QStringLiteral("3 · 9–10, 15"), QStringLiteral("90° right"), QStringLiteral("45 unchanged") }));
     QCOMPARE(gui->getCallout()->getTitleLabel()->text(), QStringLiteral("The pages are turned in the file"));
+
+    // The review of the manual, D3-3: the panel View has Rotate left and Rotate right (no menu "View ▸ Rotate")
+    QCOMPARE(gui->getCallout()->getTextLabel()->text(), QStringLiteral("Rotate Pages changes the document for everyone who opens it. To turn only what you see, use Rotate left or Rotate right in the panel View – that is not saved."));
     QCOMPARE(H::inWindow(gui->getSummary()->parentWidget()).left(), 1137);
 
     // The status bar 389:20213
@@ -769,6 +773,36 @@ void AppToolPagesTest::rotateEveryPageListed()
     QCOMPARE(gui->getTurns().size(), size_t(2));
     QVERIFY(!gui->getTurns().count(1));
     QVERIFY(gui->getPendingList()->isVisible());
+}
+
+void AppToolPagesTest::onePageTexts()
+{
+    // The review of the manual, D3: one page is "1 page" in the buttons, the status bar, the header and the summary
+    using H = PagesGuiHelper;
+    AppToolShellFixture fixture(QSize(1440, 960));
+    pdf::PDFAppDocumentTab* tab = H::openReady(fixture, H::writePages(fixture.path(QStringLiteral("two.pdf")), 2));
+    PDFDocumentToolShell* shell = fixture.openTool(tab, H::ROTATE_ID);
+    PDFAppToolGUIRotatePages* rotate = H::gui<PDFAppToolGUIRotatePages>(shell);
+    QVERIFY(rotate);
+    H::setPages(shell, QStringLiteral("2"));
+    rotate->rotateRight();
+    AppToolShellFixture::settle();
+    QCOMPARE(shell->getToolbar()->getConfirmText(), QStringLiteral("Rotate 1 Page"));
+    QCOMPARE(shell->getStatusMessage(), QStringLiteral("Rotate Pages · 1 page turned 90° right · the rotation is saved in the document"));
+    QCOMPARE(rotate->getGrid()->getHeaderLabel()->text(), QStringLiteral("1 of 2 pages will be turned"));
+    rotate->resetRotation();
+    shell->cancel();
+    AppToolShellFixture::settle();
+
+    PDFDocumentToolShell* removeShell = fixture.openTool(tab, H::REMOVE_ID);
+    PDFAppToolGUIRemovePages* remove = H::gui<PDFAppToolGUIRemovePages>(removeShell);
+    QVERIFY(remove);
+    H::setPages(removeShell, QStringLiteral("2"));
+    AppToolShellFixture::settle();
+    QCOMPARE(removeShell->getToolbar()->getConfirmText(), QStringLiteral("Remove 1 Page"));
+    QCOMPARE(removeShell->getStatusMessage(), QStringLiteral("Remove Pages · 1 page will be removed · 1 of 2 pages stays"));
+    QCOMPARE(remove->getGrid()->getHeaderLabel()->text(), QStringLiteral("1 of 2 pages stays"));
+    QCOMPARE(H::values(remove->getSummary()), QStringList({ QStringLiteral("1 page · 2"), QStringLiteral("1 page") }));
 }
 
 void AppToolPagesTest::rotateRunKeepsInTab()
@@ -1129,7 +1163,7 @@ void AppToolPagesTest::removeFrame()
     QCOMPARE(tile.state, pdf::PDFComponentPainter::PageTileState::Marked);
     QCOMPARE(tile.caption, QStringLiteral("will be removed"));
     QCOMPARE(tile.badgeIconName, QStringLiteral("trash"));
-    QCOMPARE(grid->getHintLabel()->text(), QStringLiteral("Click a page to mark it or keep it; Shift and Ctrl select more pages. Marked pages stay visible until you confirm."));
+    QCOMPARE(grid->getHintLabel()->text(), QStringLiteral("Click a page to mark it or keep it; Shift marks all pages up to the clicked one. Marked pages stay visible until you confirm."));
 
     // Marked for removal 388:20818: "Page 4", "A4 portrait", the number in the red tile, Keep
     QCOMPARE(gui->getPendingList()->getHeader()->getTitleLabel()->text(), QStringLiteral("Marked for removal"));

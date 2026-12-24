@@ -399,7 +399,8 @@ void PDFAppCommandSearchProvider::search(const PDFSearchQuery& query, const PDFA
     int order = 0;
     for (const PDFAppCommand* command : data.commandRegistry->getCommands())
     {
-        if (!command)
+        // A command that cannot run now is not offered (a click would do nothing)
+        if (!command || (data.runnableCommands && !data.runnableCommands->contains(command->id)))
         {
             continue;
         }

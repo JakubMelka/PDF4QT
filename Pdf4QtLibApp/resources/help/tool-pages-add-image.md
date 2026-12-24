@@ -2,33 +2,63 @@
 title: Add Image as Page
 category: tools
 order: 17
-summary: page size, margins and image layout explained
-keywords: add image, image as page, picture page, photo page, page size, margins, anchor, fit
-related: /tools/pages.add-image, /tools/pages.insert, /help/tools
+summary: Insert pictures into a document as new pages.
+keywords: add image, add picture, insert image, insert photo, image as page, picture page, photo page, scan page, jpg, png, tiff, page size, margins, anchor, fit
+related: /tools/pages.add-image, /tools/pages.insert, /tools/convert.images-to-pdf, /help/tools
 ---
-Add Image as Page inserts pictures as new pages of the open document, each placed on its page by the layout you choose. Each image becomes one page; every page of a multi-page TIFF becomes a page.
+Add Image as Page inserts pictures into the open document as new pages, for example a photo or a scanned page. You choose the size of the pages and how the picture lies on them. To make a new document of pictures, use [Images to PDF](/help/tool-convert-images-to-pdf); to put a picture on a page that exists already, use [Edit Content](/help/tool-edit-content).
 
 ### Step by step
 
-1. Open the document and choose **Add Image as Page** in Tools. Without an image the tool shows **Add the images** with **Choose Images…**.
-2. Add the images with **Add Images**: **Image files…** or **Paste from clipboard** (Ctrl+V). The list **Images** shows each one with its pixels, its size and the page it becomes.
-3. Turn an image with the buttons turn left and turn right; the page follows the turned image.
-4. Choose the place in **Position**: before or after the current page, at the beginning or at the end, or click between two pages below the images, where all pages of the document are shown and scroll.
-5. Choose the size of the new pages in **Page**: **Same as page N** (the page next to the place), **Fit to image** (the size of the image by its resolution), A4, A3, Letter or **Custom**.
-6. Set the **Page layout** in the right panel and press **Add N Pages**. The result can stay in this tab, be saved as a copy or overwrite the original file.
+1. Open the document that should get the pages, click **Tools** in its toolbar and choose **Add Image as Page**. Or press **Ctrl+K**, type *add image* and choose the document on the page of the tool.
+2. Click **Choose Images…** and choose one or more files (Ctrl+Alt+I). You can also drop them on the tool, or paste a copied picture by **Ctrl+V**. **Add Images** in the toolbar adds more of them later.
+3. Check the new pages in the middle. When a picture lies on its side, click it and then **Rotate Left** or **Rotate Right** (the round arrows in the toolbar).
+4. Choose the place. The pages of your document are on the left, under **Insert position**; the blue line shows where the new pages go. The tool starts after the page you were on. Click between two other pages to move the line, or choose **At the beginning** or **At the end** in **Position** of the toolbar.
+5. When the size of the pages does not suit you, change **Page** in the toolbar; **Page layout** on the right sets the margins and the place of the picture, see [The settings](#the-settings).
+6. Check **Summary** on the right and click **Add … Pages** (or press **Ctrl+Enter**). The document has not changed until now.
+7. Choose what to do with the result: keep it in this tab, save it as a copy or overwrite the original file, see [Choose what to do with the result](/help/tools#choose-what-to-do-with-the-result). After **Keep in this tab**, save the document by **Ctrl+S**.
 
-Closing the tool with added images asks first, also when you close the tab or the window or open another tool.
+### The settings
 
-### Page layout
+| Setting | What it does | Default |
+| --- | --- | --- |
+| **Page** | **Same as page …**: the size of the page next to the place. **Fit to image**: the size of the picture by its resolution, plus the margins. **A4**, **A3**, **Letter**, or **Custom** with your **Width** and **Height** | Same as the page next to the place |
+| **Margins** | The empty space around the picture | 10 mm |
+| **Image** | How the picture fills the page, see below | Fit, keep ratio |
+| **Anchor** | Where the picture lies when it does not fill the page: one of nine places | Middle center |
 
-| Setting | Meaning |
+The page always follows the picture: a wide photo gets a page that lies on its side.
+
+| **Image** | What you get |
 | --- | --- |
-| Orientation | Follows each image: a landscape photo gets a landscape page. |
-| Margins | The space around the image, at most half of the shorter side of the page. |
-| Image | **Fit, keep ratio** shows the whole image; **Fill, keep ratio** fills the page inside the margins and cuts the rest; **Stretch** fills it without keeping the ratio; **Original size** uses the size by the resolution of the image. |
-| Anchor | Where the image lies inside the margins (Middle center by default). The anchor belongs to the page: it is the same in every language of the user interface. |
+| **Fit, keep ratio** | The whole picture, as large as possible |
+| **Fill, keep ratio** | No empty space inside the margins; what is over the edge is cut off |
+| **Stretch** | No empty space and nothing cut off, but the picture can be distorted |
+| **Original size** | The size by the resolution of the picture; a larger one is cut off at the margins |
 
-- The image file is not changed: the page shows a copy of it. A JPEG photo is kept as it is, without a new compression.
-- The open document keeps everything else, as with Insert Pages: a signed document is saved after its signed part, a password stays, a declaration of PDF/A stays and the result says that the new pages were not checked.
-- A document certified by its author (a certification signature) allows no change of its pages: the result can only be saved as a copy, written whole and without the signatures. The right panel says so in a callout while you work in the tool, and the result says why again. The certified original stays as it is.
-- To make a new document of images, use **Images to PDF**; to change the content of a page, use **Edit Content**.
+> [!TIP] A picture over the whole page
+> Set **Margins** to 0 mm and choose **Page: Fit to image**: the page is exactly as large as the picture.
+
+### The list of the images
+
+**Images** on the left shows each picture with its size and the number of its new page. Drag a picture to change the order, or press **Alt+Up** and **Alt+Down**. **Delete** or the trash button in the toolbar takes the selected picture out. Every page of a TIFF file becomes a page.
+
+Above the preview, **Fit** shows each new page whole and **100 %** in its real size.
+
+### What happens to the document
+
+- Your picture files are not changed. A JPEG photo is put into the document as it is, without a loss of quality.
+- The document keeps its bookmarks, links, form fields and password.
+- A signed document stays signed: the new pages are added after the signed part of the file. A certified document can be saved only as a copy without its signatures, see [When only a copy can be saved](/help/tools#when-only-a-copy-can-be-saved).
+- A document declared as PDF/A stays declared so; the result says that the new pages were not checked.
+
+### When something does not work
+
+| What you see | What to do |
+| --- | --- |
+| **Add Pages** is gray | There is no picture yet, or one cannot be read. Click **Remove file** at the red one in **Images** |
+| *Add Image as Page takes images* | A PDF file cannot be added here. Use [Insert Pages](/help/tool-pages-insert) for it |
+| *The clipboard has no image* | Copy a picture first, not a file or a text |
+| *The margins leave no room for the image* | Type a smaller value into **Margins**; the text says the largest one |
+| *Discard the … added images?* when you leave the tool | The pictures you added would be forgotten. **Keep Adding** returns to the tool |
+| **Owner password for …** | The author of the document does not allow inserting pages. See [The document does not allow it](/help/tools#the-document-does-not-allow-it) |

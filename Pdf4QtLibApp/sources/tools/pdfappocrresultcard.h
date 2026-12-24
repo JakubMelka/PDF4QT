@@ -137,6 +137,9 @@ public:
     /// "7, 9", "4–6" (PDFAppLocale::formatPageNumbers)
     static QString formatPages(const std::vector<PDFInteger>& pages);
 
+    /// "1 word", "13,624 words"
+    static QString getWordCountText(int words);
+
     static PDFAppOcrCardContent createProgress(PDFOCRPhase phase, const PDFOCRRunProgress& progress);
     static PDFAppOcrCardContent createApplying(int finishedPages, int totalPages);
     static PDFAppOcrCardContent createResult(const PDFAppOcrRunFacts& facts);
@@ -176,6 +179,9 @@ public:
 
     /// The name of the models of a profile in a text ("Quality")
     static QString getModelsName(PDFOCRModelProfile profile);
+
+    /// "PDF4QT does not fall back to the Fast models."; another sentence when the Fast models are the missing ones
+    static QString getNoOtherModelsText(PDFOCRModelProfile profile);
 
     /// The facts of the run that ended with \p report from the state (bounded by the pages of the
     /// state; the statistics of the words are linear in the words of the pages of the run)

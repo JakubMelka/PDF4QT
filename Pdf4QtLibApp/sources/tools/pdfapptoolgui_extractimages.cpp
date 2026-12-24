@@ -798,7 +798,7 @@ QString PDFAppToolGUIExtractImages::getStatusDetailText() const
     const int count = int(m_list->getItems().size());
     if (!m_plan)
     {
-        return tr("%Ln images found", nullptr, count);
+        return tr("%1 found").arg(PDFDocumentToolFormat::formatImageCount(count));
     }
 
     qint64 bytes = 0;
@@ -810,7 +810,7 @@ QString PDFAppToolGUIExtractImages::getStatusDetailText() const
             bytes += item.streamBytes + item.maskBytes;
         }
     }
-    return tr("%1 · %2 · %3").arg(tr("%Ln images found", nullptr, count), tr("%Ln will be exported", nullptr, int(m_plan->images.size())), tr("about %1").arg(PDFDocumentToolFormat::formatSize(bytes)));
+    return tr("%1 · %2 · %3").arg(tr("%1 found").arg(PDFDocumentToolFormat::formatImageCount(count)), tr("%Ln will be exported", nullptr, int(m_plan->images.size())), tr("about %1").arg(PDFDocumentToolFormat::formatSize(bytes)));
 }
 
 void PDFAppToolGUIExtractImages::describeToolbar(PDFAppToolPanelBuilder& builder)
@@ -948,7 +948,7 @@ void PDFAppToolGUIExtractImages::describeRightPanel(PDFAppToolPanelBuilder& buil
     // section-Output files 341:7516
     if (!m_outputFiles)
     {
-        m_outputFiles = new PDFAppToolOutputFilesSection(this);
+        m_outputFiles = new PDFAppToolOutputFilesSection(PDFAppToolOutputFilesSection::FileContent::Image, this);
     }
     m_outputFiles->describe(builder);
 
@@ -1112,7 +1112,7 @@ void PDFAppToolGUIExtractImages::updateHead()
         return;
     }
 
-    m_imageList->setHeadText(tr("%1 · %2").arg(tr("%Ln images", nullptr, count), tr("%Ln to export", nullptr, exportCount)));
+    m_imageList->setHeadText(tr("%1 · %2").arg(PDFDocumentToolFormat::formatImageCount(count), tr("%Ln to export", nullptr, exportCount)));
     const QString current = m_imageList->getCurrentChipId().isEmpty() ? QStringLiteral("all") : m_imageList->getCurrentChipId();
     m_imageList->setChips({ { QStringLiteral("all"), tr("All"), count }, { QStringLiteral("export"), tr("To export"), exportCount } }, current);
     m_imageList->setEmptyText(tr("No image is shown by this filter."));
@@ -1134,7 +1134,7 @@ void PDFAppToolGUIExtractImages::updateToolbar()
     const PDFInteger currentPage = host ? host->getCurrentPage() : 0;
     const std::pair<PagesMode, std::pair<QString, QString>> pagesTexts[] =
     {
-        { PagesMode::All, { tr("All pages"), tr("%Ln pages", nullptr, pageCount) } },
+        { PagesMode::All, { tr("All pages"), PDFDocumentToolFormat::formatPageCount(pageCount) } },
         { PagesMode::Current, { tr("Current page"), tr("Page %1").arg(PDFAppLocale::formatNumber(currentPage + 1)) } },
         { PagesMode::Range, { tr("Page range"), tr("For example 1-12,17,24,27-") } }
     };
@@ -1210,7 +1210,7 @@ void PDFAppToolGUIExtractImages::updateOutputFiles()
             names << image.fileName;
         }
     }
-    const QString hint = m_plan ? tr("%Ln files · # is replaced by the image number, left-out numbers are skipped", nullptr, int(names.size())) : QString();
+    const QString hint = m_plan ? tr("%1 · # is replaced by the image number, left-out numbers are skipped").arg(PDFDocumentToolFormat::formatFileCount(names.size())) : QString();
     m_outputFiles->setPreview(m_planError.isEmpty() ? names : QStringList(), hint, m_planError);
 }
 

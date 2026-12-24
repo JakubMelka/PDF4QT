@@ -3,35 +3,72 @@ title: Document Statistics
 category: tools
 order: 80
 summary: See what takes up the space in the file.
-keywords: statistics, object statistics, space usage, file size, object count, size breakdown, why so big
+keywords: statistics, object statistics, space usage, audit space, file size, file too big, object count, size breakdown, why so big, large pdf, what makes the pdf big
 related: /tools/review.statistics, /tools/review.object-inspector, /tools/optimize.compress, /help/tools
 ---
-Document Statistics shows which objects of the file take up its space: by their function (images, fonts, content streams, …) or by their object type. Nothing in the document changes; the tool has only Close.
+Document Statistics shows what takes up the space in a PDF file: images, fonts, the drawing of the pages and so on. Use it when a file is bigger than you expect, to decide how to make it smaller. Nothing in the document changes.
 
-### What you see
+### Step by step
 
-- **View** in the toolbar chooses the table. *By Function* assigns every object to what it is used for: its share is the part of the size of all objects in bytes. *By Object Type* counts every value of the document by its PDF type (dictionary, reference, integer, …): its share is the part of the number of all values.
-- The bar and the table show each row with its share, its count and, by function, its size in object bytes. Click a row (or use the arrow keys) to see it in the right panel.
-- **File** in the left panel has the size of the file, the pages, the PDF version and the number of objects. A document with unsaved changes has no file size yet: save it first.
-- The object streams and the cross-reference streams of the file are the row *File Structure*.
+1. Open the document, click **Tools** in its toolbar and choose **Document Statistics**. Or press **Ctrl+K**, type *statistics* and choose the document on the page of the tool. The statistics are computed at once.
+2. Look at the colored bar and the table in the middle. The first row takes the most space.
+3. Click a row, or move by the arrow keys, to see its details at the right: the share, the count, the size and the average size.
+4. Choose what to do, see the next table.
+5. Click **Close**.
 
-The statistics describe the document as it is open now, including unsaved changes. After every change of the document they are computed again after a short pause.
+### What to do with a big file
 
-### What "object bytes" means
+| The most space is in | What it is | What helps |
+| --- | --- | --- |
+| **Image** | Photos and scans. The usual cause of a big file | [Compress](/help/tool-optimize-compress), or [Optimize Images](/help/tool-optimize-images) with your own settings |
+| **Font** | The fonts embedded in the file, so the text looks the same everywhere | Little can be saved. [Optimize Structure](/help/tool-optimize-structure) keeps identical fonts only once |
+| **Content Stream** | The drawing of the pages: texts, lines, shapes. Large in maps and technical drawings | [Optimize Structure](/help/tool-optimize-structure) can pack it better |
+| **Other** | Everything without its own row, also leftovers of earlier edits | [Optimize Structure](/help/tool-optimize-structure) |
+| **File Structure** | The inner tables of the file | [Optimize Structure](/help/tool-optimize-structure) |
 
-The size of an object is the size of the object written into a file, without the structure around it. The sum of all objects is therefore close to, but not the same as, the size of the file.
+The other rows are usually small: **Page**, **Annotation** (comments, links, form fields), **Form** (reusable pieces of drawing, not forms to fill in), **Pattern**, **Shading** (color gradients), **Color Space**, **Graphic State** and **Action** (what a link or a button does). Only the kinds the document has are listed.
+
+### The two tables
+
+The first button of the toolbar chooses the table:
+
+- **By Function** – every object belongs to what it is used for. **Share (%)** is its part of the size of all objects in bytes.
+- **By Object Type** – every value is counted by its PDF type (dictionary, stream, integer, …). **Share (%)** is its part of the number of all values. This table is for developers; it has no sizes.
+
+**File** at the left has the **File size**, the **Pages**, the **PDF version** and the number of **Objects**. *Repaired when opened* means that the file is damaged and PDF4QT had to repair it.
+
+The numbers describe the document as it is open now, with your unsaved changes. After a change they are computed again after a moment.
+
+> [!NOTE] Why the sum is not the file size
+> The table adds up the objects themselves. The file also has inner tables, and objects can be packed together in it. So the sum is near the size of the file, but not equal to it.
 
 ### Export
 
-**Export** writes the statistics that are shown – the tool never computes them again for the file:
+**Export** in the toolbar writes the numbers into a file:
 
-| Format | File |
+| Format | What is in it |
 | --- | --- |
-| CSV Table | The table shown, for spreadsheets (semicolon separated, UTF-8) |
-| Text | Both tables as plain text |
-| HTML | Both tables for a web browser |
-| XML | Both tables as machine-readable values |
+| **CSV Table…** | The table shown now, for a spreadsheet (separated by semicolons, UTF-8) |
+| **Text…** | Both tables as plain text |
+| **HTML…** | Both tables for a web browser |
+| **XML…** | Both tables for other programs |
+
+Enter the file name, choose the folder by **Browse…** and click **Save File**.
+
+### When something does not work
+
+| What you see | What to do |
+| --- | --- |
+| *Analyzing the document…* | A large document takes a moment, wait |
+| *Save the document first* instead of the file size | The document has unsaved changes, so the size of the new file is not known yet. Save it (Ctrl+S) |
+| *The statistics could not be computed* | The message says why; the document is probably damaged |
+
+A locked document and a document with restrictions have statistics too. To look at a single object use the [Object Inspector](/help/tool-review-object-inspector).
 
 ### Command line
 
-PdfTool writes the same statistics: `pdftool statistics input.pdf`.
+`pdftool statistics input.pdf` writes the same statistics.
+
+### Assistants
+
+An AI assistant can read the statistics and save them, see [What assistants can do](/help/ai-tools).

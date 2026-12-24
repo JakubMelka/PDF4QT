@@ -523,32 +523,15 @@ void PDFAppToolDocumentPage::onCloseRequested(const PDFAppToolCloseRequest& requ
     //    (PDFAppDocument::setSavedAs with the written version);
     //  - a question of the save (the file dialog of a document without a file or of Save As, the question of a signed
     //    document) is shown without an event loop: the navigation goes on and the next tool opens under it.
+    //  - a file, which has become read-only or is gone since the question (R3-4), does not refuse the command: the
+    //    saver says why and offers Save As (PDFAppDocumentSaver::canSave).
     // The slots of the save may close the tab or this page: nothing more then.
     if (requestCopy.reason == PDFAppToolCloseRequest::Reason::Accepted && !requestCopy.saveCommandId.isEmpty())
     {
-        const bool isSaveStarted = tab->executeCommand(requestCopy.saveCommandId);
+        tab->executeCommand(requestCopy.saveCommandId);
         if (!tab || PDFDeferredDeletion::isRetired(this))
         {
             return;
-        }
-
-        // R3-4: the command Save refused the kept result (the file has become read-only, or is gone, since the
-        // question): the flow of the application for a file, which cannot be written, as the close of a tab saves -
-        // the saver says why and offers Save As (PDFAppDocumentSaver::save, its error dialog). Nothing for a document
-        // without changes, a locked one or a save already running (the refusal is no question of the file then).
-        if (!isSaveStarted && requestCopy.saveCommandId == PDFAppCommands::save())
-        {
-            PDFAppDocumentFileCommandHandler* handler = PDFAppDocumentFileCommandHandler::find(tab);
-            const PDFAppDocumentSaver* saver = handler ? handler->getSaver() : nullptr;
-            const PDFAppDocument* document = tab->getDocument();
-            if (saver && document && document->isReady() && document->isModified() && !document->isLocked() && !saver->isRunning())
-            {
-                handler->save();
-                if (!tab || PDFDeferredDeletion::isRetired(this))
-                {
-                    return;
-                }
-            }
         }
     }
 

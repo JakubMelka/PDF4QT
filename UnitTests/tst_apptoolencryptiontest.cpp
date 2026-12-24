@@ -189,6 +189,27 @@ public:
         return tab;
     }
 
+    /// Opens a document, which asks for a password, by the password typed into its screen
+    static pdf::PDFAppDocumentTab* openByPassword(AppToolShellFixture& fixture, const QString& filePath, const QString& password)
+    {
+        pdf::PDFAppDocumentTab* tab = filePath.isEmpty() ? nullptr : fixture.open(filePath);
+        if (!tab || !AppToolShellFixture::waitFor([tab]() { return tab->getDocument()->getState() == pdf::PDFAppDocumentState::PasswordRequired; }))
+        {
+            return nullptr;
+        }
+        AppToolShellFixture::settle();
+        pdf::PDFAppDocumentStateScreen* screen = tab->getStateScreen();
+        screen->getPasswordField()->setFocus();
+        QTest::keyClicks(screen->getPasswordField(), password);
+        QTest::mouseClick(screen->getOpenButton(), Qt::LeftButton);
+        if (!AppToolShellFixture::waitFor([tab]() { return tab->getDocument()->isReady(); }))
+        {
+            return nullptr;
+        }
+        AppToolShellFixture::settle();
+        return tab;
+    }
+
     /// Opens the tool and, for an encrypted document, answers the owner password dialog of its
     /// entry (430:2709) by owner()
     static PDFDocumentToolShell* openTool(AppToolShellFixture& fixture, pdf::PDFAppDocumentTab* tab, const QString& toolId)
@@ -824,6 +845,77 @@ void AppToolEncryptionPackages::registerPasswordCases(std::vector<AppToolEncrypt
         QVERIFY(shell->getToolbar()->getConfirmButton()->isEnabled());
         QCOMPARE(H::rows(gui->getSummaryRows()).at(2), QStringLiteral("Open password: Required"));
         QCOMPARE(gui->getRunParameters().value(QString::fromLatin1(Tool::PARAMETER_OPEN_PASSWORD)).toString(), QStringLiteral("Open-Password-2026"));
+    } });
+
+    // The review of the manual (D6-3, D6-10): the tool starts from what the document has today. Nothing of its
+    // protection is lost because the user did not notice it
+    cases->push_back({ QStringLiteral("permissions-start-from-document"), []()
+    {
+        AppToolShellFixture fixture(QSize(1440, 960));
+        const auto isChecked = [](PDFAppToolGUIEncryption* gui, const char* parameter) { return gui->getPermissionList()->getRow(QString::fromLatin1(parameter))->isCheckBoxChecked(); };
+
+        // Table 22: bits 3 (print low) and 9 (fill forms) allowed, bits 4, 5, 6, 11 and 12 not; a user password
+        const uint32_t formsAndDraft = 0xFFFFFFFCu & ~uint32_t(0x0008u | 0x0010u | 0x0020u | 0x0400u | 0x0800u);
+        const QString userPassword = QStringLiteral("user-secret");
+        pdf::PDFAppDocumentTab* tab = H::openByPassword(fixture, H::encrypted(fixture.folder(), QStringLiteral("Restricted.pdf"), formsAndDraft, userPassword), userPassword);
+        QVERIFY(tab);
+        PDFDocumentToolShell* shell = H::openTool(fixture, tab, QString::fromLatin1(Tool::TOOL_ID_PERMISSIONS));
+        PDFAppToolGUIEncryption* gui = H::gui(shell);
+        QVERIFY(gui);
+        QVERIFY(isChecked(gui, Tool::PARAMETER_PRINT_LOW));
+        QVERIFY(!isChecked(gui, Tool::PARAMETER_PRINT_HIGH));
+        QVERIFY(!isChecked(gui, Tool::PARAMETER_MODIFY));
+        QVERIFY(!isChecked(gui, Tool::PARAMETER_ASSEMBLE));
+        QVERIFY(!isChecked(gui, Tool::PARAMETER_ANNOTATE));
+        QVERIFY(isChecked(gui, Tool::PARAMETER_FILL_FORMS));
+        QVERIFY(!isChecked(gui, Tool::PARAMETER_COPY));
+        QCOMPARE(H::rows(gui->getReadersRows()).at(1), QStringLiteral("Printing: Low resolution"));
+
+        // The document asks for a password: so will the result, and a new one is asked for
+        QVERIFY(gui->getRequireOpenCheck()->isChecked());
+        QVERIFY(gui->getOpenPasswordCard()->isVisible());
+        QVERIFY(!gui->getOpenLostCallout()->isVisible());
+        QVERIFY(!shell->getModel()->canUndo());
+
+        // Unchecked: the notice says what is lost, instead of the usual hint
+        gui->getRequireOpenCheck()->click();
+        AppToolShellFixture::settle();
+        QVERIFY(!gui->getOpenPasswordCard()->isVisible());
+        QVERIFY(gui->getOpenLostCallout()->isVisible());
+        QVERIFY(!gui->getRequireOpenHint()->isVisible());
+        QCOMPARE(gui->getOpenLostCallout()->getTitleLabel()->text(), QStringLiteral("The document will open without a password"));
+        QCOMPARE(gui->getOpenLostCallout()->getTextLabel()->text(), QStringLiteral("It asks for a password now. The result will not: anyone can open it and do what is allowed here."));
+        fixture.screenshot(QStringLiteral("permissions-open-password-lost"));
+
+        // Undo brings the check box back too
+        shell->getModel()->undo();
+        AppToolShellFixture::settle();
+        QVERIFY(gui->getRequireOpenCheck()->isChecked());
+        QVERIFY(gui->getOpenPasswordCard()->isVisible());
+        QVERIFY(!gui->getOpenLostCallout()->isVisible());
+        shell->cancel();
+        AppToolShellFixture::settle();
+
+        // A document with a password but without restrictions: the last values (here the default View and print)
+        const uint32_t everything = 0xFFFFFFFCu;
+        pdf::PDFAppDocumentTab* openTab = H::openByPassword(fixture, H::encrypted(fixture.folder(), QStringLiteral("Password.pdf"), everything, userPassword), userPassword);
+        QVERIFY(openTab);
+        shell = H::openTool(fixture, openTab, QString::fromLatin1(Tool::TOOL_ID_PERMISSIONS));
+        gui = H::gui(shell);
+        QVERIFY(gui);
+        QCOMPARE(H::menuButton(shell, QStringLiteral("preset"))->text(), QStringLiteral("Preset: View and print"));
+        QVERIFY(gui->getRequireOpenCheck()->isChecked());
+        shell->cancel();
+        AppToolShellFixture::settle();
+
+        // A plain document: nothing is lost, the usual hint
+        pdf::PDFAppDocumentTab* plainTab = H::openReady(fixture, AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Plain.pdf"), 1));
+        shell = H::openTool(fixture, plainTab, QString::fromLatin1(Tool::TOOL_ID_PERMISSIONS));
+        gui = H::gui(shell);
+        QVERIFY(gui);
+        QVERIFY(!gui->getRequireOpenCheck()->isChecked());
+        QVERIFY(gui->getRequireOpenHint()->isVisible());
+        QVERIFY(!gui->getOpenLostCallout()->isVisible());
     } });
 
     // 433:5671 nothing to remove, 433:5022 the changes of a document with Printing only

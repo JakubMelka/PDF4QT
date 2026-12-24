@@ -465,10 +465,9 @@ void AppToolOcrSettingsTest::previewTellsKeptImages()
     QVERIFY(dialog->getFactsLabel()->text().contains(QStringLiteral("keeps it as it is")));
     QCOMPARE(shown.keptImages, 1);
     QVERIFY(dialog->getHintLabel()->text().startsWith(pdf::PDFAppOcrCompressionPreviewDialog::getKeptImagesText(1)));
-    QVERIFY(dialog->getHintLabel()->text().startsWith(QStringLiteral("1 images of this page stay as they are: ")) ||
-            dialog->getHintLabel()->text().startsWith(QStringLiteral("1 image of this page stay as they are: ")));
+    QVERIFY(dialog->getHintLabel()->text().startsWith(QStringLiteral("1 image of this page stays as it is: ")));
 
-    // "Confirm for 1 Pages" stays the count of the pages the confirmation covers
+    // "Confirm for 1 Page" stays the count of the pages the confirmation covers
     QCOMPARE(dialog->getConfirmButton()->text(), pdf::PDFAppOcrCompressionPreviewDialog::getConfirmText(1));
     dialog->reject();
     AppToolShellFixture::settle();
@@ -1029,6 +1028,14 @@ void AppToolOcrSettingsTest::cardTextsNotices()
     QCOMPARE(content.title, QStringLiteral("Quality models are not installed"));
     QCOMPARE(content.text, QStringLiteral("Czech (ces) and English (eng). PDF4QT does not fall back to the Fast models."));
     QVERIFY(content.hasManageButton);
+
+    // The review of the manual, D4-1: the Fast set itself is missing - the text never says that the missing
+    // models are not used instead of themselves
+    content = Texts::createMissingModels(pdf::PDFOCRModelProfile::Fast, { QStringLiteral("Czech (ces)") });
+    QCOMPARE(content.title, QStringLiteral("Fast models are not installed"));
+    QCOMPARE(content.text, QStringLiteral("Czech (ces). PDF4QT does not use models of another quality instead."));
+    content = Texts::createProfileMissingModels(QStringLiteral("Old books"), pdf::PDFOCRModelProfile::Fast, { QStringLiteral("German (deu)") });
+    QCOMPARE(content.text, QStringLiteral("German (deu) · Fast. PDF4QT does not use models of another quality instead."));
 
     // Frames convert-ocr-profile-missing-models, -profile-other-engine
     content = Texts::createProfileMissingModels(QStringLiteral("Old books"), pdf::PDFOCRModelProfile::Best, { QStringLiteral("German (deu)") });
@@ -2079,11 +2086,11 @@ void AppToolOcrSettingsTest::cardInPhases()
     QCOMPARE(card->getContent().id, QStringLiteral("result"));
     QCOMPARE(card->getTitleLabel()->text(), QStringLiteral("Stopped after 16 s"));
     QCOMPARE(card->getRows()[0]->getTitle(), QStringLiteral("5 words on 2 pages"));
-    QCOMPARE(card->getRows().back()->getTitle(), QStringLiteral("1 pages not recognized yet"));
+    QCOMPARE(card->getRows().back()->getTitle(), QStringLiteral("1 page not recognized yet"));
 
     // Owner 2026-12-18 (frame 53): the card has no button of its own, the row button under it recognizes the rest
     QVERIFY(!card->findChild<QPushButton*>(QStringLiteral("ocrRecognizeRemaining")));
-    QCOMPARE(panel->getAgainButton()->text(), QStringLiteral("Recognize Remaining 1 Pages"));
+    QCOMPARE(panel->getAgainButton()->text(), QStringLiteral("Recognize Remaining Page"));
     QVERIFY(!panel->getAgainButton()->isHidden());
     QVERIFY(!progressCard);
 
@@ -2159,7 +2166,7 @@ void AppToolOcrSettingsTest::cardRemainingAndFailedPages()
     const auto failedRow = std::find_if(rows.cbegin(), rows.cend(), [](const pdf::PDFTileRow* row) { return row->objectName() == QStringLiteral("ocrResultFailed"); });
     QVERIFY(failedRow != rows.cend());
     QCOMPARE((*failedRow)->getDescription(), QStringLiteral("Page 3: damaged image"));
-    QCOMPARE((*failedRow)->getLinkText(), QStringLiteral("Select only the 1 failed pages"));
+    QCOMPARE((*failedRow)->getLinkText(), QStringLiteral("Select only the failed page"));
     Q_EMIT (*failedRow)->linkClicked();
     QCOMPARE(state->getCheckedPages(), std::set<pdf::PDFInteger>({ 2 }));
     QCOMPARE(workspace.getCurrentPage(), pdf::PDFInteger(2));
@@ -2215,7 +2222,7 @@ void AppToolOcrSettingsTest::cardRestoredErrorIsNoFailure()
     const auto failedRow = std::find_if(rows.cbegin(), rows.cend(), [](const pdf::PDFTileRow* row) { return row->objectName() == QStringLiteral("ocrResultFailed"); });
     QVERIFY(failedRow != rows.cend());
     QCOMPARE((*failedRow)->getDescription(), QStringLiteral("Page 3: damaged image"));
-    QCOMPARE((*failedRow)->getLinkText(), QStringLiteral("Select only the 1 failed pages"));
+    QCOMPARE((*failedRow)->getLinkText(), QStringLiteral("Select only the failed page"));
     Q_EMIT (*failedRow)->linkClicked();
     QCOMPARE(state->getCheckedPages(), std::set<pdf::PDFInteger>({ 2 }));
 
@@ -2642,7 +2649,7 @@ void AppToolOcrSettingsTest::cardOfPagesTheAnalysisSkipped()
     QVERIFY(card);
     pdf::PDFTileRow* skippedRow = findRow(card, QStringLiteral("ocrResultSkipped"));
     QVERIFY(skippedRow);
-    QCOMPARE(skippedRow->getTitle(), QStringLiteral("1 pages skipped (2)"));
+    QCOMPARE(skippedRow->getTitle(), QStringLiteral("1 page skipped (2)"));
 
     // The remaining pages: those of {1, 3} without a result (page 3 never ran)
     int expectedRemaining = 0;

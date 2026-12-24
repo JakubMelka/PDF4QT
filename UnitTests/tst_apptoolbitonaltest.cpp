@@ -49,6 +49,7 @@
 #include "pdfdocumenttool_bitonal.h"
 #include "pdfdocumenttoolguiregistry.h"
 #include "pdfdocumenttoolregistry.h"
+#include "pdfdrawwidget.h"
 #include "pdfmessagebox.h"
 #include "pdfthemeiconengine.h"
 #include "pdfthememanager.h"
@@ -636,7 +637,7 @@ void AppToolBitonalTest::partialResultQuestion()
     QCOMPARE(question->objectName(), QStringLiteral("bitonalPartialResultQuestion"));
     const QStringList texts = H::labelTexts(question);
     QVERIFY2(texts.contains(QStringLiteral("Convert to Black & White")), qPrintable(texts.join(QLatin1Char('|'))));
-    QVERIFY2(texts.contains(QStringLiteral("1 of 2 items could not be converted and they are left unchanged. Do you want to use the partially converted document?")), qPrintable(texts.join(QLatin1Char('|'))));
+    QVERIFY2(texts.contains(QStringLiteral("1 of 2 items could not be converted and it is left unchanged. Do you want to use the partially converted document?")), qPrintable(texts.join(QLatin1Char('|'))));
     QVERIFY2(texts.contains(QStringLiteral("Not converted: image 2 (cannot be read)")), qPrintable(texts.join(QLatin1Char('|'))));
     QPushButton* discardButton = question->findChild<QPushButton*>(QStringLiteral("bitonalPartialDiscard"));
     QPushButton* useButton = question->findChild<QPushButton*>(QStringLiteral("bitonalPartialUse"));
@@ -771,6 +772,44 @@ void AppToolBitonalTest::canvasIsTheComparison()
     QVERIFY(!view->isPageShown(9));
     QTest::mouseClick(longGui->getComparison()->getShowOnPageButton(), Qt::LeftButton);
     QVERIFY(AppToolShellFixture::waitFor([view]() { return view->isPageShown(9) && !view->isPageShown(0); }));
+
+    // The review of the manual, D5-2: the user sees the page - the pages of the document are in the place of the
+    // comparison, a bar names the page and leads back
+    QVERIFY(view->getPdfWidget()->isVisible());
+    QVERIFY(!longGui->getComparison()->isVisible());
+    const pdf::PDFAppInfoBarRequest* bar = view->findInfoBar(QStringLiteral("tool-show-on-page"));
+    QVERIFY(bar);
+    QCOMPARE(bar->title, QStringLiteral("Page 10 of the document"));
+    QCOMPARE(bar->actions.size(), size_t(1));
+    // The text of the page is really drawn there (the page has black text on white paper)
+    QVERIFY(AppToolShellFixture::waitFor([view]()
+    {
+        const QImage image = view->getPdfWidget()->grab().toImage();
+        int darkPixels = 0;
+        for (int y = 0; y < image.height(); ++y)
+        {
+            for (int x = image.width() / 10; x < image.width() * 9 / 10; ++x)
+            {
+                darkPixels += qGray(image.pixel(x, y)) < 60 ? 1 : 0;
+            }
+        }
+        return darkPixels > 100;
+    }));
+    fixture.screenshot(QStringLiteral("show-on-page-bitonal"));
+    Q_EMIT view->infoBarActionTriggered(bar->id, bar->actions.front().id);
+    AppToolShellFixture::settle();
+    QVERIFY(longGui->getComparison()->isVisible());
+    QVERIFY(!view->getPdfWidget()->isVisible());
+    QVERIFY(!view->findInfoBar(QStringLiteral("tool-show-on-page")));
+
+    // Another item goes back to its comparison too
+    QTest::mouseClick(longGui->getComparison()->getShowOnPageButton(), Qt::LeftButton);
+    AppToolShellFixture::settle();
+    QVERIFY(!longGui->getComparison()->isVisible());
+    longGui->selectItems({ 3 });
+    AppToolShellFixture::settle();
+    QVERIFY(longGui->getComparison()->isVisible());
+    QVERIFY(!view->findInfoBar(QStringLiteral("tool-show-on-page")));
 }
 
 void AppToolBitonalTest::imagesSourceHead()

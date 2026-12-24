@@ -321,7 +321,7 @@ bool PDFDocumentToolFileOutput::createFileNames(std::vector<File>* files, const 
         }
         else
         {
-            error = tr("%Ln files would have the same name as another file", nullptr, int(duplicates.size()));
+            error = tr("%1 would have the same name as another file").arg(PDFDocumentToolFormat::formatFileCount(qint64(duplicates.size())));
         }
         return false;
     }
@@ -481,7 +481,7 @@ PDFDocumentToolResult PDFDocumentToolFileOutput::writeFiles(const PDFDocumentToo
     }
     if (linksRemoved > 0)
     {
-        result.facts.push_back({ QStringLiteral("links"), tr("Links"), tr("%Ln links to other files removed", nullptr, int(linksRemoved)) });
+        result.facts.push_back({ QStringLiteral("links"), tr("Links"), linksRemoved == 1 ? tr("1 link to another file removed") : tr("%Ln links to other files removed", nullptr, int(linksRemoved)) });
     }
     if (isDocumentPartsRemoved)
     {
@@ -648,6 +648,12 @@ std::optional<std::vector<PDFDocumentToolFileOutput::File>> PDFDocumentToolSplit
 
         std::vector<PDFOutlineBreakPoints::Bookmark> chosen;
         const QString bookmarksText = parameters.value(Helper::name(PARAMETER_BOOKMARKS)).toString().trimmed();
+        if (bookmarksText.isEmpty() && parameters.contains(Helper::name(PARAMETER_BOOKMARKS)))
+        {
+            // No bookmark is chosen; only a missing parameter has its default (the top level)
+            error = tr("Check at least one bookmark.");
+            return std::nullopt;
+        }
         if (bookmarksText.isEmpty() || bookmarksText == QLatin1String(BOOKMARKS_TOP_LEVEL))
         {
             for (const PDFOutlineBreakPoints::Bookmark& bookmark : allBookmarks)

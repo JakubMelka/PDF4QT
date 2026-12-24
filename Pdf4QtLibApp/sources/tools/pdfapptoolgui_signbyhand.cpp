@@ -281,9 +281,12 @@ void PDFAppToolGUISignByHand::updateParts()
     }
     if (m_drawingPart)
     {
-        // 435:8908 / 435:8619: the hint of the canvas
-        m_drawingPart->setCanvasHintText(hasElements ? tr("Drag elements to move them · the handles resize · double-click a text label to edit it")
-                                                     : tr("Pick a tool in the toolbar, then click or drag on the page"));
+        // 435:8908 / 435:8619: the hint of the canvas; a picked tool says how it is drawn (no frame, D6-8 of the
+        // review of the manual: a rectangle is two clicks, never a drag)
+        const QString usage = m_drawingPart->getActiveUsage();
+        const QString hint = hasElements ? tr("Drag elements to move them · the handles resize · double-click a text label to edit it")
+                                         : tr("Pick a tool in the toolbar, then draw on the page");
+        m_drawingPart->setCanvasHintText(usage.isEmpty() ? hint : usage);
     }
 }
 

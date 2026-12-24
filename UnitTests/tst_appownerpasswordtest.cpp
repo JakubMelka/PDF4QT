@@ -36,6 +36,7 @@
 #include "apptoolshellfixture.h"
 
 #include "pdfappannotatecommands.h"
+#include "pdfappannotatepanels.h"
 #include "pdfappannotationcontroller.h"
 #include "pdfappannotationcreator.h"
 #include "pdfappcommand.h"
@@ -46,6 +47,7 @@
 #include "pdfappdocumentpermissions.h"
 #include "pdfappdocumentpropertiespage.h"
 #include "pdfappdocumenttab.h"
+#include "pdfappdocumenttoolbar.h"
 #include "pdfappdocumentview.h"
 #include "pdfappformcontroller.h"
 #include "pdfappmainwindow.h"
@@ -69,6 +71,7 @@
 #include "pdfdocumenttoolregistry.h"
 #include "pdfdocumentwriter.h"
 #include "pdffluentwidgets.h"
+#include "pdfcomponentbadges.h"
 #include "pdfmessagebox.h"
 #include "pdfsecurityhandler.h"
 #include "pdfthememanager.h"
@@ -423,6 +426,7 @@ private Q_SLOTS:
     void rotateAsksOwnerPassword();
     void toolContinuesAfterUnlock();
     void annotationsAndForm();
+    void insertPanelAsksOwnerPassword();
     void propertiesUnlock();
     void mergeInputOfUnlockedTab();
     void mcpRefusalAndUnlock();
@@ -967,6 +971,98 @@ void AppOwnerPasswordTest::annotationsAndForm()
     QVERIFY(controller->isAnnotationEditingAllowed());
     QVERIFY(controller->isFormFillingAllowed());
     QVERIFY(QTest::qWaitFor([view]() { return view->findInfoBar(pdf::PDFAppFormController::getRestrictedBarId()) == nullptr; }, 10000 * AppDocumentFixture::getTimeoutFactor()));
+}
+
+void AppOwnerPasswordTest::insertPanelAsksOwnerPassword()
+{
+    // The review of the manual, D2-1: in a document restricted by its author every tile of the panel Insert,
+    // which the owner password can allow, is enabled and asks for it - the sticky notes, the stamps and Page
+    // numbers as Text box and the shapes do. After the unlock the same tile starts its tool.
+    AppToolShellFixture fixture;
+    pdf::PDFAppDocumentTab* tab = H::openReady(fixture, H::sample(fixture.folder(), QStringLiteral("6")));
+    QVERIFY(tab);
+    pdf::PDFAppDocument* document = tab->getDocument();
+    pdf::PDFAppDocumentToolbar* toolbar = tab->getView()->getToolbar();
+    pdf::PDFAppAnnotationCreator* creator = pdf::PDFAppAnnotateCommandHandler::findCreator(tab->getView());
+    QVERIFY(creator);
+    QVERIFY(!tab->getView()->getAnnotationController()->isAnnotationEditingAllowed());
+
+    auto openInsert = [toolbar]()
+    {
+        pdf::PDFAppInsertPanel* insert = qobject_cast<pdf::PDFAppInsertPanel*>(toolbar->openPanel(pdf::PDFAppDocumentToolbar::Panel::Insert));
+        AppDocumentFixture::settle();
+        return insert;
+    };
+
+    pdf::PDFAppInsertPanel* insert = openInsert();
+    QVERIFY(insert && insert->isVisible());
+    QVERIFY(insert->getCommandButton(pdf::PDFAppCommands::insertTextBox())->isEnabled());
+    QVERIFY(insert->getStickyNoteTile(pdf::TextAnnotationIcon::Key)->isEnabled());
+    QVERIFY(insert->getStampChip(pdf::Stamp::Draft)->isEnabled());
+    QVERIFY(insert->getPageNumbersTile()->isEnabled());
+
+    // A sticky note and a stamp: the dialog of the owner password, no tool
+    for (QAbstractButton* tile : { static_cast<QAbstractButton*>(insert->getStickyNoteTile(pdf::TextAnnotationIcon::Key)), static_cast<QAbstractButton*>(insert->getStampChip(pdf::Stamp::Draft)) })
+    {
+        insert = openInsert();
+        QVERIFY(insert && insert->isVisible());
+        tile->click();
+        AppDocumentFixture::settle();
+        QPointer<pdf::PDFAppPasswordDialog> dialog = H::findOwnerDialog(document);
+        QVERIFY2(dialog, qPrintable(tile->accessibleName()));
+        QVERIFY(dialog->getText().contains(QStringLiteral("adding and changing annotations")));
+        QCOMPARE(creator->getActiveKind(), pdf::PDFAppAnnotationToolKind::None);
+        dialog->reject();
+        AppDocumentFixture::settle();
+        QVERIFY(!dialog);
+    }
+
+    // Page numbers change the content of the pages (bit 4 of Table 22), which this document allows: the tool opens
+    // without a question
+    insert = openInsert();
+    QVERIFY(insert && insert->isVisible());
+    insert->getPageNumbersTile()->click();
+    AppToolShellFixture::settle();
+    pdf::PDFDocumentToolShell* shell = AppToolShellFixture::getShell(tab);
+    QVERIFY(shell);
+    QCOMPARE(shell->getCatalogEntry()->getId(), QStringLiteral("edit.page-numbers"));
+    QVERIFY(!shell->getPermissionDialog());
+    shell->cancel();
+    AppToolShellFixture::settle();
+    QVERIFY(!AppToolShellFixture::getShell(tab));
+
+    // Unlocked: the stamp is placed at once
+    insert = openInsert();
+    QVERIFY(insert && insert->isVisible());
+    insert->getStampChip(pdf::Stamp::Draft)->click();
+    AppDocumentFixture::settle();
+    QPointer<pdf::PDFAppPasswordDialog> dialog = H::findOwnerDialog(document);
+    QVERIFY(dialog);
+    H::unlock(dialog, H::owner());
+    AppDocumentFixture::settle();
+    QVERIFY(document->isOwnerUnlocked());
+    insert = openInsert();
+    QVERIFY(insert && insert->isVisible());
+    insert->getStampChip(pdf::Stamp::Draft)->click();
+    QTRY_COMPARE(creator->getActiveKind(), pdf::PDFAppAnnotationToolKind::Stamp);
+    QVERIFY(!H::findOwnerDialog(document));
+
+    // Without bit 4 as well: the tile stays enabled, the tool asks at its entry and Cancel closes it
+    const QString source = AppDocumentSamples::simple(fixture.folder(), QStringLiteral("source-modify.pdf"), 2);
+    pdf::PDFAppDocumentTab* second = H::openReady(fixture, H::encryptFile(source, fixture.folder(), QStringLiteral("restricted-modify.pdf"), H::createHandler(QStringLiteral("6"), H::restrictedBits() & ~uint32_t(0x0008u))));
+    QVERIFY(second);
+    insert = qobject_cast<pdf::PDFAppInsertPanel*>(second->getView()->getToolbar()->openPanel(pdf::PDFAppDocumentToolbar::Panel::Insert));
+    AppDocumentFixture::settle();
+    QVERIFY(insert && insert->getPageNumbersTile()->isEnabled());
+    insert->getPageNumbersTile()->click();
+    AppToolShellFixture::settle();
+    shell = AppToolShellFixture::getShell(second);
+    QVERIFY(shell);
+    dialog = qobject_cast<pdf::PDFAppPasswordDialog*>(shell->getPermissionDialog());
+    QVERIFY(dialog && dialog->isVisible());
+    QTest::mouseClick(dialog->getCancelButton(), Qt::LeftButton);
+    AppToolShellFixture::settle();
+    QVERIFY(!AppToolShellFixture::getShell(second));
 }
 
 void AppOwnerPasswordTest::propertiesUnlock()

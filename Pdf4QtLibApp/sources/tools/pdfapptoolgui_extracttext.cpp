@@ -1117,7 +1117,8 @@ void PDFAppToolGUIExtractText::updateRows()
         const qint64 pagesWithoutText = data.value(QStringLiteral("pagesWithoutText")).toInteger();
         m_noTextCallout->setVisible(hasPreview && pagesWithoutText > 0);
         m_noTextCallout->setTexts(Helper::getNoTextTitle(pagesWithoutText),
-                                  tr("They are most likely scanned images. Nothing can be extracted from them, so they are left out of the result."));
+                                  pagesWithoutText == 1 ? tr("It is most likely a scanned image. Nothing can be extracted from it, so it is left out of the result.")
+                                                        : tr("They are most likely scanned images. Nothing can be extracted from them, so they are left out of the result."));
     }
 }
 

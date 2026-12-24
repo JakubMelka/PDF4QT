@@ -84,7 +84,7 @@ std::optional<PDFDocumentToolInsertBase::Placement> PDFDocumentToolInsertBase::r
     const bool isBeforeOrAfter = placement.positionId == QLatin1String(POSITION_BEFORE) || placement.positionId == QLatin1String(POSITION_AFTER);
     if (isBeforeOrAfter && (placement.pageNumber < 1 || placement.pageNumber > pageCount))
     {
-        error = tr("Page %1 does not exist – the document has %Ln pages.", nullptr, int(pageCount)).arg(placement.pageNumber);
+        error = tr("Page %1 does not exist – the document has %2.").arg(placement.pageNumber).arg(PDFDocumentToolFormat::formatPageCount(pageCount));
         return std::nullopt;
     }
 
@@ -396,14 +396,14 @@ PDFDocumentToolResult PDFDocumentToolInsertBase::execute(const PDFDocumentToolCo
 
     PDFDocumentToolResult result;
     result.facts.push_back(createInsertedFact(*plan, statistics.insertedPageCount, *placement));
-    result.facts.push_back({ QStringLiteral("document"), tr("Document"), tr("%Ln pages (was %1)", nullptr, int(pageCount)).arg(pageCountBefore) });
+    result.facts.push_back({ QStringLiteral("document"), tr("Document"), tr("%1 (was %2)").arg(PDFDocumentToolFormat::formatPageCount(pageCount)).arg(pageCountBefore) });
     if (statistics.replacedPageCount > 0)
     {
-        result.facts.push_back({ QStringLiteral("replaced"), tr("Replaced"), tr("%Ln pages · %1", nullptr, int(statistics.replacedPageCount)).arg(PDFDocumentPageOperations::formatPageNumbers(placement->replacedPages)) });
+        result.facts.push_back({ QStringLiteral("replaced"), tr("Replaced"), tr("%1 · %2").arg(PDFDocumentToolFormat::formatPageCount(statistics.replacedPageCount), PDFDocumentPageOperations::formatPageNumbers(placement->replacedPages)) });
     }
     if (statistics.fieldsRenamed > 0)
     {
-        result.facts.push_back({ QStringLiteral("fieldsRenamed"), tr("Form fields"), tr("%Ln renamed (the names were used in the document)", nullptr, int(statistics.fieldsRenamed)) });
+        result.facts.push_back({ QStringLiteral("fieldsRenamed"), tr("Form fields"), statistics.fieldsRenamed == 1 ? tr("1 renamed (the name was used in the document)") : tr("%Ln renamed (the names were used in the document)", nullptr, int(statistics.fieldsRenamed)) });
     }
     if (statistics.signaturesRemoved > 0)
     {
@@ -444,7 +444,7 @@ PDFDocumentToolResult PDFDocumentToolInsertBase::execute(const PDFDocumentToolCo
     }
     if (!result.leftOutInputs.empty())
     {
-        result.facts.push_back({ QStringLiteral("leftOut"), tr("Not inserted"), tr("%Ln files could not be read", nullptr, int(result.leftOutInputs.size())) });
+        result.facts.push_back({ QStringLiteral("leftOut"), tr("Not inserted"), tr("%1 could not be read").arg(PDFDocumentToolFormat::formatFileCount(qint64(result.leftOutInputs.size()))) });
     }
 
     result.data.insert(QStringLiteral("insertedCount"), statistics.insertedPageCount);
@@ -819,7 +819,7 @@ std::optional<PDFDocumentToolInsertBase::InsertionPlan> PDFDocumentToolInsertPag
 PDFDocumentToolFact PDFDocumentToolInsertPages::createInsertedFact(const InsertionPlan& plan, qint64 insertedCount, const Placement& placement) const
 {
     Q_UNUSED(plan);
-    return { QStringLiteral("inserted"), tr("Inserted"), tr("%Ln pages %1", nullptr, int(insertedCount)).arg(getPlacementText(placement)) };
+    return { QStringLiteral("inserted"), tr("Inserted"), tr("%1 %2", "Inserted: 3 pages, after page 12").arg(PDFDocumentToolFormat::formatPageCount(insertedCount), getPlacementText(placement)) };
 }
 
 QString PDFDocumentToolInsertPages::getFileNameSuffix() const
@@ -875,7 +875,8 @@ std::optional<std::vector<PageRotation>> PDFDocumentToolAddImage::parseTurns(con
     const QStringList parts = text.trimmed().isEmpty() ? QStringList() : text.split(QLatin1Char(','));
     if (size_t(parts.size()) > count)
     {
-        *errorMessage = tr("The turns are given for %Ln images, there are %1.", nullptr, int(parts.size())).arg(count);
+        // More turns than images: at least 2 of them
+        *errorMessage = (count == 1 ? tr("The turns are given for %Ln images, there is %1.", nullptr, int(parts.size())) : tr("The turns are given for %Ln images, there are %1.", nullptr, int(parts.size()))).arg(count);
         return std::nullopt;
     }
     for (qsizetype i = 0; i < parts.size(); ++i)
@@ -1112,10 +1113,9 @@ std::optional<PDFDocumentToolInsertBase::InsertionPlan> PDFDocumentToolAddImage:
 PDFDocumentToolFact PDFDocumentToolAddImage::createInsertedFact(const InsertionPlan& plan, qint64 insertedCount, const Placement& placement) const
 {
     // 388:20121 "2 images after page 12"; a multi-page image gives more pages than images
-    // Both numbers of a multi-page image are counts, each one has its own %Ln
-    const QString images = tr("%Ln images", nullptr, int(plan.imageCount));
-    const QString text = plan.imageCount == insertedCount ? tr("%Ln images %1", nullptr, int(plan.imageCount)).arg(getPlacementText(placement))
-                                                          : tr("%Ln pages of %1 %2", nullptr, int(insertedCount)).arg(images, getPlacementText(placement));
+    const QString images = PDFDocumentToolFormat::formatImageCount(plan.imageCount);
+    const QString text = plan.imageCount == insertedCount ? tr("%1 %2", "Added: 2 images, after page 12").arg(images, getPlacementText(placement))
+                                                          : tr("%1 of %2 %3", "Added: 5 pages, 2 images, after page 12").arg(PDFDocumentToolFormat::formatPageCount(insertedCount), images, getPlacementText(placement));
     return { QStringLiteral("added"), tr("Added"), text };
 }
 

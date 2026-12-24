@@ -2026,16 +2026,16 @@ void PDFAppToolGUICompare::fillResultInput(PDFAppToolResultInput* input) const
         switch (m_exportFacts.view)
         {
             case PDFDiffReportView::Original:
-                pagesText = tr("%Ln original pages", nullptr, m_exportFacts.originalPageCount);
+                pagesText = m_exportFacts.originalPageCount == 1 ? tr("1 original page") : tr("%Ln original pages", nullptr, m_exportFacts.originalPageCount);
                 break;
             case PDFDiffReportView::Revised:
-                pagesText = tr("%Ln revised pages", nullptr, m_exportFacts.revisedPageCount);
+                pagesText = m_exportFacts.revisedPageCount == 1 ? tr("1 revised page") : tr("%Ln revised pages", nullptr, m_exportFacts.revisedPageCount);
                 break;
             case PDFDiffReportView::Overlay:
-                pagesText = tr("%Ln page pairs, overlaid", nullptr, m_exportFacts.pairCount);
+                pagesText = m_exportFacts.pairCount == 1 ? tr("1 page pair, overlaid") : tr("%Ln page pairs, overlaid", nullptr, m_exportFacts.pairCount);
                 break;
             case PDFDiffReportView::SideBySide:
-                pagesText = tr("%Ln page pairs, side by side", nullptr, m_exportFacts.pairCount);
+                pagesText = m_exportFacts.pairCount == 1 ? tr("1 page pair, side by side") : tr("%Ln page pairs, side by side", nullptr, m_exportFacts.pairCount);
                 break;
         }
         input->title = tr("Comparison report is ready");
@@ -2045,7 +2045,7 @@ void PDFAppToolGUICompare::fillResultInput(PDFAppToolResultInput* input) const
         input->isFileOpenChecked = true;
         input->statusText = tr("The comparison report is ready to be saved.");
         input->result.facts.push_back({ QStringLiteral("pages"), tr("Pages"), pagesText });
-        input->result.facts.push_back({ QStringLiteral("differences"), tr("Differences"), tr("%Ln marked as annotations", nullptr, count) });
+        input->result.facts.push_back({ QStringLiteral("differences"), tr("Differences"), count == 1 ? tr("1 marked as an annotation") : tr("%Ln marked as annotations", nullptr, count) });
         input->result.facts.push_back({ QStringLiteral("annotation"), tr("Annotation"), tr("Colored polygon with the description") });
     }
     else if (m_exportKind == ExportKind::Xml)
@@ -2057,9 +2057,9 @@ void PDFAppToolGUICompare::fillResultInput(PDFAppToolResultInput* input) const
         input->fileOpenText = QString();
         input->isFileOpenChecked = false;
         input->statusText = tr("The list of differences is ready to be saved.");
-        input->result.facts.push_back({ QStringLiteral("differences"), tr("Differences"), tr("%Ln shown differences", nullptr, count) });
+        input->result.facts.push_back({ QStringLiteral("differences"), tr("Differences"), count == 1 ? tr("1 shown difference") : tr("%Ln shown differences", nullptr, count) });
         input->result.facts.push_back({ QStringLiteral("content"), tr("Content"), tr("Type, pages and changed text") });
-        input->result.facts.push_back({ QStringLiteral("pageSequence"), tr("Page sequence"), tr("%Ln page pairs", nullptr, m_exportFacts.pairCount) });
+        input->result.facts.push_back({ QStringLiteral("pageSequence"), tr("Page sequence"), m_exportFacts.pairCount == 1 ? tr("1 page pair") : tr("%Ln page pairs", nullptr, m_exportFacts.pairCount) });
     }
     if (m_resultInputs.size() == SlotCount)
     {
@@ -2367,7 +2367,7 @@ QString PDFAppToolGUICompare::getDifferencesSummary() const
     pairs.erase(std::unique(pairs.begin(), pairs.end()), pairs.end());
     const size_t pairCount = pairs.size();
     const int countValue = int(qMin(count, size_t(std::numeric_limits<int>::max())));
-    return tr("%Ln differences", nullptr, countValue) + QLatin1Char(' ') + tr("on %Ln pages", nullptr, int(qMin(pairCount, size_t(std::numeric_limits<int>::max()))));
+    return (countValue == 1 ? tr("1 difference") : tr("%Ln differences", nullptr, countValue)) + QLatin1Char(' ') + tr("on %1").arg(PDFDocumentToolFormat::formatPageCount(qint64(pairCount)));
 }
 
 QString PDFAppToolGUICompare::getFilteredSummary() const
@@ -2380,7 +2380,9 @@ QString PDFAppToolGUICompare::getFilteredSummary() const
 
 QString PDFAppToolGUICompare::getPagesText() const
 {
-    return tr("%1 and %2 pages").arg(PDFAppLocale::formatNumber(qint64(getRangePages(OriginalSlot).size())), PDFAppLocale::formatNumber(qint64(getRangePages(RevisedSlot).size())));
+    const qint64 originalCount = qint64(getRangePages(OriginalSlot).size());
+    const qint64 revisedCount = qint64(getRangePages(RevisedSlot).size());
+    return (revisedCount == 1 ? tr("%1 and %2 page") : tr("%1 and %2 pages")).arg(PDFAppLocale::formatNumber(originalCount), PDFAppLocale::formatNumber(revisedCount));
 }
 
 QString PDFAppToolGUICompare::getStatusText() const
@@ -2471,7 +2473,7 @@ QString PDFAppToolGUICompare::getStatusText() const
             if (shown < total)
             {
                 // 492:104504 "12 differences shown, 2 hidden by the filter. Only pages with differences."
-                QString text = tr("%Ln differences shown", nullptr, Helper::toCount(shown)) + tr(", %Ln hidden by the filter.", nullptr, Helper::toCount(total - shown));
+                QString text = (shown == 1 ? tr("1 difference shown") : tr("%Ln differences shown", nullptr, Helper::toCount(shown))) + tr(", %Ln hidden by the filter.", nullptr, Helper::toCount(total - shown));
                 if (m_isOnlyChangedPages)
                 {
                     text += QLatin1Char(' ') + tr("Only pages with differences.");
@@ -2480,7 +2482,8 @@ QString PDFAppToolGUICompare::getStatusText() const
             }
 
             // 492:19314 "14 differences found on 6 pages. F6 next difference, Shift+F6 previous."
-            return tr("%Ln differences found", nullptr, Helper::toCount(shown)) + QLatin1Char(' ') + tr("on %Ln pages.", nullptr, Helper::toCount(Helper::getPagePairCount(m_shownResult))) + QLatin1Char(' ') +
+            return (shown == 1 ? tr("1 difference found") : tr("%Ln differences found", nullptr, Helper::toCount(shown))) + QLatin1Char(' ') +
+                   tr("on %1.").arg(PDFDocumentToolFormat::formatPageCount(qint64(Helper::getPagePairCount(m_shownResult)))) + QLatin1Char(' ') +
                    tr("F6 next difference, Shift+F6 previous.");
         }
         case Content::Running:
@@ -3265,7 +3268,7 @@ void PDFAppToolGUICompare::openChangePanel(Slot slot, QWidget* anchor)
             m_changePanel->addGroupCaption(tr("OPEN TABS"));
             hasCaption = true;
         }
-        PDFTileRow* row = m_changePanel->addRow(document->getTitle(), tr("%Ln pages", nullptr, Helper::toInt(document->getPageCount())), QStringLiteral("tab"), PDFTileRow::Kind::MenuItem);
+        PDFTileRow* row = m_changePanel->addRow(document->getTitle(), PDFDocumentToolFormat::formatPageCount(document->getPageCount()), QStringLiteral("tab"), PDFTileRow::Kind::MenuItem);
         row->setProperty(Helper::ROW_KEY, document->getId());
         if (other && other->kind == PDFAppToolInputKind::OpenTab && other->documentId == document->getId())
         {
@@ -3697,7 +3700,7 @@ void PDFAppToolGUICompare::updateChoice()
         if (input && isSlotComparable(Slot(slot)))
         {
             content.inputName = input->name;
-            QString details = tr("%Ln pages", nullptr, Helper::toInt(input->pageCount));
+            QString details = PDFDocumentToolFormat::formatPageCount(input->pageCount);
             if (input->kind == PDFAppToolInputKind::OpenTab)
             {
                 details += QStringLiteral(" · ") + (input->isModified ? tr("open tab, the working version is used") : tr("open tab"));
@@ -3733,7 +3736,7 @@ void PDFAppToolGUICompare::updateChoice()
                 PDFAppCompareSlotCard::OpenDocument row;
                 row.documentId = document->getId();
                 row.name = document->getTitle();
-                row.details = tr("%Ln pages", nullptr, Helper::toInt(document->getPageCount()));
+                row.details = PDFDocumentToolFormat::formatPageCount(document->getPageCount());
                 if (document->isModified())
                 {
                     // 492:18158 "25 pages · unsaved changes, the working version is used"
@@ -3989,10 +3992,10 @@ void PDFAppToolGUICompare::updateMenus()
         if (PDFTileRow* row = getMenuRow(QStringLiteral("filter-") + Helper::name(parameter)))
         {
             const int count = getCategoryCount(Helper::name(category));
-            QString description = tr("%Ln differences", nullptr, count);
+            QString description = count == 1 ? tr("1 difference") : tr("%Ln differences", nullptr, count);
             if (QLatin1String(category) == QLatin1String(PDFDocumentToolCompare::CATEGORY_PAGE_MOVEMENT))
             {
-                description = tr("%Ln differences – moved, added and removed pages", nullptr, count);
+                description = tr("%1 – moved, added and removed pages").arg(description);
             }
             row->setDescription(description);
             row->setEnabled(count > 0);

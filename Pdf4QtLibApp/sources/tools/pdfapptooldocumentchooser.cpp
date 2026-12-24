@@ -1096,7 +1096,8 @@ void PDFAppToolInputChooser::updateTexts()
     {
         // 531:3583
         const QString pagesText = pages == 1 ? tr("%Ln page", nullptr, pages) : tr("%Ln pages", nullptr, pages);
-        summary = tr("%Ln documents", nullptr, count) + QStringLiteral(" · ") + pagesText + QStringLiteral(" · ") + tr("drag the handles to change the order");
+        summary = count == 1 ? tr("%Ln document", nullptr, count) + QStringLiteral(" · ") + pagesText
+                             : tr("%Ln documents", nullptr, count) + QStringLiteral(" · ") + pagesText + QStringLiteral(" · ") + tr("drag the handles to change the order");
     }
     if (!m_message.isEmpty())
     {
@@ -1110,7 +1111,12 @@ void PDFAppToolInputChooser::updateTexts()
     if (m_openToolButton)
     {
         const bool isEnough = count >= m_rules.minimum && count <= m_rules.maximum;
-        m_openToolButton->setText(isEnough ? tr("Open %1 with %Ln Documents", nullptr, count).arg(title) : tr("Open %1").arg(title));
+        QString buttonText = tr("Open %1");
+        if (isEnough)
+        {
+            buttonText = count == 1 ? tr("Open %1 with %Ln Document", nullptr, count) : tr("Open %1 with %Ln Documents", nullptr, count);
+        }
+        m_openToolButton->setText(buttonText.arg(title));
         m_openToolButton->setEnabled(isEnough);
     }
 }

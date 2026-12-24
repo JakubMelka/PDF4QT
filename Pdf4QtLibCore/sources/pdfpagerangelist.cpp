@@ -137,7 +137,8 @@ std::optional<PDFPageRangeList> PDFPageRangeList::parse(const QString& text, PDF
             {
                 if (page < 1 || page > pageCount)
                 {
-                    error = tr("Page %1 does not exist – the document has %Ln pages", nullptr, int(qMin<PDFInteger>(pageCount, std::numeric_limits<int>::max()))).arg(page);
+                    error = (pageCount == 1 ? tr("Page %1 does not exist – the document has 1 page")
+                                            : tr("Page %1 does not exist – the document has %Ln pages", nullptr, int(qMin<PDFInteger>(pageCount, std::numeric_limits<int>::max())))).arg(page);
                     return std::nullopt;
                 }
             }

@@ -540,7 +540,23 @@ void PDFDocumentToolShell::markInteractiveUse()
 void PDFDocumentToolShell::recordInteractiveUse()
 {
     // Only an opening, which has been entered and not left yet; never from the destructor (its tab is not whole)
-    if (m_isUseRecorded || m_isDestroying || m_state == State::Created || m_state == State::Closed || !m_gui || !m_gui->isInteractive())
+    if (m_isDestroying || m_state == State::Created || m_state == State::Closed || !m_gui || !m_gui->isInteractive())
+    {
+        return;
+    }
+
+    // An interactive tool has no accepted result: what the user has set there is remembered when the tool is left
+    // (the review of the manual, D7-2), without the values which belong to the document (setStored(false), getLastValues)
+    const bool isChanged = m_model && m_model->getRecordedStepCount() > 0;
+    if (isChanged)
+    {
+        const PDFDatabaseError error = m_model->storeLastValues(m_gui->getLastValues());
+        if (error.isError())
+        {
+            qWarning("The last values of the tool were not stored: %s", qPrintable(error.toString()));
+        }
+    }
+    if (m_isUseRecorded)
     {
         return;
     }
@@ -548,7 +564,6 @@ void PDFDocumentToolShell::recordInteractiveUse()
     // Owner 2026-11-20: an action of the user (also a change of a parameter of his), or 10 s of the tool shown;
     // opening and closing at once is no use
     accountVisibleTime();
-    const bool isChanged = m_model && m_model->getRecordedStepCount() > 0;
     if (m_isInteractiveUsed || isChanged || m_visibleTime >= INTERACTIVE_USE_VISIBLE_MS)
     {
         // The database notifies its readers from the event loop (PDFDatabase::notifyCommitted)
@@ -1374,11 +1389,9 @@ void PDFDocumentToolShell::onSaveQuestionSaveClicked()
     // tool, PDFAppDocumentFileCommandHandler::isEnabled), writes nothing: the file is not rewritten without a change,
     // as the command Save never does (PDFAppDocumentSaver::canSave; also a locked document). A document with changes,
     // whose file cannot be written any more (made read-only while the question was open; R3-4), goes the flow of the
-    // application for such a file: the saver says why and offers Save As (as the close of a tab saves).
+    // application for such a file: the saver says why and offers Save As (canSave is true for it).
     const PDFAppDocumentSaver* saver = handler->getSaver();
-    const PDFAppDocument* document = m_host->getDocumentTab() ? m_host->getDocumentTab()->getDocument() : nullptr;
-    const bool isUnwritableChange = saver && document && document->isReady() && document->isModified() && !document->isLocked() && !saver->isRunning();
-    if (saver && (saver->canSave() || isUnwritableChange))
+    if (saver && saver->canSave())
     {
         handler->save();
     }
@@ -2776,6 +2789,7 @@ void PDFDocumentToolShell::openResultDialog(const PDFDocumentToolResult& result,
     PDFAppToolResultInput input;
     input.tool = getCatalogEntry();
     input.result = result;
+    input.takeWarnings();
     input.scrimTarget = m_host->getCanvasArea();
     if (m_host->isOwnTab())
     {

@@ -27,11 +27,14 @@
 #include "appasyncdialogs.h"
 #include "apptoolshellfixture.h"
 
+#include "pdfannotation.h"
+#include "pdfappannotationcontroller.h"
 #include "pdfappcontext.h"
 #include "pdfappdocument.h"
 #include "pdfappdocumenttab.h"
 #include "pdfappdocumentview.h"
 #include "pdfappleaveflow.h"
+#include "pdfapppassworddialog.h"
 #include "pdfapptoolgui_measure.h"
 #include "pdfapptoolparametermodel.h"
 #include "pdfapptoolresultdialog.h"
@@ -42,6 +45,8 @@
 #include "pdfdocumenttoolshell.h"
 #include "pdfmeasurescalerepository.h"
 #include "pdfrepositoryhelper.h"
+#include "pdfblpainter.h"
+#include "pdfsecurityhandler.h"
 
 #include "pdfcomponentpanels.h"
 #include "pdfcomponentdelegates.h"
@@ -70,6 +75,8 @@
 #include <QComboBox>
 #include <QDialog>
 #include <QDir>
+#include <QDoubleSpinBox>
+#include <QLineEdit>
 #include <QPainter>
 #include <QtMath>
 #include <QPointer>
@@ -78,6 +85,7 @@
 #include <QToolButton>
 #include <QtTest>
 
+#include <algorithm>
 #include <functional>
 
 using pdftest::AppDocumentSamples;
@@ -498,6 +506,22 @@ private slots:
     // Step A (PA2b): deferred deletion of the overlay and of the question
     void retireOverlayLeavesCanvasAtOnce();
     void retireToolClosesItsQuestion();
+
+    // The review of the manual and the owner's words about it (2026-12-24)
+    void outlineOfShapesIsClosed_data();
+    void outlineOfShapesIsClosed();
+    void clearAsksForMoreMeasurements();
+    void settingsAreRemembered();
+    void annotationRemovedByCross();
+    void deleteKeyInTheList();
+    void deleteKeyOnThePage();
+    void deleteKeyOfTextField();
+    void clickOnPageSelectsRow();
+    void removalRefused();
+    void removalAsksOwnerPassword();
+    void onlySelectedMeasurementIsMarked();
+    void calloutTitlesAreWhole();
+    void scaleTilesAreWhole();
 };
 
 void AppToolMeasureTest::registered()
@@ -2499,6 +2523,818 @@ void AppToolMeasureTest::retireToolClosesItsQuestion()
     QVERIFY(!question);
     QVERIFY(!gui);
     QCOMPARE(H::annotations(tab->getDocument()).size(), annotationCount);
+}
+
+/// Helpers of the removal of the measurements
+class MeasureRemovalTestHelper
+{
+public:
+    MeasureRemovalTestHelper() = delete;
+
+    static constexpr quint32 NO_ANNOTATIONS = 0xFFFFFFFCu & ~0x0020u;
+
+    static QString ownerPassword() { return QStringLiteral("owner-secret"); }
+
+    /// A document of one page A4 with \p count measurement annotations: horizontal lines of 200 points from (100,
+    /// 700) down by 100. The annotation \p locked has the flag Locked (Table 167), the first one a reply (Table 172:
+    /// /IRT); a certification of Table 257; without bit 6 of Table 22 with an owner password
+    static QString write(const QString& filePath, int count, int locked = -1, int certification = 0, bool isRestricted = false)
+    {
+        pdf::PDFDocumentBuilder builder;
+        const pdf::PDFObjectReference page = builder.appendPage(QRectF(0, 0, 595, 842));
+        builder.ensureDocumentId();
+        const pdf::PDFDocument plain = builder.build();
+        std::vector<pdf::PDFMeasureItem> items;
+        for (int i = 0; i < count; ++i)
+        {
+            pdf::PDFMeasureItem item;
+            item.pageIndex = 0;
+            item.kind = PDFMeasureKind::Distance;
+            item.points = { QPointF(100, 700 - 100 * i), QPointF(300, 700 - 100 * i) };
+            item.scale = PDFMeasureScale::createIdentity();
+            items.push_back(item);
+        }
+        int added = 0;
+        QString error;
+        const std::optional<pdf::PDFDocument> measured = pdf::PDFDocumentToolMeasure::addAnnotations(&plain, items, pdf::PDFMeasureDisplayUnits(), pdf::PDFMeasureAnnotationStyle(), &added, nullptr, &error);
+        if (!measured || added != count)
+        {
+            return QString();
+        }
+
+        pdf::PDFDocumentBuilder changed(&*measured);
+        const std::vector<pdf::PDFMeasureAnnotationInfo> annotations = pdf::PDFMeasureAnnotationInfo::readPages(&*measured, { 0 }, 1000, 1000, nullptr, nullptr);
+        for (size_t i = 0; i < annotations.size(); ++i)
+        {
+            if (int(i) == locked)
+            {
+                pdf::PDFObjectFactory update;
+                update.beginDictionary();
+                update.beginDictionaryItem("F");
+                update << pdf::PDFInteger(pdf::PDFAnnotation::Print | pdf::PDFAnnotation::Locked);
+                update.endDictionaryItem();
+                update.endDictionary();
+                changed.mergeTo(annotations[i].annotation, update.takeObject());
+            }
+        }
+        if (!annotations.empty())
+        {
+            const pdf::PDFObjectReference reply = changed.createAnnotationText(page, QRectF(400, 100, 20, 20), pdf::TextAnnotationIcon::Comment, QStringLiteral("Replier"), QString(), QStringLiteral("Reply"), false);
+            pdf::PDFObjectFactory update;
+            update.beginDictionary();
+            update.beginDictionaryItem("IRT");
+            update << annotations[0].annotation;
+            update.endDictionaryItem();
+            update.endDictionary();
+            changed.mergeTo(reply, update.takeObject());
+        }
+        if (certification > 0)
+        {
+            H::certify(changed, certification);
+        }
+        if (isRestricted)
+        {
+            pdf::PDFSecurityHandlerFactory::SecuritySettings settings;
+            settings.algorithm = pdf::PDFSecurityHandlerFactory::AES_256;
+            settings.ownerPassword = ownerPassword();
+            settings.permissions = NO_ANNOTATIONS;
+            pdf::PDFSecurityHandlerPointer handler = pdf::PDFSecurityHandlerFactory::createSecurityHandler(settings);
+            bool isFirst = true;
+            handler->authenticate([&isFirst](bool* ok) { *ok = isFirst; isFirst = false; return QString(); }, false);
+            changed.setSecurityHandler(handler);
+        }
+        pdf::PDFDocument document = changed.build();
+        return AppDocumentSamples::write(document, filePath) ? filePath : QString();
+    }
+
+    /// The tool over the document of write (the drawing mode as after the entry)
+    static PDFAppToolGUIMeasure* open(AppToolShellFixture& fixture, pdf::PDFAppDocumentTab** tab, PDFDocumentToolShell** shell, int count, int locked = -1, int certification = 0, bool isRestricted = false)
+    {
+        *shell = H::open(fixture, write(fixture.path(QStringLiteral("Measured.pdf")), count, locked, certification, isRestricted), tab);
+        PDFAppToolGUIMeasure* gui = H::gui(*shell);
+        return gui && int(gui->getAnnotations().size()) == count ? gui : nullptr;
+    }
+
+    /// The number of the annotations of the page (the replies and the popups too)
+    static int pageAnnotationCount(pdf::PDFAppDocument* document)
+    {
+        const pdf::PDFDocumentPointer pdf = document->getDocument();
+        return int(pdf->getCatalog()->getPage(0)->getAnnotations().size());
+    }
+
+    /// The place of the × of the row (a null point = the row has none)
+    static QPoint cross(const PDFAppToolGUIMeasure* gui, int row)
+    {
+        pdf::PDFListView* view = gui->getListView();
+        const QModelIndex index = gui->getListModel()->index(row);
+        QStyleOptionViewItem option;
+        option.initFrom(view->viewport());
+        option.rect = view->visualRect(index);
+        const pdf::PDFRowDelegate* delegate = qobject_cast<const pdf::PDFRowDelegate*>(view->itemDelegate());
+        for (const pdf::PDFRowDelegate::Action& action : delegate->getActions(option, index))
+        {
+            if (action.id == pdf::PDFAppMeasureListDelegate::RemoveAction)
+            {
+                return action.rect.center().toPoint();
+            }
+        }
+        return QPoint();
+    }
+
+    static void clickCross(const PDFAppToolGUIMeasure* gui, int row)
+    {
+        QTest::mouseClick(gui->getListView()->viewport(), Qt::LeftButton, Qt::NoModifier, cross(gui, row));
+        AppToolShellFixture::settle();
+    }
+
+    /// The heights of the lines of the annotations of the document from the top of the page
+    static QList<int> heights(pdf::PDFAppDocument* document)
+    {
+        QList<int> result;
+        for (const pdf::PDFMeasureAnnotationInfo& annotation : H::annotations(document))
+        {
+            result << qRound(annotation.points.front().y());
+        }
+        std::sort(result.begin(), result.end(), std::greater<int>());
+        return result;
+    }
+
+    /// The name of the step, which Undo of the tool takes back
+    static QString undoText(PDFDocumentToolShell* shell) { return shell->getUndoTarget()->getUndoText(); }
+};
+
+using R = MeasureRemovalTestHelper;
+
+void AppToolMeasureTest::outlineOfShapesIsClosed_data()
+{
+    QTest::addColumn<int>("kind");
+    QTest::addColumn<int>("close");     // 0 Enter, 1 a click on the first corner, 2 a click near it
+    QTest::addColumn<bool>("isSelected");
+
+    QTest::newRow("Area, Enter") << int(PDFAppMeasureDrawKind::Area) << 0 << false;
+    QTest::newRow("Area, the first corner") << int(PDFAppMeasureDrawKind::Area) << 1 << false;
+    QTest::newRow("Area, near the first corner") << int(PDFAppMeasureDrawKind::Area) << 2 << false;
+    QTest::newRow("Area, selected") << int(PDFAppMeasureDrawKind::Area) << 0 << true;
+    QTest::newRow("Rectangle Area") << int(PDFAppMeasureDrawKind::RectangleArea) << 0 << false;
+    QTest::newRow("Rectangle Area, selected") << int(PDFAppMeasureDrawKind::RectangleArea) << 0 << true;
+    QTest::newRow("Perimeter, Enter") << int(PDFAppMeasureDrawKind::Perimeter) << 0 << false;
+    QTest::newRow("Perimeter, the first corner") << int(PDFAppMeasureDrawKind::Perimeter) << 1 << false;
+    QTest::newRow("Rectangle Perimeter") << int(PDFAppMeasureDrawKind::RectanglePerimeter) << 0 << false;
+}
+
+void AppToolMeasureTest::outlineOfShapesIsClosed()
+{
+    // Owner 2026-12-24: "the measured area is not closed, the line between the last and the first point is missing".
+    // Every edge of a finished shape is drawn - by both painters of the canvas (the raster one of Qt and Blend2D, the
+    // default one, whose polygon was filled whole and outlined open), at 1x and 2x, and on the canvas itself.
+    QFETCH(int, kind);
+    QFETCH(int, close);
+    QFETCH(bool, isSelected);
+    const PDFAppMeasureDrawKind drawKind = PDFAppMeasureDrawKind(kind);
+    const bool isRectangle = drawKind == PDFAppMeasureDrawKind::RectangleArea || drawKind == PDFAppMeasureDrawKind::RectanglePerimeter;
+
+    MeasureShapeDrawing drawing;
+    QVERIFY(drawing.open(0, 1.0, drawKind));
+
+    // Five corners as in the picture of the owner, or two opposite ones of a rectangle
+    QList<QPoint> corners;
+    for (const QPoint& offset : { QPoint(-120, -90), QPoint(20, -110), QPoint(130, -20), QPoint(90, 110), QPoint(-70, 100) })
+    {
+        corners << drawing.canvas->rect().center() + offset;
+    }
+    if (isRectangle)
+    {
+        const QRect rect(corners[0], corners[3]);
+        drawing.click(rect.topLeft());
+        drawing.click(QPoint(rect.right(), rect.bottom()));
+        corners = { rect.topLeft(), QPoint(rect.right(), rect.top()), QPoint(rect.right(), rect.bottom()), QPoint(rect.left(), rect.bottom()) };
+    }
+    else
+    {
+        for (const QPoint& corner : corners)
+        {
+            drawing.click(corner);
+        }
+        switch (close)
+        {
+            case 0:
+                QTest::keyClick(drawing.canvas, Qt::Key_Return);
+                break;
+            case 1:
+                drawing.click(corners[0]);
+                break;
+            default:
+                drawing.click(corners[0] + QPoint(7, 6));
+                break;
+        }
+    }
+    AppToolShellFixture::settle();
+    QCOMPARE(drawing.gui->getMeasurements().size(), size_t(1));
+    drawing.gui->setDrawKind(PDFAppMeasureDrawKind::Linear);
+    if (isSelected)
+    {
+        // The selection shows the page of the measurement: the corners move with it
+        const QTransform before = drawing.matrix();
+        drawing.gui->selectRow(0);
+        AppToolShellFixture::settle();
+        for (QPoint& corner : corners)
+        {
+            corner = (before.inverted() * drawing.matrix()).map(QPointF(corner)).toPoint();
+            QVERIFY(drawing.canvas->rect().contains(corner));
+        }
+    }
+    drawing.move(QPoint(1, 1));
+    AppToolShellFixture::settle();
+
+    // A dashed line of the perimeter has gaps: at least 40 % of the edge is drawn, a solid one whole
+    const bool isDashed = drawKind == PDFAppMeasureDrawKind::Perimeter || drawKind == PDFAppMeasureDrawKind::RectanglePerimeter;
+    auto getMissingEdge = [&corners, isDashed](const QImage& image, qreal ratio, bool isOverPage)
+    {
+        for (qsizetype i = 0; i < corners.size(); ++i)
+        {
+            const QLineF edge(corners[i], corners[(i + 1) % corners.size()]);
+            int samples = 0;
+            int drawn = 0;
+            for (qreal t = 0.1; t <= 0.9; t += 0.01)
+            {
+                const QPointF point = edge.pointAt(t) * ratio;
+                bool isDrawn = false;
+                for (int y = -qCeil(ratio); y <= qCeil(ratio) && !isDrawn; ++y)
+                {
+                    for (int x = -qCeil(ratio); x <= qCeil(ratio) && !isDrawn; ++x)
+                    {
+                        const QPoint pixel(qRound(point.x()) + x, qRound(point.y()) + y);
+                        const QRgb color = image.valid(pixel) ? image.pixel(pixel) : qRgba(255, 255, 255, 0);
+                        isDrawn = isOverPage ? qGray(color) < 128 : qAlpha(color) > 128;
+                    }
+                }
+                ++samples;
+                drawn += isDrawn ? 1 : 0;
+            }
+            if (drawn < samples * (isDashed ? 0.4 : 0.97))
+            {
+                return QStringLiteral("the edge %1 -> %2 has %3 of %4 samples").arg(i + 1).arg((i + 1) % corners.size() + 1).arg(drawn).arg(samples);
+            }
+        }
+        return QString();
+    };
+
+    for (const qreal ratio : { 1.0, 2.0 })
+    {
+        for (const bool isBlend2D : { false, true })
+        {
+            QImage image(drawing.canvas->size() * ratio, QImage::Format_ARGB32_Premultiplied);
+            image.setDevicePixelRatio(ratio);
+            image.fill(Qt::transparent);
+            if (isBlend2D)
+            {
+                pdf::PDFBLPaintDevice device(image, false);
+                QPainter painter;
+                QVERIFY(painter.begin(&device));
+                drawing.overlay->drawPostRendering(&painter, drawing.canvas->rect());
+            }
+            else
+            {
+                QPainter painter(&image);
+                drawing.overlay->drawPostRendering(&painter, drawing.canvas->rect());
+            }
+            const QString missing = getMissingEdge(image, ratio, false);
+            QVERIFY2(missing.isEmpty(), qPrintable(QStringLiteral("%1 at %2x: %3").arg(isBlend2D ? QStringLiteral("Blend2D") : QStringLiteral("QPainter")).arg(ratio).arg(missing)));
+        }
+    }
+
+    // What the user sees
+    const QImage canvasImage = drawing.canvas->grab().toImage();
+    const QString missing = getMissingEdge(canvasImage, canvasImage.devicePixelRatio(), true);
+    QVERIFY2(missing.isEmpty(), qPrintable(QStringLiteral("canvas: ") + missing));
+}
+
+void AppToolMeasureTest::clearAsksForMoreMeasurements()
+{
+    // The review of the manual, D7-3: Clear temporary measurements removes more measurements without Undo - it asks
+    // first, as Clear All of Redact; one measurement goes at once
+    AppToolShellFixture fixture;
+    PDFDocumentToolShell* shell = H::openSimple(fixture);
+    PDFAppToolGUIMeasure* gui = H::gui(shell);
+    QVERIFY(gui);
+    for (int i = 0; i < 3; ++i)
+    {
+        QVERIFY(gui->addMeasurement(0, PDFMeasureKind::Distance, { QPointF(100, 100 + 50 * i), QPointF(172, 100 + 50 * i) }, PDFAppMeasureDrawKind::Linear));
+    }
+    AppToolShellFixture::settle();
+
+    auto findQuestion = [&fixture]()
+    {
+        pdf::PDFMessageBox* dialog = fixture.window->findChild<pdf::PDFMessageBox*>(QStringLiteral("measureClearDialog"));
+        return dialog && dialog->isVisible() ? dialog : nullptr;
+    };
+    gui->getClearButton()->click();
+    AppToolShellFixture::settle();
+    QCOMPARE(gui->getMeasurements().size(), size_t(3));
+    QPointer<pdf::PDFMessageBox> dialog = findQuestion();
+    QVERIFY(dialog);
+    QCOMPARE(dialog->accessibleName(), QStringLiteral("Remove all 3 temporary measurements?"));
+    dialog->findChild<QPushButton*>(QStringLiteral("measureClearCancel"))->click();
+    AppToolShellFixture::settle();
+    QVERIFY(!dialog);
+    QCOMPARE(gui->getMeasurements().size(), size_t(3));
+
+    gui->getClearButton()->click();
+    AppToolShellFixture::settle();
+    dialog = findQuestion();
+    QVERIFY(dialog);
+    AppToolShellFixture::screenshotDialog(dialog, QStringLiteral("review-measure-clear-question"));
+    dialog->findChild<QPushButton*>(QStringLiteral("measureClearRemove"))->click();
+    AppToolShellFixture::settle();
+    QVERIFY(!dialog);
+    QVERIFY(gui->getMeasurements().empty());
+
+    QVERIFY(gui->addMeasurement(0, PDFMeasureKind::Distance, { QPointF(100, 100), QPointF(172, 100) }, PDFAppMeasureDrawKind::Linear));
+    AppToolShellFixture::settle();
+    gui->getClearButton()->click();
+    AppToolShellFixture::settle();
+    QVERIFY(!findQuestion());
+    QVERIFY(gui->getMeasurements().empty());
+}
+
+void AppToolMeasureTest::settingsAreRemembered()
+{
+    // The review of the manual, D7-2: the units and the labels are remembered as the last values of the other tools;
+    // the scale belongs to its document (another document has the default scale)
+    AppToolShellFixture fixture;
+    pdf::PDFAppDocumentTab* tab = nullptr;
+    QPointer<PDFDocumentToolShell> shell = H::open(fixture, H::write(fixture.path(QStringLiteral("First.pdf")), false, 0), &tab);
+    PDFAppToolGUIMeasure* gui = H::gui(shell);
+    QVERIFY(gui);
+    const QString defaultRatio = gui->getScaleRatioLabel()->text();
+    const QString lengthUnit = QString::fromLatin1(pdf::PDFDocumentToolMeasure::PARAMETER_LENGTH_UNIT);
+    const QString fontSize = QString::fromLatin1(pdf::PDFDocumentToolMeasure::PARAMETER_FONT_SIZE);
+    const QString kind = QString::fromLatin1(pdf::PDFDocumentToolMeasure::PARAMETER_KIND);
+    QVERIFY(shell->getModel()->setValue(lengthUnit, QStringLiteral("mm")).isEmpty());
+    QVERIFY(shell->getModel()->setValue(fontSize, 14.0).isEmpty());
+    gui->setDrawKind(PDFAppMeasureDrawKind::Area);
+    gui->setScale(H::metric100());
+    AppToolShellFixture::settle();
+    QVERIFY(gui->getScaleRatioLabel()->text() != defaultRatio);
+    shell->cancel();
+    QVERIFY(AppToolShellFixture::waitFor([&shell]() { return !shell || shell->getState() == PDFDocumentToolShell::State::Closed; }));
+    AppToolShellFixture::settle();
+
+    PDFDocumentToolShell* second = H::open(fixture, H::write(fixture.path(QStringLiteral("Second.pdf")), false, 0), &tab);
+    PDFAppToolGUIMeasure* secondGui = H::gui(second);
+    QVERIFY(secondGui);
+    QCOMPARE(second->getModel()->getValue(lengthUnit).toString(), QStringLiteral("mm"));
+    QCOMPARE(second->getModel()->getValue(fontSize).toDouble(), 14.0);
+    QCOMPARE(second->getModel()->getValue(kind).toString(), QString::fromLatin1(pdf::PDFDocumentToolMeasure::DRAW_AREA));
+    QCOMPARE(secondGui->getScaleRatioLabel()->text(), defaultRatio);
+}
+
+void AppToolMeasureTest::annotationRemovedByCross()
+{
+    // Owner 2026-12-24: a measurement stored as an annotation has the × of the temporary ones. It removes the
+    // annotation with its replies in one named step of Undo and asks nothing; the next row is selected
+    AppToolShellFixture fixture;
+    pdf::PDFAppDocumentTab* tab = nullptr;
+    PDFDocumentToolShell* shell = nullptr;
+    PDFAppToolGUIMeasure* gui = R::open(fixture, &tab, &shell, 3);
+    QVERIFY(gui);
+    pdf::PDFAppDocument* document = tab->getDocument();
+    QCOMPARE(R::heights(document), QList<int>({ 700, 600, 500 }));
+
+    // Three measurements, the reply of the first one and the popup of the reply
+    QCOMPARE(R::pageAnnotationCount(document), 5);
+    QCOMPARE(gui->getLeftHeader()->getSubtitleLabel()->text(), QStringLiteral("0 temporary · 3 stored as annotations"));
+
+    const int undoBefore = AppToolShellFixture::undoCount(document);
+    QVERIFY(!R::cross(gui, 0).isNull());
+    QCOMPARE(gui->getListModel()->index(0).data(pdf::PDFComponentRoles::StateIconRole).toString(), QStringLiteral("x"));
+    fixture.screenshot(QStringLiteral("review-measure-annotation-rows"));
+    R::clickCross(gui, 0);
+    QVERIFY(H::waitRead(gui));
+    QCOMPARE(R::heights(document), QList<int>({ 600, 500 }));
+    QCOMPARE(R::pageAnnotationCount(document), 2);
+    QCOMPARE(AppToolShellFixture::undoCount(document), undoBefore + 1);
+    QCOMPARE(gui->getListModel()->rowCount(), 2);
+    QCOMPARE(gui->getSelectedRow(), 0);
+    QCOMPARE(gui->getLeftHeader()->getSubtitleLabel()->text(), QStringLiteral("0 temporary · 2 stored as annotations"));
+    QCOMPARE(R::undoText(shell), QStringLiteral("Remove a measurement annotation"));
+
+    // Undo brings it back with its reply, Redo removes it again; the selection points to an annotation of the list
+    shell->getUndoTarget()->undo();
+    AppToolShellFixture::settle();
+    QVERIFY(H::waitRead(gui));
+    QCOMPARE(R::heights(document), QList<int>({ 700, 600, 500 }));
+    QCOMPARE(R::pageAnnotationCount(document), 5);
+    QCOMPARE(gui->getListModel()->rowCount(), 3);
+    QCOMPARE(gui->getSelectedRow(), 1);
+    gui->selectRow(0);
+    AppToolShellFixture::settle();
+    shell->getUndoTarget()->redo();
+    AppToolShellFixture::settle();
+    QVERIFY(H::waitRead(gui));
+    QCOMPARE(gui->getListModel()->rowCount(), 2);
+    QCOMPARE(gui->getSelectedRow(), -1);
+    for (const pdf::PDFAppMeasureShape& shape : gui->getOverlay()->getShapes())
+    {
+        QVERIFY(!shape.isSelected);
+    }
+
+    // The trash stays the one of the temporary measurements
+    QVERIFY(!gui->getClearButton()->isEnabled());
+}
+
+void AppToolMeasureTest::deleteKeyInTheList()
+{
+    // Owner 2026-12-24: Delete removes the selected measurement of the list, an annotation or a temporary one; the
+    // next row is selected, so Delete can be pressed again
+    AppToolShellFixture fixture;
+    pdf::PDFAppDocumentTab* tab = nullptr;
+    PDFDocumentToolShell* shell = nullptr;
+    PDFAppToolGUIMeasure* gui = R::open(fixture, &tab, &shell, 3);
+    QVERIFY(gui);
+    pdf::PDFAppDocument* document = tab->getDocument();
+    QVERIFY(gui->addMeasurement(0, PDFMeasureKind::Distance, { QPointF(100, 100), QPointF(172, 100) }, PDFAppMeasureDrawKind::Linear));
+    QVERIFY(gui->addMeasurement(0, PDFMeasureKind::Distance, { QPointF(100, 200), QPointF(172, 200) }, PDFAppMeasureDrawKind::Linear));
+    AppToolShellFixture::settle();
+    QCOMPARE(gui->getListModel()->rowCount(), 5);
+
+    pdf::PDFListView* view = gui->getListView();
+    fixture.window->activateWindow();
+    view->setFocus();
+    view->setCurrentIndex(view->model()->index(1, 0));
+    AppToolShellFixture::settle();
+    QCOMPARE(gui->getSelectedRow(), 1);
+
+    QTest::keyClick(view, Qt::Key_Delete);
+    AppToolShellFixture::settle();
+    QVERIFY(H::waitRead(gui));
+    QCOMPARE(R::heights(document), QList<int>({ 700, 500 }));
+    QCOMPARE(gui->getSelectedRow(), 1);
+    QTest::keyClick(view, Qt::Key_Delete);
+    AppToolShellFixture::settle();
+    QVERIFY(H::waitRead(gui));
+    QCOMPARE(R::heights(document), QList<int>({ 700 }));
+
+    // The temporary measurements are the next ones; after the last row the row before it is selected
+    QCOMPARE(gui->getSelectedRow(), 1);
+    QTest::keyClick(view, Qt::Key_Delete);
+    AppToolShellFixture::settle();
+    QCOMPARE(gui->getMeasurements().size(), size_t(1));
+    QCOMPARE(gui->getSelectedRow(), 1);
+    QTest::keyClick(view, Qt::Key_Delete);
+    AppToolShellFixture::settle();
+    QVERIFY(gui->getMeasurements().empty());
+    QCOMPARE(gui->getSelectedRow(), 0);
+    QTest::keyClick(view, Qt::Key_Delete);
+    AppToolShellFixture::settle();
+    QVERIFY(H::waitRead(gui));
+    QVERIFY(H::annotations(document).empty());
+    QCOMPARE(gui->getSelectedRow(), -1);
+    QVERIFY(gui->getEmptyCard()->isVisible());
+}
+
+void AppToolMeasureTest::deleteKeyOnThePage()
+{
+    // Owner 2026-12-24: Delete works with the focus on the page too, but not while a shape is being drawn
+    AppToolShellFixture fixture;
+    pdf::PDFAppDocumentTab* tab = nullptr;
+    PDFDocumentToolShell* shell = nullptr;
+    PDFAppToolGUIMeasure* gui = R::open(fixture, &tab, &shell, 3);
+    QVERIFY(gui);
+    pdf::PDFAppDocument* document = tab->getDocument();
+    QWidget* canvas = H::focusCanvas(tab);
+    QVERIFY(canvas);
+
+    // Nothing selected: nothing removed
+    QTest::keyClick(canvas, Qt::Key_Delete);
+    AppToolShellFixture::settle();
+    QCOMPARE(H::annotations(document).size(), size_t(3));
+
+    gui->selectRow(1);
+    AppToolShellFixture::settle();
+    canvas->setFocus();
+    gui->getOverlay()->addPoint(0, QPointF(400, 300));
+    QTest::keyClick(canvas, Qt::Key_Delete);
+    AppToolShellFixture::settle();
+    QCOMPARE(H::annotations(document).size(), size_t(3));
+    QCOMPARE(gui->getOverlay()->getPoints().size(), size_t(1));
+    gui->getOverlay()->restart();
+
+    QTest::keyClick(canvas, Qt::Key_Delete);
+    AppToolShellFixture::settle();
+    QVERIFY(H::waitRead(gui));
+    QCOMPARE(R::heights(document), QList<int>({ 700, 500 }));
+    QCOMPARE(gui->getSelectedRow(), 1);
+    QTest::keyClick(canvas, Qt::Key_Delete);
+    AppToolShellFixture::settle();
+    QVERIFY(H::waitRead(gui));
+    QCOMPARE(R::heights(document), QList<int>({ 700 }));
+
+    // A temporary measurement as well
+    QVERIFY(gui->addMeasurement(0, PDFMeasureKind::Distance, { QPointF(100, 100), QPointF(172, 100) }, PDFAppMeasureDrawKind::Linear));
+    AppToolShellFixture::settle();
+    gui->selectRow(1);
+    AppToolShellFixture::settle();
+    canvas->setFocus();
+    QTest::keyClick(canvas, Qt::Key_Delete);
+    AppToolShellFixture::settle();
+    QVERIFY(gui->getMeasurements().empty());
+    QCOMPARE(R::heights(document), QList<int>({ 700 }));
+}
+
+void AppToolMeasureTest::deleteKeyOfTextField()
+{
+    // Owner 2026-12-24: in a text field Delete deletes a character, never the selected measurement
+    AppToolShellFixture fixture;
+    pdf::PDFAppDocumentTab* tab = nullptr;
+    PDFDocumentToolShell* shell = nullptr;
+    PDFAppToolGUIMeasure* gui = R::open(fixture, &tab, &shell, 2);
+    QVERIFY(gui);
+    gui->selectRow(0);
+    AppToolShellFixture::settle();
+    QCOMPARE(gui->getSelectedRow(), 0);
+
+    QWidget* labels = fixture.window->findChild<QWidget*>(QStringLiteral("measureLabelsCard"));
+    QVERIFY(labels);
+    QDoubleSpinBox* size = labels->findChild<QDoubleSpinBox*>();
+    QVERIFY(size);
+    QLineEdit* field = size->findChild<QLineEdit*>();
+    QVERIFY(field);
+    fixture.window->activateWindow();
+    size->setFocus();
+    field->setCursorPosition(0);
+    const QString text = field->text();
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_Delete);
+    AppToolShellFixture::settle();
+    QVERIFY(field->text().size() < text.size());
+    QCOMPARE(H::annotations(tab->getDocument()).size(), size_t(2));
+    QCOMPARE(gui->getListModel()->rowCount(), 2);
+    QCOMPARE(gui->getSelectedRow(), 0);
+
+    // The selected measurement goes only by Delete of the list
+    gui->getListView()->setFocus();
+    QTest::keyClick(gui->getListView(), Qt::Key_Delete);
+    AppToolShellFixture::settle();
+    QCOMPARE(H::annotations(tab->getDocument()).size(), size_t(1));
+}
+
+void AppToolMeasureTest::clickOnPageSelectsRow()
+{
+    // Owner 2026-12-24: when nothing is drawn (after Esc), a click on a measurement on the page selects its row - an
+    // annotation by its line, a temporary area also by its inside; the page does not move
+    AppToolShellFixture fixture;
+    pdf::PDFAppDocumentTab* tab = nullptr;
+    PDFDocumentToolShell* shell = nullptr;
+    PDFAppToolGUIMeasure* gui = R::open(fixture, &tab, &shell, 2);
+    QVERIFY(gui);
+    QVERIFY(gui->addMeasurement(0, PDFMeasureKind::Area, { QPointF(100, 400), QPointF(300, 400), QPointF(300, 500), QPointF(100, 500) }, PDFAppMeasureDrawKind::Area));
+    AppToolShellFixture::settle();
+    QCOMPARE(gui->getListModel()->rowCount(), 3);
+    QWidget* canvas = H::focusCanvas(tab);
+    QVERIFY(canvas);
+    auto place = [tab](const QPointF& point)
+    {
+        bool ok = false;
+        const QPoint position = AppToolShellFixture::pageToWidget(tab->getView(), 0, point, &ok);
+        return ok ? position : QPoint(-1, -1);
+    };
+
+    // Drawing: a click is a point
+    QTest::mouseClick(canvas, Qt::LeftButton, Qt::NoModifier, place(QPointF(200, 600)));
+    AppToolShellFixture::settle();
+    QCOMPARE(gui->getSelectedRow(), -1);
+    QCOMPARE(gui->getOverlay()->getPoints().size(), size_t(1));
+    QTest::keyClick(canvas, Qt::Key_Escape);
+    AppToolShellFixture::settle();
+    QTest::keyClick(canvas, Qt::Key_Escape);
+    AppToolShellFixture::settle();
+    QVERIFY(!gui->getOverlay()->getInput());
+
+    const QPoint before = place(QPointF(200, 600));
+    QTest::mouseClick(canvas, Qt::LeftButton, Qt::NoModifier, before + QPoint(0, 2));
+    AppToolShellFixture::settle();
+    QCOMPARE(gui->getSelectedRow(), 1);
+    QCOMPARE(gui->getListView()->currentIndex().row(), 1);
+    QCOMPARE(place(QPointF(200, 600)), before);
+    QTest::mouseClick(canvas, Qt::LeftButton, Qt::NoModifier, place(QPointF(150, 430)));
+    AppToolShellFixture::settle();
+    QCOMPARE(gui->getSelectedRow(), 2);
+    QVERIFY(gui->getOverlay()->getShapes().front().isSelected);
+
+    // Delete right after the click
+    QTest::keyClick(canvas, Qt::Key_Delete);
+    AppToolShellFixture::settle();
+    QVERIFY(gui->getMeasurements().empty());
+    QCOMPARE(gui->getSelectedRow(), 1);
+}
+
+void AppToolMeasureTest::removalRefused()
+{
+    // Owner 2026-12-24: where the document forbids it, a row has no × and says why; Delete removes nothing
+    AppToolShellFixture fixture;
+    pdf::PDFAppDocumentTab* tab = nullptr;
+    PDFDocumentToolShell* shell = nullptr;
+    PDFAppToolGUIMeasure* gui = R::open(fixture, &tab, &shell, 2, 1);
+    QVERIFY(gui);
+    pdf::PDFAppDocument* document = tab->getDocument();
+    auto toolTip = [](const PDFAppToolGUIMeasure* measure, int row) { return measure->getListModel()->index(row).data(Qt::ToolTipRole).toString(); };
+
+    // One locked annotation (Table 167, bit 8), the other one can go
+    QVERIFY(!R::cross(gui, 0).isNull());
+    QVERIFY(R::cross(gui, 1).isNull());
+    QVERIFY(gui->getListModel()->index(1).data(pdf::PDFComponentRoles::StateIconRole).toString().isEmpty());
+    QVERIFY2(toolTip(gui, 1).contains(QStringLiteral("The annotation is locked.")), qPrintable(toolTip(gui, 1)));
+    QVERIFY(!toolTip(gui, 0).contains(QStringLiteral("locked")));
+    gui->selectRow(1);
+    AppToolShellFixture::settle();
+    QWidget* canvas = H::focusCanvas(tab);
+    QVERIFY(canvas);
+    QTest::keyClick(canvas, Qt::Key_Delete);
+    gui->getListView()->setFocus();
+    QTest::keyClick(gui->getListView(), Qt::Key_Delete);
+    AppToolShellFixture::settle();
+    QCOMPARE(H::annotations(document).size(), size_t(2));
+
+    // The locked document: no row of an annotation can go, a temporary one can
+    QVERIFY(gui->addMeasurement(0, PDFMeasureKind::Distance, { QPointF(100, 100), QPointF(172, 100) }, PDFAppMeasureDrawKind::Linear));
+    document->setLocked(true);
+    AppToolShellFixture::settle();
+    QVERIFY(R::cross(gui, 0).isNull());
+    QVERIFY2(toolTip(gui, 0).contains(QStringLiteral("Document is locked")), qPrintable(toolTip(gui, 0)));
+    QVERIFY(!R::cross(gui, 2).isNull());
+    gui->selectRow(0);
+    canvas->setFocus();
+    QTest::keyClick(canvas, Qt::Key_Delete);
+    AppToolShellFixture::settle();
+    QCOMPARE(H::annotations(document).size(), size_t(2));
+    document->setLocked(false);
+    AppToolShellFixture::settle();
+    QVERIFY(!R::cross(gui, 0).isNull());
+
+    // Table 257: a certification of P = 2 allows no change of the annotations
+    AppToolShellFixture certified;
+    pdf::PDFAppDocumentTab* certifiedTab = nullptr;
+    PDFDocumentToolShell* certifiedShell = nullptr;
+    PDFAppToolGUIMeasure* certifiedGui = R::open(certified, &certifiedTab, &certifiedShell, 2, -1, 2);
+    QVERIFY(certifiedGui);
+    QVERIFY(R::cross(certifiedGui, 0).isNull());
+    QVERIFY2(toolTip(certifiedGui, 0).contains(QStringLiteral("The certification of this document does not allow changes of annotations.")), qPrintable(toolTip(certifiedGui, 0)));
+}
+
+void AppToolMeasureTest::removalAsksOwnerPassword()
+{
+    // Owner 2026-12-24: a missing permission (bit 6 of Table 22) asks for the owner password as the other changes of
+    // annotations; after the unlock the same × removes the annotation
+    AppToolShellFixture fixture;
+    pdf::PDFAppDocumentTab* tab = nullptr;
+    PDFDocumentToolShell* shell = nullptr;
+    PDFAppToolGUIMeasure* gui = R::open(fixture, &tab, &shell, 2, -1, 0, true);
+    QVERIFY(gui);
+    pdf::PDFAppDocument* document = tab->getDocument();
+    QVERIFY(!gui->canWriteAnnotations());
+    QVERIFY(!R::cross(gui, 0).isNull());
+    R::clickCross(gui, 0);
+    QCOMPARE(H::annotations(document).size(), size_t(2));
+    pdf::PDFAppPasswordDialog* dialog = nullptr;
+    for (pdf::PDFAppPasswordDialog* candidate : fixture.window->findChildren<pdf::PDFAppPasswordDialog*>())
+    {
+        dialog = candidate->isVisible() ? candidate : dialog;
+    }
+    QVERIFY(dialog && dialog->isDocumentMode());
+    QTest::keyClicks(dialog->getPasswordField(), R::ownerPassword());
+    QTest::mouseClick(dialog->getUnlockButton(), Qt::LeftButton);
+    AppToolShellFixture::settle();
+    QVERIFY(H::waitRead(gui));
+    QVERIFY(gui->canWriteAnnotations());
+    R::clickCross(gui, 0);
+    QVERIFY(H::waitRead(gui));
+    QCOMPARE(R::heights(document), QList<int>({ 600 }));
+}
+
+void AppToolMeasureTest::onlySelectedMeasurementIsMarked()
+{
+    // The picture of the owner (2026-12-24): one row was selected, another measurement on the page had a blue frame
+    // too. The view frames the annotation selected before the tool and the one under the cursor: while Measure is
+    // open, only its selected measurement is marked; the view selects again after the tool
+    AppToolShellFixture fixture;
+    pdf::PDFAppDocumentTab* tab = fixture.open(R::write(fixture.path(QStringLiteral("Measured.pdf")), 2));
+    QVERIFY(tab && AppToolShellFixture::waitFor([tab]() { return tab->getDocument() && tab->getDocument()->isReady(); }));
+    AppToolShellFixture::settle();
+    const std::vector<pdf::PDFMeasureAnnotationInfo> annotations = H::annotations(tab->getDocument());
+    QCOMPARE(annotations.size(), size_t(2));
+    pdf::PDFAppAnnotationController* controller = tab->getView()->getAnnotationController();
+    controller->selectAnnotations({ annotations[1].annotation });
+    AppToolShellFixture::settle();
+    QVERIFY(controller->hasAnnotationSelection());
+
+    QPointer<PDFDocumentToolShell> shell = fixture.openTool(tab, H::toolId());
+    PDFAppToolGUIMeasure* gui = H::gui(shell);
+    QVERIFY(gui && H::waitRead(gui));
+    QVERIFY(!controller->hasAnnotationSelection());
+    QWidget* canvas = H::focusCanvas(tab);
+    QVERIFY(canvas);
+    QTest::keyClick(canvas, Qt::Key_Escape);
+    AppToolShellFixture::settle();
+    QVERIFY(!gui->getOverlay()->getInput());
+    gui->selectRow(0);
+    AppToolShellFixture::settle();
+
+    // The cursor over the other measurement draws nothing around it
+    bool ok = false;
+    const QPoint other = AppToolShellFixture::pageToWidget(tab->getView(), 0, QPointF(200, 600), &ok);
+    QVERIFY(ok);
+    auto moveTo = [canvas](const QPoint& position)
+    {
+        QMouseEvent move(QEvent::MouseMove, position, canvas->mapToGlobal(position), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(canvas, &move);
+        AppToolShellFixture::settle();
+    };
+    moveTo(QPoint(2, 2));
+    const QImage before = canvas->grab().toImage();
+    moveTo(other);
+    QVERIFY(canvas->grab().toImage() == before);
+
+    // Nor does a click, which selects its row
+    QTest::mouseClick(canvas, Qt::LeftButton, Qt::NoModifier, other);
+    AppToolShellFixture::settle();
+    QCOMPARE(gui->getSelectedRow(), 1);
+    QVERIFY(!controller->hasAnnotationSelection());
+    int selected = 0;
+    for (const pdf::PDFAppMeasureShape& shape : gui->getOverlay()->getShapes())
+    {
+        selected += shape.isSelected ? 1 : 0;
+    }
+    QCOMPARE(selected, 1);
+
+    shell->cancel();
+    QVERIFY(AppToolShellFixture::waitFor([&shell]() { return !shell || shell->getState() == PDFDocumentToolShell::State::Closed; }));
+    AppToolShellFixture::settle();
+    controller->selectAnnotations({ annotations[0].annotation });
+    AppToolShellFixture::settle();
+    QVERIFY(controller->hasAnnotationSelection());
+}
+
+void AppToolMeasureTest::calloutTitlesAreWhole()
+{
+    // The review of the manual, D7-6, and the picture of the owner: no title of a callout of the panel is cut
+    // ("The scale cannot be remembered for this document", "Measurements go straight into the document")
+    AppToolShellFixture fixture(QSize(1440, 960));
+    PDFDocumentToolShell* shell = H::openSimple(fixture);
+    PDFAppToolGUIMeasure* gui = H::gui(shell);
+    QVERIFY(gui);
+    auto check = [&](PDFAppToolGUIMeasure::Callout callout, const QString& text, const QString& screenshot)
+    {
+        AppToolShellFixture::settle();
+        if (gui->getShownCallout() != std::optional<PDFAppToolGUIMeasure::Callout>(callout))
+        {
+            return QStringLiteral("another callout is shown");
+        }
+        const pdf::PDFLabel* title = gui->getCallout(callout)->getTitleLabel();
+        fixture.screenshot(screenshot);
+        if (title->text() != text)
+        {
+            return title->text();
+        }
+        const QFontMetrics metrics(title->font());
+        const QRect needed = metrics.boundingRect(QRect(0, 0, title->width(), 10000), title->wordWrap() ? int(Qt::TextWordWrap) : 0, text);
+        const int lines = qMax(1, qRound(qreal(needed.height()) / metrics.lineSpacing()));
+        if (needed.width() > title->width() || title->height() < lines * metrics.ascent())
+        {
+            return QStringLiteral("cut: needs %1 x %2, has %3 x %4").arg(needed.width()).arg(needed.height()).arg(title->width()).arg(title->height());
+        }
+        return QString();
+    };
+    QCOMPARE(check(PDFAppToolGUIMeasure::Callout::NotRemembered, QStringLiteral("The scale cannot be remembered for this document"), QStringLiteral("review-measure-callout-not-remembered")), QString());
+    shell->getModel()->setValue(QString::fromLatin1(pdf::PDFDocumentToolMeasure::PARAMETER_REMEMBER_SCALE), false);
+    shell->getModel()->setValue(QString::fromLatin1(pdf::PDFDocumentToolMeasure::PARAMETER_STORAGE), QString::fromLatin1(pdf::PDFDocumentToolMeasure::STORAGE_ANNOTATIONS));
+    QCOMPARE(check(PDFAppToolGUIMeasure::Callout::Annotations, QStringLiteral("Measurements go straight into the document"), QStringLiteral("review-measure-callout-annotations")), QString());
+}
+
+void AppToolMeasureTest::scaleTilesAreWhole()
+{
+    // The review of the manual, D7-6: the tile of a large scale of the menu Scale was "1:1,…" - the tile holds its text
+    // whole or shows the icon of the scale (the title and the description say the scale)
+    AppToolShellFixture fixture;
+    PDFDocumentToolShell* shell = H::openSimple(fixture);
+    PDFAppToolGUIMeasure* gui = H::gui(shell);
+    QVERIFY(gui);
+    const QFontMetricsF metrics(pdf::PDFThemeFonts::getFont(pdf::PDFThemeFonts::Role::CaptionSemiBold));
+    int textCount = 0;
+    int iconCount = 0;
+    for (const QPointer<pdf::PDFTileRow>& row : gui->getScalePanel()->getRows())
+    {
+        if (!row->objectName().startsWith(QStringLiteral("measureScalePreset-")))
+        {
+            continue;
+        }
+        const QString text = row->getTileText();
+        QVERIFY2(metrics.horizontalAdvance(text) <= 30.0, qPrintable(text));
+        QVERIFY(!text.isEmpty() || !row->getIconName().isEmpty());
+        textCount += text.isEmpty() ? 0 : 1;
+        iconCount += text.isEmpty() ? 1 : 0;
+    }
+    QVERIFY(textCount >= 5);
+    QVERIFY(iconCount >= 2);
 }
 
 QTEST_MAIN(AppToolMeasureTest)

@@ -22,6 +22,8 @@
 
 #include "pdfapptoolgui_measure.h"
 
+#include "pdfannotation.h"
+#include "pdfappannotationoperations.h"
 #include "pdfappcolorpicker.h"
 #include "pdfappcontext.h"
 #include "pdfappdocument.h"
@@ -64,6 +66,7 @@
 #include <QCheckBox>
 #include <QFileInfo>
 #include <QFontDatabase>
+#include <QFontMetricsF>
 #include <QHBoxLayout>
 #include <QItemSelectionModel>
 #include <QPushButton>
@@ -99,6 +102,9 @@ public:
 
     /// The gap of the list and the hint under it (471:6681: the rows end at 145, the hint starts at 155)
     static constexpr int LIST_HINT_GAP = 10;
+
+    /// The width of the tile of a row of the panel Scale (471:6943)
+    static constexpr qreal SCALE_TILE_WIDTH = 30.0;
 
     /// A field row of the card with the field of the width of the frame (PDFAppToolCard::createFieldRow gives
     /// FIELD_WIDTH)
@@ -255,8 +261,10 @@ QVariant PDFAppMeasureListModel::data(const QModelIndex& index, int role) const
         case Qt::DisplayRole:
             return row->title;
         case PDFComponentRoles::SubtitleRole:
-        case Qt::ToolTipRole:
             return row->description;
+        case Qt::ToolTipRole:
+            // A row without the × says why
+            return row->removalRefusal.isEmpty() ? row->description : row->description + QLatin1Char('\n') + row->removalRefusal;
         case PDFComponentRoles::IconNameRole:
             return row->iconName;
         case PDFComponentRoles::TileToneRole:
@@ -267,11 +275,11 @@ QVariant PDFAppMeasureListModel::data(const QModelIndex& index, int role) const
             // 471:7947: a measurement annotation of the document
             return row->isAnnotation ? tr("Annotation") : QVariant();
         case PDFComponentRoles::StateIconRole:
-            return row->isAnnotation ? QVariant() : QVariant(QStringLiteral("x"));
+            return row->removalRefusal.isEmpty() ? QVariant(QStringLiteral("x")) : QVariant();
         case PDFComponentRoles::StateIconColorRole:
             return int(PDFThemeColors::IconDefault);
         case Qt::AccessibleDescriptionRole:
-            return row->description;
+            return row->removalRefusal.isEmpty() ? row->description : row->description + QStringLiteral(". ") + row->removalRefusal;
         default:
             return QVariant();
     }
@@ -295,13 +303,13 @@ PDFAppMeasureListDelegate::~PDFAppMeasureListDelegate() = default;
 QList<PDFRowDelegate::Action> PDFAppMeasureListDelegate::getActions(const QStyleOptionViewItem& option, const QModelIndex& index) const
 {
     QList<Action> actions = BaseClass::getActions(option, index);
-    if (!index.isValid() || !index.data(PDFComponentRoles::TagRole).toString().isEmpty())
+    if (!index.isValid() || index.data(PDFComponentRoles::StateIconRole).toString().isEmpty())
     {
-        // An annotation is the document's: it is removed by Undo or by the annotations, not here
+        // The measurement cannot be removed (the tooltip of the row says why)
         return actions;
     }
 
-    // The × of a temporary measurement (471:5975) and Delete on the current row
+    // The × of a measurement (471:5975; owner 2026-12-24: of an annotation too) and Delete on the current row
     Action remove;
     remove.id = RemoveAction;
     remove.rect = PDFComponentPainter::getTileRowEndIconRect(QRectF(option.rect), getContent(index), getItemState(option, index));
@@ -357,9 +365,15 @@ PDFAppToolGUIMeasure::~PDFAppToolGUIMeasure()
         m_readCancel->cancel();
     }
 
+    // The engine of the annotations does not ask this GUI any more (the controller of the view lives on)
+    if (PDFAppAnnotationController* controller = m_annotationController.data(); controller && controller->getToolEditing() == this)
+    {
+        controller->setToolEditing(nullptr);
+    }
+
     // The dialogs of the GUI go with it (their windows are of the main window)
     for (PDFMessageBox* dialog : { static_cast<PDFMessageBox*>(m_scaleDialog.data()), static_cast<PDFMessageBox*>(m_calibrationDialog.data()),
-                                   static_cast<PDFMessageBox*>(m_presetsDialog.data()), m_zeroLengthDialog.data() })
+                                   static_cast<PDFMessageBox*>(m_presetsDialog.data()), m_zeroLengthDialog.data(), m_clearDialog.data() })
     {
         PDFAppToolGUIMeasureHelper::closeDialog(dialog, this);
     }
@@ -707,9 +721,190 @@ bool PDFAppToolGUIMeasure::removeMeasurement(quint64 id)
     return false;
 }
 
+QString PDFAppToolGUIMeasure::getRemovalRefusalText() const
+{
+    const PDFAppDocument* document = getDocument();
+    const PDFDocumentPointer pdf = document ? document->getDocument() : PDFDocumentPointer();
+    if (!pdf)
+    {
+        return tr("There is no document.");
+    }
+    if (document->isLocked() || document->isPagedXFA() || !document->isReady())
+    {
+        return tr("Document is locked");
+    }
+    if (!PDFDocumentToolMeasure::isAnnotationAllowedByCertification(pdf.data()))
+    {
+        // Table 257: a certification of P = 1 or 2 allows no change of the annotations
+        return tr("The certification of this document does not allow changes of annotations.");
+    }
+    if (!PDFAppDocumentPermissions::isAvailable(pdf.data(), PDFAppPermissionRequest::create(PDFAppPermissionAction::Annotate)))
+    {
+        // Bit 6 of Table 22, which no owner password can give (a certificate)
+        return tr("This document does not allow changes of annotations.");
+    }
+    return QString();
+}
+
+std::optional<PDFAppMeasureListModel::Row> PDFAppToolGUIMeasure::getRowAfterRemoval(int row) const
+{
+    const PDFAppMeasureListModel::Row* next = m_listModel ? m_listModel->getRow(row + 1) : nullptr;
+    if (!next && m_listModel)
+    {
+        next = m_listModel->getRow(row - 1);
+    }
+    return next ? std::optional<PDFAppMeasureListModel::Row>(*next) : std::nullopt;
+}
+
+bool PDFAppToolGUIMeasure::removeRow(int row)
+{
+    const PDFAppMeasureListModel::Row* listRow = m_listModel ? m_listModel->getRow(row) : nullptr;
+    if (!listRow)
+    {
+        return false;
+    }
+    if (listRow->isAnnotation)
+    {
+        return removeAnnotation(listRow->annotation, row);
+    }
+
+    // The selection of another row stays; otherwise the next row is selected (Delete can be pressed again)
+    const quint64 id = listRow->id;
+    const PDFInteger pageIndex = listRow->pageIndex;
+    const bool isSelectionMoved = getSelectedRow() == row || getSelectedRow() < 0;
+    const std::optional<PDFAppMeasureListModel::Row> next = getRowAfterRemoval(row);
+    const bool isRemoved = removeMeasurement(id);
+    if (isRemoved && isSelectionMoved && !PDFDeferredDeletion::isRetired(this))
+    {
+        selectMeasurement(next, next && next->pageIndex != pageIndex);
+    }
+    return isRemoved;
+}
+
+bool PDFAppToolGUIMeasure::removeAnnotation(PDFObjectReference annotation, int row)
+{
+    PDFAppDocument* document = getDocument();
+    const PDFDocumentPointer pdf = document ? document->getDocument() : PDFDocumentPointer();
+    if (!pdf || !pdf->getObjectByReference(annotation).isDictionary())
+    {
+        // The annotation is gone already, the list is being read again
+        return false;
+    }
+
+    QString refusal = getRemovalRefusalText();
+    if (refusal.isEmpty() && !PDFAppAnnotationOperations::canModifyAnnotation(pdf, annotation))
+    {
+        refusal = tr("The annotation is locked.");
+    }
+    if (!refusal.isEmpty())
+    {
+        if (PDFAppToolHost* host = getHost())
+        {
+            host->showTransientMessage(refusal);
+        }
+        return false;
+    }
+
+    const PDFAppPermissionRequest request = PDFAppPermissionRequest::create(PDFAppPermissionAction::Annotate);
+    if (!PDFAppDocumentPermissions::isAllowed(pdf.data(), request))
+    {
+        // FM-2: the owner password is offered as for the other changes; the user removes the measurement again after it
+        PDFAppDocumentPermissions::request(document, request, PDFAppToolGUIMeasureHelper::getDialogParent(this));
+        return false;
+    }
+
+    const PDFAppMeasureListModel::Row* listRow = m_listModel ? m_listModel->getRow(row) : nullptr;
+    const PDFInteger pageIndex = listRow ? listRow->pageIndex : -1;
+    const bool isSelectionMoved = getSelectedRow() == row || getSelectedRow() < 0;
+    const std::optional<PDFAppMeasureListModel::Row> next = getRowAfterRemoval(row);
+
+    // The way of the application (Delete of the comment popup and of the menus): the popup and the replies go with the
+    // annotation; one step of Undo of the document. The slots of the document run - this GUI may be retired
+    const quint64 version = document->getVersion();
+    const PDFAppAnnotationResult modified = PDFAppAnnotationOperations::deleteAnnotations(pdf, { annotation });
+    if (!modified || !commitDocumentChange(*modified, tr("Remove a measurement annotation"), version))
+    {
+        return false;
+    }
+    if (PDFDeferredDeletion::isRetired(this))
+    {
+        return true;
+    }
+
+    // The list does not wait for the read of the new version
+    for (auto it = m_annotations.begin(); it != m_annotations.end(); ++it)
+    {
+        if (it->annotation == annotation)
+        {
+            m_annotations.erase(it);
+            break;
+        }
+    }
+    m_notice = Notice::None;
+    markUsed();
+    updateParts();
+    if (isSelectionMoved)
+    {
+        selectMeasurement(next, next && next->pageIndex != pageIndex);
+    }
+    if (!PDFDeferredDeletion::isRetired(this))
+    {
+        updateStatusText();
+    }
+    return true;
+}
+
+PDFMessageBox* PDFAppToolGUIMeasure::askClearMeasurements()
+{
+    const int count = int(m_measurements.size());
+    if (count <= 1)
+    {
+        clearMeasurements();
+        return nullptr;
+    }
+    if (m_clearDialog)
+    {
+        m_clearDialog->raise();
+        return m_clearDialog.data();
+    }
+
+    // No frame (the review of the manual, D7-3): the question of Clear All of Redact, Cancel is the safe Primary
+    QWidget* parent = PDFAppToolGUIMeasureHelper::getDialogParent(this);
+    PDFMessageBox* dialog = new PDFMessageBox(PDFThemeIcons::Badge::Warning, tr("Remove all %Ln temporary measurements?", nullptr, count),
+                                              tr("Undo cannot bring them back. Measurements stored as annotations stay in the document."), QDialogButtonBox::NoButton, parent);
+    // A dialog of the window owned by its creator (step A): retire closes it unanswered
+    PDFDeferredDeletion::setOwner(dialog, this);
+    dialog->setObjectName(QStringLiteral("measureClearDialog"));
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    QPushButton* cancel = dialog->addActionButton(tr("Cancel"), PDFMessageBox::ActionPosition::Trailing, true);
+    cancel->setObjectName(QStringLiteral("measureClearCancel"));
+    connect(cancel, &QPushButton::clicked, dialog, &QDialog::reject);
+    QPushButton* remove = dialog->addActionButton(tr("Remove Measurements"), PDFMessageBox::ActionPosition::Trailing, false);
+    remove->setObjectName(QStringLiteral("measureClearRemove"));
+    remove->setIcon(PDFThemeIcons::getIcon(QStringLiteral("trash")));
+    connect(remove, &QPushButton::clicked, this, &PDFAppToolGUIMeasure::onClearConfirmClicked);
+    m_clearDialog = dialog;
+
+    PDFAppMainWindow::prepareDialog(dialog, parent);
+    dialog->open();
+    return PDFDeferredDeletion::isRetired(this) ? nullptr : m_clearDialog.data();
+}
+
+void PDFAppToolGUIMeasure::onClearConfirmClicked()
+{
+    if (PDFMessageBox* dialog = m_clearDialog.data())
+    {
+        dialog->accept();
+    }
+    if (!PDFDeferredDeletion::isRetired(this))
+    {
+        clearMeasurements();
+    }
+}
+
 void PDFAppToolGUIMeasure::clearMeasurements()
 {
-    // Clear of the toolbar: the temporary measurements (the annotations are the document's)
+    // The temporary measurements (the annotations are the document's)
     m_measurements.clear();
     m_selectedId.reset();
     m_notice = Notice::None;
@@ -774,6 +969,21 @@ bool PDFAppToolGUIMeasure::saveAsAnnotations()
 
 void PDFAppToolGUIMeasure::selectRow(int row)
 {
+    selectListRow(row, true);
+}
+
+void PDFAppToolGUIMeasure::selectMeasurement(const std::optional<PDFAppMeasureListModel::Row>& listRow, bool isPageShown)
+{
+    int row = -1;
+    if (listRow && m_listModel)
+    {
+        row = listRow->isAnnotation ? m_listModel->findAnnotation(listRow->annotation) : m_listModel->findTemporary(listRow->id);
+    }
+    selectListRow(row, isPageShown);
+}
+
+void PDFAppToolGUIMeasure::selectListRow(int row, bool isPageShown)
+{
     const PDFAppMeasureListModel::Row* listRow = m_listModel ? m_listModel->getRow(row) : nullptr;
     m_selectedId.reset();
     m_selectedAnnotation = PDFObjectReference();
@@ -799,6 +1009,9 @@ void PDFAppToolGUIMeasure::selectRow(int row)
         if (listRow)
         {
             m_listView->setCurrentIndex(m_listModel->index(row));
+
+            // The signals of the selection model are blocked: the view does not scroll by itself
+            m_listView->scrollTo(m_listModel->index(row));
         }
         else
         {
@@ -809,7 +1022,7 @@ void PDFAppToolGUIMeasure::selectRow(int row)
     updateOverlay();
 
     // FM-28: the row shows its measurement on its page
-    if (listRow && listRow->pageIndex >= 0)
+    if (isPageShown && listRow && listRow->pageIndex >= 0)
     {
         const PDFAppToolHost* host = getHost();
         if (PDFAppDocumentView* view = host ? host->getView() : nullptr)
@@ -1286,10 +1499,53 @@ QWidget* PDFAppToolGUIMeasure::createOverlay(QWidget* canvasArea)
     connect(overlay, &PDFAppMeasureOverlay::calibrationPicked, this, &PDFAppToolGUIMeasure::onCalibrationPicked);
     // Queued: the overlay emits it in the dispatch of the mouse input
     connect(overlay, &PDFAppMeasureOverlay::drawingChanged, this, &PDFAppToolGUIMeasure::onOverlayDrawingChanged, Qt::QueuedConnection);
+    connect(overlay, &PDFAppMeasureOverlay::targetClicked, this, &PDFAppToolGUIMeasure::onTargetClicked, Qt::QueuedConnection);
+    connect(overlay, &PDFAppMeasureOverlay::removalRequested, this, &PDFAppToolGUIMeasure::onRemovalRequested, Qt::QueuedConnection);
     m_overlay = overlay;
     updateInput();
     updateOverlay();
+
+    // The view frames the annotation selected before the tool and the one under the cursor: this GUI is the tool editing
+    // of its controller and edits none, so only the selected measurement of the list is marked. The last call (it drops
+    // the selection of the view, the signal of the controller is queued); the destructor takes it back
+    PDFAppDocumentView* view = host->getView();
+    if (PDFAppAnnotationController* controller = view ? view->getAnnotationController() : nullptr)
+    {
+        m_annotationController = controller;
+        controller->setToolEditing(this);
+    }
     return overlay;
+}
+
+bool PDFAppToolGUIMeasure::isAnnotationEditable(const PDFAnnotation* annotation) const
+{
+    Q_UNUSED(annotation);
+    return false;
+}
+
+PDFAnnotationManipulator::Capabilities PDFAppToolGUIMeasure::getAnnotationCapabilities(const PDFAnnotation* annotation) const
+{
+    Q_UNUSED(annotation);
+    return PDFAnnotationManipulator::NoCapability;
+}
+
+QString PDFAppToolGUIMeasure::getEditHint(const PDFAnnotation* annotation) const
+{
+    Q_UNUSED(annotation);
+    return QString();
+}
+
+IAnnotationEditFilter::SelectionOutline PDFAppToolGUIMeasure::getSelectionOutline(const PDFAnnotation* annotation) const
+{
+    Q_UNUSED(annotation);
+    return SelectionOutline();
+}
+
+bool PDFAppToolGUIMeasure::commitAnnotationEdit(const PDFModifiedDocument& modified)
+{
+    // Nothing is edited on the page
+    Q_UNUSED(modified);
+    return false;
 }
 
 QString PDFAppToolGUIMeasure::getConfirmText() const
@@ -1638,7 +1894,16 @@ void PDFAppToolGUIMeasure::rebuildScaleRows()
         PDFTileRow* row = panel->addRow(preset.getDisplayName(), description, QString(), PDFTileRow::Kind::MenuItem);
         row->setObjectName(QStringLiteral("measureScalePreset-%1").arg(i));
         row->setTitleKind(PDFComponentPainter::TextKind::Data);
-        row->setTileText(PDFAppMeasureText::formatProportion(preset));
+        const QString proportion = PDFAppMeasureText::formatProportion(preset);
+        if (QFontMetricsF(PDFThemeFonts::getFont(PDFThemeFonts::Role::CaptionSemiBold)).horizontalAdvance(proportion) <= PDFAppToolGUIMeasureHelper::SCALE_TILE_WIDTH)
+        {
+            row->setTileText(proportion);
+        }
+        else
+        {
+            // "1:1,000" does not fit the tile (it was "1:1,…"): the title and the description say the scale
+            row->setIconName(QStringLiteral("scale"));
+        }
         row->setProperty(PDFAppToolGUIMeasureHelper::SCALE_PROPERTY, int(i));
         row->setSelectionBehavior(PDFComponentButton::SelectionBehavior::Exclusive);
         connect(row, &PDFTileRow::clicked, this, &PDFAppToolGUIMeasure::onScaleRowClicked);
@@ -1931,6 +2196,18 @@ PDFAppMeasureAnnotationRead PDFAppToolGUIMeasure::readAnnotations(PDFDocumentPoi
     std::iota(pages.begin(), pages.end(), PDFInteger(0));
     read.annotations = PDFMeasureAnnotationInfo::readPages(document.data(), pages, PDFAppToolGUIMeasureHelper::MAXIMUM_MEASUREMENTS, PDFMeasureAnnotationInfo::MAXIMUM_READ_POINT_COUNT,
                                                            &read.isTruncated, cancel.get());
+
+    // Table 167: the measurements, which the user cannot remove
+    PDFDocumentDataLoaderDecorator loader(document.data());
+    for (const PDFMeasureAnnotationInfo& annotation : read.annotations)
+    {
+        const PDFDictionary* dictionary = document->getDictionaryFromObject(document->getObjectByReference(annotation.annotation));
+        const PDFAnnotation::Flags flags = dictionary ? PDFAnnotation::Flags(int(loader.readIntegerFromDictionary(dictionary, "F", 0))) : PDFAnnotation::Flags();
+        if (flags.testFlag(PDFAnnotation::Locked) || flags.testFlag(PDFAnnotation::ReadOnly))
+        {
+            read.locked.insert(annotation.annotation);
+        }
+    }
     return read;
 }
 
@@ -1944,6 +2221,7 @@ void PDFAppToolGUIMeasure::refreshDocument()
     if (!pdf)
     {
         m_annotations.clear();
+        m_lockedAnnotations.clear();
         m_isAnnotationsTruncated = false;
         return;
     }
@@ -1984,6 +2262,7 @@ void PDFAppToolGUIMeasure::onAnnotationsRead()
     m_readCancel.reset();
     watcher->deleteLater();
     m_annotations = std::move(read.annotations);
+    m_lockedAnnotations = std::move(read.locked);
     m_isAnnotationsTruncated = read.isTruncated;
 
     bool isSelectedAnnotationKept = false;
@@ -2118,10 +2397,12 @@ void PDFAppToolGUIMeasure::updateList()
 
     // The rows by their pages: the annotations of a page first, then its temporary measurements (as the CSV)
     std::vector<std::pair<PDFInteger, PDFAppMeasureListModel::Row>> rows;
+    const QString removalRefusal = m_annotations.empty() ? QString() : getRemovalRefusalText();
     for (const PDFMeasureAnnotationInfo& annotation : m_annotations)
     {
         PDFAppMeasureListModel::Row row;
         row.isAnnotation = true;
+        row.removalRefusal = removalRefusal.isEmpty() && m_lockedAnnotations.count(annotation.annotation) ? tr("The annotation is locked.") : removalRefusal;
         row.annotation = annotation.annotation;
         row.pageIndex = annotation.pageIndex;
         row.title = annotation.text;
@@ -2381,6 +2662,23 @@ void PDFAppToolGUIMeasure::updateOverlay()
     overlay->setLabelStyle(getLabelStyle());
     overlay->setShown(m_isShown);
 
+    // What a click selects, when nothing is drawn: every annotation and the shown temporary measurements over them
+    std::vector<PDFAppMeasureTarget> targets;
+    targets.reserve(m_annotations.size() + m_measurements.size());
+    for (const PDFMeasureAnnotationInfo& annotation : m_annotations)
+    {
+        targets.push_back({ annotation.pageIndex, annotation.kind, annotation.points, 0, annotation.annotation });
+    }
+    if (m_isShown)
+    {
+        for (const PDFAppMeasurement& measurement : m_measurements)
+        {
+            targets.push_back({ measurement.pageIndex, measurement.kind, measurement.points, measurement.id, PDFObjectReference() });
+        }
+    }
+    overlay->setTargets(std::move(targets));
+    overlay->setRemovalAvailable(getSelectedRow() >= 0);
+
     std::vector<PDFAppMeasureShape> shapes;
     shapes.reserve(m_measurements.size() + 1);
     for (const PDFAppMeasurement& measurement : m_measurements)
@@ -2561,7 +2859,26 @@ void PDFAppToolGUIMeasure::onCrossClicked()
 
 void PDFAppToolGUIMeasure::onClearClicked()
 {
-    clearMeasurements();
+    askClearMeasurements();
+}
+
+void PDFAppToolGUIMeasure::onTargetClicked(quint64 id, pdf::PDFObjectReference annotation)
+{
+    // The measurement of the click in the list of now (it may be gone); the page stays where the user has clicked
+    const int row = !m_listModel ? -1 : (id != 0 ? m_listModel->findTemporary(id) : m_listModel->findAnnotation(annotation));
+    if (row >= 0)
+    {
+        selectListRow(row, false);
+    }
+}
+
+void PDFAppToolGUIMeasure::onRemovalRequested()
+{
+    // A key pressed before the points of a drawing: nothing is removed under it
+    if (const PDFAppMeasureOverlay* overlay = getLiveOverlay(); overlay && overlay->getPoints().empty())
+    {
+        removeRow(getSelectedRow());
+    }
 }
 
 void PDFAppToolGUIMeasure::onExportClicked()
@@ -2626,11 +2943,10 @@ void PDFAppToolGUIMeasure::onQueuedRowChanged()
 
 void PDFAppToolGUIMeasure::onRowActionTriggered(const QModelIndex& index, int action)
 {
-    const PDFAppMeasureListModel::Row* row = m_listModel ? m_listModel->getRow(index.row()) : nullptr;
-    if (action == PDFAppMeasureListDelegate::RemoveAction && row && !row->isAnnotation)
+    if (action == PDFAppMeasureListDelegate::RemoveAction)
     {
         // The delegate is the sender: the removal of the row resets the model only (the delegate lives)
-        removeMeasurement(row->id);
+        removeRow(index.row());
     }
 }
 

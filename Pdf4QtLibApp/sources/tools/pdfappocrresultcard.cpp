@@ -110,6 +110,11 @@ QString PDFAppOcrCardTexts::formatPages(const std::vector<PDFInteger>& pages)
     return PDFAppLocale::formatPageNumbers(pages, PAGE_LIST_PARTS);
 }
 
+QString PDFAppOcrCardTexts::getWordCountText(int words)
+{
+    return words == 1 ? tr("1 word") : tr("%Ln words", nullptr, words);
+}
+
 QString PDFAppOcrCardTexts::getModelsName(PDFOCRModelProfile profile)
 {
     switch (profile)
@@ -158,7 +163,7 @@ PDFAppOcrCardContent PDFAppOcrCardTexts::createProgress(PDFOCRPhase phase, const
             }
             else
             {
-                content.title = tr("Stopping – %Ln pages are being finished", nullptr, int(pages.size()));
+                content.title = pages.size() == 1 ? tr("Stopping – 1 page is being finished") : tr("Stopping – %Ln pages are being finished", nullptr, int(pages.size()));
                 content.text = (pages.size() == 1 ? tr("Page %1 is being finished, no new page is started") : tr("Pages %1 are being finished, no new page is started")).arg(formatPages(pages));
             }
             content.note = tr("Finished pages are kept.");
@@ -168,8 +173,8 @@ PDFAppOcrCardContent PDFAppOcrCardTexts::createProgress(PDFOCRPhase phase, const
         default:
         {
             // Frame convert-ocr-running
-            content.title = tr("Recognizing %Ln pages", nullptr, total);
-            content.text = tr("%1 of %Ln pages", nullptr, total).arg(PDFAppLocale::formatNumber(finished));
+            content.title = total == 1 ? tr("Recognizing 1 page") : tr("Recognizing %Ln pages", nullptr, total);
+            content.text = (total == 1 ? tr("%1 of 1 page") : tr("%1 of %Ln pages", nullptr, total)).arg(PDFAppLocale::formatNumber(finished));
             if (progress.remainingMilliseconds >= 0)
             {
                 content.text = tr("%1 · about %2 left").arg(content.text, formatDuration(progress.remainingMilliseconds));
@@ -212,49 +217,57 @@ PDFAppOcrCardContent PDFAppOcrCardTexts::createResult(const PDFAppOcrRunFacts& f
     {
         // Frame convert-ocr-stopped-again
         content.title = tr("Stopped after %1").arg(formatDuration(summary.elapsedMilliseconds));
-        content.rows.push_back(PDFAppOcrResultRow{ QStringLiteral("ocrResultRecognized"), QStringLiteral("type"), tr("%Ln pages recognized again", nullptr, facts.recognizedPages), {}, PDFAppOcrResultMark::Done, QString() });
+        content.rows.push_back(PDFAppOcrResultRow{ QStringLiteral("ocrResultRecognized"), QStringLiteral("type"),
+                                                   facts.recognizedPages == 1 ? tr("1 page recognized again") : tr("%Ln pages recognized again", nullptr, facts.recognizedPages), {}, PDFAppOcrResultMark::Done, QString() });
         QStringList subLines;
         if (notRecognized > 0)
         {
-            subLines << tr("%Ln pages not recognized again yet", nullptr, notRecognized);
+            subLines << (notRecognized == 1 ? tr("1 page not recognized again yet") : tr("%Ln pages not recognized again yet", nullptr, notRecognized));
         }
-        content.rows.push_back(PDFAppOcrResultRow{ QStringLiteral("ocrResultKept"), QStringLiteral("pages"), tr("Previous results of %Ln pages were kept", nullptr, facts.report.keptResults), subLines, PDFAppOcrResultMark::Info, QString() });
+        content.rows.push_back(PDFAppOcrResultRow{ QStringLiteral("ocrResultKept"), QStringLiteral("pages"),
+                                                   facts.report.keptResults == 1 ? tr("The previous result of 1 page was kept") : tr("Previous results of %Ln pages were kept", nullptr, facts.report.keptResults), subLines, PDFAppOcrResultMark::Info, QString() });
     }
     else if (isStopped)
     {
         // Frame convert-ocr-stopped
         content.title = tr("Stopped after %1").arg(formatDuration(summary.elapsedMilliseconds));
-        content.rows.push_back(PDFAppOcrResultRow{ QStringLiteral("ocrResultWords"), QStringLiteral("type"), tr("%1 words on %Ln pages", nullptr, facts.recognizedPages).arg(PDFAppLocale::formatNumber(facts.wordCount)), {}, PDFAppOcrResultMark::Done, QString() });
+        content.rows.push_back(PDFAppOcrResultRow{ QStringLiteral("ocrResultWords"), QStringLiteral("type"),
+                                                   tr("%1 on %2").arg(getWordCountText(facts.wordCount), facts.recognizedPages == 1 ? tr("1 page") : tr("%Ln pages", nullptr, facts.recognizedPages)), {}, PDFAppOcrResultMark::Done, QString() });
     }
     else
     {
         // Frames convert-ocr-done, -done-errors
         const int donePages = qMax(0, summary.donePages);
-        content.title = tr("%1 of %Ln pages recognized", nullptr, summary.totalPages).arg(PDFAppLocale::formatNumber(donePages));
-        content.rows.push_back(PDFAppOcrResultRow{ QStringLiteral("ocrResultWords"), QStringLiteral("type"), tr("%Ln words", nullptr, facts.wordCount), {}, PDFAppOcrResultMark::Done, QString() });
+        content.title = (summary.totalPages == 1 ? tr("%1 of 1 page recognized") : tr("%1 of %Ln pages recognized", nullptr, summary.totalPages)).arg(PDFAppLocale::formatNumber(donePages));
+        content.rows.push_back(PDFAppOcrResultRow{ QStringLiteral("ocrResultWords"), QStringLiteral("type"), getWordCountText(facts.wordCount), {}, PDFAppOcrResultMark::Done, QString() });
     }
 
     if (facts.reviewWordCount > 0)
     {
-        content.rows.push_back(PDFAppOcrResultRow{ QStringLiteral("ocrResultReview"), QStringLiteral("ocr-review"), tr("%Ln words to review", nullptr, facts.reviewWordCount), {}, PDFAppOcrResultMark::Info, QString() });
+        content.rows.push_back(PDFAppOcrResultRow{ QStringLiteral("ocrResultReview"), QStringLiteral("ocr-review"),
+                                                   facts.reviewWordCount == 1 ? tr("1 word to review") : tr("%Ln words to review", nullptr, facts.reviewWordCount), {}, PDFAppOcrResultMark::Info, QString() });
     }
     if (!facts.noTextPages.empty() && !(isStopped && facts.isRepeated && facts.report.keptResults > 0))
     {
-        content.rows.push_back(PDFAppOcrResultRow{ QStringLiteral("ocrResultNoText"), QStringLiteral("file"), tr("%Ln pages without text (%1)", nullptr, int(facts.noTextPages.size())).arg(formatPages(facts.noTextPages)), {}, PDFAppOcrResultMark::Info, QString() });
+        content.rows.push_back(PDFAppOcrResultRow{ QStringLiteral("ocrResultNoText"), QStringLiteral("file"),
+                                                   (facts.noTextPages.size() == 1 ? tr("1 page without text (%1)") : tr("%Ln pages without text (%1)", nullptr, int(facts.noTextPages.size()))).arg(formatPages(facts.noTextPages)), {}, PDFAppOcrResultMark::Info, QString() });
     }
     if (!facts.skippedPages.empty() && !(isStopped && facts.isRepeated && facts.report.keptResults > 0))
     {
-        content.rows.push_back(PDFAppOcrResultRow{ QStringLiteral("ocrResultSkipped"), QStringLiteral("skip"), tr("%Ln pages skipped (%1)", nullptr, int(facts.skippedPages.size())).arg(formatPages(facts.skippedPages)), {}, PDFAppOcrResultMark::Info, QString() });
+        content.rows.push_back(PDFAppOcrResultRow{ QStringLiteral("ocrResultSkipped"), QStringLiteral("skip"),
+                                                   (facts.skippedPages.size() == 1 ? tr("1 page skipped (%1)") : tr("%Ln pages skipped (%1)", nullptr, int(facts.skippedPages.size()))).arg(formatPages(facts.skippedPages)), {}, PDFAppOcrResultMark::Info, QString() });
     }
     if (isStopped && notRecognized > 0 && !(facts.isRepeated && facts.report.keptResults > 0))
     {
-        content.rows.push_back(PDFAppOcrResultRow{ QStringLiteral("ocrResultNotRecognized"), QStringLiteral("clock"), tr("%Ln pages not recognized yet", nullptr, notRecognized), {}, PDFAppOcrResultMark::Info, QString() });
+        content.rows.push_back(PDFAppOcrResultRow{ QStringLiteral("ocrResultNotRecognized"), QStringLiteral("clock"),
+                                                   notRecognized == 1 ? tr("1 page not recognized yet") : tr("%Ln pages not recognized yet", nullptr, notRecognized), {}, PDFAppOcrResultMark::Info, QString() });
     }
     if (!facts.failedPages.empty())
     {
         // Frame convert-ocr-done-errors: the lines of the failed pages and the link
-        content.rows.push_back(PDFAppOcrResultRow{ QStringLiteral("ocrResultFailed"), QStringLiteral("alert-circle"), tr("%Ln pages failed", nullptr, int(facts.failedPages.size())), facts.failedTexts,
-                                                   PDFAppOcrResultMark::Error, tr("Select only the %Ln failed pages", nullptr, int(facts.failedPages.size())) });
+        content.rows.push_back(PDFAppOcrResultRow{ QStringLiteral("ocrResultFailed"), QStringLiteral("alert-circle"),
+                                                   facts.failedPages.size() == 1 ? tr("1 page failed") : tr("%Ln pages failed", nullptr, int(facts.failedPages.size())), facts.failedTexts, PDFAppOcrResultMark::Error,
+                                                   facts.failedPages.size() == 1 ? tr("Select only the failed page") : tr("Select only the %Ln failed pages", nullptr, int(facts.failedPages.size())) });
     }
 
     if (!isStopped && facts.wordCount > 0)
@@ -322,6 +335,13 @@ PDFAppOcrCardContent PDFAppOcrCardTexts::createExportOnlyResult()
     return content;
 }
 
+QString PDFAppOcrCardTexts::getNoOtherModelsText(PDFOCRModelProfile profile)
+{
+    // The missing models can be the Fast ones themselves (review of the manual, D4-1)
+    return profile == PDFOCRModelProfile::Fast ? tr("PDF4QT does not use models of another quality instead.")
+                                               : tr("PDF4QT does not fall back to the %1 models.").arg(getModelsName(PDFOCRModelProfile::Fast));
+}
+
 PDFAppOcrCardContent PDFAppOcrCardTexts::createMissingModels(PDFOCRModelProfile profile, const QStringList& languages)
 {
     // Frame convert-ocr-missing-models: never a download from here
@@ -330,7 +350,7 @@ PDFAppOcrCardContent PDFAppOcrCardTexts::createMissingModels(PDFOCRModelProfile 
     content.id = QStringLiteral("missingModels");
     content.iconName = QStringLiteral("alert-triangle");
     content.title = tr("%1 models are not installed").arg(getModelsName(profile));
-    content.text = tr("%1. PDF4QT does not fall back to the %2 models.").arg(PDFAppOcrResultCardHelper::joinLanguages(languages), getModelsName(PDFOCRModelProfile::Fast));
+    content.text = tr("%1. %2").arg(PDFAppOcrResultCardHelper::joinLanguages(languages), getNoOtherModelsText(profile));
     content.hasManageButton = true;
     return content;
 }
@@ -343,7 +363,7 @@ PDFAppOcrCardContent PDFAppOcrCardTexts::createProfileMissingModels(const QStrin
     content.id = QStringLiteral("profileMissingModels");
     content.iconName = QStringLiteral("alert-triangle");
     content.title = tr("Models of the profile %1 are not installed").arg(profileName);
-    content.text = tr("%1 · %2. PDF4QT does not fall back to the %3 models.").arg(PDFAppOcrResultCardHelper::joinLanguages(languages), getModelsName(profile), getModelsName(PDFOCRModelProfile::Fast));
+    content.text = tr("%1 · %2. %3").arg(PDFAppOcrResultCardHelper::joinLanguages(languages), getModelsName(profile), getNoOtherModelsText(profile));
     content.hasManageButton = true;
     return content;
 }
@@ -373,17 +393,20 @@ PDFAppOcrCardContent PDFAppOcrCardTexts::createApplySummary(const PDFOCRApplyFor
     }
     else
     {
-        content.rows.push_back(PDFAppOcrResultRow{ QStringLiteral("ocrApplyPages"), QStringLiteral("pages"), tr("%Ln pages get a text layer", nullptr, int(forecast.pagesToWrite.size())), {}, PDFAppOcrResultMark::Done, QString() });
+        content.rows.push_back(PDFAppOcrResultRow{ QStringLiteral("ocrApplyPages"), QStringLiteral("pages"),
+                                                   forecast.pagesToWrite.size() == 1 ? tr("1 page gets a text layer") : tr("%Ln pages get a text layer", nullptr, int(forecast.pagesToWrite.size())), {}, PDFAppOcrResultMark::Done, QString() });
     }
     if (!forecast.skippedPages.empty())
     {
-        content.rows.push_back(PDFAppOcrResultRow{ QStringLiteral("ocrApplySkipped"), QStringLiteral("skip"), tr("%Ln pages stay as they are", nullptr, int(forecast.skippedPages.size())),
+        content.rows.push_back(PDFAppOcrResultRow{ QStringLiteral("ocrApplySkipped"), QStringLiteral("skip"),
+                                                   forecast.skippedPages.size() == 1 ? tr("1 page stays as it is") : tr("%Ln pages stay as they are", nullptr, int(forecast.skippedPages.size())),
                                                    { formatPages(forecast.skippedPages) }, PDFAppOcrResultMark::Info, QString() });
     }
     if (notReviewedWords > 0)
     {
-        content.rows.push_back(PDFAppOcrResultRow{ QStringLiteral("ocrApplyNotReviewed"), QStringLiteral("ocr-review"), tr("%Ln words not reviewed yet", nullptr, notReviewedWords),
-                                                   { tr("They are written as recognized") }, PDFAppOcrResultMark::Info, QString() });
+        content.rows.push_back(PDFAppOcrResultRow{ QStringLiteral("ocrApplyNotReviewed"), QStringLiteral("ocr-review"),
+                                                   notReviewedWords == 1 ? tr("1 word not reviewed yet") : tr("%Ln words not reviewed yet", nullptr, notReviewedWords),
+                                                   { notReviewedWords == 1 ? tr("It is written as recognized") : tr("They are written as recognized") }, PDFAppOcrResultMark::Info, QString() });
     }
     content.rows.push_back(PDFAppOcrResultRow{ QStringLiteral("ocrApplyRedact"), QStringLiteral("info"), tr("Correcting the text does not redact the image"), {}, PDFAppOcrResultMark::Info, QString() });
     return content;
@@ -523,12 +546,12 @@ PDFAppOcrResultCard::~PDFAppOcrResultCard()
 
 QString PDFAppOcrResultCard::getRemainingText(int pages)
 {
-    return tr("Recognize Remaining %Ln Pages", nullptr, pages);
+    return pages == 1 ? tr("Recognize Remaining Page") : tr("Recognize Remaining %Ln Pages", nullptr, pages);
 }
 
 QString PDFAppOcrResultCard::getReviewText(int words)
 {
-    return tr("Review %Ln Words", nullptr, words);
+    return words == 1 ? tr("Review 1 Word") : tr("Review %Ln Words", nullptr, words);
 }
 
 bool PDFAppOcrResultCard::setContent(const PDFAppOcrCardContent& content)

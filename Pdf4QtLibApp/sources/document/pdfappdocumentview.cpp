@@ -1892,6 +1892,7 @@ void PDFAppDocumentView::leaveToolMode()
     }
     m_toolUndoTarget = nullptr;
     removeToolParts();
+    hideInfoBar(QString::fromLatin1(TOOL_PAGE_INFO_BAR));
 
     // The document can be changed again (a slot may close the view or enter the mode)
     if (m_document)
@@ -2057,7 +2058,35 @@ bool PDFAppDocumentView::isToolLeftPanelShown() const
 
 bool PDFAppDocumentView::isToolCanvasPageShown() const
 {
-    return m_modeLayout && m_modeLayout->getCanvasPagePart();
+    return m_modeLayout && m_modeLayout->getCanvasPagePart() && !m_modeLayout->isBaseCanvasShown();
+}
+
+void PDFAppDocumentView::setDocumentShownInTool(bool isShown)
+{
+    if (!m_isToolModeActive || !m_modeLayout || !m_modeLayout->getCanvasPagePart() || m_modeLayout->isBaseCanvasShown() == isShown)
+    {
+        return;
+    }
+
+    // The focus of the hidden canvas goes to the shown one: the keys of the mode are bound to the view
+    const QWidget* focusWidget = window()->focusWidget();
+    const QWidget* hiddenCanvas = m_modeLayout->getCanvasWidget();
+    const bool isFocusInside = focusWidget && hiddenCanvas && (hiddenCanvas == focusWidget || hiddenCanvas->isAncestorOf(focusWidget));
+
+    QPointer<PDFAppDocumentView> guard(this);
+    m_modeLayout->setBaseCanvasShown(isShown);
+    if (!guard || PDFDeferredDeletion::isRetired(this) || !m_isToolModeActive)
+    {
+        return;
+    }
+    if (QWidget* canvas = isFocusInside ? m_modeLayout->getCanvasWidget() : nullptr)
+    {
+        canvas->setFocus(Qt::OtherFocusReason);
+    }
+    if (guard && !PDFDeferredDeletion::isRetired(this))
+    {
+        Q_EMIT commandStatesChanged();
+    }
 }
 
 bool PDFAppDocumentView::isToolPartAlive() const
@@ -2207,6 +2236,16 @@ void PDFAppDocumentView::setCanvasTool(int tool)
     {
         // The active tool is turned off: the chosen mode (Select text or Hand) comes back
         activateDefaultCanvasTool();
+        return;
+    }
+
+    // These three tools exist only to copy the content: bit 5 of Table 22 as Copy of a selected text (copySelectedText) -
+    // a restricted document asks for the owner password, the user picks the tool again after the unlock
+    // (Screenshot: the owner 2026-12-24 - it respects the rights of the document too)
+    const bool isCopyingTool = predefinedTool == PDFToolManager::ExtractImageTool || predefinedTool == PDFToolManager::SelectTableTool ||
+                               predefinedTool == PDFToolManager::ScreenshotTool;
+    if (isCopyingTool && !PDFAppDocumentPermissions::request(getDocument(), PDFAppPermissionRequest::create(PDFAppPermissionAction::CopyContent), this))
+    {
         return;
     }
 

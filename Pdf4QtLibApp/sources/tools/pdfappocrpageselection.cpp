@@ -1106,7 +1106,7 @@ void PDFAppOcrPageSelection::updateCounts()
             PDFWidgetStyleProperties::set(chip, PDFWidgetStyleProperties::CHIP_COUNT, chipCounts[i]);
             chip->updateGeometry();
         }
-        chip->setAccessibleDescription(tr("%Ln pages", nullptr, chipCounts[i]));
+        chip->setAccessibleDescription(chipCounts[i] == 1 ? tr("1 page") : tr("%Ln pages", nullptr, chipCounts[i]));
         chip->setVisible(chipShown[i]);
         chip->setChecked(int(selectionData->listFilter) == i);
     }
@@ -1121,15 +1121,17 @@ void PDFAppOcrPageSelection::updateCounts()
                 break;
 
             case Filter::Skipped:
-                text = tr("%1 of %Ln pages will be skipped", nullptr, pageCount).arg(PDFAppLocale::formatNumber(counts.skipped));
+                text = (pageCount == 1 ? tr("%1 of 1 page will be skipped") : tr("%1 of %Ln pages will be skipped", nullptr, pageCount)).arg(PDFAppLocale::formatNumber(counts.skipped));
                 break;
 
             case Filter::Attention:
-                text = tr("%1 of %Ln pages need attention", nullptr, pageCount).arg(PDFAppLocale::formatNumber(counts.attention));
+                text = pageCount == 1 ? tr("%1 of 1 page needs attention") : (counts.attention == 1 ? tr("%1 of %Ln pages needs attention", nullptr, pageCount) : tr("%1 of %Ln pages need attention", nullptr, pageCount));
+                text = text.arg(PDFAppLocale::formatNumber(counts.attention));
                 break;
 
             case Filter::ToReview:
-                text = tr("%1 of %Ln pages have words to review", nullptr, pageCount).arg(PDFAppLocale::formatNumber(counts.toReview));
+                text = pageCount == 1 ? tr("%1 of 1 page has words to review") : (counts.toReview == 1 ? tr("%1 of %Ln pages has words to review", nullptr, pageCount) : tr("%1 of %Ln pages have words to review", nullptr, pageCount));
+                text = text.arg(PDFAppLocale::formatNumber(counts.toReview));
                 break;
         }
         footer->setText(text);

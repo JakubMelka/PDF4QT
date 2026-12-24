@@ -62,6 +62,10 @@ public:
     /// Shortest word of a redacted area looked for in the texts of the copy (6.8, step 3)
     static constexpr qsizetype MINIMUM_WORD_LENGTH = 4;
 
+    /// The gap between two characters, which ends a word (in the sizes of the font): a space is about 0.25 of it,
+    /// the character spacing of a widely set word less
+    static constexpr PDFReal MINIMUM_WORD_GAP = 0.15;
+
     /// Most polygons of the areas of a page grouped into areas with their holes (beyond it the
     /// page is one area)
     static constexpr qsizetype MAXIMUM_GROUPED_POLYGONS = 2000;
@@ -229,8 +233,17 @@ public:
                     isUnderArea = false;
                 };
 
+                const TextCharacter* previousCharacter = nullptr;
                 for (const TextCharacter& character : line.getCharacters())
                 {
+                    // The layout has no spaces (PDFTextLayoutGenerator), a gap ends the word: without it the whole
+                    // line would be one word and no word of it would ever be found in the texts of the copy
+                    if (previousCharacter && QLineF(previousCharacter->position, character.position).length() - previousCharacter->advance > MINIMUM_WORD_GAP * character.fontSize)
+                    {
+                        finishWord();
+                    }
+                    previousCharacter = &character;
+
                     if (!character.character.isLetterOrNumber())
                     {
                         finishWord();
@@ -301,6 +314,9 @@ public:
     /// Step 1: the structure of the copy (one revision, no encryption, the catalog, the pages and
     /// /Info of the allowed entries, every object reachable and of an allowed kind, the hidden data)
     static void checkStructure(const PDFDocument* output, const PDFRedactionVerifier::Options& options, std::vector<PDFRedactionVerifier::Finding>* errors);
+
+    /// The /Producer the program writes into the copy
+    static bool isOwnProducer(const PDFObject& value) { return value.isString() && PDFEncoding::convertTextString(value.getString()) == QLatin1String(PDF_LIBRARY_NAME); }
 
     /// Step 3: the words of the areas in the texts of the copy
     static void checkWords(const PDFDocument* output, const std::set<QString>& words, const PDFRedactionVerifier::Options& options,
@@ -832,8 +848,14 @@ void PDFRedactionVerifierHelper::checkWords(const PDFDocument* output, const std
                 const PDFDictionary* dictionary = object.isDictionary() ? object.getDictionary() : object.getStream()->getDictionary();
                 for (size_t j = 0; j < dictionary->getCount(); ++j)
                 {
-                    const bool isTitle = place == Place::Info && dictionary->getKey(j).getString() == "Title";
-                    stack.emplace_back(dictionary->getValue(j), isTitle ? Place::Title : place);
+                    const QByteArray key = place == Place::Info ? dictionary->getKey(j).getString() : QByteArray();
+                    if (key == "CreationDate" || key == "ModDate" || (key == "Producer" && isOwnProducer(dictionary->getValue(j))))
+                    {
+                        // A date holds no word (a redacted "2026" is no finding in the time of the copy), our name
+                        // is written by the copy itself
+                        continue;
+                    }
+                    stack.emplace_back(dictionary->getValue(j), key == "Title" ? Place::Title : place);
                 }
             }
             else if (object.isArray())
@@ -1285,8 +1307,10 @@ PDFRedactionVerifier::Result PDFRedactionVerifier::verify(const PDFDocument* sou
     if (!state.softMaskPages.empty())
     {
         std::sort(state.softMaskPages.begin(), state.softMaskPages.end());
-        result.warnings.push_back({ state.softMaskPages.front(), tr("Content hidden by a soft mask may be visible in the copy on %Ln pages: %1.", nullptr, int(state.softMaskPages.size()))
-                                                                     .arg(Helper::formatPages(state.softMaskPages)) });
+        const int softMaskPageCount = int(state.softMaskPages.size());
+        const QString text = softMaskPageCount == 1 ? tr("Content hidden by a soft mask may be visible in the copy on page %1.")
+                                                    : tr("Content hidden by a soft mask may be visible in the copy on %Ln pages: %1.", nullptr, softMaskPageCount);
+        result.warnings.push_back({ state.softMaskPages.front(), text.arg(Helper::formatPages(state.softMaskPages)) });
     }
 
     return result;

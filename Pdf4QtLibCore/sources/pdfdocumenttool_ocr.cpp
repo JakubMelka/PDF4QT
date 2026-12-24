@@ -515,8 +515,7 @@ PDFDocumentToolResult PDFDocumentToolOcrHelper::executeApply(const PDFOCRToolPla
     }
     if (written.conformanceRemoved)
     {
-        addStep(&result, tr("The document declares %1. PDF4QT cannot keep that conformance when it adds the text layer: the result is an ordinary PDF without the declaration.")
-                         .arg(work.facts.conformanceDeclarations.join(QStringLiteral(", "))), PDFDocumentToolStep::State::Warning);
+        addStep(&result, PDFDocumentToolOcr::getConformanceRemovedText(work.facts.conformanceDeclarations), PDFDocumentToolStep::State::Warning);
         PDFDocumentTool::addConformanceFact(&result, work.facts.conformanceDeclarations);
     }
     if (work.facts.hasSignatures && !isCertificationRemoved)
@@ -720,6 +719,11 @@ PDFDocumentToolOcr::PDFDocumentToolOcr(PDFOCRToolPlan plan) :
 QString PDFDocumentToolOcr::getModeOf(PDFOCRToolPlan::Kind kind)
 {
     return QString::fromLatin1(kind == PDFOCRToolPlan::Kind::RemoveLayer ? MODE_REMOVE_LAYER : MODE_APPLY);
+}
+
+QString PDFDocumentToolOcr::getConformanceRemovedText(const QStringList& declarations)
+{
+    return tr("The document declares %1. PDF4QT cannot keep that conformance when it adds the text layer: the result is an ordinary PDF without the declaration.").arg(declarations.join(QStringLiteral(", ")));
 }
 
 QString PDFDocumentToolOcr::getModeMismatchText()

@@ -2,11 +2,11 @@
 title: Where PDF4QT keeps your data
 category: settings
 order: 30
-summary: One database of your settings and history, shared by all windows, and the logs.
-keywords: database, data, storage, settings database, state, history, logs, folder, backup, export settings, import settings, older files, other database files, delete, damaged, read only, in memory, try again
+summary: One database of your settings and history, shared by all windows, its backup, the older files and the logs.
+keywords: database, data, storage, settings database, state, history, logs, log file, folder, backup, restore, export settings, import settings, new computer, transfer settings, older files, other database files, delete, damaged, read only, in memory, try again
 related: /settings/storage, /about, /help/portable-mode, /help/settings
 ---
-PDF4QT keeps your settings, the history of documents, pinned files, workspaces and the thumbnails of pages in one database file of your user account. All open windows of PDF4QT use the same file, so a change made in one window is seen in the others at once.
+PDF4QT keeps your settings, the history of documents, pinned files, workspaces and the thumbnails of pages in one database file of your user account. All open windows of PDF4QT use the same file, so a change made in one window is seen in the others at once. Settings are saved as soon as you change them; there is nothing to confirm. Your documents are never stored there, only their paths.
 
 ## Settings › Storage
 
@@ -29,33 +29,50 @@ The **State** is one of these:
 
 ## When the database cannot be used
 
-A banner at the top of the pages of the Home tab tells you, when something is wrong with the database:
+A banner at the top of the pages of the Home tab tells you when something is wrong with the database:
 
 | Banner | What happened | What you can do |
 | --- | --- | --- |
 | Settings could not be opened – changes are kept only until PDF4QT closes | The database is used by another program or it cannot be read. PDF4QT started with the default settings in memory | **Try Again**, or **Show in Folder** to look at the file |
-| Settings are read only – they were saved by a newer PDF4QT | A newer version wrote the file. This version reads it, but does not change it, so the newer version keeps working; your changes last until PDF4QT closes | **Check for Updates** |
-| The settings were damaged and have been reset | PDF4QT kept the damaged file under another name and created a new one with the default settings. Your documents are not affected | **Show in Folder**, **Dismiss** |
+| Settings are read only – they were saved by a newer PDF4QT | A newer version wrote the file. This version reads it, but does not change it, so the newer version keeps working; your changes last until PDF4QT closes | **Check for Updates** and use the newer version |
+| The settings were damaged and have been reset | PDF4QT kept the damaged file under another name and created a new one with the default settings. Your documents are not affected | **Import…** a backup when you have one; **Dismiss** closes the banner, **Show in Folder** shows the damaged file |
 
 ## Backup of the settings
 
-[Settings › Storage](/settings/storage) saves everything PDF4QT keeps for you into one file: **Export…** asks for a file and writes the settings, the shortcuts, the Recent files and folders, the workspaces, the bookmarks, the trusted certificates, the pinned tools, the tool history and the styles of the annotations. The backup contains the paths of your documents, not the documents. It is a consistent copy also while other windows of PDF4QT work. After the export, a bar *Settings exported to “…”* below the card has **Show in Folder**. The next Export… or Import… starts in the folder you used last.
+A backup is one file with everything PDF4QT keeps for you: the settings, the shortcuts, the Recent files and folders, the workspaces, the bookmarks, the trusted certificates, the pinned tools, the tool history and the styles of the annotations. It contains the paths of your documents, not the documents.
 
-**Import…** replaces all current settings and history with a backup. A backup of an older PDF4QT is updated first; a backup of a newer PDF4QT, a damaged file or a file, which is not a backup of PDF4QT, is refused and nothing is changed. Other open windows of PDF4QT use the imported settings at once. An import cannot be undone.
+### Make a backup
 
-Before the import, the confirmation *Import settings from the backup?* shows the file, the date and the version of the backup and lists every security setting, which the backup weakens (for example **Allow application launch** Off → On), also the settings of the [AI assistants](/help/ai-permissions): looser permissions, **Allow remote connections** and **Start with PDF4QT** turned on, **Require access token** turned off. Certificates of the backup, which PDF4QT does not trust yet, are listed with their SHA-256 fingerprints and trusted only when you check **Also trust the … certificates of the backup** – otherwise your current trusted certificates stay. **Import Settings** confirms the import. The activity log of the AI assistants is not a part of a backup, and a file larger than 128 MB is not imported.
+1. Open [Settings › Storage](/settings/storage) and click **Export…**.
+2. Choose the folder and the name of the file (it ends with *.pdf4qt-backup*).
+3. The bar *Settings exported to “…”* says that it is done; **Show in Folder** shows the file.
+
+You can keep working in other windows of PDF4QT meanwhile. The next Export… or Import… starts in the folder you used last.
+
+### Use a backup, also on another computer
+
+**Import…** replaces all current settings and history with the backup, and it cannot be undone. Export the current settings first when you may want them back.
+
+1. Open [Settings › Storage](/settings/storage) and click **Import…**. Choose the file.
+2. Read the question *Import settings from the backup?*. It shows the file, the date and the version of the backup. *The backup weakens these security settings* lists every setting that would be less safe than now, for example **Allow application launch** Off → On, also the settings of the [AI assistants](/help/ai-permissions): looser permissions, **Allow remote connections** and **Start with PDF4QT** turned on, **Require access token** turned off.
+3. Certificates of the backup that PDF4QT does not trust yet are listed with their SHA-256 fingerprints. They are trusted only when you check **Also trust the … certificates of the backup** – otherwise your current trusted certificates stay.
+4. Click **Import Settings**. Other open windows of PDF4QT use the imported settings at once.
+
+A backup of an older PDF4QT is updated first. A backup of a newer PDF4QT, a damaged file, a file larger than 128 MB or a file that is not a backup of PDF4QT is refused and nothing is changed. The activity log of the AI assistants is not a part of a backup.
 
 ## Files of other versions
 
-Each version of the database has its own file. A new version of PDF4QT starts from a copy of the file of the older version, which stays untouched, so you can go back to the older version. *Other database files* in [Settings › Storage](/settings/storage) lists these files with the version of PDF4QT, which uses them, their size and date, for example *PDF4QT 2.0 · 2.4 MB · Oct 12, 2026*. **Delete…** asks *Delete the older database file?* and **Delete File** removes it; that version then starts with the default settings. A file, which a running PDF4QT uses, cannot be deleted. The file of a newer version has the tag *Newer version* and it cannot be deleted here: the newer PDF4QT keeps it up to date.
+Each version of the database has its own file. A new version of PDF4QT starts from a copy of the file of the older version, which stays untouched, so you can go back to the older version. *Other database files* in [Settings › Storage](/settings/storage) lists these files with the version of PDF4QT that uses them, their size and date, for example *PDF4QT 2.0 · 2.4 MB · Oct 12, 2026*.
+
+When you do not need the older version any more, you can delete its file: **Delete…** asks *Delete the older database file?* and **Delete File** removes it. That version then starts with the default settings. A file that a running PDF4QT uses cannot be deleted. The file of a newer version has the tag *Newer version* and it cannot be deleted here: the newer PDF4QT keeps it up to date.
 
 ## Digital IDs
 
-Your certificate files (.pfx), which [Encrypt with Certificate](/help/tool-protect-certificate-encrypt) lists, creates and imports, are files of your user account, not a part of the database: the folder *certificates* of the roaming data of PDF4QT. They are not a part of a backup, so keep your own copy of them – a document encrypted with a certificate cannot be opened without it. The certificate folders of the older PDF4QT Editor and Viewer are read too, never changed; PDF4QT offers to copy such a file into its own folder. The database keeps only the public part of a certificate after its first use (the name, the organization and the date of validity), never its private key or password. A second profile of PDF4QT with its own data folder (the environment variable `PDF4QT_APP_DATA_DIRECTORY`) keeps its certificates in the folder *certificates* there.
+Your certificate files (.pfx) that [Encrypt with Certificate](/help/tool-protect-certificate-encrypt) lists, creates and imports are files of your user account, not a part of the database: the folder *certificates* of the roaming data of PDF4QT. They are not a part of a backup, so keep your own copy of them – a document encrypted with a certificate cannot be opened without it. The certificate folders of the older PDF4QT Editor and Viewer are read too, never changed; PDF4QT offers to copy such a file into its own folder. The database keeps only the public part of a certificate after its first use (the name, the organization and the date of validity), never its private key or password. A second profile of PDF4QT with its own data folder (the environment variable `PDF4QT_APP_DATA_DIRECTORY`) keeps its certificates in the folder *certificates* there.
 
 ## Logs
 
-PDF4QT writes a log file for every day into the folder of its data. Logs are kept for 7 days and they take at most 10 MB. The page [About](/about) shows the folders of the settings and of the logs. Access tokens, passwords and the content of documents are never written to the logs.
+PDF4QT writes a log file for every day; you may be asked for it when you report a problem. Logs are kept for 7 days and they take at most 10 MB. The page [About](/about) shows the folders of the settings and of the logs in **Build information**. Access tokens, passwords and the content of documents are never written to the logs.
 
 > [!NOTE] Settings of older versions
 > The settings and the history of the older applications PDF4QT Viewer and Editor are not imported.

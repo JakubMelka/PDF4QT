@@ -655,8 +655,10 @@ PDFDocumentToolResult PDFDocumentToolRedact::execute(const PDFDocumentToolContex
         redactedPages.insert(area.pageIndex);
     }
 
-    const QString areasText = tr("%Ln areas", nullptr, int(qMin<qint64>(areaCount, std::numeric_limits<int>::max())));
-    const QString pagesText = tr("%Ln pages", nullptr, int(redactedPages.size()));
+    const int areaNumber = int(qMin<qint64>(areaCount, std::numeric_limits<int>::max()));
+    const int pageNumber = int(redactedPages.size());
+    const QString areasText = areaNumber == 1 ? tr("%Ln area", nullptr, areaNumber) : tr("%Ln areas", nullptr, areaNumber);
+    const QString pagesText = pageNumber == 1 ? tr("%Ln page", nullptr, pageNumber) : tr("%Ln pages", nullptr, pageNumber);
     result.facts.push_back({ QString::fromLatin1(FACT_REMOVED), tr("Removed"), tr("%1 on %2", "areas on pages").arg(areasText, pagesText) });
     result.facts.push_back({ QString::fromLatin1(FACT_FILL), tr("Fill"), Helper::getFillName(fillColor) });
     result.facts.push_back({ QString::fromLatin1(FACT_KEPT), tr("Kept"), Helper::getKeptText(isTitleKept, isMetadataKept, isOutlineKept) });
@@ -687,8 +689,12 @@ PDFDocumentToolResult PDFDocumentToolRedact::execute(const PDFDocumentToolContex
 
     // The warnings (owner answers Q6.10, Q6.19): the rows of the steps and the data of MCP
     QJsonArray warnings;
+    bool isRedactedWordKept = false;
     for (const PDFRedactionVerifier::Finding& warning : check.warnings)
     {
+        // A warning of the whole document is a word in a kept part, one with a page is a soft mask
+        isRedactedWordKept = isRedactedWordKept || warning.pageIndex < 0;
+
         PDFDocumentToolStep step;
         step.text = warning.message;
         step.state = PDFDocumentToolStep::State::Warning;
@@ -700,6 +706,7 @@ PDFDocumentToolResult PDFDocumentToolRedact::execute(const PDFDocumentToolContex
     result.data.insert(QString::fromLatin1(DATA_PAGE_COUNT), qint64(redactedPages.size()));
     result.data.insert(QString::fromLatin1(DATA_VERIFIED), true);
     result.data.insert(QString::fromLatin1(DATA_WARNINGS), warnings);
+    result.data.insert(QString::fromLatin1(DATA_REDACTED_WORD_KEPT), isRedactedWordKept);
 
     const QString baseName = QFileInfo(input.fileName).completeBaseName();
     PDFDocumentToolNewDocument::addToResult(&result, std::move(redacted.document), std::move(writtenData),

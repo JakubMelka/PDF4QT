@@ -1645,12 +1645,12 @@ void AppInfoPagesTest::aboutLinks()
     QTest::mouseClick(rows[1], Qt::LeftButton);
     InfoFixture::settle();
     QCOMPARE(navigated.size(), 1);
-    QCOMPARE(navigated[0].at(1).value<pdf::PDFAppRoute>(), pdf::PDFAppRoutes::help(pdf::PDFAppRoutes::getDefaultHelpTopic()));
+    QCOMPARE(navigated[0].at(1).value<pdf::PDFAppRoute>(), pdf::PDFAppRoute::parse(QStringLiteral("/help/manual")));
 
     // The manual has its own Help tab (owner decision O13): back to the Home tab
     QVERIFY(fixture.window->findHelpTab());
     QCOMPARE(fixture.currentTab(), fixture.window->findHelpTab());
-    QCOMPARE(fixture.currentTab()->getHistory().getCurrentEntry()->route, pdf::PDFAppRoutes::help(pdf::PDFAppRoutes::getDefaultHelpTopic()));
+    QCOMPARE(fixture.currentTab()->getHistory().getCurrentEntry()->route, pdf::PDFAppRoute::parse(QStringLiteral("/help/manual")));
     fixture.window->activateTab(fixture.homeTab());
     InfoFixture::settle();
     page = fixture.page<pdf::PDFAppAboutPage>();
@@ -2158,7 +2158,7 @@ void AppInfoPagesTest::supportTagsAndLinks()
     QTest::mouseClick(tiles[2], Qt::LeftButton);
     InfoFixture::settle();
     QCOMPARE(navigated.size(), 1);
-    QCOMPARE(navigated[0].at(1).value<pdf::PDFAppRoute>(), pdf::PDFAppRoutes::help(pdf::PDFAppRoutes::getDefaultHelpTopic()));
+    QCOMPARE(navigated[0].at(1).value<pdf::PDFAppRoute>(), pdf::PDFAppRoute::parse(QStringLiteral("/help/manual")));
 }
 
 void AppInfoPagesTest::supportRandomQueries()

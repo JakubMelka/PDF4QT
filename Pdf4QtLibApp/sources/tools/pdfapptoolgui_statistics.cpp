@@ -602,11 +602,11 @@ void PDFAppToolGUIStatistics::fillResultInput(PDFAppToolResultInput* input) cons
     std::vector<PDFDocumentToolFact> facts;
     if (!isCsv || !isTypeView)
     {
-        facts.push_back({ QStringLiteral("byFunction"), tr("By function"), tr("%Ln classes with size and count", nullptr, int(classes.size())) });
+        facts.push_back({ QStringLiteral("byFunction"), tr("By function"), classes.size() == 1 ? tr("1 class with size and count") : tr("%Ln classes with size and count", nullptr, int(classes.size())) });
     }
     if (!isCsv || isTypeView)
     {
-        facts.push_back({ QStringLiteral("byType"), tr("By object type"), tr("%Ln types with count", nullptr, int(types.size())) });
+        facts.push_back({ QStringLiteral("byType"), tr("By object type"), types.size() == 1 ? tr("1 type with count") : tr("%Ln types with count", nullptr, int(types.size())) });
     }
     facts.push_back({ QStringLiteral("format"), tr("Format"), getFormatTitle(m_exportFormat) });
     input->result.facts = std::move(facts);

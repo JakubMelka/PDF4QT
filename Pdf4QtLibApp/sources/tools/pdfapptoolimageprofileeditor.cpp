@@ -473,7 +473,7 @@ void PDFAppToolImageProfileEditor::rebuild()
     else
     {
         addField(Tool::FIELD_JPEG_QUALITY, tr("JPEG quality"));
-        addField(Tool::FIELD_JPEG2000_RATE, tr("JPEG2000 rate"));
+        addField(Tool::FIELD_JPEG2000_RATE, tr("JPEG 2000 rate"));
     }
 
     // check-png-predictor 298:3400
@@ -612,8 +612,9 @@ void PDFAppToolImageProfileEditor::updateTexts()
         if (targetCount > 0)
         {
             // 301:3594: "Override · 3 images"
-            m_scopeTag->setText(tr("Override · %Ln images", nullptr, targetCount));
-            m_note->setText(tr("Edits apply to the overrides of %Ln selected images. Toolbar menus (Mode, Color, Goal, Options) change the override too.", nullptr, targetCount));
+            m_scopeTag->setText(tr("Override · %1").arg(PDFDocumentToolFormat::formatImageCount(targetCount)));
+            m_note->setText(targetCount == 1 ? tr("Edits apply to the override of the selected image. Toolbar menus (Mode, Color, Goal, Options) change the override too.")
+                                             : tr("Edits apply to the overrides of %Ln selected images. Toolbar menus (Mode, Color, Goal, Options) change the override too.", nullptr, targetCount));
         }
         else
         {
@@ -648,7 +649,7 @@ void PDFAppToolImageProfileEditor::updateTexts()
     {
         if (m_mode == Mode::SingleProfile)
         {
-            m_help->setText(tr("Algorithms: Auto, Flate, JPEG, JPEG2000, RunLength · Target DPI 0 keeps the original resolution · JPEG2000 rate 0 is lossless"));
+            m_help->setText(tr("Algorithms: Auto, Flate, JPEG, JPEG 2000, RunLength · Target DPI 0 keeps the original resolution · JPEG 2000 rate 0 is lossless"));
         }
         else if (isBitonalProfile())
         {
@@ -656,7 +657,7 @@ void PDFAppToolImageProfileEditor::updateTexts()
         }
         else
         {
-            m_help->setText(tr("Target DPI 0 keeps the original resolution · JPEG2000 rate 0 is lossless"));
+            m_help->setText(tr("Target DPI 0 keeps the original resolution · JPEG 2000 rate 0 is lossless"));
         }
     }
 }

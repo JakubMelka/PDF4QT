@@ -58,6 +58,7 @@ class PDFAppToolImageProfileEditor;
 class PDFAppToolPanelPopup;
 class PDFAppToolProgressCard;
 class PDFAppToolSelectedItemCard;
+class PDFAppToolShownPage;
 class PDFKeyValueList;
 class PDFTileRow;
 
@@ -256,6 +257,7 @@ private:
 
     QPointer<PDFAppToolImageList> m_imageList;
     QPointer<PDFAppToolImageComparison> m_comparison;
+    QPointer<PDFAppToolShownPage> m_shownPage;      ///< Show on page (a child of the GUI)
     QPointer<PDFAppToolImageProfileEditor> m_profileEditor;
     QPointer<PDFAppToolSelectedItemCard> m_selectedCard;
     QPointer<QCheckBox> m_enableCheckBox;

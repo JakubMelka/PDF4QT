@@ -110,6 +110,10 @@ private:
     /// Header of a view with the plain columns of a table (row styles Library and Certificate)
     static bool isPlainHeader(const QWidget* widget);
     static bool isTreeBranchColumn(const QStyleOptionViewItem* option, const QWidget* widget);
+
+    /// Width of the item for the height of its wrapped text. QTreeView asks for the size of a row without the width
+    /// (QTreeView::indexRowSizeHint): the column less the indentation of the row; 0 = not known, the text is one line
+    static int getWrapWidth(const QStyleOptionViewItem* option, const QWidget* widget);
     /// Part of the tree column, for which the panel of a row is drawn
     enum class TreeArea
     {
@@ -213,6 +217,27 @@ bool PDFWidgetStyleItemViews::isTreeBranchColumn(const QStyleOptionViewItem* opt
     }
 
     return treeView->rootIsDecorated() || option->index.parent().isValid();
+}
+
+int PDFWidgetStyleItemViews::getWrapWidth(const QStyleOptionViewItem* option, const QWidget* widget)
+{
+    const QTreeView* treeView = qobject_cast<const QTreeView*>(widget);
+    if (option->rect.width() > 0 || !treeView || !option->index.isValid())
+    {
+        return qMax(0, option->rect.width());
+    }
+
+    int width = treeView->columnWidth(option->index.column());
+    if (option->index.column() == getTreeColumn(treeView))
+    {
+        int level = treeView->rootIsDecorated() ? 1 : 0;
+        for (QModelIndex parent = option->index.parent(); parent.isValid() && parent != treeView->rootIndex(); parent = parent.parent())
+        {
+            ++level;
+        }
+        width -= level * treeView->indentation();
+    }
+    return qMax(0, width);
 }
 
 int PDFWidgetStyleItemViews::getTreeColumn(const QTreeView* treeView)
@@ -934,10 +959,14 @@ bool PDFWidgetStyleItemViews::sizeFromContents(QStyle::ContentsType type, const 
             QSize textSize;
             if (viewItem->features.testFlag(QStyleOptionViewItem::HasDisplay) && !viewItem->text.isEmpty())
             {
-                const bool isWrapped = viewItem->features.testFlag(QStyleOptionViewItem::WrapText) && viewItem->rect.width() > 0;
-                if (isWrapped)
+                const int wrapWidth = viewItem->features.testFlag(QStyleOptionViewItem::WrapText) ? getWrapWidth(viewItem, widget) : 0;
+                if (wrapWidth > 0)
                 {
-                    int available = viewItem->rect.width() - 2 * padding;
+                    int available = wrapWidth - 2 * padding;
+                    if (isTreeBranchColumn(viewItem, widget))
+                    {
+                        available -= rowMetrics.branchShift + rowMetrics.branchPadding - padding;
+                    }
                     if (viewItem->features.testFlag(QStyleOptionViewItem::HasCheckIndicator))
                     {
                         available -= ROW_CHECK + gap;

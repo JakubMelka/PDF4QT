@@ -47,6 +47,7 @@
 #include <QtMath>
 
 #include <cmath>
+#include <limits>
 
 namespace pdf
 {
@@ -332,6 +333,24 @@ public:
         return count > 0 ? center / qreal(count) : center;
     }
 
+    /// The distance of a point from the lines of a measurement on the device (an area with the edge from its last
+    /// corner to the first one)
+    static qreal getDistance(const QPolygonF& polygon, bool isClosed, const QPointF& position)
+    {
+        qreal distance = std::numeric_limits<qreal>::infinity();
+        const qsizetype count = polygon.size();
+        for (qsizetype i = 0; i < count; ++i)
+        {
+            const QPointF start = polygon[i];
+            const QPointF end = i + 1 < count ? polygon[i + 1] : (isClosed ? polygon.front() : start);
+            const QPointF direction = end - start;
+            const qreal lengthSquared = QPointF::dotProduct(direction, direction);
+            const qreal t = lengthSquared > 0.0 ? qBound(0.0, QPointF::dotProduct(position - start, direction) / lengthSquared, 1.0) : 0.0;
+            distance = qMin(distance, QLineF(position, start + direction * t).length());
+        }
+        return distance;
+    }
+
     /// Return and the Enter of the numeric keypad (it has the modifier of the keypad) without another modifier:
     /// Ctrl+Enter stays the key of the shell (the main action of the tool)
     static bool isCloseKey(const QKeyEvent* event)
@@ -359,6 +378,7 @@ PDFAppMeasureOverlay::PDFAppMeasureOverlay(PDFWidget* pdfWidget, QWidget* canvas
         m_snapper.setSnapPointPixelSize(PDFWidgetUtils::scaleDPI_x(m_drawWidget.data(), 10));
         m_snapper.setSnapPointTolerance(m_snapper.getSnapPointPixelSize());
         m_closeDistance = PDFWidgetUtils::scaleDPI_x(m_drawWidget.data(), CLOSE_DISTANCE);
+        m_clickDistance = PDFWidgetUtils::scaleDPI_x(m_drawWidget.data(), CLICK_DISTANCE);
     }
     if (m_proxy)
     {
@@ -500,6 +520,60 @@ void PDFAppMeasureOverlay::setShapes(std::vector<PDFAppMeasureShape> shapes)
 {
     m_shapes = std::move(shapes);
     updateCanvas();
+}
+
+void PDFAppMeasureOverlay::setTargets(std::vector<PDFAppMeasureTarget> targets)
+{
+    m_targets = std::move(targets);
+}
+
+const PDFAppMeasureTarget* PDFAppMeasureOverlay::findTarget(const QPointF& position) const
+{
+    if (!m_proxy || m_targets.empty())
+    {
+        return nullptr;
+    }
+
+    const PDFAppMeasureTarget* nearest = nullptr;
+    const PDFAppMeasureTarget* around = nullptr;
+    qreal nearestDistance = m_clickDistance;
+    qreal aroundArea = std::numeric_limits<qreal>::infinity();
+    const PDFWidgetSnapshot snapshot = m_proxy->getSnapshot();
+    for (const PDFWidgetSnapshot::SnapshotItem& item : snapshot.items)
+    {
+        for (const PDFAppMeasureTarget& target : m_targets)
+        {
+            if (target.pageIndex != item.pageIndex || target.points.empty())
+            {
+                continue;
+            }
+
+            QPolygonF polygon;
+            polygon.reserve(qsizetype(target.points.size()));
+            for (const QPointF& point : target.points)
+            {
+                polygon << item.pageToDeviceMatrix.map(point);
+            }
+            const bool isArea = target.kind == PDFMeasureKind::Area;
+            const qreal distance = PDFAppMeasureOverlayHelper::getDistance(polygon, isArea, position);
+            if (distance <= nearestDistance)
+            {
+                // The last one of the same distance is drawn over the others
+                nearest = &target;
+                nearestDistance = distance;
+            }
+            else if (isArea && polygon.containsPoint(position, Qt::OddEvenFill))
+            {
+                const QRectF box = polygon.boundingRect();
+                if (box.width() * box.height() <= aroundArea)
+                {
+                    around = &target;
+                    aroundArea = box.width() * box.height();
+                }
+            }
+        }
+    }
+    return nearest ? nearest : around;
 }
 
 void PDFAppMeasureOverlay::setShown(bool isShown)
@@ -1271,6 +1345,16 @@ void PDFAppMeasureOverlay::shortcutOverrideEvent(QWidget* widget, QKeyEvent* eve
     {
         event->accept();
     }
+
+    if (isRemovalKey(event))
+    {
+        event->accept();
+    }
+}
+
+bool PDFAppMeasureOverlay::isRemovalKey(const QKeyEvent* event) const
+{
+    return m_isRemovalAvailable && m_points.empty() && event->key() == Qt::Key_Delete && (event->modifiers() & ~Qt::KeypadModifier) == Qt::NoModifier;
 }
 
 void PDFAppMeasureOverlay::keyPressEvent(QWidget* widget, QKeyEvent* event)
@@ -1299,6 +1383,14 @@ void PDFAppMeasureOverlay::keyPressEvent(QWidget* widget, QKeyEvent* event)
             // The status text (queued by the receiver, the last call)
             Q_EMIT drawingChanged();
         }
+        return;
+    }
+
+    if (isRemovalKey(event))
+    {
+        // Owner 2026-12-24: Delete removes the selected measurement (queued by the receiver, the last call)
+        event->accept();
+        Q_EMIT removalRequested();
     }
 }
 
@@ -1311,6 +1403,24 @@ void PDFAppMeasureOverlay::keyReleaseEvent(QWidget* widget, QKeyEvent* event)
 void PDFAppMeasureOverlay::mousePressEvent(QWidget* widget, QMouseEvent* event)
 {
     Q_UNUSED(widget);
+
+    if (!m_input && m_proxy && event->button() == Qt::LeftButton)
+    {
+        // Owner 2026-12-24: nothing is drawn - a click on a measurement selects its row, elsewhere the click is the
+        // view's (a drag pans the page)
+        m_isTargetPressed = false;
+        if (const PDFAppMeasureTarget* target = findTarget(event->position()))
+        {
+            const quint64 id = target->id;
+            const PDFObjectReference annotation = target->annotation;
+            m_isTargetPressed = true;
+            event->accept();
+
+            // Queued by the receiver, the last call
+            Q_EMIT targetClicked(id, annotation);
+        }
+        return;
+    }
 
     if (!m_input || !m_proxy)
     {
@@ -1385,7 +1495,12 @@ void PDFAppMeasureOverlay::mouseReleaseEvent(QWidget* widget, QMouseEvent* event
 {
     Q_UNUSED(widget);
 
-    if (m_input && (event->button() == Qt::LeftButton || event->button() == Qt::RightButton))
+    const bool isTargetRelease = m_isTargetPressed && event->button() == Qt::LeftButton;
+    if (isTargetRelease)
+    {
+        m_isTargetPressed = false;
+    }
+    if (isTargetRelease || (m_input && (event->button() == Qt::LeftButton || event->button() == Qt::RightButton)))
     {
         event->accept();
     }
@@ -1397,6 +1512,13 @@ void PDFAppMeasureOverlay::mouseMoveEvent(QWidget* widget, QMouseEvent* event)
 
     if (!m_input)
     {
+        // The cursor says, that a click selects the measurement
+        m_cursor = findTarget(event->position()) ? std::optional<QCursor>(QCursor(Qt::PointingHandCursor)) : std::nullopt;
+        if (m_isTargetPressed)
+        {
+            // A press on a measurement never becomes a drag of the page
+            event->accept();
+        }
         return;
     }
 

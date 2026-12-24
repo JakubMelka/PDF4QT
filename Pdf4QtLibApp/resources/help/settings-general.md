@@ -6,7 +6,7 @@ summary: Language, color scheme, the history of recent files, the sidebar of doc
 keywords: general, language, translation, locale, color scheme, theme, dark mode, light mode, recent files, history, sidebar, icon size, tool history, suggestions, then continue with, ocr, language models, text recognition, updates, check for updates
 related: /settings/general, /help/settings, /help/recent-files, /help/ocr-languages, /help/whats-new-and-updates
 ---
-[Settings › General](/settings/general) has the settings, which concern the whole application.
+[Settings › General](/settings/general) has the settings of the whole application.
 
 ## Application
 
@@ -15,10 +15,10 @@ related: /settings/general, /help/settings, /help/recent-files, /help/ocr-langua
 | [Language](/settings/general#language) | Automatic, English, Deutsch, 한국어, Español, Čeština, 简体中文, 繁體中文, Français, Türkçe, Русский | English |
 | [Color scheme](/settings/general#color-scheme) | Automatic, Light, Dark | Automatic |
 
-**Language** is the language of the user interface. A chosen language applies at once in all windows, without a restart; dates, times, file sizes and numbers follow it. **Automatic** uses the language of your system, when PDF4QT has its translation, and English otherwise. In the open list the arrow keys only move through the languages – press **Enter** or click a language to choose it, **Esc** keeps the current one.
+**Language** is the language of the user interface. To change it, click the list and click your language. The names are written in the languages themselves (with the English name after them), so you find yours also in an interface you cannot read. The language applies at once in all windows, without a restart; dates, times, file sizes and numbers follow it. **Automatic** uses the language of your system when PDF4QT has its translation, and English otherwise. In the open list the arrow keys only move through the languages – press **Enter** or click a language to choose it, **Esc** keeps the current one.
 
 > [!NOTE] Translations
-> Texts, which are not translated yet, are shown in English. When the translation file of a language is missing or damaged, PDF4QT is shown in English and the row Language says so. The help topics are shown in your language, when they have a translation.
+> Texts that are not translated yet are shown in English. When the translation file of a language is missing or damaged, PDF4QT is shown in English and the row Language says so. The help topics are shown in your language when they have a translation.
 
 **Color scheme** chooses the light or the dark look of PDF4QT. **Automatic** follows the color scheme of your system and changes with it. The switch **Light / Dark / Auto** at the bottom of the sidebar of the Home tab is the same setting. The color scheme does not change the pages of documents – for darker pages use the [color modes](/help/color-modes).
 
@@ -45,4 +45,4 @@ Only tool identifiers and counts are kept on this computer, never file names or 
 
 ## Updates
 
-[Check for updates automatically](/settings/general#check-for-updates) (on by default) lets PDF4QT ask GitHub once a day, whether a newer version is available. The answer is shown on the page What's New; nothing is downloaded or installed. When it is off, PDF4QT asks only when you click **Check for updates** on What's New. See [What's New and updates](/help/whats-new-and-updates).
+[Check for updates automatically](/settings/general#check-for-updates) (on by default) lets PDF4QT ask GitHub once a day whether a newer version is available. The answer is shown on the page What's New; nothing is downloaded or installed. When it is off, PDF4QT asks only when you click **Check for updates** on What's New. See [What's New and updates](/help/whats-new-and-updates).

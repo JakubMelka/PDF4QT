@@ -596,6 +596,17 @@ public:
 
     /// How much smaller is the result, in whole percents (0 when it is not smaller)
     static int getSavedPercent(qint64 before, qint64 after);
+
+    /// Counts for the user ("1 page", "12 pages"). English has no translation file with the numerus forms: the
+    /// singular is a text of its own
+    static QString formatPageCount(qint64 count);
+    static QString formatFileCount(qint64 count);
+    static QString formatImageCount(qint64 count);
+    static QString formatObjectCount(qint64 count);
+
+private:
+    /// The count for %Ln (a hostile number never overflows the int of tr)
+    static int toNumerus(qint64 count);
 };
 
 /// What the output of a run of a tool with its parameters is (plan of step 3b of phase 2, RB3 a):

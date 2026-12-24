@@ -289,9 +289,9 @@ void AppToolPageNumbersHelpTest::helpSectionsInOrder()
         QCOMPARE(heading.level, 3);
         headings << heading.text;
     }
-    const QStringList expected = { QStringLiteral("Step by step"), QStringLiteral("Style and format"), QStringLiteral("Position"), QStringLiteral("Rotated and cropped pages"),
+    const QStringList expected = { QStringLiteral("Step by step"), QStringLiteral("Frequent tasks"), QStringLiteral("Style and format"), QStringLiteral("Position"), QStringLiteral("Rotated and cropped pages"),
                                    QStringLiteral("Font and color"), QStringLiteral("Screen readers and search"), QStringLiteral("Signed and protected documents"),
-                                   QStringLiteral("What the tool does not do"), QStringLiteral("Assistants") };
+                                   QStringLiteral("When something does not work"), QStringLiteral("What the tool does not do"), QStringLiteral("Assistants") };
     QCOMPARE(headings, expected);
     QVERIFY(!topic.markdown.startsWith(QStringLiteral("###")));
 }

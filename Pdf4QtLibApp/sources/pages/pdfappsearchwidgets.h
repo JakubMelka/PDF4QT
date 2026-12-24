@@ -32,11 +32,14 @@
 #include "pdfcomponentrows.h"
 #include "pdffluentwidgets.h"
 
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QPointer>
+#include <QSet>
 #include <QWidget>
 
 #include <memory>
+#include <optional>
 #include <vector>
 
 class QTimer;
@@ -512,12 +515,24 @@ private:
 /// Activation of the results of the search, which is not a navigation
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppSearchActions
 {
+    Q_DECLARE_TR_FUNCTIONS(pdf::PDFAppSearchActions)
+
 public:
     PDFAppSearchActions() = delete;
 
     /// Runs the command by the action of the main window of the widget.
     /// \returns false, if the window has no enabled action of the command
     static bool runCommand(QWidget* widget, const QString& commandId);
+
+    /// Runs the command of a chosen result. A command that stopped being available
+    /// between the listing and the choice says so in a message of the window (open(),
+    /// no nested loop) instead of doing nothing.
+    static void runCommandOfResult(QWidget* widget, const QString& commandId);
+
+    /// Identifiers of the commands that can run now: the enabled commands of the main
+    /// window of the widget and the commands offered by the tab of the widget (the
+    /// current tab for a widget outside of the tabs). Not set outside of a main window
+    static std::optional<QSet<QString>> getRunnableCommands(const QWidget* widget);
 
     /// Opens the document by the main window of the widget (its hook of opening
     /// the documents, step 3). \returns false without a main window

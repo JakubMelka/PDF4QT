@@ -23,8 +23,14 @@
 #include "pdfapptoolimagecomparison.h"
 
 #include "pdfappdocumenttoolbar.h"
+#include "pdfappdocumentview.h"
+#include "pdfapplocale.h"
 #include "pdfapppagelayout.h"
+#include "pdfapptoolhost.h"
+#include "pdfapptoolmodelayout.h"
+#include "pdfdocumenttoolgui.h"
 
+#include "pdfdeferreddeletion.h"
 #include "pdffluentwidgets.h"
 #include "pdfstylepainter.h"
 #include "pdfstylepainterguard.h"
@@ -736,6 +742,87 @@ void PDFAppToolImageComparison::changeEvent(QEvent* event)
     if (event->type() == QEvent::LanguageChange)
     {
         updateTexts();
+    }
+}
+
+// ------------------------------------------------------------- PDFAppToolShownPage
+
+PDFAppToolShownPage::PDFAppToolShownPage(PDFDocumentToolGUI* gui) :
+    BaseClass(gui),
+    m_gui(gui)
+{
+
+}
+
+PDFAppToolShownPage::~PDFAppToolShownPage() = default;
+
+PDFAppDocumentView* PDFAppToolShownPage::getView() const
+{
+    PDFAppToolHost* host = m_gui && !PDFDeferredDeletion::isRetired(this) ? m_gui->getHost() : nullptr;
+    return host ? host->getView() : nullptr;
+}
+
+bool PDFAppToolShownPage::isShown() const
+{
+    const PDFAppDocumentView* view = getView();
+    return view && view->isToolModeActive() && view->getModeLayout() && view->getModeLayout()->isBaseCanvasShown();
+}
+
+void PDFAppToolShownPage::show(PDFInteger pageIndex)
+{
+    PDFAppDocumentView* view = getView();
+    if (!view || !view->isToolModeActive() || pageIndex < 0)
+    {
+        return;
+    }
+    if (m_connectedView != view)
+    {
+        m_connectedView = view;
+        PDFDeferredDeletion::connect(view, &PDFAppDocumentView::infoBarActionTriggered, this, &PDFAppToolShownPage::onInfoBarActionTriggered);
+    }
+
+    PDFAppInfoBarRequest request;
+    request.id = QString::fromLatin1(PDFAppDocumentView::TOOL_PAGE_INFO_BAR);
+    request.title = tr("Page %1 of the document").arg(PDFAppLocale::formatNumber(pageIndex + 1));
+    request.iconName = QStringLiteral("locate");
+    request.isClosable = false;
+    request.actions = { PDFAppInfoBarAction{ QStringLiteral("back"), tr("Back to the Comparison"), QString() } };
+
+    // The panel, the canvas and the view run foreign code: a slot may close the tool, the view is taken again
+    QPointer<PDFAppToolShownPage> guard(this);
+    m_gui->getHost()->showPanel(QStringLiteral("thumbnails"));
+    view = guard ? getView() : nullptr;
+    if (view)
+    {
+        view->setDocumentShownInTool(true);
+        view = guard ? getView() : nullptr;
+    }
+    if (view && isShown())
+    {
+        view->showInfoBar(request);
+        view->goToPage(pageIndex);
+    }
+}
+
+void PDFAppToolShownPage::hide()
+{
+    if (!isShown())
+    {
+        return;
+    }
+
+    // The bar first: the change of the canvas may close the tool
+    PDFAppDocumentView* view = getView();
+    view->hideInfoBar(QString::fromLatin1(PDFAppDocumentView::TOOL_PAGE_INFO_BAR));
+    view->setDocumentShownInTool(false);
+}
+
+void PDFAppToolShownPage::onInfoBarActionTriggered(const QString& infoBarId, const QString& actionId)
+{
+    Q_UNUSED(actionId);
+    if (infoBarId == QLatin1String(PDFAppDocumentView::TOOL_PAGE_INFO_BAR))
+    {
+        hide();
     }
 }
 

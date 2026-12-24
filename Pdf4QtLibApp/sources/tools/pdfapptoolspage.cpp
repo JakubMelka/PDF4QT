@@ -405,7 +405,7 @@ QWidget* PDFAppToolsPage::createAllToolsSection(QWidget* parent)
     m_allToolsSection->setObjectName(QStringLiteral("allTools"));
     QVBoxLayout* layout = PDFAppPageWidgets::createColumn(m_allToolsSection, 12);
 
-    // The trailing part of the header: the hint ("46 tools in 6 categories") or
+    // The trailing part of the header: the hint ("48 tools in 6 categories") or
     // the link Edit of a collection
     QWidget* trailing = new QWidget(m_allToolsSection);
     QHBoxLayout* trailingLayout = new QHBoxLayout(trailing);

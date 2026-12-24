@@ -522,6 +522,14 @@ public:
     bool isToolLeftPanelShown() const;
     bool isToolCanvasPageShown() const;
 
+    /// Shows the pages of the document in the place of the canvas page of the tool, or the page of the tool again
+    /// (Show on page: PDFAppToolShownPage). Nothing out of the mode and for a tool without a canvas page; the end of
+    /// the mode ends it too and hides its bar (TOOL_PAGE_INFO_BAR). A slot may delete the view.
+    void setDocumentShownInTool(bool isShown);
+
+    /// Id of the info bar, which leads from the pages of the document back to the canvas page of the tool
+    static constexpr const char* TOOL_PAGE_INFO_BAR = "tool-show-on-page";
+
     /// The layout of the places of the view, shared with the own tab of a tool (plan of
     /// step 2 of phase 2, 4.2)
     PDFAppToolModeLayout* getModeLayout() const;

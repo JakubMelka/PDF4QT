@@ -343,6 +343,39 @@ QString PDFAppToolGUIObjectInspector::getViewSubtitle(PDFObjectInspectorView vie
     // 482:15183 "From the trailer of the document", 482:15358 "24 page objects", 482:15559 "38 image objects",
     // 482:16200 "10,275 objects by number"
     const int n = int(qBound(qint64(0), count, qint64((std::numeric_limits<int>::max)())));
+    if (n == 1)
+    {
+        // "1 page object": English has no translation file with the numerus forms
+        switch (view)
+        {
+            case PDFObjectInspectorView::Document:
+                break;
+            case PDFObjectInspectorView::Pages:
+                return Helper::tr("1 page object");
+            case PDFObjectInspectorView::ContentStreams:
+                return Helper::tr("1 content stream object");
+            case PDFObjectInspectorView::GraphicStates:
+                return Helper::tr("1 graphic state object");
+            case PDFObjectInspectorView::ColorSpaces:
+                return Helper::tr("1 color space object");
+            case PDFObjectInspectorView::Patterns:
+                return Helper::tr("1 pattern object");
+            case PDFObjectInspectorView::Shadings:
+                return Helper::tr("1 shading object");
+            case PDFObjectInspectorView::Images:
+                return Helper::tr("1 image object");
+            case PDFObjectInspectorView::Forms:
+                return Helper::tr("1 form object");
+            case PDFObjectInspectorView::Fonts:
+                return Helper::tr("1 font object");
+            case PDFObjectInspectorView::Actions:
+                return Helper::tr("1 action object");
+            case PDFObjectInspectorView::Annotations:
+                return Helper::tr("1 annotation object");
+            case PDFObjectInspectorView::Objects:
+                return Helper::tr("1 object by number");
+        }
+    }
     switch (view)
     {
         case PDFObjectInspectorView::Document:
@@ -1103,11 +1136,11 @@ void PDFAppToolGUIObjectInspector::updateViewMenu()
         }
         else if (item.first == PDFObjectInspectorView::Objects)
         {
-            description = count >= 0 ? tr("All %1 objects by number").arg(PDFAppLocale::formatNumber(count)) : tr("All objects by number");
+            description = count > 1 ? tr("All %1 objects by number").arg(PDFAppLocale::formatNumber(count)) : tr("All objects by number");
         }
         else if (count >= 0)
         {
-            description = tr("%Ln objects", nullptr, int(qMin<qint64>(count, (std::numeric_limits<int>::max)())));
+            description = PDFDocumentToolFormat::formatObjectCount(count);
         }
         row->setDescription(description);
         row->setVisible(item.first == PDFObjectInspectorView::Document || item.first == PDFObjectInspectorView::Objects || count != 0);

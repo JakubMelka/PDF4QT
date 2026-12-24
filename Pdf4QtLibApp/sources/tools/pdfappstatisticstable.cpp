@@ -268,12 +268,12 @@ QString PDFAppStatisticsTable::getSummary() const
         }
     }
 
-    const int count = int(qBound(qint64(0), objectCount, qint64((std::numeric_limits<int>::max)())));
+    const QString objects = PDFDocumentToolFormat::formatObjectCount(objectCount);
     if (isTypeView())
     {
-        return tr("%1 values in %Ln objects", nullptr, count).arg(PDFAppLocale::formatNumber(total));
+        return (total == 1 ? tr("%1 value in %2") : tr("%1 values in %2")).arg(PDFAppLocale::formatNumber(total), objects);
     }
-    return tr("%1 bytes in %Ln objects", nullptr, count).arg(PDFAppLocale::formatNumber(total));
+    return tr("%1 bytes in %2").arg(PDFAppLocale::formatNumber(total), objects);
 }
 
 std::vector<PDFAppStatisticsRow> PDFAppStatisticsTable::createRows(const QJsonObject& data, const QString& view)

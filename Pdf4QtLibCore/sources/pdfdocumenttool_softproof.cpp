@@ -195,7 +195,7 @@ PDFDocumentToolParameterDefinitions PDFDocumentToolSoftProof::getParameters() co
     intents.push_back({ QString::fromLatin1(INTENT_ABSOLUTE_COLORIMETRIC), QT_TR_NOOP("Absolute colorimetric") });
     definitions.push_back(Definition::createEnum(tr, QString::fromLatin1(PARAMETER_INTENT), QT_TR_NOOP("Rendering intent"), QT_TR_NOOP("How the colors are converted for the proof"),
                                                  std::move(intents), QString::fromLatin1(INTENT_RELATIVE_COLORIMETRIC)));
-    definitions.push_back(Definition::createPageSelection(tr, QString::fromLatin1(PARAMETER_PAGES), QT_TR_NOOP("Pages"), QT_TR_NOOP("Pages, whose colors are checked")));
+    definitions.push_back(Definition::createPageSelection(tr, QString::fromLatin1(PARAMETER_PAGES), QT_TR_NOOP("Pages"), QT_TR_NOOP("Pages, whose colors are checked")).setStored(false));
     definitions.push_back(Definition::createInteger(tr, QString::fromLatin1(PARAMETER_RESOLUTION), QT_TR_NOOP("Resolution"), QT_TR_NOOP("Pixels of the longer side of a checked page"),
                                                     1024, 72, PDFOutputPreviewSettings::MAXIMUM_RESOLUTION));
     definitions.push_back(Definition::createColor(tr, QString::fromLatin1(PARAMETER_ALARM_COLOR), QT_TR_NOOP("Out of gamut color"), QT_TR_NOOP("The color, which marks the colors the profile cannot print"), QColor::fromRgb(DEFAULT_ALARM_COLOR)));

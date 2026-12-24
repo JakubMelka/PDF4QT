@@ -109,7 +109,7 @@ public:
 
     static inline const QString TOOL_ID = QStringLiteral("protect.redact");
 
-    static QByteArray build(const std::map<int, QByteArray>& objects)
+    static QByteArray build(const std::map<int, QByteArray>& objects, const QByteArray& trailerEntries = QByteArray())
     {
         QByteArray data = "%PDF-1.7\n%\xE2\xE3\xCF\xD3\n";
         std::map<int, qint64> offsets;
@@ -127,7 +127,7 @@ public:
             const auto it = offsets.find(number);
             data += it != offsets.end() ? QByteArray::number(it->second).rightJustified(10, '0') + " 00000 n \n" : QByteArray("0000000000 00000 f \n");
         }
-        data += "trailer\n<< /Size " + QByteArray::number(maximum + 1) + " /Root 1 0 R >>\nstartxref\n" + QByteArray::number(xref) + "\n%%EOF\n";
+        data += "trailer\n<< /Size " + QByteArray::number(maximum + 1) + " /Root 1 0 R " + trailerEntries + " >>\nstartxref\n" + QByteArray::number(xref) + "\n%%EOF\n";
         return data;
     }
 
@@ -431,6 +431,51 @@ public:
         return build(objects);
     }
 
+    /// One page with "Secret plan" at (72, 560); the title, the keywords and a bookmark hold the word too
+    static QByteArray documentWithWordInKeptParts()
+    {
+        std::map<int, QByteArray> objects;
+        objects[1] = "<< /Type /Catalog /Pages 2 0 R /Outlines 6 0 R >>";
+        objects[2] = "<< /Type /Pages /Kids [3 0 R] /Count 1 >>";
+        objects[3] = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>";
+        objects[4] = stream("BT /F1 12 Tf 72 700 Td (Public words) Tj ET\nBT /F1 12 Tf 72 560 Td (Secret plan) Tj ET");
+        objects[5] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>";
+        objects[6] = "<< /Type /Outlines /First 7 0 R /Last 7 0 R /Count 1 >>";
+        objects[7] = "<< /Title (Secret chapter) /Parent 6 0 R /Dest [3 0 R /Fit] >>";
+        objects[8] = "<< /Title (Secret report) /Keywords (secret, budget) >>";
+        return build(objects, "/Info 8 0 R");
+    }
+
+    /// One page with a free text comment over 100..200 x 600..650 (its appearance is green) and a filled text
+    /// field over 300..400 x 600..650 (its appearance is blue)
+    static QByteArray documentWithCommentAndField()
+    {
+        std::map<int, QByteArray> objects;
+        objects[1] = "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [7 0 R] /DA (/Helv 12 Tf 0 g) >> >>";
+        objects[2] = "<< /Type /Pages /Kids [3 0 R] /Count 1 >>";
+        objects[3] = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> /Annots [6 0 R 7 0 R] >>";
+        objects[4] = stream("1 0 0 rg 100 400 100 50 re f\nBT /F1 12 Tf 72 700 Td (Public words) Tj ET");
+        objects[5] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>";
+        objects[6] = "<< /Type /Annot /Subtype /FreeText /P 3 0 R /F 4 /Rect [100 600 200 650] /Contents (Note) /DA (/Helv 12 Tf 0 g) /AP << /N 8 0 R >> >>";
+        objects[7] = "<< /Type /Annot /Subtype /Widget /FT /Tx /T (Name) /V (Jane) /P 3 0 R /F 4 /Rect [300 600 400 650] /AP << /N 9 0 R >> >>";
+        objects[8] = "<< /Type /XObject /Subtype /Form /BBox [0 0 100 50] /Length 28 >>\nstream\n0 0.6 0 rg 0 0 100 50 re f   \nendstream";
+        objects[9] = "<< /Type /XObject /Subtype /Form /BBox [0 0 100 50] /Length 28 >>\nstream\n0 0 0.8 rg 0 0 100 50 re f   \nendstream";
+        return build(objects);
+    }
+
+    /// Creates the redacted copy of the tool and waits for the result dialog
+    static pdf::PDFAppToolResultDialog* run(PDFDocumentToolShell* shell)
+    {
+        if (!shell->getToolbar()->getConfirmButton()->isEnabled())
+        {
+            return nullptr;
+        }
+        shell->confirm();
+        const bool isShown = AppToolShellFixture::waitFor([shell]() { return shell->getResultDialog() && shell->getResultDialog()->isVisible(); }, 60000);
+        AppToolShellFixture::settle();
+        return isShown ? shell->getResultDialog() : nullptr;
+    }
+
     /// A pixel is reddish (the red /C of a mark), not the paper, black or a gray of antialiasing
     static bool isReddish(const QColor& color)
     {
@@ -552,6 +597,10 @@ private Q_SLOTS:
     void canvasCaptionAbovePages();
     void previewHidesMarkBorder();
     void undoTextOfChangedMark();
+
+    // The review of the manual (D6-1, D6-2)
+    void resultWarnsAboutKeptWord();
+    void previewWithoutCommentsAndFields();
 };
 
 void AppToolRedactTest::initTestCase()
@@ -3309,6 +3358,104 @@ void AppToolRedactTest::canvasCtrlDragCopyRefused()
         }
         QCOMPARE(pdftest::AppDocumentFixture::undoCount(foreignDocument), foreignUndo);
     }
+}
+
+void AppToolRedactTest::resultWarnsAboutKeptWord()
+{
+    // Owner answer Q6.10: a redacted word in a part the user keeps does not refuse the copy, it is a warning. The
+    // user must see it before the copy is saved: what stayed, where, and what to do (finding D6-1)
+    AppToolShellFixture fixture;
+    pdf::PDFAppDocumentTab* tab = fixture.open(H::write(fixture.path(QStringLiteral("Report.pdf")), H::documentWithWordInKeptParts()));
+    QVERIFY(tab && AppToolShellFixture::waitFor([tab]() { return tab->getDocument() && tab->getDocument()->isReady(); }));
+    PDFDocumentToolShell* shell = fixture.openTool(tab, H::TOOL_ID);
+    PDFAppToolGUIRedact* gui = H::gui(shell);
+    QVERIFY(gui);
+    QVERIFY(gui->addTextMark(0, QPolygonF({ QPointF(72, 572), QPointF(140, 572), QPointF(72, 558), QPointF(140, 558) })));
+    AppToolShellFixture::settle();
+    shell->getModel()->setValue(QString::fromLatin1(Tool::PARAMETER_KEEP_OUTLINE), true);
+
+    pdf::PDFAppToolResultDialog* dialog = H::run(shell);
+    QVERIFY(dialog);
+    pdf::PDFAppToolCallout* callout = dialog->getResultWarning();
+    QVERIFY(callout);
+    QVERIFY(callout->isVisible());
+    const QString title = QStringLiteral("The copy still contains a redacted word");
+    const QStringList lines = callout->getTextLabel()->text().split(QLatin1Char('\n'));
+    QCOMPARE(callout->getTitleLabel()->text(), title);
+    QCOMPARE(lines, QStringList({ QStringLiteral("The kept title contains a redacted word."), QStringLiteral("The kept metadata contain a redacted word."),
+                                  QStringLiteral("The kept outline contains a redacted word."),
+                                  QStringLiteral("To remove it, choose Discard result, uncheck the part in Keep on the toolbar and create the copy again.") }));
+
+    // Above the facts, all its lines are drawn, the word itself is never shown
+    QVERIFY(callout->geometry().bottom() < dialog->getFactsWidget()->geometry().top());
+    QVERIFY(callout->getTextLabel()->height() >= callout->getTextLabel()->heightForWidth(callout->getTextLabel()->width()));
+    QVERIFY(!callout->getTextLabel()->text().contains(QStringLiteral("Secret"), Qt::CaseInsensitive));
+    AppToolShellFixture::screenshotDialog(dialog, QStringLiteral("redact-result-warning"));
+
+    // The head and the status bar say it too, a screen reader reads it with the dialog
+    QCOMPARE(H::statusMessage(tab), QStringLiteral("Redacted copy created – read the warning before you save it"));
+    QVERIFY(dialog->accessibleDescription().contains(title));
+    for (const QString& line : lines)
+    {
+        QVERIFY2(dialog->accessibleDescription().contains(line), qPrintable(line));
+    }
+
+    // The user may take the copy anyway
+    QVERIFY(dialog->getConfirmButton()->isEnabled());
+    dialog->getOpenCheckBox()->setChecked(false);
+    const QString path = dialog->getTargetFilePath();
+    QTest::mouseClick(dialog->getConfirmButton(), Qt::LeftButton);
+    QVERIFY(AppToolShellFixture::waitFor([&path]() { return QFile::exists(path); }));
+    AppToolShellFixture::settle();
+
+    // Without the parts in the copy there is nothing to warn about
+    for (const char* parameter : { Tool::PARAMETER_KEEP_TITLE, Tool::PARAMETER_KEEP_METADATA, Tool::PARAMETER_KEEP_OUTLINE })
+    {
+        shell = fixture.openTool(tab, H::TOOL_ID);
+        QVERIFY(shell && shell->getModel());
+        shell->getModel()->setValue(QString::fromLatin1(parameter), false);
+    }
+    dialog = H::run(shell);
+    QVERIFY(dialog);
+    QVERIFY(!dialog->getResultWarning());
+    QCOMPARE(H::statusMessage(tab), QStringLiteral("Redacted copy created – save it"));
+    dialog->reject();
+    AppToolShellFixture::settle();
+}
+
+void AppToolRedactTest::previewWithoutCommentsAndFields()
+{
+    // The copy carries over no annotation (PDFRedact): neither the comments nor the filled fields are in Preview
+    // result, the content of the page stays (finding D6-2)
+    AppToolShellFixture fixture;
+    pdf::PDFAppDocumentTab* tab = fixture.open(H::write(fixture.path(QStringLiteral("Form.pdf")), H::documentWithCommentAndField()));
+    QVERIFY(tab && AppToolShellFixture::waitFor([tab]() { return tab->getDocument() && tab->getDocument()->isReady(); }));
+    PDFDocumentToolShell* shell = fixture.openTool(tab, H::TOOL_ID);
+    PDFAppToolGUIRedact* gui = H::gui(shell);
+    QVERIFY(gui);
+    QVERIFY(gui->addAreaMark(0, QRectF(300, 400, 50, 50)));
+    AppToolShellFixture::settle();
+    pdf::PDFAppDocumentView* view = tab->getView();
+    const QPointF comment(150, 610);
+    const QPointF field(350, 610);
+    const QPointF content(150, 425);
+    const auto isGreen = [view, comment]() { const QColor color = H::canvasPixel(view, 0, comment); return color.isValid() && color.green() > color.red() + 60; };
+    const auto isBlue = [view, field]() { const QColor color = H::canvasPixel(view, 0, field); return color.isValid() && color.blue() > color.red() + 60; };
+
+    QVERIFY2(AppToolShellFixture::waitFor(isGreen), qPrintable(H::canvasPixel(view, 0, comment).name()));
+    QVERIFY2(AppToolShellFixture::waitFor(isBlue), qPrintable(H::canvasPixel(view, 0, field).name()));
+
+    QTest::mouseClick(H::segment(gui, 1), Qt::LeftButton);
+    QVERIFY(gui->isPreview());
+    QVERIFY2(AppToolShellFixture::waitFor([view]() { return H::isNear(H::canvasPixel(view, 0, QPointF(325, 425)), QColor(Qt::black)); }), qPrintable(H::canvasPixel(view, 0, QPointF(325, 425)).name()));
+    QVERIFY2(H::isNear(H::canvasPixel(view, 0, comment), QColor(Qt::white)), qPrintable(H::canvasPixel(view, 0, comment).name()));
+    QVERIFY2(H::isNear(H::canvasPixel(view, 0, field), QColor(Qt::white)), qPrintable(H::canvasPixel(view, 0, field).name()));
+    QVERIFY2(H::isReddish(H::canvasPixel(view, 0, content)), qPrintable(H::canvasPixel(view, 0, content).name()));
+
+    // Marks shows the open document, where they still are
+    QTest::mouseClick(H::segment(gui, 0), Qt::LeftButton);
+    QVERIFY2(AppToolShellFixture::waitFor(isGreen), qPrintable(H::canvasPixel(view, 0, comment).name()));
+    QVERIFY2(AppToolShellFixture::waitFor(isBlue), qPrintable(H::canvasPixel(view, 0, field).name()));
 }
 
 QTEST_MAIN(AppToolRedactTest)

@@ -171,6 +171,10 @@ public:
     /// The id of the tool of a mode (TOOL_ID_*)
     static QString getToolId(Mode mode);
 
+    /// The value of FACT_EARLIER_SIGNATURES of the numbers of the signatures, which stay valid, report the
+    /// unsaved changes of the copy and were invalid already
+    static QString getEarlierSignaturesText(int staysValid, int showsChanges, int wasInvalid);
+
     /// The mode of a tool id, std::nullopt for another id
     static std::optional<Mode> findMode(QStringView toolId);
 

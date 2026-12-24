@@ -636,13 +636,15 @@ private:
     /// plan of step 6 of phase 2, Q6.2: PDFPersonalCertificateStore::decryptEnvelope - the key stays
     /// in the system, which may ask for its PIN in its own dialog). The empty password of the
     /// PKCS#12 first, then the system store, then the passwords of the callback (UTF-8, B84) - the
-    /// callback only, when there is a PKCS#12.
+    /// callback only while a PKCS#12 is still closed: when the passwords have opened all of them and
+    /// none has the private key of a recipient, no password can help and the result is Failed.
     AuthorizationResult authenticateByCertificateEntries(const PDFCertificateEntries& certificates, const std::function<QString(bool*)>& getPasswordCallback);
 
     /// Opens the file encryption key by one PKCS#12 and its password (7.6.5.3); true on success. A
     /// PKCS#12 of more iterations than PDFCertificateManager::MAXIMUM_PKCS12_ITERATIONS is refused
     /// before its password is tried (plan of step 6 of phase 2, 6.3, R6-28).
-    bool authenticateByPkcs12(const QByteArray& pkcs12Data, const QByteArray& passwordUtf8);
+    /// \param isOpened The password opens the PKCS#12 (whether its key opens the document or not)
+    bool authenticateByPkcs12(const QByteArray& pkcs12Data, const QByteArray& passwordUtf8, bool* isOpened);
 
     /// Opens the file encryption key by the private key of a certificate of the system store (Q6.2),
     /// which decrypts the envelope of its recipient; true on success

@@ -124,7 +124,7 @@ public:
 PDFAppToolGUIPdfToImages::PDFAppToolGUIPdfToImages(QObject* parent) :
     BaseClass(parent)
 {
-    m_outputFiles = new PDFAppToolOutputFilesSection(this);
+    m_outputFiles = new PDFAppToolOutputFilesSection(PDFAppToolOutputFilesSection::FileContent::Page, this);
     m_estimateWatcher = new QFutureWatcher<qint64>(this);
     connect(m_estimateWatcher.data(), &QFutureWatcher<qint64>::finished, this, &PDFAppToolGUIPdfToImages::onEstimateFinished);
 }
@@ -516,7 +516,7 @@ void PDFAppToolGUIPdfToImages::updateParts()
     if (m_outputFiles)
     {
         m_outputFiles->setPreview(m_namesError.isEmpty() ? m_fileNames : QStringList(),
-                                  m_fileNames.isEmpty() ? QString() : tr("%Ln files · @ is replaced by the page number", nullptr, int(m_fileNames.size())), m_namesError);
+                                  m_fileNames.isEmpty() ? QString() : tr("%1 · @ is replaced by the page number").arg(PDFDocumentToolFormat::formatFileCount(m_fileNames.size())), m_namesError);
     }
 
     // The canvas: "Page 308 → Report_308.png · 2480 × 3508 px"; a page too large says why (R4-19)
@@ -734,7 +734,7 @@ QString PDFAppToolGUIPdfToImages::getStatusText() const
     const bool isPixels = values.value(Helper::name(Tool::PARAMETER_SIZE_BY)).toString() == QLatin1String(Tool::SIZE_BY_PIXELS);
     const QString resolution = isPixels ? tr("%1, longer side %2 px").arg(formatName).arg(values.value(Helper::name(Tool::PARAMETER_PIXELS)).toInt())
                                         : tr("%1 at %2 dpi").arg(formatName).arg(values.value(Helper::name(Tool::PARAMETER_DPI)).toInt());
-    QString text = tr("%1 · %2 · %Ln pages · %3", nullptr, count).arg(title, fileName, resolution);
+    QString text = tr("%1 · %2 · %3 · %4").arg(title, fileName, PDFDocumentToolFormat::formatPageCount(count), resolution);
     const qint64 estimate = getEstimatedSize();
     if (estimate >= 0)
     {

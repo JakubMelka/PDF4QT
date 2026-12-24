@@ -467,6 +467,18 @@ PDFDocumentReader::Result PDFDocumentReader::processSecurityHandler(const PDFObj
 
     if (authorizationResult == PDFSecurityHandler::AuthorizationResult::Failed)
     {
+        if (m_securityHandler->getMode() == EncryptionMode::PublicKey && m_isEmbeddedFilesOnlyEncryption && !m_authorizeOwnerOnly)
+        {
+            // Only the attachments need the certificate: the caller can offer the document without them
+            m_result = Result::Canceled;
+            return m_result;
+        }
+        if (m_securityHandler->getMode() == EncryptionMode::PublicKey)
+        {
+            // No password is wrong here (ISO 32000-2, 7.6.5): the private key of a recipient is missing
+            throw PDFException(m_authorizeOwnerOnly ? PDFTranslationContext::tr("Authorization failed. A document encrypted for a certificate has no owner password.")
+                                                    : PDFTranslationContext::tr("The document is encrypted for a certificate, and no certificate in this computer can open it. It needs the certificate file (.pfx) with the private key of a recipient."));
+        }
         throw PDFException(PDFTranslationContext::tr("Authorization failed. Bad password provided."));
     }
 

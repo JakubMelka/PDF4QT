@@ -453,7 +453,9 @@ void PDFAppToolGUISignature::describeSignLeftPanel(PDFAppToolPanelBuilder& build
     tile->setColors(PDFThemeColors::BgAccentSubtle, PDFThemeColors::IconAccent);
     tile->setRadius(Helper::EMPTY_TILE_RADIUS);
     empty->getBodyLayout()->addWidget(tile, 0, Qt::AlignHCenter);
-    empty->getBodyLayout()->addWidget(PDFAppPageWidgets::createLabel(tr("No certificate for signing yet"), QFont::DemiBold, 13, PDFThemeColors::TextPrimary, empty), 0, Qt::AlignHCenter);
+    m_emptyTitle = PDFAppPageWidgets::createLabel(tr("No certificate for signing yet"), QFont::DemiBold, 13, PDFThemeColors::TextPrimary, empty);
+    m_emptyTitle->setObjectName(QStringLiteral("signatureEmptyTitle"));
+    empty->getBodyLayout()->addWidget(m_emptyTitle, 0, Qt::AlignHCenter);
     const bool isCreationAvailable = PDFAppToolCertificatePresetPart(getContext(), nullptr).isCreationAvailable();
     PDFAppParagraph* emptyText = PDFAppPageWidgets::createText(isCreationAvailable ? tr("Create a self-signed certificate or import a .pfx file to sign documents.")
                                                                                    : tr("In portable mode no certificate can be created or imported – its private key would stay on this computer."),
@@ -736,6 +738,53 @@ int PDFAppToolGUISignature::getEarlierSignatureCount() const
     return verification ? int(verification->results.size()) : 0;
 }
 
+int PDFAppToolGUISignature::getEarlierValidCount() const
+{
+    const PDFAppSignatureVerificationPointer verification = m_verifier ? m_verifier->getVerification() : nullptr;
+    return verification ? PDFAppDocumentSignatureVerifier::getSummary(verification->results, verification->isStrict).validCount : 0;
+}
+
+QString PDFAppToolGUISignature::getEarlierSignaturesNote() const
+{
+    // 435:7091 for valid signatures and a document as it was saved; the other states have no frame
+    const PDFAppDocument* document = getDocument();
+    const int count = getEarlierSignatureCount();
+    if (document && document->isModified())
+    {
+        return count == 1 ? tr("The timestamp covers the whole document including this signature and your unsaved changes. The changes come after the signature, so it may no longer be valid.")
+                          : tr("The timestamp covers the whole document including these %Ln signatures and your unsaved changes. The changes come after the signatures, so they may no longer be valid.", nullptr, count);
+    }
+    if (getEarlierValidCount() < count)
+    {
+        return count == 1 ? tr("The timestamp covers the whole document including this signature. It does not make the signature valid.")
+                          : tr("The timestamp covers the whole document including these %Ln signatures. The valid ones stay valid, it does not make the others valid.", nullptr, count);
+    }
+    return count == 1 ? tr("The timestamp covers the whole document including this signature. It stays valid.")
+                      : tr("The timestamp covers the whole document including these %Ln signatures. They stay valid.", nullptr, count);
+}
+
+QString PDFAppToolGUISignature::getEarlierSignaturesSummary() const
+{
+    // 435:7197 "1 stays valid" (R6-29: %Ln)
+    const PDFAppDocument* document = getDocument();
+    const int count = getEarlierSignatureCount();
+    const int validCount = getEarlierValidCount();
+    if (count == 0)
+    {
+        return tr("None");
+    }
+    if (document && document->isModified())
+    {
+        return count == 1 ? tr("1, may not stay valid") : tr("%Ln, may not stay valid", nullptr, count);
+    }
+    if (validCount < count)
+    {
+        return validCount == 0 ? tr("%1, none is valid now").arg(PDFAppLocale::formatNumber(count))
+                               : tr("%1 of %2 stay valid").arg(PDFAppLocale::formatNumber(validCount), PDFAppLocale::formatNumber(count));
+    }
+    return count == 1 ? tr("1 stays valid") : tr("%Ln stay valid", nullptr, count);
+}
+
 QString PDFAppToolGUISignature::getCertificationRefusal() const
 {
     const PDFAppDocument* document = getDocument();
@@ -790,13 +839,18 @@ void PDFAppToolGUISignature::updateParts()
         }
         if (m_emptyState)
         {
-            m_emptyState->setVisible(!hasRows);
+            // D6-6: also a list whose certificates cannot sign (all expired) needs a new one
+            m_emptyState->setVisible(!item);
+        }
+        if (m_emptyTitle)
+        {
+            m_emptyTitle->setText(hasRows ? tr("No certificate here can sign") : tr("No certificate for signing yet"));
         }
         const bool isSystem = item && item->source == PDFAppToolCertificateItem::Source::SystemStore;
         const bool isPasswordNeeded = item && !isSystem && item->isPasswordProtected;
         if (m_passwordFrame)
         {
-            m_passwordFrame->setVisible(hasRows);
+            m_passwordFrame->setVisible(item != nullptr);
             m_passwordFrame->setEnabled(item != nullptr);
         }
         if (m_passwordLabel)
@@ -829,7 +883,8 @@ void PDFAppToolGUISignature::updateParts()
             m_noPasswordText->setVisible(item && !isPasswordNeeded);
         }
 
-        const bool isVisible = isVisibleAppearance() && getChosenField().isEmpty();
+        // A visible field of the form takes the drawing too (Q6.3, D6-4 of the review of the manual)
+        const bool isVisible = isVisibleAppearance();
         const bool hasDrawing = m_drawingPart && !m_drawingPart->isEmpty();
         if (m_drawingPart)
         {
@@ -890,8 +945,7 @@ void PDFAppToolGUISignature::updateParts()
         const int count = getEarlierSignatureCount();
         if (m_timestampNote)
         {
-            m_timestampNote->setText(count == 1 ? tr("The timestamp covers the whole document including this signature. It stays valid.")
-                                                : tr("The timestamp covers the whole document including these %Ln signatures. They stay valid.", nullptr, count));
+            m_timestampNote->setText(getEarlierSignaturesNote());
             m_timestampNote->setVisible(count > 0);
         }
         if (m_leftHeader)
@@ -947,14 +1001,7 @@ void PDFAppToolGUISignature::updateSummary()
         // 435:7187: Type, Appearance, Signatures ("1 stays valid", %Ln), Saved as
         m_summaryRows->addRow(tr("Type"), tr("Timestamp"));
         m_summaryRows->addRow(tr("Appearance"), tr("Invisible"));
-        const int count = getEarlierSignatureCount();
-        // 435:7197 "1 stays valid" (R6-29: %Ln)
-        QString signatures = tr("None");
-        if (count > 0)
-        {
-            signatures = count == 1 ? tr("1 stays valid") : tr("%Ln stay valid", nullptr, count);
-        }
-        m_summaryRows->addRow(tr("Signatures"), signatures);
+        m_summaryRows->addRow(tr("Signatures"), getEarlierSignaturesSummary());
     }
     m_summaryRows->addRow(tr("Saved as"), tr("New file"));
 }
@@ -966,11 +1013,26 @@ void PDFAppToolGUISignature::updateCanvasHint()
         return;
     }
 
-    // 434:4688 / 434:4338 (canvas-hint), 434:6626
-    QString hint;
+    // 434:4688 / 434:4338 (canvas-hint), 434:6626; a picked tool says how it is drawn
+    QString hint = m_drawingPart->getActiveUsage();
+    if (!hint.isEmpty())
+    {
+        m_drawingPart->setCanvasHintText(hint);
+        return;
+    }
     if (!getChosenField().isEmpty())
     {
-        hint = tr("The signature goes into the field %1 of the form").arg(getChosenField());
+        const QString field = getChosenField();
+        if (!isVisibleAppearance())
+        {
+            hint = tr("The signature goes into the field %1 of the form").arg(field);
+        }
+        else
+        {
+            // The core fits the drawing into /Rect of the field, wherever it is drawn (Q6.3)
+            hint = m_drawingPart->isEmpty() ? tr("Draw the appearance anywhere on the page with the Draw tools – it is fitted into the field %1").arg(field)
+                                            : tr("The drawing is fitted into the field %1 of the form · drag to move, use the handles to resize").arg(field);
+        }
     }
     else if (!isVisibleAppearance())
     {
@@ -1153,14 +1215,10 @@ QString PDFAppToolGUISignature::getStatusText() const
     }
 
     const PDFAppToolCertificateItem* item = m_certificateList ? m_certificateList->getChosenItem() : nullptr;
-    if (m_certificates.empty())
-    {
-        // 434:6889
-        return tr("Create or import a certificate to sign");
-    }
     if (!item)
     {
-        return tr("Choose the certificate, which signs the document");
+        // 434:6889; also when no certificate of the list can sign (the first one that can is always chosen)
+        return tr("Create or import a certificate to sign");
     }
     if (m_passwordState == PasswordState::Invalid || !m_unlockError.isEmpty())
     {
@@ -1633,13 +1691,9 @@ PDFAppToolGUISignature::Question PDFAppToolGUISignature::getNeededQuestion() con
         // a visible appearance (the field takes it in its /Rect, Q6.3); Sign Invisibly signs the field invisibly
         return m_answeredQuestion == Question::NoGraphics ? Question::None : Question::NoGraphics;
     }
-    if (!getChosenField().isEmpty())
-    {
-        // The drawing fits the field
-        return Question::None;
-    }
     if (m_drawingPart->getPageIndices().size() > 1)
     {
+        // Also for a field: it takes the drawing of the first page
         return m_answeredQuestion == Question::MultiplePages ? Question::None : Question::MultiplePages;
     }
     return Question::None;
@@ -2064,9 +2118,15 @@ void PDFAppToolGUISignature::onAppearanceRowClicked()
     const QVariant field = row->property(Helper::FIELD_PROPERTY);
     if (field.isValid())
     {
-        // Q6.3: the field takes the signature, the drawing fits its /Rect
+        // Q6.3: the field takes the signature, the drawing fits its /Rect; a field without a place on the page has
+        // nothing to draw into, its signature is invisible (no question about a drawing it cannot show)
+        bool isFieldVisible = true;
+        for (const PDFAppToolSignatureField& emptyField : getEmptyFields())
+        {
+            isFieldVisible = emptyField.name == field.toString() ? emptyField.isVisible : isFieldVisible;
+        }
         values.insert(QString::fromLatin1(Tool::PARAMETER_FIELD), field.toString());
-        values.insert(QString::fromLatin1(Tool::PARAMETER_APPEARANCE), QString::fromLatin1(Tool::APPEARANCE_VISIBLE));
+        values.insert(QString::fromLatin1(Tool::PARAMETER_APPEARANCE), QString::fromLatin1(isFieldVisible ? Tool::APPEARANCE_VISIBLE : Tool::APPEARANCE_INVISIBLE));
     }
     else
     {

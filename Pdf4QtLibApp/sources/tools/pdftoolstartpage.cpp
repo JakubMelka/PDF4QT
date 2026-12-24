@@ -685,7 +685,7 @@ QWidget* PDFToolStartPage::createAtGlance(QWidget* parent)
 
 QWidget* PDFToolStartPage::createLinks(QWidget* parent)
 {
-    // links 278:2029: the card paddings 6, Read the manual "Compress – options and presets explained"
+    // links 278:2029: the card paddings 6, Read the manual with the title of the tool and the summary of its topic
     const PDFDocumentToolCatalogEntry* tool = getTool();
     PDFAppCard* card = PDFAppPageWidgets::createCard(6, 2, parent);
     card->setObjectName(QStringLiteral("toolLinks"));

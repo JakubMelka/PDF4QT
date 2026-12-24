@@ -258,10 +258,12 @@ PDFAppToolCallout::PDFAppToolCallout(PDFAccentHue hue, const QString& iconName, 
     PDFIconBadge* icon = new PDFIconBadge(iconName, 16, 16, this);
     icon->setObjectName(QStringLiteral("toolCalloutIcon"));
     icon->setColors(std::nullopt, PDFAccentHueColors::getColor(hue, PDFAccentHueColors::Role::Icon));
-    headLayout->addWidget(icon, 0, Qt::AlignVCenter);
+    headLayout->addWidget(icon, 0, Qt::AlignTop);
 
+    // A title longer than the panel wraps (295:2625, 337:2219), the icon stays at its first line
     m_title = PDFAppPageWidgets::createLabel(title, PDFThemeFonts::Role::SmallSemiBold, PDFThemeColors::TextPrimary, this);
     m_title->setObjectName(QStringLiteral("toolCalloutTitle"));
+    m_title->setWordWrap(true);
     m_title->setMinimumWidth(1);
     m_title->setLineHeight(TITLE_LINE);
     headLayout->addWidget(m_title, 1);

@@ -49,6 +49,7 @@ namespace pdf
 {
 
 class PDFAppFileDialogRequest;
+class PDFAppPasswordDialog;
 
 /// The canvas of Interleave Pages (document-canvas of 385:13263): bg/track, the bar "Result · 12
 /// pages" (Semi Bold 13), the tiles of the pages of the result - the pictures of the pages of the
@@ -236,6 +237,12 @@ private:
     /// Opens the panel of Change… of the slot at the anchor
     void openChangePanel(Slot slot, QWidget* anchor);
 
+    /// Opens the password dialog of a protected or restricted scan (the common one, as Merge)
+    void openPasswordDialog(const QString& inputId);
+
+    /// Remove File of the password dialog: the slot is empty (one undo step)
+    void onPasswordRemoveRequested(const QString& inputId);
+
     void updateAll();
     void updateSources();
     void updateCanvas();
@@ -250,6 +257,9 @@ private:
     /// "6 front and 6 back sides"
     QString getSidesText() const;
 
+    /// "2 front sides have no back side" (385:14487), "1 front side has no back side"
+    QString getUnpairedSidesText(bool isFront, int count) const;
+
     QPointer<PDFAppToolInputList> m_list;
     QPointer<PDFAppInterleaveCanvas> m_canvas;
     QPointer<PDFAppToolPanelHeader> m_sourcesHeader;
@@ -262,6 +272,7 @@ private:
     QPointer<QWidget> m_summarySection;
     QPointer<QWidget> m_howSection;
     QPointer<PDFAppToolPanelPopup> m_changePanel;
+    QPointer<PDFAppPasswordDialog> m_passwordDialog;    ///< Of the window, owned by this GUI
     QPointer<PDFAppToolTileSizeMenu> m_tileSizeMenu;
     QPointer<QWidget> m_leftPanel;
     QPointer<PDFAppFileDialogRequest> m_fileRequest;   ///< The dialog of the files waiting for its answer (a child of the GUI, A0)

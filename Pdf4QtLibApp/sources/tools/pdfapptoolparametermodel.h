@@ -161,6 +161,10 @@ public:
     /// accepted). A Secret and a parameter with setStored(false) are left out.
     PDFDatabaseError storeLastValues();
 
+    /// The same for the values \p values of the parameters (PDFDocumentToolGUI::getLastValues: without a value, which
+    /// belongs to the document)
+    PDFDatabaseError storeLastValues(const QVariantMap& values);
+
     /// Definition of the binder of a parameter (Enum: Option, Integer, Real, Bool,
     /// Color: a text with the color control, a path or a text: a text). The key is
     /// "tool.<name>"; std::nullopt for a type the binder has no control of (page

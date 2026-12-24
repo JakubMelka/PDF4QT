@@ -33,6 +33,7 @@
 #include <QStyle>
 #include <QVBoxLayout>
 
+#include <array>
 #include <limits>
 
 namespace pdf
@@ -349,32 +350,39 @@ int PDFAppToolCategoryGrid::placeCards(int width, bool isApplied) const
     const int columns = getColumnCount(width);
     const int cardWidth = columns == 2 ? qMax(0, (width - HORIZONTAL_SPACING) / 2) : qMax(0, width);
 
-    int y = 0;
-    for (qsizetype rowStart = 0; rowStart < cards.size(); rowStart += columns)
+    // Position below the last card of each column (the second one is not used by one column)
+    std::array<int, 2> bottoms = { 0, 0 };
+    for (qsizetype first = 0; first < cards.size(); first += columns)
     {
-        const qsizetype rowEnd = qMin(rowStart + columns, cards.size());
-        int rowHeight = 0;
-        for (qsizetype i = rowStart; i < rowEnd; ++i)
+        const qsizetype count = qMin<qsizetype>(columns, cards.size() - first);
+        std::array<int, 2> heights = { 0, 0 };
+        for (qsizetype i = 0; i < count; ++i)
         {
-            // The cards of a row are aligned to its top, each keeps its height
-            const int height = getCardHeight(cards[i], cardWidth);
-            rowHeight = qMax(rowHeight, height);
+            heights[i] = getCardHeight(cards[first + i], cardWidth);
+        }
+
+        // The higher card of a pair (or the last card alone) goes below the shorter column,
+        // columns or cards of the same height keep the order of the cards
+        const bool isSwapped = columns == 2 && ((bottoms[0] < bottoms[1] && heights[0] < heights[1]) ||
+                                                (bottoms[0] > bottoms[1] && heights[0] > heights[1]));
+        for (qsizetype i = 0; i < count; ++i)
+        {
+            const size_t column = isSwapped ? size_t(1 - i) : size_t(i);
             if (isApplied)
             {
-                const int column = int(i - rowStart);
                 const int left = column == 0 ? 0 : width - cardWidth;
-                const QRect logical(left, y, cardWidth, height);
-                cards[i]->setGeometry(QStyle::visualRect(layoutDirection(), QRect(0, 0, width, qMax(height, this->height())), logical));
+                const QRect logical(left, bottoms[column], cardWidth, heights[i]);
+                cards[first + i]->setGeometry(QStyle::visualRect(layoutDirection(), QRect(0, 0, width, qMax(heights[i], this->height())), logical));
             }
+            bottoms[column] += heights[i] + VERTICAL_SPACING;
         }
-        y += rowHeight + VERTICAL_SPACING;
     }
 
     if (isApplied)
     {
         self->m_isPlacing = false;
     }
-    return cards.isEmpty() ? 0 : y - VERTICAL_SPACING;
+    return cards.isEmpty() ? 0 : qMax(bottoms[0], bottoms[1]) - VERTICAL_SPACING;
 }
 
 PDFAppToolFocusGroup::PDFAppToolFocusGroup(QWidget* root, QObject* parent) :

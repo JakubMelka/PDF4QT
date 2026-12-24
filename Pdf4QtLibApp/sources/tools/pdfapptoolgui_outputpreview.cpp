@@ -412,7 +412,9 @@ void PDFAppOutputPreviewLimitRows::paintEvent(QPaintEvent* event)
 PDFAppInkTreeView::PDFAppInkTreeView(QWidget* parent) :
     BaseClass(parent)
 {
-
+    // All rows are always shown (minimumSizeHint). As needed, the bar of a view, which was lower for a moment, stayed
+    // shown without a range and took the width of the names ("Mage…")
+    setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 }
 
 PDFAppInkTreeView::~PDFAppInkTreeView() = default;
@@ -421,6 +423,47 @@ bool PDFAppInkTreeView::isGroupRow(const QModelIndex& index) const
 {
     const QAbstractItemModel* itemModel = model();
     return itemModel && index.isValid() && !index.parent().isValid() && itemModel->hasChildren(index.siblingAtColumn(0));
+}
+
+int PDFAppInkTreeView::getContentHeight() const
+{
+    int height = 2 * frameWidth() + (isHeaderHidden() ? 0 : header()->sizeHint().height());
+    if (const QAbstractItemModel* itemModel = model())
+    {
+        for (int row = 0; row < itemModel->rowCount(); ++row)
+        {
+            const QModelIndex group = itemModel->index(row, 0);
+            height += indexRowSizeHint(group);
+            for (int child = 0; isExpanded(group) && child < itemModel->rowCount(group); ++child)
+            {
+                height += indexRowSizeHint(itemModel->index(child, 0, group));
+            }
+        }
+    }
+    return qMin(height, QWIDGETSIZE_MAX);
+}
+
+QSize PDFAppInkTreeView::sizeHint() const
+{
+    return QSize(BaseClass::sizeHint().width(), getContentHeight());
+}
+
+QSize PDFAppInkTreeView::minimumSizeHint() const
+{
+    return QSize(BaseClass::minimumSizeHint().width(), getContentHeight());
+}
+
+void PDFAppInkTreeView::updateGeometries()
+{
+    BaseClass::updateGeometries();
+
+    // Other rows (another page): the layout of the panel asks for the height again
+    const int contentHeight = getContentHeight();
+    if (m_contentHeight != contentHeight)
+    {
+        m_contentHeight = contentHeight;
+        updateGeometry();
+    }
 }
 
 void PDFAppInkTreeView::drawRow(QPainter* painter, const QStyleOptionViewItem& options, const QModelIndex& index) const
@@ -1426,7 +1469,8 @@ QString PDFAppToolGUIOutputPreview::getStatusText() const
     }
     if (!m_result->renderingIssues.empty())
     {
-        return tr("Page %1 was rendered with %Ln errors.", "", int(m_result->renderingIssues.size())).arg(page);
+        return (m_result->renderingIssues.size() == 1 ? tr("Page %1 was rendered with 1 error.")
+                                                      : tr("Page %1 was rendered with %Ln errors.", "", int(m_result->renderingIssues.size()))).arg(page);
     }
 
     const Mode mode = getMode();
@@ -1581,7 +1625,8 @@ void PDFAppToolGUIOutputPreview::updateParts()
                     messages << error.message;
                 }
             }
-            errorTitle = tr("Page %1 was rendered with %Ln errors", "", int(m_result->renderingIssues.size())).arg(PDFAppLocale::formatNumber(m_result->pageIndex + 1));
+            errorTitle = (m_result->renderingIssues.size() == 1 ? tr("Page %1 was rendered with 1 error")
+                                                                : tr("Page %1 was rendered with %Ln errors", "", int(m_result->renderingIssues.size()))).arg(PDFAppLocale::formatNumber(m_result->pageIndex + 1));
             errorText = tr("%1 The preview may differ from the printed page.").arg(messages.join(QLatin1Char(' ')));
         }
         m_canvas->setError(errorTitle, errorText);

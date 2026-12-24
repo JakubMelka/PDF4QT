@@ -193,6 +193,7 @@ private slots:
     void testBlend2DDashedPen();
     void testBlend2DDashedPenLimit();
     void testBlend2DCosmeticPen();
+    void testBlend2DPolygonIsClosed();
 };
 
 
@@ -1375,6 +1376,45 @@ void ImageScalingTest::testBlend2DDashedPenLimit()
                 QVERIFY2(transitions > 10, qPrintable(QString::number(transitions)));
             }
         }
+    }
+}
+
+void ImageScalingTest::testBlend2DPolygonIsClosed()
+{
+    // QPainter::drawPolygon and drawConvexPolygon join the last point with the first one, drawPolyline does not. The
+    // Blend2D engine filled the polygon whole and outlined it open: the last edge of an area measured on the page was
+    // missing (owner 2026-12-24).
+    const QPolygonF triangle({ QPointF(10.5, 10.5), QPointF(60.5, 10.5), QPointF(60.5, 60.5) });
+    const QPoint lastEdge(35, 35);
+    const QPoint firstEdge(35, 10);
+    for (const qreal ratio : { 1.0, 2.0 })
+    {
+        auto isPainted = [ratio](const std::function<void(QPainter*)>& draw, const QPoint& point)
+        {
+            QImage image((QSizeF(80, 80) * ratio).toSize(), QImage::Format_ARGB32_Premultiplied);
+            image.setDevicePixelRatio(ratio);
+            image.fill(Qt::transparent);
+            {
+                pdf::PDFBLPaintDevice paintDevice(image, false);
+                QPainter painter(&paintDevice);
+                painter.setPen(QPen(Qt::black, 2.0));
+                painter.setBrush(Qt::NoBrush);
+                draw(&painter);
+            }
+            return qAlpha(image.pixel((QPointF(point) * ratio).toPoint())) > 128;
+        };
+
+        const std::function<void(QPainter*)> polygonF = [&](QPainter* painter) { painter->drawPolygon(triangle); };
+        const std::function<void(QPainter*)> polygon = [&](QPainter* painter) { painter->drawPolygon(triangle.toPolygon()); };
+        const std::function<void(QPainter*)> convex = [&](QPainter* painter) { painter->drawConvexPolygon(triangle); };
+        const std::function<void(QPainter*)> polyline = [&](QPainter* painter) { painter->drawPolyline(triangle); };
+        for (const std::function<void(QPainter*)>& draw : { polygonF, polygon, convex })
+        {
+            QVERIFY(isPainted(draw, firstEdge));
+            QVERIFY(isPainted(draw, lastEdge));
+        }
+        QVERIFY(isPainted(polyline, firstEdge));
+        QVERIFY(!isPainted(polyline, lastEdge));
     }
 }
 

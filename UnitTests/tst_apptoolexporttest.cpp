@@ -169,6 +169,8 @@ class AppToolExportTest : public QObject
 
 private slots:
     void frameTexts();
+    void nameTokensOfTheTool_data();
+    void nameTokensOfTheTool();
     void formatAndResolutionMenus();
     void extractImagesFormatMenu();
     void writtenFilesWithRenderingIssues();
@@ -291,6 +293,60 @@ void AppToolExportTest::formatAndResolutionMenus()
     QVERIFY(gui->getPixelsControl()->getWidget()->isVisibleTo(fixture.window));
     QVERIFY(!gui->getDpiControl()->getWidget()->isVisibleTo(fixture.window));
     QVERIFY2(shell->getStatusMessage().startsWith(QStringLiteral("PDF to Images · Report.pdf · 2 pages · PNG, longer side 2000 px")), qPrintable(shell->getStatusMessage()));
+}
+
+void AppToolExportTest::nameTokensOfTheTool_data()
+{
+    QTest::addColumn<QString>("toolId");
+    QTest::addColumn<QStringList>("tokens");
+    QTest::addColumn<QString>("numberText");
+    QTest::addColumn<QString>("pageText");
+
+    // The meaning of the tokens: PDFFileNameTemplate and the values each tool gives it (a picture has no group)
+    const QStringList withoutGroup({ QStringLiteral("#"), QStringLiteral("@"), QStringLiteral("{source_base}"), QStringLiteral("{date}") });
+    QTest::newRow("PDF to Images") << QStringLiteral("convert.pdf-to-images") << withoutGroup << QStringLiteral("File number · ## pads with zeros (01, 02)") << QStringLiteral("Number of the page");
+    QTest::newRow("Extract Images") << QStringLiteral("convert.extract-images") << withoutGroup << QStringLiteral("Image number · ## pads with zeros (01, 02)") << QStringLiteral("Number of the first page with the image");
+    QTest::newRow("Extract Pages") << QStringLiteral("pages.extract") << withoutGroup << QStringLiteral("File number · ## pads with zeros (01, 02)") << QStringLiteral("Number of the page");
+    QTest::newRow("Split") << QStringLiteral("pages.split") << QStringList({ QStringLiteral("#"), QStringLiteral("@"), QStringLiteral("{source_base}"), QStringLiteral("{group_name}"), QStringLiteral("{date}") })
+                           << QStringLiteral("File number · ## pads with zeros (01, 02)") << QStringLiteral("Number of the first page in the file");
+}
+
+void AppToolExportTest::nameTokensOfTheTool()
+{
+    // The review of the manual, D5-3: Name tokens lists only the tokens with a meaning for the tool
+    QFETCH(QString, toolId);
+    QFETCH(QStringList, tokens);
+    QFETCH(QString, numberText);
+    QFETCH(QString, pageText);
+
+    using H = ExportGuiHelper;
+    AppToolShellFixture fixture(QSize(1440, 960));
+    pdf::PDFAppDocumentTab* tab = H::openReady(fixture, H::writeImagePage(fixture.path(QStringLiteral("Scan.pdf"))));
+    QVERIFY(tab);
+    PDFDocumentToolShell* shell = fixture.openTool(tab, toolId);
+    QVERIFY(shell && shell->getGUI());
+    if (toolId == QLatin1String("pages.extract"))
+    {
+        // The section Output files belongs to One file per page
+        shell->getModel()->setValue(QStringLiteral("output"), QStringLiteral("one-file-per-page"));
+    }
+    AppToolShellFixture::settle();
+    pdf::PDFAppToolOutputFilesSection* section = shell->getGUI()->findChild<pdf::PDFAppToolOutputFilesSection*>();
+    QVERIFY(section);
+    section->onTokensClicked();
+    AppToolShellFixture::settle();
+    pdf::PDFAppToolPanelPopup* panel = section->getTokensPanel();
+    QVERIFY(panel);
+    QStringList titles;
+    QStringList descriptions;
+    for (const QPointer<pdf::PDFTileRow>& row : panel->getRows())
+    {
+        titles << row->getTitle();
+        descriptions << row->getDescription();
+    }
+    QCOMPARE(titles, tokens);
+    QCOMPARE(descriptions.at(0), numberText);
+    QCOMPARE(descriptions.at(1), pageText);
 }
 
 void AppToolExportTest::extractImagesFormatMenu()

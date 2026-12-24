@@ -108,6 +108,7 @@ public:
     static constexpr const char* DATA_PAGE_COUNT = "pageCount";     ///< The pages with an area
     static constexpr const char* DATA_VERIFIED = "verified";        ///< The check after the write passed (always true of a Success)
     static constexpr const char* DATA_WARNINGS = "warnings";        ///< The texts of the warnings (Q6.10, Q6.19), never a redacted word
+    static constexpr const char* DATA_REDACTED_WORD_KEPT = "redactedWordKept"; ///< A kept part (the title, the metadata, the outline) still holds a redacted word (Q6.10): the copy without the part has none
 
     /// Names of the facts of the result dialog (437:13887)
     static constexpr const char* FACT_REMOVED = "removed";          ///< "12 areas on 5 pages"

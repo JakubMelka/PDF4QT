@@ -529,8 +529,7 @@ void AppToolCompareTest::resultFiltersAndList()
     QVERIFY(vectorRow->isEnabled());
     QCOMPARE(vectorRow->getDescription(), pdf::PDFAppToolGUICompare::tr("%Ln differences", nullptr, vectorCount));
     QVERIFY(vectorRow->getDescription().startsWith(QString::number(vectorCount)));
-    QCOMPARE(pageRow->getDescription(), pdf::PDFAppToolGUICompare::tr("%Ln differences – moved, added and removed pages", nullptr, 1));
-    QVERIFY(pageRow->getDescription().startsWith(QStringLiteral("1 ")));
+    QCOMPARE(pageRow->getDescription(), QStringLiteral("1 difference – moved, added and removed pages"));
     QVERIFY(gui->getMenuPanel(QStringLiteral("filter"))->getButton()->isEnabled());
 
     // The status bar names the open menu (492:19859, 492:20402, 492:20966, 492:21515, 492:22046); closed: the result
@@ -698,7 +697,8 @@ void AppToolCompareTest::exportRules()
     QCOMPARE(facts->getKey(1), QStringLiteral("Content"));
     QCOMPARE(facts->getValue(1), QStringLiteral("Type, pages and changed text"));
     QCOMPARE(facts->getKey(2), QStringLiteral("Page sequence"));
-    QCOMPARE(facts->getValue(2), QStringLiteral("%1 page pairs").arg(expected.getPageSequence().size()));
+    QCOMPARE(expected.getPageSequence().size(), size_t(1));
+    QCOMPARE(facts->getValue(2), QStringLiteral("1 page pair"));
 
     // An existing file of the name (492:108278): the confirm button replaces it
     QFile existing(dialog->getTargetFilePath());

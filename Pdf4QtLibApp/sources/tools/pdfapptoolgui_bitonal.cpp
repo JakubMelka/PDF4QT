@@ -212,6 +212,7 @@ PDFAppToolGUIBitonal::PDFAppToolGUIBitonal(QObject* parent) :
 {
     // The timers and watchers are members, made children: retire (step A) stops the timers and disconnects the
     // watchers with the GUI
+    m_shownPage = new PDFAppToolShownPage(this);
     m_previewTimer.setParent(this);
     m_detectionTimer.setParent(this);
     m_imagesWatcher.setParent(this);
@@ -446,6 +447,12 @@ void PDFAppToolGUIBitonal::selectItems(std::vector<int> items, int current)
     updateRightPanel();
     updateCanvas();
     schedulePreview();
+
+    // Another item: its comparison, not the page of the former one (last, the canvas runs foreign code)
+    if (m_shownPage)
+    {
+        m_shownPage->hide();
+    }
 }
 
 void PDFAppToolGUIBitonal::setModeToItems(ItemMode mode)
@@ -687,7 +694,7 @@ QString PDFAppToolGUIBitonal::getFooterValueText() const
 void PDFAppToolGUIBitonal::onShowOnPage()
 {
     // tb-show-on-page 304:5102: the page of the item (a page, or the first page of the image) in
-    // the thumbnails of the document; the canvas stays the comparison (as Optimize Images)
+    // the place of the comparison (as Optimize Images)
     PDFInteger pageIndex = -1;
     if (isPageSource())
     {
@@ -697,18 +704,9 @@ void PDFAppToolGUIBitonal::onShowOnPage()
     {
         pageIndex = m_imageList->getItems()[size_t(listIndex)].pageIndices.front();
     }
-    PDFAppToolHost* host = getHost();
-    if (pageIndex < 0 || !host)
+    if (pageIndex >= 0 && m_shownPage)
     {
-        return;
-    }
-
-    // The panel runs foreign code: the host is taken again after it
-    host->showPanel(QStringLiteral("thumbnails"));
-    host = !PDFDeferredDeletion::isRetired(this) ? getHost() : nullptr;
-    if (PDFAppDocumentView* view = host ? host->getView() : nullptr)
-    {
-        view->goToPage(pageIndex);
+        m_shownPage->show(pageIndex);
     }
 }
 
@@ -734,8 +732,8 @@ QString PDFAppToolGUIBitonal::getStatusText() const
     if (m_isDetecting)
     {
         // 307:5873 (K4.13 "click Stop to cancel")
-        return tr("Detecting blank pages · %1 of %Ln pages examined at %2 dpi · click Stop to cancel", nullptr, m_pagesToExamineCount)
-                   .arg(PDFAppLocale::formatNumber(m_examinedPageCount), PDFAppLocale::formatNumber(PDFBitonalDocumentCreator::BLANK_PAGE_DPI_RESOLUTION));
+        return tr("Detecting blank pages · %1 of %2 examined at %3 dpi · click Stop to cancel")
+                   .arg(PDFAppLocale::formatNumber(m_examinedPageCount), PDFDocumentToolFormat::formatPageCount(m_pagesToExamineCount), PDFAppLocale::formatNumber(PDFBitonalDocumentCreator::BLANK_PAGE_DPI_RESOLUTION));
     }
     return BaseClass::getStatusText();
 }
@@ -1921,7 +1919,9 @@ void PDFAppToolGUIBitonal::onDetectionFinished()
         }
 
         box = new PDFMessageBox(PDFThemeIcons::Badge::Question, getTool() ? getTool()->getTitle() : QString(),
-                                tr("%Ln of %1 pages seem to be blank. Do you want to replace them by a white fill?", nullptr, int(m_foundBlankPages.size())).arg(PDFAppLocale::formatNumber(getItemCount())),
+                                (m_foundBlankPages.size() == 1 ? tr("%1 of %2 seems to be blank. Do you want to replace it by a white fill?")
+                                                               : tr("%1 of %2 seem to be blank. Do you want to replace them by a white fill?"))
+                                    .arg(PDFAppLocale::formatNumber(qint64(m_foundBlankPages.size())), PDFDocumentToolFormat::formatPageCount(getItemCount())),
                                 QDialogButtonBox::NoButton, parent);
         box->setDetailedText(tr("Blank pages: %1").arg(createNumbersText(numbers)));
         QPushButton* noButton = box->addActionButton(tr("No"), PDFMessageBox::ActionPosition::Trailing, false);
@@ -2312,8 +2312,10 @@ std::pair<QString, QString> PDFAppToolGUIBitonal::getPartialResultTexts(const PD
 
     // 307:6388 "3 of 120 items could not be converted and they are left unchanged. Do you want to
     // use the partially converted document?" and "Not converted: pages 17, 43, 44 (rendering errors)"
-    const QString text = tr("%1 of %Ln items could not be converted and they are left unchanged. Do you want to use the partially converted document?", nullptr, int(total))
-                             .arg(PDFAppLocale::formatNumber(notConverted));
+    const QString items = total == 1 ? tr("1 item") : tr("%Ln items", nullptr, int(total));
+    const QString text = (notConverted == 1 ? tr("%1 of %2 could not be converted and it is left unchanged. Do you want to use the partially converted document?")
+                                            : tr("%1 of %2 could not be converted and they are left unchanged. Do you want to use the partially converted document?"))
+                             .arg(PDFAppLocale::formatNumber(notConverted), items);
     QString detail;
     for (const PDFDocumentToolFact& fact : result.facts)
     {

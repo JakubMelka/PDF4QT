@@ -662,6 +662,9 @@ public:
     /// \param parent Parent object
     explicit PDFScreenshotTool(PDFDrawWidgetProxy* proxy, QAction* action, QObject* parent);
 
+protected:
+    virtual void setActiveImpl(bool active) override;
+
 private:
     void onRectanglePicked(PDFInteger pageIndex, QRectF pageRectangle);
 
@@ -685,6 +688,7 @@ public:
     explicit PDFExtractImageTool(PDFDrawWidgetProxy* proxy, QAction* action, QObject* parent);
 
 protected:
+    virtual void setActiveImpl(bool active) override;
     virtual void updateActions() override;
 
 private:

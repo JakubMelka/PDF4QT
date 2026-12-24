@@ -372,6 +372,7 @@ void PDFAppSearchPage::refresh()
 {
     // Nothing is kept: the database is read again (newapp_storage.md 1)
     PDFAppSearchData searchData = PDFAppSearchData::load(getContext());
+    searchData.runnableCommands = PDFAppSearchActions::getRunnableCommands(this);
     searchData.now = m_now;
     m_results = m_engine.search(m_searchText, searchData);
 
@@ -756,7 +757,7 @@ void PDFAppSearchPage::onShowAllClicked()
 void PDFAppSearchPage::onSearchManualClicked()
 {
     // The manual opens in the Help tab (owner decision O13)
-    requestNavigation(PDFAppRoutes::help(PDFAppRoutes::getDefaultHelpTopic()));
+    requestNavigation(PDFAppRoutes::help(PDFAppRoutes::getManualTopic()));
 }
 
 bool PDFAppSearchPage::activateResult(const PDFAppSearchResult& result)
@@ -772,10 +773,7 @@ bool PDFAppSearchPage::activateResult(const PDFAppSearchResult& result)
             break;
 
         case PDFAppSearchResult::Action::RunCommand:
-            if (!PDFAppSearchActions::runCommand(this, result.commandId))
-            {
-                qWarning("The command %s of a search result cannot be run", qPrintable(result.commandId));
-            }
+            PDFAppSearchActions::runCommandOfResult(this, result.commandId);
             break;
 
         case PDFAppSearchResult::Action::OpenDocument:

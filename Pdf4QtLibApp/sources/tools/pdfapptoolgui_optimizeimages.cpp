@@ -263,6 +263,7 @@ PDFAppToolGUIOptimizeImages::PDFAppToolGUIOptimizeImages(QObject* parent) :
 {
     m_decoder = new PDFAppToolImageDecoder(this);
     connect(m_decoder.data(), &PDFAppToolImageDecoder::imagesDecoded, this, &PDFAppToolGUIOptimizeImages::onImagesDecoded);
+    m_shownPage = new PDFAppToolShownPage(this);
 }
 
 PDFAppToolGUIOptimizeImages::~PDFAppToolGUIOptimizeImages()
@@ -764,11 +765,11 @@ QString PDFAppToolGUIOptimizeImages::getStatusDetailText() const
         {
             colorCount += item.isColorImage() ? 1 : 0;
         }
-        return tr("%Ln color images of %1", nullptr, colorCount).arg(PDFAppLocale::formatNumber(count));
+        return (colorCount == 1 ? tr("1 color image of %1") : tr("%Ln color images of %1", nullptr, colorCount)).arg(PDFAppLocale::formatNumber(count));
     }
 
     // 297:3135 "412 images · 21.3 MB"
-    return tr("%1 · %2").arg(tr("%Ln images", nullptr, count), PDFDocumentToolFormat::formatSize(m_list->getTotalBytes()));
+    return tr("%1 · %2").arg(PDFDocumentToolFormat::formatImageCount(count), PDFDocumentToolFormat::formatSize(m_list->getTotalBytes()));
 }
 
 QString PDFAppToolGUIOptimizeImages::getRunningTitle(int percentage) const
@@ -1083,13 +1084,13 @@ void PDFAppToolGUIOptimizeImages::updateHead()
         {
             colorCount += item.isColorImage() ? 1 : 0;
         }
-        m_imageList->setHeadText(tr("%1 · %2").arg(tr("%Ln images", nullptr, count), tr("%Ln in color", nullptr, colorCount)));
+        m_imageList->setHeadText(tr("%1 · %2").arg(PDFDocumentToolFormat::formatImageCount(count), tr("%Ln in color", nullptr, colorCount)));
         chips.push_back({ QStringLiteral("color"), tr("Color"), colorCount });
     }
     else
     {
         // 297:3623 "412 images · 21.3 MB", chips All · Overrides · Excluded
-        m_imageList->setHeadText(tr("%1 · %2").arg(tr("%Ln images", nullptr, count), PDFDocumentToolFormat::formatSize(m_list->getTotalBytes())));
+        m_imageList->setHeadText(tr("%1 · %2").arg(PDFDocumentToolFormat::formatImageCount(count), PDFDocumentToolFormat::formatSize(m_list->getTotalBytes())));
         chips.push_back({ QStringLiteral("overrides"), tr("Overrides"), int(getOverrideKeys().size()) });
     }
     chips.push_back({ QStringLiteral("excluded"), tr("Excluded"), excludedCount });
@@ -1639,6 +1640,12 @@ void PDFAppToolGUIOptimizeImages::updateSelection()
     updateProfileEditor();
     updateSelectedCard();
     updateCanvas();
+
+    // Another image: its comparison, not the page of the former one (last, the canvas runs foreign code)
+    if (m_shownPage)
+    {
+        m_shownPage->hide();
+    }
 }
 
 // ------------------------------------------------------------- reactions
@@ -1718,21 +1725,11 @@ void PDFAppToolGUIOptimizeImages::onOverrideToggled(bool isChecked)
 
 void PDFAppToolGUIOptimizeImages::onShowOnPage()
 {
-    // tb-show-on-page 298:3299: the page of the image in the thumbnails of the document; the
-    // canvas stays the comparison (the document is shown when the tool ends)
+    // tb-show-on-page 298:3299: the (first) page of the image in the place of the comparison
     const PDFDocumentImageList::Item* item = getCurrentItem();
-    PDFAppToolHost* host = getHost();
-    if (!item || item->pageIndices.empty() || !host)
+    if (item && !item->pageIndices.empty() && m_shownPage)
     {
-        return;
-    }
-    // The panel runs foreign code: the page is taken before, the host again after it
-    const PDFInteger pageIndex = item->pageIndices.front();
-    host->showPanel(QStringLiteral("thumbnails"));
-    host = !PDFDeferredDeletion::isRetired(this) ? getHost() : nullptr;
-    if (PDFAppDocumentView* view = host ? host->getView() : nullptr)
-    {
-        view->goToPage(pageIndex);
+        m_shownPage->show(item->pageIndices.front());
     }
 }
 

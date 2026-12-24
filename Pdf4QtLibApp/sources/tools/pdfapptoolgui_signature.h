@@ -156,6 +156,8 @@ public:
     PDFAppToolPanelHeader* getRightHeader() const { return m_rightHeader.data(); }
     PDFAppToolPanelHeader* getLeftHeader() const { return m_leftHeader.data(); }
     PDFAppToolCallout* getNoAppearanceCallout() const { return m_noAppearanceCallout.data(); }
+    PDFLabel* getEmptyTitle() const { return m_emptyTitle.data(); }
+    PDFAppParagraph* getTimestampNote() const { return m_timestampNote.data(); }
     PDFAppToolCallout* getUnsavedCallout() const { return m_unsavedCallout.data(); }
     PDFAppToolCallout* getCertifiedCallout() const { return m_certifiedCallout.data(); }
     PDFAppToolCallout* getNoCertificateNeededCallout() const { return m_noCertificateCallout.data(); }
@@ -246,6 +248,14 @@ private:
 
     /// The earlier signatures and timestamps of the document (the verification of the tab)
     int getEarlierSignatureCount() const;
+
+    /// The valid ones of them
+    int getEarlierValidCount() const;
+
+    /// The note below the cards and the value Signatures of the summary of Add Timestamp: "stays valid" only when it is
+    /// true (review of the manual, D6-5) - all are valid now and the copy adds nothing but the timestamp
+    QString getEarlierSignaturesNote() const;
+    QString getEarlierSignaturesSummary() const;
     PDFAppDocumentSignatureVerifier* getVerifier() const;
 
     /// The password of the field or the one kept for a retry (R6-11)
@@ -301,7 +311,8 @@ private:
     QPointer<PDFAppToolTimestampAuthorityPart> m_authorityPart;     ///< Child object
     QPointer<PDFAppToolCertificateList> m_certificateList;
     QPointer<QWidget> m_signerSection;
-    QPointer<QWidget> m_emptyState;
+    QPointer<QWidget> m_emptyState;                 ///< Create and Import, when no certificate of the list can sign
+    QPointer<PDFLabel> m_emptyTitle;
     QPointer<QWidget> m_passwordFrame;
     QPointer<PDFLabel> m_passwordLabel;
     QPointer<PDFAppToolPasswordCard> m_passwordCard;

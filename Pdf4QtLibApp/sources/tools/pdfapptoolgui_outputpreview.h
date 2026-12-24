@@ -180,7 +180,8 @@ private:
 };
 
 /// The table of the inks of Output Preview (ink-table 474:8521, Library rows): the rows of the groups Process
-/// Inks / Spot Inks lie on a band bg/subtle (474:9958, RS7FIGMA), the inks on the card
+/// Inks / Spot Inks lie on a band bg/subtle (474:9958, RS7FIGMA), the inks on the card. The table is as high as
+/// its rows (the owner 2026-12-24: no scroll bar of its own beside an empty panel); many inks scroll with the panel.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppInkTreeView : public PDFTreeView
 {
     Q_OBJECT
@@ -195,8 +196,18 @@ public:
     /// The row of \p index is a row of a group (it has inks below it)
     bool isGroupRow(const QModelIndex& index) const;
 
+    /// Height of the view, which shows its head and all its rows
+    int getContentHeight() const;
+
+    virtual QSize sizeHint() const override;
+    virtual QSize minimumSizeHint() const override;
+
 protected:
     virtual void drawRow(QPainter* painter, const QStyleOptionViewItem& options, const QModelIndex& index) const override;
+    virtual void updateGeometries() override;
+
+private:
+    int m_contentHeight = 0;    ///< The height the layout of the panel knows
 };
 
 /// The paper of Paper Color (476:9987): "Paper" with the name of the color, the swatches White, Cream, Gray and

@@ -643,7 +643,7 @@ void PDFAppImageCropPanel::updateFields()
     m_nameTag->setVisible(!m_values.name.isEmpty());
     m_result->setValue(0, tr("%1 × %2 px").arg(PDFAppLocale::formatNumber(size.width()), PDFAppLocale::formatNumber(size.height())));
     m_result->setValue(1, tr("%1 × %2 px").arg(PDFAppLocale::formatNumber(rect.width()), PDFAppLocale::formatNumber(rect.height())));
-    m_applyToField->setItemData(1, tr("The same margins for all %Ln images", nullptr, m_values.imageCount), Qt::ToolTipRole);
+    m_applyToField->setItemData(1, m_values.imageCount == 1 ? tr("The same margins for all images") : tr("The same margins for all %Ln images", nullptr, m_values.imageCount), Qt::ToolTipRole);
 }
 
 void PDFAppImageCropPanel::updateTexts()
@@ -2605,7 +2605,7 @@ void PDFAppImagesToPdfToolGUI::updateImages()
 
     const int count = m_list ? m_list->getCount() : 0;
     const qint64 size = m_list ? m_list->getTotalSize() : 0;
-    m_imagesPanel->setHeader(tr("Images"), count > 0 ? tr("%Ln images", nullptr, count) + QStringLiteral(" · ") + PDFDocumentToolFormat::formatSize(size) : tr("No images yet"));
+    m_imagesPanel->setHeader(tr("Images"), count > 0 ? PDFDocumentToolFormat::formatImageCount(count) + QStringLiteral(" · ") + PDFDocumentToolFormat::formatSize(size) : tr("No images yet"));
     m_imagesPanel->setHint(count > 0 ? tr("Drag to change the page order. Ctrl or Shift selects more images. Drop files anywhere in the window or paste with Ctrl+V.")
                                      : tr("Images appear here in the order of the pages. One image makes one page."));
     m_imagesPanel->setCurrentInput(m_selectedId);
@@ -2926,9 +2926,8 @@ QString PDFAppImagesToPdfToolGUI::getStatusText() const
         pages += input->isUsable() ? int(input->pageCount) : 0;
     }
     const QString size = PDFDocumentToolFormat::formatSize(m_list->getTotalSize());
-    // Both numbers are counts, each one has its own %Ln
-    const QString result = tr("the PDF will have %Ln pages, about %1", nullptr, pages).arg(size);
-    return tr("%1 · %Ln images · %2 · %3", nullptr, count).arg(title, size, result);
+    const QString result = tr("the PDF will have %1, about %2").arg(PDFDocumentToolFormat::formatPageCount(pages), size);
+    return tr("%1 · %2 · %3 · %4").arg(title, PDFDocumentToolFormat::formatImageCount(count), size, result);
 }
 
 QString PDFAppImagesToPdfToolGUI::getRunningStatusText(const QString& stepText) const

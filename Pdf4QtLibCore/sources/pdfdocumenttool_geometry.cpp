@@ -361,9 +361,16 @@ std::optional<std::vector<PDFPageGeometryChange>> PDFDocumentToolCropPages::crea
     {
         // 5.3: less than 3 points of a page would stay visible (PDF Reference 1.7, Table C.1)
         const QString pageNumbers = PDFDocumentPageOperations::formatPageNumbers(tooSmallPages);
-        error = settings.mode == PDFPageGeometry::CropMode::EqualMargins
-                    ? tr("A margin of %1 mm leaves nothing of %Ln pages: %2. Choose a smaller margin.", nullptr, int(tooSmallPages.size())).arg(PDFDocumentToolNewDocument::formatMillimeters(settings.marginMM), pageNumbers)
-                    : tr("The margins of the crop box leave nothing of %Ln pages: %1. They are smaller than page %2.", nullptr, int(tooSmallPages.size())).arg(pageNumbers).arg(referenceIndex + 1);
+        const QString pageCountText = PDFDocumentToolFormat::formatPageCount(qint64(tooSmallPages.size()));
+        if (settings.mode == PDFPageGeometry::CropMode::EqualMargins)
+        {
+            error = tr("A margin of %1 mm leaves nothing of %2: %3. Choose a smaller margin.").arg(PDFDocumentToolNewDocument::formatMillimeters(settings.marginMM), pageCountText, pageNumbers);
+        }
+        else
+        {
+            error = (tooSmallPages.size() == 1 ? tr("The margins of the crop box leave nothing of %1: %2. It is smaller than page %3.")
+                                               : tr("The margins of the crop box leave nothing of %1: %2. They are smaller than page %3.")).arg(pageCountText, pageNumbers).arg(referenceIndex + 1);
+        }
         return std::nullopt;
     }
     return changes;
@@ -509,7 +516,7 @@ PDFDocumentToolResult PDFDocumentToolCropPages::execute(const PDFDocumentToolCon
     const QSizeF after = PDFPageGeometry::getShownSizeMM(output.getCatalog()->getPage(size_t(referenceIndex)));
 
     PDFDocumentToolResult result;
-    result.facts.push_back({ QStringLiteral("cropped"), isRemove ? tr("Crop removed") : tr("Cropped"), tr("%Ln pages", nullptr, int(pages.size())) });
+    result.facts.push_back({ QStringLiteral("cropped"), isRemove ? tr("Crop removed") : tr("Cropped"), PDFDocumentToolFormat::formatPageCount(qint64(pages.size())) });
     result.facts.push_back({ QStringLiteral("pageSize"), tr("Page size"), tr("%1 (was %2)").arg(PDFDocumentToolGeometry::formatSizeMM(after), PDFDocumentToolGeometry::formatSizeMM(before)) });
     result.facts.push_back({ QStringLiteral("hiddenContent"), tr("Hidden content"), isRemove ? tr("Visible again") : tr("Kept in the file") });
     if (hasDefaultBoxes && !isRemove)
@@ -1226,7 +1233,7 @@ PDFDocumentToolResult PDFDocumentToolSetPageBoxes::execute(const PDFDocumentTool
     if (!outsideMediaPages.empty())
     {
         // 391:27638: written as it is; viewers and printers reduce it to the media box (14.11.2)
-        result.facts.push_back({ QStringLiteral("outsideMedia"), tr("Outside the media box"), tr("%Ln pages · viewers and printers clip the box", nullptr, int(outsideMediaPages.size())) });
+        result.facts.push_back({ QStringLiteral("outsideMedia"), tr("Outside the media box"), tr("%1 · viewers and printers clip the box").arg(PDFDocumentToolFormat::formatPageCount(qint64(outsideMediaPages.size()))) });
     }
 
     result.data.insert(QStringLiteral("changedCount"), qint64(pages.size()));

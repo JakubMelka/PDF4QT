@@ -465,6 +465,12 @@ bool PDFDocumentToolGUI::isInteractive() const
     return false;
 }
 
+QVariantMap PDFDocumentToolGUI::getLastValues() const
+{
+    const PDFAppToolParameterModel* model = getModel();
+    return model ? model->getValues() : QVariantMap();
+}
+
 void PDFDocumentToolGUI::markUsed()
 {
     if (PDFDocumentToolShell* shell = getShell())

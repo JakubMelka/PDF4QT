@@ -99,7 +99,7 @@ QString PDFAppManageDialogs::getEveryText(int pageCount, int pagesPerGroup)
     // "17 selected pages → 3 groups (6, 6 and 5 pages)"
     const int groupCount = (pageCount + pagesPerGroup - 1) / pagesPerGroup;
     const int last = pageCount - (groupCount - 1) * pagesPerGroup;
-    const QString pages = tr("%Ln selected pages", nullptr, pageCount);
+    const QString pages = pageCount == 1 ? tr("1 selected page") : tr("%Ln selected pages", nullptr, pageCount);
     if (groupCount == 1)
     {
         return tr("%1 → 1 group").arg(pages);
@@ -112,11 +112,11 @@ QString PDFAppManageDialogs::getEveryText(int pageCount, int pagesPerGroup)
         {
             parts << PDFAppLocale::formatNumber(pagesPerGroup);
         }
-        sizes = tr("%1 and %2 pages").arg(parts.join(tr(", ")), PDFAppLocale::formatNumber(last));
+        sizes = (last == 1 ? tr("%1 and %2 page") : tr("%1 and %2 pages")).arg(parts.join(tr(", ")), PDFAppLocale::formatNumber(last));
     }
     else
     {
-        sizes = last == pagesPerGroup ? tr("%Ln pages each", nullptr, pagesPerGroup) : tr("%1 pages each, the last %2").arg(PDFAppLocale::formatNumber(pagesPerGroup), PDFAppLocale::formatNumber(last));
+        sizes = last == pagesPerGroup ? tr("%1 each").arg(PDFDocumentToolFormat::formatPageCount(pagesPerGroup)) : tr("%1 pages each, the last %2").arg(PDFAppLocale::formatNumber(pagesPerGroup), PDFAppLocale::formatNumber(last));
     }
     return tr("%1 → %2 (%3)").arg(pages, tr("%Ln groups", nullptr, groupCount), sizes);
 }
@@ -148,7 +148,7 @@ std::vector<int> PDFAppManageDialogs::parsePositions(const QString& text, int pa
         }
         if (position < 1 || position > pageCount)
         {
-            *errorMessage = tr("Position %1 does not exist – the selection has %Ln pages", nullptr, pageCount).arg(PDFAppLocale::formatNumber(position));
+            *errorMessage = tr("Position %1 does not exist – the selection has %2").arg(PDFAppLocale::formatNumber(position), PDFDocumentToolFormat::formatPageCount(pageCount));
             return std::vector<int>();
         }
         if (position > 1)
@@ -755,7 +755,7 @@ void PDFAppManageAddPagesDialog::updateState()
     {
         // "33 of 36 pages · added after the selection" (387:15926)
         const QString where = m_isReplace ? tr("in place of the selected pages") : tr("added after the selection");
-        setStatus(m_status, tr("%1 of %2 · %3").arg(PDFAppLocale::formatNumber(count), tr("%Ln pages", nullptr, int(qMin<PDFInteger>(m_pageCount, std::numeric_limits<int>::max()))), where), false);
+        setStatus(m_status, tr("%1 of %2 · %3").arg(PDFAppLocale::formatNumber(count), PDFDocumentToolFormat::formatPageCount(m_pageCount), where), false);
     }
     if (QPushButton* button = getAcceptButton())
     {
@@ -1079,7 +1079,7 @@ QString PDFAppManageSourcesDialog::getStateText(const PDFAppAssemblySourceStatus
             const QString date = status.modified.isValid() ? PDFAppLocale::formatDate(status.modified.toLocalTime().date()) : QString();
             if (status.pageCount >= 0 && status.pageCount != oldCount)
             {
-                return tr("Changed on %1 – now %2 instead of %3").arg(date, tr("%Ln pages", nullptr, int(qMin<PDFInteger>(status.pageCount, std::numeric_limits<int>::max()))), PDFAppLocale::formatNumber(oldCount));
+                return tr("Changed on %1 – now %2 instead of %3").arg(date, PDFDocumentToolFormat::formatPageCount(status.pageCount), PDFAppLocale::formatNumber(oldCount));
             }
             return tr("Changed on %1").arg(date);
         }

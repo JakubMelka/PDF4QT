@@ -1252,7 +1252,7 @@ void DocumentToolPageNumbersTest::skippedPageKeepsItsNumber()
     bool hasFact = false;
     for (const PDFDocumentToolFact& fact : one.facts)
     {
-        hasFact = hasFact || (fact.id == QLatin1String("skipped") && fact.value == QStringLiteral("1 pages · 2"));
+        hasFact = hasFact || (fact.id == QLatin1String("skipped") && fact.value == QStringLiteral("1 page · 2"));
     }
     QVERIFY(hasFact);
 }

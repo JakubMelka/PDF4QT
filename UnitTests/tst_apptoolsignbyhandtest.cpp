@@ -186,6 +186,9 @@ private Q_SLOTS:
     void drawingIsParameterWithUndo();
     void drawingRoundTrip();
     void dotByClickOnPage();
+    void hintSaysHowToDraw();
+    void deleteInElementList();
+    void alignmentLabelWhole();
     void styleOfSelection();
     void arrangeAlignLeft();
     void arrangePanelScrolls();
@@ -258,7 +261,7 @@ void AppToolSignByHandTest::startState()
     QVERIFY(gui->getNotDigitalCallout()->isVisible());
     QCOMPARE(gui->getNotDigitalCallout()->getTitleLabel()->text(), QStringLiteral("Not a digital ID signature"));
     QVERIFY(!gui->getSignedCallout()->isVisible());
-    QCOMPARE(part->getCanvasHint()->getText(), QStringLiteral("Pick a tool in the toolbar, then click or drag on the page"));
+    QCOMPARE(part->getCanvasHint()->getText(), QStringLiteral("Pick a tool in the toolbar, then draw on the page"));
     QCOMPARE(gui->getStatusText(), QStringLiteral("Pick a tool and draw on the page"));
 
     // The toolbar 435:8712 ... 435:8756: six element buttons, Shapes, Arrange, Clear All
@@ -431,6 +434,117 @@ void AppToolSignByHandTest::dotByClickOnPage()
     QVERIFY2(QLineF(center, pagePoint).length() < 2.0, qPrintable(QStringLiteral("%1 %2").arg(center.x()).arg(center.y())));
     QVERIFY(shell->getModel()->canUndo());
     QVERIFY(shell->getToolbar()->getConfirmButton()->isEnabled());
+}
+
+void AppToolSignByHandTest::hintSaysHowToDraw()
+{
+    // D6-8 of the review of the manual: the hint of the canvas says what really draws the element of the picked tool -
+    // it is followed here to the letter: two clicks make the rectangle, a drag makes the curve
+    AppToolShellFixture fixture(QSize(1440, 960));
+    PDFDocumentToolShell* shell = H::open(fixture, 1);
+    PDFAppToolGUISignByHand* gui = H::gui(shell);
+    QVERIFY(gui);
+    PDFAppToolDrawingPart* part = gui->getDrawingPart();
+    pdf::PDFAppDocumentView* view = fixture.currentDocumentTab()->getView();
+
+    part->startElement(PDFAppToolDrawingPart::ElementKind::Rectangle);
+    AppToolShellFixture::settle();
+    QCOMPARE(part->getCanvasHint()->getText(), QStringLiteral("Click two opposite corners of the rectangle on the page"));
+    QVERIFY(H::moveAndClick(view, 0, QPointF(180, 260)));
+    AppToolShellFixture::settle();
+    QCOMPARE(part->getElementCount(), 0);
+    QVERIFY(H::moveAndClick(view, 0, QPointF(260, 320)));
+    AppToolShellFixture::settle();
+    QCOMPARE(part->getElementCount(), 1);
+    QCOMPARE(part->toDrawing().getElements().front().kind, PDFPageDrawing::Kind::Rectangle);
+
+    part->startElement(PDFAppToolDrawingPart::ElementKind::FreehandCurve);
+    AppToolShellFixture::settle();
+    QCOMPARE(part->getCanvasHint()->getText(), QStringLiteral("Hold the left mouse button and draw on the page"));
+    QVERIFY(pdftest::AppDocumentFixture::dragPage(view, 0, QPointF(60, 180), QPointF(140, 220), Qt::NoModifier, 8));
+    AppToolShellFixture::settle();
+    QCOMPARE(part->getElementCount(), 2);
+    QCOMPARE(part->toDrawing().getElements().back().kind, PDFPageDrawing::Kind::FreehandCurve);
+
+    part->startElement(PDFAppToolDrawingPart::ElementKind::Dot);
+    AppToolShellFixture::settle();
+    QCOMPARE(part->getCanvasHint()->getText(), QStringLiteral("Click on the page where the dot goes"));
+
+    // No tool more: the elements
+    part->endActiveElement();
+    AppToolShellFixture::settle();
+    QCOMPARE(part->getCanvasHint()->getText(), QStringLiteral("Drag elements to move them · the handles resize · double-click a text label to edit it"));
+}
+
+void AppToolSignByHandTest::deleteInElementList()
+{
+    // D6-9: "Click an element to select it on the page. Delete removes it, Undo brings it back." - the hint of the list,
+    // followed with the keyboard focus the click gives
+    AppToolShellFixture fixture(QSize(1440, 960));
+    PDFDocumentToolShell* shell = H::open(fixture);
+    PDFAppToolGUISignByHand* gui = H::gui(shell);
+    QVERIFY(gui);
+    PDFAppToolDrawingPart* part = gui->getDrawingPart();
+    part->setDrawing(H::drawing());
+    AppToolShellFixture::settle();
+    fixture.window->activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(fixture.window.data()));
+    const QStringList titles = H::rowTitles(part->getElementList());
+    QCOMPARE(titles.size(), qsizetype(3));
+
+    QTest::mouseClick(part->getElementList()->getRows()[1].data(), Qt::LeftButton);
+    AppToolShellFixture::settle();
+    QCOMPARE(part->getSelectedElements().size(), size_t(1));
+    QVERIFY(QApplication::focusWidget());
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_Delete);
+    AppToolShellFixture::settle();
+    QCOMPARE(H::rowTitles(part->getElementList()), QStringList({ titles[0], titles[2] }));
+
+    // The focus stays in the list: Delete again removes the row in the same place
+    QCOMPARE(QApplication::focusWidget(), static_cast<QWidget*>(part->getElementList()->getRows()[1].data()));
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_Delete);
+    AppToolShellFixture::settle();
+    QCOMPARE(H::rowTitles(part->getElementList()), QStringList({ titles[0] }));
+
+    shell->getModel()->undo();
+    AppToolShellFixture::settle();
+    shell->getModel()->undo();
+    AppToolShellFixture::settle();
+    QCOMPARE(H::rowTitles(part->getElementList()), titles);
+}
+
+void AppToolSignByHandTest::alignmentLabelWhole()
+{
+    // D6-11: the label "Alignment" of the style of a text is one line, never broken inside of the word, and the three
+    // choices beside it are whole too
+    AppToolShellFixture fixture(QSize(1440, 960));
+    PDFDocumentToolShell* shell = H::open(fixture);
+    PDFAppToolGUISignByHand* gui = H::gui(shell);
+    QVERIFY(gui);
+    PDFAppToolDrawingPart* part = gui->getDrawingPart();
+    part->setDrawing(H::drawing());
+    AppToolShellFixture::settle();
+    part->selectElements({ part->getElementIds()[0] });
+    AppToolShellFixture::settle();
+    QVERIFY(part->getStylePanel()->isTextStyleShown());
+
+    const pdf::PDFSegmentedControl* control = part->getStylePanel()->findChild<pdf::PDFSegmentedControl*>(QStringLiteral("drawingAlignment"));
+    QVERIFY(control && control->isVisible());
+    const pdf::PDFAppParagraph* label = nullptr;
+    for (const pdf::PDFAppParagraph* paragraph : control->parentWidget()->findChildren<pdf::PDFAppParagraph*>())
+    {
+        label = paragraph->text() == QStringLiteral("Alignment") ? paragraph : label;
+    }
+    QVERIFY(label);
+    QCOMPARE(label->getLines(label->width()), QStringList({ QStringLiteral("Alignment") }));
+    const QList<QAbstractButton*> choices = control->findChildren<QAbstractButton*>();
+    QCOMPARE(choices.size(), qsizetype(3));
+    for (const QAbstractButton* choice : choices)
+    {
+        // The text and at least 8 on each of its sides
+        QVERIFY2(choice->fontMetrics().horizontalAdvance(choice->text()) + 16 <= choice->width(), qPrintable(choice->text()));
+    }
+    fixture.screenshot(QStringLiteral("sign-by-hand-alignment"));
 }
 
 void AppToolSignByHandTest::styleOfSelection()

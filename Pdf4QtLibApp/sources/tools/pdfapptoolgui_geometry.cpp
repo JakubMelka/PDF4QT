@@ -1188,7 +1188,7 @@ QString PDFAppCropToolGUI::getSizesText(int* sizeCount) const
     for (const auto& [count, size] : ordered)
     {
         const QString name = PDFAppToolGUIGeometryHelper::getPaperName(size);
-        parts << tr("%Ln pages are %1", nullptr, count).arg(name.isEmpty() ? PDFAppToolGUIGeometryHelper::formatSize(size) : name);
+        parts << (count == 1 ? tr("1 page is %1") : tr("%Ln pages are %1", nullptr, count)).arg(name.isEmpty() ? PDFAppToolGUIGeometryHelper::formatSize(size) : name);
         if (parts.size() == 3)
         {
             break;
@@ -1276,7 +1276,11 @@ void PDFAppCropToolGUI::updateTool()
         // 389:24078
         const QString text = isCustom ? tr("%1. The crop box keeps its margins on every page; the values below are shown for %2.").arg(sizesText, getPreviewPageTitle().toLower())
                                       : tr("%1. The margin is cut from every page; the values below are shown for %2.").arg(sizesText, getPreviewPageTitle().toLower());
-        m_sizesCallout->setTexts(tr("The pages have %Ln sizes", nullptr, sizeCount), text);
+        // Shown only for more sizes: no singular
+        if (sizeCount > 1)
+        {
+            m_sizesCallout->setTexts(tr("The pages have %Ln sizes", nullptr, sizeCount), text);
+        }
         m_sizesCallout->setVisible(sizeCount > 1 && !isRemove);
     }
     if (m_hiddenCallout)
@@ -1470,7 +1474,15 @@ QString PDFAppCropToolGUI::getConfirmText() const
     const int count = int(getTargetPages().size());
     if (getMode() == QLatin1String(PDFDocumentToolCropPages::MODE_REMOVE))
     {
+        if (count == 1)
+        {
+            return tr("Remove Crop from 1 Page");
+        }
         return count > 0 ? tr("Remove Crop from %Ln Pages", nullptr, count) : tr("Remove Crop");
+    }
+    if (count == 1)
+    {
+        return tr("Crop 1 Page");
     }
     return count > 0 ? tr("Crop %Ln Pages", nullptr, count) : tr("Crop Pages");
 }
@@ -1501,7 +1513,7 @@ QString PDFAppCropToolGUI::getStatusText() const
     {
         // 405:32319 "Crop Pages · the crop of 48 pages will be removed · 190 × 277 mm → 210 × 297 mm"
         const QSizeF media = PDFPage::getRotatedBox(page->getMediaBox().normalized(), page->getPageRotation()).size() / page->getMillimetersToUnits();
-        return tr("%1 · the crop of %Ln pages will be removed · %2 → %3", nullptr, count).arg(title, now, Helper::formatSize(media));
+        return tr("%1 · the crop of %2 will be removed · %3 → %4").arg(title, PDFDocumentToolFormat::formatPageCount(count), now, Helper::formatSize(media));
     }
 
     const QRectF crop = getPreviewCropRect();
@@ -1515,8 +1527,8 @@ QString PDFAppCropToolGUI::getStatusText() const
     }
 
     // 389:22382 "Crop Pages · 10 mm off every side · 210 × 297 mm → 190 × 277 mm · 48 pages"
-    return tr("%1 · %2 mm off every side · %3 → %4 · %Ln pages", nullptr, count)
-            .arg(title, PDFAppBlankToolGUI::formatMillimeters(values.value(Helper::name(PDFDocumentToolCropPages::PARAMETER_MARGIN)).toDouble()), now, after);
+    return tr("%1 · %2 mm off every side · %3 → %4 · %5")
+            .arg(title, PDFAppBlankToolGUI::formatMillimeters(values.value(Helper::name(PDFDocumentToolCropPages::PARAMETER_MARGIN)).toDouble()), now, after, PDFDocumentToolFormat::formatPageCount(count));
 }
 
 void PDFAppCropToolGUI::fillResultInput(PDFAppToolResultInput* input) const
@@ -1759,6 +1771,10 @@ QString PDFAppResizeToolGUI::getConfirmText() const
 {
     // 391:23146 "Resize 48 Pages"
     const int count = int(getTargetPages().size());
+    if (count == 1)
+    {
+        return tr("Resize 1 Page");
+    }
     return count > 0 ? tr("Resize %Ln Pages", nullptr, count) : tr("Resize Pages");
 }
 
@@ -1794,7 +1810,7 @@ QString PDFAppResizeToolGUI::getStatusText() const
     if (!isScaleToFit())
     {
         // 391:24594 "Resize Pages · Letter → 200 × 280 mm · content keeps its size · 48 pages"
-        return tr("%1 · %2 · content keeps its size · %Ln pages", nullptr, count).arg(title, sizes);
+        return tr("%1 · %2 · content keeps its size · %3").arg(title, sizes, PDFDocumentToolFormat::formatPageCount(count));
     }
 
     // 391:23146 "Resize Pages · Letter → A4 · content scaled to fit inside 15 mm margins · 48 pages"
@@ -1805,9 +1821,9 @@ QString PDFAppResizeToolGUI::getStatusText() const
                          qFuzzyCompare(left + 1.0, values.value(Helper::name(Tool::PARAMETER_MARGIN_BOTTOM)).toDouble() + 1.0);
     if (isEqual)
     {
-        return tr("%1 · %2 · content scaled to fit inside %3 mm margins · %Ln pages", nullptr, count).arg(title, sizes, PDFAppBlankToolGUI::formatMillimeters(left));
+        return tr("%1 · %2 · content scaled to fit inside %3 mm margins · %4").arg(title, sizes, PDFAppBlankToolGUI::formatMillimeters(left), PDFDocumentToolFormat::formatPageCount(count));
     }
-    return tr("%1 · %2 · content scaled to fit inside the margins · %Ln pages", nullptr, count).arg(title, sizes);
+    return tr("%1 · %2 · content scaled to fit inside the margins · %3").arg(title, sizes, PDFDocumentToolFormat::formatPageCount(count));
 }
 
 void PDFAppResizeToolGUI::fillResultInput(PDFAppToolResultInput* input) const
@@ -2185,6 +2201,10 @@ QString PDFAppBoxesToolGUI::getConfirmText() const
 {
     // 391:26688 "Set Boxes on 2 Pages"
     const int count = int(getTargetPages().size());
+    if (count == 1)
+    {
+        return tr("Set Boxes on 1 Page");
+    }
     return count > 0 ? tr("Set Boxes on %Ln Pages", nullptr, count) : tr("Set Boxes");
 }
 
@@ -2220,7 +2240,7 @@ QString PDFAppBoxesToolGUI::getStatusText() const
     const QString basedOnTitle = Tool::getBoxTitle(basedOn.value_or(PDFPageGeometry::Box::TrimBox)).toLower();
     const QString formula = isEqual ? tr("%1 = %2 + %3 mm").arg(boxes.join(QStringLiteral(", ")), basedOnTitle, PDFAppBlankToolGUI::formatMillimeters(margins.left()))
                                     : tr("%1 = %2 with the margins").arg(boxes.join(QStringLiteral(", ")), basedOnTitle);
-    return tr("%1 · %2 · %Ln pages · the content is not changed", nullptr, count).arg(title, formula);
+    return tr("%1 · %2 · %3 · the content is not changed").arg(title, formula, PDFDocumentToolFormat::formatPageCount(count));
 }
 
 void PDFAppBoxesToolGUI::fillResultInput(PDFAppToolResultInput* input) const

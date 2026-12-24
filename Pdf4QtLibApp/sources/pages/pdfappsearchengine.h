@@ -34,6 +34,7 @@
 #include "pdfdocumenttoolsearch.h"
 
 #include <QDateTime>
+#include <QSet>
 #include <QString>
 #include <QUrl>
 
@@ -181,6 +182,12 @@ class PDF4QTLIBAPPSHARED_EXPORT PDFAppSearchData
 public:
     const PDFAppCommandRegistry* commandRegistry = nullptr;
     PDFAppCommandRegistry::UserShortcuts userShortcuts;
+
+    /// Identifiers of the commands that can run now where the search is shown
+    /// (PDFAppSearchActions::getRunnableCommands); only they are found. Not set =
+    /// every command of the registry (a search outside of a main window)
+    std::optional<QSet<QString>> runnableCommands;
+
     const PDFSettingRegistry* settingRegistry = nullptr;
     std::vector<PDFRecentFile> recentFiles;
     std::shared_ptr<const PDFAppHelpCatalog> helpCatalog;

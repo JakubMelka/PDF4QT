@@ -510,7 +510,7 @@ PDFDocumentToolResult PDFDocumentToolMerge::execute(const PDFDocumentToolContext
     const PDFDocumentMerger::Statistics& statistics = merged.statistics;
     PDFDocumentToolResult result;
 
-    result.facts.push_back({ QStringLiteral("pages"), tr("Pages"), tr("%1 from %Ln files", nullptr, int(statistics.inputCount)).arg(statistics.pageCount) });
+    result.facts.push_back({ QStringLiteral("pages"), tr("Pages"), tr("%1 from %2").arg(statistics.pageCount).arg(PDFDocumentToolFormat::formatFileCount(statistics.inputCount)) });
     QString outlineText;
     if (statistics.isSingleDocument && statistics.inputCount <= 1)
     {
@@ -522,10 +522,10 @@ PDFDocumentToolResult PDFDocumentToolMerge::execute(const PDFDocumentToolContext
         switch (createSettings(parameters).outline)
         {
             case PDFDocumentMerger::OutlineMode::DocumentParts:
-                outlineText = tr("%Ln document parts", nullptr, int(statistics.partCount));
+                outlineText = statistics.partCount == 1 ? tr("1 document part") : tr("%Ln document parts", nullptr, int(statistics.partCount));
                 break;
             case PDFDocumentMerger::OutlineMode::Join:
-                outlineText = tr("%Ln document parts with their bookmarks", nullptr, int(statistics.partCount));
+                outlineText = statistics.partCount == 1 ? tr("1 document part with its bookmarks") : tr("%Ln document parts with their bookmarks", nullptr, int(statistics.partCount));
                 break;
             case PDFDocumentMerger::OutlineMode::NoOutline:
                 outlineText = tr("None");
@@ -536,11 +536,11 @@ PDFDocumentToolResult PDFDocumentToolMerge::execute(const PDFDocumentToolContext
     result.facts.push_back({ QStringLiteral("size"), tr("Size"), PDFDocumentToolFormat::formatSize(writtenData.size()) });
     if (statistics.fieldsRenamed > 0)
     {
-        result.facts.push_back({ QStringLiteral("fieldsRenamed"), tr("Form fields"), tr("%Ln form fields renamed", nullptr, int(statistics.fieldsRenamed)) });
+        result.facts.push_back({ QStringLiteral("fieldsRenamed"), tr("Form fields"), statistics.fieldsRenamed == 1 ? tr("1 form field renamed") : tr("%Ln form fields renamed", nullptr, int(statistics.fieldsRenamed)) });
     }
     if (statistics.destinationsRenamed > 0)
     {
-        result.facts.push_back({ QStringLiteral("destinationsRenamed"), tr("Destinations"), tr("%Ln named destinations renamed", nullptr, int(statistics.destinationsRenamed)) });
+        result.facts.push_back({ QStringLiteral("destinationsRenamed"), tr("Destinations"), statistics.destinationsRenamed == 1 ? tr("1 named destination renamed") : tr("%Ln named destinations renamed", nullptr, int(statistics.destinationsRenamed)) });
     }
     if (statistics.signaturesRemoved > 0)
     {
@@ -600,7 +600,7 @@ PDFDocumentToolResult PDFDocumentToolMerge::execute(const PDFDocumentToolContext
         QStringList names;
         for (const PDFDocumentToolLeftOutInput& leftOut : result.leftOutInputs)
         {
-            names << tr("%1 · %Ln pages", nullptr, int(leftOut.pageCount)).arg(leftOut.name);
+            names << tr("%1 · %2").arg(leftOut.name, PDFDocumentToolFormat::formatPageCount(leftOut.pageCount));
         }
         result.facts.push_back({ QStringLiteral("leftOut"), tr("Left out"), names.join(QStringLiteral(", ")) });
     }
@@ -835,7 +835,7 @@ PDFDocumentToolResult PDFDocumentToolBlank::execute(const PDFDocumentToolContext
     const QString dimensions = tr("%1 × %2 mm").arg(Helper::formatMillimeters(Helper::getMillimeters(pageSize.width())), Helper::formatMillimeters(Helper::getMillimeters(pageSize.height())));
 
     PDFDocumentToolResult result;
-    result.facts.push_back({ QStringLiteral("pages"), tr("Pages"), tr("%Ln blank pages", nullptr, int(pageCount)) });
+    result.facts.push_back({ QStringLiteral("pages"), tr("Pages"), pageCount == 1 ? tr("1 blank page") : tr("%Ln blank pages", nullptr, int(pageCount)) });
     result.facts.push_back({ QStringLiteral("pageSize"), tr("Page size"), dimensions });
     result.data.insert(QStringLiteral("pageCount"), pageCount);
     result.data.insert(QStringLiteral("pageSize"), sizeId);

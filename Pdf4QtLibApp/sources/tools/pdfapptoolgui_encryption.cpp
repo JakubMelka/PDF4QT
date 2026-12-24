@@ -675,6 +675,8 @@ void PDFAppToolGUIEncryption::describeToolbar(PDFAppToolPanelBuilder& builder)
     m_presetRows.clear();
     if (mode == Mode::Permissions)
     {
+        takeStartValues();
+
         // 432:2698: the presets check the list, nothing runs; then the divider of 432:2203
         m_presetPanel = builder.addMenu(QStringLiteral("preset"), QStringLiteral("sliders"), QString(), PRESET_PANEL_WIDTH);
         if (m_presetPanel)
@@ -830,6 +832,9 @@ QWidget* PDFAppToolGUIEncryption::createOpenPasswordCard(QWidget* parent)
     m_requireOpenHint = Helper::createText(tr("Without it anyone can open the document, but only do what is allowed here."), true, card);
     m_requireOpenHint->setObjectName(QStringLiteral("encryptionRequireOpenHint"));
     card->getBodyLayout()->addWidget(m_requireOpenHint);
+
+    m_openLostCallout = Helper::createCallout(PDFAccentHue::Amber, QStringLiteral("alert-triangle"), QStringLiteral("encryptionOpenLostCallout"), card);
+    card->getBodyLayout()->addWidget(m_openLostCallout);
 
     m_openCard = new PDFAppToolPasswordCard(PDFAppToolPasswordCard::Kind::Open, card);
     m_openCard->setObjectName(QStringLiteral("encryptionOpenPassword"));
@@ -1155,6 +1160,50 @@ void PDFAppToolGUIEncryption::buildUnlockForm(QWidget* form)
 
 // --------------------------------------------------------------------- updates
 
+void PDFAppToolGUIEncryption::takeStartValues()
+{
+    PDFAppToolParameterModel* model = getModel();
+    if (m_isStartTaken || !model)
+    {
+        return;
+    }
+    m_isStartTaken = true;
+
+    const PDFAppToolProtectionFacts facts = getFacts();
+    QVariantMap startValues;
+    if (!facts.forbidden.empty())
+    {
+        for (const auto& [parameter, permission] : PDFDocumentToolEncryption::getPermissionParameters())
+        {
+            startValues.insert(QString::fromLatin1(parameter), std::find(facts.forbidden.cbegin(), facts.forbidden.cend(), permission) == facts.forbidden.cend());
+        }
+
+        // Table 22 (K5.8): bit 12 means nothing without bit 3, bit 6 allows filling of the form fields too
+        const QString printLow = QString::fromLatin1(PDFDocumentToolEncryption::PARAMETER_PRINT_LOW);
+        startValues = PDFAppToolPermissionList::applyChange(startValues, printLow, startValues.value(printLow).toBool());
+    }
+    if (facts.isOpenPasswordRequired)
+    {
+        // The password of the document is never lost only because the user did not notice the check box
+        startValues.insert(QString::fromLatin1(PDFDocumentToolEncryption::PARAMETER_REQUIRE_OPEN_PASSWORD), true);
+    }
+
+    // A slot of the change may close the tool
+    QPointer<PDFAppToolParameterModel> modelGuard(model);
+    for (auto it = startValues.cbegin(); it != startValues.cend() && modelGuard; ++it)
+    {
+        modelGuard->setFollowingValue(it.key(), it.value());
+    }
+}
+
+bool PDFAppToolGUIEncryption::isOpenPasswordLost() const
+{
+    const PDFAppToolProtectionFacts facts = getFacts();
+    const PDFAppToolParameterModel* model = getModel();
+    const bool isOpenRequired = model && model->getValue(QString::fromLatin1(PDFDocumentToolEncryption::PARAMETER_REQUIRE_OPEN_PASSWORD)).toBool();
+    return !isOpenRequired && (facts.isOpenPasswordRequired || facts.isAttachmentsOnly);
+}
+
 void PDFAppToolGUIEncryption::updateParts()
 {
     using Helper = PDFAppToolGUIEncryptionHelper;
@@ -1226,8 +1275,34 @@ void PDFAppToolGUIEncryption::updateParts()
     // The open password of Restrict Permissions (432:2278, 432:3377)
     if (mode == Mode::Permissions)
     {
-        const bool isOpenRequired = m_requireOpenCheck && m_requireOpenCheck->isChecked();
-        Helper::setVisible(m_requireOpenHint, !isOpenRequired);
+        // The check box follows the value also after Undo and Redo
+        const PDFAppToolParameterModel* openModel = getModel();
+        const bool isOpenRequired = openModel && openModel->getValue(QString::fromLatin1(PDFDocumentToolEncryption::PARAMETER_REQUIRE_OPEN_PASSWORD)).toBool();
+        if (m_requireOpenCheck)
+        {
+            const QSignalBlocker blocker(m_requireOpenCheck);
+            m_requireOpenCheck->setChecked(isOpenRequired);
+        }
+        const bool isLost = isOpenPasswordLost();
+        if (m_openLostCallout)
+        {
+            // D6-3 of the review of the manual: the hint of a document that asks for a password today
+            QString title = tr("The document will open without a password");
+            QString text = tr("It asks for a password now. The result will not: anyone can open it and do what is allowed here.");
+            if (facts.isAttachmentsOnly)
+            {
+                title = tr("The attachments will open without protection");
+                text = tr("They are encrypted now. In the result anyone can open them.");
+            }
+            else if (facts.mode == EncryptionMode::PublicKey)
+            {
+                title = tr("The document will open without its certificate");
+                text = tr("Only the holder of the private key can open it now. Anyone will open the result and do what is allowed here.");
+            }
+            m_openLostCallout->setTexts(title, text);
+        }
+        Helper::setVisible(m_openLostCallout, isLost);
+        Helper::setVisible(m_requireOpenHint, !isOpenRequired && !isLost);
         Helper::setVisible(m_openCard, isOpenRequired);
         if (m_permissionList)
         {

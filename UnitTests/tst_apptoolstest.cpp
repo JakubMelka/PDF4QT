@@ -132,6 +132,7 @@ private Q_SLOTS:
     void minimalWindow();
     void keyboardAndAccessibility();
     void languageChange();
+    void categoryGridColumns();
     void categoryCardWidgets();
     void recentTimesFollowClock();
 };
@@ -747,19 +748,21 @@ void AppToolsTest::catalogLayout()
     QCOMPARE(AppToolsPageTestHelper::rectIn(tiles[3], page->getTileGrid()).top(), 100);
     QVERIFY(AppToolsPageTestHelper::isNear(AppToolsPageTestHelper::rectIn(tiles[1], page->getTileGrid()).left(), 271));
 
-    // all-tools 272:12888 at 346: the cards 393 wide in rows of two (gap 16 / 12), top aligned
+    // all-tools 272:12888 at 346: the cards 393 wide in two columns (gap 16), the cards of a column directly below
+    // each other (gap 12): Organize Pages, Edit, Review & Inspect | Create & Convert, Protect & Sign, Optimize
+    // (the owner 2026-12-24: no empty space below a card, which is lower than the card beside it)
     QCOMPARE(AppToolsPageTestHelper::rectIn(page->getAllToolsHeader(), main).top(), 346);
     const QList<pdf::PDFAppToolCategoryCard*> cards = page->getCategoryCards();
     QCOMPARE(cards.size(), 6);
-    // (the cards of 272:12888 with one more row of 50 each in Organize Pages and Create & Convert: the two tools of the
-    // OCR stages O6 and O8 have no card in Figma - 748 + 50, 548 + 50; the rows of cards below move by 50)
     const int expectedHeights[] = { 798, 598, 173, 698, 371, 548 };
-    const int expectedTops[] = { 0, 0, 810, 810, 1520, 1520 };
+    const int expectedLefts[] = { 0, 409, 0, 409, 409, 0 };
+    const int expectedTops[] = { 0, 0, 810, 610, 1320, 995 };
+    QCOMPARE(page->getCategoryGrid()->heightForWidth(page->getCategoryGrid()->width()), 1691);
     for (int i = 0; i < cards.size(); ++i)
     {
         const QRect rect = AppToolsPageTestHelper::rectIn(cards[i], page->getCategoryGrid());
         QVERIFY2(AppToolsPageTestHelper::isNear(rect.width(), 393), qPrintable(QString::number(rect.width())));
-        QCOMPARE(rect.left(), (i % 2) == 0 ? 0 : 409);
+        QCOMPARE(rect.left(), expectedLefts[i]);
         QCOMPARE(rect.height(), expectedHeights[i]);
         QCOMPARE(rect.top(), expectedTops[i]);
         QCOMPARE(cards[i]->getHeader()->height(), 61);
@@ -1978,6 +1981,21 @@ void AppToolsTest::keyboardGrid()
     QTest::keyClick(QApplication::focusWidget(), Qt::Key_Up);
     QCOMPARE(focused(), QStringLiteral("pages.prepare-scans"));
 
+    // The cards of a column are directly below each other: Review & Inspect below Edit, Optimize below Protect & Sign
+    const auto& cards = page->getCategoryCards();
+    const std::pair<int, int> neighbors[] = { { 2, 5 }, { 3, 4 } };
+    for (const auto& [upper, lower] : neighbors)
+    {
+        pdf::PDFToolRow* lastRow = cards[upper]->getVisibleRows().back();
+        pdf::PDFToolRow* firstRow = cards[lower]->getVisibleRows().front();
+        lastRow->setFocus(Qt::TabFocusReason);
+        QTest::keyClick(QApplication::focusWidget(), Qt::Key_Down);
+        QCOMPARE(QApplication::focusWidget(), static_cast<QWidget*>(firstRow));
+        QTest::keyClick(QApplication::focusWidget(), Qt::Key_Up);
+        QCOMPARE(QApplication::focusWidget(), static_cast<QWidget*>(lastRow));
+    }
+    page->findToolRow(QStringLiteral("pages.prepare-scans"))->setFocus(Qt::TabFocusReason);
+
     // The new stop of Tab is the focused row
     QCOMPARE(page->getRowFocusGroup()->getCurrentWidget(), static_cast<QWidget*>(page->findToolRow(QStringLiteral("pages.prepare-scans"))));
     QCOMPARE(page->findToolRow(QStringLiteral("pages.merge"))->focusPolicy(), Qt::ClickFocus);
@@ -2607,6 +2625,84 @@ void AppToolsTest::recentTimesFollowClock()
     QTRY_VERIFY(!ticker->isRunning());
     QCOMPARE(ticker->getActiveSubscriptionCount(), 0);
     pdf::PDFAppHomeFormat::setCurrentTimeOverride(0);
+}
+
+void AppToolsTest::categoryGridColumns()
+{
+    // Two columns (816 = 400 + 16 + 400), the cards of a column directly below each other (gap 12): the cards go in
+    // pairs of their order, the higher card of a pair below the shorter column
+    class Card : public QWidget
+    {
+    public:
+        explicit Card(int height, QWidget* parent) : QWidget(parent), m_height(height) { }
+        void setCardHeight(int height) { m_height = height; }
+        virtual QSize sizeHint() const override { return QSize(10, m_height); }
+        virtual QSize minimumSizeHint() const override { return sizeHint(); }
+
+    private:
+        int m_height = 0;
+    };
+
+    QWidget host;
+    host.resize(900, 1200);
+    pdf::PDFAppToolCategoryGrid* grid = new pdf::PDFAppToolCategoryGrid(&host);
+    QList<Card*> cards;
+    for (const int height : { 300, 100, 50, 300, 80, 150, 40 })
+    {
+        cards.append(new Card(height, grid));
+        grid->addCard(cards.back());
+    }
+    host.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&host));
+
+    const auto place = [grid](int width)
+    {
+        const int height = grid->heightForWidth(width);
+        grid->resize(width, height);
+        grid->updateCards();
+        return height;
+    };
+
+    // 300 | 100, 50 | 300 (the left column ends at 362, the right one at 412), then the higher 150 below the shorter left
+    // column (524) and 80 right (504), the last card alone below the shorter right column (556)
+    QCOMPARE(place(816), 556);
+    QCOMPARE(cards[0]->geometry(), QRect(0, 0, 400, 300));
+    QCOMPARE(cards[1]->geometry(), QRect(416, 0, 400, 100));
+    QCOMPARE(cards[2]->geometry(), QRect(0, 312, 400, 50));
+    QCOMPARE(cards[3]->geometry(), QRect(416, 112, 400, 300));
+    QCOMPARE(cards[4]->geometry(), QRect(416, 424, 400, 80));
+    QCOMPARE(cards[5]->geometry(), QRect(0, 374, 400, 150));
+    QCOMPARE(cards[6]->geometry(), QRect(416, 516, 400, 40));
+
+    // Right-to-left mirrors the columns
+    grid->setLayoutDirection(Qt::RightToLeft);
+    QCOMPARE(place(816), 556);
+    QCOMPARE(cards[0]->geometry(), QRect(416, 0, 400, 300));
+    QCOMPARE(cards[5]->geometry(), QRect(416, 374, 400, 150));
+    QCOMPARE(cards[6]->geometry(), QRect(0, 516, 400, 40));
+    grid->setLayoutDirection(Qt::LeftToRight);
+
+    // A hidden card (the filter) leaves no gap, the pairs are those of the visible cards: 100 | 50, then the higher 300
+    // below the shorter right column
+    cards[0]->hide();
+    cards[5]->hide();
+    cards[6]->hide();
+    QCOMPARE(place(816), 362);
+    QCOMPARE(cards[1]->geometry(), QRect(0, 0, 400, 100));
+    QCOMPARE(cards[2]->geometry(), QRect(416, 0, 400, 50));
+    QCOMPARE(cards[3]->geometry(), QRect(416, 62, 400, 300));
+    QCOMPARE(cards[4]->geometry(), QRect(0, 112, 400, 80));
+
+    // Columns of the same height keep the order of the cards
+    cards[2]->setCardHeight(100);
+    QCOMPARE(place(816), 412);
+    QCOMPARE(cards[3]->geometry(), QRect(0, 112, 400, 300));
+    QCOMPARE(cards[4]->geometry(), QRect(416, 112, 400, 80));
+
+    // A narrow page: one column in the order of the cards
+    QCOMPARE(place(500), 100 + 12 + 100 + 12 + 300 + 12 + 80);
+    QCOMPARE(cards[2]->geometry(), QRect(0, 112, 500, 100));
+    QCOMPARE(cards[4]->geometry(), QRect(0, 536, 500, 80));
 }
 
 void AppToolsTest::categoryCardWidgets()

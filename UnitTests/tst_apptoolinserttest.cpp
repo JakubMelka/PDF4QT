@@ -1816,7 +1816,7 @@ void AppToolInsertTest::addImageFrame()
     // Page 388:19607
     QCOMPARE(gui->getPanelRow(QStringLiteral("page-same-as-page"))->getTitle(), QStringLiteral("Same as page 12"));
     QCOMPARE(gui->getPanelRow(QStringLiteral("page-same-as-page"))->getDescription(), QStringLiteral("A4 · 210 × 297 mm"));
-    QCOMPARE(gui->getPanelRow(QStringLiteral("page-fit-to-image"))->getDescription(), QStringLiteral("The page is exactly as large as the image"));
+    QCOMPARE(gui->getPanelRow(QStringLiteral("page-fit-to-image"))->getDescription(), QStringLiteral("The page is as large as the image with its margins"));
     QCOMPARE(gui->getPanelRow(QStringLiteral("page-a3"))->getDescription(), QStringLiteral("297 × 420 mm"));
     QCOMPARE(gui->getPanelRow(QStringLiteral("page-letter"))->getDescription(), QStringLiteral("216 × 279 mm"));
     QCOMPARE(gui->getPanelRow(QStringLiteral("page-custom"))->getDescription(), QStringLiteral("Width and height appear in Page layout"));

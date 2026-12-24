@@ -1510,7 +1510,7 @@ PDFDocumentAssembly PDFDocumentAssembly::insertPages(const PDFDocumentAssembly& 
     {
         if (page < 0 || page >= it->pageCount)
         {
-            return Helper::refuse(assembly, selection, edit, tr("Page %1 does not exist – %2 has %Ln pages.", nullptr, int(it->pageCount)).arg(page + 1).arg(it->name));
+            return Helper::refuse(assembly, selection, edit, (it->pageCount == 1 ? tr("Page %1 does not exist – %2 has 1 page.") : tr("Page %1 does not exist – %2 has %Ln pages.", nullptr, int(it->pageCount))).arg(page + 1).arg(it->name));
         }
     }
     if (qint64(pages.size()) + Helper::getPageCount(data.items) > MAXIMUM_PAGE_COUNT)
@@ -1622,9 +1622,14 @@ PDFDocumentAssembly PDFDocumentAssembly::restore(const PDFDocumentAssembly& asse
         restored.push_back(std::move(removedItem));
     }
 
+    QString invalidText;
+    if (invalidCount > 0)
+    {
+        invalidText = invalidCount == 1 ? tr("1 page is no longer in its changed file.") : tr("%Ln pages are no longer in their changed files.", nullptr, int(invalidCount));
+    }
     if (restored.empty())
     {
-        return Helper::refuse(assembly, { }, edit, invalidCount > 0 ? tr("%Ln pages are no longer in their changed files.", nullptr, int(invalidCount)) : tr("Nothing to restore."));
+        return Helper::refuse(assembly, { }, edit, invalidCount > 0 ? invalidText : tr("Nothing to restore."));
     }
 
     Selection newSelection;
@@ -1646,7 +1651,7 @@ PDFDocumentAssembly PDFDocumentAssembly::restore(const PDFDocumentAssembly& asse
     if (edit)
     {
         edit->selection = std::move(newSelection);
-        edit->errorMessage = invalidCount > 0 ? tr("%Ln pages are no longer in their changed files.", nullptr, int(invalidCount)) : QString();
+        edit->errorMessage = invalidText;
     }
     return result;
 }
@@ -2349,7 +2354,7 @@ QString PDFDocumentAssembly::getItemName(const PDFDocumentAssembly& assembly, co
     const bool isOneSource = std::all_of(item.pages.cbegin(), item.pages.cend(), [input](const Page& page) { return page.plan.input == input; });
     if (!isOneSource)
     {
-        return tr("%Ln pages", nullptr, int(item.pages.size()));
+        return item.pages.size() == 1 ? tr("1 page") : tr("%Ln pages", nullptr, int(item.pages.size()));
     }
     if (input < 0)
     {

@@ -45,6 +45,7 @@
 #include "pdfdocumenttool_geometry.h"
 #include "pdfdocumenttoolregistry.h"
 #include "pdfpainterutils.h"
+#include "pdftransparencyrenderer.h"
 
 #include <QHBoxLayout>
 #include <QJsonArray>
@@ -75,7 +76,26 @@ public:
     /// Property of a row of the export: its format
     static constexpr const char* FORMAT_PROPERTY = "pdf4qtInkCoverageFormat";
 
+    /// Most names of the inks, and characters of one, in the callout of the inks which are not measured
+    static constexpr int MAXIMUM_INK_NAMES = 8;
+    static constexpr int MAXIMUM_INK_NAME_LENGTH = 40;
+
     static QString name(const char* parameter) { return QString::fromLatin1(parameter); }
+
+    /// "Spot27, Spot28", "Spot27, … and 3 more" (a document has any count of inks with any names)
+    static QString getInkNamesText(const QStringList& names)
+    {
+        QStringList shown;
+        for (const QString& inkName : names)
+        {
+            if (shown.size() == MAXIMUM_INK_NAMES)
+            {
+                return PDFAppToolGUIInkCoverage::tr("%1 and %Ln more", "Names of inks", int(names.size()) - MAXIMUM_INK_NAMES).arg(shown.join(QStringLiteral(", ")));
+            }
+            shown << (inkName.size() > MAXIMUM_INK_NAME_LENGTH ? inkName.left(MAXIMUM_INK_NAME_LENGTH) + QStringLiteral("…") : inkName);
+        }
+        return shown.join(QStringLiteral(", "));
+    }
 
     /// A number of the locale of the user interface (O17)
     static QString formatNumber(double value, int decimals)
@@ -215,6 +235,11 @@ PDFAppInkCoverageTableData PDFAppInkCoverageTableData::fromResult(const QJsonObj
         ink.color = QColor(object.value(QStringLiteral("color")).toString());
         ink.isSpot = object.value(QStringLiteral("isSpot")).toBool();
         result.inks.push_back(ink);
+    }
+
+    for (const QJsonValue& value : data.value(QString::fromLatin1(Tool::DATA_SPOTS_OVER_LIMIT)).toArray())
+    {
+        result.spotsOverLimit << value.toString();
     }
 
     // The measured pages, the pages with the errors of the rendering (Q7.9 b) and the unmeasured ones
@@ -446,7 +471,8 @@ QString PDFAppInkCoverageTable::getAccessibleText() const
     const int restCount = int(m_data.rows.size()) - MAXIMUM_ACCESSIBLE_ROWS;
     if (restCount > 0)
     {
-        parts << tr("%Ln more pages", "Accessible text of Ink Coverage: the pages after the named ones", restCount);
+        parts << (restCount == 1 ? tr("1 more page", "Accessible text of Ink Coverage: the pages after the named ones")
+                                 : tr("%Ln more pages", "Accessible text of Ink Coverage: the pages after the named ones", restCount));
     }
     return parts.join(QStringLiteral("; "));
 }
@@ -883,7 +909,7 @@ void PDFAppToolGUIInkCoverage::describeLeftPanel(PDFAppToolPanelBuilder& builder
 
     // sidebar-left 478:11760: the Page selection and the note (Q7.8 a)
     builder.addPageSelection(H::name(H::Tool::PARAMETER_PAGES), tr("Pages"));
-    builder.addHint(tr("All inks are measured: the four process inks and every spot ink of the document. Layers are evaluated as for printing."));
+    builder.addHint(tr("The four process inks and at most %1 spot inks of the document are measured. Layers are evaluated as for printing.").arg(PDFAppLocale::formatNumber(qint64(PDFInkMapper::MAX_SPOT_COLOR_COMPONENTS))));
 }
 
 void PDFAppToolGUIInkCoverage::describeRightPanel(PDFAppToolPanelBuilder& builder)
@@ -1191,11 +1217,11 @@ QString PDFAppToolGUIInkCoverage::getStatusText() const
     switch (m_content)
     {
         case Content::None:
-            return tr("Ready to calculate the ink coverage of %Ln pages.", "", int(pages.size()));
+            return tr("Ready to calculate the ink coverage of %1.").arg(PDFDocumentToolFormat::formatPageCount(qint64(pages.size())));
         case Content::Running:
             return getRunningStatusText(QString());
         case Content::Stopped:
-            return tr("Stopped. %1 of %2 pages were measured.").arg(PDFAppLocale::formatNumber(m_tableData.measuredCount), PDFAppLocale::formatNumber(pageCount));
+            return (m_tableData.measuredCount == 1 ? tr("Stopped. %1 of %2 was measured.") : tr("Stopped. %1 of %2 were measured.")).arg(PDFAppLocale::formatNumber(m_tableData.measuredCount), PDFDocumentToolFormat::formatPageCount(pageCount));
         case Content::Result:
             break;
     }
@@ -1204,10 +1230,10 @@ QString PDFAppToolGUIInkCoverage::getStatusText() const
     {
         if (row.state == PDFAppInkCoverageTableData::RowState::Issue)
         {
-            return tr("%1 of %2 pages measured, page %3 with rendering errors.").arg(PDFAppLocale::formatNumber(m_tableData.measuredCount), PDFAppLocale::formatNumber(pageCount), PDFAppLocale::formatNumber(row.page));
+            return tr("%1 of %2 measured, page %3 with rendering errors.").arg(PDFAppLocale::formatNumber(m_tableData.measuredCount), PDFDocumentToolFormat::formatPageCount(pageCount), PDFAppLocale::formatNumber(row.page));
         }
     }
-    return tr("Ink coverage of %Ln pages calculated.", "", m_tableData.measuredCount);
+    return tr("Ink coverage of %1 calculated.").arg(PDFDocumentToolFormat::formatPageCount(m_tableData.measuredCount));
 }
 
 QString PDFAppToolGUIInkCoverage::getRunningStatusText(const QString& stepText) const
@@ -1264,7 +1290,7 @@ void PDFAppToolGUIInkCoverage::updateParts()
         }
         else if (!hasTable)
         {
-            m_canvasPage->showEmptyState(tr("Ink coverage of %Ln pages", "", int(pages.size())),
+            m_canvasPage->showEmptyState(tr("Ink coverage of %1").arg(PDFDocumentToolFormat::formatPageCount(qint64(pages.size()))),
                                          tr("For every page and every ink you get the covered area in mm² and its share of the page. Nothing is changed in the document."));
         }
         else
@@ -1283,6 +1309,11 @@ void PDFAppToolGUIInkCoverage::updateParts()
         const QString inksText = m_tableData.inks.empty() ? tr("Not known yet")
                                                           : tr("%1 process, %2 spot").arg(PDFAppLocale::formatNumber(m_tableData.getProcessCount()), PDFAppLocale::formatNumber(m_tableData.getSpotCount()));
         m_summaryRows->addRow(tr("Inks"), inksText);
+        const int notMeasuredCount = int(m_tableData.spotsOverLimit.size());
+        if (notMeasuredCount > 0)
+        {
+            m_summaryRows->addRow(tr("Not measured"), notMeasuredCount == 1 ? tr("1 spot ink") : tr("%Ln spot inks", "", notMeasuredCount));
+        }
         const QString sizeText = getPageSizeText(pages);
         if (!sizeText.isEmpty())
         {
@@ -1344,6 +1375,13 @@ void PDFAppToolGUIInkCoverage::updateParts()
         {
             title = issueCount == 1 ? tr("Page %1 was rendered with errors").arg(PDFAppLocale::formatNumber(issuePage)) : tr("%Ln pages were rendered with errors", "", issueCount);
             text = tr("Its values are measured and included in the totals, but may differ from print. Only a page that cannot be rendered at all is left out.");
+        }
+        else if (m_content == Content::Result && !m_tableData.spotsOverLimit.isEmpty())
+        {
+            // The review of the manual, D7-4: the inks over the limit of the separations are not silently missing
+            const int count = int(m_tableData.spotsOverLimit.size());
+            title = count == 1 ? tr("1 spot ink is not measured") : tr("%Ln spot inks are not measured", "", count);
+            text = tr("At most %1 spot inks can be measured. Not in the table: %2.").arg(PDFAppLocale::formatNumber(qint64(PDFInkMapper::MAX_SPOT_COLOR_COMPONENTS)), H::getInkNamesText(m_tableData.spotsOverLimit));
         }
         m_callout->setTexts(title, text);
         m_callout->setVisible(!title.isEmpty());

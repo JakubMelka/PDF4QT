@@ -29,6 +29,7 @@
 #include "pdfdocumentdrawinterface.h"
 #include "pdfmeasure.h"
 #include "pdfmeasurewriter.h"
+#include "pdfobject.h"
 #include "pdfsnapper.h"
 
 #include <QColor>
@@ -133,6 +134,18 @@ public:
     bool isAnnotation = false;      ///< An annotation of the document: only its selection is drawn
 };
 
+/// A measurement, which a click on the page selects, when nothing is drawn (owner 2026-12-24): a temporary one (its
+/// id) or a measurement annotation
+class PDF4QTLIBAPPSHARED_EXPORT PDFAppMeasureTarget
+{
+public:
+    PDFInteger pageIndex = -1;
+    PDFMeasureKind kind = PDFMeasureKind::Distance;
+    std::vector<QPointF> points;    ///< Normalized points in the space of the page
+    quint64 id = 0;                 ///< A temporary measurement, 0 = an annotation
+    PDFObjectReference annotation;
+};
+
 /// The look of the labels on the canvas (the panel Labels 471:5490)
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppMeasureLabelStyle
 {
@@ -192,6 +205,19 @@ public:
     /// The measurements drawn over the pages (temporary ones) and the selections
     void setShapes(std::vector<PDFAppMeasureShape> shapes);
     const std::vector<PDFAppMeasureShape>& getShapes() const { return m_shapes; }
+
+    /// The measurements, which a click selects without an input (a hidden temporary one is no target)
+    void setTargets(std::vector<PDFAppMeasureTarget> targets);
+
+    /// A measurement is selected: Delete on the page removes it (never while a shape is being drawn)
+    void setRemovalAvailable(bool isAvailable) { m_isRemovalAvailable = isAvailable; }
+
+    /// The target at a place of the canvas: the nearest line within CLICK_DISTANCE, else the smallest area around
+    /// the place; nullptr = none
+    const PDFAppMeasureTarget* findTarget(const QPointF& position) const;
+
+    /// The distance from a line of a measurement, in which a click selects it (pixels, scaled by the DPI)
+    static constexpr int CLICK_DISTANCE = 6;
 
     /// Show of the toolbar (473:91785): hidden temporary measurements are not drawn (their selection is)
     void setShown(bool isShown);
@@ -304,7 +330,17 @@ Q_SIGNALS:
     /// connects it queued (it is emitted in the dispatch of the input)
     void drawingChanged();
 
+    /// A click on a measurement without an input (\p id of a temporary one, else \p annotation); the receiver connects
+    /// it queued (it is emitted in the dispatch of the input)
+    void targetClicked(quint64 id, pdf::PDFObjectReference annotation);
+
+    /// Delete on the page, while a measurement is selected and nothing is drawn; the receiver connects it queued
+    void removalRequested();
+
 private:
+    /// Delete removes the selected measurement now
+    bool isRemovalKey(const QKeyEvent* event) const;
+
     struct Pick
     {
         bool isValid = false;
@@ -367,6 +403,10 @@ private:
     std::optional<PDFAppMeasureDrawKind> m_input;
     std::optional<QCursor> m_cursor;
     std::vector<PDFAppMeasureShape> m_shapes;
+    std::vector<PDFAppMeasureTarget> m_targets;
+    bool m_isRemovalAvailable = false;
+    bool m_isTargetPressed = false;                 ///< The release of the click on a target belongs to it too
+    qreal m_clickDistance = CLICK_DISTANCE;         ///< CLICK_DISTANCE scaled by the DPI of the canvas
     PDFAppMeasureLabelStyle m_style;
     PDFMeasureScale m_scale = PDFMeasureScale::createIdentity();
     PDFMeasureDisplayUnits m_units;

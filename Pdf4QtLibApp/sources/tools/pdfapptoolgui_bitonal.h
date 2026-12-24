@@ -55,6 +55,7 @@ class PDFAppToolImageList;
 class PDFAppToolPageGrid;
 class PDFAppToolPanelHeader;
 class PDFAppToolSectionHeader;
+class PDFAppToolShownPage;
 class PDFKeyValueList;
 class PDFLabel;
 class PDFMessageBox;
@@ -429,6 +430,7 @@ private:
     QPointer<QWidget> m_canvas;             ///< The canvas page: the comparison
     QPointer<PDFLabel> m_canvasTitle;       ///< The title of the comparison (a part of it)
     QPointer<PDFAppToolImageComparison> m_comparison;
+    QPointer<PDFAppToolShownPage> m_shownPage;  ///< Show on page (a child of the GUI)
     QPointer<PDFAppToolSectionHeader> m_selectedHeader;
     QPointer<PDFKeyValueList> m_selectedRows;
     QPointer<PDFKeyValueList> m_summaryRows;

@@ -1153,13 +1153,21 @@ void AppHomeTest::homeLinks()
         }
     }
 
-    // The manual opens in the Help tab
-    fixture.navigate(QStringLiteral("/home"));
-    fixture.page<pdf::PDFAppHomePage>()->getResourceCards()[1]->click();
-    HomeFixture::settle();
-    QVERIFY(fixture.window->findHelpTab());
-    fixture.window->activateTab(fixture.homeTab());
-    HomeFixture::settle();
+    // User Manual and Getting Started open the Help tab, each on its own topic (owner 2026-12-24: they opened the same
+    // one): the way through the manual, and the guide for a new user
+    const std::pair<int, QString> helpCards[] = { { 1, QStringLiteral("/help/manual") }, { 2, QStringLiteral("/help/getting-started") } };
+    for (const auto& [card, route] : helpCards)
+    {
+        fixture.navigate(QStringLiteral("/home"));
+        fixture.page<pdf::PDFAppHomePage>()->getResourceCards()[card]->click();
+        HomeFixture::settle();
+        const pdf::PDFAppTab* helpTab = fixture.window->findHelpTab();
+        QVERIFY(helpTab);
+        QCOMPARE(helpTab->getHistory().getCurrentEntry()->route.toString(), route);
+        QCOMPARE(QString::fromLatin1(helpTab->getPage()->metaObject()->className()), QStringLiteral("pdf::PDFAppHelpPage"));
+        fixture.window->activateTab(fixture.homeTab());
+        HomeFixture::settle();
+    }
 
     // Report Issue and Discuss on GitHub are external https addresses
     fixture.navigate(QStringLiteral("/home"));
