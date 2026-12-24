@@ -800,11 +800,11 @@ PDFAppOcrCanvasPart::PDFAppOcrCanvasPart(PDFAppOcrWorkspace* workspace, QWidget*
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
 
-    // The view in a scroll area; the view paints the track itself (nothing fills the palette)
+    // The view in a scroll area; the view paints the track itself (nothing fills the palette). The scroll bars have
+    // their own strip beside the page.
     QScrollArea* scrollArea = new QScrollArea(this);
     scrollArea->setObjectName(QStringLiteral("ocrCanvasArea"));
     scrollArea->setFrameShape(QFrame::NoFrame);
-    scrollArea->setProperty("overlayScrollBars", true);
     scrollArea->setWidgetResizable(false);
     scrollArea->viewport()->setAutoFillBackground(false);
 

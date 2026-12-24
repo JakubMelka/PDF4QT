@@ -25,6 +25,7 @@
 #include "pdfappannotationinfo.h"
 #include "pdfappannotationoperations.h"
 #include "pdfappdocument.h"
+#include "pdfappdocumentpanels_common.h"
 #include "pdfappdocumentview.h"
 #include "pdfapppage.h"
 
@@ -918,6 +919,7 @@ void PDFAppCommentPopup::updatePlacement()
     int threadHeight = 0;
     if (m_scrollArea->isVisibleTo(this))
     {
+        m_threadWidget->layout()->setContentsMargins(0, 0, 0, 0);
         m_threadWidget->layout()->invalidate();
         threadHeight = m_threadWidget->layout()->hasHeightForWidth() ? m_threadWidget->layout()->totalHeightForWidth(innerWidth)
                                                                       : m_threadWidget->layout()->totalSizeHint().height();
@@ -935,7 +937,15 @@ void PDFAppCommentPopup::updatePlacement()
     const int available = qMax(0, parent->height() - 2 * PARENT_MARGIN);
     if (otherHeight + threadHeight > available && threadHeight > 0)
     {
+        const int wholeHeight = threadHeight;
         threadHeight = qMax(H::MINIMUM_THREAD_HEIGHT, available - otherHeight);
+        if (threadHeight < wholeHeight)
+        {
+            // The scroll bar lies over the edge of the thread: a scrolled thread keeps its width free
+            const int extent = PDFAppPanelWidgets::SCROLL_BAR_EXTENT;
+            const bool isMirrored = layoutDirection() == Qt::RightToLeft;
+            m_threadWidget->layout()->setContentsMargins(isMirrored ? extent : 0, 0, isMirrored ? 0 : extent, 0);
+        }
     }
     m_scrollArea->setFixedHeight(threadHeight);
     const QSize cardSize(POPUP_WIDTH, otherHeight + threadHeight);

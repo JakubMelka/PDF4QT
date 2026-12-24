@@ -115,6 +115,7 @@ public:
         {
             return false;
         }
+        strip->scrollTo(strip->getModel()->index(page));
         const QRect rect = strip->getTileRect(page);
         QPointer<QWidget> viewport(strip->viewport());
         QTest::mousePress(viewport, Qt::LeftButton, Qt::NoModifier, QPoint(rect.right() - 10, rect.center().y()));
@@ -136,12 +137,17 @@ public:
         {
             return false;
         }
+        strip->scrollTo(strip->getModel()->index(page));
         const QPoint point(strip->getTileRect(page).left() + 10, strip->getTileRect(page).center().y());
+        const QPoint edge(point.x(), strip->viewport()->height() - 1);
         QPointer<QWidget> viewport(strip->viewport());
         QMimeData mimeData;
         mimeData.setUrls({ QUrl::fromLocalFile(file) });
-        QDragEnterEvent enter(point, Qt::CopyAction, &mimeData, Qt::LeftButton, Qt::NoModifier);
+        QDragEnterEvent enter(edge, Qt::CopyAction, &mimeData, Qt::LeftButton, Qt::NoModifier);
         QApplication::sendEvent(viewport, &enter);
+
+        // The pointer stands at the lower edge: the timer of the scrolling runs, when the victim is deleted
+        S::settle();
         if (viewport)
         {
             QDragMoveEvent move(point + QPoint(1, 0), Qt::CopyAction, &mimeData, Qt::LeftButton, Qt::NoModifier);
@@ -389,7 +395,7 @@ void ToolPagesLifetimePackages::registerInsertScenarios(std::vector<ToolPagesLif
 {
     using H = ToolPagesLifetimeInsertHelper;
 
-    // The document of the scenarios: twelve plain pages (the strip shows six of them)
+    // The document of the scenarios: twelve plain pages
     const auto openDocument = [](pdftest::AppToolShellFixture& fixture) { return fixture.openDocument(12); };
 
     ToolPagesLifetimeScenario insert;

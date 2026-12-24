@@ -226,7 +226,13 @@ Q_SIGNALS:
     /// the commands of the window again (Find of the application follows the tab; R11c-3)
     void findTabEnabledChanged();
 
+protected:
+    virtual void changeEvent(QEvent* event) override;
+
 private:
+    /// Keeps the width of the scroll bar free beside the tab row and the pages (PDFAppToolSidePanel::OWN_SCROLL_BAR)
+    void updateScrollBarPadding();
+
     void onTabChosen(int tab);
     void onSectionChosen(int index);
     void onWorkspaceChanged();
@@ -263,6 +269,7 @@ private:
 
     QPointer<PDFAppOcrWorkspace> m_workspace;
     QPointer<PDFSideTabRow> m_tabRow;
+    QPointer<QHBoxLayout> m_tabRowLayout;
     QPointer<QStackedWidget> m_tabStack;
     QPointer<QVBoxLayout> m_cardLayout;
     QPointer<QWidget> m_card;

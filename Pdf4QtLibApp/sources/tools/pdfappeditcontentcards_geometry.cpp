@@ -970,7 +970,8 @@ private:
         topLayout->addStretch(1);
         layout->addWidget(top);
 
-        // Order and Group: the actions of the context menu (P12), started by their identifiers
+        // Order and Group: the actions of the context menu (P12), started by their identifiers. Their seven buttons fit the
+        // width of the card (261) only without a gap: a wider card would push the whole panel below its scroll bar.
         QWidget* bottom = new QWidget(blocks);
         QHBoxLayout* bottomLayout = new QHBoxLayout(bottom);
         bottomLayout->setContentsMargins(0, 0, 0, 0);
@@ -979,11 +980,11 @@ private:
             { PDFAppEditContentActionIds::ORDER_BRING_TO_FRONT, QStringLiteral("bring-front"), tr("Bring to front") },
             { PDFAppEditContentActionIds::ORDER_BRING_FORWARD, QStringLiteral("bring-forward"), tr("Bring forward") },
             { PDFAppEditContentActionIds::ORDER_SEND_BACKWARD, QStringLiteral("send-backward"), tr("Send backward") },
-            { PDFAppEditContentActionIds::ORDER_SEND_TO_BACK, QStringLiteral("send-back"), tr("Send to back") } }, bottom), 0, Qt::AlignTop);
+            { PDFAppEditContentActionIds::ORDER_SEND_TO_BACK, QStringLiteral("send-back"), tr("Send to back") } }, bottom, 0), 0, Qt::AlignTop);
         bottomLayout->addWidget(createActionBlock(tr("Group"), {
             { PDFAppEditContentActionIds::GROUP, QStringLiteral("group"), tr("Group") },
             { PDFAppEditContentActionIds::MAKE_TRANSPARENCY_GROUP, QStringLiteral("transparency-group"), tr("Make Transparency Group") },
-            { PDFAppEditContentActionIds::UNGROUP, QStringLiteral("ungroup"), tr("Ungroup") } }, bottom), 0, Qt::AlignTop);
+            { PDFAppEditContentActionIds::UNGROUP, QStringLiteral("ungroup"), tr("Ungroup") } }, bottom, 0), 0, Qt::AlignTop);
         bottomLayout->addStretch(1);
         layout->addWidget(bottom);
 
@@ -1062,7 +1063,7 @@ private:
         return block;
     }
 
-    QWidget* createActionBlock(const QString& title, const std::vector<ActionButton>& buttons, QWidget* parent)
+    QWidget* createActionBlock(const QString& title, const std::vector<ActionButton>& buttons, QWidget* parent, int gap = 2)
     {
         QWidget* block = new QWidget(parent);
         QVBoxLayout* layout = new QVBoxLayout(block);
@@ -1072,7 +1073,7 @@ private:
         QWidget* group = new QWidget(block);
         QHBoxLayout* row = new QHBoxLayout(group);
         row->setContentsMargins(0, 0, 0, 0);
-        row->setSpacing(2);
+        row->setSpacing(gap);
         for (const ActionButton& action : buttons)
         {
             QToolButton* button = createButton(action.iconName, action.title, group);

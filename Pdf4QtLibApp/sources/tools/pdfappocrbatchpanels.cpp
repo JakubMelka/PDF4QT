@@ -65,6 +65,7 @@ public:
         layout->addWidget(new PDFLabel(label, PDFThemeFonts::Role::Body, PDFThemeColors::TextPrimary, field));
         control->setParent(field);
         control->setAccessibleName(label);
+        control->setMinimumWidth(1);    // The longest choice does not widen the panel, a long text is elided
         layout->addWidget(control);
         return field;
     }

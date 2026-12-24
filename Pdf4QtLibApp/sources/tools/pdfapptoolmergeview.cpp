@@ -36,6 +36,7 @@
 #include "pdfstylepainterguard.h"
 #include "pdfthemefonts.h"
 #include "pdfthememanager.h"
+#include "pdfwidgetstyleproperties.h"
 
 #include <QApplication>
 #include <QEvent>
@@ -206,8 +207,8 @@ PDFAppToolMergePageView::PDFAppToolMergePageView(QWidget* parent) :
     setSelectionBehavior(QAbstractItemView::SelectRows);
     setEditTriggers(QAbstractItemView::NoEditTriggers);
     setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    // The cards reach the edge of the view: the scroll bar has its own strip beside them
     setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
-    setProperty("overlayScrollBars", true);
     setMouseTracking(true);
     setAccessibleName(tr("Pages of the result"));
     viewport()->setAutoFillBackground(false);
@@ -219,6 +220,25 @@ PDFAppToolMergePageView::PDFAppToolMergePageView(QWidget* parent) :
 }
 
 PDFAppToolMergePageView::~PDFAppToolMergePageView() = default;
+
+void PDFAppToolMergePageView::setScrollBarInPadding()
+{
+    m_isScrollBarInPadding = true;
+    PDFWidgetStyleProperties::set(this, PDFWidgetStyleProperties::OVERLAY_SCROLL_BARS);
+    updateScrollBarPadding();
+    layoutGroups();
+}
+
+void PDFAppToolMergePageView::updateScrollBarPadding()
+{
+    if (m_isScrollBarInPadding)
+    {
+        // The margins are not mirrored by Qt
+        const int extent = PDFAppPanelWidgets::SCROLL_BAR_EXTENT;
+        const bool isRightToLeft = layoutDirection() == Qt::RightToLeft;
+        setViewportMargins(isRightToLeft ? extent : 0, 0, isRightToLeft ? 0 : extent, 0);
+    }
+}
 
 void PDFAppToolMergePageView::setTileDelegate(PDFPageTileDelegate* delegate)
 {
@@ -404,13 +424,13 @@ int PDFAppToolMergePageView::getColumns(int group) const
     return qMax(1, (getInnerWidth() + TILE_GAP) / qMax(1, tile.width() + TILE_GAP));
 }
 
-int PDFAppToolMergePageView::getCalloutHeight(int group) const
+int PDFAppToolMergePageView::getCalloutHeight(int group, int width) const
 {
     using Helper = PDFAppToolMergeViewHelper;
 
     const std::vector<PDFAppToolMergePageModel::Group>& groups = m_mergeModel->getGroups();
     const PDFAppToolMergePageModel::Group& item = groups[size_t(group)];
-    const int textWidth = getInnerWidth() - 2 * CALLOUT_PADDING_H;
+    const int textWidth = qMax(1, width - 2 * CARD_PADDING_SIDE) - 2 * CALLOUT_PADDING_H;
     const int textHeight = Helper::getLineCount(item.calloutText, Helper::getCalloutTextFont(), textWidth) * CALLOUT_TEXT_LINE;
     switch (item.callout)
     {
@@ -426,7 +446,7 @@ int PDFAppToolMergePageView::getCalloutHeight(int group) const
     return 0;
 }
 
-void PDFAppToolMergePageView::layoutGroups()
+void PDFAppToolMergePageView::createLayouts(int width)
 {
     m_layouts.clear();
     int top = 0;
@@ -452,12 +472,12 @@ void PDFAppToolMergePageView::layoutGroups()
                 layout.inset = CARD_PADDING_SIDE;
                 layout.tilesTop = top + CARD_PADDING_TOP + (group.tag.isEmpty() ? HEADER_HEIGHT : HEADER_TAG_HEIGHT) + HEADER_GAP;
             }
-            const int innerWidth = qMax(1, viewport()->width() - 2 * layout.inset);
+            const int innerWidth = qMax(1, width - 2 * layout.inset);
             layout.columns = qMax(1, (innerWidth + layout.gap) / qMax(1, layout.tileSize.width() + layout.gap));
             int body = 0;
             if (group.callout != PDFAppToolMergePageModel::GroupCallout::None)
             {
-                layout.calloutHeight = getCalloutHeight(int(i));
+                layout.calloutHeight = getCalloutHeight(int(i), width);
                 body = layout.calloutHeight;
             }
             else
@@ -477,6 +497,18 @@ void PDFAppToolMergePageView::layoutGroups()
         }
     }
     m_contentHeight = m_layouts.empty() ? 0 : top - GROUP_GAP;
+}
+
+void PDFAppToolMergePageView::layoutGroups()
+{
+    // The strip of the scroll bar may cost the last column of the tiles: cards, which fit without the bar, go without it
+    // (else a bar shown once would keep itself by the lines it adds). Qt hides the bar from the event loop and the
+    // resized viewport lays the cards out again.
+    createLayouts(maximumViewportSize().width());
+    if (m_contentHeight > viewport()->height())
+    {
+        createLayouts(viewport()->width());
+    }
     updateGeometries();
     updateActionButtons();
     viewport()->update();
@@ -1332,6 +1364,7 @@ void PDFAppToolMergePageView::changeEvent(QEvent* event)
     BaseClass::changeEvent(event);
     if (event->type() == QEvent::LayoutDirectionChange || event->type() == QEvent::FontChange || event->type() == QEvent::StyleChange)
     {
+        updateScrollBarPadding();
         layoutGroups();
     }
 }
@@ -1592,9 +1625,9 @@ PDFAppToolMergeDetailsView::PDFAppToolMergeDetailsView(QWidget* parent) :
     setSelectionMode(QAbstractItemView::ExtendedSelection);
     setSelectionBehavior(QAbstractItemView::SelectRows);
     setEditTriggers(QAbstractItemView::NoEditTriggers);
-    // The last column takes the rest of the card (408:32003 has no horizontal scroll bar)
+    // The last column takes the rest of the card (408:32003 has no horizontal scroll bar); the vertical scroll bar has
+    // its own strip beside the rows - no overlayScrollBars, the frame of the current row ends before the bar
     setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    setProperty("overlayScrollBars", true);
     setFrameShape(QFrame::NoFrame);
     setAccessibleName(tr("Pages of the result"));
     // details 408:32320: the plain header, the cells with the padding 10, the selection only

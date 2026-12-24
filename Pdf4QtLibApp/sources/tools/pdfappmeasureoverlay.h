@@ -58,9 +58,9 @@ enum class PDFAppMeasureDrawKind
     Horizontal,         ///< Two points, measured horizontally (by /Rotate, inside a viewport by its /BBox - R7-12 a)
     Vertical,           ///< Two points, measured vertically
     Linear,             ///< Distance between two points
-    Perimeter,          ///< The corners, finished on the first point
+    Perimeter,          ///< The corners, finished on the first point or by Enter
     RectanglePerimeter, ///< Two opposite corners
-    Area,               ///< The corners, finished on the first point
+    Area,               ///< The corners, finished on the first point or by Enter
     RectangleArea,      ///< Two opposite corners
     Angle,              ///< Three points, the second one is the vertex
     Calibrate           ///< Two points of a known distance (Calibrate Scale…)
@@ -156,7 +156,12 @@ public:
 /// goes with the first point), only the snapped point is marked while drawing (471:5731: a square of 10 at the
 /// snapped point, the first corner of a shape as its close target - a ring of 14), the label of a horizontal line
 /// beside it (471:6681: above, the label of the line being drawn below - 471:5731, 471:7363) and of a vertical one
-/// at its right, the live label of a shape "Click the first point to close · A = …" above its first edge (471:6681).
+/// at its right, the live label of a shape above its first edge (471:6681 "Click the first point to close · A = …",
+/// the text names Enter too).
+///
+/// Closing a shape (Perimeter, Area; owner 2026-12-24): once its corners make a shape (canCloseShape), the cursor
+/// within CLOSE_DISTANCE of the first corner snaps to it before every other snap point - the ring is filled and a
+/// click closes the shape by exactly the first corner; Enter closes it wherever the cursor is.
 ///
 /// Ownership: the widget is an empty child of the canvas area (no area of its own, transparent for the mouse),
 /// retired with the tool (step A, PDFDeferredDeletion). It holds the PDFWidget and its proxy by QPointer; its draw
@@ -204,8 +209,15 @@ public:
     PDFAppToolCallout* getCallout() const { return m_callout.data(); }
 
     /// The text of the label of the drawing being made on the canvas: the value, a shape, which can be closed, with
-    /// "Click the first point to close · " (471:6681)
+    /// "Click the first point or press Enter to close · " (471:6681)
     QString getPreviewLabelText() const;
+
+    /// The corners picked so far make a shape of the kind Perimeter or Area (PDFMeasureGeometry::normalizePoints: at
+    /// least 3 different ones), which the first corner or Enter closes
+    bool canCloseShape() const;
+
+    /// The cursor is snapped to the first corner of a shape, which can be closed: a click closes it now
+    bool isCloseSnapped() const;
 
     /// The point of a page on its MediaBox (the nearest point of the box; unchanged for no page)
     QPointF clampToPage(PDFInteger pageIndex, const QPointF& pagePoint) const;
@@ -216,8 +228,14 @@ public:
 
     /// The marks of the snapping, which drawPostRendering draws while drawing (device coordinates): the snapped point
     /// (471:5731, a square of 10) and the first corner of a shape, which closes it (471:6681, a ring of 14) - never
-    /// the other snap points of the page (review RS7CFIGMA L2)
+    /// the other snap points of the page (review RS7CFIGMA L2). While a click closes the shape (isCloseSnapped), the
+    /// ring is the only mark and it is filled.
     std::vector<QRectF> getSnapMarks() const;
+
+    /// The distance from the first corner of a shape, in which the cursor snaps to it (pixels, scaled by the DPI): twice
+    /// the radius of the ring the user sees and more than the 10 of the other snap points; the target of 28 pixels is
+    /// above the 24 of WCAG 2.2, 2.5.8 (Target Size)
+    static constexpr int CLOSE_DISTANCE = 14;
 
     /// Margin of the callout in the canvas (471:5490: 20, 20; the width of the canvas less 2 × 20)
     static constexpr int CALLOUT_MARGIN = 20;
@@ -230,8 +248,14 @@ public:
     QString getPreviewText() const;
 
     /// Adds a point of the page (the mouse does it; also the tests): the point of a horizontal / vertical
-    /// drawing is aligned, a completed drawing is emitted from the event loop
+    /// drawing is aligned, a completed drawing is emitted from the event loop. The first point of a shape again closes
+    /// it, it is never a new corner (nothing happens, when the shape cannot be closed yet).
     void addPoint(PDFInteger pageIndex, const QPointF& pagePoint);
+
+    /// Closes the shape being drawn by joining its last corner with the first one (a click on the first corner,
+    /// Enter); the measurement is emitted from the event loop. \returns false, when there is no shape to close
+    /// (canCloseShape) - the drawing stays as it is.
+    bool closeShape();
 
     /// Starts the drawing again (the right button): the picked points are forgotten
     void restart();
@@ -300,11 +324,24 @@ private:
     /// The point of the mouse in the space of the page of the drawing (also outside of the page)
     std::optional<QPointF> mapToPage(PDFInteger pageIndex, const QPointF& position) const;
 
+    /// The place of a point of a page on the device (std::nullopt = the page is not shown)
+    std::optional<QPointF> mapToDevice(PDFInteger pageIndex, const QPointF& pagePoint) const;
+
+    /// The cursor on the device with the snapping: the first corner of a shape, which a click closes, else the point
+    /// of the snapper, else the position of the mouse
+    QPointF getSnappedPosition() const;
+
     /// The points of the drawing with the point under the cursor (the preview)
     std::vector<QPointF> getPreviewPoints() const;
 
-    /// The drawing is complete with the points (a closed shape, the count of its kind)
+    /// The kind of the input is a shape of any corners (Perimeter, Area)
+    bool isShapeInput() const;
+
+    /// The drawing is complete with the points (the count of its kind; a shape is completed by closeShape)
     bool isComplete(const std::vector<QPointF>& points) const;
+
+    /// Makes the measurement of the picked points (emitted from the event loop) and starts the next drawing
+    void finishDrawing();
 
     void drawPageGraphics(QPainter* painter, PDFInteger pageIndex, const QTransform& matrix) const;
     void drawShape(QPainter* painter, const PDFAppMeasureShape& shape, const QTransform& matrix, bool isPreview) const;
@@ -342,6 +379,7 @@ private:
     std::vector<QPointF> m_points;
     QPointF m_mousePosition;
     bool m_hasMousePosition = false;
+    qreal m_closeDistance = CLOSE_DISTANCE;         ///< CLOSE_DISTANCE scaled by the DPI of the canvas
     Pick m_pick;
     bool m_isPickQueued = false;
 };

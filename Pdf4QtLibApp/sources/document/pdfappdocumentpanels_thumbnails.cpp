@@ -103,6 +103,11 @@ public:
     /// Spare pixels of the viewport beyond the columns
     static constexpr int GRID_SLACK = 2;
 
+    /// Least width beside the columns of the grid, also in a panel with its own padding: the scroll bar lies over it. With
+    /// half of the gap of the columns at each side of a tile the tiles end 10 px before the edge of the view, the bar
+    /// (12 px) draws nothing in its outer 3 px.
+    static constexpr int GRID_SCROLL_BAR_SPACE = 11;
+
     /// Height of the slot of the page of the width (108 : 148 of the design)
     static int getSlotHeight(int width)
     {
@@ -123,6 +128,17 @@ void PDFAppThumbnailsModel::setDocument(PDFDocumentPointer document, const QStri
 {
     const int pageCount = document ? int(qMin<size_t>(document->getCatalog()->getPageCount(), size_t(std::numeric_limits<int>::max()))) : 0;
     const bool isReset = pageCount != m_pageCount || documentId != m_documentId;
+    if (!isReset && document && document == m_document)
+    {
+        // The same version of the document (a tool sets it with every change of its selection): the pictures are valid,
+        // their keys stay. The views only repaint and ask again for the pictures that are still missing.
+        if (m_pageCount > 0)
+        {
+            Q_EMIT dataChanged(index(0), index(m_pageCount - 1), { PDFComponentRoles::PixmapRole });
+        }
+        return;
+    }
+
     if (isReset)
     {
         beginResetModel();
@@ -1030,6 +1046,10 @@ PDFAppThumbnailListView::PDFAppThumbnailListView(QWidget* parent) :
     setDragEnabled(false);
     setAcceptDrops(false);
     setContextMenuPolicy(Qt::DefaultContextMenu);
+
+    // The columns are centered and keep a free space at the edge (updateMargins): the scroll bar lies over it, the
+    // columns keep their places when it comes
+    PDFWidgetStyleProperties::set(this, PDFWidgetStyleProperties::OVERLAY_SCROLL_BARS);
 }
 
 PDFAppThumbnailListView::~PDFAppThumbnailListView() = default;
@@ -1084,7 +1104,7 @@ void PDFAppThumbnailListView::updateMargins()
     const int total = viewport()->width() + current.left() + current.right();
     const int gridWidth = m_itemSize.width() + PDFAppThumbnailsHelper::GRID_GAP_X;
     const int sidePadding = m_sidePadding >= 0 ? m_sidePadding : PDFAppThumbnailsHelper::GRID_PADDING_SIDE;
-    const int available = qMax(0, total - 2 * sidePadding + PDFAppThumbnailsHelper::GRID_GAP_X - PDFAppThumbnailsHelper::GRID_SLACK);
+    const int available = qMax(0, total - qMax(2 * sidePadding - PDFAppThumbnailsHelper::GRID_GAP_X + PDFAppThumbnailsHelper::GRID_SLACK, PDFAppThumbnailsHelper::GRID_SCROLL_BAR_SPACE));
     const int columns = qMax(1, available / qMax(1, gridWidth));
     const int contentWidth = columns * gridWidth;
     const int side = qMax(0, (total - contentWidth) / 2);

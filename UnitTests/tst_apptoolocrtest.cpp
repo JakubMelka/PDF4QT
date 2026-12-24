@@ -2757,8 +2757,8 @@ void AppToolOcrTest::newVersionAbandonsTheRun()
 void AppToolOcrTest::workspaceEndOrder()
 {
     // THE ORDER OF THE END of the workspace (pdfappocrworkspace.h): the run, the page pass and the arbiter go BEFORE the
-    // state they hold by a plain pointer - also at the synchronous end of the application, where no retire hook runs
-    // first, and with a job of the run inside of a page of the engine
+    // state they hold by a plain pointer - also when the workspace is deleted with no retire hook before, and with a job
+    // of the run inside of a page of the engine
     AppToolShellFixture fixture;
     pdf::PDFAppDocumentTab* tab = fixture.open(AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Scan.pdf"), 1));
     QVERIFY(tab);
@@ -5220,9 +5220,10 @@ void AppToolOcrTest::leftPanelNotClipped()
 
 void AppToolOcrTest::focusAtTheEndOfTheWindow()
 {
-    // R11b-2: the field Text of the tab Review has the focus and the window is deleted synchronously (the end of the
-    // application): QApplication::focusChanged comes while the panel is half destroyed - nothing of the tool reads
-    // the panel or tells the status inside it (the check is queued; run under Windows ASan)
+    // R11b-2: the field Text of the tab Review has the focus and the tab is deleted synchronously with nothing retired
+    // before (the end of the window retires its tabs first, so the test deletes them itself): QApplication::focusChanged
+    // comes while the panel is half destroyed - nothing of the tool reads the panel or tells the status inside it (the
+    // check is queued; run under Windows ASan)
     AppToolShellFixture fixture;
     PDFDocumentToolShell* shell = nullptr;
     QPointer<pdf::PDFAppToolGUIOcr> gui = openOcr(fixture, 2, nullptr, &shell);
@@ -5254,12 +5255,12 @@ void AppToolOcrTest::focusAtTheEndOfTheWindow()
     part->focusTextField();
     QTRY_COMPARE_WITH_TIMEOUT(gui->getStatusText(), pdf::PDFAppToolGUIOcr::getReviewKeyboardStatusText(), timeout());
 
-    // The window deleted at once: the GUI goes with it, no status was told on the way (the focus of the field was
+    // The tab deleted at once: the GUI goes with it, no status was told on the way (the focus of the field was
     // told before: the end flips it)
     AppToolShellFixture::settle();
     QVERIFY(statusSpy.count() >= 2);
     statusSpy.clear();
-    AppDocumentFixture::deleteNow(fixture.window.data());
+    pdftest::AppDeletionCheck::deleteTabsNow(fixture.window);
     QVERIFY(!gui);
     QCOMPARE(statusSpy.count(), 0);
 }
@@ -6006,8 +6007,9 @@ void AppToolOcrTest::windowGoesWithAModeOfTheCanvas_data()
 
 void AppToolOcrTest::windowGoesWithAModeOfTheCanvas()
 {
-    // A window deleted with a mode of the canvas active (nothing retired before): the modes die inside of the destructor
-    // of the canvas, so the arbiter forgets them without its signal - a slot of it would read a half destroyed canvas
+    // A tab deleted with a mode of the canvas active and nothing retired before (the end of the window retires its tabs
+    // first, so the test deletes them itself): the modes die inside of the destructor of the canvas, so the arbiter
+    // forgets them without its signal - a slot of it would read a half destroyed canvas
     QFETCH(QString, name);
     int changeCount = 0;
     bool wasModeActive = false;
@@ -6042,6 +6044,7 @@ void AppToolOcrTest::windowGoesWithAModeOfTheCanvas()
         QCOMPARE(changeCount, 1);
         wasModeActive = arbiter->getActiveMode() == mode;
         changeCount = 0;
+        pdftest::AppDeletionCheck::deleteTabsNow(fixture.window);
     }
     QVERIFY(wasModeActive);
     QVERIFY(!canvas);

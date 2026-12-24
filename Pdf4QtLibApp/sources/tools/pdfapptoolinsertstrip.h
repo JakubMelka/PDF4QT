@@ -33,8 +33,9 @@
 #include <QSize>
 #include <QStringList>
 
-#include <utility>
 #include <vector>
+
+class QTimer;
 
 namespace pdf
 {
@@ -42,29 +43,39 @@ namespace pdf
 class PDFAppDocumentView;
 
 /// The strip of the place of an insertion (plan of step 3 of phase 2, 4.3; Insert Pages 388:15487,
-/// 388:17167, Add Image as Page 388:18837): the pages of the document of the tab around the place
-/// - three in front of it and three after it (position 388:15601: 275 wide, the tiles 85 x 128
-/// with the paper 73 x 100, 4 apart in both directions, wrapped by the width) - with the line of
-/// the insertion (insert-marker 388:15670: 10 x 100 with the line 3 wide of bg/accent, 4 in front
-/// of the next tile). Replace (388:17167) has no line: the replaced pages are dimmed with the
-/// caption "replaced" and the badge replace.
+/// 388:17167, Add Image as Page 388:18837): all pages of the document of the tab in a grid that scrolls
+/// vertically (owner 2026-12-24; the frames show the pages around the place only), with the line of the
+/// insertion (3 wide, bg/accent). Replace (388:17167) has no line: the replaced pages are dimmed with the
+/// caption "replaced" and the badge replace, and all rows are higher by the caption.
+///
+/// Geometry: the tiles 85 x 128 with the paper 73 x 100 (388:15601). The columns are as far apart as the line is
+/// wide, and the same space is free before the first and after the last column: the line has its place in front of
+/// and behind each page, so it moves no page. Three columns and the scroll bar (12) take 279, the width of the
+/// panel inside its paddings. The scroll bar has its own strip and its width is always left free: no column goes
+/// when it comes. The place of a tile follows from its index, no list of the items is kept; the painting and the
+/// hit testing work with the rows in view only.
 ///
 /// The place is a gap: the gap \e g lies in front of the page of the index \e g (0 = in front of
-/// the first page, the page count = after the last one).
+/// the first page, the page count = after the last one). The end of a row and the start of the next one are one
+/// gap: its line is drawn in front of the first page of the next row (after the last page: behind it).
 ///  - A click on a page moves the line in front of it (the leading half of the tile) or after it
-///    (the trailing half); a click on the line does nothing.
-///  - Left / Right move the line by one gap (mirrored for right-to-left: the flow of the tiles
-///    starts at the right edge), Home / End to the start and the end.
-///  - Files dragged over the strip show the line at the gap under the pointer; a drop of local
-///    files there emits filesDropped with the gap (the GUI adds them as sources at that place).
+///    (the trailing half); a click at the line does nothing. A click never scrolls: the page stays under the mouse.
+///  - Left / Right move the line by one gap (mirrored for right-to-left: the pages
+///    start at the right edge), Up / Down by one row, Page Up / Page Down by the rows in view, Home / End to the
+///    start and the end; the line is scrolled into view.
+///  - Files dragged over the strip show the line at the gap under the pointer, near the upper or the lower edge the
+///    strip scrolls; a drop of local files there emits filesDropped with the gap (the GUI adds them as sources at
+///    that place).
+///  - The place is in the middle of the view, until the user does something here. Then a place changed elsewhere (the
+///    menu Position) is scrolled into view by the smallest step, and a resize keeps in view what was in view.
 ///
 /// The pictures are the thumbnails of the document (PDFAppThumbnailsModel, the scheduler of the
-/// thumbnails with a value copy of the document; only the tiles of the strip ask for pictures,
+/// thumbnails with a value copy of the document; only the visible tiles ask for pictures,
 /// the results come back by a queued call guarded by the scheduler).
 ///
-/// Ownership: the strip owns its model and its scheduler (children); the GUI of the tool holds
-/// the strip by a QPointer (a part of its left panel). The signals are emitted from the event
-/// handlers of the strip as their last statement (a slot may delete the strip).
+/// Ownership: the strip owns its model, its scheduler and the timer of the scrolling of a drag (children); the GUI of
+/// the tool holds the strip by a QPointer (a part of its left panel). The signals are emitted from the event
+/// handlers of the strip, a slot may delete the strip (choose, dropEvent).
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppInsertPositionStrip : public QAbstractItemView
 {
     Q_OBJECT
@@ -78,22 +89,16 @@ public:
     static constexpr int TILE_WIDTH = 85;               ///< The tile of a page (the slot + 12)
     static constexpr int TILE_HEIGHT = 128;             ///< The tile of a page (the slot + 28)
     static constexpr int CAPTION_HEIGHT = 16;           ///< A caption ("replaced") below the label
-    static constexpr int GAP = 4;                       ///< Gap of the tiles in both directions
-    static constexpr int MARKER_WIDTH = 10;             ///< insert-marker 388:15670
-    static constexpr int MARKER_HEIGHT = 100;
-    static constexpr int LINE_WIDTH = 3;
-    static constexpr double LINE_OFFSET = 3.5;
+    static constexpr int ROW_GAP = 4;
+    static constexpr int LINE_WIDTH = 3;                ///< The line, the gap of the columns and the margins at the sides
+    static constexpr int LINE_TOP = 6;                  ///< The line is as high as the slots of the pages
+    static constexpr int COLUMN_PITCH = TILE_WIDTH + LINE_WIDTH;
+    static constexpr int COLUMN_COUNT = 3;              ///< Columns in the panel of the default width
 
-    /// Pages shown in front of the place and after it (388:15601: pages 10-12 | 13-15)
-    static constexpr int PAGES_BEFORE = 3;
-    static constexpr int PAGES_AFTER = 3;
-
-    /// An item of the flow of the strip: a page or the line
-    struct Item
-    {
-        int pageIndex = -1;     ///< Page of the document, -1 = the line
-        QRect rect;             ///< Rectangle in the coordinates of the viewport
-    };
+    /// The scrolling of a drag: the height of the zone at an edge, the interval (ms) and the first step
+    static constexpr int DRAG_SCROLL_ZONE = 24;
+    static constexpr int DRAG_SCROLL_INTERVAL = 40;
+    static constexpr int DRAG_SCROLL_STEP = 4;
 
     explicit PDFAppInsertPositionStrip(QWidget* parent);
     virtual ~PDFAppInsertPositionStrip() override;
@@ -103,35 +108,37 @@ public:
     void setDocument(PDFDocumentPointer document, const QString& documentId, PDFAppDocumentView* view);
 
     /// The place: the gap of the line (0 to the page count) and no replaced page, or the replaced
-    /// pages (indices from 0, sorted) and no line (\p gap -1). No signal.
+    /// pages (indices from 0, sorted) and no line (\p gap -1). No signal. A new place is scrolled into view, but
+    /// the one that the user has just clicked or dropped files at.
     void setPlace(int gap, const std::vector<PDFInteger>& replacedPages);
     int getGap() const { return m_gap; }
     const std::vector<PDFInteger>& getReplacedPages() const { return m_replacedPages; }
 
+    /// The strip is never lower than so many rows (or all rows of a short document), 1 by default
+    void setMinimumRowCount(int count);
+
     /// Number of the pages of the document
     int getPageCount() const;
 
-    /// The first and the last page of the window of the strip (-1, -1 for no page)
-    std::pair<int, int> getWindow() const;
-
-    /// The items of the flow in their order (tests: the geometry of 388:15601)
-    const std::vector<Item>& getItems() const { return m_items; }
+    /// Number of the pages in a row
+    int getColumnCount() const { return m_geometry.columnCount; }
 
     /// Rectangle of the line in the coordinates of the viewport (empty = no line)
     QRect getLineRect() const;
 
-    /// Rectangle of the tile of the page in the coordinates of the viewport (empty = not shown)
+    /// Rectangle of the tile of the page in the coordinates of the viewport, also of a page out of view (empty = no
+    /// such page)
     QRect getTileRect(int pageIndex) const;
 
-    /// The gap of a position of the viewport (the leading or the trailing half of a tile; the
-    /// gap of the line, a place between the tiles: the nearest gap of the row), -1 = none
+    /// The gap of a position of the viewport: the leading or the trailing half of the nearest tile of its row, -1 =
+    /// the document has no page
     int getGapAt(const QPoint& position) const;
 
     /// Files are dragged over the strip: the gap, where they would be dropped (-1 = none)
     int getDropGap() const { return m_dropGap; }
 
-    /// Height of the content (the rows of the tiles)
-    int getContentHeight() const { return m_contentHeight; }
+    /// Height of all rows
+    int getContentHeight() const { return getRowCount() * getRowPitch() - ROW_GAP; }
 
     PDFAppThumbnailsModel* getModel() const { return m_model.data(); }
     PDFAppThumbnailScheduler* getScheduler() const { return m_scheduler.data(); }
@@ -158,8 +165,8 @@ protected:
     virtual void setSelection(const QRect& rect, QItemSelectionModel::SelectionFlags command) override;
     virtual QRegion visualRegionForSelection(const QItemSelection& selection) const override;
     virtual void updateGeometries() override;
+    virtual void scrollContentsBy(int dx, int dy) override;
     virtual void paintEvent(QPaintEvent* event) override;
-    virtual void resizeEvent(QResizeEvent* event) override;
     virtual void mousePressEvent(QMouseEvent* event) override;
     virtual void mouseReleaseEvent(QMouseEvent* event) override;
     virtual void mouseMoveEvent(QMouseEvent* event) override;
@@ -169,29 +176,70 @@ protected:
     virtual void dragMoveEvent(QDragMoveEvent* event) override;
     virtual void dragLeaveEvent(QDragLeaveEvent* event) override;
     virtual void dropEvent(QDropEvent* event) override;
+    virtual void hideEvent(QHideEvent* event) override;
     virtual void changeEvent(QEvent* event) override;
 
 private:
-    /// The flow of the items for the width of the viewport
-    void layoutItems();
+    /// What the places of the tiles follow from
+    struct Geometry
+    {
+        int columnCount = COLUMN_COUNT;
+        int rowHeight = TILE_HEIGHT;
+        int viewportHeight = 0;
+    };
 
-    /// The gap shown by the line: the gap of a drag, else the gap of the place
+    /// Computes the geometry, the range of the scroll bar and the value of it that keeps what the user sees
+    /// \param isPlaceKept A place in view stays in view (false: the place is a new one)
+    void updateLayout(bool isPlaceKept);
+
+    int getRowPitch() const { return m_geometry.rowHeight + ROW_GAP; }
+    int getRowCount() const;
+
+    /// The row of the line of the gap for the count of the columns
+    int getGapRow(int gap, int columnCount) const;
+
+    /// The row of the place: of the line, or of the first replaced page
+    int getPlaceRow(int columnCount) const;
+
+    /// The value of the scroll bar with the row in view, the nearest one to \p value
+    int getEnsuredValue(int row, int value) const;
+
+    /// The value of the scroll bar with the row in the middle
+    int getCenteredValue(int row) const;
+
+    /// The gap shown by the line: the gap of a drag, else the gap of the place (-1 = no line)
     int getShownGap() const;
 
-    /// Mirrors a rectangle of the left-to-right flow for right-to-left
+    /// Mirrors a rectangle of the left-to-right grid for right-to-left
     QRect toVisual(const QRect& logical) const;
 
+    void updateLine();
     void updatePictureSize();
+
+    /// The user moves the line by the pointer (the last call: a slot may delete the strip)
+    void choose(int gap);
+
+    /// The pointer of a drag has moved: the line, the scrolling at an edge
+    void moveDrag(const QPoint& position);
+    void endDrag();
+    void onDragScrollTimer();
 
     QPointer<PDFAppThumbnailsModel> m_model;
     QPointer<PDFAppThumbnailScheduler> m_scheduler;
+    QPointer<QTimer> m_dragScrollTimer;
     PDFDocumentPointer m_document;
     std::vector<PDFInteger> m_replacedPages;
-    std::vector<Item> m_items;
+    Geometry m_geometry;
+    int m_minimumRowCount = 1;
     int m_gap = 0;
-    int m_dropGap = -1;
+    int m_chosenGap = -1;           ///< The gap being chosen by the pointer: it is not scrolled into view
     int m_pressedGap = -1;
-    int m_contentHeight = 0;
+    int m_pressedPage = -1;         ///< The page last pressed: it stays under the mouse, when the rows change their height
+    int m_dropGap = -1;
+    QPoint m_dragPosition;
+    int m_dragScrollStep = 0;       ///< Step of the scrolling of a drag (negative = up)
+    bool m_isCentering = true;      ///< The user has done nothing here: the place is kept in the middle
+    bool m_isUpdatingLayout = false;
 };
 
 }   // namespace pdf

@@ -192,8 +192,8 @@ PDFAppOcrWorkspace::PDFAppOcrWorkspace(PDFAppContext* context, QObject* parent) 
 PDFAppOcrWorkspace::~PDFAppOcrWorkspace()
 {
     // The order of the end (see the class): the parts, which work on the state, go before it -
-    // at the synchronous end of the application no retire hook runs and Qt would delete the
-    // children in the order of their creation, the state first
+    // Qt would delete the children in the order of their creation, the state first (a workspace
+    // deleted without a retire has not even shut down before)
     delete m_rerun;
     m_rerun = nullptr;
     delete m_reviewCursor;

@@ -10,9 +10,9 @@ Measure measures distances, perimeters, areas and angles on the pages of a drawi
 
 ### Step by step
 
-1. Choose the kind in the toolbar: Horizontal, Vertical or Linear length, Perimeter or Area of a shape (click its corners and finish on the first point), Rectangle Perimeter or Rectangle Area (two opposite corners), or Angle (three points, the second one is the vertex).
+1. Choose the kind in the toolbar: Horizontal, Vertical or Linear length, Perimeter or Area of a shape (click its corners, then finish on the first point or press Enter), Rectangle Perimeter or Rectangle Area (two opposite corners), or Angle (three points, the second one is the vertex).
 2. Choose the scale of the drawing in Scale: a preset, Calibrate Scale… (pick two points of a known distance and enter the real distance), or Custom Scale…. Manage Presets… adds, edits and removes the presets.
-3. Click the points on the page. The points snap to the corners and edges of the drawing. The right button starts the measurement over, C shows the large cross.
+3. Click the points on the page. The points snap to the corners and edges of the drawing. Once a shape has 3 corners, the cursor snaps to its first point: the ring there fills and a click closes the shape. Enter closes it too, wherever the cursor is; it joins the last corner with the first one. The right button starts the measurement over, C shows the large cross.
 4. The measurements are listed in the left panel. Click a row to show its measurement on the page, its × removes a temporary one, Clear removes all temporary ones.
 5. Export CSV saves the list. Save as Annotations adds the temporary measurements to the document as measurement annotations in one step of Undo.
 

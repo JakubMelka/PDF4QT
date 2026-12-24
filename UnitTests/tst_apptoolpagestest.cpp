@@ -421,6 +421,9 @@ private slots:
     void themesAndDirection();
     void minimalWindow();
     void languageChange();
+    void rangeErrorOfReplacedPanel();
+    void rangeErrorAtEndOfWindow_data();
+    void rangeErrorAtEndOfWindow();
     void deletedWithToolOpen();
     void screenshots();
 
@@ -1353,6 +1356,91 @@ void AppToolPagesTest::languageChange()
     QCoreApplication::removeTranslator(&translator);
     AppToolShellFixture::settle();
     QCOMPARE(gui->getGrid()->getHeaderLabel()->text(), QStringLiteral("2 of 10 pages will be turned"));
+}
+
+void AppToolPagesTest::rangeErrorOfReplacedPanel()
+{
+    // A range with an error disables the Primary button. A change of the language makes the panel again with the last
+    // valid range, so the button follows the new panel: enabled at once, and an error typed into the new selection,
+    // before the old panel is deleted (from the event loop), is not taken away by the end of the old one
+    using H = PagesGuiHelper;
+    AppToolShellFixture fixture(QSize(1440, 960));
+    pdf::PDFAppDocumentTab* tab = H::openReady(fixture, H::writePages(fixture.path(QStringLiteral("doc.pdf")), 10));
+    PDFDocumentToolShell* shell = fixture.openTool(tab, H::ROTATE_ID);
+    PDFAppToolGUIRotatePages* gui = H::gui<PDFAppToolGUIRotatePages>(shell);
+    QVERIFY(gui);
+    H::setPages(shell, QStringLiteral("2-3"));
+    gui->rotateRight();
+    AppToolShellFixture::settle();
+    QVERIFY(shell->getToolbar()->getConfirmButton()->isEnabled());
+
+    gui->getPageSelection()->getRangeField()->setText(QStringLiteral("2-99"));
+    AppToolShellFixture::settle();
+    QVERIFY(!gui->getPageSelection()->getRangeError().isEmpty());
+    QVERIFY(!shell->getToolbar()->getConfirmButton()->isEnabled());
+
+    // The queued calls make the panel again; at the loop level 0 they do not deliver the deletion of the old panel
+    QPointer<pdf::PDFPageSelection> oldSelection = gui->getPageSelection();
+    pdftest::PagesTestTranslator translator;
+    QCoreApplication::installTranslator(&translator);
+    for (int round = 0; round < 5 && gui->getPageSelection() == oldSelection; ++round)
+    {
+        QCoreApplication::sendPostedEvents();
+    }
+    pdf::PDFPageSelection* selection = gui->getPageSelection();
+    QVERIFY(selection && selection != oldSelection);
+    QVERIFY(oldSelection);
+    QCOMPARE(selection->getRange(), QStringLiteral("2-3"));
+    QVERIFY(selection->getError().isEmpty());
+    QVERIFY(shell->getToolbar()->getConfirmButton()->isEnabled());
+
+    selection->getRangeField()->setText(QStringLiteral("99"));
+    QVERIFY(!selection->getRangeError().isEmpty());
+    QVERIFY(!shell->getToolbar()->getConfirmButton()->isEnabled());
+    AppToolShellFixture::settle();
+    QVERIFY(!oldSelection);
+    QCOMPARE(gui->getPageSelection(), selection);
+    QVERIFY(!shell->getToolbar()->getConfirmButton()->isEnabled());
+
+    selection->getRangeField()->setText(QStringLiteral("2-3"));
+    QVERIFY(shell->getToolbar()->getConfirmButton()->isEnabled());
+    QCoreApplication::removeTranslator(&translator);
+    AppToolShellFixture::settle();
+    QVERIFY(shell->getToolbar()->getConfirmButton()->isEnabled());
+}
+
+void AppToolPagesTest::rangeErrorAtEndOfWindow_data()
+{
+    QTest::addColumn<bool>("isRetired");
+    QTest::newRow("retired") << true;
+    QTest::newRow("deleted") << false;
+}
+
+void AppToolPagesTest::rangeErrorAtEndOfWindow()
+{
+    // The window ends with a range with an error: nothing is told to the shell of the tool from a destructor, neither
+    // after the retire of the tabs, nor when the tabs are deleted without it
+    using H = PagesGuiHelper;
+    QFETCH(bool, isRetired);
+    AppToolShellFixture fixture(QSize(1440, 960));
+    pdf::PDFAppDocumentTab* tab = H::openReady(fixture, H::writePages(fixture.path(QStringLiteral("doc.pdf")), 10));
+    PDFDocumentToolShell* shell = fixture.openTool(tab, H::ROTATE_ID);
+    QPointer<PDFAppToolGUIRotatePages> gui = H::gui<PDFAppToolGUIRotatePages>(shell);
+    QVERIFY(gui);
+    H::setPages(shell, QStringLiteral("2-3"));
+    gui->getPageSelection()->getRangeField()->setText(QStringLiteral("2-99"));
+    AppToolShellFixture::settle();
+    QVERIFY(!gui->getPageSelection()->getRangeError().isEmpty());
+
+    QSignalSpy confirmStates(gui.data(), &pdf::PDFDocumentToolGUI::confirmStateChanged);
+    if (!isRetired)
+    {
+        pdftest::AppDeletionCheck::deleteTabsNow(fixture.window);
+        QVERIFY(!gui);
+    }
+    pdftest::AppDocumentFixture::deleteNow(fixture.window.data());
+    QVERIFY(!gui);
+    QCOMPARE(confirmStates.count(), 0);
 }
 
 void AppToolPagesTest::deletedWithToolOpen()

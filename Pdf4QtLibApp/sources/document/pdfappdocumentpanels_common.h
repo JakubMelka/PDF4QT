@@ -119,7 +119,9 @@ public:
     explicit PDFAppPanelListView(QWidget* parent);
     virtual ~PDFAppPanelListView() override;
 
-    /// Paddings of the content around the rows
+    /// Paddings of the content around the rows (the spacing of the view is set before). The scroll bar lies in the
+    /// padding, when the padding with the spacing is at least as wide as the bar, else it has its own strip beside
+    /// the rows: it never covers a row.
     void setContentPaddings(const QMargins& margins);
 };
 
@@ -193,8 +195,14 @@ public:
     /// Height of the search fields of the panels (outline-search 195:1490: 36)
     static constexpr int SEARCH_FIELD_HEIGHT = 36;
 
-    /// Prepares a list or tree of the sidebar: no frame, scroll bars over the
-    /// content, scrolled per pixel, the background of the sidebar
+    /// Width of the scroll bars of the style (PM_ScrollBarExtent). A scroll bar lies over the edge of a view (the
+    /// property overlayScrollBars) only when the content keeps this width free there: it never covers content
+    /// (owner 2026-12-24).
+    static constexpr int SCROLL_BAR_EXTENT = 12;
+
+    /// Prepares a list or tree of the sidebar: no frame, the scroll bar in its own
+    /// strip beside the rows (as long as it is shown), scrolled per pixel, the
+    /// background of the sidebar
     static void prepareView(QAbstractItemView* view);
 
     /// Prepares a list of the sidebar (prepareView) with the paddings of the

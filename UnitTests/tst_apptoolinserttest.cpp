@@ -26,6 +26,7 @@
 // and of the plan (2.4, 2.5, K23, K35, K36, K53, K57).
 
 #include "appasyncdialogs.h"
+#include "appscrollbarguard.h"
 #include "apptoolshellfixture.h"
 
 #include "pdfappdocument.h"
@@ -54,12 +55,14 @@
 #include "pdfcomponentbadges.h"
 #include "pdfcomponentdelegates.h"
 #include "pdfcomponentrows.h"
+#include "pdfdeferreddeletion.h"
 #include "pdfdocumentbuilder.h"
 #include "pdfdocumenttool_insert.h"
 #include "pdfdocumenttoolregistry.h"
 #include "pdfthememanager.h"
 #include "pdfwidgetstyle.h"
 
+#include <QAction>
 #include <QClipboard>
 #include <QDialog>
 #include <QMimeData>
@@ -67,6 +70,9 @@
 #include <QPushButton>
 #include <QPainter>
 #include <QRadioButton>
+#include <QScopeGuard>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QStandardItemModel>
 #include <QToolButton>
 #include <QTranslator>
@@ -204,15 +210,74 @@ public:
         return result;
     }
 
-    /// The items of the strip: "10@0,0" (a page from 1 at its position), "|@0,132" (the line)
-    static QStringList stripItems(const pdf::PDFAppInsertPositionStrip* strip)
+    /// The rectangle of a tile (a page from 0) or of the line (-1) of the strip in its content: without the scrolling
+    static QRect inContent(const pdf::PDFAppInsertPositionStrip* strip, int page)
     {
-        QStringList items;
-        for (const pdf::PDFAppInsertPositionStrip::Item& item : strip->getItems())
+        const QRect rect = page < 0 ? strip->getLineRect() : strip->getTileRect(page);
+        return rect.isEmpty() ? rect : rect.translated(0, strip->verticalScrollBar()->value());
+    }
+
+    /// The whole tile of the page (from 0) is seen
+    static bool isInView(const pdf::PDFAppInsertPositionStrip* strip, int page)
+    {
+        return strip->viewport()->rect().contains(strip->getTileRect(page));
+    }
+
+    /// The scroll area of the left panel around the strip
+    static const QScrollArea* leftPanelArea(const pdf::PDFAppInsertPositionStrip* strip)
+    {
+        for (const QWidget* widget = strip->parentWidget(); widget; widget = widget->parentWidget())
         {
-            items << QStringLiteral("%1@%2,%3").arg(item.pageIndex < 0 ? QStringLiteral("|") : QString::number(item.pageIndex + 1)).arg(item.rect.x()).arg(item.rect.y());
+            if (widget->objectName() == QStringLiteral("toolPanelScrollArea"))
+            {
+                return qobject_cast<const QScrollArea*>(widget);
+            }
         }
-        return items;
+        return nullptr;
+    }
+
+    /// Insert Pages (or Add Image as Page) over a document of \p pageCount pages with the current page \p page (from 1):
+    /// the place is "After page <page>"
+    template<typename GUI = PDFAppInsertToolGUI>
+    static GUI* openPlace(AppToolShellFixture& fixture, int pageCount, int page, pdf::PDFAppDocumentTab** tabOut = nullptr)
+    {
+        pdf::PDFAppDocumentTab* tab = openReady(fixture, writeA4(fixture.path(QStringLiteral("Long.pdf")), pageCount), page);
+        if (tabOut)
+        {
+            *tabOut = tab;
+        }
+        // The place follows the current page at the entry of the tool: the canvas goes to the page from the event loop
+        if (tab && !AppToolShellFixture::waitFor([tab, page]() { return tab->getView()->getCurrentPageIndex() == page - 1; }))
+        {
+            return nullptr;
+        }
+        GUI* result = tab ? gui<GUI>(fixture.openTool(tab, std::is_same_v<GUI, PDFAppInsertToolGUI> ? INSERT_ID : ADD_IMAGE_ID)) : nullptr;
+        AppToolShellFixture::settle();
+        return result;
+    }
+
+    /// The place "After page <page>" set outside of the strip (as by the menu Position)
+    static void setAfter(PDFDocumentToolShell* shell, int page)
+    {
+        shell->getModel()->setValues({ { QStringLiteral("position"), QStringLiteral("after") }, { QStringLiteral("page"), qint64(page) } });
+        AppToolShellFixture::settle();
+    }
+
+    /// Files dragged over the widget (entered or moved there)
+    static void drag(QWidget* target, const QPoint& point, const QString& file, bool isEnter)
+    {
+        QMimeData mimeData;
+        mimeData.setUrls({ QUrl::fromLocalFile(file) });
+        if (isEnter)
+        {
+            QDragEnterEvent enter(point, Qt::CopyAction, &mimeData, Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(target, &enter);
+        }
+        else
+        {
+            QDragMoveEvent move(point, Qt::CopyAction, &mimeData, Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(target, &move);
+        }
     }
 
     /// A point of the leading (true) or the trailing half of the tile of the page (from 0)
@@ -284,6 +349,34 @@ public:
 
 using H = InsertTestHelper;
 
+/// Insert Pages with a slot of its own, which the focus of the application reaches; its destructor remembers what is
+/// still open, when the class of the tool ends (the counters are static: read after the object is gone)
+class InsertEndTestGUI : public PDFAppInsertToolGUI
+{
+    Q_OBJECT
+
+public:
+    explicit InsertEndTestGUI(QObject* parent = nullptr) : PDFAppInsertToolGUI(parent)
+    {
+        s_endCount = 0;
+        s_isDialogShownAtEnd = false;
+        s_lateCallCount = 0;
+        pdf::PDFDeferredDeletion::connect(qApp, &QApplication::focusChanged, this, &InsertEndTestGUI::onFocusChanged);
+    }
+
+    virtual ~InsertEndTestGUI() override
+    {
+        ++s_endCount;
+        s_isDialogShownAtEnd = getPasswordDialog() && getPasswordDialog()->isVisible();
+    }
+
+    void onFocusChanged() { s_lateCallCount += s_endCount; }
+
+    static inline int s_endCount = 0;
+    static inline bool s_isDialogShownAtEnd = false;
+    static inline int s_lateCallCount = 0;
+};
+
 class AppToolInsertTest : public QObject
 {
     Q_OBJECT
@@ -294,6 +387,20 @@ private Q_SLOTS:
     void registered();
     void insertFrame();
     void stripClicksKeysAndDrop();
+    void stripShowsAllPages();
+    void stripOfShortDocument();
+    void stripLineMovesNoPage();
+    void stripScrollsToPlace();
+    void stripClickNeverScrolls();
+    void stripKeysOfRows();
+    void stripDragScrolls();
+    void stripReplaceOutOfView();
+    void stripResizeKeepsPlace();
+    void stripColumnsWithScrollBar_data();
+    void stripColumnsWithScrollBar();
+    void stripWidths();
+    void stripAsksVisiblePictures();
+    void addImageDividesHeight();
     void positionMenuAndReplace();
     void blankPages();
     void closeQuestionNamesWhatIsLost();
@@ -310,7 +417,15 @@ private Q_SLOTS:
     void themesDirectionAndScale();
     void languageChange();
     void deletedWithToolOpen();
+    void endWithPasswordDialog_data();
+    void endWithPasswordDialog();
     void screenshots();
+    void screenshotsOfStrip_data();
+    void screenshotsOfStrip();
+
+private:
+    /// The ids of the images in their order
+    static QStringList shellInputs(PDFAppAddImageToolGUI* gui);
 };
 
 void AppToolInsertTest::initTestCase()
@@ -357,28 +472,31 @@ void AppToolInsertTest::insertFrame()
     QVERIFY(shell->getToolbar()->getConfirmButton()->isEnabled());
 
     // sidebar-left 388:15514: "Insert position" / "Handbook.pdf · 48 pages" at 12, 104 of the
-    // window; the strip 275 wide at 12, 145; the hint 10 below it
+    // window; the strip at 145; the hint 10 below it. Owner 2026-12-24 (above the frame, which shows six
+    // pages): the strip has all pages, it takes the height of the panel and the width inside of its
+    // padding (10 from the edge: three columns, the line at both sides and the scroll bar, 279)
     QCOMPARE(gui->getPositionHeader()->getTitleLabel()->text(), QStringLiteral("Insert position"));
     QCOMPARE(gui->getPositionHeader()->getSubtitleLabel()->text(), QStringLiteral("Handbook.pdf · 48 pages"));
+    QCOMPARE(H::inWindow(gui->getPositionHeader()->getTitleLabel()).topLeft(), QPoint(12, 104));
     pdf::PDFAppInsertPositionStrip* strip = gui->getStrip();
-    QCOMPARE(H::inWindow(strip).topLeft(), QPoint(12, 145));
-    QCOMPARE(strip->width(), 275);
+    QCOMPARE(H::inWindow(strip).topLeft(), QPoint(10, 145));
+    QCOMPARE(strip->width(), 279);
 
-    // position 388:15601: pages 10-12 in the first row, the line in front of page 13, page 15 in
-    // the third row; the tiles 85 x 128, the line 10 x 100
-    QCOMPARE(H::stripItems(strip), QStringList({ QStringLiteral("10@0,0"), QStringLiteral("11@89,0"), QStringLiteral("12@178,0"), QStringLiteral("|@0,132"),
-                                                 QStringLiteral("13@14,132"), QStringLiteral("14@103,132"), QStringLiteral("15@0,264") }));
-    QCOMPARE(strip->getTileRect(9).size(), QSize(85, 128));
-    QCOMPARE(strip->getLineRect().size(), QSize(10, 100));
-    QCOMPARE(strip->height(), 392);
-    QCOMPARE(strip->viewport()->height(), 392);
-    // Every tile of the window is drawn: the paper of page 15 in the third row differs from the
-    // background of the panel next to it
+    // The tiles 85 x 128 (position 388:15601) in the grid of the pages: pages 10-12 are the fourth
+    // row, 13-15 the fifth one with the line in front of page 13 in the margin of the row; the line
+    // 3 x 100 moves no page
+    QCOMPARE(H::inContent(strip, 9), QRect(3, 3 * 132, 85, 128));
+    QCOMPARE(H::inContent(strip, 10), QRect(91, 3 * 132, 85, 128));
+    QCOMPARE(H::inContent(strip, 11), QRect(179, 3 * 132, 85, 128));
+    QCOMPARE(H::inContent(strip, -1), QRect(0, 4 * 132 + 6, 3, 100));
+    QCOMPARE(H::inContent(strip, 12), QRect(3, 4 * 132, 85, 128));
+    QCOMPARE(H::inContent(strip, 14), QRect(179, 4 * 132, 85, 128));
+    // Every tile is drawn: the paper of page 15 differs from the background of the panel below it
     const QImage windowImage = AppToolShellFixture::render(fixture.window, 1.0);
     const QPoint page15 = strip->viewport()->mapTo(fixture.window, strip->getTileRect(14).topLeft());
-    QVERIFY(windowImage.pixelColor(page15 + QPoint(42, 50)) != windowImage.pixelColor(page15 + QPoint(125, 50)));
+    QVERIFY(windowImage.pixelColor(page15 + QPoint(42, 50)) != windowImage.pixelColor(page15 + QPoint(42, 130)));
     QCOMPARE(gui->getStripHint()->text(), QStringLiteral("Click between two pages to move the insertion line, or drop files there."));
-    QCOMPARE(H::inWindow(gui->getStripHint()).top(), 145 + 392 + 10);
+    QCOMPARE(H::inWindow(gui->getStripHint()).top(), H::inWindow(strip).bottom() + 1 + 10);
 
     // The canvas 388:15520: "Pages to insert · 6 pages from 2 files" at 326, 110; the cards
     pdf::PDFAppInsertCanvas* canvas = gui->getCanvas();
@@ -464,8 +582,8 @@ void AppToolInsertTest::stripClicksKeysAndDrop()
     H::click(strip->viewport(), H::tilePoint(strip, 13, false));
     QCOMPARE(gui->getAction(QStringLiteral("position"))->text(), QStringLiteral("Position: After page 14"));
     QCOMPARE(strip->getGap(), 14);
-    // The window follows the line: pages 12-17, the line in front of page 15
-    QCOMPARE(strip->getWindow(), std::make_pair(11, 16));
+    // The line in the gap behind page 14 (all pages are shown, no window of six pages follows it any more)
+    QCOMPARE(H::inContent(strip, -1), QRect(2 * 88, 4 * 132 + 6, 3, 100));
 
     // The leading half of page 14: after page 13
     H::click(strip->viewport(), H::tilePoint(strip, 13, true));
@@ -478,14 +596,16 @@ void AppToolInsertTest::stripClicksKeysAndDrop()
     AppToolShellFixture::settle();
     QCOMPARE(gui->getPositionValueText(), QStringLiteral("At the beginning"));
     QCOMPARE(strip->getGap(), 0);
-    QCOMPARE(H::stripItems(strip).value(0), QStringLiteral("|@0,0"));
+    QCOMPARE(strip->getLineRect(), QRect(0, 6, 3, 100));
     QTest::keyClick(strip, Qt::Key_Right);
     AppToolShellFixture::settle();
     QCOMPARE(gui->getPositionValueText(), QStringLiteral("After page 1"));
     QTest::keyClick(strip, Qt::Key_End);
     AppToolShellFixture::settle();
     QCOMPARE(gui->getPositionValueText(), QStringLiteral("At the end"));
-    QCOMPARE(strip->getWindow(), std::make_pair(42, 47));
+    // Behind page 48 at the end of the last row, which is in view
+    QCOMPARE(H::inContent(strip, -1), QRect(3 * 88, 15 * 132 + 6, 3, 100));
+    QVERIFY(H::isInView(strip, 47));
     QTest::keyClick(strip, Qt::Key_Left);
     AppToolShellFixture::settle();
     QCOMPARE(gui->getPositionValueText(), QStringLiteral("After page 47"));
@@ -511,6 +631,583 @@ void AppToolInsertTest::stripClicksKeysAndDrop()
     QVERIFY(H::waitLoaded(list));
     QCOMPARE(list->getCount(), 3);
     QCOMPARE(gui->getPositionValueText(), QStringLiteral("After page 47"));
+}
+
+void AppToolInsertTest::stripShowsAllPages()
+{
+    // Owner 2026-12-24: a document of 135 pages in a high window - the pages fill the left panel down to
+    // the hint and have a scroll bar; every page can be reached
+    AppToolShellFixture fixture(QSize(2550, 1390));
+    PDFAppInsertToolGUI* gui = H::openPlace(fixture, 135, 70);
+    QVERIFY(gui);
+    pdf::PDFAppInsertPositionStrip* strip = gui->getStrip();
+    const QScrollArea* panel = H::leftPanelArea(strip);
+    QVERIFY(panel);
+    const int height = strip->viewport()->height();
+    QScrollBar* scrollBar = strip->verticalScrollBar();
+
+    // The hint ends at the padding of the panel (12), the strip 10 above it; only the strip scrolls
+    QCOMPARE(H::inWindow(gui->getStripHint()).bottom(), H::inWindow(panel).bottom() - 12);
+    QCOMPARE(H::inWindow(strip).bottom() + 1 + 10, H::inWindow(gui->getStripHint()).top());
+    QVERIFY(strip->height() > 1000);
+    QVERIFY(scrollBar->isVisible());
+    QVERIFY(!panel->verticalScrollBar()->isVisible());
+
+    // 135 pages are 45 rows of 128 with gaps of 4
+    QCOMPARE(scrollBar->minimum(), 0);
+    QCOMPARE(scrollBar->maximum(), 45 * 132 - 4 - height);
+
+    // The place after page 70 is the row of pages 70-72 (the 24th one), it opens in the middle
+    QCOMPARE(strip->getGap(), 70);
+    QVERIFY(qAbs(strip->getTileRect(70).top() + 64 - height / 2) <= 1);
+
+    // The ends by the scroll bar; a page far from the place: a click behind page 40 sets the place there
+    scrollBar->setValue(scrollBar->maximum());
+    AppToolShellFixture::settle();
+    QVERIFY(H::isInView(strip, 134));
+    QCOMPARE(strip->getTileRect(134).bottom(), height - 1);
+    scrollBar->setValue(0);
+    AppToolShellFixture::settle();
+    QCOMPARE(strip->getTileRect(0).top(), 0);
+    scrollBar->setValue(10 * 132);
+    AppToolShellFixture::settle();
+    H::click(strip->viewport(), H::tilePoint(strip, 39, false));
+    QCOMPARE(gui->getPositionValueText(), QStringLiteral("After page 40"));
+    QCOMPARE(scrollBar->value(), 10 * 132);
+
+    int count = 0;
+    QCOMPARE(pdftest::AppScrollBarGuard::getCoveredWhileScrolled(fixture.window, &count), QStringList());
+    QVERIFY(count > 0);
+}
+
+void AppToolInsertTest::stripOfShortDocument()
+{
+    // Five pages are two rows: no scroll bar, the hint directly below them, nothing stretched
+    AppToolShellFixture fixture(QSize(1440, 960));
+    PDFAppInsertToolGUI* gui = H::openPlace(fixture, 5, 2);
+    QVERIFY(gui);
+    pdf::PDFAppInsertPositionStrip* strip = gui->getStrip();
+    QCOMPARE(strip->height(), 2 * 128 + 4);
+    QVERIFY(!strip->verticalScrollBar()->isVisible());
+    QVERIFY(!H::leftPanelArea(strip)->verticalScrollBar()->isVisible());
+    QCOMPARE(H::inWindow(strip).top(), 145);
+    QCOMPARE(H::inWindow(gui->getStripHint()).top(), 145 + 260 + 10);
+    QCOMPARE(gui->getStripHint()->height(), 26);
+
+    // The lowest window: one row of pages at least
+    fixture.window->resize(1440, 480);
+    AppToolShellFixture::settle();
+    QVERIFY(strip->height() >= 128);
+    QVERIFY(strip->verticalScrollBar()->isVisible());
+    QVERIFY(H::isInView(strip, 2));
+}
+
+void AppToolInsertTest::stripLineMovesNoPage()
+{
+    // The line lies in the gap of two pages (3 wide), in the margin in front of the first page of a row, and only
+    // after the last page behind it; no page moves for it, and a click at the line means its gap
+    AppToolShellFixture fixture(QSize(1440, 960));
+    PDFAppInsertToolGUI* gui = H::openPlace(fixture, 48, 1);
+    QVERIFY(gui);
+    pdf::PDFAppInsertPositionStrip* strip = gui->getStrip();
+    std::vector<QRect> tiles;
+    for (int page = 0; page < 48; ++page)
+    {
+        tiles.push_back(H::inContent(strip, page));
+        QCOMPARE(tiles.back(), QRect(3 + page % 3 * 88, page / 3 * 132, 85, 128));
+    }
+
+    const QColor lineColor = pdf::PDFThemeManager::getInstance()->getColor(pdf::PDFThemeColors::BgAccent);
+    for (int gap = 0; gap <= 48; ++gap)
+    {
+        strip->setPlace(gap, {});
+        const QRect line = H::inContent(strip, -1);
+        const QRect expected = gap < 48 ? QRect(tiles[size_t(gap)].left() - 3, tiles[size_t(gap)].top() + 6, 3, 100)
+                                        : QRect(tiles.back().right() + 1, tiles.back().top() + 6, 3, 100);
+        QCOMPARE(line, expected);
+        for (int page = 0; page < 48; ++page)
+        {
+            QCOMPARE(H::inContent(strip, page), tiles[size_t(page)]);
+            QVERIFY(!line.intersects(tiles[size_t(page)]));
+        }
+
+        QCOMPARE(strip->getGapAt(strip->getLineRect().center()), gap);
+        if (gap > 0)
+        {
+            QCOMPARE(strip->getGapAt(H::tilePoint(strip, gap - 1, false)), gap);
+        }
+        if (gap < 48)
+        {
+            QCOMPARE(strip->getGapAt(H::tilePoint(strip, gap, true)), gap);
+        }
+
+        const QImage image = AppToolShellFixture::render(strip->viewport(), 1.0);
+        QCOMPARE(image.pixelColor(strip->getLineRect().center()), lineColor);
+    }
+
+    // The line of a drag: at the end of the first row it is drawn in front of page 4, the pages stay
+    strip->verticalScrollBar()->setValue(0);
+    H::drag(strip->viewport(), H::tilePoint(strip, 2, false), fixture.path(QStringLiteral("Long.pdf")), true);
+    QCOMPARE(strip->getDropGap(), 3);
+    QCOMPARE(H::inContent(strip, -1), QRect(0, 132 + 6, 3, 100));
+    QCOMPARE(H::inContent(strip, 3), tiles[3]);
+}
+
+void AppToolInsertTest::stripScrollsToPlace()
+{
+    // A place set elsewhere is scrolled into view by the smallest step; other changes of the tool scroll nothing
+    AppToolShellFixture fixture(QSize(1440, 960));
+    PDFAppInsertToolGUI* gui = H::openPlace(fixture, 300, 150);
+    QVERIFY(gui);
+    PDFDocumentToolShell* shell = gui->getShell();
+    pdf::PDFAppInsertPositionStrip* strip = gui->getStrip();
+    QScrollBar* scrollBar = strip->verticalScrollBar();
+    const int height = strip->viewport()->height();
+
+    scrollBar->setValue(0);
+    gui->addBlankPages();
+    AppToolShellFixture::settle();
+    QCOMPARE(gui->getInsertedPageCount(), pdf::PDFInteger(1));
+    QCOMPARE(scrollBar->value(), 0);
+
+    // After page 200: the row of pages 199-201 (the 67th one) comes to the lower edge
+    H::setAfter(shell, 200);
+    QCOMPARE(strip->getGap(), 200);
+    QCOMPARE(scrollBar->value(), 66 * 132 + 128 - height);
+
+    // After page 10: the fourth row comes to the upper edge; after page 13 (the fifth one) nothing moves
+    H::setAfter(shell, 10);
+    QCOMPARE(scrollBar->value(), 3 * 132);
+    H::setAfter(shell, 13);
+    QCOMPARE(scrollBar->value(), 3 * 132);
+
+    // The rows of the menu Position
+    gui->getPanelRow(QStringLiteral("position-end"))->click();
+    AppToolShellFixture::settle();
+    QCOMPARE(scrollBar->value(), scrollBar->maximum());
+    QVERIFY(H::isInView(strip, 299));
+    gui->getPanelRow(QStringLiteral("position-start"))->click();
+    AppToolShellFixture::settle();
+    QCOMPARE(scrollBar->value(), 0);
+}
+
+void AppToolInsertTest::stripClickNeverScrolls()
+{
+    // The page under the mouse stays under the mouse, also in a row that is cut by the edge of the strip
+    AppToolShellFixture fixture(QSize(1440, 960));
+    PDFAppInsertToolGUI* gui = H::openPlace(fixture, 300, 150);
+    QVERIFY(gui);
+    pdf::PDFAppInsertPositionStrip* strip = gui->getStrip();
+    QScrollBar* scrollBar = strip->verticalScrollBar();
+    const int height = strip->viewport()->height();
+
+    // 40 pixels of the row of pages 112-114 (the 38th one) are seen at the upper edge
+    const int upperValue = 37 * 132 + 88;
+    scrollBar->setValue(upperValue);
+    AppToolShellFixture::settle();
+    H::click(strip->viewport(), QPoint(3 + 88 + 10, 10));
+    QCOMPARE(gui->getPositionValueText(), QStringLiteral("After page 112"));
+    QCOMPARE(scrollBar->value(), upperValue);
+
+    // 40 pixels of the row of pages 151-153 at the lower edge; behind its last page the line lies in the next row
+    const int lowerValue = 50 * 132 + 40 - height;
+    scrollBar->setValue(lowerValue);
+    AppToolShellFixture::settle();
+    H::click(strip->viewport(), QPoint(3 + 2 * 88 + 70, height - 10));
+    QCOMPARE(gui->getPositionValueText(), QStringLiteral("After page 153"));
+    QCOMPARE(scrollBar->value(), lowerValue);
+}
+
+void AppToolInsertTest::stripKeysOfRows()
+{
+    // Up / Down move the line by a row, Page Up / Page Down by the rows in view; the line stays in view
+    AppToolShellFixture fixture(QSize(1440, 960));
+    PDFAppInsertToolGUI* gui = H::openPlace(fixture, 47, 12);
+    QVERIFY(gui);
+    PDFDocumentToolShell* shell = gui->getShell();
+    pdf::PDFAppInsertPositionStrip* strip = gui->getStrip();
+    const int rowsInView = strip->viewport()->height() / 132;
+    QVERIFY(rowsInView >= 2 && rowsInView < 10);
+    strip->setFocus();
+
+    const auto press = [strip](Qt::Key key)
+    {
+        QTest::keyClick(strip, key);
+        AppToolShellFixture::settle();
+        return H::isInView(strip, qMin(strip->getGap(), 46)) ? strip->getGap() : -2;
+    };
+    QCOMPARE(press(Qt::Key_Down), 15);
+    QCOMPARE(press(Qt::Key_Up), 12);
+    QCOMPARE(press(Qt::Key_PageDown), 12 + 3 * rowsInView);
+    QCOMPARE(press(Qt::Key_PageUp), 12);
+    QCOMPARE(press(Qt::Key_End), 47);
+    QCOMPARE(press(Qt::Key_PageDown), 47);
+    QCOMPARE(press(Qt::Key_Down), 47);
+    QCOMPARE(press(Qt::Key_Up), 44);
+
+    // The last row has pages 46 and 47: below page 45 lies the place behind the last page
+    QCOMPARE(press(Qt::Key_Down), 47);
+
+    // No row above the first one and below the last one
+    H::setAfter(shell, 45);
+    QCOMPARE(press(Qt::Key_Down), 45);
+    H::setAfter(shell, 2);
+    QCOMPARE(press(Qt::Key_Up), 2);
+    QCOMPARE(press(Qt::Key_PageUp), 0);
+
+    // The wheel scrolls the pages by a row, the place stays
+    QWheelEvent wheel(QPointF(50, 50), strip->viewport()->mapToGlobal(QPointF(50, 50)), QPoint(), QPoint(0, -120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+    QApplication::sendEvent(strip->viewport(), &wheel);
+    QCOMPARE(strip->verticalScrollBar()->value(), 132 / 3 * QApplication::wheelScrollLines());
+    QCOMPARE(strip->getGap(), 0);
+}
+
+void AppToolInsertTest::stripDragScrolls()
+{
+    // Files held at the upper or the lower edge scroll the pages, until the drag leaves the edge or ends; the drop
+    // lands at the gap shown by the line
+    AppToolShellFixture fixture(QSize(1440, 960));
+    PDFAppInsertToolGUI* gui = H::openPlace(fixture, 300, 30);
+    QVERIFY(gui);
+    pdf::PDFAppInsertPositionStrip* strip = gui->getStrip();
+    QScrollBar* scrollBar = strip->verticalScrollBar();
+    QWidget* viewport = strip->viewport();
+    const QString file = H::writeNamedPages(fixture.path(QStringLiteral("dropped.pdf")), 2, 500);
+    const QPoint lowerEdge(3 + 88 + 10, viewport->height() - 2);
+    const QPoint upperEdge(3 + 88 + 10, 2);
+    const QPoint middle(3 + 88 + 10, viewport->height() / 2);
+    const auto isStill = [scrollBar]()
+    {
+        const int value = scrollBar->value();
+        QTest::qWait(10 * pdf::PDFAppInsertPositionStrip::DRAG_SCROLL_INTERVAL);
+        return scrollBar->value() == value;
+    };
+
+    // Down; the line follows the pages under the pointer, which stands still
+    const int startValue = scrollBar->value();
+    H::drag(viewport, lowerEdge, file, true);
+    const int startGap = strip->getDropGap();
+    QVERIFY(AppToolShellFixture::waitFor([&]() { return scrollBar->value() > startValue + 3 * 132; }));
+    QVERIFY(strip->getDropGap() >= startGap + 9);
+    QCOMPARE(strip->getDropGap(), strip->getGapAt(lowerEdge));
+    QCOMPARE(strip->getGap(), 30);
+
+    // Away from the edge it stops, at the upper edge it goes back
+    H::drag(viewport, middle, file, false);
+    QVERIFY(isStill());
+    const int middleValue = scrollBar->value();
+    H::drag(viewport, upperEdge, file, false);
+    QVERIFY(AppToolShellFixture::waitFor([&]() { return scrollBar->value() < middleValue - 132; }));
+
+    // The end of the drag at the edge: it leaves, the tool runs, the strip is hidden
+    QDragLeaveEvent leave;
+    QApplication::sendEvent(viewport, &leave);
+    QCOMPARE(strip->getDropGap(), -1);
+    QVERIFY(isStill());
+    H::drag(viewport, lowerEdge, file, true);
+    strip->setEnabled(false);
+    QCOMPARE(strip->getDropGap(), -1);
+    QVERIFY(isStill());
+    strip->setEnabled(true);
+    H::drag(viewport, lowerEdge, file, true);
+    strip->hide();
+    QCOMPARE(strip->getDropGap(), -1);
+    QVERIFY(isStill());
+    strip->show();
+    AppToolShellFixture::settle();
+
+    // The drop after the scrolling
+    const int dropStartValue = scrollBar->value();
+    H::drag(viewport, lowerEdge, file, true);
+    QVERIFY(AppToolShellFixture::waitFor([&]() { return scrollBar->value() > dropStartValue + 132; }));
+    const int gap = strip->getDropGap();
+    const int value = scrollBar->value();
+    QMimeData mimeData;
+    mimeData.setUrls({ QUrl::fromLocalFile(file) });
+    QDropEvent drop(QPointF(lowerEdge), Qt::CopyAction, &mimeData, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(viewport, &drop);
+    QVERIFY(isStill());
+    QVERIFY(H::waitLoaded(gui->getSourceList()));
+    QCOMPARE(gui->getSourceList()->getCount(), 1);
+    QCOMPARE(strip->getDropGap(), -1);
+    QCOMPARE(strip->getGap(), gap);
+    QCOMPARE(gui->getPositionValueText(), QStringLiteral("After page %1").arg(gap));
+    QCOMPARE(scrollBar->value(), value);
+}
+
+void AppToolInsertTest::stripReplaceOutOfView()
+{
+    // Replace of pages far away: the first of them comes into view, all rows are 16 higher. A click there leaves
+    // Replace, the rows get lower - the page under the mouse stays where it is
+    AppToolShellFixture fixture(QSize(1440, 960));
+    pdf::PDFAppDocumentTab* tab = nullptr;
+    PDFAppInsertToolGUI* gui = H::openPlace(fixture, 300, 1, &tab);
+    QVERIFY(gui);
+    pdf::PDFAppInsertPositionStrip* strip = gui->getStrip();
+    QVERIFY(!H::isInView(strip, 200));
+    tab->getView()->setSelectedPages({ 200, 201, 202 });
+    AppToolShellFixture::settle();
+    gui->choosePosition(QStringLiteral("replace"));
+    AppToolShellFixture::settle();
+    QCOMPARE(strip->getReplacedPages(), std::vector<pdf::PDFInteger>({ 200, 201, 202 }));
+    QVERIFY(H::isInView(strip, 200));
+    QCOMPARE(H::inContent(strip, 0), QRect(3, 0, 85, 144));
+    QCOMPARE(H::inContent(strip, 200), QRect(3 + 2 * 88, 66 * 148, 85, 144));
+
+    // A page two rows above the first replaced one
+    const int page = 194;
+    QVERIFY(H::isInView(strip, page));
+    const int top = strip->getTileRect(page).top();
+    H::click(strip->viewport(), H::tilePoint(strip, page, true));
+    QCOMPARE(gui->getPositionValueText(), QStringLiteral("After page 194"));
+    QCOMPARE(H::inContent(strip, page), QRect(3 + 2 * 88, 64 * 132, 85, 128));
+    QCOMPARE(strip->getTileRect(page).top(), top);
+}
+
+void AppToolInsertTest::stripResizeKeepsPlace()
+{
+    AppToolShellFixture fixture(QSize(1440, 1100));
+    PDFAppInsertToolGUI* gui = H::openPlace(fixture, 300, 150);
+    QVERIFY(gui);
+    pdf::PDFAppInsertPositionStrip* strip = gui->getStrip();
+    QScrollBar* scrollBar = strip->verticalScrollBar();
+
+    // Untouched, the place (the row of pages 151-153) stays in the middle
+    fixture.window->resize(1440, 900);
+    AppToolShellFixture::settle();
+    QVERIFY(qAbs(strip->getTileRect(150).top() + 64 - strip->viewport()->height() / 2) <= 1);
+
+    // The user has scrolled it to the lower edge: in a lower window it is still seen
+    fixture.window->resize(1440, 1100);
+    AppToolShellFixture::settle();
+    scrollBar->setValue(50 * 132 + 128 - strip->viewport()->height());
+    AppToolShellFixture::settle();
+    QCOMPARE(strip->getTileRect(150).bottom(), strip->viewport()->height() - 1);
+    fixture.window->resize(1440, 700);
+    AppToolShellFixture::settle();
+    QVERIFY(H::isInView(strip, 150));
+
+    // The user looks at other pages: they stay, the place does not come back
+    scrollBar->setValue(3000);
+    AppToolShellFixture::settle();
+    fixture.window->resize(1440, 1000);
+    AppToolShellFixture::settle();
+    QCOMPARE(scrollBar->value(), 3000);
+}
+
+void AppToolInsertTest::stripColumnsWithScrollBar_data()
+{
+    QTest::addColumn<Qt::LayoutDirection>("direction");
+    QTest::newRow("left-to-right") << Qt::LeftToRight;
+    QTest::newRow("right-to-left") << Qt::RightToLeft;
+}
+
+void AppToolInsertTest::stripColumnsWithScrollBar()
+{
+    // The same pages without the scroll bar (a high window) and with it (a low one): three columns at the same places,
+    // the scroll bar beside them
+    QFETCH(Qt::LayoutDirection, direction);
+    QApplication::setLayoutDirection(direction);
+    AppToolShellFixture fixture(QSize(1440, 1200));
+    PDFAppInsertToolGUI* gui = H::openPlace(fixture, 12, 4);
+    QVERIFY(gui);
+    pdf::PDFAppInsertPositionStrip* strip = gui->getStrip();
+    const auto getLefts = [strip]()
+    {
+        std::vector<int> lefts;
+        for (int page = 0; page < 12; ++page)
+        {
+            lefts.push_back(strip->viewport()->mapTo(strip, strip->getTileRect(page).topLeft()).x());
+        }
+        return lefts;
+    };
+
+    QVERIFY(!strip->verticalScrollBar()->isVisible());
+    QCOMPARE(strip->getColumnCount(), 3);
+    const std::vector<int> lefts = getLefts();
+    QCOMPARE(lefts[0], direction == Qt::LeftToRight ? 3 : 279 - 3 - 85);
+    QCOMPARE(lefts[1] - lefts[0], direction == Qt::LeftToRight ? 88 : -88);
+
+    // The leading half of a page is its right one for right-to-left (tilePoint)
+    for (int page = 0; page < 12; ++page)
+    {
+        QCOMPARE(strip->getGapAt(H::tilePoint(strip, page, true)), page);
+        QCOMPARE(strip->getGapAt(H::tilePoint(strip, page, false)), page + 1);
+    }
+
+    fixture.window->resize(1440, 600);
+    AppToolShellFixture::settle();
+    QVERIFY(strip->verticalScrollBar()->isVisible());
+    QCOMPARE(strip->getColumnCount(), 3);
+    QCOMPARE(getLefts(), lefts);
+
+    // The line behind the last page of a row that ends beside the scroll bar
+    strip->setPlace(12, {});
+    AppToolShellFixture::settle();
+    QVERIFY(strip->viewport()->rect().contains(strip->getLineRect()));
+    int count = 0;
+    QCOMPARE(pdftest::AppScrollBarGuard::getCoveredWhileScrolled(fixture.window, &count), QStringList());
+    QVERIFY(count > 0);
+}
+
+void AppToolInsertTest::stripWidths()
+{
+    // The left panel can be made wider: n columns need 3 + n * 88 and the scroll bar (12), also while the scroll bar is
+    // not shown - the pages do not jump, when it comes
+    pdf::PDFDocumentBuilder builder;
+    for (int i = 0; i < 24; ++i)
+    {
+        builder.appendPage(QRectF(0, 0, 595.276, 841.89));
+    }
+    pdf::PDFAppInsertPositionStrip strip(nullptr);
+    strip.setDocument(pdf::PDFDocumentPointer(new pdf::PDFDocument(builder.build())), QStringLiteral("widths"), nullptr);
+    strip.show();
+    const std::pair<int, int> columnsOfWidths[] = { { 60, 1 }, { 190, 1 }, { 191, 2 }, { 279, 3 }, { 366, 3 }, { 367, 4 } };
+    for (const auto& [width, columns] : columnsOfWidths)
+    {
+        const int rows = (24 + columns - 1) / columns;
+        strip.resize(width, 200);
+        AppToolShellFixture::settle();
+        QVERIFY(strip.verticalScrollBar()->isVisible());
+        QCOMPARE(strip.getColumnCount(), columns);
+        QCOMPARE(strip.maximumHeight(), rows * 132 - 4);
+        strip.resize(width, rows * 132 - 4);
+        AppToolShellFixture::settle();
+        QVERIFY(!strip.verticalScrollBar()->isVisible());
+        QCOMPARE(strip.getColumnCount(), columns);
+    }
+}
+
+void AppToolInsertTest::stripAsksVisiblePictures()
+{
+    // The pictures of the pages in view only; a change of the place keeps them
+    AppToolShellFixture fixture(QSize(1440, 960));
+    PDFAppInsertToolGUI* gui = H::openPlace(fixture, 600, 1);
+    QVERIFY(gui);
+    pdf::PDFAppInsertPositionStrip* strip = gui->getStrip();
+    pdf::PDFAppThumbnailsModel* model = strip->getModel();
+    pdf::PDFAppThumbnailScheduler* scheduler = strip->getScheduler();
+    const int tilesInView = (strip->viewport()->height() / 132 + 2) * 3;
+    const auto isReady = [=](int page) { return AppToolShellFixture::waitFor([=]() { return model->hasPicture(page) && scheduler->getPendingCount() == 0; }); };
+    QVERIFY(isReady(0));
+    AppToolShellFixture::settle();
+    const int firstDrawnCount = scheduler->getDrawnCount();
+    QVERIFY(firstDrawnCount >= 3 && firstDrawnCount <= tilesInView);
+
+    // A click and another place in view draw nothing again
+    H::click(strip->viewport(), H::tilePoint(strip, 4, false));
+    H::setAfter(gui->getShell(), 2);
+    QVERIFY(model->hasPicture(0));
+    QVERIFY(isReady(4));
+    QCOMPARE(scheduler->getDrawnCount(), firstDrawnCount);
+
+    // To the end: only the last pages
+    strip->verticalScrollBar()->setValue(strip->verticalScrollBar()->maximum());
+    QVERIFY(isReady(599));
+    AppToolShellFixture::settle();
+    QVERIFY(scheduler->getDrawnCount() - firstDrawnCount <= tilesInView);
+    QVERIFY(!model->hasPicture(300));
+}
+
+void AppToolInsertTest::addImageDividesHeight()
+{
+    // Add Image as Page: the images above the pages, each scrolls on its own. A part that needs less than half of the
+    // height leaves the rest to the other one, with many images both have the same height
+    AppToolShellFixture fixture(QSize(2550, 1390));
+    pdf::PDFAppDocumentTab* tab = nullptr;
+    PDFAppAddImageToolGUI* gui = H::openPlace<PDFAppAddImageToolGUI>(fixture, 135, 70, &tab);
+    QVERIFY(gui);
+    pdf::PDFAppInsertPositionStrip* strip = gui->getStrip();
+    const QScrollArea* panel = H::leftPanelArea(strip);
+    const QScrollArea* images = panel->findChild<QScrollArea*>(QStringLiteral("addImageListArea"));
+    QVERIFY(images && images->isAncestorOf(gui->getImagesPanel()));
+    const auto isPanelFilled = [&]()
+    {
+        return H::inWindow(gui->getStripHint()).bottom() == H::inWindow(panel).bottom() - 12 && !panel->verticalScrollBar()->isVisible() &&
+               H::inWindow(gui->getPositionHeader()).top() == H::inWindow(images).bottom() + 1 + 10;
+    };
+
+    // No image: the header of the images only
+    QVERIFY(isPanelFilled());
+    QVERIFY(!images->verticalScrollBar()->isVisible());
+    QVERIFY(strip->height() > 1000);
+    QVERIFY(qAbs(strip->getTileRect(70).top() + 64 - strip->viewport()->height() / 2) <= 1);
+
+    // Two images: both are seen whole
+    QStringList files;
+    for (int i = 0; i < 100; ++i)
+    {
+        files << H::png(fixture.folder(), QStringLiteral("image%1.png").arg(i), QSize(40, 30));
+    }
+    gui->addFiles(files.mid(0, 2));
+    QVERIFY(H::waitLoaded(gui->getSourceList()));
+    QVERIFY(isPanelFilled());
+    QVERIFY(!images->verticalScrollBar()->isVisible());
+    QVERIFY(H::inWindow(gui->getImagesPanel()->getRows()[1]).bottom() <= H::inWindow(images).bottom());
+    QVERIFY(strip->height() > 800);
+
+    // A hundred images: the half for each, both with a scroll bar
+    gui->addFiles(files.mid(2));
+    QVERIFY(H::waitLoaded(gui->getSourceList()));
+    QCOMPARE(gui->getImagesPanel()->getRows().size(), size_t(100));
+    QVERIFY(isPanelFilled());
+    QVERIFY(images->verticalScrollBar()->isVisible());
+    QVERIFY(strip->verticalScrollBar()->isVisible());
+    QVERIFY(qAbs(images->height() - strip->height()) <= 1);
+    int count = 0;
+    QCOMPARE(pdftest::AppScrollBarGuard::getCoveredWhileScrolled(fixture.window, &count), QStringList());
+    QVERIFY(count >= 2);
+
+    // A row dragged from the images over the pages below them is no move of the image: its row lies there only behind
+    // the edge of the list
+    const QStringList order = shellInputs(gui);
+    pdf::PDFAppToolInputRow* row = gui->getImagesPanel()->getRows()[1];
+    const auto dragRow = [row](const QPoint& globalTarget)
+    {
+        const QPoint press(20, 10);
+        QTest::mousePress(row, Qt::LeftButton, Qt::NoModifier, press);
+        for (const QPoint& global : { row->mapToGlobal(press + QPoint(0, 30)), globalTarget })
+        {
+            QMouseEvent move(QEvent::MouseMove, QPointF(row->mapFromGlobal(global)), QPointF(global), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(row, &move);
+        }
+        QMouseEvent release(QEvent::MouseButtonRelease, QPointF(row->mapFromGlobal(globalTarget)), QPointF(globalTarget), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(row, &release);
+        AppToolShellFixture::settle();
+    };
+    dragRow(strip->viewport()->mapToGlobal(QPoint(50, 100)));
+    QCOMPARE(shellInputs(gui), order);
+    dragRow(gui->getImagesPanel()->getRows()[0]->mapToGlobal(QPoint(20, 2)));
+    QCOMPARE(shellInputs(gui).first(), order[1]);
+
+    // A low window: two rows of the pages and a part of the images at least, then the whole panel scrolls
+    fixture.window->resize(1440, 480);
+    AppToolShellFixture::settle();
+    QCOMPARE(strip->height(), 2 * 128 + 4);
+    QVERIFY(images->height() >= 100);
+    QVERIFY(panel->verticalScrollBar()->isVisible());
+    fixture.window->resize(1440, 960);
+    AppToolShellFixture::settle();
+    QVERIFY(isPanelFilled());
+    H::cancelDiscarding(gui->getShell());
+
+    // A document of one row: the images get what the pages do not need
+    PDFAppAddImageToolGUI* shortGui = nullptr;
+    {
+        pdf::PDFAppDocumentTab* shortTab = H::openReady(fixture, H::writeA4(fixture.path(QStringLiteral("Short.pdf")), 3), 1);
+        shortGui = shortTab ? H::gui<PDFAppAddImageToolGUI>(fixture.openTool(shortTab, H::ADD_IMAGE_ID)) : nullptr;
+    }
+    QVERIFY(shortGui);
+    shortGui->addFiles(files);
+    QVERIFY(H::waitLoaded(shortGui->getSourceList()));
+    const QScrollArea* shortPanel = H::leftPanelArea(shortGui->getStrip());
+    QCOMPARE(shortGui->getStrip()->height(), 128);
+    QCOMPARE(H::inWindow(shortGui->getStripHint()).bottom(), H::inWindow(shortPanel).bottom() - 12);
+}
+
+QStringList AppToolInsertTest::shellInputs(PDFAppAddImageToolGUI* gui)
+{
+    return H::parameter(gui->getShell(), "inputs").split(QLatin1Char(','));
 }
 
 void AppToolInsertTest::positionMenuAndReplace()
@@ -594,12 +1291,13 @@ void AppToolInsertTest::positionMenuAndReplace()
     QCOMPARE(H::values(gui->getSummary()), QStringList({ QStringLiteral("6 pages"), QStringLiteral("Replace 13–14"), QStringLiteral("48 → 52 pages") }));
     QCOMPARE(shell->getStatusMessage(), QStringLiteral("Insert Pages · 6 pages replace pages 13–14 · 48 → 52 pages"));
 
-    // The strip 388:17167: no line, pages 13 and 14 with the caption "replaced" (the tiles 16 higher)
+    // The strip 388:17167: no line, pages 13 and 14 with the caption "replaced" (the tiles 16 higher in all rows)
     pdf::PDFAppInsertPositionStrip* strip = gui->getStrip();
     QVERIFY(strip->getLineRect().isEmpty());
     QCOMPARE(strip->getReplacedPages(), std::vector<pdf::PDFInteger>({ 12, 13 }));
-    QCOMPARE(H::stripItems(strip), QStringList({ QStringLiteral("10@0,0"), QStringLiteral("11@89,0"), QStringLiteral("12@178,0"),
-                                                 QStringLiteral("13@0,148"), QStringLiteral("14@89,148"), QStringLiteral("15@178,148") }));
+    QCOMPARE(H::inContent(strip, 0), QRect(3, 0, 85, 144));
+    QCOMPARE(H::inContent(strip, 12), QRect(3, 4 * 148, 85, 144));
+    QCOMPARE(H::inContent(strip, 13), QRect(91, 4 * 148, 85, 144));
     QCOMPARE(gui->getStripHint()->text(), QStringLiteral("Pages 13–14 are selected in Thumbnails and will be replaced by the inserted pages."));
 
     // Owner 2026-11-09 (388:17167): a replaced page has the amber badge (accent/amber, #C2410C in
@@ -611,9 +1309,10 @@ void AppToolInsertTest::positionMenuAndReplace()
         const QColor red = pdf::PDFThemeManager::getInstance()->getColor(pdf::PDFThemeColors::AccentRedIcon);
         int amberCount = 0;
         int redCount = 0;
-        for (int y = int(148 * ratio); y < qMin(picture.height(), int((148 + 40) * ratio)); ++y)
+        const QRect replacedTile = strip->getTileRect(12);
+        for (int y = int(replacedTile.top() * ratio); y < qMin(picture.height(), int((replacedTile.top() + 40) * ratio)); ++y)
         {
-            for (int x = 0; x < qMin(picture.width(), int(89 * ratio)); ++x)
+            for (int x = 0; x < qMin(picture.width(), int(replacedTile.right() * ratio)); ++x)
             {
                 const QColor color = picture.pixelColor(x, y);
                 const auto distance = [&color](const QColor& other) { return qAbs(color.red() - other.red()) + qAbs(color.green() - other.green()) + qAbs(color.blue() - other.blue()); };
@@ -1416,12 +2115,16 @@ void AppToolInsertTest::themesDirectionAndScale()
                 QCOMPARE(AppToolShellFixture::countLeakPixels(AppToolShellFixture::render(fixture.window, ratio)), 0);
             }
 
-            // 388:15601 mirrored: page 10 at the right edge, the line at the right edge of its row
+            // 388:15601 mirrored: page 10 at the right edge behind the margin of the line (3), the line at the
+            // right edge of its row, the scroll bar at the left side of the pages
             pdf::PDFAppInsertPositionStrip* strip = gui->getStrip();
             const int width = strip->viewport()->width();
+            QCOMPARE(width, 267);
+            QVERIFY(strip->verticalScrollBar()->isVisible());
+            QCOMPARE(H::inWindow(strip->verticalScrollBar()).left() < H::inWindow(strip->viewport()).left(), direction == Qt::RightToLeft);
             if (direction == Qt::RightToLeft)
             {
-                QCOMPARE(strip->getTileRect(9).right(), width - 1);
+                QCOMPARE(strip->getTileRect(9).right(), width - 1 - 3);
                 QCOMPARE(strip->getLineRect().right(), width - 1);
                 QVERIFY(strip->getTileRect(10).left() < strip->getTileRect(9).left());
                 // Right moves the line backward in the flow from the right: after page 11
@@ -1432,7 +2135,7 @@ void AppToolInsertTest::themesDirectionAndScale()
             }
             else
             {
-                QCOMPARE(strip->getTileRect(9).left(), 0);
+                QCOMPARE(strip->getTileRect(9).left(), 3);
             }
             H::cancelDiscarding(shell);
 
@@ -1522,6 +2225,104 @@ void AppToolInsertTest::deletedWithToolOpen()
     }
 }
 
+void AppToolInsertTest::endWithPasswordDialog_data()
+{
+    QTest::addColumn<QString>("victim");
+    QTest::addColumn<bool>("isRetired");
+    for (const char* victim : { "window", "tab", "page" })
+    {
+        QTest::addRow("%s-retired", victim) << QString::fromLatin1(victim) << true;
+        QTest::addRow("%s-deleted", victim) << QString::fromLatin1(victim) << false;
+    }
+}
+
+void AppToolInsertTest::endWithPasswordDialog()
+{
+    // The window, the tab or the page of the tool ends with the password dialog of a source open: the dialog closes and
+    // the view (it stays after the page of the tool) gets its drops back while the tool is whole - by the retire, or,
+    // when the victim is deleted without it, by the shell before it deletes the tool -, never from the destructor of the
+    // base after the class of the tool has ended
+    QFETCH(QString, victim);
+    QFETCH(bool, isRetired);
+    const bool isWindow = victim == QLatin1String("window");
+    const bool isPage = victim == QLatin1String("page");
+    AppToolShellFixture fixture(QSize(1440, 960));
+    const std::shared_ptr<const pdf::PDFDocumentToolGUIFactory> factory = pdf::PDFDocumentToolGUIRegistry::getFactory(H::INSERT_ID);
+    QVERIFY(factory);
+    pdf::PDFDocumentToolGUIRegistry::unregisterFactory(H::INSERT_ID);
+    const auto factoryGuard = qScopeGuard([&factory]()
+    {
+        pdf::PDFDocumentToolGUIRegistry::unregisterFactory(H::INSERT_ID);
+        pdf::PDFDocumentToolGUIRegistry::registerFactory(H::INSERT_ID, factory);
+    });
+    QVERIFY(pdf::PDFDocumentToolGUIRegistry::registerFactory(H::INSERT_ID, std::make_shared<pdf::PDFDocumentToolGUIFactoryOf<InsertEndTestGUI>>()));
+
+    QPointer<pdf::PDFAppDocumentTab> tab = H::openReady(fixture, H::writeA4(fixture.path(QStringLiteral("doc.pdf")), 12), 4);
+    QVERIFY(tab);
+    QPointer<pdf::PDFAppDocumentView> view = tab->getView();
+    QVERIFY(!view->acceptDrops());
+    PDFDocumentToolShell* shell = fixture.openTool(tab, H::INSERT_ID);
+    QPointer<InsertEndTestGUI> gui = H::gui<InsertEndTestGUI>(shell);
+    QVERIFY(gui);
+    QVERIFY(view->acceptDrops());
+    QPointer<QAction> deleteAction;
+    for (QAction* action : view->actions())
+    {
+        deleteAction = action->objectName().startsWith(QLatin1String("insertKey-")) ? action : deleteAction.data();
+    }
+    QVERIFY(deleteAction && deleteAction->isEnabled());
+
+    gui->addFiles({ AppDocumentSamples::userPassword(fixture.folder()) });
+    QVERIFY(H::waitLoaded(gui->getSourceList()));
+    gui->openPasswordDialog(gui->getSourceList()->getInput(0)->id);
+    QPointer<pdf::PDFAppPasswordDialog> dialog = gui->getPasswordDialog();
+    QVERIFY(dialog && dialog->isVisible());
+    QVERIFY(AppToolShellFixture::waitFor([&dialog]() { return QApplication::activeWindow() == dialog; }));
+    QCOMPARE(InsertEndTestGUI::s_endCount, 0);
+
+    QObject* object = isPage ? static_cast<QObject*>(tab->getPage()) : tab.data();
+    QVERIFY(object);
+    if (isRetired && !isWindow)
+    {
+        // Inert at once: the objects live until the event loop
+        pdf::PDFDeferredDeletion::retire(object);
+        QCOMPARE(InsertEndTestGUI::s_endCount, 0);
+        QVERIFY(dialog && !dialog->isVisible());
+        QVERIFY(view && !view->acceptDrops());
+        QVERIFY(deleteAction && !deleteAction->isEnabled());
+    }
+    else if (!isRetired)
+    {
+        if (isWindow)
+        {
+            pdftest::AppDeletionCheck::deleteTabsNow(fixture.window);
+        }
+        else
+        {
+            pdftest::AppDocumentFixture::deleteNow(object);
+        }
+        QCOMPARE(InsertEndTestGUI::s_endCount, 1);
+        QVERIFY(!dialog || !dialog->isVisible());
+    }
+    if (isWindow)
+    {
+        pdftest::AppDocumentFixture::deleteNow(fixture.window.data());
+    }
+    if (isPage)
+    {
+        QVERIFY(view && !view->acceptDrops());
+    }
+    pdf::PDFDeferredDeletion::flush();
+    QCOMPARE(tab.isNull(), !isPage);
+    QVERIFY(!gui);
+    QVERIFY(!dialog);
+    QVERIFY(!deleteAction);
+    QCOMPARE(InsertEndTestGUI::s_endCount, 1);
+    QVERIFY(!InsertEndTestGUI::s_isDialogShownAtEnd);
+    AppToolShellFixture::settle();
+    QCOMPARE(InsertEndTestGUI::s_lateCallCount, 0);
+}
+
 void AppToolInsertTest::screenshots()
 {
     // PDF4QT_APP_SCREENSHOTS: the frames under their ids (compared with Figma by the review)
@@ -1585,6 +2386,69 @@ void AppToolInsertTest::screenshots()
     QVERIFY(AppToolShellFixture::waitForState(shell, PDFDocumentToolShell::State::Deciding));
     AppToolShellFixture::settle();
     fixture.screenshot(QStringLiteral("388-20121-pages-add-image-done"));
+}
+
+void AppToolInsertTest::screenshotsOfStrip_data()
+{
+    QTest::addColumn<QSize>("size");
+    QTest::addColumn<int>("pageCount");
+    QTest::addColumn<bool>("isDark");
+    QTest::addColumn<bool>("isRightToLeft");
+    QTest::newRow("high") << QSize(2550, 1390) << 135 << false << false;
+    QTest::newRow("short") << QSize(1440, 960) << 5 << false << false;
+    QTest::newRow("dark") << QSize(1440, 960) << 135 << true << false;
+    QTest::newRow("right-to-left") << QSize(1440, 960) << 135 << false << true;
+}
+
+void AppToolInsertTest::screenshotsOfStrip()
+{
+    // The strip of all pages (owner 2026-12-24) in both tools: the place, Replace, 2 and 100 images
+    if (qEnvironmentVariableIsEmpty("PDF4QT_APP_SCREENSHOTS"))
+    {
+        QSKIP("PDF4QT_APP_SCREENSHOTS is not set");
+    }
+
+    QFETCH(QSize, size);
+    QFETCH(int, pageCount);
+    QFETCH(bool, isDark);
+    QFETCH(bool, isRightToLeft);
+    const QString suffix = QLatin1Char('-') + QString::fromLatin1(QTest::currentDataTag());
+    QApplication::setLayoutDirection(isRightToLeft ? Qt::RightToLeft : Qt::LeftToRight);
+    pdf::PDFThemeManager::getInstance()->setScheme(isDark ? pdf::PDFThemeColors::Scheme::Dark : pdf::PDFThemeColors::Scheme::Light);
+    AppToolShellFixture fixture(size);
+    pdf::PDFThemeManager::getInstance()->setScheme(isDark ? pdf::PDFThemeColors::Scheme::Dark : pdf::PDFThemeColors::Scheme::Light);
+    const int page = qMin(71, pageCount - 1);
+    pdf::PDFAppDocumentTab* tab = nullptr;
+    PDFAppInsertToolGUI* gui = H::openPlace(fixture, pageCount, page, &tab);
+    QVERIFY(gui);
+    const auto waitForPictures = [](const pdf::PDFAppInsertPositionStrip* strip)
+    {
+        AppToolShellFixture::settle();
+        return AppToolShellFixture::waitFor([strip]() { return strip->getScheduler()->getPendingCount() == 0; });
+    };
+    QVERIFY(waitForPictures(gui->getStrip()));
+    gui->getStrip()->setFocus();
+    fixture.screenshot(QStringLiteral("insert-strip") + suffix);
+    tab->getView()->setSelectedPages({ page - 1, page });
+    gui->choosePosition(QStringLiteral("replace"));
+    QVERIFY(waitForPictures(gui->getStrip()));
+    fixture.screenshot(QStringLiteral("insert-strip-replace") + suffix);
+    H::cancelDiscarding(gui->getShell());
+
+    PDFAppAddImageToolGUI* addImage = H::gui<PDFAppAddImageToolGUI>(fixture.openTool(tab, H::ADD_IMAGE_ID));
+    QVERIFY(addImage);
+    QStringList files;
+    for (int i = 0; i < 100; ++i)
+    {
+        files << H::png(fixture.folder(), QStringLiteral("image%1.png").arg(i), QSize(40, 30));
+    }
+    for (const int count : { 2, 100 })
+    {
+        addImage->addFiles(count == 2 ? files.mid(0, 2) : files.mid(2));
+        QVERIFY(H::waitLoaded(addImage->getSourceList()));
+        QVERIFY(waitForPictures(addImage->getStrip()));
+        fixture.screenshot(QStringLiteral("add-image-strip-%1").arg(count) + suffix);
+    }
 }
 
 QTEST_MAIN(AppToolInsertTest)

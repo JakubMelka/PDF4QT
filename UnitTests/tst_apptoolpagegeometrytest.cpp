@@ -423,8 +423,14 @@ void AppToolPageGeometryTest::cropThumbnailChangesPreview()
     const QModelIndex index = view->model()->index(2, 0);
     view->scrollTo(index);
     AppToolShellFixture::settle();
+    const pdf::PDFAppThumbnailsModel* model = qobject_cast<const pdf::PDFAppThumbnailsModel*>(view->model());
+    QVERIFY(model);
+    const QString pictureKey = model->getKey(2);
     QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier, view->visualRect(index).center());
     AppToolShellFixture::settle();
+
+    // The document is the same: no picture is made again (owner 2026-12-24)
+    QCOMPARE(model->getKey(2), pictureKey);
     QCOMPARE(gui->getPreviewPage(), 2);
     QCOMPARE(gui->getCanvas()->getTitleLabel()->text(), QStringLiteral("Page 3 · crop preview"));
     QCOMPARE(gui->getCanvas()->getStage(0)->getPageIndex(), 2);

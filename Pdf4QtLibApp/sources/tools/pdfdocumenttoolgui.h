@@ -473,9 +473,11 @@ public:
     PDFMessageBox* getGenericCloseQuestion() const { return m_closeQuestion.data(); }
 
     /// Closes the open generic question without an answer to this GUI. The destructor of the shell calls it before it
-    /// deletes the GUI without a retire (the end of the window), while the GUI is whole: the end of the dialog runs code
-    /// of the application (the focus moves, a waiting leave ends), whose slots may belong to the derived class.
-    void endCloseQuestion();
+    /// deletes the GUI, also without a retire of it, while the GUI is whole: the end of the dialog runs code
+    /// of the application (the focus moves, a waiting leave ends), whose slots may belong to the derived class. A GUI with
+    /// another dialog of its own, or with something changed outside of it, ends it here too (BaseClass first), never in a
+    /// destructor; its hook retire does the same for a retired GUI.
+    virtual void endCloseQuestion();
 
     // ------------------------------------------------------------- use of an interactive tool
 

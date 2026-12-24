@@ -102,6 +102,8 @@ private slots:
     void reviewPickTargetToolDeleted();
     void reviewSpecificationShapeTypes();
     void reviewPickToolViewColors();
+    void snapPointsOfRotatedPage_data();
+    void snapPointsOfRotatedPage();
     void reviewInteractionHitTestCost();
     void reviewInkStrokeSmooth();
     void inkPathDrawnByThreads();
@@ -3709,6 +3711,64 @@ void AnnotationToolsTest::reviewPickToolViewColors()
     const QImage themePoints = drawPoints(point, snapped);
     QVERIFY(ToolsFixture::countColor(themePoints, point, 40) > 0);
     QCOMPARE(ToolsFixture::countColor(themePoints, QColor(Qt::blue), 40), 0);
+}
+
+void AnnotationToolsTest::snapPointsOfRotatedPage_data()
+{
+    QTest::addColumn<int>("rotation");
+
+    QTest::newRow("0") << int(PageRotation::None);
+    QTest::newRow("90") << int(PageRotation::Rotate90);
+    QTest::newRow("180") << int(PageRotation::Rotate180);
+    QTest::newRow("270") << int(PageRotation::Rotate270);
+}
+
+void AnnotationToolsTest::snapPointsOfRotatedPage()
+{
+    // The mouse of a pick tool snaps to the corners, the middles of the edges and the center of the page as it is
+    // displayed, whatever /Rotate the page has and wherever its media box starts (ISO 32000-2, 14.11.2 and Table 31).
+    // The expected places come from the rectangle of the page in the view.
+    QFETCH(int, rotation);
+
+    PDFDocumentBuilder builder;
+    const PDFObjectReference page = builder.appendPage(QRectF(20, 50, 200, 300));
+    builder.setPageRotation(page, PageRotation(rotation));
+    ToolsFixture fixture(builder.build());
+
+    auto getCompiledPage = [&fixture]() -> const PDFPrecompiledPage*
+    {
+        fixture.widget.grab();
+        const PDFWidgetSnapshot snapshot = fixture.proxy()->getSnapshot();
+        const PDFWidgetSnapshot::SnapshotItem* item = snapshot.getPageSnapshot(0);
+        return item ? item->compiledPage : nullptr;
+    };
+    QTRY_VERIFY(getCompiledPage());
+
+    fixture.tools.pickRectangle([](PDFInteger, QRectF) { });
+    PDFPickTool* pickTool = qobject_cast<PDFPickTool*>(fixture.tools.getPredefinedTool(PDFToolManager::PickRectangleTool));
+    QVERIFY(pickTool && pickTool->isActive());
+
+    const QRectF rect = fixture.proxy()->getSnapshot().getPageSnapshot(0)->rect;
+    const bool isLandscape = rotation == int(PageRotation::Rotate90) || rotation == int(PageRotation::Rotate270);
+    QCOMPARE(rect.width() > rect.height(), isLandscape);
+    QVERIFY(qMin(rect.width(), rect.height()) > 100.0);
+
+    for (const qreal x : { 0.0, 0.5, 1.0 })
+    {
+        for (const qreal y : { 0.0, 0.5, 1.0 })
+        {
+            const QPointF expected(rect.left() + x * rect.width(), rect.top() + y * rect.height());
+            fixture.moveTo((expected + QPointF(4.0, -3.0)).toPoint());
+            const QPointF snapped = pickTool->getSnappedPoint();
+            QVERIFY2(QLineF(snapped, expected).length() < 0.01,
+                     qPrintable(QStringLiteral("%1 x %2: snapped %3, %4, expected %5, %6").arg(x).arg(y).arg(snapped.x()).arg(snapped.y()).arg(expected.x()).arg(expected.y())));
+        }
+    }
+
+    // A place without a point of the page: the mouse stays where it is
+    const QPoint free = (rect.topLeft() + QPointF(0.25 * rect.width(), 0.25 * rect.height())).toPoint();
+    fixture.moveTo(free);
+    QCOMPARE(pickTool->getSnappedPoint(), QPointF(free));
 }
 
 void AnnotationToolsTest::reviewFreehandClickAndPreview()

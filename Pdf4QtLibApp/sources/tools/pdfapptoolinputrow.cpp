@@ -779,7 +779,14 @@ void PDFAppToolInputFilesPanel::onRowDragFinished(const QString& inputId, const 
 {
     m_dropIndex = -1;
     update();
-    if (!isCanceled && m_isEditable && rect().contains(mapFromGlobal(globalPosition)))
+
+    // In a panel that scrolls the rows reach out of it: a drop beside the visible ones is no move
+    bool isInView = true;
+    for (const QWidget* widget = this; widget && isInView; widget = widget->isWindow() ? nullptr : widget->parentWidget())
+    {
+        isInView = widget->rect().contains(widget->mapFromGlobal(globalPosition));
+    }
+    if (!isCanceled && m_isEditable && isInView)
     {
         Q_EMIT moveRequested(inputId, getDropIndex(globalPosition));
     }

@@ -291,6 +291,47 @@ public:
     static constexpr int KEY_VALUE_ROW_GAP = 8;
 };
 
+/// The images in the left panel of Add Image as Page: never higher than its content (then nothing scrolls and nothing is
+/// empty below the last image), and not lower than its header and two images
+class PDFAppAddImageListArea : public PDFAppScrollArea
+{
+public:
+    explicit PDFAppAddImageListArea(QWidget* content, QWidget* parent) :
+        PDFAppScrollArea(content, parent)
+    {
+        setObjectName(QStringLiteral("addImageListArea"));
+        setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+
+        setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
+    }
+
+    /// The least height: the panel takes the size hint as the height it needs
+    virtual QSize sizeHint() const override { return QSize(widget()->sizeHint().width(), minimumSizeHint().height()); }
+    virtual QSize minimumSizeHint() const override { return QSize(widget()->minimumSizeHint().width(), qMin(getContentHeight(), MINIMUM_HEIGHT)); }
+
+protected:
+    virtual bool event(QEvent* event) override
+    {
+        // The size hint of the content has changed (an image added or removed)
+        const bool isProcessed = PDFAppScrollArea::event(event);
+        if (event->type() == QEvent::LayoutRequest || event->type() == QEvent::Show)
+        {
+            setMaximumHeight(qMin(getContentHeight(), QWIDGETSIZE_MAX));
+            updateGeometry();
+        }
+        return isProcessed;
+    }
+
+private:
+    static constexpr int MINIMUM_HEIGHT = 170;
+
+    int getContentHeight() const
+    {
+        // As QScrollArea computes the height of its content
+        return qMax(widget()->minimumSizeHint().height(), widget()->heightForWidth(viewport()->width()));
+    }
+};
+
 /// The card of the drop zone (398:29210): bg/surface with the dashed border/strong
 class PDFAppInsertEmptyCard : public QWidget
 {
@@ -1549,23 +1590,38 @@ PDFAppInsertToolGUIBase::PDFAppInsertToolGUIBase(QObject* parent) :
     connect(m_progressTimer.data(), &QTimer::timeout, this, &PDFAppInsertToolGUIBase::onProgressTimer);
 }
 
-PDFAppInsertToolGUIBase::~PDFAppInsertToolGUIBase()
+PDFAppInsertToolGUIBase::~PDFAppInsertToolGUIBase() = default;
+
+void PDFAppInsertToolGUIBase::retire()
 {
-    // The key widget gets back what it had: its drops and no actions of the tool
-    if (m_keyWidget)
-    {
-        m_keyWidget->removeEventFilter(this);
-        m_keyWidget->setAcceptDrops(m_wasDropAccepted);
-    }
-    for (const QPointer<QAction>& action : m_keyActions)
-    {
-        delete action.data();
-    }
-    if (m_passwordDialog)
+    BaseClass::retire();
+
+    // The generic steps do the rest: the password dialog and the actions of the keys belong to the GUI (setOwner), the
+    // filter of the key widget is remembered (installEventFilter)
+    releaseKeyWidget();
+}
+
+void PDFAppInsertToolGUIBase::endCloseQuestion()
+{
+    BaseClass::endCloseQuestion();
+
+    releaseKeyWidget();
+    if (PDFAppPasswordDialog* dialog = m_passwordDialog.data())
     {
         // The dialog holds the list by a QPointer; it closes itself (deleted later)
-        m_passwordDialog->disconnect(this);
-        m_passwordDialog->close();
+        m_passwordDialog = nullptr;
+        dialog->disconnect(this);
+        dialog->close();
+    }
+}
+
+void PDFAppInsertToolGUIBase::releaseKeyWidget()
+{
+    if (QWidget* keyWidget = m_keyWidget.data())
+    {
+        m_keyWidget = nullptr;
+        keyWidget->removeEventFilter(this);
+        keyWidget->setAcceptDrops(m_wasDropAccepted);
     }
 }
 
@@ -2350,7 +2406,8 @@ void PDFAppInsertToolGUIBase::installKeys()
     }
 
     // The keys of the frames on the key widget of the host (they reach every part of the tab) and
-    // the drop of files anywhere in the tab; the destructor takes them back
+    // the drop of files anywhere in the tab; the end of the GUI takes them back (the actions by their owner,
+    // releaseKeyWidget)
     m_keyWidget = host->getKeyWidget();
     for (const KeyAction& keyAction : getKeyActions())
     {
@@ -2360,9 +2417,8 @@ void PDFAppInsertToolGUIBase::installKeys()
         action->setShortcutContext(Qt::WidgetWithChildrenShortcut);
         connect(action, &QAction::triggered, this, keyAction.slot);
         m_keyWidget->addAction(action);
-        m_keyActions.push_back(action);
 
-        // A child of the key widget owned by the GUI (step A): retire disables it at once
+        // A child of the key widget owned by the GUI (step A): retire disables it at once, it is deleted with the GUI
         PDFDeferredDeletion::setOwner(action, this);
     }
     m_wasDropAccepted = m_keyWidget->acceptDrops();
@@ -2451,27 +2507,34 @@ void PDFAppInsertToolGUIBase::describeLeftPanel(PDFAppToolPanelBuilder& builder)
     describeLeftPanelTop(builder);
 
     // sidebar-left 388:15514: "Insert position" / "Handbook.pdf · 48 pages", the strip (position
-    // 388:15601: 275 wide, 12 from the edge - 2 more than the padding of the panel) and the hint
-    QWidget* box = new QWidget(builder.getWidget());
-    box->setObjectName(QStringLiteral("insertPositionBox"));
-    QVBoxLayout* boxLayout = new QVBoxLayout(box);
-    boxLayout->setContentsMargins(2, 0, 2, 0);
-    boxLayout->setSpacing(10);
-    m_positionHeader = new PDFAppToolPanelHeader(tr("Insert position"), QString(), box);
+    // 388:15601) and the hint, 10 apart (the gap of the panel). The texts are 12 from the edge, 2 more than the
+    // padding of the panel; the strip takes the whole width inside of the padding for its scroll bar. The strip gets
+    // the rest of the height (as the thumbnails of Extract Pages), but no more than its rows.
+    QWidget* panel = builder.getWidget();
+    QBoxLayout* panelLayout = qobject_cast<QBoxLayout*>(panel->layout());
+    m_positionHeader = new PDFAppToolPanelHeader(tr("Insert position"), QString(), panel);
     m_positionHeader->setObjectName(QStringLiteral("insertPositionHeader"));
-    boxLayout->addWidget(m_positionHeader);
-    m_strip = new PDFAppInsertPositionStrip(box);
+    m_positionHeader->layout()->setContentsMargins(2, 0, 2, 0);
+    builder.addWidget(m_positionHeader);
+    m_strip = new PDFAppInsertPositionStrip(panel);
+    m_strip->setMinimumRowCount(getMinimumStripRowCount());
     const PDFAppDocument* document = getDocument();
     m_strip->setDocument(document ? document->getDocument() : PDFDocumentPointer(), document ? document->getId() : QString(), getHost() ? getHost()->getView() : nullptr);
     connect(m_strip.data(), &PDFAppInsertPositionStrip::gapChosen, this, &PDFAppInsertToolGUIBase::onStripGapChosen);
     connect(m_strip.data(), &PDFAppInsertPositionStrip::filesDropped, this, &PDFAppInsertToolGUIBase::onStripFilesDropped);
-    boxLayout->addWidget(m_strip);
+    builder.addWidget(m_strip);
+    builder.setFillsPanel(m_strip);
     // 388:15743: Regular 11 text/muted in lines of 13
-    m_stripHint = PDFAppPageWidgets::createText(QString(), PDFThemeFonts::getFont(QFont::Normal, 11), 13, PDFThemeColors::TextMuted, box);
+    m_stripHint = PDFAppPageWidgets::createText(QString(), PDFThemeFonts::getFont(QFont::Normal, 11), 13, PDFThemeColors::TextMuted, panel);
     m_stripHint->setObjectName(QStringLiteral("insertPositionHint"));
     m_stripHint->setMinimumWidth(1);
-    boxLayout->addWidget(m_stripHint);
-    builder.addWidget(box);
+    QHBoxLayout* hintLayout = new QHBoxLayout();
+    hintLayout->setContentsMargins(2, 0, 2, 0);
+    hintLayout->addWidget(m_stripHint);
+    panelLayout->addLayout(hintLayout);
+
+    // Below a short document the hint follows directly, the rest of the panel stays empty
+    panelLayout->addStretch(0);
     updateStrip();
 }
 
@@ -2653,6 +2716,12 @@ void PDFAppInsertToolGUIBase::onStripFilesDropped(int gap, const QStringList& fi
 
 void PDFAppInsertToolGUIBase::onShellStateChanged(PDFDocumentToolShell::State state)
 {
+    if (state == PDFDocumentToolShell::State::Closed)
+    {
+        // The next tool of the tab opens before this GUI is retired: it has to find the drops of the key widget as this
+        // tool found them, and nothing may take them back from it later
+        releaseKeyWidget();
+    }
     m_isDeciding = state == PDFDocumentToolShell::State::Deciding;
     updateParts();
     if (!PDFDeferredDeletion::isRetired(this))
@@ -4232,7 +4301,15 @@ void PDFAppAddImageToolGUI::describeLeftPanelTop(PDFAppToolPanelBuilder& builder
     connect(m_imagesPanel.data(), &PDFAppToolInputFilesPanel::linkActivated, this, &PDFAppAddImageToolGUI::onImageLinkActivated);
     connect(m_imagesPanel.data(), &PDFAppToolInputFilesPanel::removeRequested, this, &PDFAppAddImageToolGUI::removeInput);
     connect(m_imagesPanel.data(), &PDFAppToolInputFilesPanel::moveRequested, this, &PDFAppAddImageToolGUI::moveInput);
-    builder.addWidget(m_imagesPanel);
+
+    // The list has no hint here (updateImages): its empty line takes no height
+    m_imagesPanel->getHintLabel()->setMaximumHeight(0);
+
+    // The images and the pages divide the height of the panel equally, a part that needs less leaves the rest to the
+    // other one; each scrolls on its own, one below the other (owner 2026-12-24: the pages have a scroll bar)
+    PDFAppAddImageListArea* area = new PDFAppAddImageListArea(m_imagesPanel, builder.getWidget());
+    builder.addWidget(area);
+    builder.setFillsPanel(area);
     updateImages();
 }
 

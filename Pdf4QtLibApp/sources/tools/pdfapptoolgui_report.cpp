@@ -532,7 +532,7 @@ QWidget* PDFAppToolGUIReport::createCanvasPage(QWidget* parent)
 
     m_previewArea = new QScrollArea(m_message);
     m_previewArea->setFrameShape(QFrame::NoFrame);
-    m_previewArea->setProperty("overlayScrollBars", true);
+    new PDFAppScrollBarPlace(m_previewArea, 20);
     m_previewArea->viewport()->setAutoFillBackground(false);
     m_previewArea->setWidgetResizable(true);
     layout->addWidget(m_previewArea);

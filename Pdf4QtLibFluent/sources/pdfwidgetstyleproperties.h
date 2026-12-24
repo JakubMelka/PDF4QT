@@ -205,8 +205,9 @@ public:
     /// QAbstractScrollArea: the scroll bars lie over the edge of the viewport,
     /// the layout reserves no width for them (the viewport takes the whole area;
     /// PM_ScrollView_ScrollBarOverlap). The bar draws only its groove and its
-    /// slider, its gutters show the content below. The content keeps a padding
-    /// of the scroll bar extent at the edge (the page area of the application).
+    /// slider, its gutters show the content below. Allowed only where the content
+    /// keeps a free padding of the scroll bar extent at the edge (the page area of
+    /// the application): a scroll bar never covers content (owner 2026-12-24).
     static constexpr const char* OVERLAY_SCROLL_BARS = "overlayScrollBars";
 
     /// QComboBox: the mixed state (PDFComboBox::setMixed) - its placeholder "Mixed" is

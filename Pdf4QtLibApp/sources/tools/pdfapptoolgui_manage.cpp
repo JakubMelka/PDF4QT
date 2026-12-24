@@ -513,11 +513,7 @@ PDFAppManageToolGUI::PDFAppManageToolGUI(QObject* parent) :
 PDFAppManageToolGUI::~PDFAppManageToolGUI()
 {
     // The key widget gets back what it had: its drops and no actions of the tool
-    if (m_keyWidget)
-    {
-        m_keyWidget->removeEventFilter(this);
-        m_keyWidget->setAcceptDrops(m_wasDropAccepted);
-    }
+    releaseKeyWidget();
     for (auto& [name, action] : m_keyActions)
     {
         Q_UNUSED(name);
@@ -3425,6 +3421,16 @@ void PDFAppManageToolGUI::installKeys()
     PDFDeferredDeletion::installEventFilter(m_keyWidget.data(), this);
 }
 
+void PDFAppManageToolGUI::releaseKeyWidget()
+{
+    if (QWidget* keyWidget = m_keyWidget.data())
+    {
+        m_keyWidget = nullptr;
+        keyWidget->removeEventFilter(this);
+        keyWidget->setAcceptDrops(m_wasDropAccepted);
+    }
+}
+
 // ------------------------------------------------------------- actions
 
 bool PDFAppManageToolGUI::isActionEnabled(const QString& name) const
@@ -3954,6 +3960,12 @@ void PDFAppManageToolGUI::onListDestroyed()
 
 void PDFAppManageToolGUI::onShellStateChanged(PDFDocumentToolShell::State state)
 {
+    if (state == PDFDocumentToolShell::State::Closed)
+    {
+        // The next tool of the tab opens before this GUI is retired: it has to find the drops of the key widget as this
+        // tool found them, and nothing may take them back from it later
+        releaseKeyWidget();
+    }
     m_isDeciding = state == PDFDocumentToolShell::State::Deciding;
     updateAll();
 }

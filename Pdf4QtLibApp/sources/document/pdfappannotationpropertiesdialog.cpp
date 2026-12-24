@@ -26,6 +26,7 @@
 #include "pdfappannotationinfo.h"
 #include "pdfappannotationoperations.h"
 #include "pdfappdocument.h"
+#include "pdfappdocumentpanels_common.h"
 #include "pdfappdocumentview.h"
 #include "pdfapplocale.h"
 #include "pdfappmainwindow.h"
@@ -1181,6 +1182,11 @@ void PDFAppAnnotationPropertiesDialog::fitScrollArea(PDFMessageBox* box, QScroll
         return;
     }
 
+    // Measured without the padding of the scroll bar (below)
+    if (body->layout())
+    {
+        body->layout()->setContentsMargins(0, 0, 0, 0);
+    }
     const int contentWidth = box->getContentWidth() > 0 ? box->getContentWidth() : body->sizeHint().width();
     const int bodyHeight = body->hasHeightForWidth() ? body->heightForWidth(contentWidth) : body->sizeHint().height();
     int scrollAreaHeight = bodyHeight;
@@ -1195,6 +1201,15 @@ void PDFAppAnnotationPropertiesDialog::fitScrollArea(PDFMessageBox* box, QScroll
         scrollAreaHeight = qMax(PDFAppAnnotationPropertiesDialogHelper::MINIMUM_BODY_HEIGHT, qMin(bodyHeight, availableHeight));
     }
     scrollArea->setFixedHeight(scrollAreaHeight);
+
+    // The scroll bar lies over the edge of the body: a scrolled body keeps its width free (as Print and the result
+    // dialog of a tool)
+    if (body->layout() && bodyHeight > scrollAreaHeight)
+    {
+        const bool isRightToLeft = box->isRightToLeft();
+        const int extent = PDFAppPanelWidgets::SCROLL_BAR_EXTENT;
+        body->layout()->setContentsMargins(isRightToLeft ? extent : 0, 0, isRightToLeft ? 0 : extent, 0);
+    }
 
     if (box->isVisible() && box->layout())
     {
