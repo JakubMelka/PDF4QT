@@ -132,7 +132,7 @@ SettingsDialog::SettingsDialog(QWidget* parent, pdfplugin::DimensionsPluginSetti
         }
     });
 
-    setMinimumSize(pdf::PDFWidgetUtils::scaleDPI(this, QSize(640, 480)));
+    setMinimumSize(pdf::PDFWidgetUtils::scaleDPI(this, QSize(640, 623)));
     pdf::PDFWidgetUtils::style(this);
 }
 
