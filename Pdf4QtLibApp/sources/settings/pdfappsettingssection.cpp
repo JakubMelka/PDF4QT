@@ -384,6 +384,85 @@ QString PDFAppSettingsSectionInfo::getSubtitle() const
     return QCoreApplication::translate(PDFAppSettingsSectionRegistry::TRANSLATION_CONTEXT, subtitle);
 }
 
+QString PDFAppSettingsCustomRowInfo::getTitle() const
+{
+    return QCoreApplication::translate(context, title);
+}
+
+QString PDFAppSettingsCustomRowInfo::getDescription() const
+{
+    return description && *description ? QCoreApplication::translate(context, description) : QString();
+}
+
+std::vector<PDFAppSettingsCustomRowInfo> PDFAppSettingsSectionRegistry::createCustomRows()
+{
+    using Definitions = PDFSettingDefinitions;
+
+    constexpr const char* general = "pdf::PDFAppGeneralSettingsSection";
+    constexpr const char* colorModes = "pdf::PDFAppColorModesSettingsSection";
+    constexpr const char* security = "pdf::PDFAppSecuritySettingsSection";
+    constexpr const char* speech = "pdf::PDFAppSpeechSettingsSection";
+    constexpr const char* storage = "pdf::PDFAppStorageSettingsSection";
+
+    // The texts are the texts of the rows (the same source and context, translated once)
+    return
+    {
+        { Definitions::sectionGeneral(), PDFAppGeneralSettingsSection::getToolHistoryAnchor(), general,
+          QT_TRANSLATE_NOOP("pdf::PDFAppGeneralSettingsSection", "Tool history"),
+          QT_TRANSLATE_NOOP("pdf::PDFAppGeneralSettingsSection", "Counts of tools run one after another, used for the suggestions"),
+          { QStringLiteral("tool history"), QStringLiteral("clear history"), QStringLiteral("suggestions"), QStringLiteral("then continue with"), QStringLiteral("runs") } },
+        { Definitions::sectionGeneral(), PDFAppGeneralSettingsSection::getTextRecognitionAnchor(), general,
+          QT_TRANSLATE_NOOP("pdf::PDFAppGeneralSettingsSection", "Language models of text recognition"),
+          QT_TRANSLATE_NOOP("pdf::PDFAppGeneralSettingsSection", "The languages Recognize Text can read"),
+          { QStringLiteral("ocr"), QStringLiteral("recognize text"), QStringLiteral("language"), QStringLiteral("model"), QStringLiteral("tesseract"), QStringLiteral("scan") } },
+        { Definitions::sectionColorModes(), QStringLiteral("color-preview"), colorModes,
+          QT_TRANSLATE_NOOP("pdf::PDFAppColorModesSettingsSection", "Preview"),
+          QT_TRANSLATE_NOOP("pdf::PDFAppColorModesSettingsSection", "The page and the text in the custom colors"),
+          { QStringLiteral("preview"), QStringLiteral("sample"), QStringLiteral("custom colors") } },
+        { Definitions::sectionColorModes(), QStringLiteral("contrast"), colorModes,
+          QT_TRANSLATE_NOOP("pdf::PDFAppColorModesSettingsSection", "Contrast"),
+          QT_TRANSLATE_NOOP("pdf::PDFAppColorModesSettingsSection", "Text against the page"),
+          { QStringLiteral("contrast"), QStringLiteral("readability"), QStringLiteral("wcag") } },
+        { Definitions::sectionSecurity(), PDFAppSecuritySettingsSection::getCertificatesAnchor(), security,
+          QT_TRANSLATE_NOOP("pdf::PDFAppSecuritySettingsSection", "Trusted certificates"), "",
+          { QStringLiteral("remove"), QStringLiteral("certificates"), QStringLiteral("trusted"), QStringLiteral("signatures"), QStringLiteral("system store"), QStringLiteral("AATL") } },
+        { Definitions::sectionSpeech(), PDFAppSpeechSettingsSection::getPreviewAnchor(), speech,
+          QT_TRANSLATE_NOOP("pdf::PDFAppSpeechSettingsSection", "Preview"),
+          QT_TRANSLATE_NOOP("pdf::PDFAppSpeechSettingsSection", "Hear the current voice and settings"),
+          { QStringLiteral("preview"), QStringLiteral("sample"), QStringLiteral("play"), QStringLiteral("test"), QStringLiteral("speech") } },
+        { Definitions::sectionStorage(), QStringLiteral("location"), storage,
+          QT_TRANSLATE_NOOP("pdf::PDFAppStorageSettingsSection", "Location"), "",
+          { QStringLiteral("database"), QStringLiteral("file"), QStringLiteral("folder"), QStringLiteral("path") } },
+        { Definitions::sectionStorage(), QStringLiteral("state"), storage,
+          QT_TRANSLATE_NOOP("pdf::PDFAppStorageSettingsSection", "State"), "",
+          { QStringLiteral("portable"), QStringLiteral("memory"), QStringLiteral("read only"), QStringLiteral("database") } },
+        { Definitions::sectionStorage(), QStringLiteral("export"), storage,
+          QT_TRANSLATE_NOOP("pdf::PDFAppStorageSettingsSection", "Export settings"), "",
+          { QStringLiteral("backup"), QStringLiteral("export"), QStringLiteral("save"), QStringLiteral("copy") } },
+        { Definitions::sectionStorage(), QStringLiteral("import"), storage,
+          QT_TRANSLATE_NOOP("pdf::PDFAppStorageSettingsSection", "Import settings"), "",
+          { QStringLiteral("backup"), QStringLiteral("import"), QStringLiteral("restore") } }
+    };
+}
+
+const std::vector<PDFAppSettingsCustomRowInfo>& PDFAppSettingsSectionRegistry::getCustomRows()
+{
+    static const std::vector<PDFAppSettingsCustomRowInfo> rows = createCustomRows();
+    return rows;
+}
+
+QStringList PDFAppSettingsSectionRegistry::getCustomRowKeywords(const QString& sectionId, const QString& anchor)
+{
+    for (const PDFAppSettingsCustomRowInfo& row : getCustomRows())
+    {
+        if (row.sectionId == sectionId && row.anchor == anchor)
+        {
+            return row.keywords;
+        }
+    }
+    return QStringList();
+}
+
 std::vector<PDFAppSettingsSectionInfo> PDFAppSettingsSectionRegistry::createSections()
 {
     using Definitions = PDFSettingDefinitions;

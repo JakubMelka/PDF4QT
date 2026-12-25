@@ -140,7 +140,14 @@ private:
     void onDatabaseChanged(const QString& topic, const QString& key);
     void onEverythingChanged();
 
+    /// Shortcut the user has now for the command, empty = none. A page without the
+    /// registry of the commands (no context) gives \p defaultShortcut.
+    QKeySequence getShortcut(const QString& commandId, const QKeySequence& defaultShortcut) const;
     QKeySequence getSearchShortcut() const;
+
+    /// Shows the present shortcuts in the side column: the row Search everywhere
+    /// (hidden without a shortcut) and the hint of the search in a document
+    void updateShortcuts();
 
     PDFAppSearchEngine m_engine;
     PDFAppSearchResults m_results;
@@ -152,6 +159,10 @@ private:
     QPointer<QWidget> m_content;
     QPointer<QWidget> m_sideColumn;
     QPointer<PDFAppParagraph> m_whatText;
+    QPointer<PDFAppParagraph> m_insideText;
+    QPointer<PDFAppCard> m_keyboardCard;
+    QPointer<QWidget> m_searchKeyRow;
+    QStringList m_searchKeys;
     QPointer<QButtonGroup> m_chipGroup;
     std::map<int, QPointer<QPushButton>> m_chips;
     QPointer<PDFAppCard> m_resultsCard;

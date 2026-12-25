@@ -388,7 +388,7 @@ void PDFAppStorageSettingsSection::finishContent()
     if (m_databaseGroup)
     {
         m_locationRow = new PDFAppSettingRow(tr("Location"), QString(), QStringLiteral("location"));
-        m_locationRow->setSearchKeywords({ QStringLiteral("database"), QStringLiteral("file"), QStringLiteral("folder"), QStringLiteral("path") });
+        m_locationRow->setSearchKeywords(PDFAppSettingsSectionRegistry::getCustomRowKeywords(getSectionId(), m_locationRow->getAnchor()));
         m_showInFolderButton = PDFAppPageWidgets::createButton(tr("Show in Folder"), QStringLiteral("show-in-folder"), false, nullptr);
         m_showInFolderButton->setObjectName(QStringLiteral("showInFolderButton"));
         connect(m_showInFolderButton.data(), &QPushButton::clicked, this, &PDFAppStorageSettingsSection::onShowInFolderClicked);
@@ -401,7 +401,7 @@ void PDFAppStorageSettingsSection::finishContent()
         }
 
         m_stateRow = new PDFAppSettingRow(tr("State"), QString(), QStringLiteral("state"));
-        m_stateRow->setSearchKeywords({ QStringLiteral("portable"), QStringLiteral("memory"), QStringLiteral("read only") });
+        m_stateRow->setSearchKeywords(PDFAppSettingsSectionRegistry::getCustomRowKeywords(getSectionId(), m_stateRow->getAnchor()));
         m_stateValue = new PDFAppStorageStateValue();
         m_stateRow->setControlWidget(m_stateValue);
         m_databaseGroup->addRow(m_stateRow);
@@ -412,7 +412,7 @@ void PDFAppStorageSettingsSection::finishContent()
     if (m_backupGroup)
     {
         m_exportRow = new PDFAppSettingRow(tr("Export settings"), QString(), QStringLiteral("export"));
-        m_exportRow->setSearchKeywords({ QStringLiteral("backup"), QStringLiteral("export"), QStringLiteral("save") });
+        m_exportRow->setSearchKeywords(PDFAppSettingsSectionRegistry::getCustomRowKeywords(getSectionId(), m_exportRow->getAnchor()));
         m_exportButton = PDFAppPageWidgets::createButton(tr("Export…"), QStringLiteral("export"), false, nullptr);
         m_exportButton->setObjectName(QStringLiteral("exportButton"));
         connect(m_exportButton.data(), &QPushButton::clicked, this, &PDFAppStorageSettingsSection::onExportClicked);
@@ -420,7 +420,7 @@ void PDFAppStorageSettingsSection::finishContent()
         m_backupGroup->addRow(m_exportRow);
 
         m_importRow = new PDFAppSettingRow(tr("Import settings"), QString(), QStringLiteral("import"));
-        m_importRow->setSearchKeywords({ QStringLiteral("backup"), QStringLiteral("import"), QStringLiteral("restore") });
+        m_importRow->setSearchKeywords(PDFAppSettingsSectionRegistry::getCustomRowKeywords(getSectionId(), m_importRow->getAnchor()));
         m_importButton = PDFAppPageWidgets::createButton(tr("Import…"), QStringLiteral("import"), false, nullptr);
         m_importButton->setObjectName(QStringLiteral("importButton"));
         connect(m_importButton.data(), &QPushButton::clicked, this, &PDFAppStorageSettingsSection::onImportClicked);

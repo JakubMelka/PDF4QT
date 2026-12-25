@@ -27,9 +27,7 @@
 #include "pdfapppagenotfound.h"
 #include "pdfapptab.h"
 #include "pdfdatabasenotifier.h"
-#include "pdfrecentrepository.h"
 #include "pdfshortcutrepository.h"
-#include "pdfsupportvideocatalog.h"
 
 #include "pdfdocumenttoolsearch.h"
 
@@ -196,7 +194,7 @@ QWidget* PDFAppSearchPage::createSideColumn(QWidget* parent)
     keyboardLayout->addWidget(new PDFAppSectionHeader(tr("Keyboard"), keyboard));
     PDFAppCard* keyboardCard = new PDFAppCard(QMargins(17, 9, 17, 9), 0, keyboard);
     keyboardCard->setObjectName(QStringLiteral("searchKeyboardCard"));
-    keyboardCard->getLayout()->addWidget(createKeyRow(PDFAppKeyCap::getKeyNames(getSearchShortcut()), tr("Search everywhere"), keyboardCard));
+    m_keyboardCard = keyboardCard;
     keyboardCard->getLayout()->addWidget(createKeyRow({ QString(QChar(0x2191)), QString(QChar(0x2193)) }, tr("Move between results"), keyboardCard));
     keyboardCard->getLayout()->addWidget(createKeyRow({ PDFAppSearchPainter::getEnterKeyText() }, tr("Open the selected result"), keyboardCard));
     keyboardCard->getLayout()->addWidget(createKeyRow(PDFAppSearchPainter::getShowAllKeys(), tr("Show all results"), keyboardCard));
@@ -215,23 +213,50 @@ QWidget* PDFAppSearchPage::createSideColumn(QWidget* parent)
     m_whatText = new PDFAppParagraph(PDFThemeFonts::getFont(QFont::Normal, 12), 17, PDFThemeColors::TextSecondary, searchedCard);
     m_whatText->setObjectName(QStringLiteral("searchWhatText"));
     updateWhatText(false);
-    PDFAppParagraph* inside = new PDFAppParagraph(PDFThemeFonts::getFont(QFont::Normal, 12), 17, PDFThemeColors::TextMuted, searchedCard);
-    inside->setObjectName(QStringLiteral("searchInsideText"));
-    inside->setText(tr("To find text inside a document, open it and press Ctrl+F."));
+    m_insideText = new PDFAppParagraph(PDFThemeFonts::getFont(QFont::Normal, 12), 17, PDFThemeColors::TextMuted, searchedCard);
+    m_insideText->setObjectName(QStringLiteral("searchInsideText"));
     searchedCard->getLayout()->addWidget(m_whatText);
-    searchedCard->getLayout()->addWidget(inside);
+    searchedCard->getLayout()->addWidget(m_insideText);
     searchedLayout->addWidget(searchedCard);
     layout->addWidget(searched);
     layout->addStretch(1);
+    updateShortcuts();
     return side;
+}
+
+void PDFAppSearchPage::updateShortcuts()
+{
+    if (m_insideText)
+    {
+        const QString findShortcut = getShortcut(PDFAppCommands::find(), QKeySequence(Qt::CTRL | Qt::Key_F)).toString(QKeySequence::NativeText);
+        m_insideText->setText(findShortcut.isEmpty() ? tr("To find text inside a document, open it and use the search field of its toolbar.")
+                                                     : tr("To find text inside a document, open it and press %1.").arg(findShortcut));
+    }
+
+    // The first row of the card: built again with the other keys, none without a shortcut
+    const QStringList keys = PDFAppKeyCap::getKeyNames(getSearchShortcut());
+    if (m_keyboardCard && keys != m_searchKeys)
+    {
+        PDFAppPageRebuild::retireWidget(m_searchKeyRow.data());
+        m_searchKeyRow = nullptr;
+        m_searchKeys = keys;
+        if (!keys.isEmpty())
+        {
+            m_searchKeyRow = createKeyRow(keys, tr("Search everywhere"), m_keyboardCard);
+            m_keyboardCard->getLayout()->insertWidget(0, m_searchKeyRow);
+
+            // Also the first child: assistive technologies read the rows in this order
+            m_searchKeyRow->lower();
+        }
+    }
 }
 
 void PDFAppSearchPage::updateWhatText(bool areVideosSearched)
 {
     if (m_whatText)
     {
-        m_whatText->setText(areVideosSearched ? tr("Tools, commands of the menus and toolbars, settings, the documents you opened or pinned, and the user manual and video tutorials.")
-                                              : tr("Tools, commands of the menus and toolbars, settings, the documents you opened or pinned, and the user manual."));
+        m_whatText->setText(areVideosSearched ? tr("Tools, commands of the menus and toolbars, settings, pages of PDF4QT, the documents you opened or pinned, and the user manual and video tutorials.")
+                                              : tr("Tools, commands of the menus and toolbars, settings, pages of PDF4QT, the documents you opened or pinned, and the user manual."));
     }
 }
 
@@ -284,22 +309,31 @@ QWidget* PDFAppSearchPage::createEmptyState(QWidget* parent)
     hintsLayout->setSpacing(PDFAppSearchPainter::KEY_GAP);
     hintsLayout->addWidget(new PDFAppKeyCap(tr("Esc"), hints));
     hintsLayout->addWidget(PDFAppPageWidgets::createLabel(tr("clear the search"), QFont::Normal, 11, PDFThemeColors::TextMuted, hints));
-    hintsLayout->addSpacing(10);
-    for (const QString& key : PDFAppKeyCap::getKeyNames(getSearchShortcut()))
+    const QStringList searchKeys = PDFAppKeyCap::getKeyNames(getSearchShortcut());
+    if (!searchKeys.isEmpty())
     {
-        hintsLayout->addWidget(new PDFAppKeyCap(key, hints));
+        hintsLayout->addSpacing(10);
+        for (const QString& key : searchKeys)
+        {
+            hintsLayout->addWidget(new PDFAppKeyCap(key, hints));
+        }
+        hintsLayout->addWidget(PDFAppPageWidgets::createLabel(tr("search everywhere"), QFont::Normal, 11, PDFThemeColors::TextMuted, hints));
     }
-    hintsLayout->addWidget(PDFAppPageWidgets::createLabel(tr("search everywhere"), QFont::Normal, 11, PDFThemeColors::TextMuted, hints));
     layout->addWidget(hints, 0, Qt::AlignHCenter);
     return state;
 }
 
 QKeySequence PDFAppSearchPage::getSearchShortcut() const
 {
+    return getShortcut(PDFAppCommands::search(), QKeySequence(Qt::CTRL | Qt::Key_K));
+}
+
+QKeySequence PDFAppSearchPage::getShortcut(const QString& commandId, const QKeySequence& defaultShortcut) const
+{
     PDFAppContext* context = getContext();
     if (!context || !context->getCommandRegistry())
     {
-        return QKeySequence(Qt::CTRL | Qt::Key_K);
+        return defaultShortcut;
     }
 
     PDFAppCommandRegistry::UserShortcuts shortcuts;
@@ -307,7 +341,7 @@ QKeySequence PDFAppSearchPage::getSearchShortcut() const
     {
         shortcuts = context->getShortcuts().getShortcuts();
     }
-    return context->getCommandRegistry()->getActiveShortcut(PDFAppCommands::search(), shortcuts);
+    return context->getCommandRegistry()->getActiveShortcut(commandId, shortcuts);
 }
 
 bool PDFAppSearchPage::setRoute(const PDFAppRoute& route)
@@ -349,7 +383,7 @@ QString PDFAppSearchPage::getHeaderSubtitle() const
 {
     if (m_results.isEmptyQuery)
     {
-        return tr("Type in the search field to find tools, commands, settings, documents and help.");
+        return tr("Type in the search field to find tools, commands, settings, pages, documents and help.");
     }
 
     const QString text = PDFAppSearchEngine::getVisibleText(m_results.text, PDFAppSearchPageHelper::MAXIMUM_SHOWN_TEXT);
@@ -366,10 +400,10 @@ QString PDFAppSearchPage::getHeaderSubtitle() const
 
     if (count <= 0)
     {
-        return tr("No results for “%1” in tools, commands, settings, documents and help.").arg(text);
+        return tr("No results for “%1” in tools, commands, settings, pages, documents and help.").arg(text);
     }
-    return count == 1 ? tr("1 result for “%1” in tools, commands, settings, documents and help.").arg(text)
-                      : tr("%Ln results for “%1” in tools, commands, settings, documents and help.", nullptr, count).arg(text);
+    return count == 1 ? tr("1 result for “%1” in tools, commands, settings, pages, documents and help.").arg(text)
+                      : tr("%Ln results for “%1” in tools, commands, settings, pages, documents and help.", nullptr, count).arg(text);
 }
 
 void PDFAppSearchPage::setCurrentTime(const QDateTime& now)
@@ -387,6 +421,7 @@ void PDFAppSearchPage::refresh()
     m_results = m_engine.search(m_searchText, searchData);
 
     updateWhatText(searchData.includeVideos);
+    updateShortcuts();
     rebuildResults();
     updateChips();
 
@@ -439,7 +474,7 @@ void PDFAppSearchPage::rebuildResults()
         if (m_results.isEmptyQuery)
         {
             m_emptyTitle->setText(tr("Search everything"));
-            m_emptyText->setText(tr("Type a word in the search field to find tools, commands, settings, documents and the user manual."));
+            m_emptyText->setText(tr("Type a word in the search field to find tools, commands, settings, pages, documents and the user manual."));
             m_searchManualButton->hide();
         }
         else
@@ -710,7 +745,7 @@ void PDFAppSearchPage::performScheduledRefresh()
 
 void PDFAppSearchPage::onDatabaseChanged(const QString& topic, const QString& key)
 {
-    if (topic == PDFRecentRepository::getFileTopic() || topic == PDFShortcutRepository::getTopic() || PDFSupportVideoCatalog::isOfferChange(topic, key))
+    if (PDFAppSearchData::isDataChange(topic, key))
     {
         scheduleRefresh();
     }
@@ -819,6 +854,10 @@ void PDFAppSearchPage::changeEvent(QEvent* event)
         m_chipGroup = nullptr;
         m_sideColumn = nullptr;
         m_whatText = nullptr;
+        m_insideText = nullptr;
+        m_keyboardCard = nullptr;
+        m_searchKeyRow = nullptr;
+        m_searchKeys.clear();
         m_resultsCard = nullptr;
         m_resultsContent = nullptr;
         m_emptyState = nullptr;

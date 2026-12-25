@@ -2,11 +2,11 @@
 title: Search everything
 category: getting-started
 order: 30
-summary: One search field for tools, commands, settings, documents and the user manual, and the search for a word in a document.
+summary: One search field for tools, commands, settings, pages, documents and the user manual, and the search for a word in a document.
 keywords: search, find, ctrl+k, ctrl+enter, ctrl+f, f3, command, results, quick search, search in document, find in document, find a word, find text, regular expression, regex, wildcards, whole words, match case, no results
 related: /help/keyboard-shortcuts, /help/settings, /help/annotations, /help/tool-convert-ocr
 ---
-PDF4QT has two searches. **Ctrl+K** looks through the application: tools, commands, settings, your documents and this manual. **Ctrl+F** looks for a text in the open document, see [Search in a document](#search-in-a-document).
+PDF4QT has two searches. **Ctrl+K** looks through the application: tools, commands, settings, pages, your documents and this manual. **Ctrl+F** looks for a text in the open document, see [Search in a document](#search-in-a-document).
 
 The field of the first one, *Search tools, documents, or help…*, is at the top right of the pages of the Home tab and of the Help tab.
 
@@ -16,9 +16,12 @@ The field of the first one, *Search tools, documents, or help…*, is at the top
 | --- | --- |
 | Tools | The tools of the catalog by their names, descriptions and keywords |
 | Commands | Commands of the window with their shortcuts, for example *New tab*. A click runs the command. Commands of a document, for example *Print…*, are not listed here: use the toolbar in the tab of the document. All shortcuts are in [Settings › Shortcuts](/settings/shortcuts) |
-| Settings | Single settings; a result opens its section and scrolls to the setting |
+| Settings | Single settings and the other rows of Settings, for example *Tool history*; a result opens its section and scrolls to the row |
+| Pages | The pages of PDF4QT, for example *Recent*, *What's New*, *About* or *Support*, the sections of Settings and your [collections of tools](/help/tool-collections). A page is found also by words that say what it is for: *version* finds *About*, *bug* finds *Support* |
 | Documents | Your recent and pinned documents, by their names and folders – not by the text inside them |
 | Help | Topics and sections of this manual |
+
+The results keep this order of the groups. Only when you type the whole name of a page, for example *about*, the pages come first, so **Enter** opens the page. A tool, a command or a setting of the same name stays above the page: *open* offers the command *Open…* first.
 
 ## Use the search
 

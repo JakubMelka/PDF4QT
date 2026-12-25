@@ -498,18 +498,18 @@ PDFAppSidebar::PDFAppSidebar(PDFAppContext* context, QWidget* parent) :
     m_navigation = new PDFNavList(PDFNavItem::Kind::Home, this);
     m_navigation->setObjectName(QStringLiteral("navigation"));
     m_navigation->setAccessibleName(tr("Navigation"));
-    m_navigation->addItem(tr("Home"), QStringLiteral("home"));
-    m_navigation->addItem(tr("Open"), QStringLiteral("folder"));
-    m_navigation->addItem(tr("Recent"), QStringLiteral("clock"));
-    m_navigation->addItem(tr("Tools"), QStringLiteral("tools"));
-    m_navigation->addItem(tr("AI"), QStringLiteral("ai"));
+    m_navigation->addItem(tr("Home"), getIconName(PDFAppNavItem::Home));
+    m_navigation->addItem(tr("Open"), getIconName(PDFAppNavItem::Open));
+    m_navigation->addItem(tr("Recent"), getIconName(PDFAppNavItem::Recent));
+    m_navigation->addItem(tr("Tools"), getIconName(PDFAppNavItem::Tools));
+    m_navigation->addItem(tr("AI"), getIconName(PDFAppNavItem::Ai));
     m_navigation->addGroup();
-    m_navigation->addItem(tr("What's New"), QStringLiteral("gift"));
-    m_navigation->addItem(tr("About"), QStringLiteral("info"));
-    m_navigation->addItem(tr("Support"), QStringLiteral("headphones"));
-    m_navigation->addItem(tr("Sponsor"), QStringLiteral("heart"));
+    m_navigation->addItem(tr("What's New"), getIconName(PDFAppNavItem::WhatsNew));
+    m_navigation->addItem(tr("About"), getIconName(PDFAppNavItem::About));
+    m_navigation->addItem(tr("Support"), getIconName(PDFAppNavItem::Support));
+    m_navigation->addItem(tr("Sponsor"), getIconName(PDFAppNavItem::Sponsor));
     m_navigation->addGroup();
-    m_navigation->addItem(tr("Settings"), QStringLiteral("settings"));
+    m_navigation->addItem(tr("Settings"), getIconName(PDFAppNavItem::Settings));
     m_navigation->setCurrentIndex(-1);
 
     // The navigation scrolls in a low window, the logo and the switch stay
@@ -605,6 +605,36 @@ PDFAppRoute PDFAppSidebar::getRoute(PDFAppNavItem item)
             break;
     }
     return PDFAppRoute();
+}
+
+QString PDFAppSidebar::getIconName(PDFAppNavItem item)
+{
+    switch (item)
+    {
+        case PDFAppNavItem::Home:
+            return QStringLiteral("home");
+        case PDFAppNavItem::Open:
+            return QStringLiteral("folder");
+        case PDFAppNavItem::Recent:
+            return QStringLiteral("clock");
+        case PDFAppNavItem::Tools:
+            return QStringLiteral("tools");
+        case PDFAppNavItem::Ai:
+            return QStringLiteral("ai");
+        case PDFAppNavItem::WhatsNew:
+            return QStringLiteral("gift");
+        case PDFAppNavItem::About:
+            return QStringLiteral("info");
+        case PDFAppNavItem::Support:
+            return QStringLiteral("headphones");
+        case PDFAppNavItem::Sponsor:
+            return QStringLiteral("heart");
+        case PDFAppNavItem::Settings:
+            return QStringLiteral("settings");
+        case PDFAppNavItem::None:
+            break;
+    }
+    return QString();
 }
 
 int PDFAppSidebar::getSchemeIndex(const QString& colorScheme)

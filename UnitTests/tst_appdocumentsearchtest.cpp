@@ -1523,6 +1523,23 @@ void AppDocumentSearchTest::searchTab()
     QCOMPARE(panel->getEmptyState()->getTitle(), QStringLiteral("No search yet"));
     QCOMPARE(panel->getEmptyState()->getText(), QStringLiteral("Press Ctrl+F, type what to find and press Enter. The results appear here."));
     QTRY_VERIFY(field->hasFocus());
+    QCOMPARE(panel->getNextButton()->toolTip(), QStringLiteral("Next result (F3)"));
+    QCOMPARE(panel->getPreviousButton()->toolTip(), QStringLiteral("Previous result (Shift+F3)"));
+
+    // The texts name the keys the user has set, at once in the open panel; a removed key is not named
+    QVERIFY(!fixture.context->getShortcuts().setShortcut(pdf::PDFAppCommands::find(), QStringLiteral("Ctrl+Alt+J")).isError());
+    QVERIFY(!fixture.context->getShortcuts().setShortcut(pdf::PDFAppCommands::findNext(), QString()).isError());
+    fixture.settle();
+    QCOMPARE(panel->getEmptyState()->getText(), QStringLiteral("Press Ctrl+Alt+J, type what to find and press Enter. The results appear here."));
+    QCOMPARE(panel->getNextButton()->toolTip(), QStringLiteral("Next result"));
+    QVERIFY(!fixture.context->getShortcuts().setShortcut(pdf::PDFAppCommands::find(), QString()).isError());
+    fixture.settle();
+    QCOMPARE(panel->getEmptyState()->getText(), QStringLiteral("Type what to find into the search field of the toolbar and press Enter. The results appear here."));
+    QVERIFY(!fixture.context->getShortcuts().resetShortcut(pdf::PDFAppCommands::find()).isError());
+    QVERIFY(!fixture.context->getShortcuts().resetShortcut(pdf::PDFAppCommands::findNext()).isError());
+    fixture.settle();
+    QCOMPARE(panel->getEmptyState()->getText(), QStringLiteral("Press Ctrl+F, type what to find and press Enter. The results appear here."));
+    QCOMPARE(panel->getNextButton()->toolTip(), QStringLiteral("Next result (F3)"));
 
     // Another tab unchecks it
     sidebar->getTabButton(Ids::thumbnails())->click();

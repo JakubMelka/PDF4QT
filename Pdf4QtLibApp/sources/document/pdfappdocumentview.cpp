@@ -1625,6 +1625,7 @@ void PDFAppDocumentView::onDatabaseChanged(const QString& topic, const QString& 
     if (topic == PDFShortcutRepository::getTopic())
     {
         updateCanvasShortcuts();
+        Q_EMIT userShortcutsChanged();
     }
     else if (topic == PDFSettingsRepository::getTopic())
     {
@@ -1636,6 +1637,7 @@ void PDFAppDocumentView::onEverythingChanged()
 {
     updateCanvasShortcuts();
     scheduleApplySettings();
+    Q_EMIT userShortcutsChanged();
 }
 
 void PDFAppDocumentView::scheduleApplySettings()

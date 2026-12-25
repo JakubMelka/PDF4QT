@@ -87,6 +87,9 @@ protected:
 
 private:
     void retranslate();
+
+    /// The texts, which name a shortcut, by the keys the user has set
+    void updateShortcutTexts();
     void updateState();
     void updateOptions();
     void onOptionToggled(bool checked);
@@ -112,6 +115,7 @@ private:
     QPointer<PDFListView> m_listView;
     QPointer<PDFSearchResultDelegate> m_delegate;
     QPointer<PDFLabel> m_noteLabel;
+    QMetaObject::Connection m_shortcutConnection;   ///< PDFAppDocumentView::userShortcutsChanged of the current view
     bool m_isUpdating = false;
     bool m_isRowChangeQueued = false;
 };

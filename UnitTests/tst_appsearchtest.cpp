@@ -38,13 +38,19 @@
 #include "pdfapphelpcatalog.h"
 #include "pdfappmainwindow.h"
 #include "pdfappnavigator.h"
+#include "pdfapppagelayout.h"
 #include "pdfapppagenotfound.h"
 #include "pdfapproute.h"
+#include "pdfapproutetable.h"
 #include "pdfappsearchengine.h"
 #include "pdfappsearchpage.h"
+#include "pdfappsearchpagecatalog.h"
 #include "pdfappsearchwidgets.h"
 #include "pdfappsettingrow.h"
+#include "pdfappsettingspage.h"
+#include "pdfappsettingssection.h"
 #include "pdfapptab.h"
+#include "pdfapptoolcollections.h"
 #include "pdfappworkspace.h"
 #include "pdfdatabase.h"
 #include "pdfdatabasenotifier.h"
@@ -55,6 +61,7 @@
 #include "pdfsettingdefinitions.h"
 #include "pdfshortcutrepository.h"
 #include "pdfsupportvideocatalog.h"
+#include "pdftoolcollectionrepository.h"
 #include "pdftoolstartpage.h"
 
 #include "pdfaccenthue.h"
@@ -62,6 +69,7 @@
 #include "pdfmessagebox.h"
 #include "pdfstylepainter.h"
 #include "pdfthemecolors.h"
+#include "pdfthemeiconengine.h"
 #include "pdfthememanager.h"
 #include "pdfwidgetstyle.h"
 #include "pdfwidgetstyleproperties.h"
@@ -468,6 +476,7 @@ private slots:
     void popupWithoutAnchorAndShadow();
     void popupShowAllPressedOutside();
     void popupKeysWithoutPopup();
+    void popupStartsAtFirstResult();
     void popupPressOnWindow();
     void popupEventsOnce();
     void preparedDocumentFields();
@@ -484,6 +493,21 @@ private slots:
     void popupHelpKey();
     void popupFooterHints();
     void pageKeyboardShowAll();
+
+    // Pages of the application (group Pages) and the rows of Settings without a value
+    void pagesOfRouteTable();
+    void pagesFound_data();
+    void pagesFound();
+    void pagesOpenTheirPage();
+    void pagesOrder();
+    void pagesOneTargetOnce_data();
+    void pagesOneTargetOnce();
+    void pagesTranslations();
+    void pagesCollectionsOfUser();
+    void pagesOpenAsNavigation();
+    void customSettingRows();
+    void pageShowsUserShortcuts();
+    void screenshotsPages();
 };
 
 void AppSearchTest::initTestCase()
@@ -841,7 +865,7 @@ void AppSearchTest::editDistance()
 
 void AppSearchTest::groups()
 {
-    QCOMPARE(pdf::PDFAppSearchGroups::getGroups().size(), size_t(5));
+    QCOMPARE(pdf::PDFAppSearchGroups::getGroups().size(), size_t(6));
     for (const pdf::PDFAppSearchGroup group : pdf::PDFAppSearchGroups::getGroups())
     {
         const QString id = pdf::PDFAppSearchGroups::getId(group);
@@ -1085,7 +1109,7 @@ void AppSearchTest::engineRanking()
     QCOMPARE(int(all.size()), pdf::PDFAppSearchEngine::MAXIMUM_GROUP_RESULTS + 20);
     QCOMPARE(pdf::PDFAppDocumentSearchProvider().getGroup(), pdf::PDFAppSearchGroup::Documents);
     QCOMPARE(manyResults.getTotalCount(), manyResults.getCount(pdf::PDFAppSearchGroup::Documents) + manyResults.getCount(pdf::PDFAppSearchGroup::Tools) +
-                                             manyResults.getCount(pdf::PDFAppSearchGroup::Help));
+                                             manyResults.getCount(pdf::PDFAppSearchGroup::Pages) + manyResults.getCount(pdf::PDFAppSearchGroup::Help));
 }
 
 void AppSearchTest::engineEmptyAndHostile_data()
@@ -1121,7 +1145,7 @@ void AppSearchTest::engineEmptyAndHostile()
     const pdf::PDFAppSearchResults results = engine.search(text, data);
     QCOMPARE(results.isEmptyQuery, isEmpty);
     QVERIFY(results.text.size() <= pdf::PDFSearchQuery::MAXIMUM_LENGTH);
-    QCOMPARE(results.groups.size(), size_t(5));
+    QCOMPARE(results.groups.size(), size_t(6));
     if (isEmpty)
     {
         QCOMPARE(results.getTotalCount(), 0);
@@ -1332,6 +1356,7 @@ void AppSearchTest::pageRoutes_data()
     QTest::newRow("text") << "/search?q=sign" << true << "";
     QTest::newRow("group") << "/search?q=sign&group=tools" << true << "tools";
     QTest::newRow("every group") << "/search?q=sign&group=help" << true << "help";
+    QTest::newRow("pages") << "/search?q=sign&group=pages" << true << "pages";
     QTest::newRow("empty text") << "/search?q=" << true << "";
     QTest::newRow("no text") << "/search" << true << "";
     QTest::newRow("invalid group") << "/search?q=sign&group=all" << false << "";
@@ -1377,7 +1402,7 @@ void AppSearchTest::pageStates()
     QVERIFY(page);
     QVERIFY(!page->getEmptyState());
     QVERIFY(!page->getRows().isEmpty());
-    QCOMPARE(page->getHeaderSubtitle(), QStringLiteral("%1 results for “sign” in tools, commands, settings, documents and help.").arg(page->getResults().getTotalCount()));
+    QCOMPARE(page->getHeaderSubtitle(), QStringLiteral("%1 results for “sign” in tools, commands, settings, pages, documents and help.").arg(page->getResults().getTotalCount()));
     QCOMPARE(page->getCurrentRow(), page->getRows().front());
 
     // No results (955:142130): the empty state, Search the User Manual opens the Help tab
@@ -1386,7 +1411,7 @@ void AppSearchTest::pageStates()
     QVERIFY(page);
     QVERIFY(page->getEmptyState());
     QVERIFY(page->getRows().isEmpty());
-    QCOMPARE(page->getHeaderSubtitle(), QStringLiteral("No results for “epub” in tools, commands, settings, documents and help."));
+    QCOMPARE(page->getHeaderSubtitle(), QStringLiteral("No results for “epub” in tools, commands, settings, pages, documents and help."));
     QVERIFY(page->getEmptyState()->findChild<pdf::PDFLabel*>(QStringLiteral("searchEmptyTitle"))->text() == QStringLiteral("No results for “epub”"));
     QVERIFY(page->getSearchManualButton());
     QVERIFY(page->getSearchManualButton()->isVisible());
@@ -1404,7 +1429,7 @@ void AppSearchTest::pageStates()
     QVERIFY(page);
     QVERIFY(page->getEmptyState());
     QVERIFY(!page->getSearchManualButton()->isVisible());
-    QCOMPARE(page->getHeaderSubtitle(), QStringLiteral("Type in the search field to find tools, commands, settings, documents and help."));
+    QCOMPARE(page->getHeaderSubtitle(), QStringLiteral("Type in the search field to find tools, commands, settings, pages, documents and help."));
 
     // A group without a result
     fixture.navigate(QStringLiteral("/search?q=merge&group=documents"));
@@ -1536,6 +1561,11 @@ void AppSearchTest::pageActivation_data()
     QTest::newRow("tool without page") << "scan to pdf" << int(pdf::PDFAppSearchGroup::Tools) << "convert.scan";
     QTest::newRow("setting") << "color scheme" << int(pdf::PDFAppSearchGroup::Settings) << pdf::PDFSettingKeys::colorScheme();
     QTest::newRow("ai") << "edit documents" << int(pdf::PDFAppSearchGroup::Settings) << "ai.edit-documents";
+    QTest::newRow("setting without a value") << "tool history" << int(pdf::PDFAppSearchGroup::Settings) << "general.tool-history";
+    QTest::newRow("page") << "sponsor" << int(pdf::PDFAppSearchGroup::Pages) << "/sponsor";
+    QTest::newRow("part of a page") << "third-party" << int(pdf::PDFAppSearchGroup::Pages) << "/about#third-party";
+    QTest::newRow("section") << "speech" << int(pdf::PDFAppSearchGroup::Pages) << "/settings/speech";
+    QTest::newRow("collection") << "fix a scan" << int(pdf::PDFAppSearchGroup::Pages) << "/tools?collection=fix-a-scan";
     QTest::newRow("help") << "portable" << int(pdf::PDFAppSearchGroup::Help) << "/help/portable-mode";
     QTest::newRow("video") << pdf::PDFSupportVideoCatalog::getVideos().front().getTitle() << int(pdf::PDFAppSearchGroup::Help)
                            << QStringLiteral("video:%1").arg(pdf::PDFSupportVideoCatalog::getVideos().front().getId());
@@ -1599,6 +1629,12 @@ void AppSearchTest::pageActivation()
             {
                 // Settings have their page (step 5): the section with the row
                 QVERIFY(!navigated.last().at(2).toBool());
+            }
+            else if (result.group == pdf::PDFAppSearchGroup::Pages)
+            {
+                // A page of the Home tab, never Page Not Found
+                QVERIFY(!navigated.last().at(2).toBool());
+                QCOMPARE(fixture.currentTab(), static_cast<pdf::PDFAppTab*>(fixture.homeTab()));
             }
             else
             {
@@ -3004,7 +3040,7 @@ void AppSearchTest::pageFocusAndCounts()
     fixture.navigate(QStringLiteral("/search?q=zyxwvu%20first"));
     pdf::PDFAppSearchPage* page = fixture.searchPage();
     QVERIFY(page);
-    QCOMPARE(page->getHeaderSubtitle(), QStringLiteral("1 result for “zyxwvu first” in tools, commands, settings, documents and help."));
+    QCOMPARE(page->getHeaderSubtitle(), QStringLiteral("1 result for “zyxwvu first” in tools, commands, settings, pages, documents and help."));
     fixture.navigate(QStringLiteral("/search?q=zyxwvu%20first&group=documents"));
     page = fixture.searchPage();
     QVERIFY(page);
@@ -3902,7 +3938,6 @@ void AppSearchTest::popupKeysWithoutPopup()
     QVERIFY(controller->isPopupOpen());
     QCOMPARE(fixture.popup()->getResults().text, QStringLiteral("mer"));
     QCOMPARE(fixture.popup()->getCurrentRow(), 0);
-    const pdf::PDFAppSearchResult previous = *fixture.popup()->getCurrentResult();
     QTest::keyClicks(fixture.field(), QStringLiteral("ge"));
     QVERIFY(controller->isSearchPending());
     QTest::keyClick(fixture.field(), Qt::Key_Down);
@@ -3910,20 +3945,11 @@ void AppSearchTest::popupKeysWithoutPopup()
     pdf::PDFAppSearchPopup* popup = fixture.popup();
     QCOMPARE(popup->getResults().text, QStringLiteral("merge"));
 
-    // The current result is the one of the shorter text (kept by its identity),
-    // the arrow has not moved it
-    int expectedRow = 0;
-    for (int row = 0; row < popup->getRowCount(); ++row)
-    {
-        if (popup->getRowResult(row)->group == previous.group && popup->getRowResult(row)->key == previous.key)
-        {
-            expectedRow = row;
-        }
-    }
-    QCOMPARE(popup->getCurrentRow(), expectedRow);
-    QVERIFY(popup->getRowCount() > expectedRow + 1);
+    // Another text starts at its first result, the arrow has not moved it
+    QCOMPARE(popup->getCurrentRow(), 0);
+    QVERIFY(popup->getRowCount() > 1);
     QTest::keyClick(fixture.field(), Qt::Key_Down);
-    QCOMPARE(popup->getCurrentRow(), expectedRow + 1);
+    QCOMPARE(popup->getCurrentRow(), 1);
 
     // Page keys and Up without the popup do nothing (the field keeps the text)
     QTest::keyClick(fixture.field(), Qt::Key_Escape);
@@ -3934,6 +3960,52 @@ void AppSearchTest::popupKeysWithoutPopup()
         QVERIFY(!controller->isPopupOpen());
         QVERIFY(!controller->isSearchPending());
         QCOMPARE(fixture.field()->text(), QStringLiteral("merge"));
+    }
+}
+
+void AppSearchTest::popupStartsAtFirstResult()
+{
+    // Enter opens the best result of the typed text, never the result of an older search, which is in the new results
+    // too: the page About is the first result of "about" and one of the next results of "version"
+    const QString aboutKey = pdf::PDFAppRoutes::about().toString();
+    auto findRow = [&aboutKey](const pdf::PDFAppSearchPopup* popup)
+    {
+        for (int row = 0; row < popup->getRowCount(); ++row)
+        {
+            if (popup->getRowResult(row)->group == pdf::PDFAppSearchGroup::Pages && popup->getRowResult(row)->key == aboutKey)
+            {
+                return row;
+            }
+        }
+        return -1;
+    };
+
+    for (const bool isClosed : { false, true })
+    {
+        SearchFixture fixture;
+        fixture.type(QStringLiteral("about"));
+        QVERIFY(fixture.controller()->isPopupOpen());
+        QCOMPARE(findRow(fixture.popup()), 0);
+        QCOMPARE(fixture.popup()->getCurrentRow(), 0);
+
+        if (isClosed)
+        {
+            QTest::keyClick(fixture.field(), Qt::Key_Escape);
+            QVERIFY(!fixture.controller()->isPopupOpen());
+        }
+        fixture.type(QStringLiteral("version"));
+        QVERIFY(fixture.controller()->isPopupOpen());
+        QVERIFY(findRow(fixture.popup()) > 0);
+        QCOMPARE(fixture.popup()->getCurrentRow(), 0);
+
+        // The same text in a popup opened again: the choice of the last time is forgotten
+        QTest::keyClick(fixture.field(), Qt::Key_Down);
+        QCOMPARE(fixture.popup()->getCurrentRow(), 1);
+        fixture.controller()->closePopup();
+        QTest::keyClick(fixture.field(), Qt::Key_Down);
+        QVERIFY(fixture.controller()->isPopupOpen());
+        QCOMPARE(fixture.popup()->getResults().text, QStringLiteral("version"));
+        QCOMPARE(fixture.popup()->getCurrentRow(), 0);
     }
 }
 
@@ -4468,6 +4540,605 @@ void AppSearchTest::pageKeyboardShowAll()
         }
     }
     QApplication::setLayoutDirection(Qt::LeftToRight);
+}
+
+// ------------------------------------------------- the pages of the application
+
+void AppSearchTest::pagesOfRouteTable()
+{
+    // Every route of the table is a page of the search, or it is left out with a reason:
+    // a new page of the application is never forgotten
+    const std::vector<pdf::PDFAppSearchablePage> pages = pdf::PDFAppSearchPageCatalog::getPages(pdf::PDFAppToolCollections::merge({}));
+    QStringList offeredPatterns;
+    QStringList offeredRoutes;
+    for (const pdf::PDFAppSearchablePage& page : pages)
+    {
+        offeredPatterns << page.pattern;
+        offeredRoutes << page.route.toString();
+    }
+
+    const pdf::PDFAppRouteTable table = pdf::PDFAppRouteTable::createDefault();
+    QVERIFY(!table.getEntries().empty());
+    for (const pdf::PDFAppRouteEntry& entry : table.getEntries())
+    {
+        const bool isOffered = offeredPatterns.contains(entry.pattern);
+        const bool isLeftOut = pdf::PDFAppSearchPageCatalog::isLeftOut(entry.pattern);
+        QVERIFY2(isOffered != isLeftOut, qPrintable(QStringLiteral("%1: offered %2, left out %3").arg(entry.pattern).arg(isOffered).arg(isLeftOut)));
+    }
+    for (const pdf::PDFAppSearchLeftOutRoute& route : pdf::PDFAppSearchPageCatalog::getLeftOutRoutes())
+    {
+        QVERIFY2(table.findEntry(QString::fromLatin1(route.pattern)), route.pattern);
+        QVERIFY2(QString::fromLatin1(route.reason).size() > 10, route.pattern);
+    }
+
+    // Every item of the navigation, with the icon of the item
+    for (int i = int(pdf::PDFAppNavItem::Home); i <= int(pdf::PDFAppNavItem::Settings); ++i)
+    {
+        const pdf::PDFAppNavItem item = static_cast<pdf::PDFAppNavItem>(i);
+        const qsizetype index = offeredRoutes.indexOf(pdf::PDFAppSidebar::getRoute(item).toString());
+        QVERIFY2(index >= 0, qPrintable(pdf::PDFAppSidebar::getRoute(item).toString()));
+        QCOMPARE(pages[size_t(index)].iconName, pdf::PDFAppSidebar::getIconName(item));
+    }
+    QVERIFY(pdf::PDFAppSidebar::getIconName(pdf::PDFAppNavItem::None).isEmpty());
+
+    // Every section of Settings the route accepts, with the icon of its navigation
+    const QStringList sections = table.findEntry(QStringLiteral("/settings/{section}"))->parameters.at(QStringLiteral("section")).getOptions();
+    QCOMPARE(sections.size(), 10);
+    for (const QString& section : sections)
+    {
+        const pdf::PDFAppSettingsSectionInfo* info = pdf::PDFAppSettingsSectionRegistry::findSection(section);
+        QVERIFY2(info, qPrintable(section));
+        const auto page = std::find_if(pages.cbegin(), pages.cend(), [&section](const pdf::PDFAppSearchablePage& candidate)
+                                       { return candidate.pattern == QLatin1String("/settings/{section}") && candidate.route == pdf::PDFAppRoutes::settings(section); });
+        QVERIFY2(page != pages.cend(), qPrintable(section));
+        QCOMPARE(page->title, info->getTitle());
+        QCOMPARE(page->iconName, info->iconName);
+    }
+
+    // Every page has its words: a subtitle, keywords and an icon that exists
+    for (const pdf::PDFAppSearchablePage& page : pages)
+    {
+        const QString route = page.route.toString();
+        QVERIFY2(page.route.isValid(), qPrintable(page.pattern));
+        QVERIFY2(!page.title.isEmpty() && page.titles.contains(page.title), qPrintable(route));
+        QVERIFY2(!page.subtitle.isEmpty(), qPrintable(route));
+        QVERIFY2(!page.keywords.isEmpty(), qPrintable(route));
+        QVERIFY2(pdf::PDFThemeIcons::hasIcon(page.iconName), qPrintable(route));
+    }
+}
+
+void AppSearchTest::pagesFound_data()
+{
+    QTest::addColumn<QString>("text");
+    QTest::addColumn<QString>("route");
+    QTest::addColumn<QString>("title");
+
+    // Each page by its title and by a word a user would type
+    const auto add = [](const char* titleText, const char* route, std::initializer_list<const char*> keywords)
+    {
+        QTest::newRow(titleText) << QString::fromUtf8(titleText) << QString::fromLatin1(route) << QString::fromUtf8(titleText);
+        for (const char* keyword : keywords)
+        {
+            QTest::newRow(qPrintable(QStringLiteral("%1 by %2").arg(QString::fromUtf8(titleText), QString::fromUtf8(keyword)))) << QString::fromUtf8(keyword) << QString::fromLatin1(route) << QString::fromUtf8(titleText);
+        }
+    };
+    add("Home", "/home", { "start page", "open-source" });
+    add("Open", "/open", { "browse", "folder" });
+    add("Recent", "/recent", { "history", "last files" });
+    add("Tools", "/tools", { "catalog", "category" });
+    add("Manage collections", "/tools/collections/prepare-for-sharing", { "workflow", "tool collections" });
+    add("New tool collection", "/tools/collections/new", { "create collection" });
+    add("Prepare for sharing", "/tools?collection=prepare-for-sharing", { });
+    add("AI", "/ai", { "mcp", "assistant" });
+    add("What's New", "/whats-new", { "release notes", "whats new", "changelog" });
+    add("About", "/about", { "version", "license", "libraries" });
+    add("Third-party libraries", "/about#third-party", { "licenses" });
+    add("Support", "/support", { "bug", "issue", "help", "feature request", "discussion", "community" });
+    add("Sponsor", "/sponsor", { "donate" });
+    add("Settings", "/settings/general", { "preferences", "options" });
+    add("General", "/settings/general", { "appearance" });
+    add("Viewing", "/settings/viewing", { "magnifier" });
+    add("Color modes", "/settings/color-modes", { "night" });
+    add("Editing", "/settings/editing", { "undo" });
+    add("Security", "/settings/security", { "certificates" });
+    add("Speech", "/settings/speech", { "text to speech" });
+    add("Shortcuts", "/settings/shortcuts", { "keyboard", "keys", "hotkeys" });
+    add("Color management", "/settings/color-management", { "icc" });
+    add("Advanced", "/settings/advanced", { "developer", "cache" });
+    add("Storage", "/settings/storage", { "database", "backup" });
+}
+
+void AppSearchTest::pagesFound()
+{
+    QFETCH(QString, text);
+    QFETCH(QString, route);
+    QFETCH(QString, title);
+
+    pdf::PDFAppSearchData data;
+    data.toolCollections = pdf::PDFAppToolCollections::merge({});
+    const pdf::PDFAppSearchResults results = pdf::PDFAppSearchEngine().search(text, data);
+    const pdf::PDFAppSearchResult* result = results.findResult(pdf::PDFAppSearchGroup::Pages, route);
+    QVERIFY(result);
+    QCOMPARE(result->title, title);
+    QCOMPARE(result->route.toString(), route);
+    QCOMPARE(result->action, pdf::PDFAppSearchResult::Action::Navigate);
+    QVERIFY(!result->subtitle.isEmpty());
+    if (text == title)
+    {
+        // The exact title is the best page
+        QCOMPARE(results.getGroup(pdf::PDFAppSearchGroup::Pages)->results.front().key, route);
+        QVERIFY(result->isExactTitle);
+    }
+}
+
+void AppSearchTest::pagesOpenTheirPage()
+{
+    // Each result opens a page of the Home tab, which has the title and the subtitle of the result
+    SearchFixture fixture;
+    const pdf::PDFAppSearchData data = pdf::PDFAppSearchData::load(fixture.context.get());
+    QCOMPARE(int(data.toolCollections.size()), 7);
+
+    QSignalSpy navigated(fixture.navigator(), &pdf::PDFAppNavigator::navigated);
+    for (const pdf::PDFAppSearchablePage& page : pdf::PDFAppSearchPageCatalog::getPages(data.toolCollections))
+    {
+        const QString route = page.route.toString();
+        navigated.clear();
+        fixture.navigate(route);
+        QVERIFY2(!navigated.isEmpty(), qPrintable(route));
+        QVERIFY2(!navigated.last().at(2).toBool(), qPrintable(route));
+        QCOMPARE(navigated.last().at(1).value<pdf::PDFAppRoute>().toString(), route);
+        QCOMPARE(fixture.currentTab(), static_cast<pdf::PDFAppTab*>(fixture.homeTab()));
+
+        const pdf::PDFAppPage* shown = fixture.currentPage();
+        QVERIFY2(shown, qPrintable(route));
+        if (const pdf::PDFAppSettingsPage* settings = qobject_cast<const pdf::PDFAppSettingsPage*>(shown))
+        {
+            if (page.pattern == QLatin1String("/settings/{section}"))
+            {
+                QCOMPARE(page.title, settings->getSectionHeader()->getTitleLabel()->text());
+                QCOMPARE(page.subtitle, QStringLiteral("Settings · ") + settings->getSectionHeader()->getSubtitleLabel()->text());
+            }
+            else
+            {
+                QCOMPARE(page.title, QStringLiteral("Settings"));
+            }
+            continue;
+        }
+
+        if (page.route.getQueryItems().isEmpty() && page.route.getFragment().isEmpty())
+        {
+            QVERIFY2(page.pattern == QLatin1String("/tools/collections/new") || page.title == shown->getTitle(), qPrintable(route));
+            QCOMPARE(page.subtitle, shown->getHeaderSubtitle());
+        }
+    }
+}
+
+void AppSearchTest::pagesOrder()
+{
+    pdf::PDFAppCommandRegistry commands;
+    pdf::PDFAppCommands::registerBuiltinCommands(&commands);
+    pdf::PDFSettingRegistry settings;
+    pdf::PDFSettingDefinitions::registerBuiltinDefinitions(&settings);
+    pdf::PDFAppSearchData data = SearchTestHelper::createData(&commands, &settings);
+    data.toolCollections = pdf::PDFAppToolCollections::merge({});
+    const pdf::PDFAppSearchEngine engine;
+
+    const auto groupOrder = [](const pdf::PDFAppSearchResults& results)
+    {
+        QStringList groups;
+        for (const pdf::PDFAppSearchGroupResults& group : results.groups)
+        {
+            groups << pdf::PDFAppSearchGroups::getId(group.group);
+        }
+        return groups;
+    };
+    const QStringList fixedOrder = { QStringLiteral("tools"), QStringLiteral("commands"), QStringLiteral("settings"), QStringLiteral("pages"), QStringLiteral("documents"), QStringLiteral("help") };
+    const QStringList pagesFirst = { QStringLiteral("pages"), QStringLiteral("tools"), QStringLiteral("commands"), QStringLiteral("settings"), QStringLiteral("documents"), QStringLiteral("help") };
+
+    // The exact title of a page is the first result, before the weaker matches of the
+    // groups which are above it otherwise
+    for (const QString& text : { QStringLiteral("security"), QStringLiteral("settings"), QStringLiteral("Storage"), QStringLiteral("color modes") })
+    {
+        const pdf::PDFAppSearchResults results = engine.search(text, data);
+        QVERIFY2(results.getCount(pdf::PDFAppSearchGroup::Tools) + results.getCount(pdf::PDFAppSearchGroup::Commands) + results.getCount(pdf::PDFAppSearchGroup::Settings) > 0, qPrintable(text));
+        QCOMPARE(groupOrder(results), pagesFirst);
+        QCOMPARE(results.groups.front().results.front().title.compare(text, Qt::CaseInsensitive), 0);
+    }
+
+    // A keyword or the beginning of a title keeps the fixed order
+    for (const QString& text : { QStringLiteral("version"), QStringLiteral("secur"), QStringLiteral("merge"), QStringLiteral("zzzzzz") })
+    {
+        QCOMPARE(groupOrder(engine.search(text, data)), fixedOrder);
+    }
+
+    // An equal match stays above the page: the command Open…, a tool and a setting
+    // with the name of a collection of the user
+    const pdf::PDFAppSearchResults open = engine.search(QStringLiteral("open"), data);
+    QCOMPARE(groupOrder(open), fixedOrder);
+    QCOMPARE(open.getGroup(pdf::PDFAppSearchGroup::Commands)->results.front().key, pdf::PDFAppCommands::open());
+    QCOMPARE(open.getGroup(pdf::PDFAppSearchGroup::Pages)->results.front().key, QStringLiteral("/open"));
+    for (const QString& name : { QStringLiteral("Merge"), QStringLiteral("Color scheme") })
+    {
+        pdf::PDFAppToolCollection collection;
+        collection.routeId = QStringLiteral("custom-1");
+        collection.name = name;
+        collection.iconName = QStringLiteral("star");
+        pdf::PDFAppSearchData named = data;
+        named.toolCollections = { collection };
+        const pdf::PDFAppSearchResults results = engine.search(name, named);
+        QVERIFY(results.getGroup(pdf::PDFAppSearchGroup::Pages)->results.front().isExactTitle);
+        QCOMPARE(groupOrder(results), fixedOrder);
+    }
+
+    // The version of the application is on About, not in the list of the changes
+    QCOMPARE(engine.search(QStringLiteral("version"), data).getGroup(pdf::PDFAppSearchGroup::Pages)->results.front().key, QStringLiteral("/about"));
+
+    // The popup and the page show the groups in this order: Enter opens the page
+    SearchFixture fixture;
+    fixture.type(QStringLiteral("security"));
+    QVERIFY(fixture.controller()->isPopupOpen());
+    QCOMPARE(fixture.popup()->getCurrentResult()->key, QStringLiteral("/settings/security"));
+    fixture.controller()->closePopup();
+    fixture.navigate(QStringLiteral("/search?q=security"));
+    QVERIFY(fixture.searchPage());
+    QCOMPARE(fixture.searchPage()->getRows().front()->getResult().key, QStringLiteral("/settings/security"));
+    fixture.type(QStringLiteral("merge"));
+    QCOMPARE(fixture.popup()->getCurrentResult()->key, QStringLiteral("pages.merge"));
+}
+
+void AppSearchTest::pagesOneTargetOnce_data()
+{
+    QTest::addColumn<QString>("text");
+    for (const char* text : { "settings", "general", "security", "settings general", "collection", "tool", "storage", "ai", "about", "help", "language", "pdf4qt", "database", "keyboard shortcuts" })
+    {
+        QTest::newRow(text) << QString::fromLatin1(text);
+    }
+}
+
+void AppSearchTest::pagesOneTargetOnce()
+{
+    // No target twice in any group: the routes as the navigation opens them
+    QFETCH(QString, text);
+
+    pdf::PDFSettingRegistry settings;
+    pdf::PDFSettingDefinitions::registerBuiltinDefinitions(&settings);
+    pdf::PDFAppSearchData data = SearchTestHelper::createData(nullptr, &settings);
+    data.toolCollections = pdf::PDFAppToolCollections::merge({});
+    const pdf::PDFAppRouteTable table = pdf::PDFAppRouteTable::createDefault();
+
+    const pdf::PDFAppSearchResults results = pdf::PDFAppSearchEngine().search(text, data);
+    QVERIFY(results.getCount(pdf::PDFAppSearchGroup::Pages) > 0);
+    QStringList targets;
+    for (const pdf::PDFAppSearchGroupResults& group : results.groups)
+    {
+        QCOMPARE(group.totalCount, int(group.results.size()));
+        for (const pdf::PDFAppSearchResult& result : group.results)
+        {
+            if (result.action != pdf::PDFAppSearchResult::Action::Navigate)
+            {
+                continue;
+            }
+            const pdf::PDFAppRouteMatch match = table.match(result.route);
+            const QString target = match.result == pdf::PDFAppRouteMatch::Result::Redirect ? match.redirectedRoute.toString() : result.route.toString();
+            QVERIFY2(!targets.contains(target), qPrintable(target));
+            targets << target;
+        }
+    }
+
+    // Settings and its first section open the same page: the one the user has typed
+    const pdf::PDFAppSearchResult* general = results.findResult(pdf::PDFAppSearchGroup::Pages, QStringLiteral("/settings/general"));
+    if (text == QLatin1String("settings"))
+    {
+        QVERIFY(general);
+        QCOMPARE(general->title, QStringLiteral("Settings"));
+    }
+    else if (text == QLatin1String("general"))
+    {
+        QVERIFY(general);
+        QCOMPARE(general->title, QStringLiteral("General"));
+    }
+}
+
+void AppSearchTest::pagesTranslations()
+{
+    // The titles, the subtitles and the keywords are found in the language of the user
+    // interface and in English
+    SearchTestTranslator translator;
+    translator.entries.insert(qMakePair(QByteArray("pdf::PDFAppRouteTable"), QByteArray("About")), QStringLiteral("Über"));
+    translator.entries.insert(qMakePair(QByteArray("pdf::PDFAppSearchPageCatalog"), QByteArray("version, license, libraries, author, build, copyright, website")), QStringLiteral("Lizenz, Autor"));
+    translator.entries.insert(qMakePair(QByteArray("pdf::PDFAppSponsorPage"), QByteArray("PDF4QT is free and open source. Your support keeps it that way and gives it time to grow.")), QStringLiteral("Kostenlos und quelloffen"));
+    translator.entries.insert(qMakePair(QByteArray("pdf::PDFAppSettingsSectionRegistry"), QByteArray("Speech")), QStringLiteral("Sprachausgabe"));
+    translator.entries.insert(qMakePair(QByteArray("pdf::PDFAppGeneralSettingsSection"), QByteArray("Tool history")), QStringLiteral("Werkzeugverlauf"));
+    translator.entries.insert(qMakePair(QByteArray("pdf::PDFAppSettingsSectionRegistry"), QByteArray("General")), QStringLiteral("Allgemein"));
+    translator.entries.insert(qMakePair(QByteArray("pdf::PDFAppSearchPageCatalog"), QByteArray("How PDF4QT looks and works: all sections of the settings.")), QStringLiteral("Allgemein: alle Einstellungen"));
+    QVERIFY(QCoreApplication::installTranslator(&translator));
+
+    pdf::PDFSettingRegistry settings;
+    pdf::PDFSettingDefinitions::registerBuiltinDefinitions(&settings);
+    const pdf::PDFAppSearchData data = SearchTestHelper::createData(nullptr, &settings);
+    const pdf::PDFAppSearchEngine engine;
+    for (const QString& text : { QStringLiteral("uber"), QStringLiteral("about"), QStringLiteral("lizenz"), QStringLiteral("license") })
+    {
+        const pdf::PDFAppSearchResults results = engine.search(text, data);
+        const pdf::PDFAppSearchResult* about = results.findResult(pdf::PDFAppSearchGroup::Pages, QStringLiteral("/about"));
+        QVERIFY2(about, qPrintable(text));
+        QCOMPARE(about->title, QStringLiteral("Über"));
+    }
+    for (const QString& text : { QStringLiteral("quelloffen"), QStringLiteral("grow") })
+    {
+        const pdf::PDFAppSearchResults results = engine.search(text, data);
+        const pdf::PDFAppSearchResult* sponsor = results.findResult(pdf::PDFAppSearchGroup::Pages, QStringLiteral("/sponsor"));
+        QVERIFY2(sponsor, qPrintable(text));
+        QCOMPARE(sponsor->subtitle, QStringLiteral("Kostenlos und quelloffen"));
+    }
+    // Settings and General open one page: the better match is listed, also when it is the later one
+    const pdf::PDFAppSearchResults generalResults = engine.search(QStringLiteral("allgemein"), data);
+    const pdf::PDFAppSearchResult* general = generalResults.findResult(pdf::PDFAppSearchGroup::Pages, QStringLiteral("/settings/general"));
+    QVERIFY(general);
+    QCOMPARE(general->title, QStringLiteral("Allgemein"));
+    QCOMPARE(generalResults.getCount(pdf::PDFAppSearchGroup::Pages), 1);
+    QVERIFY(engine.search(QStringLiteral("sprachausgabe"), data).findResult(pdf::PDFAppSearchGroup::Pages, QStringLiteral("/settings/speech")));
+    QVERIFY(engine.search(QStringLiteral("speech"), data).findResult(pdf::PDFAppSearchGroup::Pages, QStringLiteral("/settings/speech")));
+    for (const QString& text : { QStringLiteral("werkzeugverlauf"), QStringLiteral("tool history") })
+    {
+        const pdf::PDFAppSearchResults results = engine.search(text, data);
+        const pdf::PDFAppSearchResult* row = results.findResult(pdf::PDFAppSearchGroup::Settings, QStringLiteral("general.tool-history"));
+        QVERIFY2(row, qPrintable(text));
+        QCOMPARE(row->title, QStringLiteral("Werkzeugverlauf"));
+    }
+    QCoreApplication::removeTranslator(&translator);
+}
+
+void AppSearchTest::pagesCollectionsOfUser()
+{
+    // A collection of the user is found by its name; an open page follows its changes
+    SearchFixture fixture;
+    fixture.navigate(QStringLiteral("/search?q=quarterly%20invoices"));
+    pdf::PDFAppSearchPage* page = fixture.searchPage();
+    QVERIFY(page);
+    QCOMPARE(page->getResults().getCount(pdf::PDFAppSearchGroup::Pages), 0);
+
+    pdf::PDFToolCollectionRepository repository(fixture.context->getDatabase());
+    qint64 id = 0;
+    QVERIFY(!repository.createCollection(QStringLiteral("Quarterly invoices"), QStringLiteral("star"), { QStringLiteral("pages.merge") }, &id).isError());
+    QTRY_COMPARE(page->getResults().getCount(pdf::PDFAppSearchGroup::Pages), 1);
+    const pdf::PDFAppSearchResult result = page->getResults().getGroup(pdf::PDFAppSearchGroup::Pages)->results.front();
+    QCOMPARE(result.title, QStringLiteral("Quarterly invoices"));
+    QCOMPARE(result.iconName, QStringLiteral("star"));
+    QCOMPARE(result.route.toString(), QStringLiteral("/tools?collection=custom-%1").arg(id));
+
+    // The open popup too
+    fixture.type(QStringLiteral("quarterly invoices"));
+    QCOMPARE(fixture.popup()->getResults().getCount(pdf::PDFAppSearchGroup::Pages), 1);
+    QVERIFY(!repository.deleteCollection(id).isError());
+    QTRY_COMPARE(page->getResults().getCount(pdf::PDFAppSearchGroup::Pages), 0);
+    QTRY_COMPARE(fixture.popup()->getResults().getCount(pdf::PDFAppSearchGroup::Pages), 0);
+}
+
+void AppSearchTest::pagesOpenAsNavigation()
+{
+    // A page chosen in the popup opens as its item of the navigation: in the Home tab,
+    // one new entry of the history, Back returns, the item is highlighted
+    SearchFixture fixture;
+    fixture.navigate(QStringLiteral("/recent"));
+    const int historyCount = fixture.homeTab()->getHistory().getCount();
+    fixture.type(QStringLiteral("about"));
+    QVERIFY(fixture.controller()->isPopupOpen());
+    QCOMPARE(fixture.popup()->getCurrentResult()->key, QStringLiteral("/about"));
+    QTest::keyClick(fixture.field(), Qt::Key_Return);
+    SearchFixture::settle();
+    QCOMPARE(fixture.currentPage()->getRoute().toString(), QStringLiteral("/about"));
+    QCOMPARE(fixture.homeTab()->getNavItem(), pdf::PDFAppNavItem::About);
+    QCOMPARE(fixture.homeTab()->getHistory().getCount(), historyCount + 1);
+    QVERIFY(fixture.navigator()->goBack());
+    SearchFixture::settle();
+    QCOMPARE(fixture.currentPage()->getRoute().toString(), QStringLiteral("/recent"));
+
+    // From the Help tab: the page is shown in the Home tab, the Help tab stays
+    fixture.navigate(QStringLiteral("/help/manual"));
+    const QPointer<pdf::PDFAppTab> helpTab = fixture.currentTab();
+    QVERIFY(helpTab);
+    QCOMPARE(helpTab->getKind(), pdf::PDFAppTabKind::Help);
+    pdf::PDFLineEdit* field = helpTab->getSearchField();
+    QVERIFY(field);
+    field->setFocus(Qt::OtherFocusReason);
+    QTest::keyClicks(field, QStringLiteral("sponsor"));
+    QTest::keyClick(field, Qt::Key_Return);
+    SearchFixture::settle();
+    QVERIFY(helpTab);
+    QCOMPARE(fixture.currentTab(), static_cast<pdf::PDFAppTab*>(fixture.homeTab()));
+    QCOMPARE(fixture.currentPage()->getRoute().toString(), QStringLiteral("/sponsor"));
+}
+
+void AppSearchTest::customSettingRows()
+{
+    // The rows of Settings without a value: every one the sections build is in the shared
+    // list with its texts, and the search finds it and opens it
+    SearchFixture fixture;
+    const pdf::PDFAppSearchData data = pdf::PDFAppSearchData::load(fixture.context.get());
+    const pdf::PDFAppSearchEngine engine;
+
+    QStringList listed;
+    for (const pdf::PDFAppSettingsCustomRowInfo& info : pdf::PDFAppSettingsSectionRegistry::getCustomRows())
+    {
+        const QString key = info.sectionId + QLatin1Char('.') + info.anchor;
+        QVERIFY2(!listed.contains(key), qPrintable(key));
+        QVERIFY2(!info.keywords.isEmpty(), qPrintable(key));
+        listed << key;
+
+        const pdf::PDFAppSearchResults results = engine.search(info.getTitle(), data);
+        const pdf::PDFAppSearchResult* result = results.findResult(pdf::PDFAppSearchGroup::Settings, key);
+        QVERIFY2(result, qPrintable(key));
+        QCOMPARE(result->title, info.getTitle());
+        QVERIFY(result->subtitle.startsWith(QStringLiteral("Settings › ") + pdf::PDFAppSettingsSectionRegistry::findSection(info.sectionId)->getTitle()));
+        fixture.navigate(result->route.toString());
+        const pdf::PDFAppSettingsPage* page = qobject_cast<const pdf::PDFAppSettingsPage*>(fixture.currentPage());
+        QVERIFY2(page, qPrintable(key));
+        QCOMPARE(page->getSectionId(), info.sectionId);
+        QVERIFY2(page->getSection()->findAnchorWidget(info.anchor), qPrintable(key));
+    }
+    QVERIFY(listed.contains(QStringLiteral("general.tool-history")));
+    QVERIFY(listed.contains(QStringLiteral("general.text-recognition-models")));
+
+    int customRows = 0;
+    for (const QString& sectionId : pdf::PDFAppSettingsSectionRegistry::getSectionIds())
+    {
+        QStringList definitionAnchors;
+        for (const pdf::PDFSettingDefinition* definition : fixture.context->getSettingRegistry()->getSectionDefinitions(sectionId))
+        {
+            definitionAnchors << definition->getAnchor();
+        }
+
+        fixture.navigate(QStringLiteral("/settings/") + sectionId);
+        const pdf::PDFAppSettingsPage* page = qobject_cast<const pdf::PDFAppSettingsPage*>(fixture.currentPage());
+        QVERIFY(page);
+        for (const pdf::PDFAppSettingRow* row : page->getSection()->getRows())
+        {
+            if (row->getDefinition() || definitionAnchors.contains(row->getAnchor()))
+            {
+                continue;
+            }
+
+            ++customRows;
+            const auto& infos = pdf::PDFAppSettingsSectionRegistry::getCustomRows();
+            const auto info = std::find_if(infos.cbegin(), infos.cend(), [&](const pdf::PDFAppSettingsCustomRowInfo& candidate) { return candidate.sectionId == sectionId && candidate.anchor == row->getAnchor(); });
+            QVERIFY2(info != infos.cend(), qPrintable(sectionId + QLatin1Char('.') + row->getAnchor()));
+            QCOMPARE(row->getTitle(), info->getTitle());
+            QCOMPARE(row->getSearchKeywords(), info->keywords);
+            if (!info->getDescription().isEmpty())
+            {
+                QVERIFY2(row->getDescription().startsWith(info->getDescription()), qPrintable(row->getDescription()));
+            }
+        }
+    }
+
+    // All but the table Trusted certificates, which is no row
+    QCOMPARE(customRows, int(listed.size()) - 1);
+
+    // The two rows of the report by words a user would type
+    QVERIFY(engine.search(QStringLiteral("clear history"), data).findResult(pdf::PDFAppSearchGroup::Settings, QStringLiteral("general.tool-history")));
+    QVERIFY(engine.search(QStringLiteral("tesseract"), data).findResult(pdf::PDFAppSearchGroup::Settings, QStringLiteral("general.text-recognition-models")));
+    QVERIFY(engine.search(QStringLiteral("ocr language"), data).findResult(pdf::PDFAppSearchGroup::Settings, QStringLiteral("general.text-recognition-models")));
+}
+
+void AppSearchTest::pageShowsUserShortcuts()
+{
+    SearchFixture fixture;
+    fixture.navigate(QStringLiteral("/search?q=epub"));
+    pdf::PDFAppSearchPage* page = fixture.searchPage();
+    QVERIFY(page);
+    const pdf::PDFAppParagraph* inside = page->findChild<pdf::PDFAppParagraph*>(QStringLiteral("searchInsideText"));
+    QVERIFY(inside);
+
+    // Labels and keys of the shown rows of the card Keyboard
+    const auto keyboardRows = [page]()
+    {
+        QStringList rows;
+        const QWidget* card = page->findChild<QWidget*>(QStringLiteral("searchKeyboardCard"));
+        for (const QWidget* row : card->findChildren<QWidget*>(QStringLiteral("searchKeyRow")))
+        {
+            QStringList texts;
+            for (const pdf::PDFAppKeyCap* keyCap : row->findChildren<pdf::PDFAppKeyCap*>())
+            {
+                texts << keyCap->getText();
+            }
+            rows << row->findChild<QLabel*>()->text() + QLatin1Char(':') + texts.join(QLatin1Char('+'));
+        }
+        return rows;
+    };
+    const auto hintTexts = [page]()
+    {
+        QStringList texts;
+        for (const QLabel* label : page->getEmptyState()->findChild<QWidget*>(QStringLiteral("searchEmptyHints"))->findChildren<QLabel*>())
+        {
+            texts << label->text();
+        }
+        return texts;
+    };
+    const auto keyNames = [](const QString& keys) { return pdf::PDFAppKeyCap::getKeyNames(QKeySequence(keys)).join(QLatin1Char('+')); };
+    const auto nativeText = [](const QString& keys) { return QKeySequence(keys).toString(QKeySequence::NativeText); };
+
+    // The default shortcuts
+    QCOMPARE(inside->text(), QStringLiteral("To find text inside a document, open it and press %1.").arg(nativeText(QStringLiteral("Ctrl+F"))));
+    QCOMPARE(keyboardRows().size(), 5);
+    QCOMPARE(keyboardRows().front(), QStringLiteral("Search everywhere:") + keyNames(QStringLiteral("Ctrl+K")));
+    QCOMPARE(hintTexts(), QStringList({ QStringLiteral("clear the search"), QStringLiteral("search everywhere") }));
+
+    // The open page follows a change of the user
+    pdf::PDFShortcutRepository shortcuts = fixture.context->getShortcuts();
+    QVERIFY(!shortcuts.setShortcut(pdf::PDFAppCommands::find(), QStringLiteral("Ctrl+Shift+J")).isError());
+    QVERIFY(!shortcuts.setShortcut(pdf::PDFAppCommands::search(), QStringLiteral("Ctrl+Alt+J")).isError());
+    QTRY_COMPARE(inside->text(), QStringLiteral("To find text inside a document, open it and press %1.").arg(nativeText(QStringLiteral("Ctrl+Shift+J"))));
+    QTRY_COMPARE(keyboardRows().value(0), QStringLiteral("Search everywhere:") + keyNames(QStringLiteral("Ctrl+Alt+J")));
+    SearchFixture::settle();
+    QCOMPARE(keyboardRows().size(), 5);
+
+    // Without a shortcut: no key is named and the row Search everywhere is gone
+    QVERIFY(!shortcuts.setShortcut(pdf::PDFAppCommands::find(), QString()).isError());
+    QVERIFY(!shortcuts.setShortcut(pdf::PDFAppCommands::search(), QString()).isError());
+    QTRY_COMPARE(inside->text(), QStringLiteral("To find text inside a document, open it and use the search field of its toolbar."));
+    SearchFixture::settle();
+    QCOMPARE(keyboardRows().size(), 4);
+    QVERIFY(keyboardRows().front().startsWith(QStringLiteral("Move between results:")));
+    QCOMPARE(hintTexts(), QStringList({ QStringLiteral("clear the search") }));
+
+    // A key the user gave to another command is not the shortcut of the search in a document
+    QVERIFY(!shortcuts.resetShortcut(pdf::PDFAppCommands::find()).isError());
+    QVERIFY(!shortcuts.setShortcut(pdf::PDFAppCommands::newTab(), QStringLiteral("Ctrl+F")).isError());
+    SearchFixture::settle();
+    QCOMPARE(inside->text(), QStringLiteral("To find text inside a document, open it and use the search field of its toolbar."));
+
+    // The default again
+    QVERIFY(!shortcuts.resetAll().isError());
+    QTRY_COMPARE(inside->text(), QStringLiteral("To find text inside a document, open it and press %1.").arg(nativeText(QStringLiteral("Ctrl+F"))));
+    QTRY_COMPARE(keyboardRows().value(0), QStringLiteral("Search everywhere:") + keyNames(QStringLiteral("Ctrl+K")));
+}
+
+void AppSearchTest::screenshotsPages()
+{
+    // PDF4QT_APP_SCREENSHOTS=<folder>: the pages in the popup and on the page of the
+    // results in both themes; no leaked color
+    const QString folder = qEnvironmentVariable("PDF4QT_APP_SCREENSHOTS");
+    SearchFixture fixture(QString(), QSize(1440, 1240));
+    struct Shot
+    {
+        QString route;
+        QString name;
+        QString typed;
+    };
+    const Shot shots[] = { { QStringLiteral("/search?q=settings"), QStringLiteral("pages-settings"), QString() },
+                           { QStringLiteral("/search?q=tool&group=pages"), QStringLiteral("pages-group"), QString() },
+                           { QStringLiteral("/search?q=pdf4qt&group=pages"), QStringLiteral("pages-navigation"), QString() },
+                           { QStringLiteral("/home"), QStringLiteral("pages-popup-about"), QStringLiteral("about") },
+                           { QStringLiteral("/home"), QStringLiteral("pages-popup-version"), QStringLiteral("version") } };
+
+    for (const Shot& shot : shots)
+    {
+        fixture.navigate(shot.route);
+        if (!shot.typed.isEmpty())
+        {
+            fixture.type(shot.typed);
+            QVERIFY(fixture.controller()->isPopupOpen());
+        }
+        for (const pdf::PDFThemeColors::Scheme scheme : { pdf::PDFThemeColors::Scheme::Light, pdf::PDFThemeColors::Scheme::Dark })
+        {
+            pdf::PDFThemeManager::getInstance()->setScheme(scheme);
+            SearchFixture::settle();
+            const QImage image = SearchTestHelper::render(fixture.window, 1.0);
+            QVERIFY(!image.isNull());
+            QCOMPARE(SearchTestHelper::countLeakPixels(image), 0);
+            if (!folder.isEmpty())
+            {
+                QDir().mkpath(folder);
+                QVERIFY(image.save(QDir(folder).filePath(QStringLiteral("%1-%2.png").arg(shot.name, scheme == pdf::PDFThemeColors::Scheme::Light ? QStringLiteral("light") : QStringLiteral("dark")))));
+            }
+        }
+        pdf::PDFThemeManager::getInstance()->setScheme(pdf::PDFThemeColors::Scheme::Light);
+        if (fixture.controller())
+        {
+            fixture.controller()->closePopup();
+        }
+    }
 }
 
 QTEST_MAIN(AppSearchTest)

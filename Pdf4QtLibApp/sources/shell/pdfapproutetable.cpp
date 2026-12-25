@@ -595,7 +595,7 @@ PDFAppRouteTable PDFAppRouteTable::createDefault()
 
     PDFAppRouteEntry search = createEntry(QStringLiteral("/search"), Tab::Home, Nav::None, Subject::Search, QT_TRANSLATE_NOOP("pdf::PDFAppRouteTable", "Search"));
     search.query[QStringLiteral("q")] = Values::text();
-    search.query[QStringLiteral("group")] = Values::options({ QStringLiteral("tools"), QStringLiteral("commands"), QStringLiteral("settings"), QStringLiteral("documents"), QStringLiteral("help") });
+    search.query[QStringLiteral("group")] = Values::options({ QStringLiteral("tools"), QStringLiteral("commands"), QStringLiteral("settings"), QStringLiteral("pages"), QStringLiteral("documents"), QStringLiteral("help") });
     table.addDefaultEntry(search);
 
     // Document tabs (step 3); the id is the id of an open document tab

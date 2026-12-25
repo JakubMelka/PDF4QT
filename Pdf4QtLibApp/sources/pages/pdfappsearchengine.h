@@ -27,6 +27,7 @@
 #include "pdfappcommand.h"
 #include "pdfapphelpcatalog.h"
 #include "pdfapproute.h"
+#include "pdfapptoolcollections.h"
 #include "pdfrecentrepository.h"
 #include "pdfsettingdefinition.h"
 
@@ -55,7 +56,8 @@ enum class PDFAppSearchGroup
     Tools,      ///< Tools of the static catalog (PDFDocumentToolSearch)
     Commands,   ///< Commands of PDFAppCommandRegistry with the shortcuts of the user
     Settings,   ///< Settings of PDFSettingRegistry shown in Settings
-    Documents,  ///< Recent and pinned files of PDFRecentRepository
+    Pages,      ///< Pages of the application (PDFAppSearchPageCatalog): Home, About, the sections of Settings
+    Documents, ///< Recent and pinned files of PDFRecentRepository
     Help        ///< Topics and headings of the user manual, video tutorials
 };
 
@@ -65,7 +67,7 @@ class PDF4QTLIBAPPSHARED_EXPORT PDFAppSearchGroups
 public:
     PDFAppSearchGroups() = delete;
 
-    static constexpr size_t COUNT = 5;
+    static constexpr size_t COUNT = 6;
 
     /// Groups in their order
     static const std::array<PDFAppSearchGroup, COUNT>& getGroups();
@@ -90,7 +92,7 @@ public:
     /// What the activation of the result does
     enum class Action
     {
-        Navigate,       ///< Navigates to \p route (tool, setting, manual)
+        Navigate,       ///< Navigates to \p route (tool, setting, page, manual)
         OpenUrl,        ///< Opens \p url by the system (video tutorial, https only)
         RunCommand,     ///< Runs the command \p commandId of the window
         OpenDocument    ///< Opens the file \p filePath
@@ -99,8 +101,8 @@ public:
     PDFAppSearchGroup group = PDFAppSearchGroup::Tools;
 
     /// Identity of the result in its group (tool id, command id, setting key,
-    /// path, help route, video id): the current result is kept by it, when the
-    /// results change under it
+    /// route of a page, path, help route, video id): the current result is kept by
+    /// it, when the results change under it
     QString key;
 
     /// Texts of the row: the title Semi Bold 13, the subtitle Regular 11 and the
@@ -131,6 +133,10 @@ public:
     /// Score of the match (higher is better)
     int score = 0;
 
+    /// The title of the page is the whole text of the search (group Pages only,
+    /// PDFAppSearchEngine shows such a page first)
+    bool isExactTitle = false;
+
     /// Order of the result in its source (a tie of the score keeps it)
     int order = 0;
 };
@@ -145,7 +151,8 @@ public:
     int totalCount = 0;
 };
 
-/// Results of the global search, grouped in the order of PDFAppSearchGroups
+/// Results of the global search, grouped in the order of PDFAppSearchGroups (the
+/// group Pages is the first one for the exact title of a page, PDFAppSearchEngine)
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppSearchResults
 {
 public:
@@ -189,6 +196,10 @@ public:
     std::optional<QSet<QString>> runnableCommands;
 
     const PDFSettingRegistry* settingRegistry = nullptr;
+
+    /// Collections of tools (the built-in ones and those of the user), found as pages
+    std::vector<PDFAppToolCollection> toolCollections;
+
     std::vector<PDFRecentFile> recentFiles;
     std::shared_ptr<const PDFAppHelpCatalog> helpCatalog;
 
@@ -213,6 +224,10 @@ public:
     /// Data of the context (a null context gives the static catalogs only); the
     /// files of Recent are prepared
     static PDFAppSearchData load(const PDFAppContext* context);
+
+    /// A change of the topic and key of PDFDatabaseNotifier changes the loaded data
+    /// (the search shown is searched again)
+    static bool isDataChange(const QString& topic, const QString& key);
 
     /// The user manual of the resources, loaded once (the resources do not change)
     static std::shared_ptr<const PDFAppHelpCatalog> getDefaultHelpCatalog();
@@ -264,11 +279,23 @@ public:
     virtual void search(const PDFSearchQuery& query, const PDFAppSearchData& data, std::vector<PDFAppSearchResult>& results) const override;
 };
 
-/// Settings shown in Settings: route /settings/{section}#{anchor}
+/// Settings shown in Settings: route /settings/{section}#{anchor}, also the rows
+/// without a value (PDFAppSettingsSectionRegistry::getCustomRows) and the rows of
+/// the page AI
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppSettingSearchProvider : public PDFAppSearchProvider
 {
 public:
     virtual PDFAppSearchGroup getGroup() const override { return PDFAppSearchGroup::Settings; }
+    virtual void search(const PDFSearchQuery& query, const PDFAppSearchData& data, std::vector<PDFAppSearchResult>& results) const override;
+};
+
+/// Pages of the application (PDFAppSearchPageCatalog): the activation opens the page
+/// as the navigation does. A target is listed once (Settings and its section General
+/// open the same page: the better match, Settings before General).
+class PDF4QTLIBAPPSHARED_EXPORT PDFAppPageSearchProvider : public PDFAppSearchProvider
+{
+public:
+    virtual PDFAppSearchGroup getGroup() const override { return PDFAppSearchGroup::Pages; }
     virtual void search(const PDFSearchQuery& query, const PDFAppSearchData& data, std::vector<PDFAppSearchResult>& results) const override;
 };
 
@@ -292,11 +319,16 @@ public:
     virtual void search(const PDFSearchQuery& query, const PDFAppSearchData& data, std::vector<PDFAppSearchResult>& results) const override;
 };
 
-/// The global search (Ctrl+K, newapplication.md step 2): the providers of the five
+/// The global search (Ctrl+K, newapplication.md step 2): the providers of the six
 /// groups, the ranking (exact title > title prefix > word of the title > keyword >
 /// description, one typo of a word of 4 characters and more, case and diacritics
 /// ignored) and the counts of the groups. Pure: no widgets, no database - the data
 /// are given by PDFAppSearchData.
+///
+/// The groups have their fixed order with one exception: a page whose title is the
+/// whole text of the search ("about") is shown first, before the weaker matches of
+/// the tools, commands and settings. A tool, a command or a setting with an equal
+/// match ("open": the command Open…) keeps the fixed order, so it stays above.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppSearchEngine
 {
 public:
@@ -330,6 +362,10 @@ public:
     static PDFAccentHue getToolHue(int documentToolHue);
 
 private:
+    /// Moves the group Pages to the front for the exact title of a page, which is
+    /// better than every result of the groups before it
+    static void promoteExactPage(std::vector<PDFAppSearchGroupResults>& groups);
+
     std::vector<std::unique_ptr<PDFAppSearchProvider>> m_providers;
 };
 

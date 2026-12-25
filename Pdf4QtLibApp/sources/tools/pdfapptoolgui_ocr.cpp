@@ -1947,10 +1947,10 @@ QString PDFAppToolGUIOcr::getReviewFinishedStatusText(qint64 reviewedWords)
     return reviewedWords == 1 ? tr("Review finished: 1 word reviewed") : tr("Review finished: %Ln words reviewed", nullptr, int(qBound(qint64(0), reviewedWords, qint64(std::numeric_limits<int>::max()))));
 }
 
-QString PDFAppToolGUIOcr::getFindStatusText(const QString& partText)
+QString PDFAppToolGUIOcr::getFindStatusText(const QString& findShortcut, const QString& partText)
 {
-    // Frame 83: "Ctrl+F · Found “deve1oped” on page 3"
-    return tr("Ctrl+F · %1").arg(partText);
+    // Frame 83: "Ctrl+F · Found “deve1oped” on page 3" (the key the user has set)
+    return findShortcut.isEmpty() ? partText : tr("%1 · %2").arg(findShortcut, partText);
 }
 
 QString PDFAppToolGUIOcr::getLoadedLayerTitle()
@@ -2136,6 +2136,25 @@ void PDFAppToolGUIOcr::onShortcutsChanged()
         }
         createPageKeyActions(part);
     }
+
+    // The status of the tab Find names the key of Find
+    updateStatusText();
+}
+
+std::map<QString, QString> PDFAppToolGUIOcr::readUserShortcuts() const
+{
+    PDFAppCommandRegistry::UserShortcuts userShortcuts;
+    const PDFAppContext* context = getContext();
+    if (context && context->getDatabase())
+    {
+        PDFDatabaseError error;
+        userShortcuts = context->getShortcuts().getShortcuts(&error);
+        if (error.isError())
+        {
+            userShortcuts.clear();
+        }
+    }
+    return userShortcuts;
 }
 
 void PDFAppToolGUIOcr::createPageKeyActions(QWidget* part)
@@ -2147,17 +2166,6 @@ void PDFAppToolGUIOcr::createPageKeyActions(QWidget* part)
         return;
     }
 
-    PDFAppCommandRegistry::UserShortcuts userShortcuts;
-    if (context->getDatabase())
-    {
-        PDFDatabaseError error;
-        userShortcuts = context->getShortcuts().getShortcuts(&error);
-        if (error.isError())
-        {
-            userShortcuts.clear();
-        }
-    }
-
     // Bounded by the commands and their shortcuts; ONE shortcut per action (the key is known when it is handed to a
     // control); the actions are children of the part (closed with it)
     QStringList commandIds = getPageCommands();
@@ -2165,7 +2173,7 @@ void PDFAppToolGUIOcr::createPageKeyActions(QWidget* part)
     {
         commandIds << PDFAppCommands::fitPage();
     }
-    const std::map<QString, QList<QKeySequence>> activeShortcuts = registry->getActiveShortcuts(userShortcuts);
+    const std::map<QString, QList<QKeySequence>> activeShortcuts = registry->getActiveShortcuts(readUserShortcuts());
     for (const QString& commandId : commandIds)
     {
         // Only the keys, which really run the command (a key of the user can belong to another one)
@@ -2533,7 +2541,14 @@ QString PDFAppToolGUIOcr::getReviewStatusText() const
     {
         const PDFAppOcrFindPart* findPart = PDFAppOcrFindContribution::getPart(panel->getTabPage(PDFAppOcrPanelPart::TabFind));
         const QString text = findPart ? findPart->getStatusText() : QString();
-        return text.isEmpty() ? QString() : getFindStatusText(text);
+        if (text.isEmpty())
+        {
+            return QString();
+        }
+        const PDFAppContext* context = getContext();
+        const PDFAppCommandRegistry* registry = context ? context->getCommandRegistry() : nullptr;
+        const QKeySequence findShortcut = registry ? registry->getActiveShortcut(PDFAppCommands::find(), readUserShortcuts()) : QKeySequence();
+        return getFindStatusText(findShortcut.toString(QKeySequence::NativeText), text);
     }
 
     if (tab != PDFAppOcrPanelPart::TabReview)

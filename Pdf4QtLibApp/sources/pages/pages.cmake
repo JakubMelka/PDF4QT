@@ -66,11 +66,13 @@ list(APPEND PDF4QT_LIBAPP_PAGES_SOURCES
     resources/whatsnew.qrc
 )
 
-# The global search (step 2): the engine and its providers, the popup of the
-# field of the header, the page of all results /search
+# The global search (step 2): the engine and its providers, the pages it finds,
+# the popup of the field of the header, the page of all results /search
 list(APPEND PDF4QT_LIBAPP_PAGES_SOURCES
     sources/pages/pdfappsearchengine.cpp
     sources/pages/pdfappsearchengine.h
+    sources/pages/pdfappsearchpagecatalog.cpp
+    sources/pages/pdfappsearchpagecatalog.h
     sources/pages/pdfappsearchpage.cpp
     sources/pages/pdfappsearchpage.h
     sources/pages/pdfappsearchwidgets.cpp

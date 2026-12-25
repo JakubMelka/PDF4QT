@@ -27,9 +27,6 @@
 #include "pdfapppagenotfound.h"
 #include "pdfapptab.h"
 #include "pdfdatabasenotifier.h"
-#include "pdfrecentrepository.h"
-#include "pdfshortcutrepository.h"
-#include "pdfsupportvideocatalog.h"
 
 #include "pdfdocumenttoolsearch.h"
 #include "pdfdeferreddeletion.h"
@@ -531,8 +528,10 @@ PDFAppSearchPopup::~PDFAppSearchPopup()
 
 void PDFAppSearchPopup::setResults(const PDFAppSearchResults& results)
 {
-    // The current result is kept by its identity, when it is still there
-    const PDFAppSearchResult* current = getCurrentResult();
+    // The current result is kept by its identity, when the same search is only read again (a changed database).
+    // Another text and a popup opened again start at the first row: Enter never opens a result of an older search.
+    const bool isSameSearch = isOpen() && results.text == m_results.text;
+    const PDFAppSearchResult* current = isSameSearch ? getCurrentResult() : nullptr;
     const std::optional<std::pair<PDFAppSearchGroup, QString>> currentKey = current ? std::make_optional(std::make_pair(current->group, current->key)) : std::nullopt;
 
     m_results = results;
@@ -1517,7 +1516,7 @@ void PDFAppSearchController::onCurrentRowChanged(int row)
 
 void PDFAppSearchController::onDatabaseChanged(const QString& topic, const QString& key)
 {
-    if (topic == PDFRecentRepository::getFileTopic() || topic == PDFShortcutRepository::getTopic() || PDFSupportVideoCatalog::isOfferChange(topic, key))
+    if (PDFAppSearchData::isDataChange(topic, key))
     {
         onEverythingChanged();
     }

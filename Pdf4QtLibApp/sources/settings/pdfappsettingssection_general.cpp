@@ -308,8 +308,7 @@ void PDFAppGeneralSettingsSection::finishContent()
     }
 
     m_toolHistoryRow = new PDFAppSettingRow(tr("Tool history"), getToolHistoryDescription(), getToolHistoryAnchor());
-    m_toolHistoryRow->setSearchKeywords({ QStringLiteral("tool history"), QStringLiteral("clear history"), QStringLiteral("suggestions"),
-                                          QStringLiteral("then continue with"), QStringLiteral("runs") });
+    m_toolHistoryRow->setSearchKeywords(PDFAppSettingsSectionRegistry::getCustomRowKeywords(getSectionId(), getToolHistoryAnchor()));
     m_clearHistoryButton = PDFAppPageWidgets::createButton(tr("Clear history…"), QStringLiteral("trash"), false, nullptr);
     m_clearHistoryButton->setObjectName(QStringLiteral("clearToolHistoryButton"));
     m_clearHistoryButton->setAccessibleName(tr("Clear the tool history"));
@@ -320,8 +319,7 @@ void PDFAppGeneralSettingsSection::finishContent()
     // Language models of text recognition (stage O7): the number of the installed models
     // and Manage OCR languages… (the text and the icon of the languages panel of the tool)
     m_textRecognitionRow = new PDFAppSettingRow(tr("Language models of text recognition"), getTextRecognitionDescription(), getTextRecognitionAnchor());
-    m_textRecognitionRow->setSearchKeywords({ QStringLiteral("ocr"), QStringLiteral("recognize text"), QStringLiteral("language"),
-                                              QStringLiteral("model"), QStringLiteral("tesseract"), QStringLiteral("scan") });
+    m_textRecognitionRow->setSearchKeywords(PDFAppSettingsSectionRegistry::getCustomRowKeywords(getSectionId(), getTextRecognitionAnchor()));
     m_manageLanguagesButton = PDFAppPageWidgets::createButton(tr("Manage OCR languages…"), QStringLiteral("languages"), false, nullptr);
     m_manageLanguagesButton->setObjectName(QStringLiteral("manageOcrLanguagesButton"));
     m_manageLanguagesButton->setAccessibleName(tr("Manage OCR languages"));

@@ -262,7 +262,13 @@ bool PDFAppDocumentSearchPanel::hasOwnHeader() const
 
 void PDFAppDocumentSearchPanel::setDocument(PDFAppDocument* document, PDFAppDocumentView* view)
 {
+    QObject::disconnect(m_shortcutConnection);
     BaseClass::setDocument(document, view);
+    if (view)
+    {
+        m_shortcutConnection = PDFDeferredDeletion::connect(view, &PDFAppDocumentView::userShortcutsChanged, this, &PDFAppDocumentSearchPanel::updateShortcutTexts);
+    }
+    updateShortcutTexts();
 
     if (m_controller)
     {
@@ -356,9 +362,7 @@ void PDFAppDocumentSearchPanel::changeEvent(QEvent* event)
 
 void PDFAppDocumentSearchPanel::retranslate()
 {
-    m_previousButton->setToolTip(tr("Previous result (Shift+F3)"));
     m_previousButton->setAccessibleName(tr("Previous result"));
-    m_nextButton->setToolTip(tr("Next result (F3)"));
     m_nextButton->setAccessibleName(tr("Next result"));
     m_closeButton->setToolTip(tr("Hide the results"));
     m_closeButton->setAccessibleName(tr("Hide the search results"));
@@ -369,7 +373,27 @@ void PDFAppDocumentSearchPanel::retranslate()
     m_wildcardsButton->setText(tr("Wildcards"));
     m_wildcardsButton->setToolTip(tr("* matches any characters of a word, ? one character"));
     m_listView->setAccessibleName(tr("Search results"));
-    m_emptyState->setTexts(tr("No search yet"), tr("Press Ctrl+F, type what to find and press Enter. The results appear here."));
+    updateShortcutTexts();
+}
+
+void PDFAppDocumentSearchPanel::updateShortcutTexts()
+{
+    using C = PDFAppCommands;
+
+    // Before the first document there is no view: the texts without a key
+    const PDFAppDocumentView* view = getView();
+    const PDFAppContext* context = view ? view->getContext() : nullptr;
+    const PDFAppCommandRegistry* registry = context ? context->getCommandRegistry() : nullptr;
+    const PDFAppCommandRegistry::UserShortcuts userShortcuts = view ? view->getUserShortcuts() : PDFAppCommandRegistry::UserShortcuts();
+
+    const QString previousText = tr("Previous result");
+    const QString nextText = tr("Next result");
+    m_previousButton->setToolTip(registry ? PDFAppDocumentView::formatCommandToolTip(registry, C::findPrevious(), userShortcuts, false, previousText) : previousText);
+    m_nextButton->setToolTip(registry ? PDFAppDocumentView::formatCommandToolTip(registry, C::findNext(), userShortcuts, false, nextText) : nextText);
+
+    const QString findShortcut = registry ? registry->getActiveShortcut(C::find(), userShortcuts).toString(QKeySequence::NativeText) : QString();
+    m_emptyState->setTexts(tr("No search yet"), findShortcut.isEmpty() ? tr("Type what to find into the search field of the toolbar and press Enter. The results appear here.")
+                                                                       : tr("Press %1, type what to find and press Enter. The results appear here.").arg(findShortcut));
 }
 
 void PDFAppDocumentSearchPanel::updateOptions()

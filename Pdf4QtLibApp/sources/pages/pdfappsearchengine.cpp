@@ -24,9 +24,12 @@
 #include "pdfapptoolpresentation.h"
 #include "pdfapplocale.h"
 #include "pdfappcontext.h"
+#include "pdfappsearchpagecatalog.h"
 #include "pdfappsettingssection.h"
 #include "pdfsettingdefinitions.h"
+#include "pdfshortcutrepository.h"
 #include "pdfsupportvideocatalog.h"
+#include "pdftoolcollectionrepository.h"
 
 #include "pdfdocumenttoolcatalog.h"
 #include "pdfdocumenttoolsearch.h"
@@ -37,6 +40,7 @@
 #include <QLocale>
 
 #include <algorithm>
+#include <iterator>
 #include <limits>
 
 namespace pdf
@@ -119,6 +123,19 @@ public:
         return left.order < right.order;
     }
 
+    /// One of the titles is the whole text of the query
+    static bool isExactTitle(const PDFSearchQuery& query, const QStringList& titles)
+    {
+        for (const QString& title : titles)
+        {
+            if (PDFSearchQuery::splitWords(title) == query.getWords())
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     static bool isHeadingBetter(const std::pair<int, size_t>& left, const std::pair<int, size_t>& right)
     {
         return left.first > right.first;
@@ -154,7 +171,7 @@ public:
 const std::array<PDFAppSearchGroup, PDFAppSearchGroups::COUNT>& PDFAppSearchGroups::getGroups()
 {
     static const std::array<PDFAppSearchGroup, COUNT> groups = { PDFAppSearchGroup::Tools, PDFAppSearchGroup::Commands, PDFAppSearchGroup::Settings,
-                                                                 PDFAppSearchGroup::Documents, PDFAppSearchGroup::Help };
+                                                                 PDFAppSearchGroup::Pages, PDFAppSearchGroup::Documents, PDFAppSearchGroup::Help };
     return groups;
 }
 
@@ -168,6 +185,8 @@ QString PDFAppSearchGroups::getId(PDFAppSearchGroup group)
             return QStringLiteral("commands");
         case PDFAppSearchGroup::Settings:
             return QStringLiteral("settings");
+        case PDFAppSearchGroup::Pages:
+            return QStringLiteral("pages");
         case PDFAppSearchGroup::Documents:
             return QStringLiteral("documents");
         case PDFAppSearchGroup::Help:
@@ -198,6 +217,8 @@ QString PDFAppSearchGroups::getTitle(PDFAppSearchGroup group)
             return PDFAppSearchEngineHelper::translate(QT_TRANSLATE_NOOP("pdf::PDFAppSearchEngine", "Commands"));
         case PDFAppSearchGroup::Settings:
             return PDFAppSearchEngineHelper::translate(QT_TRANSLATE_NOOP("pdf::PDFAppSearchEngine", "Settings"));
+        case PDFAppSearchGroup::Pages:
+            return PDFAppSearchEngineHelper::translate(QT_TRANSLATE_NOOP("pdf::PDFAppSearchEngine", "Pages"));
         case PDFAppSearchGroup::Documents:
             return PDFAppSearchEngineHelper::translate(QT_TRANSLATE_NOOP("pdf::PDFAppSearchEngine", "Documents"));
         case PDFAppSearchGroup::Help:
@@ -216,6 +237,8 @@ QString PDFAppSearchGroups::getName(PDFAppSearchGroup group)
             return PDFAppSearchEngineHelper::translate(QT_TRANSLATE_NOOP("pdf::PDFAppSearchEngine", "commands"));
         case PDFAppSearchGroup::Settings:
             return PDFAppSearchEngineHelper::translate(QT_TRANSLATE_NOOP("pdf::PDFAppSearchEngine", "settings"));
+        case PDFAppSearchGroup::Pages:
+            return PDFAppSearchEngineHelper::translate(QT_TRANSLATE_NOOP("pdf::PDFAppSearchEngine", "pages"));
         case PDFAppSearchGroup::Documents:
             return PDFAppSearchEngineHelper::translate(QT_TRANSLATE_NOOP("pdf::PDFAppSearchEngine", "documents"));
         case PDFAppSearchGroup::Help:
@@ -281,6 +304,11 @@ PDFAppSearchData PDFAppSearchData::load(const PDFAppContext* context)
 {
     PDFAppSearchData data;
     data.helpCatalog = getDefaultHelpCatalog();
+    if (!context || !context->getDatabase())
+    {
+        // Without a database there are the built-in collections only
+        data.toolCollections = PDFAppToolCollections::merge(std::vector<PDFToolCollectionRow>());
+    }
     if (!context)
     {
         return data;
@@ -297,10 +325,17 @@ PDFAppSearchData PDFAppSearchData::load(const PDFAppContext* context)
         {
             qWarning("The global search cannot read the shortcuts: %s", qPrintable(error.toString()));
         }
+        data.toolCollections = PDFAppToolCollections::read(context->getDatabase());
         data.recentFiles = context->getRecent().getFiles();
         data.prepareDocuments();
     }
     return data;
+}
+
+bool PDFAppSearchData::isDataChange(const QString& topic, const QString& key)
+{
+    return topic == PDFRecentRepository::getFileTopic() || topic == PDFShortcutRepository::getTopic() || topic == PDFToolCollectionRepository::getCollectionTopic() ||
+           PDFSupportVideoCatalog::isOfferChange(topic, key);
 }
 
 void PDFAppSearchData::prepareDocuments()
@@ -491,31 +526,19 @@ void PDFAppSettingSearchProvider::search(const PDFSearchQuery& query, const PDFA
         results.push_back(std::move(result));
     }
 
-    // The rows of Settings › Storage are not settings (step 5, package D): the
-    // database file, the export and the import of the settings
-    struct StorageRow
+    // The rows without a value are not settings (Storage, step 5, package D; Tool
+    // history, the language models, ...): the list of the sections of Settings
+    for (const PDFAppSettingsCustomRowInfo& row : PDFAppSettingsSectionRegistry::getCustomRows())
     {
-        const char* anchor;
-        const char* title;
-        const char* keywords;
-    };
-    static constexpr StorageRow storageRows[] =
-    {
-        { "location", QT_TRANSLATE_NOOP("pdf::PDFAppStorageSettingsSection", "Location"), "database file folder path storage" },
-        { "state", QT_TRANSLATE_NOOP("pdf::PDFAppStorageSettingsSection", "State"), "portable memory read only database storage" },
-        { "export", QT_TRANSLATE_NOOP("pdf::PDFAppStorageSettingsSection", "Export settings"), "backup export save copy storage" },
-        { "import", QT_TRANSLATE_NOOP("pdf::PDFAppStorageSettingsSection", "Import settings"), "backup import restore storage" }
-    };
-
-    const QString storageTitle = PDFAppSearchEngine::getSettingsSectionTitle(QStringLiteral("storage"));
-    for (const StorageRow& row : storageRows)
-    {
-        const QString title = QCoreApplication::translate("pdf::PDFAppStorageSettingsSection", row.title);
-        QStringList keywords = QString::fromLatin1(row.keywords).split(QLatin1Char(' '), Qt::SkipEmptyParts);
-        keywords << storageTitle;
+        const QString title = row.getTitle();
+        const QString description = row.getDescription();
+        const QString sectionTitle = PDFAppSearchEngine::getSettingsSectionTitle(row.sectionId);
+        QStringList keywords = row.keywords;
+        keywords << sectionTitle;
         const std::vector<PDFSearchField> fields = {
             PDFAppSearchEngineHelper::title(PDFAppSearchEngineHelper::withSource(title, QString::fromUtf8(row.title))),
-            PDFAppSearchEngineHelper::keywords(keywords)
+            PDFAppSearchEngineHelper::keywords(keywords),
+            PDFAppSearchEngineHelper::description(PDFAppSearchEngineHelper::withSource(description, QString::fromUtf8(row.description)))
         };
         const std::optional<PDFSearchFieldMatch> match = query.match(fields);
         if (!match)
@@ -526,12 +549,16 @@ void PDFAppSettingSearchProvider::search(const PDFSearchQuery& query, const PDFA
 
         PDFAppSearchResult result;
         result.group = PDFAppSearchGroup::Settings;
-        result.key = QStringLiteral("storage.") + QString::fromLatin1(row.anchor);
+        result.key = row.sectionId + QLatin1Char('.') + row.anchor;
         result.title = title;
-        result.subtitle = PDFAppSearchEngineHelper::translate(QT_TRANSLATE_NOOP("pdf::PDFAppSearchEngine", "Settings › %1")).arg(storageTitle);
+        result.subtitle = PDFAppSearchEngineHelper::translate(QT_TRANSLATE_NOOP("pdf::PDFAppSearchEngine", "Settings › %1")).arg(sectionTitle);
+        if (!description.isEmpty())
+        {
+            result.subtitle = PDFAppSearchEngineHelper::translate(QT_TRANSLATE_NOOP("pdf::PDFAppSearchEngine", "%1 · %2")).arg(result.subtitle, description);
+        }
         result.iconName = QStringLiteral("settings");
         result.action = PDFAppSearchResult::Action::Navigate;
-        result.route = PDFAppRoutes::settings(QStringLiteral("storage"), QString::fromLatin1(row.anchor));
+        result.route = PDFAppRoutes::settings(row.sectionId, row.anchor);
         result.score = match->score;
         result.order = order++;
         results.push_back(std::move(result));
@@ -606,6 +633,50 @@ void PDFAppSettingSearchProvider::search(const PDFSearchQuery& query, const PDFA
         result.score = match->score;
         result.order = order++;
         results.push_back(std::move(result));
+    }
+}
+
+void PDFAppPageSearchProvider::search(const PDFSearchQuery& query, const PDFAppSearchData& data, std::vector<PDFAppSearchResult>& results) const
+{
+    const size_t firstResult = results.size();
+    int order = 0;
+    for (const PDFAppSearchablePage& page : PDFAppSearchPageCatalog::getPages(data.toolCollections))
+    {
+        const std::vector<PDFSearchField> fields = { PDFAppSearchEngineHelper::title(page.titles), PDFAppSearchEngineHelper::keywords(page.keywords),
+                                                     PDFAppSearchEngineHelper::description(page.descriptions) };
+        const std::optional<PDFSearchFieldMatch> match = query.match(fields);
+        if (!match)
+        {
+            ++order;
+            continue;
+        }
+
+        PDFAppSearchResult result;
+        result.group = PDFAppSearchGroup::Pages;
+        result.key = page.route.toString();
+        result.title = page.title;
+        result.subtitle = page.subtitle;
+        result.iconName = page.iconName;
+        result.action = PDFAppSearchResult::Action::Navigate;
+        result.route = page.route;
+        result.score = match->score;
+        result.isExactTitle = PDFAppSearchEngineHelper::isExactTitle(query, page.titles);
+        result.order = order++;
+
+        // One target once: the better match stays, the first one of two equal ones
+        auto it = std::next(results.begin(), std::ptrdiff_t(firstResult));
+        while (it != results.end() && it->key != result.key)
+        {
+            ++it;
+        }
+        if (it == results.end())
+        {
+            results.push_back(std::move(result));
+        }
+        else if (PDFAppSearchEngineHelper::isBetter(result, *it))
+        {
+            *it = std::move(result);
+        }
     }
 }
 
@@ -802,6 +873,7 @@ PDFAppSearchEngine::PDFAppSearchEngine()
     m_providers.push_back(std::make_unique<PDFAppToolSearchProvider>());
     m_providers.push_back(std::make_unique<PDFAppCommandSearchProvider>());
     m_providers.push_back(std::make_unique<PDFAppSettingSearchProvider>());
+    m_providers.push_back(std::make_unique<PDFAppPageSearchProvider>());
     m_providers.push_back(std::make_unique<PDFAppDocumentSearchProvider>());
     m_providers.push_back(std::make_unique<PDFAppHelpSearchProvider>());
 }
@@ -840,7 +912,32 @@ PDFAppSearchResults PDFAppSearchEngine::search(const QString& text, const PDFApp
         }
         groupResults.results = std::move(found);
     }
+
+    promoteExactPage(results.groups);
     return results;
+}
+
+void PDFAppSearchEngine::promoteExactPage(std::vector<PDFAppSearchGroupResults>& groups)
+{
+    int bestScoreBefore = 0;
+    for (size_t i = 0; i < groups.size(); ++i)
+    {
+        const std::vector<PDFAppSearchResult>& results = groups[i].results;
+        if (groups[i].group == PDFAppSearchGroup::Pages)
+        {
+            // An equal match of a tool, a command or a setting stays above the page
+            if (!results.empty() && results.front().isExactTitle && results.front().score > bestScoreBefore)
+            {
+                std::rotate(groups.begin(), std::next(groups.begin(), std::ptrdiff_t(i)), std::next(groups.begin(), std::ptrdiff_t(i) + 1));
+            }
+            return;
+        }
+
+        if (!results.empty())
+        {
+            bestScoreBefore = std::max(bestScoreBefore, results.front().score);
+        }
+    }
 }
 
 QString PDFAppSearchEngine::getSettingsSectionTitle(const QString& section)

@@ -216,7 +216,9 @@ public:
     static QString getCorrectedStatusText(const QString& originalText);
     static QString getPopupStatusText();
     static QString getReviewFinishedStatusText(qint64 reviewedWords);
-    static QString getFindStatusText(const QString& partText);
+
+    /// \param findShortcut The key of Find the user has set, empty = none (the text of the part alone)
+    static QString getFindStatusText(const QString& findShortcut, const QString& partText);
 
     /// The callout of frame 110
     static QString getLoadedLayerTitle();
@@ -388,6 +390,9 @@ private:
 
     /// The key actions of the part by the shortcuts of the user now (installPageKeys, onShortcutsChanged)
     void createPageKeyActions(QWidget* part);
+
+    /// The shortcuts of the user now (an unreadable database leaves the defaults)
+    std::map<QString, QString> readUserShortcuts() const;
     virtual void onShortcutsChanged() override;
 
     /// The keys of the canvas with their state: the active mode, then the keys of the page the mode leaves

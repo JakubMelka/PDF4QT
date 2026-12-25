@@ -247,6 +247,22 @@ public:
     QString getSubtitle() const;
 };
 
+/// Row of a section of Settings without a value (Tool history, Export settings):
+/// it has no definition in PDFSettingRegistry, so its texts for the search are here
+class PDF4QTLIBAPPSHARED_EXPORT PDFAppSettingsCustomRowInfo
+{
+public:
+    QString sectionId;              ///< Section of the row
+    QString anchor;                 ///< Anchor of the row (/settings/{section}#{anchor})
+    const char* context = "";       ///< Translation context of the texts (the class of the section)
+    const char* title = "";         ///< Source text of the title
+    const char* description = "";   ///< Source text of the description (empty = the row has no fixed one)
+    QStringList keywords;           ///< Words of the filter of the page and of the global search (English)
+
+    QString getTitle() const;
+    QString getDescription() const;
+};
+
 /// Sections of Settings in the order of the navigation (146:2843: General …
 /// Advanced; Storage below Advanced - owner decision Q1) with their factories. The
 /// only place, which knows the sections: the page, its navigation, the route table
@@ -269,8 +285,18 @@ public:
     /// "Stored in the document, visible to anyone who opens it"); empty = none
     static QString getGroupHint(const QString& groupKey);
 
+    /// Rows without a value of all sections in the order of the page: the only list
+    /// of them, the global search finds them by it and the sections take the keywords
+    /// of their filter from it. The files of Storage › Other database files are not
+    /// here (their rows are the files found on the disk).
+    static const std::vector<PDFAppSettingsCustomRowInfo>& getCustomRows();
+
+    /// Keywords of the row without a value (empty for an unknown row)
+    static QStringList getCustomRowKeywords(const QString& sectionId, const QString& anchor);
+
 private:
     static std::vector<PDFAppSettingsSectionInfo> createSections();
+    static std::vector<PDFAppSettingsCustomRowInfo> createCustomRows();
 };
 
 }   // namespace pdf
