@@ -20,7 +20,7 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-# Library of the new application PDF4QT (GUI_overhaul/newapplication.md): the
+# Library of the new application PDF4QT (roadmap/newapplication.md): the
 # storage (SQLite in WAL, sources/storage), the core of the application (setting
 # definitions, command registry, command line, forwarding to a running instance,
 # logs, application context - sources/core) and the window shell with the router
@@ -177,6 +177,9 @@ target_link_libraries(Pdf4QtLibApp PRIVATE Qt6::PrintSupport Qt6::TextToSpeech Q
 
 # Create Audio Book (step 4 of phase 2, Q4.3): the speech synthesis (WAV only, owner 14. 11.)
 target_link_libraries(Pdf4QtLibApp PRIVATE Pdf4QtSpeech)
+
+# Scan to PDF: the scanners (public: the headers of the tool use its values)
+target_link_libraries(Pdf4QtLibApp PUBLIC Pdf4QtScanner)
 target_link_libraries(Pdf4QtLibApp PRIVATE unofficial::sqlite3::sqlite3)
 
 # Recognize Text (stage O1): the adapter of the engine is optional; without it the tool shows that the

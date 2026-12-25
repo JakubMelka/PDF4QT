@@ -324,6 +324,13 @@ public:
     /// GUI never deletes the shell in it.
     QDialog* askIncompleteQuestion();
 
+    /// The third choice of the question of the own tab (PDFAppToolTabPage, IPDFAppToolOwnTabQuestion): applies it now by
+    /// PDFDocumentToolGUI::applyCloseQuestionAction. \returns Done = the work is kept; Refused = it is not (or the tool
+    /// does not edit any more), the tool stays; Pending = the dialog of PDFDocumentToolGUI::askIncompleteClose is open:
+    /// this shell reports its step to \p flow by closeAfterQuestion (Done), or by the end of the dialog without it
+    /// (Refused, from the event loop) - the caller waits by waitForStep(this shell) right after the call.
+    PDFAppLeaveResult requestCloseQuestionAction(PDFAppLeaveFlow* flow);
+
     /// A choice of the question waits for the end of the leave (deferCloseQuestionAction, finishLeave)
     bool hasDeferredCloseQuestionAction() const { return m_isCloseQuestionActionDeferred; }
 
@@ -335,8 +342,24 @@ public:
 
     /// The tool in the tab of a document has work of the user, which leaving it loses (PDFDocumentToolGUI::
     /// hasUnsavedWork while it is edited, or its question is open; owner 2026-11-20). An assistant never
-    /// closes such a tool (its close is refused, never asked over the user's work).
+    /// closes such a tool (its close is refused, never asked over the user's work). Work, which exists only in the tool
+    /// (hasWorkOnlyInTool), is there in every state.
     bool hasUnsavedWork() const;
+
+    /// The open tool holds unsaved work, which exists nowhere else (PDFDocumentToolGUI::isWorkOnlyInTool), in the tab
+    /// of a document or in its own tab: while it is edited, while it runs and while its result is decided
+    bool hasWorkOnlyInTool() const;
+
+    /// The tool of such work runs work of its own, which brings more of it (a scan): also when it has none yet
+    bool isWorkOnlyInToolGrowing() const;
+
+    /// The leave, which every question has accepted, goes on: the work of the tool of its own, which would bring more
+    /// of what exists only in it, is stopped (nothing for another tool). What is finished then is work of the tool: the
+    /// caller compares it with what the answer has seen. Slots run (the caller guards itself).
+    void stopGrowingWork();
+
+    /// The progress of the work of the tool of its own in percent (PDFDocumentToolGUI::getOwnRunProgress), -1 = none
+    int getOwnRunProgress() const;
 
     /// The tool in the tab of a document holds work, which a change of the document from outside of the tool
     /// would make unusable (PDFDocumentToolGUI::refusesOutsideChanges; false in an own tab and for a retired
@@ -877,6 +900,7 @@ private:
     quint64 m_leaveWaitId = 0;              ///< The current wait of a leave (a queued end of an older wait is ignored)
     quint64 m_endedLeaveWaitId = 0;         ///< The wait, whose question has ended
     bool m_isCloseQuestionActionDeferred = false;   ///< The choice of the question waits for finishLeave (decision 8)
+    bool m_isFinishAsking = false;          ///< The question is asked by requestFinishLeave: nobody ends the leave after its answer, the choice is applied at once
     bool m_isLeaveAnswered = false;         ///< The question of the tool was answered by closing for the leave, which waited (owner 2026-11-24: final)
     bool m_isCanceledLeaveQueued = false;   ///< onCanceledLeaveQueued is posted
     bool m_isLeaveChoiceApplied = false;    ///< The remembered choice of the answer has changed the document in this leave (the message names Undo)

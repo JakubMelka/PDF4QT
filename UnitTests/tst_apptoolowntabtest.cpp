@@ -50,9 +50,11 @@
 #include "pdfappsettingspage.h"
 #include "pdfapptoolinputlist.h"
 #include "pdfapptoolmodelayout.h"
+#include "pdfapptoolowntabquestion.h"
 #include "pdfapptooltab.h"
 #include "pdfapptooltoolbar.h"
 #include "pdfdocumenttoolcatalog.h"
+#include "pdfdocumenttoolguiregistry.h"
 #include "pdfdocumenttoolrunner.h"
 
 #include "pdfcatalog.h"
@@ -66,6 +68,7 @@
 #include "pdfsettingdefinitions.h"
 #include "pdfthememanager.h"
 #include "pdfwidgetstyle.h"
+#include "pdfwidgetstyleproperties.h"
 #include "pdfworkspacerepository.h"
 
 #include <QApplication>
@@ -87,6 +90,81 @@
 
 using pdftest::AppToolOwnTabFixture;
 using pdftest::OwnTabTestTool;
+
+/// Waits for the step of a page as the owner of a leave does (the navigator, the window)
+class LeaveStepReceiver : public QObject
+{
+    Q_OBJECT
+
+public:
+    void onStepFinished(pdf::PDFAppLeaveResult stepResult) { results.push_back(stepResult); }
+
+    std::vector<pdf::PDFAppLeaveResult> results;
+};
+
+/// The GUI of the test tool, whose question of the own tab has the third choice (Scan to PDF "Save as PDF…"): it saves
+/// by the contract of IPDFAppToolOwnTabQuestion - the test ends the save
+class OwnTabSaveGUI : public pdftest::OwnTabTestGUI, public pdf::IPDFAppToolOwnTabQuestion
+{
+public:
+    /// What applyCloseQuestionAction does
+    enum class Save
+    {
+        AtOnce,     ///< The work is kept inside of the call
+        Refused,    ///< Nothing is kept, nothing is asked
+        Dialog      ///< The save takes its time: the dialog "saving" stands meanwhile
+    };
+
+    OwnTabSaveGUI() : OwnTabTestGUI(false, QString()) { }
+
+    static inline Save s_save = Save::Dialog;
+
+    virtual QString getOwnTabLossText() const override { return isSaved ? QString() : OwnTabTestGUI::getOwnTabLossText(); }
+
+    virtual pdf::PDFAppToolCloseQuestion getOwnTabCloseQuestion(bool isTabClosing) const override
+    {
+        pdf::PDFAppToolCloseQuestion question;
+        question.title = isTabClosing ? QStringLiteral("Close?") : QStringLiteral("Leave?");
+        question.text = QStringLiteral("Lost");
+        question.keepText = QStringLiteral("Keep Scanning");
+        question.discardText = QStringLiteral("Discard Pages");
+        question.actionText = QStringLiteral("Save as PDF…");
+        question.actionIconName = QStringLiteral("save");
+        return question;
+    }
+
+    virtual bool applyCloseQuestionAction() override
+    {
+        ++applyCount;
+        isSaved = s_save == Save::AtOnce;
+        if (s_save == Save::Dialog)
+        {
+            dialog = new QDialog(getHost()->getKeyWidget()->window());
+            dialog->setObjectName(QStringLiteral("testSavingDialog"));
+            pdf::PDFDeferredDeletion::setOwner(dialog.data(), this);
+            dialog->open();
+        }
+        return isSaved;
+    }
+
+    virtual QDialog* askIncompleteClose() override { return s_save == Save::Dialog ? dialog.data() : nullptr; }
+
+    /// The save has ended
+    void finishSave(bool isSuccess)
+    {
+        QPointer<OwnTabSaveGUI> guard(this);
+        isSaved = isSuccess;
+        dialog->done(isSuccess ? QDialog::Accepted : QDialog::Rejected);
+        if (isSuccess && guard && getShell())
+        {
+            getShell()->closeAfterQuestion();
+        }
+    }
+
+    int applyCount = 0;
+    bool isSaved = false;
+    QPointer<QDialog> dialog;
+};
 
 class AppToolOwnTabTest : public QObject
 {
@@ -111,6 +189,13 @@ private Q_SLOTS:
     void closeRefusedWhileDeciding();
     void quitAsksForInputs();
     void quitStopsRunWhenAsked();
+    void thirdChoiceOfLossQuestion_data();
+    void thirdChoiceOfLossQuestion();
+    void thirdChoiceClosesOnlyTool();
+    void thirdChoiceInQuit_data();
+    void thirdChoiceInQuit();
+    void thirdChoiceTabDeletedWhileSaving();
+    void lossQuestionWithoutThirdChoice();
     void acceptOpensNewTabAfterToolTab();
     void writtenBytesOfRunAreOpened();
     void discardKeepsTool();
@@ -160,6 +245,21 @@ public:
         button->click();
         AppToolOwnTabFixture::settle();
         return true;
+    }
+
+    /// An own tab of Merge with one input and the GUI, which saves by the third choice of its question
+    static pdf::PDFAppToolTab* openSaveTab(AppToolOwnTabFixture& fixture, QPointer<OwnTabSaveGUI>* gui)
+    {
+        const QString toolId = QStringLiteral("pages.merge");
+        if (!fixture.registerOwnTabTool(toolId) ||
+            !pdf::PDFDocumentToolGUIRegistry::registerFactory(toolId, std::make_shared<pdf::PDFDocumentToolGUIFactoryOf<OwnTabSaveGUI>>()))
+        {
+            return nullptr;
+        }
+        pdf::PDFAppDocumentTab* documentTab = openReady(fixture, 2);
+        pdf::PDFAppToolTab* tab = documentTab ? fixture.createToolTab(toolId, createList({ documentTab })) : nullptr;
+        *gui = dynamic_cast<OwnTabSaveGUI*>(AppToolOwnTabFixture::getOwnTabGUI(tab));
+        return tab;
     }
 
     /// The open result dialog of the window, nullptr = none
@@ -630,6 +730,196 @@ void AppToolOwnTabTest::quitAsksForInputs()
     QVERIFY(tab);
     QCOMPARE(AppToolOwnTabFixture::getShell(tab)->getState(), pdf::PDFDocumentToolShell::State::Editing);
     QCOMPARE(tab->getInputList()->getCount(), 1);
+}
+
+void AppToolOwnTabTest::thirdChoiceOfLossQuestion_data()
+{
+    QTest::addColumn<int>("save");
+    QTest::addColumn<int>("end");       // 1 = saved, 0 = failed or canceled, -1 = the save has no end of its own
+    QTest::addColumn<bool>("isClosed");
+
+    using Save = OwnTabSaveGUI::Save;
+    QTest::newRow("saved") << int(Save::Dialog) << 1 << true;
+    QTest::newRow("failed or canceled") << int(Save::Dialog) << 0 << false;
+    QTest::newRow("saved at once") << int(Save::AtOnce) << -1 << true;
+    QTest::newRow("refused at once") << int(Save::Refused) << -1 << false;
+}
+
+void AppToolOwnTabTest::thirdChoiceOfLossQuestion()
+{
+    // The close of the tab with the choice Save as PDF…: the leave waits for the end of the save, the tab closes only
+    // with the saved work; the tool, whose save has failed, stays with its inputs and asks again
+    QFETCH(int, save);
+    QFETCH(int, end);
+    QFETCH(bool, isClosed);
+    AppToolOwnTabFixture fixture;
+    QPointer<OwnTabSaveGUI> gui;
+    QPointer<pdf::PDFAppToolTab> tab = H::openSaveTab(fixture, &gui);
+    QVERIFY(tab && gui);
+    OwnTabSaveGUI::s_save = OwnTabSaveGUI::Save(save);
+
+    pdftest::NestedEventLoopGuard loopGuard;
+    QCOMPARE(fixture.window->requestCloseTab(tab), pdf::PDFAppLeaveResult::Pending);
+
+    // The order of the buttons of 448:17473: Keep leading, the choice (Primary), Discard with the icon trash
+    QWidget* dialog = H::openDialog(QStringLiteral("toolTabCloseDialog"));
+    QVERIFY(dialog);
+    QPushButton* keep = dialog->findChild<QPushButton*>(QStringLiteral("cancelButton"));
+    QPushButton* action = dialog->findChild<QPushButton*>(QStringLiteral("toolTabActionButton"));
+    QPushButton* discard = dialog->findChild<QPushButton*>(QStringLiteral("closeTabButton"));
+    QVERIFY(keep && action && discard);
+    QCOMPARE(keep->text(), QStringLiteral("Keep Scanning"));
+    QCOMPARE(action->text(), QStringLiteral("Save as PDF…"));
+    QVERIFY(!action->icon().isNull());
+    QVERIFY(!keep->isDefault());
+    QVERIFY(action->isDefault());
+    QVERIFY(!keep->property(pdf::PDFWidgetStyleProperties::PRIMARY).toBool());
+    QVERIFY(action->property(pdf::PDFWidgetStyleProperties::PRIMARY).toBool());
+    QVERIFY(keep->mapTo(dialog, QPoint(0, 0)).x() < action->mapTo(dialog, QPoint(0, 0)).x());
+    QVERIFY(action->mapTo(dialog, QPoint(0, 0)).x() < discard->mapTo(dialog, QPoint(0, 0)).x());
+
+    QVERIFY(H::answer(QStringLiteral("toolTabCloseDialog"), QStringLiteral("toolTabActionButton")));
+    if (end >= 0)
+    {
+        // The save runs: the tab waits, a second close asks nothing
+        QVERIFY(tab && gui);
+        QVERIFY(tab->isAskingClose());
+        QVERIFY(H::openDialog(QStringLiteral("testSavingDialog")));
+        QCOMPARE(fixture.window->requestCloseTab(tab), pdf::PDFAppLeaveResult::Refused);
+        QCOMPARE(gui->applyCount, 1);
+        gui->finishSave(end == 1);
+        AppToolOwnTabFixture::settle();
+    }
+
+    QCOMPARE(tab.isNull(), isClosed);
+    if (!isClosed)
+    {
+        QVERIFY(!tab->isAskingClose());
+        QCOMPARE(AppToolOwnTabFixture::getShell(tab)->getState(), pdf::PDFDocumentToolShell::State::Editing);
+        QCOMPARE(tab->getInputList()->getCount(), 1);
+        QCOMPARE(fixture.window->requestCloseTab(tab), pdf::PDFAppLeaveResult::Pending);
+        QVERIFY(H::answer(QStringLiteral("toolTabCloseDialog"), QStringLiteral("closeTabButton")));
+        QVERIFY(!tab);
+    }
+}
+
+void AppToolOwnTabTest::thirdChoiceClosesOnlyTool()
+{
+    // Another route of the tab: the question names the tool; after the save the tool closes and the tab stays
+    AppToolOwnTabFixture fixture;
+    QPointer<OwnTabSaveGUI> gui;
+    QPointer<pdf::PDFAppToolTab> tab = H::openSaveTab(fixture, &gui);
+    QVERIFY(tab && gui);
+    OwnTabSaveGUI::s_save = OwnTabSaveGUI::Save::Dialog;
+
+    pdftest::NestedEventLoopGuard loopGuard;
+    pdf::PDFAppLeaveFlow* flow = tab->getLeaveFlow();
+    QVERIFY(flow->start(pdf::PDFAppLeaveFlow::Goal::Navigate));
+    QPointer<pdf::PDFAppToolTabPage> page = tab->getToolPage();
+    LeaveStepReceiver receiver;
+    QCOMPARE(page->requestLeave(pdf::PDFAppRoutes::tools(), flow), pdf::PDFAppLeaveResult::Pending);
+    QVERIFY(flow->waitForStep(page.data(), &receiver, &LeaveStepReceiver::onStepFinished));
+    QVERIFY(H::answer(QStringLiteral("toolTabCloseDialog"), QStringLiteral("toolTabActionButton")));
+    QVERIFY(gui && page && gui->dialog);
+    QVERIFY(receiver.results.empty());
+    QCOMPARE(AppToolOwnTabFixture::getShell(tab)->getState(), pdf::PDFDocumentToolShell::State::Editing);
+    QPointer<pdf::PDFDocumentToolShell> shell = AppToolOwnTabFixture::getShell(tab);
+    gui->finishSave(true);
+    QCOMPARE(receiver.results, std::vector<pdf::PDFAppLeaveResult>{ pdf::PDFAppLeaveResult::Done });
+    QVERIFY(!shell || shell->getState() == pdf::PDFDocumentToolShell::State::Closed);
+    AppToolOwnTabFixture::settle();
+    QVERIFY(tab);
+    flow->finish(true);
+}
+
+void AppToolOwnTabTest::thirdChoiceInQuit_data()
+{
+    QTest::addColumn<bool>("isSaved");
+    QTest::newRow("saved, a later question cancels the quit") << true;
+    QTest::newRow("failed, the quit ends there") << false;
+}
+
+void AppToolOwnTabTest::thirdChoiceInQuit()
+{
+    // The quit waits for the save. A failed save cancels the quit: the window, both tabs and their work stay and the
+    // second tab is not asked. After a saved one the second tab asks; its Cancel keeps the window - the first tab is
+    // closed by its answer (owner 2026-11-24), its work is saved.
+    QFETCH(bool, isSaved);
+    AppToolOwnTabFixture fixture;
+    QPointer<OwnTabSaveGUI> gui;
+    QPointer<pdf::PDFAppToolTab> tab = H::openSaveTab(fixture, &gui);
+    QPointer<OwnTabSaveGUI> otherGui;
+    QPointer<pdf::PDFAppToolTab> other = H::openSaveTab(fixture, &otherGui);
+    QVERIFY(tab && gui && other && otherGui);
+    QVERIFY(H::indexOf(fixture.window, tab) < H::indexOf(fixture.window, other));
+    OwnTabSaveGUI::s_save = OwnTabSaveGUI::Save::Dialog;
+
+    pdftest::NestedEventLoopGuard loopGuard;
+    QVERIFY(!fixture.window->close());
+    QVERIFY(H::answer(QStringLiteral("toolTabCloseDialog"), QStringLiteral("toolTabActionButton")));
+    QVERIFY(gui);
+    QVERIFY(!H::openDialog(QStringLiteral("toolTabCloseDialog")));
+    gui->finishSave(isSaved);
+    AppToolOwnTabFixture::settle();
+    QCOMPARE(H::openDialog(QStringLiteral("toolTabCloseDialog")) != nullptr, isSaved);
+    if (isSaved)
+    {
+        QVERIFY(H::answer(QStringLiteral("toolTabCloseDialog"), QStringLiteral("cancelButton")));
+    }
+    AppToolOwnTabFixture::settle();
+    QVERIFY(fixture.window && fixture.window->isVisible());
+    QVERIFY(!pdf::PDFAppLeaveFlow::isRunningIn(fixture.window));
+    QCOMPARE(tab.isNull(), isSaved);
+    QVERIFY(other && otherGui);
+    QCOMPARE(otherGui->applyCount, 0);
+    QCOMPARE(other->getInputList()->getCount(), 1);
+}
+
+void AppToolOwnTabTest::thirdChoiceTabDeletedWhileSaving()
+{
+    // The tab goes while its save runs (the window quits): the quit is refused by the end of its reporter, the dialog of
+    // the save goes with the tool, nothing hangs
+    AppToolOwnTabFixture fixture;
+    QPointer<OwnTabSaveGUI> gui;
+    QPointer<pdf::PDFAppToolTab> tab = H::openSaveTab(fixture, &gui);
+    QVERIFY(tab && gui);
+    OwnTabSaveGUI::s_save = OwnTabSaveGUI::Save::Dialog;
+
+    pdftest::NestedEventLoopGuard loopGuard;
+    QVERIFY(!fixture.window->close());
+    QVERIFY(H::answer(QStringLiteral("toolTabCloseDialog"), QStringLiteral("toolTabActionButton")));
+    QPointer<QDialog> dialog = gui->dialog;
+    QVERIFY(dialog);
+    pdf::PDFDeferredDeletion::retire(tab.data());
+    AppToolOwnTabFixture::settle();
+    QVERIFY(!tab);
+    QVERIFY(!gui);
+    QVERIFY(!dialog);
+    QVERIFY(fixture.window && fixture.window->isVisible());
+    QVERIFY(!pdf::PDFAppLeaveFlow::isRunningIn(fixture.window));
+}
+
+void AppToolOwnTabTest::lossQuestionWithoutThirdChoice()
+{
+    // Every other tool: Keep is the Primary button behind the free space, no third button
+    AppToolOwnTabFixture fixture;
+    QVERIFY(fixture.registerOwnTabTool(QStringLiteral("pages.merge")));
+    pdf::PDFAppDocumentTab* documentTab = H::openReady(fixture, 2);
+    QVERIFY(documentTab);
+    QPointer<pdf::PDFAppToolTab> tab = fixture.createToolTab(QStringLiteral("pages.merge"), H::createList({ documentTab }));
+    QVERIFY(tab);
+    QCOMPARE(fixture.window->requestCloseTab(tab), pdf::PDFAppLeaveResult::Pending);
+    QWidget* dialog = H::openDialog(QStringLiteral("toolTabCloseDialog"));
+    QVERIFY(dialog);
+    QVERIFY(!dialog->findChild<QPushButton*>(QStringLiteral("toolTabActionButton")));
+    QPushButton* keep = dialog->findChild<QPushButton*>(QStringLiteral("cancelButton"));
+    QPushButton* discard = dialog->findChild<QPushButton*>(QStringLiteral("closeTabButton"));
+    QVERIFY(keep && discard);
+    QVERIFY(keep->isDefault());
+    QCOMPARE(discard->mapTo(dialog, QPoint(0, 0)).x() - (keep->mapTo(dialog, QPoint(0, 0)).x() + keep->width()) < keep->width(), true);
+    QVERIFY(keep->mapTo(dialog, QPoint(0, 0)).x() > dialog->width() / 4);
+    QVERIFY(H::answer(QStringLiteral("toolTabCloseDialog"), QStringLiteral("cancelButton")));
+    QVERIFY(tab);
 }
 
 void AppToolOwnTabTest::quitStopsRunWhenAsked()

@@ -62,6 +62,6 @@ A test checks behavior, not coverage (owner 2026-10-29):
 
 ## Elsewhere
 
-- [SECURITY_TODO.md](../SECURITY_TODO.md) collects security weaknesses found outside the scope of the current work (mostly Core, also the old applications); they are solved together in phase 3 of the new application, after phase 2 (owner 2026-10-29), not fixed ad hoc.
+- [SECURITY_TODO.md](../roadmap/SECURITY_TODO.md) collects security weaknesses found outside the scope of the current work (mostly Core, also the old applications); they are solved together in phase 3 of the new application, after phase 2 (owner 2026-10-29), not fixed ad hoc.
 - [NOTES.txt](../NOTES.txt) tracks, section by section, where the implementation deliberately deviates from PDF 2.0 or does not implement it yet - check it before assuming a gap is a bug.
 - The new application stores everything in its SQLite database, never in QSettings; only Pdf4QtLibApp links SQLite. Only Pdf4QtOcrTesseract includes Tesseract / Leptonica headers. Out of memory is not handled (owner 2026-11-05).

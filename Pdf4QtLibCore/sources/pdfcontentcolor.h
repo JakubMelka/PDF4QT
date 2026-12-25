@@ -101,7 +101,7 @@ class PDFContentEditSession;
 // of Indexed is rounded to the nearest integer first (8.6.6.3). The written operands are the clamped values.
 //
 // Precision. The commands of E0 read a color of the content from the state of the renderer, whose components are of the
-// type float (PDFContentCommandHelper::makeColorValue; the owner deferred it, GUI_overhaul/k_udelani.md item 15). The
+// type float (PDFContentCommandHelper::makeColorValue; deferred, roadmap/roadmap.md "Rounding of copied colors"). The
 // types here make it NO worse and do not fix it: PDFContentColor keeps its components as PDFReal (double), a value the
 // user types or a conversion computes is written with the precision of the stream writer; a color read from the state
 // (the color shown for an object the editor did not color) is still the float value. The same holds for Lab and

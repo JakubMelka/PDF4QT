@@ -104,6 +104,7 @@ Recognize Text writes the recognized text as an invisible layer, one step of **U
 - Sign documents without you: every signature, timestamp and drawn signature waits for your confirmation in PDF4QT.
 - Trust a certificate, create, import or delete one (Manage Certificates only lists them for an assistant), or change the settings of PDF4QT.
 - Open files from network locations or list your folders.
+- Scan paper pages (Scan to PDF).
 - Run Batch Recognize Text or Prepare Scanned Pages.
 
 ## Built-in guidance for assistants

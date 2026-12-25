@@ -54,6 +54,7 @@ Find what you want to do and click the link beside it. If you are new to PDF4QT,
 
 | I want to | Read this |
 | --- | --- |
+| Scan paper pages | [Scan to PDF](/help/tool-convert-scan) |
 | Make a PDF from photos | [Images to PDF](/help/tool-convert-images-to-pdf) |
 | Save pages as pictures | [PDF to Images](/help/tool-convert-pdf-to-images) |
 | Get the text out of a document, for example for Word | [Extract Text](/help/tool-convert-extract-text) |
@@ -102,6 +103,7 @@ Find what you want to do and click the link beside it. If you are new to PDF4QT,
 | No text can be selected or found | The page is a scan, see [Recognize Text](/help/tool-convert-ocr) |
 | **Save** is gray, or the file cannot be saved | [When Save is gray](/help/save-and-print#when-save-is-gray) |
 | The printer does not print | [When you cannot print](/help/save-and-print#when-you-cannot-print) |
+| The scanner is not found or does not work | [When something does not work](/help/tool-convert-scan#when-something-does-not-work) |
 | PDF4QT is slow or takes too much memory | [What to try first](/help/settings-advanced#what-to-try-first) |
 
 The topic of each tool has such a table for its own messages.

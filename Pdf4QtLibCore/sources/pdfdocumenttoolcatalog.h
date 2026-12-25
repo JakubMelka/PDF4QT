@@ -37,7 +37,7 @@ namespace pdf
 {
 class PDFDocument;
 
-/// Category of a tool of the catalog (GUI_overhaul/tools.md 3). The order is the
+/// Category of a tool of the catalog (roadmap/tools.md 3). The order is the
 /// order of the catalog (organize, create or convert, edit, protect, optimize, review).
 /// The identifier of a category (getCategoryId) is the value of the route
 /// /tools?category= and the prefix of the identifiers of its tools.
@@ -223,7 +223,7 @@ private:
     const char* m_title;
 };
 
-/// One tool of the static catalog (GUI_overhaul/tools.md 4 and 5, Figma Tools
+/// One tool of the static catalog (roadmap/tools.md 4 and 5, Figma Tools
 /// Overview 272:12821). Data only, no implementation: the tools themselves come
 /// in phase 2 (PDFDocumentTool, newapp_tools.md). All texts are in American
 /// English in the table and translated by the getters (context

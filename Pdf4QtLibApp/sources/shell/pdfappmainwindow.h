@@ -273,7 +273,7 @@ public:
 
     /// Opens an assembly file of Manage Pages (plan of step 3b of phase 2, 4.6, RB3 e): a double
     /// click on the file, the command line, the Open dialog and a drop come through
-    /// openDocuments, which hands every file of the suffix .pdf4qtassembly
+    /// openDocuments, which hands every file of the suffix .pdfasm
     /// (PDFAppAssemblyLoader::isAssemblyFile) here. The own tab of pages.manage (createToolTab),
     /// its GUI loads the file (PDFAppAssemblyLoader), the file is recorded in the recent
     /// assemblies. A file open in a tab already (PDFAppManageToolGUI::findAssemblyTab: also while

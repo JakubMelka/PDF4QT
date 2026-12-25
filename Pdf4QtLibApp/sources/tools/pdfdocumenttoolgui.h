@@ -727,6 +727,18 @@ public:
     /// The Stop button of the toolbar takes a press now ("Stopping…" does not). Default: true.
     virtual bool isStopEnabled() const;
 
+    /// The progress of the work of isOwnRunActive in percent for the line on the tab (the tab of a document, the own
+    /// tab), -1 = none. The GUI says a change by updateOwnTabState - of the percent, not of every message. Default: -1.
+    virtual int getOwnRunProgress() const;
+
+    /// The unsaved work of this tool exists nowhere else: no file, no document and no new run brings it back (Scan to
+    /// PDF: the scanned pages; the lists, marks and choices of the other tools do not count, their inputs are on the
+    /// disk). Such work is asked about in every way of leaving and in every state (PDFDocumentToolShell::
+    /// hasWorkOnlyInTool): a run of the shell is stopped before the usual question, the end of the session of the
+    /// system is canceled for an own tab too, Save All does not count as an answer, the tab of a document has the dot
+    /// of unsaved work. Default: false.
+    virtual bool isWorkOnlyInTool() const;
+
     /// The tool in the tab of a document stays open after the decision of its result dialog, whatever the user
     /// decided (Recognize Text: its results stay in the tool after a write kept in the tab, saved as a copy or
     /// discarded): the shell returns to Editing instead of closing the tool (no question of askClose after Discard
@@ -777,8 +789,13 @@ public:
     /// Says, that the message of the status bar may have changed
     void updateStatusText();
 
-    /// Says, that the title, the icon or the loss text of the own tab may have changed
+    /// Says, that the title, the icon or the loss text of the own tab may have changed, or the work and the progress
+    /// (isWorkOnlyInTool, getOwnRunProgress), which the tab of a document shows
     void updateOwnTabState();
+
+    /// The work has changed while the generic question of askClose is open (a page comes from the scanner): its texts
+    /// say getCloseQuestion of now. Nothing without the question. No signal.
+    void updateCloseQuestion();
 
 Q_SIGNALS:
     /// The state or the text of the Primary button has changed

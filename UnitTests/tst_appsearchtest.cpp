@@ -49,6 +49,7 @@
 #include "pdfappsettingrow.h"
 #include "pdfappsettingspage.h"
 #include "pdfappsettingssection.h"
+#include "pdfappsettingssection_general.h"
 #include "pdfapptab.h"
 #include "pdfapptoolcollections.h"
 #include "pdfappworkspace.h"
@@ -56,6 +57,7 @@
 #include "pdfdatabasenotifier.h"
 #include "pdfdocumenttoolcatalog.h"
 #include "pdfdocumenttoolsearch.h"
+#include "pdfocrengine.h"
 #include "pdfrecentrepository.h"
 #include "pdfsettingdefinition.h"
 #include "pdfsettingdefinitions.h"
@@ -405,6 +407,10 @@ private slots:
     void engineGroups();
     void engineAiRows();
     void engineRanking();
+    void exactKeywordBeforeTypo_data();
+    void exactKeywordBeforeTypo();
+    void keywordsOfScan();
+    void toolSearchFieldRanks();
     void engineEmptyAndHostile_data();
     void engineEmptyAndHostile();
     void engineRandom();
@@ -1112,6 +1118,87 @@ void AppSearchTest::engineRanking()
                                              manyResults.getCount(pdf::PDFAppSearchGroup::Pages) + manyResults.getCount(pdf::PDFAppSearchGroup::Help));
 }
 
+void AppSearchTest::exactKeywordBeforeTypo_data()
+{
+    QTest::addColumn<QString>("text");
+    QTest::newRow("scanner") << QStringLiteral("scanner");      // One edit from "Scanned" of Prepare Scanned Pages
+    QTest::newRow("feeder") << QStringLiteral("feeder");
+    QTest::newRow("flatbed") << QStringLiteral("flatbed");
+}
+
+void AppSearchTest::keywordsOfScan()
+{
+    // What a user calls the work with a stack of sheets
+    for (const char* text : { "blank pages", "both sides", "duplex" })
+    {
+        const std::vector<pdf::PDFDocumentToolSearchMatch> tools = pdf::PDFDocumentToolSearch::search(QString::fromLatin1(text));
+        QVERIFY2(std::any_of(tools.cbegin(), tools.cend(), [](const pdf::PDFDocumentToolSearchMatch& match) { return match.tool->getId() == QStringLiteral("convert.scan"); }), text);
+    }
+}
+
+void AppSearchTest::exactKeywordBeforeTypo()
+{
+    // The word of the user is a keyword of Scan to PDF; a title, which is only near to it, comes later - in the tools and
+    // in the help
+    QFETCH(QString, text);
+    const pdf::PDFSearchQuery query(text);
+    const std::vector<pdf::PDFDocumentToolSearchMatch> tools = pdf::PDFDocumentToolSearch::search(query);
+    QVERIFY(!tools.empty());
+    QCOMPARE(tools.front().tool->getId(), QStringLiteral("convert.scan"));
+    QCOMPARE(tools.front().field, pdf::PDFDocumentToolSearchMatch::Field::Keyword);
+
+    pdf::PDFAppSearchData data = SearchTestHelper::createData(nullptr, nullptr);
+    data.includeVideos = false;
+    const pdf::PDFAppSearchResults results = pdf::PDFAppSearchEngine().search(text, data);
+    QCOMPARE(SearchTestHelper::keys(results, pdf::PDFAppSearchGroup::Help).value(0), QStringLiteral("/help/tool-convert-scan"));
+}
+
+void AppSearchTest::toolSearchFieldRanks()
+{
+    // Each word of the keywords of each tool: the titles by their words or beginnings, then the exact keywords, then what
+    // is only near to a title
+    const auto getRank = [](const pdf::PDFSearchQuery& query, const pdf::PDFDocumentToolCatalogEntry& tool)
+    {
+        pdf::PDFSearchMatchQuality title = std::max(query.matchText(tool.getTitle()), query.matchText(tool.getSourceTitle()));
+        if (title == pdf::PDFSearchMatchQuality::Exact || title == pdf::PDFSearchMatchQuality::Prefix)
+        {
+            return 0;
+        }
+        for (const QString& keyword : tool.getKeywords())
+        {
+            if (query.matchText(keyword) == pdf::PDFSearchMatchQuality::Exact)
+            {
+                return 1;
+            }
+        }
+        return title == pdf::PDFSearchMatchQuality::Typo ? 2 : 3;
+    };
+    std::set<QString> words;
+    for (const pdf::PDFDocumentToolCatalogEntry& tool : pdf::PDFDocumentToolCatalog::getTools())
+    {
+        for (const QString& keyword : tool.getKeywords())
+        {
+            const QStringList keywordWords = pdf::PDFSearchQuery::splitWords(keyword);
+            words.insert(keywordWords.cbegin(), keywordWords.cend());
+        }
+    }
+    QVERIFY(words.size() > 100);
+    int typoCount = 0;
+    for (const QString& word : words)
+    {
+        const pdf::PDFSearchQuery query(word);
+        int lastRank = 0;
+        for (const pdf::PDFDocumentToolSearchMatch& match : pdf::PDFDocumentToolSearch::search(query))
+        {
+            const int rank = getRank(query, *match.tool);
+            QVERIFY2(rank >= lastRank, qPrintable(word + QLatin1Char(' ') + match.tool->getId()));
+            lastRank = rank;
+            typoCount += rank == 2 ? 1 : 0;
+        }
+    }
+    QVERIFY(typoCount > 0);
+}
+
 void AppSearchTest::engineEmptyAndHostile_data()
 {
     QTest::addColumn<QString>("text");
@@ -1556,8 +1643,7 @@ void AppSearchTest::pageActivation_data()
     QTest::addColumn<QString>("key");
 
     QTest::newRow("tool") << "merge" << int(pdf::PDFAppSearchGroup::Tools) << "pages.merge";
-    // Sign with Certificate has its pages since step 6 of phase 2, Add Page Numbers since 2026-12-14; Scan to PDF
-    // has none (not opened). Recognize Text (OCR) gets its page with the developer setting since stage O1.
+    // Every tool has its pages, the test takes them away from convert.scan
     QTest::newRow("tool without page") << "scan to pdf" << int(pdf::PDFAppSearchGroup::Tools) << "convert.scan";
     QTest::newRow("setting") << "color scheme" << int(pdf::PDFAppSearchGroup::Settings) << pdf::PDFSettingKeys::colorScheme();
     QTest::newRow("ai") << "edit documents" << int(pdf::PDFAppSearchGroup::Settings) << "ai.edit-documents";
@@ -1579,7 +1665,9 @@ void AppSearchTest::pageActivation()
     QFETCH(int, group);
     QFETCH(QString, key);
 
+    pdftest::ToolWithoutPage withoutPage(QStringLiteral("convert.scan"));
     SearchFixture fixture;
+    withoutPage.remove();
     const QString document = QDir::temp().filePath(QStringLiteral("pdf4qt-search-test/activation.pdf"));
     fixture.addRecent({ document });
     if (key.isEmpty())
@@ -1639,8 +1727,8 @@ void AppSearchTest::pageActivation()
             else
             {
                 // A tool with its pages (Merge since step 2 of phase 2, plan 4.1: the catalog
-                // and the search open its start page); a tool without them yet (Sign with
-                // Certificate): Page Not Found (expected)
+                // and the search open its start page); a tool without them (convert.scan of
+                // this test): Page Not Found (expected)
                 const bool hasPage = result.key == QLatin1String("pages.merge");
                 QCOMPARE(navigated.last().at(2).toBool(), !hasPage);
                 if (hasPage)
@@ -5007,7 +5095,10 @@ void AppSearchTest::customSettingRows()
             QCOMPARE(row->getSearchKeywords(), info->keywords);
             if (!info->getDescription().isEmpty())
             {
-                QVERIFY2(row->getDescription().startsWith(info->getDescription()), qPrintable(row->getDescription()));
+                // A build without Tesseract says it in the row of the text recognition models
+                const bool isWithoutEngine = info->anchor == QStringLiteral("text-recognition-models") && pdf::PDFOCREngineRegistry::getInstance()->getFactories().empty();
+                const QString description = isWithoutEngine ? pdf::PDFAppGeneralSettingsSection::getNoEngineText() : info->getDescription();
+                QVERIFY2(row->getDescription().startsWith(description), qPrintable(row->getDescription()));
             }
         }
     }

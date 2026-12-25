@@ -72,7 +72,7 @@ public:
     }
 
     /// The name of an assembly of its path: the file name without the suffix
-    /// ("Tender_2026.pdf4qtassembly" - "Tender_2026"); the file name, when nothing remains
+    /// ("Tender_2026.pdfasm" - "Tender_2026"); the file name, when nothing remains
     static QString getName(const QString& path)
     {
         const QString fileName = PDFRepositoryHelper::getFileName(path);

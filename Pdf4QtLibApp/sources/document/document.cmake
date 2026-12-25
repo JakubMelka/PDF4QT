@@ -20,7 +20,7 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-# Sources of the document tab (steps 3 and 4 of phase 1, GUI_overhaul/newapplication.md 4):
+# Sources of the document tab (steps 3 and 4 of phase 1, roadmap/newapplication.md 4):
 # the model of a document, its view, the panels of the sidebar, the search, the
 # file operations and the properties (step 3), the annotations, the outline and
 # the forms (step 4). Paths are relative to the directory of Pdf4QtLibApp. Each

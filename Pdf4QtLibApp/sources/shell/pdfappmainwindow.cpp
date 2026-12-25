@@ -2216,7 +2216,11 @@ PDFAppLeaveResult PDFAppMainWindow::requestQuit()
     std::vector<QPointer<QObject>> toolPages;
     for (PDFAppDocumentTab* tab : getDocumentTabs())
     {
-        if (PDFAppPage* page = tab->getPage(); page && page->hasUnsavedWork() && !(isSessionEnding && PDFAppSessionEnd::isToolWorkDiscarded(page)))
+        // A scan without a page yet has nothing to ask about now, but its pages may come during the other questions: its
+        // page takes part in the leave, the end of the leave asks (PDFAppPage::requestFinishLeave)
+        const PDFDocumentToolShell* shell = tab->getToolShell();
+        const bool isWorkComing = shell && shell->isWorkOnlyInToolGrowing();
+        if (PDFAppPage* page = tab->getPage(); page && (page->hasUnsavedWork() || isWorkComing) && !(isSessionEnding && PDFAppSessionEnd::isToolWorkDiscarded(page)))
         {
             toolPages.emplace_back(page);
         }

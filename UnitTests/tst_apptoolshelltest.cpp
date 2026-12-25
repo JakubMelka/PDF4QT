@@ -6549,11 +6549,11 @@ void AppToolShellTest::shellPageNotFoundWithoutGUI()
     // A tool without a GUI or without an implementation keeps Page Not Found, also a
     // route of another document; a document page without a tool behaves as before
     using H = ToolShellFlowHelper;
-    // A tool of the catalog without its implementation (Merge has its GUI since step 2 of phase 2,
-    // Split since step 3, Add Page Numbers since 2026-12-14; Scan to PDF is not opened. Recognize Text (OCR) gets its
-    // GUI with the developer setting since stage O1 of its plan, so the row does not rest on it having none.)
+    // A tool of the catalog without its implementation: every tool has one, the test takes it away
     const QString TOOL_WITHOUT_GUI = QStringLiteral("convert.scan");
+    pdftest::ToolWithoutPage withoutPage(TOOL_WITHOUT_GUI);
     AppToolShellFixture fixture;
+    withoutPage.remove();
     pdf::PDFAppDocumentTab* tab = H::openReady(fixture);
     QVERIFY(tab);
 

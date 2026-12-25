@@ -857,7 +857,7 @@ void AppToolManageTest::closeQuestion()
     QCOMPARE(H::askClose(tab, gui, QStringLiteral("closeTabButton")), pdf::PDFAppLeaveResult::Done);
 
     // Save Assembly: the save dialog of the system (the handler of the tests) writes the file
-    const QString savedPath = fixture.folder() + QStringLiteral("/Saved_on_close.pdf4qtassembly");
+    const QString savedPath = fixture.folder() + QStringLiteral("/Saved_on_close.pdfasm");
     pdf::PDFAppPanelFileDialogs::setSaveHandler([savedPath](QWidget*, const QString&, const QString&, const QString&) { return savedPath; });
     QCOMPARE(H::askClose(tab, gui, QStringLiteral("manageCloseSave")), pdf::PDFAppLeaveResult::Done);
     pdf::PDFAppPanelFileDialogs::setSaveHandler(pdf::PDFAppPanelFileDialogs::FileHandler());
@@ -870,7 +870,7 @@ void AppToolManageTest::closeQuestion()
 
     // Saved: nothing is lost
     QString error;
-    QVERIFY(gui->saveAssemblyTo(fixture.folder() + QStringLiteral("/Tender_2026.pdf4qtassembly"), &error));
+    QVERIFY(gui->saveAssemblyTo(fixture.folder() + QStringLiteral("/Tender_2026.pdfasm"), &error));
     QVERIFY(!gui->isAssemblyModified());
     QVERIFY(gui->getOwnTabLossText().isEmpty());
     QCOMPARE(H::askClose(tab, gui, QString()), pdf::PDFAppLeaveResult::Done);
@@ -920,13 +920,13 @@ void AppToolManageTest::saveAndOpenAssembly()
     AppToolOwnTabFixture::settle();
     gui->saveCheckpoint(QStringLiteral("Grouped"));
 
-    const QString path = fixture.folder() + QStringLiteral("/Tender_2026.pdf4qtassembly");
+    const QString path = fixture.folder() + QStringLiteral("/Tender_2026.pdfasm");
     QString error;
     QVERIFY2(gui->saveAssemblyTo(path, &error), qPrintable(error));
     QVERIFY(QFileInfo::exists(path));
     const std::vector<pdf::PDFRecentAssembly> recent = pdf::PDFRecentAssemblyRepository(fixture.context->getDatabase()).getAssemblies();
     QVERIFY(!recent.empty());
-    QCOMPARE(QFileInfo(recent.front().path).fileName(), QStringLiteral("Tender_2026.pdf4qtassembly"));
+    QCOMPARE(QFileInfo(recent.front().path).fileName(), QStringLiteral("Tender_2026.pdfasm"));
 
     pdf::PDFAppToolTab* secondTab = H::open(fixture, { });
     pdf::PDFAppManageToolGUI* second = H::gui(secondTab);
@@ -956,8 +956,8 @@ void AppToolManageTest::openAssemblyActivatesItsTab()
     pdf::PDFAppManageToolGUI* gui = H::gui(tab);
     QVERIFY(gui);
     QVERIFY(H::waitPages(gui, 3));
-    const QString otherPath = fixture.folder() + QStringLiteral("/Other.pdf4qtassembly");
-    const QString path = fixture.folder() + QStringLiteral("/Tender_2026.pdf4qtassembly");
+    const QString otherPath = fixture.folder() + QStringLiteral("/Other.pdfasm");
+    const QString path = fixture.folder() + QStringLiteral("/Tender_2026.pdfasm");
     QString error;
     QVERIFY2(gui->saveAssemblyTo(otherPath, &error), qPrintable(error));
     QVERIFY2(gui->saveAssemblyTo(path, &error), qPrintable(error));
@@ -1259,7 +1259,7 @@ void AppToolManageTest::sourcesDialog()
     }
     QString error;
     pdf::PDFAppAssemblyLoadResult result;
-    result.filePath = QDir::temp().filePath(QStringLiteral("Tender_2026.pdf4qtassembly"));
+    result.filePath = QDir::temp().filePath(QStringLiteral("Tender_2026.pdfasm"));
     result.content = pdf::PDFDocumentAssemblyFile::Content();
     result.content->assembly = pdf::PDFDocumentAssembly::create(sources, items, { }, &error);
     QVERIFY2(error.isEmpty(), qPrintable(error));
@@ -1267,7 +1267,7 @@ void AppToolManageTest::sourcesDialog()
     missing.sourceId = QStringLiteral("s1");
     missing.state = pdf::PDFAppAssemblySourceState::Missing;
     const QString missingFolder = QDir::rootPath() + QStringLiteral("Tender");     // absolute on every system
-    missing.filePath = missingFolder + QStringLiteral("/Tender_2026.pdf4qtassembly");
+    missing.filePath = missingFolder + QStringLiteral("/Tender_2026.pdfasm");
     pdf::PDFAppAssemblySourceStatus changed;
     changed.sourceId = QStringLiteral("s2");
     changed.state = pdf::PDFAppAssemblySourceState::Changed;
@@ -1559,7 +1559,7 @@ void AppToolManageTest::figmaFrames()
             // 409:32739 with an open document and a recent assembly
             pdf::PDFAppDocumentTab* documentTab = fixture.open(AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Invoice.pdf"), 10));
             QVERIFY(documentTab);
-            QVERIFY(!pdf::PDFRecentAssemblyRepository(fixture.context->getDatabase()).recordOpened(QDir(fixture.folder()).filePath(QStringLiteral("Tender_2026.pdf4qtassembly")), 17).isError());
+            QVERIFY(!pdf::PDFRecentAssemblyRepository(fixture.context->getDatabase()).recordOpened(QDir(fixture.folder()).filePath(QStringLiteral("Tender_2026.pdfasm")), 17).isError());
             pdf::PDFAppToolTab* emptyTab = H::open(fixture, { });
             QVERIFY(emptyTab);
             pdf::PDFAppManageToolGUI* emptyGui = H::gui(emptyTab);
@@ -1703,7 +1703,7 @@ void AppToolManageTest::sourcesDialogDropsLateLocate()
     // assembly, no second dialog; the tab stays the empty new assembly)
     AppToolOwnTabFixture fixture;
     const QString located = AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Annex_found.pdf"), 2);
-    const QString assemblyPath = fixture.folder() + QStringLiteral("/Missing.pdf4qtassembly");
+    const QString assemblyPath = fixture.folder() + QStringLiteral("/Missing.pdfasm");
     QVERIFY(H::writeAssembly(assemblyPath, fixture.folder() + QStringLiteral("/Annex_A.pdf"), 2));
 
     pdf::PDFAppToolTab* tab = H::open(fixture, { });
@@ -1750,7 +1750,7 @@ void AppToolManageTest::undoOfOpenAssemblyKeepsItsFile()
     // it into its own file - never into the file opened after it; Redo brings the opened file back
     AppToolOwnTabFixture fixture;
     const QString contract = AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Contract.pdf"), 3);
-    const QString secondPath = fixture.folder() + QStringLiteral("/Second.pdf4qtassembly");
+    const QString secondPath = fixture.folder() + QStringLiteral("/Second.pdfasm");
     QVERIFY(H::writeAssembly(secondPath, contract, 3));
     const QByteArray secondBytes = H::readFile(secondPath);
 
@@ -1762,7 +1762,7 @@ void AppToolManageTest::undoOfOpenAssemblyKeepsItsFile()
     gui->removeSelection();
     AppToolOwnTabFixture::settle();
     gui->saveCheckpoint(QStringLiteral("Two pages"));
-    const QString firstPath = fixture.folder() + QStringLiteral("/First.pdf4qtassembly");
+    const QString firstPath = fixture.folder() + QStringLiteral("/First.pdfasm");
     QString error;
     QVERIFY2(gui->saveAssemblyTo(firstPath, &error), qPrintable(error));
     QVERIFY(!gui->isAssemblyModified());
@@ -2997,7 +2997,7 @@ void AppToolManageTest::secondLocateSaysBusy()
     // says so in the status bar instead of doing nothing (no file dialog, the check goes on)
     AppToolOwnTabFixture fixture;
     const QString located = AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Annex_found.pdf"), 2);
-    const QString assemblyPath = fixture.folder() + QStringLiteral("/Missing.pdf4qtassembly");
+    const QString assemblyPath = fixture.folder() + QStringLiteral("/Missing.pdfasm");
     QVERIFY(H::writeAssembly(assemblyPath, fixture.folder() + QStringLiteral("/Annex_A.pdf"), 2));
 
     pdf::PDFAppToolTab* tab = H::open(fixture, { });

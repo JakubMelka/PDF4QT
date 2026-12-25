@@ -2002,11 +2002,39 @@ bool PDFDocumentToolShell::askCloseQuestion()
 
 bool PDFDocumentToolShell::hasUnsavedWork() const
 {
-    if (m_state != State::Editing || !m_gui || (m_host && m_host->isOwnTab()))
+    if (!m_gui || (m_host && m_host->isOwnTab()))
     {
         return false;
     }
+    if (m_state != State::Editing)
+    {
+        return hasWorkOnlyInTool();
+    }
     return isCloseQuestionOpen() || m_gui->hasUnsavedWork();
+}
+
+bool PDFDocumentToolShell::hasWorkOnlyInTool() const
+{
+    const bool isOpen = m_state == State::Editing || m_state == State::Running || m_state == State::Deciding;
+    return isOpen && m_gui && !PDFDeferredDeletion::isRetired(this) && m_gui->isWorkOnlyInTool() && m_gui->hasUnsavedWork();
+}
+
+bool PDFDocumentToolShell::isWorkOnlyInToolGrowing() const
+{
+    return isOwnRunActive() && m_gui->isWorkOnlyInTool();
+}
+
+void PDFDocumentToolShell::stopGrowingWork()
+{
+    if (isWorkOnlyInToolGrowing())
+    {
+        stop();
+    }
+}
+
+int PDFDocumentToolShell::getOwnRunProgress() const
+{
+    return isOwnRunActive() ? m_gui->getOwnRunProgress() : -1;
 }
 
 bool PDFDocumentToolShell::refusesOutsideChanges() const
@@ -2119,6 +2147,7 @@ PDFAppLeaveResult PDFDocumentToolShell::waitForLeaveQuestion(QDialog* question, 
     // the dialog before they call the shell. The shell deleted meanwhile refuses it too (PDFAppLeaveFlowStep).
     m_leaveFlow = flow;
     m_leaveQuestion = question;
+    m_isFinishAsking = false;
     ++m_leaveWaitId;
 
     // The question is the GUI's, parented to the window (step A: the handles are cut by retire of the shell); a
@@ -2230,8 +2259,48 @@ bool PDFDocumentToolShell::deferCloseQuestionAction()
     m_isCloseQuestionActionDeferred = true;
     m_isLeaveAnswered = true;
     m_leaveAnsweredWork = getLeaveWorkSignature();
+    if (m_isFinishAsking)
+    {
+        // The leave ends already (the pages of a scanner, which came during its other questions): it waits on, until the
+        // choice is applied - from the event loop, after the dialog of the answer
+        m_isFinishAsking = false;
+        disconnectLeaveQuestion();
+        m_leaveQuestion = nullptr;
+        ++m_leaveWaitId;
+        QMetaObject::invokeMethod(this, &PDFDocumentToolShell::onFinishLeaveQueued, Qt::QueuedConnection);
+        return true;
+    }
     reportLeave(PDFAppLeaveResult::Done);
     return true;
+}
+
+PDFAppLeaveResult PDFDocumentToolShell::requestCloseQuestionAction(PDFAppLeaveFlow* flow)
+{
+    if (!m_gui || m_state != State::Editing || checkLeaveWait())
+    {
+        return PDFAppLeaveResult::Refused;
+    }
+
+    // The GUI runs code of the application (a dialog, a save): a shell retired meanwhile refuses. The guard: a test
+    // deletes the tab synchronously (RC6-M1).
+    clearLeaveAnswer();
+    QPointer<PDFDocumentToolShell> guard(this);
+    const bool isKept = m_gui->applyCloseQuestionAction();
+    if (!guard || PDFDeferredDeletion::isRetired(this))
+    {
+        return PDFAppLeaveResult::Refused;
+    }
+    if (isKept)
+    {
+        return PDFAppLeaveResult::Done;
+    }
+
+    QDialog* question = askIncompleteQuestion();
+    if (!guard || PDFDeferredDeletion::isRetired(this) || !question)
+    {
+        return PDFAppLeaveResult::Refused;
+    }
+    return waitForLeaveQuestion(question, flow);
 }
 
 bool PDFDocumentToolShell::finishLeave(bool isProceeding)
@@ -2260,6 +2329,29 @@ PDFAppLeaveResult PDFDocumentToolShell::requestFinishLeave(bool isProceeding, PD
             clearLeaveAnswer();
         }
         return PDFAppLeaveResult::Done;
+    }
+
+    // A scanner works on while the questions of the leave are open: it is stopped now, and pages, which no answer has
+    // seen, are asked about (the choice "Save as PDF…" takes all of them below). Without a flow nobody could take the
+    // answer: the question stays as the one of the tool, the leave is canceled.
+    if (m_gui && m_gui->isWorkOnlyInTool() && !m_isCloseQuestionActionDeferred)
+    {
+        QPointer<PDFDocumentToolShell> guard(this);
+        stopGrowingWork();
+        if (!guard || PDFDeferredDeletion::isRetired(this))
+        {
+            return PDFAppLeaveResult::Refused;
+        }
+        if (m_state == State::Editing && hasWorkOnlyInTool() && (!m_isLeaveAnswered || getLeaveWorkSignature() != m_leaveAnsweredWork))
+        {
+            clearLeaveAnswer();
+            const PDFAppLeaveResult result = requestLeaveWork(flow);
+            if (guard && result == PDFAppLeaveResult::Pending)
+            {
+                m_isFinishAsking = true;
+            }
+            return result;
+        }
     }
 
     // The leave goes on: nothing of the user can change the work since the answer (the questions of the leave are
@@ -2357,8 +2449,8 @@ void PDFDocumentToolShell::onCanceledLeaveQueued()
 
     // RLC1 M1: the answer covered the work, which existed then (and its applied choice). Work of the user made later
     // (a measurement added while the file of the close or of Save All was written) was never answered: the tool stays
-    // with it - nothing happens, which the user did not choose.
-    if (!isWorkUnchanged)
+    // with it - nothing happens, which the user did not choose. "Save as PDF…" of scanned pages takes the later ones too.
+    if (!isWorkUnchanged && !(isDeferred && m_gui->isWorkOnlyInTool()))
     {
         return;
     }
@@ -2671,6 +2763,19 @@ PDFAppLeaveResult PDFDocumentToolShell::requestLeave(PDFAppLeaveFlow* flow)
             return PDFAppLeaveResult::Refused;
 
         case State::Running:
+            if (hasWorkOnlyInTool() && flow && flow->isRunning() && !m_isAskingLeave && !checkLeaveWait())
+            {
+                // The run can be made again, the work of the tool cannot: the run is stopped and the question is the one
+                // about the work (Keep leaves the tool with it in editing). A run, which has just ended with a result,
+                // is decided by its dialog.
+                QPointer<PDFDocumentToolShell> guard(this);
+                stop();
+                if (!guard || PDFDeferredDeletion::isRetired(this) || m_state == State::Deciding || m_state == State::Running)
+                {
+                    return PDFAppLeaveResult::Refused;
+                }
+                return m_state == State::Editing ? requestLeaveWork(flow) : PDFAppLeaveResult::Done;
+            }
             break;
     }
 

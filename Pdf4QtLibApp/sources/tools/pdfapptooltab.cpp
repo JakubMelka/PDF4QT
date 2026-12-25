@@ -270,7 +270,9 @@ qreal PDFAppToolTab::getTabProgress() const
     const PDFDocumentToolRunner* runner = shell ? shell->getRunner() : nullptr;
     if (!runner || shell->getState() != PDFDocumentToolShell::State::Running)
     {
-        return -1.0;
+        // The work of the tool of its own (a scan)
+        const int ownProgress = shell ? shell->getOwnRunProgress() : -1;
+        return ownProgress >= 0 ? qMin(ownProgress, 100) / 100.0 : -1.0;
     }
     return qBound(0, runner->getProgress(), 100) / 100.0;
 }
@@ -406,7 +408,7 @@ bool PDFAppToolTabPage::startShell()
     {
         if (PDFDocumentToolGUI* gui = m_shell->getGUI())
         {
-            connect(gui, &PDFDocumentToolGUI::ownTabStateChanged, this, &PDFAppToolTabPage::stateChanged);
+            connect(gui, &PDFDocumentToolGUI::ownTabStateChanged, this, &PDFAppToolTabPage::onToolStateChanged);
         }
         if (PDFDocumentToolRunner* runner = m_shell->getRunner())
         {
@@ -505,7 +507,8 @@ bool PDFAppToolTabPage::checkLeaveWait()
 bool PDFAppToolTabPage::hasUnsavedWork() const
 {
     const PDFAppToolTab* tab = getToolTab();
-    return m_shell && m_shell->getState() == PDFDocumentToolShell::State::Editing && tab && !tab->getLossText().isEmpty();
+    const bool isEditing = m_shell && m_shell->getState() == PDFDocumentToolShell::State::Editing;
+    return (isEditing && tab && !tab->getLossText().isEmpty()) || (m_shell && m_shell->hasWorkOnlyInTool());
 }
 
 PDFAppToolCloseQuestion PDFAppToolTabPage::createListCloseQuestion(int count, bool isListChanged, bool isPagesChanged, const QString& keepText, bool isTabClosing)
@@ -577,6 +580,18 @@ PDFAppLeaveResult PDFAppToolTabPage::requestClose(PDFAppLeaveFlow* flow)
 
         case PDFDocumentToolShell::State::Running:
         {
+            if (m_shell->hasWorkOnlyInTool())
+            {
+                // The run can be made again, the work of the tool cannot (the scanned pages): the run is stopped and the
+                // question is the one about the work - Keep leaves the tool with it in editing
+                m_shell->stop();
+                if (!guard || PDFDeferredDeletion::isRetired(this) || !m_shell || m_shell->getState() != PDFDocumentToolShell::State::Editing)
+                {
+                    return PDFAppLeaveResult::Refused;
+                }
+                break;
+            }
+
             // Stop and Leave / Keep Running (F14, close-running 955:145813): Stop stops the run
             // now, the tool ends with the tab (a quit canceled later closes the tab too, finishLeave)
             QPointer<PDFDocumentToolShell> shell = m_shell;
@@ -645,7 +660,40 @@ void PDFAppToolTabPage::onLossQuestionChosen(PDFAppDocumentChoice choice)
     {
         return;
     }
+    if (choice == PDFAppDocumentChoice::Save)
+    {
+        applyLossAction();
+        return;
+    }
     finishCloseStep(choice == PDFAppDocumentChoice::Discard);
+}
+
+void PDFAppToolTabPage::applyLossAction()
+{
+    QPointer<PDFAppLeaveFlow> flow = m_leaveFlow;
+    if (!m_shell || !flow || !flow->isWaitingFor(this))
+    {
+        // Nobody waits any more: nothing is applied
+        finishCloseStep(false);
+        return;
+    }
+
+    // The choice is applied now, not at the end of the leave (as the tool in the tab of a document does): the tab goes
+    // with the leave, so a work, which could not be kept, must cancel it. The GUI runs code of the application.
+    m_leaveStage = LeaveStage::LossAction;
+    QPointer<PDFAppToolTabPage> guard(this);
+    QPointer<PDFDocumentToolShell> shell = m_shell;
+    const PDFAppLeaveResult result = m_shell->requestCloseQuestionAction(flow);
+    if (!guard || PDFDeferredDeletion::isRetired(this))
+    {
+        return;
+    }
+    if (result == PDFAppLeaveResult::Pending && flow && shell && flow->waitForStep(shell.data(), this, &PDFAppToolTabPage::onCloseStepFinished))
+    {
+        // The step of this page stays Pending until the shell reports (the work is saved, or it is not)
+        return;
+    }
+    finishCloseStep(result == PDFAppLeaveResult::Done);
 }
 
 void PDFAppToolTabPage::finishCloseStep(bool isAccepted)
@@ -717,26 +765,26 @@ PDFAppLeaveResult PDFAppToolTabPage::askLossQuestion(PDFAppLeaveFlow* flow)
         // Owner 2026-11-20 (decision 5): the question of the tool says what is lost, in the pattern of the tools
         // in the tab of a document (435:10500: Keep as the Primary button, Discard with the icon trash); a tool
         // without its own texts keeps the question of the tab
-        const bool isTabClosing = !m_isLeavingTool;
-        PDFAppToolCloseQuestion question;
-        if (const IPDFAppToolOwnTabQuestion* ownTabQuestion = dynamic_cast<const IPDFAppToolOwnTabQuestion*>(m_shell->getGUI()))
-        {
-            question = ownTabQuestion->getOwnTabCloseQuestion(isTabClosing);
-        }
-        if (!question.isValid())
-        {
-            question.title = isTabClosing ? tr("Close %1?").arg(tab->getTabTitle().left(256)) : tr("Leave %1?").arg(tab->getTabTitle().left(256));
-            question.text = lossText;
-            question.keepText = tr("Cancel");
-            question.discardText = isTabClosing ? tr("Close Tab") : tr("Discard");
-        }
+        const PDFAppToolCloseQuestion question = createLossQuestion(lossText);
 
         // The question belongs to this page (as the questions of a document tab to their tab):
         // it goes with the page, the tab or the window, never left open for a deleted tool. The object
         // names stay those of the question of the tab (the Discard button "closeTabButton").
         PDFAppDocumentChoiceDialog* dialog = new PDFAppDocumentChoiceDialog(PDFThemeIcons::Badge::Warning, question.title, question.text, 440, this);
         dialog->setObjectName(QStringLiteral("toolTabCloseDialog"));
-        dialog->addChoice(question.keepText, PDFAppDocumentChoice::Cancel, true, false, QStringLiteral("cancelButton"));
+
+        // A third choice, which keeps the work elsewhere, is the Primary button and Keep stands leading (448:17473, as
+        // PDFDocumentToolGUI::askClose)
+        const bool hasAction = !question.actionText.isEmpty();
+        dialog->addChoice(question.keepText, PDFAppDocumentChoice::Cancel, !hasAction, hasAction, QStringLiteral("cancelButton"));
+        if (hasAction)
+        {
+            QPushButton* actionButton = dialog->addChoice(question.actionText, PDFAppDocumentChoice::Save, true, false, QStringLiteral("toolTabActionButton"));
+            if (!question.actionIconName.isEmpty())
+            {
+                actionButton->setIcon(PDFThemeIcons::getIcon(question.actionIconName));
+            }
+        }
         QPushButton* discardButton = dialog->addChoice(question.discardText, PDFAppDocumentChoice::Discard, false, false, QStringLiteral("closeTabButton"));
         discardButton->setIcon(PDFThemeIcons::getIcon(QStringLiteral("trash")));
 
@@ -744,6 +792,7 @@ PDFAppLeaveResult PDFAppToolTabPage::askLossQuestion(PDFAppLeaveFlow* flow)
         // dialog goes with the page without an answer)
         m_leaveFlow = flow;
         m_leaveStage = LeaveStage::LossQuestion;
+        m_lossDialog = dialog;
         flow->setQuestion(dialog);
         PDFAppDocumentChoiceDialog::ask(dialog, this, &PDFAppToolTabPage::onLossQuestionChosen);
         return PDFAppLeaveResult::Pending;
@@ -752,6 +801,46 @@ PDFAppLeaveResult PDFAppToolTabPage::askLossQuestion(PDFAppLeaveFlow* flow)
     // The tool ends with the tab (its page deletes the shell); nothing is changed here, so a
     // quit of the window canceled by a later question keeps the tool as it is
     return PDFAppLeaveResult::Done;
+}
+
+PDFAppToolCloseQuestion PDFAppToolTabPage::createLossQuestion(const QString& lossText) const
+{
+    const bool isTabClosing = !m_isLeavingTool;
+    const PDFAppToolTab* tab = getToolTab();
+    PDFAppToolCloseQuestion question;
+    if (const IPDFAppToolOwnTabQuestion* ownTabQuestion = dynamic_cast<const IPDFAppToolOwnTabQuestion*>(m_shell ? m_shell->getGUI() : nullptr))
+    {
+        question = ownTabQuestion->getOwnTabCloseQuestion(isTabClosing);
+    }
+    if (!question.isValid())
+    {
+        const QString tabTitle = tab ? tab->getTabTitle().left(256) : QString();
+        question.title = isTabClosing ? tr("Close %1?").arg(tabTitle) : tr("Leave %1?").arg(tabTitle);
+        question.text = lossText;
+        question.keepText = tr("Cancel");
+        question.discardText = isTabClosing ? tr("Close Tab") : tr("Discard");
+    }
+    return question;
+}
+
+void PDFAppToolTabPage::onToolStateChanged()
+{
+    // Pages come from the scanner while the question about them is open: Discard names what it throws away
+    const PDFAppToolTab* tab = getToolTab();
+    const QString lossText = tab ? tab->getLossText() : QString();
+    if (m_leaveStage == LeaveStage::LossQuestion && m_lossDialog && !lossText.isEmpty())
+    {
+        const PDFAppToolCloseQuestion question = createLossQuestion(lossText);
+        m_lossDialog->setTitle(question.title);
+        m_lossDialog->setText(question.text);
+        if (QPushButton* discardButton = m_lossDialog->getChoiceButton(PDFAppDocumentChoice::Discard))
+        {
+            discardButton->setText(question.discardText);
+        }
+    }
+
+    // The last call
+    Q_EMIT stateChanged();
 }
 
 void PDFAppToolTabPage::onShellStateChanged()
@@ -941,11 +1030,35 @@ void PDFAppToolTabPage::onCanceledCloseFinished(bool isDone)
 
 QString PDFAppToolTabPage::getLeaveWorkSignature() const
 {
-    // What closing the tab loses, as the tab names it (K16: the loss text, the number of the inputs); a reading of an
-    // input, which ends later, changes neither (RLC1 M1)
+    // What closing the tab loses, as the tab names it (K16: the loss text, the title of its question with the number of
+    // the scanned pages, the number of the inputs); a reading of an input, which ends later, changes neither (RLC1 M1)
     const PDFAppToolTab* tab = getToolTab();
     const PDFAppToolInputList* list = tab ? tab->getInputList() : nullptr;
-    return (tab ? tab->getLossText() : QString()) + QLatin1Char('\n') + QString::number(list ? list->getCount() : -1);
+    const QString lossText = tab ? tab->getLossText() : QString();
+    const QString title = lossText.isEmpty() ? QString() : createLossQuestion(lossText).title;
+    return lossText + QLatin1Char('\n') + title + QLatin1Char('\n') + QString::number(list ? list->getCount() : -1);
+}
+
+PDFAppLeaveResult PDFAppToolTabPage::requestFinishLeave(bool isProceeding, PDFAppLeaveFlow* flow)
+{
+    if (isProceeding && m_shell)
+    {
+        // A scanner works on while the later questions of the quit are open: it is stopped now, and pages, which no
+        // answer has seen, are asked about (the guard: RC6-M1)
+        QPointer<PDFAppToolTabPage> guard(this);
+        m_shell->stopGrowingWork();
+        if (!guard || PDFDeferredDeletion::isRetired(this))
+        {
+            return PDFAppLeaveResult::Refused;
+        }
+        if (m_shell && m_shell->getState() == PDFDocumentToolShell::State::Editing && m_shell->hasWorkOnlyInTool() && (!m_isLeaveAnswered || getLeaveWorkSignature() != m_leaveAnsweredWork))
+        {
+            m_isLeaveAnswered = false;
+            m_isLeaveRunStopped = false;
+            return askLossQuestion(flow);
+        }
+    }
+    return BaseClass::requestFinishLeave(isProceeding, flow);
 }
 
 bool PDFAppToolTabPage::finishLeave(bool isProceeding)

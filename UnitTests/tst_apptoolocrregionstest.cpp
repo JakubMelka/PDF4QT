@@ -1475,7 +1475,15 @@ void AppToolOcrRegionsTest::overlapsOfThePage()
     const std::vector<pdf::PDFOCRRegionOverlap>& overlaps = setup.regions->getOverlaps();
     QCOMPARE(int(overlaps.size()), 1);
     QCOMPARE(overlaps.front().rect, QRectF(50, 40, 30, 30));
-    QCOMPARE(setup.regions->getCaption(getRegions(setup, 0)[1]), QStringLiteral("Paragraph · deu"));
+
+    // The name of the language comes with the list of the models, read in another thread
+    pdf::PDFOCRRuntime* runtime = setup.workspace->getRuntime();
+    QVERIFY(runtime);
+    QTRY_VERIFY_WITH_TIMEOUT(runtime->isModelListReady() && !runtime->isModelRefreshRunning(), getTimeLimit());
+    QCoreApplication::processEvents();
+    const std::shared_ptr<pdf::PDFOCREngineFactory> engine = pdf::PDFOCREngineRegistry::getInstance()->getFactory(pdf::PDFAppOcrSettingsBinder::getConfiguration(setup.workspace).engineId);
+    const bool hasManagedList = engine && engine->usesManagedModels();
+    QCOMPARE(setup.regions->getCaption(getRegions(setup, 0)[1]), hasManagedList ? QStringLiteral("Paragraph · German") : QStringLiteral("Paragraph · deu"));
 
     // The same languages: no conflict
     const QRect box = toView(setup.canvas, QRectF(55, 45, 20, 20)).toRect();

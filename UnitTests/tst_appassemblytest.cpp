@@ -241,10 +241,10 @@ private slots:
 
 void AppAssemblyTest::assemblyFileSuffix()
 {
-    QVERIFY(pdf::PDFAppAssemblyLoader::isAssemblyFile(QStringLiteral("C:/Tender/Tender_2026.pdf4qtassembly")));
-    QVERIFY(pdf::PDFAppAssemblyLoader::isAssemblyFile(QStringLiteral("/home/user/TENDER.PDF4QTASSEMBLY")));
+    QVERIFY(pdf::PDFAppAssemblyLoader::isAssemblyFile(QStringLiteral("C:/Tender/Tender_2026.pdfasm")));
+    QVERIFY(pdf::PDFAppAssemblyLoader::isAssemblyFile(QStringLiteral("/home/user/TENDER.PDFASM")));
     QVERIFY(!pdf::PDFAppAssemblyLoader::isAssemblyFile(QStringLiteral("C:/Tender/Contract.pdf")));
-    QVERIFY(!pdf::PDFAppAssemblyLoader::isAssemblyFile(QStringLiteral("C:/Tender/Tender.pdf4qtassembly.pdf")));
+    QVERIFY(!pdf::PDFAppAssemblyLoader::isAssemblyFile(QStringLiteral("C:/Tender/Tender.pdfasm.pdf")));
     QVERIFY(!pdf::PDFAppAssemblyLoader::isAssemblyFile(QStringLiteral("C:/Tender/Tender.pagemaster")));
     QVERIFY(!pdf::PDFAppAssemblyLoader::isAssemblyFile(QString()));
 }
@@ -306,8 +306,8 @@ void AppAssemblyTest::recentAssemblies()
     QVERIFY(repository.getAssemblies().empty());
 
     QVERIFY(QDir(fixture.folder()).mkpath(QStringLiteral("Tender")));
-    const QString tender = fixture.path(QStringLiteral("Tender/Tender_2026.pdf4qtassembly"));
-    const QString annual = fixture.path(QStringLiteral("Annual.report.pdf4qtassembly"));
+    const QString tender = fixture.path(QStringLiteral("Tender/Tender_2026.pdfasm"));
+    const QString annual = fixture.path(QStringLiteral("Annual.report.pdfasm"));
     QVERIFY(H::writeFile(tender, "{}"));
     QVERIFY(H::writeFile(annual, "{}"));
 
@@ -358,7 +358,7 @@ void AppAssemblyTest::recentAssemblies()
     QVERIFY(!repository.remove(H::stored(tender)).isError());
     QCOMPARE(repository.getAssemblies().size(), size_t(1));
     QVERIFY(repository.setPinned(H::stored(tender), true).isError());
-    QVERIFY(repository.recordOpened(QStringLiteral("relative/Tender.pdf4qtassembly"), 3).isError());
+    QVERIFY(repository.recordOpened(QStringLiteral("relative/Tender.pdfasm"), 3).isError());
     QVERIFY(repository.recordOpened(annual, -2).isError());
     // Owner 2026-11-12 (plan of step 3b, 13 point 3): an assembly has at most 65 536 pages
     QVERIFY(repository.recordOpened(annual, 65537).isError());
@@ -380,7 +380,7 @@ void AppAssemblyTest::recentAssembliesLimit()
     QStringList paths;
     for (int i = 0; i < 22; ++i)
     {
-        const QString path = fixture.path(QStringLiteral("a%1.pdf4qtassembly").arg(i));
+        const QString path = fixture.path(QStringLiteral("a%1.pdfasm").arg(i));
         QVERIFY(H::writeFile(path, "{}"));
         paths << H::stored(path);
         repository.setCurrentTime(1000 + i);
@@ -420,7 +420,7 @@ void AppAssemblyTest::recentAssembliesHostileRows()
     pdf::PDFDatabase* database = fixture.context->getDatabase();
     pdf::PDFDatabaseConnection* connection = database->getConnection();
     QVERIFY(connection);
-    const QString valid = fixture.path(QStringLiteral("Valid.pdf4qtassembly"));
+    const QString valid = fixture.path(QStringLiteral("Valid.pdfasm"));
     QVERIFY(H::writeFile(valid, "{}"));
     pdf::PDFRecentAssemblyRepository repository(database);
     repository.setCurrentTime(5000);
@@ -429,10 +429,10 @@ void AppAssemblyTest::recentAssembliesHostileRows()
     // The hostile rows are absolute on every system ("C:/hostile" on Windows, "/hostile" elsewhere):
     // their values decide, not a drive letter, which is a relative path on another system
     const QString hostile = QDir::rootPath() + QStringLiteral("hostile");
-    const QString huge = hostile + QStringLiteral("/huge.pdf4qtassembly");
-    const QString negative = hostile + QStringLiteral("/negative.pdf4qtassembly");
+    const QString huge = hostile + QStringLiteral("/huge.pdfasm");
+    const QString negative = hostile + QStringLiteral("/negative.pdfasm");
     const QByteArray rows = QStringLiteral("INSERT INTO recent_assembly(path, name, folder, last_opened, page_count, pinned) VALUES "
-                                           "('relative/x.pdf4qtassembly', 'x', 'relative', 9000, 3, 1), "
+                                           "('relative/x.pdfasm', 'x', 'relative', 9000, 3, 1), "
                                            "('//./PhysicalDrive0', 'disk', '//.', 9000, 3, 0), "
                                            "('%1', '', '%2', 'yesterday', 99999999999, 'yes'), "
                                            "('%3', 'Negative', '%2', -5, -3, 0)").arg(huge, hostile, negative).toUtf8();
@@ -498,7 +498,7 @@ void AppAssemblyTest::loaderFoundAndRelativePath()
     items.push_back(H::createItem(QStringLiteral("c"), 2, { 0 }));
     const pdf::PDFDocumentAssembly assembly = H::createAssembly({ H::createSource(QStringLiteral("s1"), contract, 6), H::createSource(QStringLiteral("s2"), annex, 4), image }, items);
     QCOMPARE(assembly.getItems().size(), size_t(8));
-    const QString assemblyPath = QDir(folder).filePath(QStringLiteral("Tender_2026.pdf4qtassembly"));
+    const QString assemblyPath = QDir(folder).filePath(QStringLiteral("Tender_2026.pdfasm"));
     QVERIFY(H::writeAssembly(assemblyPath, assembly));
 
     pdf::PDFAppAssemblyLoadResult result = pdf::PDFAppAssemblyLoader::read(assemblyPath, nullptr);
@@ -515,8 +515,8 @@ void AppAssemblyTest::loaderFoundAndRelativePath()
     const QString moved = fixture.path(QStringLiteral("Moved"));
     QVERIFY(QFile::rename(contract, QDir(moved).filePath(QStringLiteral("Contract.pdf"))));
     QVERIFY(QFile::rename(annex, QDir(moved).filePath(QStringLiteral("Annex_A.pdf"))));
-    QVERIFY(QFile::rename(assemblyPath, QDir(moved).filePath(QStringLiteral("Tender_2026.pdf4qtassembly"))));
-    result = pdf::PDFAppAssemblyLoader::read(QDir(moved).filePath(QStringLiteral("Tender_2026.pdf4qtassembly")), nullptr);
+    QVERIFY(QFile::rename(assemblyPath, QDir(moved).filePath(QStringLiteral("Tender_2026.pdfasm"))));
+    result = pdf::PDFAppAssemblyLoader::read(QDir(moved).filePath(QStringLiteral("Tender_2026.pdfasm")), nullptr);
     QVERIFY2(result.content, qPrintable(result.errorMessage));
     const pdf::PDFAppAssemblySourceStatus* status = H::findStatus(result, QStringLiteral("s1"));
     QVERIFY(status);
@@ -546,7 +546,7 @@ void AppAssemblyTest::loaderChangedSource()
     std::vector<pdf::PDFDocumentAssembly::Item> items = H::createPageItems(QStringLiteral("a"), 0, 6);
     items.push_back(H::createItem(QStringLiteral("b1"), 1, { 0 }));
     const pdf::PDFDocumentAssembly assembly = H::createAssembly({ H::createSource(QStringLiteral("s1"), contract, 6), H::createSource(QStringLiteral("s2"), annex, 2) }, items);
-    const QString assemblyPath = fixture.path(QStringLiteral("Tender_2026.pdf4qtassembly"));
+    const QString assemblyPath = fixture.path(QStringLiteral("Tender_2026.pdfasm"));
     QVERIFY(H::writeAssembly(assemblyPath, assembly));
 
     // The contract now has 5 pages
@@ -624,7 +624,7 @@ void AppAssemblyTest::loaderMissingAndOtherComputer()
 
     // The relative path of s3 is "Annex_A.pdf" (the file moved with its assembly from the share);
     // the writer gives s1 and s3 their network paths (another root)
-    const QString assemblyPath = fixture.path(QStringLiteral("Remote.pdf4qtassembly"));
+    const QString assemblyPath = fixture.path(QStringLiteral("Remote.pdfasm"));
     QVERIFY(H::writeFile(assemblyPath, pdf::PDFDocumentAssemblyFile::write(fileContent, fixture.folder())));
     QVERIFY(H::setRelativePath(assemblyPath, 2, QStringLiteral("Annex_A.pdf")));
 
@@ -651,7 +651,7 @@ void AppAssemblyTest::loaderMissingAndOtherComputer()
     hostile.path = fixture.path(QStringLiteral("Gone/Hostile.pdf"));
     pdf::PDFDocumentAssemblyFile::Content hostileContent;
     hostileContent.assembly = H::createAssembly({ hostile }, { H::createItem(QStringLiteral("h1"), 0, { 0 }) });
-    const QString hostilePath = fixture.path(QStringLiteral("Hostile.pdf4qtassembly"));
+    const QString hostilePath = fixture.path(QStringLiteral("Hostile.pdfasm"));
     QVERIFY(H::writeFile(hostilePath, pdf::PDFDocumentAssemblyFile::write(hostileContent, fixture.folder())));
     QVERIFY(H::setRelativePath(hostilePath, 0, QStringLiteral("//evil/share/x.pdf")));
     const pdf::PDFAppAssemblyLoadResult hostileResult = pdf::PDFAppAssemblyLoader::read(hostilePath, nullptr);
@@ -733,11 +733,11 @@ void AppAssemblyTest::loaderRefusesFiles()
     // The limits of the file (RB8, 256 MB) before the parsing; a missing file; bytes, which are no
     // assembly (the reason of the core); nothing is opened
     pdftest::AppDocumentFixture fixture;
-    pdf::PDFAppAssemblyLoadResult result = pdf::PDFAppAssemblyLoader::read(fixture.path(QStringLiteral("None.pdf4qtassembly")), nullptr);
+    pdf::PDFAppAssemblyLoadResult result = pdf::PDFAppAssemblyLoader::read(fixture.path(QStringLiteral("None.pdfasm")), nullptr);
     QVERIFY(!result.content);
     QCOMPARE(result.errorMessage, QStringLiteral("The assembly file does not exist."));
 
-    const QString large = fixture.path(QStringLiteral("Large.pdf4qtassembly"));
+    const QString large = fixture.path(QStringLiteral("Large.pdfasm"));
     {
         QFile file(large);
         QVERIFY(file.open(QIODevice::WriteOnly));
@@ -748,7 +748,7 @@ void AppAssemblyTest::loaderRefusesFiles()
     QCOMPARE(result.errorMessage, QStringLiteral("The assembly file is larger than 256 MB."));
     QVERIFY(QFile::remove(large));
 
-    const QString garbage = fixture.path(QStringLiteral("Garbage.pdf4qtassembly"));
+    const QString garbage = fixture.path(QStringLiteral("Garbage.pdfasm"));
     QVERIFY(H::writeFile(garbage, "{ \"format\": \"PageMaster Workspace\", \"version\": 1 }"));
     result = pdf::PDFAppAssemblyLoader::read(garbage, nullptr);
     QVERIFY(!result.content);
@@ -769,7 +769,7 @@ void AppAssemblyTest::loaderCancel()
     data.replace(0, 9, "%PDF-1.7\n");
     QVERIFY(H::writeFile(bigFile, data));
     const pdf::PDFDocumentAssembly assembly = H::createAssembly({ H::createSource(QStringLiteral("s1"), bigFile, 1) }, H::createPageItems(QStringLiteral("a"), 0, 1));
-    const QString assemblyPath = fixture.path(QStringLiteral("Big.pdf4qtassembly"));
+    const QString assemblyPath = fixture.path(QStringLiteral("Big.pdfasm"));
     QVERIFY(H::writeAssembly(assemblyPath, assembly));
 
     AppAssemblyCountingControl control(4);
@@ -796,7 +796,7 @@ void AppAssemblyTest::loaderAsynchronous()
     // one runs (no signal); cancel delivers isCanceled; a deleted loader delivers nothing
     pdftest::AppDocumentFixture fixture;
     const QString contract = pdftest::AppDocumentSamples::simple(fixture.folder(), QStringLiteral("Contract.pdf"), 2);
-    const QString assemblyPath = fixture.path(QStringLiteral("Async.pdf4qtassembly"));
+    const QString assemblyPath = fixture.path(QStringLiteral("Async.pdfasm"));
     QVERIFY(H::writeAssembly(assemblyPath, H::createAssembly({ H::createSource(QStringLiteral("s1"), contract, 2) }, H::createPageItems(QStringLiteral("a"), 0, 2))));
 
     pdf::PDFAppAssemblyLoader loader(nullptr);
@@ -918,8 +918,8 @@ void AppAssemblyTest::requestedFile()
     // The window gives the file to the list of the new own tab; the GUI takes it once
     pdf::PDFAppToolInputList list(nullptr);
     QVERIFY(pdf::PDFAppAssemblyLoader::takeRequestedFile(&list).isEmpty());
-    pdf::PDFAppAssemblyLoader::setRequestedFile(&list, QStringLiteral("C:/Tender/Tender_2026.pdf4qtassembly"));
-    QCOMPARE(pdf::PDFAppAssemblyLoader::takeRequestedFile(&list), QStringLiteral("C:/Tender/Tender_2026.pdf4qtassembly"));
+    pdf::PDFAppAssemblyLoader::setRequestedFile(&list, QStringLiteral("C:/Tender/Tender_2026.pdfasm"));
+    QCOMPARE(pdf::PDFAppAssemblyLoader::takeRequestedFile(&list), QStringLiteral("C:/Tender/Tender_2026.pdfasm"));
     QVERIFY(pdf::PDFAppAssemblyLoader::takeRequestedFile(&list).isEmpty());
     QVERIFY(pdf::PDFAppAssemblyLoader::takeRequestedFile(nullptr).isEmpty());
 }
@@ -932,7 +932,7 @@ void AppAssemblyTest::openAssemblyFile()
     // tab of Manage Pages with the file on the list of its inputs and record it in the recent
     // assemblies; without the tool the file is refused and nothing is recorded
     pdftest::AppDocumentFixture fixture;
-    const QString assemblyPath = fixture.path(QStringLiteral("Tender_2026.pdf4qtassembly"));
+    const QString assemblyPath = fixture.path(QStringLiteral("Tender_2026.pdfasm"));
     QVERIFY(H::writeFile(assemblyPath, "{}"));
     const QString toolId = QString::fromLatin1(pdf::PDFDocumentToolManage::TOOL_ID);
     pdf::PDFRecentAssemblyRepository repository(fixture.context->getDatabase());
@@ -988,7 +988,7 @@ void AppAssemblyTest::openAssemblyByDropAndDialog()
     // to the PDF files, and a drop onto the window takes them - both hand them to openAssembly
     // (openDocuments). The drop of a tool (its inputs) and other files stay refused.
     pdftest::AppDocumentFixture fixture;
-    const QString assemblyPath = fixture.path(QStringLiteral("Tender_2026.pdf4qtassembly"));
+    const QString assemblyPath = fixture.path(QStringLiteral("Tender_2026.pdfasm"));
     const QString notesPath = fixture.path(QStringLiteral("notes.txt"));
     QVERIFY(H::writeFile(assemblyPath, "{}"));
     QVERIFY(H::writeFile(notesPath, "Not a PDF"));
@@ -1006,9 +1006,9 @@ void AppAssemblyTest::openAssemblyByDropAndDialog()
     // The first filter of the dialog takes both kinds of files, the others each of them alone
     const QStringList filters = pdf::PDFAppFileDialogs::getOpenDocumentFilter().split(QStringLiteral(";;"));
     QCOMPARE(filters.size(), qsizetype(4));
-    QVERIFY2(filters[0].contains(QStringLiteral("*.pdf ")) && filters[0].contains(QStringLiteral("*.pdf4qtassembly")), qPrintable(filters[0]));
+    QVERIFY2(filters[0].contains(QStringLiteral("*.pdf ")) && filters[0].contains(QStringLiteral("*.pdfasm")), qPrintable(filters[0]));
     QVERIFY2(filters[1].contains(QStringLiteral("(*.pdf)")), qPrintable(filters[1]));
-    QVERIFY2(filters[2].contains(QStringLiteral("(*.pdf4qtassembly)")), qPrintable(filters[2]));
+    QVERIFY2(filters[2].contains(QStringLiteral("(*.pdfasm)")), qPrintable(filters[2]));
 
     // The tool is registered with a GUI, which leaves the requested file on the list (as in
     // openAssemblyFile)
@@ -1072,7 +1072,7 @@ void AppAssemblyTest::openPageRecentAssemblies()
     QVERIFY(section);
     QVERIFY(section->isHidden());
 
-    const QString assemblyPath = fixture.path(QStringLiteral("Tender_2026.pdf4qtassembly"));
+    const QString assemblyPath = fixture.path(QStringLiteral("Tender_2026.pdfasm"));
     QVERIFY(H::writeFile(assemblyPath, "{}"));
     pdf::PDFRecentAssemblyRepository repository(fixture.context->getDatabase());
     QVERIFY(!repository.recordOpened(assemblyPath, 17).isError());

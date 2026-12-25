@@ -188,8 +188,7 @@ void AppToolsTest::routesAndNavHighlight_data()
     QTest::newRow("custom-99999999999 page") << "/tools/collections/custom-99999999999" << QString() << QString();
     QTest::newRow("custom-01 page") << "/tools/collections/custom-01" << QString() << QString();
     QTest::newRow("unknown collection page") << "/tools/collections/unknown" << QString() << QString();
-    // A tool of the catalog without a GUI: convert.scan (Scan to PDF) is not opened. Recognize Text (OCR) gets
-    // its page with the developer setting since stage O1 of its plan, so no row rests on it having none.
+    // A tool of the catalog without a GUI: every tool has one, the test takes it away from convert.scan
     QTest::newRow("tool without page") << "/tools/convert.scan" << QString() << QString();
     QTest::newRow("unknown tool") << "/tools/convert.epub" << QString() << QString();
     QTest::newRow("null in tool") << "/tools/pages.split%00" << QString() << QString();
@@ -201,7 +200,9 @@ void AppToolsTest::routesAndNavHighlight()
     QFETCH(QString, pageClass);
     QFETCH(QString, shownRoute);
 
+    pdftest::ToolWithoutPage withoutPage(QStringLiteral("convert.scan"));
     pdftest::AppToolsFixture fixture;
+    withoutPage.remove();
     QVERIFY(!fixture.collections().createCollection(QStringLiteral("Mine"), QString(), { QStringLiteral("pages.merge") }).isError());
     QCOMPARE(fixture.collections().getCollections().front().id, qint64(1));
 
@@ -232,10 +233,12 @@ void AppToolsTest::routesAndNavHighlight()
 
 void AppToolsTest::notFoundToolTitle()
 {
+    pdftest::ToolWithoutPage withoutPage(QStringLiteral("convert.scan"));
     pdftest::AppToolsFixture fixture;
+    withoutPage.remove();
 
     // A tool of the catalog without a page: its title (940:134845) and the search for it
-    // (convert.scan is not opened: the title of its row of the catalog, "Scan to PDF")
+    // (the title of its row of the catalog, "Scan to PDF")
     fixture.navigate(QStringLiteral("/tools/convert.scan"));
     pdf::PDFPageNotFoundPage* page = fixture.notFoundPage();
     QVERIFY(page);
@@ -275,8 +278,9 @@ void AppToolsTest::notFoundToolTitle()
 void AppToolsTest::toolPageRegistryPath()
 {
     // The registry rules: catalog ids only, no null factory, no route factory
+    pdftest::ToolWithoutPage withoutPage(QStringLiteral("convert.scan"));
     QVERIFY(!pdf::PDFAppToolPageRegistry::registerFactory(pdf::PDFAppToolPageKind::Start, QStringLiteral("convert.epub"), std::make_shared<pdftest::AppToolsTestPageFactory>()));
-    // convert.scan: a tool of the catalog, which has no GUI (Scan to PDF is not opened)
+    // convert.scan: a tool of the catalog, its GUI was taken away
     QVERIFY(!pdf::PDFAppToolPageRegistry::registerFactory(pdf::PDFAppToolPageKind::Start, QStringLiteral("convert.scan"), nullptr));
     QVERIFY(!pdf::PDFAppToolPageRegistry::registerFactory(pdf::PDFAppToolPageKind::Start, QStringLiteral("convert.scan"),
                                                           std::make_shared<pdf::PDFAppToolRoutePageFactory>(pdf::PDFAppToolPageKind::Start)));
@@ -286,9 +290,9 @@ void AppToolsTest::toolPageRegistryPath()
 
     {
         pdftest::AppToolsFixture fixture;
+        withoutPage.remove();
 
-        // A row of the Tools page of a tool without a page: Page Not Found (convert.scan is not opened; only its
-        // row is clicked, the tool does not run - the title of its row of the catalog)
+        // A row of the Tools page of a tool without a page: Page Not Found (the title of its row of the catalog)
         fixture.openTools(QStringLiteral("/tools"));
         pdf::PDFToolRow* row = fixture.findToolRow(QStringLiteral("convert.scan"));
         QVERIFY(row);
@@ -1902,14 +1906,15 @@ void AppToolsTest::addToCollectionMenu()
 
 void AppToolsTest::toolActivationRoutes()
 {
+    pdftest::ToolWithoutPage withoutPage(QStringLiteral("convert.scan"));
     pdftest::AppToolsFixture fixture;
+    withoutPage.remove();
     QVERIFY(!fixture.tools().setPinned(QStringLiteral("optimize.compress"), true).isError());
     QVERIFY(!fixture.tools().recordUsage(QStringLiteral("review.compare")).isError());
     pdf::PDFAppToolsPage* page = AppToolsPageTestHelper::open(fixture);
     QVERIFY(page);
 
-    // A row, a tile, a recent tool: Page Not Found of a tool without a page (convert.scan is not
-    // opened), the page of a tool with one
+    // A row, a tile, a recent tool: Page Not Found of a tool without a page, the page of a tool with one
     page->findToolRow(QStringLiteral("convert.scan"))->click();
     pdftest::AppDocumentFixture::settle();
     QVERIFY(fixture.notFoundPage());

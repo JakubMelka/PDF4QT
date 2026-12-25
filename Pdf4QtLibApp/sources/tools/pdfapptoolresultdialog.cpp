@@ -49,6 +49,7 @@
 #include "pdfdocumenttoolsuggestions.h"
 #include "pdffluentwidgets.h"
 #include "pdfform.h"
+#include "pdfscannerbackend.h"
 #include "pdfstylepainter.h"
 #include "pdfstylepainterguard.h"
 #include "pdfthemefonts.h"
@@ -1253,6 +1254,7 @@ void PDFAppToolResultDialog::createContinueWith(QVBoxLayout* layout, QWidget* pa
 
             // A tool, which needs an OCR engine, is offered only by an installation that has one
             availability.isTesseractAvailable = PDFAppOcrEngine::isEngineAvailable();
+            availability.isScannerAvailable = PDFScannerBackendFactory::isBuilt();
             toolIds = PDFDocumentToolUsage(m_context->getDatabase()).getSuggestions(m_input.tool->getId(), availability);
         }
 

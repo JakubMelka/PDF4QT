@@ -488,6 +488,13 @@ add_library(Pdf4QtLibCore SHARED
     sources/pdfocrdocumentrunner.cpp
     sources/pdfscanpreparation.h
     sources/pdfscanpreparation.cpp
+    # Scan to PDF: the pages of a scanner, their coding, the tool (Pdf4QtScanner talks to the scanner)
+    sources/pdfscannedpage.h
+    sources/pdfscannedpage.cpp
+    sources/pdfscannedpagecodec.h
+    sources/pdfscannedpagecodec.cpp
+    sources/pdfdocumenttool_scan.h
+    sources/pdfdocumenttool_scan.cpp
     sources/pdfocrtextlayerwriter.h
     sources/pdfocrtextlayerwriter.cpp
     sources/pdfocrmodelmanager.h

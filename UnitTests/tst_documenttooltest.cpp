@@ -1495,7 +1495,8 @@ void DocumentToolTest::catalogExtendedData()
         // OCR stage O8, frame convert-prepare-scans-done: "Then continue with" Recognize Text (OCR), Compress
         { Helper::id("pages.prepare-scans"), Helper::ids({ "convert.ocr", "optimize.compress" }) },
         { Helper::id("convert.images-to-pdf"), Helper::ids({ "optimize.images" }) },
-        { Helper::id("convert.scan"), Helper::ids({ "optimize.compress" }) },
+        // Owner answer QS.11 of the plan of Scan to PDF (2026-12-24)
+        { Helper::id("convert.scan"), Helper::ids({ "convert.ocr", "pages.prepare-scans", "optimize.compress" }) },
         { Helper::id("convert.ocr"), Helper::ids({ "optimize.compress", "convert.extract-text" }) },
         { Helper::id("edit.content"), Helper::ids({ "edit.page-numbers", "optimize.compress" }) },
         { Helper::id("edit.page-numbers"), Helper::ids({ "optimize.compress", "protect.password" }) },

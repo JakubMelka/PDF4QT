@@ -24,4 +24,4 @@
 
 - Errors are thrown as `PDFException`; rendering errors are collected non-fatally by `PDFRenderErrorReporter`.
 - Out of memory is not handled (owner 2026-11-05): no `catch` of `std::bad_alloc`, no dialog - the application ends.
-- Deliberate deviations from PDF 2.0 and parts not implemented are listed in [NOTES.txt](../NOTES.txt); security weaknesses found outside the current task in [SECURITY_TODO.md](../SECURITY_TODO.md).
+- Deliberate deviations from PDF 2.0 and parts not implemented are listed in [NOTES.txt](../NOTES.txt); security weaknesses found outside the current task in [SECURITY_TODO.md](../roadmap/SECURITY_TODO.md).

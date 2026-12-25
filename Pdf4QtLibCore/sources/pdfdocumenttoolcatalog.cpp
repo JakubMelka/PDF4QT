@@ -220,6 +220,7 @@ static constexpr PDFDocumentToolResultKindsRow TOOL_OTHER_RESULT_KINDS[] =
     { "pages.manage", PDFDocumentToolResultKind::Files },
     { "review.compare", PDFDocumentToolResultKind::NewDocument },
     { "review.measure", PDFDocumentToolResultKind::ChangeDocument },
+    { "convert.scan", PDFDocumentToolResultKind::ChangeDocument },      // The destination "Add to the document"
     { "edit.content", PDFDocumentToolResultKind::Analysis },
 };
 
@@ -249,6 +250,7 @@ static constexpr PDFDocumentToolInputCountRow TOOL_INPUT_COUNTS[] =
 static constexpr const char* TOOL_DOCUMENT_HOSTS[] =
 {
     "pages.manage",
+    "convert.scan",     // Over an open document the scanned pages can be added to it (GUI_overhaul/newapp_tools_scan.md 6.5)
 };
 
 /// Tools, whose files of the result are new PDF documents of the pages of the input document
@@ -786,7 +788,7 @@ const std::vector<PDFDocumentToolExtendedData>& PDFDocumentToolCatalog::getExten
         PDFDocumentToolExtendedData("pages.prepare-scans", Input::One, Result::ChangeDocument, Dependency::None, "", "convert.ocr,optimize.compress", Preselected::Keep, Signature::IncrementalSave, uint32_t(Permission::Modify)),
         PDFDocumentToolExtendedData("convert.images-to-pdf", Input::None, Result::NewDocument, Dependency::None, "", "optimize.images"),
         PDFDocumentToolExtendedData("convert.blank", Input::None, Result::NewDocument, Dependency::None, "", ""),
-        PDFDocumentToolExtendedData("convert.scan", Input::None, Result::NewDocument, Dependency::Scanner, "", "optimize.compress"),
+        PDFDocumentToolExtendedData("convert.scan", Input::None, Result::NewDocument, Dependency::Scanner, "", "convert.ocr,pages.prepare-scans,optimize.compress"),
         PDFDocumentToolExtendedData("convert.ocr", Input::One, Result::ChangeDocument, Dependency::Tesseract, "ocr", "optimize.compress,convert.extract-text"),
         PDFDocumentToolExtendedData("convert.ocr-batch", Input::None, Result::Files, Dependency::Tesseract, "ocr", "", Preselected::File, Signature::None, 0),
         PDFDocumentToolExtendedData("convert.pdf-to-images", Input::One, Result::Files, Dependency::None, "render", "", Preselected::File, Signature::None, uint32_t(Permission::CopyContent)),
@@ -842,7 +844,7 @@ const PDFDocumentToolExtendedData* PDFDocumentToolCatalog::findExtendedData(QStr
 
 const std::vector<PDFDocumentToolCatalogEntry>& PDFDocumentToolCatalog::getTools()
 {
-    // The tools of GUI_overhaul/tools.md 4 and 5: identifiers, keywords, subgroups
+    // The tools of roadmap/tools.md 4 and 5: identifiers, keywords, subgroups
     // and the availability for a locked document (4.7) from tools.md, titles,
     // descriptions, icons and the tag Advanced from the cards of Figma Tools
     // Overview 272:12821, own tabs from newapp_navigation.md 3.
@@ -962,8 +964,8 @@ const std::vector<PDFDocumentToolCatalogEntry>& PDFDocumentToolCatalog::getTools
         QT_TRANSLATE_NOOP("pdf::PDFDocumentToolCatalog", "Scan paper pages from a scanner"),
         "scanner",
         //: Comma separated search keywords of the tool, lower case. They are never shown, English keywords are searched too.
-        QT_TRANSLATE_NOOP("pdf::PDFDocumentToolCatalog", "scan, scan pages, scanner, acquire, twain, wia, sane, paper, digitize, document feeder, adf, flatbed, scan to pdf"),
-        false, false, PDFDocumentToolLockedAccess::Available),
+        QT_TRANSLATE_NOOP("pdf::PDFDocumentToolCatalog", "scan, scan pages, scanner, acquire, twain, wia, sane, paper, digitize, document feeder, adf, flatbed, both sides, duplex, blank pages, scan to pdf"),
+        true, false, PDFDocumentToolLockedAccess::Available),
     PDFDocumentToolCatalogEntry("convert.ocr", PDFDocumentToolCategory::Convert, "recognize",
         QT_TRANSLATE_NOOP("pdf::PDFDocumentToolCatalog", "Recognize Text (OCR)"),
         QT_TRANSLATE_NOOP("pdf::PDFDocumentToolCatalog", "Make scanned pages searchable"),

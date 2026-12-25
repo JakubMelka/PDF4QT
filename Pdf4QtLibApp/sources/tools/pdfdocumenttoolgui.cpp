@@ -844,6 +844,32 @@ bool PDFDocumentToolGUI::isStopEnabled() const
     return true;
 }
 
+int PDFDocumentToolGUI::getOwnRunProgress() const
+{
+    return -1;
+}
+
+bool PDFDocumentToolGUI::isWorkOnlyInTool() const
+{
+    return false;
+}
+
+void PDFDocumentToolGUI::updateCloseQuestion()
+{
+    PDFMessageBox* dialog = m_closeQuestion.data();
+    const PDFAppToolCloseQuestion question = dialog && dialog->isVisible() ? getCloseQuestion() : PDFAppToolCloseQuestion();
+    if (!question.isValid())
+    {
+        return;
+    }
+    dialog->setTitle(question.title);
+    dialog->setText(question.text);
+    if (QPushButton* discardButton = dialog->findChild<QPushButton*>(QStringLiteral("toolCloseDiscard")))
+    {
+        discardButton->setText(question.discardText);
+    }
+}
+
 bool PDFDocumentToolGUI::isKeptAfterResult() const
 {
     return false;

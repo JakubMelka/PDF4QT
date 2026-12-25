@@ -224,10 +224,11 @@ class PDF4QTLIBCORESHARED_EXPORT PDFDocumentToolSearch
 public:
     PDFDocumentToolSearch() = delete;
 
-    /// Scores of the fields of a tool
+    /// Scores of the fields of a tool. A keyword, which is the word of the user, goes before a title, which is only
+    /// near to it ("scanner": Scan to PDF before Prepare Scanned Pages).
     static constexpr int TITLE_EXACT = 100;
     static constexpr int TITLE_PREFIX = 90;
-    static constexpr int TITLE_TYPO = 60;
+    static constexpr int TITLE_TYPO = 49;
     static constexpr int KEYWORD_EXACT = 50;
     static constexpr int KEYWORD_PREFIX = 45;
     static constexpr int KEYWORD_TYPO = 30;

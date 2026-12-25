@@ -3592,7 +3592,9 @@ void AppToolCompressTest::dropGoesToTool()
 void AppToolCompressTest::noGuiStaysNotFound()
 {
     // Chapter 8: a tool without its GUI stays Page Not Found; Compress with its GUI has its page
+    pdftest::ToolWithoutPage withoutPage(QStringLiteral("convert.scan"));
     AppToolShellFixture fixture(QSize(1440, 960));
+    withoutPage.remove();
     fixture.navigate(QStringLiteral("/tools/convert.scan"));
     QVERIFY(fixture.notFoundPage());
     fixture.navigate(QStringLiteral("/tools/optimize.compress"));

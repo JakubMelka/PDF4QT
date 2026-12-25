@@ -51,7 +51,7 @@ namespace pdf
 /// local disk, never from a network path (reading it could block the user
 /// interface for seconds and would contact the server). At most \p maximumFiles
 /// files are taken, the rest is refused. A drop onto the window takes also the assembly files of
-/// Manage Pages (by the suffix .pdf4qtassembly, PDFAppAssemblyLoader::isAssemblyFile; plan of
+/// Manage Pages (by the suffix .pdfasm, PDFAppAssemblyLoader::isAssemblyFile; plan of
 /// step 3b of phase 2, RB3 e): PDFAppMainWindow::openDocuments opens them by openAssembly.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppFileDrop
 {

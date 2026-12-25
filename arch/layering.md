@@ -9,12 +9,13 @@ Strictly layered: each library is a shared library depending only on the ones ab
 | [Pdf4QtLibGui](../Pdf4QtLibGui/) | Shell of the old Editor and Viewer: program controller, actions, settings, sidebar, dialogs, text to speech. |
 | [Pdf4QtLibFluent](../Pdf4QtLibFluent/) | Style and components of the GUI overhaul ([fluent-style.md](fluent-style.md)). Only Qt (Core, Gui, Widgets, Svg), not Pdf4QtLibCore, so every application can link it. Not installed. |
 | [Pdf4QtLibMcp](../Pdf4QtLibMcp/) | MCP server: transport and protocol, no document logic. QtCore, QtNetwork and Pdf4QtLibCore only for `PDFOperationControl`. Not installed in phase 1. |
-| [Pdf4QtLibApp](../Pdf4QtLibApp/), [Pdf4QtApp](../Pdf4QtApp/) | The new unified application `PDF4QT` ([GUI_overhaul/newapplication.md](../GUI_overhaul/newapplication.md)). Not installed in phase 1. With `PDF4QT_ENABLE_OCR` Pdf4QtLibApp links Pdf4QtOcrTesseract and registers its engine ([ocr.md](ocr.md)). |
+| [Pdf4QtScanner](../Pdf4QtScanner/) | The scanners of the system for Scan to PDF, no user interface ([scanner.md](scanner.md)). QtCore, QtGui and Pdf4QtLibCore; the only library which may include WIA or SANE headers. Linked by Pdf4QtLibApp only. |
+| [Pdf4QtLibApp](../Pdf4QtLibApp/), [Pdf4QtApp](../Pdf4QtApp/) | The new unified application `PDF4QT` ([roadmap/newapplication.md](../roadmap/newapplication.md)). Not installed in phase 1. With `PDF4QT_ENABLE_OCR` Pdf4QtLibApp links Pdf4QtOcrTesseract and registers its engine ([ocr.md](ocr.md)). |
 | Applications | Editor and Viewer (thin `main.cpp` over Pdf4QtLibGui, the Viewer read-only), PageMaster, Diff, LaunchPad, PdfTool (one self-registering `pdftool*.cpp` per command). |
 | Plugins | [plugins.md](plugins.md). |
 | Dev tools | Pdf4QtFluentGallery (everything the style draws; `--theme <id> --export <dir> --scale <n>`, `--screenshot <file>`), CodeGenerator (generates the builder API, [document-model.md](document-model.md)), JBIG2_Viewer, PdfExampleGenerator. |
 
-Namespaces: `pdf`, `pdfviewer` (Gui layer), `pdfplugin`. Export macros: `PDF4QTLIBCORESHARED_EXPORT`, `PDF4QTLIBWIDGETSSHARED_EXPORT`, `PDF4QTLIBGUILIBSHARED_EXPORT`, `PDF4QTLIBFLUENTSHARED_EXPORT`, `PDF4QTLIBMCPSHARED_EXPORT`, `PDF4QTLIBAPPSHARED_EXPORT`.
+Namespaces: `pdf`, `pdfviewer` (Gui layer), `pdfplugin`. Export macros: `PDF4QTLIBCORESHARED_EXPORT`, `PDF4QTLIBWIDGETSSHARED_EXPORT`, `PDF4QTLIBGUILIBSHARED_EXPORT`, `PDF4QTLIBFLUENTSHARED_EXPORT`, `PDF4QTLIBMCPSHARED_EXPORT`, `PDF4QTSCANNERSHARED_EXPORT`, `PDF4QTLIBAPPSHARED_EXPORT`.
 
 The new application replaces the Editor, Viewer and the others: one application, whose features are gated by the lock of a document, not by the application. The old applications are not reused; they keep working and no old functionality is deleted until the end of phase 2. Logic used by both lives once in Pdf4QtLibCore, the old place calls it.
 

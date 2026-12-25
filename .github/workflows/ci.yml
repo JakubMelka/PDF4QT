@@ -42,7 +42,7 @@ jobs:
             # Directory of the installed Qt under qt/Qt/<version>
             qt-arch-dir: gcc_64
             aqtsource: ''
-            cmake-args: -DPDF4QT_INSTALL_QT_DEPENDENCIES=OFF
+            cmake-args: -DPDF4QT_INSTALL_QT_DEPENDENCIES=OFF -DPDF4QT_SCANNER_REQUIRED=ON
           - name: Windows
             os: windows-latest
             triplet: x64-windows-release
@@ -88,7 +88,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libcups2 libcups2-dev libfontconfig1-dev
+          sudo apt-get install -y libcups2 libcups2-dev libfontconfig1-dev libsane-dev
           # Requirements of Qt (the list of install-qt-action, which does not install them when Qt is restored
           # from the cache)
           sudo apt-get install -y build-essential libgl1-mesa-dev libgstreamer-gl1.0-0 libpulse-dev libxcb-glx0 \

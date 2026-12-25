@@ -489,7 +489,7 @@ void ToolPagesLifetimePackages::registerManageScenarios(std::vector<ToolPagesLif
                 return false;
             }
             ToolPagesLifetimeSteps::answerLater(run, QStringLiteral("cancelButton"));
-            const bool isLoading = current->openAssemblyFile(run.fixture->folder() + QStringLiteral("/manage-other.pdf4qtassembly"));
+            const bool isLoading = current->openAssemblyFile(run.fixture->folder() + QStringLiteral("/manage-other.pdfasm"));
             ToolPagesLifetimeSteps::settle();
             return !isLoading && run.window && run.toolTab;
         });
@@ -639,7 +639,7 @@ void ToolPagesLifetimePackages::registerManageScenarios(std::vector<ToolPagesLif
             QString error;
             pdf::PDFDocumentAssemblyFile::Content content;
             content.assembly = pdf::PDFDocumentAssembly::create({ source }, { item }, { }, &error);
-            const QString assemblyPath = run.fixture->folder() + QStringLiteral("/manage-missing.pdf4qtassembly");
+            const QString assemblyPath = run.fixture->folder() + QStringLiteral("/manage-missing.pdfasm");
             QFile file(assemblyPath);
             const QByteArray data = pdf::PDFDocumentAssemblyFile::write(content, run.fixture->folder());
             if (!error.isEmpty() || !file.open(QIODevice::WriteOnly) || file.write(data) != data.size())

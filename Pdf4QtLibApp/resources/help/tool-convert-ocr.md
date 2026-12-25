@@ -10,7 +10,7 @@ Recognize Text reads the text of scanned pages and writes it as an invisible lay
 
 ### Step by step
 
-1. Open the scanned document, click Tools in its toolbar and choose Recognize Text (OCR). Or press Ctrl+K, type *ocr* and choose the document on the page of the tool. The list of the pages is at the left, the page in the middle, the settings at the right.
+1. Open the scanned document (to make one from paper, use [Scan to PDF](/help/tool-convert-scan)), click Tools in its toolbar and choose Recognize Text (OCR). Or press Ctrl+K, type *ocr* and choose the document on the page of the tool. The list of the pages is at the left, the page in the middle, the settings at the right.
 2. Click the languages in the toolbar (the button shows for example *English*) and check the languages of the text. This is the most important setting: with a wrong language the result has many errors.
 3. Check the pages in the left panel. All pages are checked at first. Pages that have text already are skipped by themselves; the line below the name of a page says why.
 4. Click **Recognize N Pages**, the blue button in the toolbar (N is the number of the pages). The right panel shows the progress and the time that is left. The document is not changed yet. **Stop** ends the run; the pages finished so far keep their results.

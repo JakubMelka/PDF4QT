@@ -233,7 +233,9 @@ bool PDFAppDocumentTab::isTabLocked() const
 
 bool PDFAppDocumentTab::isTabUnsaved() const
 {
-    return m_document && m_document->isReady() && m_document->isModified();
+    // The document itself, or work, which exists only in the open tool (the scanned pages)
+    const PDFDocumentToolShell* shell = getToolShell();
+    return (m_document && m_document->isReady() && m_document->isModified()) || (shell && shell->hasWorkOnlyInTool());
 }
 
 bool PDFAppDocumentTab::isTabPasswordProtected() const
@@ -262,6 +264,13 @@ qreal PDFAppDocumentTab::getTabProgress() const
         {
             return qMax(0, operation->getProgress()) / 100.0;
         }
+    }
+
+    // The work of the open tool of its own (a scan) is no operation of the document
+    const PDFDocumentToolShell* shell = getToolShell();
+    if (const int toolProgress = shell ? shell->getOwnRunProgress() : -1; toolProgress >= 0)
+    {
+        return qMin(toolProgress, 100) / 100.0;
     }
     for (const PDFAppDocumentOperation* operation : operations)
     {

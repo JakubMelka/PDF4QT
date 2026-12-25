@@ -223,8 +223,9 @@ PDFAppLeaveResult PDFAppToolDocumentPage::requestClose(PDFAppLeaveFlow* flow)
 {
     // Only the question of the work of a tool, which is edited: a run is asked by the tab (its operation,
     // close-running), the result dialog is modal. A page accepted without the question of the tool keeps no answer of
-    // an earlier leave (RLC1 L1: its end applies and closes nothing).
-    if (!m_shell || m_shell->getState() != PDFDocumentToolShell::State::Editing)
+    // an earlier leave (RLC1 L1: its end applies and closes nothing). Work, which exists only in the tool, is asked
+    // about in every state (the shell stops the run first).
+    if (!m_shell || (m_shell->getState() != PDFDocumentToolShell::State::Editing && !m_shell->hasWorkOnlyInTool()))
     {
         if (m_shell)
         {
@@ -462,6 +463,26 @@ void PDFAppToolDocumentPage::applyRoute()
         {
             leaveToDocument(tr("This tool cannot run on this document."));
         }
+        return;
+    }
+
+    // The dot and the progress of the tab follow the tool (the window reads them after this navigation too)
+    if (PDFDocumentToolGUI* gui = m_shell && !PDFDeferredDeletion::isRetired(this) ? m_shell->getGUI() : nullptr)
+    {
+        connect(gui, &PDFDocumentToolGUI::ownTabStateChanged, this, &PDFAppToolDocumentPage::onToolStateChanged);
+    }
+}
+
+void PDFAppToolDocumentPage::onToolStateChanged()
+{
+    // Many tools say every change of their work here: the tab bar hears only of what it shows
+    const std::pair<bool, int> tabState(m_shell && m_shell->hasWorkOnlyInTool(), m_shell ? m_shell->getOwnRunProgress() : -1);
+    if (tabState != m_tabState)
+    {
+        m_tabState = tabState;
+
+        // The last call
+        Q_EMIT titleChanged();
     }
 }
 
