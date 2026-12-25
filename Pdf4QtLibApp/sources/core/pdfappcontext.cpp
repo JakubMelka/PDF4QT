@@ -34,6 +34,7 @@
 #include "pdfapptoolresultwriter.h"
 #include "pdfapptranslator.h"
 #include "pdfqtspeechsynthesizer.h"
+#include "pdfscannerservice.h"
 #include "pdfdatabasenotifier.h"
 #include "pdfdeferreddeletion.h"
 #include "pdfrepositoryhelper.h"
@@ -185,6 +186,31 @@ PDFOCRRuntime* PDFAppContext::getOcrRuntime() const
     return m_ocrRuntime;
 }
 
+PDFScannerService* PDFAppContext::getScannerService()
+{
+    if (!m_scannerService && m_database)
+    {
+        m_scannerService = new PDFScannerService(m_scannerBackend ? m_scannerBackend : PDFScannerBackendFactory::create(), this);
+    }
+    return m_scannerService;
+}
+
+void PDFAppContext::setScannerBackend(std::shared_ptr<PDFScannerBackend> backend)
+{
+    closeScannerService();
+    m_scannerBackend = std::move(backend);
+}
+
+void PDFAppContext::closeScannerService()
+{
+    if (PDFScannerService* service = m_scannerService)
+    {
+        m_scannerService = nullptr;
+        service->shutDown();
+        delete service;
+    }
+}
+
 QString PDFAppContext::getToolTemporaryFolder() const
 {
     return m_toolTemporaryFolder ? m_toolTemporaryFolder->getFolder() : QString();
@@ -295,6 +321,9 @@ void PDFAppContext::close()
         runtime->shutdown();
         delete runtime;
     }
+
+    // The scanners: the tools have gone, a scan of theirs was released; a driver, which hangs, is left behind after 5 s
+    closeScannerService();
 
     // The storage of the annotation styles is removed before the database closes
     // (the engine falls back to its default storage)

@@ -58,7 +58,7 @@ public:
     // tools use the same scale, PDFDocumentToolSearch)
     static constexpr int TITLE_EXACT = 100;
     static constexpr int TITLE_PREFIX = 90;
-    static constexpr int TITLE_TYPO = 60;
+    static constexpr int TITLE_TYPO = 49;
     static constexpr int KEYWORD_EXACT = 50;
     static constexpr int KEYWORD_PREFIX = 45;
     static constexpr int KEYWORD_TYPO = 30;
@@ -67,8 +67,10 @@ public:
     static constexpr int TEXT_EXACT = 10;
     static constexpr int TEXT_PREFIX = 8;
 
-    /// A heading is ranked just below a topic of the same quality
-    static constexpr int HEADING_PENALTY = 5;
+    /// A heading is ranked just below a topic of the same quality, still before the next worse one (TITLE_TYPO,
+    /// KEYWORD_PREFIX)
+    static constexpr int HEADING_PENALTY = 3;
+    static_assert(KEYWORD_EXACT > TITLE_TYPO && TITLE_TYPO - HEADING_PENALTY > KEYWORD_PREFIX, "The order of the fields");
 
     /// Most headings of one topic among the results
     static constexpr int MAXIMUM_HEADINGS_PER_TOPIC = 2;

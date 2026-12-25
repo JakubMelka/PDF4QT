@@ -56,6 +56,8 @@ class PDFAppAnnotationStyleStorage;
 class PDFAppMcpController;
 class PDFAppToolTemporaryFolder;
 class PDFOCRRuntime;
+class PDFScannerBackend;
+class PDFScannerService;
 class PDFSpeechSynthesizerFactory;
 
 /// Context of the running application: the storage, its notifier, the registries
@@ -146,6 +148,16 @@ public:
     /// open; a page holds it by QPointer.
     PDFOCRRuntime* getOcrRuntime() const;
 
+    /// The scanners (Scan to PDF; pdfscannerservice.h): one service of the application, created at the first call, so
+    /// nothing looks for a scanner before the tool is opened. close ends it: it waits for the driver of a scanner at
+    /// most 5 s, then a thread, which hangs in a driver, goes with the process. nullptr when the storage is not open; a
+    /// page holds it by QPointer. GUI thread.
+    PDFScannerService* getScannerService();
+
+    /// Replaces the scanners of the system (a test: a fake scanner, UnitTests/testscannerbackend.h); a service, which
+    /// exists, ends. nullptr = the scanners of the system again. Used by the next getScannerService.
+    void setScannerBackend(std::shared_ptr<PDFScannerBackend> backend);
+
     /// Applies the author of new annotations (annotations.authorMode and
     /// annotations.customAuthorName) to PDFAuthorSettings of the engine; called at
     /// the opening and at every change of the two settings
@@ -219,6 +231,9 @@ protected:
     virtual void connectNotify(const QMetaMethod& signal) override;
 
 private:
+    /// Ends the service of the scanners (nothing, when there is none)
+    void closeScannerService();
+
     /// Emits openRequested, or holds the request until a window connects it
     void requestOpen(const PDFAppInstanceRequest& request);
     void deliverPendingRequests();
@@ -242,6 +257,8 @@ private:
     QPointer<PDFAppMinuteTicker> m_minuteTicker;
     QPointer<PDFAppMcpController> m_mcpController;
     QPointer<PDFOCRRuntime> m_ocrRuntime;
+    QPointer<PDFScannerService> m_scannerService;
+    std::shared_ptr<PDFScannerBackend> m_scannerBackend;    ///< Given by setScannerBackend, null = the scanners of the system
     std::unique_ptr<PDFAppAnnotationStyleStorage> m_annotationStyleStorage;
     std::unique_ptr<PDFAppToolTemporaryFolder> m_toolTemporaryFolder;
     mutable std::shared_ptr<PDFSpeechSynthesizerFactory> m_speechSynthesizerFactory;

@@ -12,6 +12,7 @@ High-level documentation: the modules, the main flows of data and threads, and w
 | [rendering.md](rendering.md) | The content processor and its consumers, caches, the widget layer |
 | [content-editing.md](content-editing.md) | Edit Content: content tree, session and commands, writer rules, GUI, MCP, appender |
 | [ocr.md](ocr.md) | OCR core, engine, text layer, models |
+| [scanner.md](scanner.md) | Scan to PDF: the library of the scanners, threads, why no system window can open |
 | [fluent-style.md](fluent-style.md) | Style and components of the GUI overhaul, Qt pitfalls |
 | [plugins.md](plugins.md) | Plugins of the Editor |
 | [conventions.md](conventions.md) | Details and reasons of the conventions |

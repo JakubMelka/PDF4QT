@@ -6,7 +6,7 @@ summary: Straighten, split and crop scanned pages.
 keywords: prepare scans, prepare scanned pages, deskew, straighten, skew, skewed scan, split spread, two-page spread, book scan, gutter, spine, crop scan, clean up scan, black border, dark edge, crooked page, double page, two pages on one sheet, separate pages of a book
 related: /tools/pages.prepare-scans, /help/tool-convert-ocr, /help/tools
 ---
-Prepare Scanned Pages straightens skewed pages, splits the two-page spreads of a scanned book and cuts off dark or empty borders. The pictures are not encoded again, so they lose no quality. Run it before the [text recognition](/help/tool-convert-ocr): straight pages are read better. To turn pages by 90° use [Rotate Pages](/help/tool-pages-rotate), to cut the margins of a document that is not a scan [Crop Pages](/help/tool-pages-crop).
+Prepare Scanned Pages straightens skewed pages, splits the two-page spreads of a scanned book and cuts off dark or empty borders. The pictures are not encoded again, so they lose no quality. Run it before the [text recognition](/help/tool-convert-ocr): straight pages are read better. To make a document of paper pages use [Scan to PDF](/help/tool-convert-scan), to turn pages by 90° [Rotate Pages](/help/tool-pages-rotate), to cut the margins of a document that is not a scan [Crop Pages](/help/tool-pages-crop).
 
 ### Step by step
 

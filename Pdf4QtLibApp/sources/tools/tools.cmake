@@ -527,6 +527,32 @@ list(APPEND PDF4QT_LIBAPP_TOOLS_SOURCES
     sources/tools/pdfapptoolgui_ocrbatch.h
     sources/tools/pdfapptoolgui_preparescans.cpp
     sources/tools/pdfapptoolgui_preparescans.h
+
+    # Scan to PDF (convert.scan)
+    sources/tools/pdfapptoolgui_scan.cpp
+    sources/tools/pdfapptoolgui_scan.h
+    sources/tools/pdfappscancanvas.cpp
+    sources/tools/pdfappscancanvas.h
+    sources/tools/pdfappscanedits.cpp
+    sources/tools/pdfappscanedits.h
+    sources/tools/pdfappscanlist.cpp
+    sources/tools/pdfappscanlist.h
+    sources/tools/pdfappscanmenu.cpp
+    sources/tools/pdfappscanmenu.h
+    sources/tools/pdfappscanpanel.cpp
+    sources/tools/pdfappscanpanel.h
+    sources/tools/pdfappscansave.cpp
+    sources/tools/pdfappscansave.h
+    sources/tools/pdfappscanstage.cpp
+    sources/tools/pdfappscanstage.h
+    sources/tools/pdfappscanstates.cpp
+    sources/tools/pdfappscanstates.h
+    sources/tools/pdfappscantexts.cpp
+    sources/tools/pdfappscantexts.h
+    sources/tools/pdfappscantoolbar.cpp
+    sources/tools/pdfappscantoolbar.h
+    sources/tools/pdfappscanworkspace.cpp
+    sources/tools/pdfappscanworkspace.h
     # ---- LANG
     sources/tools/pdfappocrkeys.cpp
     sources/tools/pdfappocrkeys.h

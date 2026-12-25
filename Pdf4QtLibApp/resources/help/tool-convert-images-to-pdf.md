@@ -6,7 +6,7 @@ summary: Make a new document from photos, scans or screenshots.
 keywords: images to pdf, jpg to pdf, jpeg to pdf, png to pdf, tiff to pdf, photos, pictures, scans, combine images, photo of a document, page size, margins, anchor, crop, rotate, paste, screenshot
 related: /tools/convert.images-to-pdf, /tools/pages.add-image, /help/tool-convert-ocr, /help/tool-pages-prepare-scans, /help/tools
 ---
-Images to PDF makes a new PDF from photos, scans or screenshots: one page for each image, in the order you choose. The image files are not changed. To put images into a document that already exists, use [Add Image as Page](/help/tool-pages-add-image).
+Images to PDF makes a new PDF from photos, scans or screenshots: one page for each image, in the order you choose. The image files are not changed. To scan paper pages, use [Scan to PDF](/help/tool-convert-scan). To put images into a document that already exists, use [Add Image as Page](/help/tool-pages-add-image).
 
 ### Step by step
 

@@ -104,8 +104,9 @@ public:
     /// not among the implemented tools of their category (getImplementedTools), so they have no action in tools/list
     /// and no section of the documentation, the host refuses a call of their action as an unknown action, and view /
     /// navigate refuses a route that opens them (the page of the tool in a document, the tab of the tool).
-    /// Exactly convert.ocr-batch and pages.prepare-scans, for good (owner 2026-12-22: neither is offered to an
-    /// assistant). Recognize Text itself is offered by an action of its own (PDFAppMcpOcrAction).
+    /// Exactly convert.ocr-batch, pages.prepare-scans (owner 2026-12-22) and convert.scan (Scan to PDF needs the user at
+    /// the scanner), for good: none is offered to an assistant. Recognize Text itself is offered by an action of its
+    /// own (PDFAppMcpOcrAction).
     static const QStringList& getExcludedToolIds();
     static bool isExcluded(const QString& toolId);
 

@@ -25,7 +25,7 @@
 // (Edit Content, contract 10 items 1, 3 and 5).
 //
 // The topic has the head of the tool topics (title, category tools, order 77 beside Edit Content, the keywords of
-// GUI_overhaul/tools.md 5.3, related /tools/edit.page-numbers) and the sections of a tool topic. Every sentence, which
+// roadmap/tools.md 5.3, related /tools/edit.page-numbers) and the sections of a tool topic. Every sentence, which
 // names a value of the contract of the core (ppn_k8_state.md), is checked against the core: the bounds by their
 // constants, the examples of the format by PDFDocumentToolPageNumbers::formatNumber with the expected texts written by
 // hand (ISO 32000-2, 12.4.2, Table 161: roman numerals, A to Z then AA to ZZ). A name in bold is a name the open tool
@@ -245,7 +245,7 @@ void AppToolPageNumbersHelpTest::toolTopicFileName()
 void AppToolPageNumbersHelpTest::helpTopicLoads()
 {
     // The catalog of the resources loads without errors; the head of the topic: the title of the tool, the category
-    // tools, the order 77 right after Edit Content (76), the keywords of GUI_overhaul/tools.md 5.3, the related pages
+    // tools, the order 77 right after Edit Content (76), the keywords of roadmap/tools.md 5.3, the related pages
     using H = AppToolPageNumbersHelpTestHelper;
     const std::shared_ptr<const pdf::PDFAppHelpCatalog> builtin = pdf::PDFAppHelpCatalog::getBuiltin();
     QVERIFY(builtin);

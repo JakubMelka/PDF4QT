@@ -4465,8 +4465,9 @@ std::vector<const PDFDocumentToolCatalogEntry*> PDFAppMcpCatalogTools::getImplem
 const QStringList& PDFAppMcpCatalogTools::getExcludedToolIds()
 {
     // Batch Recognize Text and Prepare Scanned Pages are never offered to an assistant (decision 7 of the OCR plan, the
-    // owner 2026-12-22); Recognize Text is offered by its own action (PDFAppMcpOcrAction)
-    static const QStringList toolIds = { QStringLiteral("convert.ocr-batch"), QStringLiteral("pages.prepare-scans") };
+    // owner 2026-12-22); Recognize Text is offered by its own action (PDFAppMcpOcrAction). Scan to PDF neither (the owner,
+    // GUI_overhaul/newapp_tools_scan.md 5.2): the paper is in the hands of the user
+    static const QStringList toolIds = { QStringLiteral("convert.ocr-batch"), QStringLiteral("convert.scan"), QStringLiteral("pages.prepare-scans") };
     return toolIds;
 }
 

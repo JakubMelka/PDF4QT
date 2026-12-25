@@ -28,6 +28,8 @@
 #include "pdfappleaveflow.h"
 #include "pdfappmainwindow.h"
 #include "pdfapppage.h"
+#include "pdfapptooltab.h"
+#include "pdfdocumenttoolshell.h"
 
 #include <QApplication>
 #include <QSessionManager>
@@ -253,7 +255,7 @@ PDFAppSessionEnd::Outcome PDFAppSessionEnd::commitData(PDFAppSessionManager* man
     // The unsaved work of all windows (the active window first), without the work discarded at an earlier end of
     // the session and not changed since
     const UnsavedWork work = collectUnsavedWork();
-    if (work.documents.empty())
+    if (work.isEmpty())
     {
         // The windows, which Qt closes now, do not ask about the work discarded at an earlier end of the session
         PDFAppSessionEndHelper::getSessionEndingFlag() = true;
@@ -298,6 +300,21 @@ PDFAppSessionEnd::UnsavedWork PDFAppSessionEnd::collectUnsavedWork()
             {
                 work.toolWorkDocuments.push_back(document);
                 work.toolPages.emplace_back(page);
+            }
+        }
+
+        // The own tabs: only work, which exists nowhere else (the scanned pages). A list of files does not hold the end
+        // of the session.
+        for (PDFAppToolTab* toolTab : window ? window->getToolTabs() : QList<PDFAppToolTab*>())
+        {
+            const PDFDocumentToolShell* shell = toolTab->getShell();
+            if (shell && shell->hasWorkOnlyInTool())
+            {
+                work.ownTabPages.emplace_back(toolTab->getToolPage());
+                if (!work.window)
+                {
+                    work.window = window;
+                }
             }
         }
     }
@@ -396,13 +413,19 @@ PDFAppSessionEndQuestion* PDFAppSessionEndQuestion::getCurrent()
 
 PDFAppSessionEndQuestion* PDFAppSessionEndQuestion::post(PDFAppMainWindow* window)
 {
-    // One question in the process: a second end of the session brings it to the front (QR3.4)
+    // One question in the process: a second end of the session brings it to the front (QR3.4), also the question of a
+    // tool, which is asked now
     if (PDFAppSessionEndQuestion* current = getCurrent())
     {
+        PDFAppLeaveFlow* currentFlow = current->m_window ? current->m_window->findLeaveFlow() : nullptr;
         if (QDialog* dialog = current->getDialog())
         {
             dialog->raise();
             dialog->activateWindow();
+        }
+        else if (currentFlow)
+        {
+            currentFlow->raiseQuestion();
         }
         return current;
     }
@@ -436,7 +459,7 @@ void PDFAppSessionEndQuestion::ask()
     // The state is read again: the work may have been saved, the window may quit meanwhile
     PDFAppLeaveFlow* flow = m_window ? m_window->getLeaveFlow() : nullptr;
     const PDFAppSessionEnd::UnsavedWork work = PDFAppSessionEnd::collectUnsavedWork();
-    if (!flow || work.documents.empty())
+    if (!flow || work.isEmpty())
     {
         m_isEnded = true;
         deleteLater();
@@ -459,6 +482,13 @@ void PDFAppSessionEndQuestion::ask()
     // of the tools in its rows); shown as exec showed it, no event loop: the answer comes to onChosen
     m_tabs = work.tabs;
     m_toolPages = work.toolPages;
+    m_toolQueue = work.ownTabPages;
+    if (work.documents.empty())
+    {
+        // Only the own tabs: their own questions say what is lost
+        askNextTool();
+        return;
+    }
     PDFAppQuitUnsavedDialog* dialog = new PDFAppQuitUnsavedDialog(work.documents, m_window.data(), work.toolWorkDocuments);
     m_dialog = dialog;
     flow->setQuestion(dialog);
@@ -474,9 +504,9 @@ void PDFAppSessionEndQuestion::onChosen(PDFAppDocumentChoice choice)
     {
         case PDFAppDocumentChoice::Discard:
             // Quit Without Saving: the next end of the session goes on without these changes (QR3.4); the
-            // application does not quit by itself
+            // application does not quit by itself. The question has not named the own tabs of the tools: they ask.
             PDFAppSessionEnd::rememberDiscarded(m_tabs, m_toolPages);
-            end(true);
+            askNextTool();
             return;
 
         case PDFAppDocumentChoice::Save:
@@ -527,9 +557,128 @@ void PDFAppSessionEndQuestion::saveNext()
     }
 
     // Every document is saved: the work of the tools, which the list has named, is not asked again (a save does not
-    // keep it); the application does not quit by itself
-    PDFAppSessionEnd::rememberToolWorkDiscarded(m_toolPages);
+    // keep it); the application does not quit by itself. Work, which exists nowhere else, is not given up by a save of
+    // the document: its tool asks now.
+    m_isSaving = false;
+    std::vector<QPointer<const PDFAppPage>> discardedPages;
+    std::vector<QPointer<PDFAppPage>> askedPages;
+    for (const QPointer<const PDFAppPage>& toolPage : m_toolPages)
+    {
+        bool isAsked = false;
+        for (const QPointer<PDFAppDocumentTab>& tab : m_tabs)
+        {
+            const PDFDocumentToolShell* shell = tab && !PDFDeferredDeletion::isRetired(tab) && tab->getPage() == toolPage.data() ? tab->getToolShell() : nullptr;
+            if (toolPage && shell && shell->hasWorkOnlyInTool())
+            {
+                askedPages.emplace_back(tab->getPage());
+                isAsked = true;
+            }
+        }
+        if (!isAsked)
+        {
+            discardedPages.push_back(toolPage);
+        }
+    }
+    m_toolQueue.insert(m_toolQueue.begin(), askedPages.cbegin(), askedPages.cend());
+    PDFAppSessionEnd::rememberToolWorkDiscarded(discardedPages);
+    askNextTool();
+}
+
+void PDFAppSessionEndQuestion::askNextTool()
+{
+    // The question of the tool is shown (A0: never an event loop here); the reason of the blocked end of the session
+    // stands until the last answer. The pages run code of the application: the window may go with this object.
+    QPointer<PDFAppSessionEndQuestion> guard(this);
+    while (!m_toolQueue.empty())
+    {
+        const QPointer<PDFAppPage> page = m_toolQueue.front();
+        m_toolQueue.erase(m_toolQueue.begin());
+        if (!page || PDFDeferredDeletion::isRetired(page) || !page->hasUnsavedWork())
+        {
+            // Closed or saved meanwhile
+            continue;
+        }
+
+        QPointer<PDFAppLeaveFlow> flow = m_window ? m_window->findLeaveFlow() : nullptr;
+        if (!flow || !flow->isRunning())
+        {
+            end(false);
+            return;
+        }
+        setShutdownBlocked(true);
+        const PDFAppLeaveResult result = page->requestClose(flow);
+        if (!guard || m_isEnded)
+        {
+            return;
+        }
+        if (result == PDFAppLeaveResult::Pending && page && flow && flow->waitForStep(page.data(), this, &PDFAppSessionEndQuestion::onToolClosed))
+        {
+            m_askedTool = page;
+            return;
+        }
+        if (result != PDFAppLeaveResult::Done)
+        {
+            // The tool stays (its result dialog is open): the next end of the session is canceled again
+            end(false);
+            return;
+        }
+    }
     end(true);
+}
+
+void PDFAppSessionEndQuestion::onToolClosed(PDFAppLeaveResult result)
+{
+    if (m_isEnded)
+    {
+        return;
+    }
+    if (result != PDFAppLeaveResult::Done)
+    {
+        end(false);
+        return;
+    }
+    finishTool(m_askedTool);
+}
+
+void PDFAppSessionEndQuestion::finishTool(PDFAppPage* page)
+{
+    // The tools are answered one by one: Save as PDF… of a tool in the tab of a document waits for the end of its leave,
+    // its dialogs must not lie over the question of the next tool
+    PDFAppLeaveFlow* flow = m_window ? m_window->findLeaveFlow() : nullptr;
+    if (!flow || !flow->isRunning())
+    {
+        end(false);
+        return;
+    }
+    QPointer<PDFAppSessionEndQuestion> guard(this);
+    flow->addAcceptedPage(page);
+    const PDFAppLeaveResult result = flow->requestFinishPages(true);
+    if (!guard || m_isEnded)
+    {
+        return;
+    }
+    flow = m_window ? m_window->findLeaveFlow() : nullptr;
+    if (result == PDFAppLeaveResult::Pending && flow && flow->waitForStep(flow, this, &PDFAppSessionEndQuestion::onToolFinished))
+    {
+        return;
+    }
+    onToolFinished(result == PDFAppLeaveResult::Done ? PDFAppLeaveResult::Done : PDFAppLeaveResult::Refused);
+}
+
+void PDFAppSessionEndQuestion::onToolFinished(PDFAppLeaveResult result)
+{
+    if (m_isEnded)
+    {
+        return;
+    }
+    if (result != PDFAppLeaveResult::Done)
+    {
+        end(false);
+        return;
+    }
+
+    // From the event loop: the dialog of the answer finishes its signal first
+    QMetaObject::invokeMethod(this, &PDFAppSessionEndQuestion::askNextTool, Qt::QueuedConnection);
 }
 
 void PDFAppSessionEndQuestion::onSaveFinished(bool isSaved)
@@ -578,14 +727,26 @@ void PDFAppSessionEndQuestion::end(bool isDone)
     m_isEnded = true;
     m_isSaving = false;
     m_saveQueue.clear();
+    m_toolQueue.clear();
     setShutdownBlocked(false);
     deleteLater();
 
-    // The step of the flow of the window ends (the last call: the slots of its end run code of the application)
+    // The step of the flow of the window ends (the last call: the slots of its end run code of the application). The
+    // tools, which were answered by closing, close now: the window stays, their answer is final (owner 2026-11-24) -
+    // PDFAppLeaveFlow::finish tells them only of a canceled end.
     PDFAppLeaveFlow* flow = m_window ? m_window->findLeaveFlow() : nullptr;
     if (flow && flow->isRunning() && flow->getGoal() == PDFAppLeaveFlow::Goal::SessionEnd)
     {
-        flow->finish(isDone);
+        QPointer<PDFAppLeaveFlow> flowGuard(flow);
+        if (isDone)
+        {
+            const std::vector<QPointer<PDFAppPage>> closedPages = flow->getFinishedPages();
+            PDFAppPage::finishLeaves(closedPages, false);
+        }
+        if (flowGuard)
+        {
+            flowGuard->finish(isDone);
+        }
     }
 }
 

@@ -44,6 +44,9 @@ class PDFAppQuitUnsavedDialog;
 /// The choice of a choice dialog (pdfappdocumentdialogs.h)
 enum class PDFAppDocumentChoice;
 
+/// The result of a step of a leave (pdfapppage.h)
+enum class PDFAppLeaveResult;
+
 /// The session manager of the system at the end of the session (QSessionManager;
 /// the tests use a substitute)
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppSessionManager
@@ -96,7 +99,10 @@ public:
         std::vector<const PDFAppDocument*> toolWorkDocuments;   ///< The documents, whose tab has a tool with unsaved work
         std::vector<QPointer<PDFAppDocumentTab>> tabs;          ///< The tabs of the documents
         std::vector<QPointer<const PDFAppPage>> toolPages;      ///< The pages of the tools with unsaved work
+        std::vector<QPointer<PDFAppPage>> ownTabPages;          ///< The own tabs of tools, whose work exists nowhere else (PDFDocumentToolShell::hasWorkOnlyInTool; a list of files is no such work)
         QPointer<PDFAppMainWindow> window;                      ///< The first window with unsaved work (the parent of the question)
+
+        bool isEmpty() const { return documents.empty() && ownTabPages.empty(); }
     };
 
     /// The unsaved work of all main windows without the work discarded earlier (isDiscarded, isToolWorkDiscarded)
@@ -107,7 +113,8 @@ public:
     static void rememberDiscarded(const std::vector<QPointer<PDFAppDocumentTab>>& tabs, const std::vector<QPointer<const PDFAppPage>>& toolPages);
 
     /// Save All of the question has saved the documents: the work of the tools, which the list has named, is not
-    /// asked about again (a save does not keep the work of a tool; owner 2026-11-20, decision 7)
+    /// asked about again (a save does not keep the work of a tool; owner 2026-11-20, decision 7) - except work, which
+    /// exists nowhere else: its tool asks its own question after the save (PDFAppSessionEndQuestion)
     static void rememberToolWorkDiscarded(const std::vector<QPointer<const PDFAppPage>>& toolPages);
 
     /// Installs the handler of commitDataRequest once per process (the main window
@@ -163,7 +170,12 @@ private:
 ///   save ends the step, the window stays), then the work of the tools named is not asked again;
 /// - Quit Without Saving remembers the discarded versions and the work of the tools (PDFAppSessionEnd::
 ///   rememberDiscarded);
-/// - Cancel, the question deleted without an answer: nothing is remembered.
+/// - Cancel, the question deleted without an answer: nothing is remembered;
+/// - THE WORK, WHICH EXISTS NOWHERE ELSE (the scanned pages, PDFDocumentToolGUI::isWorkOnlyInTool): after the answer
+///   above (or at once, when no document has unsaved work) each such tool asks its own question - the own tabs always,
+///   the tools in the tabs of documents after Save All (Quit Without Saving has named their work). A closing answer
+///   (Discard Pages, Save as PDF… with its save) closes the tool, Keep ends the step; until every tool is answered the
+///   next end of the session is canceled again.
 /// The application never quits by itself. On Windows the system shows the reason of the blocked end of the session
 /// while the question is open (ShutdownBlockReasonCreate). Ownership: a child of the window (it goes with it, its
 /// question too); it deletes itself (deleteLater) when the step ends. One at a time in the process.
@@ -198,6 +210,14 @@ private:
     void saveNext();
     void onSaveFinished(bool isSaved);
 
+    /// The tools of m_toolQueue ask their own questions one by one
+    void askNextTool();
+    void onToolClosed(pdf::PDFAppLeaveResult result);
+
+    /// The tool has accepted: its choice, which keeps the work (Save as PDF…), is applied before the next one is asked
+    void finishTool(PDFAppPage* page);
+    void onToolFinished(pdf::PDFAppLeaveResult result);
+
     /// Ends the step of the flow (deleteLater; the end of the flow is the last call)
     void end(bool isDone);
 
@@ -211,6 +231,8 @@ private:
     std::vector<QPointer<PDFAppDocumentTab>> m_tabs;
     std::vector<QPointer<const PDFAppPage>> m_toolPages;
     std::vector<QPointer<PDFAppDocumentTab>> m_saveQueue;
+    std::vector<QPointer<PDFAppPage>> m_toolQueue;      ///< The tools, which ask their own question
+    QPointer<PDFAppPage> m_askedTool;                   ///< The tool, whose question is open
     QPointer<PDFAppDocumentTab> m_savingTab;
     int m_saveAttempts = 0;
     bool m_isSaving = false;

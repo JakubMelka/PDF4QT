@@ -508,7 +508,7 @@ PDFDocumentToolParameterDefinitions PDFDocumentToolManage::getParameters() const
                                                  QString::fromLatin1(IMAGES_OFF)));
     PDFDocumentToolFileOutput::addDefinitions(&definitions, tr, QStringLiteral("##_{group_name}"));
     definitions.push_back(Definition::createFilePath(tr, Helper::name(PARAMETER_ASSEMBLY_PATH), QT_TR_NOOP("Assembly file"),
-                                                     QT_TR_NOOP("An assembly file (.pdf4qtassembly) saved by PDF4QT, whose PDF files are open documents; with output one-pdf, per-group or per-page")).setStored(false));
+                                                     QT_TR_NOOP("An assembly file (.pdfasm) saved by PDF4QT, whose PDF files are open documents; with output one-pdf, per-group or per-page")).setStored(false));
     definitions.push_back(Definition::createString(tr, Helper::name(PARAMETER_PAGES), QT_TR_NOOP("Pages"),
                                                    QT_TR_NOOP("The pages of the document in their new order, such as \"3, 1-2, 5-\": every page at least once, a repeated page is a clone; with output document"),
                                                    QString(), MAXIMUM_PAGES_LENGTH).setStored(false));

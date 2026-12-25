@@ -20,7 +20,7 @@ PDF4QT comes with seven collections. You can change them and create your own:
 | Collection | Tools |
 | --- | --- |
 | Prepare for sharing | Compress, Remove Hidden Data, Protect with Password |
-| Scan to searchable PDF | Scan to PDF ([not available yet](/help/tools#find-a-tool)), Recognize Text (OCR), Compress |
+| Scan to searchable PDF | Scan to PDF, Recognize Text (OCR), Compress |
 | Fix a scan | Rotate Pages, Crop Pages, Interleave Pages, Remove Pages |
 | Sign a contract | Sign by Hand, Sign with Certificate, Add Timestamp |
 | Archive documents | Merge, Add Page Numbers, Protect with Password |

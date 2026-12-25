@@ -43,6 +43,8 @@ class PDFAppDocument;
 class PDFAppDocumentTab;
 class PDFAppDocumentView;
 class PDFDocument;
+class PDFDocumentTool;
+class PDFDocumentToolGUIFactory;
 }
 
 namespace pdftest
@@ -352,6 +354,26 @@ public:
 
 private:
     static int s_counter;
+};
+
+/// A tool of the catalog without its implementation, GUI and pages while the object lives (Page Not Found): every tool
+/// of the catalog has them, so a test of a tool without a page takes them away. It is declared BEFORE the fixture (so
+/// it gives them back after the end of the window) and remove() is called after the fixture was made, because each
+/// context of the application registers the missing tools again.
+class ToolWithoutPage
+{
+public:
+    explicit ToolWithoutPage(QString toolId);
+    ~ToolWithoutPage();
+    ToolWithoutPage(const ToolWithoutPage&) = delete;
+    ToolWithoutPage& operator=(const ToolWithoutPage&) = delete;
+
+    void remove();
+
+private:
+    QString m_toolId;
+    std::shared_ptr<const pdf::PDFDocumentTool> m_tool;
+    std::shared_ptr<const pdf::PDFDocumentToolGUIFactory> m_factory;
 };
 
 }   // namespace pdftest

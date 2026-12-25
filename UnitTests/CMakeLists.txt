@@ -69,8 +69,10 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
         appdocumentfixture.h
         appscrollbarguard.cpp
         appscrollbarguard.h
+        testscannerbackend.cpp
+        testscannerbackend.h
     )
-    target_link_libraries(UnitTestsAppDocumentFixture PUBLIC Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Test)
+    target_link_libraries(UnitTestsAppDocumentFixture PUBLIC Pdf4QtLibApp Pdf4QtScanner Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Test)
     set_target_properties(UnitTestsAppDocumentFixture PROPERTIES QT_EXCLUDE_FROM_TRANSLATION ON)
     pdf4qt_target_precompile_headers(UnitTestsAppDocumentFixture MODULES CORE GUI WIDGETS NETWORK TEST)
 
@@ -2025,6 +2027,7 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
         apptoolpageslifetime_ocrbatch.cpp
         apptoolpageslifetime_preparescans.cpp
         apptoolpageslifetime_prepareviews.cpp
+        apptoolpageslifetime_scan.cpp
         apptoolpageslifetime_shortcuts.cpp
     )
     target_link_libraries(UnitTestsAppToolPagesLifetime PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture UnitTestsAppToolOwnTabFixture Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Test)
@@ -2711,6 +2714,166 @@ if(NOT PDF4QT_BUILD_ONLY_CORE_LIBRARY)
     add_test(UnitTestsSpeech "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsSpeech")
     set_tests_properties(UnitTestsSpeech PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+    # Scan to PDF (GUI_overhaul/newapp_tools_scan.md 9.2): the service of the scanners with the fake scanner and the core
+    # tool; the fake scanner is compiled into both (a test of the application has it from UnitTestsAppDocumentFixture)
+    foreach(PDF4QT_SCAN_TEST Scanner DocumentToolScan)
+        string(TOLOWER "${PDF4QT_SCAN_TEST}" PDF4QT_SCAN_TEST_FILE)
+        add_executable(UnitTests${PDF4QT_SCAN_TEST}
+            tst_${PDF4QT_SCAN_TEST_FILE}test.cpp
+            testscannerbackend.cpp
+            testscannerbackend.h
+        )
+        target_link_libraries(UnitTests${PDF4QT_SCAN_TEST} PRIVATE Pdf4QtScanner Pdf4QtLibCore Qt6::Core Qt6::Gui Qt6::Test)
+        pdf4qt_target_precompile_headers(UnitTests${PDF4QT_SCAN_TEST} REUSE_FROM UnitTestsPchCore)
+        set_target_properties(UnitTests${PDF4QT_SCAN_TEST} PROPERTIES
+            WIN32_EXECUTABLE OFF
+            MACOSX_BUNDLE OFF
+            QT_EXCLUDE_FROM_TRANSLATION ON
+            RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+        )
+        add_test(UnitTests${PDF4QT_SCAN_TEST} "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTests${PDF4QT_SCAN_TEST}")
+        set_tests_properties(UnitTests${PDF4QT_SCAN_TEST} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    endforeach()
+
+    # The coder of the scanned pages (package S1), the core library alone
+    add_executable(UnitTestsScannedPages
+        tst_scannedpagestest.cpp
+    )
+    target_link_libraries(UnitTestsScannedPages PRIVATE Pdf4QtLibCore Qt6::Core Qt6::Gui Qt6::Test)
+    pdf4qt_target_precompile_headers(UnitTestsScannedPages REUSE_FROM UnitTestsPchCore)
+    set_target_properties(UnitTestsScannedPages PROPERTIES
+        WIN32_EXECUTABLE OFF
+        MACOSX_BUNDLE OFF
+        QT_EXCLUDE_FROM_TRANSLATION ON
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+    )
+    add_test(UnitTestsScannedPages "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsScannedPages")
+    set_tests_properties(UnitTestsScannedPages PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+    # The scanners of Linux over a library made in the test (package S3); only its header is needed. The rows of the
+    # virtual device run with PDF4QT_TEST_SANE_LIBRARY_DIR (tst_sanescannertest.cpp).
+    if(PDF4QT_SCANNER_BACKEND STREQUAL "SANE")
+        add_executable(UnitTestsSaneScanner
+            tst_sanescannertest.cpp
+        )
+        target_include_directories(UnitTestsSaneScanner PRIVATE ${SANE_INCLUDE_DIR})
+        target_link_libraries(UnitTestsSaneScanner PRIVATE Pdf4QtScanner Pdf4QtLibCore Qt6::Core Qt6::Gui Qt6::Test)
+        pdf4qt_target_precompile_headers(UnitTestsSaneScanner REUSE_FROM UnitTestsPchCore)
+        set_target_properties(UnitTestsSaneScanner PROPERTIES
+            QT_EXCLUDE_FROM_TRANSLATION ON
+            RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+        )
+        add_test(UnitTestsSaneScanner "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsSaneScanner")
+        set_tests_properties(UnitTestsSaneScanner PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    endif()
+
+    # The scanners of Windows (package S2) over fake COM objects; no scanner is asked
+    if(PDF4QT_SCANNER_BACKEND STREQUAL "WIA")
+        add_executable(UnitTestsWiaScanner
+            tst_wiascannertest.cpp
+        )
+        target_link_libraries(UnitTestsWiaScanner PRIVATE Pdf4QtScanner Pdf4QtLibCore wiaguid ole32 oleaut32 Qt6::Core Qt6::Gui Qt6::Test)
+        pdf4qt_target_precompile_headers(UnitTestsWiaScanner REUSE_FROM UnitTestsPchCore)
+        set_target_properties(UnitTestsWiaScanner PROPERTIES
+            WIN32_EXECUTABLE OFF
+            QT_EXCLUDE_FROM_TRANSLATION ON
+            RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+        )
+        add_test(UnitTestsWiaScanner "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsWiaScanner")
+        set_tests_properties(UnitTestsWiaScanner PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    endif()
+
+    # The page of Scan to PDF (UnitTestsAppToolScan: tst_apptoolscantest.cpp, one file per package)
+    add_executable(UnitTestsAppToolScan
+        tst_apptoolscantest.cpp
+    )
+    target_link_libraries(UnitTestsAppToolScan PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture UnitTestsAppToolOwnTabFixture Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Test)
+    pdf4qt_target_precompile_headers(UnitTestsAppToolScan REUSE_FROM UnitTestsAppDocumentFixture)
+    set_target_properties(UnitTestsAppToolScan PROPERTIES
+        WIN32_EXECUTABLE OFF
+        MACOSX_BUNDLE OFF
+        QT_EXCLUDE_FROM_TRANSLATION ON
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+    )
+    add_test(UnitTestsAppToolScan "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsAppToolScan")
+    set_tests_properties(UnitTestsAppToolScan PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+    # The toolbar, the right panel, the texts, Save as PDF... and the result of Scan to PDF (package S6)
+    add_executable(UnitTestsAppToolScanPanel
+        tst_apptoolscanpaneltest.cpp
+    )
+    target_link_libraries(UnitTestsAppToolScanPanel PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture UnitTestsAppToolOwnTabFixture Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Test)
+    pdf4qt_target_precompile_headers(UnitTestsAppToolScanPanel REUSE_FROM UnitTestsAppDocumentFixture)
+    set_target_properties(UnitTestsAppToolScanPanel PROPERTIES
+        WIN32_EXECUTABLE OFF
+        MACOSX_BUNDLE OFF
+        QT_EXCLUDE_FROM_TRANSLATION ON
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+    )
+    add_test(UnitTestsAppToolScanPanel "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsAppToolScanPanel")
+    set_tests_properties(UnitTestsAppToolScanPanel PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+    # Every way out of Scan to PDF with scanned pages: the close, the quit, the end of the session of the system
+    add_executable(UnitTestsAppToolScanLeave
+        tst_apptoolscanleavetest.cpp
+    )
+    target_link_libraries(UnitTestsAppToolScanLeave PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture UnitTestsAppToolOwnTabFixture Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Test)
+    pdf4qt_target_precompile_headers(UnitTestsAppToolScanLeave REUSE_FROM UnitTestsAppDocumentFixture)
+    set_target_properties(UnitTestsAppToolScanLeave PROPERTIES
+        WIN32_EXECUTABLE OFF
+        MACOSX_BUNDLE OFF
+        QT_EXCLUDE_FROM_TRANSLATION ON
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+    )
+    add_test(UnitTestsAppToolScanLeave "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsAppToolScanLeave")
+    set_tests_properties(UnitTestsAppToolScanLeave PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+    # The help page and What's New of Scan to PDF against the program
+    add_executable(UnitTestsAppToolScanHelp
+        tst_apptoolscanhelptest.cpp
+    )
+    target_compile_definitions(UnitTestsAppToolScanHelp PRIVATE PDF4QT_SOURCE_DIRECTORY="${CMAKE_SOURCE_DIR}")
+    target_link_libraries(UnitTestsAppToolScanHelp PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture UnitTestsAppToolOwnTabFixture Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Test)
+    pdf4qt_target_precompile_headers(UnitTestsAppToolScanHelp REUSE_FROM UnitTestsAppDocumentFixture)
+    set_target_properties(UnitTestsAppToolScanHelp PROPERTIES
+        WIN32_EXECUTABLE OFF
+        MACOSX_BUNDLE OFF
+        QT_EXCLUDE_FROM_TRANSLATION ON
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+    )
+    add_test(UnitTestsAppToolScanHelp "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsAppToolScanHelp")
+    set_tests_properties(UnitTestsAppToolScanHelp PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+    # The list of the scanned pages and the commands over them (package S4)
+    add_executable(UnitTestsAppToolScanPages
+        tst_apptoolscanpagestest.cpp
+    )
+    target_link_libraries(UnitTestsAppToolScanPages PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture UnitTestsAppToolOwnTabFixture Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Test)
+    pdf4qt_target_precompile_headers(UnitTestsAppToolScanPages REUSE_FROM UnitTestsAppDocumentFixture)
+    set_target_properties(UnitTestsAppToolScanPages PROPERTIES
+        WIN32_EXECUTABLE OFF
+        MACOSX_BUNDLE OFF
+        QT_EXCLUDE_FROM_TRANSLATION ON
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+    )
+    add_test(UnitTestsAppToolScanPages "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsAppToolScanPages")
+    set_tests_properties(UnitTestsAppToolScanPages PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+    # The canvas of Scan to PDF: its states, the page, the preview with the frame of the area (package S5)
+    add_executable(UnitTestsAppToolScanCanvas
+        tst_apptoolscancanvastest.cpp
+    )
+    target_link_libraries(UnitTestsAppToolScanCanvas PRIVATE UnitTestsAppDocumentFixture UnitTestsAppToolsFixture UnitTestsAppToolShellFixture UnitTestsAppToolOwnTabFixture Pdf4QtLibApp Pdf4QtLibWidgets Pdf4QtLibCore Pdf4QtLibFluent Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Test)
+    pdf4qt_target_precompile_headers(UnitTestsAppToolScanCanvas REUSE_FROM UnitTestsAppDocumentFixture)
+    set_target_properties(UnitTestsAppToolScanCanvas PROPERTIES
+        WIN32_EXECUTABLE OFF
+        MACOSX_BUNDLE OFF
+        QT_EXCLUDE_FROM_TRANSLATION ON
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}
+    )
+    add_test(UnitTestsAppToolScanCanvas "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/UnitTestsAppToolScanCanvas")
+    set_tests_properties(UnitTestsAppToolScanCanvas PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
     # Step 4 of phase 2 (plan 8, R4-21), the application: the GUI of package P1 (PDF to Images and the
     # written files of the result dialog), P2 (Optimize Images, Grayscale, Extract Images), P3 (Black &
     # White), P4 (Audio Book); the MCP actions of the integration (optimize, convert)
@@ -2893,11 +3056,21 @@ endif()
 add_library(UnitTestsNetworkGuard OBJECT testnetworkguard.cpp)
 target_link_libraries(UnitTestsNetworkGuard PRIVATE Qt6::Core Qt6::Network)
 set_target_properties(UnitTestsNetworkGuard PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF QT_EXCLUDE_FROM_TRANSLATION ON)
+if(TARGET Pdf4QtScanner)
+    add_library(UnitTestsScannerGuard OBJECT testscannerguard.cpp)
+    target_link_libraries(UnitTestsScannerGuard PRIVATE Pdf4QtScanner Qt6::Core Qt6::Gui)
+    set_target_properties(UnitTestsScannerGuard PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF QT_EXCLUDE_FROM_TRANSLATION ON)
+endif()
 get_property(PDF4QT_TEST_TARGETS DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
 foreach(PDF4QT_TEST_TARGET IN LISTS PDF4QT_TEST_TARGETS)
     get_target_property(PDF4QT_TEST_TARGET_TYPE ${PDF4QT_TEST_TARGET} TYPE)
     if(PDF4QT_TEST_TARGET_TYPE STREQUAL "EXECUTABLE")
         get_target_property(PDF4QT_TEST_TARGET_LIBRARIES ${PDF4QT_TEST_TARGET} LINK_LIBRARIES)
+        # No test looks for a real scanner (testscannerguard.cpp): the creation of the scanners of the system ends the test
+        if(PDF4QT_TEST_TARGET_LIBRARIES MATCHES "Pdf4QtLibApp|Pdf4QtScanner")
+            target_sources(${PDF4QT_TEST_TARGET} PRIVATE $<TARGET_OBJECTS:UnitTestsScannerGuard>)
+            target_link_libraries(${PDF4QT_TEST_TARGET} PRIVATE $<TARGET_LINKER_FILE:Pdf4QtScanner>)
+        endif()
         if(PDF4QT_TEST_TARGET_LIBRARIES MATCHES "Pdf4QtLibApp|Qt6::Network")
             target_sources(${PDF4QT_TEST_TARGET} PRIVATE $<TARGET_OBJECTS:UnitTestsNetworkGuard>)
             target_link_libraries(${PDF4QT_TEST_TARGET} PRIVATE $<TARGET_LINKER_FILE:Qt6::Network>)
@@ -2917,6 +3090,11 @@ if(Python3_Interpreter_FOUND)
     # reviewed with a reason; the detection itself by the snippets tool_keys_probe (never compiled)
     add_test(NAME ToolKeys COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tool_keys.py" --root "${PROJECT_SOURCE_DIR}" --strict)
     add_test(NAME ToolKeysSelfTest COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tool_keys.py" --self-test)
+
+    # No window of the system or of a driver and no other program while the application scans (Pdf4QtScanner and the tool
+    # Scan to PDF); the detection itself by the snippets scanner_no_dialogs_probe (never compiled)
+    add_test(NAME ScannerNoDialogs COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/scanner_no_dialogs.py" --root "${PROJECT_SOURCE_DIR}" --strict)
+    add_test(NAME ScannerNoDialogsSelfTest COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/scanner_no_dialogs.py" --self-test)
 else()
-    message(STATUS "Python 3 not found: the tests NestedEventLoops, NestedEventLoopsSelfTest (nested_event_loops.py), ToolKeys and ToolKeysSelfTest (tool_keys.py) are skipped")
+    message(STATUS "Python 3 not found: the tests NestedEventLoops, NestedEventLoopsSelfTest (nested_event_loops.py), ToolKeys, ToolKeysSelfTest (tool_keys.py), ScannerNoDialogs and ScannerNoDialogsSelfTest (scanner_no_dialogs.py) are skipped")
 endif()

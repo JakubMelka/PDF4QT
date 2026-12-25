@@ -35,6 +35,7 @@
 namespace pdf
 {
 
+class PDFAppDocumentChoiceDialog;
 class PDFAppToolInputList;
 class PDFAppToolTabPage;
 
@@ -193,7 +194,13 @@ public:
     /// The questions of the close of the tab (see PDFAppToolTab::requestTabClose; A0: shown, never exec): a run asks
     /// close-running (Stop and Leave stops it), the own question of the tool (PDFDocumentToolGUI::
     /// requestOwnTabClose), else K16 (the loss text). Pending: the page reports by \p flow->finishStep(this page).
+    /// A run of a tool, whose work exists only in it (PDFDocumentToolShell::hasWorkOnlyInTool), is not asked about: it
+    /// is stopped and the question is the one about the work.
     virtual PDFAppLeaveResult requestClose(PDFAppLeaveFlow* flow) override;
+
+    /// finishLeave; work, which exists only in the tool and which no answer has seen (a page, which the scanner has
+    /// brought during a later question of the quit), is asked about before the leave goes on (Pending)
+    virtual PDFAppLeaveResult requestFinishLeave(bool isProceeding, PDFAppLeaveFlow* flow) override;
 
     /// The end of the leave, which this page has accepted (the quit of the window; owner 2026-11-24, the rule of the
     /// tools in the tabs of the documents): \p isProceeding false = a later step has canceled the leave - the page,
@@ -206,7 +213,8 @@ public:
     /// A question of the leave of this page or of its shell is open
     virtual bool isQuestionOpen() const override;
 
-    /// The tool has a loss text (K16; the own tab asks with it)
+    /// The tool has a loss text (K16; the own tab asks with it) while it is edited; work, which exists only in the tool,
+    /// is there while it runs and while its result is decided too
     virtual bool hasUnsavedWork() const override;
 
     /// The question of an own tab with a list of files (owner 2026-11-20, IPDFAppToolOwnTabQuestion): "Discard the
@@ -242,7 +250,8 @@ private:
         None,
         Run,            ///< The question of the run (the shell): Stop and Leave stops it
         OwnQuestion,    ///< The own question of the tool (its GUI)
-        LossQuestion    ///< K16 of this page
+        LossQuestion,   ///< K16 of this page
+        LossAction      ///< The third choice of K16: the tool keeps its work elsewhere (its shell reports the end)
     };
 
     /// K16: the question of the loss text (Pending), Done without a loss
@@ -252,6 +261,11 @@ private:
     PDFAppLeaveResult waitForStep(PDFAppLeaveFlow* flow, QObject* reporter, LeaveStage stage);
     void onCloseStepFinished(pdf::PDFAppLeaveResult result);
     void onLossQuestionChosen(pdf::PDFAppDocumentChoice choice);
+
+    /// The third choice of K16 (PDFAppToolCloseQuestion::actionText, Scan to PDF "Save as PDF…"): the shell applies it
+    /// now (PDFDocumentToolShell::requestCloseQuestionAction). The leave goes on, when the work is kept; it waits,
+    /// while the tool saves; it is refused and the tool stays with its work, when the save failed or was canceled.
+    void applyLossAction();
 
     /// Ends the wait: a stopped run, a closed tool (a navigation), the report to the flow (the last call)
     void finishCloseStep(bool isAccepted);
@@ -267,9 +281,15 @@ private:
     /// again meanwhile, a result dialog, work changed since the answer keep the tab.
     void onCanceledLeaveQueued();
 
-    /// The work of the user, which closing the tab loses (the loss text, the number of the inputs): equal before and
-    /// after = no work of the user since
+    /// The work of the user, which closing the tab loses (the loss text, the title of the question - it has the number
+    /// of the scanned pages -, the number of the inputs): equal before and after = no work of the user since
     QString getLeaveWorkSignature() const;
+
+    /// The question of K16 of now (IPDFAppToolOwnTabQuestion, else the generic one of \p lossText)
+    PDFAppToolCloseQuestion createLossQuestion(const QString& lossText) const;
+
+    /// The state of the tool has changed: the open question of K16 follows the work, the tab hears of it
+    void onToolStateChanged();
 
     QString m_toolId;
     QPointer<PDFAppToolTabView> m_view;
@@ -277,6 +297,7 @@ private:
     QPointer<PDFDocumentToolShell> m_shell;
     QPointer<PDFAppLeaveFlow> m_leaveFlow;      ///< The flow, whose step this page has left Pending; not owned
     LeaveStage m_leaveStage = LeaveStage::None;
+    QPointer<PDFAppDocumentChoiceDialog> m_lossDialog;  ///< The question of K16, a child, deletes itself
     bool m_isRestartQueued = false;
     bool m_isLeavingTool = false;   ///< requestClose runs for requestLeave: only the tool closes, the tab stays
     bool m_isLeaveAnswered = false;     ///< The question of the close of the tab was answered by closing (owner 2026-11-24: final)

@@ -786,8 +786,10 @@ void AppDataTest::catalogTools()
     // newapp_navigation.md 3: Merge, Interleave Pages, Manage Pages, Compare,
     // Manage Certificates, Images to PDF, and Blank PDF in its tab "New document"
     // (Figma 337:1976, K1 of the plan of step 2 of phase 2)
-    // (and Batch Recognize Text of the OCR stage O6, frames convert-ocr-batch*: 7 + 1)
-    QCOMPARE(ownTabs, 8);
+    // (and Batch Recognize Text of the OCR stage O6, frames convert-ocr-batch*: 7 + 1; and Scan to PDF without a
+    // document, plan newapp_tools_scan.md 6.5: 8 + 1)
+    QCOMPARE(ownTabs, 9);
+    QVERIFY(pdf::PDFDocumentToolCatalog::findTool(QStringLiteral("convert.scan"))->hasOwnTab());
     QVERIFY(pdf::PDFDocumentToolCatalog::findTool(QStringLiteral("convert.ocr-batch"))->hasOwnTab());
     QVERIFY(pdf::PDFDocumentToolCatalog::findTool(QStringLiteral("convert.blank"))->hasOwnTab());
     for (const char* id : { "pages.merge", "pages.interleave", "pages.manage", "review.compare", "protect.certificates", "convert.images-to-pdf" })
@@ -795,11 +797,11 @@ void AppDataTest::catalogTools()
         QVERIFY(pdf::PDFDocumentToolCatalog::findTool(QString::fromLatin1(id))->hasOwnTab());
     }
 
-    // Plan of step 3b of phase 2, QB1 B: Manage Pages started over a document runs in its tab;
-    // every other tool with its own tab always gets it
+    // Plan of step 3b of phase 2, QB1 B: Manage Pages started over a document runs in its tab, and Scan to PDF
+    // (its plan 6.5); every other tool with its own tab always gets it
     for (const pdf::PDFDocumentToolCatalogEntry& tool : tools)
     {
-        QCOMPARE(tool.hasDocumentHost(), tool.getId() == QLatin1String("pages.manage"));
+        QCOMPARE(tool.hasDocumentHost(), tool.getId() == QLatin1String("pages.manage") || tool.getId() == QLatin1String("convert.scan"));
     }
 
     // Figma 272:12821: the tag Advanced
@@ -2817,7 +2819,7 @@ void AppDataTest::certificateCacheMigration()
         QVERIFY(!pdf::PDFDatabaseSchema::migrate(handle, migrations, 2).isError());
         QCOMPARE(pdf::PDFDatabaseSchema::readVersion(handle), 2);
         QCOMPARE(pdf::PDFDatabase::queryIntegerOnHandle(handle, "SELECT COUNT(*) FROM sqlite_schema WHERE name = 'certificate_cache'", -1), qint64(0));
-        QVERIFY(!pdf::PDFDatabase::executeOnHandle(handle, "INSERT INTO recent_assembly(path, name, folder, last_opened) VALUES ('/a.pdf4qtassembly', 'a', '/', 5)").isError());
+        QVERIFY(!pdf::PDFDatabase::executeOnHandle(handle, "INSERT INTO recent_assembly(path, name, folder, last_opened) VALUES ('/a.pdfasm', 'a', '/', 5)").isError());
         pdf::PDFDatabase::closeHandle(handle);
     }
 

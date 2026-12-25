@@ -189,11 +189,11 @@ public:
         const QString assemblyPath = PDFAppMcpArguments::checkPath(parameters->value(name(PDFDocumentToolManage::PARAMETER_ASSEMBLY_PATH)).toString(), false, host->getContext(), &pathError);
         if (assemblyPath.isEmpty())
         {
-            return refuse(QStringLiteral("assemblyPath: %1").arg(pathError.isEmpty() ? QStringLiteral("an absolute path of a .pdf4qtassembly file is expected") : pathError), PDFMcpActivityStatus::Failed, errorText, status);
+            return refuse(QStringLiteral("assemblyPath: %1").arg(pathError.isEmpty() ? QStringLiteral("an absolute path of a .pdfasm file is expected") : pathError), PDFMcpActivityStatus::Failed, errorText, status);
         }
         if (!PDFAppAssemblyLoader::isAssemblyFile(assemblyPath))
         {
-            return refuse(QStringLiteral("assemblyPath: the file must have the extension .pdf4qtassembly (an assembly saved by Manage Pages)."), PDFMcpActivityStatus::Failed, errorText, status);
+            return refuse(QStringLiteral("assemblyPath: the file must have the extension .pdfasm (an assembly saved by Manage Pages)."), PDFMcpActivityStatus::Failed, errorText, status);
         }
 
         const QFileInfo info(assemblyPath);

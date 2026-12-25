@@ -906,7 +906,7 @@ void AppStorageTest::triggersOfAllTables()
         { "mcp_client", nullptr, "INSERT INTO mcp_client(session) VALUES ('s1')", "UPDATE mcp_client SET name = 'Claude'", "DELETE FROM mcp_client", "s1" },
         { "mcp_activity", nullptr, "INSERT INTO mcp_activity(id, time, status) VALUES (8, 0, 'ok')", "UPDATE mcp_activity SET status = 'failed'", "DELETE FROM mcp_activity", "8" },
         { "mcp_request", nullptr, "INSERT INTO mcp_request(id, kind, created) VALUES (9, 'disconnect', 0)", "UPDATE mcp_request SET session = 'x'", "DELETE FROM mcp_request", "9" },
-        { "recent_assembly", nullptr, "INSERT INTO recent_assembly(path, name, folder, last_opened) VALUES ('/t.pdf4qtassembly', 't', '/', 0)", "UPDATE recent_assembly SET pinned = 1", "DELETE FROM recent_assembly", "/t.pdf4qtassembly" },
+        { "recent_assembly", nullptr, "INSERT INTO recent_assembly(path, name, folder, last_opened) VALUES ('/t.pdfasm', 't', '/', 0)", "UPDATE recent_assembly SET pinned = 1", "DELETE FROM recent_assembly", "/t.pdfasm" },
         { "certificate_cache", nullptr, "INSERT INTO certificate_cache(path, fingerprint, data, added, last_used) VALUES ('/c.pfx', 'f', x'00', 0, 0)", "UPDATE certificate_cache SET last_used = 1", "DELETE FROM certificate_cache", "/c.pfx" },
         { "measure_scale_preset", nullptr, "INSERT INTO measure_scale_preset(id, position, name, paper_value, paper_unit, real_value, real_unit) VALUES (4, 0, 'p', 1, 'mm', 50, 'mm')", "UPDATE measure_scale_preset SET position = 1", "DELETE FROM measure_scale_preset", "4" },
         { "measure_scale_state", nullptr, "INSERT INTO measure_scale_state(id, presets_edited) VALUES (1, 1)", "UPDATE measure_scale_state SET presets_edited = 0", "DELETE FROM measure_scale_state", "1" },
@@ -3746,7 +3746,7 @@ public:
             "INSERT OR REPLACE INTO mcp_server(id, instance, pid) VALUES (1, 'i%1', 1);"
             "INSERT INTO mcp_client(session, name) VALUES ('s%1', 'n');"
             "INSERT INTO mcp_request(kind, created) VALUES ('k%1', 1);"
-            "INSERT INTO recent_assembly(path, name, folder, last_opened, page_count) VALUES ('/r%1.pdf4qtassembly', 'r', '/', 1, 17);"
+            "INSERT INTO recent_assembly(path, name, folder, last_opened, page_count) VALUES ('/r%1.pdfasm', 'r', '/', 1, 17);"
             "INSERT INTO certificate_cache(path, fingerprint, data, file_size, file_mtime, added, last_used) VALUES ('/c%1.pfx', '%2', x'%3', 2500, 7000, 1, 1);"
             "INSERT INTO measure_scale_preset(position, name, paper_value, paper_unit, real_value, real_unit, description) VALUES (0, 'p%1', 1, 'mm', 50, 'mm', 'pd%1');"
             "INSERT OR REPLACE INTO measure_scale_state(id, presets_edited, default_name, default_description) VALUES (1, 1, 'd%1', 'dd%1');"

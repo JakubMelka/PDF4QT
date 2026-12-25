@@ -1095,7 +1095,8 @@ void AppMcpEditCatalogTest::applyRefusedWithUnsavedWork()
 
 void AppMcpEditCatalogTest::ocrNotOfferedToAssistant()
 {
-    // Batch Recognize Text and Prepare Scanned Pages are tools of the user only (owner 2026-12-22): the ONE list
+    // Batch Recognize Text and Prepare Scanned Pages are tools of the user only (owner 2026-12-22), Scan to PDF too (its
+    // plan 5.2, owner 2026-12-24): the ONE list
     // PDFAppMcpCatalogTools::getExcludedToolIds keeps them out. Recognize Text has left the list in stage O7: an
     // assistant has its action convert.ocr (its rows are UnitTestsAppMcpConvertOcr)
     using H = AppMcpEditCatalogHelper;
@@ -1110,8 +1111,9 @@ void AppMcpEditCatalogTest::ocrNotOfferedToAssistant()
     };
     const std::vector<Excluded> excludedTools = {
         { QStringLiteral("convert.ocr-batch"), Category::Convert, QStringLiteral("convert"), QStringLiteral("ocr-batch"), QStringLiteral("ocr") },
+        { QStringLiteral("convert.scan"), Category::Convert, QStringLiteral("convert"), QStringLiteral("scan"), QStringLiteral("ocr") },
         { QStringLiteral("pages.prepare-scans"), Category::Pages, QStringLiteral("pages"), QStringLiteral("prepare-scans"), QStringLiteral("rotate") } };
-    QCOMPARE(pdf::PDFAppMcpCatalogTools::getExcludedToolIds(), QStringList({ excludedTools[0].toolId, excludedTools[1].toolId }));
+    QCOMPARE(pdf::PDFAppMcpCatalogTools::getExcludedToolIds(), QStringList({ excludedTools[0].toolId, excludedTools[1].toolId, excludedTools[2].toolId }));
     QVERIFY(!pdf::PDFAppMcpCatalogTools::isExcluded(QStringLiteral("convert.ocr")));
     QVERIFY(!pdf::PDFAppMcpCatalogTools::isExcluded(QStringLiteral("edit.content")));
     QVERIFY(!pdf::PDFAppMcpCatalogTools::isExcluded(QStringLiteral("convert.pdf-to-images")));

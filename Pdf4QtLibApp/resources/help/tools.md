@@ -34,9 +34,6 @@ After you filter the catalog, **Back** (Alt+Left) returns to the whole catalog.
 
 A tool marked **Advanced** is meant for experts, for example for prepress or for developers.
 
-> [!NOTE] Scan to PDF
-> **Scan to PDF** is in the catalog, but it is not available in this version: a click on it shows *Page not found*. Scan the paper with the program of your scanner, turn the pictures into a document by [Images to PDF](/help/tool-convert-images-to-pdf) and make it searchable by [Recognize Text](/help/tool-convert-ocr).
-
 ## Pin a tool
 
 Click the star of a tool to pin it, click it again to unpin it. The pinned tools are the first ones you see on the Tools page, on [Home](/home) and in the panel **Tools** of a document, in the order you pinned them. The chip **Pinned** shows only them.
@@ -79,6 +76,7 @@ Some tools work with more files or need no document. They open in a tab of their
 | --- | --- |
 | Merge, Interleave Pages, Compare | Click the open documents you want (**OPEN DOCUMENTS**), add others by **Add files…** or by dropping them on the page, then click the button **Open …** below the list |
 | Manage Pages | The same way; from the panel **Tools** of a document it opens in the tab of this document |
+| Scan to PDF | Click **Open Scan to PDF** on the page of the tool; from the panel **Tools** of a document it opens in the tab of this document and can add the pages to it |
 | Images to PDF, Blank PDF, Batch Recognize Text, Manage Certificates | Click **Open …** on the page of the tool |
 
 When you open Merge, Interleave Pages or Compare from the panel **Tools** of a document, the document is already in the list.
@@ -201,7 +199,7 @@ At the end, **Open Folder** shows the files. If some of them could not be writte
 
 **Cancel** or **Esc** closes the tool without a change; you are back in the document, on the page and with the zoom you had. **Esc** first ends what is in progress: an open list, a drag, a drawing. So you may have to press it more than once.
 
-Closing the tab, closing the window or opening another tool also leaves the tool. Whichever way you leave, the tool asks first when you have work in it that would be lost: pages turned but not confirmed, a drawn signature, marks for redaction, a list of files. The blue button (for example **Keep Rotating**) returns to the tool, the button with the trash (for example **Discard Rotations**) throws the work away. Changed settings alone are not work, so no question comes for them.
+Closing the tab, closing the window or opening another tool also leaves the tool. Whichever way you leave, the tool asks first when you have work in it that would be lost: pages turned but not confirmed, a drawn signature, marks for redaction, a list of files, scanned pages. The blue button (for example **Keep Rotating**) returns to the tool, the button with the trash (for example **Discard Rotations**) throws the work away. Changed settings alone are not work, so no question comes for them.
 
 When a job is running, the question is *Stop … and leave the tool?* **Stop and Leave** ends it and writes nothing, **Keep Running** lets it finish.
 
@@ -233,7 +231,7 @@ To change or remove the restrictions for good, use [Restrict Permissions](/help/
 | Ctrl+Enter | Confirms, the same as the blue button |
 | Esc | Stops a running job; closes an open list; ends a drag or a drawing; closes the tool |
 | Ctrl+Z, Ctrl+Y | Undo and Redo of your steps in the tool |
-| F4 | Shows or hides the left panel (in Manage Pages it turns the selected pages) |
+| F4 | Shows or hides the left panel (in Manage Pages and in the list of Scan to PDF it turns the selected pages) |
 | F1 | Opens this manual at the topic of the tool |
 | Ctrl+/ | Lists the keys that work now, see [Keyboard shortcuts](/help/keyboard-shortcuts#the-shortcuts-that-work-now) |
 | Space | In a preview of pages: the same as a click on the page with the keyboard focus; the arrow keys move between the pages |

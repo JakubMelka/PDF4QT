@@ -29,6 +29,8 @@
 #include <QPointer>
 #include <QString>
 
+#include <utility>
+
 namespace pdf
 {
 
@@ -169,6 +171,10 @@ private:
     PDFAppLeaveResult forwardShellStep(PDFAppLeaveResult result, PDFAppLeaveFlow* flow);
     void onShellStepFinished(pdf::PDFAppLeaveResult result);
 
+    /// The work or the progress of the tool may have changed: the tab bar is told, when it shows it
+    void onToolStateChanged();
+
+    std::pair<bool, int> m_tabState = { false, -1 };    ///< The dot (work only in the tool) and the progress told last
     QString m_toolId;
     QPointer<PDFAppToolHost> m_host;
     QPointer<PDFDocumentToolShell> m_shell;

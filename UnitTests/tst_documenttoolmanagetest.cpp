@@ -278,7 +278,8 @@ void DocumentToolManageTest::catalogRowOfManage()
     QCOMPARE(manage->getInputCountRange(), (pdf::PDFDocumentToolInputCountRange{ 1, 1000 }));
     QCOMPARE(manage->getLockedAccess(), pdf::PDFDocumentToolLockedAccess::Available);
 
-    // QB1 B: only Manage Pages runs in the tab of a document and has its own tab too
+    // QB1 B: Manage Pages runs in the tab of a document and has its own tab too; Scan to PDF as well (its plan 6.5:
+    // over an open document the scanned pages can be added to it)
     QStringList documentHosts;
     for (const pdf::PDFDocumentToolCatalogEntry& tool : pdf::PDFDocumentToolCatalog::getTools())
     {
@@ -288,7 +289,7 @@ void DocumentToolManageTest::catalogRowOfManage()
             documentHosts << tool.getId();
         }
     }
-    QCOMPARE(documentHosts, QStringList({ QStringLiteral("pages.manage") }));
+    QCOMPARE(documentHosts, QStringList({ QStringLiteral("pages.manage"), QStringLiteral("convert.scan") }));
 }
 
 void DocumentToolManageTest::outputTraitsByOutput_data()
@@ -507,16 +508,16 @@ void DocumentToolManageTest::mcpGivenParameters()
     QCOMPARE(errors({ { QStringLiteral("pages"), QStringLiteral("2,1") } }), QStringList());
     QCOMPARE(errors({ { QStringLiteral("pages"), QStringLiteral("2,1") }, { QStringLiteral("output"), QStringLiteral("document") } }), QStringList());
     QCOMPARE(errors({ { QStringLiteral("pages"), QStringLiteral("2,1") }, { QStringLiteral("output"), QStringLiteral("one-pdf") } }), QStringList({ QStringLiteral("output") }));
-    QCOMPARE(errors({ { QStringLiteral("assemblyPath"), QStringLiteral("C:/a.pdf4qtassembly") }, { QStringLiteral("output"), QStringLiteral("per-group") } }), QStringList());
-    QCOMPARE(errors({ { QStringLiteral("assemblyPath"), QStringLiteral("C:/a.pdf4qtassembly") } }), QStringList({ QStringLiteral("output") }));
-    QCOMPARE(errors({ { QStringLiteral("assemblyPath"), QStringLiteral("C:/a.pdf4qtassembly") }, { QStringLiteral("pages"), QStringLiteral("1") } }), QStringList({ QStringLiteral("pages") }));
+    QCOMPARE(errors({ { QStringLiteral("assemblyPath"), QStringLiteral("C:/a.pdfasm") }, { QStringLiteral("output"), QStringLiteral("per-group") } }), QStringList());
+    QCOMPARE(errors({ { QStringLiteral("assemblyPath"), QStringLiteral("C:/a.pdfasm") } }), QStringList({ QStringLiteral("output") }));
+    QCOMPARE(errors({ { QStringLiteral("assemblyPath"), QStringLiteral("C:/a.pdfasm") }, { QStringLiteral("pages"), QStringLiteral("1") } }), QStringList({ QStringLiteral("pages") }));
     QCOMPARE(errors({ }), QStringList({ QStringLiteral("pages") }));
     QCOMPARE(errors({ { QStringLiteral("pages"), QStringLiteral("1") }, { QStringLiteral("inputs"), QStringLiteral("a") } }), QStringList({ QStringLiteral("inputs") }));
 
     // The MCP bridge hands over the assembly it has read of assemblyPath (Q9 b); without the file
     // the assembly is no parameter of an assistant
     const QVariant assembly = QVariant::fromValue(Assembly());
-    QCOMPARE(errors({ { QStringLiteral("assemblyPath"), QStringLiteral("C:/a.pdf4qtassembly") }, { QStringLiteral("output"), QStringLiteral("one-pdf") }, { QStringLiteral("assembly"), assembly } }), QStringList());
+    QCOMPARE(errors({ { QStringLiteral("assemblyPath"), QStringLiteral("C:/a.pdfasm") }, { QStringLiteral("output"), QStringLiteral("one-pdf") }, { QStringLiteral("assembly"), assembly } }), QStringList());
     QCOMPARE(errors({ { QStringLiteral("pages"), QStringLiteral("1") }, { QStringLiteral("assembly"), assembly } }), QStringList({ QStringLiteral("assembly") }));
 }
 

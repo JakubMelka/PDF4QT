@@ -799,3 +799,52 @@ Each entry: where, the attack, the proposed fix. An entry is never removed, also
 - **Attack:** a document of a few kilobytes with a chain of DeviceN spaces, each with ten colorants that all lead to the next space of the chain: the work grows with the tenth power of the number of colorants, so opening or rendering the page, and every tool that creates the color space, does not end in a usable time and takes memory for every copy.
 - **Fix:** one budget of created color spaces for a whole `createColorSpace` call (or a cache by reference for its duration), and a space in `/Colorants` accepted only as Separation (ISO 32000-2, Table 71 asks for a Separation space there), so that the nesting ends at the first level; a test with a chain of shared spaces and a bound on the number of created spaces, not on time.
 - **Status:** open (recorded 2026-12-24).
+
+### 116. Remove Hidden Data keeps the invisible text of a form XObject drawn in the invisible mode of the page
+
+- **Where:** `Pdf4QtLibCore/sources/pdfdocumentsanitizer.cpp`, `PDFInvisibleTextSanitizerHelper::sanitizeFormXObject` (about line 455): the content of a form is walked with a fresh `InvisibleTextState`, but a form inherits the graphics state of the content that draws it, the text rendering mode included (ISO 32000-2, 8.10.1). The scan of the hidden data starts with a fresh state too (`pdfdocumenthiddendatascan.cpp`, about line 368; whether it follows forms was not checked). Found by comparing the notes of phase 2 with the code (2026-12-25), confirmed by the coordinator by reading; no document was made.
+- **Attack:** none against the machine; a false promise of the tool. A page sets `3 Tr` and draws a form whose text sets no mode: the text is invisible, the tool reports that the invisible text is removed, and it stays in the document.
+- **Fix:** the state at `Do` is passed into the form; a form drawn in both modes needs a copy of its own, or its text is judged for every use. Tests: an inherited `3 Tr`, a form drawn once visible and once invisible, nested forms.
+- **Status:** open (recorded 2026-12-25).
+
+### 117. The error list of a page has no bound
+
+- **Where:** `Pdf4QtLibCore/sources/pdfpagecontentprocessor.cpp`, `PDFPageContentProcessor::reportRenderError` (about line 573) appends every error with its text. Found by comparing the notes of phase 2 with the code (2026-12-25), confirmed by the coordinator by reading; no document was made.
+- **Attack:** a small compressed content stream with millions of invalid operators gives a list of millions of strings: memory, and time of everything that copies or shows the list. The decoded size of the stream bounds it, which has no general limit itself (item 1).
+- **Fix:** a bound on the number of the kept errors (and of the length of one), then one closing error that says how many follow; a test with more invalid operators than the bound.
+- **Status:** open (recorded 2026-12-25). Low.
+
+### 118. MCP: the name of a file is not sanitized in the common result of the catalog tools
+
+- **Where:** `title` in `Pdf4QtLibApp/sources/mcp/pdfappmcpcatalogtools.cpp` (about line 1282, `document->getTitle()`) and `suggestedFileName` in `Pdf4QtLibCore/sources/pdfdocumenttool.cpp` (about lines 676 and 692). Only the review tools sanitize their data (`PDFAppMcpReviewToolsHelper::sanitizeText`). Found by comparing the notes of phase 2 with the code (2026-12-25), confirmed by the coordinator by reading; the other tools of the server were not checked.
+- **Attack:** a file received from somebody else, whose name carries bidirectional controls or a sentence that reads as an instruction: the assistant gets it outside of the part marked as data of the document, and shows the user another name than the file has.
+- **Fix:** `PDFMcpJson::sanitizeString` with `RemoveBidi` and a bound for every name in the common result; the texts of the server say that names of files are data. A test with such a name for the common result.
+- **Status:** open (recorded 2026-12-25).
+
+### 119. MCP: the refusal of the folders of the data and of the logs compares texts
+
+- **Where:** `Pdf4QtLibApp/sources/mcp/pdfappmcparguments.cpp`, `PDFAppMcpArguments::isInFolder` and `checkPath` (about lines 240 - 350): both paths go through `canonicalFilePath` and `resolveJunctions` and are compared as strings. On Windows one folder has more names: a short 8.3 name (`PDF4Q~1`), a trailing dot or space of a folder. Found by comparing the notes of phase 2 with the code (2026-12-25); NOT proven - it depends on whether Qt turns these forms into the long name.
+- **Attack:** an assistant with the permission to save files names the folder of the database or of the logs in another form, the check does not recognize it, and a file is written there (an existing one only after the question for overwriting).
+- **Fix:** first a test with both forms; when one passes, compare the identity of the folder (the volume and the file identifier of each parent), or normalize both paths by `GetFinalPathNameByHandle`. The same for the other callers of `resolveJunctions`; related to item 110 (b).
+- **Status:** open, not proven (recorded 2026-12-25).
+
+### 120. MCP: the path of a result is checked before the write is queued, not right before the write
+
+- **Where:** `Pdf4QtLibApp/sources/mcp/pdfappmcpcatalogtools.cpp`, `startWrite` (about line 2898): the rules of the path are checked again after the confirmation of the user, then the write runs in a second job of a worker without another check. Found by comparing the notes of phase 2 with the code (2026-12-25), the check before the queue confirmed by the coordinator by reading; the write job itself was not followed.
+- **Attack:** another program of the same user, or somebody with access to a shared folder, replaces the folder by a link while the write waits for a free thread: the file goes where the link leads. The time window is short and needs write access to the parent folder.
+- **Fix:** the check repeated in the job right before the file is put in place, by the rename that never follows a link (item 110, `PDFFileRename`).
+- **Status:** open (recorded 2026-12-25). Low.
+
+### 121. MCP: a result is sent although the user has denied the reading meanwhile
+
+- **Where:** (a) `Pdf4QtLibApp/sources/mcp/pdfappmcpcatalogtools.cpp` (about line 2066): the result of a run that changes nothing (an analysis) is sent without asking the permission again, "Read was checked before the run". (b) `Pdf4QtLibApp/sources/mcp/pdfappmcptool_document.cpp`, `PDFAppMcpSignatureWaiter::answer`: `get_signatures` waits up to 10 seconds for the verification and then answers without a check. Found by the final review of the first step of phase 2 (2026-11-03) and still true on 2026-12-25; confirmed by the coordinator by reading.
+- **Attack:** none by a document. The user sees that an assistant works with a document it should not, and switches *Read documents* to Deny; the running call still delivers the data of the document. The user believes that the reading has stopped.
+- **Fix:** the policy evaluated again right before the answer (the permission, the lock of the document), a denied one ends the call by the same refusal as before the run; a walk over the other tools that answer later than they are called. A test that changes the permission during a run held by a gate.
+- **Status:** open (recorded 2026-12-25).
+
+### 122. A deleted object may stay in an old object stream after the cleaning of the structure
+
+- **Where:** `Pdf4QtLibCore/sources/pdfobjectutils.cpp`, `isHoldingMissingObject` (about line 381; used at about line 500): when a reference of the document leads nowhere, an old object stream is kept as soon as it lists ANY object the storage does not have, not only the one that is missing. Reached by *Compress* with custom settings that clean the structure without the removal of unused objects. Found by the final review of the first step of phase 2 (2026-11-03) and still true on 2026-12-25; the function read by the coordinator, no document was made.
+- **Attack:** none against the machine; data the user deleted stay readable. A document with an unrelated dangling reference has a deleted object (a text, an annotation) in an old object stream: the stream is copied to the new file as it is, and whoever unpacks it reads the deleted object.
+- **Fix:** compare the numbers listed in the stream with the numbers of the dangling references, and keep the stream only when they meet; the reading of damaged files that unpacks object streams would make the whole safeguard needless. A test that searches the unpacked streams of the output for the deleted text.
+- **Status:** open (recorded 2026-12-25).

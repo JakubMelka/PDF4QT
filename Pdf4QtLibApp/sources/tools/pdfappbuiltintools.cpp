@@ -49,6 +49,7 @@
 #include "pdfapptoolgui_protect.h"
 #include "pdfapptoolgui_redact.h"
 #include "pdfapptoolgui_report.h"
+#include "pdfapptoolgui_scan.h"
 #include "pdfapptoolgui_signature.h"
 #include "pdfapptoolgui_signbyhand.h"
 #include "pdfapptoolgui_softproof.h"
@@ -126,6 +127,10 @@ void PDFAppBuiltinTools::registerAll()
     // longer behind the developer mode; the one call registers all three. A build without the OCR engine registers
     // them too: their pages say, that the build has no engine
     PDFAppToolGUIOcr::registerOcrTools(true);                       // convert.ocr, convert.ocr-batch, pages.prepare-scans
+
+    // Scan to PDF (GUI_overhaul/newapp_tools_scan.md): registered in every build, a build without a backend of the
+    // scanners says so on the page of the tool
+    PDFAppScanToolGUI::registerScanTools();                         // convert.scan
 }
 
 }   // namespace pdf

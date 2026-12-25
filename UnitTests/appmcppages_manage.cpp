@@ -370,7 +370,7 @@ void AppMcpPagesPackages::registerManageCases(std::vector<AppMcpPagesCase>* case
         const QString contract = H::writeNamedPages(fixture.path(QStringLiteral("Contract.pdf")), 2);
         const QString annex = H::writeNamedPages(fixture.path(QStringLiteral("Annex_A.pdf")), 2, 201);
         QVERIFY(H::openReady(fixture, contract));
-        const QString assemblyPath = H::writeAssembly(fixture.path(QStringLiteral("Tender.pdf4qtassembly")),
+        const QString assemblyPath = H::writeAssembly(fixture.path(QStringLiteral("Tender.pdfasm")),
                                                       { H::createSource(QStringLiteral("s1"), contract, 2), H::createSource(QStringLiteral("s2"), annex, 2) },
                                                       { H::createItem(QStringLiteral("a"), 1, { 0 }), H::createItem(QStringLiteral("b"), 0, { 0, 1 }, QStringLiteral("Contract")) });
         QVERIFY(!assemblyPath.isEmpty());
@@ -398,7 +398,7 @@ void AppMcpPagesPackages::registerManageCases(std::vector<AppMcpPagesCase>* case
 #else
         remote.path = QStringLiteral("/run/user/1000/gvfs/smb-share:server=server,share=share/Contract.pdf");
 #endif
-        const QString remotePath = H::writeAssembly(fixture.path(QStringLiteral("Remote.pdf4qtassembly")), { remote }, { H::createItem(QStringLiteral("a"), 0, { 0 }) });
+        const QString remotePath = H::writeAssembly(fixture.path(QStringLiteral("Remote.pdfasm")), { remote }, { H::createItem(QStringLiteral("a"), 0, { 0 }) });
         QVERIFY(!remotePath.isEmpty());
         result = H::call(fixture, QJsonObject({ { QStringLiteral("assemblyPath"), remotePath }, { QStringLiteral("output"), QStringLiteral("one-pdf") } }),
                          QJsonObject({ { QStringLiteral("result"), QStringLiteral("open_new_tab") } }));
@@ -414,7 +414,7 @@ void AppMcpPagesPackages::registerManageCases(std::vector<AppMcpPagesCase>* case
         result = H::call(fixture, QJsonObject({ { QStringLiteral("assemblyPath"), contract }, { QStringLiteral("output"), QStringLiteral("one-pdf") } }),
                          QJsonObject({ { QStringLiteral("result"), QStringLiteral("open_new_tab") } }));
         QVERIFY(result && result->isError);
-        QVERIFY2(result->getFirstText().contains(QStringLiteral(".pdf4qtassembly")), qPrintable(result->getFirstText()));
+        QVERIFY2(result->getFirstText().contains(QStringLiteral(".pdfasm")), qPrintable(result->getFirstText()));
         QCOMPARE(fixture.window->getDocumentTabs().size(), qsizetype(1));
     } });
 
@@ -429,7 +429,7 @@ void AppMcpPagesPackages::registerManageCases(std::vector<AppMcpPagesCase>* case
         pdf::PDFAppDocumentTab* contractTab = H::openReady(fixture, contract);
         pdf::PDFAppDocumentTab* annexTab = H::openReady(fixture, annex);
         QVERIFY(contractTab && annexTab);
-        const QString assemblyPath = H::writeAssembly(fixture.path(QStringLiteral("Tender.pdf4qtassembly")),
+        const QString assemblyPath = H::writeAssembly(fixture.path(QStringLiteral("Tender.pdfasm")),
                                                       { H::createSource(QStringLiteral("s1"), contract, 2), H::createSource(QStringLiteral("s2"), annex, 2) },
                                                       { H::createItem(QStringLiteral("a"), 1, { 1 }), H::createItem(QStringLiteral("b"), 0, { 1, 0 }, QStringLiteral("Contract")) });
         QVERIFY(!assemblyPath.isEmpty());
@@ -455,7 +455,7 @@ void AppMcpPagesPackages::registerManageCases(std::vector<AppMcpPagesCase>* case
         QVERIFY(fixture.setPermissions(pdf::PDFAppMcpPermission::Allow));
         const QString contract = H::writeNamedPages(fixture.path(QStringLiteral("Contract.pdf")), 2);
         QVERIFY(H::openReady(fixture, contract));
-        const QString assemblyPath = H::writeAssembly(fixture.path(QStringLiteral("Tender.pdf4qtassembly")), { H::createSource(QStringLiteral("s1"), contract, 2) },
+        const QString assemblyPath = H::writeAssembly(fixture.path(QStringLiteral("Tender.pdfasm")), { H::createSource(QStringLiteral("s1"), contract, 2) },
                                                       { H::createItem(QStringLiteral("a"), 0, { 1, 0 }) });
         QVERIFY(!assemblyPath.isEmpty());
         QVERIFY(fixture.setPermission(pdf::PDFAppMcpPermissionKind::Files, pdf::PDFAppMcpPermission::Ask));
@@ -490,7 +490,7 @@ void AppMcpPagesPackages::registerManageCases(std::vector<AppMcpPagesCase>* case
         QVERIFY(fixture.setPermissions(pdf::PDFAppMcpPermission::Allow));
         const QString contract = H::writeNamedPages(fixture.path(QStringLiteral("Contract.pdf")), 3);
         QVERIFY(H::openReady(fixture, contract));
-        const QString assemblyPath = H::writeAssembly(fixture.path(QStringLiteral("Pages.pdf4qtassembly")), { H::createSource(QStringLiteral("s1"), contract, 3) },
+        const QString assemblyPath = H::writeAssembly(fixture.path(QStringLiteral("Pages.pdfasm")), { H::createSource(QStringLiteral("s1"), contract, 3) },
                                                       { H::createItem(QStringLiteral("a"), 0, { 2 }), H::createItem(QStringLiteral("b"), 0, { 0 }) });
         QVERIFY(!assemblyPath.isEmpty());
         const QString folder = QDir(fixture.folder()).filePath(QStringLiteral("files"));

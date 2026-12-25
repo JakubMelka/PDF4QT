@@ -10,7 +10,7 @@ Interleave Pages puts together a two-sided document that you scanned on a one-si
 
 ### Scan the paper
 
-1. Scan the front sides of the whole stack into one PDF file.
+1. Scan the front sides of the whole stack into one PDF file, for example by [Scan to PDF](/help/tool-convert-scan). If your scanner has a feeder for both sides, choose **Feeder, both sides** there; then you do not need this tool.
 2. Turn the whole stack over, without changing the order of the sheets, and scan it into another PDF file. The scanner now starts with the back side of the last sheet; the tool expects that.
 
 ### Step by step

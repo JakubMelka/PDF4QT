@@ -37,12 +37,12 @@
 namespace pdf
 {
 
-/// The file of an assembly ".pdf4qtassembly" (plan of step 3b of phase 2, 4.3, 6 with RB7, RB8;
+/// The file of an assembly ".pdfasm" (plan of step 3b of phase 2, 4.3, 6 with RB7, RB8;
 /// package M1 - the core, package M4 - the application: opening, the dialog of the sources, the
 /// recent assemblies). The skeleton declares it, package M1 defines it.
 ///
 /// Contract:
-///  - JSON in UTF-8: "format" "PDF4QT Assembly" (another one: "This is not an assembly file"),
+///  - JSON in UTF-8: "format" "PDF Assembly" (another one: "This is not an assembly file"),
 ///    "version" 1 (higher: "This assembly was saved by a newer version of PDF4QT"), "sources"
 ///    (id, kind, name, path, relativePath, size, modified ISO 8601, sha256, pageCount; an image
 ///    with format and its data in base64), "items" (id, name, group flag, pages as the text of the
@@ -67,13 +67,13 @@ public:
     PDFDocumentAssemblyFile() = delete;
 
     /// Value of the key "format"
-    static constexpr const char* FORMAT_NAME = "PDF4QT Assembly";
+    static constexpr const char* FORMAT_NAME = "PDF Assembly";
 
     /// Value of the key "version" written by this version
     static constexpr int VERSION = 1;
 
     /// Suffix of the file (without the dot)
-    static constexpr const char* FILE_SUFFIX = "pdf4qtassembly";
+    static constexpr const char* FILE_SUFFIX = "pdfasm";
 
     /// Pages of a file: the pages of the items and of all checkpoints together, 16 times the pages
     /// of an assembly (owner 2026-11-12, plan of step 3b chapter 13 point 3); each checkpoint has at

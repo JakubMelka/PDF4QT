@@ -1042,7 +1042,7 @@ void DocumentAssemblyTest::fileRoundTrip()
 
     const QByteArray bytes = pdf::PDFDocumentAssemblyFile::write(content, folder);
     const QJsonObject json = QJsonDocument::fromJson(bytes).object();
-    QCOMPARE(json.value(QStringLiteral("format")).toString(), QStringLiteral("PDF4QT Assembly"));
+    QCOMPARE(json.value(QStringLiteral("format")).toString(), QStringLiteral("PDF Assembly"));
     QCOMPARE(json.value(QStringLiteral("version")).toInt(), 1);
     QCOMPARE(json.value(QStringLiteral("sources")).toArray().at(0).toObject().value(QStringLiteral("relativePath")).toString(), QStringLiteral("Contract.pdf"));
     QVERIFY(!bytes.contains("secret"));     // nothing of passwords (4.3): only the output keys
@@ -1074,16 +1074,16 @@ void DocumentAssemblyTest::fileHostile_data()
     const QByteArray source = R"({"id":"s1","kind":"pdf","name":"a.pdf","pageCount":3})";
     auto file = [&source](const QByteArray& sources, const QByteArray& items, const QByteArray& extra = QByteArray())
     {
-        return R"({"format":"PDF4QT Assembly","version":1,"sources":[)" + (sources.isNull() ? source : sources) + R"(],"items":[)" + items + "]" + extra + "}";
+        return R"({"format":"PDF Assembly","version":1,"sources":[)" + (sources.isNull() ? source : sources) + R"(],"items":[)" + items + "]" + extra + "}";
     };
 
     // 4.3, 6: the texts of the refusals
-    QTest::newRow("broken JSON") << QByteArray(R"({"format":"PDF4QT Assembly","version":1,"sources":[)") << QStringLiteral("The assembly file is damaged");
+    QTest::newRow("broken JSON") << QByteArray(R"({"format":"PDF Assembly","version":1,"sources":[)") << QStringLiteral("The assembly file is damaged");
     QTest::newRow("no object") << QByteArray("[1,2]") << QStringLiteral("The assembly file is damaged");
     QTest::newRow("another format") << QByteArray(R"({"format":"PageMaster","version":1,"sources":[],"items":[]})") << QStringLiteral("This is not an assembly file.");
-    QTest::newRow("version 2") << QByteArray(R"({"format":"PDF4QT Assembly","version":2,"sources":[],"items":[]})") << QStringLiteral("This assembly was saved by a newer version of PDF4QT.");
-    QTest::newRow("version text") << QByteArray(R"({"format":"PDF4QT Assembly","version":"1","sources":[],"items":[]})") << QStringLiteral("This is not an assembly file.");
-    QTest::newRow("version fraction") << QByteArray(R"({"format":"PDF4QT Assembly","version":1.5,"sources":[],"items":[]})") << QStringLiteral("This is not an assembly file.");
+    QTest::newRow("version 2") << QByteArray(R"({"format":"PDF Assembly","version":2,"sources":[],"items":[]})") << QStringLiteral("This assembly was saved by a newer version of PDF4QT.");
+    QTest::newRow("version text") << QByteArray(R"({"format":"PDF Assembly","version":"1","sources":[],"items":[]})") << QStringLiteral("This is not an assembly file.");
+    QTest::newRow("version fraction") << QByteArray(R"({"format":"PDF Assembly","version":1.5,"sources":[],"items":[]})") << QStringLiteral("This is not an assembly file.");
     QTest::newRow("duplicate item") << file(QByteArray(), R"({"id":"p1","pages":"A1"},{"id":"p1","pages":"A2"})") << QStringLiteral("An item of the assembly is not valid.");
     // L3 of RS3BCORE: a restore names its checkpoint by the id (B23) - two checkpoints of one id are refused as two items
     QTest::newRow("duplicate checkpoint") << file(QByteArray(), R"({"id":"p1","pages":"A1"})", R"(,"checkpoints":[{"id":"c1","name":"x","items":[{"id":"p1","pages":"A1"}]},{"id":"c1","name":"y","items":[{"id":"p1","pages":"A2"}]}])")
@@ -1111,7 +1111,7 @@ void DocumentAssemblyTest::fileHostile_data()
                                       << QStringLiteral("The assembly has more than");
     QTest::newRow("source over pages") << file(R"({"id":"s1","kind":"pdf","name":"a.pdf","pageCount":65537})", R"({"id":"p1","pages":"A1"})")
                                        << QStringLiteral("A file of the assembly is not valid.");
-    QTest::newRow("items missing") << QByteArray(R"({"format":"PDF4QT Assembly","version":1,"sources":[]})") << QStringLiteral("The items of the assembly are missing.");
+    QTest::newRow("items missing") << QByteArray(R"({"format":"PDF Assembly","version":1,"sources":[]})") << QStringLiteral("The items of the assembly are missing.");
 }
 
 void DocumentAssemblyTest::fileHostile()
@@ -1151,7 +1151,7 @@ void DocumentAssemblyTest::fileLimits()
         {
             nested = "[" + nested + "]";
         }
-        return R"({"format":"PDF4QT Assembly","version":1,"sources":[)" + sources + R"(],"items":[)" + items + R"(],"checkpoints":[)" + checkpoints + R"(],"extra":)" + nested + "}";
+        return R"({"format":"PDF Assembly","version":1,"sources":[)" + sources + R"(],"items":[)" + items + R"(],"checkpoints":[)" + checkpoints + R"(],"extra":)" + nested + "}";
     };
 
     pdf::PDFDocumentAssemblyFile::Limits limits;
@@ -1205,7 +1205,7 @@ void DocumentAssemblyTest::filePageLimit()
         {
             checkpointArray += (i ? "," : "") + QByteArray(R"({"id":"c)") + QByteArray::number(i) + R"(","name":"x","items":[{"id":"q","pages":")" + checkpoints[i] + R"("}]})";
         }
-        return R"({"format":"PDF4QT Assembly","version":1,"sources":[{"id":"s1","kind":"pdf","name":"a.pdf","pageCount":6}],"items":[{"id":"p1","pages":")" + items +
+        return R"({"format":"PDF Assembly","version":1,"sources":[{"id":"s1","kind":"pdf","name":"a.pdf","pageCount":6}],"items":[{"id":"p1","pages":")" + items +
                R"("}],"checkpoints":[)" + checkpointArray + "]}";
     };
 
@@ -1259,7 +1259,7 @@ void DocumentAssemblyTest::fileAndCheckpointPageLimits()
         {
             checkpointArray += (i ? "," : "") + QByteArray(R"({"id":"c)") + QByteArray::number(i) + R"(","name":"x","items":[{"id":"q","pages":")" + checkpoints[i] + R"("}]})";
         }
-        return R"({"format":"PDF4QT Assembly","version":1,"sources":[{"id":"s1","kind":"pdf","name":"a.pdf","pageCount":65536}],"items":[{"id":"p1","pages":"A1-65536"}],"checkpoints":[)" +
+        return R"({"format":"PDF Assembly","version":1,"sources":[{"id":"s1","kind":"pdf","name":"a.pdf","pageCount":65536}],"items":[{"id":"p1","pages":"A1-65536"}],"checkpoints":[)" +
                checkpointArray + "]}";
     };
     const QByteArrayList fullCheckpoints(15, QByteArray("A1-65536"));
@@ -1324,7 +1324,7 @@ void DocumentAssemblyTest::fileChangedPageCount()
     // 4.3, 6: a page over the page count of its source goes to the bin with a problem (not an
     // error); a network path is only read - the core never opens or checks it (RB8: the
     // application flags it as "On another computer")
-    const QByteArray data = R"({"format":"PDF4QT Assembly","version":1,
+    const QByteArray data = R"({"format":"PDF Assembly","version":1,
         "sources":[{"id":"s1","kind":"pdf","name":"Contract.pdf","path":"//server/share/Contract.pdf","pageCount":5}],
         "items":[{"id":"p1","name":"Intro","group":true,"pages":"A1-6"},{"id":"p2","pages":"A6"},{"id":"p3","pages":"A2"}]})";
     const pdf::PDFDocumentAssemblyFile::ReadResult result = pdf::PDFDocumentAssemblyFile::read(data, pdf::PDFDocumentAssemblyFile::Limits());

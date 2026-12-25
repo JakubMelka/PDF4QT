@@ -21,6 +21,7 @@
 // SOFTWARE.
 
 #include "appdocumentfixture.h"
+#include "testscannerbackend.h"
 #include "restoredsignedfile.h"
 
 #include "pdfappdocument.h"
@@ -52,6 +53,9 @@
 #include "pdfapppage.h"
 #include "pdfapptooltab.h"
 #include "pdfdeferreddeletion.h"
+#include "pdfdocumenttool.h"
+#include "pdfdocumenttoolguiregistry.h"
+#include "pdfdocumenttoolregistry.h"
 #include "pdfdocumenttoolshell.h"
 
 #include <QApplication>
@@ -971,8 +975,16 @@ int AppDocumentFixture::s_counter = 0;
 
 AppDocumentFixture::AppDocumentFixture(QSize size)
 {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 11, 0)
+    // The limit of QTRY_VERIFY and QTRY_COMPARE scales as the other ones (a sanitizer, valgrind)
+    QTest::defaultTryTimeout = std::chrono::milliseconds(5000 * getTimeoutFactor());
+#endif
+
     const QStringList arguments = { QStringLiteral("PDF4QT"), QStringLiteral("--portable") };
     context = std::make_unique<pdf::PDFAppContext>(pdf::PDFAppCommandLine::parse(arguments, QDir::currentPath()));
+
+    // No scanner is connected (a test of Scan to PDF gives its own fake one before the tool opens)
+    context->setScannerBackend(TestScannerBackend::createEmpty());
 
     pdf::PDFDatabaseOptions options;
     options.memoryName = QStringLiteral("/pdf4qt-document-%1-%2").arg(QCoreApplication::applicationPid()).arg(++s_counter);
@@ -1213,6 +1225,38 @@ int AppDocumentFixture::closeMessageBoxes()
     }
     settle();
     return count;
+}
+
+ToolWithoutPage::ToolWithoutPage(QString toolId) :
+    m_toolId(std::move(toolId))
+{
+    remove();
+}
+
+ToolWithoutPage::~ToolWithoutPage()
+{
+    if (m_tool && !pdf::PDFDocumentToolRegistry::isImplemented(m_toolId))
+    {
+        pdf::PDFDocumentToolRegistry::registerTool(m_tool);
+    }
+    if (m_factory && !pdf::PDFDocumentToolGUIRegistry::getFactory(m_toolId))
+    {
+        pdf::PDFDocumentToolGUIRegistry::registerFactory(m_toolId, m_factory);
+    }
+}
+
+void ToolWithoutPage::remove()
+{
+    if (std::shared_ptr<const pdf::PDFDocumentTool> tool = pdf::PDFDocumentToolRegistry::getTool(m_toolId))
+    {
+        m_tool = std::move(tool);
+        pdf::PDFDocumentToolRegistry::unregisterTool(m_toolId);
+    }
+    if (std::shared_ptr<const pdf::PDFDocumentToolGUIFactory> factory = pdf::PDFDocumentToolGUIRegistry::getFactory(m_toolId))
+    {
+        m_factory = std::move(factory);
+        pdf::PDFDocumentToolGUIRegistry::unregisterFactory(m_toolId);
+    }
 }
 
 }   // namespace pdftest

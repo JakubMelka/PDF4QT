@@ -7,5 +7,10 @@ testpdf/
 __pycache__/
 GUI_overhaul/
 
+# Working notes, only the roadmap and the list of the security weaknesses belong to the repository
+roadmap/*
+!roadmap/roadmap.md
+!roadmap/SECURITY_TODO.md
+
 # OCR language models are stored as xz archives, the extracted models belong to the build tree
 ocr/tesseract/*/tessdata/*.traineddata

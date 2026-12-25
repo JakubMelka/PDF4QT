@@ -38,7 +38,7 @@ namespace pdf
 class PDF4QTLIBAPPSHARED_EXPORT PDFRecentAssembly
 {
 public:
-    QString path;           ///< Absolute path of the .pdf4qtassembly file (the key)
+    QString path;           ///< Absolute path of the .pdfasm file (the key)
     QString name;           ///< Name of the assembly (the file name without the suffix)
     QString folder;         ///< Folder of the file
     qint64 lastOpened = 0;  ///< Time of the last opening or saving (ms since the epoch, UTC)

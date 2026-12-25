@@ -3,7 +3,7 @@ title: Manage Pages
 category: tools
 order: 18
 summary: Change the order of pages, or build new documents from the pages of more files.
-keywords: manage pages, move a page, change the order of pages, arrange, reorder, rearrange, page order, duplicate a page, copy a page, group, regroup, assembly, pagemaster, clone, sort, reverse order, checkpoint, removed pages, pdf4qtassembly
+keywords: manage pages, move a page, change the order of pages, arrange, reorder, rearrange, page order, duplicate a page, copy a page, group, regroup, assembly, pagemaster, clone, sort, reverse order, checkpoint, removed pages, pdfasm
 related: /tools/pages.manage, /tools/pages.merge, /tools/pages.interleave, /help/tools
 ---
 Manage Pages puts pages in the order you want. It works in two ways:
@@ -98,7 +98,7 @@ For more files, the panel **Output files** on the right sets the folder, the nam
 
 ### Save the assembly
 
-**Save Assembly** (Ctrl+S) saves the arrangement – the files, the order, the groups, the checkpoints and the output – to a file with the extension `.pdf4qtassembly`. It is not a PDF, nobody can read it as a document; use **Create PDF** for that. It remembers only where the PDF files are, so keep them. Pictures are stored in it. When you move the assembly together with its files in one folder, it still finds them.
+**Save Assembly** (Ctrl+S) saves the arrangement – the files, the order, the groups, the checkpoints and the output – to a file with the extension `.pdfasm`. It is not a PDF, nobody can read it as a document; use **Create PDF** for that. It remembers only where the PDF files are, so keep them. Pictures are stored in it. When you move the assembly together with its files in one folder, it still finds them.
 
 To continue, choose **Open Assembly…** (Ctrl+Shift+O) in the menu of the diskette, choose it in **Recent Assemblies** of the page [Open](/open), double-click the file or drop it on the window. A PageMaster file (`.pagemaster`) cannot be opened.
 

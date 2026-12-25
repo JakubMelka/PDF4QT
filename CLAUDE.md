@@ -24,6 +24,7 @@ A change is finished only when it builds warning-free (MSVC `/W4`) and the relev
 - `Pdf4QtLibGui` - shell of the old Editor and Viewer.
 - `Pdf4QtLibFluent` - style and components of the GUI overhaul, Qt only ([fluent-style](arch/fluent-style.md)).
 - `Pdf4QtLibMcp` - MCP server, transport and protocol only.
+- `Pdf4QtScanner` - the scanners of Scan to PDF (WIA, SANE), the only library with their headers; no window of the system or of a driver ever, gate `scanner_no_dialogs.py` ([scanner](arch/scanner.md)).
 - `Pdf4QtLibApp` + `PDF4QT` - the new application (storage, shell, document tab, settings, tools, MCP, pages).
 - Applications Editor, Viewer, PageMaster, Diff, LaunchPad, PdfTool; [plugins](arch/plugins.md); dev tools FluentGallery, CodeGenerator, JBIG2_Viewer, PdfExampleGenerator.
 
@@ -47,4 +48,4 @@ A change is finished only when it builds warning-free (MSVC `/W4`) and the relev
 - Tool parameter texts: `QT_TR_NOOP` in a member function with the `tr` of the class (`Q_DECLARE_TR_FUNCTIONS`, `PDFDocumentToolText`); the MCP schema stays English, the panels translate (owner 2026-11-02).
 - CWG 1397: a nested class with default member initializers is never a default argument of a function of its enclosing class (GCC rejects it) - add an overload.
 - Builder methods (`pdfdocumentbuilder.*`) are edited directly; CodeGenerator and `generated_code_definition.xml` are no longer used (owner 2026-11-17). No QSettings in the new application; only Pdf4QtLibApp links SQLite; only Pdf4QtOcrTesseract includes Tesseract / Leptonica. A released database migration is never changed. No out-of-memory handling (no `catch` of `std::bad_alloc`).
-- Security weaknesses outside the task go to [SECURITY_TODO.md](SECURITY_TODO.md) (phase 3), not fixed ad hoc; an item is never deleted, a fixed one gets a `Status` line (a security check of documents will use them). [NOTES.txt](NOTES.txt) lists the deliberate deviations from PDF 2.0 - check it before calling a gap a bug.
+- Security weaknesses outside the task go to [SECURITY_TODO.md](roadmap/SECURITY_TODO.md) (phase 3), not fixed ad hoc; an item is never deleted, a fixed one gets a `Status` line (a security check of documents will use them). [NOTES.txt](NOTES.txt) lists the deliberate deviations from PDF 2.0 - check it before calling a gap a bug.
