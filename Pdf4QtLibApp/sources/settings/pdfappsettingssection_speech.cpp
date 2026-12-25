@@ -237,7 +237,7 @@ void PDFAppSpeechSettingsSection::finishContent()
     }
 
     m_previewRow = new PDFAppSettingRow(tr("Preview"), tr("Hear the current voice and settings"), getPreviewAnchor());
-    m_previewRow->setSearchKeywords({ QStringLiteral("preview"), QStringLiteral("sample"), QStringLiteral("play"), QStringLiteral("test"), QStringLiteral("speech") });
+    m_previewRow->setSearchKeywords(PDFAppSettingsSectionRegistry::getCustomRowKeywords(getSectionId(), getPreviewAnchor()));
     m_playButton = PDFAppPageWidgets::createButton(tr("Play sample"), QStringLiteral("play-circle"), false, m_previewRow);
     m_playButton->setObjectName(QStringLiteral("playSampleButton"));
 

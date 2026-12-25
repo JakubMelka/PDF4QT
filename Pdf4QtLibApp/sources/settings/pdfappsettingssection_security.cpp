@@ -90,8 +90,7 @@ int PDFAppSecuritySettingsSection::applyFilter(const PDFSearchQuery& query)
     }
 
     const QStringList titles = { tr("Trusted certificates"), QStringLiteral("Trusted certificates") };
-    const QStringList keywords = { tr("Remove"), QStringLiteral("remove"), QStringLiteral("certificates"), QStringLiteral("trusted"),
-                                   QStringLiteral("signatures"), QStringLiteral("system store"), QStringLiteral("AATL") };
+    const QStringList keywords = PDFAppSettingsSectionRegistry::getCustomRowKeywords(getSectionId(), getCertificatesAnchor()) << tr("Remove");
     const std::vector<PDFSearchField> fields = { PDFSearchField(titles, 100, 90, 60, true), PDFSearchField(keywords, 50, 45, 30) };
     if (query.match(fields).has_value())
     {

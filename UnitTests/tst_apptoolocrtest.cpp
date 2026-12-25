@@ -4890,6 +4890,16 @@ void AppToolOcrTest::moreInPanelAndFind()
     QVERIFY(!statusSpy.isEmpty());
     QCOMPARE(gui->getStatusText(), QStringLiteral("Ctrl+F · ") + findPart->getStatusText());
     QVERIFY(findPart->getStatusText().startsWith(QString::fromUtf8("Found \xE2\x80\x9Cline\xE2\x80\x9D")));
+
+    // The status names the key the user has set, at once; without a key only what was found
+    statusSpy.clear();
+    QVERIFY(!fixture.context->getShortcuts().setShortcut(pdf::PDFAppCommands::find(), QStringLiteral("Ctrl+Alt+J")).isError());
+    AppToolShellFixture::settle();
+    QVERIFY(!statusSpy.isEmpty());
+    QCOMPARE(gui->getStatusText(), QStringLiteral("Ctrl+Alt+J · ") + findPart->getStatusText());
+    QVERIFY(!fixture.context->getShortcuts().setShortcut(pdf::PDFAppCommands::find(), QString()).isError());
+    AppToolShellFixture::settle();
+    QCOMPARE(gui->getStatusText(), findPart->getStatusText());
 }
 
 void AppToolOcrTest::reviewStatusTexts()

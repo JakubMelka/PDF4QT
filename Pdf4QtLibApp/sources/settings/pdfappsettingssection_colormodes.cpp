@@ -218,7 +218,7 @@ PDFAppSettingRow* PDFAppColorModesSettingsSection::createPreviewRow()
     // text-preview 160:4430: the caption Medium 11 text/muted and the panel, 8 apart,
     // paddings 16 / 14 / 16 / 16
     PDFAppSettingRow* row = new PDFAppSettingRow(tr("Preview"), tr("The page and the text in the custom colors"), QStringLiteral("color-preview"));
-    row->setSearchKeywords({ QStringLiteral("preview"), QStringLiteral("sample"), QStringLiteral("custom colors") });
+    row->setSearchKeywords(PDFAppSettingsSectionRegistry::getCustomRowKeywords(getSectionId(), row->getAnchor()));
 
     QWidget* block = new QWidget();
     block->setObjectName(QStringLiteral("previewBlock"));
@@ -241,7 +241,7 @@ PDFAppSettingRow* PDFAppColorModesSettingsSection::createContrastRow()
     // row-Contrast 160:4447: the status circle 20 (icon 12), the ratio Semi Bold 13
     // text/primary and the verdict Regular 12 text/tertiary, 8 apart
     PDFAppSettingRow* row = new PDFAppSettingRow(tr("Contrast"), tr("Text against the page"), QStringLiteral("contrast"));
-    row->setSearchKeywords({ QStringLiteral("contrast"), QStringLiteral("readability"), QStringLiteral("wcag") });
+    row->setSearchKeywords(PDFAppSettingsSectionRegistry::getCustomRowKeywords(getSectionId(), row->getAnchor()));
 
     QWidget* control = new QWidget();
     control->setObjectName(QStringLiteral("contrast"));

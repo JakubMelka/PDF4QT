@@ -603,6 +603,9 @@ Q_SIGNALS:
     /// The selected pages have changed (setSelectedPages)
     void selectedPagesChanged();
 
+    /// The shortcuts of the user may have changed (getUserShortcuts): a text, which names one, is made again
+    void userShortcutsChanged();
+
 protected:
     virtual void resizeEvent(QResizeEvent* event) override;
     virtual void hideEvent(QHideEvent* event) override;

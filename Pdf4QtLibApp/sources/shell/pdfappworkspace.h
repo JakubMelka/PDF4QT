@@ -161,6 +161,10 @@ public:
     /// Route of the item of the navigation (an invalid route for None)
     static PDFAppRoute getRoute(PDFAppNavItem item);
 
+    /// Icon of the item of the navigation (also the icon of its page in the global
+    /// search), empty for None
+    static QString getIconName(PDFAppNavItem item);
+
     PDFNavList* getNavigation() const { return m_navigation; }
     PDFAppScrollArea* getNavigationArea() const { return m_navigationArea; }
     PDFSegmentedControl* getThemeSwitch() const { return m_themeSwitch; }

@@ -28,7 +28,7 @@ The page [Tools](/tools) shows the 48 tools in six categories, your pinned tools
 - When a tool is found only by one of its keywords, its row says which one, for example *matches “combine”* instead of its description.
 - The chips **All**, **Pinned**, **Pages**, **Convert**, **Edit**, **Protect & Sign**, **Optimize** and **Review** show the tools of one category. Each chip shows the number of its tools; during a search, the number of the matching tools. A chip without a match is gray.
 - When you search in one category and other categories have matches too, a line above the results counts them; **show all … matches** shows the matches of all categories.
-- **Esc** in the search field clears the search. When nothing matches, **Search Everywhere** looks for the text also in the commands, the settings, your documents and this manual (see [Search](/help/search)).
+- **Esc** in the search field clears the search. When nothing matches, **Search Everywhere** looks for the text also in the commands, the settings, the pages of PDF4QT, your documents and this manual (see [Search](/help/search)).
 
 After you filter the catalog, **Back** (Alt+Left) returns to the whole catalog.
 

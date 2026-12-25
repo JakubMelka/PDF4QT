@@ -290,7 +290,8 @@ public:
     explicit PDFAppSearchPopup(QWidget* window);
     virtual ~PDFAppSearchPopup() override;
 
-    /// Shows the results (the current result stays, when it is still there, the first one otherwise)
+    /// Shows the results. The first one is the current one; only when the open popup gets new results of the same
+    /// text, its current result stays (if it is still there).
     void setResults(const PDFAppSearchResults& results);
     const PDFAppSearchResults& getResults() const { return m_results; }
 
