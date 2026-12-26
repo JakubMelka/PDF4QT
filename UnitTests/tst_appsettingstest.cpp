@@ -107,6 +107,8 @@
 #include <cmath>
 #include <limits>
 #include <thread>
+#include <utility>
+#include <vector>
 
 /// Speech engine of the tests, which visit the section Speech: the engine of the
 /// system (speech-dispatcher, SAPI) is never started by a test (it is slow, depends
@@ -357,6 +359,9 @@ private Q_SLOTS:
     void textRecognitionCanceledUpdate();
     void textRecognitionOpensManager();
     void textRecognitionManagerGoesWithThePage();
+    void languageOfSystem();
+    void similarLanguages_data();
+    void similarLanguages();
     void textRecognitionRequest();
     void textRecognitionWithoutEngine();
     void textRecognitionSearch();
@@ -2219,7 +2224,7 @@ void AppSettingsTest::generalRowsWriteAndApply()
                                     QStringLiteral("suggest-next-tools"), QStringLiteral("tool-history"), QStringLiteral("text-recognition-models"),
                                     QStringLiteral("check-for-updates") }));
     QVERIFY(fixture.findRow(QStringLiteral("language"))->getTagText().isEmpty());   // Q2: no "Restart required"
-    QCOMPARE(fixture.findRow(QStringLiteral("language"))->getControl()->getComboBox()->count(), 11);
+    QCOMPARE(fixture.findRow(QStringLiteral("language"))->getControl()->getComboBox()->count(), 12);
 
     // Color scheme: the theme follows at once
     QVERIFY(pdftest::AppSettingsFixture::setControlValue(fixture.findRow(QStringLiteral("color-scheme")), pdf::PDFSettingValues::colorSchemeDark()));
@@ -2384,11 +2389,12 @@ void AppSettingsTest::languageSwitchLive()
     translator->setLanguage(QStringLiteral("cs"));
     QCOMPARE(translator->getActiveLanguage(), QStringLiteral("cs"));
 
-    // A hostile stored value is English
+    // A hostile stored value is the default (the language of the system, here English)
     QVERIFY(SettingsTestHelper::storeRaw(fixture.context.get(), pdf::PDFSettingKeys::appearanceLanguage(), QStringLiteral("../../evil")));
+    pdf::PDFAppTranslator::setSystemLanguages({ QStringLiteral("en-US") });
     fixture.context->applyLanguage();
     fixture.settle();
-    QCOMPARE(translator->getLanguage(), pdf::PDFSettingValues::languageEnglish());
+    QCOMPARE(translator->getLanguage(), pdf::PDFSettingValues::languageAuto());
     QCOMPARE(translator->getActiveLanguage(), QString());
 }
 
@@ -2583,6 +2589,79 @@ void AppSettingsTest::languageChangeEverywhere()
     QVERIFY(tabGuard);
 }
 
+void AppSettingsTest::languageOfSystem()
+{
+    // Owner 2026-12-26: a new user gets the language of the system without any setting; when the translation of the
+    // region is missing, a similar one is used before the next language of the system
+    TranslatorOverrideGuard overrideGuard;
+    QTemporaryDir folder;
+    const QString realFile = GeneralTestHelper::realTranslationFile(QStringLiteral("cs"));
+    QVERIFY(!realFile.isEmpty());
+    for (const QString& language : { QStringLiteral("es"), QStringLiteral("it"), QStringLiteral("zh_CN") })
+    {
+        QVERIFY(QFile::copy(realFile, folder.filePath(QStringLiteral("PDF4QT_%1.qm").arg(language))));
+    }
+    pdf::PDFAppTranslator::setTranslationDirectory(folder.path());
+
+    const std::vector<std::pair<QStringList, QString>> systems = {
+        { { QStringLiteral("es-ES"), QStringLiteral("en-US") }, QStringLiteral("es") },
+        { { QStringLiteral("es-MX"), QStringLiteral("en-US") }, QStringLiteral("es") },
+        { { QStringLiteral("it-CH"), QStringLiteral("en-US") }, QStringLiteral("it") },
+        { { QStringLiteral("zh-Hant-TW"), QStringLiteral("en-US") }, QStringLiteral("zh_CN") },    // PDF4QT_zh_TW.qm is missing
+        { { QStringLiteral("cs-CZ"), QStringLiteral("it-IT") }, QStringLiteral("it") },            // PDF4QT_cs.qm is missing
+        { { QStringLiteral("en-GB"), QStringLiteral("es-ES") }, QString() },
+        { { QStringLiteral("ja-JP") }, QString() }
+    };
+    for (const auto& [systemLanguages, expected] : systems)
+    {
+        pdf::PDFAppTranslator::setSystemLanguages(systemLanguages);
+        pdftest::AppSettingsFixture fixture;
+        QCOMPARE(fixture.settings().getString(pdf::PDFSettingKeys::appearanceLanguage()), pdf::PDFSettingValues::languageAuto());
+        QCOMPARE(fixture.context->getTranslator()->getActiveLanguage(), expected);
+        QVERIFY(!fixture.context->getTranslator()->hasError());
+    }
+
+    // English chosen by the user stays English on any system
+    pdf::PDFAppTranslator::setSystemLanguages({ QStringLiteral("es-ES") });
+    pdftest::AppSettingsFixture fixture;
+    QVERIFY(!fixture.settings().setValue(pdf::PDFSettingKeys::appearanceLanguage(), pdf::PDFSettingValues::languageEnglish()).isError());
+    fixture.settle();
+    QCOMPARE(fixture.settings().getString(pdf::PDFSettingKeys::appearanceLanguage()), pdf::PDFSettingValues::languageEnglish());
+    QCOMPARE(fixture.context->getTranslator()->getActiveLanguage(), QString());
+}
+
+void AppSettingsTest::similarLanguages_data()
+{
+    QTest::addColumn<QString>("name");
+    QTest::addColumn<QStringList>("translations");
+    QTest::addColumn<QStringList>("expected");
+
+    const QStringList spanish = { "de", "es_419", "es", "cs" };
+    QTest::newRow("spain, only latin america") << "es-ES" << QStringList({ "de", "es_419" }) << QStringList({ "es_419" });
+    QTest::newRow("spain") << "es-ES" << spanish << QStringList({ "es", "es_419" });
+    QTest::newRow("mexico") << "es-MX" << spanish << QStringList({ "es_419", "es" });
+    QTest::newRow("latin america") << "es-419" << spanish << QStringList({ "es_419", "es" });
+    QTest::newRow("mexico, only spain") << "es-MX" << QStringList({ "es_ES" }) << QStringList({ "es_ES" });
+    QTest::newRow("portugal, only brazil") << "pt-PT" << QStringList({ "pt_BR", "es" }) << QStringList({ "pt_BR" });
+    QTest::newRow("portugal") << "pt-PT" << QStringList({ "pt_BR", "pt_PT" }) << QStringList({ "pt_PT", "pt_BR" });
+    QTest::newRow("canada") << "fr-CA" << QStringList({ "fr_CH", "fr" }) << QStringList({ "fr", "fr_CH" });
+    QTest::newRow("hong kong") << "zh-HK" << QStringList({ "zh_CN", "zh_TW" }) << QStringList({ "zh_TW", "zh_CN" });
+    QTest::newRow("singapore") << "zh-Hans-SG" << QStringList({ "zh_TW", "zh_CN" }) << QStringList({ "zh_CN", "zh_TW" });
+    QTest::newRow("script before region") << "sr-Latn-RS" << QStringList({ "sr_Cyrl_RS", "sr_Latn_ME" }) << QStringList({ "sr_Latn_ME", "sr_Cyrl_RS" });
+    QTest::newRow("english") << "en-AU" << spanish << QStringList({ "en" });
+    QTest::newRow("another language is not similar") << "sk-SK" << spanish << QStringList();
+    QTest::newRow("no language") << "../../es" << spanish << QStringList();
+}
+
+void AppSettingsTest::similarLanguages()
+{
+    QFETCH(QString, name);
+    QFETCH(QStringList, translations);
+    QFETCH(QStringList, expected);
+
+    QCOMPARE(pdf::PDFAppTranslator::getSimilarLanguages(name, translations), expected);
+}
+
 void AppSettingsTest::languageFromOtherInstance()
 {
     // Another instance changes the language: this instance follows at once
@@ -2607,7 +2686,7 @@ void AppSettingsTest::languageFromOtherInstance()
     QTRY_VERIFY(fixture.findRow(QStringLiteral("language"))->getDescription().contains(translator->getErrorMessage()));
     QTRY_COMPARE(fixture.findRow(QStringLiteral("language"))->getControl()->getShownValue().toString(), QStringLiteral("ko"));
 
-    // A reset of another instance: English, the message is gone
+    // A reset of another instance: the language of the system (English), the message is gone
     QVERIFY(fixture.writeFromOtherConnection(pdf::PDFSettingKeys::appearanceLanguage(), QVariant()));
     QTRY_VERIFY(!translator->hasError());
     QCOMPARE(translator->getActiveLanguage(), QString());
@@ -2890,7 +2969,7 @@ void AppSettingsTest::generalHostileStoredValues()
     QCOMPARE(pdf::PDFAppGeneralSettingsSection::getRunCountText(-1), QStringLiteral("no runs recorded"));
     QCOMPARE(pdf::PDFAppGeneralSettingsSection::getRunCountText(std::numeric_limits<qint64>::max()), QStringLiteral("2,147,483,647 runs recorded"));
 
-    // Hostile languages are English (no file is read for them)
+    // Hostile languages are the default, the language of the system (no file is read for them)
     const QList<QVariant> languages = { QVariant(QStringLiteral("../../../etc/passwd")), QVariant(QString(65536, QChar('c'))), QVariant(42),
                                         QVariant(QStringLiteral("cs\nde")), QVariant(QStringLiteral("CS")), QVariant(QByteArray("\xff\xfe", 2)) };
     for (const QVariant& value : languages)
@@ -2898,11 +2977,11 @@ void AppSettingsTest::generalHostileStoredValues()
         QVERIFY(SettingsTestHelper::storeRaw(fixture.context.get(), pdf::PDFSettingKeys::appearanceLanguage(), value));
         fixture.context->applyLanguage();
         fixture.settle();
-        QCOMPARE(fixture.context->getTranslator()->getLanguage(), pdf::PDFSettingValues::languageEnglish());
+        QCOMPARE(fixture.context->getTranslator()->getLanguage(), pdf::PDFSettingValues::languageAuto());
         QCOMPARE(fixture.context->getTranslator()->getActiveLanguage(), QString());
         QVERIFY(!fixture.context->getTranslator()->hasError());
         QVERIFY(fixture.openSettings(QStringLiteral("general")));
-        QCOMPARE(fixture.findRow(QStringLiteral("language"))->getControl()->getShownValue().toString(), pdf::PDFSettingValues::languageEnglish());
+        QCOMPARE(fixture.findRow(QStringLiteral("language"))->getControl()->getShownValue().toString(), pdf::PDFSettingValues::languageAuto());
     }
     QVERIFY(pdf::PDFAppTranslator::getTranslationFile(QStringLiteral("../cs")).isEmpty());
     QVERIFY(pdf::PDFAppTranslator::getTranslationFile(QStringLiteral("en")).isEmpty());
@@ -3758,6 +3837,10 @@ void AppSettingsTest::reviewLanguageCommitOnActivation()
     const QString automatic = pdf::PDFSettingValues::languageAuto();
     auto stored = [&fixture]() { return fixture.settings().getString(pdf::PDFSettingKeys::appearanceLanguage()); };
     auto control = [&fixture]() { return fixture.findRow(QStringLiteral("language"))->getControl(); };
+    QCOMPARE(stored(), automatic);
+    QVERIFY(!fixture.settings().setValue(pdf::PDFSettingKeys::appearanceLanguage(), english).isError());
+    fixture.settle();
+    languageSpy.clear();
     QCOMPARE(stored(), english);
     QVERIFY(control()->getDefinition().isCommittedOnActivation());
     QVERIFY(!fixture.findRow(QStringLiteral("color-scheme"))->getControl()->getDefinition().isCommittedOnActivation());

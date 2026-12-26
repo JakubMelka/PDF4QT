@@ -181,8 +181,8 @@ class PDF4QTLIBAPPSHARED_EXPORT PDFSettingValues
 public:
     PDFSettingValues() = delete;
 
-    // appearance.language (step 5, owner decision O12: English by default; auto =
-    // the first language of the system, which has a translation)
+    // appearance.language (step 5; auto = the first language of the system, which
+    // has a translation - the default, owner 2026-12-26)
     static QString languageAuto() { return QStringLiteral("auto"); }
     static QString languageEnglish() { return QStringLiteral("en"); }
 

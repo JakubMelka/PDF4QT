@@ -36,7 +36,8 @@ class QTranslator;
 namespace pdf
 {
 
-/// Language of the user interface (step 5, owner decisions O12 / Q2 / Q3): the
+/// Language of the user interface (step 5, owner decisions Q2 / Q3; the default is
+/// "auto" since 2026-12-26, before it was English - O12): the
 /// setting appearance.language applied to the application at once. The translator
 /// is owned by PDFAppContext, which applies the setting at the opening of the
 /// storage and after every change of any instance of PDF4QT.
@@ -46,8 +47,8 @@ namespace pdf
 /// translations (PDF4QT_TRANSLATIONS_RELATIVE_PATH next to the executable) and
 /// installs it as the one QTranslator of the application. English is the language
 /// of the source texts: no file is loaded. "auto" is the first language of the
-/// system (QLocale::system().uiLanguages()), which has a translation file, English
-/// otherwise. A missing or damaged file never blocks the application: English is
+/// system (QLocale::system().uiLanguages()), which has a translation file - of its
+/// own region, or of another one (getSimilarLanguages); English otherwise. A missing or damaged file never blocks the application: English is
 /// used and getErrorMessage says what happened (the row Language shows it).
 ///
 /// The locale of the user interface (PDFAppLocale, owner decision O17) follows the
@@ -113,13 +114,23 @@ public:
     static void setSystemLanguages(const QStringList& languages);
     static QStringList getSystemLanguages();
 
-    /// Id of a translation of a BCP 47 name of a language of the system: "cs-CZ" →
+    /// Translations of a BCP 47 name of a language of the system, the most similar
+    /// one first: the same script and region, the translation for all regions
+    /// ("es"), another region ("es-ES" → "es_419", when nothing nearer exists; a
+    /// country of Latin America prefers "es_419" to "es"). English for every
+    /// English. Only the same language: Slovak has no translation in Czech.
+    /// \param name BCP 47 name
+    /// \param translatedLanguages Ids of the translations to choose from
+    static QStringList getSimilarLanguages(const QString& name, const QStringList& translatedLanguages);
+
+    /// Id of the most similar translation of a BCP 47 name of a language of the system: "cs-CZ" →
     /// "cs", "zh-Hant-TW" / "zh-HK" → "zh_TW", "zh-CN" / "zh" → "zh_CN", "en-GB" →
     /// "en"; empty for a language without a translation
     static QString getLanguageId(const QString& name);
 
     /// The language of "auto": the first language of \p systemLanguages, which is
-    /// English or has a translation file; English otherwise
+    /// English or has a translation file (the most similar one of the existing
+    /// files); English otherwise
     static QString resolveAutomaticLanguage(const QStringList& systemLanguages);
 
 Q_SIGNALS:

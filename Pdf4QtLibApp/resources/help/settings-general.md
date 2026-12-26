@@ -12,10 +12,10 @@ related: /settings/general, /help/settings, /help/recent-files, /help/ocr-langua
 
 | Setting | Choices | Default |
 | --- | --- | --- |
-| [Language](/settings/general#language) | Automatic, English, Deutsch, 한국어, Español, Čeština, 简体中文, 繁體中文, Français, Türkçe, Русский | English |
+| [Language](/settings/general#language) | Automatic, English, Deutsch, 한국어, Español, Čeština, 简体中文, 繁體中文, Français, Türkçe, Русский, Italiano | Automatic |
 | [Color scheme](/settings/general#color-scheme) | Automatic, Light, Dark | Automatic |
 
-**Language** is the language of the user interface. To change it, click the list and click your language. The names are written in the languages themselves (with the English name after them), so you find yours also in an interface you cannot read. The language applies at once in all windows, without a restart; dates, times, file sizes and numbers follow it. **Automatic** uses the language of your system when PDF4QT has its translation, and English otherwise. In the open list the arrow keys only move through the languages – press **Enter** or click a language to choose it, **Esc** keeps the current one.
+**Language** is the language of the user interface. To change it, click the list and click your language. The names are written in the languages themselves (with the English name after them), so you find yours also in an interface you cannot read. The language applies at once in all windows, without a restart; dates, times, file sizes and numbers follow it. **Automatic** uses the language of your system. When PDF4QT has no translation for your region, it uses the one of the same language for another region (for example Spanish of Spain for Mexico). Then it tries the other languages set in your system, and English is the last choice. In the open list the arrow keys only move through the languages – press **Enter** or click a language to choose it, **Esc** keeps the current one.
 
 > [!NOTE] Translations
 > Texts that are not translated yet are shown in English. When the translation file of a language is missing or damaged, PDF4QT is shown in English and the row Language says so. The help topics are shown in your language when they have a translation.
