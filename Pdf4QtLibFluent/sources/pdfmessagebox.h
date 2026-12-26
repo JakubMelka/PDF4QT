@@ -197,6 +197,10 @@ public:
     /// without its paddings), 0 for a card, which follows its content
     int getContentWidth() const;
 
+    /// Gives the card the size of its content again. QWidget::adjustSize limits a window
+    /// to two thirds of the screen, which would squeeze a higher card of a fixed width.
+    void adjustCardSize();
+
     /// Widget covered by the scrim, over which the card is centered (the body of
     /// the window of an application with its own top bar). Null, or a deleted
     /// target: the parent widget. A change while the message box is shown moves

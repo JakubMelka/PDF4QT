@@ -23,6 +23,7 @@
 #include "pdfcomponentcards.h"
 #include "pdfdeferreddeletion.h"
 #include "pdfthememanager.h"
+#include "pdftooltip.h"
 #include "pdfwidgetstyle.h"
 
 #include <QAccessible>
@@ -30,6 +31,7 @@
 #include <QContextMenuEvent>
 #include <QCoreApplication>
 #include <QEvent>
+#include <QHelpEvent>
 #include <QPointer>
 #include <QScopedValueRollback>
 #include <QStyle>
@@ -152,6 +154,34 @@ void PDFQuickActionTile::setHue(PDFAccentHue hue)
         m_tile.hue = hue;
         update();
     }
+}
+
+void PDFQuickActionTile::setTileSize(PDFComponentPainter::QuickActionTileSize size)
+{
+    if (m_tile.size != size)
+    {
+        m_tile.size = size;
+        updateGeometry();
+        update();
+    }
+}
+
+bool PDFQuickActionTile::isTextComplete() const
+{
+    return PDFComponentPainter::isQuickActionTileComplete(getContent(), QSizeF(size()));
+}
+
+bool PDFQuickActionTile::event(QEvent* event)
+{
+    // The texts, which are not shown whole (a narrow tile), are in the tooltip;
+    // a tooltip set by the application has precedence
+    if (event->type() == QEvent::ToolTip && toolTip().isEmpty() && !isTextComplete())
+    {
+        const QHelpEvent* helpEvent = static_cast<const QHelpEvent*>(event);
+        PDFToolTip::showText(helpEvent->globalPos(), text(), QString(), m_tile.description, this);
+        return true;
+    }
+    return BaseClass::event(event);
 }
 
 bool PDFQuickActionTile::isStarVisible() const

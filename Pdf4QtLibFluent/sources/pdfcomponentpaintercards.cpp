@@ -71,6 +71,7 @@ public:
     // description Regular 12 with a gap of 2, star 28
     static constexpr int TILE_WIDTH = 224;
     static constexpr int TILE_HEIGHT = 88;
+    static constexpr int TILE_HEIGHT_LOW = 72;
     static constexpr int TILE_PADDING = 16;
     static constexpr int TILE_MIN_PADDING = 8;      ///< Texts of more lines may reach 8 px from the edges
     static constexpr int TILE_CIRCLE = 40;
@@ -330,6 +331,25 @@ public:
             block.description = wrap(description, descriptionFont, width, descriptionLines);
         }
         return block;
+    }
+
+    static int getTileHeight(PDFComponentPainter::QuickActionTileSize size)
+    {
+        return size == PDFComponentPainter::QuickActionTileSize::Low ? TILE_HEIGHT_LOW : TILE_HEIGHT;
+    }
+
+    /// Width of the texts of a tile between the circle of the icon and the star (or the padding)
+    static qreal getTileTextWidth(const PDFComponentPainter::QuickActionTile& tile, qreal width)
+    {
+        return width - 2 * TILE_PADDING - TILE_CIRCLE - TILE_GAP - (tile.starVisible ? TILE_STAR + TILE_GAP : 0);
+    }
+
+    /// Texts of a tile
+    static TextBlock layoutTile(const PDFComponentPainter::QuickActionTile& tile, const QSizeF& size)
+    {
+        return layoutBlock(tile.title, PDFThemeFonts::getFont(PDFThemeFonts::Role::TileTitle), LINE_BOLD_14, TILE_TITLE_LINES,
+                           tile.description, PDFThemeFonts::getFont(PDFThemeFonts::Role::Small), LINE_12_WRAPPED, UNLIMITED,
+                           TILE_TEXT_GAP, getTileTextWidth(tile, size.width()), qFloor(size.height()) - 2 * TILE_MIN_PADDING);
     }
 
     /// Returns the state of a nested element drawn by a card: enabled as the
@@ -595,15 +615,24 @@ void PDFComponentPainter::paintProgressBar(QPainter* painter, const QRectF& rect
 
 QSize PDFComponentPainter::getQuickActionTileSize(const QuickActionTile& tile)
 {
-    Q_UNUSED(tile);
-    return QSize(PDFComponentCardPainterHelper::TILE_WIDTH, PDFComponentCardPainterHelper::TILE_HEIGHT);
+    return QSize(PDFComponentCardPainterHelper::TILE_WIDTH, PDFComponentCardPainterHelper::getTileHeight(tile.size));
+}
+
+bool PDFComponentPainter::isQuickActionTileComplete(const QuickActionTile& tile, const QSizeF& rectSize)
+{
+    using Helper = PDFComponentCardPainterHelper;
+    const Helper::TextBlock block = Helper::layoutTile(tile, rectSize);
+    const Helper::TextBlock whole = Helper::layoutBlock(tile.title, PDFThemeFonts::getFont(PDFThemeFonts::Role::TileTitle), Helper::LINE_BOLD_14, Helper::UNLIMITED,
+                                                        tile.description, PDFThemeFonts::getFont(PDFThemeFonts::Role::Small), Helper::LINE_12_WRAPPED, Helper::UNLIMITED,
+                                                        Helper::TILE_TEXT_GAP, Helper::getTileTextWidth(tile, rectSize.width()), Helper::UNLIMITED);
+    return block.title == whole.title && block.description == whole.description;
 }
 
 QSize PDFComponentPainter::getQuickActionTileMinimumSize(const QuickActionTile& tile)
 {
     using Helper = PDFComponentCardPainterHelper;
     const int starWidth = tile.starVisible ? Helper::TILE_GAP + Helper::TILE_STAR : 0;
-    return QSize(2 * Helper::TILE_PADDING + Helper::TILE_CIRCLE + Helper::TILE_GAP + Helper::MIN_TEXT + starWidth, Helper::TILE_HEIGHT);
+    return QSize(2 * Helper::TILE_PADDING + Helper::TILE_CIRCLE + Helper::TILE_GAP + Helper::MIN_TEXT + starWidth, Helper::getTileHeight(tile.size));
 }
 
 QMargins PDFComponentPainter::getQuickActionTileTrailingMargins()
@@ -649,15 +678,12 @@ void PDFComponentPainter::paintQuickActionTile(QPainter* painter, const QRectF& 
     }
 
     // The title and the description wrap; the block is centered vertically
-    // (fixed height 88), longer texts may reach 8 px from the edges
+    // (fixed height), longer texts may reach 8 px from the edges
     const qreal textLeft = circle.right() + Helper::TILE_GAP;
     const qreal textWidth = textRight - textLeft;
     const QFont titleFont = PDFThemeFonts::getFont(PDFThemeFonts::Role::TileTitle);
     const QFont descriptionFont = PDFThemeFonts::getFont(PDFThemeFonts::Role::Small);
-    const int maxHeight = qFloor(rect.height()) - 2 * Helper::TILE_MIN_PADDING;
-    const Helper::TextBlock block = Helper::layoutBlock(tile.title, titleFont, Helper::LINE_BOLD_14, Helper::TILE_TITLE_LINES,
-                                                        tile.description, descriptionFont, Helper::LINE_12_WRAPPED, Helper::UNLIMITED,
-                                                        Helper::TILE_TEXT_GAP, textWidth, maxHeight);
+    const Helper::TextBlock block = Helper::layoutTile(tile, rect.size());
     const qreal top = rect.top() + qFloor((rect.height() - block.height()) / 2.0);
     Helper::drawLines(painter, state, rect, textLeft, top, textWidth, block.titleLine, block.title, titleFont, Helper::text(state, Color::TextPrimary));
     const qreal descriptionTop = top + block.title.size() * block.titleLine + (block.title.isEmpty() ? 0 : block.gap);

@@ -353,4 +353,60 @@ bool PDFAppProcessInfo::isProcessRunning(qint64 processId)
 #endif
 }
 
+QString PDFAppProcessInfo::getProcessIdentity(qint64 processId)
+{
+    if (!isProcessRunning(processId))
+    {
+        return QString();
+    }
+
+#if defined(Q_OS_WIN)
+    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, DWORD(processId));
+    if (!process)
+    {
+        return QString();
+    }
+
+    FILETIME created = { };
+    FILETIME exited = { };
+    FILETIME kernel = { };
+    FILETIME user = { };
+    const bool isRead = GetProcessTimes(process, &created, &exited, &kernel, &user);
+    CloseHandle(process);
+    return isRead ? QString::number((quint64(created.dwHighDateTime) << 32) | created.dwLowDateTime) : QString();
+#elif defined(Q_OS_LINUX)
+    QFile bootFile(QStringLiteral("/proc/sys/kernel/random/boot_id"));
+    QFile statFile(QStringLiteral("/proc/%1/stat").arg(processId));
+    if (!bootFile.open(QIODevice::ReadOnly) || !statFile.open(QIODevice::ReadOnly))
+    {
+        return QString();
+    }
+
+    // proc(5): the name of the program (field 2) is in parentheses and may contain
+    // spaces and parentheses, the start time is the field 22
+    const QByteArray stat = statFile.read(4096);
+    const QList<QByteArray> fields = stat.mid(stat.lastIndexOf(')') + 1).simplified().split(' ');
+    constexpr qsizetype START_TIME = 22 - 3;
+    if (fields.size() <= START_TIME)
+    {
+        return QString();
+    }
+    return QString::fromLatin1(bootFile.read(64).trimmed() + '/' + fields[START_TIME]);
+#else
+    return QString();
+#endif
+}
+
+bool PDFAppProcessInfo::isSameProcessRunning(qint64 processId, const QString& identity)
+{
+    if (!isProcessRunning(processId))
+    {
+        return false;
+    }
+
+    // A running process, whose identity cannot be read, is a process of the system or of another user, which has
+    // got the id: the application reads the identity of its own processes
+    return identity.isEmpty() || getProcessIdentity(processId) == identity;
+}
+
 }   // namespace pdf

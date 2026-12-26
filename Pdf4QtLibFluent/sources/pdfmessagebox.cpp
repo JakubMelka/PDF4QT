@@ -313,6 +313,25 @@ int PDFMessageBox::getContentWidth() const
     return m_cardWidth > 0 ? qMax(0, m_cardWidth - 2 * (PADDING_H + BORDER)) : 0;
 }
 
+void PDFMessageBox::adjustCardSize()
+{
+    if (m_cardWidth <= 0)
+    {
+        adjustSize();
+        return;
+    }
+
+    // The shadow may leave the screen, the card may not (as in moveOverParent)
+    QSize size = sizeHint();
+    const QWidget* host = getScrimTarget();
+    if (const QScreen* hostScreen = host ? host->screen() : screen())
+    {
+        const QMargins shadow = getShadowMargins();
+        size.setHeight(qMin(size.height(), hostScreen->availableGeometry().height() + shadow.top() + shadow.bottom()));
+    }
+    resize(size);
+}
+
 QSize PDFMessageBox::sizeHint() const
 {
     if (m_cardWidth <= 0)
@@ -679,7 +698,7 @@ void PDFMessageBox::setVisible(bool visible)
         updateMargins();
         updateSizeConstraint();
         ensurePolished();
-        adjustSize();
+        adjustCardSize();
         moveOverParent();
         showScrim();
     }

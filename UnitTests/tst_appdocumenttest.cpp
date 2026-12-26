@@ -22,6 +22,7 @@
 
 #include "appasyncdialogs.h"
 #include "appdocumentfixture.h"
+#include "testsessions.h"
 
 #include "pdfappannotationcontroller.h"
 #include "pdfappannotationstylestorage.h"
@@ -2048,10 +2049,9 @@ void AppDocumentTest::sessionEndUnsaved()
         QVERIFY(!pdf::PDFAppSessionEndQuestion::getCurrent());
         QCOMPARE(manager.cancelCount, 0);
         QVERIFY(!fixture.context->getSettings().getString(pdf::PDFSettingKeys::windowGeometry()).isEmpty());
-        std::optional<pdf::PDFWorkspace> session = fixture.context->getWorkspaces().getLastSession();
-        QVERIFY(session);
-        QCOMPARE(session->documents.size(), size_t(1));
-        QCOMPARE(QFileInfo(session->documents[0].path), QFileInfo(file));
+        // The session is stored, but not ended: the system may cancel its end
+        QCOMPARE(fixture.context->getDatabase()->getConnection()->queryInteger("SELECT COUNT(*) FROM session_document WHERE path LIKE '%Session.pdf'", -1), qint64(1));
+        QVERIFY(!pdftest::TestSessions::getLast(fixture.context->getSessions()));
     }
 
     // Unsaved changes (A0, owner 2026-11-21): the end of the session is canceled at once, no question inside the
@@ -2309,7 +2309,7 @@ void AppDocumentTest::lastSession()
     QTRY_COMPARE(fixture.currentDocumentTab()->getView()->getCurrentPageIndex(), pdf::PDFInteger(1));
     QVERIFY(fixture.window->close());
 
-    std::optional<pdf::PDFWorkspace> session = fixture.context->getWorkspaces().getLastSession();
+    std::optional<pdf::PDFSession> session = pdftest::TestSessions::getLast(fixture.context->getSessions());
     QVERIFY(session);
     QCOMPARE(session->documents.size(), size_t(2));
     QCOMPARE(session->documents[0].page, 3);
@@ -2327,7 +2327,7 @@ void AppDocumentTest::lastSession()
     // D1-4 of the review of the manual: a window closed without documents (a start only to look into the settings)
     // keeps the last session, at a quit and at the end of the session of the system
     QVERIFY(fixture.window->close());
-    session = fixture.context->getWorkspaces().getLastSession();
+    session = pdftest::TestSessions::getLast(fixture.context->getSessions());
     QVERIFY(session);
     QCOMPARE(session->documents.size(), size_t(2));
     QCOMPARE(QFileInfo(session->documents[0].path), QFileInfo(firstFile));
@@ -2338,7 +2338,7 @@ void AppDocumentTest::lastSession()
         QCOMPARE(pdf::PDFAppSessionEnd::commitData(&manager), pdf::PDFAppSessionEnd::Outcome::NoChanges);
         fixture.settle();
     }
-    session = fixture.context->getWorkspaces().getLastSession();
+    session = pdftest::TestSessions::getLast(fixture.context->getSessions());
     QVERIFY(session);
     QCOMPARE(session->documents.size(), size_t(2));
 
@@ -2364,7 +2364,8 @@ void AppDocumentTest::workspacePages()
     const QString canonical = QFileInfo(file).canonicalFilePath();
     const std::vector<pdf::PDFAppOpenRequest> requests = pdf::PDFAppDocumentActions::getRequests({ { canonical, 4 }, { canonical, 2 }, { QStringLiteral("relative.pdf"), 1 } });
     QCOMPARE(requests.size(), size_t(1));
-    QCOMPARE(requests.front().page, 4);
+    QCOMPARE(requests.front().page, 0);
+    QCOMPARE(requests.front().fallbackPage, 4);
     QVERIFY(!pdf::PDFAppDocumentActions::openRequests(nullptr, requests));
     QVERIFY(!pdf::PDFAppDocumentActions::openRequests(fixture.window->getHomeTab(), {}));
     QVERIFY(pdf::PDFAppDocumentActions::openRequests(fixture.window->getHomeTab(), requests));

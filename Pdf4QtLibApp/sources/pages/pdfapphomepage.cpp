@@ -53,8 +53,10 @@ public:
     static constexpr const char* PATH_PROPERTY = "pdf4qtPath";
     static constexpr const char* TOOL_PROPERTY = "pdf4qtToolId";
 
-    /// Tiles: five in a row at 1166 px (224), fewer in a narrow page
+    /// Tiles: five in a row at 1166 px (224), fewer in a narrow page; the cards of
+    /// Continue stand on the same columns
     static constexpr int TILE_MINIMUM_WIDTH = 200;
+    static constexpr int TILE_COLUMNS = 5;
 
     /// Divider of the support list (border/divider, 1 px)
     static QWidget* createDivider(QWidget* parent)
@@ -72,8 +74,9 @@ PDFAppHomePage::PDFAppHomePage(PDFAppContext* context, QWidget* parent) :
 {
     setObjectName(QStringLiteral("homePage"));
 
-    // workspace-pane 28:4: Quick Actions, the dashboard of three columns, gap 24
-    QVBoxLayout* layout = PDFAppPageWidgets::createColumn(this, 24);
+    // workspace-pane 1921:15808: Continue, Quick Actions, the dashboard of three columns
+    QVBoxLayout* layout = PDFAppPageWidgets::createColumn(this, SECTION_GAP);
+    layout->addWidget(createContinue(this));
     layout->addWidget(createQuickActions(this));
 
     m_columns = new PDFAppColumns(this);
@@ -82,12 +85,12 @@ PDFAppHomePage::PDFAppHomePage(PDFAppContext* context, QWidget* parent) :
     QWidget* learn = m_columns->addColumn(0, 360, 300);
     QWidget* tools = m_columns->addColumn(0, 361, 300);
     m_columns->getColumnLayout(0)->addWidget(createRecentFiles(recentFiles));
-    m_columns->getColumnLayout(1)->addWidget(createLearnAndSupport(learn));
+    m_columns->getColumnLayout(1)->addWidget(createLearn(learn));
     m_columns->getColumnLayout(2)->addWidget(createRecentTools(tools));
     layout->addWidget(m_columns);
     layout->addStretch(1);
 
-    updateVideoCard();
+    updateVideoRow();
     if (context && context->getNotifier())
     {
         PDFDeferredDeletion::connect(context->getNotifier(), &PDFDatabaseNotifier::changed, this, &PDFAppHomePage::onSettingChanged);
@@ -130,9 +133,20 @@ QString PDFAppHomePage::getHeaderSubtitleAccent() const
 QStringList PDFAppHomePage::getQuickActionToolIds()
 {
     // Quick Actions of 28:4 between Open PDF and All Tools
-    return { QStringLiteral("convert.images-to-pdf"), QStringLiteral("convert.pdf-to-images"), QStringLiteral("convert.ocr"), QStringLiteral("edit.content"),
-             QStringLiteral("pages.merge"), QStringLiteral("pages.manage"), QStringLiteral("optimize.compress"), QStringLiteral("protect.password"),
-             QStringLiteral("protect.sign"), QStringLiteral("protect.sanitize"), QStringLiteral("review.measure") };
+    return { QStringLiteral("convert.images-to-pdf"), QStringLiteral("convert.scan"), QStringLiteral("convert.pdf-to-images"), QStringLiteral("convert.ocr"),
+             QStringLiteral("edit.content"), QStringLiteral("pages.merge"), QStringLiteral("pages.split"), QStringLiteral("pages.manage"),
+             QStringLiteral("optimize.compress"), QStringLiteral("protect.password"), QStringLiteral("protect.sign"), QStringLiteral("protect.sanitize"),
+             QStringLiteral("review.measure") };
+}
+
+QWidget* PDFAppHomePage::createContinue(QWidget* parent)
+{
+    PDFTextLink* link = createLink(tr("All workspaces"), PDFAppRoutes::recent(QStringLiteral("workspaces")), parent);
+    m_continueBand = new PDFAppContinueBand(PDFAppHomePageHelper::TILE_MINIMUM_WIDTH, PDFAppHomePageHelper::TILE_COLUMNS, TILE_GAP, link, parent);
+    connect(m_continueBand, &PDFAppContinueBand::continueRequested, this, &PDFAppHomePage::onContinueRequested);
+    connect(m_continueBand, &PDFAppContinueBand::restoreRequested, this, &PDFAppHomePage::restoreSession);
+    connect(m_continueBand, &PDFAppContinueBand::workspaceRequested, this, &PDFAppHomePage::openWorkspace);
+    return m_continueBand;
 }
 
 QString PDFAppHomePage::getQuickActionDescription(const QString& toolId, const QString& catalogDescription)
@@ -142,20 +156,30 @@ QString PDFAppHomePage::getQuickActionDescription(const QString& toolId, const Q
         //: Short description of the tool Remove Hidden Data in its tile of Home
         return tr("Strip metadata");
     }
+    if (toolId == QLatin1String("protect.password"))
+    {
+        //: Short description of the tool Protect with Password in its tile of Home
+        return tr("Require a password");
+    }
+    if (toolId == QLatin1String("convert.ocr"))
+    {
+        //: Short description of the tool Recognize Text (OCR) in its tile of Home
+        return tr("Make scans searchable");
+    }
     return catalogDescription;
 }
 
 QWidget* PDFAppHomePage::createQuickActions(QWidget* parent)
 {
-    // quick-actions-section: the title Bold 16, the tiles 88 px high, gaps 12
+    // quick-actions-section: the title Bold 16, the tiles 72 px high
     QWidget* section = new QWidget(parent);
     section->setObjectName(QStringLiteral("quickActions"));
-    QVBoxLayout* layout = PDFAppPageWidgets::createColumn(section, 12);
+    QVBoxLayout* layout = PDFAppPageWidgets::createColumn(section, TITLE_GAP);
     PDFAppParagraph* title = PDFAppPageWidgets::createText(tr("Quick Actions"), PDFThemeFonts::getFont(QFont::Bold, 16), 19, PDFThemeColors::TextPrimary, section);
     title->setObjectName(QStringLiteral("quickActionsTitle"));
     layout->addWidget(title);
 
-    PDFAppGrid* grid = new PDFAppGrid(PDFAppHomePageHelper::TILE_MINIMUM_WIDTH, 5, 12, 12, section);
+    PDFAppGrid* grid = new PDFAppGrid(PDFAppHomePageHelper::TILE_MINIMUM_WIDTH, PDFAppHomePageHelper::TILE_COLUMNS, TILE_GAP, TILE_GAP, section);
     grid->setObjectName(QStringLiteral("tiles"));
     m_tiles = grid;
 
@@ -189,6 +213,7 @@ QWidget* PDFAppHomePage::createQuickActions(QWidget* parent)
 
     for (const QPointer<PDFQuickActionTile>& tile : std::as_const(m_quickActionTiles))
     {
+        tile->setTileSize(PDFComponentPainter::QuickActionTileSize::Low);
         connect(tile, &PDFQuickActionTile::clicked, this, &PDFAppHomePage::onTileClicked);
     }
 
@@ -201,7 +226,7 @@ QWidget* PDFAppHomePage::createRecentFiles(QWidget* parent)
     // recent-files: the header with View all, the list card (padding 8, rows without gaps)
     QWidget* section = new QWidget(parent);
     section->setObjectName(QStringLiteral("recentFiles"));
-    QVBoxLayout* layout = PDFAppPageWidgets::createColumn(section, 12);
+    QVBoxLayout* layout = PDFAppPageWidgets::createColumn(section, TITLE_GAP);
     layout->addWidget(PDFAppPageWidgets::createSectionHeader(tr("Recent Files"), createLink(tr("View all"), PDFAppRoutes::recent(), section), section));
 
     m_recentFilesCard = PDFAppPageWidgets::createCard(8, 0, section);
@@ -221,63 +246,19 @@ QWidget* PDFAppHomePage::createRecentFiles(QWidget* parent)
     return section;
 }
 
-QWidget* PDFAppHomePage::createLearnAndSupport(QWidget* parent)
+QWidget* PDFAppHomePage::createLearn(QWidget* parent)
 {
-    // learn-and-support: Learn & Resources and Support, gap 20
-    QWidget* column = new QWidget(parent);
-    column->setObjectName(QStringLiteral("learnAndSupport"));
-    QVBoxLayout* layout = PDFAppPageWidgets::createColumn(column, 20);
+    // learn-and-support: the header, the list card with dividers (padding 5 and the border)
+    QWidget* section = new QWidget(parent);
+    section->setObjectName(QStringLiteral("learn"));
+    QVBoxLayout* layout = PDFAppPageWidgets::createColumn(section, TITLE_GAP);
+    layout->addWidget(PDFAppPageWidgets::createSectionHeader(tr("Learn & Support"), createLink(tr("View all resources"), PDFAppRoutes::support(), section), section));
 
-    QWidget* learn = new QWidget(column);
-    learn->setObjectName(QStringLiteral("learn"));
-    QVBoxLayout* learnLayout = PDFAppPageWidgets::createColumn(learn, 12);
-    learnLayout->addWidget(PDFAppPageWidgets::createSectionHeader(tr("Learn & Resources"), createLink(tr("View all resources"), PDFAppRoutes::support(), learn), learn));
+    m_learnCard = PDFAppPageWidgets::createCard(5, 0, section);
+    m_learnCard->setObjectName(QStringLiteral("learnList"));
+    QBoxLayout* cardLayout = qobject_cast<QBoxLayout*>(m_learnCard->layout());
 
-    QWidget* cards = new QWidget(learn);
-    cards->setObjectName(QStringLiteral("resourceCards"));
-    QHBoxLayout* cardsLayout = new QHBoxLayout(cards);
-    cardsLayout->setContentsMargins(0, 0, 0, 0);
-    cardsLayout->setSpacing(12);
-
-    struct Resource
-    {
-        QString title;
-        QString description;
-        const char* iconName;
-        PDFAccentHue hue;
-        PDFAppRoute route;
-        const char* objectName;
-    };
-
-    const Resource resources[] = {
-        { tr("Video Tutorials"), QString(), "play-circle", PDFAccentHue::Violet, PDFAppRoutes::support(), "resourceVideos" },
-        { tr("User Manual"), tr("Find out how to do anything"), "book-open", PDFAccentHue::Green, PDFAppRoutes::help(PDFAppRoutes::getManualTopic()), "resourceManual" },
-        { tr("Getting Started"), tr("New to PDF4QT? Start here"), "help-circle", PDFAccentHue::Amber, PDFAppRoutes::help(PDFAppRoutes::getDefaultHelpTopic()), "resourceGettingStarted" }
-    };
-
-    for (const Resource& resource : resources)
-    {
-        PDFResourceCard* card = new PDFResourceCard(resource.title, resource.description, QString::fromLatin1(resource.iconName), resource.hue, cards);
-        card->setObjectName(QString::fromLatin1(resource.objectName));
-        withLink(card, resource.route.toString());
-        cardsLayout->addWidget(card, 1);
-        m_resourceCards << card;
-    }
-    m_videoCard = m_resourceCards.front();
-    learnLayout->addWidget(cards);
-    layout->addWidget(learn);
-
-    // support: the list card with dividers (padding 6)
-    QWidget* support = new QWidget(column);
-    support->setObjectName(QStringLiteral("support"));
-    QVBoxLayout* supportLayout = PDFAppPageWidgets::createColumn(support, 12);
-    supportLayout->addWidget(PDFAppPageWidgets::createSectionHeader(tr("Support"), nullptr, support));
-    // support-list: padding 6 with the border inside of it (164 = 6 + 3 x 50 + 2 + 6)
-    m_supportCard = PDFAppPageWidgets::createCard(5, 0, support);
-    m_supportCard->setObjectName(QStringLiteral("supportList"));
-    QBoxLayout* cardLayout = qobject_cast<QBoxLayout*>(m_supportCard->layout());
-
-    struct SupportLink
+    struct Link
     {
         QString title;
         QString subtitle;
@@ -287,32 +268,33 @@ QWidget* PDFAppHomePage::createLearnAndSupport(QWidget* parent)
         const char* objectName;
     };
 
-    const SupportLink links[] = {
+    const Link links[] = {
+        { tr("Getting Started"), tr("New to PDF4QT? Start here"), "help-circle", PDFThemeColors::AccentAmberIcon, PDFAppRoutes::help(PDFAppRoutes::getDefaultHelpTopic()).toString(), "learnGettingStarted" },
+        { tr("User Manual"), tr("Find out how to do anything"), "book-open", PDFThemeColors::AccentGreenIcon, PDFAppRoutes::help(PDFAppRoutes::getManualTopic()).toString(), "learnManual" },
+        { tr("Video Tutorials"), QString(), "play-circle", PDFThemeColors::AccentVioletIcon, PDFAppRoutes::support().toString(), "learnVideos" },
         { tr("Report Issue"), tr("Tell us about a problem"), "alert-circle", PDFThemeColors::IconDanger, PDFAppProjectLinks::getNewIssue().toString(), "reportIssue" },
         { tr("Discuss on GitHub"), tr("Join the community"), "github", PDFThemeColors::IconStrong, PDFAppProjectLinks::getDiscussions().toString(), "discussOnGitHub" },
         { tr("Become a Sponsor"), tr("Support the development of PDF4QT"), "heart", PDFThemeColors::AccentRedIcon, PDFAppRoutes::sponsor().toString(), "becomeSponsor" }
     };
 
-    bool isFirst = true;
-    for (const SupportLink& link : links)
+    for (const Link& link : links)
     {
-        if (!isFirst)
+        if (!m_learnRows.isEmpty())
         {
-            cardLayout->addWidget(PDFAppHomePageHelper::createDivider(m_supportCard));
+            cardLayout->addWidget(PDFAppHomePageHelper::createDivider(m_learnCard));
         }
-        isFirst = false;
 
-        PDFLinkRow* row = new PDFLinkRow(link.title, link.subtitle, QString::fromLatin1(link.iconName), m_supportCard);
+        PDFLinkRow* row = new PDFLinkRow(link.title, link.subtitle, QString::fromLatin1(link.iconName), m_learnCard);
         row->setObjectName(QString::fromLatin1(link.objectName));
         row->setIconColor(link.iconColor);
         withLink(row, link.link);
         cardLayout->addWidget(row);
-        m_supportRows << row;
+        m_learnRows << row;
     }
+    m_videoRow = m_learnRows[2];
     cardLayout->addStretch(1);
-    supportLayout->addWidget(m_supportCard, 1);
-    layout->addWidget(support, 1);
-    return column;
+    layout->addWidget(m_learnCard, 1);
+    return section;
 }
 
 QWidget* PDFAppHomePage::createRecentTools(QWidget* parent)
@@ -320,7 +302,7 @@ QWidget* PDFAppHomePage::createRecentTools(QWidget* parent)
     // recent-tools: the header, the list card (padding 8, gap 2)
     QWidget* section = new QWidget(parent);
     section->setObjectName(QStringLiteral("recentTools"));
-    QVBoxLayout* layout = PDFAppPageWidgets::createColumn(section, 12);
+    QVBoxLayout* layout = PDFAppPageWidgets::createColumn(section, TITLE_GAP);
     layout->addWidget(PDFAppPageWidgets::createSectionHeader(tr("Recent Tools"), nullptr, section));
 
     m_recentToolsCard = PDFAppPageWidgets::createCard(8, 2, section);
@@ -361,23 +343,10 @@ QList<PDFRecentFileRow*> PDFAppHomePage::getRecentFileRows() const
     return result;
 }
 
-QList<PDFResourceCard*> PDFAppHomePage::getResourceCards() const
-{
-    QList<PDFResourceCard*> result;
-    for (const QPointer<PDFResourceCard>& card : m_resourceCards)
-    {
-        if (card)
-        {
-            result << card.data();
-        }
-    }
-    return result;
-}
-
-QList<PDFLinkRow*> PDFAppHomePage::getSupportRows() const
+QList<PDFLinkRow*> PDFAppHomePage::getLearnRows() const
 {
     QList<PDFLinkRow*> result;
-    for (const QPointer<PDFLinkRow>& row : m_supportRows)
+    for (const QPointer<PDFLinkRow>& row : m_learnRows)
     {
         if (row)
         {
@@ -400,19 +369,51 @@ QList<PDFRecentToolRow*> PDFAppHomePage::getRecentToolRows() const
     return result;
 }
 
-void PDFAppHomePage::refresh()
+void PDFAppHomePage::refreshContinue()
 {
-    refreshRecentFiles();
-    refreshRecentTools();
-    updateVideoCard();
+    PDFAppContinueBand::Content content;
+    PDFAppContext* context = getContext();
+    if (context && context->getDatabase())
+    {
+        content.file = findContinueReading();
+        if (content.file)
+        {
+            requestThumbnail(*content.file);
+            content.pixmap = getThumbnail(*content.file);
+        }
+        content.sessions = context->getSessions().getSessions();
+        content.workspaces = context->getWorkspaces().getWorkspaces();
+    }
+    m_continueBand->setContent(content, getNow());
 }
 
-void PDFAppHomePage::updateVideoCard()
+void PDFAppHomePage::onContinueRequested()
 {
-    if (m_videoCard)
+    // At the last page, as the card of Recent
+    const PDFRecentFile file = m_continueBand->getReadingCard()->getFile();
+    openFile(file.path, qMax(0, file.lastPage));
+}
+
+void PDFAppHomePage::updateTimeTexts(qint64 now)
+{
+    BaseClass::updateTimeTexts(now);
+    m_continueBand->updateTimes(now);
+}
+
+void PDFAppHomePage::refresh()
+{
+    refreshContinue();
+    refreshRecentFiles();
+    refreshRecentTools();
+    updateVideoRow();
+}
+
+void PDFAppHomePage::updateVideoRow()
+{
+    if (m_videoRow)
     {
-        //: Card Video Tutorials of Home, while there are no videos yet
-        m_videoCard->setDescription(PDFSupportVideoCatalog::isOffered(getContext()) ? tr("Watch step-by-step guides") : tr("Being prepared"));
+        //: Row Video Tutorials of Home, while there are no videos yet
+        m_videoRow->setSubtitle(PDFSupportVideoCatalog::isOffered(getContext()) ? tr("Watch step-by-step guides") : tr("Being prepared"));
     }
 }
 
@@ -420,7 +421,7 @@ void PDFAppHomePage::onSettingChanged(const QString& topic, const QString& key)
 {
     if (PDFSupportVideoCatalog::isOfferChange(topic, key))
     {
-        updateVideoCard();
+        updateVideoRow();
     }
 }
 
@@ -555,6 +556,12 @@ void PDFAppHomePage::onPathInfoChanged(const QString& path)
         {
             updateFileStatus(row);
         }
+    }
+
+    // Continue reading waits for the files before the first one, which exists
+    if (isContinueCandidate(path))
+    {
+        refreshContinue();
     }
 }
 

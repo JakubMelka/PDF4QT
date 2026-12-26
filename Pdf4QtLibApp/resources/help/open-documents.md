@@ -62,7 +62,7 @@ The tab of a document appears at once and the file is read in the background: th
 
 ## The page where a document opens
 
-A document opens at the page you give it (`--page` of the command line, the page saved in a workspace). Without a page it opens where you left it the last time, as long as it is in the list of [Recent files](/help/recent-files); the list shows the page as *Page 12 of 24*.
+A document opens at the page you give it (`--page` of the command line). Without a page it opens where you left it the last time, as long as it is in the list of [Recent files](/help/recent-files); the list shows the page as *Page 12 of 24*. A document of a [workspace](/help/workspaces) that is not in the list opens at the page saved in the workspace.
 
 ## Documents protected by a password
 

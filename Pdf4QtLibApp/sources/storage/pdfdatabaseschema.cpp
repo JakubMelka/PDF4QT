@@ -68,6 +68,11 @@ std::vector<PDFDatabaseMigration> PDFDatabaseSchema::getMigrations()
     version5.sql = createVersion5();
     migrations.push_back(std::move(version5));
 
+    PDFDatabaseMigration version6;
+    version6.version = 6;
+    version6.sql = createVersion6();
+    migrations.push_back(std::move(version6));
+
     return migrations;
 }
 
@@ -102,7 +107,7 @@ std::vector<PDFDatabaseTableInfo> PDFDatabaseSchema::getTables()
 {
     // Every version with new tables (a migration, which adds a table, adds its version here)
     std::vector<PDFDatabaseTableInfo> result;
-    for (const int version : { 1, 2, 3, 4, 5 })
+    for (const int version : { 1, 2, 3, 4, 5, 6 })
     {
         std::vector<PDFDatabaseTableInfo> tables = getTables(version);
         result.insert(result.end(), std::make_move_iterator(tables.begin()), std::make_move_iterator(tables.end()));
@@ -167,6 +172,15 @@ std::vector<PDFDatabaseTableInfo> PDFDatabaseSchema::getTables(int version)
         PDFDatabaseTableInfo info;
         info.name = QStringLiteral("ocr_value");
         info.keyExpression = QStringLiteral("%1.scope");
+        return { info };
+    }
+
+    if (version == 6)
+    {
+        // session_document has no triggers (SESSION_DOCUMENT_TABLE)
+        PDFDatabaseTableInfo info;
+        info.name = QStringLiteral("session");
+        info.keyExpression = QStringLiteral("CAST(%1.id AS TEXT)");
         return { info };
     }
 
@@ -565,6 +579,60 @@ CREATE TABLE ocr_value(
     for (const PDFDatabaseTableInfo& table : getTables(5))
     {
         sql += createTriggers(table, nullptr);
+    }
+
+    return sql;
+}
+
+QByteArray PDFDatabaseSchema::createVersion6()
+{
+    // The sessions of the windows (PDFSessionRepository, owner 2026-12-25): each window stores
+    // its documents continuously in its own row, the last ended sessions are kept. They replace the
+    // one last session of all windows (workspace.is_last_session = 1), whose row is moved here;
+    // the column is_last_session stays and is always 0 from now on.
+    //  - session: window_token = the random token of the window; process_id and process_identity
+    //    (the start of the process) = a row, which was not closed, has ended when that process
+    //    does not run; started = the first document, saved = the last store (the close);
+    //    previous = the newest ended session at the time of the first document, 0 = none;
+    //    revision = +1 when an ended session has lost a document; store_order = the order of the
+    //    last stores (the largest one + 1): the sessions are ordered by it, not by the clock, which
+    //    may be moved back. The ids are never used again (a restore in progress and previous refer
+    //    to them).
+    //  - session_document: the files with their pages from 1, NULL = unknown.
+    // Only what changes the offer is logged: a store of a running window (saved, the documents)
+    // is no notification.
+    QByteArray sql = R"SQL(
+CREATE TABLE session(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    window_token TEXT NOT NULL UNIQUE,
+    process_id INTEGER NOT NULL DEFAULT 0,
+    process_identity TEXT NOT NULL DEFAULT '',
+    started INTEGER NOT NULL,
+    saved INTEGER NOT NULL,
+    closed INTEGER NOT NULL DEFAULT 0,
+    previous INTEGER NOT NULL DEFAULT 0,
+    revision INTEGER NOT NULL DEFAULT 0,
+    store_order INTEGER NOT NULL DEFAULT 0);
+
+CREATE TABLE session_document(
+    session_id INTEGER NOT NULL REFERENCES session(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    path TEXT NOT NULL,
+    page INTEGER,
+    PRIMARY KEY(session_id, position));
+
+INSERT INTO session(id, window_token, started, saved, closed)
+    SELECT id, 'session-' || id, created, COALESCE(saved, created), 1 FROM workspace WHERE is_last_session = 1;
+INSERT INTO session_document(session_id, position, path, page)
+    SELECT workspace_id, position, path, page FROM workspace_document
+    WHERE workspace_id IN (SELECT id FROM workspace WHERE is_last_session = 1);
+DELETE FROM workspace_document WHERE workspace_id IN (SELECT id FROM workspace WHERE is_last_session = 1);
+DELETE FROM workspace WHERE is_last_session = 1;
+)SQL";
+
+    for (const PDFDatabaseTableInfo& table : getTables(6))
+    {
+        sql += createTriggers(table, "id, closed, revision");
     }
 
     return sql;

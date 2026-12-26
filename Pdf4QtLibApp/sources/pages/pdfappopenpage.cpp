@@ -374,10 +374,9 @@ QWidget* PDFAppOpenPage::createWorkspaces(QWidget* parent)
     m_workspacesCard->setObjectName(QStringLiteral("workspacesList"));
     m_workspacesLayout = qobject_cast<QVBoxLayout*>(m_workspacesCard->layout());
 
-    m_sessionRow = new PDFAppSessionRow(true, m_workspacesCard);
-    m_sessionRow->hide();
-    connect(m_sessionRow, &PDFAppSessionRow::restoreRequested, this, &PDFAppOpenPage::onSessionRestoreRequested);
-    m_workspacesLayout->addWidget(m_sessionRow);
+    m_sessionList = new PDFAppSessionList(true, m_workspacesCard);
+    connect(m_sessionList, &PDFAppSessionList::restoreRequested, this, &PDFAppOpenPage::restoreSession);
+    m_workspacesLayout->addWidget(m_sessionList);
 
     m_saveWorkspaceButton = PDFAppPageWidgets::createButton(tr("Save open documents as workspace…"), QStringLiteral("save"), false, m_workspacesCard);
     m_saveWorkspaceButton->setObjectName(QStringLiteral("saveWorkspaceButton"));
@@ -615,21 +614,17 @@ void PDFAppOpenPage::refreshWorkspaces()
 {
     PDFAppContext* context = getContext();
     std::vector<PDFWorkspace> workspaces;
-    std::optional<PDFWorkspace> session;
+    std::vector<PDFSession> sessions;
     if (context && context->getDatabase())
     {
         workspaces = context->getWorkspaces().getWorkspaces();
-        session = context->getWorkspaces().getLastSession();
+        sessions = context->getSessions().getSessions();
     }
 
     const qint64 now = getNow();
-    if (m_sessionRow)
+    if (m_sessionList)
     {
-        m_sessionRow->setVisible(session.has_value());
-        if (session)
-        {
-            PDFAppHomeFormat::setTimeText(m_sessionRow, PDFAppHomeFormat::TimeText::SessionMeta, session->saved, now, session->documentCount);
-        }
+        m_sessionList->setSessions(sessions, now);
     }
 
     // The documents open in the window (its document tabs)
@@ -653,7 +648,7 @@ void PDFAppOpenPage::refreshWorkspaces()
     m_workspacesSignature = text;
 
     PDFAppOpenPageHelper::deleteAll(m_workspaceRows);
-    int index = m_workspacesLayout->indexOf(m_sessionRow) + 1;
+    int index = m_workspacesLayout->indexOf(m_sessionList) + 1;
     for (const PDFWorkspace& workspace : workspaces)
     {
         PDFWorkspaceRow* row = new PDFWorkspaceRow(PDFAppHomeFormat::toDisplayText(workspace.name), QString(), m_workspacesCard);
@@ -786,11 +781,6 @@ void PDFAppOpenPage::onWorkspaceClicked()
     {
         openWorkspace(row->property(PDFAppOpenPageHelper::ID_PROPERTY).toLongLong());
     }
-}
-
-void PDFAppOpenPage::onSessionRestoreRequested()
-{
-    restoreLastSession();
 }
 
 void PDFAppOpenPage::onSaveWorkspaceClicked()

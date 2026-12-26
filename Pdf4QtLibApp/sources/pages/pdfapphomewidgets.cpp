@@ -220,8 +220,12 @@ QString PDFAppHomeFormat::formatTimeText(TimeText kind, qint64 time, qint64 now,
             workspace.saved = time;
             return formatWorkspaceDetails(workspace, now);
         case TimeText::SessionMeta:
-            workspace.saved = time;
-            return formatSessionMeta(workspace, now);
+        {
+            PDFSession session;
+            session.saved = time;
+            session.documentCount = count;
+            return formatSessionMeta(session, now);
+        }
     }
     return QString();
 }
@@ -393,7 +397,7 @@ QString PDFAppHomeFormat::formatWorkspaceDetails(const PDFWorkspace& workspace, 
     return PDFAppHomeWidgetsHelper::translate("%1 · Saved %2").arg(count, formatTime(workspace.saved, now, PDFAppLocale::RecentTimeUse::InSentence));
 }
 
-QString PDFAppHomeFormat::formatSessionMeta(const PDFWorkspace& session, qint64 now)
+QString PDFAppHomeFormat::formatSessionMeta(const PDFSession& session, qint64 now)
 {
     const QString count = formatDocumentCount(session.documentCount);
     if (session.saved <= 0)
@@ -745,9 +749,10 @@ void PDFAppDropZone::paintEvent(QPaintEvent* event)
     PDFAppHomeWidgetsHelper::paintDashedBorder(&painter, QRectF(rect()), radius, border, isLarge ? 6.0 : 4.0, isLarge ? 4.0 : 3.0);
 }
 
-PDFAppSessionRow::PDFAppSessionRow(bool isAccent, QWidget* parent) :
+PDFAppSessionRow::PDFAppSessionRow(bool isAccent, bool isOlder, QWidget* parent) :
     BaseClass(parent),
-    m_isAccent(isAccent)
+    m_isAccent(isAccent),
+    m_title(isOlder ? tr("Restore older session") : tr("Restore last session"))
 {
     setObjectName(QStringLiteral("restoreLastSession"));
     PDFDeferredDeletion::connect(PDFThemeManager::getInstance(), &PDFThemeManager::themeChanged, this, qOverload<>(&PDFAppSessionRow::update));
@@ -764,7 +769,7 @@ PDFAppSessionRow::PDFAppSessionRow(bool isAccent, QWidget* parent) :
 
     QWidget* texts = new QWidget(this);
     QVBoxLayout* textsLayout = PDFAppHomeWidgetsHelper::createColumn(texts, QMargins(), 1);
-    PDFLabel* name = PDFAppHomeWidgetsHelper::createLabel(tr("Restore last session"), PDFThemeFonts::getFont(PDFThemeFonts::Role::BodySemiBold), PDFThemeColors::TextPrimary, texts);
+    PDFLabel* name = PDFAppHomeWidgetsHelper::createLabel(m_title, PDFThemeFonts::getFont(PDFThemeFonts::Role::BodySemiBold), PDFThemeColors::TextPrimary, texts);
     name->setObjectName(QStringLiteral("sessionName"));
     textsLayout->addWidget(name);
     m_meta = new PDFAppElidedLabel(PDFThemeFonts::getFont(PDFThemeFonts::Role::CaptionRegular), PDFThemeColors::TextTertiary, PDFComponentPainter::TextKind::Interface, texts);
@@ -775,7 +780,6 @@ PDFAppSessionRow::PDFAppSessionRow(bool isAccent, QWidget* parent) :
     m_restoreButton = PDFAppPageWidgets::createButton(tr("Restore"), QString(), false, this);
     m_restoreButton->setObjectName(QStringLiteral("restoreButton"));
     m_restoreButton->setFixedHeight(32);
-    m_restoreButton->setAccessibleDescription(tr("Restore last session"));
     connect(m_restoreButton, &QPushButton::clicked, this, &PDFAppSessionRow::restoreRequested);
     layout->addWidget(m_restoreButton, 0, Qt::AlignVCenter);
 }
@@ -789,6 +793,11 @@ void PDFAppSessionRow::setMeta(const QString& meta)
         m_meta->setText(meta);
         m_meta->setToolTip(meta);
         setAccessibleDescription(meta);
+    }
+    if (m_restoreButton)
+    {
+        //: Name of the button Restore for a screen reader: Restore last session, 3 documents · closed Today 10:24
+        m_restoreButton->setAccessibleName(tr("%1, %2").arg(m_title, meta));
     }
 }
 
@@ -807,6 +816,59 @@ void PDFAppSessionRow::paintEvent(QPaintEvent* event)
     const QRectF box(rect());
     PDFStylePainter::fill(&painter, box, PDFStylePainter::Radii(8.0), m_isAccent ? PDFThemeColors::AccentBlueBg : PDFThemeColors::BgSubtle);
     PDFStylePainter::strokeInside(&painter, box, PDFStylePainter::Radii(8.0), m_isAccent ? PDFThemeColors::AccentBlueBorder : PDFThemeColors::BorderDefault);
+}
+
+PDFAppSessionList::PDFAppSessionList(bool isAccent, QWidget* parent) :
+    BaseClass(parent)
+{
+    setObjectName(QStringLiteral("sessionList"));
+    QVBoxLayout* layout = PDFAppHomeWidgetsHelper::createColumn(this, QMargins(), 2);
+    for (int i = 0; i < PDFSessionRepository::MAXIMUM_SESSIONS; ++i)
+    {
+        PDFAppSessionRow* row = new PDFAppSessionRow(isAccent, i > 0, this);
+        row->hide();
+        connect(row, &PDFAppSessionRow::restoreRequested, this, &PDFAppSessionList::onRestoreRequested);
+        layout->addWidget(row);
+        m_rows << row;
+    }
+    hide();
+}
+
+PDFAppSessionList::~PDFAppSessionList() = default;
+
+void PDFAppSessionList::setSessions(const std::vector<PDFSession>& sessions, qint64 now)
+{
+    m_sessionIds.clear();
+    for (qsizetype i = 0; i < m_rows.size(); ++i)
+    {
+        const bool hasSession = size_t(i) < sessions.size();
+        if (hasSession)
+        {
+            const PDFSession& session = sessions[size_t(i)];
+            m_sessionIds.push_back(session.id);
+            PDFAppHomeFormat::setTimeText(m_rows[i], PDFAppHomeFormat::TimeText::SessionMeta, session.saved, now, session.documentCount);
+        }
+        m_rows[i]->setVisible(hasSession);
+    }
+    setVisible(!m_sessionIds.empty());
+}
+
+PDFAppSessionRow* PDFAppSessionList::getRow(int index) const
+{
+    return m_rows.value(index).data();
+}
+
+void PDFAppSessionList::onRestoreRequested()
+{
+    // The rows do not identify themselves in the signal
+    for (qsizetype i = 0; i < m_rows.size() && size_t(i) < m_sessionIds.size(); ++i)
+    {
+        if (m_rows[i] == sender())
+        {
+            Q_EMIT restoreRequested(m_sessionIds[size_t(i)]);
+            return;
+        }
+    }
 }
 
 PDFAppContinueCard::PDFAppContinueCard(QWidget* parent) :

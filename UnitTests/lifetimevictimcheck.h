@@ -1179,7 +1179,9 @@ private:
             return;
         }
 
-        if (m_document && m_document->getVersion() != m_documentVersion)
+        // The document of an open tab, only its page was closed: a loading document (version 0) finishes its load
+        const bool isLoadOfOpenDocument = m_document && m_documentVersion == 0 && m_document->getVersion() == 1 && !pdf::PDFDeferredDeletion::isRetired(m_document.data());
+        if (m_document && m_document->getVersion() != m_documentVersion && !isLoadOfOpenDocument)
         {
             addFinding(QStringLiteral("(6) the document of %1 changed after its close (version %2 -> %3)").arg(m_victimName).arg(m_documentVersion).arg(m_document->getVersion()));
         }

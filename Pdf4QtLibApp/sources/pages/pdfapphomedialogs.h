@@ -26,6 +26,8 @@
 #include "pdfappglobal.h"
 #include "pdfappcontext.h"
 #include "pdfappfiledrop.h"
+#include "pdfappworkspace.h"
+#include "pdfworkspacerepository.h"
 
 #include "pdfcomponentpanels.h"
 #include "pdffluentwidgets.h"
@@ -36,6 +38,7 @@
 
 #include <QPointer>
 
+#include <optional>
 #include <vector>
 
 class QHBoxLayout;
@@ -167,6 +170,16 @@ private:
 /// be selected; unsaved changes are marked, the saved file is used), the note
 /// and Cancel / Save. A name of an existing workspace shows the error and the
 /// buttons Cancel / Replace; a change of the name returns to Save.
+///
+/// Update workspace (the item Update... of the menu of a workspace) is the same dialog
+/// with the name of the workspace: its documents are checked, also those, which are not
+/// open or whose file is missing (nothing is lost by an update after a disk was
+/// disconnected), the other open documents are not checked. An open document has its
+/// present page. The button Update asks nothing more; a name of another workspace is
+/// refused.
+///
+/// The list scrolls, when it does not fit into the window; a disabled Save has its
+/// reason above the buttons.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppSaveWorkspaceDialog : public PDFAppCardDialog
 {
     Q_OBJECT
@@ -175,7 +188,9 @@ private:
     using BaseClass = PDFAppCardDialog;
 
 public:
-    explicit PDFAppSaveWorkspaceDialog(PDFAppContext* context, const std::vector<PDFAppOpenDocument>& documents, QWidget* parent);
+    /// \p workspace is the workspace, which is updated, with its documents (std::nullopt = Save as workspace)
+    explicit PDFAppSaveWorkspaceDialog(PDFAppContext* context, const std::vector<PDFAppOpenDocument>& documents, QWidget* parent,
+                                       const std::optional<PDFWorkspace>& workspace = std::nullopt);
     virtual ~PDFAppSaveWorkspaceDialog() override;
 
     PDFLineEdit* getNameField() const { return m_nameField; }
@@ -185,6 +200,17 @@ public:
     QList<QCheckBox*> getDocumentCheckBoxes() const;
     QString getErrorText() const;
     QString getSelectionText() const;
+
+    /// Why Save is disabled (empty = it is enabled)
+    QString getDisabledReason() const;
+
+    /// Scroll area of the list of the documents
+    PDFAppScrollArea* getDocumentScrollArea() const { return m_scrollArea; }
+
+    /// The dialog updates a workspace
+    bool isUpdate() const { return m_updatedId > 0; }
+
+    virtual void setVisible(bool visible) override;
 
     /// The duplicate name is shown (buttons Cancel / Replace)
     bool isDuplicateShown() const { return m_isDuplicateShown; }
@@ -196,11 +222,27 @@ public:
     std::vector<PDFWorkspaceDocument> getSelectedDocuments() const;
 
 private:
+    /// Document of a row of the list
+    struct RowContent
+    {
+        PDFAppOpenDocument document;
+        bool isOpen = true;
+        bool isChecked = true;
+    };
+
+    static std::vector<RowContent> createRowContents(const std::vector<PDFAppOpenDocument>& documents, const std::optional<PDFWorkspace>& workspace);
+    void addDocumentRow(const RowContent& content, QWidget* list);
+
+    /// The list takes the height, which the rest of the card leaves in the window
+    void updateListHeight();
+    void setListHeight(int height);
+
     void onSaveClicked();
     void onReplaceClicked();
     void onNameChanged(const QString& text);
     void onSelectionChanged();
     void save(bool replaceExisting);
+    void updateWorkspace(const QString& name, const std::vector<PDFWorkspaceDocument>& documents);
     void setDuplicate(bool isDuplicate, const QString& error);
     void updateButtons();
 
@@ -216,12 +258,15 @@ private:
     QPointer<QWidget> m_errorRow;
     QPointer<PDFAppParagraph> m_errorText;
     QPointer<PDFLabel> m_selectionLabel;
+    QPointer<PDFAppScrollArea> m_scrollArea;
+    QPointer<PDFAppParagraph> m_reasonText;
     QPointer<QPushButton> m_saveButton;
     QPointer<QPushButton> m_replaceButton;
     QPointer<QPushButton> m_cancelButton;
     QPointer<QPushButton> m_secondaryCancelButton;
     bool m_isDuplicateShown = false;
     qint64 m_savedId = 0;
+    qint64 m_updatedId = 0;     ///< Workspace, which is updated (0 = a new one is saved)
 };
 
 /// Clear the Recent history? (941:135742): what is removed, also cleared and kept

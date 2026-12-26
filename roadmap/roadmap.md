@@ -8,8 +8,8 @@ What is planned for PDF4QT: the work that remains before the release of the unif
 
 | Priority | Task | What it brings | State | Depends on |
 | --- | --- | --- | --- | --- |
-| P1 | Workspaces and Home | The last session is never lost, workspaces can be updated, Home offers what to continue with | In progress | - |
-| P1 | [Final checks of all tools](#final-checks) | Memory and thread checks on Windows and Linux, manual testing on real systems | Planned | Workspaces and Home |
+| P1 | [Unsaved work of a running tool](#known-defects-and-small-tasks) | No tool loses its work without a question when a tab, a window or the session of the system ends during a run | In progress | - |
+| P1 | [Final checks of all tools](#final-checks) | Memory and thread checks on Windows and Linux, manual testing on real systems | Planned | Unsaved work of a running tool |
 | P1 | [Removal of the old applications](#removal-of-the-old-applications) | One application instead of Editor, Viewer, PageMaster, Diff and LaunchPad | Planned | Final checks |
 | P1 | Security fixes ([SECURITY_TODO.md](SECURITY_TODO.md)) | Protection against damaged and hostile documents | Planned, some fixed | Removal of the old applications |
 | P1 | [Installers and file types](#installers-and-file-types) | Packages for Windows and Linux, association of the file types | Planned | Removal of the old applications |
@@ -454,7 +454,7 @@ Wide lines, the spacing of glyphs and the decoding of images are in [High-qualit
 
 Before the release:
 
-1. **Workspaces and Home**, then the **object streams**, which change how every file is written and repaired.
+1. The **unsaved work of a running tool**, then the **object streams**, which change how every file is written and repaired.
 2. **Final checks** and the start of the manual testing.
 3. **Removal of the old applications**, then the **security fixes**, so that nothing is fixed in a code that goes away.
 4. **Texts**, then the **Translation pipeline**: every release without it leaves more texts untranslated.

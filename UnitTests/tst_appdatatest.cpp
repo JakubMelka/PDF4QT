@@ -55,6 +55,7 @@
 #include "pdfdocumenttoolusage.h"
 #include "pdftoolparameterrepository.h"
 #include "testdocumenttool.h"
+#include "testsessions.h"
 #include "apptestcertificates.h"
 
 #include "pdfthemeiconengine.h"
@@ -302,6 +303,8 @@ public:
         return repository;
     }
 
+    pdf::PDFSessionRepository sessions() const { return pdf::PDFSessionRepository(database.get()); }
+
     pdf::PDFToolRepository tools(qint64 time = 0) const
     {
         pdf::PDFToolRepository repository(database.get());
@@ -347,14 +350,17 @@ public:
         {
             lines << QStringLiteral("location %1 %2 %3 %4").arg(location.id).arg(location.path, location.name).arg(location.position);
         }
-        std::vector<pdf::PDFWorkspace> workspaceList = workspaces().getWorkspaces(true);
-        if (std::optional<pdf::PDFWorkspace> lastSession = workspaces().getLastSession())
+        for (const pdf::PDFSession& session : sessions().getSessions())
         {
-            workspaceList.push_back(*lastSession);
+            lines << QStringLiteral("session %1 %2").arg(session.id).arg(session.saved);
+            for (const pdf::PDFWorkspaceDocument& document : session.documents)
+            {
+                lines << QStringLiteral("  document %1 %2").arg(document.path).arg(document.page);
+            }
         }
-        for (const pdf::PDFWorkspace& workspace : workspaceList)
+        for (const pdf::PDFWorkspace& workspace : workspaces().getWorkspaces(true))
         {
-            lines << QStringLiteral("workspace %1 %2 %3 %4 %5").arg(workspace.id).arg(workspace.name).arg(workspace.opened).arg(workspace.saved).arg(int(workspace.isLastSession));
+            lines << QStringLiteral("workspace %1 %2 %3 %4").arg(workspace.id).arg(workspace.name).arg(workspace.opened).arg(workspace.saved);
             for (const pdf::PDFWorkspaceDocument& document : workspace.documents)
             {
                 lines << QStringLiteral("  document %1 %2").arg(document.path).arg(document.page);
@@ -1217,7 +1223,7 @@ public:
         return !fixture.workspaces(300).saveWorkspace(QStringLiteral("Alpha"), { { files[0], 2 }, { files[1], 0 } }, false, &alpha).isError() &&
                !fixture.workspaces(310).saveWorkspace(QStringLiteral("Beta"), { { files[2], 4 } }, false, &beta).isError() &&
                !fixture.workspaces(320).markOpened(beta).isError() &&
-               !fixture.workspaces(330).saveLastSession({ { files[0], 1 } }).isError() &&
+               !pdftest::TestSessions::close(fixture.sessions(), { { files[0], 1 } }, 330).isError() && (sessionId = fixture.sessions().getSessions().front().id) > 0 &&
                !fixture.tools().setPinned(QStringLiteral("pages.merge"), true).isError() &&
                !fixture.tools().setPinned(QStringLiteral("optimize.compress"), true).isError() &&
                !fixture.tools(340).recordUsage(QStringLiteral("pages.merge")).isError() && prepareCollections();
@@ -1272,7 +1278,17 @@ public:
         operations["renameWorkspace"] = [&]() { return fixture.workspaces().renameWorkspace(alpha, QStringLiteral("Delta")); };
         operations["deleteWorkspace"] = [&]() { return fixture.workspaces().deleteWorkspace(alpha); };
         operations["markOpened"] = [&]() { return fixture.workspaces(5000).markOpened(alpha); };
-        operations["saveLastSession"] = [&]() { return fixture.workspaces(1000).saveLastSession({ { files[1], 3 }, { files[2], 0 } }); };
+        operations["updateWorkspace"] = [&]() { return fixture.workspaces(1000).updateWorkspace(alpha, QStringLiteral("Omega"), { { files[2], 1 } }); };
+        operations["closeSession"] = [&]() { return pdftest::TestSessions::close(fixture.sessions(), { { files[1], 3 }, { files[2], 0 } }, 1000); };
+        operations["restoreSession"] = [&]()
+        {
+            // The document of the ended session moves to a new window
+            pdf::PDFSessionUpdate update;
+            update.window = pdf::PDFSessionWindow::create();
+            update.documents = { { files[0], 1 } };
+            update.restoredDocuments = { { sessionId, files[0] } };
+            return fixture.sessions().storeWindow(update);
+        };
         operations["pinTool"] = [&]() { return fixture.tools().setPinned(QStringLiteral("review.compare"), true); };
         operations["unpinTool"] = [&]() { return fixture.tools().setPinned(QStringLiteral("pages.merge"), false); };
         operations["toolOrder"] = [&]() { return fixture.tools().setPinnedOrder({ QStringLiteral("optimize.compress"), QStringLiteral("pages.merge") }); };
@@ -1329,6 +1345,7 @@ public:
     QString newLocation;
     qint64 locations[2] = { };
     qint64 alpha = 0;
+    qint64 sessionId = 0;
     qint64 beta = 0;
     qint64 custom = 0;
 
@@ -1356,13 +1373,15 @@ void AppDataTest::repositoryFaults_data()
         { "renameLocation", { "abort:UPDATE:pinned_location", "commit:pinned_location" } },
         { "removeLocation", { "abort:DELETE:pinned_location", "commit:pinned_location" } },
         { "locationOrder", { "abort:UPDATE:pinned_location", "commit:pinned_location" } },
-        { "clearHistory", { "abort:DELETE:recent_file", "abort:UPDATE:workspace", "commit:recent_file" } },
+        { "clearHistory", { "abort:DELETE:recent_file", "abort:UPDATE:workspace", "abort:DELETE:session", "commit:recent_file" } },
         { "saveWorkspace", { "abort:INSERT:workspace", "abort:INSERT:workspace_document", "commit:workspace" } },
         { "replaceWorkspace", { "abort:UPDATE:workspace", "abort:DELETE:workspace_document" } },
         { "renameWorkspace", { "abort:UPDATE:workspace", "commit:workspace" } },
         { "deleteWorkspace", { "abort:DELETE:workspace_document", "abort:DELETE:workspace", "commit:workspace" } },
         { "markOpened", { "abort:UPDATE:workspace", "commit:workspace" } },
-        { "saveLastSession", { "abort:DELETE:workspace_document", "abort:DELETE:workspace", "abort:INSERT:workspace", "abort:INSERT:workspace_document", "commit:workspace" } },
+        { "updateWorkspace", { "abort:UPDATE:workspace", "abort:DELETE:workspace_document", "abort:INSERT:workspace_document", "commit:workspace" } },
+        { "closeSession", { "abort:INSERT:session", "abort:INSERT:session_document", "commit:session" } },
+        { "restoreSession", { "abort:INSERT:session_document", "abort:DELETE:session_document", "abort:DELETE:session", "commit:session" } },
         { "pinTool", { "abort:INSERT:tool_pin", "commit:tool_pin" } },
         { "unpinTool", { "abort:DELETE:tool_pin" } },
         { "toolOrder", { "abort:UPDATE:tool_pin", "commit:tool_pin" } },
@@ -2120,13 +2139,15 @@ void AppDataTest::recentClearHistory()
     QVERIFY(!fixture.recent().setPinned(paths[1], true).isError());
     QVERIFY(!fixture.recent().setLocked(paths[0], true).isError());
 
-    // Workspaces: two saved (one opened), the last session
+    // Workspaces: two saved (one opened); an ended session and the session of a running window
     const std::vector<pdf::PDFWorkspaceDocument> documents = { { paths[0], 2 }, { paths[1], 0 } };
     qint64 openedId = 0;
     QVERIFY(!fixture.workspaces(500).saveWorkspace(QStringLiteral("Opened"), documents, false, &openedId).isError());
     QVERIFY(!fixture.workspaces(600).markOpened(openedId).isError());
     QVERIFY(!fixture.workspaces(500).saveWorkspace(QStringLiteral("Never opened"), documents, false).isError());
-    QVERIFY(!fixture.workspaces(700).saveLastSession(documents).isError());
+    QVERIFY(!pdftest::TestSessions::close(fixture.sessions(), documents, 700).isError());
+    const pdf::PDFSessionWindow running = pdf::PDFSessionWindow::create();
+    QVERIFY(!pdftest::TestSessions::store(fixture.sessions(), running, documents, false, 800).isError());
 
     // Pinned locations and tools are not a part of the history
     QVERIFY(!fixture.recent().addPinnedLocation(fixture.directory.path(), QString()).isError());
@@ -2147,9 +2168,12 @@ void AppDataTest::recentClearHistory()
     QCOMPARE(fixture.recent().getPinnedCount(), includePinned ? 0 : 2);
     QVERIFY(fixture.recent().getUsedFolders().empty());
     QVERIFY(fixture.recent().getContinueReading().empty());
-    QVERIFY(!fixture.workspaces().getLastSession());
-    QVERIFY(fixture.workspaces().getRecentWorkspaces().empty());
+    QVERIFY(fixture.sessions().getSessions().empty());
     QCOMPARE(int(fixture.workspaces().getWorkspaces().size()), 2);
+    for (const pdf::PDFWorkspace& workspace : fixture.workspaces().getWorkspaces())
+    {
+        QCOMPARE(workspace.opened, qint64(0));
+    }
     QCOMPARE(int(fixture.recent().getPinnedLocations().size()), 1);
     QCOMPARE(fixture.tools().getPinnedTools(), QStringList({ QStringLiteral("pages.merge") }));
 
@@ -2167,6 +2191,11 @@ void AppDataTest::recentClearHistory()
     QCOMPARE(empty.getRemovedEntries(), includePinned ? 0 : 2);
     QVERIFY(!empty.hasLastSession);
     QVERIFY(!empty.hasContinueReading);
+
+    // The window running during Clear history keeps its session: it is offered after its close
+    QVERIFY(!pdftest::TestSessions::store(fixture.sessions(), running, documents, true, 900).isError());
+    QCOMPARE(int(fixture.sessions().getSessions().size()), 1);
+    QCOMPARE(fixture.sessions().getSessions().front().documentCount, 2);
 }
 
 void AppDataTest::recentFolders()
@@ -2365,8 +2394,14 @@ void AppDataTest::hostileRows()
         // A page after the limit: not in progress (Continue where you left off skips it)
         "INSERT INTO recent_file(path, name, folder, last_opened, last_page) VALUES ('/hostile/far.pdf', 'far.pdf', '/hostile', 7, 99999999999)",
 
-        // A last session without documents is no last session
-        "INSERT INTO workspace(name, created, opened, saved, is_last_session) VALUES ('', 1, NULL, 1, 1)",
+        // Sessions: without documents, without a valid document, of wrong types (it has ended:
+        // its process is unknown); one of its documents is valid
+        "INSERT INTO session(window_token, started, saved, closed) VALUES ('empty', 1, 1, 1)",
+        "INSERT INTO session(window_token, started, saved, closed) VALUES ('invalid', 1, 2, 1)",
+        "INSERT INTO session_document(session_id, position, path, page) VALUES ((SELECT MAX(id) FROM session), 0, 'relative.pdf', 1)",
+        "INSERT INTO session(window_token, process_id, process_identity, started, saved, closed, previous, revision) VALUES (x'00', 'x', 5, 'y', 'z', 'closed', 'p', 'r')",
+        "INSERT INTO session_document(session_id, position, path, page) VALUES ((SELECT MAX(id) FROM session), 0, x'2F61', 1)",
+        "INSERT INTO session_document(session_id, position, path, page) VALUES ((SELECT MAX(id) FROM session), 1, '/hostile/session.pdf', 99999999999)",
     };
     for (const char* sql : statements)
     {
@@ -2386,7 +2421,10 @@ void AppDataTest::hostileRows()
     QCOMPARE(fixture.recent().getFile(QStringLiteral("/hostile/astral.pdf"))->name, QStringLiteral("astral.pdf"));
     QCOMPARE(fixture.recent().getFile(QStringLiteral("/hostile/far.pdf"))->getReadingState(), pdf::PDFRecentReadingState::NotStarted);
     QVERIFY(fixture.recent().getContinueReading().empty());
-    QVERIFY(!fixture.workspaces().getLastSession());
+    const std::vector<pdf::PDFSession> sessions = fixture.sessions().getSessions();
+    QCOMPARE(int(sessions.size()), 1);
+    QCOMPARE(sessions.front().saved, qint64(0));
+    QCOMPARE(sessions.front().documents, std::vector<pdf::PDFWorkspaceDocument>({ { QStringLiteral("/hostile/session.pdf"), 0 } }));
 
     const std::optional<pdf::PDFRecentFile> types = fixture.recent().getFile(QStringLiteral("/hostile/types.pdf"));
     QVERIFY(types);
@@ -2464,7 +2502,6 @@ void AppDataTest::workspaces()
     QCOMPARE(workspace->created, qint64(1000));
     QCOMPARE(workspace->saved, qint64(1000));
     QCOMPARE(workspace->opened, qint64(0));
-    QVERIFY(!workspace->isLastSession);
     QCOMPARE(workspace->documentCount, 2);
     QVERIFY(workspace->documents == documents);
 
@@ -2511,39 +2548,37 @@ void AppDataTest::workspaces()
     QCOMPARE(fixture.workspaces().getWorkspace(id)->name, QString::fromUtf8("Thesis review \u2013 final"));
     QVERIFY(fixture.workspaces().renameWorkspace(id, QString()).isError());
 
-    // Opening: Recent and the order (most recently opened or saved first)
-    QVERIFY(fixture.workspaces().getRecentWorkspaces().empty());
+    // Update...: the documents and the name, the id, the creation and the opening stay; the name
+    // of another workspace and a workspace, which does not exist, are refused without a change
+    QVERIFY(!fixture.workspaces(4500).updateWorkspace(id, QStringLiteral("Thesis 2"), { { second, 7 } }, &isDuplicate).isError());
+    QVERIFY(!isDuplicate);
+    const pdf::PDFWorkspace updated = *fixture.workspaces().getWorkspace(id);
+    QCOMPARE(updated.name, QStringLiteral("Thesis 2"));
+    QCOMPARE(updated.saved, qint64(4500));
+    QCOMPARE(updated.opened, qint64(0));
+    QVERIFY(updated.created > 0 && updated.created < 4500);
+    QCOMPARE(updated.documents, std::vector<pdf::PDFWorkspaceDocument>({ { second, 7 } }));
+    QVERIFY(fixture.workspaces().updateWorkspace(id, QStringLiteral("MANY"), documents, &isDuplicate).isError());
+    QVERIFY(isDuplicate);
+    QVERIFY(fixture.workspaces().updateWorkspace(987654, QStringLiteral("Nothing"), documents, &isDuplicate).isError());
+    QVERIFY(!isDuplicate);
+    QVERIFY(fixture.workspaces().updateWorkspace(id, QStringLiteral("Thesis 2"), {}).isError());
+    QCOMPARE(fixture.workspaces().getWorkspace(id)->documents, updated.documents);
+    QVERIFY(!fixture.workspaces().findWorkspace(QStringLiteral("Nothing")));
+
+    // Opening: the order (most recently opened or saved first)
     QVERIFY(!fixture.workspaces(9000).markOpened(id).isError());
     QVERIFY(fixture.workspaces().markOpened(987654).isError());
-    const std::vector<pdf::PDFWorkspace> recent = fixture.workspaces().getRecentWorkspaces();
-    QCOMPARE(int(recent.size()), 1);
-    QCOMPARE(recent.front().id, id);
-    QCOMPARE(recent.front().opened, qint64(9000));
+    QCOMPARE(fixture.workspaces().getWorkspace(id)->opened, qint64(9000));
     QCOMPARE(fixture.workspaces().getWorkspaces().front().id, id);
 
-    // Last session: not a saved workspace, replaced by each save
-    QVERIFY(!fixture.workspaces().getLastSession());
-    QVERIFY(!fixture.workspaces(10000).saveLastSession(documents).isError());
-    QVERIFY(!fixture.workspaces(11000).saveLastSession({ { second, 3 } }).isError());
-    std::optional<pdf::PDFWorkspace> lastSession = fixture.workspaces().getLastSession();
-    QVERIFY(lastSession);
-    QVERIFY(lastSession->isLastSession);
-    QVERIFY(lastSession->name.isEmpty());
-    QCOMPARE(lastSession->saved, qint64(11000));
-    QCOMPARE(lastSession->documentCount, 1);
-    QCOMPARE(lastSession->documents.front().page, 3);
-    QCOMPARE(AppDataTestHelper::queryInteger(fixture.database.get(), "SELECT COUNT(*) FROM workspace WHERE is_last_session = 1"), qint64(1));
-    for (const pdf::PDFWorkspace& item : fixture.workspaces().getWorkspaces())
-    {
-        QVERIFY(!item.isLastSession);
-    }
-    QVERIFY(fixture.workspaces().markOpened(lastSession->id).isError());
-    QVERIFY(!fixture.workspaces().renameWorkspace(lastSession->id, QStringLiteral("x")).isError());
-    QVERIFY(fixture.workspaces().getLastSession()->name.isEmpty());
-    QVERIFY(!fixture.workspaces().deleteLastSession().isError());
-    QVERIFY(!fixture.workspaces().getLastSession());
-    tooMany.resize(size_t(pdf::PDFWorkspaceRepository::MAXIMUM_DOCUMENTS + 1), pdf::PDFWorkspaceDocument{ first, 1 });
-    QVERIFY(fixture.workspaces().saveLastSession(tooMany).isError());
+    // A last session of an older version (is_last_session = 1) is no workspace
+    QVERIFY(AppDataTestHelper::execute(fixture.database.get(), "INSERT INTO workspace(id, name, created, opened, saved, is_last_session) VALUES (555, 'Old session', 1, NULL, 1, 1)"));
+    QVERIFY(!fixture.workspaces().getWorkspace(555));
+    QVERIFY(!fixture.workspaces().findWorkspace(QStringLiteral("Old session")));
+    QVERIFY(fixture.workspaces().markOpened(555).isError());
+    QVERIFY(fixture.workspaces().renameWorkspace(555, QStringLiteral("x")).isError());
+    QVERIFY(fixture.workspaces().updateWorkspace(555, QStringLiteral("x"), documents).isError());
 
     // Delete: the documents go with it
     QVERIFY(!fixture.workspaces().deleteWorkspace(id).isError());
@@ -4673,14 +4708,6 @@ void AppDataTest::renameDeleted()
     QVERIFY(workspaceError.isError());
     QCOMPARE(workspaceError.getMessage(), QStringLiteral("The workspace does not exist."));
     QVERIFY(firstWorkspaces.renameWorkspace(id, QStringLiteral("Thesis")).isError());
-
-    // The last session is not renamed (no change, as before), a deleted one is an error
-    QVERIFY(!firstWorkspaces.saveLastSession({ { QStringLiteral("/a/b.pdf"), 1 } }).isError());
-    const qint64 sessionId = firstWorkspaces.getLastSession()->id;
-    QVERIFY(!firstWorkspaces.renameWorkspace(sessionId, QStringLiteral("Session")).isError());
-    QCOMPARE(firstWorkspaces.getLastSession()->name, secondWorkspaces.getLastSession()->name);
-    QVERIFY(!secondWorkspaces.deleteLastSession().isError());
-    QVERIFY(firstWorkspaces.renameWorkspace(sessionId, QStringLiteral("Session")).isError());
 
     pdf::PDFRecentRepository firstRecent(&first, nullptr);
     pdf::PDFRecentRepository secondRecent(&second, nullptr);

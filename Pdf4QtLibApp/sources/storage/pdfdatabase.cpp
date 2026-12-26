@@ -843,16 +843,18 @@ void PDFDatabaseHelper::removeTemporaryFile(const QString& filePath)
 std::vector<const char*> PDFDatabaseHelper::getRuntimeTables()
 {
     // mcp_activity: the history of the MCP clients (names of documents) is not
-    // exported and an import keeps the current one (owner 2026-10-25)
-    return { "storage_maintenance", "thumbnail_rendering", "mcp_server", "mcp_client", "mcp_activity", "mcp_request" };
+    // exported and an import keeps the current one (owner 2026-10-25). session: the open
+    // windows go on writing their rows and an import never takes the last sessions away.
+    return { "storage_maintenance", "thumbnail_rendering", "mcp_server", "mcp_client", "mcp_activity", "mcp_request", "session", "session_document" };
 }
 
 std::vector<std::pair<int, const char*>> PDFDatabaseHelper::getVersionLabels()
 {
     // Schema 2 (recent_assembly of Manage Pages, step 3b of phase 2), schema 3 (certificate_cache
     // of Encrypt with Certificate, step 5 of phase 2), schema 4 (the scales of Measure, step 7c
-    // of phase 2) and schema 5 (ocr_value of Recognize Text, stage O1) come with 2.0 as well
-    return { { 1, "2.0" }, { 2, "2.0" }, { 3, "2.0" }, { 4, "2.0" }, { 5, "2.0" } };
+    // of phase 2), schema 5 (ocr_value of Recognize Text, stage O1) and schema 6 (the sessions of
+    // the windows) come with 2.0 as well
+    return { { 1, "2.0" }, { 2, "2.0" }, { 3, "2.0" }, { 4, "2.0" }, { 5, "2.0" }, { 6, "2.0" } };
 }
 
 int PDFDatabaseHelper::execute(sqlite3* handle, const char* sql)

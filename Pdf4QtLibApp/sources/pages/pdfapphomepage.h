@@ -26,6 +26,7 @@
 #include "pdfappglobal.h"
 #include "pdfapphomebasepage.h"
 #include "pdfapphomewidgets.h"
+#include "pdfappcontinueband.h"
 
 #include <QPointer>
 
@@ -40,15 +41,15 @@ class PDFLinkRow;
 class PDFQuickActionTile;
 class PDFRecentFileRow;
 class PDFRecentToolRow;
-class PDFResourceCard;
 
-/// Page Home /home (pdf4qt-home 28:4): Quick Actions (tiles of the tools of the
+/// Page Home /home (pdf4qt-home 28:4, pdf4qt-home-continue 1921:15770): Continue
+/// (PDFAppContinueBand: the last read document, the last session and two workspaces;
+/// hidden when there is nothing to continue), Quick Actions (tiles of the tools of the
 /// catalog, Open PDF and All Tools), Recent Files (the five last files with
-/// their menus, a missing file "No longer exists", the compact drop zone), Learn
-/// & Resources (Video Tutorials, User Manual, Getting Started), Support (Report
-/// Issue, Discuss on GitHub, Become a Sponsor) and Recent Tools (the five last
-/// used tools of tool_usage). The three columns are below each other in a
-/// narrow window.
+/// their menus, a missing file "No longer exists", the compact drop zone), Learn &
+/// Support (Getting Started, User Manual, Video Tutorials, Report Issue, Discuss on
+/// GitHub, Become a Sponsor) and Recent Tools (the five last used tools of tool_usage). The three
+/// columns are below each other in a narrow window.
 class PDF4QTLIBAPPSHARED_EXPORT PDFAppHomePage : public PDFAppHomeBasePage
 {
     Q_OBJECT
@@ -73,22 +74,27 @@ public:
     /// Tool ids of the quick actions in their order (Open PDF and All Tools are not tools)
     static QStringList getQuickActionToolIds();
 
+    /// Gaps between the sections, below the title of a section and between the tiles
+    static constexpr int SECTION_GAP = 20;
+    static constexpr int TITLE_GAP = 8;
+    static constexpr int TILE_GAP = 10;
+
     /// Description of the tile of a tool: the description of the catalog, unless the
-    /// tile has a shorter one (Remove Hidden Data: "Strip metadata", 28:4 and
-    /// tools.md - the description of the catalog needs four lines in the tile 88 high)
+    /// tile has a shorter one (three lines of the title and the description fit into
+    /// a tile 224 x 72)
     static QString getQuickActionDescription(const QString& toolId, const QString& catalogDescription);
 
     // Parts of the page (tests)
+    PDFAppContinueBand* getContinueBand() const { return m_continueBand; }
     QList<PDFQuickActionTile*> getQuickActionTiles() const;
     QList<PDFRecentFileRow*> getRecentFileRows() const;
-    QList<PDFResourceCard*> getResourceCards() const;
-    QList<PDFLinkRow*> getSupportRows() const;
+    QList<PDFLinkRow*> getLearnRows() const;
     QList<PDFRecentToolRow*> getRecentToolRows() const;
     PDFAppDropZone* getDropZone() const { return m_dropZone; }
     PDFAppColumns* getColumns() const { return m_columns; }
     QWidget* getRecentFilesCard() const { return m_recentFilesCard; }
     QWidget* getRecentToolsCard() const { return m_recentToolsCard; }
-    QWidget* getSupportCard() const { return m_supportCard; }
+    QWidget* getLearnCard() const { return m_learnCard; }
     QWidget* getTilesGrid() const { return m_tiles; }
     PDFAppEmptyState* getRecentToolsEmptyState() const { return m_recentToolsEmpty; }
     PDFAppEmptyState* getRecentFilesEmptyState() const { return m_recentFilesEmpty; }
@@ -97,24 +103,29 @@ protected:
     virtual void refresh() override;
     virtual bool isTopicRelevant(const QString& topic) const override;
     virtual void onPathInfoChanged(const QString& path) override;
+    virtual void updateTimeTexts(qint64 now) override;
 
 private:
+    QWidget* createContinue(QWidget* parent);
+    void refreshContinue();
+    void onContinueRequested();
     QWidget* createQuickActions(QWidget* parent);
     QWidget* createRecentFiles(QWidget* parent);
-    QWidget* createLearnAndSupport(QWidget* parent);
+    QWidget* createLearn(QWidget* parent);
     QWidget* createRecentTools(QWidget* parent);
     void refreshRecentFiles();
     void refreshRecentTools();
     void updateFileStatus(PDFRecentFileRow* row);
 
-    /// The second line of the card Video Tutorials: what the page Support shows now (PDFSupportVideoCatalog::isOffered)
-    void updateVideoCard();
+    /// The second line of the row Video Tutorials: what the page Support shows now (PDFSupportVideoCatalog::isOffered)
+    void updateVideoRow();
 
     void onSettingChanged(const QString& topic, const QString& key);
     void onTileClicked();
     void onRecentFileClicked();
     void onRecentToolClicked();
 
+    QPointer<PDFAppContinueBand> m_continueBand;
     QPointer<PDFAppColumns> m_columns;
     QPointer<QWidget> m_tiles;
     QList<QPointer<PDFQuickActionTile>> m_quickActionTiles;
@@ -123,10 +134,9 @@ private:
     QList<QPointer<PDFRecentFileRow>> m_recentFileRows;
     QPointer<PDFAppEmptyState> m_recentFilesEmpty;
     QPointer<PDFAppDropZone> m_dropZone;
-    QList<QPointer<PDFResourceCard>> m_resourceCards;
-    QPointer<PDFResourceCard> m_videoCard;
-    QPointer<QWidget> m_supportCard;
-    QList<QPointer<PDFLinkRow>> m_supportRows;
+    QPointer<QWidget> m_learnCard;
+    QList<QPointer<PDFLinkRow>> m_learnRows;
+    QPointer<PDFLinkRow> m_videoRow;
     QPointer<QWidget> m_recentToolsCard;
     QPointer<QVBoxLayout> m_recentToolsLayout;
     QList<QPointer<PDFRecentToolRow>> m_recentToolRows;

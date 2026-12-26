@@ -98,10 +98,11 @@ Facts needed to run them:
 | `UnitTestsAppCore` | [tst_appcoretest.cpp](../UnitTests/tst_appcoretest.cpp) | Command line, commands, instance forwarding, log, locale, activation. |
 | `UnitTestsAppNavigation` | [tst_appnavigationtest.cpp](../UnitTests/tst_appnavigationtest.cpp) | Window shell, routes, history, tabs; `nativeWindowsFrame` only with `-platform windows`. |
 | `UnitTestsAppData` | [tst_appdatatest.cpp](../UnitTests/tst_appdatatest.cpp) | Repositories, thumbnailer, folder information, more processes. |
+| `UnitTestsAppSession` | [tst_appsessiontest.cpp](../UnitTests/tst_appsessiontest.cpp) | Sessions of the windows (killed and running child processes, two connections, restore), the band Continue of Home, Update workspace; other tests make an ended session by `testsessions.h`. |
 | `UnitTestsAppInfoPages` | [tst_appinfopagestest.cpp](../UnitTests/tst_appinfopagestest.cpp) | Pages About, Support, Sponsor. |
 | `UnitTestsAppContent` | [tst_appcontenttest.cpp](../UnitTests/tst_appcontenttest.cpp) | Markdown, What's New against RELEASES.txt, update checker, user manual (contents with headings, tool links). |
 | `UnitTestsAppSearch` | [tst_appsearchtest.cpp](../UnitTests/tst_appsearchtest.cpp) | Global search, its page and popup. |
-| `UnitTestsAppHome` | [tst_apphometest.cpp](../UnitTests/tst_apphometest.cpp) | Pages Home, Open, Recent. |
+| `UnitTestsAppHome` | [tst_apphometest.cpp](../UnitTests/tst_apphometest.cpp) | Pages Home (fits the windows of common screens), Open, Recent. |
 | `UnitTestsAppDocument` | [tst_appdocumenttest.cpp](../UnitTests/tst_appdocumenttest.cpp) | Document tab: loading, password, undo, lock, close / quit questions. |
 | `UnitTestsAppDocumentView` | [tst_appdocumentviewtest.cpp](../UnitTests/tst_appdocumentviewtest.cpp) | Document view, its toolbar and panels. |
 | `UnitTestsAppDocumentPanels` | [tst_appdocumentpanelstest.cpp](../UnitTests/tst_appdocumentpanelstest.cpp) | Sidebar panels. |

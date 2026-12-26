@@ -90,6 +90,8 @@ list(APPEND PDF4QT_LIBAPP_PAGES_SOURCES
     sources/pages/pdfapphomedialogs.h
     sources/pages/pdfapphomepage.cpp
     sources/pages/pdfapphomepage.h
+    sources/pages/pdfappcontinueband.cpp
+    sources/pages/pdfappcontinueband.h
     sources/pages/pdfapphomewidgets.cpp
     sources/pages/pdfapphomewidgets.h
     sources/pages/pdfappopenpage.cpp

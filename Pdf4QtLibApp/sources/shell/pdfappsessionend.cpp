@@ -21,6 +21,7 @@
 // SOFTWARE.
 
 #include "pdfappsessionend.h"
+#include "pdfappsessionrecorder.h"
 #include "pdfappdocument.h"
 #include "pdfappdocumentdialogs.h"
 #include "pdfappdocumentsave.h"
@@ -354,6 +355,16 @@ void PDFAppSessionEnd::storeSessionState()
         }
     }
 
+    // The session of every window; it is not closed: the system may cancel its end, and when the process is killed,
+    // the sessions are offered at the next start
+    for (const QPointer<PDFAppMainWindow>& mainWindow : PDFAppSessionEndHelper::getMainWindows())
+    {
+        if (mainWindow && mainWindow->getSessionRecorder())
+        {
+            mainWindow->getSessionRecorder()->store();
+        }
+    }
+
     // The window of the quit (O29): the active main window, else the one active last
     PDFAppMainWindow* window = qobject_cast<PDFAppMainWindow*>(QApplication::activeWindow());
     if (!window || !window->isVisible())
@@ -375,7 +386,6 @@ void PDFAppSessionEnd::storeSessionState()
 
     if (window)
     {
-        window->saveLastSession();
         window->storeGeometry();
     }
 }

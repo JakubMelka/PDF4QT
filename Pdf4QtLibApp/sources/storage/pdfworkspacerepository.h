@@ -53,18 +53,19 @@ class PDF4QTLIBAPPSHARED_EXPORT PDFWorkspace
 {
 public:
     qint64 id = 0;
-    QString name;           ///< Empty for the workspace of the last session
+    QString name;
     qint64 created = 0;
     qint64 opened = 0;      ///< Last opening ("Opened Yesterday 16:15"); 0 = not in Recent
-    qint64 saved = 0;       ///< Last save ("Saved Sep 10, 2026"); last session: the time it was closed
-    bool isLastSession = false;
+    qint64 saved = 0;       ///< Last save ("Saved Sep 10, 2026")
     int documentCount = 0;  ///< Number of the documents (also when documents are not read)
     std::vector<PDFWorkspaceDocument> documents;
 };
 
-/// Saved workspaces and the workspace of the last session (newapp_storage.md 4,
+/// Saved workspaces (newapp_storage.md 4,
 /// Figma Open 61:1201 Workspaces, Save as workspace 941:136915, duplicate name
-/// 955:147918, delete 955:149658, rename 955:150171, Restore last session).
+/// 955:147918, delete 955:149658, rename 955:150171). The sessions of the windows
+/// (Restore last session) are PDFSessionRepository; a row with is_last_session = 1 of an
+/// older version is no workspace.
 /// Workspaces exist only in the database, without a limit (the user manages
 /// them). A value object: every read goes to the database, every write is a
 /// short BEGIN IMMEDIATE transaction and is notified (topics getWorkspaceTopic,
@@ -87,14 +88,11 @@ public:
     /// Fixed time of the writes (tests); 0 = the current time
     void setCurrentTime(qint64 time) { m_currentTime = time; }
 
-    /// Saved workspaces (without the last session), the most recently opened or
+    /// Saved workspaces , the most recently opened or
     /// saved first. \p withDocuments = read also the documents (else only documentCount).
     std::vector<PDFWorkspace> getWorkspaces(bool withDocuments = false) const;
 
-    /// Workspaces in Recent: opened ones (opened > 0), the most recent first
-    std::vector<PDFWorkspace> getRecentWorkspaces() const;
-
-    /// Workspace with its documents (also the last session)
+    /// Workspace with its documents
     std::optional<PDFWorkspace> getWorkspace(qint64 id) const;
 
     /// Saved workspace of the name (case insensitive), std::nullopt = the name is free.
@@ -121,15 +119,10 @@ public:
     /// The workspace was opened now (it goes to Recent, "Opened ...")
     PDFDatabaseError markOpened(qint64 id);
 
-    /// Stores the documents of the window, which is closing, as the last session
-    /// (replaces the previous one); empty \p documents deletes the last session
-    PDFDatabaseError saveLastSession(const std::vector<PDFWorkspaceDocument>& documents);
-
-    /// Workspace of the last session (Restore last session), with its documents
-    std::optional<PDFWorkspace> getLastSession() const;
-
-    /// Deletes the last session (after it was restored)
-    PDFDatabaseError deleteLastSession();
+    /// Replaces the documents (and the name) of a saved workspace, its id, its creation
+    /// and its opening stay (Update...). A name of another workspace is refused (\p isDuplicate),
+    /// a workspace, which does not exist (deleted by another instance), is an error.
+    PDFDatabaseError updateWorkspace(qint64 id, const QString& name, const std::vector<PDFWorkspaceDocument>& documents, bool* isDuplicate = nullptr);
 
 private:
     qint64 getCurrentTime() const;
@@ -137,7 +130,7 @@ private:
     std::vector<PDFWorkspace> readWorkspaces(const char* sql, bool withDocuments) const;
     std::vector<PDFWorkspaceDocument> readDocuments(PDFDatabaseConnection* connection, qint64 id) const;
     static PDFDatabaseError writeDocuments(PDFDatabaseConnection* connection, qint64 id, const std::vector<PDFWorkspaceDocument>& documents);
-    static PDFDatabaseError validateDocuments(const std::vector<PDFWorkspaceDocument>& documents, bool allowEmpty);
+    static PDFDatabaseError validateDocuments(const std::vector<PDFWorkspaceDocument>& documents);
     std::optional<PDFWorkspace> findWorkspaceImpl(const QString& name, qint64 excludedId) const;
 
     QPointer<PDFDatabase> m_database;

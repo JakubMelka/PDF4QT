@@ -392,6 +392,11 @@ PDFWorkspaceRepository PDFAppContext::getWorkspaces() const
     return PDFWorkspaceRepository(m_database);
 }
 
+PDFSessionRepository PDFAppContext::getSessions() const
+{
+    return PDFSessionRepository(m_database);
+}
+
 PDFToolRepository PDFAppContext::getTools() const
 {
     return PDFToolRepository(m_database);

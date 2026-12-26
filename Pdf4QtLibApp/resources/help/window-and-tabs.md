@@ -33,7 +33,7 @@ Drop PDF files from the file manager anywhere on the window: each of them opens 
 - A tab in which a save, printing or another long operation runs asks whether to stop it: **Stop and Close** stops the operation and closes the tab, **Keep Running** keeps it. The document and the file stay unchanged.
 - A tab with unfinished work in a tool asks about this work first, see [Leave a tool](/help/tools#leave-a-tool).
 - To quit, close the window or press **Ctrl+Q**. The documents with unsaved changes are listed in **Save the changes before quitting?**: **Save All** saves them one by one and quits (a canceled or failed save keeps the window open), **Quit Without Saving** quits at once and the changes are lost, **Cancel** returns to the window.
-- The documents open in the window when it closes are remembered with their pages: **Restore last session** on the page [Open](/open) opens them again, see [Workspaces and sessions](/help/workspaces).
+- The documents open in the window are remembered with their pages, also when PDF4QT ends unexpectedly: **Restore last session** on the page [Open](/open) opens them again, see [Workspaces and sessions](/help/workspaces).
 
 > [!NOTE] Links from New tab
 > A tab New tab shows only the page Open. Any other link in it (for example *View all*) switches to the Home tab and opens the page there.

@@ -81,7 +81,8 @@ public:
     QList<PDFRecentFileRow*> getRecentFileRows() const;
     QList<PDFWorkspaceRow*> getWorkspaceRows() const;
     QList<PDFFolderCard*> getLocationCards() const;
-    PDFAppSessionRow* getSessionRow() const { return m_sessionRow; }
+    PDFAppSessionList* getSessionList() const { return m_sessionList; }
+    PDFAppSessionRow* getSessionRow() const { return m_sessionList ? m_sessionList->getRow(0) : nullptr; }
     QPushButton* getSaveWorkspaceButton() const { return m_saveWorkspaceButton; }
     PDFTextLink* getPinnedViewAllLink() const { return m_pinnedViewAll; }
     PDFTextLink* getAddLocationLink() const { return m_addLocationLink; }
@@ -111,7 +112,6 @@ private:
     void onFilePinnedChanged(bool isPinned);
     void onFolderClicked();
     void onWorkspaceClicked();
-    void onSessionRestoreRequested();
     void onSaveWorkspaceClicked();
     void onAddLocationClicked();
     void onBrowseRequested();
@@ -132,7 +132,7 @@ private:
     QList<QPointer<PDFRecentFileRow>> m_recentRows;
     QPointer<QWidget> m_workspacesCard;
     QPointer<QVBoxLayout> m_workspacesLayout;
-    QPointer<PDFAppSessionRow> m_sessionRow;
+    QPointer<PDFAppSessionList> m_sessionList;
     QList<QPointer<PDFWorkspaceRow>> m_workspaceRows;
     QPointer<QPushButton> m_saveWorkspaceButton;
     QPointer<QWidget> m_locationsCard;

@@ -39,9 +39,9 @@ class PDFWorkspaceRepositoryHelper
 public:
     PDFWorkspaceRepositoryHelper() = delete;
 
-    /// Columns of a workspace row: id, name, created, opened, saved, is_last_session, number of the documents
+    /// Columns of a workspace row: id, name, created, opened, saved, number of the documents
     static constexpr const char* WORKSPACE_COLUMNS =
-        "SELECT id, CASE WHEN typeof(name) = 'text' AND length(name) <= 1024 THEN name END, created, opened, saved, is_last_session, "
+        "SELECT id, CASE WHEN typeof(name) = 'text' AND length(name) <= 1024 THEN name END, created, opened, saved, "
         "(SELECT min(COUNT(*), 1000) FROM workspace_document WHERE workspace_id = workspace.id) FROM workspace ";
 
     static bool readWorkspace(const PDFDatabaseStatement& statement, PDFWorkspace& workspace)
@@ -55,16 +55,15 @@ public:
             return false;
         }
 
-        workspace.isLastSession = PDFRepositoryHelper::readInteger(statement, 5, 0, 0, 1) != 0;
         workspace.name = PDFRepositoryHelper::sanitizeStoredName(PDFRepositoryHelper::readText(statement, 1, 1024));
-        if (workspace.name.isEmpty() && !workspace.isLastSession)
+        if (workspace.name.isEmpty())
         {
             workspace.name = QCoreApplication::translate("pdf::PDFWorkspaceRepository", "Workspace %1").arg(workspace.id);
         }
         workspace.created = PDFRepositoryHelper::readInteger(statement, 2, 0, 0, maximumInteger);
         workspace.opened = PDFRepositoryHelper::readInteger(statement, 3, 0, 0, maximumInteger);
         workspace.saved = PDFRepositoryHelper::readInteger(statement, 4, 0, 0, maximumInteger);
-        workspace.documentCount = int(PDFRepositoryHelper::readInteger(statement, 6, 0, 0, PDFWorkspaceRepository::MAXIMUM_DOCUMENTS));
+        workspace.documentCount = int(PDFRepositoryHelper::readInteger(statement, 5, 0, 0, PDFWorkspaceRepository::MAXIMUM_DOCUMENTS));
         return true;
     }
 
@@ -161,13 +160,6 @@ std::vector<PDFWorkspace> PDFWorkspaceRepository::getWorkspaces(bool withDocumen
     return readWorkspaces(sql.constData(), withDocuments);
 }
 
-std::vector<PDFWorkspace> PDFWorkspaceRepository::getRecentWorkspaces() const
-{
-    const QByteArray sql = QByteArray(PDFWorkspaceRepositoryHelper::WORKSPACE_COLUMNS) +
-                           "WHERE is_last_session IS NOT 1 AND typeof(opened) = 'integer' AND opened > 0 ORDER BY opened DESC, id DESC LIMIT ?1";
-    return readWorkspaces(sql.constData(), false);
-}
-
 std::optional<PDFWorkspace> PDFWorkspaceRepository::getWorkspace(qint64 id) const
 {
     if (id <= 0)
@@ -176,7 +168,7 @@ std::optional<PDFWorkspace> PDFWorkspaceRepository::getWorkspace(qint64 id) cons
     }
 
     PDFDatabaseConnection* connection = getConnection();
-    const QByteArray sql = QByteArray(PDFWorkspaceRepositoryHelper::WORKSPACE_COLUMNS) + "WHERE id = ?2 LIMIT ?1";
+    const QByteArray sql = QByteArray(PDFWorkspaceRepositoryHelper::WORKSPACE_COLUMNS) + "WHERE id = ?2 AND is_last_session IS NOT 1 LIMIT ?1";
     PDFDatabaseStatement statement(connection, sql.constData());
     statement.bindInt64(1, 1);
     statement.bindInt64(2, id);
@@ -223,9 +215,9 @@ std::optional<PDFWorkspace> PDFWorkspaceRepository::findWorkspace(const QString&
     return findWorkspaceImpl(name, 0);
 }
 
-PDFDatabaseError PDFWorkspaceRepository::validateDocuments(const std::vector<PDFWorkspaceDocument>& documents, bool allowEmpty)
+PDFDatabaseError PDFWorkspaceRepository::validateDocuments(const std::vector<PDFWorkspaceDocument>& documents)
 {
-    if ((!allowEmpty && documents.empty()) || documents.size() > size_t(MAXIMUM_DOCUMENTS))
+    if (documents.empty() || documents.size() > size_t(MAXIMUM_DOCUMENTS))
     {
         return PDFDatabaseError::fromMessage(QCoreApplication::translate("pdf::PDFWorkspaceRepository", "Invalid number of the documents of the workspace."));
     }
@@ -292,7 +284,7 @@ PDFDatabaseError PDFWorkspaceRepository::saveWorkspace(const QString& name, cons
         return PDFWorkspaceRepositoryHelper::invalidName();
     }
 
-    PDFDatabaseError error = validateDocuments(documents, false);
+    PDFDatabaseError error = validateDocuments(documents);
     if (error.isError())
     {
         return error;
@@ -396,12 +388,11 @@ PDFDatabaseError PDFWorkspaceRepository::renameWorkspace(qint64 id, const QStrin
         return statement.getError();
     }
 
-    // Nothing changed: the same name or the last session (it is never renamed, a
-    // success as before), or the workspace has been deleted meanwhile (by another
-    // instance) - that is an error, not a success
+    // Nothing changed: the same name, or the workspace has been deleted meanwhile (by
+    // another instance) - that is an error, not a success
     if (connection->getChanges() == 0)
     {
-        PDFDatabaseStatement exists(connection, "SELECT COUNT(*) FROM workspace WHERE id = ?1");
+        PDFDatabaseStatement exists(connection, "SELECT COUNT(*) FROM workspace WHERE id = ?1 AND is_last_session IS NOT 1");
         exists.bindInt64(1, id);
         const bool isFound = exists.next() && exists.getInt64(0) > 0;
         exists.reset();
@@ -475,9 +466,20 @@ PDFDatabaseError PDFWorkspaceRepository::markOpened(qint64 id)
     return PDFDatabaseError();
 }
 
-PDFDatabaseError PDFWorkspaceRepository::saveLastSession(const std::vector<PDFWorkspaceDocument>& documents)
+PDFDatabaseError PDFWorkspaceRepository::updateWorkspace(qint64 id, const QString& name, const std::vector<PDFWorkspaceDocument>& documents, bool* isDuplicate)
 {
-    PDFDatabaseError error = validateDocuments(documents, true);
+    if (isDuplicate)
+    {
+        *isDuplicate = false;
+    }
+
+    const QString normalizedName = normalizeName(name);
+    if (normalizedName.isEmpty())
+    {
+        return PDFWorkspaceRepositoryHelper::invalidName();
+    }
+
+    PDFDatabaseError error = validateDocuments(documents);
     if (error.isError())
     {
         return error;
@@ -490,37 +492,32 @@ PDFDatabaseError PDFWorkspaceRepository::saveLastSession(const std::vector<PDFWo
         return transaction.getError();
     }
 
-    // One last session: the previous one (and rows of another version) is replaced
+    if (std::optional<PDFWorkspace> existing = findWorkspaceImpl(normalizedName, id))
     {
-        PDFDatabaseStatement statement(connection, "DELETE FROM workspace_document WHERE workspace_id IN (SELECT id FROM workspace WHERE is_last_session IS 1)");
-        if (!statement.execute())
+        if (isDuplicate)
         {
-            return statement.getError();
+            *isDuplicate = true;
         }
-    }
-    {
-        PDFDatabaseStatement statement(connection, "DELETE FROM workspace WHERE is_last_session IS 1");
-        if (!statement.execute())
-        {
-            return statement.getError();
-        }
+        return PDFWorkspaceRepositoryHelper::duplicateName(existing->name);
     }
 
-    if (!documents.empty())
+    PDFDatabaseStatement statement(connection, "UPDATE workspace SET name = ?2, saved = ?3 WHERE id = ?1 AND is_last_session IS NOT 1");
+    statement.bindInt64(1, id);
+    statement.bindText(2, normalizedName);
+    statement.bindInt64(3, getCurrentTime());
+    if (!statement.execute())
     {
-        const qint64 now = getCurrentTime();
-        PDFDatabaseStatement statement(connection, "INSERT INTO workspace(name, created, opened, saved, is_last_session) VALUES ('', ?1, NULL, ?1, 1)");
-        statement.bindInt64(1, now);
-        if (!statement.execute())
-        {
-            return statement.getError();
-        }
+        return statement.getError();
+    }
+    if (connection->getChanges() == 0)
+    {
+        return PDFWorkspaceRepositoryHelper::notFound();
+    }
 
-        error = writeDocuments(connection, connection->getLastInsertRowId(), documents);
-        if (error.isError())
-        {
-            return error;
-        }
+    error = writeDocuments(connection, id, documents);
+    if (error.isError())
+    {
+        return error;
     }
 
     if (!transaction.commit())
@@ -528,25 +525,6 @@ PDFDatabaseError PDFWorkspaceRepository::saveLastSession(const std::vector<PDFWo
         return transaction.getError();
     }
     return PDFDatabaseError();
-}
-
-std::optional<PDFWorkspace> PDFWorkspaceRepository::getLastSession() const
-{
-    const QByteArray sql = QByteArray(PDFWorkspaceRepositoryHelper::WORKSPACE_COLUMNS) + "WHERE is_last_session IS 1 ORDER BY id DESC LIMIT ?1";
-    std::vector<PDFWorkspace> workspaces = readWorkspaces(sql.constData(), true);
-    for (PDFWorkspace& workspace : workspaces)
-    {
-        if (!workspace.documents.empty())
-        {
-            return workspace;
-        }
-    }
-    return std::nullopt;
-}
-
-PDFDatabaseError PDFWorkspaceRepository::deleteLastSession()
-{
-    return saveLastSession(std::vector<PDFWorkspaceDocument>());
 }
 
 }   // namespace pdf

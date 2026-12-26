@@ -835,6 +835,7 @@ void AppStorageTest::freshDatabase()
     // (their writes are no notifications)
     QCOMPARE(AppStorageTestHelper::queryInteger(&database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'storage_maintenance'"), qint64(0));
     QCOMPARE(AppStorageTestHelper::queryInteger(&database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'thumbnail_rendering'"), qint64(0));
+    QCOMPARE(AppStorageTestHelper::queryInteger(&database, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'session_document'"), qint64(0));
     QVERIFY(qAbs(AppStorageTestHelper::getMaintenanceValue(&database, pdf::PDFDatabaseSchema::INTEGRITY_LAST_CHECK_KEY) - QDateTime::currentMSecsSinceEpoch()) < 60000);
 
 #if defined(Q_OS_UNIX)
@@ -912,6 +913,7 @@ void AppStorageTest::triggersOfAllTables()
         { "measure_scale_state", nullptr, "INSERT INTO measure_scale_state(id, presets_edited) VALUES (1, 1)", "UPDATE measure_scale_state SET presets_edited = 0", "DELETE FROM measure_scale_state", "1" },
         { "measure_document_scale", nullptr, "INSERT INTO measure_document_scale(path, document_id, paper_value, paper_unit, real_value, real_unit, last_used) VALUES ('/m.pdf', x'01', 1, 'mm', 50, 'mm', 0)", "UPDATE measure_document_scale SET last_used = 1", "DELETE FROM measure_document_scale", "/m.pdf" },
         { "ocr_value", nullptr, "INSERT INTO ocr_value(scope, name, value) VALUES ('recognize', 'configuration', x'7b7d')", "UPDATE ocr_value SET value = x'00'", "DELETE FROM ocr_value", "recognize" },
+        { "session", nullptr, "INSERT INTO session(id, window_token, started, saved) VALUES (31, 't', 0, 0)", "UPDATE session SET closed = 1", "DELETE FROM session", "31" },
     };
 
     // The test covers every table of the schema (a new table needs its case here)
@@ -921,7 +923,7 @@ void AppStorageTest::triggersOfAllTables()
         testedTables << QString::fromLatin1(tableCase.table);
     }
     QStringList schemaTables;
-    pdf::PDFDatabaseStatement tables(connection, "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('change_log', 'storage_maintenance', 'thumbnail_rendering') ORDER BY name");
+    pdf::PDFDatabaseStatement tables(connection, "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('change_log', 'storage_maintenance', 'thumbnail_rendering', 'session_document') ORDER BY name");
     while (tables.next())
     {
         schemaTables << tables.getText(0);
@@ -980,6 +982,13 @@ void AppStorageTest::triggersOfAllTables()
     sequence = connection->queryInteger("SELECT MAX(seq) FROM change_log", -1);
     QVERIFY(!connection->execute("UPDATE mcp_server SET heartbeat = 2000").isError());
     QCOMPARE(countLog("mcp_server", "1", sequence), qint64(0));
+
+    // The continuous store of a running window is not a change either (its documents, its time)
+    QVERIFY(!connection->execute("INSERT INTO session(id, window_token, started, saved) VALUES (32, 'running', 0, 0)").isError());
+    sequence = connection->queryInteger("SELECT MAX(seq) FROM change_log", -1);
+    QVERIFY(!connection->execute("UPDATE session SET saved = 5 WHERE id = 32; INSERT INTO session_document(session_id, position, path, page) VALUES (32, 0, '/s.pdf', 1); "
+                                 "UPDATE session_document SET page = 2").isError());
+    QCOMPARE(connection->queryInteger("SELECT MAX(seq) FROM change_log", -1), sequence);
 
     // INSERT OR REPLACE, which deletes a row by another unique column than the key:
     // the deleted row is logged too (recursive triggers)
@@ -2277,7 +2286,7 @@ void AppStorageTest::releasedMigrationPinned()
         {
             QVERIFY2(migration.sql.contains("CREATE TABLE " + table.name.toLatin1() + "("), qPrintable(table.name));
             QVERIFY2(migration.sql.contains("CREATE TRIGGER " + table.name.toLatin1() + "_log_insert "), qPrintable(table.name));
-            QVERIFY2(migration.version == 1 || !sql.contains(table.name.toLatin1()), qPrintable(table.name));
+            QVERIFY2(migration.version == 1 || !sql.contains("CREATE TABLE " + table.name.toLatin1() + "("), qPrintable(table.name));
         }
     }
 }
@@ -3153,8 +3162,8 @@ void AppStorageTest::schemaFileFresh()
     const QByteArray legacyHash = AppStorageTestHelper::fileAndLogHash(legacyPath);
 
     const QString filePath = pdf::PDFDatabaseFiles::getFilePath(directory, pdf::PDFDatabaseSchema::getCurrentVersion());
-    // Migration 5 (the storage of Recognize Text, stage O1 of the OCR plan) is the newest
-    QCOMPARE(QFileInfo(filePath).fileName(), QStringLiteral("pdf4qt-5.db"));
+    // Migration 6 (the sessions of the windows) is the newest
+    QCOMPARE(QFileInfo(filePath).fileName(), QStringLiteral("pdf4qt-6.db"));
     {
         pdf::PDFDatabase database;
         database.open(AppStorageTestHelper::createFolderOptions(directory));
@@ -3719,7 +3728,8 @@ public:
     static QStringList getRuntimeTables()
     {
         return { QStringLiteral("change_log"), QStringLiteral("storage_maintenance"), QStringLiteral("thumbnail_rendering"),
-                 QStringLiteral("mcp_server"), QStringLiteral("mcp_client"), QStringLiteral("mcp_activity"), QStringLiteral("mcp_request") };
+                 QStringLiteral("mcp_server"), QStringLiteral("mcp_client"), QStringLiteral("mcp_activity"), QStringLiteral("mcp_request"),
+                 QStringLiteral("session"), QStringLiteral("session_document") };
     }
 
     /// Writes one row into every table (\p tag distinguishes the databases)
@@ -3746,6 +3756,8 @@ public:
             "INSERT OR REPLACE INTO mcp_server(id, instance, pid) VALUES (1, 'i%1', 1);"
             "INSERT INTO mcp_client(session, name) VALUES ('s%1', 'n');"
             "INSERT INTO mcp_request(kind, created) VALUES ('k%1', 1);"
+            "INSERT INTO session(id, window_token, started, saved, closed) VALUES (4, 'window%1', 1, 1, 1);"
+            "INSERT INTO session_document(session_id, position, path) VALUES (4, 0, '/n%1.pdf');"
             "INSERT INTO recent_assembly(path, name, folder, last_opened, page_count) VALUES ('/r%1.pdfasm', 'r', '/', 1, 17);"
             "INSERT INTO certificate_cache(path, fingerprint, data, file_size, file_mtime, added, last_used) VALUES ('/c%1.pfx', '%2', x'%3', 2500, 7000, 1, 1);"
             "INSERT INTO measure_scale_preset(position, name, paper_value, paper_unit, real_value, real_unit, description) VALUES (0, 'p%1', 1, 'mm', 50, 'mm', 'pd%1');"
@@ -4074,19 +4086,28 @@ void AppStorageTest::backupRoundTrip()
     const QStringList targetActivity = AppStorageBackupHelper::dumpTable(&target, QStringLiteral("mcp_activity"));
     QCOMPARE(targetActivity.size(), 1);
 
-    // The MCP activity log is not exported (owner 2026-10-25)
+    // Neither the MCP activity log (owner 2026-10-25) nor the sessions of the windows are exported
+    const QStringList targetSessions = AppStorageBackupHelper::dumpTable(&target, QStringLiteral("session"));
+    const QStringList targetSessionDocuments = AppStorageBackupHelper::dumpTable(&target, QStringLiteral("session_document"));
+    QCOMPARE(AppStorageTestHelper::queryInteger(&source, "SELECT COUNT(*) FROM session_document"), qint64(1));
+    QCOMPARE(targetSessions.size(), 1);
+    QCOMPARE(targetSessionDocuments.size(), 1);
     {
         const QString copyPath = QDir(createFolder(QStringLiteral("backup-copy"))).filePath(QStringLiteral("copy.db"));
         QVERIFY(QFile::copy(backupPath, copyPath));
         pdf::PDFDatabase exported;
         exported.open(AppStorageTestHelper::createOptions(copyPath));
         QCOMPARE(AppStorageTestHelper::queryInteger(&exported, "SELECT COUNT(*) FROM mcp_activity"), qint64(0));
+        QCOMPARE(AppStorageTestHelper::queryInteger(&exported, "SELECT COUNT(*) FROM session"), qint64(0));
+        QCOMPARE(AppStorageTestHelper::queryInteger(&exported, "SELECT COUNT(*) FROM session_document"), qint64(0));
         QCOMPARE(AppStorageTestHelper::queryInteger(&exported, "SELECT COUNT(*) FROM trusted_certificate"), qint64(1));
     }
 
     error = target.importBackup(backup, pdf::PDFDatabaseImportCertificates::FromBackup);
     QVERIFY2(!error.isError(), qPrintable(error.toString()));
     QCOMPARE(AppStorageBackupHelper::dumpTable(&target, QStringLiteral("mcp_activity")), targetActivity);
+    QCOMPARE(AppStorageBackupHelper::dumpTable(&target, QStringLiteral("session")), targetSessions);
+    QCOMPARE(AppStorageBackupHelper::dumpTable(&target, QStringLiteral("session_document")), targetSessionDocuments);
 
     // The data of the backup, the state of the target
     QVERIFY(AppStorageBackupHelper::dumpData(&target) == sourceData);
@@ -4639,7 +4660,7 @@ void AppStorageTest::backupHostileSequences()
     QTRY_COMPARE_WITH_TIMEOUT(everythingSpy.count(), 1, 2000 * AppStorageTestHelper::getTimeoutFactor());
 
     // One row of each table with rowids, the largest rowid; the change log jumped
-    QCOMPARE(AppStorageTestHelper::queryInteger(&target, "SELECT COUNT(*) FROM sqlite_sequence WHERE name NOT IN ('change_log', 'setting', 'recent_file')"), qint64(0));
+    QCOMPARE(AppStorageTestHelper::queryInteger(&target, "SELECT COUNT(*) FROM sqlite_sequence WHERE name NOT IN ('change_log', 'setting', 'recent_file', 'session')"), qint64(0));
     QCOMPARE(AppStorageTestHelper::queryInteger(&target, "SELECT COUNT(*) FROM sqlite_sequence WHERE name = 'change_log'"), qint64(1));
     QCOMPARE(AppStorageTestHelper::queryInteger(&target, "SELECT seq FROM sqlite_sequence WHERE name = 'setting'"),
              AppStorageTestHelper::queryInteger(&target, "SELECT MAX(rowid) FROM setting"));

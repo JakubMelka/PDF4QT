@@ -196,7 +196,7 @@ public:
     int removedFolders = 0;     ///< Recent folders forgotten
     int removedWorkspaces = 0;  ///< Saved workspaces leaving Recent (they stay in Open › Workspaces)
     int pinnedFiles = 0;        ///< Pinned files ("Also remove the pinned items (3)")
-    bool hasLastSession = false;///< Restore last session is cleared
+    bool hasLastSession = false;///< Restore last session (every offered session) is cleared
     bool hasContinueReading = false;    ///< Continue where you left off is cleared
 
     /// "Removed: 11 entries"
@@ -406,7 +406,7 @@ public:
     /// Clear history of Recent (941:135742, newapp_storage.md 4): removes the
     /// recent files (pinned ones only with \p includePinned), forgets the recent
     /// folders, the times of opening of the saved workspaces (they leave Recent,
-    /// they stay in Open › Workspaces) and the workspace of the last session
+    /// they stay in Open › Workspaces) and the ended sessions of the windows
     /// (Restore last session). Kept pinned files forget their reading position,
     /// so Continue where you left off is cleared too. Thumbnails of the removed
     /// files are removed with them.

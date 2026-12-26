@@ -38,6 +38,7 @@
 #include "appasyncdialogs.h"
 #include "appdocumentfixture.h"
 #include "applocaleguard.h"
+#include "testsessions.h"
 #include "pdfappcommandline.h"
 #include "pdfappcontext.h"
 #include "pdfappdocumenttab.h"
@@ -96,6 +97,7 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QMenu>
+#include <QMap>
 #include <QMimeData>
 #include <QPainter>
 #include <QPushButton>
@@ -302,6 +304,8 @@ public:
 
     pdf::PDFRecentRepository recent() const { return context->getRecent(); }
     pdf::PDFWorkspaceRepository workspaces() const { return context->getWorkspaces(); }
+    pdf::PDFSessionRepository sessions() const { return context->getSessions(); }
+    std::optional<pdf::PDFSession> lastSession() const { return pdftest::TestSessions::getLast(sessions()); }
 
     /// The synchronous deletion detector of step A (the first member: on before the context and the window exist)
     pdftest::AppDeletionCheck deletionCheck;
@@ -382,7 +386,7 @@ public:
     }
 
     /// Files, folders, workspaces, a location and tools of the frames
-    static HomeSample fill(HomeFixture& fixture, bool withPdfs = true)
+    static HomeSample fill(HomeFixture& fixture, bool withPdfs = true, bool withWorkspaces = true)
     {
         HomeSample sample;
         const QDir root(fixture.directory.path());
@@ -417,20 +421,22 @@ public:
         repository.recordFolder(sample.workProjects);
         repository.addPinnedLocation(sample.workProjects, QStringLiteral("Work Projects"), &sample.locationId);
 
-        pdf::PDFWorkspaceRepository workspaces = fixture.workspaces();
-        const std::vector<pdf::PDFWorkspaceDocument> documents = { { sample.projectReport, 12 }, { sample.invoice, 1 }, { sample.technical, 41 }, { sample.presentation, 2 } };
-        workspaces.setCurrentTime(HomeFixture::at(10, 9, 0));
-        workspaces.saveWorkspace(QStringLiteral("Client contracts"), { documents[0], documents[1] }, false, &sample.contractsId);
-        workspaces.saveWorkspace(QStringLiteral("Invoices 2026"), { documents[1], documents[2], documents[3] }, false, &sample.invoicesId);
-        workspaces.saveWorkspace(QStringLiteral("Thesis review"), documents, false, &sample.thesisId);
-        workspaces.setCurrentTime(HomeFixture::at(10, 9, 30));
-        workspaces.markOpened(sample.contractsId);
-        workspaces.setCurrentTime(HomeFixture::at(4, 9, 30));
-        workspaces.markOpened(sample.invoicesId);
-        workspaces.setCurrentTime(HomeFixture::at(1, 16, 15));
-        workspaces.markOpened(sample.thesisId);
-        workspaces.setCurrentTime(HomeFixture::at(0, 10, 24));
-        workspaces.saveLastSession({ documents[0], documents[1], documents[2] });
+        if (withWorkspaces)
+        {
+            pdf::PDFWorkspaceRepository workspaces = fixture.workspaces();
+            const std::vector<pdf::PDFWorkspaceDocument> documents = { { sample.projectReport, 12 }, { sample.invoice, 1 }, { sample.technical, 41 }, { sample.presentation, 2 } };
+            workspaces.setCurrentTime(HomeFixture::at(10, 9, 0));
+            workspaces.saveWorkspace(QStringLiteral("Client contracts"), { documents[0], documents[1] }, false, &sample.contractsId);
+            workspaces.saveWorkspace(QStringLiteral("Invoices 2026"), { documents[1], documents[2], documents[3] }, false, &sample.invoicesId);
+            workspaces.saveWorkspace(QStringLiteral("Thesis review"), documents, false, &sample.thesisId);
+            workspaces.setCurrentTime(HomeFixture::at(10, 9, 30));
+            workspaces.markOpened(sample.contractsId);
+            workspaces.setCurrentTime(HomeFixture::at(4, 9, 30));
+            workspaces.markOpened(sample.invoicesId);
+            workspaces.setCurrentTime(HomeFixture::at(1, 16, 15));
+            workspaces.markOpened(sample.thesisId);
+            pdftest::TestSessions::close(fixture.sessions(), { documents[0], documents[1], documents[2] }, HomeFixture::at(0, 10, 24));
+        }
 
         pdf::PDFToolRepository tools(fixture.context->getDatabase());
         const std::pair<const char*, qint64> usage[] = { { "convert.pdf-to-images", HomeFixture::at(5, 10, 0) }, { "convert.ocr", HomeFixture::at(2, 11, 0) },
@@ -444,6 +450,17 @@ public:
 
         fixture.waitIdle();
         return sample;
+    }
+
+    /// The page Home with a document to continue, five files and five tools; with \p hasWorkspaces also with a
+    /// session and two workspaces
+    static void fillHome(HomeFixture& fixture, bool hasWorkspaces)
+    {
+        fill(fixture, true, hasWorkspaces);
+        fixture.navigate(QStringLiteral("/home"));
+        fixture.hideBanner();
+        fixture.waitIdle();
+        HomeFixture::settle();
     }
 
     static QColor token(pdf::PDFThemeColors::Color color)
@@ -626,6 +643,10 @@ private slots:
     void realThumbnailer();
     void hostileRows();
     void geometryHome();
+    void homeFits_data();
+    void homeFits();
+    void homeContinueWidth();
+    void screenshotsFit();
     void geometryOpen();
     void geometryRecent();
     void geometryDialogs();
@@ -663,6 +684,7 @@ private slots:
     void recentTimesFollowClock();
     void recentTimesDeletion();
     void screenshots();
+    void screenshotsContinue();
     void screenshotsStates();
 };
 
@@ -955,10 +977,12 @@ void AppHomeTest::formats()
     QCOMPARE(pdf::PDFAppHomeFormat::formatWorkspaceDetails(workspace, now), QStringLiteral("4 documents"));
     workspace.saved = HomeFixture::at(10, 9, 0);
     QCOMPARE(pdf::PDFAppHomeFormat::formatWorkspaceDetails(workspace, now), QStringLiteral("4 documents · Saved Sep 10, 2026"));
-    workspace.documentCount = 3;
-    QCOMPARE(pdf::PDFAppHomeFormat::formatSessionMeta(workspace, now), QStringLiteral("3 documents · closed Sep 10, 2026"));
-    workspace.saved = 0;
-    QCOMPARE(pdf::PDFAppHomeFormat::formatSessionMeta(workspace, now), QStringLiteral("3 documents"));
+    pdf::PDFSession session;
+    session.documentCount = 3;
+    session.saved = HomeFixture::at(10, 9, 0);
+    QCOMPARE(pdf::PDFAppHomeFormat::formatSessionMeta(session, now), QStringLiteral("3 documents · closed Sep 10, 2026"));
+    session.saved = 0;
+    QCOMPARE(pdf::PDFAppHomeFormat::formatSessionMeta(session, now), QStringLiteral("3 documents"));
 
     // Hues and icons
     QCOMPARE(pdf::PDFAppHomeFormat::getFolderHue(pdf::PDFRecentFolderKind::Documents), pdf::PDFAccentHue::Green);
@@ -1024,18 +1048,18 @@ void AppHomeTest::homeContent()
     QCOMPARE(page->getHeaderTitle(), QStringLiteral("Welcome to PDF4QT"));
     QCOMPARE(page->getHeaderSubtitle(), QStringLiteral("A fast, modern and open-source PDF editor for Windows, Linux and macOS."));
 
-    // Quick Actions of 28:4: Open PDF, eleven tools of the catalog, All Tools
+    // Quick Actions of 1921:15816: Open PDF, thirteen tools of the catalog, All Tools
     const QList<pdf::PDFQuickActionTile*> tiles = page->getQuickActionTiles();
-    QCOMPARE(tiles.size(), 13);
-    const QStringList titles = { QStringLiteral("Open PDF"), QStringLiteral("Images to PDF"), QStringLiteral("PDF to Images"), QStringLiteral("Recognize Text (OCR)"),
-                                 QStringLiteral("Edit Content"), QStringLiteral("Merge"), QStringLiteral("Manage Pages"), QStringLiteral("Compress"),
+    QCOMPARE(tiles.size(), 15);
+    const QStringList titles = { QStringLiteral("Open PDF"), QStringLiteral("Images to PDF"), QStringLiteral("Scan to PDF"), QStringLiteral("PDF to Images"), QStringLiteral("Recognize Text (OCR)"),
+                                 QStringLiteral("Edit Content"), QStringLiteral("Merge"), QStringLiteral("Split"), QStringLiteral("Manage Pages"), QStringLiteral("Compress"),
                                  QStringLiteral("Protect with Password"), QStringLiteral("Sign with Certificate"), QStringLiteral("Remove Hidden Data"),
                                  QStringLiteral("Measure"), QStringLiteral("All Tools") };
-    const pdf::PDFAccentHue hues[] = { pdf::PDFAccentHue::Blue, pdf::PDFAccentHue::Blue, pdf::PDFAccentHue::Blue, pdf::PDFAccentHue::Blue, pdf::PDFAccentHue::Green,
-                                       pdf::PDFAccentHue::Amber, pdf::PDFAccentHue::Amber, pdf::PDFAccentHue::Violet, pdf::PDFAccentHue::Red, pdf::PDFAccentHue::Red,
+    const pdf::PDFAccentHue hues[] = { pdf::PDFAccentHue::Blue, pdf::PDFAccentHue::Blue, pdf::PDFAccentHue::Blue, pdf::PDFAccentHue::Blue, pdf::PDFAccentHue::Blue, pdf::PDFAccentHue::Green,
+                                       pdf::PDFAccentHue::Amber, pdf::PDFAccentHue::Amber, pdf::PDFAccentHue::Amber, pdf::PDFAccentHue::Violet, pdf::PDFAccentHue::Red, pdf::PDFAccentHue::Red,
                                        pdf::PDFAccentHue::Red, pdf::PDFAccentHue::Teal, pdf::PDFAccentHue::Neutral };
-    const QStringList icons = { QStringLiteral("folder-open"), QStringLiteral("image"), QStringLiteral("download"), QStringLiteral("ocr"), QStringLiteral("edit"),
-                                QStringLiteral("layers"), QStringLiteral("grid"), QStringLiteral("minimize-2"), QStringLiteral("lock"), QStringLiteral("sign-certificate"),
+    const QStringList icons = { QStringLiteral("folder-open"), QStringLiteral("image"), QStringLiteral("scanner"), QStringLiteral("download"), QStringLiteral("ocr"), QStringLiteral("edit"),
+                                QStringLiteral("layers"), QStringLiteral("scissors"), QStringLiteral("grid"), QStringLiteral("minimize-2"), QStringLiteral("lock"), QStringLiteral("sign-certificate"),
                                 QStringLiteral("hidden-data"), QStringLiteral("ruler"), QStringLiteral("tools") };
     for (int i = 0; i < tiles.size(); ++i)
     {
@@ -1045,9 +1069,9 @@ void AppHomeTest::homeContent()
         QVERIFY(!tiles[i]->getDescription().isEmpty());
         QVERIFY(!tiles[i]->isStarVisible());
     }
-    QCOMPARE(tiles[5]->getDescription(), QStringLiteral("Combine several files into one PDF"));
+    QCOMPARE(tiles[6]->getDescription(), QStringLiteral("Combine several files into one PDF"));
     QCOMPARE(tiles[0]->getDescription(), QStringLiteral("Browse and open a document"));
-    QCOMPARE(tiles[12]->getDescription(), QStringLiteral("View complete catalog"));
+    QCOMPARE(tiles[14]->getDescription(), QStringLiteral("View complete catalog"));
     for (const QString& toolId : pdf::PDFAppHomePage::getQuickActionToolIds())
     {
         QVERIFY2(pdf::PDFDocumentToolCatalog::findTool(toolId), qPrintable(toolId));
@@ -1074,42 +1098,37 @@ void AppHomeTest::homeContent()
     QCOMPARE(page->getDropZone()->getVariant(), pdf::PDFAppDropZone::Variant::Compact);
     QVERIFY(!page->getDropZone()->getBrowseButton());
 
-    // Learn & Resources and Support
-    QList<pdf::PDFResourceCard*> cards = page->getResourceCards();
-    QCOMPARE(cards.size(), 3);
-    QCOMPARE(cards[0]->getTitle(), QStringLiteral("Video Tutorials"));
-    QCOMPARE(cards[0]->getHue(), pdf::PDFAccentHue::Violet);
+    // Learn & Support
+    QList<pdf::PDFLinkRow*> learnRows = page->getLearnRows();
+    QCOMPARE(learnRows.size(), 6);
+    const QStringList learnTitles = { QStringLiteral("Getting Started"), QStringLiteral("User Manual"), QStringLiteral("Video Tutorials"), QStringLiteral("Report Issue"),
+                                      QStringLiteral("Discuss on GitHub"), QStringLiteral("Become a Sponsor") };
+    const pdf::PDFThemeColors::Color learnColors[] = { pdf::PDFThemeColors::AccentAmberIcon, pdf::PDFThemeColors::AccentGreenIcon, pdf::PDFThemeColors::AccentVioletIcon,
+                                                       pdf::PDFThemeColors::IconDanger, pdf::PDFThemeColors::IconStrong, pdf::PDFThemeColors::AccentRedIcon };
+    for (int i = 0; i < learnRows.size(); ++i)
+    {
+        QCOMPARE(learnRows[i]->getTitle(), learnTitles[i]);
+        QCOMPARE(learnRows[i]->getIconColor(), std::optional<pdf::PDFThemeColors::Color>(learnColors[i]));
+        QVERIFY(learnRows[i]->isVisible());
+    }
 
-    // Support offers the videos only in Developer mode (owner 2026-12-24): without it the card says so, an open page
+    // Support offers the videos only in Developer mode (owner 2026-12-24): without it the row says so, an open page
     // follows the change of the mode at once
-    QCOMPARE(cards[0]->getDescription(), QStringLiteral("Being prepared"));
+    QCOMPARE(learnRows[2]->getSubtitle(), QStringLiteral("Being prepared"));
     QVERIFY(!fixture.context->getSettings().setValue(pdf::PDFSettingKeys::advancedDeveloperMode(), true).isError());
     HomeFixture::settle();
-    QCOMPARE(page->getResourceCards()[0], cards[0]);
-    QCOMPARE(cards[0]->getDescription(), QStringLiteral("Watch step-by-step guides"));
+    QCOMPARE(page->getLearnRows()[2], learnRows[2]);
+    QCOMPARE(learnRows[2]->getSubtitle(), QStringLiteral("Watch step-by-step guides"));
     fixture.navigator()->navigate(pdf::PDFAppRoutes::settings());
     HomeFixture::settle();
     fixture.navigator()->navigate(pdf::PDFAppRoutes::home());
     HomeFixture::settle();
     page = fixture.page<pdf::PDFAppHomePage>();
     QVERIFY(page);
-    QCOMPARE(page->getResourceCards()[0]->getDescription(), QStringLiteral("Watch step-by-step guides"));
+    QCOMPARE(page->getLearnRows()[2]->getSubtitle(), QStringLiteral("Watch step-by-step guides"));
     QVERIFY(!fixture.context->getSettings().setValue(pdf::PDFSettingKeys::advancedDeveloperMode(), false).isError());
     HomeFixture::settle();
-    cards = page->getResourceCards();
-    QCOMPARE(cards.size(), 3);
-    QCOMPARE(cards[0]->getDescription(), QStringLiteral("Being prepared"));
-    QCOMPARE(cards[1]->getTitle(), QStringLiteral("User Manual"));
-    QCOMPARE(cards[1]->getHue(), pdf::PDFAccentHue::Green);
-    QCOMPARE(cards[2]->getTitle(), QStringLiteral("Getting Started"));
-    QCOMPARE(cards[2]->getHue(), pdf::PDFAccentHue::Amber);
-    const QList<pdf::PDFLinkRow*> supportRows = page->getSupportRows();
-    QCOMPARE(supportRows.size(), 3);
-    QCOMPARE(supportRows[0]->getTitle(), QStringLiteral("Report Issue"));
-    QCOMPARE(supportRows[0]->getIconColor(), std::optional<pdf::PDFThemeColors::Color>(pdf::PDFThemeColors::IconDanger));
-    QCOMPARE(supportRows[1]->getTitle(), QStringLiteral("Discuss on GitHub"));
-    QCOMPARE(supportRows[2]->getTitle(), QStringLiteral("Become a Sponsor"));
-    QCOMPARE(supportRows[2]->getIconColor(), std::optional<pdf::PDFThemeColors::Color>(pdf::PDFThemeColors::AccentRedIcon));
+    QCOMPARE(page->getLearnRows()[2]->getSubtitle(), QStringLiteral("Being prepared"));
 
     // Recent Tools: the last used tools of tool_usage
     const QList<pdf::PDFRecentToolRow*> toolRows = page->getRecentToolRows();
@@ -1151,12 +1170,15 @@ void AppHomeTest::homeLinks()
         { [](pdf::PDFAppHomePage* page) { return page->getQuickActionTiles().front(); }, QStringLiteral("/open"), QStringLiteral("pdf::PDFAppOpenPage") },
         // Merge has its start page since step 2 of phase 2 (plan 4.1: catalog and search open
         // /tools/pages.merge, the start page); Sign with Certificate below has it since step 6
-        { [](pdf::PDFAppHomePage* page) { return page->getQuickActionTiles()[5]; }, QStringLiteral("/tools/pages.merge"), QStringLiteral("pdf::PDFToolStartPage") },
+        { [](pdf::PDFAppHomePage* page) { return page->getQuickActionTiles()[6]; }, QStringLiteral("/tools/pages.merge"), QStringLiteral("pdf::PDFToolStartPage") },
+        { [](pdf::PDFAppHomePage* page) { return page->getQuickActionTiles()[2]; }, QStringLiteral("/tools/convert.scan"), QString() },
+        { [](pdf::PDFAppHomePage* page) { return page->getQuickActionTiles()[7]; }, QStringLiteral("/tools/pages.split"), QString() },
+        { [](pdf::PDFAppHomePage* page) { return page->getContinueBand()->getWorkspacesLink(); }, QStringLiteral("/recent?filter=workspaces"), QStringLiteral("pdf::PDFAppRecentPage") },
         { [](pdf::PDFAppHomePage* page) { return page->getQuickActionTiles().back(); }, QStringLiteral("/tools"), QString() },
-        { [](pdf::PDFAppHomePage* page) { return page->getResourceCards()[0]; }, QStringLiteral("/support"), QStringLiteral("pdf::PDFAppSupportPage") },
-        { [](pdf::PDFAppHomePage* page) { return page->getSupportRows()[2]; }, QStringLiteral("/sponsor"), QStringLiteral("pdf::PDFAppSponsorPage") },
+        { [](pdf::PDFAppHomePage* page) { return page->getLearnRows()[2]; }, QStringLiteral("/support"), QStringLiteral("pdf::PDFAppSupportPage") },
+        { [](pdf::PDFAppHomePage* page) { return page->getLearnRows()[5]; }, QStringLiteral("/sponsor"), QStringLiteral("pdf::PDFAppSponsorPage") },
         { [](pdf::PDFAppHomePage* page) { return page->getRecentToolRows()[1]; }, QStringLiteral("/tools/protect.sign"), QStringLiteral("pdf::PDFToolStartPage") },
-        { [](pdf::PDFAppHomePage* page) { return page->findChild<pdf::PDFTextLink*>(); }, QStringLiteral("/recent"), QStringLiteral("pdf::PDFAppRecentPage") }
+        { [](pdf::PDFAppHomePage* page) { return page->findChild<QWidget*>(QStringLiteral("recentFiles"))->findChild<pdf::PDFTextLink*>(); }, QStringLiteral("/recent"), QStringLiteral("pdf::PDFAppRecentPage") }
     };
 
     for (const Link& link : links)
@@ -1177,11 +1199,11 @@ void AppHomeTest::homeLinks()
 
     // User Manual and Getting Started open the Help tab, each on its own topic (owner 2026-12-24: they opened the same
     // one): the way through the manual, and the guide for a new user
-    const std::pair<int, QString> helpCards[] = { { 1, QStringLiteral("/help/manual") }, { 2, QStringLiteral("/help/getting-started") } };
-    for (const auto& [card, route] : helpCards)
+    const std::pair<int, QString> helpRows[] = { { 1, QStringLiteral("/help/manual") }, { 0, QStringLiteral("/help/getting-started") } };
+    for (const auto& [row, route] : helpRows)
     {
         fixture.navigate(QStringLiteral("/home"));
-        fixture.page<pdf::PDFAppHomePage>()->getResourceCards()[card]->click();
+        fixture.page<pdf::PDFAppHomePage>()->getLearnRows()[row]->click();
         HomeFixture::settle();
         const pdf::PDFAppTab* helpTab = fixture.window->findHelpTab();
         QVERIFY(helpTab);
@@ -1193,8 +1215,8 @@ void AppHomeTest::homeLinks()
 
     // Report Issue and Discuss on GitHub are external https addresses
     fixture.navigate(QStringLiteral("/home"));
-    fixture.page<pdf::PDFAppHomePage>()->getSupportRows()[0]->click();
-    fixture.page<pdf::PDFAppHomePage>()->getSupportRows()[1]->click();
+    fixture.page<pdf::PDFAppHomePage>()->getLearnRows()[3]->click();
+    fixture.page<pdf::PDFAppHomePage>()->getLearnRows()[4]->click();
     QCOMPARE(externalSpy.count(), 2);
     QCOMPARE(externalSpy[0][0].toUrl(), pdf::PDFAppProjectLinks::getNewIssue());
     QCOMPARE(externalSpy[1][0].toUrl(), pdf::PDFAppProjectLinks::getDiscussions());
@@ -1739,7 +1761,7 @@ void AppHomeTest::recentEmptyState()
     QCOMPARE(page->getChip(pdf::PDFAppRecentPage::Filter::All)->property(pdf::PDFWidgetStyleProperties::CHIP_COUNT).toInt(), 3);
     QCOMPARE(page->getChip(pdf::PDFAppRecentPage::Filter::Files)->property(pdf::PDFWidgetStyleProperties::CHIP_COUNT).toInt(), 3);
     QCOMPARE(page->getChip(pdf::PDFAppRecentPage::Filter::Folders)->property(pdf::PDFWidgetStyleProperties::CHIP_COUNT).toInt(), 0);
-    QCOMPARE(page->getChip(pdf::PDFAppRecentPage::Filter::Workspaces)->property(pdf::PDFWidgetStyleProperties::CHIP_COUNT).toInt(), 0);
+    QCOMPARE(page->getChip(pdf::PDFAppRecentPage::Filter::Workspaces)->property(pdf::PDFWidgetStyleProperties::CHIP_COUNT).toInt(), 3);
     QCOMPARE(page->getChip(pdf::PDFAppRecentPage::Filter::Pinned)->property(pdf::PDFWidgetStyleProperties::CHIP_COUNT).toInt(), 3);
     QVERIFY(!page->getContinueSection()->isVisible());
     QVERIFY(!page->getSessionRow()->isVisible());
@@ -1755,7 +1777,29 @@ void AppHomeTest::recentEmptyState()
     QVERIFY(page->isEmptyStateShown());
     QCOMPARE(page->getEmptyState()->getTitle(), QStringLiteral("No recent folders"));
     page->setFilter(pdf::PDFAppRecentPage::Filter::Workspaces, pdf::PDFRecentSort::LastOpened, QString());
-    QCOMPARE(page->getEmptyState()->getTitle(), QStringLiteral("No recent workspaces"));
+    QVERIFY(!page->isEmptyStateShown());
+
+    // Manage shows every saved workspace, also after Clear history: none of them was opened since
+    QStringList shownWorkspaces;
+    for (int row = 0; row < page->getModel()->rowCount(); ++row)
+    {
+        const QModelIndex index = page->getModel()->index(row, 0);
+        if (!index.data(pdf::PDFAppRecentModel::HeaderRole).toBool())
+        {
+            shownWorkspaces << index.data(Qt::DisplayRole).toString();
+            QCOMPARE(index.data(pdf::PDFComponentRoles::DateRole).toString(), QStringLiteral("Not opened yet"));
+        }
+    }
+    shownWorkspaces.sort();
+    QCOMPARE(shownWorkspaces, QStringList({ QStringLiteral("Client contracts"), QStringLiteral("Invoices 2026"), QStringLiteral("Thesis review") }));
+    for (const pdf::PDFWorkspace& workspace : fixture.workspaces().getWorkspaces())
+    {
+        QVERIFY(!fixture.workspaces().deleteWorkspace(workspace.id).isError());
+    }
+    fixture.waitIdle();
+    QVERIFY(page->isEmptyStateShown());
+    QCOMPARE(page->getEmptyState()->getTitle(), QStringLiteral("No workspaces yet"));
+    QCOMPARE(page->getEmptyState()->getText(), QStringLiteral("Open some documents, then choose Save open documents as workspace… on the page Open."));
     QVERIFY(!fixture.recent().clearHistory(true).isError());
     fixture.waitIdle();
     page->setFilter(pdf::PDFAppRecentPage::Filter::Pinned, pdf::PDFRecentSort::LastOpened, QString());
@@ -1986,7 +2030,7 @@ void AppHomeTest::menus_data()
     const QStringList folder = { QStringLiteral("Browse files here…"), QStringLiteral("Show in Folder"), QStringLiteral("Copy Path"), QStringLiteral("Pin to Pinned Locations"), QStringLiteral("|"), QStringLiteral("Remove from List") };
     const QStringList pinnedFolder = { QStringLiteral("Browse files here…"), QStringLiteral("Show in Folder"), QStringLiteral("Copy Path"), QStringLiteral("Unpin from Pinned Locations"), QStringLiteral("|"), QStringLiteral("Remove from List") };
     const QStringList standardFolder = { QStringLiteral("Browse files here…"), QStringLiteral("Show in Folder"), QStringLiteral("Copy Path"), QStringLiteral("Pin to Pinned Locations") };
-    const QStringList workspace = { QStringLiteral("Open"), QStringLiteral("Rename…"), QStringLiteral("|"), QStringLiteral("Delete…") };
+    const QStringList workspace = { QStringLiteral("Open"), QStringLiteral("Update…"), QStringLiteral("Rename…"), QStringLiteral("|"), QStringLiteral("Delete…") };
     const QStringList location = { QStringLiteral("Browse files here…"), QStringLiteral("Show in Folder"), QStringLiteral("Copy Path"), QStringLiteral("Rename…"), QStringLiteral("|"), QStringLiteral("Remove from Pinned Locations") };
 
     QTest::newRow("home file") << "home-file" << file;
@@ -2401,7 +2445,7 @@ void AppHomeTest::saveWorkspaceDialog()
     HomeFixture::settle();
     QVERIFY(dialog);
     QVERIFY(dialog->isDuplicateShown());
-    QCOMPARE(dialog->getErrorText(), QStringLiteral("A workspace named “invoices 2026” already exists (3 documents). Choose another name, or replace it."));
+    QCOMPARE(dialog->getErrorText(), QStringLiteral("The workspace “invoices 2026” already exists (3 documents). Replace its documents with the selected one, or choose another name."));
     QVERIFY(dialog->getNameField()->isInvalid());
     QVERIFY(!dialog->getSaveButton()->isVisible());
     QVERIFY(dialog->getReplaceButton()->isVisible());
@@ -2701,7 +2745,7 @@ void AppHomeTest::clearHistoryDialog()
     QCOMPARE(fixture.recent().getFileCount(), includePinned ? 0 : 3);
     QCOMPARE(fixture.recent().getPinnedCount(), includePinned ? 0 : 3);
     QVERIFY(fixture.recent().getUsedFolders().empty());
-    QVERIFY(!fixture.workspaces().getLastSession());
+    QVERIFY(!fixture.lastSession());
     QCOMPARE(fixture.workspaces().getWorkspaces().size(), size_t(3));
     QVERIFY(fixture.recent().getContinueReading().empty());
     QVERIFY(fixture.recent().hasPinnedLocation(sample.workProjects));
@@ -2743,12 +2787,12 @@ void AppHomeTest::restoreAndOpenWorkspace()
     fixture.waitIdle();
     QCOMPARE(fixture.page<pdf::PDFAppOpenPage>()->getWorkspaceRows()[0]->getName(), QStringLiteral("Client contracts"));
 
-    // Restore of the last session opens its documents and forgets it
+    // Restore of the last session opens its documents; the session goes, when they are shown
     page = fixture.page<pdf::PDFAppOpenPage>();
     page->getSessionRow()->getRestoreButton()->click();
     HomeFixture::settle();
     QVERIFY(fixture.window->getRequestedFiles().contains(sample.technical));
-    QVERIFY(!fixture.workspaces().getLastSession());
+    QTRY_VERIFY(!fixture.lastSession());
     fixture.closeMessageBoxes();
     fixture.waitIdle();
     QVERIFY(!fixture.page<pdf::PDFAppOpenPage>()->getSessionRow()->isVisible());
@@ -2758,17 +2802,18 @@ void AppHomeTest::restoreAndOpenWorkspace()
     QCOMPARE(fixture.closeMessageBoxes(), 0);
 
     // Recent: the workspace row and Restore of the side column
-    fixture.workspaces().saveLastSession({ { sample.presentation, 2 } });
+    pdftest::TestSessions::close(fixture.sessions(), { { sample.presentation, 2 } });
     fixture.navigate(QStringLiteral("/recent"));
     fixture.waitIdle();
     pdf::PDFAppRecentPage* recent = fixture.page<pdf::PDFAppRecentPage>();
     QVERIFY(recent->getSessionRow()->isVisible());
-    QCOMPARE(recent->getSessionRow()->getMeta(), QStringLiteral("1 document · closed %1").arg(pdf::PDFAppHomeFormat::formatTime(fixture.workspaces().getLastSession()->saved, HomeFixture::getNow())));
+    QCOMPARE(recent->getSessionRow()->getMeta(), QStringLiteral("1 document · closed %1").arg(pdf::PDFAppHomeFormat::formatTime(fixture.lastSession()->saved, HomeFixture::getNow())));
     recent->getSessionRow()->getRestoreButton()->click();
     HomeFixture::settle();
     QVERIFY(fixture.window->getRequestedFiles().contains(sample.presentation));
     fixture.closeMessageBoxes();
     fixture.waitIdle();
+    QTRY_VERIFY(!fixture.lastSession());
     recent = fixture.page<pdf::PDFAppRecentPage>();
     recent->getWorkspaceRows()[0]->click();
     HomeFixture::settle();
@@ -3761,9 +3806,12 @@ void AppHomeTest::hostileRows()
 
 void AppHomeTest::geometryHome()
 {
-    // pdf4qt-home 28:4 (1440 x 961): positions in the window, the page has the
-    // height of the frame (741) without a scroll bar
-    HomeFixture fixture(QStringList({ QStringLiteral("--portable") }), QSize(1440, 961));
+    // The parts of pdf4qt-home-continue 1921:15770 in the denser arrangement (owner 2026-12-26: the frame did not
+    // fit a window of a common screen): positions in the window 1440 x 1118, tiles 72 high, gaps 20 / 8 / 10.
+    // The top of the tiles and of the lists follow from the band (149 + 19 + 8 + 102 + 20 = 298).
+    constexpr int TILES = 298 + 19 + 8;
+    constexpr int LISTS = TILES + 3 * 72 + 2 * 10 + 20 + 18 + 8;
+    HomeFixture fixture(QStringList({ QStringLiteral("--portable") }), QSize(1440, 1118));
     HomeTestHelper::fill(fixture);
     fixture.navigate(QStringLiteral("/home"));
     fixture.hideBanner();
@@ -3789,44 +3837,124 @@ void AppHomeTest::geometryHome()
     };
 
     const QList<pdf::PDFQuickActionTile*> tiles = page->getQuickActionTiles();
-    QVERIFY(check(HomeTestHelper::rectIn(tiles[0], window), QRect(242, 180, 224, 88), 1, "tile Open PDF"));
-    QVERIFY(check(HomeTestHelper::rectIn(tiles[4], window), QRect(1184, 180, 224, 88), 2, "tile Edit Content"));
-    QVERIFY(check(HomeTestHelper::rectIn(tiles[5], window), QRect(242, 280, 224, 88), 1, "tile Merge"));
-    QVERIFY(check(HomeTestHelper::rectIn(tiles[12], window), QRect(713, 380, 224, 88), 2, "tile All Tools"));
+    QVERIFY(check(HomeTestHelper::rectIn(tiles[0], window), QRect(242, TILES, 225, 72), 1, "tile Open PDF"));
+    QVERIFY(check(HomeTestHelper::rectIn(tiles[4], window), QRect(1183, TILES, 225, 72), 2, "tile Recognize Text"));
+    QVERIFY(check(HomeTestHelper::rectIn(tiles[5], window), QRect(242, TILES + 82, 225, 72), 1, "tile Edit Content"));
+    QVERIFY(check(HomeTestHelper::rectIn(tiles[14], window), QRect(1183, TILES + 164, 225, 72), 2, "tile All Tools"));
 
-    // The tile Remove Hidden Data has the short description of the frame ("Strip
-    // metadata", tools.md): the description of the catalog needs two lines more
-    // than the frame and the text reaches into the padding of the tile
-    bool isSanitizeFound = false;
+    // Continue: the cards stand on the columns of the tiles
+    const pdf::PDFAppContinueBand* band = page->getContinueBand();
+    QVERIFY(band->isVisible());
+    const QRect title = HomeTestHelper::rectIn(band->findChild<QWidget*>(QStringLiteral("continueTitle")), window);
+    QVERIFY(qAbs(title.x() - 242) <= 1 && qAbs(title.y() - 149) <= 1 && qAbs(title.height() - 19) <= 1);
+    QVERIFY(check(HomeTestHelper::rectIn(band->getReadingCard(), window), QRect(242, 176, 460, 102), 1, "reading card"));
+    QVERIFY(check(HomeTestHelper::rectIn(band->getReadingCard()->findChild<QWidget*>(QStringLiteral("readingThumbnail")), window), QRect(257, 190, 56, 74), 1, "thumbnail"));
+    QVERIFY(check(HomeTestHelper::rectIn(band->getReadingCard()->getContinueButton(), window), QRect(327, 232, 167, 32), 2, "Continue reading"));
+    QVERIFY(check(HomeTestHelper::rectIn(band->getReadingCard()->findChild<QWidget*>(QStringLiteral("readingBar")), window), QRect(510, 255, 177, 4), 2, "reading bar"));
+    QVERIFY(check(HomeTestHelper::rectIn(band->getSessionCard(), window), QRect(712, 176, 225, 102), 1, "session card"));
+    QVERIFY(check(HomeTestHelper::rectIn(band->getSessionCard()->getRestoreButton(), window), QRect(837, 232, 85, 32), 2, "Restore"));
+    QVERIFY(check(HomeTestHelper::rectIn(band->getWorkspaceCards()[0], window), QRect(948, 176, 225, 102), 1, "workspace card"));
+    QVERIFY(check(HomeTestHelper::rectIn(band->getWorkspaceCards()[1], window), QRect(1183, 176, 225, 102), 1, "workspace card 2"));
+    QVERIFY(check(HomeTestHelper::rectIn(band->getWorkspacesLink(), window), QRect(1308, 150, 100, 16), 2, "All workspaces"));
+
+    // The tiles, whose title takes two lines, have a short description; every tile shows its whole texts
+    const QMap<QString, QString> shortDescriptions = { { QStringLiteral("tile-protect.sanitize"), QStringLiteral("Strip metadata") },
+                                                       { QStringLiteral("tile-protect.password"), QStringLiteral("Require a password") },
+                                                       { QStringLiteral("tile-convert.ocr"), QStringLiteral("Make scans searchable") } };
+    int shortCount = 0;
     for (pdf::PDFQuickActionTile* tile : tiles)
     {
-        if (tile->objectName() == QLatin1String("tile-protect.sanitize"))
+        QVERIFY2(tile->isTextComplete(), qPrintable(tile->getTitle()));
+        if (shortDescriptions.contains(tile->objectName()))
         {
-            QCOMPARE(tile->getDescription(), QStringLiteral("Strip metadata"));
-            isSanitizeFound = true;
+            QCOMPARE(tile->getDescription(), shortDescriptions.value(tile->objectName()));
+            ++shortCount;
         }
         else if (const pdf::PDFDocumentToolCatalogEntry* entry = pdf::PDFDocumentToolCatalog::findTool(tile->objectName().mid(5)))
         {
             QCOMPARE(tile->getDescription(), entry->getDescription());
         }
     }
-    QVERIFY(isSanitizeFound);
+    QCOMPARE(shortCount, 3);
 
-    QVERIFY(check(HomeTestHelper::rectIn(page->getRecentFilesCard(), window), QRect(242, 522, 397, 368), 3, "recent files card"));
-    QVERIFY(check(HomeTestHelper::rectIn(page->getRecentFileRows()[0], window), QRect(251, 531, 381, 51), 3, "recent file row"));
-    QVERIFY(check(HomeTestHelper::rectIn(page->getRecentFileRows()[1], window), QRect(251, 582, 381, 51), 3, "recent file row 2"));
-    QVERIFY(check(HomeTestHelper::rectIn(page->getDropZone(), window), QRect(251, 786, 381, 43), 3, "drop zone"));
-    QVERIFY(check(HomeTestHelper::rectIn(page->getResourceCards()[0], window), QRect(663, 522, 112, 154), 3, "resource card"));
-    QVERIFY(check(HomeTestHelper::rectIn(page->getSupportCard(), window), QRect(663, 726, 360, 164), 3, "support card"));
-    QVERIFY(check(HomeTestHelper::rectIn(page->getSupportRows()[0], window), QRect(670, 733, 348, 50), 3, "support row"));
-    QVERIFY(check(HomeTestHelper::rectIn(page->getRecentToolsCard(), window), QRect(1047, 522, 361, 368), 3, "recent tools card"));
-    QVERIFY(check(HomeTestHelper::rectIn(page->getRecentToolRows()[0], window), QRect(1056, 531, 343, 48), 3, "recent tool row"));
-    QVERIFY(check(HomeTestHelper::rectIn(page->getRecentToolRows()[1], window), QRect(1056, 581, 343, 48), 3, "recent tool row 2"));
+    // The three lists have the same height, given by the highest one: the five recent files with the drop zone
+    constexpr int LIST_HEIGHT = 2 * 9 + 5 * 51 + 43;
+    QVERIFY(check(HomeTestHelper::rectIn(page->getRecentFilesCard(), window), QRect(242, LISTS, 397, LIST_HEIGHT), 3, "recent files card"));
+    QVERIFY(check(HomeTestHelper::rectIn(page->getRecentFileRows()[0], window), QRect(251, LISTS + 9, 381, 51), 3, "recent file row"));
+    QVERIFY(check(HomeTestHelper::rectIn(page->getRecentFileRows()[1], window), QRect(251, LISTS + 60, 381, 51), 3, "recent file row 2"));
+    QVERIFY(check(HomeTestHelper::rectIn(page->getDropZone(), window), QRect(251, LISTS + 264, 381, 43), 3, "drop zone"));
+    QVERIFY(check(HomeTestHelper::rectIn(page->getLearnCard(), window), QRect(663, LISTS, 360, LIST_HEIGHT), 3, "learn card"));
+    QVERIFY(check(HomeTestHelper::rectIn(page->getLearnRows()[0], window), QRect(670, LISTS + 6, 348, 50), 3, "learn row"));
+    QVERIFY(check(HomeTestHelper::rectIn(page->getLearnRows()[5], window), QRect(670, LISTS + 6 + 5 * 51, 348, 50), 3, "learn row 6"));
+    QVERIFY(check(HomeTestHelper::rectIn(page->getRecentToolsCard(), window), QRect(1047, LISTS, 361, LIST_HEIGHT), 3, "recent tools card"));
+    QVERIFY(check(HomeTestHelper::rectIn(page->getRecentToolRows()[0], window), QRect(1056, LISTS + 9, 343, 48), 3, "recent tool row"));
+    QVERIFY(check(HomeTestHelper::rectIn(page->getRecentToolRows()[1], window), QRect(1056, LISTS + 59, 343, 48), 3, "recent tool row 2"));
+    QVERIFY(!fixture.homeTab()->getPageScrollArea()->verticalScrollBar()->isVisible());
+}
 
-    // The page fits the window without a vertical scroll bar (as the frame)
-    QCOMPARE(page->height(), 741);
-    QVERIFY2(!fixture.homeTab()->getPageScrollArea()->verticalScrollBar()->isVisible(),
-             qPrintable(QStringLiteral("page %1, viewport %2").arg(page->height()).arg(fixture.homeTab()->getPageScrollArea()->viewport()->height())));
+void AppHomeTest::homeFits_data()
+{
+    // Windows over the whole screen (without the bar of the system): the owner's 3840 x 2160 at 200 % and 1920 x 1080
+    // have no scroll bar; a notebook 1920 x 1080 at 125 % has one, nothing is left out there (owner 2026-12-26)
+    QTest::addColumn<QSize>("size");
+    QTest::addColumn<bool>("hasWorkspaces");
+    QTest::addColumn<bool>("isScrolled");
+    QTest::newRow("1920 x 1028, reading") << QSize(1920, 1028) << false << false;
+    QTest::newRow("1920 x 1028, workspaces") << QSize(1920, 1028) << true << false;
+    QTest::newRow("1680 x 1002, workspaces") << QSize(1680, 1002) << true << false;
+    QTest::newRow("1536 x 816, workspaces") << QSize(1536, 816) << true << true;
+}
+
+void AppHomeTest::homeFits()
+{
+    QFETCH(QSize, size);
+    QFETCH(bool, hasWorkspaces);
+    QFETCH(bool, isScrolled);
+
+    HomeFixture fixture(QStringList({ QStringLiteral("--portable") }), size);
+    HomeTestHelper::fillHome(fixture, hasWorkspaces);
+    const pdf::PDFAppHomePage* page = fixture.page<pdf::PDFAppHomePage>();
+    QVERIFY(page);
+    QCOMPARE(fixture.homeTab()->getPageScrollArea()->verticalScrollBar()->isVisible(), isScrolled);
+
+    QCOMPARE(page->getRecentFileRows().size(), 5);
+    QCOMPARE(page->getRecentToolRows().size(), 5);
+    QCOMPARE(page->getLearnRows().size(), 6);
+    for (int i = 0; i < 5; ++i)
+    {
+        QVERIFY(page->getRecentFileRows()[i]->isVisible());
+        QVERIFY(page->getRecentToolRows()[i]->isVisible());
+    }
+    for (const pdf::PDFLinkRow* row : page->getLearnRows())
+    {
+        QVERIFY2(row->isVisible(), qPrintable(row->getTitle()));
+    }
+    QVERIFY(page->getDropZone()->isVisible());
+    for (const pdf::PDFQuickActionTile* tile : page->getQuickActionTiles())
+    {
+        QVERIFY2(tile->isTextComplete(), qPrintable(tile->getTitle()));
+        QCOMPARE(tile->height(), 72);
+    }
+}
+
+void AppHomeTest::homeContinueWidth()
+{
+    // The reading card has the width of two tiles in a wide window, also when nothing is beside it (owner 2026-12-26)
+    for (const Qt::LayoutDirection direction : { Qt::LeftToRight, Qt::RightToLeft })
+    {
+        QApplication::setLayoutDirection(direction);
+        HomeFixture fixture(QStringList({ QStringLiteral("--portable") }), QSize(1920, 1028));
+        HomeTestHelper::fillHome(fixture, false);
+        const pdf::PDFAppHomePage* page = fixture.page<pdf::PDFAppHomePage>();
+        const QWidget* card = page->getContinueBand()->getReadingCard();
+        const QList<pdf::PDFQuickActionTile*> tiles = page->getQuickActionTiles();
+        const QRect twoTiles = HomeTestHelper::rectIn(tiles[0], fixture.window).united(HomeTestHelper::rectIn(tiles[1], fixture.window));
+        const QRect rect = HomeTestHelper::rectIn(card, fixture.window);
+        QCOMPARE(rect.left(), twoTiles.left());
+        QCOMPARE(rect.right(), twoTiles.right());
+        QCOMPARE(rect.height(), 102);
+    }
+    QApplication::setLayoutDirection(Qt::LeftToRight);
 }
 
 void AppHomeTest::geometryOpen()
@@ -3949,7 +4077,7 @@ void AppHomeTest::geometryDialogs()
         { [&]() { page->showDeleteWorkspaceDialog(sample.thesisId); }, QSize(440, 161), 6, "delete" },
         { [&]() { page->showRenameWorkspaceDialog(sample.thesisId); }, QSize(440, 215), 6, "rename" },
         { [&]() { page->showClearHistoryDialog(); }, QSize(520, 299), 8, "clear history" },
-        { [&]() { page->showSaveWorkspaceDialog(); }, QSize(520, 434), 16, "save workspace" },
+        { [&]() { page->showSaveWorkspaceDialog(); }, QSize(520, 434 + 31), 16, "save workspace" },     // The frame and the line, which says why Save is disabled
     };
 
     for (const Case& testCase : cases)
@@ -4229,7 +4357,7 @@ void AppHomeTest::accessibleNames()
         QAccessibleInterface* interface = QAccessible::queryAccessibleInterface(widget);
         return interface ? interface->text(QAccessible::Name) : QString();
     };
-    QCOMPARE(name(home->getQuickActionTiles()[5]), QStringLiteral("Merge"));
+    QCOMPARE(name(home->getQuickActionTiles()[6]), QStringLiteral("Merge"));
     QCOMPARE(name(home->getRecentFileRows()[0]), QStringLiteral("Project_Report.pdf"));
     QCOMPARE(name(home->getRecentFileRows()[0]->getMenuButton()), QStringLiteral("More actions"));
     QVERIFY(!name(home->getDropZone()).isEmpty());
@@ -4238,8 +4366,7 @@ void AppHomeTest::accessibleNames()
     pdf::PDFAppOpenPage* open = fixture.page<pdf::PDFAppOpenPage>();
     QCOMPARE(name(open->getWorkspaceRows()[0]), QStringLiteral("Thesis review"));
     QCOMPARE(name(open->getLocationCards()[0]), QStringLiteral("Work Projects"));
-    QCOMPARE(name(open->getSessionRow()->getRestoreButton()), QStringLiteral("Restore"));
-    QVERIFY(!open->getSessionRow()->getRestoreButton()->accessibleDescription().isEmpty());
+    QCOMPARE(name(open->getSessionRow()->getRestoreButton()), QStringLiteral("Restore last session, 3 documents · closed Today 10:24"));
 
     fixture.navigate(QStringLiteral("/recent"));
     pdf::PDFAppRecentPage* recent = fixture.page<pdf::PDFAppRecentPage>();
@@ -5889,10 +6016,11 @@ void AppHomeTest::dialogEdgeCases()
     HomeFixture::settle();
     QVERIFY(!rename);
 
-    // The last session and missing ids have no dialogs
-    const qint64 sessionId = fixture.workspaces().getLastSession()->id;
-    for (qint64 id : { sessionId, qint64(987654) })
+    // Missing ids have no dialogs
+    for (qint64 id : { qint64(0), qint64(987654) })
     {
+        page->showUpdateWorkspaceDialog(id);
+        QVERIFY(!page->getDialog());
         page->showRenameWorkspaceDialog(id);
         QVERIFY(!page->getDialog());
         page->showDeleteWorkspaceDialog(id);
@@ -5900,7 +6028,6 @@ void AppHomeTest::dialogEdgeCases()
         page->showRenameLocationDialog(id);
         QVERIFY(!page->getDialog());
     }
-    QVERIFY(fixture.workspaces().getLastSession());
 
     // The second location is found by its id
     qint64 secondId = 0;
@@ -5913,7 +6040,8 @@ void AppHomeTest::dialogEdgeCases()
     location->reject();
     HomeFixture::settle();
 
-    // Save as workspace: at most MAXIMUM_DOCUMENTS rows, a page without the page count
+    // Save as workspace: every document has its row, at most MAXIMUM_DOCUMENTS can be saved; a page
+    // without the page count
     std::vector<pdf::PDFAppOpenDocument> documents(pdf::PDFWorkspaceRepository::MAXIMUM_DOCUMENTS + 5);
     for (size_t i = 0; i < documents.size(); ++i)
     {
@@ -5924,9 +6052,18 @@ void AppHomeTest::dialogEdgeCases()
     documents[1].pageCount = 9;
     {
         pdf::PDFAppSaveWorkspaceDialog save(fixture.context.get(), documents, nullptr);
-        QCOMPARE(save.getDocumentCheckBoxes().size(), pdf::PDFWorkspaceRepository::MAXIMUM_DOCUMENTS);
-        QCOMPARE(save.getSelectionText(), QStringLiteral("1000 of 1000 selected"));
+        save.getNameField()->setText(QStringLiteral("Many"));
+        QCOMPARE(save.getDocumentCheckBoxes().size(), pdf::PDFWorkspaceRepository::MAXIMUM_DOCUMENTS + 5);
+        QCOMPARE(save.getSelectionText(), QStringLiteral("1005 of 1005 selected"));
+        QVERIFY(!save.getSaveButton()->isEnabled());
+        QCOMPARE(save.getDisabledReason(), QStringLiteral("A workspace has at most 1,000 documents."));
+        for (int i = 0; i < 5; ++i)
+        {
+            save.getDocumentCheckBoxes()[1000 + i]->click();
+        }
         QCOMPARE(save.getSelectedDocuments().size(), size_t(pdf::PDFWorkspaceRepository::MAXIMUM_DOCUMENTS));
+        QVERIFY(save.getSaveButton()->isEnabled());
+        QCOMPARE(save.getDisabledReason(), QString());
         // The folder (TextKind::Path, elided by its folders) and the page after it as a detail,
         // which stays whole
         QStringList folders;
@@ -5965,7 +6102,7 @@ void AppHomeTest::dialogEdgeCases()
     {
         QVERIFY(!fixture.recent().removeFolder(usedFolder.path).isError());
     }
-    for (const pdf::PDFWorkspace& workspace : fixture.workspaces().getRecentWorkspaces())
+    for (const pdf::PDFWorkspace& workspace : fixture.workspaces().getWorkspaces())
     {
         QVERIFY(!fixture.workspaces().deleteWorkspace(workspace.id).isError());
     }
@@ -6107,12 +6244,12 @@ void AppHomeTest::databaseFaults()
     // A workspace of rows of another version without a valid document: it is
     // marked opened, no file is opened (a last session without a valid document
     // is not read by the repository at all)
-    QVERIFY(!fixture.workspaces().deleteLastSession().isError());
+    QVERIFY(pdftest::TestSessions::clear(fixture.context->getDatabase()));
     QVERIFY(execute("INSERT INTO workspace(name, created, opened, saved, is_last_session) VALUES ('Only invalid', 1, 1, 1, 0)"));
     QVERIFY(execute("INSERT INTO workspace_document(workspace_id, position, path, page) VALUES ((SELECT MAX(id) FROM workspace), 0, 'relative.pdf', 1)"));
-    QVERIFY(execute("INSERT INTO workspace(name, created, opened, saved, is_last_session) VALUES ('Last session', 1, 1, 1, 1)"));
-    QVERIFY(execute("INSERT INTO workspace_document(workspace_id, position, path, page) VALUES ((SELECT MAX(id) FROM workspace), 0, 'relative.pdf', 1)"));
-    QVERIFY(!fixture.workspaces().getLastSession());
+    QVERIFY(execute("INSERT INTO session(window_token, started, saved, closed) VALUES ('invalid', 1, 1, 1)"));
+    QVERIFY(execute("INSERT INTO session_document(session_id, position, path, page) VALUES ((SELECT MAX(id) FROM session), 0, 'relative.pdf', 1)"));
+    QVERIFY(!fixture.lastSession());
     const std::optional<pdf::PDFWorkspace> invalid = fixture.workspaces().findWorkspace(QStringLiteral("Only invalid"));
     QVERIFY(invalid);
     const qsizetype requested = fixture.window->getRequestedFiles().size();
@@ -6121,7 +6258,7 @@ void AppHomeTest::databaseFaults()
     HomeFixture::settle();
     QCOMPARE(fixture.window->getRequestedFiles().size(), requested);
     QVERIFY(fixture.workspaces().getWorkspace(invalid->id)->opened > 1);
-    QVERIFY(!fixture.workspaces().getLastSession());
+    QVERIFY(!fixture.lastSession());
     QVERIFY(!page->getErrorBox());
 }
 
@@ -6252,7 +6389,18 @@ void AppHomeTest::screenshots()
         }
     };
 
+    const auto updateDialog = [&sample](HomeFixture& home)
+    {
+        if (pdf::PDFAppOpenPage* page = home.page<pdf::PDFAppOpenPage>())
+        {
+            page->showUpdateWorkspaceDialog(sample.thesisId);
+        }
+    };
+
     const Shot shots[] = { { QStringLiteral("/home"), QStringLiteral("home"), QSize(1440, 961), noPreparation },
+                           { QStringLiteral("/open"), QStringLiteral("open-update-workspace"), QSize(1440, 1303), updateDialog },
+                           { QStringLiteral("/open"), QStringLiteral("open-update-workspace-minimal"), QSize(720, 480), updateDialog },
+                           { QStringLiteral("/recent?filter=workspaces"), QStringLiteral("recent-workspaces"), QSize(1440, 948), noPreparation },
                            { QStringLiteral("/open"), QStringLiteral("open"), QSize(1440, 1303), noPreparation },
                            { QStringLiteral("/recent"), QStringLiteral("recent"), QSize(1440, 948), noPreparation },
                            { QStringLiteral("/recent"), QStringLiteral("recent-sort"), QSize(1440, 948), sortPopup },
@@ -6328,6 +6476,102 @@ void AppHomeTest::screenshots()
         HomeFixture::settle();
     }
     Q_UNUSED(sample);
+}
+
+void AppHomeTest::screenshotsContinue()
+{
+    // PDF4QT_APP_SCREENSHOTS=<folder>: Continue of Home in the states of the frames (1921:15770 - 1921:18313) and in
+    // those without a frame (no reading card, older sessions, right-to-left)
+    const QString folder = qEnvironmentVariable("PDF4QT_APP_SCREENSHOTS");
+    if (folder.isEmpty())
+    {
+        QSKIP("PDF4QT_APP_SCREENSHOTS is not set");
+    }
+    QVERIFY(QDir().mkpath(folder));
+
+    struct Shot
+    {
+        const char* name;
+        QSize size;
+        bool hasReading;
+        int sessions;
+        bool hasWorkspaces;
+        bool isRightToLeft;
+    };
+
+    const Shot shots[] = { { "home-continue", QSize(1440, 1118), true, 1, true, false }, { "home-continue-reading", QSize(1440, 1118), true, 0, false, false },
+                           { "home-continue-narrow", QSize(960, 961), true, 1, true, false }, { "home-continue-new-user", QSize(1440, 961), false, 0, false, false },
+                           { "home-continue-minimal", QSize(720, 480), true, 1, true, false }, { "home-continue-no-reading", QSize(1440, 961), false, 3, true, false },
+                           { "home-continue-older", QSize(1440, 961), true, 3, true, false }, { "home-continue-rtl", QSize(1440, 961), true, 3, true, true } };
+    for (const Shot& shot : shots)
+    {
+        QGuiApplication::setLayoutDirection(shot.isRightToLeft ? Qt::RightToLeft : Qt::LeftToRight);
+        HomeFixture fixture(QStringList({ QStringLiteral("--portable") }), shot.size);
+        const QDir root(fixture.directory.path());
+        if (shot.hasReading)
+        {
+            const QString file = root.filePath(QStringLiteral("Documents/Project_Report.pdf"));
+            QVERIFY(HomeTestHelper::createPdf(file, 24));
+            QVERIFY(!HomeTestHelper::record(fixture, file, HomeFixture::at(0, 10, 24), 12, 24).isEmpty());
+        }
+        const auto createDocuments = [&root](int count)
+        {
+            std::vector<pdf::PDFWorkspaceDocument> documents;
+            for (int i = 0; i < count; ++i)
+            {
+                documents.push_back({ root.filePath(QStringLiteral("%1.pdf").arg(i)), 1 });
+            }
+            return documents;
+        };
+        for (int i = shot.sessions; i > 0; --i)
+        {
+            QVERIFY(!pdftest::TestSessions::close(fixture.sessions(), createDocuments(i == 1 ? 10 : i), HomeFixture::at(i, 21, 9)).isError());
+        }
+        if (shot.hasWorkspaces)
+        {
+            pdf::PDFWorkspaceRepository workspaces = fixture.workspaces();
+            workspaces.setCurrentTime(HomeFixture::at(4, 9, 30));
+            QVERIFY(!workspaces.saveWorkspace(QStringLiteral("Invoices 2026"), createDocuments(12), false).isError());
+            workspaces.setCurrentTime(HomeFixture::at(1, 16, 15));
+            QVERIFY(!workspaces.saveWorkspace(QStringLiteral("Thesis review"), createDocuments(4), false).isError());
+        }
+        fixture.navigate(QStringLiteral("/home"));
+        fixture.hideBanner();
+        fixture.waitIdle();
+        for (const pdf::PDFThemeColors::Scheme scheme : { pdf::PDFThemeColors::Scheme::Light, pdf::PDFThemeColors::Scheme::Dark })
+        {
+            pdf::PDFThemeManager::getInstance()->setScheme(scheme);
+            HomeFixture::settle();
+            const QImage image = HomeTestHelper::render(fixture.window, 1.0);
+            const QString suffix = scheme == pdf::PDFThemeColors::Scheme::Dark ? QStringLiteral("-dark") : QString();
+            QVERIFY(image.save(QDir(folder).filePath(QString::fromLatin1(shot.name) + suffix + QStringLiteral(".png"))));
+        }
+        pdf::PDFThemeManager::getInstance()->setScheme(pdf::PDFThemeColors::Scheme::Light);
+    }
+    QGuiApplication::setLayoutDirection(Qt::LeftToRight);
+}
+
+void AppHomeTest::screenshotsFit()
+{
+    // PDF4QT_APP_SCREENSHOTS=<folder>: Home in the windows of common screens (homeFits)
+    const QString folder = qEnvironmentVariable("PDF4QT_APP_SCREENSHOTS");
+    if (folder.isEmpty())
+    {
+        QSKIP("PDF4QT_APP_SCREENSHOTS is not set");
+    }
+    QVERIFY(QDir().mkpath(folder));
+    const std::pair<QSize, qreal> sizes[] = { { QSize(1920, 1028), 2.0 }, { QSize(1536, 816), 1.25 }, { QSize(960, 900), 1.0 } };
+    for (const auto& [size, ratio] : sizes)
+    {
+        for (const bool hasWorkspaces : { false, true })
+        {
+            HomeFixture fixture(QStringList({ QStringLiteral("--portable") }), size);
+            HomeTestHelper::fillHome(fixture, hasWorkspaces);
+            const QImage image = HomeTestHelper::render(fixture.window, ratio);
+            const QString name = QStringLiteral("home-fit-%1x%2%3.png").arg(size.width()).arg(size.height()).arg(hasWorkspaces ? QStringLiteral("-workspaces") : QString());
+            QVERIFY(image.save(QDir(folder).filePath(name)));
+        }
+    }
 }
 
 void AppHomeTest::screenshotsStates()
